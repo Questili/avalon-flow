@@ -12,6 +12,7 @@ import { retryAvalonAccess } from "./avalonClient";
 import { AvalonNeedsYou } from "./AvalonNeedsYou";
 import { pressAvalonTask, useAvalonNextTaskCode, useAvalonOpenTaskRow } from "./avalonNextCode";
 import { avalonPlaceOfRecord } from "./avalonPlaces";
+import { AvalonReadProblem } from "./AvalonReadProblem";
 import {
   SPACE_CANVAS,
   SPACE_RAISED,
@@ -30,11 +31,17 @@ import {
 
 const WAITING_FOR_WORK = { records: null, state: { _tag: "loading" }, retry: () => {} } as const;
 
-/** The viewer's own open tasks due by the end of today (late first), for `/avalon`'s landing view. */
-export function useAvalonTodayDue(props: AvalonWorkTarget): {
+export interface AvalonTodayDue {
   readonly tasks: ReadonlyArray<AvalonRecord>;
   readonly names: AvalonWorkNames;
-} {
+  readonly read: AvalonReadState;
+  readonly retry: () => void;
+  /** False only once it is known that nothing is due. */
+  readonly shows: boolean;
+}
+
+/** The viewer's own open tasks due by the end of today (late first), for `/avalon`'s landing view. */
+export function useAvalonTodayDue(props: AvalonWorkTarget): AvalonTodayDue {
   const state = useAvalonWork(props);
   const ready = state._tag === "ready";
   const directory = useAvalonWorkDirectory(props, ready);
@@ -49,21 +56,52 @@ export function useAvalonTodayDue(props: AvalonWorkTarget): {
     records.length <= 1
       ? records
       : [...records.filter((record) => record.late), ...records.filter((record) => !record.late)];
-  return { tasks, names: directory.names };
+  // Someone kept from Work has nothing due here; Work held but stale can't start this read.
+  const keptOut = state._tag === "refused" && state.device !== true;
+  const blocked = ready && state.stale && mine.records === null;
+  const read: AvalonReadState = keptOut
+    ? { _tag: "ready" }
+    : !ready
+      ? state
+      : blocked
+        ? { _tag: "failed" }
+        : mine.state;
+  return {
+    tasks,
+    names: directory.names,
+    read,
+    retry:
+      ready && !blocked
+        ? mine.retry
+        : () => {
+            retryAvalonAccess(props.environmentId);
+            appAtomRegistry.refresh(avalonWorkLiveAtom(props));
+          },
+    shows: tasks.length > 0 || read._tag !== "ready",
+  };
 }
 
-/** Due today tasks rendered below Waiting on you on `/avalon` when the viewer has tasks due. */
-export function AvalonTodayDueSection(
-  props: AvalonWorkTarget & {
-    readonly tasks: ReadonlyArray<AvalonRecord>;
-    readonly names: AvalonWorkNames;
-  },
-) {
-  const { environmentId, orgId, tasks, names } = props;
+/** Due today below Waiting on you on `/avalon`: the tasks, or where their read stands. */
+export function AvalonTodayDueSection(props: AvalonWorkTarget & { readonly due: AvalonTodayDue }) {
+  const { environmentId, orgId } = props;
+  const { tasks, names, read, retry } = props.due;
   const gt = useGT();
   const navigate = useNavigate();
   const openRow = useAvalonOpenTaskRow();
   const now = new Date(useNowMinuteMs());
+  if (read._tag !== "ready")
+    return (
+      <AvalonReadProblem
+        environmentId={environmentId}
+        state={read}
+        words={{
+          what: gt`Couldn't load your tasks due today.`,
+          loading: gt`Checking what is due today…`,
+        }}
+        placeholder={<></>}
+        onRetry={retry}
+      />
+    );
   if (tasks.length === 0) return null;
   const params = { environmentId, orgId };
   return (
@@ -72,7 +110,7 @@ export function AvalonTodayDueSection(
       <ul className={cn("flex flex-col gap-0.5 rounded-xl p-1", SPACE_RAISED)}>
         {tasks.map((record) => {
           const row = avalonWorkRow(record, names, now);
-          const detail = [record.key, row.about, row.late ? gt`Late` : null, row.due]
+          const detail = [row.about, row.late ? gt`Late` : null, row.due]
             .filter((part) => part !== null)
             .join(" · ");
           return (

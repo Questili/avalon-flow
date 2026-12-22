@@ -59,7 +59,7 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
 import "~/index.css";
 import { render } from "../../test/render";
 import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
-import { AvalonInvoiceActions, AvalonMoneyActionNotice } from "./AvalonInvoice";
+import { AvalonInvoiceActions, AvalonMoneyActionNotice, AvalonQuoteActions } from "./AvalonInvoice";
 import { useAvalonMoneyActions } from "./useAvalonMoney";
 
 // Ambermill, invented: a draft invoice to an invented client.
@@ -149,5 +149,91 @@ describe("issuing an invoice", () => {
     await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Issue" }));
     await expect.element(page.getByText("Only the owner can issue invoices here.")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Issue invoice" })).toBeEnabled();
+  });
+
+  it("asks before declining a quote and labels filed PDF notices Open PDF", async () => {
+    setup(null);
+    const quoteKey = AvalonRecordKey.make("Q-4");
+    const quoteDef = {
+      list: AvalonListId.make("quotes"),
+      states: ["open", "waiting", "done", "dropped"],
+      numbering: { prefix: "QT", series: "running", width: 4 },
+    } as unknown as AvalonListDefinition;
+    const quoteItem = {
+      recordId: AvalonRecordId.make("rec-q4"),
+      orgId: target.orgId,
+      key: quoteKey,
+      title: "Website redesign",
+      state: "waiting",
+      confirmed: true,
+      list: quoteDef.list,
+      fields: {},
+      links: [],
+      payments: [],
+      changes: [],
+      notes: "",
+    } as unknown as AvalonRecordDetail;
+    const opened: Array<AvalonRecordKey> = [];
+    function QuoteHarness() {
+      const actions = useAvalonMoneyActions(target);
+      return (
+        <>
+          <AvalonQuoteActions
+            {...target}
+            item={quoteItem}
+            quote={
+              {
+                key: quoteKey,
+                number: "QT-0004",
+                state: "sent",
+              } as never
+            }
+            def={quoteDef}
+            actions={actions}
+            busy={false}
+            canChange
+            onState={() => {}}
+            onOpenKey={() => {}}
+            onMakePdf={() => {}}
+          />
+          <AvalonMoneyActionNotice
+            actions={{
+              ...actions,
+              problem: null,
+              notice: "PDF filed.",
+              filed: AvalonRecordKey.make("D-38"),
+            }}
+            onOpenDoc={(docKey) => opened.push(docKey)}
+          />
+        </>
+      );
+    }
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <QuoteHarness />
+      </AppAtomRegistryProvider>,
+    );
+
+    const openPdf = page.getByRole("button", { name: "Open PDF" });
+    await expect.element(openPdf).toBeVisible();
+    await userEvent.click(openPdf);
+    expect(opened).toEqual([AvalonRecordKey.make("D-38")]);
+
+    await userEvent.click(page.getByRole("button", { name: "Mark declined" }));
+    const confirm = page.getByRole("alertdialog");
+    await expect.element(confirm.getByText("Decline this quote?")).toBeVisible();
+    await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
+    await expect.element(confirm).not.toBeInTheDocument();
+    expect(host.sent.filter((one) => one.command === "workVoid")).toEqual([]);
+
+    await userEvent.click(page.getByRole("button", { name: "Mark declined" }));
+    await userEvent.click(
+      page.getByRole("alertdialog").getByRole("button", { name: "Mark declined" }),
+    );
+    await vi.waitFor(() =>
+      expect(host.sent.filter((one) => one.command === "workVoid")).toEqual([
+        { command: "workVoid", input: { orgId: target.orgId, key: quoteKey } },
+      ]),
+    );
   });
 });

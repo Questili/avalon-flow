@@ -2874,6 +2874,110 @@ describe("Avalon migrations", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("K318 leaves no live Funded by without its repayment fields, and reruns", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runAvalonMigrations();
+      yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 318`;
+      const funded = { key: "fundedBy", label: "Funded by", type: "person", sensitive: false };
+      const choices = ["owed", "repaid", "not reimbursable"];
+      const repayment = [
+        { key: "reimbursement", label: "Reimbursement", type: "choice", choices, sensitive: false },
+        { key: "repaidOn", label: "Repaid on", type: "date", sensitive: false },
+      ];
+      const retired = <A extends object>(field: A) => ({ ...field, retired: true });
+      const extras = (count: number) =>
+        Array.from({ length: count }, (_, n) => ({
+          key: `extra${n}`,
+          label: `Extra ${n}`,
+          type: "text",
+          sensitive: false,
+        }));
+      const orgs = {
+        retired: [funded, repayment[0]!, retired(repayment[1]!)],
+        room: [...extras(17), funded],
+        full: [...extras(18), funded, { ...extras(1)[0]!, key: "fundedBy2" }],
+        // Its owner stopped using all three with an expense still owed.
+        stranded: [retired(funded), ...repayment.map(retired)],
+        settled: [retired(funded), ...repayment.map(retired)],
+      };
+      const stored = { vendor: "Rail", fundedBy: "person:meera" };
+      for (const [org, fields] of Object.entries(orgs)) {
+        yield* sql`INSERT INTO avalon_orgs (org_id, name, created_at) VALUES (${org}, ${org}, ${timestamp})`;
+        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
+            definition_json, created_at) VALUES (${org}, 'expenses', 'Expenses', 'EXP', 0,
+            ${JSON.stringify({ noun: "expense", fields })}, 1)`;
+        const values = org === "settled" ? { ...stored, reimbursement: "repaid" } : stored;
+        for (const [key, held] of [
+          ["EXP-1", values],
+          ["EXP-2", { vendor: "Cafe" }],
+        ] as const)
+          yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
+              owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
+            VALUES (${org}, ${key}, 'expenses', ${key}, 'Train tickets', 'done', 'person', 'dev',
+              'person', ${key}, 1, 1, ${JSON.stringify(held)})`;
+      }
+      const read = Effect.gen(function* () {
+        const lists = yield* sql<{ org: string; json: string; rev: number }>`SELECT org_id AS org,
+            definition_json AS json, rev FROM avalon_registers ORDER BY org_id`;
+        const records = yield* sql<{ org: string; key: string; json: string }>`SELECT org_id AS org,
+            key, fields_json AS json FROM avalon_records ORDER BY org_id, key`;
+        return {
+          lists: Object.fromEntries(
+            lists.map((one) => [
+              one.org,
+              (
+                JSON.parse(one.json) as {
+                  fields: ReadonlyArray<{ key: string; retired?: boolean }>;
+                }
+              ).fields
+                .filter((field) => !field.key.startsWith("extra"))
+                .map((field) => `${field.key}${field.retired ? " retired" : ""}`),
+            ]),
+          ),
+          revs: lists.map((one) => one.rev),
+          records: records.map((one) => [one.org, one.key, JSON.parse(one.json) as unknown]),
+          history: yield* sql`SELECT org_id AS org, record_id AS record, actor_kind AS actor,
+            fields_json AS fields FROM avalon_record_changes ORDER BY seq`,
+        };
+      });
+      const before = yield* read;
+      assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(318));
+      const once = yield* read;
+      const all = ["fundedBy", "reimbursement", "repaidOn"];
+      assert.deepStrictEqual(once.lists, {
+        full: ["fundedBy3", "fundedBy2"],
+        retired: all,
+        room: all,
+        settled: all.map((key) => `${key} retired`),
+        stranded: ["fundedBy retired", "reimbursement", "repaidOn"],
+      });
+      // Only the full list's own field moved: its value stays on the entry, and its history says so.
+      assert.deepStrictEqual(
+        once.records,
+        before.records.map(([org, key, held]) =>
+          org === "full" && key === "EXP-1"
+            ? [org, key, { vendor: "Rail", fundedBy3: "person:meera" }]
+            : [org, key, held],
+        ),
+      );
+      assert.deepStrictEqual(once.history, [
+        {
+          org: "full",
+          record: "EXP-1",
+          actor: "system",
+          fields: JSON.stringify([
+            { field: "fundedBy", from: "person:meera", to: null },
+            { field: "fundedBy3", from: null, to: "person:meera" },
+          ]),
+        },
+      ]);
+      yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 318`;
+      assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(318));
+      assert.deepStrictEqual(yield* read, once);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("K211 keeps every connection the company's, keys live addresses once, and reruns", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

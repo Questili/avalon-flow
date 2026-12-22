@@ -1,6 +1,6 @@
 # Avalon Flow spec: mobile (phase 1)
 
-Status: draft, 7 Nov 2026. Covers DESIGN.md sections 5, 7 and 8 for the phase 1 mobile app. Prefix: MOB.
+Status: draft, 7 Nov 2026. Covers DESIGN.md sections 5, 7 and 8 for the phase 1 mobile app. "Phase 1" here means the first release; groups, invited members and generated cards, called phase 2, have shipped since. [PLAN.md](../PLAN.md) lists what is still open.
 
 ## Goal
 
@@ -96,7 +96,7 @@ Every Avalon Flow host uses the same org id (`kin-default`), so `(environmentId,
 
 ### Client state (`features/chats/state/avalonClient.ts`, new)
 
-Atoms are built on `connectionAtomRuntime`. As built in MOB-1 (`avalonClient`): `orgs`, `inbox`, `chat`, `history`, `createDirect`, `send`, `markRead` and `widgetAction`. `registerPush` is described in MOB-10. Two differences from the sketch below:
+Atoms are built on `connectionAtomRuntime`. As built (`avalonClient`): `orgs`, `inbox`, `chat`, `history`, `createDirect`, `send`, `markRead` and `widgetAction`. `registerPush` is described under Push below. Two differences from the sketch below:
 
 - Every `avalon.*` method, reads included, is in `CLIENT_GUARDED_RPC_SCOPES`, so `createEnvironmentRpcQueryAtomFamily` refuses them. `orgs` and `history` are query atoms that run the method through `createEnvironmentRpcCommand`'s scope check.
 - `inbox` and `chat` (built in `state/avalonStreams.ts`) fold their streams in `state/avalonInboxModel.ts` and emit `AvalonSynced<State>` (`{ value, live, savedAt }`), only when the state changes. `chat` resubscribes with `afterSeq` = the highest contiguous seq held and `afterChangeSeq` = the last backlog's `lastChangeSeq`, both read at each (re)subscription. The backlog then carries missed messages plus older messages and widgets changed while away, applied by id. A changed message older than the oldest one held is dropped, not inserted, so "Load earlier" never skips the seqs between it and the window. Live events never move `afterChangeSeq`. A `reset` drops the held feed and re-reads the latest page with `history`.
@@ -233,7 +233,7 @@ Every screen handles the same seven states. Each state's copy is fixed below.
   - The thread was deleted: the thread screen shows its not-found state.
 - A PR chip, if present, opens the PR with the existing `useOpenPullRequest` (`native/useOpenPullRequest.ts`).
 
-**Deferral card.** Data: `AvalonDeferralCard` in `packages/contracts/src/avalonLead.ts`: `{ itemId, title, dueAt, onDue: "remind" | "start" | "ask" | "chase", text, phase?, graceEndsAt?, actions? }`. The server lists the taps it takes in `actions`; the card draws those it knows, and a teammate only Undo. A card from an older server without `actions` offers Undo when confirmed and nothing after. Every button posts `value: itemId` (TRIG-7, TRIG-8).
+**Deferral card.** Data: `AvalonDeferralCard` in `packages/contracts/src/avalonLead.ts`: `{ itemId, title, dueAt, onDue: "remind" | "start" | "ask" | "chase", text, phase?, graceEndsAt?, actions? }`. The server lists the taps it takes in `actions`; the card draws those it knows, and a teammate only Undo. A card from an older server without `actions` offers Undo when confirmed and nothing after. Every button posts `value: itemId`.
 
 | Phase               | Reads                                                                                                                                       | Buttons                                                              |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
@@ -262,11 +262,11 @@ and “Approvals were removed from Avalon Flow.” It has no action buttons or s
 - Pushes go out four devices at a time. A request APNs doesn't answer within 10 seconds, or one that errors, ends that HTTP/2 connection. A connection idle for 5 minutes is replaced before use. No answer, a 500 or a 503 retries once on a new connection; a 429 is logged and the push dropped.
 - A token registered by one person moves to another only once that revocation rule would remove its row, the session that registered it is gone, or that session has expired and the new registration comes from the same proof key (the phone re-pairing); otherwise `registerDevice` refuses with `registered_to_someone_else`. "Expired" reads only the session stored on the row, so a relay phone that renewed under a new session id counts as expired while still connected; only a caller holding that proof key can use this.
 - The payload carries `aps.category` and `AvalonPushData`. A chat notification link names its environment, company and chat; other notifications may have no chat.
-- The sender skips a device whose session has a live `avalon.push.watch({ chatId })` stream. Upstream owns the foreground handler, so this check has to happen on the server. MOB-11 opens it while a chat is on screen with `watchAvalonChatForPush` (`@t3tools/client-runtime/avalon-push`) and ends it when the chat leaves the screen or the app the foreground. The stream sends a beat every 15 seconds, and each pull refreshes the mark. The RPC server pulls only after the client acks the last beat, so a half-open socket stops suppressing within 45 seconds, whatever the chat's traffic. Until a client opens it, nothing is suppressed: the failure mode is an extra push, not a lost one.
+- The sender skips a device whose session has a live `avalon.push.watch({ chatId })` stream. Upstream owns the foreground handler, so this check has to happen on the server. The app opens it while a chat is on screen with `watchAvalonChatForPush` (`@t3tools/client-runtime/avalon-push`) and ends it when the chat leaves the screen or the app the foreground. The stream sends a beat every 15 seconds, and each pull refreshes the mark. The RPC server pulls only after the client acks the last beat, so a half-open socket stops suppressing within 45 seconds, whatever the chat's traffic. Until a client opens it, nothing is suppressed: the failure mode is an extra push, not a lost one.
 - Avalon Flow sends no new approval pushes. A saved approval topic settles, and an old approval or action link opens the named company's Chats after link validation.
 - Callers pass IDs after their transaction commits. The sender reads the committed recipients and owns the send fiber, so ending the request does not cancel the push.
 
-**Test push (dev only).** Nishchay creates an APNs auth key (Keys, Apple Push Notifications service) in the team that signs the Avalon Flow build, then, on the Avalon Flow host with a development build installed, runs `cd apps/server && AVALON_APNS_KEY_FILE=… AVALON_APNS_KEY_ID=… AVALON_APNS_TEAM_ID=… AVALON_APNS_TOPIC=<bundle id> node scripts/avalon-push-test.ts <device token> "$(cat ~/.t3/userdata/environment-id)" development`. The token comes from `Notifications.getDevicePushTokenAsync()` on the phone. APNs answering 200 and the banner showing is MOB-10's last "done when".
+**Test push (dev only).** Nishchay creates an APNs auth key (Keys, Apple Push Notifications service) in the team that signs the Avalon Flow build, then, on the Avalon Flow host with a development build installed, runs `cd apps/server && AVALON_APNS_KEY_FILE=… AVALON_APNS_KEY_ID=… AVALON_APNS_TEAM_ID=… AVALON_APNS_TOPIC=<bundle id> node scripts/avalon-push-test.ts <device token> "$(cat ~/.t3/userdata/environment-id)" development`. The token comes from `Notifications.getDevicePushTokenAsync()` on the phone. It works when APNs answers 200 and the banner shows.
 
 **Receiving (`features/chats/notifications/installAvalonNotifications.ts`, new).**
 
@@ -317,7 +317,7 @@ Upstream files touched, one hook each:
 | `apps/mobile/src/components/ComposerEditor.tsx`                   | `pasteContext?: boolean` prop: `false` keeps pasted context as plain text, since Avalon Flow sends text only                                                                                                             |
 | `apps/mobile/src/features/development/ComponentCatalogScreen.tsx` | a "Avalon Flow" page rendering `<AvalonChatsCatalog />` (dev builds only)                                                                                                                                                |
 | `apps/mobile/src/persistence/mobile-database.ts`                  | `"avalon",` in `ClientCacheKind`                                                                                                                                                                                         |
-| `apps/mobile/src/features/threads/McpAppWebView.tsx`              | `export` on `function outerDocument` (TRIG-19)                                                                                                                                                                           |
+| `apps/mobile/src/features/threads/McpAppWebView.tsx`              | `export` on `function outerDocument`                                                                                                                                                                                     |
 | `packages/client-runtime/src/rpc/client.ts`                       | Avalon Flow stream tags in `EnvironmentSubscriptionRpcTag` (one line per tag)                                                                                                                                            |
 | `packages/client-runtime/package.json`                            | the `./avalon-push` export                                                                                                                                                                                               |
 | `apps/mobile/vite.config.ts`                                      | `"src/features/chats/**/*.test.tsx",` in `reactTests` (only if Avalon Flow adds component tests; none yet)                                                                                                               |
@@ -341,7 +341,7 @@ Upstream files touched, one hook each:
 
 From the root, run `vp run check apps/mobile`, `vp test run apps/mobile/src/features/chats` and `vp test run apps/server/src/avalon/push`.
 
-- `avalonInboxModel.test.ts`: waiting chats sort first, backlog changes replace held messages and widgets by id, contiguous-seq and change-cursor tracking, `leftAt` removal, reset and history. The author's `AvalonMessage` carries its `clientMessageId`, which the outbox (MOB-5) uses to replace the pending bubble.
+- `avalonInboxModel.test.ts`: waiting chats sort first, backlog changes replace held messages and widgets by id, contiguous-seq and change-cursor tracking, `leftAt` removal, reset and history. The author's `AvalonMessage` carries its `clientMessageId`, which the outbox uses to replace the pending bubble.
 - `avalonHost.test.ts`: probe classification (including a transport error and a defect) and host choice.
 - `avalonStreams.test.ts`: across a session swap, the cached value comes first with `live: false`, the second subscription's `afterSeq` and `afterChangeSeq` come from the current state, no history page is re-read, `unavailable` backs off and resubscribes while other refusals close the chat, and a `left` event ends the chat, drops its cache entry and reaches the inbox.
 - `avalonDeferralPresentation.test.ts`: each phase's buttons and lines, grace-window copy, deferral time format across timezones and without `formatToParts`, countdown boundaries, one posted action per tap, `clientActionId` reuse on retry, and notices tied to a revision.
@@ -356,87 +356,6 @@ From the root, run `vp run check apps/mobile`, `vp test run apps/mobile/src/feat
   5. A lock-screen deferral heads-up with **Monday** reschedules it.
   6. VoiceOver reads a row and the approval card in order.
 
-## Tasks
-
-**MOB-1 Avalon Flow client state and host discovery** (UI)
-
-- What: `avalonClient.ts`, `useAvalonHost.ts`, `avalonInboxModel.ts`, the offline cache with `persistQuery`, and the `EnvironmentSubscriptionRpcTag` hook.
-- Files: `features/chats/state/*`, `packages/client-runtime/src/rpc/client.ts`.
-- Depends on: CHAT-1.
-- Done when: unit tests pass, and a dev screen logs the inbox snapshot from the Avalon Flow host.
-
-**MOB-2 Routes and entry hooks** (UI)
-
-- What: `AVALON_SCREENS` with placeholder screens, the `Stack.tsx` and `HomeScreen.tsx` hooks, and `AvalonHomeEntry`.
-- Files: `routes.tsx`, `AvalonHomeEntry.tsx`, the two upstream files.
-- Depends on: MOB-1.
-- Done when: `t3code-dev://avalon` and `t3code-dev://avalon/waiting` open their screens, the row is hidden against a plain T3 server, and typecheck and dependency-graph pass.
-
-**MOB-3 Chat list screen** (UI)
-
-- What: rows, `AvalonAvatar`, the Waiting on you banner, the footer row, and all seven states.
-- Files: `AvalonChatsScreen.tsx`, `components/AvalonChatRow.tsx`, `AvalonWaitingBanner.tsx`, `AvalonAvatar.tsx`, `AvalonScreenState.tsx`.
-- Depends on: MOB-2.
-- Done when: the screen matches the mockup in light and dark, each state is reachable from fixtures in `ComponentCatalogScreen` (dev), and the VoiceOver labels match this spec.
-
-**MOB-4 Direct chat: feed** (UI)
-
-- What: bubbles, markdown, author lines, the fold line, paging, follow-the-end and the "New messages" pill.
-- Files: `AvalonChatScreen.tsx`, `AvalonMessageBubble.tsx`, `AvalonFoldLine.tsx`.
-- Depends on: MOB-2.
-- Done when: 500 fixture messages scroll smoothly, "Load earlier" pages by 50, and the list stays anchored.
-
-**MOB-5 Composer and outbox** (UI)
-
-- What: `AvalonComposer` on `ComposerEditor`, the pending, failed and retry bubble states, and the persisted outbox.
-- Files: `AvalonComposer.tsx`, `state/avalonOutbox.ts`.
-- Depends on: MOB-4, CHAT-6.
-- Done when: a message sent in airplane mode is delivered once on reconnect (the server shows one message), and the draft survives an app restart.
-
-**MOB-6 Widget switch and task card** (UI)
-
-- What: `AvalonWidgetView`, `AvalonTaskCard`, in-place updates, opening the thread and PR, and the unknown-kind fallback.
-- Files: `widgets/AvalonWidgetView.tsx`, `AvalonTaskCard.tsx`, `avalonCardPresentation.ts`.
-- Depends on: MOB-4, CHAT-8.
-- Done when: tapping a live task card opens its T3 thread on iOS and Android, and a revision bump updates the same card.
-
-**MOB-7 Deferral card** (UI)
-
-- What: the deferral card in every phase (confirm, `heads_up`, `asked`, `started`, closed), its countdown, and its refusal copy.
-- Files: `widgets/AvalonDeferralCard.tsx`, `widgets/avalonDeferralPresentation.ts`.
-- Depends on: MOB-6, TRIG-7, TRIG-8.
-- Done when: each phase shows the server's buttons for it, each tap posts one action, and a stale revision shows "This card changed".
-
-**MOB-8 Phone approvals.** Retired. Saved cards and links keep the compatibility described above.
-
-**MOB-9 Waiting on you screen** (UI)
-
-- What: the list of waiting cards, sorting, "Open in chat" with scroll-to-message, and the states.
-- Files: `AvalonWaitingScreen.tsx`.
-- Depends on: MOB-3, MOB-7.
-- Done when: answering a card removes it from the list and from the banner count without a refresh.
-
-**MOB-10 Push sender and device registration** (backend)
-
-- What: `avalonPush.ts` contracts, device storage per `orgId`, an APNs HTTP/2 sender with categories and foreground suppression.
-- Files: `packages/contracts/src/avalonPush.ts`, `apps/server/src/avalon/push/*`.
-- Depends on: CHAT-6.
-- Done when: `AvalonPushSender.test.ts` passes, and a test push reaches a development build.
-
-**MOB-11 Notification categories and routing** (UI)
-
-- What: `installAvalonNotifications`, categories, token registration, cold-start handling, action-to-`widgetAction`, and the `App.tsx` hook.
-- Files: `features/chats/notifications/*`, `App.tsx`.
-- Depends on: MOB-2, MOB-10.
-- Done when: payload tests pass; on a device, a legacy lock-screen **Review** opens company Chats without acting, and **Monday** reschedules from a killed app.
-
-**MOB-12 Accessibility and polish pass** (UI)
-
-- What: audit every screen against the accessibility section, Dynamic Type at the largest size, Reduce Motion, and Android TalkBack.
-- Files: all of `features/chats`.
-- Depends on: MOB-3 to MOB-9.
-- Done when: a recorded VoiceOver walk-through covers the list, chat and historical card, and nothing truncates at the largest accessibility size.
-
 ## Design corrections
 
 1. **No expo-router.** Navigation is React Navigation 7 static config in `Stack.tsx`. "Route map" in AVALON.md means its `screens` object.
@@ -446,13 +365,13 @@ From the root, run `vp run check apps/mobile`, `vp test run apps/mobile/src/feat
    - Pushes are built by T3's hosted relay from thread-shaped `RelayAgentActivityState`. There are no categories.
    - The mobile router only accepts `/threads/...` links.
    - Avalon Flow's build gets its own bundle id (AVALON.md), which the hosted relay most likely can't push to, since its APNs key belongs to T3's Apple team. Not verified, because the relay service isn't in this repo.
-   - So Avalon Flow needs its own APNs sender (MOB-10) and an Apple Developer key from the owner.
+   - So Avalon Flow needs its own APNs sender and an Apple Developer key from the owner.
 5. **Phase mismatch.** DESIGN section 11 puts notification actions in phase 2. This spec puts them in phase 1 as asked. Decide which phase.
 6. **Legacy approval notifications only navigate.** Their Review action opens company Chats.
-7. **Widgets aren't drop-in reusable.** `ThreadMcpApp` and `ThreadFeed` are bound to T3 threads. Generated widgets (phase 2) must build on `makeMcpAppHost` and reuse `outerDocument`, which TRIG-19 exports.
+7. **Widgets aren't drop-in reusable.** `ThreadMcpApp` and `ThreadFeed` are bound to T3 threads. Generated widgets (phase 2) must build on `makeMcpAppHost` and reuse `outerDocument`, which `McpAppWebView.tsx` exports.
 8. **The foreground handler is single-owner.** Upstream owns `setNotificationHandler`, so Avalon Flow suppresses pushes for the chat on screen from the server.
 9. **The real-tap check doesn't gate actions.** DESIGN 7 says generated widgets act "only on a real tap". Upstream's outer document sets `active` only for a real tap with focus on the app frame, but React Native reads it only to allow full screen. `callTool` is gated by tool type (read-only runs, changing tools ask to confirm) and `sendMessage` always asks to confirm. Phase 2's generated widgets add their own gate in Avalon Flow's host callbacks:
-   - Read `active` synchronously when the callback is entered, before any `await`. It reaches the host through a ref set around a synchronous `host.receive`, so it is only valid then. TRIG-19 pins both the flag and the synchronous dispatch.
+   - Read `active` synchronously when the callback is entered, before any `await`. It reaches the host through a ref set around a synchronous `host.receive`, so it is only valid then. A contract test pins both the flag and the synchronous dispatch.
    - `active` means a real tap on this frame within the browser's transient-activation window, which lasts seconds and isn't consumed. So one tap can cover several posts. Avalon Flow allows one action per activation, and keeps upstream's confirm dialogs.
    - The gate covers `callTool`, `sendMessage`, `openLink`, `downloadFile` and `updateModelContext`. `updateModelContext` changes what the agent sees and has no upstream gate.
 

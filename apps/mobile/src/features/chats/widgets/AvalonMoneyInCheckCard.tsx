@@ -1,8 +1,11 @@
+import { avalonMoneyInReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
+import { useMessages } from "gt-react-native";
 import { memo, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import {
   AVALON_MONEY_IN_COPY,
   avalonMoneyInShown,
@@ -14,10 +17,11 @@ export const AvalonMoneyInCheckCard = memo(function AvalonMoneyInCheckCard(props
   readonly check: AvalonMoneyInCheckView;
 }) {
   const { check } = props;
+  const m = useMessages();
   const [open, setOpen] = useState(false);
   const shown = avalonMoneyInShown(check, open);
   const tone = check.superseded ? "text-foreground-muted" : "text-foreground";
-  return (
+  const body = (
     <View className="gap-2.5 rounded-[20px] border border-border bg-card-alt p-4">
       {check.superseded ? (
         <Text textRole="caption" className="font-t3-medium text-foreground-muted">
@@ -50,5 +54,13 @@ export const AvalonMoneyInCheckCard = memo(function AvalonMoneyInCheckCard(props
         </View>
       )}
     </View>
+  );
+  const receipt = avalonMoneyInReceipt(check, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <AvalonReceiptLine {...receipt} accessibilityLabel={check.accessibilityLabel}>
+      {body}
+    </AvalonReceiptLine>
   );
 });

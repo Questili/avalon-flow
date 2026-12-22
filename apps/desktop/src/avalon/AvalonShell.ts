@@ -292,6 +292,21 @@ const make = Effect.gen(function* () {
     return avalonShellSessionProbe({ origin, response });
   });
 
+  /** Ends this desktop session on the host before wiping local cookies; best-effort with a short timeout. */
+  const endHostSession = Effect.fn("AvalonShell.endHostSession")(function* (origin: string) {
+    yield* Effect.tryPromise({
+      try: () =>
+        Electron.session.defaultSession.fetch(new URL("/api/auth/sign-out", origin).toString(), {
+          method: "POST",
+          credentials: "include",
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.timeout(SESSION_PROBE_TIMEOUT_MS),
+        }),
+      catch: (cause) => new AvalonShellSessionCheckError({ cause }),
+    }).pipe(Effect.orElseSucceed(() => null));
+  });
+
   /** A link the host is redeeming didn't work: back to the team the window was on, if any. */
   const joinFailed = Effect.fn("AvalonShell.joinFailed")(function* (seen: number, problem: string) {
     const failed = owner.failed(seen);
@@ -309,8 +324,16 @@ const make = Effect.gen(function* () {
     status: number | null,
   ) {
     const result = avalonShellRedeemResult(status);
-    if (result === "spent") return yield* joinFailed(seen, AVALON_SHELL_COPY.spent);
-    if (result === "try-again") return yield* joinFailed(seen, AVALON_SHELL_COPY.tryAgain);
+    if (result !== "joined") {
+      // Recovery keeps a spent code's one-time credential in page state on /pair; leaving the
+      // page on a transient error or mistyped pairing code would destroy it.
+      const current = owner.attempt();
+      if (current !== null && current.generation === seen && current.kind === "recovery") return;
+      return yield* joinFailed(
+        seen,
+        result === "spent" ? AVALON_SHELL_COPY.spent : AVALON_SHELL_COPY.tryAgain,
+      );
+    }
     const joined = owner.joined(seen);
     if (joined === null) return;
     yield* persist(joined.origin);
@@ -710,6 +733,7 @@ const make = Effect.gen(function* () {
         // The join page first, so the team's page is gone before its storage is.
         yield* showJoin(null);
         yield* persist(null);
+        yield* endHostSession(team);
         return yield* clearOrigin(team);
       }),
     );

@@ -77,6 +77,7 @@ import { cn } from "../lib/utils";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { avalonClient, retryAvalonAccess } from "./avalonClient";
 import { toastAvalonDone, toastAvalonUndo } from "./avalonUndoToast";
+import { AvalonAskRecordMenuItems, useAvalonAskSpace } from "./AvalonAskRecord";
 import { AvalonLoadFailed, AvalonWorkNotice } from "./AvalonWorkParts";
 import { shapeProblem, UNDO_FOR, useKit, type Send, type SpaceNativeFilter } from "./space/kit";
 import {
@@ -610,6 +611,7 @@ function ReadySpace(
             <SpaceLayoutMenu
               target={props}
               view={props.view}
+              spaceName={spaceName}
               send={props.send}
               choices={layout.choices}
             />
@@ -838,11 +840,16 @@ function BackToStarter(props: { readonly send: Send; readonly then?: () => void 
 function SpaceLayoutMenu(props: {
   readonly target: AvalonWorkTarget;
   readonly view: AvalonSpaceView;
+  readonly spaceName: string;
   readonly choices: ReturnType<typeof avalonSpaceHome>["choices"];
   readonly send: Send;
 }) {
   const m = useMessages();
   const { view, send } = props;
+  const askSpace = useAvalonAskSpace({
+    ...props.target,
+    space: { space: view.space, title: props.spaceName },
+  });
   useAgentReceipt(view, send);
   const [team, setTeam] = useState(false);
   const { choices } = props;
@@ -926,6 +933,12 @@ function SpaceLayoutMenu(props: {
             )}
           </MenuItem>
           {manageLabel && <MenuItem onClick={() => setTeam(true)}>{m(manageLabel)}</MenuItem>}
+          {askSpace.agents.length > 0 && (
+            <>
+              <MenuSeparator />
+              <AvalonAskRecordMenuItems agents={askSpace.agents} onAsk={askSpace.ask} />
+            </>
+          )}
           {view.from === "mine" && (
             <>
               <MenuSeparator />

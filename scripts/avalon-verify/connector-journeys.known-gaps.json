@@ -52,11 +52,11 @@
   "schedule.member.personal_connectors": {
     "branch": "unassigned (personal scheduled runs)",
     "fault": "apps/server/src/avalon/scheduled/personalTools.ts:PERSONAL_RUN_TOOLS",
-    "note": "Member personal scheduled runs refuse avalon_connection_call and social_draft even for the member's own connected mailbox."
+    "note": "Member personal scheduled runs refuse avalon_connection_call even for the member's own connected mailbox."
   },
   "delegated.helper.avalon_connectors": {
     "branch": "unassigned (delegated helper connector access)",
     "fault": "apps/server/src/avalon/connections/mcp.ts:enabled, apps/server/src/avalon/lead/AvalonToolGate.ts:workerPolicy",
-    "note": "Delegated helper threads receive T3 tools and shell (with gh) only; all Avalon connector MCP tools (mail, calendar, custom MCP, social, avalon_github_read) return Tool not found."
+    "note": "Delegated helper threads receive T3 tools and shell (with gh) only; all Avalon connector MCP tools (mail, calendar, custom MCP, avalon_github_read) return Tool not found."
   }
 }

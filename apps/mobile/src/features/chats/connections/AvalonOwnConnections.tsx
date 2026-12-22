@@ -6,6 +6,7 @@ import {
   AVALON_CONNECTIONS_COPY,
   avalonConnectionAddCheck,
   avalonConnectionDraft,
+  avalonConnectionDraftTyped,
   type AvalonConnectionDraft,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import {
@@ -40,6 +41,7 @@ import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import { AvalonScrollView } from "../components/AvalonScrollView";
+import { useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
 import { avalonClient } from "../state/avalonClient";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import {
@@ -242,6 +244,7 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const shown = draft ?? avalonConnectionDraft(services[0]?.service ?? "custom");
+  const leave = useAvalonAskBeforeDiscard(avalonConnectionDraftTyped(shown));
   const custom = shown.service === "custom";
   const service = services.find((entry) => entry.service === shown.service);
   const connect = async (typed?: string) => {
@@ -254,8 +257,10 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
     const done = await add({ environmentId, input: checked.input });
     setBusy(false);
     reload();
-    if (AsyncResult.isSuccess(done)) navigation.goBack();
-    else setProblem(avalonFailureText(done, "connect it", undefined, m));
+    if (!AsyncResult.isSuccess(done))
+      return setProblem(avalonFailureText(done, "connect it", undefined, m));
+    leave();
+    navigation.goBack();
   };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -271,6 +276,7 @@ function AddOwn(props: { readonly target: AvalonConnectionsTarget }) {
       />
       <ScreenContent surface="screen">
         <AvalonScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -391,6 +397,7 @@ function ReplaceOwnKey(props: {
   const setKey = useAtomCommand(avalonClient.myConnectionSetKey, { reportFailure: false });
   const connection = view?.keyConnections?.find((one) => one.connectionId === props.connectionId);
   const [value, setValue] = useState("");
+  const leave = useAvalonAskBeforeDiscard(value.trim() !== "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const save = async (typed?: string) => {
@@ -404,8 +411,10 @@ function ReplaceOwnKey(props: {
     });
     setBusy(false);
     reload();
-    if (AsyncResult.isSuccess(done)) navigation.goBack();
-    else setProblem(avalonFailureText(done, "replace the key", undefined, m));
+    if (!AsyncResult.isSuccess(done))
+      return setProblem(avalonFailureText(done, "replace the key", undefined, m));
+    leave();
+    navigation.goBack();
   };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -425,6 +434,7 @@ function ReplaceOwnKey(props: {
       />
       <ScreenContent surface="screen">
         <AvalonScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic"

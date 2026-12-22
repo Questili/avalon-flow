@@ -258,6 +258,7 @@ export function makeAvalonComposerHooks<R, ER>(
       replyTo,
       setReplyTo,
       clearReplyTo: () => setReplyTo(null),
+      setPendingRef: (next: AvalonPendingRef | null) => registry.set(pendingAtom, next),
       clearPendingRef: () => registry.set(pendingAtom, null),
       /** Always-visible Stop: what it can end now, or null when nothing here can be stopped. */
       stop,

@@ -6,7 +6,7 @@ usage() {
   exit 2
 }
 dry=no
-# What Settings → Get help shows the client; AVALON_SUPPORT_EMAIL in root's environment works too.
+# What Settings → Help & guides → Support & diagnostics shows; AVALON_SUPPORT_EMAIL in root's environment works too.
 support="${AVALON_SUPPORT_EMAIL:-support@avalonflow.com}"
 while [ "$#" -gt 1 ]; do
   case "$1" in
@@ -147,12 +147,40 @@ fi
 
 echo "4. Root: rerun setup.sh at the same commit; reconcile and verify tools, build, services, backups and sandbox."
 echo "   avalon: health.sh checks service, port, running commit, migrations, sandbox, backup age, disk and AI sign-in."
-result=0
-if [ "$dry" = no ]; then
-  "$host/setup.sh" || result=1
-  avalon ./t3code/ops/avalon/host/health.sh || result=1
-  if [ "$result" = 0 ]; then echo "Host ready."; else echo "Host checks failed; follow the steps above and rerun health.sh."; fi
+public="${AVALON_PUBLIC_URL:-}"
+service_env="${AVALON_SERVICE_ENV:-/home/avalon/.t3/service.env}"
+if [ -z "$public" ] && [ -r "$service_env" ]; then
+  public="$(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?AVALON_PUBLIC_URL[[:space:]]*=[[:space:]]*['\"]?([^'\"]*)['\"]?[[:space:]]*$/\\2/p" "$service_env" | tail -n1)"
 fi
-echo 'First pairing link (run as avalon): ~/.local/share/mise/shims/node ~/avalon-current/apps/server/dist/bin.mjs pair'
-echo 'The owner signs in to AI accounts in the app under Settings → This computer → AI accounts (phone: Settings → Agents & automation → Providers).'
-exit "$result"
+if [ "$dry" = yes ]; then
+  if [ -n "$public" ] && [[ "$public" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$ ]]; then
+    echo 'Next steps (in order):'
+    echo '  1. Configure nightly backups in ~/.config/avalon/backup.env as avalon before giving the owner access.'
+    echo "  2. Create the first pairing link (as avalon): ~/.local/share/mise/shims/node ~/avalon-current/apps/server/dist/bin.mjs auth pairing create --base-url ${public%/} --ttl 30m --base-dir ~/.t3"
+    echo '  3. Owner signs in under Settings → Team & agents → AI accounts.'
+  else
+    echo 'Next steps (in order):'
+    echo '  1. Set a public HTTPS address (as root): sudo /root/avalon-ops/ops/avalon/host/public-address.sh <dns-name>'
+    echo '  2. Configure nightly backups in ~/.config/avalon/backup.env as avalon before giving the owner access.'
+    echo '  3. Create the first pairing link (as avalon): ~/.local/share/mise/shims/node ~/avalon-current/apps/server/dist/bin.mjs auth pairing create --base-url https://<dns-name> --ttl 30m --base-dir ~/.t3'
+    echo '  4. Owner signs in under Settings → Team & agents → AI accounts.'
+  fi
+  exit 0
+fi
+
+# setup.sh treats an unset backup destination as a failed checklist item. Defer only that
+# exact item during first pairing/sign-in. The doctor still checks configured backups.
+result=0
+checklist="$("$host/setup.sh")" || result=$?
+printf '%s\n' "$checklist"
+if [ "$result" = 1 ] &&
+  [ "$(printf '%s\n' "$checklist" | grep '^  ✗ ')" = '  ✗ backup destination set (~/.config/avalon/backup.env)' ] &&
+  [[ "$checklist" == *"  ✓ T3 policy installed ("* ]]; then
+  echo 'Before team use, configure nightly backups in ~/.config/avalon/backup.env as avalon.'
+  result=0
+fi
+avalon ./t3code/ops/avalon/host/health.sh --bootstrap || result=1
+if [ "$result" != 0 ]; then
+  echo "Host checks failed; follow the steps above and rerun health.sh."
+  exit 1
+fi

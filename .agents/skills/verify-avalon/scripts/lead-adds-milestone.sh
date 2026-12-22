@@ -32,7 +32,7 @@ projects() {
   kv as "$1" web open tasks >/dev/null
   kv as "$1" web wait "Mine" >/dev/null
   kv as "$1" web click --name "New task" >/dev/null
-  kv as "$1" web click --name "More Repeats, with, client, project and notes" >/dev/null
+  kv as "$1" web click --name "More Repeats, client, project and notes" >/dev/null
   kv as "$1" web click --name "Project" --role combobox >/dev/null
   kv as "$1" web snapshot --full
 }

@@ -241,7 +241,7 @@ export function AvalonGoalSheet(props: {
     draft.target.trim() !== "" &&
     draft.startsOn !== "" &&
     draft.dueOn !== "";
-  const send = async (state?: "done" | "dropped") => {
+  const send = async (state?: "done" | "dropped", leave?: () => void) => {
     if (saving || !canSave) return;
     setSaving(true);
     setProblem(null);
@@ -259,8 +259,9 @@ export function AvalonGoalSheet(props: {
       clientRequestId: requestId,
     });
     setSaving(false);
-    if (failed === null) props.onClose();
-    else setProblem(failed);
+    if (failed !== null) return setProblem(failed);
+    leave?.();
+    props.onClose();
   };
   return (
     <FormShell
@@ -270,7 +271,7 @@ export function AvalonGoalSheet(props: {
       canSave={canSave}
       problem={problem === null ? null : { kind: "failed", text: problem }}
       onOpenExisting={() => undefined}
-      onSave={() => void send()}
+      onSave={(leave) => void send(undefined, leave)}
       onClose={props.onClose}
       typed={avalonFormTyped(initial, draft)}
       aside={

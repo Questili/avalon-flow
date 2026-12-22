@@ -1,6 +1,7 @@
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { avalonCardFold } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "../components/AvalonFold";
+import { AvalonFeedReveal } from "../components/avalonFeedReveal";
 import { AVALON_CARD_COPY } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { avalonBodyMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
@@ -19,14 +20,18 @@ import type {
 } from "@t3tools/contracts";
 import { Image as ExpoImage } from "expo-image";
 import {
+  clearAvalonAsk,
+  fillAvalonAsk,
+  avalonAskAnswerAtom,
+  avalonAskSend,
+} from "@t3tools/client-runtime/avalon/avalonAskAnswer";
+import {
   avalonAskEnded,
   avalonAskForShown,
   AVALON_ASK_SHARED_COPY,
   avalonAskSharedShown,
-  avalonAskTapInput,
   avalonAskWordsOnTap,
   type AvalonAskButtonView,
-  type AvalonAskFilled,
   type AvalonAskView,
 } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
 import { avalonCardStopOptions } from "@t3tools/client-runtime/avalon/avalonStopDialog";
@@ -34,7 +39,18 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
-import { Fragment, memo, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  memo,
+  use,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
 import { AccessibilityInfo, AppState, Pressable, ScrollView, TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
@@ -69,7 +85,6 @@ import {
   avalonChoiceDismissedLine,
   avalonChoiceClosedLine,
   avalonChoiceDismissible,
-  avalonChoiceFailureNotice,
   avalonChoiceInlineView,
   avalonChoiceInlineDirty,
   AVALON_CHOICE_INLINE_COPY,
@@ -103,7 +118,6 @@ import {
   type AvalonSendEditing,
 } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import {
-  createAvalonCardActions,
   type AvalonCardNotice,
   visibleAvalonCardStatus,
 } from "@t3tools/client-runtime/avalon/avalonDeferralPresentation";
@@ -564,6 +578,40 @@ function SendFold(props: { readonly send: NonNullable<AvalonChoiceCardView["send
   );
 }
 
+/** A labelled field on a mail card, kept above the chat's keyboard while it is typed in and grows. */
+function SendField({
+  label,
+  className,
+  ...input
+}: ComponentProps<typeof TextInput> & { readonly label: string; readonly className: string }) {
+  const reveal = use(AvalonFeedReveal);
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const [typing, setTyping] = useState(false);
+  const show = () => {
+    if (box.current !== null) reveal(box.current);
+  };
+  return (
+    <View ref={box} className={className} onLayout={typing ? show : undefined}>
+      <Text textRole="caption" className="text-foreground-muted">
+        {label}
+      </Text>
+      <TextInput
+        {...input}
+        onFocus={() => {
+          setTyping(true);
+          show();
+        }}
+        onBlur={() => setTyping(false)}
+        className={
+          input.multiline
+            ? "max-h-44 min-h-16 font-sans text-base text-foreground"
+            : "min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
+        }
+      />
+    </View>
+  );
+}
+
 /**
  * A mail card's To, Cc, Subject and Body, editable in place; its files go as drawn. Sending sends
  * the mail as it stands here; the host checks every field and says what it refused.
@@ -580,42 +628,34 @@ function SendEditor(props: {
   const to = gt({ context: "email recipient field" })`To`;
   const subject = gt({ context: "email subject field" })`Subject`;
   const line = (name: "to" | "cc" | "subject", label: string, address: boolean) => (
-    <View className="flex-row items-center gap-2 rounded-xl bg-subtle px-3">
-      <Text textRole="caption" className="text-foreground-muted">
-        {label}
-      </Text>
-      <TextInput
-        accessibilityLabel={label}
-        accessibilityHint={address ? addresses : undefined}
-        value={draft[name]}
-        editable={!busy}
-        autoCapitalize={address ? "none" : "sentences"}
-        autoCorrect={!address}
-        keyboardType={address ? "email-address" : "default"}
-        onChangeText={(value) => props.onChange({ ...draft, [name]: value })}
-        className="min-h-11 min-w-0 flex-1 font-sans text-base text-foreground"
-      />
-    </View>
+    <SendField
+      label={label}
+      className="flex-row items-center gap-2 rounded-xl bg-subtle px-3"
+      accessibilityLabel={label}
+      accessibilityHint={address ? addresses : undefined}
+      value={draft[name]}
+      editable={!busy}
+      autoCapitalize={address ? "none" : "sentences"}
+      autoCorrect={!address}
+      keyboardType={address ? "email-address" : "default"}
+      onChangeText={(value) => props.onChange({ ...draft, [name]: value })}
+    />
   );
   return (
     <View className="gap-2">
       {line("to", to, true)}
       {line("cc", gt({ context: "email copy-to field" })`Cc`, true)}
       {line("subject", subject, false)}
-      <View className="gap-1 rounded-xl bg-subtle px-3 py-2">
-        <Text textRole="caption" className="text-foreground-muted">
-          {gt({ context: "email body field" })`Message`}
-        </Text>
-        <TextInput
-          accessibilityLabel={gt`Mail message`}
-          value={draft.body}
-          editable={!busy}
-          multiline
-          textAlignVertical="top"
-          onChangeText={(body) => props.onChange({ ...draft, body })}
-          className="max-h-44 min-h-16 font-sans text-base text-foreground"
-        />
-      </View>
+      <SendField
+        label={gt({ context: "email body field" })`Message`}
+        className="gap-1 rounded-xl bg-subtle px-3 py-2"
+        accessibilityLabel={gt`Mail message`}
+        value={draft.body}
+        editable={!busy}
+        multiline
+        textAlignVertical="top"
+        onChangeText={(body) => props.onChange({ ...draft, body })}
+      />
       {props.problem === null ? null : (
         <Text
           accessibilityRole="alert"
@@ -774,9 +814,13 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
     members === null ? undefined : Option.getOrNull(AsyncResult.value(members))?.canStopAgents,
   );
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
-  const [filled, setFilled] = useState<AvalonAskFilled>({});
+  const heldKey = avalonSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
+  const { filled } = useAtomValue(avalonAskAnswerAtom(heldKey));
+  const fill = (id: string, value: string) => fillAvalonAsk(appAtomRegistry, heldKey, id, value);
   const wordsOnTap = blocks === null ? null : avalonAskWordsOnTap(blocks);
-  const [wordsOpen, setWordsOpen] = useState(false);
+  const [wordsOpen, setWordsOpen] = useState(
+    () => wordsOnTap !== null && (filled[wordsOnTap.input.id] ?? "").trim() !== "",
+  );
   // The shared minute tick: enough to retire an expired card, never a repaint loop.
   const nowMs = useNowMinuteMs();
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
@@ -789,7 +833,6 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
   const canEdit = useAtomValue(avalonClient.connectionSendEdited.permissionAtom(environmentId));
   const sendEdited = useAtomCommand(avalonClient.connectionSendEdited, { reportFailure: false });
   const saveEdited = useAtomCommand(avalonClient.connectionSaveEdited, { reportFailure: false });
-  const heldKey = avalonSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
   const atom = reviewState(heldKey);
   const { editing, busy: editBusy, ack, lesson, why, sentRevision } = useAtomValue(atom);
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
@@ -990,24 +1033,22 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
       });
       return;
     }
-    const outcome = await createAvalonCardActions<AvalonChoiceCardView, string>({
-      newId: uuidv4,
-      toInput: (card, buttonId, id) =>
-        avalonAskTapInput(
-          card,
-          view,
-          view.buttons.find((one) => one.id === buttonId) ?? button,
-          { ...filled, ...files.filled },
-          id,
-        ),
-      failureNotice: avalonChoiceFailureNotice,
-      post: async (input) => {
-        const result = await post({ environmentId, input });
-        return AsyncResult.isFailure(result)
-          ? { ok: false, cause: squashAtomCommandFailure(result) }
-          : { ok: true };
+    const send = avalonAskSend(
+      appAtomRegistry,
+      heldKey,
+      { ...filled, ...files.filled },
+      {
+        newId: uuidv4,
+        post: async (input) => {
+          const result = await post({ environmentId, input });
+          return AsyncResult.isFailure(result)
+            ? { ok: false, cause: squashAtomCommandFailure(result) }
+            : { ok: true };
+        },
       },
-    })(choice, button.id);
+    );
+    const { widgetId } = choice;
+    const outcome = await send({ widgetId, revision, view, button }, button.id);
     setPending(null);
     if (outcome.status === "ignored") return;
     setLastStatus(
@@ -1021,7 +1062,10 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
           }
         : { revision, optionId: button.id, notice: null, holding: true },
     );
-    if (outcome.status !== "failed") clearAvalonAskFiles(where);
+    if (outcome.status !== "failed") {
+      clearAvalonAskFiles(where);
+      clearAvalonAsk(appAtomRegistry, heldKey);
+    }
     props.onTapped?.();
   };
 
@@ -1279,7 +1323,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                   environmentId={environmentId}
                   orgId={choice.orgId}
                   widgetId={choice.widgetId}
-                  onFill={(id, value) => setFilled((current) => ({ ...current, [id]: value }))}
+                  onFill={fill}
                 />
                 {files === null ? null : (
                   <Text
@@ -1317,9 +1361,7 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                       label={wordsOnTap.input.label}
                       value={filled[wordsOnTap.input.id] ?? ""}
                       sending={pending === wordsOnTap.button.id}
-                      onChange={(value) =>
-                        setFilled((current) => ({ ...current, [wordsOnTap.input.id]: value }))
-                      }
+                      onChange={(value) => fill(wordsOnTap.input.id, value)}
                       onCancel={() => setWordsOpen(false)}
                       onSend={() => {
                         avalonHaptics.confirm();
@@ -1352,10 +1394,8 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
                       size="compact"
                       label={
                         confirm && dirty
-                          ? messages(AVALON_CHOICE_INLINE_COPY.confirmEdits)
-                          : negative
-                            ? gt`Decline`
-                            : option.label
+                          ? messages(AVALON_CHOICE_INLINE_COPY.sendEdits)
+                          : option.label
                       }
                       accessibilityHint={option.action ?? "Sends this as your reply"}
                       loading={pending === option.id || (confirm && editBusy === "sending")}
@@ -1398,22 +1438,20 @@ export const AvalonChoiceCard = memo(function AvalonChoiceCard(props: {
         )}
         {openForViewer && declining ? (
           <View className="flex-row flex-wrap items-center gap-2">
-            <Text textRole="footnote" className="text-foreground-muted">
-              {prompt}
-            </Text>
-            <TextInput
+            <SendField
+              label={prompt}
+              className="w-full flex-row items-center gap-2 rounded-xl bg-subtle px-3"
               accessibilityLabel={prompt}
               value={why ?? ""}
               editable={!busy}
               placeholder={messages(AVALON_CHOICE_INLINE_COPY.whyHint)}
-              className="min-h-11 min-w-24 flex-1 rounded-xl bg-subtle px-3 font-sans text-base text-foreground"
               onChangeText={setWhy}
               onSubmitEditing={submit}
               returnKeyType="send"
               maxLength={240}
             />
             <Button
-              label={gt`Decline`}
+              label={decline.label}
               tone="outline"
               size="compact"
               loading={pending === decline.id}

@@ -13,14 +13,18 @@ import {
   avalonDeviceLinkProblem,
   avalonDeviceRemovable,
   avalonLetBackInTitle,
+  avalonLinkLifetimeMinutes,
+  avalonOwnerDeviceJustPaired,
   avalonOwnerPairLink,
   avalonRemoveDeviceCopy,
   avalonRemoveDeviceProblem,
 } from "@t3tools/client-runtime/avalon/avalonDevices";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonNowMs } from "@t3tools/client-runtime/avalon/avalonNow";
 import { avalonShareLink } from "@t3tools/client-runtime/avalon/avalonTeam";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthAccessWriteScope,
   AuthStandardClientScopes,
   EnvironmentId,
   AvalonOrgId,
@@ -31,7 +35,7 @@ import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { useMessages } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, Share, View } from "react-native";
 
@@ -49,7 +53,7 @@ import { AvalonScrollView } from "./components/AvalonScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentSession } from "../../state/session";
+import { environmentSession, useEnvironmentScope } from "../../state/session";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { AvalonQrCode } from "./components/AvalonQrCode";
 import {
@@ -71,6 +75,11 @@ interface AvalonDeviceLinkMade {
   readonly linkId: string;
   readonly secret: string;
   readonly expiresAt: string;
+  /**
+   * The owner's pairing link: its lifetime on the host's clock, and the sessions signed in when it
+   * was made. Owner devices carry no link id, so a new session is how a pairing shows.
+   */
+  readonly owner?: { readonly lifetimeMinutes: number; readonly known: ReadonlySet<string> };
 }
 
 interface AvalonDevicesTarget {
@@ -108,6 +117,9 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
   const teammateIds = useChatOnlyEnvironments();
   const owner = environmentId !== null && !teammateIds.includes(environmentId);
   const mayLink = useAvalonOwnerMayLink(environmentId);
+  // The owner's devices are the host's pairings: only a session that manages access removes them.
+  const managesAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const readOnly = owner && !managesAccess;
   // Held here and nowhere else; leaving the page drops it.
   const [made, setMade] = useState<AvalonDeviceLinkMade | null>(null);
   const [linking, setLinking] = useState(false);
@@ -124,13 +136,28 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
     if (owner) {
       const paired = await makeOwnerPairingLink(target.environmentId);
       setLinking(false);
-      if (AsyncResult.isSuccess(paired))
+      if (AsyncResult.isSuccess(paired)) {
+        const expiresAt = DateTime.formatIso(paired.value.expiresAt);
+        const listed = Option.getOrNull(
+          AsyncResult.value(
+            appAtomRegistry.get(
+              avalonClient.devices({
+                environmentId: target.environmentId,
+                input: { orgId: target.orgId, personId: target.personId },
+              }),
+            ),
+          ),
+        );
         setMade({
           linkId: paired.value.id,
           secret: paired.value.credential,
-          expiresAt: DateTime.formatIso(paired.value.expiresAt),
+          expiresAt,
+          owner: {
+            lifetimeMinutes: avalonLinkLifetimeMinutes(expiresAt, avalonNowMs()),
+            known: new Set((listed?.devices ?? []).map((device) => device.sessionId)),
+          },
         });
-      else setProblem(avalonDeviceLinkProblem(squashAtomCommandFailure(paired)));
+      } else setProblem(avalonDeviceLinkProblem(squashAtomCommandFailure(paired)));
       return;
     }
     const outcome = await runAtomCommand(
@@ -186,7 +213,7 @@ export function AvalonDevicesScreen({ route }: StaticScreenProps<AvalonDevicesPa
                   />
                 </ListSection>
               )}
-              <AvalonDeviceList target={target} self owner={owner} />
+              <AvalonDeviceList target={target} self owner={owner} readOnly={readOnly} />
               <AvalonRecoveryCodeSection
                 environmentId={target.environmentId}
                 orgId={target.orgId}
@@ -208,9 +235,13 @@ export function AvalonDeviceList(props: {
   readonly self: boolean;
   /** The owner's own list, which also holds their devices kept out. */
   readonly owner?: boolean;
+  /** The owner on a session that doesn't manage access: the host refuses every removal there. */
+  readonly readOnly?: boolean;
 }) {
   const m = useMessages();
+  const gt = useGT();
   const { environmentId, orgId, personId } = props.target;
+  const readOnly = props.readOnly === true;
   const atom = avalonClient.devices({ environmentId, input: { orgId, personId } });
   const result = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
@@ -252,7 +283,13 @@ export function AvalonDeviceList(props: {
       {problem === null ? null : <ErrorBanner message={problem} />}
       <ListSection
         title={props.self ? undefined : "Devices"}
-        footer={props.self ? AVALON_DEVICES_COPY.footer : AVALON_DEVICES_COPY.ownerFooter}
+        footer={
+          readOnly
+            ? `${AVALON_DEVICES_COPY.footer} ${gt`To remove one, use a device that can manage access.`}`
+            : props.self
+              ? AVALON_DEVICES_COPY.footer
+              : AVALON_DEVICES_COPY.ownerFooter
+        }
       >
         {devices === null ? (
           AsyncResult.isFailure(result) ? (
@@ -292,7 +329,7 @@ export function AvalonDeviceList(props: {
                     : avalonDeviceLine(device, new Date(nowMs), m)}
                 </Text>
               </View>
-              {avalonDeviceRemovable(device) ? (
+              {!readOnly && avalonDeviceRemovable(device) ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${AVALON_DEVICES_COPY.remove} ${avalonDeviceLabel(device)}`}
@@ -468,11 +505,14 @@ function AvalonDeviceLinkView(props: {
   const { link, note } = props.owner
     ? avalonOwnerPairLink(address, made.secret)
     : avalonShareLink(address, made.secret);
-  const left = avalonDeviceLinkLeft(made.expiresAt, nowMs);
+  const left = avalonDeviceLinkLeft(made.expiresAt, nowMs, made.owner?.lifetimeMinutes);
+  const active = listed === null ? null : avalonActiveDevices(listed.devices, nowMs);
   const joined =
-    listed === null
+    active === null
       ? null
-      : avalonDeviceJustLinked(avalonActiveDevices(listed.devices, nowMs), made.linkId);
+      : made.owner === undefined
+        ? avalonDeviceJustLinked(active, made.linkId)
+        : avalonOwnerDeviceJustPaired(active, made.owner.known);
   if (joined !== null)
     return (
       <EmptyState

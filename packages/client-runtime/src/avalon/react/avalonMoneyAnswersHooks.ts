@@ -12,6 +12,7 @@ import type {
   AvalonRecordKey,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
+import { mSource, type M } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -114,7 +115,7 @@ export function makeAvalonMoneyAnswersHooks<R, ER>(
   }
 
   /** "Create draft invoice" on a quote: the draft invoice from it, and what Avalon said. */
-  function useAvalonInvoiceFromQuote(target: AvalonScreenTarget) {
+  function useAvalonInvoiceFromQuote(target: AvalonScreenTarget, resolve: M = mSource) {
     const send = useAtomCommand(avalonClient.workInvoiceFromQuote, { reportFailure: false });
     const [busy, setBusy] = useState(false);
     const [said, setSaid] = useState<{
@@ -140,12 +141,13 @@ export function makeAvalonMoneyAnswersHooks<R, ER>(
         registry.refresh(outlookAtom(target));
         if (!outcome.ok) return setSaid({ problem: outcome.problem, notice: null, invoice: null });
         const { invoice, problems } = outcome.value;
+        const made = resolve(AVALON_QUOTES.invoiceMade);
         setSaid({
           problem: null,
           notice:
             problems.length === 0
-              ? AVALON_QUOTES.invoiceMade(invoice)
-              : `${AVALON_QUOTES.invoiceMade(invoice)} ${AVALON_QUOTES.invoiceProblems} ${problems.join(" ")}`,
+              ? made
+              : `${made} ${AVALON_QUOTES.invoiceProblems} ${problems.join(" ")}`,
           invoice,
         });
       },

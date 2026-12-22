@@ -73,6 +73,7 @@ export function AvalonWorkHandBackScreen({ route }: StaticScreenProps<AvalonWork
       <AppBar title={AVALON_WORK_HAND_BACK.title} onClose={close} />
       <ScreenContent surface="screen">
         <AvalonScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"

@@ -5,6 +5,7 @@ import {
   type AvalonOrgId,
   type AvalonPushLanding,
   AvalonPersonId,
+  AVALON_TASK_STATE_WORDS,
   type AvalonWorkPrincipal,
   formatAvalonWhen,
   STORED_ID,
@@ -64,6 +65,8 @@ export type AssignNotice = {
   readonly personId: AvalonPersonId;
   readonly kind: (typeof NOTICE_KINDS)[number];
   readonly row: RecordRow;
+  /** An updated task as it was, to say what changed. */
+  readonly before?: RecordRow;
   /** The agent's one line on why, or the holder's words on a hand back. */
   readonly why: string | null;
   /** Who handed it back, when it is not the agent telling them. */
@@ -275,6 +278,7 @@ export const movedNotices = (
         personId,
         kind: "updated" as const,
         row: after,
+        before,
         why: null,
       })),
     ];
@@ -301,11 +305,44 @@ export const movedNotices = (
 
 /** The reader's clock and the company's zone, whose calendar a due day is on. */
 type NoticeClock = TextClock & { readonly company: string };
+const clockOf = Effect.fn("AvalonAssignNotices.clockOf")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [profile] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM avalon_people
+    WHERE org_id = ${orgId} AND person_id = ${personId}`;
+  const company = yield* ownerZone(orgId);
+  return { zone: profile?.zone ?? company, company, locale: yield* textLocale(orgId) };
+});
 
-const dueText = (row: RecordRow, clock: NoticeClock) =>
+const dueWords = (row: RecordRow, clock: NoticeClock) =>
   row.dueAt === null
-    ? ""
-    : `, due ${dueWhenText(row.dueAt, row.dueAllDay === 1, clock.company, clock).replace(/,/g, "")}`;
+    ? null
+    : dueWhenText(row.dueAt, row.dueAllDay === 1, clock.company, clock).replace(/,/g, "");
+const dueText = (row: RecordRow, clock: NoticeClock) => {
+  const due = dueWords(row, clock);
+  return due === null ? "" : `, due ${due}`;
+};
+
+/** What an update changed, new value then old: "due Fri 8 Jan, was Mon 15 Mar". Null when it has no short words. */
+const changeText = ({ row, before }: AssignNotice, clock: NoticeClock) => {
+  if (before === undefined) return null;
+  const due = dueWords(row, clock);
+  const wasDue = dueWords(before, clock);
+  const parts = [
+    ...(row.title === before.title ? [] : [`was called “${before.title}”`]),
+    ...(due === wasDue
+      ? []
+      : [`${due === null ? "no due date" : `due ${due}`}, was ${wasDue ?? "not dated"}`]),
+    ...(row.state === before.state
+      ? []
+      : [
+          `${AVALON_TASK_STATE_WORDS[row.state].toLowerCase()}, was ${AVALON_TASK_STATE_WORDS[before.state].toLowerCase()}`,
+        ]),
+  ];
+  return parts.length === 0 ? null : parts.join("; ");
+};
 
 const meetingAt = (row: RecordRow, clock: TextClock) =>
   row.dateAt === null
@@ -335,7 +372,10 @@ const line = (notice: AssignNotice, clock: NoticeClock, gaveTo: string | null = 
   if (participantKind(notice.kind)) return participantLine[notice.kind](task);
   if (notice.kind === "added") return `added you to ${task}`;
   if (notice.kind === "lead") return `made you the lead of ${task}`;
-  if (notice.kind === "updated") return `updated ${task}${dueText(notice.row, clock)}`;
+  if (notice.kind === "updated") {
+    const change = changeText(notice, clock);
+    return `updated ${task}${change === null ? dueText(notice.row, clock) : `: ${change}`}`;
+  }
   if (notice.kind === "nudged") return `asked where ${task} stands`;
   // Why they were chosen is the giver's reason, written about them: it stays on the task's history.
   return notice.kind === "given"
@@ -352,13 +392,17 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** A sentence ends once: a note that ends in its own stop gets no second one. */
 const ended = (text: string) => (/[.!?…]["”’)]?$/.test(text) ? text : `${text}.`);
 
-const humanSource = (source: string) => {
+const humanSourcePart = (source: string) => {
   if (source === "a mail") return "an email";
   if (source.startsWith("mail ")) return `an email ${source.slice(5)}`;
   if (source === "outside text in a check-in") return "a check-in";
   if (source === "text from GitHub") return "GitHub";
   return source;
 };
+
+const sourceList = new Intl.ListFormat("en");
+const humanSource = (source: string) =>
+  sourceList.format(new Set(source.split("; ").map(humanSourcePart)));
 
 /**
  * Each task given to `personId` that its giver made or changed after an outside read says where
@@ -464,7 +508,6 @@ export const heldGivenBody = Effect.fn("AvalonAssignNotices.heldGiven")(function
   personId: AvalonPersonId,
   kinds: ReadonlyArray<string>,
 ) {
-  const sql = yield* SqlClient.SqlClient;
   const byGiver = new Map<string, Array<AssignNotice>>();
   const seen = new Set<string>();
   for (const kind of kinds) {
@@ -498,10 +541,7 @@ export const heldGivenBody = Effect.fn("AvalonAssignNotices.heldGiven")(function
     ]);
   }
   if (byGiver.size === 0) return undefined;
-  const [profile] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM avalon_people
-    WHERE org_id = ${orgId} AND person_id = ${personId}`;
-  const company = yield* ownerZone(orgId);
-  const clock = { zone: profile?.zone ?? company, company, locale: yield* textLocale(orgId) };
+  const clock = yield* clockOf(orgId, personId);
   const now = yield* Clock.currentTimeMillis;
   const bodies: Array<string> = [];
   for (const [by, notices] of byGiver)
@@ -585,9 +625,11 @@ const bannerInstead = Effect.fn("AvalonAssignNotices.bannerInstead")(
     const sql = yield* SqlClient.SqlClient;
     const now = yield* Clock.currentTimeMillis;
     const { at } = yield* newsDue(turn.orgId, person, turn.agentId, now);
+    const clock = yield* clockOf(turn.orgId, person);
     yield* sql.withTransaction(
-      Effect.forEach(theirs, (notice) =>
-        holdNews({
+      Effect.forEach(theirs, (notice) => {
+        const change = notice.kind === "updated" ? changeText(notice, clock) : null;
+        return holdNews({
           orgId: turn.orgId,
           person,
           // A retried call of the same turn finds its own news and holds nothing more.
@@ -601,13 +643,14 @@ const bannerInstead = Effect.fn("AvalonAssignNotices.bannerInstead")(
             title: notice.row.title,
             register: notice.row.registerId,
             to: names.get(notice) ?? null,
+            ...(change === null ? {} : { change }),
           },
           chatId: "",
           now,
           deliverAt: at,
           deliveredAt: null,
-        }),
-      ),
+        });
+      }),
     );
     return true;
   },
@@ -651,7 +694,6 @@ export const tellHolding = Effect.fn("AvalonAssignNotices.tell")(function* (
       owner_person_id AS owner FROM avalon_agents
     WHERE org_id = ${turn.orgId} AND agent_id = ${turn.agentId}`;
   if (agent === undefined) return { told, waits };
-  const fallbackZone = yield* ownerZone(turn.orgId);
   const byPerson = new Map<string, Array<AssignNotice>>();
   for (const notice of yield* forDelivery(turn.orgId, notices)) {
     if (notice.kind === "updated" && (senderId === null || senderId === notice.personId)) continue;
@@ -718,10 +760,6 @@ export const tellHolding = Effect.fn("AvalonAssignNotices.tell")(function* (
       if (yield* bannerInstead(turn, person, agent.name, theirs, names)) told.add(person);
       continue;
     }
-    const [profile] = yield* sql<{
-      zone: string | null;
-    }>`SELECT time_zone AS zone FROM avalon_people
-      WHERE org_id = ${turn.orgId} AND person_id = ${person}`;
     const giver = agent.name;
     const asked: Array<AssignNotice> = [];
     for (const notice of theirs) {
@@ -741,11 +779,7 @@ export const tellHolding = Effect.fn("AvalonAssignNotices.tell")(function* (
       );
     }
     theirs = asked;
-    const clock = {
-      zone: profile?.zone ?? fallbackZone,
-      company: fallbackZone,
-      locale: yield* textLocale(turn.orgId),
-    };
+    const clock = yield* clockOf(turn.orgId, person);
     const now = yield* Clock.currentTimeMillis;
     const gaveTo = (notice: AssignNotice) => names.get(notice) ?? null;
     const body = bodyFor(giver, theirs, clock, now, gaveTo);
@@ -860,6 +894,8 @@ const TaskNews = Schema.Struct({
   register: Schema.String,
   /** Who a task taken from them went to, unless whoever moved it took it. */
   to: Schema.NullOr(Schema.String),
+  /** What an update changed, in the reader's words (`changeText`). */
+  change: Schema.optional(Schema.String),
 });
 type TaskNews = typeof TaskNews.Type;
 const encodeNews = Schema.encodeEffect(Schema.fromJsonString(TaskNews));
@@ -970,6 +1006,7 @@ export const tellOnTasks = Effect.fn("AvalonAssignNotices.tellOnTasks")(function
               Effect.orElseSucceed(() => undefined),
             ));
     const { held, at } = yield* newsDue(orgId, person, mover.personId, now);
+    const clock = yield* clockOf(orgId, person);
     yield* sql.withTransaction(
       Effect.gen(function* () {
         const posted: Array<TaskNews> = [];
@@ -985,6 +1022,7 @@ export const tellOnTasks = Effect.fn("AvalonAssignNotices.tellOnTasks")(function
               (notice.row.registerId === "projects" &&
                 (yield* canHearRecord(orgId, person, notice.row.recordId))));
           const urgent = show && notice.row.urgent === 1;
+          const change = notice.kind === "updated" ? changeText(notice, clock) : null;
           const noticeId = show
             ? taskMoveMessageId(orgId, person, mover.change, urgent)
             : undefined;
@@ -1002,6 +1040,7 @@ export const tellOnTasks = Effect.fn("AvalonAssignNotices.tellOnTasks")(function
               to === undefined || (to.kind === "person" && to.id === mover.personId)
                 ? null
                 : yield* nameOf(to.kind, to.id),
+            ...(change === null ? {} : { change }),
           };
           const fresh = yield* holdNews({
             orgId,
@@ -1027,7 +1066,7 @@ export const tellOnTasks = Effect.fn("AvalonAssignNotices.tellOnTasks")(function
             chatId,
             messageId,
             audience: "chat",
-            body: newsText(news),
+            body: newsText(news, true),
             ...(urgent ? {} : { silent: true }),
           });
           // A move made on a screen has no chat of the mover's to say when they'll hear it.
@@ -1071,18 +1110,21 @@ const NEWS_MANY: Record<TaskNews["kind"], (count: number) => string> = {
   nudged: (count) => `asked where ${count} tasks stand`,
 };
 
-/** "Dev handed back 7 tasks"; one task by name; several kinds of change, "updated". */
-const newsText = (news: ReadonlyArray<TaskNews>) => {
+/**
+ * "Dev handed back 7 tasks"; one task by name; several kinds of change, "updated". `keyed`, for a
+ * chat notice, which apps open by the key they find in it and hide (`avalonNoticeWords`).
+ */
+const newsText = (news: ReadonlyArray<TaskNews>, keyed = false) => {
   const first = news[0]!;
   const records = new Set(news.map((one) => one.recordId)).size;
   const mixed = new Set(news.map((one) => one.kind)).size > 1;
-  const task = `${first.key} ${first.title}`;
+  const task = keyed ? `${first.key} ${first.title}` : first.title;
   const name = first.codingAgent === true ? `${first.name} (coding agent)` : first.name;
   const text = `${name} ${
     records === 1
       ? mixed
         ? `updated ${task}`
-        : NEWS_ONE[first.kind](task, first.to)
+        : `${NEWS_ONE[first.kind](task, first.to)}${first.change === undefined ? "" : `: ${first.change}`}`
       : mixed
         ? `updated ${records} of your tasks`
         : NEWS_MANY[first.kind](records)
@@ -1125,7 +1167,12 @@ export const taskNewsBanner = Effect.fn("AvalonAssignNotices.taskNewsBanner")(fu
   for (const row of rows) {
     const news = Option.getOrUndefined(decodeNews(row.body));
     const id = news === undefined ? "" : `${news.recordId}:${news.kind}`;
-    if (news === undefined || row.personId !== person || seen.has(id)) continue;
+    if (news === undefined || row.personId !== person) continue;
+    if (seen.has(id)) {
+      // Changed again before the banner went, as an undo does: the latest change is the true one.
+      told[told.findIndex((one) => `${one.recordId}:${one.kind}` === id)] = news;
+      continue;
+    }
     const record = yield* byId(orgId, news.recordId);
     if (record === undefined) continue;
     let canOpen = visible.get(news.recordId);
@@ -1175,7 +1222,7 @@ export const taskNewsBanner = Effect.fn("AvalonAssignNotices.taskNewsBanner")(fu
       told.filter((one) => one.codingAgent === true),
     ]
       .filter((group) => group.length > 0)
-      .map(newsText)
+      .map((group) => newsText(group))
       .join(". "),
     /** Some of it is work now theirs: given to them, or handed back. */
     gives: told.some((news) => news.kind === "given" || news.kind === "returned"),

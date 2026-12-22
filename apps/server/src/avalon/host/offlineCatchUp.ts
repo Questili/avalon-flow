@@ -218,138 +218,132 @@ export class InitialPass extends Context.Reference<
   | undefined
 >("t3/avalon/host/OfflineCatchUp/InitialPass", { defaultValue: () => undefined }) {}
 
-const initialPassLayer = (reportOffline: boolean) =>
-  Layer.effect(
-    InitialPass,
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const care = reportOffline ? yield* Effect.serviceOption(AvalonHostCare) : Option.none();
-      const started = yield* Deferred.make<ReadonlyMap<AvalonOrgId, number> | null>();
-      const chatDone = yield* Deferred.make<ReadonlyArray<AvalonOrgId> | null>();
-      const sourcesRegistered = yield* Deferred.make<boolean>();
-      // A source's first pass, then one begun after every first pass: the first passes hand on
-      // work (a trigger's fire, a drained run) that only a later pass finishes or skips.
-      const sources: Array<{
-        readonly first: Deferred.Deferred<void>;
-        readonly after: Deferred.Deferred<void>;
-      }> = [];
-      const firstsDone = yield* Deferred.make<void>();
+export const layer = Layer.effect(
+  InitialPass,
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const care = yield* Effect.serviceOption(AvalonHostCare);
+    const started = yield* Deferred.make<ReadonlyMap<AvalonOrgId, number> | null>();
+    const chatDone = yield* Deferred.make<ReadonlyArray<AvalonOrgId> | null>();
+    const sourcesRegistered = yield* Deferred.make<boolean>();
+    // A source's first pass, then one begun after every first pass: the first passes hand on
+    // work (a trigger's fire, a drained run) that only a later pass finishes or skips.
+    const sources: Array<{
+      readonly first: Deferred.Deferred<void>;
+      readonly after: Deferred.Deferred<void>;
+    }> = [];
+    const firstsDone = yield* Deferred.make<void>();
 
-      yield* Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        const rows = yield* sql<{ orgId: AvalonOrgId; lastAlive: number }>`
+    yield* Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      const rows = yield* sql<{ orgId: AvalonOrgId; lastAlive: number }>`
           SELECT org_id AS "orgId", COALESCE((
             SELECT json_extract(value, '$.chatRecoveryFrom')
             FROM json_each(offline_notices_json)
             WHERE json_type(value, '$.chatRecoveryFrom') = 'integer'
           ), last_alive_at) AS "lastAlive"
           FROM avalon_org_state WHERE last_alive_at IS NOT NULL`.pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Avalon offline window unavailable", { cause }).pipe(Effect.as(null)),
-          ),
-        );
-        const tracking = yield* sql
-          .withTransaction(
-            (reportOffline ? recordOfflineWindow(now) : Effect.void).pipe(
-              Effect.andThen(saveChatWindow(now)),
-              Effect.andThen(writeHeartbeat(now)),
-              Effect.andThen(reportOffline ? recordRestart(now) : Effect.void),
-              Effect.andThen(pruneSkips(now, false)),
-            ),
-          )
-          .pipe(
-            Effect.as(true),
-            Effect.catch((cause) =>
-              Effect.logWarning("Avalon liveness write failed", { cause }).pipe(Effect.as(false)),
-            ),
-          );
-        if (tracking)
-          yield* Clock.currentTimeMillis.pipe(
-            Effect.flatMap(writeHeartbeat),
-            Effect.catch((cause) => Effect.logWarning("Avalon liveness write failed", { cause })),
-            Effect.schedule(Schedule.spaced(MINUTE_MS)),
-            Effect.delay(MINUTE_MS),
-            Effect.forkScoped,
-          );
-        yield* Deferred.succeed(
-          started,
-          rows === null ? null : new Map(rows.map(({ orgId, lastAlive }) => [orgId, lastAlive])),
-        );
-
-        const failedOrgs = yield* Deferred.await(chatDone);
-        if (failedOrgs === null || Option.isNone(care)) return;
-        if (yield* Deferred.await(sourcesRegistered)) {
-          yield* Effect.forEach(sources, (source) => Deferred.await(source.first), {
-            discard: true,
-          });
-          yield* Deferred.succeed(firstsDone, undefined);
-          yield* Effect.forEach(sources, (source) => Deferred.await(source.after), {
-            discard: true,
-          });
-        }
-        yield* deliverPending(failedOrgs).pipe(
-          Effect.provideService(AvalonHostCare, care.value),
-          Effect.catch((cause) =>
-            Effect.logWarning("Avalon offline notice scan failed", { cause }),
-          ),
-          Effect.repeat(Schedule.spaced("1 hour")),
-        );
-      }).pipe(forkParked);
-
-      return {
-        started: Deferred.await(started).pipe(Effect.asVoid),
-        lastAlive: Deferred.await(started),
-        chatDone: Effect.fn("AvalonOfflineCatchUp.chatDone")(function* (
-          failedOrgs: ReadonlyArray<AvalonOrgId> | null,
-        ) {
-          if (failedOrgs !== null) {
-            const now = yield* Clock.currentTimeMillis;
-            yield* sql
-              .withTransaction(
-                clearChatWindows(failedOrgs).pipe(
-                  Effect.andThen(pruneSkips(now, true, failedOrgs)),
-                  Effect.provideService(SqlClient.SqlClient, sql),
-                ),
-              )
-              .pipe(
-                Effect.catch((cause) =>
-                  Effect.logWarning("Avalon offline skip cleanup failed", { cause }),
-                ),
-              );
-          }
-          yield* Deferred.succeed(chatDone, failedOrgs);
-        }),
-        chatReady: Deferred.await(chatDone).pipe(Effect.asVoid),
-        sourcesRegistered: Effect.fn("AvalonOfflineCatchUp.sourcesRegistered")((built: boolean) =>
-          Deferred.succeed(sourcesRegistered, built).pipe(Effect.asVoid),
+        Effect.catch((cause) =>
+          Effect.logWarning("Avalon offline window unavailable", { cause }).pipe(Effect.as(null)),
         ),
-        observe: (scheduler) =>
-          Scheduler.Scheduler.of({
-            register: Effect.fn("AvalonOfflineCatchUp.observePass")(function* (name, run) {
-              if (!catchUpSources.has(name)) return yield* scheduler.register(name, run);
-              const source = {
-                first: yield* Deferred.make<void>(),
-                after: yield* Deferred.make<void>(),
-              };
-              sources.push(source);
-              yield* scheduler.register(
-                name,
-                Deferred.await(started).pipe(
-                  Effect.andThen(Deferred.isDone(firstsDone)),
-                  Effect.flatMap((late) =>
-                    run.pipe(
-                      Effect.ensuring(
-                        Deferred.succeed(late ? source.after : source.first, undefined),
-                      ),
+      );
+      const tracking = yield* sql
+        .withTransaction(
+          recordOfflineWindow(now).pipe(
+            Effect.andThen(saveChatWindow(now)),
+            Effect.andThen(writeHeartbeat(now)),
+            Effect.andThen(recordRestart(now)),
+            Effect.andThen(pruneSkips(now, false)),
+          ),
+        )
+        .pipe(
+          Effect.as(true),
+          Effect.catch((cause) =>
+            Effect.logWarning("Avalon liveness write failed", { cause }).pipe(Effect.as(false)),
+          ),
+        );
+      if (tracking)
+        yield* Clock.currentTimeMillis.pipe(
+          Effect.flatMap(writeHeartbeat),
+          Effect.catch((cause) => Effect.logWarning("Avalon liveness write failed", { cause })),
+          Effect.schedule(Schedule.spaced(MINUTE_MS)),
+          Effect.delay(MINUTE_MS),
+          Effect.forkScoped,
+        );
+      yield* Deferred.succeed(
+        started,
+        rows === null ? null : new Map(rows.map(({ orgId, lastAlive }) => [orgId, lastAlive])),
+      );
+
+      const failedOrgs = yield* Deferred.await(chatDone);
+      if (failedOrgs === null || Option.isNone(care)) return;
+      if (yield* Deferred.await(sourcesRegistered)) {
+        yield* Effect.forEach(sources, (source) => Deferred.await(source.first), {
+          discard: true,
+        });
+        yield* Deferred.succeed(firstsDone, undefined);
+        yield* Effect.forEach(sources, (source) => Deferred.await(source.after), {
+          discard: true,
+        });
+      }
+      yield* deliverPending(failedOrgs).pipe(
+        Effect.provideService(AvalonHostCare, care.value),
+        Effect.catch((cause) => Effect.logWarning("Avalon offline notice scan failed", { cause })),
+        Effect.repeat(Schedule.spaced("1 hour")),
+      );
+    }).pipe(forkParked);
+
+    return {
+      started: Deferred.await(started).pipe(Effect.asVoid),
+      lastAlive: Deferred.await(started),
+      chatDone: Effect.fn("AvalonOfflineCatchUp.chatDone")(function* (
+        failedOrgs: ReadonlyArray<AvalonOrgId> | null,
+      ) {
+        if (failedOrgs !== null) {
+          const now = yield* Clock.currentTimeMillis;
+          yield* sql
+            .withTransaction(
+              clearChatWindows(failedOrgs).pipe(
+                Effect.andThen(pruneSkips(now, true, failedOrgs)),
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
+            )
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Avalon offline skip cleanup failed", { cause }),
+              ),
+            );
+        }
+        yield* Deferred.succeed(chatDone, failedOrgs);
+      }),
+      chatReady: Deferred.await(chatDone).pipe(Effect.asVoid),
+      sourcesRegistered: Effect.fn("AvalonOfflineCatchUp.sourcesRegistered")((built: boolean) =>
+        Deferred.succeed(sourcesRegistered, built).pipe(Effect.asVoid),
+      ),
+      observe: (scheduler) =>
+        Scheduler.Scheduler.of({
+          register: Effect.fn("AvalonOfflineCatchUp.observePass")(function* (name, run) {
+            if (!catchUpSources.has(name)) return yield* scheduler.register(name, run);
+            const source = {
+              first: yield* Deferred.make<void>(),
+              after: yield* Deferred.make<void>(),
+            };
+            sources.push(source);
+            yield* scheduler.register(
+              name,
+              Deferred.await(started).pipe(
+                Effect.andThen(Deferred.isDone(firstsDone)),
+                Effect.flatMap((late) =>
+                  run.pipe(
+                    Effect.ensuring(
+                      Deferred.succeed(late ? source.after : source.first, undefined),
                     ),
                   ),
                 ),
-              );
-            }),
+              ),
+            );
           }),
-      };
-    }),
-  );
-
-export const layer = initialPassLayer(true);
-export const withoutMemoryLayer = initialPassLayer(false);
+        }),
+    };
+  }),
+);

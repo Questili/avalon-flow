@@ -46,6 +46,7 @@ import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
+import { AvalonGuideLink } from "./components/AvalonGuideLink";
 import {
   AvalonGateView,
   AvalonFoldSection,
@@ -215,6 +216,9 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonRulesTarget) {
         )
       ) : (
         <>
+          <View className="px-2">
+            <AvalonGuideLink context="rules" environmentId={environmentId} orgId={orgId} />
+          </View>
           {view.empty ? (
             <Text textRole="footnote" className="px-2 text-foreground-muted">
               {AVALON_RULES_COPY.empty}

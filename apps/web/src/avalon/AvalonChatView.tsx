@@ -68,6 +68,7 @@ import {
   avalonPendingRefKey,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import {
+  AuthOrchestrationOperateScope,
   AvalonChatId,
   avalonComputerNoticeId,
   avalonNoticesOnlyChat,
@@ -239,7 +240,14 @@ import {
   type AvalonReplyTarget,
 } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
+import {
+  SpeechTextField,
+  TextFieldDictationCover,
+  TextFieldSpeechControls,
+  type TextFieldSpeech,
+} from "../speech/useTextFieldSpeech";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { useEnvironmentScope } from "../state/session";
 import { avalonPickPhotosAtom } from "@t3tools/client-runtime/avalon/avalonDraft";
 import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
 import { AVALON_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/avalon/avalonPhotoFit";
@@ -1376,6 +1384,11 @@ function AvalonChatFeed(props: {
             {notice}
           </p>
         )}
+        {feed.landMissing ? (
+          <p role="status" className="pb-2 text-center text-xs text-muted-foreground">
+            {lineWords(AVALON_CHAT_COPY.landMissing)}
+          </p>
+        ) : null}
         {session.groupNotice === null ? null : (
           <p role="status" className="pb-2 text-center text-xs text-muted-foreground">
             {session.groupNotice}
@@ -1398,7 +1411,7 @@ function AvalonChatFeed(props: {
               <AvalonPausedLine environmentId={environmentId} {...paused} />
             )}
             {connected && chat.live && trail.steps.length > 0 ? (
-              <ComposerSurface.Shell className="pb-2">
+              <ComposerSurface.Shell className="mb-2">
                 <AvalonWorkTrail
                   environmentId={environmentId}
                   trail={trail}
@@ -1421,6 +1434,7 @@ function AvalonChatFeed(props: {
               pendingRefKey={avalonPendingRefKey(environmentId, props.chatId)}
               recipient={props.title}
               textareaRef={composerRef}
+              startsTyping={!covered && props.landOn === null}
               onSend={sendMessage}
               mentionable={session.mentionable}
               onlyWhenNamed={props.onlyWhenNamed}
@@ -1655,6 +1669,16 @@ interface AvalonComposerMessage {
   readonly replyTo?: AvalonMessageId | null;
 }
 
+/** A mouse or trackpad is in use, and nobody is typing elsewhere or in a dialog. A phone's keyboard stays down. */
+const cursorIsFree = () => {
+  const held = document.activeElement;
+  return (
+    window.matchMedia("(pointer: fine)").matches &&
+    !(held instanceof HTMLElement && held.matches("input, textarea, select, [contenteditable]")) &&
+    document.querySelector('[role="dialog"], [role="alertdialog"]') === null
+  );
+};
+
 /** How the feed writes into the composer. */
 interface AvalonComposerHandle {
   /** Puts a message in the reply line over the box, and the caret in the box. */
@@ -1672,6 +1696,8 @@ function AvalonComposer(props: {
   readonly environmentId: EnvironmentId;
   readonly recipient: string;
   readonly textareaRef: RefObject<HTMLTextAreaElement | null>;
+  /** The chat was opened to write in, not on one of its messages: the box takes the cursor. */
+  readonly startsTyping: boolean;
   /** False when the outbox didn't keep it, and the words go back in the box. */
   readonly onSend: (message: AvalonComposerMessage) => Promise<boolean>;
   /** Where a doc section pointed at for this chat waits until it is sent. */
@@ -1694,6 +1720,7 @@ function AvalonComposer(props: {
   const typing = useAvalonTypingSender(props.typing);
   const m = useMessages();
   const gt = useGT();
+  const canOperateSpeech = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const waitShortcut = { context: { composerFocus: true, turnRunning: true } };
   const atom = avalonDraftAtom(draftKey);
@@ -1740,6 +1767,11 @@ function AvalonComposer(props: {
     },
   }));
   const pending = composer.context.pendingRef;
+  const [startsTyping] = useState(props.startsTyping);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- once, as the chat opens: only the page as drawn says whether the cursor is free
+  useEffect(() => {
+    if (startsTyping && cursorIsFree()) textareaRef.current?.focus();
+  }, [startsTyping, textareaRef]);
   const pickPhotos = useAtomValue(avalonPickPhotosAtom(draftKey));
   const pickedOnArrival = () => appAtomRegistry.set(avalonPickPhotosAtom(draftKey), false);
   const [dragOver, setDragOver] = useState(false);
@@ -1804,8 +1836,13 @@ function AvalonComposer(props: {
     else for (const wakeupId of wakeupIds) props.stop.onStop(wakeupId);
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>, speech?: TextFieldSpeech) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape" && speech && speech.state.phase !== "idle") {
+      event.preventDefault();
+      speech.cancel();
+      return;
+    }
     if (mention !== null) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -1839,7 +1876,8 @@ function AvalonComposer(props: {
       resolveShortcutCommand(event, keybindings, waitShortcut) === "composer.sendAlternate"
     ) {
       event.preventDefault();
-      if (canSend) void send(AVALON_WAITING_DEFAULT === "now" ? "wait" : "now");
+      if (canSend && !speech?.freezesEditor)
+        void send(AVALON_WAITING_DEFAULT === "now" ? "wait" : "now");
       return;
     }
     // The coding thread's Stop shortcut, where people set one: one agent, or all at once.
@@ -1854,10 +1892,10 @@ function AvalonComposer(props: {
     }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
-    if (canSend) void send();
+    if (canSend && !speech?.freezesEditor) void send();
   };
 
-  return (
+  const renderComposer = (speech?: TextFieldSpeech) => (
     <div className="flex flex-col gap-1">
       <AvalonComposerNotice notice={composer.notice} />
       {mention === null ? null : (
@@ -1916,7 +1954,7 @@ function AvalonComposer(props: {
               {...(hasContent || sending ? { [AVALON_UNSENT_ATTRIBUTE]: "" } : {})}
               onSubmit={(event) => {
                 event.preventDefault();
-                if (canSend) void send();
+                if (canSend && !speech?.freezesEditor) void send();
               }}
               onDragOver={(event) => {
                 if (!dropsFiles(event)) return;
@@ -1942,39 +1980,42 @@ function AvalonComposer(props: {
               />
               {/* The thread composer's editor box, so both composers are one size. */}
               <div className="px-4 pt-3.5 pb-2 sm:pt-4">
-                <textarea
-                  className="-m-1 block field-sizing-content max-h-52 min-h-[calc(2lh+--spacing(2))] w-[calc(100%+--spacing(2))] resize-none overflow-y-auto bg-transparent p-1 text-sm leading-relaxed wrap-break-word pointer-coarse:text-(length:--font-size-prompt-touch) text-foreground outline-none placeholder:text-placeholder"
-                  ref={textareaRef}
-                  // Arriving from a doc with a section in hand, the next thing is to type.
-                  autoFocus={pending !== null}
-                  value={text}
-                  aria-label={`Message ${recipient}`}
-                  {...{ [AVALON_COMPOSER_ATTRIBUTE]: "" }}
-                  {...(mention === null
-                    ? {}
-                    : {
-                        "aria-controls": mentionListId,
-                        "aria-activedescendant": `${mentionListId}-${activeMention}`,
-                        "aria-autocomplete": "list" as const,
-                      })}
-                  placeholder={
-                    pending !== null
-                      ? avalonDocAskPlaceholder(pending)
-                      : props.onlyWhenNamed
-                        ? m(AVALON_CHAT_COPY.nameAgent)
-                        : `Message ${recipient}`
-                  }
-                  onChange={(event) => {
-                    composer.setText(event.target.value, event.target.selectionStart);
-                    typing.typed(event.target.value);
-                  }}
-                  onBlur={typing.stopped}
-                  onSelect={(event) =>
-                    composer.mention.setCaret(event.currentTarget.selectionStart)
-                  }
-                  onKeyDown={onKeyDown}
-                  onPaste={onPaste}
-                />
+                <TextFieldDictationCover speech={speech} inset="flush">
+                  <textarea
+                    className="-m-1 block field-sizing-content max-h-52 min-h-[calc(2lh+--spacing(2))] w-[calc(100%+--spacing(2))] resize-none overflow-y-auto bg-transparent p-1 text-sm leading-relaxed wrap-break-word pointer-coarse:text-(length:--font-size-prompt-touch) text-foreground outline-none placeholder:text-placeholder"
+                    ref={textareaRef}
+                    // Arriving from a doc with a section in hand, the next thing is to type.
+                    autoFocus={pending !== null}
+                    readOnly={speech?.freezesEditor}
+                    value={text}
+                    aria-label={`Message ${recipient}`}
+                    {...{ [AVALON_COMPOSER_ATTRIBUTE]: "" }}
+                    {...(mention === null
+                      ? {}
+                      : {
+                          "aria-controls": mentionListId,
+                          "aria-activedescendant": `${mentionListId}-${activeMention}`,
+                          "aria-autocomplete": "list" as const,
+                        })}
+                    placeholder={
+                      pending !== null
+                        ? avalonDocAskPlaceholder(pending)
+                        : props.onlyWhenNamed
+                          ? m(AVALON_CHAT_COPY.nameAgent)
+                          : `Message ${recipient}`
+                    }
+                    onChange={(event) => {
+                      composer.setText(event.target.value, event.target.selectionStart);
+                      typing.typed(event.target.value);
+                    }}
+                    onBlur={typing.stopped}
+                    onSelect={(event) =>
+                      composer.mention.setCaret(event.currentTarget.selectionStart)
+                    }
+                    onKeyDown={(event) => onKeyDown(event, speech)}
+                    onPaste={onPaste}
+                  />
+                </TextFieldDictationCover>
               </div>
               <div className="flex items-center justify-between px-2 pb-2">
                 <div className="flex items-center">
@@ -1992,6 +2033,8 @@ function AvalonComposer(props: {
                   ) : null}
                 </div>
                 <div className="flex items-center gap-1">
+                  {/* Speech dictation inserts into the draft only, and is hidden without operate scope. */}
+                  {speech ? <TextFieldSpeechControls speech={speech} disabled={sending} /> : null}
                   {/* Beside Send, never in its place: typing never hides it, and Send never moves. */}
                   {stop === null || props.stop === null ? null : (
                     <AvalonComposerStop
@@ -2012,7 +2055,7 @@ function AvalonComposer(props: {
                   )}
                   {!composer.canQueue || !hasContent ? null : (
                     <AvalonSendChoiceMenu
-                      disabled={!canSend}
+                      disabled={!canSend || speech?.freezesEditor === true}
                       shortcut={shortcutLabelForCommand(
                         keybindings,
                         "composer.sendAlternate",
@@ -2027,7 +2070,7 @@ function AvalonComposer(props: {
                     pendingAction={null}
                     isRunning={false}
                     canInterrupt={false}
-                    isSendBusy={sending}
+                    isSendBusy={sending || speech?.freezesEditor === true}
                     sendDisabledReason={composer.hint}
                     isEnvironmentUnavailable={false}
                     isPreparingWorktree={false}
@@ -2041,7 +2084,7 @@ function AvalonComposer(props: {
                             // As in a coding thread: a modifier-click does the other.
                             if (!event.metaKey && !event.ctrlKey) return;
                             event.preventDefault();
-                            if (canSend)
+                            if (canSend && !speech?.freezesEditor)
                               void send(AVALON_WAITING_DEFAULT === "now" ? "wait" : "now");
                           },
                         })}
@@ -2081,6 +2124,25 @@ function AvalonComposer(props: {
         />
       )}
     </div>
+  );
+
+  return canOperateSpeech ? (
+    <SpeechTextField
+      environmentId={environmentId}
+      ownerKey={`avalon:${draftKey}`}
+      label={recipient}
+      text={text}
+      textareaRef={textareaRef}
+      onTextChange={(next) => {
+        composer.setText(next);
+        typing.typed(next);
+      }}
+      disabled={sending}
+    >
+      {renderComposer}
+    </SpeechTextField>
+  ) : (
+    renderComposer()
   );
 }
 

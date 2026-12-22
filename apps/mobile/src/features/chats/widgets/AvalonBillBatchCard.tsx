@@ -4,12 +4,15 @@ import {
   avalonBillCardButtons,
   type AvalonBillBatchCardView,
 } from "@t3tools/client-runtime/avalon/avalonBills";
+import { avalonBillBatchReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { useMessages } from "gt-react-native";
 import { memo } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { useAvalonBillCardKeep } from "../state/useAvalonBills";
 
 /**
@@ -23,6 +26,7 @@ export const AvalonBillBatchCard = memo(function AvalonBillBatchCard(props: {
   readonly ownerLevel: boolean;
 }) {
   const navigation = useNavigation();
+  const m = useMessages();
   const { bills } = props;
   const keep = useAvalonBillCardKeep(props.environmentId, bills);
   const buttons = avalonBillCardButtons(bills, {
@@ -32,7 +36,7 @@ export const AvalonBillBatchCard = memo(function AvalonBillBatchCard(props: {
   const said = [bills.text, ...bills.totals, ...bills.needs, bills.needsMore].filter(
     (line) => line !== null,
   );
-  return (
+  const body = (
     <View className="gap-3 rounded-[20px] border border-border bg-card-alt p-4">
       {/* Only the words are one element: an accessible card would hide its buttons from VoiceOver. */}
       <View
@@ -111,5 +115,13 @@ export const AvalonBillBatchCard = memo(function AvalonBillBatchCard(props: {
         </View>
       )}
     </View>
+  );
+  const receipt = avalonBillBatchReceipt(bills, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <AvalonReceiptLine {...receipt} accessibilityLabel={`${AVALON_BILLS.added}: ${said.join(" ")}`}>
+      {body}
+    </AvalonReceiptLine>
   );
 });

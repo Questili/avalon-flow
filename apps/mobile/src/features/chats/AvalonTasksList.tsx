@@ -93,6 +93,7 @@ import {
   AvalonSpaceInlineContent,
   AvalonSpaceInlineList,
 } from "./AvalonSpaceInline";
+import { avalonTasksBarMenus } from "./avalonSpacePageMenu";
 import { useAvalonSpacePageQuery } from "@t3tools/client-runtime/avalon/react/avalonSpaceFocus";
 import type { AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -1169,47 +1170,6 @@ function AvalonTasksDoneRow(props: { readonly count: number; readonly onPress: (
       </ListSection>
     </View>
   );
-}
-
-export function avalonTasksBarMenus(input: {
-  readonly filterMenu: AppBarMenu;
-  readonly taskMenus: ReadonlyArray<AppBarMenu>;
-  readonly withinMenus?: ReadonlyArray<AppBarMenu> | undefined;
-  readonly inWithin: boolean;
-  readonly spaceMenus?: ReadonlyArray<AppBarMenu> | undefined;
-}): ReadonlyArray<AppBarMenu> {
-  if (input.inWithin) return [input.filterMenu, ...(input.withinMenus ?? [])];
-  const spaceMenus = (input.spaceMenus ?? []).filter((menu) => menu.items.length > 0);
-  if (input.taskMenus.length === 0) return [input.filterMenu, ...spaceMenus];
-  const spaceOverflow = spaceMenus.find((menu) => menu.icon === "ellipsis");
-  const extraSpaceMenus = spaceMenus.filter((menu) => menu !== spaceOverflow);
-  return [
-    ...input.taskMenus.map((menu, index) => ({
-      ...menu,
-      items: [
-        {
-          id: "filter",
-          title: input.filterMenu.title,
-          icon:
-            typeof input.filterMenu.icon === "string"
-              ? input.filterMenu.icon
-              : input.filterMenu.icon.ios,
-          items: input.filterMenu.items,
-        },
-        ...menu.items,
-        ...(index === 0 && spaceOverflow !== undefined
-          ? [
-              {
-                id: `space:${spaceOverflow.title}`,
-                title: spaceOverflow.title,
-                items: spaceOverflow.items,
-              },
-            ]
-          : []),
-      ],
-    })),
-    ...extraSpaceMenus,
-  ];
 }
 
 /**

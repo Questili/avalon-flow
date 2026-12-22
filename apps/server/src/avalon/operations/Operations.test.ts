@@ -400,12 +400,7 @@ describe("Operations runner", () => {
       const ops = yield* Operations.Operations;
       let ran = 0;
       const execute = () => Effect.sync(() => ran++);
-      for (const name of [
-        "social.confirm",
-        "money.confirm",
-        "money.own_expense",
-        "bills.keep",
-      ] as const) {
+      for (const name of ["money.confirm", "money.own_expense", "bills.keep"] as const) {
         const callers = [
           { actor: { kind: "agent", agentId, personId: ownerId }, via: "turn:wake-owner" },
           { actor: { kind: "person", personId: ownerId }, via: "key:owner-key-1" },
@@ -419,7 +414,7 @@ describe("Operations runner", () => {
       }
       assert.strictEqual(ran, 0);
       const rows = yield* readOps(orgId);
-      assert.strictEqual(rows.length, 8);
+      assert.strictEqual(rows.length, 6);
       assert.isTrue(rows.every((r) => r.status === "refused"));
     }).pipe(Effect.scoped, Effect.provide(baseLayer)),
   );

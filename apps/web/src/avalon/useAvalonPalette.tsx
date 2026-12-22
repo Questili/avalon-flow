@@ -2,8 +2,11 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_SEARCH,
   AVALON_SEARCH_LIMIT,
+  AVALON_SEARCH_MESSAGES,
   avalonSearchHit,
+  avalonSearchMessageRow,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
+import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import {
   AVALON_SETTINGS_PAGE_TITLES,
   avalonSettingsGroups,
@@ -12,10 +15,12 @@ import { avalonSeesClients } from "@t3tools/client-runtime/avalon/avalonWorkClie
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
+  BookOpenIcon,
   BotIcon,
   BrainIcon,
   FileTextIcon,
   ListChecksIcon,
+  MessageSquareIcon,
   MessagesSquareIcon,
   ScrollTextIcon,
   UserRoundPlusIcon,
@@ -52,11 +57,8 @@ import { useAvalonSectionOn, useAvalonShell } from "./useAvalonShell";
 
 type PaletteItem = CommandPaletteActionItem | CommandPaletteSubmenuItem;
 // The palette's own commands Avalon keeps; not its theme editor.
-const KEPT_OVER_AVALON = new Set([
-  "action:settings",
-  "action:change-theme",
-  "action:change-appearance",
-]);
+const LOOKS = new Set(["action:change-theme", "action:change-appearance"]);
+const KEPT_OVER_AVALON = new Set(["action:settings", ...LOOKS]);
 
 // How `useCommandPaletteSettingsItems` names a setting's row: this, then its settings-search id.
 const SETTING_VALUE = "setting:";
@@ -144,7 +146,7 @@ export function useAvalonPalette(input: {
     !input.isActionsOnly && input.query.trim() !== "",
   );
   const openAvalonAgentPage = useOpenAvalonAgentPage();
-  const avalonHits = useAvalonPaletteHits(
+  const { hits: avalonHits, messages: avalonMessages } = useAvalonPaletteHits(
     canOpenAvalonWork ? avalonNewLead : null,
     avalonPaletteQuery(input.query),
   );
@@ -252,6 +254,28 @@ export function useAvalonPalette(input: {
     });
   }
 
+  if (avalonNewLead !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "action:avalon-guides",
+      searchTerms: [
+        "avalon",
+        "guides",
+        "help",
+        "how",
+        "onboarding",
+        "setup",
+        "checklist",
+        "support",
+      ],
+      title: m(AVALON_GUIDE_COPY.helpAndGuides),
+      icon: <BookOpenIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openAvalonSettings(router.history, "guides");
+      },
+    });
+  }
+
   const avalonNarrow =
     avalonHits.length >= AVALON_SEARCH_LIMIT ? AVALON_SEARCH.narrow(AVALON_SEARCH_LIMIT) : null;
   const avalonItems = (inView: boolean): CommandPaletteActionItem[] =>
@@ -291,13 +315,47 @@ export function useAvalonPalette(input: {
           };
         });
 
-  // Avalon's hits come ranked by the server, so they sit in their own group after the palette's.
-  const avalonGroups = (inView: boolean): CommandPaletteGroup[] => {
-    const items = avalonItems(inView);
-    if (items.length === 0) return [];
-    const label = avalonNarrow ? `Work and docs · ${avalonNarrow}` : "Work and docs";
-    return [{ value: "avalon-search", label, items }];
-  };
+  const avalonMessageItems = (inView: boolean): CommandPaletteActionItem[] =>
+    avalonNewLead === null || inView
+      ? []
+      : avalonMessages.map((hit) => {
+          const row = avalonSearchMessageRow(hit, m);
+          return {
+            kind: "action" as const,
+            value: `avalon-hit:${row.id}`,
+            searchTerms: [row.excerpt],
+            title: row.excerpt,
+            description: row.meta,
+            descriptionBelow: true,
+            icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+            run: async () => {
+              await navigate({
+                to: "/avalon/$environmentId/$orgId/$chatId",
+                params: {
+                  environmentId: avalonNewLead.environmentId,
+                  orgId: avalonNewLead.orgId,
+                  chatId: row.chatId,
+                },
+                search: { message: row.messageId },
+              });
+            },
+          };
+        });
+
+  // Avalon's hits come ranked by the server, so they sit in their own groups after the palette's.
+  const avalonGroups = (inView: boolean): CommandPaletteGroup[] =>
+    [
+      {
+        value: "avalon-search",
+        label: avalonNarrow ? gt`Work and docs · ${{ avalonNarrow }}` : gt`Work and docs`,
+        items: avalonItems(inView),
+      },
+      {
+        value: "avalon-search-messages",
+        label: m(AVALON_SEARCH_MESSAGES),
+        items: avalonMessageItems(inView),
+      },
+    ].filter((group) => group.items.length > 0);
 
   return {
     /** Adds Avalon's commands before workspace focus; over Avalon, narrows both lists in place. */
@@ -317,7 +375,9 @@ export function useAvalonPalette(input: {
           item.kind === "action" && item.value === "action:settings"
             ? { ...item, run: async () => openAvalonSettings(router.history) }
             : item,
-        );
+        )
+        // How the app looks comes after everything there is to go to or start.
+        .toSorted((left, right) => Number(LOOKS.has(left.value)) - Number(LOOKS.has(right.value)));
       items.splice(0, items.length, ...kept);
       recentThreads.length = 0;
     },

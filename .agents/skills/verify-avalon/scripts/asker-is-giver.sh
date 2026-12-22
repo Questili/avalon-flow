@@ -15,8 +15,9 @@ task="$(grep -o 'W-[0-9]*' <<<"$made" | head -1)"
 kv as arjun web open tasks >/dev/null
 kv as arjun web wait "$TITLE" >/dev/null || fail "Arjun's Tasks never showed $task"
 kv as arjun web click --name "$TITLE. You" >/dev/null
-# Where a task came from sits under the sheet's More fold.
-kv as arjun web click --name "More With, project, client and more" >/dev/null
+# Where a task came from sits under the sheet's More menu → More details.
+kv as arjun web click --name "More" --role button >/dev/null
+kv as arjun web click --name "More details" >/dev/null
 kv as arjun web wait "Asked by Zoya Sheikh · given to you through Chief of staff" >/dev/null ||
   fail "Arjun's task doesn't say who gave it, through whom"
 expect_in "$(kv as arjun web snapshot)" "Zoya" "Arjun's task doesn't name Zoya as the giver"

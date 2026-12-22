@@ -43,6 +43,16 @@ export const syncAvalonOutboxIdentity = (
   return done;
 };
 
-/** Drops a removed environment's messages waiting for a reply; lazy for the same reason. */
+/**
+ * Drops a removed environment's messages waiting for a reply and its notification answers not
+ * sent yet; lazy for the same reason.
+ */
 export const clearAvalonWaitingEnvironment = (environmentId: EnvironmentId): Promise<void> =>
-  import("./avalonWaiting").then((avalon) => avalon.avalonWaiting.clearEnvironment(environmentId));
+  Promise.all([
+    import("./avalonWaiting").then((avalon) =>
+      avalon.avalonWaiting.clearEnvironment(environmentId),
+    ),
+    import("../notifications/avalonAnswers").then((avalon) =>
+      avalon.avalonAnswers.clearEnvironment(environmentId),
+    ),
+  ]).then(() => undefined);

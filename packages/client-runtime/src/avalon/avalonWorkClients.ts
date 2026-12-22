@@ -526,7 +526,7 @@ function avalonTouchView(
       : `${base}${touch.record === null ? "" : `: ${avalonRecordName(touch.record.key, touch.number)}`}`,
     note: touch.logged ? (note === "" ? null : note) : (touch.record?.title ?? null),
     when: contactDate(touch.at, now, zone),
-    removable: touch.logged,
+    removable: touch.removable ?? touch.logged,
   };
 }
 

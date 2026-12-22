@@ -698,6 +698,8 @@ export const AvalonDocCardState = Schema.Struct({
   /** The version before, to open "See changes"; `null` for a new doc. */
   previousVersion: Schema.NullOr(PositiveInt),
   draft: Schema.optional(AvalonDocCardDraft),
+  /** Present when this version is a generated/attached file (e.g. an invoice PDF). */
+  file: Schema.optional(AvalonDocFile),
 });
 export type AvalonDocCardState = typeof AvalonDocCardState.Type;
 

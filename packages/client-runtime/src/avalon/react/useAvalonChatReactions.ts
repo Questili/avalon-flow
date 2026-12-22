@@ -24,12 +24,27 @@ import type { AvalonHookApp } from "./avalonHookApp.ts";
 const REACTABLE_WIDGETS: ReadonlySet<string> = new Set(["choice", "task", "routine"]);
 
 /** Whether a message takes a reaction here: posted, and plain or one of the reactable cards. */
-const avalonMessageReactable = (
+export const avalonMessageReactable = (
   message: Pick<AvalonMessage, "status" | "widgetId">,
-  widget: Pick<AvalonWidget, "type"> | undefined,
-) =>
-  message.status === "posted" &&
-  (message.widgetId === null || (widget !== undefined && REACTABLE_WIDGETS.has(widget.type)));
+  widget: Pick<AvalonWidget, "type" | "state" | "closedAt"> | undefined,
+): boolean => {
+  if (message.status !== "posted") return false;
+  if (message.widgetId === null) return true;
+  if (widget === undefined || !REACTABLE_WIDGETS.has(widget.type)) return false;
+  if (widget.type === "choice") {
+    if (widget.closedAt !== null) return false;
+    if (typeof widget.state === "object" && widget.state !== null) {
+      const state = widget.state as {
+        readonly askId?: unknown;
+        readonly answer?: unknown;
+        readonly send?: unknown;
+      };
+      if (state.askId !== undefined || state.answer != null || state.send !== undefined)
+        return false;
+    }
+  }
+  return true;
+};
 
 /** A chat's reactions: who may react, each message's chips, and the toggle a chip or picker sends. */
 export function makeAvalonChatReactionHooks<R, ER>(app: AvalonHookApp<R, ER>) {
@@ -70,7 +85,7 @@ export function makeAvalonChatReactionHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     /** A message's chips and its toggle, null where this person may not react to it. */
     const forMessage = (
       message: Pick<AvalonMessage, "messageId" | "status" | "widgetId">,
-      widget: Pick<AvalonWidget, "type"> | undefined,
+      widget: Pick<AvalonWidget, "type" | "state" | "closedAt"> | undefined,
     ) => {
       const shown = chips(message.messageId);
       return {

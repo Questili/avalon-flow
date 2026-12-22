@@ -129,6 +129,11 @@ export type VoiceInputControllerDependencies = {
   /** Keep a recording whose transcription failed so the next start retries it without recording again. */
   readonly retryFailedRecording?: boolean;
   /**
+   * An interruption (the app left the screen, the recorder or the transcriber went away) ends the
+   * recording and transcribes it, holding the audio until that works, instead of deleting it.
+   */
+  readonly keepsInterruptedRecording?: () => boolean;
+  /**
    * Optional cleanup of the transcript before insertion. Returning null skips it for this
    * recording; a failure falls back to the raw transcript.
    */
@@ -391,10 +396,12 @@ export class VoiceInputController {
   private readonly ownedRecordingUris = new Set<string>();
   private recordingConfigured = false;
   private finishing = false;
+  private interrupted = false;
   private retryRecording: {
     uri: string;
     ownerKey: string;
     transcription: PreparedVoiceTranscription;
+    interrupted: boolean;
   } | null = null;
 
   constructor(dependencies: VoiceInputControllerDependencies) {
@@ -403,6 +410,11 @@ export class VoiceInputController {
 
   get currentState(): VoiceInputState {
     return this.state;
+  }
+
+  /** Interrupted audio is waiting for `start` to read it again. */
+  get holdsInterruptedRecording(): boolean {
+    return this.retryRecording?.interrupted === true;
   }
 
   async start(): Promise<void> {
@@ -446,7 +458,7 @@ export class VoiceInputController {
         this.retryRecording = null;
         this.deleteOwnedRecordings();
       }
-      if (this.retryRecording) {
+      if (this.retryRecording && !this.retryRecording.interrupted) {
         this.recordingUri = this.retryRecording.uri;
         this.capturedDraft = initiatingDraft;
         this.transcription = this.retryRecording.transcription;
@@ -460,9 +472,11 @@ export class VoiceInputController {
         return;
       }
 
-      const permission = await this.dependencies.requestPermission();
+      const permission = this.retryRecording
+        ? { granted: true, canAskAgain: true }
+        : await this.dependencies.requestPermission();
       if (!this.isCurrent(operationToken)) return;
-      if (this.dependencies.canStart?.() === false) return this.cancel();
+      if (!this.retryRecording && this.dependencies.canStart?.() === false) return this.cancel();
       if (!permission.granted) {
         this.setError(
           msg("Microphone access is required for voice input."),
@@ -482,6 +496,15 @@ export class VoiceInputController {
         return;
       }
       if (!this.isCurrent(operationToken)) return;
+
+      if (this.retryRecording) {
+        this.recordingUri = this.retryRecording.uri;
+        this.capturedDraft = initiatingDraft;
+        this.retryRecording = null;
+        this.interrupted = true;
+        await this.finishRecording(true, this.recordingUri);
+        return;
+      }
 
       await this.dependencies.configureRecording();
       this.recordingConfigured = true;
@@ -552,6 +575,7 @@ export class VoiceInputController {
         this.setState(IDLE_STATE);
         return;
       case "preparing":
+        this.retryRecording = null;
         this.invalidateOperation();
         this.setState(IDLE_STATE);
         return;
@@ -587,7 +611,23 @@ export class VoiceInputController {
     if (this.state.phase !== "recording") return;
     this.rememberRecordingUri(completedUri);
     this.recordingUri = completedUri ?? this.recordingUri;
+    if (this.keepsRecording()) {
+      this.interrupted = true;
+      return this.finishRecording(completedUri !== null, completedUri);
+    }
     return this.discardRecording(failure);
+  }
+
+  /** The transcriber this recording was prepared with no longer answers. */
+  transcriberChanged(): Promise<void> | void {
+    if (!this.keepsRecording()) return this.cancel();
+    if (this.state.phase === "recording") return this.interruptRecording();
+    if (this.finishing) this.interrupted = true;
+    else if (!this.holdsInterruptedRecording) this.cancel();
+  }
+
+  private keepsRecording(): boolean {
+    return !this.recordingHandler && this.dependencies.keepsInterruptedRecording?.() === true;
   }
 
   appMovedToBackground(): Promise<void> | void {
@@ -647,7 +687,13 @@ export class VoiceInputController {
     this.setState({ phase: "transcribing", error: null, errorAction: null });
 
     try {
-      if (!alreadyStopped) await this.dependencies.recorder.stop();
+      if (!alreadyStopped) {
+        try {
+          await this.dependencies.recorder.stop();
+        } catch (error) {
+          if (!this.interrupted) throw error;
+        }
+      }
       await this.releaseAudioSession();
       this.recordingUri = completedUri ?? this.dependencies.recorder.uri ?? this.recordingUri;
       this.rememberRecordingUri(this.recordingUri);
@@ -692,6 +738,22 @@ export class VoiceInputController {
           ));
       } catch (error) {
         if (this.isCurrent(operationToken)) {
+          if (this.interrupted && recordingUri) {
+            this.retryRecording = {
+              uri: recordingUri,
+              ownerKey: capturedDraft.ownerKey,
+              transcription,
+              interrupted: true,
+            };
+            this.setError(
+              msg(
+                "Dictation was interrupted. Your recording is saved. Tap the microphone to add it as text.",
+              ),
+              "retry",
+              "interrupted",
+            );
+            return;
+          }
           if (
             this.dependencies.retryFailedRecording &&
             errorCode(error) !== "preparation-failed" &&
@@ -703,6 +765,7 @@ export class VoiceInputController {
               uri: recordingUri,
               ownerKey: capturedDraft.ownerKey,
               transcription,
+              interrupted: false,
             };
           }
           this.setFailure(transcriptionFailure(error), "retry");
@@ -822,6 +885,7 @@ export class VoiceInputController {
     this.transcriptionAbortController = null;
     this.postProcessingAbortController = null;
     this.skipPostProcessingRequested = false;
+    this.interrupted = false;
   }
 
   private deleteOwnedRecordings(): void {

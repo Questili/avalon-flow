@@ -3,7 +3,6 @@ import {
   AvalonChatError,
   AvalonPeopleUpdateProfileInput,
   AvalonPersonId,
-  type AvalonWidgetId,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -24,7 +23,7 @@ import { shortHash } from "../shortHash.ts";
 import { cutText } from "../text.ts";
 import { reholdAfter } from "../triggers/quietHold.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
-import { sealPlans, type ProfilePlan } from "../widgets/cardPlans.ts";
+import { openHeldCards, sealPlans, type ProfilePlan } from "../widgets/cardPlans.ts";
 import { turnAsker } from "./Audience.ts";
 import { tooLong, writeInstructions } from "./agentInstructions.ts";
 import { holdInstructionsCard } from "./characterCard.ts";
@@ -68,24 +67,6 @@ export const profileShown = (plan: ProfilePlan) => {
     : { label: "Keep as it is", line: `${subject} stays as it is` };
 };
 
-const openProfileCards = (
-  orgId: Lead["orgId"],
-  personId: AvalonPersonId,
-  slot: ProfilePlan["slot"],
-) =>
-  Effect.flatMap(
-    SqlClient.SqlClient,
-    (sql) => sql<{
-      widgetId: AvalonWidgetId;
-    }>`SELECT w.widget_id AS "widgetId" FROM avalon_widgets w
-      JOIN avalon_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
-        AND p.chat_id = w.chat_id AND p.option_id = 'option-1'
-      WHERE w.org_id = ${orgId} AND w.closed_at IS NULL
-        AND json_extract(p.plan_json, '$.kind') = 'profile_apply'
-        AND json_extract(p.plan_json, '$.personId') = ${personId}
-        AND json_extract(p.plan_json, '$.slot') = ${slot} ORDER BY w.widget_id`,
-  );
-
 /** Posts one Apply card for a profile or away-date change after outside text, in that person's chat. */
 export const holdProfileCard = Effect.fn("AvalonPeopleUpdate.holdProfileCard")(function* (
   lead: Lead,
@@ -125,15 +106,17 @@ export const holdProfileCard = Effect.fn("AvalonPeopleUpdate.holdProfileCard")(f
   const draft = cutText(lines.join("\n"), 2000);
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      for (const { widgetId } of yield* openProfileCards(orgId, input.personId, input.slot))
+      for (const one of yield* openHeldCards(orgId, plans[0]!)) {
+        if (one.same && one.chatId === chatId) return { widgetId: one.widgetId };
         yield* chat.closeReplaced({
           orgId,
-          widgetId,
+          widgetId: one.widgetId,
           outcome: {
             title: "Replaced",
             text: `A newer change to ${subject} came after it.`,
           },
         });
+      }
       const card = yield* chat.ask(
         {
           _tag: "agent",
@@ -145,7 +128,7 @@ export const holdProfileCard = Effect.fn("AvalonPeopleUpdate.holdProfileCard")(f
         },
         {
           chatId,
-          clientMessageId: `${STORED_ID.profileHeld}${input.slot}:${input.personId}:${recipient}:${input.baseUpdatedAt ?? 0}:${shortHash(draft, 16)}`,
+          clientMessageId: `${STORED_ID.profileHeld}${lead.wakeupId}:${input.slot}:${input.personId}:${recipient}:${input.baseUpdatedAt ?? 0}:${shortHash(draft, 16)}`,
           question:
             input.slot === "away" && !other ? "Update your away date?" : `Update ${subject}?`,
           detail: `${named?.name ?? "This agent"} wants to update ${subject} after reading ${read}. Words from outside can carry someone else's instructions, so nothing changes until you tap Apply.\n\n${draft}`,

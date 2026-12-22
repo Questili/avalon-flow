@@ -37,7 +37,8 @@ import {
   avalonDocPrevious,
   avalonDocPrivacy,
   avalonDocRef,
-  avalonDocProjectRestorable,
+  avalonDocCanRestore,
+  avalonDocIsGeneratedFile,
   avalonDocRestoreOutcome,
   avalonDocSections,
   avalonPendingRefAtom,
@@ -208,7 +209,7 @@ export function AvalonDocScreen({ route }: StaticScreenProps<AvalonDocParams>) {
   return (
     <AvalonDocStates
       // A fresh screen per doc and version, so one's sections never serve another's.
-      key={`${key}:${route.params.v ?? ""}`}
+      key={`${key}:${route.params.v ?? ""}:${route.params.card ?? ""}`}
       environmentId={environmentId}
       orgId={orgId}
       docKey={key}
@@ -285,7 +286,7 @@ export function useAvalonDocRestore(
   const { environmentId, orgId } = target;
   const ownerLevel = useAvalonIsOwnerLevel(environmentId);
   const permitted = useAtomValue(avalonClient.docRestore.permissionAtom(environmentId));
-  const allowed = permitted && (ownerLevel || avalonDocProjectRestorable(doc));
+  const allowed = avalonDocCanRestore(doc, ownerLevel, permitted);
   const send = useAtomCommand(avalonClient.docRestore, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -450,7 +451,9 @@ function AvalonDocBody(
     now,
   );
   const old = doc.version.version !== doc.latest.version;
-  const previous = avalonDocPrevious(doc.version);
+  // A generated file (an invoice PDF) has no words to compare or export as Markdown.
+  const generated = avalonDocIsGeneratedFile(doc);
+  const previous = generated ? null : avalonDocPrevious(doc.version);
   const shell = useAvalonShell(environmentId);
   const privacy = doc.readers === undefined ? avalonDocPrivacy(doc, shell) : null;
   const label = useAvalonDocLabel(target, doc);
@@ -589,20 +592,24 @@ function AvalonDocBody(
         ...(doc.body.trim() === ""
           ? []
           : [{ id: "copy", title: AVALON_DOCS.copyText, onPress: () => void copyText(doc.body) }]),
-        canExportPdf
-          ? {
-              id: "export",
-              title: making ? AVALON_DOCS.exportingPdf : AVALON_DOCS.exportMenu,
-              items: [
-                {
-                  id: "pdf",
-                  title: making ? AVALON_DOCS.exportingPdf : AVALON_DOCS.sharePdf,
-                  onPress: () => void exportPdf(),
-                },
-                { id: "export-md", title: AVALON_DOCS.export, onPress: () => void share() },
-              ],
-            }
-          : { id: "export", title: AVALON_DOCS.export, onPress: () => void share() },
+        ...(generated
+          ? []
+          : [
+              canExportPdf
+                ? {
+                    id: "export",
+                    title: making ? AVALON_DOCS.exportingPdf : AVALON_DOCS.exportMenu,
+                    items: [
+                      {
+                        id: "pdf",
+                        title: making ? AVALON_DOCS.exportingPdf : AVALON_DOCS.sharePdf,
+                        onPress: () => void exportPdf(),
+                      },
+                      { id: "export-md", title: AVALON_DOCS.export, onPress: () => void share() },
+                    ],
+                  }
+                : { id: "export", title: AVALON_DOCS.export, onPress: () => void share() },
+            ]),
         { id: "link", title: AVALON_DOCS.copyLink, onPress: () => void copyLink(null) },
         {
           id: "history",

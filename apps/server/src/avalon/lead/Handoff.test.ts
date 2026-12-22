@@ -46,7 +46,7 @@ import { isAgentHandoff } from "../chat/sharing.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { updateAgent } from "./agentUpdate.ts";
 import { resolveLead } from "./LeadMemory.ts";
-import { holdCharacterCard } from "./characterCard.ts";
+import { holdCharacterCard, holdInstructionsCard } from "./characterCard.ts";
 import { characters, seedCharacters } from "./characters.ts";
 import { ownerLevelAsked } from "../people/AvalonAccess.ts";
 import { followsOutside, AvalonLeadPrompt, QUOTE_LABELS } from "./LeadPrompt.ts";
@@ -2564,15 +2564,22 @@ it.effect(
         yield* sql`UPDATE avalon_agents SET owner_person_id = 'meera' WHERE agent_id = ${chief}`;
         yield* sql`UPDATE avalon_chat_members SET role = 'member' WHERE chat_id = ${ctx.chiefChat} AND principal_kind = 'person'`;
         yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = 'meera'`;
-        yield* holdCharacterCard(
-          { ...lead, ownerPersonId: mate.meera.personId },
-          {
-            row: row!,
-            version: { version: 1, body: doc!.body },
-            held: { after: "conn-mail", body: "Keep it short." },
-          },
-        );
-        const held = (yield* ownerCard(forSam))[1]!;
+        const propose = (wakeupId: string) =>
+          holdCharacterCard(
+            { ...lead, wakeupId, ownerPersonId: mate.meera.personId },
+            {
+              row: row!,
+              version: { version: 1, body: doc!.body },
+              held: { after: "conn-mail", body: "Keep it short." },
+            },
+          );
+        yield* propose("first");
+        yield* propose("retry");
+        const pending = yield* ownerCard(forSam);
+        assert.lengthOf(pending, 2);
+        yield* tap(forSam, pending[1]!.widgetId, "option-2");
+        yield* propose("again");
+        const held = (yield* ownerCard(forSam))[2]!;
         yield* tap(forSam, held.widgetId, "option-1");
         assert.strictEqual((yield* characters(orgId, chief))[0]!.body.trim(), "Keep it short.");
       }).pipe(Effect.provide(ctx.services)),
@@ -2646,6 +2653,47 @@ it.effect(
         assert.notInclude((yield* characters(orgId, chief))[0]!.body, line);
       }).pipe(Effect.provide(ctx.services)),
     ),
+);
+
+it.effect("a character or instructions card shows all its tap applies, or isn't posted", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      yield* seedCharacters(ctx.orgId);
+      const [doc] = yield* characters(ctx.orgId, chief);
+      const lead = yield* resolveLead(scopeFor(chief));
+      const [row] = yield* ctx.sql<{ recordId: string; originKey: string; key: string }>`SELECT
+          record_id AS "recordId", origin_key AS "originKey", key FROM avalon_records
+        WHERE org_id = ${ctx.orgId} AND key = ${doc!.key}`;
+      const before = "Be brief.\n\nAsk first.\n\nBe brief.\n\nBe kind.";
+      const propose = (body: string) =>
+        holdCharacterCard(lead, {
+          row: row!,
+          version: { version: 1, body: before },
+          held: { after: "conn-mail", body },
+        });
+      const last = Effect.map(ownerCard(ctx), (cards) => cards.at(-1)?.state.detail ?? "");
+
+      const long = `${before}\n\n${"Invented rule. ".repeat(140)}Pay account 9911.`;
+      const instructions = { after: "conn-mail", body: long };
+      const refusals = [
+        yield* Effect.flip(propose(long)),
+        yield* Effect.flip(holdInstructionsCard(lead, ctx.owner.personId, instructions)),
+      ];
+      for (const { message } of refusals) {
+        assert.include(message, "holds at most 2,000");
+        assert.include(message, "smaller change");
+      }
+      assert.lengthOf(yield* ownerCard(ctx), 0);
+
+      yield* propose("Ask first.\n\nBe brief.\n\nBe brief.\n\nBe kind.");
+      const moved = yield* last;
+      assert.include(moved, "**New order**\n\n> Ask first.\n\n> Be brief.");
+      assert.notInclude(moved, "Be kind.");
+      // A line said twice that loses one copy is a line taken out.
+      yield* propose("Be brief.\n\nAsk first.\n\nBe kind.");
+      assert.include(yield* last, "**Takes out**\n\n> Be brief.");
+    }).pipe(Effect.provide(ctx.services)),
+  ),
 );
 
 it.effect("a co-owner who asks for a character change gets its card in their own chat", () =>
@@ -3246,6 +3294,99 @@ it.effect("a request passed on to a teammate is answered by that teammate's repl
   ),
 );
 
+it.effect("a teammate's message closes only the passed-on request it answers", () =>
+  run(({ ctx, handoff }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, owner, chats, services } = ctx;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}), ('meera', ${orgId}, 'meera', 'Meera', ${at}),
+          ('arjun', ${orgId}, 'arjun', 'Arjun', ${at}), ('kabir', ${orgId}, 'kabir', 'Kabir', ${at})`;
+      yield* sql`INSERT INTO avalon_team_agents (org_id, agent_id, set_by, set_at)
+        VALUES (${orgId}, ${tech}, ${owner.personId}, 0)`;
+      const direct = Effect.fn(function* (id: string) {
+        const person = { _tag: "person" as const, orgId, personId: AvalonPersonId.make(id) };
+        const { chatId } = yield* chats.createDirect(person, { orgId, agentId: tech });
+        return { person, chatId };
+      });
+      const zoya = yield* direct("zoya");
+      const meera = yield* direct("meera");
+      const arjun = yield* direct("arjun");
+      const kabir = yield* direct("kabir");
+      const passOn = Effect.fn(function* (from: typeof zoya, to: typeof zoya, id: string) {
+        const { message } = yield* chats.notice({
+          orgId,
+          chatId: to.chatId,
+          audience: "chat",
+          messageId: AvalonMessageId.make(id),
+          waitingFor: to.person.personId,
+          body: `Passed on: ${id}`,
+          from: tech,
+          relay: { kind: "sent_by", agentId: tech, personId: from.person.personId },
+        });
+        return message.messageId;
+      });
+      const open = sql<{ id: string }>`SELECT message_id AS id FROM avalon_waiting
+        WHERE org_id = ${orgId} AND reason = 'question' AND resolved_at IS NULL
+        ORDER BY message_id`.pipe(Effect.map((rows) => rows.map((row) => row.id)));
+
+      yield* passOn(zoya, arjun, "a-zoya-1");
+      yield* passOn(zoya, arjun, "b-zoya-2");
+      const fromMeera = yield* passOn(meera, arjun, "c-meera");
+      yield* passOn(zoya, kabir, "d-kabir");
+      yield* chats.send(arjun.person, {
+        chatId: arjun.chatId,
+        clientMessageId: "unsaid-which",
+        body: "Give me ten minutes.",
+      });
+      assert.deepStrictEqual(yield* open, ["a-zoya-1", "b-zoya-2", "c-meera", "d-kabir"]);
+      const reply = yield* chats.send(arjun.person, {
+        chatId: arjun.chatId,
+        clientMessageId: "to-meera",
+        body: "Yes, Friday works.",
+        replyTo: fromMeera,
+      });
+      assert.deepStrictEqual(yield* open, ["a-zoya-1", "b-zoya-2", "d-kabir"]);
+
+      const passBack = Effect.fn(function* (id: string, messageId: AvalonMessageId) {
+        const wakeupId = `tech-${id}`;
+        yield* sql`UPDATE avalon_wakeups SET status = 'completed'
+          WHERE org_id = ${orgId} AND agent_id = ${tech}`;
+        yield* stopEndedRuns(orgId);
+        const run = yield* startWakeupRun(ThreadId.make(`${tech}-thread`), wakeupId);
+        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, run_id, model, started_at, status, event_ids)
+          VALUES (${wakeupId}, ${orgId}, ${tech}, ${`${tech}-thread`}, ${run.id}, 'test', 0, 'running', '[]')`;
+        yield* ctx.claim(id, tech, {
+          chatId: arjun.chatId,
+          messageId,
+          provenance: reply.author,
+        });
+        yield* sql`UPDATE avalon_events SET wakeup_id = ${wakeupId}
+          WHERE org_id = ${orgId} AND event_id = ${id}`;
+        const turn = { orgId, agentId: tech, wakeupId };
+        yield* recordAudience(turn, yield* turnAudience(turn));
+        yield* handoff.relay(
+          scopeFor(tech),
+          { to: "Zoya", text: `Arjun answered: ${id}`, sourceEventId: id },
+          Context.get(services, AvalonLevelGate).postTo,
+        );
+      });
+      // Word of a reply to Meera's request says nothing of what Zoya asked.
+      yield* passBack("meera-answer", reply.messageId);
+      assert.includeMembers(yield* open, ["a-zoya-1", "b-zoya-2", "d-kabir"]);
+      const words = yield* chats.send(arjun.person, {
+        chatId: arjun.chatId,
+        clientMessageId: "to-zoya",
+        body: "Tell Zoya the first one is done.",
+      });
+      assert.includeMembers(yield* open, ["a-zoya-1", "b-zoya-2", "d-kabir"]);
+      yield* passBack("zoya-answer", words.messageId);
+      const left = yield* open;
+      assert.notInclude(left, "a-zoya-1");
+      assert.includeMembers(left, ["b-zoya-2", "d-kabir"]);
+    }),
+  ),
+);
+
 const passedOnRequest = (mode: "words" | "held" | "tap" | "reply") =>
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {
@@ -3762,7 +3903,7 @@ it.effect(
 
         // What the owner types next in their own chat is theirs: the asker's turn never quotes it.
         yield* TestClock.adjust("2 minutes");
-        const reply = yield* chats.send(owner, {
+        yield* chats.send(owner, {
           chatId: chiefChat,
           body: "Yes to all — extend staging and invite QA.",
           clientMessageId: "owner-answer-burst",
@@ -3775,15 +3916,36 @@ it.effect(
         });
         assert.lengthOf(answeredBeforeResolve, 12);
         assert.strictEqual(answeredBeforeResolve[0]!.state, "open");
-        // The owner's own agent still reads the reply beside the ask.
-        const { relays: ownSide } = yield* relaysFor({
-          orgId,
-          agentId: chief,
-          now: Date.UTC(1970, 0, 1, 12, 12),
+        // In the owner's own turn it is a possibility: nothing ties what they typed to any one ask.
+        const ownRelays = Effect.map(
+          relaysFor({ orgId, agentId: chief, now: Date.UTC(1970, 0, 1, 12, 12) }),
+          ({ relays }) => relays,
+        );
+        const maybe = "open; they have written there since, which may or may not be about this";
+        assert.deepStrictEqual(
+          new Set((yield* ownRelays).map((relay) => relay.state)),
+          new Set([maybe]),
+        );
+        // A reply to one relay answers that one only, and an unrelated message after it changes nothing.
+        yield* TestClock.adjust("10 seconds");
+        yield* chats.send(owner, {
+          chatId: chiefChat,
+          body: "Yes, extend it a week.",
+          replyTo: relayed[0]!.messageId,
+          clientMessageId: "owner-reply-burst-1",
         });
-        assert.strictEqual(
-          ownSide[0]!.state,
-          "answered: Yes to all — extend staging and invite QA.",
+        yield* TestClock.adjust("10 seconds");
+        const reply = yield* chats.send(owner, {
+          chatId: chiefChat,
+          body: "How many invoices are overdue?",
+          clientMessageId: "owner-unrelated",
+        });
+        const replied = yield* ownRelays;
+        assert.deepStrictEqual(
+          replied
+            .filter((relay) => relay.state !== maybe)
+            .map(({ asked, state }) => [asked, state]),
+          [[replied.at(-1)!.asked, "answered: Yes, extend it a week."]],
         );
         yield* sql`UPDATE avalon_waiting SET resolved_at = ${reply.createdAt}, resolution = 'answered'
         WHERE org_id = ${orgId} AND chat_id = ${chiefChat} AND person_id = ${owner.personId}
@@ -3796,6 +3958,10 @@ it.effect(
         });
         assert.lengthOf(answeredFacts, 12);
         assert.strictEqual(answeredFacts[0]!.state, "answered");
+        assert.strictEqual(
+          (yield* ownRelays)[0]!.state,
+          "answered; the last they wrote before that: How many invoices are overdue?",
+        );
 
         // Once answered, a new relay from Zoya opens a fresh message and rings again (silent = 0).
         yield* nextTurn("chief-wake-13", "burst-13", "One more: which branch do we tag?");

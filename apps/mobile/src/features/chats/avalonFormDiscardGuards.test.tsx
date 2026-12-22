@@ -111,6 +111,8 @@ const connectionFormsSource = NodeFS.readFileSync(
   NodeURL.fileURLToPath(new URL("./connections/AvalonConnectionFormScreens.tsx", import.meta.url)),
   "utf8",
 );
+const source = (path: string) =>
+  NodeFS.readFileSync(NodeURL.fileURLToPath(new URL(path, import.meta.url)), "utf8");
 const briefsSource = NodeFS.readFileSync(
   NodeURL.fileURLToPath(new URL("./AvalonBriefs.tsx", import.meta.url)),
   "utf8",
@@ -239,6 +241,15 @@ describe("Mobile form discard guards", () => {
     // All three mobile connection forms (AddForm, NoteForm, EditForm) wire useAvalonAskBeforeDiscard and release before goBack().
     expect(connectionFormsSource.match(/useAvalonAskBeforeDiscard\(/g)).toHaveLength(3);
     expect(connectionFormsSource.match(/leave\(\);\s*navigation\.goBack\(\);/g)).toHaveLength(3);
+
+    // Your own connections: adding one and replacing its key.
+    const own = source("./connections/AvalonOwnConnections.tsx");
+    expect(own).toMatch(/useAvalonAskBeforeDiscard\(avalonConnectionDraftTyped\(shown\)\)/);
+    expect(own).toMatch(/useAvalonAskBeforeDiscard\(value\.trim\(\) !== ""\)/);
+    expect(own.match(/leave\(\);\s*navigation\.goBack\(\);/g)).toHaveLength(2);
+    // Text edited in place on a page that is itself no form.
+    for (const page of ["./AvalonAgentInstructions.tsx", "./components/AvalonProjectNote.tsx"])
+      expect(source(page)).toMatch(/useAvalonAskBeforeDiscard\(draft !== null && /);
 
     // Mobile BriefForm wires useAvalonAskBeforeDiscard(avalonFormTyped(opened, draft)) and releases before goBack().
     expect(briefsSource).toMatch(/useAvalonAskBeforeDiscard\(avalonFormTyped\(opened, draft\)\)/);

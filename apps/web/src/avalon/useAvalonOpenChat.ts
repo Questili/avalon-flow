@@ -1,22 +1,23 @@
 import {
-  avalonTaskDirectDraft,
-  type AvalonTaskChatContext,
-} from "@t3tools/client-runtime/avalon/avalonTaskDiscuss";
-import { useMessages } from "gt-react";
-import { toastManager } from "../components/ui/toast";
-import { useComposerDraftStore } from "../composerDraftStore";
-import {
-  avalonAskDraft,
-  avalonComposerDraftKey,
-  avalonReadiedDraftAtom,
-} from "@t3tools/client-runtime/avalon/avalonDraft";
+  avalonAskPendingRef,
+  avalonAskRecordRef,
+} from "@t3tools/client-runtime/avalon/avalonAskRecord";
+import { type AvalonTaskChatContext } from "@t3tools/client-runtime/avalon/avalonTaskDiscuss";
+import { avalonAskDraft, avalonReadiedDraftAtom } from "@t3tools/client-runtime/avalon/avalonDraft";
 import {
   avalonPendingRefAtom,
   avalonPendingRefKey,
+  type AvalonPendingRef,
 } from "@t3tools/client-runtime/avalon/avalonPendingRef";
 import { avalonAgentChatProblem } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  AvalonAgentId,
+  AvalonChatId,
+  AvalonMessageRef,
+  AvalonOrgId,
+} from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -24,37 +25,35 @@ import { avalonClient } from "./avalonClient";
 import { avalonDraftAtom, avalonDraftKey } from "./avalonDraft";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 
-/** Opens an Avalon chat, with `draft` ready in its box when given: an Ask of its own (`avalonAskDraft`). */
+type AvalonOpenChatDraft = string | AvalonTaskChatContext | AvalonPendingRef | AvalonMessageRef;
+
+/** Opens an Avalon chat, attaching a structured context ref or readying a draft when given. */
 export function useAvalonOpenChat() {
-  const m = useMessages();
   const navigate = useNavigate();
   return (
     environmentId: EnvironmentId,
     orgId: AvalonOrgId,
     chatId: AvalonChatId,
-    draft?: string | AvalonTaskChatContext,
+    draft?: AvalonOpenChatDraft,
   ) => {
     if (typeof draft === "object") {
-      const key = avalonDraftKey(environmentId, orgId, chatId);
-      const held = useComposerDraftStore.getState().draftsByThreadKey[avalonComposerDraftKey(key)];
-      const ready = avalonTaskDirectDraft(
-        draft,
-        {
-          text: held?.prompt ?? "",
-          attachments: held === undefined ? 0 : held.images.length + held.files.length,
-          hasReference:
-            appAtomRegistry.get(
-              avalonPendingRefAtom(avalonPendingRefKey(environmentId, chatId)),
-            ) !== null,
-        },
-        m,
-      );
-      if (ready.draft === null) toastManager.add({ type: "info", title: ready.notice });
-      else {
-        appAtomRegistry.set(avalonDraftAtom(key), ready.draft);
-        appAtomRegistry.set(avalonReadiedDraftAtom(key), ready.draft);
+      if ("ref" in draft && "intent" in draft) {
+        appAtomRegistry.set(
+          avalonPendingRefAtom(avalonPendingRefKey(environmentId, chatId)),
+          draft,
+        );
+      } else if ("_tag" in draft) {
+        appAtomRegistry.set(
+          avalonPendingRefAtom(avalonPendingRefKey(environmentId, chatId)),
+          avalonAskPendingRef(draft),
+        );
+      } else {
+        appAtomRegistry.set(
+          avalonPendingRefAtom(avalonPendingRefKey(environmentId, chatId)),
+          avalonAskPendingRef(avalonAskRecordRef({ ...draft, kind: "task" })),
+        );
       }
-    } else if (draft !== undefined) {
+    } else if (draft !== undefined && draft !== "") {
       const key = avalonDraftKey(environmentId, orgId, chatId);
       const atom = avalonDraftAtom(key);
       const readied = avalonReadiedDraftAtom(key);
@@ -84,7 +83,7 @@ export function useAvalonOpenAgentChat() {
     environmentId: EnvironmentId,
     orgId: AvalonOrgId,
     agentId: AvalonAgentId,
-    draft?: string | AvalonTaskChatContext,
+    draft?: AvalonOpenChatDraft,
     /** Readies the chat's box further before it opens. */
     ready?: (chatId: AvalonChatId) => void,
   ) => {

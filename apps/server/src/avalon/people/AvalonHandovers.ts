@@ -266,7 +266,7 @@ export const make = Effect.gen(function* () {
           {
             target: input.personId,
             args: {
-              actorName: named?.displayName ?? actor.personId,
+              actorName: named?.displayName ?? "Someone",
               thing: input.thing,
               ...(input.scope === undefined ? {} : { scope: input.scope }),
             },

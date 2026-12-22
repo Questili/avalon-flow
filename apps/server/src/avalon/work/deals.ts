@@ -489,7 +489,7 @@ export const updateAs = Effect.fn("AvalonDeals.update")(function* (
     });
     notices.push(...movedNotices(step, moved));
   }
-  return { row: after, notices };
+  return { row: after, notices, movedTaskIds: steps.map((step) => step.recordId) };
 });
 
 const keepersSteps = Effect.fn("AvalonDeals.keepersSteps")(function* (
@@ -1656,7 +1656,7 @@ const written = Effect.fn("AvalonDeals.written")(function* <
   A,
   E extends { readonly _tag: string },
   R,
->(orgId: AvalonOrgId, write: Effect.Effect<A, E, R>, moved?: (result: A) => RecordRow) {
+>(orgId: AvalonOrgId, write: Effect.Effect<A, E, R>, moved?: (result: A) => ReadonlyArray<string>) {
   const sql = yield* SqlClient.SqlClient;
   const result = yield* sql
     .withTransaction(
@@ -1666,10 +1666,7 @@ const written = Effect.fn("AvalonDeals.written")(function* <
       }),
     )
     .pipe(workFailure);
-  yield* (yield* AvalonRecords).announce(
-    orgId,
-    moved === undefined ? undefined : [moved(result).recordId],
-  );
+  yield* (yield* AvalonRecords).announce(orgId, moved?.(result));
   return result;
 });
 const answer = Effect.fn("AvalonDeals.answer")(function* (
@@ -1725,7 +1722,7 @@ export const create = Effect.fn("AvalonDeals.rpc.create")(function* (
   people: ReadonlyArray<PersonIdentity>,
   input: AvalonDealCreateInput,
 ) {
-  const made = yield* written(input.orgId, createIn(people, input), (done) => done.row);
+  const made = yield* written(input.orgId, createIn(people, input), (done) => [done.row.recordId]);
   return yield* createdOut(input.orgId, made);
 });
 
@@ -1762,7 +1759,7 @@ export const update = Effect.fn("AvalonDeals.rpc.update")(function* (
         input.rev,
       );
     }),
-    (made) => made.row,
+    ({ row, movedTaskIds }) => [row.recordId, ...movedTaskIds],
   );
   yield* tellOnScreen(person, `${row.recordId}:${row.rev}`, notices);
   return yield* answer(input.orgId, viewer, row, false);
@@ -1776,7 +1773,8 @@ export const move = Effect.fn("AvalonDeals.rpc.move")(function* (
   const moved = yield* written(
     input.orgId,
     moveAs(actor, input.key, input.to, input.rev),
-    (made) => made.row,
+    ({ row, becameClient }) =>
+      becameClient && row.partyId !== null ? [row.recordId, row.partyId] : [row.recordId],
   );
   return yield* answer(input.orgId, viewer, moved.row, moved.becameClient);
 });
@@ -1789,7 +1787,7 @@ export const step = Effect.fn("AvalonDeals.rpc.step")(function* (
   const row = yield* written(
     input.orgId,
     stepAs(actor, input.key, input.step, `${originOf(actor)}-step:${input.clientRequestId}`),
-    (row) => row,
+    (row) => [row.recordId],
   );
   return yield* answer(input.orgId, viewer, row, false);
 });

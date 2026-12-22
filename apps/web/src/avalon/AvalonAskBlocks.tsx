@@ -216,7 +216,9 @@ function AvalonAskFile(props: {
 export function AvalonAskInputs(props: {
   readonly ask: ReadonlyArray<AvalonAskInputView>;
   readonly filled: AvalonAskFilled;
-  readonly onFill: (id: string, value: string | undefined) => void;
+  readonly onFill: (id: string, value: string) => void;
+  /** An added file's id once it uploads, or none while another takes its place. */
+  readonly onAttach: (id: string, attachmentId: string | undefined) => void;
   /** An added file still uploading, so submit waits. */
   readonly onUploading: (id: string, uploading: boolean) => void;
   readonly disabled: boolean;
@@ -237,7 +239,7 @@ export function AvalonAskInputs(props: {
             input={input}
             disabled={props.disabled}
             environmentId={props.environmentId}
-            onFill={(value) => props.onFill(input.id, value)}
+            onFill={(value) => props.onAttach(input.id, value)}
             onUploading={(uploading) => props.onUploading(input.id, uploading)}
           />
         ) : (

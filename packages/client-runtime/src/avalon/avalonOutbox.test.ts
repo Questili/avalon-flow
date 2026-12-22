@@ -30,6 +30,7 @@ import {
   avalonOutboxRetractable,
   avalonPendingStatus,
   splitAvalonOutbox,
+  type AvalonOutboxEntry,
   type AvalonOutboxRecord,
   type AvalonOutboxStorage,
   type AvalonSendOutcome,
@@ -1145,6 +1146,30 @@ describe("avalonPendingStatus", () => {
       "Not sent: this chat is gone",
     );
   });
+
+  it("blames the attached item or the chat when a message with a reference isn't found", () => {
+    const said = (refs?: AvalonOutboxEntry["refs"]) =>
+      avalonPendingStatus(
+        {
+          environmentId: ENV,
+          chatId: CHAT,
+          clientMessageId: "client-1",
+          body: "Invented note",
+          createdAt: "2026-11-17T09:00:00.000Z",
+          error: "not_found",
+          state: "failed",
+          sent: null,
+          ...(refs === undefined ? {} : { refs }),
+        },
+        true,
+        0,
+      ).text;
+    expect(said()).toBe("Not sent: this chat is gone");
+    expect(said([])).toBe("Not sent: this chat is gone");
+    expect(said([{ _tag: "space", space: "sales", title: "Sales" }])).toBe(
+      "Not sent: that attached item or chat is no longer available. Remove it or edit your message.",
+    );
+  });
 });
 
 describe("classifyAvalonSendFailure", () => {
@@ -1164,6 +1189,16 @@ describe("classifyAvalonSendFailure", () => {
         }),
       )._tag,
     ).toBe("rejected");
+    // The host wants a newer app first: the message waits for the update.
+    expect(
+      classifyAvalonSendFailure(
+        new EnvironmentAuthorizationError({
+          message: "This app is too old.",
+          requiredScope: AuthOrchestrationOperateScope,
+          appTooOld: true,
+        }),
+      )._tag,
+    ).toBe("offline");
     expect(refused("unavailable")._tag).toBe("offline");
     expect(classifyAvalonSendFailure({ _tag: "ConnectionTransientError" })._tag).toBe("offline");
     // A reply that fails to decode, or anything unknown, may hide a committed send.

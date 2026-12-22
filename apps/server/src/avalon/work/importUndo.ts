@@ -127,6 +127,10 @@ const usersOf = (sql: SqlClient.SqlClient, orgId: AvalonOrgId, ids: Statement.Fr
       WHERE l.org_id = ${orgId} AND l.kind = 'record' AND l.target IN ${ids}
     UNION ALL SELECT j.value, r.record_id, r.key FROM avalon_records r, json_each(r.fields_json) j
       WHERE r.org_id = ${orgId} AND j.type = 'text' AND j.value IN ${ids}
+    UNION ALL SELECT substr(p.origin_key, 13), r.record_id, r.key FROM avalon_record_payments p
+      JOIN avalon_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
+      WHERE p.org_id = ${orgId} AND p.origin_key LIKE 'credit_note:%' AND p.voided_at IS NULL
+        AND substr(p.origin_key, 13) IN ${ids}
     UNION ALL SELECT d.entry_record_id, NULL, ${GENERATED} FROM avalon_doc_jobs d
       WHERE d.org_id = ${orgId} AND d.entry_record_id IN ${ids}
     UNION ALL SELECT DISTINCT t.party_id, NULL, ${LOGGED} FROM avalon_client_touches t
@@ -184,14 +188,23 @@ const decide = Effect.fn("AvalonImport.undoPlan")(function* (
     SELECT record_id AS "recordId", key, register_id AS "registerId", origin_key AS "originKey"
     FROM avalon_records WHERE org_id = ${orgId} AND ${inBatch("origin_key")} ORDER BY origin_key`;
   const ids = sql`SELECT record_id FROM avalon_records WHERE org_id = ${orgId} AND ${inBatch("origin_key")}`;
-  // A payment Avalon recorded is never the batch's to take: its entry stays, changed or not.
-  const paid = new Set(
-    (yield* sql<{ id: string }>`SELECT DISTINCT p.record_id AS id FROM avalon_record_payments p
-      WHERE p.org_id = ${orgId} AND p.record_id IN (${ids}) AND NOT (${inBatch("p.origin_key")})
-      ORDER BY p.record_id`).map((one) => one.id),
-  );
   const numbered = new Map(
     (yield* avalonNumbered(sql, orgId, sql`(${ids})`)).map((one) => [one.id, one.number]),
+  );
+  // Settled by a credit note the batch brought in, not one issued here since.
+  const notes = new Set(
+    rows
+      .filter((one) => one.registerId === "credit_notes" && !numbered.has(one.recordId))
+      .map((one) => `credit_note:${one.recordId}`),
+  );
+  // A payment Avalon recorded is never the batch's to take: its entry stays, changed or not.
+  const paid = new Set(
+    (yield* sql<{ id: string; originKey: string }>`SELECT DISTINCT p.record_id AS id,
+        p.origin_key AS "originKey" FROM avalon_record_payments p
+      WHERE p.org_id = ${orgId} AND p.record_id IN (${ids}) AND NOT (${inBatch("p.origin_key")})
+      ORDER BY p.record_id, p.origin_key`)
+      .filter((one) => !notes.has(one.originKey))
+      .map((one) => one.id),
   );
   const edited = new Set(
     (yield* sql<{ id: string }>`SELECT DISTINCT c.record_id AS id FROM avalon_record_changes c

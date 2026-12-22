@@ -315,15 +315,19 @@ jobs:
             a.advisoryId.localeCompare(b.advisoryId);
 
           const assessedList = readAssessed(process.env.ASSESSED_FILE);
-          const findAssessed = (finding) =>
-            assessedList.find(
-              (entry) =>
-                entry.lockfile === finding.lockfile &&
-                entry.advisory === finding.advisoryId &&
-                entry.package === finding.packageName &&
-                finding.versions.length > 0 &&
-                finding.versions.every((ver) => ver === entry.version),
+          const findAssessed = (finding) => {
+            // Each version found needs its own assessment.
+            const entries = finding.versions.map((ver) =>
+              assessedList.find(
+                (entry) =>
+                  entry.lockfile === finding.lockfile &&
+                  entry.advisory === finding.advisoryId &&
+                  entry.package === finding.packageName &&
+                  entry.version === ver,
+              ),
             );
+            return entries.every(Boolean) ? entries[0] : undefined;
+          };
 
           const allData = readPnpmAudit(process.env.AUDIT_ALL, "all");
           const prodData = readPnpmAudit(process.env.AUDIT_PROD, "production");

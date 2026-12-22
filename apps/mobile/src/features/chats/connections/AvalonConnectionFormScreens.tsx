@@ -170,6 +170,7 @@ function AddForm(props: {
       />
       <ScreenContent surface="screen">
         <AvalonScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -509,6 +510,7 @@ function NoteForm(props: {
       />
       <ScreenContent surface="screen">
         <AvalonScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic"
@@ -609,6 +611,7 @@ function EditForm(props: {
       />
       <ScreenContent surface="screen">
         <AvalonScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic"

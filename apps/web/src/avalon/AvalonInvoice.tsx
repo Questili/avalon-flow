@@ -39,6 +39,7 @@ import type {
   EnvironmentId,
   AvalonDocFile,
   AvalonListDefinition,
+  AvalonOrgId,
   AvalonRecipe,
   AvalonPartyRef,
   AvalonRecordDetail,
@@ -89,7 +90,7 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { cn, randomUUID } from "../lib/utils";
 import { AvalonConfirm } from "./AvalonConfirm";
-import { avalonDocPreviewFile, useAvalonOpenHere } from "./AvalonFilePreview";
+import { avalonDocPreviewFile, openAvalonDoc, useAvalonOpenHere } from "./AvalonFilePreview";
 import { LazyAttachmentFilePreview } from "./AvalonLazyFilePreview";
 import { useAvalonOpenChat } from "./useAvalonOpenChat";
 import { useAvalonInvoicePdf } from "./useAvalonInvoicePdf";
@@ -111,19 +112,31 @@ type MoneyActions = ReturnType<typeof useAvalonMoneyActions>;
 /** What an invoice's actions said: the number it got, what couldn't be made, or why not. */
 export function AvalonMoneyActionNotice(props: {
   readonly actions: MoneyActions;
+  readonly environmentId?: EnvironmentId;
+  readonly orgId?: AvalonOrgId;
   /** Opens the document an action filed, named in its notice. */
   readonly onOpenDoc?: (key: AvalonRecordKey) => void;
 }) {
+  const gt = useGT();
+  const here = useAvalonOpenHere();
   const { problem, notice, filed } = props.actions;
-  const { onOpenDoc } = props;
+  const { onOpenDoc, environmentId, orgId } = props;
   if (problem === null && notice === null) return null;
+  const openFiled = () => {
+    if (filed === null || onOpenDoc === undefined) return;
+    if (environmentId !== undefined && orgId !== undefined) {
+      void openAvalonDoc({ environmentId, orgId }, filed, () => onOpenDoc(filed), here.file);
+      return;
+    }
+    onOpenDoc(filed);
+  };
   return (
     <Alert variant={problem === null ? "info" : "error"} controlAlignment="first-line">
       <AlertDescription>{problem ?? notice}</AlertDescription>
       {problem !== null || filed === null || onOpenDoc === undefined ? null : (
         <AlertAction>
-          <Button size="xs" variant="link" onClick={() => onOpenDoc(filed)}>
-            {filed}
+          <Button size="xs" variant="link" onClick={openFiled}>
+            {gt({ context: "verb, opens a filed PDF" })`Open PDF`}
           </Button>
         </AlertAction>
       )}
@@ -271,7 +284,7 @@ export function AvalonInvoiceActions(
                 <span className="block">{invoice.issueTotal}</span>
               ) : null}
               {asking === "void"
-                ? AVALON_INVOICES.voidDetail
+                ? m(AVALON_INVOICES.voidDetail)
                 : next !== null && next !== "reading" && next.number !== null
                   ? AVALON_INVOICES.issueNumber(next.number)
                   : AVALON_INVOICES.issueDetail(invoice.prefix)}
@@ -326,8 +339,9 @@ export function AvalonQuoteActions(
     issue: useAtomValue(avalonClient.workIssue.permissionAtom(environmentId)),
     invoice: useAtomValue(avalonClient.workInvoiceFromQuote.permissionAtom(environmentId)),
   };
-  const invoicing = useAvalonInvoiceFromQuote(props);
   const m = useMessages();
+  const invoicing = useAvalonInvoiceFromQuote(props, m);
+  const gt = useGT();
   const invoiced = avalonQuoteInvoice(item.links, invoicing.invoice);
   const openLabel =
     invoiced?.number == null ? m(AVALON_QUOTES.openDraft) : AVALON_QUOTES.openInvoice;
@@ -337,7 +351,7 @@ export function AvalonQuoteActions(
     invoiced !== null,
     useAvalonShell(environmentId),
   );
-  const [sending, setSending] = useState(false);
+  const [asking, setAsking] = useState<"send" | "decline" | null>(null);
   const [requestId] = useState(randomUUID);
   const busy = props.busy || actions.busy || invoicing.busy;
   const numbered = quote.number !== item.key;
@@ -347,7 +361,9 @@ export function AvalonQuoteActions(
       <div className="flex flex-wrap items-center gap-2">
         {invoiced === null || invoicing.invoice !== null ? null : (
           <>
-            <span className="text-sm text-muted-foreground">{invoiced.number ?? invoiced.key}</span>
+            {invoiced.number === null ? null : (
+              <span className="text-sm text-muted-foreground">{invoiced.number}</span>
+            )}
             <Button size="sm" variant="outline" onClick={() => props.onOpenKey(invoiced.key)}>
               <FileTextIcon />
               {openLabel}
@@ -366,7 +382,7 @@ export function AvalonQuoteActions(
           </Button>
         ) : null}
         {can.send && allowed.issue ? (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setSending(true)}>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setAsking("send")}>
             <StampIcon />
             {AVALON_QUOTES.send}
           </Button>
@@ -378,12 +394,7 @@ export function AvalonQuoteActions(
           </Button>
         ) : null}
         {can.decline && allowed.issue ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void actions.void(item.key)}
-          >
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setAsking("decline")}>
             <BanIcon />
             {AVALON_QUOTES.decline}
           </Button>
@@ -436,13 +447,26 @@ export function AvalonQuoteActions(
           )}
         </Alert>
       )}
-      <AlertDialog open={sending} onOpenChange={setSending}>
+      <AlertDialog
+        open={asking !== null}
+        onOpenChange={(next) => {
+          if (!next) setAsking(null);
+        }}
+      >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>{AVALON_QUOTES.sendTitle}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {asking === "decline" ? gt`Decline this quote?` : AVALON_QUOTES.sendTitle}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {sendTotal === null ? null : <span className="block">{sendTotal}</span>}
-              {AVALON_QUOTES.sendDetail}
+              {asking === "decline" ? (
+                gt`This marks the quote as declined. You can restore it later if things change.`
+              ) : (
+                <>
+                  {sendTotal === null ? null : <span className="block">{sendTotal}</span>}
+                  {AVALON_QUOTES.sendDetail}
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -450,12 +474,15 @@ export function AvalonQuoteActions(
               {AVALON_WORK_COPY.cancel}
             </AlertDialogClose>
             <Button
+              variant={asking === "decline" ? "destructive" : "default"}
               onClick={() => {
-                setSending(false);
-                void actions.issue(item.key);
+                const doing = asking;
+                setAsking(null);
+                if (doing === "decline") void actions.void(item.key);
+                if (doing === "send") void actions.issue(item.key);
               }}
             >
-              {AVALON_QUOTES.send}
+              {asking === "decline" ? AVALON_QUOTES.decline : AVALON_QUOTES.send}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -830,6 +857,8 @@ export function AvalonInvoicePayments(
   },
 ) {
   const { invoice, actions } = props;
+  const gt = useGT();
+  const here = useAvalonOpenHere();
   const canReceipt = useAtomValue(avalonClient.makeReceipt.permissionAtom(props.environmentId));
   const canUnapply = useAtomValue(avalonClient.unapplyCredit.permissionAtom(props.environmentId));
   const canUndoSplit = useAtomValue(
@@ -906,14 +935,31 @@ export function AvalonInvoicePayments(
                 </span>
                 <span className="flex shrink-0 flex-wrap justify-end gap-1">
                   {receipt?._tag === "ready" ? (
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      aria-label={`${AVALON_INVOICES.openPdf}: ${number ?? payment.amount}`}
-                      onClick={() => props.onOpenDoc(receipt.document)}
-                    >
-                      {AVALON_INVOICES.openPdf}
-                    </Button>
+                    <>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={`${AVALON_INVOICES.openPdf}: ${number ?? payment.amount}`}
+                        onClick={() =>
+                          void openAvalonDoc(
+                            props,
+                            receipt.document,
+                            () => props.onOpenDoc(receipt.document),
+                            here.file,
+                          )
+                        }
+                      >
+                        {AVALON_INVOICES.openPdf}
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={gt`Open document details: ${{ label: number ?? payment.amount }}`}
+                        onClick={() => props.onOpenDoc(receipt.document)}
+                      >
+                        {gt({ context: "opens a document's details page" })`Details`}
+                      </Button>
+                    </>
                   ) : receipt === null || !canReceipt ? null : (
                     <Button
                       size="xs"
@@ -1017,11 +1063,23 @@ export function AvalonInvoicePayments(
   );
 }
 
-/** The PDFs made for it, newest first, each opened on its doc's page. */
+/** The PDFs made for it, newest first; clicking opens the PDF directly, with Details to open the doc page. */
 export function AvalonInvoiceDocuments(props: {
   readonly invoice: AvalonInvoiceView;
+  readonly environmentId?: EnvironmentId;
+  readonly orgId?: AvalonOrgId;
   readonly onOpenDoc: (key: AvalonRecordKey) => void;
 }) {
+  const gt = useGT();
+  const here = useAvalonOpenHere();
+  const { environmentId, orgId } = props;
+  const openPdf = (key: AvalonRecordKey) => {
+    if (environmentId !== undefined && orgId !== undefined) {
+      void openAvalonDoc({ environmentId, orgId }, key, () => props.onOpenDoc(key), here.file);
+      return;
+    }
+    props.onOpenDoc(key);
+  };
   return (
     <Section title={AVALON_INVOICES.documents}>
       {props.invoice.documents.length === 0 ? (
@@ -1029,16 +1087,26 @@ export function AvalonInvoiceDocuments(props: {
       ) : (
         <ul className="flex flex-col">
           {props.invoice.documents.map((doc) => (
-            <li key={doc.key}>
+            <li key={doc.key} className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => props.onOpenDoc(doc.key)}
-                className="flex min-h-9 w-full items-center gap-3 rounded-md px-1 py-1.5 text-start text-sm outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
+                onClick={() => openPdf(doc.key)}
+                className="flex min-h-9 min-w-0 flex-1 items-center gap-3 rounded-md px-1 py-1.5 text-start text-sm outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset"
               >
                 <FileTextIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate text-foreground">{doc.title}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{doc.key}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {gt({ context: "verb, opens an invoice PDF" })`Open PDF`}
+                </span>
               </button>
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label={gt`Open document details: ${{ title: doc.title }}`}
+                onClick={() => props.onOpenDoc(doc.key)}
+              >
+                {gt({ context: "opens a document's details page" })`Details`}
+              </Button>
             </li>
           ))}
         </ul>

@@ -19,6 +19,7 @@ import {
   avalonDealWhen,
   avalonDealChangeWhen,
 } from "@t3tools/client-runtime/avalon/avalonDeals";
+import { AVALON_INVOICES } from "@t3tools/client-runtime/avalon/avalonInvoices";
 import { avalonSectionOffLine } from "@t3tools/client-runtime/avalon/avalonShell";
 import { avalonMoneyText } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_PROMISES, avalonDealPromises } from "@t3tools/client-runtime/avalon/avalonPromises";
@@ -175,7 +176,8 @@ function DealBody(props: DealPageProps & { readonly page: AvalonDealPageValue })
   const named = useAvalonSectionNamed(props.environmentId);
   const now = new Date(useNowMinuteMs());
   const send = useAvalonDealSend(props);
-  const invoice = useAvalonInvoiceFromQuote(props);
+  const m = useMessages();
+  const invoice = useAvalonInvoiceFromQuote(props, m);
   const canInvoice = useAtomValue(
     avalonClient.workInvoiceFromQuote.permissionAtom(props.environmentId),
   );
@@ -188,7 +190,7 @@ function DealBody(props: DealPageProps & { readonly page: AvalonDealPageValue })
   const [becameClient, setBecameClient] = useState(false);
   const [requestId] = useState(randomUUID);
 
-  const winQuestion = avalonDealWinQuestion(deal, named("client"), useMessages());
+  const winQuestion = avalonDealWinQuestion(deal, named("client"), m);
   const move = (to: AvalonDealMove) => {
     if (to._tag === "won" && winQuestion !== null) return setWinning(true);
     return commitMove(to);
@@ -221,7 +223,9 @@ function DealBody(props: DealPageProps & { readonly page: AvalonDealPageValue })
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <Badge variant={PILL[deal.state]}>{avalonDealPill(deal, stages)}</Badge>
-          <span className="text-xs text-muted-foreground">{deal.key}</span>
+          {deal.title.trim() === "" ? (
+            <span className="text-xs text-muted-foreground">{deal.key}</span>
+          ) : null}
           {deal.sensitive ? <AvalonWorkPrivateMark /> : null}
         </div>
         <h2 className="text-lg font-medium text-foreground">{deal.title}</h2>
@@ -394,7 +398,7 @@ function DealBody(props: DealPageProps & { readonly page: AvalonDealPageValue })
                 variant="ghost"
                 onClick={() => invoice.invoice !== null && props.onOpenTask(invoice.invoice)}
               >
-                Open {invoice.invoice}
+                {m(AVALON_INVOICES.openDraftInvoice)}
               </Button>
             </div>
           )}
@@ -763,13 +767,14 @@ function DealEdit(
   const read = avalonDealValueRead(draft.value, deal.value?.currency ?? home, useMessages());
   const quotes = avalonDealQuoteChoices(props.page, draft.quote);
   const set = (change: Partial<typeof draft>) => setDraft((held) => ({ ...held, ...change }));
-  const save = async () => {
+  const save = async (leave: () => void) => {
     if (!request.ok) return;
     setBusy(true);
     setProblem(null);
     const outcome = await send.update(request.input);
     setBusy(false);
     if (!outcome.ok) return setProblem(outcome.problem);
+    leave();
     props.onClose();
   };
   return (
@@ -780,7 +785,7 @@ function DealEdit(
       canSave={request.ok}
       problem={problem === null ? null : { kind: "invalid", text: problem }}
       onOpenExisting={() => {}}
-      onSave={() => void save()}
+      onSave={(leave) => void save(leave)}
       onClose={props.onClose}
       typed={avalonFormTyped(opened, draft)}
     >

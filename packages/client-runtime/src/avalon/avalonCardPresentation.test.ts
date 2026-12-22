@@ -14,12 +14,24 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   AVALON_UPDATE_CARD_TEXT,
+  avalonBillBatchReceipt,
   avalonCardDraws,
   avalonCardView,
+  avalonCountryReceipt,
+  avalonDeferralReceipt,
+  avalonHostTroubleReceipt,
   avalonIsBookkeeping,
+  avalonMailRuleReceipt,
+  avalonMemoryChangesReceipt,
+  avalonMoneyInReceipt,
   avalonReminderCardView,
+  avalonReviewReceiptTone,
   avalonScheduledTaskCardView,
+  avalonStatementReceipt,
 } from "./avalonCardPresentation.ts";
+import { AVALON_COUNTRY_ASK } from "./avalonCompanyProfile.ts";
+import { avalonDeferralCardView } from "./avalonDeferralPresentation.ts";
+import { avalonHostTroubleCardView } from "./avalonHostCare.ts";
 import {
   avalonChoiceAccessibilityLabel,
   avalonChoiceActInput,
@@ -1106,7 +1118,7 @@ describe("choice cards", () => {
       false,
     ]);
     expect(avalonMailCancels(choice(), "option-2")).toBe(false);
-    // Settled, it says who confirmed it, sent it once it went, or chose not to, to everyone.
+    // Settled, it says who chose to send it, sent it once it went, or chose not to, to everyone.
     const by = (optionId: string, send: Record<string, unknown> = {}) =>
       mail(send, {
         optionId,
@@ -1134,10 +1146,10 @@ describe("choice cards", () => {
         by("option-1", went("failed", "event")),
       ].map((view) => avalonChoiceDecidedLine(withDecider(view), "rhea" as never)),
     ).toEqual([
-      "Meera Shah confirmed it.",
-      "Meera Shah confirmed it.",
+      "Meera Shah chose to send it.",
+      "Meera Shah chose to send it.",
       "Meera Shah sent it.",
-      "Meera Shah confirmed it.",
+      "Meera Shah chose to send it.",
       "Meera Shah confirmed it.",
       "Meera Shah confirmed it.",
       "Meera Shah confirmed it.",
@@ -2207,12 +2219,46 @@ describe("reminder and scheduled task cards", () => {
     expect(avalonReminderCardView(reminder({ status: "due" }), zone, true)!.actions).toHaveLength(
       5,
     );
-    // A group's own says who asked, to everyone there, and offers no Change.
+    // A group's own says who asked, to everyone there, and offers no Change; non-asker teammates get no buttons.
     const asked = { askedBy: { personId: "meera", name: "Meera" } };
     const group = avalonReminderCardView(reminder({ status: "due", ...asked }), zone, false)!;
     expect(group.lines).toEqual(["Due Fri, Nov 13, 9:00 AM.", "Asked by Meera."]);
     expect(group.actions.map((action) => action.id)).not.toContain("change");
     expect(group.actions).toHaveLength(4);
+    expect(
+      avalonReminderCardView(
+        reminder({ status: "due", ...asked }),
+        zone,
+        false,
+        AvalonPersonId.make("dev"),
+      )!.actions,
+    ).toEqual([]);
+    expect(
+      avalonReminderCardView(
+        reminder({ status: "due", ...asked }),
+        zone,
+        false,
+        AvalonPersonId.make("meera"),
+      )!.actions,
+    ).toHaveLength(4);
+    expect(
+      avalonScheduledTaskCardView(
+        scheduled({ askedBy: { personId: "meera", name: "Meera" } }),
+        zone,
+        undefined,
+        false,
+        AvalonPersonId.make("dev"),
+      )!.actions,
+    ).toEqual([]);
+    expect(
+      avalonScheduledTaskCardView(
+        scheduled({ askedBy: { personId: "meera", name: "Meera" } }),
+        zone,
+        undefined,
+        false,
+        AvalonPersonId.make("meera"),
+      )!.actions.length,
+    ).toBeGreaterThan(0);
     const routine = avalonScheduledTaskCardView(
       scheduled({ askedBy: { personId: "meera", name: "Meera", left: true } }),
       zone,
@@ -2554,5 +2600,229 @@ describe("avalonSendTapOwner", () => {
     expect(
       avalonSendTapOwner({ send: null, addressedTo: { kind: "person", personId: zoya } }, rhea),
     ).toBe(null);
+  });
+});
+
+describe("a settled card's receipt line", () => {
+  const deferral = (closed: string, onDue = "start") =>
+    avalonDeferralCardView(
+      widget({
+        type: "deferral",
+        state: {
+          itemId: "d-1",
+          title: "Check the dispatch",
+          text: "Deferred.",
+          dueAt: "2026-12-01T12:30:00.000Z",
+          onDue,
+          closed,
+        },
+        closedAt: "2026-12-01T10:00:00.000Z",
+      }),
+      "Asia/Kolkata",
+    )!;
+
+  it("reads a cancelled or undone follow-up as turned down, never as done", () => {
+    expect(avalonDeferralReceipt(deferral("cancelled"))).toEqual({
+      tone: "declined",
+      status: "Cancelled",
+      summary: "Check the dispatch",
+    });
+    expect(avalonDeferralReceipt(deferral("undone"))?.tone).toBe("declined");
+    expect(avalonDeferralReceipt(deferral("done", "remind"))?.tone).toBe("done");
+    expect(avalonDeferralReceipt(deferral("started"))?.tone).toBe("done");
+    const reminder = (status: string, closedAt: string | null) =>
+      avalonReminderCardView(
+        widget({
+          type: "reminder",
+          state: { itemId: "r-1", title: "Call Anita", dueAt: "2026-12-01T12:30:00.000Z", status },
+          closedAt,
+        }),
+        "Asia/Kolkata",
+      )!;
+    expect(avalonDeferralReceipt(reminder("done", null))).toEqual({
+      tone: "done",
+      status: "Reminder · Done",
+      summary: "Call Anita",
+    });
+    expect(avalonDeferralReceipt(reminder("due", "2026-12-01T13:00:00.000Z"))?.tone).toBe("muted");
+    expect(avalonDeferralReceipt(reminder("due", null))).toBeNull();
+  });
+
+  it("reads a review card's warned answer as failed, and a dismissed or lapsed one as quiet", () => {
+    expect(avalonReviewReceiptTone("done", false)).toBe("done");
+    expect(avalonReviewReceiptTone("done", true)).toBe("failed");
+    expect(avalonReviewReceiptTone("declined", false)).toBe("declined");
+    expect(avalonReviewReceiptTone("dismissed", false)).toBe("muted");
+    expect(avalonReviewReceiptTone("lapsed", false)).toBe("muted");
+  });
+
+  it("folds a mail rule on its decision or expiry, never because the reader can't answer", () => {
+    const expiresAt = Date.UTC(2026, 10, 28, 12, 0);
+    const rule = (decision: object, closedAt: string | null = null) => ({
+      closedAt,
+      state: {
+        mailbox: { connectionId: "con_01JDCXB3M5N7P9Q2R4S6T8V0WX", label: "Accounts" },
+        lead: { agentId: "agt_01JDCX9P2W7R4KQ5M8T3V6YB1N", name: "Finance" },
+        match: {
+          from: [{ domain: "juniper.example" }],
+          subjectHas: [],
+          withFile: true,
+          classes: null,
+        },
+        fromAscii: ["juniper.example"],
+        what: "File the bill.",
+        monthlyCap: 30,
+        contentSha256: "9f".repeat(32),
+        expiresAt,
+        decision,
+      },
+    });
+    const RULE = `rule_${"9b1c4e7a2d5f8c3b".repeat(4)}`;
+    const receipt = (decision: object, nowMs = expiresAt - 1, closedAt: string | null = null) =>
+      avalonMailRuleReceipt(rule(decision, closedAt), "From juniper.example", nowMs);
+    // Decodes at all: an unreadable card is null too, which would prove nothing here.
+    expect(receipt({ status: "dismissed" })).not.toBeNull();
+    expect(receipt({ status: "proposed" })).toBeNull();
+    expect(receipt({ status: "proposed" }, expiresAt)).toMatchObject({
+      tone: "muted",
+      status: "Expired",
+    });
+    expect(receipt({ status: "proposed" }, expiresAt - 1, "2026-11-28T10:00:00.000Z")?.status).toBe(
+      "Closed",
+    );
+    expect(receipt({ status: "on", ruleId: RULE })).toEqual({
+      tone: "done",
+      status: "Turned on",
+      summary: "From juniper.example",
+    });
+    expect(
+      receipt({ status: "on", ruleId: RULE, removedAt: "2026-11-29T10:00:00.000Z" })?.tone,
+    ).toBe("muted");
+    expect(receipt({ status: "dismissed" })?.tone).toBe("declined");
+    expect(receipt({ status: "replaced" })?.status).toBe("Replaced");
+  });
+
+  it("folds a statement once applied or replaced, and keeps an undone one open", () => {
+    const card = (status: "open" | "applied" | "undone" | "replaced") => ({
+      status,
+      title: "HDFC · Nov 2026",
+    });
+    expect(avalonStatementReceipt(card("applied"))).toEqual({
+      tone: "done",
+      status: "Recorded",
+      summary: "HDFC · Nov 2026",
+    });
+    expect(avalonStatementReceipt(card("replaced"))?.tone).toBe("muted");
+    expect(avalonStatementReceipt(card("undone"))).toBeNull();
+    expect(avalonStatementReceipt(card("open"))).toBeNull();
+  });
+
+  it("folds a bill batch only when nothing is left to read, keep or review", () => {
+    const bills = {
+      orgId: "org" as never,
+      batchId: "b-1",
+      text: "Kept 12 bills.",
+      reading: false,
+      progress: null,
+      totals: [],
+      needs: [],
+      needsMore: null,
+      keepable: { count: 0, revision: "r1" },
+    };
+    expect(avalonBillBatchReceipt(bills)).toMatchObject({
+      tone: "done",
+      summary: "Kept 12 bills.",
+    });
+    expect(avalonBillBatchReceipt({ ...bills, reading: true })).toBeNull();
+    expect(avalonBillBatchReceipt({ ...bills, keepable: { count: 3, revision: "r1" } })).toBeNull();
+    expect(avalonBillBatchReceipt({ ...bills, needs: ["Photo 3: no date printed."] })).toBeNull();
+    expect(avalonBillBatchReceipt({ ...bills, needsMore: "And 2 more." })).toBeNull();
+    // An older host draws no clean set, so it can't say nothing is left.
+    expect(avalonBillBatchReceipt({ ...bills, keepable: null })).toBeNull();
+  });
+
+  it("folds a money-in check only once a newer one replaced it", () => {
+    const check = {
+      title: "Money in, against the bank",
+      changes: null,
+      superseded: false,
+      rows: [{ key: "l-1", heading: null, text: "INV-4 paid twice" }],
+      accessibilityLabel: "",
+    };
+    expect(avalonMoneyInReceipt(check)).toBeNull();
+    expect(avalonMoneyInReceipt({ ...check, superseded: true })).toMatchObject({ tone: "muted" });
+  });
+
+  it("reads the country question's not now as declined and a choice as done", () => {
+    const country = {
+      orgId: "org" as never,
+      widgetId: "w1" as never,
+      question: "Which country is Ambermill in?",
+      open: false,
+      closed: null as string | null,
+      fits: null,
+      accessibilityLabel: "",
+    };
+    expect(avalonCountryReceipt({ ...country, open: true })).toBeNull();
+    expect(avalonCountryReceipt(country)).toMatchObject({ tone: "muted", status: "Closed" });
+    expect(
+      avalonCountryReceipt({ ...country, closed: AVALON_COUNTRY_ASK.chose("Rhea", "India") }),
+    ).toMatchObject({ tone: "done", status: "Country set" });
+    for (const closed of [
+      AVALON_COUNTRY_ASK.notNowAgain("Rhea"),
+      AVALON_COUNTRY_ASK.notNowDone("Rhea"),
+    ])
+      expect(avalonCountryReceipt({ ...country, closed })).toMatchObject({
+        tone: "declined",
+        summary: closed,
+      });
+  });
+
+  it("names a single memory change, counts several, and reads all undone as declined", () => {
+    const item = (itemId: string, undo: "available" | "undone" | "stale") => ({
+      itemId: itemId as never,
+      line: `Remembered: ${itemId}`,
+      undo,
+      accessibilityLabel: "",
+    });
+    const changes = (
+      items: ReadonlyArray<ReturnType<typeof item>>,
+      more: string | null = null,
+    ) => ({
+      orgId: "org" as never,
+      widgetId: "w1" as never,
+      items,
+      more,
+    });
+    expect(avalonMemoryChangesReceipt(changes([item("a", "available")]))).toEqual({
+      tone: "done",
+      status: "Memory updated",
+      summary: "Remembered: a",
+    });
+    expect(
+      avalonMemoryChangesReceipt(changes([item("a", "available"), item("b", "stale")])).summary,
+    ).toBe("2 changes");
+    expect(avalonMemoryChangesReceipt(changes([item("a", "undone")]))).toMatchObject({
+      tone: "declined",
+      status: "Undone",
+    });
+  });
+
+  it("folds a host trouble only once fixed", () => {
+    const state = {
+      cause: "space",
+      agents: [{ agentId: "chief", name: "Chief of staff" }],
+      count: 3,
+      openedAt: "2026-11-22T09:00:00.000Z",
+      closed: null as object | null,
+    };
+    const view = (closed: object | null) =>
+      avalonHostTroubleCardView({ type: "host_trouble", state: { ...state, closed } }, String)!;
+    expect(avalonHostTroubleReceipt(view(null))).toBeNull();
+    expect(avalonHostTroubleReceipt(view({ at: "2026-11-22T14:10:00.000Z", ran: 6 }))).toEqual({
+      tone: "done",
+      status: "Fixed",
+      summary: "Out of space",
+    });
   });
 });

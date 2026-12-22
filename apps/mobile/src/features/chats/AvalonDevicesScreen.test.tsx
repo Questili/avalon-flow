@@ -8,6 +8,13 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 const host = vi.hoisted(() => ({
   devices: [] as Array<unknown> | "failed",
   allowed: true,
+  /** Whether this session holds access:write, which an owner's removals need. */
+  managesAccess: true,
+  /** The owner's pairing link the host makes. */
+  pairing: null as null | { id: string; credential: string; expiresAt: unknown },
+  /** Bumped when the host's list changes, so every reader draws it again. */
+  version: 0,
+  listeners: new Set<() => void>(),
   letIn: [] as Array<unknown>,
   /** The confirms asked, newest last; a test answers one by calling its onConfirm. */
   asked: [] as Array<{
@@ -32,6 +39,7 @@ vi.mock("react-native", () => ({
       {children}
     </button>
   ),
+  ActivityIndicator: () => null,
   Share: { share: async () => {} },
 }));
 vi.mock("@react-navigation/native", () => ({
@@ -39,23 +47,44 @@ vi.mock("@react-navigation/native", () => ({
 }));
 vi.mock("gt-react-native", async () => {
   const { mSource } = await vi.importActual<typeof import("gt-react-native")>("gt-react-native");
-  return { useMessages: () => mSource };
+  return {
+    useMessages: () => mSource,
+    // Tests precompute each message, so gt is handed its English as `$_tree`.
+    useGT: () => (message: { readonly $_tree: string }) => message.$_tree,
+  };
 });
 vi.mock("@effect/atom-react", async () => {
   const { AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
   const { AvalonChatError } = await import("@t3tools/contracts");
+  const Option = await import("effect/Option");
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    host.listeners.add(listener);
+    return () => host.listeners.delete(listener);
+  };
+  const read = (atom: unknown) =>
+    atom === "no-recovery-code"
+      ? false
+      : atom === "connection"
+        ? Option.some({ httpBaseUrl: "http://192.168.1.4:3773" })
+        : atom !== "devices"
+          ? host.allowed
+          : host.devices === "failed"
+            ? AsyncResult.failure(
+                Cause.fail(
+                  new AvalonChatError({
+                    reason: "unavailable",
+                    message: "The host didn't answer.",
+                  }),
+                ),
+              )
+            : AsyncResult.success({ devices: host.devices });
   return {
-    useAtomValue: (atom: unknown) =>
-      atom !== "devices"
-        ? host.allowed
-        : host.devices === "failed"
-          ? AsyncResult.failure(
-              Cause.fail(
-                new AvalonChatError({ reason: "unavailable", message: "The host didn't answer." }),
-              ),
-            )
-          : AsyncResult.success({ devices: host.devices }),
+    useAtomValue: (atom: unknown) => {
+      useSyncExternalStore(subscribe, () => host.version);
+      return read(atom);
+    },
     useAtomRefresh: () => () => {},
   };
 });
@@ -64,6 +93,7 @@ vi.mock("./state/avalonClient", () => ({
     devices: () => "devices",
     deviceLetBackIn: { label: "let-back-in", permissionAtom: () => "let-back-in" },
     deviceRemove: { label: "remove" },
+    recoveryCodeMake: { permissionAtom: () => "no-recovery-code" },
   },
 }));
 vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
@@ -73,6 +103,7 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
   const real = await importOriginal<typeof import("@t3tools/client-runtime/state/runtime")>();
   return {
     runAtomCommand: async (_registry: unknown, command: { label: string }, request: unknown) => {
+      if (command.label === "pair") return AsyncResult.success(host.pairing);
       if (command.label === "let-back-in") host.letIn.push(request);
       if (host.answer === "refused")
         return AsyncResult.failure(
@@ -88,12 +119,25 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
     squashAtomCommandFailure: real.squashAtomCommandFailure,
   };
 });
-vi.mock("./state/avalonChatOnly", () => ({ useAvalonPublicUrl: () => null }));
+vi.mock("./state/avalonChatOnly", () => ({
+  useAvalonPublicUrl: () => undefined,
+  useChatOnlyEnvironments: () => [],
+  useAvalonOwnerMayLink: () => true,
+}));
+// The minute tick trails the real clock, as it does on a phone between ticks.
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => Date.parse("2026-12-08T09:00:00Z") }));
 vi.mock("../../lib/copyTextWithHaptic", () => ({ tryCopyTextWithHaptic: async () => {} }));
-vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: {} }));
-vi.mock("../../state/session", () => ({ environmentSession: {} }));
-vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
+vi.mock("../../state/atom-registry", async () => {
+  const { AsyncResult } = await import("effect/reactivity");
+  return { appAtomRegistry: { get: () => AsyncResult.success({ devices: host.devices }) } };
+});
+vi.mock("../../state/session", () => ({
+  environmentSession: { preparedConnectionValueAtom: () => "connection" },
+  useEnvironmentScope: () => host.managesAccess,
+}));
+vi.mock("../../state/auth", () => ({
+  authEnvironment: { createPairingCredential: { label: "pair" } },
+}));
 vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
 vi.mock("../../components/ui/AppText", () => ({
   AppText: ({ children }: Props) => <span>{children}</span>,
@@ -102,7 +146,9 @@ vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
 vi.mock("../../components/ui/Dialog", () => ({
   confirm: (request: (typeof host.asked)[number]) => host.asked.push(request),
 }));
-vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: () => null }));
+vi.mock("../../components/ui/EmptyState", () => ({
+  EmptyState: ({ title }: Props) => <h2>{String(title)}</h2>,
+}));
 vi.mock("../../components/ui/ErrorBanner", () => ({
   ErrorBanner: ({ message }: Props) => <p role="alert">{String(message)}</p>,
 }));
@@ -127,14 +173,25 @@ vi.mock("../../components/ui/ListSection", () => ({
     </section>
   ),
 }));
-vi.mock("../../components/ui/ScreenContent", () => ({ ScreenContent: () => null }));
-vi.mock("./components/AvalonScrollView", () => ({ AvalonScrollView: () => null }));
+vi.mock("../../components/ui/ScreenContent", () => ({
+  ScreenContent: ({ children }: Props) => <main>{children}</main>,
+}));
+vi.mock("./components/AvalonScrollView", () => ({
+  AvalonScrollView: ({ children }: Props) => <div>{children}</div>,
+}));
 vi.mock("./components/AvalonLoadFailed", () => ({
   AvalonLoadFailedRow: ({ title }: Props) => <p role="status">{String(title)}</p>,
 }));
 vi.mock("./components/AvalonQrCode", () => ({ AvalonQrCode: () => null }));
 
-const { AvalonBlockedDevices, AvalonDeviceList } = await import("./AvalonDevicesScreen");
+const { AvalonBlockedDevices, AvalonDeviceList, AvalonDevicesScreen } =
+  await import("./AvalonDevicesScreen");
+
+const screen = () => (
+  <AvalonDevicesScreen
+    route={{ params: { environmentId: "env-1", orgId: "org-1", personId: "p-owner" } } as never}
+  />
+);
 
 const device = (sessionId: string, label: string, over: Partial<AvalonPersonDevice> = {}) =>
   ({
@@ -163,6 +220,8 @@ beforeEach(() => {
     }),
   ];
   host.allowed = true;
+  host.managesAccess = true;
+  host.pairing = null;
   host.letIn.length = 0;
   host.asked.length = 0;
   host.answer = "lifted";
@@ -194,10 +253,10 @@ it("on a teammate's devices, shows a phone signed out on purpose with one action
   const container = await render();
   const row = button(container, "Let back in Rhea's invented phone");
   expect(row?.textContent).toContain(
-    "Signed out on purpose. It can't sign in again until you let it back in. If it's still signed in to your T3 Connect account, letting it back in lets it sign in again without a new link.",
+    "Signed out on purpose. It can't sign in again until you let it back in. If it's still signed in to your Avalon Flow account, letting it back in lets it sign in again without a new link.",
   );
   expect(row?.disabled).toBe(false);
-  // The press only asks, saying what it does and that T3 Connect can sign it straight in.
+  // The press only asks, saying what it does and that its account can sign it straight in.
   await act(async () => row?.click());
   expect(host.letIn).toEqual([]);
   expect(
@@ -206,7 +265,7 @@ it("on a teammate's devices, shows a phone signed out on purpose with one action
     {
       title: "Let Rhea's invented phone back in?",
       message:
-        "It can link again with a new device link. If it's still signed in to your T3 Connect account, it can also sign in again there without one, right away.",
+        "It can link again with a new device link. If it's still signed in to your Avalon Flow account, it can also sign in again there without one, right away.",
       confirmText: "Let back in",
     },
   ]);
@@ -234,7 +293,7 @@ it("without leave to let devices in, still shows the blocked phone but offers no
   expect(button(container, "Let back in Rhea's invented phone")).toBeNull();
   const row = button(container, "Rhea's invented phone");
   expect(row?.textContent).toContain(
-    "Signed out on purpose. Use a device that can manage access to let it back in.",
+    "Signed out on purpose. Ask the owner, or use a device that can manage access, to let it back in.",
   );
   expect(row?.textContent).not.toContain("until you let it back in");
   expect(row?.disabled).toBe(true);
@@ -283,4 +342,43 @@ it("says so when the owner's list fails to load, and stays out of a teammate's f
   // Under a teammate's list, that list says it once.
   container = await render();
   expect(container.querySelectorAll("[role=status]")).toHaveLength(1);
+});
+
+it("on a session that doesn't manage access, lists the owner's devices without a Remove the host would refuse", async () => {
+  let container = await render(screen());
+  expect(button(container, "Remove Studio tablet")).not.toBeNull();
+  await unmount?.();
+  unmount = null;
+
+  host.managesAccess = false;
+  container = await render(screen());
+  expect(container.textContent).toContain("Studio tablet");
+  expect(button(container, "Remove Studio tablet")).toBeNull();
+  expect(container.textContent).toContain("To remove one, use a device that can manage access.");
+});
+
+it("says the owner's new device is linked once a session it didn't know signs in", async () => {
+  const DateTime = await import("effect/DateTime");
+  host.devices = [device("s-tablet", "Studio tablet")];
+  // Made half a minute after the shown minute, good for five.
+  host.pairing = {
+    id: "pair-1",
+    credential: "secret",
+    expiresAt: DateTime.makeUnsafe(Date.parse("2026-12-08T09:05:30Z")),
+  };
+  const container = await render(screen());
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-08T09:00:30Z") });
+  await act(async () => button(container, "Link a device")?.click());
+  vi.useRealTimers();
+  // The count is capped at the pairing link's own lifetime, not a teammate link's ten minutes.
+  expect(container.querySelector("footer")?.textContent).toContain("(5 minutes left)");
+  expect(container.textContent).not.toContain("is linked");
+
+  // Owner devices carry no link id: a session that wasn't there when the link was made is it.
+  host.devices = [device("s-tablet", "Studio tablet"), device("s-laptop", "Rhea's laptop")];
+  await act(async () => {
+    host.version += 1;
+    for (const listener of host.listeners) listener();
+  });
+  expect(container.querySelector("h2")?.textContent).toBe("Rhea's laptop is linked");
 });

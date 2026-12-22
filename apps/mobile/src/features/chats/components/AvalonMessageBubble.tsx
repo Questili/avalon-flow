@@ -1,5 +1,5 @@
 import { AvalonAttachmentImage } from "./AvalonAttachmentImage";
-import { AVALON_FOLD_MESSAGE } from "@t3tools/client-runtime/avalon/avalonFold";
+import { AVALON_FOLD_MESSAGE, avalonFoldStart } from "@t3tools/client-runtime/avalon/avalonFold";
 import { AvalonFoldText } from "./AvalonFold";
 import {
   avalonPageShape,
@@ -557,6 +557,7 @@ function AvalonMessageBubbleRow(props: {
   const askId = inPlace?.kind === "card" ? message.askRef?.askId : undefined;
   const askStatus = deleted ? null : avalonAskRefStatus(message);
   const [asking, setAsking] = useState(false);
+  const [whole, setWhole] = useState(false);
   const openAsk = askId === undefined ? undefined : () => setAsking(true);
   const attachments = deleted ? [] : (message.attachments ?? []);
   const refs = deleted ? [] : (message.refs ?? []);
@@ -574,8 +575,35 @@ function AvalonMessageBubbleRow(props: {
         }))),
     ...(hasBody ? [{ name: "copy", label: "Copy" }] : []),
     ...(props.onReply == null ? [] : [{ name: "reply", label: gt`Reply` }]),
-    ...(openAsk === undefined ? [] : [{ name: "activate" }]),
   ];
+  const actions = [
+    ...inApp.map((link, index) => ({
+      name: `avalon-${index}`,
+      label: `Open ${link.name === undefined ? link.text : `${link.name}, ${link.text}`}`,
+    })),
+    ...links.map((link, index) => ({ name: `link-${index}`, label: `Open ${link.label}` })),
+    ...sheetActions,
+  ];
+  const onAction = (name: string) => {
+    if (name === "fold") return setWhole(!whole);
+    if (name === "reply") return props.onReply?.();
+    if (name === "copy") {
+      copyTextWithHaptic(avalonMessageCopyText(message), { target: "avalon-message" });
+      return;
+    }
+    if (name.startsWith("react-")) {
+      const emoji = AVALON_REACTION_EMOJI.find((candidate) => name === `react-${candidate}`);
+      if (emoji !== undefined) onReact?.(emoji);
+      return;
+    }
+    if (name.startsWith("avalon-")) {
+      const target = inApp[Number(name.slice("avalon-".length))];
+      if (target !== undefined) onOpenTarget(target.to);
+      return;
+    }
+    const link = links[Number(name.slice("link-".length))];
+    if (link !== undefined) props.onLinkPress(link.href);
+  };
 
   // A page's card is its foot, across the page's width.
   const longPress =
@@ -612,9 +640,27 @@ function AvalonMessageBubbleRow(props: {
         {...longPress}
       />
     );
+  const openPage = openAsk ?? onOpenActions;
   const page =
     hasBubble && layout !== "bubble" ? (
       <View className="w-full gap-1">
+        {/* The page's own headings and text stay VoiceOver's; this stop before them holds what a
+            touch and hold offers. */}
+        <View
+          accessible
+          accessibilityRole={openPage === null ? "text" : "button"}
+          accessibilityLabel={avalonSentences([
+            viaCodingAgent ?? `${row.authorLabel}, ${row.authorKind}`,
+            formatTime(message.createdAt),
+            askStatus,
+          ])}
+          {...(openAsk === undefined ? {} : { accessibilityHint: AVALON_ASK_PHONE_COPY.openHint })}
+          accessibilityActions={[...actions, ...(openPage === null ? [] : [{ name: "activate" }])]}
+          onAccessibilityAction={({ nativeEvent }) =>
+            nativeEvent.actionName === "activate" ? openPage?.() : onAction(nativeEvent.actionName)
+          }
+          className="absolute inset-x-0 top-0 h-6"
+        />
         <AvalonMessagePage
           body={message.body}
           links={message.links}
@@ -650,12 +696,13 @@ function AvalonMessageBubbleRow(props: {
       </View>
     ) : null;
   const agentText = message.author._tag === "agent" && !deleted;
+  const folds = hasBody && avalonFoldStart(message.body, AVALON_FOLD_MESSAGE) !== null;
   const bubble =
     hasBubble && page === null ? (
       <View
         accessible
         accessibilityLabel={[
-          avalonMessageLabel(row, formatTime(message.createdAt)),
+          avalonMessageLabel(row, formatTime(message.createdAt), whole),
           askStatus,
           afterReading,
         ]
@@ -668,34 +715,13 @@ function AvalonMessageBubbleRow(props: {
               accessibilityHint: AVALON_ASK_PHONE_COPY.openHint,
             })}
         accessibilityActions={[
-          ...inApp.map((link, index) => ({
-            name: `avalon-${index}`,
-            label: `Open ${link.name === undefined ? link.text : `${link.name}, ${link.text}`}`,
-          })),
-          ...links.map((link, index) => ({ name: `link-${index}`, label: `Open ${link.label}` })),
-          ...sheetActions,
+          ...(folds ? [{ name: "fold", label: whole ? gt`Show less` : gt`Show more` }] : []),
+          ...actions,
+          ...(openAsk === undefined ? [] : [{ name: "activate" }]),
         ]}
-        onAccessibilityAction={(event) => {
-          const name = event.nativeEvent.actionName;
-          if (name === "activate") return openAsk?.();
-          if (name === "reply") return props.onReply?.();
-          if (name === "copy") {
-            copyTextWithHaptic(avalonMessageCopyText(message), { target: "avalon-message" });
-            return;
-          }
-          if (name.startsWith("react-")) {
-            const emoji = AVALON_REACTION_EMOJI.find((candidate) => name === `react-${candidate}`);
-            if (emoji !== undefined) onReact?.(emoji);
-            return;
-          }
-          if (name.startsWith("avalon-")) {
-            const target = inApp[Number(name.slice("avalon-".length))];
-            if (target !== undefined) onOpenTarget(target.to);
-            return;
-          }
-          const link = links[Number(name.slice("link-".length))];
-          if (link !== undefined) props.onLinkPress(link.href);
-        }}
+        onAccessibilityAction={({ nativeEvent }) =>
+          nativeEvent.actionName === "activate" ? openAsk?.() : onAction(nativeEvent.actionName)
+        }
         className={cn(
           "gap-1",
           update
@@ -708,7 +734,11 @@ function AvalonMessageBubbleRow(props: {
         )}
       >
         {hasBody ? (
-          <AvalonFoldText text={message.body} fold={AVALON_FOLD_MESSAGE}>
+          <AvalonFoldText
+            text={message.body}
+            fold={AVALON_FOLD_MESSAGE}
+            held={{ whole, onWhole: setWhole }}
+          >
             {(shown) => (
               <AvalonLinkedText
                 markdown={shown}
@@ -1427,10 +1457,13 @@ export function AvalonPendingBubble(props: {
   const refs = entry.refs ?? [];
   // Only while it reads as refused or waiting: a "Sending…" bubble is on its way.
   const editable = (failed || queued) && avalonOutboxRetractable(entry);
-  // Edit keeps only the text, so a message with files or doc references is only deleted.
+  // Edit keeps only the text, so a message with files is only deleted. A refused one may drop its
+  // references: one the reader can no longer point at would be refused every time.
   const hasBody = entry.body.trim().length > 0;
   const edit =
-    editable && hasBody && attachments.length === 0 && refs.length === 0 ? props.onEdit : null;
+    editable && hasBody && attachments.length === 0 && (failed || refs.length === 0)
+      ? props.onEdit
+      : null;
   const [copied, setCopied] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restore Copy after the clipboard acknowledgement
   useEffect(() => {
@@ -1449,7 +1482,7 @@ export function AvalonPendingBubble(props: {
       message: failed ? gt`It was never sent.` : gt`It hasn't been sent yet.`,
       confirmText: gt`Delete`,
       destructive: true,
-      onConfirm: () => props.onDiscard(edit !== null),
+      onConfirm: () => props.onDiscard(edit !== null && refs.length === 0),
     });
   const actions = [
     ...(edit === null ? [] : [{ id: "edit", title: gt`Edit` }]),

@@ -89,11 +89,7 @@ import {
   AVALON_WORK_FORM_COPY,
   type AvalonClientDraftKind,
 } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import {
-  useAvalonOwnerLevel,
-  useAvalonSeesClients,
-  useAvalonSeesClientsKnown,
-} from "./useAvalonOwnerLevel";
+import { useAvalonOwnerLevel, useAvalonSeesClientsKnown } from "./useAvalonOwnerLevel";
 import { AvalonWorkNotice, AvalonWorkRowSkeletons, AvalonLoadFailed } from "./AvalonWorkParts";
 import { AvalonWorkTaskList } from "./AvalonWorkTasks";
 import { avalonClient, retryAvalonAccess } from "./avalonClient";
@@ -619,7 +615,8 @@ export function AvalonPlaceView({
   const canAdd = useAtomValue(avalonClient.workCreate.permissionAtom(environmentId));
   const hostLinked = avalonHostLink(useAvalonHostAt(environmentId)) === "connected";
   // The host takes a new client from the owner level, and a prospect from a teammate with Clients on.
-  const canAddClient = useAvalonSeesClients(environmentId);
+  const seesClients = useAvalonSeesClientsKnown(environmentId);
+  const canAddClient = seesClients === true;
   // Deals are for someone with Clients on, while the company runs deals; a deals address
   // without them shows Clients.
   const dealsOn = useAvalonSectionOn(environmentId, "deals");
@@ -740,7 +737,12 @@ export function AvalonPlaceView({
   const addLabel = named(ownerLevel ? AVALON_CLIENTS.add : AVALON_CLIENTS.addProspect);
   const addProject =
     ready && pickers && canAddProject ? () => setAdding({ type: "project" }) : null;
-  const title = named(AVALON_WORK_HOME.places[place]);
+  // A project opens under Clients' address, even for someone kept from Clients.
+  const title = named(
+    seesClients === false && record !== null && "project" in record
+      ? AVALON_PROJECTS.title
+      : AVALON_WORK_HOME.places[place],
+  );
   // The company turned this place's section off: it says so, for everyone, and records still open.
   const sectionOff =
     place === "clients" || place === "money"

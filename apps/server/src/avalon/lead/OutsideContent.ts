@@ -1,6 +1,11 @@
 import { KEY_MESSAGE_SOURCE_PREFIX, typedBy, typedSql } from "../chat/keySent.ts";
 import { capText } from "../text.ts";
-import type { AvalonAgentId, AvalonOrgId } from "@t3tools/contracts";
+import type {
+  AvalonAgentId,
+  AvalonAttachment,
+  AvalonChatId,
+  AvalonOrgId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -10,6 +15,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import * as NodeURL from "node:url";
 
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
+import { isOwnerLevelSql } from "../people/AvalonAccess.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { SALES_OUTSIDE_TOOLS } from "../sales/policies.ts";
 import {
@@ -63,6 +69,14 @@ export type OutsideToolPolicy = "allowed" | "refused" | Condition;
 export const OUTSIDE_REFUSAL =
   "This turn read text from a connected service, so it can't do this now. Finish what you can here and say what you'd do; a later turn can, if the person's own message asks for it. Next time, start the work before you read it.";
 
+/** The same after a file that came with the person's message: their next one, without it, can. */
+const OUTSIDE_ATTACHMENT =
+  "This message came with a file, which can hold someone else's words, so this waits. Finish what you can here, then ask them in one line to send the ask again on its own, without the file: that turn can do it.";
+const OUTSIDE_ATTACHMENT_DOCUMENT =
+  "This message came with a file, which can hold someone else's words, so this waits. To copy the look of that file, call again now with writeRecipe and references naming it: that only prepares the folder. For anything else, ask them in one line to send the ask again on its own, without the file: that turn can do it.";
+export const isAttachmentRefusal = (refusal: string) =>
+  refusal === OUTSIDE_ATTACHMENT || refusal === OUTSIDE_ATTACHMENT_DOCUMENT;
+
 export const OUTSIDE_FILES =
   "I read outside text. Ask me in a new message to make this change, or do it in Files.";
 
@@ -80,6 +94,19 @@ export const outsideToolRefusal = (tool: string) =>
       : tool === "payment_record"
         ? OUTSIDE_VOID_REFUSAL
         : OUTSIDE_REFUSAL;
+
+/** Why this turn may not call `tool`, in words true of what it read. */
+export const outsideRefusal = Effect.fn("AvalonOutsideContent.refusal")(function* (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  tool: string,
+) {
+  const refusal = outsideToolRefusal(tool);
+  if (refusal !== OUTSIDE_REFUSAL && refusal !== OUTSIDE_VOID_REFUSAL) return refusal;
+  const stamp = yield* outsideStamp(turn).pipe(Effect.orElseSucceed(() => undefined));
+  if (stamp === undefined || !stampReads(stamp).every((read) => read.k === "attachment"))
+    return refusal;
+  return tool === "avalon_document" ? OUTSIDE_ATTACHMENT_DOCUMENT : OUTSIDE_ATTACHMENT;
+});
 
 /** What every tool but reading and answering here gets, once a shared turn read a repo. */
 export const REPO_READ_REFUSAL = (name: string | undefined) =>
@@ -118,11 +145,18 @@ export const expenseFileRefusal = Effect.fn("AvalonOutsideContent.expenseFileRef
 const field = (args: unknown, name: string) =>
   Predicate.hasProperty(args, name) ? args[name] : undefined;
 
-/** A recipe's file is made by Avalon in the call; a file the agent made, or a recipe it writes, is not. */
-const recipeOnly: Condition = (_turn, args) =>
-  Effect.succeed(
-    typeof field(args, "recipe") === "string" && field(args, "writeRecipe") === undefined,
+/**
+ * A recipe's file is made by Avalon in the call; a file the agent made, or a recipe it writes, is not.
+ * With `references` a recipe may only be started: `writeRecipe` checks whose they are and keeps none.
+ */
+const recipeOnly: Condition = (_turn, args) => {
+  const references = field(args, "references");
+  return Effect.succeed(
+    typeof field(args, "recipe") === "string" &&
+      (field(args, "writeRecipe") === undefined ||
+        (Array.isArray(references) && references.length > 0)),
   );
+};
 
 const personTurn: Condition = (turn) => turnAllTypedByPerson(turn, undefined, true);
 
@@ -162,7 +196,7 @@ export const setUpHere = Effect.fn("AvalonOutsideContent.setUpHere")(function* (
 // Reminders, starts, asks and chases in this turn's own chat carry the read into their wake
 // (`snapshotSource` -> `inheritOutside`). Naming someone else in `ask` would reach another chat.
 // A chase pings whoever set it there, as a notice (`AvalonPings`), not a wake: its title masked
-// (`chaseTitle`), and a turn reading it or its escalation marked (`markNoticesRead`).
+// (`chaseTitle`), and a turn reading it or its escalation marked (`chatMessagesShown`).
 const defersHere: Condition = (_turn, args) => Effect.succeed(field(args, "ask") === undefined);
 
 export const OUTSIDE_TOOLS = {
@@ -380,6 +414,7 @@ export type OutsideReadItem = { readonly id?: string; readonly own?: string } & 
   | { readonly k: "service"; readonly label?: string; readonly tool?: string }
   | { readonly k: "web"; readonly host?: string }
   | { readonly k: "social"; readonly handle?: string }
+  | { readonly k: "pasted-chat" | "attachment" }
   | { readonly k: "github" }
   /** A repo `avalon_github_read` read in a shared turn (`name`), for the person asking (`for`). */
   | { readonly k: "repo"; readonly name?: string; readonly for?: string }
@@ -406,6 +441,8 @@ const keyRead = (key: string): OutsideReadItem => {
   return { k: "service", id: key };
 };
 const KINDS = new Set([
+  "pasted-chat",
+  "attachment",
   "mail",
   "check-in",
   "calendar",
@@ -528,11 +565,15 @@ const detailOf = (read: OutsideReadItem): string => {
         ? "text from a connected service"
         : read.tool === undefined
           ? `${read.label}'s tools`
-          : `${read.label} (${read.tool})`;
+          : read.label;
     case "web":
       return read.host === undefined ? "a web search" : `the web page ${read.host}`;
     case "social":
       return read.handle === undefined ? "social posts" : `posts by ${read.handle}`;
+    case "pasted-chat":
+      return "a pasted chat";
+    case "attachment":
+      return "an attached file";
     case "github":
       return "text from GitHub";
     case "repo":
@@ -556,6 +597,10 @@ const neutralOf = (read: OutsideReadItem): string => {
       return read.host === undefined ? "a web search" : "a web page";
     case "social":
       return "social posts";
+    case "pasted-chat":
+      return "a pasted chat";
+    case "attachment":
+      return "an attached file";
     case "github":
     case "repo":
       return "text from GitHub";
@@ -981,7 +1026,7 @@ export const chaseTitle = Effect.fn("AvalonOutsideContent.chaseTitle")(function*
 
 const noticeKey = (messageId: string) => `notice-outside:${messageId}`;
 
-/** Keeps on a notice Avalon posts the stamps of the items it quotes (`markNoticesRead`). */
+/** Keeps on a notice Avalon posts the stamps of the items it quotes (`chatMessagesShown`). */
 export const stampNotice = Effect.fn("AvalonOutsideContent.stampNotice")(function* (
   orgId: AvalonOrgId,
   messageId: string,
@@ -996,30 +1041,17 @@ export const stampNotice = Effect.fn("AvalonOutsideContent.stampNotice")(functio
     ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = excluded.outside_from`;
 });
 
-/** A turn that reads a notice quoting an item made after an outside read is marked by it. */
-export const markNoticesRead = Effect.fn("AvalonOutsideContent.markNoticesRead")(function* (
-  turn: Pick<Turn, "orgId" | "wakeupId">,
-  messageIds: ReadonlyArray<string>,
-) {
-  if (messageIds.length === 0) return;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    source: string;
-  }>`SELECT outside_from AS source FROM avalon_event_outside
-    WHERE org_id = ${turn.orgId} AND event_id IN ${sql.in(messageIds.map(noticeKey))}
-    ORDER BY event_id`;
-  for (const row of rows) yield* markOutside(turn, row.source, undefined, "wakeup");
-});
-
 /**
- * Marks the turn for chat messages it is shown out of their chats (`avalon_chat_search`): one a turn
- * wrote after an outside read, a coding agent's key message, a notice, or mail pasted into it.
+ * Marks the turn for chat messages a tool shows it (`avalon_chat_search`, `avalon_chat_read`): one a turn
+ * wrote after an outside read, a coding agent's key message, a notice, or a pasted mail or chat.
  * Each such message's label by id, as `docs_search` and `memory_search` give theirs.
  */
 export const chatMessagesShown = Effect.fn("AvalonOutsideContent.chatMessagesShown")(function* (
   turn: Pick<Turn, "orgId" | "wakeupId">,
   messageIds: ReadonlyArray<string>,
-  reader: string,
+  reader?: string,
+  /** The agent's own posts here don't mark: this chat's carried session holds them unmarked too. */
+  own?: { readonly agentId: AvalonAgentId; readonly chatId: AvalonChatId },
 ) {
   const labels = new Map<string, string>();
   if (messageIds.length === 0) return labels;
@@ -1031,35 +1063,39 @@ export const chatMessagesShown = Effect.fn("AvalonOutsideContent.chatMessagesSho
     key: string | null;
     notice: string | null;
   }>`SELECT m.message_id AS "messageId", m.body,
+      ${
+        own === undefined
+          ? sql``
+          : sql`CASE WHEN m.chat_id = ${own.chatId} AND m.author_agent_id = ${own.agentId}
+        THEN NULL ELSE`
+      }
       (SELECT r.source FROM avalon_wakeup_outside_reads r
-        WHERE r.org_id = m.org_id AND r.wakeup_id = m.posting_wakeup_id) AS posted,
+        WHERE r.org_id = m.org_id AND r.wakeup_id = m.posting_wakeup_id)
+      ${own === undefined ? sql`` : sql`END`} AS posted,
       (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = m.org_id
         AND o.event_id = ${KEY_MESSAGE_SOURCE_PREFIX} || m.message_id AND o.outside_from <> '') AS "key",
       (SELECT o.outside_from FROM avalon_event_outside o WHERE o.org_id = m.org_id
         AND o.event_id = ${noticeKey("")} || m.message_id) AS notice
     FROM avalon_messages m WHERE m.org_id = ${turn.orgId} AND m.message_id IN ${sql.in(messageIds)}`;
+  const keyed = new Set<string>();
+  const marks = new Set<string>();
   for (const row of rows) {
-    const stamps: Array<string> = [];
-    if (row.key !== null) {
-      yield* codingAgentTextShown(turn, row.key);
-      stamps.push(row.key);
-    }
-    for (const stamp of [row.posted, row.notice]) {
-      if (stamp === null) continue;
-      yield* markOutside(turn, stamp, undefined, "wakeup");
-      stamps.push(stamp);
-    }
-    if (splitTypedText(row.body).hasQuoted) {
-      const stamp = outsideSource(PASTED_MAIL_SOURCE, [{ k: "mail" }]);
-      yield* markOutside(turn, stamp, undefined, "wakeup");
-      stamps.push(stamp);
-    }
+    if (row.key !== null) keyed.add(row.key);
+    const others = [
+      row.posted,
+      row.notice,
+      pastedPart(row.body.split(/\r?\n/))?.stamp ?? null,
+    ].filter((stamp) => stamp !== null);
+    for (const stamp of others) marks.add(stamp);
+    const stamps = row.key === null ? others : [row.key, ...others];
     if (stamps.length > 0)
       labels.set(
         row.messageId,
         joinRenderedSources(stamps.map((stamp) => renderSource(stamp, false, reader))),
       );
   }
+  for (const stamp of keyed) yield* codingAgentTextShown(turn, stamp);
+  for (const stamp of marks) yield* markOutside(turn, stamp, undefined, "wakeup");
   return labels;
 });
 
@@ -1101,9 +1137,8 @@ export const inheritOutside = Effect.fn("AvalonOutsideContent.inherit")(function
     if (stamp !== undefined) stamps.push(stamp);
   }
   const reads = stamps.flatMap((stamp) => stampReads(stamp));
-  // Mail a person pasted into a waking message is outside text the turn shows from its start.
-  if (yield* pastedMailIn(input.orgId, input.eventIds))
-    yield* markOutside(input, PASTED_MAIL_SOURCE, [{ k: "mail" }], "wakeup");
+  for (const stamp of yield* pastedIn(input.orgId, input.eventIds))
+    yield* markOutside(input, stamp, undefined, "wakeup");
   // What a person's coding agent wrote is shown as such, whatever else came in beside it.
   const fromCodingAgent = stamps.some((stamp) => stampKey(stamp).startsWith(CODING_AGENT_SOURCE));
   if (input.shows !== undefined) {
@@ -1571,20 +1606,83 @@ const isOnWroteAt = (lines: ReadonlyArray<string>, start: number): boolean => {
   return next !== undefined && ON_START.test(line) && next.trim() !== "" && isWroteEnd(next);
 };
 
-// Only mail-shaped pastes flip the web-address rule: forwarded banners, From:/strong mail header
-// blocks (consecutive or separated by blank lines, including bold Markdown and app languages), and
-// `On ... wrote:` reply lines (with or without `>` quotes). Code fences and lone `>` quotes stay
-// in the person's own typed text.
-export const splitTypedText = (body: string) => {
-  const lines = body.split(/\r?\n/);
+const PASTED_MAIL = outsideSource("pasted-mail", [{ k: "mail" }]);
+const PASTED_CHAT = outsideSource("pasted-chat", [{ k: "pasted-chat" }]);
+
+// Bracketed dated exports, comma-dated WhatsApp exports, Telegram headers and dividers taint at once.
+// Comma-less dated lines, time-only and name-and-time headers, colon-less Teams headers and Slack
+// pairs need a second speaker header or prior typed text so single-block reminders/notes stay typed.
+const CHAT_DIVIDER =
+  /^(?:[-–—]{2,}\s*)?(?:forwarded|copied) from [\p{L}\p{N}#@][\p{L}\p{N}._&@#-]{0,60}(?: [\p{L}\p{N}._&@#-]{1,60}){0,2}[:：]?(?:\s+[-–—]{2,})?$/iu;
+const CHAT_FULL_DATE = /\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}/.source;
+const CHAT_SHORT_DATE = /\d{1,2}[/.-]\d{1,2}/.source;
+const CHAT_REL_DAY = /(?:today|yesterday)/.source;
+const CHAT_DATE = String.raw`${CHAT_FULL_DATE},?\s+`;
+const CHAT_DATE_COMMA = String.raw`${CHAT_FULL_DATE},\s+`;
+const TEAMS_DATE = String.raw`(?:${CHAT_FULL_DATE}|${CHAT_SHORT_DATE}|${CHAT_REL_DAY}),?\s+`;
+const CHAT_TIME = /\d{1,2}:\d{2}(?::\d{2})?(?: ?(?:[ap]m|[ap]\. ?m\.))?(?![A-Za-z0-9])/.source;
+const SPEAKER = /[^\s:[\]][^:[\]]{0,99}/.source;
+const CHAT_NAME =
+  /[\p{L}\p{N}@+][\p{L}\p{N}._'’()&+,-]{0,40}(?:[ \t]+[\p{L}\p{N}._'’()&+,-]{1,40}){0,5}/u.source;
+const DATED_CHAT = new RegExp(
+  String.raw`^(?:\[${TEAMS_DATE}${CHAT_TIME}\]\s+${SPEAKER}:|${CHAT_DATE_COMMA}${CHAT_TIME}\s+[-–]\s+${SPEAKER}:|${SPEAKER},\s+\[${CHAT_DATE}${CHAT_TIME}\](?:\s*:)?$)`,
+  "iu",
+);
+const TEAMS_COLONLESS = new RegExp(
+  String.raw`^\[${TEAMS_DATE}${CHAT_TIME}\]\s+${CHAT_NAME}$`,
+  "iu",
+);
+const TIMED_CHAT = new RegExp(
+  String.raw`^(?:${CHAT_DATE}${CHAT_TIME}\s+[-–]\s+${SPEAKER}:|\[${CHAT_TIME}\]\s+${SPEAKER}:|${SPEAKER}\s+\[${CHAT_TIME}\](?:\s*:|$))`,
+  "i",
+);
+const SLACK_SPEAKER = new RegExp(String.raw`^${CHAT_NAME}$`, "u");
+const SLACK_TIME_LINE = new RegExp(String.raw`^(?:${CHAT_REL_DAY}\s+at\s+)?${CHAT_TIME}$`, "i");
+// Copied Slack messages part the name from the time by two spaces or a tab; a typed line uses one.
+const NAME_TIME_LINE = new RegExp(
+  String.raw`^${CHAT_NAME}(?:[ ]{2,}|[ ]*\t)[ \t]*(?:${CHAT_REL_DAY}\s+at\s+)?${CHAT_TIME}$`,
+  "iu",
+);
+const normalizeChatLine = (line: string) =>
+  unwrapHeaderLine(line)
+    .replace(/\p{Bidi_Control}/gu, "")
+    .replace(/[\u00a0\u202f]/g, " ");
+
+/** Whether a fence opened on a line has its closing line further down. */
+const closingFences = (lines: ReadonlyArray<string>) => {
+  const after = Array.from<{ readonly "`": number; readonly "~": number }>({
+    length: lines.length,
+  });
+  let longest = { "`": 0, "~": 0 };
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    after[i] = longest;
+    const bare = FENCE_LINE.exec(lines[i]!)?.[1];
+    if (bare === undefined || lines[i]!.trim() !== bare) continue;
+    longest = {
+      "`": bare[0] === "`" ? Math.max(longest["`"], bare.length) : longest["`"],
+      "~": bare[0] === "~" ? Math.max(longest["~"], bare.length) : longest["~"],
+    };
+  }
+  return (at: number, mark: string) => after[at]![mark[0] as "`" | "~"] >= mark.length;
+};
+
+/** A name and time header with words under it: a typed list of times has another one there. */
+const isNameTimeHeader = (chat: string, lines: ReadonlyArray<string>, at: number) => {
+  const isHeader = (line: string) => line.length <= 120 && NAME_TIME_LINE.test(line);
+  if (!isHeader(chat)) return false;
+  const under = lines.slice(at + 1, at + 4).find((line) => line.trim() !== "");
+  return under !== undefined && !isHeader(normalizeChatLine(under));
+};
+
+const pastedPart = (lines: ReadonlyArray<string>) => {
   const startsMailHeaders = mailHeaderBlockStarts(lines);
-  const typed: Array<string> = [];
-  const quoted: Array<string> = [];
+  const fenceCloses = closingFences(lines);
+  let timed: number | undefined;
+  let seenTyped = false;
   let fence: { readonly char: string; readonly length: number } | undefined;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i]!;
     if (fence !== undefined) {
-      typed.push(line);
       const close = FENCE_LINE.exec(line)?.[1];
       if (
         close !== undefined &&
@@ -1596,8 +1694,9 @@ export const splitTypedText = (body: string) => {
       continue;
     }
     const open = FENCE_LINE.exec(line)?.[1];
-    if (open !== undefined) {
-      typed.push(line);
+    if (open !== undefined && fenceCloses(i, open)) {
+      timed = undefined;
+      seenTyped = true;
       fence = { char: open[0]!, length: open.length };
       continue;
     }
@@ -1608,15 +1707,40 @@ export const splitTypedText = (body: string) => {
       startsMailHeaders(i) ||
       isOnWroteAt(lines, i)
     ) {
-      quoted.push(...lines.slice(i).map(unquote));
-      break;
+      return { start: i, stamp: PASTED_MAIL };
     }
-    typed.push(line);
+    const chat = stripped.replace(/\p{Bidi_Control}/gu, "").replace(/[\u00a0\u202f]/g, " ");
+    if (CHAT_DIVIDER.test(chat) && i + 1 < lines.length) return { start: i, stamp: PASTED_CHAT };
+    if (DATED_CHAT.test(chat)) return { start: timed ?? i, stamp: PASTED_CHAT };
+    const isSlackPair =
+      chat.length <= 64 &&
+      i + 2 < lines.length &&
+      SLACK_SPEAKER.test(chat) &&
+      SLACK_TIME_LINE.test(normalizeChatLine(lines[i + 1]!));
+    if (isSlackPair || TEAMS_COLONLESS.test(chat)) {
+      if (timed !== undefined) return { start: timed, stamp: PASTED_CHAT };
+      if (seenTyped) return { start: i, stamp: PASTED_CHAT };
+      timed = i;
+      if (isSlackPair) i += 1;
+      continue;
+    }
+    if (TIMED_CHAT.test(chat) || isNameTimeHeader(chat, lines, i)) {
+      if (timed !== undefined) return { start: timed, stamp: PASTED_CHAT };
+      timed = i;
+      continue;
+    }
+    if (!seenTyped && timed === undefined && chat !== "") seenTyped = true;
   }
+  return undefined;
+};
+
+export const splitTypedText = (body: string) => {
+  const lines = body.split(/\r?\n/);
+  const pasted = pastedPart(lines);
   return {
-    typedText: typed.join("\n"),
-    quotedText: quoted.join("\n"),
-    hasQuoted: quoted.length > 0,
+    typedText: lines.slice(0, pasted?.start).join("\n"),
+    quotedText: pasted ? lines.slice(pasted.start).map(unquote).join("\n") : "",
+    hasQuoted: pasted !== undefined,
   };
 };
 
@@ -1647,22 +1771,48 @@ export const askedInOwnWords = (typed: string, texts: ReadonlyArray<string>) => 
   return words.filter((word) => theirs.has(word)).length * 2 >= words.length;
 };
 
-const PASTED_MAIL_SOURCE = "pasted-mail";
-/** Whether a chat message among `eventIds` holds pasted mail (`splitTypedText`). */
-const pastedMailIn = Effect.fnUntraced(function* (
-  orgId: AvalonOrgId,
-  eventIds: ReadonlyArray<string>,
-) {
-  if (eventIds.length === 0) return false;
+const pastedIn = Effect.fnUntraced(function* (orgId: AvalonOrgId, eventIds: ReadonlyArray<string>) {
+  const stamps = new Set<string>();
+  if (eventIds.length === 0) return stamps;
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ body: string }>`SELECT m.body FROM avalon_events e
     JOIN avalon_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
       AND m.chat_id = json_extract(e.json, '$.chatId')
     WHERE e.org_id = ${orgId} AND e.event_id IN ${sql.in(eventIds)} AND e.tag = 'chat.message'`;
-  return rows.some((row) => splitTypedText(row.body).hasQuoted);
+  for (const row of rows) {
+    const pasted = pastedPart(row.body.split(/\r?\n/));
+    if (pasted) stamps.add(pasted.stamp);
+  }
+  return stamps;
 });
 
-/** Chat messages that woke this turn, split into the person's own text and any pasted mail part. */
+// Mark before handing out even a path: the provider may open it without a file tool. Audio too: a
+// company chat's own microphone only types words, so an audio file is always one from elsewhere.
+export const markChatAttachments = (
+  turn: Pick<Turn, "orgId" | "wakeupId">,
+  files: ReadonlyArray<AvalonAttachment>,
+) =>
+  files.length > 0 ? markOutside(turn, "attachment", [{ k: "attachment" }], "wakeup") : Effect.void;
+
+/** The files that came with an owner's or co-owner's own message in this turn, by id. */
+export const filesSentHere = Effect.fn("AvalonOutsideContent.filesSentHere")(function* (
+  turn: Turn,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string }>`SELECT a.attachment_id AS id FROM avalon_events e
+    JOIN avalon_messages m ON m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+    JOIN avalon_message_attachments a ON a.org_id = m.org_id AND a.message_id = m.message_id
+    JOIN avalon_people p ON p.org_id = m.org_id AND p.person_id = m.author_person_id
+    WHERE e.org_id = ${turn.orgId} AND e.agent_id = ${turn.agentId}
+      AND e.wakeup_id = ${turn.wakeupId} AND e.tag = 'chat.message'
+      AND m.status = 'posted' AND m.relay_json IS NULL AND p.removed_at IS NULL
+      AND ${sql.literal(typedSql("m"))} AND ${sql.literal(isOwnerLevelSql("p"))}
+    ORDER BY a.attachment_id`;
+  return new Set(rows.map((row) => row.id));
+});
+
+/** Chat messages that woke this turn, split into the person's own text and any pasted mail or chat. */
 const wakingMessages = Effect.fnUntraced(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ messageId: string; body: string; typed: number }>`SELECT

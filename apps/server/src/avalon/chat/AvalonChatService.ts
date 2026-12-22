@@ -203,7 +203,6 @@ import {
   ownerLevelPeople,
   isOwnerLevelSql,
   ownerLevel,
-  ownerLevelSql,
   ownsAgent,
 } from "../people/AvalonAccess.ts";
 import { isNotificationTimeNote } from "../push/personPost.ts";
@@ -1663,7 +1662,12 @@ const make = Effect.gen(function* () {
             AND EXISTS (SELECT 1 FROM avalon_widgets card WHERE card.org_id = m.org_id
               AND card.widget_id = m.widget_id AND card.chat_id = w.chat_id)))
       WHERE c.org_id = ${orgId} AND c.chat_id = ${chatId} AND c.kind = 'direct'
-        AND w.chat_id <> c.chat_id AND ${sql.literal(ownerLevelSql("w.org_id", "w.person_id"))}
+        AND w.chat_id <> c.chat_id
+        AND (m.reply_to IS NULL OR m.reply_to = r.message_id
+          OR NOT EXISTS (SELECT 1 FROM avalon_messages other WHERE other.org_id = m.org_id
+            AND other.message_id = m.reply_to
+            AND json_extract(other.relay_json, '$.kind') = 'sent_by'
+            AND json_extract(other.relay_json, '$.personId') IS NOT NULL))
         AND NOT EXISTS (SELECT 1 FROM avalon_messages sent WHERE sent.org_id = c.org_id
           AND sent.chat_id = c.chat_id AND sent.author_agent_id = ${agentId}
           AND sent.seq < ${message.seq}
@@ -1956,6 +1960,7 @@ const make = Effect.gen(function* () {
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.mapError(toPersistenceSqlError("AvalonChatService.answerByReply")),
       );
+      const relays: Array<AvalonWaitingItem> = [];
       for (const item of yield* repo.listOpenWaiting(identity)) {
         if (
           item.chatId !== message.chatId ||
@@ -1979,16 +1984,26 @@ const make = Effect.gen(function* () {
         const question = yield* requireRecord(
           repo.getMessage({ orgId: identity.orgId, messageId: item.messageId }),
         );
-        if (
-          relayPerson(question) !== undefined &&
-          (message.kind !== "text" ||
-            (yield* ownerLevel(identity.orgId, identity.personId).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            )))
-        )
-          continue;
-        if (question.seq < message.seq) yield* resolve(item, "answered");
+        if (question.seq >= message.seq) continue;
+        if (relayPerson(question) !== undefined) relays.push(item);
+        else yield* resolve(item, "answered");
       }
+      // Words that don't say which of several requests they answer close none: each closes once
+      // word goes back to whoever asked (`resolveRelayedRequest`), as an owner's always does.
+      const answered =
+        message.replyTo === null
+          ? relays.length === 1
+            ? relays
+            : []
+          : relays.filter((item) => item.messageId === message.replyTo);
+      if (
+        answered.length > 0 &&
+        message.kind === "text" &&
+        !(yield* ownerLevel(identity.orgId, identity.personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+        ))
+      )
+        for (const item of answered) yield* resolve(item, "answered");
     }
     return stampedMessage;
   });
@@ -2225,7 +2240,7 @@ const make = Effect.gen(function* () {
       if (!undone)
         return yield* new AvalonChatError({
           reason: "invalid_state",
-          message: "Too late to undo: Avalon Flow already acted on this deferral.",
+          message: "Too late to undo: Avalon Flow already acted on this reminder.",
         });
       const at = yield* now;
       if (card.onDue === "remind")
@@ -2430,7 +2445,7 @@ const make = Effect.gen(function* () {
   });
   const undoChoice = Effect.fn("AvalonChatService.undoChoice")(function* (
     identity: PersonIdentity,
-    member: AvalonChatMember,
+    member: AvalonChatMember | undefined,
     widget: AvalonWidget,
     request: AvalonWidgetsActInput,
   ) {
@@ -2459,7 +2474,7 @@ const make = Effect.gen(function* () {
       orgId: identity.orgId,
       widget,
       personId: identity.personId,
-      memberId: member.memberId,
+      memberId: member?.memberId,
       option: card.outcome.undo,
       plan: sealed.plan,
       via: "tap",
@@ -2566,9 +2581,7 @@ const make = Effect.gen(function* () {
       !companyAsk || Option.isSome(yield* repo.activeMember({ ...widget, principal: identity }));
     const member = inHome ? (yield* tapTarget(identity, widget.widgetId)).member : undefined;
     if (request.actionId === AVALON_CHOICE_UNDO_ACTION)
-      return member === undefined
-        ? yield* notAllowed
-        : yield* undoChoice(identity, member, widget, request);
+      return yield* undoChoice(identity, member, widget, request);
     const input =
       request.actionId === AVALON_CHOICE_DISMISS_ACTION
         ? { button: AVALON_CHOICE_DISMISS_ACTION, dismiss: true as const }
@@ -2722,7 +2735,7 @@ const make = Effect.gen(function* () {
     if (widget.type === "approval")
       return yield* new AvalonChatError({
         reason: "use_approvals",
-        message: "Use the signed approvals service.",
+        message: "Confirm this on the card itself.",
       });
     const owning = yield* ownerSide(identity, member);
     if (widget.type === "owner_check") {
@@ -3890,18 +3903,16 @@ const make = Effect.gen(function* () {
         createdAt: yield* now,
         editedAt: null,
       });
-      if (
-        input.waitingFor === undefined &&
-        agent !== undefined &&
-        relayPerson(message) !== undefined &&
-        messageId.startsWith(HELD_ID)
-      ) {
-        const [hold] = yield* sql<{ kind: string }>`SELECT kind FROM avalon_held_posts
-          WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId} AND agent_id = ${input.from}
-            AND hold_id = ${messageId.slice(HELD_ID.length)} AND delivered_at IS NULL AND waits = 0
-          ORDER BY hold_id`.pipe(
-          Effect.mapError(toPersistenceSqlError("AvalonChatService.notice")),
-        );
+      if (agent !== undefined && relayPerson(message) !== undefined) {
+        const [hold] = messageId.startsWith(HELD_ID)
+          ? yield* sql<{ kind: string }>`SELECT kind FROM avalon_held_posts
+              WHERE org_id = ${input.orgId} AND chat_id = ${input.chatId}
+                AND agent_id = ${input.from} AND hold_id = ${messageId.slice(HELD_ID.length)}
+                AND delivered_at IS NULL
+              ORDER BY hold_id`.pipe(
+              Effect.mapError(toPersistenceSqlError("AvalonChatService.notice")),
+            )
+          : [{ kind: messageId }];
         if (hold !== undefined) yield* resolveRelayedRequest(message, hold.kind);
       }
       yield* sql.afterCommit(hub.publish({ type: "message.posted", orgId: input.orgId, message }));
@@ -4526,7 +4537,7 @@ const make = Effect.gen(function* () {
           if (input.orgId !== undefined && viewers.length === 0) return yield* notFound;
           const streams = yield* Effect.forEach(viewers, (viewer) =>
             hub
-              .subscribeForViewer(viewer)
+              .subscribeForViewer(viewer, undefined, { links: false })
               .pipe(
                 Effect.map((stream) => stream.pipe(Stream.map((event) => ({ viewer, event })))),
               ),
@@ -5775,7 +5786,7 @@ const make = Effect.gen(function* () {
       if (input.type === "approval")
         return yield* new AvalonChatError({
           reason: "use_approvals",
-          message: "Use the signed approvals service.",
+          message: "Confirm this on the card itself.",
         });
       if (
         input.type === "owner_check" ||

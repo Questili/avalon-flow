@@ -1226,8 +1226,8 @@ export const closeTaskChatsOf = Effect.fn("AvalonTaskDiscuss.closeForRemoved")(f
 /** SQL predicate matching AvalonChatRepository's unread count (excluding closed status cards/notices). */
 const notStatusLineSql = (sql: SqlClient.SqlClient) =>
   sql`NOT (avalon_messages.body = '' AND EXISTS (SELECT 1 FROM avalon_widgets w
-    WHERE w.org_id = avalon_messages.org_id AND w.message_id = avalon_messages.message_id
-      AND w.closed_at IS NOT NULL))
+    WHERE w.org_id = avalon_messages.org_id AND w.chat_id = avalon_messages.chat_id
+      AND w.message_id = avalon_messages.message_id AND w.closed_at IS NOT NULL))
     AND NOT (avalon_messages.author_kind = 'system' AND EXISTS (SELECT 1 FROM avalon_waiting n
       WHERE n.org_id = avalon_messages.org_id AND n.message_id = avalon_messages.message_id
         AND n.widget_id IS NULL AND n.resolved_at IS NOT NULL))`;
@@ -1243,11 +1243,12 @@ export const unreadTaskChats = Effect.fn("AvalonTaskDiscuss.unreadTaskChats")(fu
 ) {
   if (recordIds.length === 0) return new Set<string>();
   const sql = yield* SqlClient.SqlClient;
+  // CROSS JOIN keeps this order: with many tasks SQLite otherwise reads every company message first.
   const rows = yield* sql<{ recordId: string }>`SELECT DISTINCT c.task_record_id AS "recordId"
     FROM avalon_chats c
-    JOIN avalon_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+    CROSS JOIN avalon_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
       AND m.principal_kind = 'person' AND m.person_id = ${personId} AND m.left_at IS NULL
-    JOIN avalon_messages ON avalon_messages.org_id = c.org_id AND avalon_messages.chat_id = c.chat_id
+    CROSS JOIN avalon_messages ON avalon_messages.org_id = c.org_id AND avalon_messages.chat_id = c.chat_id
       AND avalon_messages.status = 'posted' AND avalon_messages.silent = 0
       AND ${notStatusLineSql(sql)}
       AND (avalon_messages.author_member_id IS NULL OR avalon_messages.author_member_id != m.member_id)
@@ -1270,8 +1271,8 @@ export const lastHolderMessageByTask = Effect.fn("AvalonTaskDiscuss.lastHolderMe
     const rows = yield* sql<{ recordId: string; body: string }>`SELECT
         c.task_record_id AS "recordId", m.body
       FROM avalon_chats c
-      JOIN avalon_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
-      JOIN avalon_messages m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+      CROSS JOIN avalon_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
+      CROSS JOIN avalon_messages m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
       WHERE c.org_id = ${orgId} AND c.task_record_id IN ${sql.in(recordIds)}
         AND c.archived_at IS NULL
         AND m.status = 'posted' AND m.kind = 'text' AND m.body <> ''

@@ -25,7 +25,7 @@ export function AvalonOutsideRefused(props: {
       onPress={() => void tryOpenWebLink(avalonOutsideAddress(props.address))}
       className="gap-0.5 self-stretch rounded-[10px] bg-md-code-bg px-3 py-2.5"
     >
-      <Text textRole="footnote" className="text-accent">
+      <Text textRole="footnote" className="text-primary-text">
         {props.label}
       </Text>
       <AvalonAddressText address={avalonOutsideAddress(props.address)} />

@@ -24,6 +24,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
   "avalon/chat/messageSearch.ts": [4, 0, 0, SHOWN],
   "avalon/chat/messageView.ts": [1, 0, 0, SHOWN],
+  "avalon/chat/privateDocs.ts": [1, 0, 0, AUDIENCE],
   "avalon/chat/systemNotice.ts": [1, 2, 0, SHOWN],
   "avalon/connections/Sending.ts": [1, 0, 0, SHOWN],
   "avalon/connections/privateTurn.ts": [0, 2, 0, OWN_WORD],
@@ -33,7 +34,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/host/runningSpend.ts": [0, 2, 0, SHOWN],
   "avalon/lead/Audience.ts": [1, 4, 0, AUDIENCE],
   "avalon/lead/ChatSharing.ts": [2, 2, 0, AUDIENCE],
-  "avalon/lead/ChatWake.ts": [4, 0, 0, WAKES],
+  "avalon/lead/ChatWake.ts": [3, 0, 0, WAKES],
   // `fromOwnerAlone` reads the wake's events: the owner's own group words, copied, are still his.
   "avalon/lead/Handoff.ts": [2, 4, 0, OWN_WORD],
   "avalon/lead/AvalonBudget.ts": [0, 5, 0, SHOWN],
@@ -43,7 +44,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/lead/LeadAccess.ts": [0, 1, 0, SHOWN],
   // Grades key-sent words "external", below a copy's "member": both are not typed.
   "avalon/lead/LeadMemory.ts": [0, 0, 1, OWN_WORD],
-  "avalon/lead/LeadPrompt.ts": [7, 5, 0, SHOWN],
+  "avalon/lead/LeadPrompt.ts": [8, 5, 0, SHOWN],
   "avalon/lead/OwnerNotices.restart.ts": [0, 2, 0, ROUTINE],
   "avalon/lead/OutsideContent.ts": [0, 1, 0, OWN_WORD],
   "avalon/lead/Retirement.ts": [1, 0, 0, SHOWN],

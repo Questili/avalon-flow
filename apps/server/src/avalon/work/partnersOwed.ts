@@ -6,7 +6,7 @@ import { AvalonRecords, type Writer } from "./AvalonRecords.ts";
 import { fieldText, parseFields } from "./lists.ts";
 import { checkFields, listDef } from "./registers.ts";
 import { addUp, dayIn, formatMoney } from "./money.ts";
-import { countedEntry, moneyDay, ownerZone } from "./recordRows.ts";
+import { countedEntry, countedPayment, moneyDay, ownerZone } from "./recordRows.ts";
 import {
   FUNDED_BY,
   fundingOf,
@@ -21,7 +21,7 @@ import {
 } from "./reimbursement.ts";
 import { findBankList } from "./statements/bankList.ts";
 
-/** One Paid expense a partner funded and the company hasn't paid back yet. */
+/** One expense a partner funded and the company hasn't paid back yet. */
 export type OwedEntry = {
   readonly recordId: string;
   readonly key: string;
@@ -41,10 +41,21 @@ export type PartnerOwed = {
   readonly entries: ReadonlyArray<OwedEntry>;
 };
 
-/** Every partner the company owes, most owed first by entry count, with each owed expense. */
+/** What an expense `r` still owes its partner: an open bill's payments took their part off. */
+const owedMinor = (sql: SqlClient.SqlClient) =>
+  sql`(r.amount_minor - CASE WHEN r.state = 'done' THEN 0 ELSE (
+    SELECT COALESCE(SUM(p.amount_minor), 0) FROM avalon_record_payments p
+    WHERE p.org_id = r.org_id AND p.record_id = r.record_id AND ${countedPayment(sql)}) END)`;
+
+/**
+ * Every partner the company owes, most owed first by entry count, with each owed expense. Only
+ * Paid ones can be marked paid back; `openBills` adds a partner's bills still open, for figures,
+ * since To pay leaves those out as owed to the partner.
+ */
 export const partnersOwed = Effect.fn("AvalonPartnersOwed.read")(function* (
   orgId: AvalonOrgId,
   home: string,
+  { openBills = false }: { readonly openBills?: boolean } = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{
@@ -56,10 +67,11 @@ export const partnersOwed = Effect.fn("AvalonPartnersOwed.read")(function* (
     currency: string;
     at: number;
     fieldsJson: string;
-  }>`SELECT r.record_id AS "recordId", r.key, r.rev, r.title, r.amount_minor AS minor, r.currency,
+  }>`SELECT r.record_id AS "recordId", r.key, r.rev, r.title, ${owedMinor(sql)} AS minor, r.currency,
       ${moneyDay(sql)} AS at, r.fields_json AS "fieldsJson"
     FROM avalon_records r
-    WHERE r.org_id = ${orgId} AND r.register_id = 'expenses' AND r.state = 'done'
+    WHERE r.org_id = ${orgId} AND r.register_id = 'expenses'
+      AND ${openBills ? sql`1 = 1` : sql`r.state = 'done'`}
       AND ${countedEntry(sql)} AND r.amount_minor IS NOT NULL AND ${owedToPartner(sql)}
     ORDER BY at, r.key`;
   const names = new Map(
@@ -374,9 +386,10 @@ export const matchPartner = Effect.fn("AvalonPartnersOwed.match")(function* (
     fieldsJson: string;
     minor: number;
     currency: string;
-  }>`SELECT r.key, r.rev, r.fields_json AS "fieldsJson", r.amount_minor AS minor, r.currency
+  }>`SELECT r.key, r.rev, r.fields_json AS "fieldsJson", ${owedMinor(sql)} AS minor, r.currency
     FROM avalon_records r
-    WHERE r.org_id = ${orgId} AND r.register_id = 'expenses' AND r.state = 'done'
+    WHERE r.org_id = ${orgId} AND r.register_id = 'expenses'
+      AND (r.state = 'done' OR ${partnerFunded(sql)})
       AND ${countedEntry(sql)} AND r.amount_minor IS NOT NULL
       AND (json_extract(r.fields_json, ${`$.${IMPORTED_PARTNER}`}) IS NOT NULL
         OR ${partnerFunded(sql)})

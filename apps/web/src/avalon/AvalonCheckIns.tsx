@@ -11,7 +11,7 @@ import {
   avalonCheckInName,
   avalonCheckInsNameAgents,
   avalonCoveredLine,
-  avalonCheckInTime,
+  avalonCheckInTimeHelp,
   avalonCheckInProblem,
   type AvalonCheckInDraft,
 } from "@t3tools/client-runtime/avalon/avalonCheckIns";
@@ -43,6 +43,7 @@ import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
+import { AvalonGuideLink } from "./AvalonGuideLink";
 import { avalonClient, refreshAvalonBriefs } from "./avalonClient";
 import {
   AvalonSettingsField,
@@ -123,9 +124,12 @@ export function AvalonCheckInsPage(props: AvalonWorkTarget) {
   return (
     <AvalonSettingsPage
       purpose={
-        value === null
-          ? AVALON_CHECK_INS.detail
-          : `${AVALON_CHECK_INS.detail} ${AVALON_CHECK_INS.zone(value.zone)}`
+        <>
+          {value === null
+            ? AVALON_CHECK_INS.detail
+            : `${AVALON_CHECK_INS.detail} ${AVALON_CHECK_INS.zone(value.zone)}`}{" "}
+          <AvalonGuideLink context="check-ins" />
+        </>
       }
       action={
         canAdd ? (
@@ -363,9 +367,13 @@ export function CheckInDialog(props: {
         <div className="flex flex-wrap items-start gap-4">
           <AvalonSettingsField
             label={AVALON_CHECK_INS.time}
-            help={
-              checkIn === null || checkIn.around ? avalonCheckInTime(draft.at, true, m) : undefined
-            }
+            help={avalonCheckInTimeHelp(
+              { ...draft, around: checkIn === null || checkIn.around },
+              checkIn === null ? null : checkIn.on ? checkIn.at : draft.at,
+              result.zone,
+              undefined,
+              m,
+            )}
           >
             {(ids) => (
               <Input

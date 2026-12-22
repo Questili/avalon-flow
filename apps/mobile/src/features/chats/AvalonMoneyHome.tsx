@@ -412,7 +412,7 @@ export function AvalonMoneyRecent(
     >
       {view.rows.map((row) => (
         <AvalonMoneyRow
-          key={row.key}
+          key={row.id}
           label={row.title}
           line={row.line}
           look={row.look}

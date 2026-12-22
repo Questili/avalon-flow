@@ -10,10 +10,10 @@ import { AVALON_ONLY } from "../../lib/avalonOnly";
 export const avalonOnlyConnectCopy = (gt: GT) =>
   AVALON_ONLY
     ? {
-        title: gt`Connect my computer`,
+        title: gt`Enter pairing code`,
         action: gt`Connect`,
-        caption: gt`Computer pairing QR code`,
-        footer: gt`On your computer, open Settings → Sharing & access → Authorized clients to get the address and pairing code.`,
+        caption: gt`Workspace pairing QR code`,
+        footer: gt`In Avalon Flow, open Settings → Advanced → Sharing & access to get your workspace address and pairing code.`,
       }
     : null;
 

@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { sectionOnFor } from "../shell/AvalonShell.ts";
 import { homeCurrency } from "./companyProfile.ts";
 import { addUp, dayIn, formatMinor, formatMoney, monthOf, shiftMonth, timeIn } from "./money.ts";
-import { dates } from "./moneyViews.ts";
+import { chargedAtBank, dates } from "./moneyViews.ts";
 import { AVALON_OWNER_LEVEL } from "./teamView.ts";
 import {
   countedEntry,
@@ -87,15 +87,17 @@ const accountLabel = (statement: Pick<Statement, "kind" | "bank" | "account">) =
   return statement.bank === null ? label : `${statement.bank} ${label}`;
 };
 
+/** The currency a payment `p` reached the bank in, when that is recorded. */
+const arrivedCurrency = (sql: SqlClient.SqlClient) => sql`CASE WHEN p.received_minor IS NOT NULL
+      AND p.received_currency IS NOT NULL THEN p.received_currency ELSE p.currency END`;
 /** A payment `p`'s money as it reached the bank: what was received, when that is recorded. */
-const arrived = (sql: SqlClient.SqlClient) => sql`CASE WHEN p.received_minor IS NOT NULL
-      AND p.received_currency IS NOT NULL THEN p.received_minor ELSE p.amount_minor END AS "cashMinor",
-    CASE WHEN p.received_minor IS NOT NULL AND p.received_currency IS NOT NULL
-      THEN p.received_currency ELSE p.currency END AS "cashCurrency"`;
+export const arrived = (sql: SqlClient.SqlClient) => sql`CASE WHEN p.received_minor IS NOT NULL
+      AND p.received_currency IS NOT NULL THEN p.received_minor ELSE p.amount_minor END AS minor,
+    ${arrivedCurrency(sql)} AS currency`;
 
 /**
- * Money in (payments on invoices and receipts, never TDS) and spent (paid expenses), by day; each
- * as booked, and as `cash`, the money that reached the bank.
+ * Money in (payments on invoices and receipts, never TDS) and spent (paid expenses), by day, as
+ * cash: what reached the bank, and what a matched bank line took for a foreign expense.
  */
 const recordedMoney = Effect.fn("AvalonMoneyAnswers.recorded")(function* (
   orgId: AvalonOrgId,
@@ -110,11 +112,9 @@ const recordedMoney = Effect.fn("AvalonMoneyAnswers.recorded")(function* (
     title: string;
     minor: number;
     currency: string;
-    cashMinor: number;
-    cashCurrency: string;
     day: string;
   }>`
-    SELECT r.key, r.title, p.amount_minor AS minor, p.currency, ${arrived(sql)}, p.paid_on AS day
+    SELECT r.key, r.title, ${arrived(sql)}, p.paid_on AS day
     FROM avalon_record_payments p
     JOIN avalon_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
     WHERE p.org_id = ${orgId} AND ${countedPayment(sql)} AND p.withheld = 0
@@ -123,6 +123,7 @@ const recordedMoney = Effect.fn("AvalonMoneyAnswers.recorded")(function* (
     ORDER BY p.paid_on, p.payment_id`;
   // A partner's expense leaves the company's accounts on the day it is paid back, if ever.
   const spent = yield* sql<{
+    id: string;
     key: string;
     title: string;
     minor: number;
@@ -130,31 +131,34 @@ const recordedMoney = Effect.fn("AvalonMoneyAnswers.recorded")(function* (
     at: number;
     repaid: string | null;
   }>`
-    SELECT r.key, r.title, r.amount_minor AS minor, r.currency, ${moneyDay(sql)} AS at,
+    SELECT r.record_id AS id, r.key, r.title, r.amount_minor AS minor, r.currency, ${moneyDay(sql)} AS at,
       ${partnerRepaidDay(sql)} AS repaid
     FROM avalon_records r
     WHERE r.org_id = ${orgId} AND r.register_id = 'expenses' AND r.state = 'done'
       AND ${countedEntry(sql)} AND r.amount_minor IS NOT NULL AND ${companyCashOut(sql)}
       AND (${moneyDay(sql)} >= ${startOfDay(sinceDay, zone)} OR ${repaidDay(sql)} >= ${sinceDay})
     ORDER BY at, r.key`;
+  const home = yield* homeCurrency(orgId);
+  const charged = yield* chargedAtBank(
+    orgId,
+    spent.filter((one) => one.currency !== home).map((one) => one.id),
+    home,
+    AVALON_OWNER_LEVEL,
+  );
   return {
-    received: received.map((one) => ({
-      key: one.key,
-      title: one.title,
-      minor: one.minor,
-      currency: one.currency,
-      cash: { minor: one.cashMinor, currency: one.cashCurrency },
-      day: one.day,
-    })),
+    received,
     spent: spent
-      .map((one) => ({
-        key: one.key,
-        title: one.title,
-        minor: one.minor,
-        currency: one.currency,
-        cash: { minor: one.minor, currency: one.currency },
-        day: one.repaid ?? dayIn(one.at, zone),
-      }))
+      .map((one) => {
+        const bank = charged.get(one.id);
+        return {
+          key: one.key,
+          title: one.title,
+          ...(bank === undefined
+            ? { minor: one.minor, currency: one.currency }
+            : { minor: bank, currency: home }),
+          day: one.repaid ?? dayIn(one.at, zone),
+        };
+      })
       .filter((one) => one.day >= sinceDay && one.day <= untilDay),
   };
 });
@@ -370,12 +374,12 @@ export const cashPosition = Effect.fn("AvalonMoneyAnswers.cash")(function* (
       const oldest = Math.min(...parts.map((one) => one.at));
       const newest = Math.max(...parts.map((one) => one.at));
       const day = dayIn(oldest, zone);
-      const after = (entry: { readonly day: string; readonly cash: AvalonMoney }) =>
-        entry.cash.currency === currency && entry.day > day;
+      const after = (entry: { readonly day: string; readonly currency: string }) =>
+        entry.currency === currency && entry.day > day;
       const inSince = recorded.received.filter(after);
       const outSince = recorded.spent.filter(after);
-      const received = inSince.reduce((sum, e) => sum + BigInt(e.cash.minor), 0n);
-      const spent = outSince.reduce((sum, e) => sum + BigInt(e.cash.minor), 0n);
+      const received = inSince.reduce((sum, e) => sum + BigInt(e.minor), 0n);
+      const spent = outSince.reduce((sum, e) => sum + BigInt(e.minor), 0n);
       const minor = parts.reduce((sum, one) => sum + one.minor, 0n);
       const froms = new Set(parts.map((one) => one.from));
       // Only on statements over a week old, all of one day, with no bank alert since.
@@ -401,8 +405,8 @@ export const cashPosition = Effect.fn("AvalonMoneyAnswers.cash")(function* (
             received,
             spent,
             entries: [
-              ...inSince.map((one) => entryOf(one, one.cash)),
-              ...outSince.map((one) => entryOf(one, { ...one.cash, minor: -one.cash.minor })),
+              ...inSince.map((one) => entryOf(one, { minor: one.minor, currency })),
+              ...outSince.map((one) => entryOf(one, { minor: -one.minor, currency })),
             ].toSorted((a, b) =>
               a.day === b.day ? (a.key < b.key ? 1 : -1) : a.day < b.day ? 1 : -1,
             ),
@@ -831,8 +835,8 @@ export const recentMoney = Effect.fn("AvalonMoneyAnswers.recent")(function* (
     key: string;
     title: string;
     list: string;
-    cashMinor: number;
-    cashCurrency: string;
+    minor: number;
+    currency: string;
     day: string;
   }>`SELECT p.payment_id AS id, r.key, r.title, g.name AS list, ${arrived(sql)}, p.paid_on AS day
     FROM avalon_record_payments p
@@ -897,7 +901,7 @@ export const recentMoney = Effect.fn("AvalonMoneyAnswers.recent")(function* (
       key: one.key,
       title: one.title,
       line: one.list,
-      money: { minor: one.cashMinor, currency: one.cashCurrency },
+      money: { minor: one.minor, currency: one.currency },
       day: one.day,
       state: "recorded" as const,
     })),
@@ -948,7 +952,16 @@ export const outlook = Effect.fn("AvalonMoneyAnswers.outlook")(function* (
   const ends = horizons.map((one) => ({ days: one, end: endOfDay(addDays(today, one), zone) }));
   const last = Math.max(...ends.map((one) => one.end));
   const bank = (yield* findBankList(orgId))?.id ?? "bank_transactions";
-  const notOutgoing = ["invoices", "quotes", "receipts", "clients", "contacts", "projects", bank];
+  const notOutgoing = [
+    "invoices",
+    "credit_notes",
+    "quotes",
+    "receipts",
+    "clients",
+    "contacts",
+    "projects",
+    bank,
+  ];
 
   const invoices = (yield* sectionOnFor(orgId, "invoices"))
     ? yield* sql<{
@@ -1005,6 +1018,7 @@ export const outlook = Effect.fn("AvalonMoneyAnswers.outlook")(function* (
     WHERE r.org_id = ${orgId} AND r.amount_minor IS NOT NULL AND ${countedEntry(sql)}
       AND r.state <> 'done' AND COALESCE(r.side, 'ours') <> 'theirs'
       AND r.register_id NOT IN ${sql.in(notOutgoing)}
+      AND (r.register_id <> 'expenses' OR ${companyCashOut(sql)})
       AND COALESCE(r.due_at, r.date_at) IS NOT NULL AND COALESCE(r.due_at, r.date_at) <= ${last}
     ORDER BY at, r.key`;
   const outgoing: Array<Expected> = owed
@@ -1096,7 +1110,7 @@ export const outlook = Effect.fn("AvalonMoneyAnswers.outlook")(function* (
 
   // What the company owes partners back is due now, in every window. Each partner's balance
   // stands alone: one owed back goes out, one holding refunds returns them, never netted.
-  const partners = yield* partnersOwed(orgId, home);
+  const partners = yield* partnersOwed(orgId, home, { openBills: true });
   const balances = partners.flatMap((one) => one.owed);
   const toPartners = balances.filter((money) => money.minor > 0);
   const fromPartners = balances
@@ -1180,12 +1194,12 @@ const runway = Effect.fn("AvalonMoneyAnswers.runway")(function* (
   const first = `${months[0]!}-01`;
   const recorded = yield* recordedMoney(orgId, first, zone, today);
   const inWindow = (one: { readonly day: string }) => one.day < `${thisMonth}-01`;
-  const paidFirst = yield* sql<{ currency: string; day: string }>`SELECT p.currency,
-      MIN(p.paid_on) AS day
+  const paidFirst = yield* sql<{ currency: string; day: string }>`SELECT
+      ${arrivedCurrency(sql)} AS currency, MIN(p.paid_on) AS day
     FROM avalon_record_payments p JOIN avalon_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
     WHERE p.org_id = ${orgId} AND ${countedPayment(sql)} AND p.withheld = 0
       AND r.register_id IN ('invoices', 'receipts')
-    GROUP BY p.currency ORDER BY p.currency`;
+    GROUP BY 1 ORDER BY 1`;
   const repaid = partnerRepaidDay(sql);
   const spentFirst = yield* sql<{ currency: string; at: number | null; repaid: string | null }>`
     SELECT r.currency, MIN(CASE WHEN ${repaid} IS NULL THEN ${moneyDay(sql)} END) AS at,

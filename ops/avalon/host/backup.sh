@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Backs up the Avalon server's state to an encrypted volume and keeps 14 days.
+# Backs up the Avalon server's state to an encrypted volume and keeps 14 days. Older copies go first,
+# so a full volume makes its own room; the newest good copy always stays.
 # Run as the avalon user (avalon-backup.timer does this nightly). Reads the avalon user's
 # ~/.t3, resolved from the password database, never the invoking user's.
 #
@@ -17,7 +18,7 @@ ASSUME_ENCRYPTED=0
 KEEP_DAYS=14
 
 usage() {
-  sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -101,20 +102,56 @@ if [ "$ASSUME_ENCRYPTED" -eq 0 ] && ! on_encrypted_volume "$DEST"; then
 Use an encrypted destination, or pass --i-know-dest-is-encrypted if it is encrypted another way."
 fi
 
+# good_copy <copy>: true when its database opens, is Avalon Flow's and is intact.
+good_copy() {
+  # Immutable: a finished copy has no write-ahead log, and reading it must not add one.
+  local db='file:statev2.sqlite?immutable=1'
+  (
+    cd "$1/userdata" 2>/dev/null && [ -s statev2.sqlite ] &&
+      [ "$(sqlite3 -readonly "$db" 'SELECT 1 FROM avalon_sql_migrations LIMIT 1;' 2>/dev/null)" = 1 ] &&
+      [ "$(sqlite3 -readonly "$db" 'PRAGMA quick_check;' 2>/dev/null)" = ok ]
+  )
+}
+
+# Removes copies past KEEP_DAYS by the date in the name (copied files keep their source mtimes),
+# but never the newest good one. With no copy it can read as good, it removes none.
+prune_expired() {
+  local cutoff item name newest="" copies=()
+  # GNU date on the host; BSD date on macOS.
+  cutoff="$(date -d "-$((KEEP_DAYS - 1)) days" +%F 2>/dev/null || date -v "-$((KEEP_DAYS - 1))d" +%F)"
+  while IFS= read -r item; do
+    [ -d "$item" ] || continue
+    copies+=("$item")
+    if [ -z "$newest" ] && good_copy "$item"; then newest="$item"; fi
+  done < <(printf '%s\n' "$DEST"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]* | LC_ALL=C sort -r)
+  [ -n "$newest" ] || return 0
+  for item in "${copies[@]}"; do
+    name="$(basename "$item")"
+    name="${name#avalon-}"
+    if [ "$item" != "$newest" ] && [[ "${name:0:10}" < "$cutoff" ]]; then
+      rm -rf "$item" || echo "backup.sh: couldn't remove the expired copy $item." >&2
+    fi
+  done
+}
+
 umask 077
 DAY="$(date +%F)"
 NAME="avalon-$DAY"
 find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '.avalon-*' -mmin +1440 -exec rm -rf {} +
+prune_expired
 STAGE="$(mktemp -d "$DEST/.$NAME.XXXXXX")"
 
-# The database comes from .backup. Exclude logs and files the server recreates;
+# The database comes from VACUUM INTO. Exclude logs and files the server recreates;
 # worktrees and caches live outside userdata (apps/server/src/config.ts).
 # The server writes while this reads: tar exits 1 for a file that changed or vanished, which
 # is accepted on the create side only. The extract side stays strict.
 mkdir "$STAGE/$NAME" "$STAGE/$NAME/userdata"
 # Take the database first so every upload it names has already landed on disk.
 snapshot="$STAGE/$NAME/userdata/statev2.sqlite"
-sqlite3 -readonly "$DB" ".backup '$snapshot'"
+# Not .backup: it starts over whenever the server writes, so on a busy host it never finishes.
+sqlite3 -readonly "$DB" "VACUUM INTO '$snapshot'"
+# VACUUM INTO leaves its file in memory for the system to write; the old copy goes only after this.
+sync "$snapshot"
 [ "$(sqlite3 -readonly "$snapshot" 'SELECT 1 FROM avalon_sql_migrations LIMIT 1;')" = 1 ] ||
   die "backup does not contain an Avalon Flow database."
 [ "$(sqlite3 -readonly "$snapshot" 'PRAGMA quick_check;')" = ok ] ||
@@ -127,7 +164,8 @@ sqlite3 -readonly "$DB" ".backup '$snapshot'"
     --exclude=./browser-artifacts --exclude=./server-runtime.json \
     --exclude=./speech --exclude=./server-browser --exclude=./triage --exclude=./antigravity-tmp \
     --exclude='./server-owner.sqlite*' --exclude='./usage-scan-cache*' \
-    --exclude='./avalon-backup-status.json*' \
+    --exclude='./avalon-backup-status.json*' --exclude=./outside-media-cache \
+    --exclude='./statev2.sqlite.failed-*' \
     -cf - . || [ $? -eq 1 ]
 } | tar -C "$STAGE/$NAME/userdata" -xpf -
 
@@ -160,14 +198,6 @@ rm -rf "${DEST:?}/$NAME"
 mv "$STAGE/$NAME" "$DEST/$NAME"
 BYTES="$(du -sb "$DEST/$NAME" | cut -f1)"
 
-# Prune by the date in the name; copied files keep their source mtimes.
-CUTOFF="$(date -d "-$((KEEP_DAYS - 1)) days" +%F)"
-for item in "$DEST"/avalon-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*; do
-  [ -e "$item" ] || continue
-  day="$(basename "$item")"
-  day="${day#avalon-}"
-  day="${day:0:10}"
-  if [[ "$day" < "$CUTOFF" ]]; then rm -rf "$item"; fi
-done
+prune_expired
 
 echo "Backed up $USERDATA to $DEST/$NAME"

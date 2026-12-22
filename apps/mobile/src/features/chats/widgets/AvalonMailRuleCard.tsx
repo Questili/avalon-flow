@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { avalonMailRuleReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import {
   visibleAvalonCardStatus,
@@ -14,6 +15,7 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, AvalonPersonId, AvalonWidget } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { memo, useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -24,6 +26,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonPhoneBreakable } from "../connections/avalonMailRuleText";
 import { avalonClient } from "../state/avalonClient";
 
@@ -41,6 +44,7 @@ export const AvalonMailRuleCard = memo(function AvalonMailRuleCard(props: {
   readonly readOnly: boolean;
 }) {
   const { environmentId } = props;
+  const m = useMessages();
   const nowMs = useNowMinuteMs();
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useAtomCommand(avalonClient.widgetAction, { reportFailure: false });
@@ -80,7 +84,18 @@ export const AvalonMailRuleCard = memo(function AvalonMailRuleCard(props: {
     setLastStatus(next);
   };
 
-  return (
+  const notice =
+    status?.notice == null ? null : (
+      <Text
+        accessibilityRole={status.notice.kind === "sent" ? undefined : "alert"}
+        accessibilityLiveRegion="polite"
+        textRole="footnote"
+        className={cn("font-t3-medium", NOTICE_CLASSES[status.notice.kind])}
+      >
+        {status.notice.text}
+      </Text>
+    );
+  const body = (
     <View className="gap-2 rounded-[20px] border border-border bg-card-alt p-4">
       <Text
         textRole="caption"
@@ -109,16 +124,7 @@ export const AvalonMailRuleCard = memo(function AvalonMailRuleCard(props: {
           {card.status}
         </Text>
       </View>
-      {status?.notice == null ? null : (
-        <Text
-          accessibilityRole={status.notice.kind === "sent" ? undefined : "alert"}
-          accessibilityLiveRegion="polite"
-          textRole="footnote"
-          className={cn("font-t3-medium", NOTICE_CLASSES[status.notice.kind])}
-        >
-          {status.notice.text}
-        </Text>
-      )}
+      {notice}
       {card.actions.length === 0 ? null : !canAct ? (
         <Text textRole="footnote" className="text-foreground-muted">
           {AVALON_DEVICE_COPY.cantAct("phone", "answer")}
@@ -139,5 +145,14 @@ export const AvalonMailRuleCard = memo(function AvalonMailRuleCard(props: {
         </View>
       )}
     </View>
+  );
+  // Folds once decided or past its time; a reader who may not answer still sees it whole.
+  const receipt = avalonMailRuleReceipt(props.widget, card.title, nowMs, m);
+  return receipt === null ? (
+    body
+  ) : (
+    <AvalonReceiptLine {...receipt} accessibilityLabel={card.accessibilityLabel} notice={notice}>
+      {body}
+    </AvalonReceiptLine>
   );
 });

@@ -36,6 +36,7 @@ import { AvalonHostTroubleCard } from "./AvalonHostTroubleCard";
 import { AvalonMailRuleCard } from "./AvalonMailRuleCard";
 import { AvalonMemoryChangesCard } from "./AvalonMemoryChangesCard";
 import { AvalonMoneyInCheckCard } from "./AvalonMoneyInCheckCard";
+import { AvalonOwnerCheckCard } from "./AvalonOwnerCheckCard";
 import { AvalonStatementPasswordCard, AvalonStatementReviewCard } from "./AvalonStatementCards";
 import { AvalonTaskCard } from "./AvalonTaskCard";
 import { AvalonUiBlock } from "./AvalonUiBlock";
@@ -183,6 +184,10 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
           viewerPersonId={props.viewerPersonId}
           readOnly={props.readOnly === true}
         />
+      );
+    case "owner_check":
+      return (
+        <AvalonOwnerCheckCard ownerCheck={view.ownerCheck} environmentId={props.environmentId} />
       );
     case "missing":
       return (

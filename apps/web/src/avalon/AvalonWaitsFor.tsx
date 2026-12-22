@@ -83,12 +83,8 @@ function AvalonWaitsForRow(props: {
         onClick={() => setOpen(!open)}
         className="flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        <span className="text-xs font-medium text-foreground">
-          {row.label} · {row.chatTitle}
-        </span>
-        {row.text === null ? null : (
-          <span className="line-clamp-2 text-xs text-muted-foreground">{row.text}</span>
-        )}
+        <span className="line-clamp-2 text-xs font-medium text-foreground">{row.title}</span>
+        <span className="text-xs text-muted-foreground">{row.about}</span>
         {row.asking === null ? null : (
           <span className="text-xs text-muted-foreground">{row.asking}</span>
         )}

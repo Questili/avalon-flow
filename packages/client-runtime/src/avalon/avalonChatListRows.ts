@@ -1,7 +1,9 @@
 import {
   AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS,
   AVALON_COMPANY_CHAT_TEAM_ID,
+  avalonInvoiceChatRecordId,
   avalonIsPeopleChat,
+  avalonNoticeWords,
   type AvalonAgentId,
   type AvalonChatId,
   type AvalonChatMembersResult,
@@ -24,6 +26,7 @@ import {
   type AvalonThreadStatus,
 } from "./avalonInboxModel.ts";
 import {
+  avalonIsDirectChatWith,
   avalonMessageableAgents,
   avalonPeopleChatWith,
   type AvalonNewChatAgent,
@@ -93,7 +96,7 @@ function previewOf(
   }
   if (last.body.trim() === "" && last.attachments !== undefined)
     return avalonAttachmentSummary(last.attachments);
-  return view.preview;
+  return avalonNoticeWords(last.messageId, view.preview);
 }
 
 function pausedDirect(chat: AvalonChatSummary, paused: AvalonPausedAgents | null): boolean {
@@ -231,6 +234,28 @@ export const avalonChatsSettleAfterHours = (
 ): AvalonChatsSettleAfterHours =>
   profile?.chatsSettleAfterHours ?? AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS;
 
+/** Whether a row is the viewer's direct chat with the company's main (Chief of staff) agent. */
+function avalonIsMainDeskChat(row: AvalonChatListRow, mainAgentId: AvalonAgentId | null): boolean {
+  return (
+    !row.company &&
+    !row.retired &&
+    mainAgentId !== null &&
+    avalonIsDirectChatWith(row.chat, mainAgentId)
+  );
+}
+
+/**
+ * Whether a row is a record-linked Discuss breakout (task, invoice, or record thread).
+ * Company chat and plain human directs/groups are never classified as breakouts.
+ */
+function avalonIsBreakoutChat(row: AvalonChatListRow): boolean {
+  if (row.company) return false;
+  const { chat } = row;
+  return (
+    chat.task != null || chat.recordRef != null || avalonInvoiceChatRecordId(chat.teamId) !== null
+  );
+}
+
 /**
  * The few chats on top and the rest settled. A chat stays up while unread, waiting, working,
  * younger than `settleAfterHours`, or in `keptUp` (so nothing moves under a finger); an open
@@ -251,18 +276,9 @@ export function avalonChatListFold(
   const { mainAgentId, now } = options;
   const settleWindowMs =
     (options.settleAfterHours ?? AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS) * HOUR_MS;
-  const main = (row: AvalonChatListRow) =>
-    mainAgentId !== null &&
-    row.chat.kind === "direct" &&
-    row.chat.members.some(
-      (member) =>
-        member.leftAt === null &&
-        member.principal._tag === "agent" &&
-        member.principal.agentId === mainAgentId,
-    );
   const fixed = [
     ...rows.filter((row) => row.company),
-    ...rows.filter((row) => !row.company && main(row)),
+    ...rows.filter((row) => avalonIsMainDeskChat(row, mainAgentId)),
   ];
   const fixedIds = new Set(fixed.map((row) => row.chat.chatId));
   const rest = rows.filter((row) => !fixedIds.has(row.chat.chatId));
@@ -307,6 +323,47 @@ export function avalonChatListFold(
       }
     : { up, settled, fixed: fixedIds };
 }
+
+export interface AvalonChatListSections {
+  /** Viewer's Chief of staff DM (main desk). */
+  readonly mainDesk: ReadonlyArray<AvalonChatListRow>;
+  /** Active record-linked Discuss chats (tasks, invoices, records). */
+  readonly activeBreakouts: ReadonlyArray<AvalonChatListRow>;
+  /** Remaining active directs, groups, and company chat. */
+  readonly teamChats: ReadonlyArray<AvalonChatListRow>;
+  /** Existing folded/settled chats. */
+  readonly settled: ReadonlyArray<AvalonChatListRow>;
+}
+
+/**
+ * Splits a folded chat list into Main desk, Active breakouts, Team & chats, and Settled
+ * while preserving fixed/pinned ordering and recency within each section.
+ */
+export function avalonChatListSections(
+  fold: AvalonChatListFold,
+  mainAgentId: AvalonAgentId | null,
+): AvalonChatListSections {
+  const orderedUp = avalonChatListRowsByRecency(fold.up, fold.fixed);
+  const settled = avalonChatListRowsByRecency(fold.settled, fold.fixed);
+  const mainDesk: Array<AvalonChatListRow> = [];
+  const activeBreakouts: Array<AvalonChatListRow> = [];
+  const teamChats: Array<AvalonChatListRow> = [];
+  for (const row of orderedUp) {
+    if (avalonIsMainDeskChat(row, mainAgentId)) mainDesk.push(row);
+    else if (avalonIsBreakoutChat(row)) activeBreakouts.push(row);
+    else teamChats.push(row);
+  }
+  return { mainDesk, activeBreakouts, teamChats, settled };
+}
+
+/** Subtle section headers and Quick drop shortcut copy shared by web and phone chat lists. */
+export const AVALON_CHATS_SECTIONS = {
+  mainDesk: msg("Main desk"),
+  activeBreakouts: msg("Active breakouts"),
+  teamChats: msg("Team & chats"),
+  quickDrop: msg("Quick drop"),
+  quickDropLabel: msg("Open Chief of staff to drop a note or file"),
+} as const;
 
 const rowActivityAt = (row: AvalonChatListRow) => row.chat.lastMessageAt ?? row.chat.createdAt;
 

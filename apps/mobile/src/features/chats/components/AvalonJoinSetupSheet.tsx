@@ -99,6 +99,7 @@ export function AvalonJoinSetupSheet(props: {
       dismissDisabled={busy !== null}
     >
       <AvalonScrollView
+        automaticallyAdjustKeyboardInsets
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{

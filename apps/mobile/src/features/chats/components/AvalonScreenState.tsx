@@ -9,6 +9,7 @@ import {
   AVALON_TEAMMATE_UNREACHABLE,
 } from "../avalonOnlyCopy";
 import { useAtomValue } from "@effect/atom-react";
+import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { useGT, useMessages, type M } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -441,6 +442,12 @@ export function AvalonStaleNoticeView(props: {
         : {})}
     />
   );
+}
+
+/** Over a chat opened on a message it no longer holds, such as one deleted since its alert. */
+export function AvalonMessageMissing(props: { readonly onDismiss: () => void }) {
+  const m = useMessages();
+  return <Notice message={m(AVALON_CHAT_COPY.landMissing)} onDismiss={props.onDismiss} floating />;
 }
 
 /** Above the keyboard, keep the full timestamp available without pushing messages out of view. */

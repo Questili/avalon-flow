@@ -8,6 +8,8 @@ import * as Schema from "effect/Schema";
 import { outlineOf, WHOLE_DOC } from "../../apps/server/src/avalon/work/docBody.ts";
 import { ReadResult } from "../../apps/server/src/avalon/work/leadDocs.ts";
 
+import { AVALON_KEY_TOOLKIT, AVALON_TOOLKITS } from "./avalon.ts";
+import { AVALON_CASE_SETS } from "./avalon-cases.ts";
 import { avalonCaseText, avalonMockProblems, avalonPromptProblems } from "./avalon-checks.ts";
 import { buildBase, McpToolUseCase, nextMock, normalizeToolName } from "./run.ts";
 
@@ -149,7 +151,6 @@ const base = buildBase(capture, {
   avalonAgent: true,
   avalonLead: true,
   avalonSession: true,
-  avalonSocial: true,
   avalonGitHub: true,
   avalonEngineering: true,
 });
@@ -168,6 +169,7 @@ const avalonCases = NodeFS.readdirSync(CASES)
           JSON.parse(line) as {
             id: string;
             prompt: string;
+            expect: typeof McpToolUseCase.Type.expect;
             setup: {
               mocks?: Record<string, unknown>;
               world?: never;
@@ -190,4 +192,37 @@ it("finds every Avalon case's headings and quote labels ones Avalon's prompt wri
     avalonPromptProblems(avalonCaseText(testCase)).map((problem) => `${testCase.id}: ${problem}`),
   );
   assert.deepStrictEqual(problems, []);
+});
+
+// A missing file fails every `avalon:*` run, and a check on a tool that is gone passes for nothing.
+it("lists every Avalon case file that exists, and only cases whose tools do", () => {
+  const files = NodeFS.readdirSync(CASES).filter((name) => /^avalon.*\.ndjson$/.test(name));
+  assert.sameMembers([...new Set(Object.values(AVALON_CASE_SETS).flat())], files);
+  const scripts = NodeFS.readFileSync(new URL("../package.json", import.meta.url), "utf8");
+  assert.notInclude(
+    scripts,
+    "cases/avalon",
+    "a script names a set of avalon-cases.ts, never a file",
+  );
+  const registered = new Set([
+    ...catalog,
+    ...[...AVALON_TOOLKITS, AVALON_KEY_TOOLKIT].flatMap((toolkit) => Object.keys(toolkit.tools)),
+  ]);
+  const gone = avalonCases.flatMap(({ id, expect }) => {
+    const expected = [
+      ...[...(expect.calls ?? []), ...(expect.distinctCalls ?? [])].map(({ tool }) => tool),
+      ...(expect.order ?? []),
+      ...Object.keys(expect.minCalls ?? {}),
+    ];
+    const refused = [
+      ...(expect.notCalls ?? []),
+      ...(expect.callsMustNot ?? []).map(({ tool }) => tool),
+      ...Object.keys(expect.maxCalls ?? {}),
+    ].filter((tool) => tool.startsWith("avalon_"));
+    return [...expected, ...refused]
+      .flatMap((tool) => tool.split("|"))
+      .filter((tool) => !registered.has(tool))
+      .map((tool) => `${id}: ${tool}`);
+  });
+  assert.deepStrictEqual(gone, []);
 });

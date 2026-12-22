@@ -23,11 +23,11 @@ owner_level=false
 
 LONG=$'Here is where the Orbit Dental rebrand stands. The logo is final and the brand guide has a first draft, but the website copy waits on their product names, which Anita has now pushed twice, so I would plan around Monday.\n\n- Logo: final\n- Brand guide: first draft, Zoya reviewing\n- Website copy: waiting on product names\n\n| Piece | Owner | Due |\n|---|---|---|\n| Brand guide v2 | Zoya Sheikh | Fri |\n| Homepage copy | Arjun Rao | Mon |\n| Launch checklist | Dev Malhotra | Wed |\n\n```\ncolors:\n  primary: "#1F6FEB"\n```\n\nThe shared folder: https://drive.example.com/orbit-dental-brand'
 make "long reply" chief people_read '{}' --reply "$LONG"
-make "question" chief avalon_ask '{"question":"Which day should the Orbit Dental launch move to?","detail":"Anita still owes the product names.","options":[{"label":"Monday"},{"label":"Wednesday"},{"label":"Keep Friday"}]}' --reply "One question for you."
+make "question" chief avalon_ask '{"question":"Which day should the Orbit Dental launch move to?","detail":"Anita still owes the product names.","answers":[{"label":"Monday"},{"label":"Wednesday"},{"label":"Keep Friday"}]}' --reply "One question for you."
 make "chart" chief avalon_chart '{"chart":"bar","title":"Tasks done this week","unit":{"kind":"count"},"labels":["Zoya","Arjun","Dev","Meera"],"series":[{"name":"Done","values":[7,5,9,3]}],"valueLabels":true}' --reply "Dev closed the most."
 HTML='<div style="font-family:system-ui;padding:12px"><b>Pipeline</b><div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1;background:#e8f0fe;padding:8px;border-radius:8px">Leads<br><b>12</b></div><div style="flex:1;background:#fef3e8;padding:8px;border-radius:8px">Quoted<br><b>5</b></div><div style="flex:1;background:#e8fef0;padding:8px;border-radius:8px">Won<br><b>3</b></div></div></div>'
 make "visual" chief avalon_visual "$(node -e 'console.log(JSON.stringify({ title: "Sales pipeline this month", html: process.argv[1], height: 120 }))' "$HTML")" --reply "Three won this month."
-make "plan" chief avalon_ask '{"question":"First plan for the Lumen website?","detail":"8 tasks in 3 milestones: design (Zoya, 3), build (Arjun, 4), launch (Dev, 1). Done by 12 Dec.","options":[{"label":"Go ahead","kind":"yes"},{"label":"Let me change it","kind":"no"}]}' --reply "Here is a first plan."
+make "plan" chief avalon_ask '{"question":"First plan for the Lumen website?","detail":"8 tasks in 3 milestones: design (Zoya, 3), build (Arjun, 4), launch (Dev, 1). Done by 12 Dec.","answers":[{"label":"Go ahead","kind":"yes"},{"label":"Let me change it","kind":"no"}]}' --reply "Here is a first plan."
 # Someone else's request carried into this person's chat, and this person's own carried out.
 if $owner_level; then
   make "relay to $WHO" chief avalon_relay "{\"to\":\"$ME\",\"text\":\"Can W-2 move to Monday? The clinic sent the logo files late.\"}" --reply "I've asked." --as-turn-of zoya
@@ -47,7 +47,7 @@ fi
 # A turn that fails, as a model error would: the chat's "couldn't start" line, then its give-up.
 make "couldn't start" chief people_read '{}' --fail
 # Failing after something visible posted: "stopped partway" instead of a silent retry.
-make "stopped partway" chief avalon_ask '{"question":"Should W-4 move to Monday?","options":[{"label":"Yes"},{"label":"No"}]}' --fail
+make "stopped partway" chief avalon_ask '{"question":"Should W-4 move to Monday?","answers":[{"label":"Yes"},{"label":"No"}]}' --fail
 # Several pictures in one message, as the person sends them.
 PICS="$(mktemp -d)"
 node -e '

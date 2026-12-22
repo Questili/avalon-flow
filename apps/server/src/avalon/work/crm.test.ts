@@ -2017,7 +2017,9 @@ it.effect("an overdue invoice or a long silence with the client puts a project a
     assert.include(yield* health(silentBuild.key), { health: "on_track" });
     yield* TestClock.adjust(14 * DAY);
     const never = yield* health(silentBuild.key);
-    assert.include(never, { health: "at_risk" });
+    // Nothing logged is a gap in the notes, not a sign the project is in trouble.
+    assert.include(never, { health: "on_track" });
+    assert.isUndefined(never.risk);
     assert.deepStrictEqual(never.healthBecause.noContact, { lastContactAt: null, days: 14 });
     // Twenty healthy projects that sort ahead by name don't push a quiet client's out of the summary.
     const busy = yield* Clients.createParty([owner], {
@@ -2042,7 +2044,7 @@ it.effect("an overdue invoice or a long silence with the client puts a project a
     assert.lengthOf(crowded, 20);
     assert.deepInclude(
       crowded.find((one) => one.project.key === silentBuild.key),
-      { health: "at_risk" },
+      { health: "on_track" },
     );
     // Finishing a project is not personal contact.
     const back = yield* Clients.createParty([owner], {
@@ -3959,6 +3961,10 @@ it.effect(
         (page.touches ?? []).filter((one) => one.logged).map((one) => one.id),
         [call.id, ownerCall.id],
       );
+      assert.isTrue(page.touches?.find((one) => one.id === call.id)?.removable);
+      assert.isFalse(page.touches?.find((one) => one.id === ownerCall.id)?.removable);
+      const ownerPage = yield* Clients.party([owner], { orgId, key: "C-1" });
+      assert.isTrue(ownerPage.touches?.find((one) => one.id === call.id)?.removable);
       const history = yield* Clients.history([mate], { orgId, key: "C-1" });
       for (const read of [page, history])
         assert.notMatch(JSON.stringify(read), /retainer|27ABCDE1234F1Z5|Invented Province/u);
@@ -4148,6 +4154,59 @@ it.effect(
         assert.include(["not_allowed", "not_found"], yield* refused(effect));
       assert.isUndefined((yield* OwnerWork.get([mate], { orgId, key: task.key })).party);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("without Clients, a project's people read its work and never whose it is", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const records = yield* AvalonRecords.AvalonRecords;
+    yield* seed;
+    yield* setup("ask-event");
+    const site = (yield* Clients.project([owner], { orgId, key: "P-1" })).project;
+    yield* Clients.updateProject([owner], {
+      orgId,
+      key: "P-1",
+      rev: site.rev,
+      members: [{ _tag: "person", personId: mateId }],
+    });
+    const byOwner = { actor: { _tag: "person", personId: ownerId }, via: "owner" } as const;
+    const made = (originKey: string, more: Partial<AvalonRecords.CreateInput>) =>
+      records.create(orgId, byOwner, {
+        originKey,
+        title: `Invented ${originKey}`,
+        owner: byOwner.actor,
+        projectId: site.recordId,
+        partyId: site.party!.recordId,
+        ...more,
+      });
+    const milestone = yield* made("first cut", { list: "milestones" });
+    const waits = yield* made("sign-off", { state: "waiting" });
+    yield* made("next step", { dueAt: 86_400_000 });
+    const reads = Effect.gen(function* () {
+      const page = yield* Clients.project([mate], { orgId, key: "P-1" });
+      assert.lengthOf(page.blocked, 1);
+      assert.isNotNull(page.nextDue);
+      return {
+        page,
+        sheet: yield* OwnerWork.get([mate], { orgId, key: "P-1" }),
+        milestone: yield* OwnerWork.get([mate], { orgId, key: milestone.row.key }),
+        task: yield* OwnerWork.get([mate], { orgId, key: waits.row.key }),
+        projects: yield* OwnerWork.list([mate], { orgId, list: "projects" }),
+        milestones: yield* OwnerWork.list([mate], { orgId, list: "milestones" }),
+        tasks: yield* OwnerWork.list([mate], { orgId, project: "P-1" }),
+      };
+    });
+    const naming = (read: Record<string, unknown>) =>
+      Object.entries(read).flatMap(([name, one]) =>
+        /Invented Acme|"C-1"/.test(JSON.stringify(one)) ? [name] : [],
+      );
+    yield* sql`UPDATE avalon_people SET sees_clients = 1 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
+    assert.include(naming(yield* reads), "page");
+    yield* sql`UPDATE avalon_people SET sees_clients = 0 WHERE person_id = ${mateId}`;
+    yield* scopesNamed(orgId);
+    assert.deepStrictEqual(naming(yield* reads), []);
+  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(
@@ -4825,7 +4884,8 @@ it.effect(
       // must not learn about the client's personal contact log from project health either.
       const hiddenInvoice = yield* Clients.project([who("onLead")], { orgId, key: projectA.key });
       assert.strictEqual(hiddenInvoice.project.healthBecause.overdueInvoices, 0);
-      assert.strictEqual(hiddenInvoice.project.risk?.kind, "contact");
+      assert.isDefined(hiddenInvoice.project.healthBecause.noContact);
+      assert.isUndefined(hiddenInvoice.project.risk);
       // Their own project's page opens, by name; its client's page needs Clients.
       const nameOnly = yield* Clients.project([who("offLead")], { orgId, key: projectB.key });
       assert.strictEqual(nameOnly.project.health, "on_track");

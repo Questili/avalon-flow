@@ -3,13 +3,21 @@ import type {
   AvalonChatId,
   AvalonLeadContact,
   AvalonLeadsListResult,
+  AvalonMessageRef,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
+import { avalonRecordRef, avalonSpaceRef } from "./avalonDocs.ts";
+import type { AvalonDocAsk, AvalonPendingRef } from "./avalonPendingRef.ts";
 import { avalonMessageableAgents } from "./avalonPeopleChat.ts";
+import { avalonSetUpChief } from "./avalonSetUp.ts";
+
+export type AvalonAskRecordKind = "task" | "client" | "project" | "doc" | "entry";
 
 export const AVALON_ASK_RECORD = {
   askWho: "Ask an agent",
   ask: (name: string) => `Ask ${name}`,
+  askSpace: msg("Ask about this Space"),
 } as const;
 
 /** An agent the viewer can message, and their chat with it when they have one already. */
@@ -50,6 +58,31 @@ export function avalonAskAgents(
   }));
 }
 
+/** The company's main agent (Chief of staff), only while the viewer may message it. */
+export function avalonReachableMainAgent(
+  result:
+    | (Omit<NonNullable<Parameters<typeof avalonAskAgents>[0]>, "leads"> & {
+        readonly leads: ReadonlyArray<
+          NonNullable<Parameters<typeof avalonAskAgents>[0]>["leads"][number] & {
+            readonly domain?: string;
+          }
+        >;
+      } & Pick<AvalonLeadsListResult, "teamAgentId">)
+    | null,
+): AvalonAskAgent | null {
+  if (result === null) return null;
+  const agents = avalonAskAgents(result);
+  if (result.teamAgentId != null) {
+    return agents.find((agent) => agent.agentId === result.teamAgentId) ?? null;
+  }
+  const chief = avalonSetUpChief(
+    result.leads.filter(
+      (lead): lead is typeof lead & { readonly domain: string } => typeof lead.domain === "string",
+    ),
+  );
+  return chief === null ? null : (agents.find((agent) => agent.agentId === chief.agentId) ?? null);
+}
+
 /**
  * An entry as an Ask names it to an agent: an issued invoice's or quote's number, as the person
  * sees it, then the key the agent's tools take, "INV/26-27/004 (INV-1)"; else the key alone.
@@ -58,18 +91,59 @@ export function avalonAskName(key: string, number: unknown) {
   return typeof number === "string" && number.trim() !== "" ? `${number.trim()} (${key})` : key;
 }
 
+/** Infers the record sheet kind from a key's prefix when the caller didn't supply one. */
+function avalonAskRecordKind(key: string): AvalonAskRecordKind {
+  const prefix = key.trim().toUpperCase().split("-", 1)[0] ?? "";
+  if (prefix === "W") return "task";
+  if (prefix === "C") return "client";
+  if (prefix === "P") return "project";
+  if (prefix === "D" || prefix === "DOC") return "doc";
+  return "entry";
+}
+
+/** Builds a structured viewport reference for a record (task, invoice, quote, client, project, deal, or entry). */
+export function avalonAskRecordRef(record: {
+  readonly key: string;
+  readonly title: string;
+  readonly kind?: AvalonAskRecordKind;
+  readonly number?: unknown;
+}): AvalonMessageRef {
+  const title = record.title.trim() || record.key;
+  const number =
+    typeof record.number === "string" && record.number.trim() !== "" ? record.number.trim() : null;
+  return avalonRecordRef({
+    key: record.key,
+    title,
+    kind: record.kind ?? avalonAskRecordKind(record.key),
+    number,
+  });
+}
+
+/** Builds a structured viewport reference for a Space (or one of its pages). */
+export function avalonAskSpaceRef(space: {
+  readonly space: string;
+  readonly page?: string | null;
+  readonly title: string;
+}): AvalonMessageRef {
+  return avalonSpaceRef(space);
+}
+
+/** Wraps a doc, record, or Space reference as a pending composer attachment. */
+export function avalonAskPendingRef(
+  ref: AvalonMessageRef,
+  intent: AvalonDocAsk = "ask",
+): AvalonPendingRef {
+  return { ref, intent };
+}
+
 /**
- * What an Ask about an entry starts with in the agent's composer: its name for the agent, and its
- * title, so the person sees what they are asking about. A numbered name already ends in the
- * bracketed key, so its title follows bare, as Needs attention's Ask has it.
+ * Record context now travels as a structured `AvalonPendingRef` (`avalonAskRecordRef`), never injected
+ * into message body text so mail-derived titles are never laundered into plain user text.
  */
-export function avalonAskRecordDraft(record: {
+export function avalonAskRecordDraft(_record: {
   readonly key: string;
   readonly title: string;
   readonly number?: unknown;
-}) {
-  const name = avalonAskName(record.key, record.number);
-  const title = record.title.trim();
-  if (title === "") return `About ${name}: `;
-  return name === record.key ? `About ${name} (${title}): ` : `About ${name} ${title}: `;
+}): string {
+  return "";
 }

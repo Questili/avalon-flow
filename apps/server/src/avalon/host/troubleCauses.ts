@@ -98,6 +98,7 @@ export const HELD_CAUSES: ReadonlySet<AvalonTroubleCause> = new Set([
   "model",
   "program",
   "usage_limit",
+  "unreachable",
   "memory",
 ]);
 

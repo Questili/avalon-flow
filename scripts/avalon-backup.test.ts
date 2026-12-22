@@ -45,6 +45,44 @@ function onFakeHost(program: string) {
 }
 
 describe("avalon backup.sh", () => {
+  it("clears expired copies before copying, and keeps the newest good one when the copy fails", () => {
+    const { out, said } = onFakeHost(String.raw`
+set -u
+mkdir -p "$HOME/.t3/userdata"
+: > "$HOME/.t3/userdata/statev2.sqlite"
+export BACKUP_DEVICE=/dev/backup
+for day in 2020-01-01 2020-01-02 2020-01-03; do
+  mkdir -p "$HOME/backup/avalon-$day/userdata"
+  sqlite3 "$HOME/backup/avalon-$day/userdata/statev2.sqlite" "PRAGMA journal_mode = WAL; CREATE TABLE avalon_sql_migrations (migration_id INTEGER); INSERT INTO avalon_sql_migrations VALUES (1); PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null
+  # macOS keeps an empty log beside a closed database.
+  rm -f "$HOME/backup/avalon-$day/userdata"/*-wal "$HOME/backup/avalon-$day/userdata"/*-shm
+done
+: > "$HOME/backup/avalon-2020-01-03/userdata/statev2.sqlite"
+backup() { bash "$SCRIPT" --dest "$HOME/backup" --user "$(id -un)" --i-know-dest-is-encrypted >/dev/null; echo "status $?"; }
+backup
+ls -A "$HOME/backup" "$HOME/backup/avalon-2020-01-02/userdata"
+: > "$HOME/backup/avalon-2020-01-02/userdata/statev2.sqlite"
+mkdir "$HOME/backup/avalon-2020-01-01"
+backup
+ls -A "$HOME/backup"`);
+    // With no copy it can read as good, it removes none.
+    expect(
+      out.map((line) => line.replace(/^.*(?=\/backup.*:$)/, "<home>")),
+      said,
+    ).toEqual([
+      "status 1",
+      "<home>/backup:",
+      "avalon-2020-01-02",
+      "",
+      "<home>/backup/avalon-2020-01-02/userdata:",
+      "statev2.sqlite",
+      "status 1",
+      "avalon-2020-01-01",
+      "avalon-2020-01-02",
+    ]);
+    expect(said).toContain("backup does not contain an Avalon Flow database.");
+  });
+
   // The host is Linux: backup.sh uses GNU tar and date, which macOS lacks.
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "records each run's outcome where Avalon reads it, keeping the last good time through a failure and 14 days of backups",
@@ -56,10 +94,13 @@ DB="$HOME/.t3/userdata/statev2.sqlite"
 sqlite3 "$DB" "CREATE TABLE avalon_sql_migrations (migration_id INTEGER); INSERT INTO avalon_sql_migrations VALUES (1);"
 STATUS="$HOME/.t3/userdata/avalon-backup-status.json"
 export BACKUP_DEVICE=/dev/backup
+mkdir "$HOME/.t3/userdata/outside-media-cache" "$HOME/.t3/userdata/avalon"
+touch "$HOME/.t3/userdata/outside-media-cache/clip" "$DB.failed-abc" "$DB.failed-abc-wal" "$HOME/.t3/userdata/avalon/kept"
 backup() { bash "$SCRIPT" --dest "$HOME/backup" --user "$(id -un)" --i-know-dest-is-encrypted >/dev/null; echo "status $?"; }
 for days in 3 20; do mkdir "$HOME/backup/avalon-$(date -d "-$days days" +%F)"; done
 backup
 for days in 3 20; do [ -d "$HOME/backup/avalon-$(date -d "-$days days" +%F)" ] && echo "kept $days"; done
+ls -A "$HOME/backup/avalon-$(date +%F)/userdata"
 good="$(sed -n 's/.*"lastGoodAt":\([0-9]*\).*/\1/p' "$STATUS")"
 sed 's/[0-9]\{13\}/<ms>/g; s/"bytes":[0-9]*/"bytes":<n>/' "$STATUS"
 [ -e "$HOME/backup/avalon-$(date +%F)/userdata/avalon-backup-status.json" ] || echo "not in the backup"
@@ -76,6 +117,8 @@ sed 's/[0-9]\{13\}/<ms>/g; s|"error":".*"|"error":<said>|' "$STATUS"`);
       expect(out, said).toEqual([
         "status 0",
         "kept 3",
+        "avalon",
+        "statev2.sqlite",
         '{"ranAt":<ms>,"ok":true,"lastGoodAt":<ms>,"bytes":<n>,"error":""}',
         "not in the backup",
         "status 1",

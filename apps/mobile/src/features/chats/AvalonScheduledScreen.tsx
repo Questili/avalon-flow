@@ -19,11 +19,15 @@ import {
   avalonScheduledStatus,
   avalonScheduledWhen,
   avalonScheduledCheckInId,
+  avalonScheduledDraft,
+  avalonScheduledEditInput,
   avalonScheduledWithCheckIn,
+  type AvalonScheduledDraft,
   type AvalonScheduledSaid,
   type AvalonScheduledScope,
   type AvalonScheduledStatus,
 } from "@t3tools/client-runtime/avalon/avalonScheduled";
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { scheduledBehavior, scheduledOutcome } from "@t3tools/client-runtime/avalon/scheduledText";
 import {
   squashAtomCommandFailure,
@@ -62,7 +66,8 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
-import { AvalonWorkLoading } from "./components/AvalonWorkPieces";
+import { AvalonWorkLoading, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
+import { AvalonScheduledEditView } from "./AvalonScheduledEdit";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { avalonScheduled } from "./state/avalonScheduled";
 import { avalonClient, refreshAvalonBriefs } from "./state/avalonClient";
@@ -142,6 +147,8 @@ function AvalonScheduledFrame(props: {
       />
       <ScreenContent surface="screen">
         <AvalonScrollView
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 16 }}
@@ -281,7 +288,7 @@ function AvalonScheduledRowView(props: {
 }) {
   const m = useMessages();
   const { row } = props;
-  const status = avalonScheduledStatus(row);
+  const status = avalonScheduledStatus(row, m);
   const when = avalonScheduledWhen(row, props.now, m);
   const paused = status?.tone === "paused";
   const meta = paused ? (
@@ -363,9 +370,17 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
   const run = {
     pause: useAtomCommand(avalonScheduled.pause, quiet),
     resume: useAtomCommand(avalonScheduled.resume, quiet),
+    runNow: useAtomCommand(avalonScheduled.runNow, quiet),
     delete: useAtomCommand(avalonScheduled.delete, quiet),
+    edit: useAtomCommand(avalonScheduled.edit, quiet),
   };
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [editing, setEditing] = useState<AvalonScheduledDraft | null>(null);
+  const [opened, setOpened] = useState<AvalonScheduledDraft | null>(null);
+  useAvalonAskBeforeDiscard(
+    editing !== null && opened !== null && avalonFormTyped(opened, editing),
+  );
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<AvalonScheduledSaid | null>(null);
   const refresh = () => {
@@ -390,10 +405,13 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
     const answer = await send();
     setBusy(false);
     refresh();
-    if (!AsyncResult.isSuccess(answer))
-      return setProblem(avalonScheduledRefusal(squashAtomCommandFailure(answer), m));
-    if (gone) return navigation.goBack();
-    setSaid(avalonScheduledSaid(done, detail?.item ?? null, paused));
+    if (!AsyncResult.isSuccess(answer)) {
+      setProblem(avalonScheduledRefusal(squashAtomCommandFailure(answer), m));
+      return false;
+    }
+    if (gone) navigation.goBack();
+    else setSaid(avalonScheduledSaid(done, detail?.item ?? null, paused));
+    return true;
   };
   const key = { environmentId, input: { orgId, id } };
 
@@ -416,14 +434,53 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
     );
   } else if (detail === null) {
     content = <AvalonWorkLoading label={m(AVALON_SCHEDULED.title)} />;
+  } else if (editing !== null) {
+    content = (
+      <AvalonScheduledEditView
+        draft={editing}
+        zone={detail.item.timeZone}
+        around={detail.item.around === true}
+        busy={busy}
+        problem={problem}
+        onChange={setEditing}
+        onDismissProblem={() => setProblem(null)}
+        onCancel={() => {
+          setProblem(null);
+          setEditing(null);
+        }}
+        onSave={() =>
+          void act(
+            () =>
+              run.edit({ environmentId, input: avalonScheduledEditInput({ orgId, id }, editing) }),
+            m(AVALON_SCHEDULED.saved),
+            null,
+          ).then((saved) => {
+            if (saved) setEditing(null);
+          })
+        }
+      />
+    );
   } else {
+    // A check-in keeps its own editor and Run now; any other item uses Scheduled's, as on the web.
+    const draft = checkInId === null ? avalonScheduledDraft(detail.item, detail.words) : null;
     content = (
       <AvalonScheduledItemView
         detail={detail}
+        starting={starting}
         now={now}
         busy={busy}
         problem={problem}
         said={avalonScheduledSaidShown(said, detail.item)}
+        onEdit={
+          draft === null
+            ? null
+            : () => {
+                setProblem(null);
+                setSaid(null);
+                setOpened(draft);
+                setEditing(draft);
+              }
+        }
         onChangeTime={
           detail.item.completed
             ? null
@@ -452,6 +509,7 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
         runNow={
           checkIn && canSwitchCheckIn && !detail.item.completed
             ? {
+                label: AVALON_CHECK_INS.runNow,
                 pending: checkIn.runNowPending,
                 onPress: () =>
                   void act(
@@ -464,7 +522,18 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
                     null,
                   ),
               }
-            : null
+            : checkInId === null && detail.item.can.runNow
+              ? {
+                  label: m(AVALON_SCHEDULED.runNow),
+                  pending: detail.item.runState !== undefined,
+                  onPress: () => {
+                    setStarting(true);
+                    void act(() => run.runNow(key), m(AVALON_SCHEDULED.running), null).then(() =>
+                      setStarting(false),
+                    );
+                  },
+                }
+              : null
         }
         onDismissProblem={() => setProblem(null)}
         onResume={() =>
@@ -534,10 +603,17 @@ export function AvalonScheduledItemView(props: {
   readonly detail: AvalonScheduledDetail;
   readonly now: number;
   readonly busy: boolean;
+  /** Run now was just pressed and the host hasn't said it is running yet. */
+  readonly starting?: boolean;
   readonly problem: string | null;
   readonly said: string | null;
+  readonly onEdit?: (() => void) | null;
   readonly onChangeTime: (() => void) | null;
-  readonly runNow: { readonly pending: boolean; readonly onPress: () => void } | null;
+  readonly runNow: {
+    readonly label: string;
+    readonly pending: boolean;
+    readonly onPress: () => void;
+  } | null;
   readonly onDismissProblem: () => void;
   readonly onPause: () => void;
   readonly onResume: () => void;
@@ -545,8 +621,14 @@ export function AvalonScheduledItemView(props: {
 }) {
   const m = useMessages();
   const { item, words, runs } = props.detail;
-  const status = avalonScheduledStatus(item);
+  const status = avalonScheduledStatus(
+    props.starting === true && item.runState === undefined
+      ? { ...item, runState: "starting" }
+      : item,
+    m,
+  );
   const when = avalonScheduledWhen(item, props.now, m);
+  const { onEdit } = props;
   const pauseNote = avalonScheduledPauseNoteShown(item.pause);
   const { can } = item;
   const facts: ReadonlyArray<readonly [string, string, string | null]> = [
@@ -577,7 +659,7 @@ export function AvalonScheduledItemView(props: {
           </Text>
         ) : null}
       </View>
-      {can.resume || can.pause || can.delete || props.onChangeTime || props.runNow ? (
+      {can.resume || can.pause || can.delete || onEdit || props.onChangeTime || props.runNow ? (
         <View className="flex-row flex-wrap gap-2">
           {can.resume ? (
             <Button
@@ -595,6 +677,14 @@ export function AvalonScheduledItemView(props: {
               onPress={props.onPause}
             />
           ) : null}
+          {onEdit ? (
+            <Button
+              tone="secondary"
+              label={m(AVALON_SCHEDULED.edit)}
+              disabled={props.busy}
+              onPress={onEdit}
+            />
+          ) : null}
           {props.onChangeTime ? (
             <Button
               tone="secondary"
@@ -606,9 +696,7 @@ export function AvalonScheduledItemView(props: {
           {props.runNow ? (
             <Button
               tone="secondary"
-              label={
-                props.runNow.pending ? AVALON_CHECK_INS.runNowPending : AVALON_CHECK_INS.runNow
-              }
+              label={props.runNow.pending ? AVALON_CHECK_INS.runNowPending : props.runNow.label}
               disabled={props.busy || props.runNow.pending}
               onPress={props.runNow.onPress}
             />

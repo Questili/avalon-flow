@@ -1,5 +1,10 @@
 import { useGT, useMessages } from "gt-react";
-import { avalonDocInTrash } from "@t3tools/client-runtime/avalon/avalonFiles";
+import {
+  AVALON_FILES,
+  avalonDocInTrash,
+  avalonFilesOutcome,
+} from "@t3tools/client-runtime/avalon/avalonFiles";
+import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -17,6 +22,7 @@ import {
   avalonDocKindOf,
   avalonDocUnfiled,
   avalonDocCanEdit,
+  avalonDocCanRestore,
   avalonDocCopyText,
   avalonDocDeletedLine,
   avalonDocEditInput,
@@ -24,9 +30,9 @@ import {
   avalonDocEditOutcome,
   type AvalonDocEditOpened,
   avalonDocDiffSummary,
+  avalonDocIsGeneratedFile,
   avalonDocSameWords,
   avalonDocPdfInput,
-  avalonDocProjectRestorable,
   avalonDocRestoreOutcome,
   avalonDocVersionView,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
@@ -36,7 +42,6 @@ import {
   type AvalonLinkedGroupName,
 } from "@t3tools/client-runtime/avalon/avalonLinked";
 import type { AvalonNotificationDestination } from "@t3tools/client-runtime/avalon/avalonNotificationDestination";
-import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { AVALON_TASK_RECORD } from "@t3tools/client-runtime/avalon/avalonTaskRecord";
 import { AVALON_DOC_CHANGES } from "@t3tools/client-runtime/avalon/avalonDocChanges";
 import {
@@ -44,7 +49,12 @@ import {
   avalonDocSinceLooked,
 } from "@t3tools/client-runtime/avalon/avalonSinceLooked";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { AvalonDocDetail, AvalonRecordKey, AvalonWidgetId } from "@t3tools/contracts";
+import type {
+  AvalonDocDetail,
+  AvalonFileId,
+  AvalonRecordKey,
+  AvalonWidgetId,
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
@@ -91,9 +101,11 @@ import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
+import { AvalonConfirm } from "./AvalonConfirm";
 import { AvalonDocChangesView } from "./AvalonDocChangesView";
 import { AvalonDocReader } from "./AvalonDocReader";
 import { AvalonDocReadersRow } from "./AvalonDocReadersRow";
+import { avalonDocPreviewFile, useAvalonOpenHere } from "./AvalonFilePreview";
 import { openDestination } from "./AvalonNotifications";
 import { useAvalonPageVisible } from "./AvalonSinceLookedLine";
 import { AvalonWorkNotice, AvalonLoadFailed } from "./AvalonWorkParts";
@@ -101,6 +113,7 @@ import { avalonClient } from "./avalonClient";
 import { avalonTakeLostFocus } from "./avalonFocus";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { useAvalonDoc, useAvalonDocAsk, useAvalonDocHistory } from "./useAvalonDocs";
+import { avalonFiles } from "./useAvalonFiles";
 import { avalonHostConnected } from "./useAvalonHost";
 import {
   useAvalonPinnedDocLook,
@@ -157,9 +170,21 @@ export function AvalonDocPage(
     comparing === undefined ? (where.card ?? null) : null,
   );
   const doc = state._tag === "ready" ? state.value : null;
+  const isGeneratedFile = avalonDocIsGeneratedFile(doc);
   const ownerLevel = useAvalonOwnerLevel(environmentId);
   const mayRestore = useAtomValue(avalonClient.docRestore.permissionAtom(environmentId));
-  const canRestore = mayRestore && (ownerLevel || avalonDocProjectRestorable(doc));
+  const canRestore = avalonDocCanRestore(doc, ownerLevel, mayRestore);
+  const canTrash = useAtomValue(avalonFiles.trash.permissionAtom(environmentId));
+  const searchFiles = useAtomCommand(avalonFiles.search, { reportFailure: false });
+  const trashFiles = useAtomCommand(avalonFiles.trash, { reportFailure: false });
+  const undoFiles = useAtomCommand(avalonFiles.undo, { reportFailure: false });
+  const canDelete =
+    doc !== null &&
+    !doc.archived &&
+    doc.deletable === true &&
+    doc.character !== true &&
+    doc.whatWeSell !== true &&
+    canTrash;
   const canRender = useAtomValue(avalonClient.docRender.permissionAtom(environmentId));
   const render = useAtomCommand(avalonClient.docRender, { reportFailure: false });
   const canPdf = doc !== null && canRender && avalonDocPdfInput(orgId, doc, "pdf") !== null;
@@ -186,6 +211,8 @@ export function AvalonDocPage(
   const ask = useAvalonDocAsk(props, doc, names.me, ownerLevel);
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** The version that was latest before a restore, which restoring again undoes. */
   const [undo, setUndo] = useState<number | null>(null);
@@ -232,6 +259,67 @@ export function AvalonDocPage(
     setUndo(undoing ? null : target.latest);
     refresh();
     onGo({ doc: key });
+  };
+
+  const runDelete = async () => {
+    if (doc === null || deleting) return;
+    if (!avalonHostConnected(environmentId)) {
+      setProblem(m(AVALON_FILES.changeFailed));
+      return;
+    }
+    setDeleting(true);
+    setProblem(null);
+    const queries = [
+      ...new Set(
+        [doc.latest.file?.name, doc.version.file?.name, doc.title]
+          .map((q) => q?.trim() ?? "")
+          .filter((q) => q !== ""),
+      ),
+    ];
+    let fileId: AvalonFileId | null = null;
+    for (const q of queries) {
+      const found = await searchFiles({
+        environmentId,
+        input: { orgId, query: q.slice(0, 200), limit: 100 },
+      });
+      if (AsyncResult.isSuccess(found)) {
+        const hit = found.value.hits.find((one) => one.item.doc?.key === doc.key);
+        if (hit !== undefined) {
+          fileId = hit.item.id;
+          break;
+        }
+      }
+    }
+    if (fileId === null) {
+      setDeleting(false);
+      setProblem(m(AVALON_FILES.changeFailed));
+      return;
+    }
+    const answer = await trashFiles({ environmentId, input: { orgId, ids: [fileId] } });
+    setDeleting(false);
+    const outcome = avalonFilesOutcome("trash", answer, null, m);
+    if (outcome._tag !== "done") {
+      setProblem(outcome.text);
+      return;
+    }
+    const { batchId, text } = outcome;
+    const toastId = toastManager.add({
+      type: "success",
+      title: text,
+      ...(batchId === null
+        ? {}
+        : {
+            timeout: AVALON_UNDO_MS,
+            actionProps: {
+              children: m(AVALON_FILES.undo),
+              onClick: () => {
+                toastManager.close(toastId);
+                void undoFiles({ environmentId, input: { orgId, batchId } });
+              },
+            },
+          }),
+    });
+    onGo(null);
   };
 
   const openLinked = (to: AvalonNotificationDestination) => {
@@ -302,7 +390,7 @@ export function AvalonDocPage(
               )}
               <WorkspaceBreadcrumbItem className="max-md:hidden">
                 <Button size="xs" variant="ghost" onClick={() => onGo({ doc: key })}>
-                  <span className="max-w-48 truncate">{doc?.title ?? key}</span>
+                  <span className="max-w-48 truncate">{doc?.title.trim() ? doc.title : key}</span>
                 </Button>
               </WorkspaceBreadcrumbItem>
               <WorkspaceBreadcrumbSeparator className="max-md:hidden" />
@@ -457,8 +545,8 @@ export function AvalonDocPage(
           onEdit={
             avalonDocCanEdit(doc) ? (section) => setEditing(avalonDocEditOpen(doc, section)) : null
           }
-          onSeeChanges={(to) => onGo({ doc: key, changes: { to } })}
-          sinceLooked={sinceLooked}
+          onSeeChanges={isGeneratedFile ? null : (to) => onGo({ doc: key, changes: { to } })}
+          sinceLooked={isGeneratedFile ? null : sinceLooked}
           onOpenSinceLooked={() => {
             if (sinceLooked?.opens.kind === "diff") {
               onGo({
@@ -475,10 +563,24 @@ export function AvalonDocPage(
               ? (version) => void run({ version, latest: doc.latest.version }, false)
               : null
           }
-          onDelete={null}
+          onDelete={canDelete && !deleting ? () => setConfirmDelete(true) : null}
           linked={<AvalonDocLinkedFooter doc={doc} onOpen={openLinked} />}
         />
       )}
+      <AvalonConfirm
+        ask={
+          confirmDelete && doc !== null
+            ? {
+                title: gt`Delete this document?`,
+                detail: gt`${{ title: doc.title }} will move to Trash. You can restore it from Files.`,
+                action: AVALON_DOCS.delete,
+                destructive: true,
+              }
+            : null
+        }
+        onConfirm={() => void runDelete()}
+        onClose={() => setConfirmDelete(false)}
+      />
       {where.history === true && doc !== null ? (
         <AvalonDocHistory
           {...props}
@@ -547,8 +649,8 @@ function AvalonDocLinkedFooter(props: {
                 const label = item.title ?? AVALON_LINKED.message;
                 const pill = (
                   <>
-                    {item.kind === "message" ? null : (
-                      <span className="shrink-0 text-muted-foreground">{item.name}</span>
+                    {item.number === null ? null : (
+                      <span className="shrink-0 text-muted-foreground">{item.number}</span>
                     )}
                     <span className="max-w-64 truncate text-foreground">{label}</span>
                     {item.deleted === true ? (
@@ -746,7 +848,10 @@ function AvalonDocHistory(
   const { doc } = props;
   const { names } = props.directory;
   const now = new Date(useNowMinuteMs());
+  const gt = useGT();
   const m = useMessages();
+  const here = useAvalonOpenHere();
+  const isDocFile = avalonDocIsGeneratedFile(doc);
   const latest = doc.latest.version;
   const { state, list } = useAvalonDocHistory(props, doc.key, doc.seq);
   return (
@@ -778,6 +883,8 @@ function AvalonDocHistory(
             <ol className="flex flex-col">
               {state.records.map((held) => {
                 const view = avalonDocVersionView(held, latest, names, now);
+                const file = held.file;
+                const isFileVersion = file !== undefined || isDocFile;
                 return (
                   <li
                     key={view.version}
@@ -805,14 +912,37 @@ function AvalonDocHistory(
                       <p className="text-sm text-foreground">{view.line.summary}</p>
                     )}
                     <div className="flex flex-wrap gap-1.5 pt-0.5">
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => props.onOpen(view.version)}
-                      >
-                        Open
-                      </Button>
-                      {view.previous === null ? null : (
+                      {file !== undefined ? (
+                        <>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() =>
+                              here.file(avalonDocPreviewFile(props.environmentId, file))
+                            }
+                          >
+                            {file.mimeType === "application/pdf"
+                              ? gt({ context: "verb, opens a PDF version" })`Open PDF`
+                              : gt({ context: "verb, opens a file version" })`Open file`}
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => props.onOpen(view.version)}
+                          >
+                            {gt({ context: "opens a document version's details" })`Details`}
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => props.onOpen(view.version)}
+                        >
+                          Open
+                        </Button>
+                      )}
+                      {view.previous === null || isFileVersion ? null : (
                         <Button
                           size="xs"
                           variant="outline"
@@ -821,7 +951,7 @@ function AvalonDocHistory(
                           {AVALON_DOCS.changes}
                         </Button>
                       )}
-                      {view.current ? null : (
+                      {view.current || isFileVersion ? null : (
                         <Button
                           size="xs"
                           variant="ghost"
@@ -830,7 +960,7 @@ function AvalonDocHistory(
                           {AVALON_DOCS.compare}
                         </Button>
                       )}
-                      {view.current || props.onRestore === null ? null : (
+                      {view.current || isFileVersion || props.onRestore === null ? null : (
                         <Button
                           size="xs"
                           variant="ghost"

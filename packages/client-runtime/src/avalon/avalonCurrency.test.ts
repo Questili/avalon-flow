@@ -44,6 +44,10 @@ describe("avalonCurrency", () => {
     });
     // Yen has no minor unit: ¥1,000 at ₹0.55 is ₹550.
     expect(avalonConvert({ minor: 1000, currency: "JPY" }, "0.55", "INR")).toEqual(inr(550));
+    // Money going out rounds as money coming in does.
+    expect([usd(1), usd(-1)].map((one) => avalonConvert(one, "83.333", "INR")?.minor)).toEqual([
+      8333, -8333,
+    ]);
   });
 
   it("estimates foreign amounts only, and only with a rate", () => {
@@ -77,6 +81,13 @@ describe("avalonCurrency", () => {
     expect(avalonTotalsEstimate([inr(955_000), usd(6050)], rates)?.all).toBe(
       "about ₹14,64,713 in all",
     );
+    // Rounded once, as the host rounds it: 83.40 and 0.20 are 84, not 83.
+    expect(
+      avalonTotalsEstimate([{ minor: 20, currency: "INR" }, usd(1)], {
+        home: "INR",
+        rates: [{ currency: "USD", rate: "83.4", asOf: "2026-11-10" }],
+      })?.all,
+    ).toBe("about ₹84 in all");
     const missing = avalonTotalsEstimate([inr(1), usd(1), { minor: 100, currency: "EUR" }], rates);
     expect([missing?.all, missing?.missing]).toEqual([null, ["EUR"]]);
     expect(avalonTotalsEstimate([inr(1)], rates)).toBeNull();
@@ -163,6 +174,29 @@ describe("avalonCurrency", () => {
       expect(fromPayment?.implied).toBe("a rate of 83.50");
       expect(fromPayment?.difference).toBe("₹750 less than the estimate at your rate (₹84,250).");
     }
+    // Two part payments are one figure, at the rate they came to together.
+    const parts = avalonSettledPayment(
+      {
+        amount: usd(3000),
+        payments: [
+          livePaid,
+          {
+            ...livePaid,
+            paymentId: "p2",
+            received: inr(84_500),
+            rate: "84.5",
+            paidOn: "2026-11-20",
+          },
+        ],
+      },
+      rates,
+    );
+    expect([parts?.received, parts?.implied, parts?.impliedRate.asOf, parts?.difference]).toEqual([
+      "₹1,68,000",
+      "a rate of 84.00",
+      "2026-11-20",
+      "₹500 less than the estimate at your rate (₹1,68,500).",
+    ]);
     expect(
       avalonSettledPayment(
         {

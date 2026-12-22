@@ -15,6 +15,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 const host = vi.hoisted(() => ({
   item: null as unknown,
   updates: [] as Array<Record<string, unknown>>,
+  confirms: [] as Array<Record<string, unknown>>,
   ticks: [] as Array<Record<string, unknown>>,
   looked: [] as Array<Record<string, unknown>>,
   refuse: null as string | null,
@@ -83,6 +84,20 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
       inbox: () => inbox,
       workDiscuss: { ...real.avalonClient.workDiscuss, permissionAtom: () => allowed },
       workAssign: { ...real.avalonClient.workAssign, permissionAtom: () => allowed },
+      workConfirm: {
+        label: "test:workConfirm",
+        permissionAtom: () => allowed,
+        run: commandRun(
+          async (_registry: unknown, { input }: { readonly input: Record<string, unknown> }) => {
+            host.confirms.push(input);
+            return AsyncResult.success({
+              ...(host.item as AvalonRecordDetail),
+              confirmed: true,
+              rev: Number(input.rev) + 1,
+            });
+          },
+        ),
+      },
       workUpdate: {
         label: "test:workUpdate",
         permissionAtom: () => allowed,
@@ -174,6 +189,7 @@ function setup(key: string, refuse: string | null, extra: Partial<AvalonRecordDe
   } as unknown as AvalonRecordDetail;
   host.item = item;
   host.updates = [];
+  host.confirms = [];
   host.ticks = [];
   host.looked = [];
   host.refuse = refuse;
@@ -482,5 +498,34 @@ describe("changing a task from its sheet", () => {
       .element(page.getByRole("button", { name: /Open history\./ }))
       .not.toBeInTheDocument();
     expect(host.looked).toEqual([]);
+  });
+
+  it("renders a Keep button wired to workConfirm when can.confirm is true on a suggested task", async () => {
+    await page.viewport(1440, 900);
+    setup("T-50", null, {
+      confirmed: false,
+      state: "done",
+      can: {
+        states: ["open"],
+        edit: true,
+        party: true,
+        project: true,
+        clearProject: true,
+        give: false,
+        takeBack: false,
+        mark: true,
+        unmark: true,
+        share: true,
+        confirm: true,
+        repeat: true,
+        links: true,
+      },
+    });
+    await using _screen = await screen("T-50");
+
+    const keep = page.getByRole("button", { name: "Keep", exact: true });
+    await expect.element(keep).toBeVisible();
+    await userEvent.click(keep);
+    await vi.waitFor(() => expect(host.confirms).toEqual([{ orgId, key: "T-50", rev: 4 }]));
   });
 });

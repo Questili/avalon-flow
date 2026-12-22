@@ -374,7 +374,7 @@ export const AVALON_SEND_EDIT_COPY = {
 
 export const AVALON_SEND_COPY = {
   noBank:
-    "The company has no bank details yet, so this invoice doesn't say how to pay. Add them in Settings → Company details, then make its PDF again.",
+    "The company has no bank details yet, so this invoice doesn't say how to pay. Add them on your computer, in Settings → Company details, then make its PDF again.",
   readAll: "Read the whole email",
   hideAll: "Hide the email",
 } as const;
@@ -1080,8 +1080,9 @@ export function avalonChoiceDecidedLine(
     const yes = view.options.find((option) => option.id === answer.optionId)?.kind === "yes";
     const mail = view.send.edit !== null;
     // Only a mail is "sent"; a calendar event's own outcome line says it was saved.
-    if (yes)
-      return `${who} ${mail && view.send.outcome?.tone === "ok" ? "sent it" : "confirmed it"}.`;
+    if (yes && mail)
+      return `${who} ${view.send.outcome?.tone === "ok" ? "sent it" : "chose to send it"}.`;
+    if (yes) return `${who} confirmed it.`;
     return `${who} chose not to ${mail ? "send it" : "go ahead"}.`;
   }
   const chosenLine = `${who} chose “${answer.label}”`;
@@ -1615,7 +1616,7 @@ export function avalonChoiceInlineView(view: AvalonChoiceCardView): AvalonChoice
   };
 }
 
-/** The person changed the mail's words in place: Confirm then sends their words. */
+/** The person changed the mail's words in place: Send then sends their words. */
 export function avalonChoiceInlineDirty(
   original: AvalonSendEditDraft | null,
   edited: AvalonSendEditDraft | null,
@@ -1646,7 +1647,7 @@ export const AVALON_CHOICE_INLINE_COPY = {
   lessonSaving: msg("Saving lesson…"),
   lessonSaved: msg("Lesson saved"),
   replyInChat: msg("Reply in chat"),
-  confirmEdits: msg("Confirm edits"),
+  sendEdits: msg("Send with edits"),
   why: msg("Why?"),
   whyHint: msg("Say why, so the agent learns for next time (optional)"),
 } as const;

@@ -498,6 +498,24 @@ describe("avalonChatFeedView", () => {
     expect(feed({ live: later, exhausted: false, landOn: "fixture-3" }).landPage).toBeNull();
     expect(feed({ live: later, exhausted: true, landOn: "fixture-99" }).landPage).toBeNull();
     expect(feed({ live: later, exhausted: false }).landPage).toBeNull();
+    // A message that is gone: said once the chat's start is reached, or after a bounded search.
+    const gone = { live: later, exhausted: false, landOn: "fixture-99" };
+    expect(feed(gone).landMissing).toBe(false);
+    expect(feed({ ...gone, exhausted: true }).landMissing).toBe(true);
+    const read = Array.from({ length: 1_000 }, (_, at) => ({
+      ...messages[0]!,
+      messageId: `earlier-${at}` as AvalonMessage["messageId"],
+      seq: at + 100,
+    }));
+    const far = {
+      ...emptyAvalonChat,
+      messages: messages.map((m) => ({ ...m, seq: m.seq + 5_000 })),
+    };
+    const searched = feed({ ...gone, live: far, earlier: { ...emptyAvalonChat, messages: read } });
+    expect([searched.landPage, searched.landMissing]).toEqual([null, true]);
+    expect(searched.earlierPage).not.toBeNull();
+    expect(feed({ ...gone, exhausted: true, landOn: "fixture-3" }).landMissing).toBe(false);
+    expect(feed({ ...gone, exhausted: true, caughtUp: false }).landMissing).toBe(false);
     // Only the saved copy shows, as on a cold start from a push: a message it lacks is likelier
     // newer than older, so the chat waits for the stream instead of reading back.
     const saved = feed({ live: later, exhausted: false, landOn: "fixture-99", caughtUp: false });

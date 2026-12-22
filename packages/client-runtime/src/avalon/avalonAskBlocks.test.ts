@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import { AtomRegistry } from "effect/reactivity";
 
 import {
   avalonAskEnded,
@@ -23,6 +24,13 @@ import {
   type AvalonAskViewer,
   avalonAskWordsTooLong,
 } from "./avalonAskBlocks.ts";
+
+import {
+  clearAvalonAsk,
+  fillAvalonAsk,
+  avalonAskAnswerAtom,
+  avalonAskSend,
+} from "./avalonAskAnswer.ts";
 
 const rhea = { personId: "rhea", access: "owner" } as AvalonAskViewer;
 const meera = { personId: "meera", access: "co_owner" } as AvalonAskViewer;
@@ -463,4 +471,50 @@ describe("avalonAskWordsTooLong", () => {
     expect(avalonAskWordsTooLong("Keep the west bay free. ".repeat(2000))).toBeNull();
     expect(avalonAskWordsTooLong("x".repeat(1_000_001))).toMatch(/^Too long to send: /);
   });
+});
+
+it("an ask's answer sent again keeps its id, and changed words are a new answer", async () => {
+  const registry = AtomRegistry.make();
+  const view = blocksOf(
+    avalonAskView(
+      card({
+        v: 1,
+        show: [],
+        ask: [{ type: "words", id: "words", label: "Reply", fallback: "Reply" }],
+        buttons: [{ id: "send", label: "Send", does: "submit", main: true }],
+      }),
+      rhea,
+      to("rhea"),
+    ),
+  );
+  const sent: Array<{ readonly id: string; readonly value: unknown }> = [];
+  let made = 0;
+  let lost = true;
+  const send = (row: string) => {
+    const filled = registry.get(avalonAskAnswerAtom(row)).filled;
+    return avalonAskSend(registry, row, filled, {
+      newId: () => `try-${++made}`,
+      post: async (input) => {
+        sent.push({ id: input.clientActionId, value: input.value });
+        return lost ? { ok: false, cause: new Error("connection lost") } : { ok: true };
+      },
+    })({ widgetId: "choice:a1" as never, revision: 1, view, button: view.buttons[0]! }, "send");
+  };
+  const words = (text: string) => ({ button: "send", words: text });
+
+  fillAvalonAsk(registry, "a", "words", "Friday");
+  expect((await send("a")).status).toBe("failed");
+  expect((await send("a")).status).toBe("failed");
+  fillAvalonAsk(registry, "a", "words", "Monday");
+  lost = false;
+  expect((await send("a")).status).toBe("sent");
+  expect(sent).toEqual([
+    { id: "try-1", value: words("Friday") },
+    { id: "try-1", value: words("Friday") },
+    { id: "try-2", value: words("Monday") },
+  ]);
+  expect(registry.get(avalonAskAnswerAtom("b")).filled).toEqual({});
+  clearAvalonAsk(registry, "a");
+  expect(registry.get(avalonAskAnswerAtom("a")).filled).toEqual({});
+  registry.dispose();
 });

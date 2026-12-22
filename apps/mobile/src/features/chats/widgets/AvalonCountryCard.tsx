@@ -10,6 +10,7 @@ import {
   avalonDeviceRegion,
   type AvalonCountryCardView,
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
+import { avalonCountryReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { AVALON_DEVICE_COPY } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, AvalonAnswerCountryCardInput } from "@t3tools/contracts";
@@ -24,6 +25,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Sheet } from "../../../components/ui/Sheet";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonCountryPicker } from "../components/AvalonCountryPicker";
+import { AvalonReceiptLine } from "../components/AvalonReceiptLine";
 import { avalonClient } from "../state/avalonClient";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
@@ -68,6 +70,9 @@ export const AvalonCountryCard = memo(function AvalonCountryCard(props: {
       );
   };
 
+  const receipt = avalonCountryReceipt(country, m);
+  if (receipt !== null)
+    return <AvalonReceiptLine {...receipt} accessibilityLabel={country.accessibilityLabel} />;
   return (
     <View className="gap-2 rounded-[20px] border border-border bg-card-alt p-4">
       <View accessible accessibilityLabel={country.accessibilityLabel} className="gap-1.5">

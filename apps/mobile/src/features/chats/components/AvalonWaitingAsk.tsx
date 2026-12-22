@@ -89,7 +89,7 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
     <>
       <RowPressable
         accessibilityRole="button"
-        accessibilityLabel={`${row.label}, ${row.chatTitle}. ${row.text ?? ""}`}
+        accessibilityLabel={`${row.label}, ${row.chatTitle}. ${[row.text, row.excerpt].filter(Boolean).join(" ")}`}
         accessibilityHint={AVALON_ASK_PHONE_COPY.openHint}
         onPress={() => {
           avalonHaptics.selection();

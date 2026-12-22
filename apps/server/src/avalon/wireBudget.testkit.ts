@@ -379,13 +379,15 @@ const identity = Layer.mock(AvalonIdentity)({
 const gate = Layer.mock(AvalonLevelGate)({
   ask: () => Effect.fail(new AvalonChatError({ reason: "unavailable", message: "No chat here." })),
 });
-export const layer = AvalonImport.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(AvalonRecords.layer, identity, gate)),
-  Layer.provideMerge(RefreshHub.layer),
-  Layer.provideMerge(AvalonEventQueue.layer),
-  Layer.provideMerge(AvalonPersistence.layer),
-  Layer.provideMerge(makeMigratedSqliteLayer()),
-  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-wire-budget-" })),
-  Layer.provideMerge(NodeServices.layer),
-  Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
-);
+export const layerStoredIn = (storage: "memory" | "file") =>
+  AvalonImport.layer.pipe(
+    Layer.provideMerge(Layer.mergeAll(AvalonRecords.layer, identity, gate)),
+    Layer.provideMerge(RefreshHub.layer),
+    Layer.provideMerge(AvalonEventQueue.layer),
+    Layer.provideMerge(AvalonPersistence.layer),
+    Layer.provideMerge(makeMigratedSqliteLayer({ storage })),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-wire-budget-" })),
+    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_ENABLED: true }))),
+  );
+export const layer = layerStoredIn("memory");

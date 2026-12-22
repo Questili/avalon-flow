@@ -11,6 +11,7 @@ import {
   AVALON_DOCS,
   AVALON_SEARCH,
   avalonDocDiffSummary,
+  avalonDocIsGeneratedFile,
   avalonDocSameWords,
   avalonDocVersionView,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
@@ -43,6 +44,7 @@ import {
 } from "./components/AvalonWorkPieces";
 import { AvalonWorkSearch } from "./AvalonWorkSearch";
 import { AvalonDocChangesView } from "./AvalonDocChangesView";
+import { avalonDocVersionOffers } from "./avalonDocFileLook";
 import { avalonDocVersionParam, useAvalonDocRestore } from "./AvalonDocScreen";
 import { avalonClient } from "./state/avalonClient";
 import { useAvalonDoc, useAvalonDocHistory } from "./state/useAvalonDocs";
@@ -244,7 +246,10 @@ const VERSION_ACTIONS = {
   restore: { id: "restore", title: AVALON_DOCS.restore, image: "arrow.uturn.backward" },
 } as const;
 
-/** Every version, newest first: tap to read it, compare beside it, restore only from More. */
+/**
+ * Every version, newest first: tap to read it, compare beside it, restore only from More. A file's
+ * versions (an invoice's PDFs) only open: their words can't be compared or restored.
+ */
 export function AvalonDocHistoryScreen({ route }: StaticScreenProps<DocRoute>) {
   const navigation = useNavigation();
   const { environmentId, orgId, docKey } = docParams(route.params);
@@ -275,6 +280,7 @@ function AvalonDocHistory(props: AvalonWorkTarget & { readonly docKey: AvalonRec
   const { state, list } = useAvalonDocHistory(target, key, held?.seq ?? null);
   const restore = useAvalonDocRestore(target, key, held);
   const latest = held?.latest.version ?? state.records[0]?.version ?? 0;
+  const generated = avalonDocIsGeneratedFile(held);
   const go = (version: number, action: string) => {
     if (restore.busy) return;
     const base = { environmentId, orgId, doc: key };
@@ -326,10 +332,13 @@ function AvalonDocHistory(props: AvalonWorkTarget & { readonly docKey: AvalonRec
         <ListSection>
           {state.records.map((version) => {
             const view = avalonDocVersionView(version, latest, names, now);
-            const actions = [
-              ...(view.current || view.previous === null ? [] : [VERSION_ACTIONS.changes]),
-              ...(view.current || !restore.allowed ? [] : [VERSION_ACTIONS.restore]),
-            ];
+            const offers = avalonDocVersionOffers({
+              current: view.current,
+              previous: view.previous,
+              file: generated || version.file !== undefined,
+              restorable: restore.allowed,
+            });
+            const actions = offers.more.map((id) => VERSION_ACTIONS[id]);
             return (
               <View key={view.version}>
                 <View className="flex-row flex-wrap items-center pr-1">
@@ -366,19 +375,19 @@ function AvalonDocHistory(props: AvalonWorkTarget & { readonly docKey: AvalonRec
                       </Text>
                     )}
                   </Pressable>
-                  {view.current && view.previous === null ? null : (
+                  {offers.side === null ? null : (
                     <View className="ml-auto min-w-0 shrink flex-row items-center">
                       <View className="min-w-0 shrink">
                         <Button
                           tone="text"
-                          label={view.current ? AVALON_DOCS.changes : gt`Compare`}
+                          label={offers.side === "changes" ? AVALON_DOCS.changes : gt`Compare`}
                           accessibilityLabel={
-                            view.current
+                            offers.side === "changes"
                               ? AVALON_DOCS.changes
                               : gt`Compare ${{ version: view.label }} with the latest`
                           }
                           disabled={restore.busy}
-                          onPress={() => go(view.version, view.current ? "changes" : "compare")}
+                          onPress={() => go(view.version, offers.side ?? "open")}
                         />
                       </View>
                       {actions.length === 0 ? null : (

@@ -1,10 +1,18 @@
 import { avalonDocRefLabel } from "@t3tools/client-runtime/avalon/avalonDocs";
+import {
+  avalonPendingRefAbout,
+  avalonPendingRefRemove,
+} from "@t3tools/client-runtime/avalon/avalonPendingRef";
 import { AVALON_WAITING_COPY } from "@t3tools/client-runtime/avalon/avalonWaiting";
 import type { AvalonComposerContext } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
-import { useGT } from "gt-react";
+import type { AvalonMessageRef } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  BookmarkIcon,
+  FileTextIcon,
+  LayoutGridIcon,
   PencilIcon,
   ReplyIcon,
   SendHorizontalIcon,
@@ -13,7 +21,14 @@ import {
 
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
-import { AvalonDocRefMark } from "./AvalonMessageRows";
+
+function PendingRefIcon(props: { readonly tag: AvalonMessageRef["_tag"] }) {
+  if (props.tag === "space")
+    return <LayoutGridIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
+  if (props.tag === "record")
+    return <BookmarkIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
+  return <FileTextIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
+}
 
 /** What the queue offers on each row; edit puts the message back in the box. */
 export interface AvalonComposerQueueActions {
@@ -38,11 +53,14 @@ export function AvalonComposerContextStrip(props: {
   readonly onDone: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { context, queue } = props;
   if (context.empty) return null;
   const ours = context.queued.filter((row) => row.canAct).length;
+  const pendingLabel =
+    context.pendingRef === null ? null : avalonDocRefLabel(context.pendingRef.ref);
   return (
-    <div className="flex flex-col divide-y divide-border rounded-xl border border-border bg-muted/40 text-xs">
+    <div className="mx-auto flex w-full max-w-(--chat-content-max-width) flex-col divide-y divide-border rounded-xl border border-border bg-muted/40 text-xs">
       {context.replyTo === null ? null : (
         <div className="flex min-h-8 items-center gap-1.5 ps-3 pe-1">
           <ReplyIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
@@ -65,15 +83,21 @@ export function AvalonComposerContextStrip(props: {
           </Button>
         </div>
       )}
-      {context.pendingRef === null ? null : (
-        <div className="flex min-h-8 items-center gap-1 ps-2 pe-1">
-          <AvalonDocRefMark label={avalonDocRefLabel(context.pendingRef.ref)} />
+      {context.pendingRef === null || pendingLabel === null ? null : (
+        <div className="flex min-h-8 items-center gap-1.5 ps-2 pe-1">
+          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-xs text-foreground">
+            <PendingRefIcon tag={context.pendingRef.ref._tag} />
+            <span className="truncate">{m(avalonPendingRefAbout(pendingLabel))}</span>
+          </span>
           <span className="flex-1" />
           <Button
             size="icon-xs"
             variant="ghost-muted"
-            aria-label={gt`Remove ${{ label: avalonDocRefLabel(context.pendingRef.ref) }}`}
-            onClick={props.onClearRef}
+            aria-label={m(avalonPendingRefRemove(pendingLabel))}
+            onClick={() => {
+              props.onClearRef();
+              props.onDone();
+            }}
           >
             <XIcon />
           </Button>

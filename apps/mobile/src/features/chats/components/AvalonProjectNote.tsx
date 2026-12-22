@@ -23,6 +23,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { uuidv4 } from "../../../lib/uuid";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { avalonClient } from "../state/avalonClient";
+import { useAvalonAskBeforeDiscard } from "./AvalonWorkPieces";
 
 /**
  * A project's one "Note for every task": its tasks show it at the top of their Activity. The
@@ -39,6 +40,7 @@ export function AvalonProjectNoteSection(props: {
   const m = useMessages();
   const save = useAtomCommand(avalonClient.workProjectNote, { reportFailure: false });
   const [draft, setDraft] = useState<string | null>(null);
+  useAvalonAskBeforeDiscard(draft !== null && draft.trim() !== (props.note?.body ?? "").trim());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // One id per wording until the host takes it, so a retry after a dropped answer writes once.

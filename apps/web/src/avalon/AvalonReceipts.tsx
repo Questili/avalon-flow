@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
@@ -51,6 +51,7 @@ import {
 import { Skeleton } from "../components/ui/skeleton";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { openAvalonDoc, useAvalonOpenHere } from "./AvalonFilePreview";
 import { AvalonMoneyActionNotice } from "./AvalonInvoice";
 import { AvalonWorkSection, AvalonLoadFailed } from "./AvalonWorkParts";
 import { avalonClient } from "./avalonClient";
@@ -77,6 +78,8 @@ export function AvalonReceiptsSection(
   },
 ) {
   const { environmentId } = props;
+  const gt = useGT();
+  const here = useAvalonOpenHere();
   const named = useAvalonSectionNamed(environmentId);
   const canRead = useAtomValue(avalonClient.receiptsRead.permissionAtom(environmentId));
   const canMake = useAtomValue(avalonClient.makeReceipt.permissionAtom(environmentId));
@@ -187,16 +190,34 @@ export function AvalonReceiptsSection(
                         </Button>
                       ) : null}
                       {receipt.document === null ? null : (
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          aria-label={`Open PDF: ${receipt.heading}`}
-                          onClick={() =>
-                            receipt.document !== null && props.onOpenDoc(receipt.document)
-                          }
-                        >
-                          Open PDF
-                        </Button>
+                        <>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            aria-label={`Open PDF: ${receipt.heading}`}
+                            onClick={() =>
+                              receipt.document !== null &&
+                              void openAvalonDoc(
+                                props,
+                                receipt.document,
+                                () => props.onOpenDoc(receipt.document!),
+                                here.file,
+                              )
+                            }
+                          >
+                            Open PDF
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            aria-label={gt`Open document details: ${{ heading: receipt.heading }}`}
+                            onClick={() =>
+                              receipt.document !== null && props.onOpenDoc(receipt.document)
+                            }
+                          >
+                            {gt({ context: "opens a document's details page" })`Details`}
+                          </Button>
+                        </>
                       )}
                     </span>
                   ) : null}

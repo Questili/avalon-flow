@@ -194,7 +194,12 @@ type Answer = AvalonAskSubmit & {
 export type MootInput = {
   readonly orgId: AvalonOrgId;
   readonly reason:
-    | { readonly kind: "record"; readonly key: string; readonly state: string }
+    | {
+        readonly kind: "record";
+        readonly key: string;
+        readonly state: string;
+        readonly text?: string;
+      }
     | { readonly kind: "person_removed"; readonly personId: AvalonPersonId }
     | { readonly kind: "agent_retired"; readonly agentId: AvalonAgentId }
     | { readonly kind: "chat_cleared"; readonly chatId: AvalonChatId };
@@ -1651,6 +1656,10 @@ const make = Effect.gen(function* () {
         return { askId, chatId: row.chatId, widget };
       // Outside its chat an ended ask is a receipt: that it was answered, by whom and when, no more.
       const { answerWords: _, ...card } = yield* decodeCard(widget.state);
+      const { decidedBy } = card;
+      const byReader =
+        decidedBy?.codingAgent !== true &&
+        (decidedBy?.personId ?? row.personId) === person.personId;
       const state = {
         ...card,
         answer: null,
@@ -1658,7 +1667,7 @@ const make = Effect.gen(function* () {
           ? {
               outcome: {
                 title: "Answered",
-                text: `${card.decidedBy?.name ?? row.personName} answered it.`,
+                text: `${byReader ? "You" : (decidedBy?.name ?? row.personName)} answered it.`,
               },
             }
           : {}),
@@ -1806,10 +1815,7 @@ const make = Effect.gen(function* () {
         !(yield* viewVisible(row.orgId, [input.personId], plan.recordId))
       ) {
         const text =
-          `This changed since the card was made: You can no longer see ${plan.key}, so nothing was done.`.slice(
-            0,
-            600,
-          );
+          "This changed since the card was made: you can no longer see that item, so nothing was done.";
         const error = new AvalonChatError({ reason: "widget_changed", message: text });
         yield* end(row, "stale", now, { title: "Nothing was done", text, refused: true });
         return error;
@@ -2003,7 +2009,7 @@ const make = Effect.gen(function* () {
           title: "No longer needed",
           text:
             reason.kind === "record"
-              ? `No longer needed: ${reason.key} is ${reason.state}.`
+              ? (reason.text ?? "No longer needed.")
               : reason.kind === "person_removed"
                 ? "The person no longer has access."
                 : reason.kind === "agent_retired"

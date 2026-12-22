@@ -11,6 +11,7 @@ import {
   indexAvalonReactionsByMessage,
   avalonReactionChipsForMessage,
 } from "./avalonReactions.ts";
+import { avalonMessageReactable } from "./react/useAvalonChatReactions.ts";
 
 const makeReaction = (
   messageId: string,
@@ -34,6 +35,23 @@ const makeMember = (memberId: string, role: string): AvalonChatMember =>
     role,
     principal: { _tag: "person", personId: `p-${memberId}` },
   }) as unknown as AvalonChatMember;
+
+describe("avalonMessageReactable", () => {
+  it("takes a reaction on an open question and refuses answered, closed, ask and send cards", () => {
+    const reactable = (state: object, closedAt: string | null = null) =>
+      avalonMessageReactable({ status: "posted", widgetId: "choice:1" as never }, {
+        type: "choice",
+        state: { question: "Ship today?", ...state },
+        closedAt,
+      } as never);
+    expect(reactable({ answer: null })).toBe(true);
+    expect(reactable({})).toBe(true);
+    expect(reactable({ answer: { optionId: "yes" } })).toBe(false);
+    expect(reactable({ answer: null }, "2026-01-01T00:00:00.000Z")).toBe(false);
+    expect(reactable({ answer: null, askId: "ask-1" })).toBe(false);
+    expect(reactable({ answer: null, send: {} })).toBe(false);
+  });
+});
 
 describe("indexAvalonMembersById", () => {
   it("indexes members by memberId and keeps the first entry on duplicate ids", () => {

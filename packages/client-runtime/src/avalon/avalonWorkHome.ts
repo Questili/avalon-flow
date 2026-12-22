@@ -286,9 +286,8 @@ export function avalonNeedsWaitingRow(
   return {
     id: `waiting:${item.waitingId}`,
     kind: "waiting",
-    title: `${row.label} · ${row.chatTitle}`,
-    detail:
-      row.text ?? (askId === undefined ? `Open the chat with ${row.chatTitle}` : "Open to answer"),
+    title: row.title,
+    detail: row.about,
     asking: row.asking,
     late: false,
     open:

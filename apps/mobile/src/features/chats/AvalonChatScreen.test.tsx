@@ -176,6 +176,7 @@ vi.mock("../threads/ThreadFeed", () => stub());
 vi.mock("../threads/floating-working-control", () => stub());
 vi.mock("../threads/messageImageGallery", () => stub());
 vi.mock("./components/AvalonAgentFace", () => stub());
+vi.mock("./components/AvalonAnswerWaiting", () => stub());
 vi.mock("./components/AvalonAskSheet", () => stub());
 vi.mock("./components/AvalonAttachmentImage", () => stub());
 vi.mock("./components/AvalonAvatar", () => stub());

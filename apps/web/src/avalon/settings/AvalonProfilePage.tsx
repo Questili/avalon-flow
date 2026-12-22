@@ -4,7 +4,7 @@ import { AVALON_PROFILE_COPY } from "@t3tools/client-runtime/avalon/avalonProfil
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { isElectron } from "../../env";
+import { hasDesktopWindowChrome } from "../avalonDesktopWindow";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { isChatOnlySession, signOutThisBrowser } from "../avalonChatOnlySession";
 import { AvalonOwnerSignOut } from "../AvalonDevices";
@@ -30,8 +30,8 @@ import type { AvalonSettingsTarget } from "./avalonSettingsTarget";
  */
 export function AvalonProfilePage(props: AvalonSettingsTarget) {
   const me = useAvalonMe(props.environmentId, props.orgId);
-  // "This browser" is the session this page was served with; the desktop app has no sign-out.
-  const here = usePrimaryEnvironmentId() === props.environmentId && !isElectron;
+  // "This browser" is the session this page was served with; the desktop app owns sign-out in its menu.
+  const here = usePrimaryEnvironmentId() === props.environmentId && !hasDesktopWindowChrome;
   return (
     <AvalonSettingsPage purpose={AVALON_PROFILE_COPY.purpose}>
       {me === null ? (
@@ -45,8 +45,8 @@ export function AvalonProfilePage(props: AvalonSettingsTarget) {
           afterProfile={<AvalonBriefsSetting {...props} />}
         />
       )}
-      {/* A teammate's browser is a chat-only session; the owner's never is. */}
-      {isChatOnlySession() ? (
+      {/* A teammate's browser is a chat-only session; the desktop app signs out via its own menu. */}
+      {!hasDesktopWindowChrome && isChatOnlySession() ? (
         <AvalonLeaveTeam environmentId={props.environmentId} personId={me} />
       ) : me !== null && here ? (
         <AvalonOwnerSignOut

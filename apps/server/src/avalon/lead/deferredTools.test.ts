@@ -76,6 +76,11 @@ it("the same core serves a private or shared lead, and everything else derives o
     assert.match(summary!, /^[^\n]{1,120}$/u, tool.name);
   }
   assert.notInclude([...avalonExposure.directTools], "money_propose");
+  assert.deepStrictEqual(
+    Object.entries(leadToolSummaries).filter(([, summary]) => summary.endsWith("…")),
+    [],
+    "Cut before it says what the tool does: give it a short line in LEAD_SUMMARY_OVERRIDES.",
+  );
 });
 
 it("exposes answers, a recipient and close on the one ask tool, not defaults or actions", () => {

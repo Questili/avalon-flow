@@ -16,7 +16,7 @@ import { useAvalonListViewer } from "./state/avalonChatOnly";
 import { avalonListEntryControls } from "@t3tools/client-runtime/avalon/avalonListEntryControls";
 import { avalonListVoidText } from "@t3tools/client-runtime/avalon/avalonListColumnCopy";
 import { avalonHasNotesHistory } from "@t3tools/client-runtime/avalon/avalonTemplates";
-import { avalonAskRecordDraft } from "@t3tools/client-runtime/avalon/avalonAskRecord";
+import { avalonAskRecordRef } from "@t3tools/client-runtime/avalon/avalonAskRecord";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { avalonDatesMonth, avalonShiftMonth } from "@t3tools/client-runtime/avalon/avalonDates";
 import { avalonEntryFacts } from "@t3tools/client-runtime/avalon/avalonAttention";
@@ -131,6 +131,7 @@ import {
   avalonListsOf,
   useAvalonAskAgent,
   useAvalonEntryChanges,
+  useAvalonPaymentOwed,
   useAvalonListChanges,
   useAvalonListContext,
   useAvalonLists,
@@ -920,7 +921,15 @@ export function AvalonListEntryBody(
               onPress={() =>
                 void (finish.pays === null
                   ? changes.update(item.rev, { state: "done" })
-                  : changes.pay({ amount: finish.pays, paidOn: today, clientRequestId: uuidv4() }))
+                  : changes.pay(
+                      {
+                        amount: finish.pays,
+                        paidOn: today,
+                        owed: finish.pays,
+                        clientRequestId: uuidv4(),
+                      },
+                      m,
+                    ))
               }
             />
           )}
@@ -1102,7 +1111,7 @@ export function AvalonListEntryBody(
           onPress={() => {
             navigation.goBack();
             agent.ask(
-              avalonAskRecordDraft({
+              avalonAskRecordRef({
                 key: item.key,
                 title: item.title,
                 number: item.fields?.number,
@@ -1161,6 +1170,7 @@ function AvalonPaymentForm(props: AvalonWorkTarget & { readonly itemKey: AvalonR
   const directory = useAvalonWorkDirectory(props, allowed);
   const lists = useAvalonLists(props, { enabled: allowed, archived: true });
   const context = useAvalonListContext(props, directory, allowed);
+  const m = useMessages();
   const changes = useAvalonEntryChanges(props, itemKey);
   const now = new Date(useNowMinuteMs());
   const today = avalonWorkDayOf(now);
@@ -1175,6 +1185,10 @@ function AvalonPaymentForm(props: AvalonWorkTarget & { readonly itemKey: AvalonR
   const [problem, setProblem] = useState<string | null>(null);
   const [requestId] = useState(uuidv4);
   const [month, setMonth] = useState<string | null>(null);
+  const def = avalonListsOf(lists).find((one) => one.list === item?.list) ?? null;
+  const entry = item === null ? null : avalonListEntryView(item, def, context);
+  const left = entry?.balance?.left ?? null;
+  const { owed, tell } = useAvalonPaymentOwed(left);
   const leave = useAvalonAskBeforeDiscard(
     [draft.amount, draft.note, draft.tds ?? ""].some((typed) => typed.trim() !== ""),
   );
@@ -1187,7 +1201,7 @@ function AvalonPaymentForm(props: AvalonWorkTarget & { readonly itemKey: AvalonR
       </AvalonWorkFrame>
     );
   }
-  if (item === null) {
+  if (item === null || entry === null) {
     return (
       <AvalonWorkFrame title={title} onClose={close}>
         {state._tag === "loading" ? (
@@ -1198,9 +1212,6 @@ function AvalonPaymentForm(props: AvalonWorkTarget & { readonly itemKey: AvalonR
       </AvalonWorkFrame>
     );
   }
-  const def = avalonListsOf(lists).find((one) => one.list === item.list) ?? null;
-  const entry = avalonListEntryView(item, def, context);
-  const left = entry.balance?.left ?? null;
   if (left === null || entry.balance === null) {
     return (
       <AvalonWorkFrame title={title} onClose={close}>
@@ -1220,14 +1231,19 @@ function AvalonPaymentForm(props: AvalonWorkTarget & { readonly itemKey: AvalonR
     const checked = avalonPaymentCheck(paying, left, entry.balance?.owed);
     if (!checked.ok) return setProblem(checked.problem);
     setProblem(null);
-    const saved = await changes.pay({
-      amount: checked.amount,
-      ...(checked.tds === undefined ? {} : { tds: checked.tds }),
-      paidOn: draft.paidOn,
-      ...(draft.note.trim() === "" ? {} : { note: draft.note.trim() }),
-      clientRequestId: requestId,
-    });
-    if (!saved) return;
+    const saved = await changes.pay(
+      {
+        amount: checked.amount,
+        ...(checked.tds === undefined ? {} : { tds: checked.tds }),
+        paidOn: draft.paidOn,
+        ...(draft.note.trim() === "" ? {} : { note: draft.note.trim() }),
+        owed,
+        clientRequestId: requestId,
+      },
+      m,
+    );
+    if (saved.moved) tell();
+    if (!saved.ok) return;
     leave();
     close();
   };

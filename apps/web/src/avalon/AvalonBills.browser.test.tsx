@@ -200,7 +200,7 @@ describe("bills added in bulk", () => {
       "addAnyway",
     );
     await userEvent.click(
-      screen.getByRole("button", { name: /^Open EXP-2: Tidewater Freight, \S+2,350\.00$/ }),
+      screen.getByRole("button", { name: /^Open original: Tidewater Freight, \S+2,350\.00$/ }),
     );
     expect(onOpenKey).toHaveBeenLastCalledWith("EXP-2");
 

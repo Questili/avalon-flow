@@ -6,7 +6,7 @@ import { CommonActions, useNavigation, useRoute } from "@react-navigation/native
 import { avalonHomeTabs } from "@t3tools/client-runtime/avalon/avalonJoin";
 import type { AvalonHost } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonPersonSeed } from "@t3tools/client-runtime/avalon/avalonProfiles";
-import { AVALON_MY_MAILBOX_COPY } from "@t3tools/client-runtime/avalon/avalonConnections";
+import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { avalonLeadAccounts } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import {
   AuthProvidersManageScope,
@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import {
+  AVALON_SET_UP_ON_COMPUTER,
   AVALON_SETTINGS_PAGE_TITLES,
   avalonPhoneSettingsRows,
   avalonPhoneSettingsSections,
@@ -28,6 +29,7 @@ import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
+import { AppText as Text } from "../../components/ui/AppText";
 import { ListRow } from "../../components/ui/ListRow";
 import { avalonScheduled } from "./state/avalonScheduled";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -43,12 +45,8 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { useSettingsPageBack } from "../settings/useSettingsPageBack";
 import { useAvalonTab, avalonTabFoot } from "./components/AvalonTab";
 import { AvalonBriefsSection } from "./AvalonBriefs";
-import { AvalonMailRulesSettingsRow } from "./connections/AvalonMailRules";
 import { AvalonRulesSettingsRow } from "./AvalonRulesScreen";
-import { AvalonGetHelp } from "./AvalonGetHelp";
-import { AvalonChatsSettleRows } from "./AvalonChatsSettleRows";
 import { avalonClient } from "./state/avalonClient";
-import { AvalonQuietHoursRows } from "./AvalonQuietHoursRows";
 import { useAvalonIsHome } from "./state/avalonHome";
 import { AvalonStopRows } from "./AvalonStopRows";
 import { useAvalonConnectionLabel } from "./AvalonThisPhoneScreen";
@@ -187,8 +185,8 @@ export function AvalonSettings(props: {
   const spacesRow = showSpaces ? (
     <SettingsRow
       labelWholeWords
-      icon="square.grid.2x2"
-      label={gt`Spaces`}
+      icon="slider.horizontal.3"
+      label={m(AVALON_GUIDE_COPY.navigationBar)}
       onPress={() => navigation.navigate("AvalonBarPlaces", here)}
     />
   ) : null;
@@ -232,8 +230,8 @@ export function AvalonSettings(props: {
           <SettingsRow
             labelWholeWords
             key={page}
-            icon="envelope"
-            label={m(AVALON_MY_MAILBOX_COPY.title)}
+            icon="cable.connector"
+            label={m(AVALON_SETTINGS_PAGE_TITLES.connections)}
             onPress={() =>
               navigation.navigate("AvalonMyMailbox", {
                 environmentId: host.environmentId,
@@ -261,7 +259,6 @@ export function AvalonSettings(props: {
         return null;
       default: {
         if (here === null) return null;
-        if (page === "mailRules") return <AvalonMailRulesSettingsRow key={page} {...here} />;
         if (page === "rules") return <AvalonRulesSettingsRow key={page} {...here} />;
         if (page === "aiAccounts")
           return <AvalonAiAccountsRow key={page} environmentId={here.environmentId} />;
@@ -282,22 +279,25 @@ export function AvalonSettings(props: {
       }
     }
   };
-  // The phone's rows in three groups (Account, Team & Agents, Workspace) with rarer controls
-  // tucked under one collapsible Advanced section at the bottom.
+  // The phone's rows in three groups (Account, Team & Agents, Workspace), top-level Help & guides,
+  // and rarer system controls tucked under Advanced.
   const sections = avalonPhoneSettingsSections(rows);
   const extras = (section: AvalonSettingsSection) => {
-    if (section === "workspace" && here !== null) {
+    if (section === "teamAgents" && here !== null) {
       return (
         <AvalonBriefsSection {...here} checkIns={!scheduled && checkIns} personalOnly={scheduled} />
       );
     }
+    if (section === "workspace" && company !== null) {
+      return (
+        <Text textRole="footnote" className="px-4 text-foreground-muted">
+          {m(AVALON_SET_UP_ON_COMPUTER.line)}
+        </Text>
+      );
+    }
     return null;
   };
-  const hasAdvanced =
-    (here !== null && profiles !== null && myPersonId !== null) ||
-    (here !== null && rows.company.includes("stop")) ||
-    host._tag === "host" ||
-    !disconnected;
+  const hasAdvanced = (here !== null && rows.company.includes("stop")) || !disconnected;
 
   const bar = {
     title: inCodingApp ? "Avalon Flow" : gt({ context: "page title, app settings" })`Settings`,
@@ -325,18 +325,9 @@ export function AvalonSettings(props: {
           {disconnected ? phone : null}
           {sections.map((section) => {
             const items = section.items.filter((page) => page !== "stop");
-            const onlyMailRules =
-              section.id === "workspace" &&
-              !showSpaces &&
-              items.length === 1 &&
-              items[0] === "mailRules";
             return (
               <Fragment key={section.id}>
-                {onlyMailRules ? (
-                  here === null ? null : (
-                    <AvalonMailRulesSettingsRow {...here} sectionTitle={m(section.title)} />
-                  )
-                ) : items.length === 0 && !(section.id === "workspace" && showSpaces) ? null : (
+                {items.length === 0 && !(section.id === "workspace" && showSpaces) ? null : (
                   <SettingsSection title={m(section.title)}>
                     {section.id === "workspace" ? spacesRow : null}
                     {items.map(row)}
@@ -346,18 +337,21 @@ export function AvalonSettings(props: {
               </Fragment>
             );
           })}
+          <SettingsSection>
+            <SettingsRow
+              labelWholeWords
+              icon="questionmark.bubble"
+              label={m(AVALON_GUIDE_COPY.helpAndGuides)}
+              onPress={() =>
+                navigation.navigate("AvalonGuides", {
+                  ...(here === null ? {} : here),
+                })
+              }
+            />
+          </SettingsSection>
           {hasAdvanced ? (
             <AvalonPageFold title={gt`Advanced`} summary={null}>
-              {here !== null && profiles !== null && myPersonId !== null ? (
-                <>
-                  <AvalonQuietHoursRows {...here} profiles={profiles} personId={myPersonId} />
-                  <AvalonChatsSettleRows {...here} profiles={profiles} personId={myPersonId} />
-                </>
-              ) : null}
               {here !== null && rows.company.includes("stop") ? <AvalonStopRows {...here} /> : null}
-              {host._tag === "host" ? (
-                <AvalonGetHelp environmentId={host.environmentId} orgId={orgId} />
-              ) : null}
               {disconnected ? null : phone}
             </AvalonPageFold>
           ) : null}
@@ -370,6 +364,7 @@ export function AvalonSettings(props: {
 /** The AI accounts agents run on, and whether one is signed in, as the first agent's form checks. */
 function AvalonAiAccountsRow(props: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const config = useEnvironmentServerConfig(props.environmentId);
   const providers = config?.providers ?? null;
@@ -390,7 +385,7 @@ function AvalonAiAccountsRow(props: { readonly environmentId: EnvironmentId }) {
     <SettingsRow
       labelWholeWords
       icon="person.crop.circle"
-      label={gt`Providers`}
+      label={m(AVALON_GUIDE_COPY.aiAccounts)}
       {...(value === undefined ? {} : { value, valuePosition: "below" as const })}
       onPress={() => navigation.navigate("SettingsProviderAccounts")}
     />

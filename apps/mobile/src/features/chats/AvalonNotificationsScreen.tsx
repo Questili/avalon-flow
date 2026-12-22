@@ -15,6 +15,7 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { subscribeAppActive } from "../../lib/appState";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { AvalonScrollView } from "./components/AvalonScrollView";
+import { AvalonChatsSettleRows } from "./AvalonChatsSettleRows";
 import { AvalonQuietHoursRows } from "./AvalonQuietHoursRows";
 import { openAvalonNotificationSettings } from "./notifications/installAvalonNotifications";
 import { useAvalonInbox } from "./state/useAvalonInbox";
@@ -96,7 +97,10 @@ export function AvalonNotificationsScreen() {
             </View>
           </SettingsSection>
           {here !== null && profiles !== null && myPersonId !== null ? (
-            <AvalonQuietHoursRows {...here} profiles={profiles} personId={myPersonId} />
+            <>
+              <AvalonQuietHoursRows {...here} profiles={profiles} personId={myPersonId} />
+              <AvalonChatsSettleRows {...here} profiles={profiles} personId={myPersonId} />
+            </>
           ) : null}
         </AvalonScrollView>
       </ScreenContent>

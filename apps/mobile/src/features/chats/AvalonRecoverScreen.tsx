@@ -20,7 +20,7 @@ import { pairEnvironment } from "../../state/use-remote-environment-registry";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { AvalonScrollView } from "./components/AvalonScrollView";
-import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
+import { AvalonWorkFieldBox, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 
 /** Signs this phone in with a recovery code; `continueAvalonRecovery` decides where it goes next. */
 export function AvalonRecoverScreen() {
@@ -34,6 +34,8 @@ export function AvalonRecoverScreen() {
   const [problem, setProblem] = useState<string | null>(null);
   const [link, setLink] = useState<Extract<AvalonRecoveryAnswer, { ok: true }> | null>(null);
   const ready = address.trim() !== "" && code.trim() !== "" && !busy;
+  // Guard while redeeming and once redeemed: the code is spent on the server and its credential lives only here.
+  const leave = useAvalonAskBeforeDiscard(link !== null || busy);
 
   const submit = async () => {
     if (!ready) return;
@@ -55,12 +57,16 @@ export function AvalonRecoverScreen() {
     setProblem(null);
     const outcome = await continueAvalonRecovery(link, {
       pair: pairEnvironment,
-      join: (url) => navigation.dispatch(StackActions.replace("AvalonJoin", { link: url })),
+      join: (url) => {
+        leave();
+        navigation.dispatch(StackActions.replace("AvalonJoin", { link: url }));
+      },
     });
     setBusy(false);
     if (link.result.signIn === "invite") return;
     // A null error means the pairing already said why in its own dialog.
     if (!outcome.ok) return setProblem(outcome.error);
+    leave();
     // As the connection form: the new environment shows where it was added from.
     if (!navigation.canGoBack()) navigation.dispatch(StackActions.replace("Home"));
     else leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
@@ -89,6 +95,7 @@ export function AvalonRecoverScreen() {
       />
       <ScreenContent surface="screen">
         <AvalonScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"

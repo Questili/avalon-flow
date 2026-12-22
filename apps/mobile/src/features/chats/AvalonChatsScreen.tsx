@@ -1,3 +1,4 @@
+import { avalonReachableMainAgent } from "@t3tools/client-runtime/avalon/avalonAskRecord";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { AVALON_MONEY } from "@t3tools/client-runtime/avalon/avalonMoney";
 import { AVALON_PEOPLE_CHAT } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
@@ -41,6 +42,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AvalonMemoryEntry } from "./AvalonMemoryScreen";
+import { AvalonOnboardingCard } from "./AvalonOnboardingCard";
 import { AvalonTeamEntry } from "./AvalonTeamScreen";
 import { AvalonWorkEntry } from "./AvalonWorkScreen";
 import { AvalonAvatar } from "./components/AvalonAvatar";
@@ -72,11 +74,12 @@ import {
   avalonChatListMatches,
   avalonChatListRowLabel,
   avalonChatListRows,
-  avalonChatListRowsByRecency,
+  avalonChatListSections,
   avalonChatsKeptUp,
   avalonChatsSettleAfterHours,
   avalonRoomLine,
   AVALON_CHATS_PIN,
+  AVALON_CHATS_SECTIONS,
   AVALON_CHATS_UNREAD,
   avalonChatListRowMarksUnread,
   avalonChatsSettledLine,
@@ -240,6 +243,7 @@ function AvalonChatsForHost({
         bottomClearance={bottomClearance}
         {...(empty === undefined ? {} : { empty })}
         mainAgentId={leads?.teamAgentId ?? null}
+        mainAgentReachable={avalonReachableMainAgent(leads) !== null}
         settleAfterHours={settleAfterHours}
         paused={leads === null ? null : avalonPausedAgents(leads.leads)}
         agents={agents}
@@ -258,6 +262,13 @@ function AvalonChatsForHost({
           <>
             {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
               <AvalonJoinedName
+                environmentId={state.environmentId}
+                orgId={orgId}
+                personId={myPersonId}
+              />
+            ) : null}
+            {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
+              <AvalonOnboardingCard
                 environmentId={state.environmentId}
                 orgId={orgId}
                 personId={myPersonId}
@@ -483,6 +494,8 @@ export function AvalonChatsView(props: {
   readonly onOpenAgent?: (agentId: AvalonAgentId) => void;
   /** The host's team agent, whose chat stays on top; null when off or not read yet. */
   readonly mainAgentId?: AvalonAgentId | null;
+  /** The viewer may message the team agent, so Quick drop can start that chat. */
+  readonly mainAgentReachable?: boolean;
   /** Hours after a chat's newest message before a read chat settles; defaults to 12. */
   readonly settleAfterHours?: AvalonChatsSettleAfterHours;
   /** Which agents are paused; null until the agents list is read. */
@@ -583,11 +596,13 @@ export function AvalonChatsView(props: {
         filter={words && canSearch ? { words, orgId: searchOrg } : null}
         directory={props.directory}
         mainAgentId={props.mainAgentId ?? null}
+        mainAgentReachable={props.mainAgentReachable ?? false}
         settleAfterHours={props.settleAfterHours ?? AVALON_CHATS_SETTLE_AFTER_DEFAULT_HOURS}
         bottomClearance={props.bottomClearance ?? 0}
         banner={words ? null : banner}
         memory={words ? null : props.memory}
         agents={words ? null : agents}
+        {...(props.onOpenAgent === undefined ? {} : { onOpenAgent: props.onOpenAgent })}
         onOpenWaiting={props.onOpenWaiting}
         onOpenChat={onOpenChat}
       />
@@ -616,6 +631,12 @@ export function AvalonChatsView(props: {
 
 type AvalonChatsItem =
   | {
+      readonly type: "section";
+      readonly id: "main-desk" | "active-breakouts" | "team-chats";
+      readonly title: string;
+      readonly quickDrop?: boolean;
+    }
+  | {
       readonly type: "chat";
       readonly row: AvalonChatListRow;
       readonly pinnable: boolean;
@@ -638,11 +659,13 @@ function AvalonChatsFoldedList(props: {
   readonly rows: ReadonlyArray<AvalonChatListRow>;
   readonly directory: AvalonDirectory;
   readonly mainAgentId: AvalonAgentId | null;
+  readonly mainAgentReachable: boolean;
   readonly settleAfterHours: AvalonChatsSettleAfterHours;
   readonly bottomClearance: number;
   readonly banner: ReturnType<typeof avalonWaitingBannerView>;
   readonly memory: ReactNode;
   readonly agents: ReactElement | null;
+  readonly onOpenAgent?: (agentId: AvalonAgentId) => void;
   readonly onOpenWaiting: () => void;
   readonly onOpenChat: (chatId: AvalonChatRowView["chatId"]) => void;
 }) {
@@ -679,12 +702,22 @@ function AvalonChatsFoldedList(props: {
   )
     setKept({ inView, settleAfterHours: props.settleAfterHours, now: foldNow, ids: keptNext });
   const groups = avalonChatListGroups(props.rows, props.inbox, nowMs);
-  const unifiedUp = avalonChatListRowsByRecency(fold.up, fold.fixed);
-  const unifiedSettled = avalonChatListRowsByRecency(fold.settled, fold.fixed);
+  const sections = avalonChatListSections(fold, props.mainAgentId);
   const saved = useAtomValue(avalonChatsSettledOpenAtom);
   const saveOpen = useAtomSet(setAvalonChatsSettledOpenAtom);
   const [openNow, setOpenNow] = useState<boolean | null>(null);
   const open = openNow ?? (AsyncResult.isSuccess(saved) && saved.value);
+  const chiefRow = sections.mainDesk[0] ?? null;
+  const { mainAgentId, onOpenAgent } = props;
+  const onQuickDrop =
+    chiefRow !== null
+      ? () => onOpenChat(chiefRow.chat.chatId)
+      : mainAgentId !== null && props.mainAgentReachable && onOpenAgent !== undefined
+        ? () => onOpenAgent(mainAgentId)
+        : null;
+  // Before the first message to the Chief of staff, the desk holds only Quick drop.
+  const showMainDesk = sections.mainDesk.length > 0 || onQuickDrop !== null;
+  const showSectionHeaders = showMainDesk || sections.activeBreakouts.length > 0;
   const canPin = useAtomValue(avalonClient.pin.permissionAtom(state.environmentId));
   const runPin = useAtomCommand(avalonClient.pin, AVALON_CHATS_PIN.failed);
   const pinOf = (row: AvalonChatListRow) =>
@@ -736,12 +769,46 @@ function AvalonChatsFoldedList(props: {
         chat(row, groups.statuses.get(row)),
       )
     : [
-        ...unifiedUp.map((row) => chat(row, groups.statuses.get(row))),
-        ...(unifiedSettled.length === 0
+        ...(showMainDesk
+          ? [
+              {
+                type: "section" as const,
+                id: "main-desk" as const,
+                title: m(AVALON_CHATS_SECTIONS.mainDesk),
+                quickDrop: onQuickDrop !== null,
+              },
+              ...sections.mainDesk.map((row) => chat(row, groups.statuses.get(row))),
+            ]
+          : []),
+        ...(sections.activeBreakouts.length === 0
           ? []
           : [
-              { type: "settled" as const, count: unifiedSettled.length },
-              ...(open ? unifiedSettled.map((row) => chat(row, groups.statuses.get(row))) : []),
+              {
+                type: "section" as const,
+                id: "active-breakouts" as const,
+                title: m(AVALON_CHATS_SECTIONS.activeBreakouts),
+              },
+              ...sections.activeBreakouts.map((row) => chat(row, groups.statuses.get(row))),
+            ]),
+        ...(sections.teamChats.length === 0
+          ? []
+          : [
+              ...(showSectionHeaders
+                ? [
+                    {
+                      type: "section" as const,
+                      id: "team-chats" as const,
+                      title: m(AVALON_CHATS_SECTIONS.teamChats),
+                    },
+                  ]
+                : []),
+              ...sections.teamChats.map((row) => chat(row, groups.statuses.get(row))),
+            ]),
+        ...(sections.settled.length === 0
+          ? []
+          : [
+              { type: "settled" as const, count: sections.settled.length },
+              ...(open ? sections.settled.map((row) => chat(row, groups.statuses.get(row))) : []),
             ]),
       ];
   return (
@@ -766,11 +833,45 @@ function AvalonChatsFoldedList(props: {
             />
           ) : null
         }
-        keyExtractor={(item) => (item.type === "chat" ? item.row.chat.chatId : "settled")}
+        keyExtractor={(item) =>
+          item.type === "chat"
+            ? item.row.chat.chatId
+            : item.type === "section"
+              ? `section:${item.id}`
+              : "settled"
+        }
         getItemType={(item) => item.type}
         estimatedItemSize={64}
         recycleItems
         renderItem={({ item, index }) => {
+          if (item.type === "section")
+            return (
+              <View className="flex-row items-center justify-between gap-2 px-5 pb-0.5 pt-2">
+                <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                  {item.title}
+                </Text>
+                {item.quickDrop && onQuickDrop !== null ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={m(AVALON_CHATS_SECTIONS.quickDropLabel)}
+                    onPress={onQuickDrop}
+                    className="min-h-[44px] justify-center px-1 active:opacity-60"
+                  >
+                    <View className="flex-row items-center gap-1 rounded-full bg-subtle px-2.5 py-1">
+                      <SymbolView
+                        name="tray.and.arrow.down"
+                        size={12}
+                        tintColorClassName="accent-icon-muted"
+                        type="monochrome"
+                      />
+                      <Text textRole="caption" className="font-t3-medium text-foreground-muted">
+                        {m(AVALON_CHATS_SECTIONS.quickDrop)}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ) : null}
+              </View>
+            );
           if (item.type === "settled")
             return (
               <Pressable

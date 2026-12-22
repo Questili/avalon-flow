@@ -197,9 +197,9 @@ export const ReadResult = Schema.Struct({
     ),
   ),
   note: Schema.optional(Schema.String),
-  /** A drawn picture's page, as avalon_picture took it. */
+  /** The page a drawn picture was made from. */
   page: Schema.optional(Schema.String),
-  /** A generated picture's whole prompt, as avalon_picture took it. */
+  /** The whole prompt a generated picture was made from. */
   prompt: Schema.optional(Schema.String),
   owner: Schema.String,
   client: Schema.optional(Schema.String),
@@ -516,6 +516,7 @@ export const shown = Effect.fn("AvalonDocTools.shown")(function* (
           summary: version.summary,
         },
         previousVersion: version.baseVersion,
+        ...(version.file === undefined ? {} : { file: version.file }),
         ...(draft === undefined ? {} : { draft }),
       } satisfies AvalonDocCardState,
     },
@@ -910,11 +911,11 @@ const readable = Effect.fn("AvalonDocTools.readable")(function* (lead: Lead, key
   return { row, seen: yield* Docs.versionsSeen(lead.orgId, viewer, row) };
 });
 
-/** What a picture's doc is and how to change it: from its page when drawn, else its prompt. */
+/** What a picture's doc is and what can be done with it: nothing draws or generates one any more. */
 export const pictureNote = (key: string, drawn: boolean) =>
   drawn
-    ? `${key} is a picture, and page is the page it was drawn from. To change it, call avalon_picture with doc ${key} and that page, changed.`
-    : `${key} is a generated picture, and prompt is the prompt it was made from. To change it, call avalon_picture with doc ${key} and that prompt, changed.`;
+    ? `${key} is a picture, and page is the page it was drawn from. No tool changes ${key} itself now: to change it, show that page, changed, as a new visual with avalon_visual.`
+    : `${key} is a generated picture, and prompt is the prompt it was made from. No tool here generates or changes pictures now: asked to change it, say so.`;
 const mailAttachmentShown = (lead: Lead) =>
   markOutside(lead, "mail-attachment", [{ k: "service", label: "a mail attachment" }]);
 

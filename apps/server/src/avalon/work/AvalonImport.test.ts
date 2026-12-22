@@ -842,7 +842,23 @@ describe("AvalonImport", () => {
       );
       const order = (yield* sql<{ key: string }>`SELECT key FROM avalon_records
         WHERE org_id = ${orgId} AND register_id = 'orders'`)[0]!;
-      const paid = (yield* records.get(orgId, (yield* recordOf("i1"))!.key))!;
+      const received = (yield* recordOf("i1"))!.key;
+      // Money received on it is never dropped by a file; taken back, it voids like any other.
+      const early = yield* imports.plan(
+        orgId,
+        ownerId,
+        linesOf({ ...header, batch: "early", lists: [] }, [
+          { entry: { source: "early", list: "invoices", match: received, void: true } },
+        ]),
+      );
+      assert.match(early.problems[0]?.reason ?? "", /take the payment back first/i);
+      const live = yield* sql<{
+        id: string;
+      }>`SELECT p.payment_id AS id FROM avalon_record_payments p
+        JOIN avalon_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
+        WHERE r.org_id = ${orgId} AND r.key = ${received} AND p.voided_at IS NULL`;
+      for (const { id } of live) yield* records.voidPayment(orgId, owner, received, id);
+      const paid = (yield* records.get(orgId, received))!;
       const owed = (yield* records.get(orgId, (yield* recordOf("i2"))!.key))!;
       const counted = Effect.map(
         sql<{ n: number; total: number }>`SELECT COUNT(*) AS n,
@@ -944,7 +960,7 @@ describe("AvalonImport", () => {
         includeChanged: true,
       });
       assert.deepStrictEqual([forced.unvoided, forced.restored], [1, 1]);
-      assert.strictEqual((yield* records.get(orgId, paid.key))!.state, "done");
+      assert.strictEqual((yield* records.get(orgId, paid.key))!.state, "waiting");
       assert.deepStrictEqual(yield* counted, before);
     }).pipe(Effect.provide(layer)),
   );

@@ -24,6 +24,7 @@ export const {
   useAvalonDates,
   useAvalonCalendar,
   useAvalonEntryChanges,
+  useAvalonPaymentOwed,
   useAvalonInlinePay,
   useAvalonWorkFiles,
   useAvalonListChanges,

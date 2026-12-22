@@ -110,9 +110,7 @@ function AvalonPhoneTabs(target: AvalonWorkTarget) {
               aria-hidden
               className={cn(
                 "absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs leading-none font-semibold tabular-nums",
-                urgent
-                  ? "bg-warning text-warning-foreground"
-                  : "bg-primary text-primary-foreground",
+                urgent ? "bg-warning text-black" : "bg-primary text-primary-foreground",
               )}
             >
               {badge}

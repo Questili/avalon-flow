@@ -65,7 +65,7 @@ export const SIGN_IN_PRESETS: Partial<Record<AvalonConnectionPreset, SignInPrese
     url: null,
     host: "googleapis.com",
     fields: [],
-    setup: "Mail and calendar. Nothing is sent until you tap Confirm.",
+    setup: "Mail and calendar. Nothing is sent until you say yes on its card.",
   },
   microsoft: {
     label: microsoftMail.name,
@@ -74,7 +74,7 @@ export const SIGN_IN_PRESETS: Partial<Record<AvalonConnectionPreset, SignInPrese
     host: "graph.microsoft.com",
     fields: [],
     setup:
-      "Outlook mail and calendar, for a work or school account or an outlook.com one. Nothing is sent until you tap Confirm.",
+      "Outlook mail and calendar, for a work or school account or an outlook.com one. Nothing is sent until you say yes on its card.",
   },
 };
 

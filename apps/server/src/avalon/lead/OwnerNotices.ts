@@ -77,9 +77,7 @@ export const layer = Layer.effect(
             const body =
               failure === undefined
                 ? undefined
-                : failure === "direct-push-refused"
-                  ? MEMORY_WRITE_FAILURE_WORDS[failure]
-                  : `${MEMORY_WRITE_OPERATION_WORDS[operation]} ${MEMORY_WRITE_FAILURE_WORDS[failure]}${link === undefined ? "" : ` ${link}`}`;
+                : `${MEMORY_WRITE_OPERATION_WORDS[operation]} ${MEMORY_WRITE_FAILURE_WORDS[failure]}${link === undefined ? "" : ` ${link}`}`;
             if (failure !== undefined && body !== undefined) {
               if (failure === "purged-history")
                 yield* loss(orgId, MEMORY_WRITE_FAILURE_WORDS[failure]);

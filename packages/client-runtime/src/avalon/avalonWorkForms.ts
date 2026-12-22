@@ -511,6 +511,22 @@ const kept = (list: ReadonlyArray<string>, same: (text: string) => string) => {
 const keptEmails = (list: ReadonlyArray<string>) => kept(list, (text) => text.toLowerCase());
 const keptPhones = (list: ReadonlyArray<string>) => kept(list, (text) => text);
 
+const PHONE_ERROR = "Enter a phone number with digits in it.";
+/** The contact field a form's problem is about, to say it there; null for any other. */
+export const avalonContactProblemField = (
+  problem: AvalonWorkFormProblem | null,
+): "email" | "phone" | null =>
+  problem?.text.startsWith(AVALON_CONTACT_EMAIL_ERROR)
+    ? "email"
+    : problem?.text === PHONE_ERROR
+      ? "phone"
+      : null;
+/** Whether one typed email or phone is what that problem is about. */
+export const avalonContactDetailWrong = (kind: "email" | "phone", typed: string) => {
+  const text = typed.trim();
+  return text !== "" && !(kind === "email" ? avalonEmailOk(text) : avalonContactPhoneOk(text));
+};
+
 /** Emails and phones are checked only when retyped, so an old entry never blocks other edits. */
 export const avalonContactDraftCheck = (
   draft: AvalonContactDraft,
@@ -527,7 +543,7 @@ export const avalonContactDraftCheck = (
       : AVALON_CONTACT_EMAIL_ERROR;
   const savedPhones = new Set((saved?.phones ?? []).map((one) => one.trim()));
   if (keptPhones(draft.phones).some((one) => !savedPhones.has(one) && !avalonContactPhoneOk(one)))
-    return "Enter a phone number with digits in it.";
+    return PHONE_ERROR;
   return (
     tooLong(draft.name, NAME_MAX, "the name") ??
     tooLong(draft.role, SHORT_MAX, "the role") ??

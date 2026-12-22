@@ -65,6 +65,13 @@ import {
 import { memberList } from "./listProjection.ts";
 import { lookaheadPage } from "./page.ts";
 import { chatLinksFor, iso, workFailure } from "./recordRows.ts";
+import {
+  FUNDING_NEEDS_REPAYMENT,
+  fundingStranded,
+  owedToPartner,
+  recordsRepayment,
+  REPAYMENTS_STILL_OWED,
+} from "./reimbursement.ts";
 import { findBankList } from "./statements/bankList.ts";
 import {
   allLists,
@@ -185,6 +192,10 @@ const ownerLevelListEntries = (
   list: string | Statement.Fragment,
 ) => sql`SELECT 1 FROM avalon_records WHERE org_id = ${orgId} AND register_id = ${list} LIMIT 1`;
 
+const ownerLevelOwesPartners = (sql: SqlClient.SqlClient, orgId: AvalonOrgId) =>
+  sql`SELECT 1 FROM avalon_records r WHERE r.org_id = ${orgId} AND r.register_id = 'expenses'
+    AND r.state <> 'dropped' AND ${owedToPartner(sql)} LIMIT 1`;
+
 const ownerLevelListHasPayments = (sql: SqlClient.SqlClient, orgId: AvalonOrgId, list: string) =>
   sql`SELECT 1 FROM avalon_record_payments p
       JOIN avalon_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
@@ -260,6 +271,15 @@ export const updateList = Effect.fn("AvalonMoney.updateList")(function* (
         input.numbering === undefined || kept.some((one) => one.key === "number")
           ? kept
           : [...kept, { key: "number", label: "Number", type: "text", sensitive: false }];
+      if (def.id === "expenses") {
+        if (fundingStranded(fields)) return yield* invalid(FUNDING_NEEDS_REPAYMENT);
+        if (
+          recordsRepayment(def.fields) &&
+          !recordsRepayment(fields) &&
+          (yield* ownerLevelOwesPartners(sql, input.orgId)).length > 0
+        )
+          return yield* invalid(REPAYMENTS_STILL_OWED);
+      }
       const numbering = input.numbering ?? def.numbering;
       const now = yield* Clock.currentTimeMillis;
       const archivedAt =
@@ -682,15 +702,39 @@ export const recordPayment = Effect.fn("AvalonMoney.recordPayment")(function* (
         originKey: withheld ? `${originKey}:tds` : originKey,
       })
       .pipe(Effect.map(({ row }) => row));
-  const { tds } = input;
+  const { owed, tds } = input;
+  const sql = yield* SqlClient.SqlClient;
+  /** The balance the form showed, unless this very tap was recorded already: a retry is no news. */
+  const unmoved = Effect.gen(function* () {
+    if (owed === undefined) return;
+    const now = yield* records.get(input.orgId, input.key);
+    if (
+      now === undefined ||
+      now.amountMinor === null ||
+      (now.currency === owed.currency && Math.max(now.amountMinor - now.paid, 0) === owed.minor)
+    )
+      return;
+    const mine = yield* sql`SELECT 1 FROM avalon_record_payments WHERE org_id = ${input.orgId}
+      AND origin_key IN ${sql.in([originKey, `${originKey}:tds`])} LIMIT 1`;
+    if (mine.length === 0)
+      return yield* new AvalonChatError({
+        reason: "conflict",
+        message:
+          "Someone just recorded a payment here, or changed the amount, so yours wasn't saved. Check what is still owed, then record it again if it's another payment.",
+      });
+  });
   // The cash and the TDS are recorded together or not at all.
   const row = yield* asBooks(
     person,
-    tds === undefined
-      ? pay(input.amount, false)
-      : input.amount.minor === 0
-        ? pay(tds, true)
-        : pay(input.amount, false).pipe(Effect.andThen(pay(tds, true))),
+    unmoved.pipe(
+      Effect.andThen(
+        tds === undefined
+          ? pay(input.amount, false)
+          : input.amount.minor === 0
+            ? pay(tds, true)
+            : pay(input.amount, false).pipe(Effect.andThen(pay(tds, true))),
+      ),
+    ),
   );
   return yield* chatLinksFor(
     input.orgId,

@@ -450,7 +450,7 @@ export function AvalonWaitingScreen() {
                         {row.opensChat ? (
                           <RowPressable
                             accessibilityRole="button"
-                            accessibilityLabel={`${row.label}, ${row.chatTitle}. ${row.text ?? ""}`}
+                            accessibilityLabel={`${row.label}, ${row.chatTitle}. ${[row.text, row.excerpt].filter(Boolean).join(" ")}`}
                             onPress={() => openChat(item)}
                             className="flex-row items-center gap-3 bg-grouped-card px-4 py-3"
                           >

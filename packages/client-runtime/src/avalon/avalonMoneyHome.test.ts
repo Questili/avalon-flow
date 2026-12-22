@@ -398,6 +398,19 @@ describe("avalonRecentView", () => {
     });
   });
 
+  it("tells two payments on one invoice apart", () => {
+    const part = {
+      key: "INV-1",
+      title: "Retainer",
+      line: "Invoices",
+      money: inr(1_000_000),
+      day: "2026-12-01",
+      state: "recorded" as const,
+    };
+    const ids = avalonRecentView({ ...base, recent: [part, part] }, now)?.rows.map((row) => row.id);
+    expect(new Set(ids).size).toBe(2);
+  });
+
   it("falls back to what Avalon recorded when the bank has no lines, and is absent with none", () => {
     const view = avalonRecentView(
       {

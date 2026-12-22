@@ -9,6 +9,7 @@ import {
   avalonRetryLine,
   type AvalonTroubleActionView,
 } from "@t3tools/client-runtime/avalon/avalonHostCare";
+import { avalonHostTroubleReceipt } from "@t3tools/client-runtime/avalon/avalonCardPresentation";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   ProviderInstanceId,
@@ -26,6 +27,7 @@ import { isChatOnlySession } from "./avalonChatOnlySession";
 import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useAtomCommand } from "../state/use-atom-command";
 import { CardFrame } from "./AvalonCards";
+import { AvalonReceiptLine } from "./AvalonReceiptLine";
 import { avalonClient, refreshAvalonHost } from "./avalonClient";
 import { withAvalonAgentPage } from "./avalonPlaces";
 import { openAvalonSettings } from "./avalonSettingsAddress";
@@ -131,7 +133,7 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
     back_up: AVALON_HOST_COPY.backingUp,
   };
 
-  return (
+  const body = (
     <CardFrame eyebrow={view.title} label={view.accessibilityLabel}>
       <p className={view.closed ? "text-muted-foreground" : "text-foreground"}>{view.what}</p>
       {view.line === null ? null : (
@@ -179,5 +181,14 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
         </div>
       )}
     </CardFrame>
+  );
+  // Settings drops a trouble once fixed; in a chat it folds to its line, how it ended inside.
+  const receipt = onDone === undefined ? avalonHostTroubleReceipt(view) : null;
+  return receipt === null ? (
+    body
+  ) : (
+    <AvalonReceiptLine {...receipt} accessibilityLabel={view.accessibilityLabel}>
+      {body}
+    </AvalonReceiptLine>
   );
 });

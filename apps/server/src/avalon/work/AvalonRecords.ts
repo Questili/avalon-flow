@@ -670,7 +670,7 @@ const conflict = (key: string, rev: number) =>
 /** What a person's create asked for, without the id it was sent under. */
 export const requestHashOf = ({ clientRequestId: _, ...request }: { clientRequestId: string }) =>
   sha256Hex(stableStringify(request));
-const recordIdFor = (orgId: string, originKey: string) =>
+export const recordIdFor = (orgId: string, originKey: string) =>
   AvalonRecordId.make(`rec_${shortHash(`${orgId.length}:${orgId}${originKey}`, 24)}`);
 const shown = (value: string | number | boolean | null | undefined) =>
   value === null || value === undefined ? null : String(value);
@@ -771,6 +771,13 @@ export const takeBackBlocked = Effect.fn("AvalonRecords.takeBackBlocked")(functi
 /** An agent's Paid on an invoice that still has money owed, refused. */
 export const paidWhileOwed = (key: string, owed: string, paid: string) =>
   `Nothing was changed: ${key} still has ${owed} owed. Put money received to the owner with payment_record; their tap on its card marks it ${paid}.`;
+/** Voiding an entry money was received on, refused with what to do first. */
+const voidDropsCash = (key: string, agent: boolean, owing: boolean) => {
+  const credit = owing ? "a credit note for what is still owed" : undefined;
+  return agent
+    ? `Nothing was changed: ${key} has money received on it, so it can't be voided while that payment stands. The owner takes the payment back first${credit === undefined ? "" : `, or makes ${credit}`}, on ${owing ? "the invoice" : "its page"} in Money.`
+    : `Money was received on this, so voiding it would lose that payment from your records. Take the payment back first${credit === undefined ? ", then void it" : `, or make ${credit}`}. Nothing was changed.`;
+};
 export const REPAID_IS_THE_OWNERS =
   "Nothing was changed: an agent doesn't mark an expense repaid. The owner marks it on the mark-repaid card when Avalon Flow has matched the bank debit, or on the expense in Money.";
 /** Whether these fields newly say a partner was paid back. */
@@ -2739,6 +2746,8 @@ const make = Effect.gen(function* () {
       ...(row.registerId === "work" ? ["automaticMilestone"] : []),
       ...def.fields.filter((one) => one.type === "file").map((one) => one.key),
       ...(numberingOf(def) === undefined ? [] : ["number"]),
+      // Paying the last one back paid nothing toward this one.
+      ...(def.id === "expenses" ? [REIMBURSEMENT, REPAID_ON] : []),
     ]);
     const kept = Object.fromEntries(
       Object.entries(parseFields(row.fieldsJson)).filter(([key]) => !dropped.has(key)),
@@ -3482,6 +3491,22 @@ const make = Effect.gen(function* () {
             reason: "not_allowed",
             message: settles ? AVALON_OWN_REFUSAL.payment : AVALON_OWN_REFUSAL.number,
           });
+        // Money received counts only on an entry that isn't void, so voiding would drop it.
+        if (
+          wanted === "dropped" &&
+          row.state !== "dropped" &&
+          row.takesPayments === 1 &&
+          (yield* sql`SELECT 1 FROM avalon_record_payments WHERE org_id = ${orgId}
+            AND record_id = ${row.recordId} AND voided_at IS NULL AND withheld = 0
+            LIMIT 1`).length > 0
+        )
+          return yield* invalid(
+            voidDropsCash(
+              row.key,
+              writer.actor._tag === "agent",
+              list === "invoices" && row.state === "waiting",
+            ),
+          );
         // With active payments, an agent can reopen Paid only to the state its amount edit implies.
         const overridesPaid =
           row.state === "done" && patch.state !== undefined && patch.state !== settled;

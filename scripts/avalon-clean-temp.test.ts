@@ -20,7 +20,7 @@ source "$SCRIPT"
 # Only folders inside the fixture, Avalon's builds and update backups included.
 ROOTS=("$FIXTURE/tmp" "$FIXTURE/avalon-tmp")
 BUILDS="$FIXTURE/no-builds"; CURRENT="$FIXTURE/no-current"; UPDATE_BACKUPS="$FIXTURE/no-backups"
-REPO="$FIXTURE/no-repo"
+REPO="$FIXTURE/no-repo"; DB="$FIXTURE/state/statev2.sqlite"
 mkdir -p "$FIXTURE/tmp" "$FIXTURE/avalon-tmp" "$FIXTURE/outside"
 NOW=1794441600 # 2026-11-12T00:00:00Z
 at() { TZ=UTC touch -h -t "$1" "$2"; } # at <YYYYMMDDhhmm> <path>
@@ -161,6 +161,35 @@ echo "backups $(ls "$UPDATE_BACKUPS" | tr '\n' ' ')"`);
     expect(out[3]).toBe(
       "backups notes.txt statev2-20261103T000000Z-abc123.sqlite statev2-20261104T000000Z-abc123.sqlite statev2-20261105T000000Z-abc123.sqlite",
     );
+  });
+
+  it("keeps only the newest database a rolled-back update left, every hour", () => {
+    const { out, said } = inFixture(`
+percent_left() { echo 50; }
+mkdir "$FIXTURE/state"
+for file in statev2.sqlite statev2.sqlite-wal statev2.sqlite.restoring notes.failed-c; do echo x >"$FIXTURE/state/$file"; done
+for sha in a a-wal b c; do echo x >"$DB.failed-$sha"; done
+at 202611010000 "$DB.failed-a"; at 202611090000 "$DB.failed-a-wal"; at 202611050000 "$DB.failed-b"; at 202611030000 "$DB.failed-c"
+# One a person is looking into stays until they close it.
+held_paths() { echo "$DB.failed-c"; }
+main
+ls "$FIXTURE/state"
+held_paths() { :; }
+main --now
+ls "$FIXTURE/state" | grep -c failed-`);
+    expect(out[0], said).toMatch(
+      / Removed 0 old version\(s\) of Avalon Flow and 1 old backup\(s\)\.$/,
+    );
+    expect(out.slice(1, 7)).toEqual([
+      "notes.failed-c",
+      "statev2.sqlite",
+      "statev2.sqlite-wal",
+      "statev2.sqlite.failed-b",
+      "statev2.sqlite.failed-c",
+      "statev2.sqlite.restoring",
+    ]);
+    expect(out[8]).toMatch(/^avalon-clean .* builds=0 backups=1$/);
+    expect(out[9]).toBe("2");
   });
 
   it("leaves the system temp folder alone with --tmpdir-only", () => {

@@ -70,6 +70,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type ComponentPropsWithRef,
@@ -144,6 +145,7 @@ import type { AvalonFace } from "./components/AvalonAgentFace";
 import { AvalonChatTitle } from "./components/AvalonChatTitle";
 import {
   avalonDeadEnd,
+  AvalonMessageMissing,
   AvalonOfflineState,
   AvalonStaleNoticeView,
   AvalonStandInLine,
@@ -237,6 +239,7 @@ import { useAvalonReconnect } from "./state/useAvalonReconnect";
 import { useAvalonPauseNow } from "./state/useAvalonStop";
 import { avalonChatStateWhilePaused, avalonPausedLineAgent } from "./state/avalonPausedPresence";
 import { avalonChatFeedShown } from "./state/avalonChatEnded";
+import { AvalonAnswerWaiting } from "./components/AvalonAnswerWaiting";
 import { AvalonPausedLine } from "./components/AvalonPausedLine";
 import type { AvalonMentionTarget } from "@t3tools/client-runtime/avalon/avalonGroups";
 import { avalonViewerMemberId } from "@t3tools/client-runtime/avalon/avalonReactions";
@@ -1092,6 +1095,9 @@ function AvalonChatStateView(props: {
       contentContainerClassName="grow justify-center p-4"
     >
       {body}
+      {environmentId === null ? null : (
+        <AvalonAnswerWaiting environmentId={environmentId} chatId={props.chatId} />
+      )}
     </ScreenScrollView>
   );
 }
@@ -1235,29 +1241,6 @@ function AvalonChatFeed(props: {
   );
   const [listHeight, setListHeight] = useState(0);
   const overlayRef = useRef<ComponentRef<typeof View>>(null);
-  // A box opened in a card mid-feed: once the keyboard is up, scroll its bottom clear of the composer.
-  const reveal = (target: ComponentRef<typeof View>) => {
-    const scroll = () =>
-      overlayRef.current?.measureInWindow((_x, overlayTop) =>
-        target.measureInWindow((_tx, top, _w, height) => {
-          const list = listRef.current;
-          const overshoot = top + height + 12 - overlayTop;
-          if (list === null || overshoot <= 0) return;
-          void list.scrollToOffset({
-            offset: list.getState().scroll + overshoot,
-            animated: !reduceMotion,
-          });
-        }),
-      );
-    if (KeyboardController.isVisible()) {
-      scroll();
-      return;
-    }
-    const shown = KeyboardEvents.addListener("keyboardDidShow", () => {
-      shown.remove();
-      scroll();
-    });
-  };
   const onComposerLayout = (event: LayoutChangeEvent) => {
     contentInsetEndAdjustment.set(event.nativeEvent.layout.height);
     setComposerHeight(event.nativeEvent.layout.height);
@@ -1285,6 +1268,25 @@ function AvalonChatFeed(props: {
   // The keyboard scroll view carries the list's end with the keyboard; it must not be re-pinned
   // meanwhile. When it began, or null: a lost finished event expires (`avalonKeyboardMoving`).
   const keyboardSince = useRef<number | null>(null);
+  // The field being typed in, in a card mid-feed: its bottom is scrolled clear of the composer.
+  // The keyboard scroll view puts the offset back whenever the keyboard rises or changes height,
+  // so this runs after each of those, not only on focus.
+  const revealed = useRef<ComponentRef<typeof View>>(null);
+  const showRevealed = () => {
+    const target = revealed.current;
+    overlayRef.current?.measureInWindow((_x, overlayTop) =>
+      target?.measureInWindow((_tx, top, _w, height) => {
+        const list = listRef.current;
+        const overshoot = top + height + 12 - overlayTop;
+        if (list === null || overshoot <= 0) return;
+        void list.scrollToOffset({
+          offset: list.getState().scroll + overshoot,
+          animated: !reduceMotion,
+        });
+      }),
+    );
+  };
+  const keyboardShown = useEffectEvent(showRevealed);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows the native keyboard's moves, and the app's return, so the feed's re-pin waits for them
   useEffect(() => {
     const began = () => {
@@ -1296,7 +1298,10 @@ function AvalonChatFeed(props: {
     const subscriptions = [
       KeyboardEvents.addListener("keyboardWillShow", began),
       KeyboardEvents.addListener("keyboardWillHide", began),
-      KeyboardEvents.addListener("keyboardDidShow", settled),
+      KeyboardEvents.addListener("keyboardDidShow", () => {
+        settled();
+        keyboardShown();
+      }),
       KeyboardEvents.addListener("keyboardDidHide", settled),
       AppState.addEventListener("change", (state) => {
         if (state === "active") settled();
@@ -1305,6 +1310,10 @@ function AvalonChatFeed(props: {
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, []);
   const keyboardMoving = () => avalonKeyboardMoving(keyboardSince.current, Date.now());
+  const reveal = (target: ComponentRef<typeof View>) => {
+    revealed.current = target;
+    if (KeyboardController.isVisible() && !keyboardMoving()) showRevealed();
+  };
   // iOS sends no will-hide until the finger lets go of an interactive close; read at the drag's end.
   const keyboardDragged = useSharedValue(false);
   useKeyboardHandler(
@@ -1318,7 +1327,9 @@ function AvalonChatFeed(props: {
   );
   const onComposerFocus = (focused: boolean) => {
     composerFocused.current = focused;
-    if (focused) setKeyboardSuspect(false);
+    if (!focused) return;
+    setKeyboardSuspect(false);
+    revealed.current = null;
   };
   const openLink = useOpenPullRequest();
   const [heldPaging, setPaging] = useState<AvalonPaging>(initialAvalonPaging);
@@ -2108,6 +2119,13 @@ function AvalonChatFeed(props: {
       </View>
     );
 
+  const missingBar =
+    !feed.landMissing || jumpBannerDismissed === landOn ? null : (
+      <View className="px-4 pb-3">
+        <AvalonMessageMissing onDismiss={() => setJumpBannerDismissed(landOn)} />
+      </View>
+    );
+
   // Inside the list, so the first send keeps the same tree and the composer keeps the keyboard.
   const retiredEmpty = props.retired === null ? null : avalonRetiredEmptyChat(props.retired.name);
   const empty = feed.empty ? (
@@ -2326,7 +2344,7 @@ function AvalonChatFeed(props: {
                   accessibilityRole="button"
                   accessibilityLabel={reactorWords(msg("Viewing earlier message · Back to latest"))}
                   onPress={jumpToEnd}
-                  className="min-h-10 flex-row items-center gap-1.5 py-1.5 pr-2 active:opacity-70"
+                  className="min-h-11 flex-row items-center gap-1.5 py-1.5 pr-2 active:opacity-70"
                 >
                   <AppText textRole="caption" className="font-t3-medium text-foreground-muted">
                     {reactorWords(msg("Viewing earlier message"))}
@@ -2346,12 +2364,11 @@ function AvalonChatFeed(props: {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={reactorWords(msg("Dismiss"))}
-                  hitSlop={8}
                   onPress={() => {
                     setJumpBannerDismissed(activeJump);
                     setJumpedMessageId(null);
                   }}
-                  className="h-9 w-9 items-center justify-center rounded-full active:opacity-70"
+                  className="h-11 w-11 items-center justify-center rounded-full active:opacity-70"
                 >
                   <SymbolView name="xmark" size={12} tintColorClassName="accent-icon-muted" />
                 </Pressable>
@@ -2359,6 +2376,8 @@ function AvalonChatFeed(props: {
             </View>
           ) : null}
           {noticeBar}
+          {missingBar}
+          <AvalonAnswerWaiting environmentId={props.environmentId} chatId={props.chatId} />
           {props.groupNotice === null ? null : (
             <View className="px-6 pb-2">
               <AppText textRole="caption" className="text-center text-foreground-muted">

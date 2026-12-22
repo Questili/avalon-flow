@@ -299,9 +299,9 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, target: UiTarge
       const refresh = yield* AvalonRefreshHub;
       const { person } = yield* settled(readerOf(people, target));
       // This chat's events as this person may see them; losing them leaves the other triggers.
-      const chats = (yield* (yield* AvalonChatHub).subscribeForViewer(person, target.chatId)).pipe(
-        Stream.catch(() => Stream.empty),
-      );
+      const chats = (yield* (yield* AvalonChatHub).subscribeForViewer(person, target.chatId, {
+        links: false,
+      })).pipe(Stream.catch(() => Stream.empty));
       let sent = first._tag === "ready" ? first.revision : "";
       const build = Effect.gen(function* () {
         const next = yield* snapshot(people, target).pipe(

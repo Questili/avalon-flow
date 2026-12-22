@@ -16,7 +16,7 @@ import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
-import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
+import { AvalonChatHub, type AvalonChatHubEvent } from "../chat/AvalonChatHub.ts";
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { AvalonRefreshHub } from "../chat/AvalonRefreshHub.ts";
 import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
@@ -35,7 +35,11 @@ import { HOUR_MS } from "../durations.ts";
 export const AVALON_OPEN_SETTLE = Duration.millis(50);
 
 /** Chat events that can move what waits on someone; their data is never forwarded. */
-const WAITING_EVENTS = new Set(["waiting.updated", "widget.updated", "member.removed"]);
+const WAITING_EVENTS = new Set([
+  "waiting.updated",
+  "widget.updated",
+  "member.removed",
+] as const satisfies ReadonlyArray<AvalonChatHubEvent["type"]>);
 
 const unavailable = (cause: unknown) =>
   Effect.logWarning("Avalon open list read failed", { cause }).pipe(
@@ -184,8 +188,9 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
       const chats = yield* AvalonChatHub;
       const sql = yield* SqlClient.SqlClient;
       // Behind or failed, it builds once and listens again: the build reads what it missed.
-      const waiting: Stream.Stream<number> = Stream.unwrap(chats.subscribeForViewer(person)).pipe(
-        Stream.filter((event) => WAITING_EVENTS.has(event.type)),
+      const waiting: Stream.Stream<number> = Stream.unwrap(
+        chats.subscribeForViewer(person, undefined, { types: WAITING_EVENTS }),
+      ).pipe(
         Stream.map(() => WAITING_MOVED),
         Stream.catch(() =>
           Stream.make(WAITING_MOVED).pipe(Stream.concat(Stream.suspend(() => waiting))),

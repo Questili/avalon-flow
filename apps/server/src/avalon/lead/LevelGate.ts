@@ -52,13 +52,17 @@ import {
 } from "./Audience.ts";
 import * as AvalonLevels from "./AvalonLevels.ts";
 import { directKey } from "./LeadAccess.ts";
-import { markNoticesRead, OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
+import { chatMessagesShown, OUTSIDE_ASK, outsideStamp } from "./OutsideContent.ts";
+import { readablePrivately } from "../connections/privateCarry.ts";
 import { privateTo } from "../connections/privateTurn.ts";
+import { mailboxPerson } from "../connections/turnMailbox.ts";
 import { holds } from "../people/handoverRows.ts";
 import { queuePersonPush } from "../push/personPost.ts";
 import { urgentNow } from "../triggers/quietHold.ts";
 import { unreadableBy } from "../work/teamView.ts";
 
+/** A message as read, with where its words came from when a turn wrote it after an outside read. */
+export type ReadMessage = AvalonMessage & { readonly afterReading?: string | undefined };
 type PostInput = AvalonMessagesSendInput & {
   readonly intent: AvalonAgentIntent;
   readonly placeReplyFigures?: true | "named";
@@ -270,7 +274,7 @@ export class AvalonLevelGate extends Context.Service<
     readonly read: (
       agent: AgentIdentity,
       input: ReadInput,
-    ) => Effect.Effect<ReadonlyArray<AvalonMessage>, AvalonChatError>;
+    ) => Effect.Effect<ReadonlyArray<ReadMessage>, AvalonChatError>;
   }
 >()("t3/avalon/lead/LevelGate/AvalonLevelGate") {}
 
@@ -663,14 +667,23 @@ const make = Effect.gen(function* () {
         ))
       )
         return yield* new AvalonChatError({ reason: "not_allowed", message: OTHERS_CHAT });
-      const messages = yield* chat.read(agent, input);
-      yield* markNoticesRead(
-        turn,
-        messages.flatMap((message) =>
-          message.author._tag === "system" ? [message.messageId] : [],
-        ),
-      ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-      return messages;
+      const found = yield* chat.read(agent, input);
+      return yield* Effect.gen(function* () {
+        // What a turn private to someone posted stays theirs.
+        const messages = yield* readablePrivately(turn, found);
+        const labels = yield* chatMessagesShown(
+          turn,
+          messages.map((message) => message.messageId),
+          (yield* mailboxPerson(turn)) ?? undefined,
+          (yield* askedIn(turn, input.chatId))
+            ? { agentId: turn.agentId, chatId: input.chatId }
+            : undefined,
+        );
+        return messages.map((message): ReadMessage => {
+          const afterReading = labels.get(message.messageId);
+          return afterReading === undefined ? message : { ...message, afterReading };
+        });
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     },
     (effect, agent, input) =>
       effect.pipe(Effect.tapError((error) => recordGate(agent, error, "chat_read", input.chatId))),

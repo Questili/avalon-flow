@@ -26,6 +26,7 @@ import { render } from "../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonAskWordsBox } from "./AvalonAskBlocks";
 import { AvalonCard } from "./AvalonCards";
+import { AvalonOpenHereProvider, type AvalonPreviewFile } from "./AvalonFilePreview";
 import { AvalonWaiting } from "./AvalonChatList";
 import { AvalonSystemRow } from "./AvalonMessageRows";
 import { AvalonAskDialog, AvalonWaitingAsk } from "./AvalonWaitingAsk";
@@ -59,6 +60,8 @@ const state = vi.hoisted(() => ({
   ownerLevel: true,
   /** How the host answers a tap on a card: refused in its words, or null for done. */
   actRefusal: null as string | null,
+  /** What this reader's doc read gives, or null when the host refuses it. */
+  docRead: null as Record<string, unknown> | null,
 }));
 
 vi.mock(import("~/state/use-atom-command"), async () => {
@@ -115,6 +118,7 @@ vi.mock(import("~/state/use-atom-command"), async () => {
 });
 vi.mock(import("./avalonClient"), async () => {
   const { Atom, AsyncResult } = await import("effect/reactivity");
+  const { Cause } = await import("effect");
   const allowed = Atom.make(true);
   const people = Atom.make(
     AsyncResult.success({
@@ -145,6 +149,12 @@ vi.mock(import("./avalonClient"), async () => {
       },
       billsKeepRead: { label: "avalon:bills:keepRead", permissionAtom: () => allowed },
       people: () => people,
+      doc: () =>
+        Atom.make(
+          state.docRead === null
+            ? AsyncResult.failure(Cause.fail("not_allowed"))
+            : AsyncResult.success(state.docRead),
+        ),
       // A member of "group-member" may not stop agents there; the owner of "group-owner" may.
       chatMembers: (target: { readonly input: { readonly chatId: string } }) => {
         state.membersRead.push(target.input.chatId);
@@ -209,6 +219,7 @@ function setup() {
   state.membersRead.length = 0;
   state.ownerLevel = true;
   state.actRefusal = null;
+  state.docRead = null;
   avalonSendEditHold(
     avalonSendEditHeldKey("env-1", AvalonPersonId.make("rhea"), "choice:m1"),
     null,
@@ -225,6 +236,8 @@ function hideTab() {
 const RHEA = "rhea@ambermill.example";
 const BILLING = "billing@ambermill.example";
 
+const AT = "2026-11-19T09:01:00.000Z";
+
 // Ambermill's Chief of staff drafted this mail to an invented client.
 const mail = (change: { revision?: number; send?: Record<string, unknown> } = {}): AvalonWidget =>
   ({
@@ -239,8 +252,8 @@ const mail = (change: { revision?: number; send?: Record<string, unknown> } = {}
       question: "Send this email from Gmail?",
       detail: null,
       options: [
-        { optionId: "option-1", label: "Confirm", kind: "yes" },
-        { optionId: "option-2", label: "Cancel", kind: "no" },
+        { optionId: "option-1", label: "Send", kind: "yes" },
+        { optionId: "option-2", label: "Don't send", kind: "no" },
       ],
       send: {
         service: "Gmail",
@@ -319,7 +332,11 @@ const heldCall = (tool: string, does: string | undefined, args: Record<string, u
     },
   });
   const drawn = call.state as { question: string };
-  return { ...call, state: { ...drawn, question: `Run ${tool} on Ledgerly?` } } as never;
+  const options = [
+    { optionId: "option-1", label: "Confirm", kind: "yes" },
+    { optionId: "option-2", label: "Cancel", kind: "no" },
+  ];
+  return { ...call, state: { ...drawn, options, question: `Run ${tool} on Ledgerly?` } } as never;
 };
 
 const SHOTS = import.meta.env.VITE_AVALON_SHOTS as string | undefined;
@@ -471,7 +488,7 @@ it("a held call always names its tool, and nothing it is given hides that or the
   expect(inView(screen.getByText("$50,000").element())).toBe(true);
   expect(inView(tool.element())).toBe(true);
   expect(inView(page.getByRole("button", { name: "Confirm" }).element())).toBe(true);
-  expect(inView(page.getByRole("button", { name: "Decline" }).element())).toBe(true);
+  expect(inView(page.getByRole("button", { name: "Cancel" }).element())).toBe(true);
   expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
 });
 
@@ -559,11 +576,11 @@ describe("a mail card's Edit", () => {
     // The account it goes from and the file are shown, not editable; Confirm starts clean.
     await expect.element(fromLine()).toHaveTextContent(RHEA);
     await expect.element(screen.getByText("INV-26-27-004.pdf")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
 
     await userEvent.clear(to);
     await userEvent.type(to, "anita at orbit");
-    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
+    await userEvent.click(page.getByRole("button", { name: "Send with edits" }));
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("anita at orbit in To isn't a plain address such as ana@example.com.");
@@ -575,14 +592,14 @@ describe("a mail card's Edit", () => {
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nThe invoice is attached.\nRhea\nPS: GST is on page 2.",
     );
-    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
+    await userEvent.click(page.getByRole("button", { name: "Send with edits" }));
     // An earlier try reached those people: the refusal brings the tick, for that try, here.
     await expect
       .element(screen.getByRole("status").filter({ hasText: /may already have gone/ }))
       .toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Confirm edits" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Send with edits" })).toBeDisabled();
     await userEvent.click(page.getByRole("checkbox", { name: "I've checked the sent mail" }));
-    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
+    await userEvent.click(page.getByRole("button", { name: "Send with edits" }));
 
     await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
     expect(state.sent).toHaveLength(3);
@@ -609,7 +626,7 @@ describe("a mail card's Edit", () => {
     await using screen = await render(view());
     await userEvent.type(page.getByLabelText("Subject"), " for November");
     await userEvent.click(page.getByRole("button", { name: "Discard edits" }));
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Subject")).toHaveValue("Invoice");
     expect(state.sent).toHaveLength(0);
     expect(state.saved).toHaveLength(0);
@@ -681,36 +698,36 @@ describe("a mail card's Edit", () => {
 
     // The grant goes, as a session's scopes change, and the open card falls back to read-only fields.
     appAtomRegistry.set(state.canEdit!, false);
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect.element(page.getByLabelText("Subject")).not.toBeInTheDocument();
   });
 
-  it("holds Confirm and Confirm edits for the tick while an earlier try may have gone, then carries it", async () => {
+  it("holds Send and Send with edits for the tick while an earlier try may have gone, then carries it", async () => {
     setup();
     await using screen = await render(
       view(mail({ send: { mayHaveGone: { tryId: "ask-a", at: "2026-11-19T08:30:00.000Z" } } })),
     );
     await expect.element(screen.getByText(/may already have gone/)).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeDisabled();
-    await expect.element(page.getByRole("button", { name: "Decline" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Don't send" })).toBeEnabled();
     const tick = page.getByRole("checkbox", { name: "I've checked the sent mail" });
     await userEvent.click(tick);
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
     // A later try becomes the reason: the tick was for the earlier one, so it clears.
     const later = "2026-11-19T08:45:00.000Z";
     await screen.rerender(
       view(mail({ revision: 3, send: { mayHaveGone: { tryId: "ask-b", at: later } } })),
     );
     await expect.element(tick).not.toBeChecked();
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
     await userEvent.fill(
       page.getByLabelText("Mail message", { exact: true }),
       "Hi Anita,\nResending the invoice.\nRhea",
     );
-    await expect.element(page.getByRole("button", { name: "Confirm edits" })).toBeDisabled();
+    await expect.element(page.getByRole("button", { name: "Send with edits" })).toBeDisabled();
     await userEvent.click(tick);
     await expect.element(tick).toBeChecked();
-    await userEvent.click(page.getByRole("button", { name: "Confirm edits" }));
+    await userEvent.click(page.getByRole("button", { name: "Send with edits" }));
     await expect.element(page.getByLabelText("To")).not.toBeInTheDocument();
     expect(state.sent[0]).toMatchObject({
       widgetId: "choice:m1",
@@ -720,7 +737,7 @@ describe("a mail card's Edit", () => {
     await screen.rerender(
       view(mail({ revision: 4, send: { mayHaveGone: { tryId: "ask-b", at: later } } })),
     );
-    await userEvent.click(page.getByRole("button", { name: "Confirm" }));
+    await userEvent.click(page.getByRole("button", { name: "Send", exact: true }));
     await vi.waitFor(() => expect(state.acted).toHaveLength(1));
     expect(state.acted[0]).toMatchObject({
       value: "option-1",
@@ -768,7 +785,7 @@ describe("a mail card's Edit", () => {
 
     // From changed on another device. The host knows first: its refusal lands before the card's
     // update does, so there is no newer card to send yet.
-    const send = page.getByRole("button", { name: "Confirm edits" });
+    const send = page.getByRole("button", { name: "Send with edits" });
     await userEvent.click(send);
     await expect
       .element(page.getByRole("alert"))
@@ -778,7 +795,7 @@ describe("a mail card's Edit", () => {
     expect(state.sent[0]).toMatchObject({ revision: 2, body: words });
     await expect.element(send).toBeDisabled();
 
-    // The card arrives: who it goes from now is shown, and Confirm edits carries that card.
+    // The card arrives: who it goes from now is shown, and Send with edits carries that card.
     await screen.rerender(view(mail({ revision: 3, send: { from: BILLING, account: BILLING } })));
     await expect.element(fromLine().last()).toHaveTextContent(BILLING);
     await expect.element(send).toBeEnabled();
@@ -907,29 +924,50 @@ describe("an agent's open question", () => {
     await expect.element(page.getByText("Dismissed by Zoya Sheikh")).toBeVisible();
     await expect.element(page.getByRole("button", { name: /^Undo/ })).not.toBeInTheDocument();
     await screen.rerender(view(mail()));
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await expect.element(page.getByRole("button", { name: /^Dismiss/ })).not.toBeInTheDocument();
   });
 
-  it("opens an inline Why prompt before sending a mail's Decline, lets the user back out, and submits once confirmed", async () => {
+  it("opens an inline Why prompt before a mail's Don't send, lets the user back out, and submits once confirmed", async () => {
     setup();
     await using _screen = await render(view());
-    await userEvent.click(page.getByRole("button", { name: "Decline" }));
+    await userEvent.click(page.getByRole("button", { name: "Don't send" }));
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     await expect.element(page.getByLabelText("Why?")).toBeVisible();
     expect(state.acted).toHaveLength(0);
 
-    // Backing out keeps the card open without sending Decline.
+    // Backing out keeps the card open without answering.
     await userEvent.click(page.getByRole("button", { name: "Back" }));
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toBeEnabled();
-    await expect.element(page.getByRole("button", { name: "Decline" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    await expect.element(page.getByRole("button", { name: "Don't send" })).toBeVisible();
     expect(state.acted).toHaveLength(0);
 
-    // Confirming Decline sends the negative option once.
-    await userEvent.click(page.getByRole("button", { name: "Decline" }));
-    await userEvent.click(page.getByRole("button", { name: "Decline" }));
+    // Confirming it sends the negative option once.
+    await userEvent.click(page.getByRole("button", { name: "Don't send" }));
+    await userEvent.click(page.getByRole("button", { name: "Don't send" }));
     await vi.waitFor(() => expect(state.acted).toHaveLength(1));
     expect(state.acted[0]).toMatchObject({ widgetId: "choice:m1", value: "option-2" });
+  });
+
+  it("a mail's folded row says who sent it, or who chose not to", async () => {
+    setup();
+    const settled = (optionId: string, by: string, name: string, outcome: object | null) => {
+      const card = mail({ send: { outcome } });
+      const answer = { optionId, personId: by, via: "tap", emoji: null, answeredAt: AT };
+      return {
+        ...card,
+        awaiting: [],
+        closedAt: AT,
+        state: { ...(card.state as object), answer, decidedBy: { personId: by, name } },
+      } as never;
+    };
+    await using screen = await render(view(settled("option-2", "rhea", "Rhea Kapoor", null)));
+    await expect
+      .element(page.getByRole("button", { name: /^You chose not to send it/ }))
+      .toBeVisible();
+    const sent = { state: "sent", reason: null, at: AT };
+    await screen.rerender(view(settled("option-1", "meera", "Meera Shah", sent)));
+    await expect.element(page.getByRole("button", { name: /^Meera Shah sent it/ })).toBeVisible();
   });
 });
 
@@ -1198,6 +1236,28 @@ const oneAsk = (blocks: unknown, change: Record<string, unknown> = {}): AvalonWi
   });
 
 describe("an ask card", () => {
+  it("keeps what was typed when its row leaves the page, and sends it", async () => {
+    setup();
+    const blocks = {
+      v: 1,
+      show: [],
+      ask: [
+        { type: "value", id: "terms", label: "Payment terms", value: "30 days", fallback: "Terms" },
+      ],
+      buttons: [{ id: "save", label: "Save the terms", does: "submit", main: true }],
+    };
+    const terms = () => page.getByRole("textbox", { name: "Payment terms" });
+    await using screen = await render(view(oneAsk(blocks)));
+    await terms().fill("45 days");
+    await screen.rerender(<p>Another chat</p>);
+    await screen.rerender(view(oneAsk(blocks)));
+    await expect.element(terms()).toHaveValue("45 days");
+    await page.getByRole("button", { name: "Save the terms" }).click();
+    await expect
+      .poll(() => state.acted)
+      .toMatchObject([{ value: { button: "save", values: { terms: "45 days" } } }]);
+  });
+
   it("a Reply in words box says when its words are too long to send, and holds Send", async () => {
     await using screen = await render(
       <AvalonAskWordsBox
@@ -1930,6 +1990,10 @@ describe("a closed follow-up card", () => {
     await using screen = await render(view(followUp([])));
     await expect.element(screen.getByText(/Cancelled/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Start this follow-up again" }).query()).toBeNull();
+    // Cancelled is turned down: its mark is a cross, never the done tick.
+    expect(screen.container.querySelector("svg[data-tone]")?.getAttribute("data-tone")).toBe(
+      "declined",
+    );
   });
 
   it("isn't offered to a teammate who didn't set it, and a refused tap shows the host's words", async () => {
@@ -1959,5 +2023,199 @@ describe("a closed follow-up card", () => {
     await expect
       .element(screen.getByText(/Only the person who set it or stopped it, or an owner/))
       .toBeVisible();
+  });
+});
+
+describe("owner_check memory review card", () => {
+  const ownerCheck = (
+    items: ReadonlyArray<{
+      readonly itemId: string;
+      readonly title: string;
+      readonly reason: "past_review" | "misleading" | "old_low_trust" | "no_evidence";
+      readonly handled?: "keep" | "update" | "drop";
+    }>,
+  ): AvalonWidget =>
+    ({
+      orgId: AvalonOrgId.make("org-1"),
+      chatId: "cos-rhea",
+      widgetId: "owner-check:1",
+      messageId: "m-oc-1",
+      widgetClass: "native",
+      type: "owner_check",
+      revision: 2,
+      state: {
+        items: items.map((item) => ({ ...item, path: `memory/${item.itemId}.md` })),
+      },
+      source: null,
+      feed: null,
+      awaiting: [],
+      pinnedAt: null,
+      closedAt: null,
+      updatedAt: "2026-11-19T10:00:00.000Z",
+    }) as never;
+
+  it("renders Memory to review items, handled statuses, and posts Keep/Update/Drop actions", async () => {
+    setup();
+    const widget = ownerCheck([
+      { itemId: "mem-1", title: "Preferred freight carrier", reason: "past_review" },
+      { itemId: "mem-3", title: "Warehouse contact", reason: "old_low_trust", handled: "keep" },
+      { itemId: "mem-4", title: "Invoice footer note", reason: "no_evidence", handled: "update" },
+      { itemId: "mem-5", title: "Retired vendor code", reason: "misleading", handled: "drop" },
+    ]);
+    await using screen = await render(view(widget));
+    await expect.element(screen.getByText("Memory to review")).toBeVisible();
+    await expect.element(screen.getByText("Preferred freight carrier")).toBeVisible();
+    await expect.element(screen.getByText("Past review date")).toBeVisible();
+    await expect.element(screen.getByText("Kept")).toBeVisible();
+    await expect.element(screen.getByText("Updated")).toBeVisible();
+    await expect.element(screen.getByText("Dropped")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Keep" }));
+    await vi.waitFor(() => expect(state.acted).toHaveLength(1));
+    expect(state.acted[0]).toMatchObject({
+      widgetId: "owner-check:1",
+      revision: 2,
+      actionId: "keep",
+      value: "mem-1",
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Update" }));
+    await vi.waitFor(() => expect(state.acted).toHaveLength(2));
+    expect(state.acted[1]).toMatchObject({ actionId: "update", value: "mem-1" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Drop" }));
+    await vi.waitFor(() => expect(state.acted).toHaveLength(3));
+    expect(state.acted[2]).toMatchObject({ actionId: "drop", value: "mem-1" });
+  });
+
+  it("hides action buttons for non-owners", async () => {
+    setup();
+    state.ownerLevel = false;
+    const widget = ownerCheck([
+      { itemId: "mem-1", title: "Preferred freight carrier", reason: "past_review" },
+    ]);
+    await using screen = await render(view(widget));
+    await expect.element(screen.getByText("Memory to review")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Keep" }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: "Update" }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: "Drop" }).query()).toBeNull();
+  });
+});
+
+describe("version-pinned PDF doc card", () => {
+  const pdfCard = (): AvalonWidget =>
+    ({
+      orgId: AvalonOrgId.make("org-1"),
+      chatId: "cos-rhea",
+      widgetId: "doc:d-14:v1",
+      messageId: "m-doc-1",
+      widgetClass: "native",
+      type: "doc",
+      revision: 1,
+      state: {
+        recordId: "rec-d14",
+        key: "D-14",
+        title: "Invoice AM-0014",
+        version: 2,
+        change: {
+          at: "2026-11-19T09:00:00.000Z",
+          kind: "edited",
+          summary: "Draft PDF generated",
+          by: { _tag: "agent", agentId: "finance" },
+        },
+        previousVersion: 1,
+        file: {
+          attachmentId: "att-draft-v2",
+          name: "Invoice-AM-0014-v2.pdf",
+          mimeType: "application/pdf",
+          bytes: 24_576,
+          sha256: "a".repeat(64),
+          pages: 1,
+          recipe: null,
+          inputsHash: "h".repeat(64),
+          workerId: "w-1",
+          number: null,
+          draft: true,
+        },
+      },
+      source: null,
+      feed: null,
+      awaiting: [],
+      pinnedAt: null,
+      closedAt: null,
+      updatedAt: "2026-11-19T09:00:00.000Z",
+    }) as never;
+
+  it("opens this card's pinned PDF directly, hides See changes, and links Details to its version", async () => {
+    setup();
+    const opened: Array<AvalonPreviewFile> = [];
+    const widget = pdfCard();
+
+    await using screen = await render(
+      <AvalonOpenHereProvider value={{ file: (file) => opened.push(file), doc: null }}>
+        {view(widget)}
+      </AvalonOpenHereProvider>,
+      { router: "/avalon/env-1/org-1/cos-rhea" },
+    );
+
+    await expect.element(screen.getByText("PDF", { exact: true })).toBeVisible();
+    expect(screen.getByRole("link", { name: "See changes" }).query()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Open PDF" }));
+    expect(opened).toEqual([
+      {
+        environmentId: EnvironmentId.make("env-1"),
+        attachmentId: "att-draft-v2",
+        name: "Invoice-AM-0014-v2.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 24_576,
+      },
+    ]);
+    await expect
+      .element(screen.getByRole("link", { name: "Details" }))
+      .toHaveAttribute("href", expect.stringMatching(/v=2&card=doc(?::|%3A)d-14(?::|%3A)v1/));
+  });
+
+  it("shows its pages, size and draft pill, with Download beside Details", async () => {
+    setup();
+    await using screen = await render(view(pdfCard()), { router: "/avalon/env-1/org-1/cos-rhea" });
+    await expect.element(screen.getByText("1 page · 24 KB")).toBeVisible();
+    await expect.element(screen.getByText("Draft · v2")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Download" })).toBeVisible();
+  });
+
+  it("offers a newer version beside the pinned one it opened, without replacing it", async () => {
+    setup();
+    const v3 = {
+      ...((pdfCard().state as { file: object }).file as object),
+      attachmentId: "att-issued-v3",
+      name: "Invoice-AM-0014.pdf",
+      number: "AM-0014",
+      draft: false,
+    };
+    state.docRead = {
+      latest: { version: 3 },
+      version: { version: 3, file: v3 },
+    };
+    const opened: Array<AvalonPreviewFile> = [];
+    await using screen = await render(
+      <AvalonOpenHereProvider value={{ file: (file) => opened.push(file), doc: null }}>
+        {view(pdfCard())}
+      </AvalonOpenHereProvider>,
+      { router: "/avalon/env-1/org-1/cos-rhea" },
+    );
+    expect(screen.getByText("Newer version available").query()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Open PDF" }));
+    await expect.element(screen.getByText("Newer version available")).toBeVisible();
+    expect(opened.map((file) => file.attachmentId)).toEqual(["att-draft-v2"]);
+    await userEvent.click(screen.getByRole("button", { name: "Open latest" }));
+    expect(opened.map((file) => file.attachmentId)).toEqual(["att-draft-v2", "att-issued-v3"]);
+  });
+
+  it("offers nothing newer when this reader can't read the doc", async () => {
+    setup();
+    await using screen = await render(view(pdfCard()), { router: "/avalon/env-1/org-1/cos-rhea" });
+    await userEvent.click(screen.getByRole("button", { name: "Open PDF" }));
+    await vi.waitFor(() => expect(screen.getByText("Draft · v2").query()).not.toBeNull());
+    expect(screen.getByText("Newer version available").query()).toBeNull();
   });
 });
