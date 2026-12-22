@@ -74,14 +74,15 @@ const MOST_IDLE = 1;
 /** Most ways out are plain, so every step is asked about briefly before any is asked about at length. */
 const FUEL = [3_000, 60_000] as const;
 /** For the whole call: some fifteen seconds. What is still open then comes back as unknown. */
-const MOST_WORK = 600_000;
+const MOST_WORK = 1_000_000;
 const NONE: ReadonlySet<string> = new Set();
 
 export function waysOut(now: C, live?: C): WaysOut {
   // What a move asked for is still there at a step that locks it.
   const c = withFilled(now, false);
   const before = live && withFilled(live, false);
-  const spent = { tried: 0, work: 0 };
+  const spent = { tried: 0 };
+  const work = { left: MOST_WORK };
   /** Kinds that something was kept from because it would undo what was agreed. */
   const limited = new Set<string>();
   const known: Given["known"] = new Map();
@@ -91,7 +92,8 @@ export function waysOut(now: C, live?: C): WaysOut {
     before,
     settled,
     known,
-    fuel: { left: Math.min(fuel, MOST_WORK - spent.work) },
+    fuel: { left: fuel },
+    work,
   });
   const ends = new Map<string, boolean>();
   const canEnd = (kind: string, stage: string) => {
@@ -923,19 +925,15 @@ export function waysOut(now: C, live?: C): WaysOut {
       isCut: isCut || isShort || [...reasons.values()].some(isElsewhere),
     });
     return (): Failed | undefined => {
-      const start = at(k.name, stage, settled);
-      const { left } = start.given.fuel;
       try {
         const queue = starts.map((plan) => ({ plan, left: plan.length - 1, rank: 0 }));
         const seen = new Set(starts.map(keyOfPlan));
-        return isSolved(start, queue, seen, true)
+        return isSolved(at(k.name, stage, settled), queue, seen, true)
           ? undefined
           : failure(false);
       } catch (e) {
         if (e !== TOO_MUCH) throw e;
         return failure(true);
-      } finally {
-        spent.work += left - start.given.fuel.left;
       }
     };
   }

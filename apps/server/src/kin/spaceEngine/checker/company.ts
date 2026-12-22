@@ -30,6 +30,8 @@ export type Given = {
   /** What was worked out once about a field or a sum, whatever the company. */
   readonly known: Map<string, { blank: boolean; below: boolean }>;
   readonly fuel: { left: number };
+  /** What is left for everything that is asked together. */
+  readonly work?: { left: number };
 };
 
 /** The answers so far on one way through. One of one is an answer that had to be so, kept so it isn't worked out again. */
@@ -187,7 +189,10 @@ export class Company {
     const out: Array<{ p: Company; r: R }> = [];
     const script: Script = [];
     do {
-      if (--this.given.fuel.left < 0) throw TOO_MUCH;
+      const { fuel, work } = this.given;
+      // The more is known, the longer each way takes.
+      if (work) work.left -= 1 + (this.lins.length + this.places.size) / HEAVY;
+      if (--fuel.left < 0 || (work && work.left < 0)) throw TOO_MUCH;
       const p = this.copy(script);
       try {
         out.push({ p, r: run(p) });
@@ -911,6 +916,7 @@ export class Company {
 /** A record still being filled in, which no rule has been asked about. */
 const DRAFT = "draft";
 const MOST_DOUBTS = 1_500;
+const HEAVY = 50;
 const told = (v: Val) => (isNum(v) ? keyOf(v.lin) : v);
 export const keyOf = (lin: Lin) =>
   [...lin.t]
