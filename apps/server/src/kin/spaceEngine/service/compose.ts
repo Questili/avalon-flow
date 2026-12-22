@@ -7,6 +7,8 @@ export type SpaceOutline = {
   readonly name: string;
   readonly version: number;
   readonly kinds: ReadonlyArray<string>;
+  /** Other Spaces kept in this one's place, in tab order. */
+  readonly holds: ReadonlyArray<string>;
   /** Screen names without the Space in front, as the author wrote them. */
   readonly screens: Readonly<Record<string, Record<string, unknown>>>;
 };
@@ -19,6 +21,7 @@ const outlineOf = (sources: ReadonlyArray<Source>): ReadonlyArray<SpaceOutline> 
       name: space.name ?? space.space,
       version: source.version,
       kinds: Object.keys(space.kinds ?? {}),
+      holds: space.holds ?? [],
       screens: Object.fromEntries(
         Object.entries(space.screens ?? {}).map(([name, screen]) => [name, screen ?? {}]),
       ),
@@ -38,3 +41,14 @@ export const outlinesFor = (company: {
   }
   return held;
 };
+
+/** Where each Space sits now. A paused holder keeps nothing in it, so its parts stay in reach. */
+export const holdersOf = (
+  outlines: ReadonlyArray<SpaceOutline>,
+  paused: ReadonlySet<string>,
+): ReadonlyMap<string, SpaceOutline> =>
+  new Map(
+    outlines
+      .filter((one) => !paused.has(one.space))
+      .flatMap((one) => one.holds.map((part) => [part, one] as const)),
+  );

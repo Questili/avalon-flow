@@ -15,7 +15,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { addDate, nextMonth } from "../engine.ts";
 import { ANY, type CList, type T } from "../lang.ts";
 import type { Company, ListAnswer, ListAsk, Raw, RawRow, SpaceStore, Who } from "../types.ts";
-import { outlinesFor, type SpaceOutline } from "./compose.ts";
+import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
 import { printOptionsOf } from "../prints/layout.ts";
 import { rightsOf } from "./rights.ts";
 import {
@@ -128,7 +128,8 @@ const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) {
   const outlines = outlinesFor(company);
   const rights = rightsOf(company.c, drawing.who);
   const home = drawing.home ?? KIN_DEFAULT_HOME_CURRENCY;
-  return { ...drawing, home, company, c: company.c, outlines, rights };
+  const holders = holdersOf(outlines, company.paused);
+  return { ...drawing, home, company, c: company.c, outlines, holders, rights };
 });
 type Room = Effect.Success<ReturnType<typeof begin>>;
 
@@ -162,6 +163,7 @@ const cardOf = (
   );
   if (own.length === 0 && (outline.kinds.length > 0 || screens.length === 0) && !room.who.owner)
     return;
+  const holder = room.holders.get(outline.space);
   const kinds = [...new Set([...own, ...extraKinds.filter((kind) => room.rights.opens(kind))])];
   return {
     space: outline.space,
@@ -178,6 +180,7 @@ const cardOf = (
       return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
     }),
     paused: room.company.paused.has(outline.space),
+    ...(holder === undefined ? {} : { inside: { space: holder.space, name: holder.name } }),
   };
 };
 
@@ -780,8 +783,34 @@ const listSpec = Effect.fnUntraced(function* (
 
 export const drawSpaces = Effect.fn("SpacePages.drawSpaces")(function* (drawing: Drawing) {
   const room = yield* begin(drawing);
-  return room.outlines.flatMap((outline) => cardOf(room, outline) ?? []);
+  return room.outlines
+    .filter((outline) => !room.holders.has(outline.space))
+    .flatMap((outline) => {
+      const card = cardOf(room, outline);
+      const parts = room.outlines
+        .filter((one) => room.holders.get(one.space) === outline)
+        .toSorted((a, b) => outline.holds.indexOf(a.space) - outline.holds.indexOf(b.space))
+        .flatMap((one) => cardOf(room, one) ?? []);
+      return card === undefined || saysNoMore(room, outline, parts) ? parts : [card, ...parts];
+    });
 });
+
+/** A holder with no records of its own only repeats its part to someone who can open just that one. */
+const saysNoMore = (room: Room, outline: SpaceOutline, parts: ReadonlyArray<KinEngineCard>) => {
+  const [only, ...others] = parts;
+  if (room.who.owner || outline.kinds.length > 0 || only === undefined || others.length > 0)
+    return false;
+  const from = Object.keys(outline.screens).flatMap((screen) =>
+    blocksOf(room, outline, screen).flatMap(({ block, list }) => [
+      ...(list === undefined ? [] : [homeOf(room, list.kind)?.space]),
+      ...(block.figures ?? [])
+        .map((one) => figureRef(outline.space, one))
+        .filter(({ key }) => room.rights.figure(key))
+        .map(({ fromSpace }) => fromSpace),
+    ]),
+  );
+  return from.every((space) => space === only.space);
+};
 
 /** These records as rows, leaving out any this person can't open. */
 export const drawRows = Effect.fn("SpacePages.drawRows")(function* (

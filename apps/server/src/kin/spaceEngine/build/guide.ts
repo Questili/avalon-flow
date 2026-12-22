@@ -93,6 +93,9 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}
   follows: client                                       # or [client, project]; hides record if viewer can't open linked one
 
+One place for several Spaces (top-level holds)
+  holds: [invoices, spending]                           # they become tabs beside this Space's own pages; each keeps its own records, rules and roles. One holder each, one level.
+
 Cross-Space links (top-level uses)
   uses:
     clients: {}                                         # declare before linking or reading

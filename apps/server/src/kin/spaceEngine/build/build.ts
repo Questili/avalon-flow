@@ -18,6 +18,7 @@ import { migrationNeedsLook, runMigration, type AdjustPlan } from "../adjust/mig
 import { makeSpaceAdjust } from "../adjust/service.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
+import { near } from "../parse.ts";
 import { heldIn } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
@@ -32,6 +33,7 @@ import {
   includeInComposite,
 } from "./countIn.ts";
 import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
+import { placeSays } from "./place.ts";
 import { playInto } from "./played.ts";
 import { secondKinds } from "./reuse.ts";
 import { defsOf, neededDrafts, readWhole, withoutSpace } from "./whole.ts";
@@ -165,6 +167,21 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           ),
       ),
     );
+    const known = new Set([...whole.sources, ...kept].map((one) => one.space));
+    const strangers = [draft, ...beside].flatMap((one) =>
+      (defs.get(one.space)?.holds ?? [])
+        .filter((part) => !known.has(part))
+        .map((part) =>
+          problem(
+            "holds",
+            `There is no Space called "${part}".`,
+            near(
+              part,
+              [...known].filter((space) => space !== one.space),
+            ),
+          ),
+        ),
+    );
     const second = [draft, ...beside].flatMap((one) => {
       const def = defs.get(one.space);
       return def === undefined
@@ -183,7 +200,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       sources: whole.sources,
       ...(whole.def === undefined ? {} : { def: whole.def }),
       ...(whole.c === undefined ? {} : { c: whole.c }),
-      problems: [...archived, ...second, ...whole.problems],
+      problems: [...archived, ...second, ...strangers, ...whole.problems],
       returning:
         draft.back !== undefined ||
         [draft, ...beside].some((one) => kept.some((was) => was.space === one.space && !was.live)),
@@ -546,6 +563,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       after: { c: sides.c, def: sides.c.def },
       look,
       people,
+      places: placeSays(state.company.sources, state.sources),
     });
     // An owner agreed to an earlier version's examples when it first went live.
     const question = back === undefined ? questionOf(sides.def, sides.c, home) : undefined;
@@ -829,6 +847,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ),
     /** `kin.engine.people`, and the rest an owner needs once a Space is live. */
     people: (...args: Parameters<typeof govern.people>) => kept(govern.people(...args)),
+    /** `kin.engine.place` */
+    place: (...args: Parameters<typeof govern.place>) => kept(govern.place(...args)),
     setRole: (...args: Parameters<typeof govern.setRole>) => kept(govern.setRole(...args)),
     versions: (...args: Parameters<typeof govern.versions>) => kept(govern.versions(...args)),
     goBack: (...args: Parameters<typeof govern.goBack>) => kept(govern.goBack(...args)),

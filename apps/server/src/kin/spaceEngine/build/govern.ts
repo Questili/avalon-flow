@@ -17,6 +17,7 @@ import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
 import type { DraftStore } from "./drafts.ts";
 import { roleSays } from "./roleWords.ts";
+import { heldNames, partsStay, placed } from "./place.ts";
 import { defsOf } from "./whole.ts";
 import { listed, manyOf, roleWord } from "./words.ts";
 
@@ -30,7 +31,8 @@ export type CompanyPerson = {
 };
 export type ManageChange =
   | { readonly do: "give_role" | "take_role"; readonly role: string; readonly person: string }
-  | { readonly do: "pause" | "resume" | "archive" | "bring_back" };
+  | { readonly do: "move_into"; readonly into: string }
+  | { readonly do: "take_out" | "pause" | "resume" | "archive" | "bring_back" };
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const NO_SPACE = "There is no Space like that here any more.";
@@ -73,6 +75,26 @@ export const makeSpaceGovern = (deps: Governing) => {
     const def = source && defsOf([source]).get(space);
     if (source === undefined || def === undefined) return yield* invalid(NO_SPACE);
     return { company, source, def };
+  });
+
+  /** Moves a Space's place, at once. It changes no rule, role or record, so nothing needs checking. */
+  const place = Effect.fn("SpaceGovern.place")(function* (
+    asker: Asker,
+    input: { readonly space: string; readonly into: string | null },
+  ) {
+    yield* owners(asker);
+    const company = yield* store.company(asker.orgId);
+    const next = placed(company, input.space, input.into);
+    if (!next.ok) return yield* invalid(next.say);
+    const done = yield* store.publish(asker.orgId, {
+      sources: next.sources,
+      over: company.definition,
+      checkId: "place",
+      by: asker.personId,
+      notes: next.notes,
+    });
+    if (!done.ok) return yield* invalid(done.say);
+    return { into: input.into, was: next.was };
   });
 
   const people = Effect.fn("SpaceGovern.people")(function* (asker: Asker, space: string) {
@@ -396,13 +418,37 @@ export const makeSpaceGovern = (deps: Governing) => {
         yes: "Take away",
       };
     }
+    if (change.do === "move_into" || change.do === "take_out") {
+      const into = change.do === "move_into" ? change.into : null;
+      const next = placed(company, space, into);
+      if (!next.ok) return yield* invalid(next.say);
+      const names = defsOf(company.sources);
+      const same = "Who can open it stays the same, and so do its records.";
+      return into === null
+        ? {
+            version,
+            question: `Take ${def.name} out of ${names.get(next.was ?? "")?.name ?? "there"}?`,
+            detail: `It gets a row of its own. ${same}`,
+            yes: "Take out",
+          }
+        : {
+            version,
+            question: `Move ${def.name} into ${names.get(into)?.name ?? into}?`,
+            detail: `It becomes a tab there. ${same}`,
+            yes: "Move",
+          };
+    }
+    const stay = partsStay(heldNames(company, space));
     if (change.do === "archive") {
       const why = whyKept(company.sources, space);
       if (why !== undefined) return yield* invalid(why);
       return {
         version,
         question: `Archive ${def.name}?`,
-        detail: "Nobody can open it until it is brought back. Its records and roles are kept.",
+        detail: [
+          "Nobody can open it until it is brought back. Its records and roles are kept.",
+          ...(stay === undefined ? [] : [stay]),
+        ].join("\n"),
         yes: "Archive",
       };
     }
@@ -413,7 +459,10 @@ export const makeSpaceGovern = (deps: Governing) => {
       version,
       question: pausing ? `Pause ${def.name}?` : `Turn ${def.name} back on?`,
       detail: pausing
-        ? "People can still read it. Nothing in it changes until an owner turns it back on."
+        ? [
+            "People can still read it. Nothing in it changes until an owner turns it back on.",
+            ...(stay === undefined ? [] : [stay]),
+          ].join("\n")
         : "People can change its records again.",
       yes: pausing ? "Pause" : "Turn on",
     };
@@ -446,6 +495,14 @@ export const makeSpaceGovern = (deps: Governing) => {
       yield* archive(asker, space);
       return { title: `${def.name} is archived`, text: "An owner can bring it back from Spaces." };
     }
+    if (change.do === "move_into" || change.do === "take_out") {
+      const into = change.do === "move_into" ? change.into : null;
+      yield* place(asker, { space, into });
+      const host = into === null ? undefined : defsOf(company.sources).get(into)?.name;
+      return host === undefined
+        ? { title: `${def.name} has its own row`, text: "Open it from Spaces." }
+        : { title: `${def.name} is in ${host}`, text: `Open ${host} to find it.` };
+    }
     if (!("role" in change)) {
       const paused = change.do === "pause";
       if (company.paused.has(space) !== paused)
@@ -468,6 +525,7 @@ export const makeSpaceGovern = (deps: Governing) => {
 
   return {
     people,
+    place,
     setRole,
     versions,
     goBack,

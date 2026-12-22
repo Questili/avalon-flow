@@ -538,10 +538,23 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           by: "rhea",
         });
         const devSpaces = yield* engine.spaces(as("dev"), orgId);
-        const devOverviewCard = devSpaces.spaces.find((one) => one.space === "overview");
-        assert.isDefined(devOverviewCard);
-        // Composite Space keeps `kinds: []` in spaces list so record links still route to home Spaces.
-        assert.deepEqual(devOverviewCard?.kinds, []);
+        // One part is all he can open, so the place is that one tab, under the holder's name.
+        const places = (cards: typeof devSpaces.spaces) =>
+          cards.flatMap((one) =>
+            one.space === "overview" || one.inside !== undefined
+              ? [`${one.inside?.name ?? "-"}:${one.space}`]
+              : [],
+          );
+        assert.deepEqual(places(devSpaces.spaces), ["Money:invoices"]);
+        const ownerSpaces = (yield* engine.spaces(as("rhea"), orgId)).spaces;
+        assert.deepEqual(places(ownerSpaces), [
+          "-:overview",
+          "Money:invoices",
+          "Money:spending",
+          "Money:bank",
+        ]);
+        // The holder keeps `kinds: []` in the list so record links still route to home Spaces.
+        assert.deepEqual(ownerSpaces.find((one) => one.space === "overview")?.kinds, []);
         const devOverview = yield* page("dev", "overview");
         const devText = JSON.stringify(devOverview);
         for (const forbidden of ["Bank", "Spending", "HIDDEN", "777700", "25000", "4500", privInv])

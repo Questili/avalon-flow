@@ -27,6 +27,35 @@ const prefixed = (space: string, st: Step): Step => {
   return { ...st, expect };
 };
 
+/**
+ * One holder each, and only one level. A held Space that isn't live is no problem here: it is put
+ * away, and takes its place again when it comes back.
+ */
+export function holdProblems(defs: ReadonlyArray<Def>, alone = false): ReadonlyArray<Problem> {
+  const names = new Map(defs.map((d) => [d.space, d.name]));
+  const holder = new Map<string, Def>();
+  return defs.flatMap((d) => {
+    const place = alone ? "holds" : `${d.space}: holds`;
+    return (d.holds ?? []).flatMap((part) => {
+      const other = holder.get(part);
+      const inner = defs.find((one) => one.space === part)?.holds ?? [];
+      if (other === undefined) holder.set(part, d);
+      const name = names.get(part) ?? part;
+      const say =
+        part === d.space
+          ? `${d.name} can't be inside itself.`
+          : other === d
+            ? `${name} is here twice.`
+            : other !== undefined
+              ? `${name} is already inside ${other.name}. A Space can be in one place only.`
+              : inner.length > 0
+                ? `${name} holds other Spaces, so it can't go inside ${d.name}.`
+                : undefined;
+      return say === undefined ? [] : [new Problem(place, say)];
+    });
+  });
+}
+
 export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
   const problems: Problem[] = [];
   const homes = new Map<string, string>();
@@ -46,6 +75,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
   const def: Required<Def> = {
     space: alone ? (defs[0]?.space ?? "") : "company",
     name: alone ? (defs[0]?.name ?? "") : "Company",
+    holds: [],
     uses: {},
     kinds: {},
     figures: {},
@@ -66,6 +96,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
     uses.set(d.space, new Set(Object.keys(d.uses ?? {})));
     known.push(d);
   }
+  problems.push(...holdProblems(known, alone));
   for (const d of known)
     for (const [k, kind] of Object.entries(d.kinds ?? {})) {
       const home = homes.get(k);
