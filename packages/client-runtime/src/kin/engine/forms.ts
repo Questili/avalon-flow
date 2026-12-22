@@ -209,6 +209,7 @@ export function kinFieldSent(
       return { ok: true, value: { minor: minus ? -minor : minor, currency: typed } };
     }
     case "date":
+      // A day on its own is any time that day, also where a time may be given.
       if (field.type.time && text.includes("T")) {
         if (!isCalendarDay(text.slice(0, text.indexOf("T")))) return problem(COPY.badDate);
         return TIME.test(text) ? { ok: true, value: text } : problem(COPY.badTime);

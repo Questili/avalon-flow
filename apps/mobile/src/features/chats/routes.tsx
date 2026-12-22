@@ -172,10 +172,14 @@ export const KIN_SCREENS = {
   }),
   KinEngine: createNativeStackScreen({
     screen: KinEngineScreen,
-    linking: {
-      path: "kin/:environmentId/:orgId/app/:space",
-      alias: ["kin/:environmentId/:orgId/app/:space/records/:record"],
-    },
+    linking: "kin/:environmentId/:orgId/app/:space",
+    options: pageRoute(),
+  }),
+  // Its own route: a link followed from a record would turn that screen into the Space's page, and
+  // iOS leaves the search field blank on a bar that opened without one.
+  KinEngineRecord: createNativeStackScreen({
+    screen: KinEngineScreen,
+    linking: "kin/:environmentId/:orgId/app/:space/records/:record",
     options: pageRoute(),
   }),
   KinEngineForm: createNativeStackScreen({

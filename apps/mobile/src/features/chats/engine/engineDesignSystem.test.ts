@@ -9,7 +9,13 @@ const files = NodeFS.readdirSync(root)
   .map((name) => ({ name, text: NodeFS.readFileSync(`${root}${name}`, "utf8") }));
 
 /** Layout and facts about the screen. Everything a person sees or touches is one of the app's parts. */
-const NATIVE = new Set(["View", "Platform", "useWindowDimensions", "TextInputInstance"]);
+const NATIVE = new Set([
+  "View",
+  "Platform",
+  "useWindowDimensions",
+  "TextInputInstance",
+  "ScrollViewInstance",
+]);
 const FROM =
   /^(\.\/|\.\.\/(components|state|widgets)\/|\.\.\/(KinSpaceFigures|KinWorkFormScreens|kinHaptics)$|\.\.\/\.\.\/\.\.\/(components\/ui|lib|native|state)\/|@t3tools\/(client-runtime|contracts)|react$|react-native$|gt-react-native$|effect\/|@effect\/atom-react$|@react-navigation\/native$|@legendapp\/list\/react-native$)/;
 const LOOKS = [

@@ -5,7 +5,7 @@ import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/en
 import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
 import type { KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type ComponentRef, type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { TextInputInstance } from "react-native";
 import { View } from "react-native";
 
@@ -139,6 +139,8 @@ const KEYBOARDS = { phone: "phone", email: "email", web: "plain", address: undef
 
 /** One thing a form asks for, in the app's own field for that kind of value. */
 export function EngineFormField(props: {
+  /** Where the field is, for a form that has to scroll to it. */
+  readonly boxRef?: Ref<ComponentRef<typeof View>>;
   readonly field: KinEngineFormField;
   readonly value: KinDraftValue;
   readonly problem: string | undefined;
@@ -270,7 +272,7 @@ export function EngineFormField(props: {
     }
   };
   return (
-    <>
+    <View ref={props.boxRef} collapsable={false}>
       {body()}
       {props.problem === undefined ? null : (
         <Text
@@ -281,6 +283,6 @@ export function EngineFormField(props: {
           {props.problem}
         </Text>
       )}
-    </>
+    </View>
   );
 }

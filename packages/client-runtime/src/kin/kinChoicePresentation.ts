@@ -867,9 +867,9 @@ export function kinChoiceCardView(
       card.draftDoc,
       card.answer !== null && card.outcome?.refused === true,
     ),
+    spaceDraft: card.answer === null ? (card.spaceDraft ?? null) : null,
     options,
     image: card.image === undefined ? null : card.image,
-    spaceDraft: card.spaceDraft ?? null,
     send,
     addressedTo: card.addressedTo ?? null,
     answer:

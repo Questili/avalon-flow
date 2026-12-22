@@ -35,3 +35,29 @@ it("puts every record of every sample page on the phone once, under keys of its 
     expect(new Set(items.map((item) => item.id)).size, name).toBe(items.length);
   }
 });
+
+it("shows one of the lists that share a place, with every one of them a tap away", () => {
+  const [page] = Object.values(KIN_ENGINE_SAMPLES).filter(
+    (one) => one.about === undefined && one.blocks.some((block) => block._tag === "list"),
+  );
+  const mine = page!.blocks.find((block) => block._tag === "list")!;
+  if (mine._tag !== "list") throw new Error("no list");
+  const team = { ...mine, id: "home.team", label: "Team", insteadOf: mine.id };
+  const look = spaceLook(
+    { ...page!, blocks: [...page!.blocks, team] },
+    { now: Date.parse(`${KIN_ENGINE_SAMPLE_TODAY}T06:00:00Z`), locale: "en", m: mSource },
+  );
+  const lists = (picked?: Record<string, string>) =>
+    enginePageItems(
+      look,
+      { day: (day) => day, undated: "No date" },
+      `${KIN_ENGINE_SAMPLE_TODAY}T11:30`,
+      picked === undefined ? {} : { picked },
+    ).flatMap((item) =>
+      item.kind === "head" ? [[item.list.id, item.tabs?.lists.map((one) => one.id)]] : [],
+    );
+  const both = [mine.id, team.id];
+  expect(lists()).toContainEqual([mine.id, both]);
+  expect(lists().flat()).not.toContain(team.id);
+  expect(lists({ [mine.id]: team.id })).toContainEqual([team.id, both]);
+});
