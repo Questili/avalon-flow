@@ -19,6 +19,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
+import type { EngineAdd } from "./engineAdds";
 import { EngineFormField, type EngineChoices, type EngineFileUpload } from "./EngineFormFields";
 import { EngineAnswerBody } from "./EngineSheets";
 import { engineCurrencyOf } from "./enginePage";
@@ -51,6 +52,10 @@ export interface EngineFormProps {
   /** Saved: the sheet closes without asking about what was typed. */
   readonly onSaved: () => void;
   readonly onOpen: (row: KinEngineRow) => void;
+  /** Adds a record for a field to point at, in a form over this one. */
+  readonly onAdd: EngineAdd;
+  /** It was opened to choose a record, so one that is already here is chosen, not opened. */
+  readonly onChoose?: ((row: KinEngineRow) => void) | undefined;
 }
 
 /** What an act asks for, in a sheet that saves from its bar as every other form here does. */
@@ -178,6 +183,7 @@ export function EngineForm(props: EngineFormProps) {
         context={context}
         choices={props.choices}
         uploadFile={props.uploadFile}
+        onAdd={props.onAdd}
         onChange={(value) => {
           setDraft((held) => ({ ...held, [field.name]: value }));
           if (answer?._tag === "same") acts.clear();
@@ -216,6 +222,7 @@ export function EngineForm(props: EngineFormProps) {
           atMost={NAMED_AT_MOST}
           onClose={answer._tag === "same" ? props.onSaved : acts.clear}
           onOpen={props.onOpen}
+          onChoose={props.onChoose}
           onKeepBoth={() => {
             if (answer._tag !== "same") return;
             void acts.keepBoth().then((done) => {

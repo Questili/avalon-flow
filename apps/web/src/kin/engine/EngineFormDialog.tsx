@@ -1,0 +1,318 @@
+import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
+import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
+import {
+  kinFormCommand,
+  kinFormParts,
+  kinFormSave,
+  kinFormStart,
+  kinRefusal,
+  kinSameChoices,
+  type KinEngineDraft,
+  type KinRefusal,
+} from "@t3tools/client-runtime/kin/engine/forms";
+import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import {
+  kinPickAdded,
+  kinPickAddForm,
+  type KinPickAdd,
+} from "@t3tools/client-runtime/kin/engine/picks";
+import type {
+  KinEngineActResult,
+  KinEngineCommand,
+  KinEngineDoable,
+  KinEngineFormField,
+  KinEngineRow,
+} from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import { ChevronRightIcon, PlusIcon } from "lucide-react";
+import { useRef, useState } from "react";
+
+import { Alert, AlertDescription } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
+import { cn } from "../../lib/utils";
+import { KinSettingsFormDialog } from "../settings/KinSettingsControls";
+import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
+import type { DrawnKit } from "../space/listParts";
+import { EngineField } from "./EngineForm";
+import type { EngineHost } from "./engineHost";
+
+/** What an amount is counted in stands right after the first amount, not at the form's end. */
+const besideAmount = (fields: KinEngineDoable["asks"]): KinEngineDoable["asks"] => {
+  const currency = fields.find((one) => one.name === "currency" && one.type._tag === "choice");
+  const rest = fields.filter((one) => one !== currency);
+  const at = rest.findIndex((one) => one.type._tag === "money");
+  return currency === undefined || at < 0 ? fields : rest.toSpliced(at + 1, 0, currency);
+};
+
+type Same = Extract<KinEngineActResult, { readonly _tag: "same" }>;
+interface Adding {
+  readonly field: KinEngineFormField;
+  readonly add: KinPickAdd;
+  readonly can: KinEngineDoable;
+}
+
+/** What one act asks for. A field that links to another record can add one, in a form over this one. */
+export function EngineFormDialog(props: {
+  readonly can: KinEngineDoable;
+  readonly row: KinEngineRow | undefined;
+  readonly host: EngineHost;
+  readonly kit: DrawnKit;
+  readonly space: string;
+  /** The record whose page this was opened from. */
+  readonly about: KinEngineRow | undefined;
+  readonly currency: string | undefined;
+  /** Said under the title, when the act and its record don't say enough. */
+  readonly description?: string | undefined;
+  /** It was opened to choose a record, so one that is already here is chosen, not opened. */
+  readonly onChoose?: ((row: KinEngineRow) => void) | undefined;
+  readonly onDone: (answer: KinEngineAnswer, commands: ReadonlyArray<KinEngineCommand>) => void;
+  readonly onClose: () => void;
+}) {
+  const { can, row, host, kit, onChoose } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const start = kinFormStart(can, row);
+  const parts = kinFormParts(can, start, props.about);
+  const blank = parts.first.find((field) => start[field.name] === "");
+  const [more, setMore] = useState(false);
+  const [typed, setTyped] = useState<KinEngineDraft>({});
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<KinEngineAnswer | null>(null);
+  const [sent, setSent] = useState<ReadonlyArray<KinEngineCommand>>([]);
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const draft = { ...start, ...typed };
+  const made = kinFormCommand(can, draft, row, { currency: props.currency, m });
+  const problems = tried && !made.ok ? made.problems : {};
+  const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m) : null;
+  const same = answer?._tag === "same" ? answer : null;
+  /** Opens "More details" first when that is where the field waits. */
+  const focus = (name: string) => {
+    if (parts.later.some((field) => field.name === name)) setMore(true);
+    requestAnimationFrame(() =>
+      body.current
+        ?.querySelector<HTMLElement>(`[data-engine-field="${CSS.escape(name)}"]`)
+        ?.querySelector<HTMLElement>("input, textarea, button")
+        ?.focus(),
+    );
+  };
+  const send = async (commands: ReadonlyArray<KinEngineCommand>) => {
+    setBusy(true);
+    setSent(commands);
+    const next = await host.act(commands);
+    setBusy(false);
+    if (next._tag === "done") {
+      props.onDone(next, commands);
+      return props.onClose();
+    }
+    setAnswer(next);
+    const field = next._tag === "refused" ? kinRefusal(next, can, m).field : null;
+    // The control was off while it was sent; it takes the keyboard once it is back.
+    if (field !== null) requestAnimationFrame(() => focus(field));
+  };
+  const submit = () => {
+    setTried(true);
+    if (!made.ok) {
+      const wrong = can.asks.find((field) => made.problems[field.name] !== undefined);
+      if (wrong !== undefined) focus(wrong.name);
+      return;
+    }
+    if (made.command === null) return props.onClose();
+    void send(same === null ? [made.command] : kinSameChoices(same, sent, m).both);
+  };
+  const amountCurrency = (field: KinEngineDoable["asks"][number]) => {
+    const start = field.start ?? null;
+    if (start !== null && typeof start === "object" && start._tag === "money")
+      return start.amounts[0]?.currency ?? props.currency;
+    return typeof draft.currency === "string" && draft.currency !== ""
+      ? draft.currency
+      : props.currency;
+  };
+  const open = (to: KinEngineRow) => {
+    props.onClose();
+    host.open(to);
+  };
+  const put = (name: string, next: KinEngineDraft[string]) => {
+    setTyped((held) => ({ ...held, [name]: next }));
+    if (answer !== null) setAnswer(null);
+  };
+  const link = ({ field }: Adding, made: KinCellPart) => {
+    const held = draft[field.name];
+    const many = "many" in field.type && field.type.many && typeof held === "object";
+    put(field.name, many ? [...held.filter((one) => one.id !== made.id), made] : [made]);
+    setAdding(null);
+  };
+  return (
+    <KinSettingsFormDialog
+      title={can.label}
+      description={
+        !can.confirm
+          ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
+          : row === undefined
+            ? gt`This can't be undone.`
+            : gt`${row.title}. This can't be undone.`
+      }
+      submitLabel={same === null ? kinFormSave(can, m) : kinSameChoices(same, sent, m).bothLabel}
+      busy={busy}
+      notReady={
+        !host.online
+          ? gt`Needs a connection.`
+          : host.may
+            ? null
+            : gt`You can't change this from this device.`
+      }
+      problem={answer?._tag === "unsent" ? answer.say : null}
+      typed={Object.keys(typed).length > 0}
+      onSubmit={submit}
+      onClose={props.onClose}
+      over={
+        adding === null ? null : (
+          <EngineFormDialog
+            can={adding.can}
+            row={undefined}
+            host={host}
+            kit={kit}
+            space={props.space}
+            about={undefined}
+            currency={host.currency}
+            onChoose={(one) => link(adding, { id: one.id, text: one.title })}
+            onDone={(done, commands) => {
+              const made =
+                done._tag === "done" ? kinPickAdded(adding.add, done, commands, m) : null;
+              if (made !== null) link(adding, made);
+            }}
+            onClose={() => setAdding(null)}
+          />
+        )
+      }
+    >
+      <div ref={body} className="flex flex-col gap-3 empty:hidden">
+        {besideAmount(more ? [...parts.first, ...parts.later] : parts.first).map((field, at) => (
+          <EngineField
+            key={field.name}
+            field={field}
+            draft={draft[field.name]}
+            problem={problems[field.name] ?? null}
+            currency={amountCurrency(field)}
+            busy={busy}
+            first={can.id === "add" && blank !== undefined ? field === blank : at === 0}
+            kit={kit}
+            people={host.people}
+            target={host.target}
+            space={props.space}
+            saves={host.saves}
+            onAdd={(add, words) => setAdding({ field, add, can: kinPickAddForm(add, words) })}
+            onChange={(next) => put(field.name, next)}
+          />
+        ))}
+        {more || parts.later.length === 0 ? null : (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="self-start"
+            disabled={busy}
+            onClick={() => {
+              const [next] = parts.later;
+              if (next !== undefined) focus(next.name);
+            }}
+          >
+            <PlusIcon />
+            {m(KIN_ENGINE_COPY.moreDetails)}
+          </Button>
+        )}
+      </div>
+      {refusal === null ? null : (
+        // Opening one from here would throw away the form underneath.
+        <Refusal answer={refusal} onOpen={onChoose === undefined ? open : undefined} />
+      )}
+      {same === null ? null : <LooksTheSame answer={same} onOpen={open} onChoose={onChoose} />}
+    </KinSettingsFormDialog>
+  );
+}
+
+/** Why it wasn't done, and the records that would let it through. */
+export function Refusal(props: {
+  readonly answer: KinRefusal;
+  readonly onOpen: ((row: KinEngineRow) => void) | undefined;
+}) {
+  const gt = useGT();
+  return (
+    <div className="flex flex-col gap-3" data-engine-refusal>
+      <Alert variant="warning">
+        <AlertDescription>{props.answer.say}</AlertDescription>
+      </Alert>
+      {props.answer.fix.length === 0 ? null : (
+        <FixRows
+          label={gt`Change one of these first`}
+          rows={props.answer.fix.map((one) => one.row)}
+          onOpen={props.onOpen}
+        />
+      )}
+    </div>
+  );
+}
+
+function LooksTheSame(props: {
+  readonly answer: Same;
+  readonly onOpen: (row: KinEngineRow) => void;
+  readonly onChoose: ((row: KinEngineRow) => void) | undefined;
+}) {
+  const gt = useGT();
+  return (
+    <div className="flex flex-col gap-3" data-engine-same>
+      <Alert variant="info">
+        <AlertDescription>
+          {props.onChoose === undefined
+            ? gt`This looks like one that's already here. If it's the same, open that one instead.`
+            : gt`This looks like one that's already here. If it's the same, choose that one instead.`}
+        </AlertDescription>
+      </Alert>
+      <FixRows
+        label={gt`Already here`}
+        rows={props.answer.like}
+        onOpen={props.onChoose ?? props.onOpen}
+      />
+    </div>
+  );
+}
+
+function FixRows(props: {
+  readonly label: string;
+  readonly rows: ReadonlyArray<KinEngineRow>;
+  readonly onOpen: ((row: KinEngineRow) => void) | undefined;
+}) {
+  const { onOpen } = props;
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-xs font-medium text-muted-foreground">{props.label}</h3>
+      <SpaceSurface className="overflow-hidden">
+        <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)}>
+          {props.rows.map((row) => (
+            <li key={row.id}>
+              {onOpen === undefined ? (
+                <p className="px-4 py-3 text-sm font-medium wrap-anywhere">{row.title}</p>
+              ) : (
+                <button
+                  type="button"
+                  className={cn(
+                    "flex min-h-11 w-full items-center gap-3 px-4 py-2 text-start text-sm font-medium",
+                    SPACE_ROW_STATES,
+                  )}
+                  onClick={() => onOpen(row)}
+                >
+                  <span className="line-clamp-2 min-w-0 flex-1">{row.title}</span>
+                  <ChevronRightIcon
+                    aria-hidden
+                    className="size-4 shrink-0 text-muted-foreground/60 rtl:rotate-180"
+                  />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </SpaceSurface>
+    </section>
+  );
+}

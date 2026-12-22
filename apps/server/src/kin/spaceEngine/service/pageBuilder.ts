@@ -40,6 +40,7 @@ import {
 } from "./shapes.ts";
 import { kindWords, labelOf, readable } from "./words.ts";
 import { groupsOf } from "./groups.ts";
+import { pickNone } from "./pickNone.ts";
 
 export type Drawing = {
   readonly store: SpaceStore;
@@ -54,6 +55,13 @@ export type Drawing = {
   readonly people: (
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlyMap<string, string>, SqlError>;
+  /** Everyone in the company now, to say who can do what this person can't. A draft has only roles. */
+  readonly staff?:
+    | Effect.Effect<
+        ReadonlyArray<{ readonly id: string; readonly name: string; readonly owner: boolean }>,
+        SqlError
+      >
+    | undefined;
 };
 
 type BlockDef = {
@@ -758,7 +766,12 @@ export const drawList = Effect.fn("SpacePages.drawList")(function* (
   if (spec === undefined) return;
   const read = yield* readList(room, spec.spec, spec.about, input);
   if (read === undefined) return;
-  return read.draw(yield* readLookup(room, read.rows, [read.grouped]));
+  const drawn = read.draw(yield* readLookup(room, read.rows, [read.grouped]));
+  if (!input.block.startsWith(PICK) || drawn?._tag !== "list") return drawn;
+  if (drawn.count > 0 || drawn.can.some((one) => one.id === "add")) return drawn;
+  const { kind } = spec.spec;
+  const stopped = paused(room, kind) ? homeOf(room, kind)?.name : undefined;
+  return { ...drawn, empty: yield* pickNone(drawing, room.company, kind, stopped, input.search) };
 });
 const listSpec = Effect.fnUntraced(function* (
   room: Room,

@@ -4,9 +4,15 @@ import {
   usePreventRemove,
   type StaticScreenProps,
 } from "@react-navigation/native";
+import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import {
+  kinPickAdded,
+  kinPickAddForm,
+  type KinPickAdd,
+} from "@t3tools/client-runtime/kin/engine/picks";
 import type { KinEngineDoable, KinEngineRow } from "@t3tools/contracts";
 import { useLocale, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
@@ -14,6 +20,7 @@ import { useKinAskBeforeDiscard } from "../components/KinWorkPieces";
 import { NO_LINK, targetOf } from "../KinWorkFormScreens";
 import { useKinHomeCurrency } from "../state/useKinMoney";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
+import { awaitEngineAdd, settleEngineAdd } from "./engineAdds";
 import { EngineForm } from "./EngineForm";
 import { engineLocale } from "./enginePage";
 import {
@@ -36,6 +43,8 @@ type Params = {
   /** The stage the record is in, and what it is once this is saved, for the way back. */
   readonly stage?: string;
   readonly became?: string;
+  /** The field in the form underneath that takes what is added here. */
+  readonly into?: { readonly key: string; readonly add: KinPickAdd };
 };
 
 /** What a Space's page asks for before it saves. Opened only from that page, never by a link. */
@@ -61,6 +70,11 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const spaceOf = useKinEngineSpaceOf(target, params.space);
   const choices = useKinEngineChoices(target, params.space);
   const uploadFile = kinEngineFileUpload(target);
+  const key = useId();
+  const { into } = params;
+  const give = (made: KinCellPart | null) => {
+    if (into !== undefined && made !== null) settleEngineAdd(into.key, made);
+  };
   return (
     <EngineForm
       doable={params.doable}
@@ -72,7 +86,33 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
       context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
       choices={choices}
       uploadFile={uploadFile}
-      send={send}
+      send={async (commands, before) => {
+        const said = await send(commands, before);
+        if (said._tag === "done" && into !== undefined)
+          give(kinPickAdded(into.add, said, commands, m));
+        return said;
+      }}
+      onAdd={(add, words, picked) => {
+        awaitEngineAdd(key, picked);
+        navigation.dispatch(
+          StackActions.push("KinEngineForm", {
+            ...target,
+            space: params.space,
+            doable: kinPickAddForm(add, words),
+            row: null,
+            into: { key, add },
+          }),
+        );
+      }}
+      onChoose={
+        into === undefined
+          ? undefined
+          : (row) => {
+              give({ id: row.id, text: row.title });
+              leave();
+              navigation.goBack();
+            }
+      }
       onTyped={setTyped}
       onBusy={setBusy}
       onClose={() => navigation.goBack()}

@@ -216,6 +216,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       });
       yield* sendList(picked);
       assert.strictEqual(picked.count, 0);
+      assert.strictEqual(picked.empty, "No projects match. Rhea can add one.");
       const projects = { orgId, space: "projects", screen: "home", block: "home.all" };
       for (const probe of [
         { sort: { name: "value", down: true } },

@@ -148,6 +148,8 @@ export function KinSettingsFormDialog(props: {
   readonly typed: boolean;
   readonly onSubmit: () => void;
   readonly onClose: () => void;
+  /** A dialog opened from this one, kept out of its form so saving there doesn't save here. */
+  readonly over?: ReactNode;
   readonly children: ReactNode;
 }) {
   const notReady = props.notReady ?? null;
@@ -209,6 +211,7 @@ export function KinSettingsFormDialog(props: {
           </DialogFooter>
         </form>
         {discard.ask}
+        {props.over}
       </DialogPopup>
     </Dialog>
   );
