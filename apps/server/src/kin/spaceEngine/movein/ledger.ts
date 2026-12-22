@@ -84,11 +84,11 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   ),
 
   ...each(
-    `kin_amount_notices kin_chat_promises kin_company_shell kin_doc_job_figures kin_holds
+    `kin_amount_notices kin_chat_promises kin_company_shell kin_doc_job_figures
      kin_import_runs kin_list_proposals kin_looks kin_money_budget_receipts kin_money_entries
      kin_money_payments kin_money_sequences kin_process_date_candidates kin_process_date_decisions
      kin_process_runs kin_process_versions kin_pulse_facts kin_pulse_nudges kin_pulse_seeds
-     kin_pulse_snoozes kin_pulse_told kin_receipt_proposals kin_recommendations kin_record_cursors
+     kin_receipt_proposals kin_recommendations kin_record_cursors
      kin_register_change_heads kin_routine_folds kin_social_groups kin_social_posts kin_space_bars
      kin_space_editor_versions kin_space_editors kin_space_processes kin_space_shapes kin_team_seqs
      kin_turn_figures kin_watch_looks kin_watches`,
@@ -130,6 +130,10 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   kin_file_changes: { is: "stays", names: { source_key: "inside" } },
   kin_files: { is: "stays", names: { record_id: "id", role: "word:id", source_key: "word:id" } },
   kin_files_trash_kept: { is: "stays", names: { record_id: "id" } },
+  // Live reminders read these three: what someone heard, put off or set aside. Their old lines name
+  // facts of the old entries, which nothing asks for any more.
+  kin_holds: { is: "stays", names: { record_id: "own" } },
+  ...each("kin_pulse_snoozes kin_pulse_told", { is: "stays" }),
   kin_held_posts: { is: "stays", names: { kind: "inside", body: "inside" } },
   kin_kept_file_readers: { is: "stays", names: { task_record_id: "id", team_id: "word:id" } },
   kin_messages: { is: "stays", names: { client_message_id: "inside", refs_json: "inside" } },
