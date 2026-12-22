@@ -320,7 +320,7 @@ describe("the checker's own process", () => {
   );
 
   const stops: ReadonlyArray<{ how: string; limits: Partial<CheckerLimits> }> = [
-    { how: "killed for time", limits: { timeoutMs: 1_500 } },
+    { how: "killed for time", limits: { timeoutMs: 300 } },
     { how: "killed for memory", limits: { residentMb: 1 } },
     { how: "crashed", limits: { heapMb: 24 } },
   ];
