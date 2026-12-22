@@ -4,6 +4,7 @@
 // The laws speak of records, posting, periods, readers and finishing. No definition can write, weaken or skip one.
 import { compile, type C, type Def, type Node, type Problem } from "./lang.ts";
 import {
+  addDate,
   allReads,
   byMonth,
   checksOf,
@@ -24,10 +25,10 @@ import {
   seer,
   topAggs,
   view as realView,
-  waiting,
+  waitsFor,
   type Answer,
   type Cmd,
-  type Person,
+  type Who,
   type State,
   type View,
 } from "./engine.ts";
@@ -41,6 +42,7 @@ import {
   say,
   slice,
   slices,
+  spans,
   TODAY,
   unfinished,
   type Slice,
@@ -50,7 +52,6 @@ export const LAWS = {
   paging: "A total ignores paging",
   period: "Each record falls in exactly one period",
   posted: "A sum of posted records moves only when one is added or reversed",
-  resend: "A resend counts once",
   alike: "Two alike are asked about, not refused or doubled",
   finish: "Every unfinished record can reach done",
   forward: "Finishing never needs the past rewritten",
@@ -65,7 +66,6 @@ export type Found = { law: Law; at: string; why: string; steps: string[] };
 export type Fault =
   | "total of the page"
   | "both ends of a period"
-  | "resend counts"
   | "alike accepted"
   | "alike refused"
   | "hidden counted"
@@ -135,6 +135,7 @@ type Nd = {
   expanded: boolean;
 };
 const J = JSON.stringify;
+const NOBODY = { id: "", kind: "", rev: 0, stage: "", cur: "", f: {}, by: "", at: "", changed: "", since: "" };
 const isEmpty = (v: any) =>
   v === 0 || v === null || (typeof v === "object" && Object.values(v).every((x) => x === 0));
 const norm = (v: any) => (isEmpty(v) ? 0 : v);
@@ -157,9 +158,9 @@ const addUp1 = (vs: any[]): any =>
     : vs.reduce((a, b) => a + (b ?? 0), 0);
 
 export function check(
-  def: Def,
+  def: Def | ReadonlyArray<Def>,
   opts: {
-    before?: Def;
+    before?: Def | ReadonlyArray<Def>;
     limits?: Partial<Limits>;
     faults?: Fault[];
     onStep?: (say: string) => void;
@@ -193,21 +194,16 @@ export function check(
   const late = () => performance.now() - t0 > lim.ms * share; // each part of the check gets its share of the time
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
-  const decide = (s: State, who: Person, cmd: Cmd): Answer => {
-    if (
-      fault.has("resend counts") &&
-      "req" in cmd &&
-      cmd.do === "add" &&
-      s.by[cmd.kind].some((r) => r.req === cmd.req)
-    )
-      cmd = { ...cmd, req: cmd.req + "'", notSameAs: s.by[cmd.kind].map((r) => r.id) };
-    let a = realDecide(c, s, who, cmd);
+  const decide = (s: State, who: Who, cmd: Cmd): Answer => {
+    let a = realDecide(c, s, who, [cmd]);
     if ("ask" in a && fault.has("alike accepted"))
-      a = realDecide(c, s, who, { ...(cmd as Extract<Cmd, { do: "add" }>), notSameAs: a.ask });
+      a = realDecide(c, s, who, [
+        { ...(cmd as Extract<Cmd, { do: "add" }>), notSameAs: a.ask },
+      ]);
     if ("ask" in a && fault.has("alike refused"))
-      return { no: "This is already here.", rule: "same" };
-    if ("no" in a && a.no === PLAIN && fault.has("hidden told"))
-      return { no: `Refused by ${a.rule}.`, rule: a.rule };
+      return { no: "This is already here.", rule: "same", step: 0 };
+    if ("no" in a && a.rule === "hidden" && fault.has("hidden told"))
+      return { no: "Refused because of something you can't open.", rule: "told", step: 0 };
     return a;
   };
   /** A person who is asked "is it the same one?" says truthfully that it is another. */
@@ -215,12 +211,12 @@ export function check(
     const a = decide(s, OWNER, cmd);
     return "ask" in a && cmd.do === "add" ? decide(s, OWNER, { ...cmd, notSameAs: a.ask }) : a;
   };
-  const view = (s: State, who: Person, page?: number): View => {
+  const view = (s: State, who: Who, page?: number): View => {
     const v = realView(c, s, who, page);
     if (fault.has("total of the page"))
       for (const l of c.lists)
         if (l.total && v.lists[l.id]) v.lists[l.id].total = v.lists[l.id].rows.length;
-    if (fault.has("hidden counted") && who.role !== "owner") {
+    if (fault.has("hidden counted") && !who.owner) {
       const o = realView(c, s, OWNER);
       for (const f of Object.keys(v.figures)) v.figures[f] = o.figures[f];
       for (const l of Object.keys(v.lists)) v.lists[l].count = o.lists[l].count;
@@ -271,10 +267,13 @@ export function check(
   /** Days that change nothing are passed over, or the search would stop at the first of them. */
   const nextDay = (s: State, sl: Slice): string | undefined => {
     const like = likeness(c, s, sl);
+    const later = (day: string) => likeness(c, { ...s, today: day }, sl) !== like;
     let day = laterDay(c, s, sl);
-    while (day && likeness(c, { ...s, today: day }, sl) === like)
-      day = laterDay(c, { ...s, today: day }, sl);
-    return day;
+    while (day && !later(day)) day = laterDay(c, { ...s, today: day }, sl);
+    const span = spans(c)
+      .map((n) => addDate(s.today, n, "days"))
+      .find((d) => (!day || d < day) && later(d));
+    return span ?? day;
   };
   const keepRefused = (name: string, s: State, cmd: Cmd, from: Omit<Seen, "s">) => {
     let kept = out.refused.get(name);
@@ -303,18 +302,21 @@ export function check(
   ) => {
     for (const kind of sl.kinds) {
       const k = c.kinds[kind];
-      if (!k.waits) continue;
+      if (!k.waits.length) continue;
       for (const r of s1.by[kind]) {
-        if (!waiting(x1, k, r)) continue;
-        out.exercised.holder++;
-        if (r.f[k.waits.on] != null) continue;
         const was = find(s0, r.id);
-        if (cmd.do === "edit" && was && waiting(x0, k, was) && was.f[k.waits.on] != null)
-          notice(
-            `If someone clears ${k.waits.on} on one of the ${kind} that is waiting, nobody is waited on until it is filled in again.`,
-          );
-        else if (!was || !waiting(x0, k, was))
-          report("holder", `kinds.${kind}.waits`, `${r.id} is waiting and names nobody.`, steps);
+        const before = was ? waitsFor(x0, k, was) : [];
+        for (const w of waitsFor(x1, k, r)) {
+          out.exercised.holder++;
+          if (w.who != null) continue;
+          const had = before.find((o) => o.wait === w.wait);
+          const at = k.waits.length > 1 ? `kinds.${kind}.waits.${w.wait}` : `kinds.${kind}.waits`;
+          if (cmd.do === "edit" && had && had.who != null)
+            notice(
+              `If someone clears ${k.waits.find((q) => q.name === w.wait)!.on} on one of the ${kind} that is waiting, nobody is waited on until it is filled in again.`,
+            );
+          else if (!had) report("holder", at, `${r.id} is waiting and names nobody.`, steps);
+        }
       }
     }
   };
@@ -330,7 +332,7 @@ export function check(
       if (n.op === "or") return possible(n.a, stage) || possible(n.b, stage);
       const plain = allReads(c, n, kind);
       if (!plain.length || plain.some((r) => r.name !== "stage" || r.steps.length)) return true;
-      return run(x, n, { id: "", kind, stage, cur: "", f: {} }) === true;
+      return run(x, n, { ...NOBODY, kind, stage }) === true;
     };
     ends = new Set(k.done ? k.stages.filter((stage) => possible(k.done!, stage)) : []);
     endStages.set(kind, ends);
@@ -570,21 +572,12 @@ export function check(
         if (cmd.do === "move" && !reopens(kind, find(n.s, cmd.id)!.stage, a.wrote[0].stage))
           pastPeriods(sl, n.s, a.state, kind, cmd);
         if (cmd.do === "add") {
-          const again = decide(a.state, OWNER, cmd);
-          out.exercised.resend++;
-          if (!("ok" in again) || again.wrote.length)
-            report(
-              "resend",
-              `kinds.${kind}`,
-              "Sending the same request again writes a second record.",
-              label,
-            );
           const probe = `${kind}/${Object.values(c.kinds[kind].fields)
             .filter((f) => f.ty.t === "choice")
             .map((f) => a.wrote[0].f[f.name])
             .join()}`;
           if (posting && !alikeTried.has(probe)) {
-            const twin: Cmd = { ...cmd, req: cmd.req + " again" },
+            const twin: Cmd = cmd,
               b = decide(a.state, OWNER, twin);
             if ("ok" in b)
               report(
@@ -618,7 +611,7 @@ export function check(
             (c.kinds[kind].unique || c.kinds[kind].apart) &&
             !(bit.has(`${kind}.unique`) || bit.has(`${kind}.apart`))
           ) {
-            const b = decide(a.state, OWNER, { ...cmd, req: cmd.req + " again" });
+            const b = decide(a.state, OWNER, cmd);
             if ("no" in b) bit.add(`${b.at ?? kind}.${b.rule}`);
           }
         }
@@ -914,7 +907,7 @@ export function check(
       if (b < 0) return "no";
       const { s: a, d } = q[b].shift()!;
       const near = around(a, id),
-        nexts: State[] = commands(c, a, sl, 2, "x").flatMap((cmd) => {
+        nexts: State[] = commands(c, a, sl, 2).flatMap((cmd) => {
           if (!matters(cmd, m, id) || !touches(cmd, a, near)) return [];
           if (onward && !goesOnward(a, cmd)) return [];
           if (alone && !hangsOn(cmd, a, id)) return [];
@@ -976,7 +969,7 @@ export function check(
               alike = likeness(c, a, sl, near);
             if (seen.has(alike)) continue;
             seen.add(alike);
-            for (const cmd of commands(c, a, sl, 0, "u")) {
+            for (const cmd of commands(c, a, sl, 0)) {
               if (cmd.do === "reverse" || !touches(cmd, a, near)) continue;
               const r = act(a, cmd);
               if (!("ok" in r) || !r.wrote.length) continue;
@@ -1106,7 +1099,7 @@ export function check(
   for (const role of Object.keys(c.roles)) {
     opts.onStep?.(`Checking what ${role.replaceAll("_", " ")} can see and is told`);
     const own = Object.entries(c.roles[role]),
-      who: Person = { name: "ana", role };
+      who: Who = { id: "ana", owner: false, roles: [role] };
     const extra = own.flatMap(([k, g]) => [
       ...(g.see ? [{ node: g.see, kind: k }] : []),
       ...(g.show
@@ -1139,6 +1132,12 @@ export function check(
     // Every rule this role can run into that also reads something it can't open. Each can leak one yes or no.
     const tells = new Set<string>(),
       { when } = checksOf(c);
+    for (const [k, g] of own)
+      for (const [step, rs] of Object.entries(c.kinds[k].only))
+        if (g.do.has(step))
+          for (const r of rs)
+            if (r.reads.some((x) => x.name !== "today" && (!grantOf(c, role, x.kind) || grantOf(c, role, x.kind)!.see)))
+              tells.add(`${k}.${r.name}`);
     for (const [key, ws] of when) {
       const [k, f] = key.split("."),
         g = grantOf(c, role, k);
@@ -1173,9 +1172,9 @@ export function check(
     for (const l of c.lists)
       if (
         l.where &&
-        listOpen(c, role, l) &&
+        listOpen(c, who, l) &&
         hiddenKinds(role, l.where, l.kind) &&
-        !mayRead(c, role, allReads(c, l.where, l.kind))
+        !mayRead(c, who, allReads(c, l.where, l.kind))
       )
         notice(
           `${role}'s list ${l.id} is filtered by something worked out from ${hiddenKinds(role, l.where, l.kind)} they can't open`,
@@ -1246,7 +1245,7 @@ export function check(
         for (const l of Object.keys(a.lists))
           if (a.lists[l].count !== b.lists[l].count) {
             const d = c.lists.find((q) => q.id === l)!;
-            if (!(d.where && !mayRead(c, role, allReads(c, d.where, d.kind))))
+            if (!(d.where && !mayRead(c, who, allReads(c, d.where, d.kind))))
               report(
                 "hidden",
                 `screens.${l}`,
@@ -1264,11 +1263,10 @@ export function check(
           const cls = (x: Answer) => ("ok" in x ? "ok" : "ask" in x ? "ask " + x.ask : x.no);
           if (cls(p) === cls(q)) continue;
           out.exercised.told++;
-          if (
-            ("no" in p && p.no === PLAIN && "ok" in q) ||
-            ("ok" in p && "no" in q && q.no === PLAIN)
-          ) {
-            const x = ("no" in p ? p : q) as { rule: string; at?: string };
+          const hides = (q: Answer) => "no" in q && q.rule === "hidden";
+          if ((hides(p) && "ok" in q) || ("ok" in p && hides(q))) {
+            // The refusal itself names no rule, so the owner's answer to the same request does.
+            const x = decide(hides(p) ? n.s : bare, OWNER, cmd) as { rule?: string; at?: string };
             if (!tells.has(`${x.at}.${x.rule}`))
               report(
                 "told",
@@ -1276,7 +1274,7 @@ export function check(
                 `A refusal by ${x.at}.${x.rule} rests on hidden records and is not on the card.`,
                 () => [...steps(), say(c, n.s, cmd)],
               );
-          } else if (!("no" in p && "no" in q && (p.no === PLAIN || q.no === PLAIN)))
+          } else if (!("no" in p && "no" in q && (hides(p) || hides(q))))
             report(
               "told",
               `roles.${role}.${k}`,

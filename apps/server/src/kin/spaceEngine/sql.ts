@@ -53,6 +53,8 @@ const ALL: Sight.Lens = new Map();
 const NOWHERE: Place = { a: "", kind: "", ready: new Map() };
 /** Past this a whole number is no longer exact in JavaScript, so the answer is blank. */
 const EXACT = Number.MAX_SAFE_INTEGER;
+/** Making a table for a few records costs about as much as this much reading. */
+const A_SMALL_TABLE = 80;
 const FACTS = {
   added_by: "added_by",
   added_at: "added_at",
@@ -105,14 +107,20 @@ const exactly = (sum: string) => `CASE WHEN abs(${sum}) <= ${EXACT} THEN ${sum} 
 export class Query {
   readonly #values: Array<Bound> = [];
   readonly #bound = new Map<Bound, string>();
+  readonly #worked = new Map<Node, number>();
   #aliases = 0;
 
-  constructor(
-    readonly c: C,
-    readonly names: Names,
-    readonly who: Who,
-    readonly today: string,
-  ) {}
+  readonly c: C;
+  readonly names: Names;
+  readonly who: Who;
+  readonly today: string;
+
+  constructor(c: C, names: Names, who: Who, today: string) {
+    this.c = c;
+    this.names = names;
+    this.who = who;
+    this.today = today;
+  }
 
   bind(value: string | number | null): string {
     // A plain number is bound as a fraction, which would turn whole-number sums into fractions.
@@ -219,6 +227,8 @@ export class Query {
     kind: string,
     where: (a: string) => ReadonlyArray<string | undefined | false>,
     needs: ReadonlyArray<{ readonly node: Node; readonly lens: Lens | undefined }>,
+    /** Few records, found afresh for each row of something larger. */
+    few = false,
   ): { readonly with: string; readonly from: string; readonly place: Place } {
     const base = this.alias();
     const table = this.names.table(kind);
@@ -237,7 +247,9 @@ export class Query {
     for (const need of needs)
       for (const v of valuesIn([need.node])) visit({ name: v.name, lens: need.lens });
     const conditions = joined(where(base));
-    if (layers.length === 0)
+    const once = layers.flat().reduce((all, want) => all + this.#work(values[want.name]!.node, false), 0);
+    const inPlace = needs.reduce((all, need) => all + this.#work(need.node, true), 0);
+    if (layers.length === 0 || (few && inPlace <= once + layers.length * A_SMALL_TABLE))
       return {
         with: "",
         from: `FROM ${table} ${base} WHERE ${conditions}`,
@@ -268,11 +280,27 @@ export class Query {
       place: { a: last, kind, ready },
     };
   }
+  /** Roughly how much a formula reads, with the values it uses written out in place or not. */
+  #work(n: Node, whole: boolean): number {
+    const below = (nodes: ReadonlyArray<Node | undefined>, all: boolean): number =>
+      nodes.reduce((sum, m) => sum + (m ? this.#work(m, all) : 0), 0);
+    if (n.op === "agg") return 3 + below([n.item, n.where, n.on], true);
+    if (n.op === "via") return 2 + below([n.x], true);
+    if (n.op !== "value") return 0.1 + below(inside(n), whole);
+    if (!whole) return 0.1;
+    let work = this.#worked.get(n);
+    if (work === undefined) {
+      work = this.#work(this.c.kinds[n.kind]!.values[n.name]!.node, true);
+      this.#worked.set(n, work);
+    }
+    return work;
+  }
   /** A whole answer: an amount in several currencies becomes one JSON object, currency to amount. */
   answer(n: Node, at: Place, how: How): string {
     if (isNumber(n.ty) && !isBag(n.ty)) {
       const text = this.expr(n, at, how);
-      if (n.op === "field" || n.op === "value" || n.op === "lit") return text;
+      const made = n.op === "value" && at.ready.has(key({ name: n.name, lens: how.lens }));
+      if (made || n.op === "field" || n.op === "lit") return text;
       return `(SELECT CASE WHEN abs(v) <= ${EXACT} THEN CAST(v AS INTEGER) END FROM (SELECT ${text} AS v))`;
     }
     if (!isBag(n.ty)) return this.expr(n, at, how);
@@ -327,6 +355,7 @@ export class Query {
             this.live(n.to, p, how.lens),
           ],
           [{ node: n.x, lens: how.lens }],
+          true,
         );
         return `(${src.with}SELECT ${this.expr(n.x, src.place, how)} ${src.from})`;
       }
@@ -406,6 +435,7 @@ export class Query {
         this.live(n.kind, p, lens),
       ],
       [n.item, n.where, n.on].flatMap((node) => (node ? [{ node, lens }] : [])),
+      n.link !== undefined,
     );
     const day = n.on && `substr(${this.expr(n.on, src.place, { lens })}, 1, 10)`;
     const { from, before } = how.period ?? {};
@@ -547,8 +577,7 @@ export class Query {
     kind: string,
     pick:
       | { readonly rids: ReadonlyArray<number> }
-      | { readonly ids: ReadonlyArray<string> }
-      | { readonly every: true },
+      | { readonly ids: ReadonlyArray<string> },
     only?: ReadonlyArray<string>,
   ) {
     const k = this.c.kinds[kind]!;
@@ -564,10 +593,9 @@ export class Query {
     const src = this.from(
       kind,
       (a) => [
-        !("every" in pick) &&
-          ("rids" in pick
+        "rids" in pick
           ? `${a}.rid IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.rids))}))`
-          : `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`),
+          : `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`,
         this.live(kind, a, this.#mine),
       ],
       this.#needs(cols.map((one) => one.col)),
