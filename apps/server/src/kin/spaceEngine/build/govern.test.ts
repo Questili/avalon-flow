@@ -137,7 +137,7 @@ const started = Effect.gen(function* () {
     check: (ask) =>
       Stream.sync((): KinEngineCheckProgress => {
         checks += 1;
-        const report = fullCheck(ask, { workMs: 60_000 });
+        const report = fullCheck(ask);
         return { _tag: "finished", checkId: `check-${checks}`, report };
       }),
   });
