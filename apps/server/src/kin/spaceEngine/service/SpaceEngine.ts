@@ -246,14 +246,6 @@ const make = Effect.gen(function* () {
     ): Effect.fn.Return<KinEngineActResult, unknown, SqlClient.SqlClient> {
       const one = yield* asker(people, input.orgId);
       const commands = input.commands as ReadonlyArray<Cmd>;
-      const paused = yield* pausedStep(one, commands);
-      if (paused !== undefined)
-        return {
-          _tag: "refused",
-          say: `${paused.name} is paused, so nothing in it changes until an owner turns it back on.`,
-          step: paused.step,
-          fix: [],
-        };
       const outcome = yield* store.act(one.org, one.who, {
         requestId: input.requestId,
         via,
@@ -262,6 +254,18 @@ const make = Effect.gen(function* () {
       if ("ok" in outcome) return { _tag: "done", seq: outcome.seq, wrote: outcome.wrote };
       if ("ask" in outcome)
         return { _tag: "same", step: outcome.step, like: yield* drawRows(one, outcome.ask) };
+      if (outcome.rule === "paused") {
+        const paused = yield* pausedStep(one, commands);
+        return {
+          _tag: "refused",
+          say:
+            paused === undefined
+              ? "Not found."
+              : `${paused.name} is paused, so nothing in it changes until an owner turns it back on.`,
+          step: outcome.step,
+          fix: [],
+        };
+      }
       return {
         _tag: "refused",
         say: outcome.no,

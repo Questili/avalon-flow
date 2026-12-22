@@ -148,6 +148,7 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/server/src/kin/spaceEngine/store/SqlSpaceStore.ts",
     "apps/server/src/kin/spaceEngine/store/fits.ts",
     "apps/server/src/kin/spaceEngine/service/SpaceEngine.ts",
+    "apps/server/src/kin/spaceEngine/service/memoryStore.ts",
     "apps/server/src/kin/spaceEngine/engine.ts",
     "packages/client-runtime/src/kin/engine/act.ts",
   ],
