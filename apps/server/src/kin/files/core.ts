@@ -898,6 +898,17 @@ export function build(
     if (!(yield* hasFiles(orgId, actor, viewer))) return yield* refused(OWNERS_ONLY);
   });
   const lockedChange = <A, E, R>(effect: Effect.Effect<A, E, R>) => lock.withPermits(1)(effect);
+  /** For a change inside a tap's transaction, which must never wait for a writer waiting on it. */
+  const lockedNow = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    lock
+      .withPermitsIfAvailable(1)(effect)
+      .pipe(
+        Effect.flatMap(Effect.fromOption),
+        Effect.catchTags({
+          NoSuchElementError: () =>
+            new KinChatError({ reason: "conflict", message: "Files is busy. Tap again." }),
+        }),
+      );
 
   /**
    * Who may open each item, as it stands or as a change would leave it: its folders' audiences,
@@ -2111,6 +2122,8 @@ export function build(
     name: string,
     content: Content,
     extra: Omit<NewRow, "kind" | "name" | "parentId"> & { readonly mimeType: string },
+    /** An agent's file after an outside read, which then carries the turn's outside mark. */
+    allowOutsideSave = false,
   ) {
     const draft = draftOf(orgId);
     const made = yield* planNew(
@@ -2121,6 +2134,8 @@ export function build(
       { ...extra, kind: "file", name },
       "make",
       content,
+      "change",
+      allowOutsideSave,
     );
     yield* run(draft.steps);
     return made.fileId;
@@ -4184,6 +4199,7 @@ export function build(
       rootOf,
       ensureFolder,
       lockedChange,
+      lockedNow,
       chainOf,
       addFile,
       keepStoreFile,

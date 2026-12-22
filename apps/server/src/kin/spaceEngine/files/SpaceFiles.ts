@@ -3,9 +3,8 @@ import {
   KinChatError,
   type KinEngineActInput,
   type KinEngineActResult,
-  type KinEngineCommand,
   type KinOrgId,
-  type KinPersonId,
+  KinPersonId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -20,12 +19,14 @@ import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { KinAttachmentStore } from "../../chat/KinAttachmentStore.ts";
 import { type FilesActor, KinFiles } from "../../files/KinFiles.ts";
 import { checkName, fileNameOf } from "../../files/names.ts";
+import { stampWritten } from "../build/outside.ts";
 import { kindOfId } from "../engine.ts";
-import type { C } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
+import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { FROM_ATTACHMENT, FROM_PRINT, spaceRole } from "../store/held.ts";
-import type { Company } from "../types.ts";
+import type { Cmd, Company, Outcome, Who } from "../types.ts";
+import { type FileCmd, spacesFor, withFiles } from "./fileCommands.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 
@@ -34,19 +35,30 @@ export type NewFile = {
   readonly key: string;
   readonly name: string;
   readonly mimeType: string;
-  /** Where its bytes are on this host now. */
-  readonly path: string;
-  /** Came from outside the company, and where it was read, when that is known. */
-  readonly untrusted?: boolean;
-  readonly outside?: string;
+  /** Its bytes, or the chat file or upload that holds them. */
+  readonly from: { readonly attachment: string } | { readonly bytes: Uint8Array };
 };
 
-type Filing = {
+type Filing<T extends FileCmd> = {
   readonly orgId: KinOrgId;
   readonly actor: FilesActor;
   readonly company: Company;
-  readonly commands: ReadonlyArray<KinEngineCommand>;
+  readonly commands: ReadonlyArray<T>;
   readonly files: ReadonlyArray<NewFile>;
+  /** Inside a card's tap, whose transaction must not wait for Files. */
+  readonly tapped: boolean;
+};
+
+/** What an agent does for one person: in its own turn, or by that person's tap on its card. */
+export type AgentAct = {
+  readonly orgId: KinOrgId;
+  readonly who: Who;
+  readonly turn: { readonly agentId: string; readonly wakeupId: string };
+  readonly commands: ReadonlyArray<Cmd>;
+  readonly files: ReadonlyArray<NewFile>;
+  readonly requestId: string;
+  readonly via: string;
+  readonly tapped: boolean;
 };
 
 /** Undoes the filing of files whose write was refused, and carries that answer out. */
@@ -60,6 +72,8 @@ const unavailable = new KinChatError({
   reason: "unavailable",
   message: "The file didn't save. Try again.",
 });
+const gone = (name: string) =>
+  new KinChatError({ reason: "not_found", message: `“${name}” is no longer here to add.` });
 const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.tapError((error) =>
@@ -69,45 +83,6 @@ const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
     Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
   );
-
-const kindOf = (command: KinEngineCommand) =>
-  command.do === "add" ? command.kind : kindOfId(command.id);
-const withIn = (command: KinEngineCommand) => ("with" in command ? (command.with ?? {}) : {});
-const isFile = (c: C, kind: string, field: string) => {
-  const type = c.kinds[kind]?.fields[field]?.ty.t;
-  return type === "file" || type === "files";
-};
-/** The Space each of these keys goes to: the first record a command puts it on. */
-const spacesFor = (c: C, commands: ReadonlyArray<KinEngineCommand>, keys: ReadonlySet<string>) => {
-  const found = new Map<string, string>();
-  for (const command of commands)
-    for (const [field, value] of Object.entries(withIn(command)))
-      if (isFile(c, kindOf(command), field))
-        for (const key of Array.isArray(value) ? value : [value])
-          if (typeof key === "string" && keys.has(key) && !found.has(key))
-            found.set(key, c.kinds[kindOf(command)]!.space);
-  return found;
-};
-const named = (
-  c: C,
-  commands: ReadonlyArray<KinEngineCommand>,
-  ids: ReadonlyMap<string, string>,
-): ReadonlyArray<KinEngineCommand> =>
-  commands.map((command) => {
-    if (!("with" in command) || command.with === undefined) return command;
-    const put = (value: unknown) => (typeof value === "string" ? (ids.get(value) ?? value) : value);
-    const given = Object.fromEntries(
-      Object.entries(command.with).map(([field, value]) => [
-        field,
-        isFile(c, kindOf(command), field)
-          ? Array.isArray(value)
-            ? value.map(put)
-            : put(value)
-          : value,
-      ]),
-    );
-    return { ...command, with: given } as KinEngineCommand;
-  });
 
 /** Puts new files on records: into the Space's folder in Files and onto the record, or neither. */
 export class SpaceFiles extends Context.Service<
@@ -119,18 +94,8 @@ export class SpaceFiles extends Context.Service<
       input: KinEngineActInput,
       uploader: PendingUploadOwner | undefined,
     ) => Effect.Effect<KinEngineActResult, KinChatError>;
-    /**
-     * Files these and runs `write` with the commands that name them as Files does. When `write`
-     * didn't save, nothing is left in Files either.
-     */
-    readonly put: <A, E, R>(
-      ask: Filing,
-      write: (
-        commands: ReadonlyArray<KinEngineCommand>,
-        made: ReadonlySet<string>,
-      ) => Effect.Effect<A, E, R>,
-      saved: (answer: A) => boolean,
-    ) => Effect.Effect<A, KinChatError, R>;
+    /** An agent's act, whose new files keep the mark of what its turn read outside the company. */
+    readonly agentAct: (ask: AgentAct) => Effect.Effect<Outcome, KinChatError>;
     /**
      * Keeps a record's PDF in the field that asks for it: one file for each record and field, with
      * a new version each time it is printed. False when it isn't theirs to save, or the field holds
@@ -153,6 +118,7 @@ const make = Effect.gen(function* () {
   const engine = yield* SpaceEngine;
   const fs = yield* FileSystem.FileSystem;
   const files = yield* KinFiles;
+  const records = yield* SpaceRecords;
   const attachments = yield* KinAttachmentStore;
   const sql = yield* SqlClient.SqlClient;
   const { own } = files;
@@ -185,54 +151,74 @@ const make = Effect.gen(function* () {
           AND h.file_id = f.file_id AND h.op = 'make' AND h.actor_id = ${personId})`;
     return new Map(rows.map((row) => [row.key, row.id]));
   });
+  /** These bytes in a file of their own, for as long as this runs. */
+  const written = Effect.fnUntraced(function* (bytes: Uint8Array) {
+    const path = yield* fs.makeTempFileScoped({ prefix: "kin-space-file-" });
+    yield* fs.writeFile(path, bytes);
+    return path;
+  });
+  const kept = Effect.fnUntraced(function* (orgId: KinOrgId, file: NewFile) {
+    const path =
+      "bytes" in file.from
+        ? yield* written(file.from.bytes)
+        : resolveAttachmentPathById({
+            attachmentsDir: own.roots.attachmentsDir,
+            attachmentId: file.from.attachment,
+          });
+    if (path === null) return yield* gone(file.name);
+    return { file, content: yield* own.keepStoreFile(orgId, path) };
+  });
 
-  const put = Effect.fn("SpaceFiles.put")(function* <A, E, R>(
-    ask: Filing,
-    write: (
-      commands: ReadonlyArray<KinEngineCommand>,
-      made: ReadonlySet<string>,
-    ) => Effect.Effect<A, E, R>,
+  /**
+   * Files these and runs `write` with the commands that name them as Files does. When `write`
+   * didn't save, nothing is left in Files either.
+   */
+  const put = Effect.fn("SpaceFiles.put")(function* <T extends FileCmd, A, E, R>(
+    ask: Filing<T>,
+    write: (commands: ReadonlyArray<T>, made: ReadonlySet<string>) => Effect.Effect<A, E, R>,
     saved: (answer: A) => boolean,
   ) {
-    return yield* Effect.gen(function* () {
-      const { orgId, company, commands } = ask;
-      const spaces = spacesFor(company.c, commands, new Set(ask.files.map((one) => one.key)));
-      const wanted = ask.files.filter((one) => spaces.has(one.key));
-      yield* own.rootOf(orgId);
-      return yield* own.lockedChange(
+    const { orgId, company, commands, actor } = ask;
+    const spaces = spacesFor(company.c, commands, new Set(ask.files.map((one) => one.key)));
+    const filing = Effect.gen(function* () {
+      const ready = yield* Effect.forEach(
+        ask.files.filter((one) => spaces.has(one.key)),
+        (file) => kept(orgId, file),
+      );
+      return yield* sql.withTransaction(
         Effect.gen(function* () {
-          const ready = yield* Effect.forEach(wanted, (one) =>
-            Effect.map(own.keepStoreFile(orgId, one.path), (content) => ({ one, content })),
-          );
-          return yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const ids = new Map<string, string>();
-              const batch = own.newBatch();
-              for (const { one, content } of ready) {
-                const name = checkName(one.name);
-                const made = yield* own.addFile(
-                  orgId,
-                  ask.actor,
-                  batch,
-                  yield* folderOf(orgId, company, spaces.get(one.key)!),
-                  typeof name === "string" ? name : fileNameOf(one.name, ""),
-                  content,
-                  {
-                    mimeType: one.mimeType,
-                    sourceKey: `${FROM_ATTACHMENT}${one.key}`,
-                    untrusted: one.untrusted === true,
-                    ...(one.outside === undefined ? {} : { outside: one.outside }),
-                  },
-                );
-                ids.set(one.key, made);
-              }
-              const answer = yield* write(named(company.c, commands, ids), new Set(ids.values()));
-              return saved(answer) ? answer : yield* new NotWritten({ answer });
-            }),
-          );
+          const ids = new Map<string, string>();
+          const batch = own.newBatch();
+          for (const { file, content } of ready) {
+            const sourceKey = `${FROM_ATTACHMENT}${file.key}`;
+            // An agent's key is its turn's own, so one filed under it before is the same call again.
+            const [before] =
+              actor._tag === "agent"
+                ? yield* own.rowsBy(sql`f.org_id = ${orgId} AND f.source_key = ${sourceKey}`)
+                : [];
+            const name = checkName(file.name);
+            const id =
+              before?.fileId ??
+              (yield* own.addFile(
+                orgId,
+                actor,
+                batch,
+                yield* folderOf(orgId, company, spaces.get(file.key)!),
+                typeof name === "string" ? name : fileNameOf(file.name, ""),
+                content,
+                { mimeType: file.mimeType, sourceKey },
+                true,
+              ));
+            ids.set(file.key, id);
+          }
+          const answer = yield* write(withFiles(company.c, commands, ids), new Set(ids.values()));
+          return saved(answer) ? answer : yield* new NotWritten({ answer });
         }),
       );
-    }).pipe(
+    });
+    return yield* own.rootOf(orgId).pipe(
+      Effect.andThen((ask.tapped ? own.lockedNow : own.lockedChange)(filing)),
+      Effect.scoped,
       Effect.catchIf(isNotWritten, (undone) => Effect.succeed(undone.answer as never)),
       settled,
     );
@@ -252,7 +238,7 @@ const make = Effect.gen(function* () {
     const byId = new Map(uploads.map((upload) => [upload.id, upload]));
     const used = spacesFor(company.c, input.commands, new Set(byId.keys()));
     const before = yield* filedBefore(input.orgId, one.person.personId, [...used.keys()]);
-    const commands = named(company.c, input.commands, before);
+    const commands = withFiles(company.c, input.commands, before);
     const wanted = uploads.filter((upload) => used.has(upload.id) && !before.has(upload.id));
     if (wanted.length === 0) return yield* engine.act(people, { ...sent, commands });
     const bad = wanted
@@ -265,11 +251,7 @@ const make = Effect.gen(function* () {
       key: wanted[at]!.id,
       name: file.name,
       mimeType: file.mimeType,
-      path:
-        resolveAttachmentPathById({
-          attachmentsDir: own.roots.attachmentsDir,
-          attachmentId: file.id,
-        }) ?? "",
+      from: { attachment: file.id },
     }));
     const answer = yield* put(
       {
@@ -278,6 +260,7 @@ const make = Effect.gen(function* () {
         company,
         commands,
         files: fresh,
+        tapped: false,
       },
       (filed, made) => engine.act(people, { ...sent, commands: filed }, "rpc", made),
       (given) => given._tag === "done",
@@ -287,6 +270,34 @@ const make = Effect.gen(function* () {
     else yield* attachments.release(claimed);
     return answer;
   }, settled);
+
+  const agentAct: SpaceFiles["Service"]["agentAct"] = Effect.fn("SpaceFiles.agentAct")(
+    function* (ask) {
+      const { orgId, who, turn, requestId, via } = ask;
+      const personId = KinPersonId.make(who.id);
+      return yield* put(
+        {
+          orgId,
+          actor: { _tag: "agent", ...turn, people: [personId], forPerson: personId },
+          company: yield* records.company(orgId),
+          commands: ask.commands,
+          files: ask.files,
+          tapped: ask.tapped,
+        },
+        (commands, newFiles) =>
+          records
+            .act(orgId, who, { requestId, via, commands, newFiles })
+            .pipe(
+              Effect.tap((done) =>
+                "ok" in done ? stampWritten(orgId, turn.wakeupId, done) : Effect.void,
+              ),
+            ),
+        (done) => "ok" in done,
+      );
+    },
+    settled,
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
 
   const keepPrint: SpaceFiles["Service"]["keepPrint"] = Effect.fn("SpaceFiles.keepPrint")(
     function* (asker, company, print) {
@@ -335,26 +346,23 @@ const make = Effect.gen(function* () {
         const { id, field } = print;
         return yield* store.keepPrint(org, who, { via: "app", id, field, file });
       });
-      return yield* Effect.acquireUseRelease(
-        fs.makeTempFile({ prefix: "kin-space-print-", suffix: ".pdf" }),
-        (path) =>
-          Effect.andThen(
-            fs.writeFile(path, print.bytes),
-            own.lockedChange(
-              sql.withTransaction(
-                Effect.flatMap(saving(path), (saved) =>
-                  saved ? Effect.succeed(true) : new NotWritten({ answer: false }),
-                ),
-              ),
+      return yield* Effect.flatMap(written(print.bytes), (path) =>
+        own.lockedChange(
+          sql.withTransaction(
+            Effect.flatMap(saving(path), (saved) =>
+              saved ? Effect.succeed(true) : new NotWritten({ answer: false }),
             ),
           ),
-        (path) => Effect.ignore(fs.remove(path, { force: true })),
-      ).pipe(Effect.catchIf(isNotWritten, () => Effect.succeed(false)));
+        ),
+      ).pipe(
+        Effect.scoped,
+        Effect.catchIf(isNotWritten, () => Effect.succeed(false)),
+      );
     },
     settled,
   );
 
-  return SpaceFiles.of({ act, put, keepPrint });
+  return SpaceFiles.of({ act, agentAct, keepPrint });
 });
 
 export const layer = Layer.effect(SpaceFiles, make);

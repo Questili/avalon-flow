@@ -12,6 +12,7 @@ import { parse } from "yaml";
 import { sha256Hex } from "../../shortHash.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
+import { filesIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
@@ -532,20 +533,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     made: ReadonlySet<string> | undefined,
   ) {
     if (options.filesOpen === undefined) return undefined;
-    const put = commands.flatMap((cmd, step) => {
-      const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
-      const record = cmd.do === "add" ? "" : cmd.id;
-      return Object.entries(("with" in cmd && cmd.with) || {}).flatMap(([field, value]) => {
-        const type = live.c.kinds[kind]?.fields[field]?.ty.t;
-        if (type !== "file" && type !== "files") return [];
-        const at = live.catalog.get(kind)!.live.get(field)!.field;
-        return (Array.isArray(value) ? value : [value]).flatMap((file) =>
-          typeof file === "string" && file !== "" && !made?.has(file)
-            ? [{ step, record, field, at, file }]
-            : [],
-        );
-      });
-    });
+    const put = filesIn(live.c, commands).flatMap((one) =>
+      made?.has(one.file)
+        ? []
+        : [{ ...one, at: live.catalog.get(one.kind)!.live.get(one.field)!.field }],
+    );
     if (put.length === 0) return undefined;
     const before = yield* sql<{ step: number; file: string }>`SELECT p.value ->> 'step' AS step,
         h.file_id AS file FROM json_each(${asJson(put)}) p

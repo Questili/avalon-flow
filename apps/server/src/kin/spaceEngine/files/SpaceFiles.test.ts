@@ -218,7 +218,16 @@ describe("files on records", () => {
       const secret = yield* upload(owner, yield* roleOf("money"), "Pay.txt", "pay");
       const put = (file: string) =>
         act(meera, [{ do: "add", kind: "papers", with: { name: "x", scan: file } }]);
-      const answers = [yield* put(secret.id), yield* put("F-1"), yield* put("kin-chat-guess")];
+      const answers = [
+        yield* put(secret.id),
+        yield* put("F-1"),
+        yield* put("kin-chat-guess"),
+        // On a record the same request adds, by the name it gives it.
+        yield* act(meera, [
+          { do: "add", kind: "papers", as: "p", with: { name: "x" } },
+          { do: "edit", id: "$p", with: { scan: secret.id } },
+        ]),
+      ];
       for (const answer of answers)
         assert.deepInclude(answer, { _tag: "refused", say: "You can't open this file." });
       assert.isFalse(yield* opens(member, secret.id));
