@@ -522,6 +522,24 @@ export const outline = (c: C, s: State, sl: Slice): string =>
         .join(),
     )
     .join("|");
+/** What can be said of a state one thing at a time: a record's step, a choice it holds, a field left empty. */
+export function traits(c: C, s: State, sl: Slice): string[] {
+  const out: string[] = [];
+  for (const k of sl.kinds) {
+    const fields = Object.values(c.kinds[k].fields).filter(
+      (f) => sl.live[k].has(f.name) && f.d.type !== "serial",
+    );
+    out.push(`${k}*${s.by[k].length}`);
+    s.by[k].forEach((r, i) => {
+      out.push(`${k}${i} ${r.stage}${r.undone ? "~" : ""}`);
+      for (const f of fields) {
+        if (f.ty.t === "choice") out.push(`${k}${i}.${f.name}=${r.f[f.name]}`);
+        else if (!f.d.need) out.push(`${k}${i}.${f.name}${r.f[f.name] == null ? "_" : ""}`);
+      }
+    });
+  }
+  return out;
+}
 export const unfinished = (c: C, s: State, kinds: string[]): Rec[] => {
   const x = cx(c, s, "owner"),
     out: Rec[] = [];
