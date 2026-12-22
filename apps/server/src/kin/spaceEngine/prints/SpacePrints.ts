@@ -105,7 +105,7 @@ const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
   );
 
-const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const EMAIL_RE = /^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/;
 
 type MailConnectionRow = {
   readonly connectionId: string;

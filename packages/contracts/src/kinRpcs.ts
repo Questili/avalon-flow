@@ -329,7 +329,6 @@ export type KinSubscriptionRpcTag =
   | "kin.pulse.subscribe"
   | "kin.money.subscribe"
   | "kin.spaces.subscribe"
-  | "kin.engine.changes"
   | "kin.engine.live"
   | "kin.engine.check"
   | "kin.engine.build.watch"
@@ -721,7 +720,6 @@ const KIN_RPC_ACCESS = {
   "kin.engine.act": "person",
   "kin.engine.history": "person",
   "kin.engine.undo": "person",
-  "kin.engine.changes": "person",
   "kin.engine.search": "person",
   "kin.engine.waits": "person",
   "kin.engine.triggers": "owner_level",
@@ -1203,7 +1201,6 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.quickAdd": "kin-spaces",
   "kin.engine.resolveKey": "kin-spaces",
   "kin.engine.undo": "kin-spaces",
-  "kin.engine.changes": "kin-spaces",
   ...KIN_ENGINE_LIVE_RPC_AGGREGATES,
   "kin.engine.draftSave": "kin-spaces",
   "kin.engine.draft": "kin-spaces",

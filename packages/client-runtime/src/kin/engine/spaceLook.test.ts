@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { KIN_ENGINE_SAMPLE_TODAY, KIN_ENGINE_SAMPLES } from "./samples.ts";
-import { spaceLook, type KinListLook, type KinLookContext } from "./spaceLook.ts";
+import { kinFigureLook, spaceLook, type KinListLook, type KinLookContext } from "./spaceLook.ts";
 
 const context: KinLookContext = {
   now: Date.parse(`${KIN_ENGINE_SAMPLE_TODAY}T06:00:00Z`),
@@ -88,5 +88,14 @@ describe("spaceLook", () => {
     expect(figures?._tag === "figures" ? figures.items[0]?.from : null).toBe("Invoices");
     expect(figures?._tag === "figures" ? figures.items[0]?.spoken : "").toContain("Invoices");
     expect(bars?._tag === "bars" ? bars.series[0]?.label : "").toContain("Invoices:");
+  });
+
+  it("reads a worked figure without the places it was worked out to", () => {
+    const share = (value: number, places: number) =>
+      kinFigureLook(
+        { name: "share", label: "Share", type: { _tag: "number", places }, value },
+        context,
+      ).text;
+    expect([share(0, 4), share(37.5, 4), share(4.5, 2)]).toEqual(["0", "37.5", "4.50"]);
   });
 });

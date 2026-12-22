@@ -58,6 +58,8 @@ export type Outcome =
       readonly seq: number;
       readonly wrote: ReadonlyArray<Written>;
       readonly repeat: boolean;
+      /** Only on a dry run: each of `wrote`, in its order, as it would be saved (`wouldSave.ts`). */
+      readonly would?: ReadonlyArray<RawRow>;
     }
   | { readonly ask: ReadonlyArray<string>; readonly step: number }
   | Refusal;

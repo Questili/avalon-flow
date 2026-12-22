@@ -17,7 +17,7 @@ import {
   type KinEnginePrintOption,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
-import { PencilIcon, PlusIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, PencilIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../../components/WorkspaceBreadcrumb";
@@ -30,8 +30,7 @@ import { hasDesktopWindowChrome } from "../kinDesktopWindow";
 import { KinLoadFailed, KinWorkNotice } from "../KinWorkParts";
 import { AddButton } from "../space/SpaceAdds";
 import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
-import { SpaceSkeleton } from "../space/SpaceSkeleton";
-import { SPACE_CANVAS, SPACE_VARS } from "../space/surfaces";
+import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "../space/surfaces";
 import { EngineBars, EngineFigures, EngineHead, EngineMore } from "./EngineBlocks";
 import { useEngineKit, withEngineTick } from "./engineDrawn";
 import type { EngineHost } from "./engineHost";
@@ -108,7 +107,11 @@ export function EnginePage(props: {
                   />
                 ) : (
                   <div className="flex flex-col gap-4 p-5">
-                    <CloseRecord onClose={() => host.open(null)} />
+                    {props.main ? null : (
+                      <span className="max-lg:hidden">
+                        <CloseRecord onClose={() => host.open(null)} />
+                      </span>
+                    )}
                     <PageGap state={record} pane />
                   </div>
                 )}
@@ -149,8 +152,15 @@ function PageGap(props: { readonly state: EnginePageState; readonly pane?: boole
       <Skeleton className="h-32 w-full" />
     </div>
   ) : (
+    // What any Space's page may be: its numbers, then rows. Its real shape isn't known yet.
     <SpaceCanvas>
-      <SpaceSkeleton />
+      <div aria-hidden className="flex flex-col gap-8">
+        <Skeleton className="h-20 w-full" />
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-7 w-56" />
+          <SpaceRowSkeletons rows={5} />
+        </div>
+      </div>
     </SpaceCanvas>
   );
 }
@@ -158,12 +168,28 @@ function PageGap(props: { readonly state: EnginePageState; readonly pane?: boole
 function EngineHeader(props: {
   readonly name: string | null;
   readonly loading: boolean;
+  /** Set while a record covers the page: always, or only where there is no room beside it. */
+  readonly over?: { readonly always: boolean; readonly back: () => void } | undefined;
   readonly children?: React.ReactNode;
 }) {
+  const { over } = props;
   const gt = useGT();
   const label = props.name ?? gt`Space`;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
+      {over === undefined ? null : (
+        <span className={over.always ? undefined : "lg:hidden"}>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt`Back to ${label}`}
+            title={gt`Back to ${label}`}
+            onClick={over.back}
+          >
+            <ArrowLeftIcon className="rtl:rotate-180" />
+          </Button>
+        </span>
+      )}
       <WorkspaceBreadcrumb ariaLabel={label}>
         <WorkspaceBreadcrumbItem current>
           {props.loading ? (
@@ -175,7 +201,14 @@ function EngineHeader(props: {
           )}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      <div className="ms-auto flex shrink-0 items-center gap-2">{props.children}</div>
+      <div
+        className={cn(
+          "ms-auto flex shrink-0 items-center gap-2",
+          over !== undefined && (over.always ? "hidden" : "max-lg:hidden"),
+        )}
+      >
+        {props.children}
+      </div>
     </WorkspacePageHeader>
   );
 }
@@ -187,6 +220,11 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
   const context: KinLookContext = { now: host.now, zone: host.zone, locale, m };
   const look = spaceLook(page, context);
   const own = page.blocks.filter((one) => one._tag === "list");
+  const said = new Set(
+    look.blocks.flatMap((one) =>
+      one._tag === "figures" ? one.items.flatMap(({ text }) => text ?? []) : [],
+    ),
+  );
   const kit = useEngineKit(host, openId);
   const acts = useEngineActs({
     host,
@@ -248,6 +286,7 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
           about={page.about?.row}
           narrow={narrow}
           addShown={buttons.some((one) => one.id === "add" && one.kind === block.block.kind)}
+          said={said}
           tabs={tabs === undefined ? undefined : { ...tabs.shown, current: block.id }}
         />
       )}
@@ -284,7 +323,15 @@ function TabbedLists(props: {
 }) {
   const { lists, open } = props.look;
   const [picked, setPicked] = useState<{ readonly id: string; readonly start: KinListQuery }>();
-  const shown = lists.find((one) => one.id === picked?.id) ?? lists.find((one) => one.id === open);
+  // An empty first tab gives way to one that holds something, once: a tab never changes underfoot.
+  const [opened] = useState(() => {
+    const first = lists.find((one) => one.id === open);
+    return (first?.count === 0 ? lists.find((one) => one.count > 0)?.id : undefined) ?? open;
+  });
+  const shown =
+    lists.find((one) => one.id === picked?.id) ??
+    lists.find((one) => one.id === opened) ??
+    lists.find((one) => one.id === open);
   return shown === undefined
     ? null
     : props.list(shown, {
@@ -311,7 +358,7 @@ function ReadyPage(props: {
   const unused = kinUnused(page, context);
   const adds = [look.can.main, ...look.can.more];
   const first = unused?.add ?? null;
-  const ordered = first === null ? adds : [first, ...adds.filter((one) => one !== first)];
+  const ordered = adds.filter((one) => first === null || one !== first);
   const entries = ordered.flatMap((one) =>
     one === null || host.made === true
       ? []
@@ -327,8 +374,19 @@ function ReadyPage(props: {
   const wide = look.blocks.some((one) => one._tag === "list" && one.view === "board");
   return (
     <>
-      <EngineHeader name={look.title} loading={false}>
-        {entries.length === 0 ? null : <AddButton entries={entries} primary />}
+      <EngineHeader
+        name={look.title}
+        loading={false}
+        over={
+          props.pane === null
+            ? undefined
+            : { always: props.main, back: () => closeRecord(host, props.openId) }
+        }
+      >
+        {/* A Space nobody has used shows its first button in the page, and a draft its next step. */}
+        {entries.length === 0 ? null : (
+          <AddButton entries={entries} primary={first === null && props.notice === undefined} />
+        )}
         {host.Manage === undefined ? null : (
           <host.Manage
             target={host.target}
@@ -407,6 +465,15 @@ function PageNotes(props: {
   );
 }
 
+/** Closes the open record and gives the keyboard back to its row. */
+function closeRecord(host: EngineHost, id: string | null) {
+  host.open(null);
+  if (id !== null)
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-kin-row="${CSS.escape(id)}"]`)?.focus(),
+    );
+}
+
 const focusOnMount = (node: HTMLDivElement | null) => node?.focus();
 
 /** One record: where it stands, what to do next, what belongs to it, then its own fields. */
@@ -429,14 +496,24 @@ function EngineRecordPage(props: {
   const edit = host.made === true ? undefined : look.can.more.find((one) => one.id === "edit");
   const more = look.can.more.filter((one) => one.id !== "edit");
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
-  const close = () => {
-    const id = row?.id;
-    host.open(null);
-    if (id !== undefined)
-      requestAnimationFrame(() =>
-        document.querySelector<HTMLElement>(`[data-kin-row="${CSS.escape(id)}"]`)?.focus(),
-      );
-  };
+  const close = () => closeRecord(host, row?.id ?? null);
+  // One or two moves with no main one stand as buttons; with none, the menu sits by the name.
+  const spread = main === null && more.length <= 2;
+  const bare = host.made === true || (main === null && more.length === 0);
+  const menu = (
+    <EngineMore
+      title={title}
+      can={spread ? [] : more}
+      row={row ?? null}
+      disabled={disabled}
+      size="icon-sm"
+      onRun={run}
+      prints={prints}
+      lastStage={stages.at(-1)?.id}
+      {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
+      onPrint={setPrinting}
+    />
+  );
   return (
     <div
       ref={focusOnMount}
@@ -476,20 +553,24 @@ function EngineRecordPage(props: {
               {gt`Edit`}
             </Button>
           )}
-          <CloseRecord onClose={close} />
+          {bare && host.made !== true ? menu : null}
+          {/* Where the record covers the page, the page's own header leads back. */}
+          {props.main ? null : (
+            <span className="max-lg:hidden">
+              <CloseRecord onClose={close} />
+            </span>
+          )}
         </div>
         {look.head === null ? null : <EngineHead head={look.head} stages={stages} />}
-        {host.made === true ||
-        (main === null && more.length === 0 && prints.length === 0) ? null : (
+        {bare ? null : (
           <div className="flex flex-wrap items-center gap-2">
             {main === null ? null : (
               <Button size="sm" disabled={disabled} onClick={() => run(main)}>
                 {main.label}
               </Button>
             )}
-            {main === null && more.length <= 2 ? (
-              <>
-                {more.map((one) => (
+            {spread
+              ? more.map((one) => (
                   <Button
                     key={`${one.kind}:${one.id}`}
                     size="sm"
@@ -499,32 +580,9 @@ function EngineRecordPage(props: {
                   >
                     {one.label}
                   </Button>
-                ))}
-                <EngineMore
-                  title={title}
-                  can={[]}
-                  row={row ?? null}
-                  disabled={disabled}
-                  size="icon-sm"
-                  onRun={run}
-                  prints={prints}
-                  {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
-                  onPrint={setPrinting}
-                />
-              </>
-            ) : (
-              <EngineMore
-                title={title}
-                can={more}
-                row={row ?? null}
-                disabled={disabled}
-                size="icon-sm"
-                onRun={run}
-                prints={prints}
-                {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
-                onPrint={setPrinting}
-              />
-            )}
+                ))
+              : null}
+            {menu}
           </div>
         )}
       </div>

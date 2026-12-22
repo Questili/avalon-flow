@@ -58,9 +58,10 @@ const relativeWhen = (
   options?: { readonly zone?: string | undefined; readonly locale?: string | undefined },
 ): string => {
   const diffMs = nowMs - at;
-  if (diffMs >= 0 && diffMs < 60_000) return "just now";
-  if (diffMs >= 0 && diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}m ago`;
-  if (diffMs >= 0 && diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)}h ago`;
+  // A change made since the page's clock last moved is ahead of it.
+  if (diffMs < 60_000) return "just now";
+  if (diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}m ago`;
+  if (diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)}h ago`;
   return formatKinWhen(at, "dateTime", options);
 };
 
@@ -168,6 +169,11 @@ export function makeKinEngineHistoryHooks<R, ER>(app: KinHookApp<R, ER>) {
         if (!active) return;
         if (!result.ok) {
           setFailed({ key, problem: result.problem, retry: result.retry !== false });
+          // Refused: the record closed to them, so what it showed them before goes too.
+          if (result.retry === false) {
+            setLoaded(null);
+            setOlder(null);
+          }
           return;
         }
         setFailed(null);
@@ -236,13 +242,13 @@ export function makeKinEngineHistoryHooks<R, ER>(app: KinHookApp<R, ER>) {
       setUndoBusy(false);
       if (!result.ok) {
         setUndoProblem(result.problem);
+        if (result.retry === false) setAttempt((n) => n + 1);
         return { _tag: "unsent", say: result.problem, retry: result.retry !== false };
       }
       if (result.value._tag === "refused") {
         setUndoProblem(result.value.say);
-      } else {
-        setAttempt((n) => n + 1);
       }
+      setAttempt((n) => n + 1);
       return result.value;
     };
 

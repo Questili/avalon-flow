@@ -123,8 +123,8 @@ export function LiveEngineDraft(
         setSandboxVersion((n) => n + 1);
         setUpdatedNotice(
           pulse.savedBy !== null
-            ? gt`${{ name: pulse.savedBy.name }} updated this draft to revision ${{ rev: pulse.rev }}. Sample records were refreshed.`
-            : gt`This draft was updated to revision ${{ rev: pulse.rev }}. Sample records were refreshed.`,
+            ? gt`${{ name: pulse.savedBy.name }} changed this draft. The sample records started again.`
+            : gt`This draft was changed. The sample records started again.`,
         );
       }
       read.refresh();

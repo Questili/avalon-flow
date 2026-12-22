@@ -35,6 +35,14 @@ import type { DrawnKit } from "../space/listParts";
 import { EngineField } from "./EngineForm";
 import type { EngineHost } from "./engineHost";
 
+/** What an amount is counted in stands right after the first amount, not at the form's end. */
+const besideAmount = (fields: KinEngineDoable["asks"]): KinEngineDoable["asks"] => {
+  const currency = fields.find((one) => one.name === "currency" && one.type._tag === "choice");
+  const rest = fields.filter((one) => one !== currency);
+  const at = rest.findIndex((one) => one.type._tag === "money");
+  return currency === undefined || at < 0 ? fields : rest.toSpliced(at + 1, 0, currency);
+};
+
 type Same = Extract<KinEngineActResult, { readonly _tag: "same" }>;
 interface Asking {
   readonly can: KinEngineDoable;
@@ -278,7 +286,7 @@ function EngineFormDialog(props: {
       onClose={props.onClose}
     >
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
-        {(more ? [...parts.first, ...parts.later] : parts.first).map((field, at) => (
+        {besideAmount(more ? [...parts.first, ...parts.later] : parts.first).map((field, at) => (
           <EngineField
             key={field.name}
             field={field}

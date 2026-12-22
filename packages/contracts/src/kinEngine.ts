@@ -493,17 +493,6 @@ export const KinEngineRpcs = [
   Rpc.make("kin.engine.page", { payload: KinEnginePageInput, success: KinEnginePageView, error }),
   Rpc.make("kin.engine.list", { payload: KinEngineListInput, success: KinEngineListBlock, error }),
   Rpc.make("kin.engine.act", { payload: KinEngineActInput, success: KinEngineActResult, error }),
-  /** Says that something this person can open changed, never what. The app then reads its page again. */
-  Rpc.make("kin.engine.changes", {
-    payload: Schema.Struct({ orgId: KinOrgId, after: NonNegativeInt }),
-    success: Schema.Struct({
-      seq: NonNegativeInt,
-      kinds: Schema.Array(Name),
-      definition: Schema.Boolean,
-    }),
-    error,
-    stream: true,
-  }),
   Rpc.make("kin.engine.draftSave", {
     payload: Schema.Struct({
       orgId: KinOrgId,
@@ -617,7 +606,6 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.page": AuthKinChatScope,
   "kin.engine.list": AuthKinChatScope,
   "kin.engine.act": AuthKinChatScope,
-  "kin.engine.changes": AuthKinChatScope,
   "kin.engine.draftSave": AuthKinChatScope,
   "kin.engine.draft": AuthKinChatScope,
   "kin.engine.draftPage": AuthKinChatScope,
