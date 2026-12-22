@@ -62,6 +62,9 @@ const NO_DRAFT = "There is no draft of that Space.";
 const MOVED =
   "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
 
+export const DIFFERENT_ANSWER =
+  "This Space comes to a different answer. Say what it should be, and your agent will change it.";
+
 export type DraftState = {
   readonly draft: SpaceDraft;
   readonly company: Company;
@@ -257,6 +260,24 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       engine: deps.engine,
     },
   });
+  /** The compiler calls a figure "space__name"; whoever wrote it knows only the name. */
+  const inOwnWords = (step: KinEngineCheckProgress): KinEngineCheckProgress => {
+    if (step._tag !== "finished") return step;
+    const plain = (text: string) => text.replace(/\b[a-z][a-z0-9_]*?__(?=[a-z])/g, "");
+    return {
+      ...step,
+      report: {
+        ...step.report,
+        problems: step.report.problems.map((one) => ({
+          ...one,
+          place: plain(one.place),
+          say: plain(one.say),
+        })),
+        notices: step.report.notices.map(plain),
+        unchecked: step.report.unchecked.map(plain),
+      },
+    };
+  };
   const remember = Effect.fn("SpaceBuild.remember")(function* (
     state: DraftState,
     checkId: string,
@@ -310,6 +331,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               depth: "full",
             })
             .pipe(
+              Stream.map(inOwnWords),
               Stream.tap((step) =>
                 step._tag === "finished"
                   ? kept(remember(state, step.checkId, step.report))
@@ -453,9 +475,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       return yield* invalid("Read the first card before this one.");
     if (card.question !== undefined && input.answer !== asked.answer)
       return yield* invalid(
-        input.answer === undefined
-          ? "Answer the question on the card first."
-          : "This Space comes to a different answer. Go through the example together before publishing.",
+        input.answer === undefined ? "Answer the question on the card first." : DIFFERENT_ANSWER,
       );
     const tapped = [...new Set([...asked.tapped, card.checkId])];
     if (!(yield* drafts.save({ ...draft, asked: { ...asked, tapped } }, draft.rev)))

@@ -1,4 +1,9 @@
-import { kinCurrency, type KinEnginePublishCard } from "@t3tools/contracts";
+import {
+  formatKinWhen,
+  KIN_TEXT_LOCALE,
+  kinCurrency,
+  type KinEnginePublishCard,
+} from "@t3tools/contracts";
 
 import { walk, type C, type Def, type Node, type OnlyIf } from "../lang.ts";
 import { shortHash } from "../../shortHash.ts";
@@ -26,6 +31,7 @@ type Say = { readonly long: string; readonly short: string };
 /** In the order an owner should read them. */
 type Said = {
   readonly access: ReadonlyArray<Say>;
+  readonly adds: ReadonlyArray<Say>;
   readonly stops: ReadonlyArray<Say>;
   readonly sends: ReadonlyArray<Say>;
   readonly totals: ReadonlyArray<Say>;
@@ -34,6 +40,12 @@ type Said = {
 export type NeedsLook = { readonly kind: string; readonly count: number; readonly why: string };
 export type Side = { readonly c: C; readonly def: Def };
 
+// A day has no zone: noon UTC names the same day everywhere.
+const dayText = (day: string) =>
+  formatKinWhen(Date.parse(`${day}T12:00:00Z`), "dayYear", {
+    zone: "UTC",
+    locale: KIN_TEXT_LOCALE,
+  });
 const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 const visible = (side: Side, role: string, kind: string): ReadonlySet<string> => {
@@ -223,6 +235,30 @@ function stopsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   ];
 }
 
+/** What people will find that wasn't there. A company's first Spaces are all new, so say nothing. */
+function addsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
+  if (before === undefined) return [];
+  const added: string[] = [];
+  for (const [kind, now] of Object.entries(after.def.kinds)) {
+    const was = before.def.kinds[kind];
+    const many = manyOf(after.def, kind);
+    if (was === undefined) {
+      added.push(many);
+      continue;
+    }
+    const names = [
+      ...Object.keys(now.fields).filter((name) => was.fields[name] === undefined),
+      ...Object.keys(now.values ?? {}).filter((name) => was.values?.[name] === undefined),
+    ].map((name) => fieldWord(after.def, kind, name));
+    const steps = Object.keys(now.stages ?? {})
+      .filter((stage) => was.stages?.[stage] === undefined)
+      .map((stage) => `the step ${stage.replace(/_/g, " ")}`);
+    if (names.length + steps.length) added.push(`${listed([...names, ...steps])} on ${many}`);
+  }
+  if (!added.length) return [];
+  return [{ long: `Adds ${listed(added)}.`, short: `Adds ${plural(added.length, "part")}.` }];
+}
+
 function sendsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   const kinds: string[] = [];
   for (const kind of Object.keys(after.def.kinds)) {
@@ -231,8 +267,13 @@ function sendsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     if (waits !== undefined && JSON.stringify(waits) !== JSON.stringify(had)) kinds.push(kind);
   }
   if (!kinds.length) return [];
-  const long = `Reminds people about ${listed(kinds.map((kind) => manyOf(after.def, kind)))} waiting on them.`;
-  return [{ long, short: `Reminds people about ${plural(kinds.length, "list")}.` }];
+  const about = listed(kinds.map((kind) => manyOf(after.def, kind)));
+  return [
+    {
+      long: `Reminds people about ${about} waiting on them.`,
+      short: `Reminds people about ${about}.`,
+    },
+  ];
 }
 
 /** A formula with everything it leans on, so a change further down counts as a change here. */
@@ -330,14 +371,17 @@ export function cardLines(input: {
 }): ReadonlyArray<ReadonlyArray<string>> {
   const said: Said = {
     access: accessOf(input.before, input.after),
+    adds: addsOf(input.before, input.after),
     stops: stopsOf(input.before, input.after),
     sends: sendsOf(input.before, input.after),
     totals: totalsOf(input.before, input.after),
     look: lookOf(input.after, input.look),
   };
-  const others = [said.stops, said.sends, said.totals, said.look].filter((says) => says.length);
+  const others = [said.adds, said.stops, said.sends, said.totals, said.look].filter(
+    (says) => says.length,
+  );
   const groups = [said.access, ...others].filter((says) => says.length);
-  if (!groups.length) return [["Nothing changes in who sees what, the rules or the totals."]];
+  if (!groups.length) return [["Changes only words or how pages are laid out."]];
   const whole = groups.map((says) => oneLine(says, "long"));
   if (fits(whole)) return [whole];
   if (!said.access.length || !others.length)
@@ -398,7 +442,11 @@ function askings(
         const type = typeOf(c, kind, name)?.t;
         const word = fieldWord(c.def, kind, name);
         if (typeof value !== "number")
-          return type === "date" || type === "choice" ? [`${word} ${String(value)}`] : [];
+          return type === "date"
+            ? [`${word} ${dayText(String(value).slice(0, 10))}`]
+            : type === "choice"
+              ? [`${word} ${String(value)}`]
+              : [];
         numbers.add(value);
         return type === "money" || type === "num"
           ? [`${word} ${written(value, type === "money")}`]
@@ -429,7 +477,7 @@ function askings(
           ? `“${figureWord(head)}”`
           : `“${fieldWord(c.def, record!.kind, part)}” on ${nameOf(head)}`;
       out.push({
-        ask: `${capital(example.say.trim())} ${facts.join(" ")} What should ${label} say then?`,
+        ask: [capital(example.say.trim()), ...facts, `What should ${label} say then?`].join("\n"),
         value,
         money: type.t === "money",
         numbers: [...numbers],

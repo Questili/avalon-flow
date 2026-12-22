@@ -403,7 +403,8 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.include(asked.text, "New totals: hours spent.");
     const [shown] = posted;
     assert.lengthOf(posted, 1);
-    assert.strictEqual(shown!.detail, asked.json.cards[0].join("\n"));
+    assert.isTrue(shown!.detail?.startsWith(`${asked.json.cards[0].join("\n")}\n\n`));
+    assert.match(shown!.detail ?? "", /\nWhat should .+ say then\?$/);
     const sql = yield* SqlClient.SqlClient;
     const plans = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
       WHERE widget_id = ${shown!.widgetId} ORDER BY option_id`;
@@ -499,7 +500,8 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     small(again.json.cards);
     const lines: ReadonlyArray<string> = again.json.cards.flat();
     assert.strictEqual(lines[0], "Sales will see all visits.");
-    assert.include(lines[1], "Plan visits from today on.");
+    assert.strictEqual(lines[1], "Adds place on visits.");
+    assert.include(lines[2], "Plan visits from today on.");
     // Someone publishes something else first: the card no longer counts.
     yield* store.setRoles(orgId, { space: "clients", person: zoya, roles: ["sales"], by: rhea });
     const stale = yield* build.draft(owner, "visits");

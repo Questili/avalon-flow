@@ -16,7 +16,7 @@ import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { sealPlans } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
-import { SpaceBuildHost } from "./build.ts";
+import { DIFFERENT_ANSWER, SpaceBuildHost } from "./build.ts";
 
 /** Puts each publish card in the chat that asked, its buttons sealed to this draft and this check. */
 export const postCards = Effect.fn("SpacePublishCard.post")(function* (
@@ -41,13 +41,11 @@ export const postCards = Effect.fn("SpacePublishCard.post")(function* (
           {
             chatId,
             clientMessageId: `space-publish:${lead.wakeupId}:${checkId}`,
-            question:
-              question !== undefined
-                ? `Publish ${card.name}? First: ${question.ask}`
-                : more
-                  ? `${card.name}: who will see it`
-                  : `Publish ${card.name}?`,
-            detail: card.lines.join("\n"),
+            question: more ? `${card.name}: is this who should see it?` : `Publish ${card.name}?`,
+            // The question comes last, right above its answers.
+            detail: [card.lines.join("\n"), ...(question === undefined ? [] : [question.ask])].join(
+              "\n\n",
+            ),
             options: [
               ...(answers.length
                 ? answers.map((label) => ({ label }))
@@ -107,7 +105,14 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
   }).pipe(
     Effect.catchTags({
       KinChatError: (error) =>
-        Effect.succeed({ title: "Not published", text: error.message, refused: true as const }),
+        Effect.succeed({
+          title:
+            error.message === DIFFERENT_ANSWER
+              ? "Not published: it gives a different answer"
+              : "Not published",
+          text: error.message,
+          refused: true as const,
+        }),
     }),
   );
 });
