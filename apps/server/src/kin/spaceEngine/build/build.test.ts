@@ -111,10 +111,32 @@ examples:
     steps:
       - {add: clients, as: lumen, with: {name: Lumen}}
       - {add: visits, as: v, with: {why: Measure the shop, client: lumen, day: 2026-12-22}}
+      - {add: visits, as: w, with: {why: Hang the sign, client: lumen, day: 2026-12-23, hours: 2}}
+      - {expect: {hours_spent: 0, v.done: false}}
+      - {move: v, by: wait}
+      - {move: w, by: wait}
+      - {expect: {hours_spent: 0, v.done: false}}
       - {refuse: {move: v, by: finish}, because: has_hours}
       - {move: v, by: finish, with: {hours: 3}}
-      - {expect: {hours_spent: 3}}
+      - {expect: {hours_spent: 3, v.done: true}}
 `;
+/** The story once nobody waits any more. */
+const WITHOUT_WAITING = [
+  {
+    say: "Zoya visits Lumen for three hours.",
+    today: "2026-12-22",
+    me: "zoya",
+    steps: [
+      { add: "clients", as: "lumen", with: { name: "Lumen" } },
+      { add: "visits", as: "v", with: { why: "Measure", client: "lumen", day: "2026-12-22" } },
+      { add: "visits", with: { why: "Sign", client: "lumen", day: "2026-12-23", hours: 2 } },
+      { expect: { hours_spent: 0, "v.done": false } },
+      { refuse: { move: "v", by: "finish" }, because: "has_hours" },
+      { move: "v", by: "finish", with: { hours: 3 } },
+      { expect: { hours_spent: 3, "v.done": true } },
+    ],
+  },
+];
 
 const store = makeMemoryStore({
   sources: [{ space: "clients", version: 1, body: CLIENTS }],

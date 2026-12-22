@@ -26,10 +26,7 @@ kinds:
       photos: {type: file, many: true}
     stages: {out: {}, returned: {locks: true}}
     moves:
-      give_back:
-        from: [out]
-        to: returned
-        only_if: {say: "Whoever has it gives it back.", is: "holder = me"}
+      give_back: {from: [out], to: returned}
     values:
       late: "if(stage = 'out' and back_by < today, 'yes', 'no')"
     done: "stage = 'returned'"
@@ -47,16 +44,17 @@ screens:
     do: {buttons: [add loans]}
     out: {list: loans, where: "stage = 'out'", show: [what_for, item, holder, back_by], sort: back_by}
 examples:
-  - say: We own two cameras. Zoya borrows both and is late, and nobody can borrow a third.
+  - say: We own two cameras and Zoya has both. One is late, one is due today, and nobody can borrow a third.
     today: 2026-12-22
     me: zoya
     steps:
       - {add: items, as: camera, with: {name: Camera, owned: 2}}
-      - {add: loans, as: shoot, with: {what_for: Spring shoot, item: camera, how_many: 2, back_by: 2026-12-20}}
-      - {expect: {camera.free: 0, shoot.late: "yes", late: 1, lent_now: 2}}
+      - {add: loans, as: shoot, with: {what_for: Spring shoot, item: camera, back_by: 2026-12-20}}
+      - {add: loans, as: trip, with: {what_for: Day trip, item: camera, back_by: 2026-12-22}}
+      - {expect: {camera.free: 0, shoot.late: "yes", trip.late: "no", shoot.done: false, late: 1, lent_now: 2}}
       - {refuse: {add: loans, with: {what_for: Second shoot, item: camera, back_by: 2026-12-30}}, because: enough}
       - {move: shoot, by: give_back}
-      - {expect: {camera.free: 2, late: 0, lent_now: 0}}
+      - {expect: {camera.free: 1, shoot.late: "no", shoot.done: true, late: 0, lent_now: 1}}
 `;
 
 export const GUIDE = `A Space is one YAML definition: the records people keep, what is worked out from them, what is refused, who sees what, and the pages. The app draws it. You never write code or choose a look. A key this page doesn't name is refused.
@@ -81,6 +79,7 @@ uses: name another Space's kind here before you link to it or read it: uses: {cl
 roles: for each kind, see (all, or a test), show ([fields], or all), do ([add, edit, reverse, or a move]). What isn't listed isn't seen. Owners see and do everything.
 screens: home, and one for a kind with of: kind. Blocks: figures, list (where, show, by, on, sort, total; as: rows, board, calendar), record, buttons. "late in this_month" and "paid by month" split a figure that has "on".
 examples: say, today, me, steps: add, edit, move, reverse, together (a list of steps saved at once), expect, refuse with because (the rule's or only_if's name; only_if when it has none; or unique, locked, needs, from).
+space_check fails what no example settles, so the stories together must: expect each value and figure; expect record.done, true or false, at every stage; refuse once for each rule and only_if; and for each test have one record just inside it and one just outside, as with the loan due today below. Every stage needs a way on to done.
 
 Formulas: names, one step through a link (item.name), + - * /, = != < <= > >=, and or not, in ('a', 'b'), has, if(test, a, b), round(), blank(), sum(kind.field where ...), count(kind where ...), earliest(kind.date), latest(kind.date), days(a, b) for the days from a to b, today, me, and on any record added_by, added_at, changed_at and, with stages, stage_since. Text is in single quotes. Many linked records are only read with sum, count, earliest or latest. Blank is not zero. Amounts in different currencies don't add.
 
