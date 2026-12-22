@@ -127,7 +127,8 @@ prune_expired() {
   [ -n "$newest" ] || return 0
   for item in "${copies[@]}"; do
     name="$(basename "$item")"
-    if [ "$item" != "$newest" ] && [[ "${name#avalon-}" < "$cutoff" ]]; then
+    name="${name#avalon-}"
+    if [ "$item" != "$newest" ] && [[ "${name:0:10}" < "$cutoff" ]]; then
       rm -rf "$item" || echo "backup.sh: couldn't remove the expired copy $item." >&2
     fi
   done
