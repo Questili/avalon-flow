@@ -87,7 +87,7 @@ function FeedCard(
   const { feed, acts, space } = props;
   const gt = useGT();
   const [asking, setAsking] = useState<"on" | "removed" | null>(null);
-  const mail = useKinFeedMail(feed.feedId, acts);
+  const mail = useKinFeedMail(feed, acts);
   const { address, subject } = feed.plan;
   const kind = space.kinds.find((one) => one.kind === feed.plan.kind)?.one ?? feed.plan.kind;
   const blocked = acts.busy || !props.online || !acts.may;

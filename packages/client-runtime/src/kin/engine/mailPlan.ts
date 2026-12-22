@@ -9,7 +9,7 @@ import {
   type KinEngineFeedTry,
   type KinEngineTransferField,
 } from "@t3tools/contracts";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import type { makeKinEngineGovernHooks } from "./governHooks.ts";
 
@@ -179,25 +179,54 @@ export function useKinMailPlan(input: {
 export type KinMailPlan = ReturnType<typeof useKinMailPlan>;
 
 /** What each mail of one sender became, newest first: null until it is asked for. */
-export function useKinFeedMail(feedId: string, acts: Pick<KinMailActs, "items" | "item">) {
+export function useKinFeedMail(feed: KinEngineFeed, acts: Pick<KinMailActs, "items" | "item">) {
+  const { feedId } = feed;
   const [page, setPage] = useState<{
     readonly items: ReadonlyArray<KinEngineFeedItem>;
     readonly next: string | undefined;
   } | null>(null);
-  const read = async (before?: string) => {
-    const next = await acts.items(feedId, before);
-    if (next === null) return;
-    setPage((was) => ({
-      items: before === undefined ? next.items : [...(was?.items ?? []), ...next.items],
-      next: next.next,
-    }));
-  };
+  const [open, setOpen] = useState(false);
+  const counts = `${feed.made}:${feed.waiting}:${feed.held}`;
+  const again = useEffectEvent(() => acts.items(feedId));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host's counts moved, so an open list is read again
+  useEffect(() => {
+    if (!open || counts === "") return;
+    let left = false;
+    void again().then((newest) => {
+      if (left) return;
+      if (newest === null) return setOpen(false);
+      const fresh = new Set(newest.items.map((one) => one.itemId));
+      setPage((was) =>
+        was?.items.some((one) => fresh.has(one.itemId))
+          ? {
+              ...was,
+              items: [...newest.items, ...was.items.filter((one) => !fresh.has(one.itemId))],
+            }
+          : { items: newest.items, next: newest.next },
+      );
+    });
+    return () => {
+      left = true;
+    };
+  }, [open, counts]);
   const older = page?.next;
   return {
     items: page?.items ?? null,
-    show: () => void read(),
-    hide: () => setPage(null),
-    older: older === undefined ? null : () => void read(older),
+    show: () => setOpen(true),
+    hide: () => {
+      setOpen(false);
+      setPage(null);
+    },
+    older:
+      older === undefined
+        ? null
+        : () =>
+            void acts.items(feedId, older).then((next) => {
+              if (next === null) return;
+              setPage((was) =>
+                was === null ? null : { items: [...was.items, ...next.items], next: next.next },
+              );
+            }),
     decide: async (item: KinEngineFeedItem, what: KinEngineFeedItemInput["do"]) => {
       const done = await acts.item({ feedId, itemId: item.itemId, do: what });
       if (done === null) return false;

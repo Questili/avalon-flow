@@ -103,7 +103,7 @@ function Sender(props: {
 }) {
   const { feed, kind, acts, blocked } = props;
   const gt = useGT();
-  const mail = useKinFeedMail(feed.feedId, acts);
+  const mail = useKinFeedMail(feed, acts);
   const { address, subject } = feed.plan;
   const states = {
     on: gt({ context: "state, mail from this sender becomes records" })`On`,
@@ -275,7 +275,7 @@ function Mail(props: {
             />
             <Button
               size="compact"
-              tone="text"
+              tone="outline"
               label={gt`Pass over`}
               disabled={blocked}
               onPress={() => onDecide("skip")}
