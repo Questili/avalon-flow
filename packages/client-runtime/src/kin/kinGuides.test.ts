@@ -42,6 +42,15 @@ describe("kinGuides", () => {
       "settings:agents",
       "settings:rules",
     ]);
+
+    const memberNoClients = kinGuideTopicsForRole({
+      ownerLevel: false,
+      computer: false,
+      seesClients: false,
+    });
+    expect(
+      memberNoClients.find((t) => t.id === "work-money")!.actions.map((a) => a.target),
+    ).toEqual(["place:tasks"]);
   });
 
   it("maps every contextual help trigger to an existing topic", () => {

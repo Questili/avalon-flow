@@ -33,7 +33,7 @@ import { KinScrollView } from "./components/KinScrollView";
 import { KinGetHelp } from "./KinGetHelp";
 import { kinGuideTeamRoute } from "./kinGuideRoutes";
 import { KinOwnerSetupChecklist } from "./KinOnboardingCard";
-import { useKinOwnerLevel } from "./state/kinChatOnly";
+import { useKinOwnerLevel, useKinSeesClients } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { useKinInbox } from "./state/useKinInbox";
@@ -67,6 +67,7 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
       : noSessionAtom,
   );
   const ownerLevel = useKinOwnerLevel(environmentId, session);
+  const seesClients = useKinSeesClients(environmentId);
   const canManageProviders =
     session !== null && sessionGrantsScope(session, AuthProvidersManageScope);
 
@@ -74,7 +75,11 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
     () => kinGuideTopicById(route.params?.topic).id,
   );
 
-  const topics = kinGuideTopicsForRole({ ownerLevel, computer: canManageProviders });
+  const topics = kinGuideTopicsForRole({
+    ownerLevel,
+    computer: canManageProviders,
+    seesClients: ownerLevel || seesClients === true,
+  });
   const topic = topics.find((item) => item.id === selectedId) ?? topics[0]!;
 
   const leadsResult = useAtomValue(

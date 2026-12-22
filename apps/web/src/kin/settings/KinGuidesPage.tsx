@@ -23,7 +23,7 @@ import { kinDestinationLink } from "../kinListSwitch";
 import { KinOwnerSetupChecklist } from "../KinOnboardingCard";
 import { kinSettingsFindIn, openKinSettings } from "../kinSettingsAddress";
 import { useKinOpenAgentChat } from "../useKinOpenChat";
-import { useKinOwnerLevel } from "../useKinOwnerLevel";
+import { useKinOwnerLevel, useKinSeesClients } from "../useKinOwnerLevel";
 import { KinGetHelpPanel } from "./KinGetHelp";
 import { KinSettingsPage, KinSettingsSection } from "./KinSettingsLayout";
 import type { KinSettingsTarget } from "./kinSettingsTarget";
@@ -35,6 +35,7 @@ export function KinGuidesPage(props: KinSettingsTarget) {
   const navigate = useNavigate();
   const openAgentChat = useKinOpenAgentChat();
   const ownerLevel = useKinOwnerLevel(props.environmentId);
+  const seesClients = useKinSeesClients(props.environmentId);
   const computer = !isChatOnlySession();
 
   const initialFind = useLocation({
@@ -43,7 +44,11 @@ export function KinGuidesPage(props: KinSettingsTarget) {
   const [selectedId, setSelectedId] = useState<KinGuideTopicId>(
     () => kinGuideTopicById(initialFind).id,
   );
-  const topics = kinGuideTopicsForRole({ ownerLevel, computer });
+  const topics = kinGuideTopicsForRole({
+    ownerLevel,
+    computer,
+    seesClients: ownerLevel || seesClients,
+  });
   const topic = topics.find((item) => item.id === selectedId) ?? topics[0]!;
 
   const leadsResult = useAtomValue(
