@@ -1200,7 +1200,8 @@ roles:
       assert.strictEqual(replayed.outcome.title, "Done");
       const history = yield* actStore.history(orgId, rheaWho, orderId);
       const cardChanges = (history ?? []).filter(
-        (entry) => entry.via === actCardVia(lead, "Chief of staff"),
+        (entry) =>
+          entry.via === actCardVia(hers.prepared.plan.draw.wakeupId, lead, "Chief of staff"),
       );
       assert.lengthOf(cardChanges, 1);
       assert.strictEqual(cardChanges[0]?.by, zoya);

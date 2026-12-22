@@ -1,4 +1,4 @@
-import { formatKinWhen, type KinOrgId } from "@t3tools/contracts";
+import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -16,6 +16,7 @@ import { spaceRecordsHere } from "../service/SpaceRecords.ts";
 import { waitFact } from "./facts.ts";
 import { EVERYTHING, readSpaceWaits, readWaitHolders, type SpaceWaitItem } from "./query.ts";
 import {
+  formatDueDay,
   mayTellNow,
   oneOrSeveral,
   SHOWN,
@@ -23,16 +24,6 @@ import {
   type carrier,
   type Reachable,
 } from "./tell.ts";
-
-const formatDueDay = (by: string, today: string, locale: string) => {
-  const day = by.slice(0, 10);
-  const style = day.slice(0, 4) === today.slice(0, 4) ? "date" : "dateYear";
-  const words = formatKinWhen(Date.parse(`${day}T12:00:00Z`), style, {
-    zone: "UTC",
-    locale,
-  }).replace(/,/g, "");
-  return by.length > 10 ? `${words} at ${by.slice(11, 16)}` : words;
-};
 
 /** "Asha (Clinic) is due tomorrow at 09:30." for an item that has a date. */
 export const reminderLine = (

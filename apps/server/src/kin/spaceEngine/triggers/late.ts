@@ -1,67 +1,79 @@
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { addDate } from "../reader.ts";
 import type { Who } from "../types.ts";
-import { buildWaitStatement, loadLiveSpaces } from "../waits/query.ts";
+import { readSpaceWaits } from "../waits/query.ts";
 
 export type LateHit = {
   readonly recordId: string;
   readonly due: string;
+  /** Whom it waits on, and by which of the kind's waits. */
+  readonly holder: string;
+  readonly wait: string;
   /** Names this record's lateness for one due date, so it is told once. */
   readonly fireKey: string;
 };
+const encodeKeys = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+
+/** The last day a date may fall on to count now: late means past it, `days` further on or before it. */
+export const lastDueDay = (today: string, days: number | undefined) =>
+  addDate(today, -(days ?? 1), "days") ?? today;
 
 /**
- * Records of a kind that are late now, by the same SQL "Waiting on you" reads and only as far as
- * `who` sees. With `unfired`, those this trigger has not dealt with yet, so a tick reads no others.
+ * Records of a kind that are late now, or due soon, as "Waiting on you" reads them and only as far
+ * as `who` sees. With `unfired`, those this trigger has not dealt with yet.
  */
 export const readLate = Effect.fn("SpaceTriggers.readLate")(function* (input: {
   readonly orgId: string;
   readonly who: Who;
   readonly kind: string;
   readonly wait?: string | undefined;
+  readonly days?: number | undefined;
   readonly now: string;
   readonly recordId?: string;
   readonly unfired?: string;
 }) {
-  const live = yield* loadLiveSpaces(input.orgId);
-  const kind = live?.c.kinds[input.kind];
-  if (live === undefined || kind === undefined || !live.catalog.has(kind.name)) return [];
-  const sql = yield* SqlClient.SqlClient;
-  const hits: Array<LateHit> = [];
-  for (const wait of kind.waits) {
-    if (wait.until === undefined || (input.wait !== undefined && wait.name !== input.wait))
-      continue;
-    const open = buildWaitStatement(
-      live.c,
-      live.names,
-      input.who,
-      input.now,
-      live.currencies,
-      live.facts,
-      kind,
-      wait,
-      input.recordId === undefined ? undefined : { recordId: input.recordId },
-    );
-    if (open === undefined) continue;
-    const values: Array<unknown> = [...open.values];
-    const bind = (value: string) => `?${values.push(value)}`;
-    const key = `'late:' || w.id || ${bind(input.wait === undefined ? ":" : `:${wait.name}:`)} || w.by_val`;
-    const late = `typeof(w.by_val) = 'text' AND w.by_val <> ''
-      AND w.by_val < substr(${bind(input.now)}, 1, length(w.by_val))`;
-    const fresh =
-      input.unfired === undefined
-        ? ""
-        : `AND NOT EXISTS (SELECT 1 FROM kin_engine_trigger_fires f
-            WHERE f.org_id = ${bind(input.orgId)} AND f.trigger_id = ${bind(input.unfired)}
-              AND f.fire_key = ${key})`;
-    hits.push(
-      ...(yield* sql.unsafe<LateHit>(
-        `SELECT w.id AS "recordId", w.by_val AS due, ${key} AS "fireKey"
-          FROM (${open.text}) w WHERE ${late} ${fresh} ORDER BY w.by_val, w.id`,
-        values,
-      )),
-    );
+  const { orgId, who, kind, wait, days, now } = input;
+  const today = now.slice(0, 10);
+  const items = yield* readSpaceWaits({
+    orgId,
+    who,
+    moment: now,
+    kinds: new Set([kind]),
+    // Without `days`, a time earlier today is late already.
+    dueBy: days === undefined ? today : lastDueDay(today, days),
+    ...(input.recordId === undefined ? {} : { ids: [input.recordId] }),
+  });
+  const hits = new Map<string, LateHit>();
+  for (const item of items) {
+    if (item.by === null || (wait !== undefined && item.wait !== wait)) continue;
+    if (days === undefined && item.state !== "late") continue;
+    const fireKey = [
+      "late",
+      item.id,
+      ...(days === undefined ? [] : [`${days}d`]),
+      ...(wait === undefined ? [] : [wait]),
+      item.by,
+    ].join(":");
+    if (!hits.has(fireKey))
+      hits.set(fireKey, {
+        recordId: item.id,
+        due: item.by,
+        holder: item.holder,
+        wait: item.wait,
+        fireKey,
+      });
   }
-  return hits;
+  if (input.unfired !== undefined && hits.size > 0) {
+    const sql = yield* SqlClient.SqlClient;
+    const fired = yield* sql<{ key: string }>`SELECT fire_key AS "key"
+      FROM kin_engine_trigger_fires WHERE org_id = ${orgId} AND trigger_id = ${input.unfired}
+        AND fire_key IN (SELECT value FROM json_each(${encodeKeys([...hits.keys()])}))`;
+    for (const { key } of fired) hits.delete(key);
+  }
+  return [...hits.values()].toSorted(
+    (a, b) => a.due.localeCompare(b.due) || a.recordId.localeCompare(b.recordId),
+  );
 });

@@ -1,4 +1,4 @@
-import { KinAgentId, KinPersonId, type KinOrgId } from "@t3tools/contracts";
+import { formatKinWhen, KinAgentId, KinPersonId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -11,6 +11,19 @@ import { timeIn } from "../../work/money.ts";
 /** Without working hours of their own, when in a person's day this may write to them unasked. */
 const DAY_FROM = "08:00";
 const DAY_TO = "21:00";
+/** Whether "10:05" is a time of day to bring up something nobody asked about just now. */
+export const inTheDay = (time: string) => time >= DAY_FROM && time < DAY_TO;
+/** "25 Dec", or "25 Dec at 09:30" when it says a time. */
+export const formatDueDay = (by: string, today: string, locale: string) => {
+  const day = by.slice(0, 10);
+  const style = day.slice(0, 4) === today.slice(0, 4) ? "date" : "dateYear";
+  const words = formatKinWhen(Date.parse(`${day}T12:00:00Z`), style, {
+    zone: "UTC",
+    locale,
+  }).replace(/,/g, "");
+  return by.length > 10 ? `${words} at ${by.slice(11, 16)}` : words;
+};
+
 /** How many a message names before it says how many more there are. */
 export const SHOWN = 8;
 
@@ -52,8 +65,7 @@ export const mayTellNow = Effect.fn("SpaceWaits.mayTellNow")(function* (
 ) {
   if ((yield* personHoldNow(orgId, person.personId, at)) !== undefined) return false;
   if (person.keepsHours) return true;
-  const time = timeIn(at, person.zone).slice(11, 16);
-  return time >= DAY_FROM && time < DAY_TO;
+  return inTheDay(timeIn(at, person.zone).slice(11, 16));
 });
 
 /** Whose direct chat it comes in: the Chief of staff's, else any lead's, else any agent's. */

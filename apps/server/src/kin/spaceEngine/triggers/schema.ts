@@ -10,14 +10,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 export const TriggerWhenJson = Schema.fromJsonString(KinEngineTriggerWhen);
 export const TriggerActionJson = Schema.fromJsonString(KinEngineTriggerAction);
-export const ChainJson = Schema.fromJsonString(Schema.Array(Schema.String));
+export const NamesJson = Schema.fromJsonString(Schema.Array(Schema.String));
 
 export const encodeWhen = Schema.encodeEffect(TriggerWhenJson);
 export const decodeWhen = Schema.decodeUnknownEffect(TriggerWhenJson);
 export const encodeAction = Schema.encodeEffect(TriggerActionJson);
 export const decodeAction = Schema.decodeUnknownEffect(TriggerActionJson);
-export const encodeChain = Schema.encodeSync(ChainJson);
-export const decodeChain = Schema.decodeUnknownOption(ChainJson);
+export const encodeChain = Schema.encodeSync(NamesJson);
+export const decodeChain = Schema.decodeUnknownOption(NamesJson);
+export const encodeNeeds = Schema.encodeSync(NamesJson);
+export const decodeNeeds = Schema.decodeUnknownEffect(NamesJson);
 
 export type StoredTrigger = {
   readonly orgId: string;
@@ -29,6 +31,9 @@ export type StoredTrigger = {
   readonly madeBy: string;
   readonly madeByName: string;
   readonly sourceEvent: string | null;
+  readonly part: string | null;
+  readonly settledSeq: number;
+  readonly needsJson: string;
   readonly state: KinEngineTriggerState;
   readonly pausedBy: string | null;
   readonly pausedAt: number | null;
@@ -38,7 +43,7 @@ export type StoredTrigger = {
   readonly episode: number;
   /** Counts from here towards the hourly limit: when it was made or last turned on. */
   readonly startedAt: number;
-  /** Its Space is paused or put away: on its return it starts from what is true then. */
+  /** Its Space is paused or put away, or an app it needs is missing: on its return it starts from what is true then. */
   readonly asleep: 0 | 1;
   readonly lastRanAt: number | null;
   readonly runCount: number;
@@ -55,6 +60,9 @@ export type DecodedTrigger = {
   readonly action: KinEngineTriggerAction;
   readonly madeBy: KinPersonId;
   readonly madeByName: string;
+  /** Its name in its Space's definition, which it comes and goes with. Null when made by hand. */
+  readonly part: string | null;
+  readonly needs: ReadonlyArray<string>;
   readonly state: KinEngineTriggerState;
   readonly pausedWhy: string | null;
   readonly cursorSeq: number;
@@ -62,7 +70,7 @@ export type DecodedTrigger = {
   readonly episode: number;
   /** Counts from here towards the hourly limit: when it was made or last turned on. */
   readonly startedAt: number;
-  /** Its Space is paused or put away: on its return it starts from what is true then. */
+  /** Its Space is paused or put away, or an app it needs is missing: on its return it starts from what is true then. */
   readonly asleep: boolean;
   readonly lastRanAt: number | null;
   readonly runCount: number;
@@ -84,6 +92,9 @@ export const ensureTriggerTables = Effect.fn("SpaceTriggers.ensureTables")(funct
     action_json TEXT NOT NULL,
     made_by TEXT NOT NULL,
     source_event TEXT,
+    part TEXT,
+    settled_seq INTEGER NOT NULL DEFAULT 0,
+    needs_json TEXT NOT NULL DEFAULT '[]',
     state TEXT NOT NULL CHECK (state IN ('active', 'paused', 'removed')),
     paused_by TEXT,
     paused_at INTEGER,
