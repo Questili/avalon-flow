@@ -398,3 +398,143 @@ describe("G8: move to previous stage and clears", () => {
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 });
+
+const REPEAT_SPACE = `space: chores
+name: Chores
+kinds:
+  chores:
+    title: name
+    words: { one: Chore, many: Chores }
+    fields:
+      name: { type: text, need: true }
+      owner: { type: person, need: true, start: "me" }
+      due: { type: date }
+      every: { type: choice, of: [week, 2 weeks, month, quarter, year] }
+    stages: { open: {}, done: {}, dropped: {} }
+    moves:
+      finish: { from: [open], to: done }
+      drop: { from: [open], to: dropped }
+      reopen: { from: [done, dropped], to: open }
+    done: "stage in ('done', 'dropped')"
+    repeats: { on: due, every: every, when: "stage = 'done'" }
+figures:
+  open: "count(chores where stage = 'open')"
+roles:
+  worker:
+    chores: { see: "owner = me", show: [name, owner, due, stage], do: [finish] }
+screens:
+  home:
+    now: { figures: [open] }
+    list: { list: chores, show: [name, due, stage] }
+examples:
+  - say: Monthly chore on Jan 31 moves to Feb 28 then back to Mar 31; dropping makes no next one.
+    today: 2027-01-15
+    me: rhea
+    steps:
+      - { add: chores, as: jan, with: { name: Pay rent, due: 2027-01-31, every: month } }
+      - { move: jan, by: finish, as: feb }
+      - { expect: { feb.due: 2027-02-28, feb.stage: open, open: 1 } }
+      - { move: feb, by: finish, as: mar }
+      - { expect: { mar.due: 2027-03-31, mar.stage: open, open: 1 } }
+      - { move: mar, by: drop }
+      - { expect: { open: 0 } }
+`;
+
+describe("G5: repeats keeping the original day of the month", () => {
+  it("keeps anchor day across short months, never double-spawns on reopen, and passes parity + checker", () => {
+    const { c, problems } = compileSources([{ space: "chores", body: REPEAT_SPACE }]);
+    expect(problems).toEqual([]);
+    expect(playExamples(c)).toEqual([]);
+
+    const s0 = empty(c, "2027-01-15");
+    const a1 = decide(c, s0, OWNER, [
+      {
+        do: "add",
+        kind: "chores",
+        as: "jan",
+        with: { name: "Rent", due: "2027-01-31", every: "month", owner: "zoya" },
+      },
+    ]);
+    if (!("ok" in a1)) throw new Error(JSON.stringify(a1));
+    // Non-owner worker who only has `finish` still spawns the next occurrence.
+    const zoya: Who = { id: "zoya", owner: false, roles: ["worker"] };
+    const a2 = decide(c, a1.state, zoya, [
+      { do: "move", id: a1.names.jan!, by: "finish", as: "feb" },
+    ]);
+    if (!("ok" in a2)) throw new Error(JSON.stringify(a2));
+    expect(a2.state.by.chores!).toHaveLength(2);
+    expect(a2.state.by.chores![1]!.f.due).toBe("2027-02-28");
+    expect(a2.state.by.chores![1]!.anchorDay).toBe(31);
+    // Reopening and finishing jan again must not spawn a duplicate.
+    const a3 = decide(c, a2.state, OWNER, [
+      { do: "move", id: a1.names.jan!, by: "reopen" },
+      { do: "move", id: a1.names.jan!, by: "finish" },
+    ]);
+    if (!("ok" in a3)) throw new Error(JSON.stringify(a3));
+    expect(a3.state.by.chores!).toHaveLength(2);
+    // Finishing feb returns to the 31st of March.
+    const a4 = decide(c, a3.state, zoya, [
+      { do: "move", id: a2.names.feb!, by: "finish", as: "mar" },
+    ]);
+    if (!("ok" in a4)) throw new Error(JSON.stringify(a4));
+    expect(a4.state.by.chores![2]!.f.due).toBe("2027-03-31");
+    expect(parity(c, [a1.state, a2.state, a4.state]).differ).toBeUndefined();
+    expect(check(c.def).found).toEqual([]);
+  });
+
+  it.effect("persists anchor_day and repeated across SqlSpaceStore transactions", () =>
+    Effect.gen(function* () {
+      const store = yield* makeSqlSpaceStore({ moment: () => Effect.succeed("2027-01-15T10:00") });
+      const pub = yield* store.publish("org", {
+        sources: [{ space: "chores", version: 1, body: REPEAT_SPACE }],
+        over: 0,
+        checkId: "c1",
+        by: "rhea",
+      });
+      assert.isTrue(pub.ok);
+      const r1 = yield* store.act("org", OWNER, {
+        requestId: "g5-1",
+        via: "test",
+        commands: [
+          {
+            do: "add",
+            kind: "chores",
+            as: "jan",
+            with: { name: "Rent", due: "2027-01-31", every: "month" },
+          },
+        ],
+      });
+      if (!("ok" in r1)) return assert.fail(JSON.stringify(r1));
+      const janId = r1.wrote[0]!.id;
+      const r2 = yield* store.act("org", OWNER, {
+        requestId: "g5-2",
+        via: "test",
+        commands: [{ do: "move", id: janId, by: "finish" }],
+      });
+      if (!("ok" in r2)) return assert.fail(JSON.stringify(r2));
+      const febId = r2.wrote.find((w) => w.id !== janId)!.id;
+      const feb = yield* store.record("org", OWNER, febId);
+      assert.strictEqual(feb?.cells.due, "2027-02-28");
+      const r3 = yield* store.act("org", OWNER, {
+        requestId: "g5-3",
+        via: "test",
+        commands: [{ do: "move", id: febId, by: "finish" }],
+      });
+      if (!("ok" in r3)) return assert.fail(JSON.stringify(r3));
+      const marId = r3.wrote.find((w) => w.id !== febId)!.id;
+      const mar = yield* store.record("org", OWNER, marId);
+      assert.strictEqual(mar?.cells.due, "2027-03-31");
+      // Reopening jan and finishing again does not spawn a fourth chore.
+      const r4 = yield* store.act("org", OWNER, {
+        requestId: "g5-4",
+        via: "test",
+        commands: [
+          { do: "move", id: janId, by: "reopen" },
+          { do: "move", id: janId, by: "finish" },
+        ],
+      });
+      if (!("ok" in r4)) return assert.fail(JSON.stringify(r4));
+      assert.strictEqual(r4.wrote.length, 1);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+});

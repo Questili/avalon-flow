@@ -137,7 +137,7 @@ export type KindDef = {
   apart?: { by: string[]; from: string; to: string; where?: string; say?: string };
   done?: string;
   waits?: WaitDef | Record<string, WaitDef>;
-  repeats?: string;
+  repeats?: RepeatDef;
   prints?: string[];
 };
 export type Grant = {
@@ -206,6 +206,12 @@ export type Apart = {
   say: string;
   reads: Read[];
 };
+export type RepeatDef = string | { on: string; every: string; when?: string };
+export type Repeat = {
+  readonly on: string;
+  readonly every?: string | undefined;
+  readonly when?: Node | undefined;
+};
 export type Makes = {
   readonly kind: string;
   readonly link?: string | undefined;
@@ -228,6 +234,7 @@ export type CKind = {
   unique?: Uniq | undefined;
   apart?: Apart;
   same?: string[];
+  repeat?: Repeat | undefined;
   done?: Node;
   waits: Wait[];
   /** What must be true at the moment of an add or a move, by "add" or the move's name. */
@@ -1183,8 +1190,46 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       problems.push(
         new Problem(`${at}.title`, `${k} has no "${d.title}".`, near(d.title, names(k))),
       );
-    if (d.repeats && ck.fields[d.repeats]?.ty.t !== "date")
-      problems.push(new Problem(`${at}.repeats`, "`repeats` names the date field that moves on."));
+    if (d.repeats) {
+      const rep = d.repeats;
+      guard(() => {
+        const rp = `${at}.repeats`;
+        if (typeof rep === "string") {
+          if (ck.fields[rep]?.ty.t !== "date")
+            throw new Problem(rp, "`repeats` names the date field that moves on.");
+          ck.repeat = { on: rep };
+          return;
+        }
+        if (d.posted) throw new Problem(rp, "A posted kind doesn't repeat on a move.");
+        if (ck.fields[rep.on]?.ty.t !== "date")
+          throw new Problem(`${rp}.on`, "`repeats.on` names the date field that moves on.");
+        const ev = ck.fields[rep.every];
+        const VALID_EVERY = new Set(["week", "2 weeks", "month", "quarter", "year"]);
+        const okEvery =
+          ev &&
+          ((ev.ty.t === "choice" && ev.ty.of.every((v) => VALID_EVERY.has(v))) ||
+            (ev.ty.t === "num" && (ev.ty.places ?? 0) === 0));
+        if (!okEvery)
+          throw new Problem(
+            `${rp}.every`,
+            "`repeats.every` must be a whole number of days or a choice of week, 2 weeks, month, quarter, year.",
+          );
+        const when = rep.when
+          ? want(
+              formula(rep.when, `${rp}.when`, k),
+              "bool",
+              { place: `${rp}.when`, stack: [] },
+              "`when`",
+            )
+          : ck.done;
+        if (!when)
+          throw new Problem(
+            rp,
+            "`repeats` needs `when` (or `done` on the kind) so the app knows when to make the next one.",
+          );
+        ck.repeat = { on: rep.on, every: rep.every, when };
+      });
+    }
     for (const f of Object.values(ck.fields))
       if (f.d.type === "serial" && f.d.at && !d.moves?.[f.d.at])
         problems.push(
@@ -1371,6 +1416,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         ...ck.rules.map((r) => [`rules.${r.name}`, r.reads] as const),
         ["unique", ck.unique?.reads ?? []] as const,
         [ck.d.apart ? "apart" : "unique", ck.apart?.reads ?? []] as const,
+        ...(ck.repeat?.when ? ([["repeats", reads(c, ck.repeat.when, ck.name)]] as const) : []),
       ];
       for (const [name, rs] of always)
         if (rs.some((r) => r.name === "today"))

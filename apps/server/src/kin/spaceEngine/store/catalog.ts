@@ -146,6 +146,8 @@ const createTable = (kind: number) => {
     changed_at TEXT NOT NULL,
     stage_since TEXT NOT NULL,
     prev_stage TEXT,
+    anchor_day INTEGER,
+    repeated INTEGER,
     gone_at TEXT,
     FOREIGN KEY (rid, kind) REFERENCES kin_engine_ids(rid, kind)
   ) STRICT`;
@@ -218,6 +220,10 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
       const info = yield* sql.unsafe<{ name: string }>(`PRAGMA table_info(${tableOf(row!.kind)})`);
       if (!info.some((col) => col.name === "prev_stage"))
         yield* sql.unsafe(`ALTER TABLE ${tableOf(row!.kind)} ADD COLUMN prev_stage TEXT`);
+      if (!info.some((col) => col.name === "anchor_day"))
+        yield* sql.unsafe(`ALTER TABLE ${tableOf(row!.kind)} ADD COLUMN anchor_day INTEGER`);
+      if (!info.some((col) => col.name === "repeated"))
+        yield* sql.unsafe(`ALTER TABLE ${tableOf(row!.kind)} ADD COLUMN repeated INTEGER`);
     }
     numbers.set(k.name, row!.kind);
   }

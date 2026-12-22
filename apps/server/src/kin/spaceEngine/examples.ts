@@ -122,6 +122,7 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
       if (st.move) {
         const mk = c.kinds[kind]?.makes[st.by ?? ""];
         if (st.as && mk) now.set(st.as, { kind: mk.kind, given: {} });
+        else if (st.as && c.kinds[kind]?.repeat?.every) now.set(st.as, { kind, given: {} });
         return {
           do: "move",
           id,

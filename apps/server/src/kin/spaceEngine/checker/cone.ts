@@ -534,7 +534,15 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
         return [step, kept?.length ? { ...move, asks: kept } : move];
       }),
     );
-    const { unique: _u, apart: _a, same: _s, done: _d, ...rest } = k;
+    const { unique: _u, apart: _a, same: _s, repeat: _r, done: _d, ...rest } = k;
+    const repeat =
+      k.repeat?.every &&
+      has.has(k.repeat.on) &&
+      has.has(k.repeat.every) &&
+      (!k.repeat.when || within(reads(c, k.repeat.when, name)))
+        ? k.repeat
+        : undefined;
+    if (repeat?.when) roots.push({ kind: name, node: repeat.when });
     cut[name] = {
       ...rest,
       // Without its stage, a kind keeps its first one and nothing about it is ever locked.
@@ -553,6 +561,7 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
       ...(unique ? { unique } : {}),
       ...(apart ? { apart } : {}),
       ...(k.same && wanted.alike?.has(name) ? { same: k.same } : {}),
+      ...(repeat ? { repeat } : {}),
       ...(done ? { done } : {}),
     };
   }
@@ -619,7 +628,7 @@ function sameOnes(
     }
     if (!names.has("stage") || apart.has(`${kind}.stage`) || names.has("stage_since")) continue;
     const { stages = {}, moves = {} } = k.d;
-    if (Object.values(moves).some((m) => m.to === "previous")) continue;
+    if (Object.values(moves).some((m) => m.to === "previous") || k.repeat?.every) continue;
     let by = grouped(
       k.stages,
       (s) =>

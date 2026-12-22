@@ -23,6 +23,10 @@ export type Rec = {
   since: string;
   /** The stage before its most recent stage change, for moves with `to: previous`. */
   prevStage?: string | undefined;
+  /** Original day of the month (1..31) kept across repeating occurrences. */
+  anchorDay?: number | undefined;
+  /** True once this occurrence has spawned its next repeat. */
+  repeated?: boolean | undefined;
   undone?: string;
 };
 /** `now` is the moment a write is stamped with; without it, midnight today. */

@@ -239,6 +239,9 @@ function unshownStages(c: C): Unnoticed[] {
         if (st.as && mk) {
           kindOf.set(st.as, mk.kind);
           stageOf.set(st.as, c.kinds[mk.kind]?.stages[0] ?? "");
+        } else if (st.as && k?.repeat?.every) {
+          kindOf.set(st.as, k.name);
+          stageOf.set(st.as, k.stages[0] ?? "");
         }
       }
       for (const name of Object.keys(st.expect ?? {})) {

@@ -72,7 +72,7 @@ export class Loader {
   ): Reads<ReadonlyArray<string>> {
     const table = this.#table(kind);
     const rows = yield* this.sql.unsafe<Record<string, unknown>>(
-      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.prev_stage, t.gone_at, (SELECT id FROM kin_engine_ids WHERE rid = t.rid) AS id${columnsOf(
+      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.prev_stage, t.anchor_day, t.repeated, t.gone_at, (SELECT id FROM kin_engine_ids WHERE rid = t.rid) AS id${columnsOf(
         table,
       )
         .map((column) => `, ${column}`)
@@ -96,6 +96,8 @@ export class Loader {
             changed: row.changed_at as string,
             since: row.stage_since as string,
             ...(row.prev_stage ? { prevStage: String(row.prev_stage) } : {}),
+            ...(row.anchor_day != null ? { anchorDay: Number(row.anchor_day) } : {}),
+            ...(row.repeated ? { repeated: true } : {}),
             ...(row.gone_at === null ? {} : { undone: String(row.gone_at) }),
           },
         });
@@ -363,7 +365,14 @@ export class Loader {
         cmd.do === "add" || cmd.do === "reverse"
           ? ["stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
           : [
-              ...(cmd.do === "move" ? ["stage", "stage_since"] : []),
+              ...(cmd.do === "move"
+                ? [
+                    "stage",
+                    "stage_since",
+                    ...(k.d.moves?.[cmd.by]?.clears ?? []),
+                    ...(k.sets[cmd.by] ?? []).map((s) => s.name),
+                  ]
+                : []),
               "changed_at",
               ...Object.keys(cmd.with ?? {}),
               ...Object.values(k.fields).flatMap((f) => (f.d.type === "serial" ? [f.name] : [])),
@@ -418,6 +427,17 @@ export class Loader {
           for (const rule of partKind.only.add ?? []) yield* this.#follow(partSelf, rule.reads);
           if (partKind.unique || partKind.apart) yield* this.#all(mk.parts.to);
         }
+      }
+      if (k.repeat?.every && (cmd.do === "move" || cmd.do === "edit")) {
+        if (k.repeat.when) yield* this.#formula(self, k.repeat.when, k.name);
+        const repId = `${k.name}:rep ${at}`;
+        this.#fresh.set(repId, { kind: k.name, values: new Map() });
+        if (cmd.do === "move" && cmd.as !== undefined && !k.makes[cmd.by])
+          as.set(`$${cmd.as}`, repId);
+        const repSelf = new Set([repId]);
+        for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, repSelf);
+        for (const rule of k.only.add ?? []) yield* this.#follow(repSelf, rule.reads);
+        if (k.unique || k.apart) yield* this.#all(k.name);
       }
       if (cmd.do === "add" && k.same) {
         yield* this.#alike(self, k.name, k.same);

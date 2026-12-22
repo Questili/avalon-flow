@@ -1,6 +1,7 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
 import { companyYearOf } from "./companyDetails.ts";
+import { dayOfMonth, nextRepeatDate } from "./repeatDate.ts";
 import { ANY, type C, type CKind, type Node, type Read, type Rule, type Step } from "./lang.ts";
 import {
   cx,
@@ -391,6 +392,8 @@ export function draft(
     const x = cx(c, s, who.id);
     for (const f of Object.values(k.fields))
       if (f.start && !(f.name in vals)) now.f[f.name] = run(x, f.start, now);
+    if (k.repeat?.every && typeof now.f[k.repeat.on] === "string")
+      now.anchorDay = dayOfMonth(now.f[k.repeat.on] as string);
     const held = k.part && locked(find(s, now.f[k.part.field]));
     if (held) return held;
     [s1, now] = serials(k, s1, now, undefined);
@@ -435,6 +438,16 @@ export function draft(
       for (const f of m.asks ?? [])
         if (now.f[f] == null) return no(`Fill in ${f} first.`, "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by);
+    }
+    if (
+      k.repeat?.every &&
+      (k.repeat.on in vals ||
+        (cmd.do === "move" &&
+          ((k.d.moves?.[cmd.by]?.clears ?? []).includes(k.repeat.on) ||
+            (k.sets[cmd.by] ?? []).some((s0) => s0.name === k.repeat!.on))))
+    ) {
+      const rv = now.f[k.repeat.on];
+      now = { ...now, anchorDay: typeof rv === "string" ? dayOfMonth(rv) : undefined };
     }
   }
   for (const f of Object.values(k.fields)) {
@@ -488,6 +501,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
   let s = state;
   const names: Record<string, string> = {};
   const made = new Set<string>();
+  const autoMade = new Set<string>();
   const sent = new Map<string, Sent>();
   for (const [step, asked] of cmds.entries()) {
     const swapped = named(c, asked, names);
@@ -522,6 +536,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       );
       if (like.length) return { ask: like.map((r) => r.id), step };
     }
+    const sBeforeStep = s;
     s = put(d.s1, now, !was);
     if (cmd.do === "add") {
       made.add(now.id);
@@ -611,10 +626,65 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
         }
       }
     }
+    if (
+      k.repeat?.every &&
+      k.repeat.when &&
+      !now.repeated &&
+      (cmd.do === "move" || cmd.do === "edit") &&
+      was
+    ) {
+      const wasWhen = run(cx(c, sBeforeStep, who.id), k.repeat.when, was) === true;
+      const nowWhen = run(cx(c, s, who.id), k.repeat.when, now) === true;
+      const dateVal = now.f[k.repeat.on];
+      const everyVal = now.f[k.repeat.every];
+      if (
+        !wasWhen &&
+        nowWhen &&
+        typeof dateVal === "string" &&
+        (typeof everyVal === "string" || typeof everyVal === "number")
+      ) {
+        const anchor = now.anchorDay ?? dayOfMonth(dateVal);
+        const nextDate = nextRepeatDate(dateVal, everyVal, anchor);
+        if (nextDate) {
+          const marked: Rec = { ...now, repeated: true };
+          s = put(s, marked, false);
+          sent.set(marked.id, { ...sent.get(marked.id)!, rec: marked });
+          const nextWith: Record<string, unknown> = { [k.repeat.on]: nextDate };
+          for (const [fn, fv] of Object.entries(marked.f)) {
+            if (fn === k.repeat.on || fv == null) continue;
+            const fd = k.fields[fn]?.d;
+            if (!fd || fd.auto || fd.type === "serial") continue;
+            nextWith[fn] = fv;
+          }
+          if (k.cur === "@") nextWith.currency = marked.cur;
+          const rd = draft(
+            c,
+            s,
+            { ...who, owner: true },
+            { do: "add", kind: k.name, with: nextWith },
+            made,
+          );
+          if ("no" in rd) return refusal(step, rd);
+          const spawned: Rec = { ...rd.now, anchorDay: anchor };
+          s = put(rd.s1, spawned, true);
+          made.add(spawned.id);
+          autoMade.add(spawned.id);
+          if (cmd.do === "move" && cmd.as && !k.makes[cmd.by]) names[cmd.as] = spawned.id;
+          sent.set(spawned.id, { step, fields: new Set(Object.keys(nextWith)), rec: spawned });
+          const rx = cx(c, s, who.id);
+          for (const r of k.only.add ?? []) {
+            const check = ruleCheck(r);
+            if (check.bad(rx, spawned))
+              return refusal(step, explain(c, s, who, check, spawned, sent));
+          }
+        }
+      }
+    }
   }
   const e = eyes(c, s, who);
   if (!who.owner)
     for (const id of made) {
+      if (autoMade.has(id)) continue;
       const r = find(s, id)!;
       if (!c.kinds[r.kind]!.part && !e.through(r).some((g) => g.do.has("add")))
         return refusal(sent.get(id)!.step, { no: "You can't add this here.", rule: "role" });

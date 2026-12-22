@@ -84,6 +84,7 @@ const governing = (k: CKind): Node[] => [
   ...(k.apart ? [k.apart.from, k.apart.to] : []),
   ...Object.values(k.fields).flatMap((f) => (f.start ? [f.start] : [])),
   ...Object.values(k.makes).flatMap((m) => m.with.map((w) => w.node)),
+  ...(k.repeat?.when ? [k.repeat.when] : []),
 ];
 const formulasOf = (k: CKind): Node[] => [
   ...Object.values(k.values).map((v) => v.node),
@@ -820,9 +821,10 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
     const ck = c.kinds[k],
       live = sl.live[k];
     const hasPrev = Object.values(ck!.d.moves ?? {}).some((m) => m.to === "previous");
+    const hasRepeat = Boolean(ck!.repeat?.every);
     for (const r of s.by[k]!) {
       if (only && !only.has(r.id)) continue;
-      out += `|${r.id}${r.stage}${hasPrev ? `^${r.prevStage ?? ""}` : ""}${r.undone ? "~" : ""}${r.cur}`;
+      out += `|${r.id}${r.stage}${hasPrev ? `^${r.prevStage ?? ""}` : ""}${hasRepeat ? `${r.repeated ? "R" : ""}${r.anchorDay ? `@${r.anchorDay}` : ""}` : ""}${r.undone ? "~" : ""}${r.cur}`;
       if (r.undone) continue;
       if (!ck!.d.posted)
         for (const f of blanks(ck!, r)) if (!live!.has(f.name)) out += `!${f.name}`;

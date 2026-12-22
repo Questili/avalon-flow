@@ -826,6 +826,14 @@ function checkIn(
             if ("no" in b) bit.add(`${b.at ?? kind}.${b.rule}`);
           }
         }
+        if (
+          c.kinds[kind]!.repeat?.every &&
+          a.wrote.length > 1 &&
+          a.state.by[kind]!.length > sl.limit[kind]! + 1
+        ) {
+          leftOut(`repeats on ${kind} were followed only one step past the world limit`);
+          return;
+        }
         link(visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone));
       };
       for (const cmd of commands(c, n!.s, sl)) {

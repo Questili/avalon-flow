@@ -106,7 +106,16 @@ const KIND: Shape = {
     same: "names",
     done: "formula",
     waits: { either: [WAIT, { map: WAIT }], say: "`on` and `by`, or named ones" },
-    repeats: "text",
+    repeats: {
+      either: [
+        "text",
+        {
+          keys: { on: "text", every: "text", when: "formula" },
+          need: ["on", "every"],
+        },
+      ],
+      say: "a date field, or `on`, `every`, and optional `when`",
+    },
     prints: "names",
   },
 };
