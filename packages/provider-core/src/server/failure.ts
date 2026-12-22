@@ -392,7 +392,7 @@ export function makeProviderFailure(input: {
   const rawCode =
     input.code ??
     stringField(input.cause, "code") ??
-    (curated.processStartFailed && input.class !== "transport_error"
+    (curated.processStartFailed && input.code !== null && input.class !== "transport_error"
       ? ORCHESTRATION_V2_PROVIDER_PROCESS_START_FAILURE_CODE
       : curated.processExited
         ? "process_exited"

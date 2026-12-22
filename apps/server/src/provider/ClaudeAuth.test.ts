@@ -166,9 +166,9 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
         acceptsCallback: true,
         callbackKind: "code",
       });
-      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code" });
+      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code#state" });
       assert.strictEqual((yield* finished).phase, "succeeded");
-      assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code");
+      assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code#state");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

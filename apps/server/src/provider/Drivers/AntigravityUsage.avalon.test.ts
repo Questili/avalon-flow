@@ -39,6 +39,8 @@ it.layer(
           yield* fs.makeDirectory(path.join(directory, "antigravity-acp", "conversations"), {
             recursive: true,
           });
+      // The scan reports real paths, and a Mac's temp folder is behind a link.
+      const [realOn, realOff] = [yield* fs.realPath(on), yield* fs.realPath(off)];
       const scanned = yield* (yield* AntigravityUsage.AntigravityUsage).scan({
         instances: [
           {
@@ -54,8 +56,8 @@ it.layer(
       });
       const read = (profile: string) =>
         scanned.some((scan) => scan.dir.startsWith(`${profile}${path.sep}`));
-      expect([read(on), read(antigravitySeatProfile(on))]).toEqual([true, true]);
-      expect([read(off), read(antigravitySeatProfile(off))]).toEqual([false, false]);
+      expect([read(realOn), read(antigravitySeatProfile(realOn))]).toEqual([true, true]);
+      expect([read(realOff), read(antigravitySeatProfile(realOff))]).toEqual([false, false]);
     }),
   );
 });

@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
+import { avalonSealSvg } from "../chats/avalonSvgSeal";
+
 type HandlerProps = Record<string, ((event: unknown) => void) | undefined>;
 type GestureHandlers = Record<string, (event: unknown, manager?: unknown) => void>;
 type Transform = [{ translateX: number }, { translateY: number }, { scale: number }];
@@ -212,7 +214,7 @@ it("still renders an SVG whose stylesheet the CSS middleware cannot apply", asyn
         />,
       ),
     );
-    await vi.waitFor(() => expect(parse).toHaveBeenLastCalledWith(xml));
+    await vi.waitFor(() => expect(parse).toHaveBeenLastCalledWith(xml, avalonSealSvg));
     expect(container.textContent).not.toContain("Image unavailable");
   } finally {
     await act(async () => root.unmount());

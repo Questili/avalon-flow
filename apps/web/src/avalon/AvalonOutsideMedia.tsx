@@ -15,6 +15,7 @@ import { mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { avalonLookupOutsideMedia, type EnvironmentId } from "@t3tools/contracts";
+import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { mediaKindFromPath } from "@t3tools/shared/mediaPreview";
 import {
   avalonLoadsFromOutside,
@@ -281,7 +282,11 @@ export function AvalonOutsideMarkdownMedia(props: {
       {kind === "audio" ? (
         <InlineAudioPreview
           key={url ?? props.src}
-          name={props.alt || address.split(/[?#]/, 1)[0]?.split("/").at(-1) || "Audio"}
+          name={
+            props.alt ||
+            safeDecodeURIComponent(address.split(/[?#]/, 1)[0]?.split("/").at(-1) ?? "") ||
+            "Audio"
+          }
           {...(props.copyMarkdown === undefined ? {} : { copyMarkdown: props.copyMarkdown })}
           {...(url === null ? {} : { src: url })}
         />

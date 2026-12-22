@@ -17,11 +17,18 @@ import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { markdownTree } from "../markdown/wordsHast";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
 
-// The fork serves site icons from its own server (avalonOwnServer.avalon.browser.test.tsx); T3's host rules stay covered here.
-vi.mock(import("../avalon/AvalonOutsideMedia"), async (original) => ({
-  ...(await original()),
-  useAvalonOutsideFavicon: (host) => faviconUrlForOrigin(host === null ? null : `https://${host}`),
-}));
+// The fork serves site icons and outside audio from its own server (avalonOwnServer.avalon.browser.test.tsx); T3's host rules stay covered here.
+vi.mock(import("../avalon/AvalonOutsideMedia"), async (original) => {
+  const own = await original();
+  return {
+    ...own,
+    useAvalonOutsideFavicon: (host) =>
+      faviconUrlForOrigin(host === null ? null : `https://${host}`),
+    avalonLoadsOutside: (source, viaHost) =>
+      !(source._tag === "Direct" && /\.mp3(\?|$)/u.test(source.uri)) &&
+      own.avalonLoadsOutside(source, viaHost),
+  };
+});
 
 const { workspaceSearch, filesystemMetadata } = vi.hoisted(() => ({
   workspaceSearch: vi.fn(),
