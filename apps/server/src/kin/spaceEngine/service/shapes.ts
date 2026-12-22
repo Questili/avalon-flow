@@ -556,24 +556,16 @@ const levelOf = (kind: CKind) => {
 export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts => {
   const kind = c.kinds[kindName]!;
   const reads = (name: string) => rights.reads(kindName, name);
-  const first = kind.stages[0];
-  const tick =
-    kind.waits.length > 0 && first !== undefined && reads("stage")
-      ? Object.entries(kind.d.moves ?? {}).find(
-          ([, move]) =>
-            move.from.includes(first) &&
-            !move.tap &&
-            (move.asks ?? []).length === 0 &&
-            finishes(c, kind, move.to),
-        )?.[0]
-      : undefined;
+  const { tick } = kind.d;
+  const isMove = tick !== undefined && kind.d.moves?.[tick] !== undefined;
   const level = levelOf(kind);
   const due = kind.waits
     .map((wait) => nameOf(wait.until))
     .find((name) => name !== undefined && reads(name));
   return {
     ...(kind.d.posted ? { posted: true } : {}),
-    ...(tick === undefined ? {} : { tick }),
+    ...(tick !== undefined && isMove && reads("stage") ? { tick } : {}),
+    ...(tick !== undefined && !isMove && reads(tick) ? { check: tick } : {}),
     ...(level && reads(level.left) && reads(level.of) ? { level } : {}),
     ...(due === undefined ? {} : { due }),
   };

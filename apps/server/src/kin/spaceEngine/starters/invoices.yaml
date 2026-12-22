@@ -587,6 +587,7 @@ screens:
             file,
             notes,
           ],
+        lead: [owed, status, due_on],
       }
     do: { buttons: [issue, add payments, add credit_notes, print invoice, correct, void, restore] }
     lines:
@@ -605,6 +606,7 @@ screens:
       {
         record:
           [what, client, project, stage, dated, valid_until, expired, total, invoiced, file, notes],
+        lead: [total, valid_until],
       }
     do:
       {

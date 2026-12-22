@@ -75,6 +75,7 @@ Fields (under kinds.<k>.fields)
   code: {type: serial, pattern: "INV-{year}-{0000}", at: issue} # {company_year} = the financial year, as 26-27, counted afresh each year
   ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms
   asks: [name, client, due]                             # on kind: 3-6 fields shown first on form; rest under More
+  tick: finish                                          # on kind, only for to-dos: the circle a list shows beside each one. A move that asks nothing, or a choice of ["yes", "no"]. Never a move that cancels, voids or closes
 
 Stages, posted facts, rules and overlaps (under kinds.<k>)
   stages: {draft: {}, sent: {}, paid: {locks: true}}    # locks: true stops edits
@@ -121,7 +122,7 @@ Figures, roles and screens (top-level)
       all: {instead_of: open, list: orders, show: [name, stage]} # tab beside open
     order:
       of: orders                                        # record detail screen: record takes a LIST of field names
-      info: {record: [name, client, total, stage]}
+      info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3 of them, large under the name: what someone opens it to find out
       do: {buttons: [add payments, send]}
       lines: {list: order_lines, show: [item, qty, amount]}
 

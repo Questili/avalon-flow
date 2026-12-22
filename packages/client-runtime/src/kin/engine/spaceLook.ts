@@ -34,6 +34,7 @@ import type {
   KinLookContext,
   KinLookLeadKind,
   KinPageLook,
+  KinRecordLook,
   KinRowLead,
   KinRowLook,
   KinTabsLook,
@@ -82,12 +83,18 @@ export function kinListLead(
   if (facts?.posted) return "entry";
   if (block.views[0] === "calendar" && on?.type._tag === "date" && on.type.time) return "time";
   if (facts?.tick !== undefined) return "tick";
+  if (facts?.check !== undefined) return "name";
   if (facts?.level !== undefined) return "level";
   if (columns.some((one) => one.name === STAGE && one.type._tag === "choice")) return "stage";
-  if (columns.some((one) => one.type._tag === "person")) return "picture";
   if (columns.some((one) => one.type._tag === "file")) return "file";
   return "name";
 }
+
+/** The yes or no this list's rows tick in place, when it shows it. */
+export const kinCheckColumn = (list: Pick<KinListLook, "block" | "lead">) =>
+  list.lead === "name"
+    ? (list.block.columns.find((one) => one.name === list.block.facts?.check) ?? null)
+    : null;
 
 const single = (cell: KinEngineRow["cells"][string] | undefined) => {
   if (typeof cell === "number") return { size: cell, currency: null };
@@ -200,7 +207,6 @@ function leadColumnOf(block: KinEngineListBlock, lead: KinLookLeadKind) {
   if (lead === "entry") return columns.find((one) => one.type._tag === "date");
   if (lead === "time") return columns.find((one) => one.name === block.on);
   if (lead === "stage") return columns.find((one) => one.name === STAGE);
-  if (lead === "picture") return columns.find((one) => one.type._tag === "person");
   if (lead === "file") return columns.find((one) => one.type._tag === "file");
   return undefined;
 }
@@ -228,14 +234,10 @@ function rowLead(plan: ListPlan, row: KinEngineRow): KinRowLead {
         : levelLead(row, block.facts.level, block.columns, context);
     case "stage":
       return stageLead(row, leadColumn, context);
-    case "picture":
     case "file": {
       if (leadColumn === undefined) return NO_LEAD;
       const { parts } = kinCellLook(leadColumn, cell, context);
-      if (parts.length === 0) return NO_LEAD;
-      return lead === "picture"
-        ? { _tag: "picture", people: parts }
-        : { _tag: "file", files: parts };
+      return parts.length === 0 ? NO_LEAD : { _tag: "file", files: parts };
     }
     case "name":
       return NO_LEAD;
@@ -268,11 +270,17 @@ const isYesNo = (cell: KinCellLook) =>
   (cell.column.type._tag === "choice" &&
     cell.column.type.of.length === 2 &&
     cell.column.type.of.every((one) => one.id === "yes" || one.id === "no"));
+const isNothing = (value: KinEngineRow["cells"][string] | undefined) =>
+  value === 0 ||
+  (value !== null &&
+    typeof value === "object" &&
+    value._tag === "money" &&
+    value.amounts.every((one) => one.minor === 0));
 /** "Urgent" says it; "No" says nothing, nor does a count of none. */
 const saysNothing = (cell: KinCellLook, value: KinEngineRow["cells"][string] | undefined) =>
   cell.text === null ||
   (isYesNo(cell) && (value === "no" || value === false)) ||
-  (value === 0 && cell.column.worked);
+  (cell.column.worked && isNothing(value));
 const labelled = (cell: KinCellLook) =>
   bare(cell) ? `${cell.label} ${cell.text}` : (cell.text ?? "");
 
@@ -653,15 +661,58 @@ function pageActions(page: KinEnginePageView): KinActionsLook {
   return { main, more: all.filter((one) => one !== main) };
 }
 
+/** Fewer lines than this aren't worth a tap to see. */
+const WORTH_FOLDING = 3;
+
+type RecordBlock = Extract<KinEnginePageView["blocks"][number], { readonly _tag: "record" }>;
+
+const cellsOf = (page: KinEnginePageView, block: RecordBlock, context: KinLookContext) =>
+  block.columns.map((column) =>
+    kinCellLook(
+      column,
+      block.row.cells[column.name],
+      context,
+      block.row.late && column.name === page.about?.facts?.due ? "late" : "plain",
+    ),
+  );
+const leads = (block: RecordBlock, cell: KinCellLook) =>
+  cell.text !== null && block.lead?.includes(cell.name) === true;
+
+function recordLook(
+  page: KinEnginePageView,
+  block: RecordBlock,
+  context: KinLookContext,
+): KinRecordLook {
+  const cells = cellsOf(page, block, context).filter(
+    (one) => (one.text !== null || one.column.editable) && !leads(block, one),
+  );
+  const quiet = cells.filter((one) => saysNothing(one, block.row.cells[one.name]));
+  const folded = quiet.length < WORTH_FOLDING ? [] : quiet;
+  return {
+    _tag: "record",
+    id: block.id,
+    row: block.row,
+    fields: cells.filter((one) => !folded.includes(one)),
+    folded,
+  };
+}
+
 function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["head"] {
   const { about } = page;
   if (about === undefined) return null;
   const { row, facts } = about;
   const columns = page.blocks.flatMap((one) => (one._tag === "record" ? one.columns : []));
   const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
+  const key = page.blocks.flatMap((block) =>
+    block._tag === "record" ? cellsOf(page, block, context).filter((one) => leads(block, one)) : [],
+  );
+  // "Overdue" says more than the step it was worked out from, so it takes that step's place.
+  const status = key.find((one) => one.column.type._tag === "choice");
   const levelled =
-    facts?.level === undefined ? NO_LEAD : levelLead(row, facts.level, columns, context);
-  const lead =
+    facts?.level === undefined || key.length > 0
+      ? NO_LEAD
+      : levelLead(row, facts.level, columns, context);
+  const stands =
     levelled._tag !== "none" || about.stage === undefined || stages.length === 0
       ? levelled
       : stageLead(
@@ -675,15 +726,24 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
           },
           context,
         );
+  const lead: KinRowLead =
+    status?.text == null || stands._tag !== "stage"
+      ? stands
+      : {
+          ...stands,
+          text: status.text,
+          tone: row.late === true && !row.done ? "late" : stands.tone,
+        };
   const due = facts?.due === undefined ? null : row.cells[facts.due];
   const days =
     row.late === true && row.done !== true && typeof due === "string"
       ? kinDaysFrom(due, kinEngineToday(context))
       : 0;
   const m = resolver(context);
-  if (lead._tag === "none" && row.late !== true) return null;
+  if (lead._tag === "none" && row.late !== true && key.length === 0) return null;
   return {
     lead,
+    key: key.filter((one) => one !== status || lead._tag !== "stage"),
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
     late: row.late !== true || row.done ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
   };
@@ -759,7 +819,12 @@ export function spaceLook(page: KinEnginePageView, context: KinLookContext): Kin
               {
                 _tag: "figures",
                 id: block.id,
-                items: block.items.map((one) => kinFigureLook(one, context)),
+                items: block.items.map((one) => {
+                  const look = kinFigureLook(one, context);
+                  // Which Space it is from is worth its room only where two would read the same.
+                  const clashes = block.items.filter(({ label }) => label === one.label).length > 1;
+                  return clashes ? look : { ...look, from: null };
+                }),
               },
             ];
       case "bars":
@@ -767,23 +832,7 @@ export function spaceLook(page: KinEnginePageView, context: KinLookContext): Kin
       case "buttons":
         return [];
       case "record":
-        return [
-          {
-            _tag: "record",
-            id: block.id,
-            row: block.row,
-            fields: block.columns
-              .map((column) =>
-                kinCellLook(
-                  column,
-                  block.row.cells[column.name],
-                  context,
-                  block.row.late && column.name === page.about?.facts?.due ? "late" : "plain",
-                ),
-              )
-              .filter((one) => one.text !== null || one.column.editable),
-          },
-        ];
+        return [recordLook(page, block, context)];
       case "list":
         return [kinListLook(block, context, { about })];
     }

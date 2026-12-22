@@ -58,11 +58,13 @@ export type EngineItem =
       readonly alone: boolean;
       readonly add: KinEngineDoable | null;
     }
+  /** Ends the list above it, or starts the ones nothing is in yet. */
   | {
       readonly kind: "add";
       readonly id: string;
-      readonly list: KinListLook;
       readonly doable: KinEngineDoable;
+      readonly first: boolean;
+      readonly last: boolean;
     }
   | { readonly kind: "foot"; readonly id: string; readonly list: KinListLook };
 
@@ -175,6 +177,8 @@ export function enginePageItems(
     readonly picked?: Readonly<Record<string, string>>;
     /** Lists with no match step aside, and one line says so when none has any. */
     readonly searching?: boolean;
+    /** Whether filters are on in this list, by its id. */
+    readonly narrowed?: (list: string) => boolean;
   } = {},
 ): ReadonlyArray<EngineItem> {
   const { picked = {}, searching = false } = reader;
@@ -184,6 +188,8 @@ export function enginePageItems(
     !record && places.filter((one) => one._tag === "list" || one._tag === "tabs").length === 1;
   const head: ReadonlyArray<EngineItem> =
     record || look.head !== null ? [{ kind: "headline", id: "headline" }] : [];
+  const isNarrowed = (list: KinListLook) => reader.narrowed?.(list.id) === true;
+  const begins: KinEngineDoable[] = [];
   const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
     const tabs = place._tag === "tabs" ? place : null;
     const block =
@@ -200,6 +206,11 @@ export function enginePageItems(
       block.add === null || engineActs(look.can).some((one) => sameAct(one, block.add!))
         ? null
         : block.add;
+    // On a record's page an empty list is only its button, among the others nothing is in yet.
+    if (record && tabs === null && !searching && block.rows.length === 0 && !isNarrowed(block)) {
+      if (block.add !== null && block.add !== look.can.main) begins.push(block.add);
+      return [];
+    }
     const items: EngineItem[] = [
       { kind: "head", id: `${tabs?.id ?? block.id}/head`, list: block, tabs },
     ];
@@ -223,8 +234,12 @@ export function enginePageItems(
       }
     else items.push(...rowItems(block, block.rows, ""));
     if (block.next !== null) items.push({ kind: "foot", id: `${block.id}/foot`, list: block });
-    if (add !== null && block.rows.length > 0)
-      items.push({ kind: "add", id: `${block.id}/add`, list: block, doable: add });
+    const end = items.at(-1);
+    if (add !== null && block.rows.length > 0) {
+      const joins = end?.kind === "row";
+      if (joins) items[items.length - 1] = { ...end, last: false };
+      items.push({ kind: "add", id: `${block.id}/add`, doable: add, first: !joins, last: true });
+    }
     return items;
   });
   const [list] = look.blocks.filter((block) => block._tag === "list");
@@ -232,7 +247,19 @@ export function enginePageItems(
     searching && list !== undefined && !blocks.some((item) => item.kind === "head")
       ? [{ kind: "empty", id: "no-match", list, alone: true, add: null }]
       : [];
-  return [...head, ...blocks, ...none];
+  const starts = begins.map((doable, at): EngineItem => ({
+    kind: "add",
+    id: `begin/${doable.kind}/${doable.id}`,
+    doable,
+    first: at === 0,
+    last: at === begins.length - 1,
+  }));
+  // Its own fields close the page, under everything that belongs to it.
+  const fields = blocks.findIndex(
+    (item) => item.kind === "block" && look.blocks[item.at]?._tag === "record",
+  );
+  const before = fields === -1 ? blocks.length : fields;
+  return [...head, ...blocks.slice(0, before), ...starts, ...blocks.slice(before), ...none];
 }
 
 /** The app writes its English days one way; another language keeps its own. */
@@ -381,16 +408,3 @@ export const engineFolded = (
   asks.length <= ALL_AT_ONCE || asks.some((field) => field.more === true)
     ? asks
     : asks.map((field) => (field.need ? field : { ...field, more: true }));
-
-const isYesNoColumn = (column: KinEngineColumn) =>
-  column.type._tag === "yesno" ||
-  (column.type._tag === "choice" &&
-    column.type.of.length === 2 &&
-    column.type.of.every((one) => one.id === "yes" || one.id === "no"));
-
-/** A checklist-shaped list (no stage/tick/date/level lead, one yes/no column) ticks in place. */
-export function engineToggleColumn(list: KinListLook): KinEngineColumn | null {
-  if (list.lead !== "name") return null;
-  const matches = list.block.columns.filter(isYesNoColumn);
-  return matches.length === 1 ? (matches[0] ?? null) : null;
-}

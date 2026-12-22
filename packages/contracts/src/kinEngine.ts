@@ -144,8 +144,10 @@ export type KinEngineRow = typeof KinEngineRow.Type;
 export const KinEngineFacts = Schema.Struct({
   /** Only added and reversed: a ledger. */
   posted: Schema.optional(Schema.Boolean),
-  /** The kind waits on someone, and this one untapped move from its first stage finishes it. */
+  /** The move its list offers as a circle to tap. */
   tick: Schema.optional(Name),
+  /** The yes or no its list ticks in place. */
+  check: Schema.optional(Name),
   /** A rule bounds what is left of a whole. */
   level: Schema.optional(Schema.Struct({ left: Name, of: Name })),
   /** When it is waited for. */
@@ -212,6 +214,8 @@ export const KinEngineBlockView = Schema.Union([
     id: BlockId,
     columns: Schema.Array(KinEngineColumn),
     row: KinEngineRow,
+    /** The columns the page leads with, under the record's name. */
+    lead: Schema.optional(Schema.Array(Name)),
   }),
   KinEngineListBlock,
 ]);

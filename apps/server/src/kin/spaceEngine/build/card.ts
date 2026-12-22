@@ -333,7 +333,7 @@ function addsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   return [{ long: `Adds ${listed(added)}.`, short: `Adds ${plural(added.length, "part")}.` }];
 }
 
-const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks"]);
+const WORDS_ONLY = new Set(["words", "say", "name", "title", "as", "asks", "tick"]);
 /** A definition's part as what it does: without its labels, and with its keys in one order. */
 const doing = (value: unknown, own: ReadonlySet<string> = WORDS_ONLY): string =>
   JSON.stringify(value ?? null, (_key, one: unknown) =>

@@ -65,6 +65,7 @@ type BlockDef = {
   readonly figures?: ReadonlyArray<string>;
   readonly buttons?: ReadonlyArray<string>;
   readonly record?: ReadonlyArray<string>;
+  readonly lead?: ReadonlyArray<string>;
   readonly words?: unknown;
   readonly instead_of?: string;
 };
@@ -698,6 +699,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     ).filter(
       (name) => name !== "stage" && name !== kind.d.title && room.rights.reads(about.kind, name),
     );
+    const lead = held.flatMap(({ block }) => block.lead ?? []).filter((one) => names.includes(one));
     blocks.push({
       rank: RANK.record,
       rows: [about],
@@ -706,6 +708,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
         id: `${screen}.record`,
         columns: names.map((name) => columnOf(room.c, room.rights, about.kind, name)),
         row: rowView(room, about, names, [], lookup),
+        ...(lead.length === 0 ? {} : { lead }),
       }),
     });
   }

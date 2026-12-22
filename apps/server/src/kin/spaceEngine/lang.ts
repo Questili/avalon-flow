@@ -142,6 +142,8 @@ export type KindDef = {
   >;
   /** What a new one's form asks first. The rest wait under More. */
   asks?: string[];
+  /** The one tap a list offers beside each record: a move that finishes it, or a yes or no to tick. */
+  tick?: string;
   values?: Record<string, string>;
   rules?: Record<string, { say: string; is: string }>;
   unique?:
@@ -162,11 +164,14 @@ export type Grant = {
   in_full?: string[];
   do?: string[];
 };
+const MOST_LEAD = 3;
 /** One block of a screen: a list, some figures, some buttons or a record's own fields. */
 export type Block = {
   figures?: string[];
   buttons?: string[];
   record?: string[];
+  /** What a record's page leads with, under its name: up to three out of `record`. */
+  lead?: string[];
   list?: string;
   where?: string;
   show?: string[];
@@ -1241,6 +1246,27 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             `"${name}" is filled by the app, so a form can't ask it.`,
           );
     });
+    guard(() => {
+      if (d.tick === undefined) return;
+      const place = `${at}.tick`;
+      const move = d.moves?.[d.tick];
+      const field = ck.fields[d.tick]?.d;
+      if (move !== undefined) {
+        if (move.tap || move.asks?.length || !move.from.includes(ck.stages[0] ?? ""))
+          throw new Problem(
+            place,
+            `A list's tick is a move from "${ck.stages[0]}" that asks nothing and needs no tap. "${d.tick}" isn't one.`,
+          );
+      } else if (field !== undefined) {
+        if (d.posted || field.auto || field.type !== "choice" || field.of?.join() !== "yes,no")
+          throw new Problem(place, `"${d.tick}" isn't a choice of "yes" and "no" that people set.`);
+      } else
+        throw new Problem(
+          place,
+          `${k} has no move or field called "${d.tick}".`,
+          near(d.tick, [...Object.keys(d.moves ?? {}), ...Object.keys(ck.fields)]),
+        );
+    });
     for (const v of Object.keys(d.values ?? {}))
       guard(() => valueNode(k, v, [], `${at}.values.${v}`));
     for (const [r, x] of Object.entries(d.rules ?? {}))
@@ -1650,6 +1676,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           of ? `${of} has no "${n}".` : "Say which kind this screen is `of` to show a record.",
           of ? near(n, names(of)) : [],
         );
+    for (const n of x.lead ?? [])
+      if (!x.record?.includes(n))
+        throw new Problem(`${p}.lead`, `"${n}" isn't in this block's \`record\`.`, x.record ?? []);
+    if ((x.lead?.length ?? 0) > MOST_LEAD)
+      throw new Problem(`${p}.lead`, `A page leads with up to ${MOST_LEAD} things.`);
     const moves = of ? ["edit", "reverse", ...Object.keys(def.kinds[of]!.moves ?? {})] : [];
     const prints = Object.values(def.kinds).flatMap((k) => k.prints ?? []);
     for (const button of x.buttons ?? []) {

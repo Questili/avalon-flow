@@ -163,7 +163,11 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     look,
     { day: (day) => kinEngineDay(day, context), undated: gt`No date` },
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
-    { picked: tabs, searching: typed.trim() !== "" },
+    {
+      picked: tabs,
+      searching: typed.trim() !== "",
+      narrowed: (id) => Boolean(lists.get(id)?.query.filters?.length),
+    },
   );
 
   const typeOf = (name: string) =>
@@ -484,14 +488,14 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
       }
       case "add":
         return fixed ? null : (
-          <ListSection>
+          <GroupSlice first={item.first} last={item.last}>
             <ListActionRow
               icon="plus"
               tone="accent"
               label={item.doable.label}
               onPress={() => act(item.doable, null)}
             />
-          </ListSection>
+          </GroupSlice>
         );
       case "foot": {
         const state = lists.get(item.list.id);
@@ -602,7 +606,13 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           }
           renderItem={({ item, index }) => (
             <View
-              className={index === 0 && item.kind === "head" ? "px-4 pb-2" : SPACING[item.kind]}
+              className={
+                index === 0 && item.kind === "head"
+                  ? "px-4 pb-2"
+                  : item.kind === "add" && item.first
+                    ? "px-4 pt-4"
+                    : SPACING[item.kind]
+              }
               // Rows stay where they are from the moment a finger reaches for one.
               {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
             >
@@ -670,6 +680,6 @@ const SPACING: Record<EngineItem["kind"], string> = {
   free: "px-4",
   board: "pt-1",
   empty: "px-4",
-  add: "px-4 pt-3",
+  add: "px-4",
   foot: "px-4 pt-3",
 };

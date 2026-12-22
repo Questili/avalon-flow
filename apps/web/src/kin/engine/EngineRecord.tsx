@@ -21,9 +21,6 @@ import type { EngineActs } from "./useEngineActs";
 import { toastKinDone } from "../kinUndoToast";
 
 type Field = KinRecordLook["fields"][number];
-/** This many blanks are read past; more of them hide what the record does say. */
-const BLANKS_SHOWN = 2;
-
 /** Typed in place: one plain value. Links, files, times and several people go through the form. */
 const inPlace = ({ column }: Field) => {
   const { type } = column;
@@ -65,16 +62,15 @@ export function EngineRecordFields(props: {
   const gt = useGT();
   const m = useMessages();
   const [all, setAll] = useState(false);
-  const blanks = look.fields.filter((one) => one.text === null).length;
-  const folds = blanks > BLANKS_SHOWN;
-  const shown = folds && !all ? look.fields.filter((one) => one.text !== null) : look.fields;
+  const every = [...look.fields, ...look.folded];
+  const shown = all ? every : look.fields;
   const mayEdit = look.row.can.includes("edit") && host.online && host.may;
-  const kit = props.kit(look.fields.map((one) => [one, look.row.cells[one.name]] as const));
+  const kit = props.kit(every.map((one) => [one, look.row.cells[one.name]] as const));
   const row: KinSpaceRow = {
     key: look.row.id,
     rev: look.row.rev,
     values: Object.fromEntries(
-      look.fields.map((one) => [one.name, valueOf(one, look.row.cells[one.name])]),
+      every.map((one) => [one.name, valueOf(one, look.row.cells[one.name])]),
     ),
     can: { edit: mayEdit && acts.busy === null, remove: false },
   };
@@ -87,7 +83,7 @@ export function EngineRecordFields(props: {
             ...kit,
             edit: async (_list, _row, values) => {
               const [name, next] = Object.entries(values)[0] ?? [];
-              const field = look.fields.find((one) => one.name === name);
+              const field = every.find((one) => one.name === name);
               if (field === undefined) return false;
               const typed =
                 next !== null && typeof next === "object" && "minor" in next
@@ -120,7 +116,7 @@ export function EngineRecordFields(props: {
             writes: inPlace(one),
           }))}
         />
-        {folds ? (
+        {look.folded.length > 0 ? (
           <Button
             size="xs"
             variant="ghost-muted"
@@ -129,7 +125,7 @@ export function EngineRecordFields(props: {
             onClick={() => setAll(!all)}
           >
             {all ? <ChevronUpIcon /> : <ChevronDownIcon />}
-            {all ? gt`Hide empty` : gt`Show ${blanks} empty`}
+            {all ? gt`Fewer details` : gt`More details`}
           </Button>
         ) : null}
       </section>
