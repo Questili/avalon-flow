@@ -21,7 +21,10 @@
           "long": true
         }
       },
-      "unique": ["name", "phone"]
+      "unique": [
+        "name",
+        "phone"
+      ]
     },
     "packages": {
       "title": "treatment",
@@ -33,7 +36,11 @@
         },
         "treatment": {
           "type": "choice",
-          "of": ["Physiotherapy", "Speech", "Skin"],
+          "of": [
+            "Physiotherapy",
+            "Speech",
+            "Skin"
+          ],
           "need": true
         },
         "sessions": {
@@ -124,26 +131,41 @@
       },
       "moves": {
         "finish": {
-          "from": ["booked"],
+          "from": [
+            "booked"
+          ],
           "to": "done",
-          "asks": ["notes"]
+          "asks": [
+            "notes"
+          ]
         },
         "no_show": {
-          "from": ["booked"],
+          "from": [
+            "booked"
+          ],
           "to": "missed"
         },
         "cancel": {
-          "from": ["booked"],
+          "from": [
+            "booked"
+          ],
           "to": "cancelled"
         },
         "reopen": {
-          "from": ["done", "missed", "cancelled"],
+          "from": [
+            "done",
+            "missed",
+            "cancelled"
+          ],
           "to": "booked",
           "tap": true
         }
       },
       "unique": {
-        "fields": ["doctor", "at"],
+        "fields": [
+          "doctor",
+          "at"
+        ],
         "where": "stage = 'booked'",
         "say": "That doctor already has someone at this time."
       },
@@ -174,7 +196,11 @@
         },
         "how": {
           "type": "choice",
-          "of": ["cash", "card", "refund"],
+          "of": [
+            "cash",
+            "card",
+            "refund"
+          ],
           "need": true
         },
         "amount": {
@@ -187,7 +213,12 @@
           "start": "today"
         }
       },
-      "same": ["package", "how", "amount", "paid_on"]
+      "same": [
+        "package",
+        "how",
+        "amount",
+        "paid_on"
+      ]
     }
   },
   "figures": {
@@ -200,52 +231,104 @@
     "front_desk": {
       "patients": {
         "see": "all",
-        "show": ["name", "phone", "born"],
-        "do": ["add", "edit"]
+        "show": [
+          "name",
+          "phone",
+          "born"
+        ],
+        "do": [
+          "add",
+          "edit"
+        ]
       },
       "packages": {
         "see": "all",
-        "do": ["add"]
+        "do": [
+          "add"
+        ]
       },
       "appointments": {
         "see": "all",
-        "show": ["patient", "doctor", "at", "minutes", "package", "stage"],
-        "do": ["add", "edit", "no_show", "cancel"]
+        "show": [
+          "patient",
+          "doctor",
+          "at",
+          "minutes",
+          "package",
+          "stage"
+        ],
+        "do": [
+          "add",
+          "edit",
+          "no_show",
+          "cancel"
+        ]
       },
       "payments": {
         "see": "all",
-        "do": ["add"]
+        "do": [
+          "add"
+        ]
       }
     },
     "doctor": {
       "patients": {
         "see": "count(appointments where doctor = me) > 0",
         "show": "all",
-        "do": ["edit"]
+        "do": [
+          "edit"
+        ]
       },
       "packages": {
         "see": "count(appointments where doctor = me) > 0",
-        "show": ["patient", "treatment", "left", "expires"]
+        "show": [
+          "patient",
+          "treatment",
+          "left",
+          "expires"
+        ]
       },
       "appointments": {
         "see": "doctor = me",
-        "do": ["edit", "finish", "no_show"]
+        "do": [
+          "edit",
+          "finish",
+          "no_show"
+        ]
       }
     }
   },
   "screens": {
     "home": {
       "now": {
-        "figures": ["visits in today", "no_shows in this_week", "taken in today", "owed"]
+        "figures": [
+          "visits in today",
+          "no_shows in this_week",
+          "taken in today",
+          "owed"
+        ]
       },
       "do": {
-        "buttons": ["add appointments", "add patients", "add packages"]
+        "buttons": [
+          "add appointments",
+          "add patients",
+          "add packages"
+        ]
       },
       "day": {
         "list": "appointments",
         "where": "stage = 'booked'",
-        "show": ["at", "patient", "doctor", "package"],
-        "as": ["calendar", "rows", "board"],
+        "show": [
+          "at",
+          "patient",
+          "doctor",
+          "package"
+        ],
+        "as": [
+          "calendar",
+          "rows",
+          "board"
+        ],
         "by": "doctor",
         "on": "at"
       }
@@ -253,15 +336,28 @@
     "patient": {
       "of": "patients",
       "top": {
-        "record": ["phone", "born", "history"]
+        "record": [
+          "phone",
+          "born",
+          "history"
+        ]
       },
       "packages": {
         "list": "packages",
-        "show": ["treatment", "left", "expires", "owed"]
+        "show": [
+          "treatment",
+          "left",
+          "expires",
+          "owed"
+        ]
       },
       "visits": {
         "list": "appointments",
-        "show": ["at", "doctor", "stage"],
+        "show": [
+          "at",
+          "doctor",
+          "stage"
+        ],
         "sort": "at"
       }
     }
@@ -379,6 +475,913 @@
             "taken": 1000,
             "no_shows": 1,
             "pk.done": false
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.taken",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "package": "packages_1",
+            "how": "cash",
+            "amount": 100
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_2",
+          "with": {
+            "package": "packages_1",
+            "how": "refund",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "taken": 0,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.visits",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "expect": {
+            "visits": 0,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.visits",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "appointments_1",
+          "by": "no_show",
+          "with": {}
+        },
+        {
+          "expect": {
+            "visits": 0,
+            "owed": 100,
+            "no_shows": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.visits",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "appointments_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "expect": {
+            "visits": 0,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles figures.no_shows",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "appointments_1",
+          "by": "finish",
+          "with": {
+            "notes": "appointments notes 2"
+          }
+        },
+        {
+          "expect": {
+            "no_shows": 0,
+            "owed": 100,
+            "visits": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.packages.values.used",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "appointments_1",
+          "by": "finish",
+          "with": {
+            "notes": "appointments notes 2"
+          }
+        },
+        {
+          "expect": {
+            "packages_1.used": 1,
+            "packages_1.done": false,
+            "packages_1.booked": 0,
+            "packages_1.left": 0,
+            "packages_1.paid": 0,
+            "packages_1.owed": 100,
+            "owed": 100,
+            "visits": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.packages.rules.not_overpaid",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "package": "packages_1",
+              "how": "cash",
+              "amount": 100.01
+            }
+          },
+          "because": "not_overpaid"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.packages.rules.refund_fits",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "add": "payments",
+            "with": {
+              "package": "packages_1",
+              "how": "refund",
+              "amount": 100
+            }
+          },
+          "because": "refund_fits"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.packages.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 0,
+            "expires": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "packages_1.done": false,
+            "packages_1.used": 0,
+            "packages_1.booked": 0,
+            "packages_1.left": 1,
+            "packages_1.paid": 0,
+            "packages_1.owed": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.packages.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "package": "packages_1",
+            "how": "cash",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "packages_1.done": false,
+            "packages_1.used": 0,
+            "packages_1.booked": 1,
+            "packages_1.left": 0,
+            "packages_1.paid": 100,
+            "packages_1.owed": 0,
+            "taken": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.packages.done",
+      "today": "2026-12-23",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "package": "packages_1",
+            "how": "cash",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "packages_1.done": true,
+            "packages_1.used": 0,
+            "packages_1.booked": 0,
+            "packages_1.left": 1,
+            "packages_1.paid": 100,
+            "packages_1.owed": 0,
+            "taken": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.packages.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 0,
+            "price": 100,
+            "expires": "2026-12-22"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "package": "packages_1",
+            "how": "cash",
+            "amount": 100
+          }
+        },
+        {
+          "expect": {
+            "packages_1.done": true,
+            "packages_1.used": 0,
+            "packages_1.booked": 0,
+            "packages_1.left": 0,
+            "packages_1.paid": 100,
+            "packages_1.owed": 0,
+            "taken": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.appointments.rules.in_time",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2026-12-22"
+          }
+        },
+        {
+          "refuse": {
+            "add": "appointments",
+            "with": {
+              "patient": "patients_1",
+              "package": "packages_1",
+              "doctor": "ana",
+              "at": "2026-12-22T10:00"
+            }
+          },
+          "because": "in_time"
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.appointments.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "expect": {
+            "appointments_1.done": false,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.appointments.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "appointments_1",
+          "by": "finish",
+          "with": {
+            "notes": "appointments notes 2"
+          }
+        },
+        {
+          "expect": {
+            "appointments_1.done": true,
+            "owed": 100,
+            "visits": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.appointments.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "appointments_1",
+          "by": "no_show",
+          "with": {}
+        },
+        {
+          "expect": {
+            "appointments_1.done": true,
+            "owed": 100,
+            "no_shows": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.appointments.done",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "appointments_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "expect": {
+            "appointments_1.done": true,
+            "owed": 100
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.appointments.unique",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "appointments_1",
+          "by": "finish",
+          "with": {
+            "notes": "appointments notes 2"
+          }
+        },
+        {
+          "edit": "packages_1",
+          "with": {
+            "sessions": 2
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_2",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "appointments_2",
+          "by": "no_show",
+          "with": {}
+        },
+        {
+          "move": "appointments_1",
+          "by": "reopen",
+          "with": {}
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "package": "packages_1",
+            "how": "cash",
+            "amount": 100,
+            "paid_on": "2027-01-01"
+          }
+        },
+        {
+          "expect": {
+            "taken": 100,
+            "no_shows": 1
+          }
+        }
+      ]
+    },
+    {
+      "say": "Settles kinds.appointments.unique",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "patients",
+          "as": "patients_1",
+          "with": {
+            "name": "patients name 1",
+            "phone": "patients phone 1"
+          }
+        },
+        {
+          "add": "packages",
+          "as": "packages_1",
+          "with": {
+            "patient": "patients_1",
+            "treatment": "Physiotherapy",
+            "sessions": 1,
+            "price": 100,
+            "expires": "2027-01-01"
+          }
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_1",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "move": "appointments_1",
+          "by": "cancel",
+          "with": {}
+        },
+        {
+          "add": "appointments",
+          "as": "appointments_2",
+          "with": {
+            "patient": "patients_1",
+            "package": "packages_1",
+            "doctor": "ana",
+            "at": "2026-12-22T10:00"
+          }
+        },
+        {
+          "add": "payments",
+          "as": "payments_1",
+          "with": {
+            "package": "packages_1",
+            "how": "cash",
+            "amount": 100,
+            "paid_on": "2027-01-01"
+          }
+        },
+        {
+          "expect": {
+            "taken": 100
           }
         }
       ]

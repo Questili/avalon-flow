@@ -110,12 +110,17 @@ export class Query {
   readonly #worked = new Map<Node, number>();
   #aliases = 0;
 
-  constructor(
-    readonly c: C,
-    readonly names: Names,
-    readonly who: Who,
-    readonly today: string,
-  ) {}
+  readonly c: C;
+  readonly names: Names;
+  readonly who: Who;
+  readonly today: string;
+
+  constructor(c: C, names: Names, who: Who, today: string) {
+    this.c = c;
+    this.names = names;
+    this.who = who;
+    this.today = today;
+  }
 
   bind(value: string | number | null): string {
     // A plain number is bound as a fraction, which would turn whole-number sums into fractions.
@@ -572,8 +577,7 @@ export class Query {
     kind: string,
     pick:
       | { readonly rids: ReadonlyArray<number> }
-      | { readonly ids: ReadonlyArray<string> }
-      | { readonly every: true },
+      | { readonly ids: ReadonlyArray<string> },
     only?: ReadonlyArray<string>,
   ) {
     const k = this.c.kinds[kind]!;
@@ -589,10 +593,9 @@ export class Query {
     const src = this.from(
       kind,
       (a) => [
-        !("every" in pick) &&
-          ("rids" in pick
+        "rids" in pick
           ? `${a}.rid IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.rids))}))`
-          : `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`),
+          : `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`,
         this.live(kind, a, this.#mine),
       ],
       this.#needs(cols.map((one) => one.col)),

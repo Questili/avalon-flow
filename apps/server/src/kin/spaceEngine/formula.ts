@@ -1,0 +1,47 @@
+// formula.ts: writes a formula's tree back as words, for telling its author what an example should settle.
+import type { Node } from "./lang.ts";
+
+const wrap = (n: Node): string =>
+  n.op === "and" || n.op === "or" || n.op === "bin" || n.op === "cmp" ? `(${print(n)})` : print(n);
+const quoted = (of: ReadonlyArray<string>) => of.map((x) => `'${x}'`).join(", ");
+
+export function print(n: Node): string {
+  switch (n.op) {
+    case "lit":
+      return typeof n.v === "string" ? `'${n.v}'` : String(n.v);
+    case "today":
+    case "me":
+    case "stage":
+      return n.op;
+    case "fact":
+    case "field":
+    case "value":
+      return n.name;
+    case "via":
+      return `${n.link}.${print(n.x)}`;
+    case "bin":
+      return `${wrap(n.a)} ${n.o} ${wrap(n.b)}`;
+    case "cmp":
+      return `${print(n.a)} ${n.o} ${print(n.b)}`;
+    case "in":
+      return `${print(n.a)} ${n.not ? "not in" : "in"} (${quoted(n.of)})`;
+    case "days":
+      return `days(${print(n.a)}, ${print(n.b)})`;
+    case "has":
+      return `${print(n.a)} has ${print(n.b)}`;
+    case "and":
+    case "or":
+      return `${wrap(n.a)} ${n.op} ${wrap(n.b)}`;
+    case "not":
+      return `not ${wrap(n.a)}`;
+    case "if":
+      return `if(${print(n.c)}, ${print(n.a)}, ${print(n.b)})`;
+    case "agg": {
+      const item = n.item ? `.${print(n.item)}` : "";
+      const on = n.on ? ` on ${print(n.on)}` : "";
+      return `${n.fn}(${n.kind}${item}${on}${n.where ? ` where ${print(n.where)}` : ""})`;
+    }
+    default:
+      return `${n.op}(${"a" in n && typeof n.a === "object" ? print(n.a as Node) : ""})`;
+  }
+}

@@ -38,7 +38,7 @@ const whole = (n: number) => {
 export const tableOf = (kind: number) => `kin_k_${whole(kind)}`;
 export const columnOf = (field: number) => `f_${whole(field)}`;
 
-const holdsOf = (field: Field): Holds => {
+export const holdsOf = (field: Field): Holds => {
   switch (field.ty.t) {
     case "links":
       return "links";
@@ -73,7 +73,7 @@ export const toColumn = (
 };
 
 /** What each field of a kind needs of its column. */
-export const wantedColumns = (k: CKind, numbers: ReadonlyMap<string, number>) =>
+const wantedColumns = (k: CKind, numbers: ReadonlyMap<string, number>) =>
   Object.values(k.fields).map((field) => ({
     name: field.name,
     holds: holdsOf(field),
@@ -126,7 +126,7 @@ export const readCatalog = Effect.fn("SpaceStore.readCatalog")(function* (org: s
   ) satisfies Catalog;
 });
 
-export const createTable = (kind: number) => {
+const createTable = (kind: number) => {
   const n = whole(kind);
   return `CREATE TABLE ${tableOf(kind)} (
     rid INTEGER PRIMARY KEY,
@@ -142,7 +142,7 @@ export const createTable = (kind: number) => {
     FOREIGN KEY (rid, kind) REFERENCES kin_engine_ids(rid, kind)
   ) STRICT`;
 };
-export const addColumn = (kind: number, column: Column) => {
+const addColumn = (kind: number, column: Column) => {
   const limits = {
     number: ` CHECK (abs(${columnOf(column.field)}) <= ${LARGEST})`,
     link: column.toKind === null ? "" : ` REFERENCES ${tableOf(column.toKind)}(rid)`,
