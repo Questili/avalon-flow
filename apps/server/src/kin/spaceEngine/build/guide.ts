@@ -1,0 +1,84 @@
+/** Read by an agent that has never seen the language. `build.test.ts` compiles and plays the example. */
+export const GUIDE_EXAMPLE = `space: loans
+name: Equipment loans
+kinds:
+  items:
+    title: name
+    words: {one: Item, many: Items}
+    fields:
+      name: {type: text, need: true}
+      owned: {type: number, need: true, start: "1"}
+    unique: [name]
+    values:
+      lent: "sum(loans.how_many where stage = 'out')"
+      free: "owned - lent"
+    rules:
+      enough: {say: "There aren't that many left.", is: "free >= 0"}
+  loans:
+    title: what_for
+    words: {one: Loan, many: Loans}
+    fields:
+      what_for: {type: text, need: true}
+      item: {type: link, to: items, need: true}
+      holder: {type: person, need: true, start: "me"}
+      how_many: {type: number, need: true, start: "1"}
+      back_by: {type: date, need: true}
+    stages: {out: {}, returned: {locks: true}}
+    moves:
+      give_back: {from: [out], to: returned}
+    values:
+      late: "if(stage = 'out' and back_by < today, 'yes', 'no')"
+    done: "stage = 'returned'"
+    waits: {on: holder, by: back_by}
+figures:
+  lent_now: "sum(loans.how_many where stage = 'out')"
+  late: "count(loans where late = 'yes')"
+roles:
+  team:
+    items: {see: all}
+    loans: {see: "holder = me", do: [add, give_back]}
+screens:
+  home:
+    now: {figures: [late, lent_now]}
+    do: {buttons: [add loans]}
+    out: {list: loans, where: "stage = 'out'", show: [what_for, item, holder, back_by], sort: back_by}
+examples:
+  - say: We own two cameras. Zoya borrows both and is late, and nobody can borrow a third.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - {add: items, as: camera, with: {name: Camera, owned: 2}}
+      - {add: loans, as: shoot, with: {what_for: Spring shoot, item: camera, how_many: 2, back_by: 2026-12-20}}
+      - {expect: {camera.free: 0, shoot.late: "yes", late: 1, lent_now: 2}}
+      - {refuse: {add: loans, with: {what_for: Second shoot, item: camera, back_by: 2026-12-30}}, because: enough}
+      - {move: shoot, by: give_back}
+      - {expect: {camera.free: 2, late: 0, lent_now: 0}}
+`;
+
+export const GUIDE = `A Space is one YAML definition: the records people keep, what is worked out from them, what is refused, who sees what, and the pages. The app draws it. You never write code or choose a look.
+
+Before you draft
+1. space_map shows what the company has. Link to a kind that exists; never make a second one.
+2. Ask the person at most three questions, only ones that change the result: who may see it, can it happen in parts, when is it finished.
+3. Tell them one short story with real numbers and ask if the answer is right. That story becomes an example.
+
+Parts
+kinds: records. Ids are small letters and _, and are unique in the whole company. title names the field that names a record. words says what people call it.
+fields: type is text, number (unit), money, date (time: true for a time), choice (of: [a, b]), person (many: true for several), link (to: kind), file, or serial (pattern: "S-{0000}", at: the move that gives the number). need: true must be filled. start is a formula. part: true on a link makes the record belong to its parent.
+stages and moves: where a record can be and the only ways between. locks: true stops edits. asks: [field] must be filled to move. tap: true needs a person.
+posted: true: facts that are added or reversed, never edited, such as a payment or a stock count. No stages. Refunds are their own record.
+values: a formula for each record. figures: a formula for the whole Space, given a date with "on" to split by period, as in "sum(payments.amount on paid_on)".
+rules: {say, is}. True after every save; say is what people read when it isn't. Rules can't read today.
+unique: [fields] refuses a second one. same: [fields] on a posted kind asks if it is the one already there.
+done: when nothing more is needed. waits: {on: person field, by: date field} reminds that person.
+uses: {kind: {fields: {...}}} adds to another Space's kind, such as a link from tasks to yours.
+roles: for each kind, see (all, or a test), show ([fields], or everything), do ([add, edit, reverse, or a move]). What isn't listed isn't seen. Owners see and do everything.
+screens: home, and one for a kind with of: kind. Blocks: figures, list (where, show, by, on, sort, total; as: rows, board, calendar), record, buttons. "late in this_month" and "paid by month" split a figure that has "on".
+examples: say, today, me, steps: add, edit, move, reverse, expect, refuse with because (the rule's name, or unique, locked, needs, from).
+
+Formulas: names, one step through a link (item.name), + - * /, = != < <= > >=, and or not, in ('a', 'b'), has, if(test, a, b), round(), blank(), sum(kind.field where ...), count(kind where ...), today, me. Text is in single quotes. Many linked records are only read with sum or count. Blank is not zero. Amounts in different currencies don't add.
+
+Then: space_draft until it answers with no problems, space_check, and space_publish_ask. Only an owner's own tap publishes.
+
+A whole Space that works:
+`;
