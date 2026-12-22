@@ -52,6 +52,7 @@ import type { SpaceBuilding, SpaceEngine } from "./spaceEngine/service/SpaceEngi
 import type { SpaceNotes } from "./spaceEngine/notes/SpaceNotes.ts";
 import type { SpaceTransfer } from "./spaceEngine/transfer/SpaceTransfer.ts";
 import type { SpacePrints } from "./spaceEngine/prints/SpacePrints.ts";
+import type { SpaceLive } from "./spaceEngine/live/SpaceLive.ts";
 import type { SpaceRecords } from "./spaceEngine/service/SpaceRecords.ts";
 import type { SpaceViews } from "./spaceEngine/views/SpaceViews.ts";
 import type { SpaceTriggers } from "./spaceEngine/triggers/SpaceTriggers.ts";
@@ -80,6 +81,7 @@ export type Services =
   | SpaceNotes
   | SpaceTransfer
   | SpacePrints
+  | SpaceLive
   | SpaceRecords
   | SpaceViews
   | SpaceTriggers

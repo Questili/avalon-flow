@@ -15,6 +15,12 @@ import {
 import { KinEngineSearchRpcs, KIN_ENGINE_SEARCH_RPC_SCOPES } from "./kinEngineSearch.ts";
 import { KIN_ENGINE_NOTES_RPC_ACCESS, KIN_ENGINE_NOTES_RPC_SURFACES } from "./kinEngineNotes.ts";
 import { KIN_ENGINE_ADJUST_RPC_SCOPES, KinEngineAdjustRpcs } from "./kinEngineAdjust.ts";
+import {
+  KinEngineLiveRpcs,
+  KIN_ENGINE_LIVE_RPC_ACCESS,
+  KIN_ENGINE_LIVE_RPC_AGGREGATES,
+  KIN_ENGINE_LIVE_RPC_SCOPES,
+} from "./kinEngineLive.ts";
 import { KinSpaceRpcs, KIN_SPACE_RPC_SCOPES } from "./kinSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
@@ -324,6 +330,7 @@ export type KinSubscriptionRpcTag =
   | "kin.money.subscribe"
   | "kin.spaces.subscribe"
   | "kin.engine.changes"
+  | "kin.engine.live"
   | "kin.engine.check"
   | "kin.engine.build.watch"
   | "kin.open.subscribe"
@@ -357,6 +364,7 @@ export const KinRpcs = [
   ...KinEngineViewRpcs,
   ...KinEngineSearchRpcs,
   ...KinEngineAdjustRpcs,
+  ...KinEngineLiveRpcs,
   ...KinTasksKeyRpcs,
   ...KinConnectionRpcs,
   ...KinMailRuleRpcs,
@@ -402,6 +410,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_ENGINE_VIEW_RPC_SCOPES,
   ...KIN_ENGINE_SEARCH_RPC_SCOPES,
   ...KIN_ENGINE_ADJUST_RPC_SCOPES,
+  ...KIN_ENGINE_LIVE_RPC_SCOPES,
   ...KIN_TASKS_KEY_RPC_SCOPES,
   ...KIN_VISUAL_RPC_SCOPES,
   ...KIN_CONNECTION_RPC_SCOPES,
@@ -714,8 +723,15 @@ const KIN_RPC_ACCESS = {
   "kin.engine.undo": "person",
   "kin.engine.changes": "person",
   "kin.engine.search": "person",
+  "kin.engine.waits": "person",
+  "kin.engine.triggers": "owner_level",
+  "kin.engine.triggerCreate": "owner_level",
+  "kin.engine.triggerPause": "owner_level",
+  "kin.engine.triggerRemove": "owner_level",
+  "kin.engine.triggerRuns": "owner_level",
   "kin.engine.quickAdd": "person",
   "kin.engine.resolveKey": "person",
+  ...KIN_ENGINE_LIVE_RPC_ACCESS,
   "kin.engine.draftSave": "owner_level",
   "kin.engine.draft": "owner_level",
   "kin.engine.draftPage": "owner_level",
@@ -1177,8 +1193,18 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.list": "kin-spaces",
   "kin.engine.act": "kin-spaces",
   "kin.engine.history": "kin-spaces",
+  "kin.engine.waits": "kin-spaces",
+  "kin.engine.triggers": "kin-spaces",
+  "kin.engine.triggerCreate": "kin-spaces",
+  "kin.engine.triggerPause": "kin-spaces",
+  "kin.engine.triggerRemove": "kin-spaces",
+  "kin.engine.triggerRuns": "kin-spaces",
+  "kin.engine.search": "kin-spaces",
+  "kin.engine.quickAdd": "kin-spaces",
+  "kin.engine.resolveKey": "kin-spaces",
   "kin.engine.undo": "kin-spaces",
   "kin.engine.changes": "kin-spaces",
+  ...KIN_ENGINE_LIVE_RPC_AGGREGATES,
   "kin.engine.draftSave": "kin-spaces",
   "kin.engine.draft": "kin-spaces",
   "kin.engine.draftPage": "kin-spaces",
