@@ -43,6 +43,7 @@ import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
 import { useOpenEngineDraft } from "./EngineManageVersions";
+import { useOpenSettingsDraft } from "./engineSettingsDraft";
 import { kinEngineHooks } from "./kinEngineHooks";
 
 const { useKinEngineAdjust } = makeKinEngineAdjustHooks(kinHookApp, kinEngineHooks);
@@ -310,7 +311,8 @@ export function EngineAdjust(props: EngineManagePartProps) {
   const { target, space, online } = props;
   const gt = useGT();
   const adjust = useKinEngineAdjust(target, space.space);
-  const openDraft = useOpenEngineDraft(target);
+  const openWaiting = useOpenEngineDraft(target);
+  const openMade = useOpenSettingsDraft(target);
   const [lastUndo, setLastUndo] = useState<{
     readonly version: number;
     readonly backTo: number;
@@ -339,6 +341,7 @@ export function EngineAdjust(props: EngineManagePartProps) {
           toastManager.add({ type: "success", title: gt`Undid display changes` });
         }
       }}
+      onOpenDraft={() => openWaiting(space.space)}
       onPreview={adjust.preview}
       onApply={async (version, patch, overDraft) => {
         const done = await adjust.apply(version, patch, overDraft);
@@ -348,7 +351,7 @@ export function EngineAdjust(props: EngineManagePartProps) {
           return true;
         }
         setLastUndo(null);
-        openDraft(space.space);
+        openMade(space.space, done.draft.rev);
         return true;
       }}
     />
@@ -367,6 +370,7 @@ export function EngineAdjustEditor(props: {
     readonly summary: ReadonlyArray<string>;
   } | null;
   readonly onClearUndo: () => void;
+  readonly onOpenDraft: () => void;
   readonly onUndo: (version: number, backTo: number) => Promise<void>;
   readonly onPreview: (
     version: number,
@@ -437,6 +441,20 @@ export function EngineAdjustEditor(props: {
   return (
     <div className="flex flex-col gap-5" style={SPACE_VARS} data-engine-adjust>
       <ManageNotice online={online} may={may} problem={problem} />
+
+      {view.draftWaits ? (
+        <Alert variant="info" data-engine-adjust-waits>
+          <AlertTitle>{gt`Some changes wait in a draft`}</AlertTitle>
+          <AlertDescription>
+            {gt`These settings show what is live now. The draft goes live when you publish it.`}
+          </AlertDescription>
+          <AlertAction>
+            <Button size="xs" variant="outline" onClick={props.onOpenDraft}>
+              {gt`Open the draft`}
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
 
       {lastUndo !== null && lastUndo.version === view.version ? (
         <Alert ref={intoView} variant="success" data-engine-adjust-undo>
@@ -525,7 +543,7 @@ export function EngineAdjustEditor(props: {
 
       {patch !== null ? (
         <div
-          className="sticky -bottom-8 z-10 -mx-6 -mb-8 flex flex-col gap-2.5 border-t border-border bg-card px-6 py-3.5 shadow-lg"
+          className="sticky -bottom-8 z-10 -mx-6 -mb-8 flex max-h-[60dvh] flex-col gap-2.5 overflow-y-auto border-t border-border bg-card px-6 py-3.5 shadow-lg"
           data-engine-adjust-review
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -541,14 +559,11 @@ export function EngineAdjustEditor(props: {
 
           {preview !== null && preview.summary.length > 0 ? (
             <ul className="flex list-disc flex-col gap-1 ps-4 text-xs text-muted-foreground">
-              {preview.summary.slice(0, 3).map((line) => (
+              {preview.summary.map((line) => (
                 <li key={line} className="wrap-anywhere">
                   {line}
                 </li>
               ))}
-              {preview.summary.length > 3 ? (
-                <li>{gt`${{ count: preview.summary.length - 3 }} more`}</li>
-              ) : null}
             </ul>
           ) : null}
 
@@ -571,11 +586,13 @@ export function EngineAdjustEditor(props: {
             </div>
           ) : null}
 
-          {preview !== null && preview.problems.length > 0 && preview.impact.length === 0 ? (
-            <Alert variant="error">
-              <AlertDescription>{preview.problems[0]!.say}</AlertDescription>
-            </Alert>
-          ) : null}
+          {(preview?.problems ?? [])
+            .filter(({ say }) => !preview?.impact.some((item) => item.say === say))
+            .map(({ place, say }) => (
+              <Alert key={`${place}:${say}`} variant="error">
+                <AlertDescription>{say}</AlertDescription>
+              </Alert>
+            ))}
 
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
