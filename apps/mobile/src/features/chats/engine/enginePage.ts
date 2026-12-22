@@ -209,7 +209,7 @@ export function enginePageItems(
         ? null
         : block.add;
     // Nothing in it: it steps aside while another list has something.
-    if (!record && !alone && tabs === null && holds && isEmpty(block)) return [];
+    if (!record && !alone && holds && (tabs?.lists ?? [block]).every(isEmpty)) return [];
     // On a record's page an empty list is only its button, among the others nothing is in yet.
     if (record && tabs === null && isEmpty(block)) {
       if (block.add !== null && block.add !== look.can.main) begins.push(block.add);

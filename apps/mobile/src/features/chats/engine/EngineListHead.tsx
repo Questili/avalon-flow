@@ -233,53 +233,58 @@ export function EngineListHead(props: {
     tabs === null ? [String(list.count), list.total].filter(Boolean).join(" · ") : list.total;
   const { on } = block;
   const from = on === undefined ? undefined : engineFilterOf(query, on)?.from;
+  // Beside tabs, a line that would only repeat the open one is left out.
+  const titled = tabs === null || home !== null || list.total !== null;
+  const looks =
+    items.length === 0 ? null : (
+      <Menu
+        title={gt`Show ${{ list: list.label }}`}
+        actions={menuActionsFromAppBarItems(items)}
+        onPressAction={({ nativeEvent }) => findAppBarMenuItem(items, nativeEvent.event)?.onPress()}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={gt`View, filter and sort ${{ list: list.label }}`}
+      >
+        <View pointerEvents="none" className="-my-3 -me-2 size-11 items-center justify-center">
+          <SymbolView
+            name={
+              chosen.length > 0
+                ? "line.3.horizontal.decrease.circle.fill"
+                : "line.3.horizontal.decrease"
+            }
+            size={18}
+            tintColorClassName={chosen.length > 0 ? "accent-primary" : "accent-icon-muted"}
+          />
+        </View>
+      </Menu>
+    );
   return (
     <View className="gap-3">
       {tabs === null ? null : (
-        <KinTabChips
-          label={gt`Lists here`}
-          tabs={tabs.lists.map((one) => ({
-            id: one.id,
-            label: `${one.label} · ${one.count}`,
-            selected: one.id === list.id,
-            onPress: () => props.onTab(tabs.id, one.id),
-          }))}
-        />
+        <View className="flex-row items-center">
+          {/* Its strip runs past its own edge, so the button beside it keeps that much clear. */}
+          <View className={titled ? "min-w-0 flex-1" : "min-w-0 flex-1 pe-4"}>
+            <KinTabChips
+              label={gt`Lists here`}
+              tabs={tabs.lists.map((one) => ({
+                id: one.id,
+                label: `${one.label} · ${one.count}`,
+                selected: one.id === list.id,
+                onPress: () => props.onTab(tabs.id, one.id),
+              }))}
+            />
+          </View>
+          {titled ? null : looks}
+        </View>
       )}
-      {tabs !== null && list.total === null && items.length === 0 ? null : (
+      {titled ? (
         <View className="flex-row items-center gap-1">
           <View className="min-w-0 flex-1">
             <GroupHeading title={title} {...(detail === null ? {} : { detail })} />
           </View>
-          {items.length === 0 ? null : (
-            <Menu
-              title={gt`Show ${{ list: list.label }}`}
-              actions={menuActionsFromAppBarItems(items)}
-              onPressAction={({ nativeEvent }) =>
-                findAppBarMenuItem(items, nativeEvent.event)?.onPress()
-              }
-              accessible
-              accessibilityRole="button"
-              accessibilityLabel={gt`View, filter and sort ${{ list: list.label }}`}
-            >
-              <View
-                pointerEvents="none"
-                className="-my-3 -me-2 size-11 items-center justify-center"
-              >
-                <SymbolView
-                  name={
-                    chosen.length > 0
-                      ? "line.3.horizontal.decrease.circle.fill"
-                      : "line.3.horizontal.decrease"
-                  }
-                  size={18}
-                  tintColorClassName={chosen.length > 0 ? "accent-primary" : "accent-icon-muted"}
-                />
-              </View>
-            </Menu>
-          )}
+          {looks}
         </View>
-      )}
+      ) : null}
       {list.same.length === 0 ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {list.same.map((cell) => `${cell.label}: ${cell.text ?? ""}`).join(" · ")}

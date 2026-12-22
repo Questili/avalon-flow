@@ -115,11 +115,12 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
   };
 };
 
-const compared = (a: Raw | undefined, b: Raw | undefined) => {
-  if (a === b) return 0;
-  if (a == null) return -1;
-  if (b == null) return 1;
-  return a < b ? -1 : 1;
+/** Blanks come last whichever way it goes. */
+const compared = (a: Raw | undefined, b: Raw | undefined, way: 1 | -1) => {
+  if (a === b || (a == null && b == null)) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return a < b ? -way : way;
 };
 
 const totalOf = (c: C, kind: string, name: string, rows: ReadonlyArray<RawRow>): Raw => {
@@ -187,7 +188,7 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
   const sort = ask.sort ?? (list?.sort === undefined ? undefined : { name: list.sort });
   if (sort) {
     const way = "down" in sort && sort.down ? -1 : 1;
-    rows = rows.toSorted((a, b) => way * compared(a.cells[sort.name], b.cells[sort.name]));
+    rows = rows.toSorted((a, b) => compared(a.cells[sort.name], b.cells[sort.name], way));
   }
   const total = list?.total;
   const totals = (some: ReadonlyArray<RawRow>) =>

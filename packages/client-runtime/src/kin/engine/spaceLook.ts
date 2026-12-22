@@ -343,6 +343,12 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
       ? [kinCellLook(dayColumn(due), row.cells[due], context, "late")]
       : [];
   const isLateWord = (one: KinCellLook) => late && isYesNo(one) && one.label === m(COPY.late);
+  // An open circle already says it hasn't moved from its first step.
+  const isUnmoved = (one: KinCellLook) =>
+    lead._tag === "tick" &&
+    one.name === STAGE &&
+    one.column.type._tag === "choice" &&
+    row.cells[STAGE] === one.column.type.of[0]?.id;
   const second = [...since, ...cells]
     .filter(
       (one) =>
@@ -352,6 +358,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
         one.name !== led &&
         one.name !== plan.group &&
         !isLateWord(one) &&
+        !isUnmoved(one) &&
         SECOND[one.role] !== undefined,
     )
     .sort((a, b) => rank(a) - rank(b))
