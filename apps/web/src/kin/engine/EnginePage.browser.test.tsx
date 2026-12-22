@@ -122,4 +122,83 @@ describe("EnginePage", () => {
     await expect.poll(() => sent).toEqual([{ do: "move", id: "tasks:2", rev: 1, by: "start" }]);
     await expect.element(card).toHaveFocus();
   });
+
+  it("ticks a checklist step in place and closes an open record pane on Escape", async () => {
+    const sent: KinEngineCommand[] = [];
+    const opened: Array<string | null> = [];
+    const stepsRecord: KinEnginePageView = {
+      ...KIN_ENGINE_SAMPLES.emptySpace,
+      about: {
+        row: { id: "tasks:4", kind: "tasks", rev: 1, title: "Name a contact", cells: {}, can: [] },
+        can: [],
+      },
+      screen: { id: "task", title: "Name a contact" },
+      blocks: [
+        {
+          _tag: "list",
+          id: "task.steps",
+          label: "Steps",
+          kind: "steps",
+          views: ["rows"],
+          columns: [
+            {
+              name: "what",
+              label: "Step",
+              type: { _tag: "text" },
+              worked: false,
+              editable: true,
+            },
+            {
+              name: "ticked",
+              label: "Done",
+              type: {
+                _tag: "choice",
+                of: [
+                  { id: "yes", label: "Yes" },
+                  { id: "no", label: "No" },
+                ],
+              },
+              worked: false,
+              editable: true,
+            },
+          ],
+          can: [{ id: "edit", kind: "steps", label: "Edit step", asks: [], confirm: false }],
+          rows: [
+            {
+              id: "steps:1",
+              kind: "steps",
+              rev: 2,
+              title: "Check the old email",
+              cells: { what: "Check the old email", ticked: "no" },
+              can: ["edit"],
+            },
+          ],
+          count: 1,
+          empty: "No steps yet.",
+        },
+      ],
+    };
+    await using screen = await render(
+      <div className="flex h-dvh flex-col bg-background text-foreground">
+        <EnginePage
+          state={ready(KIN_ENGINE_SAMPLES.emptySpace)}
+          record={ready(stepsRecord)}
+          host={makeHost({
+            act: async (commands) => {
+              sent.push(...commands);
+              return { _tag: "done", seq: 420, wrote: [{ id: "steps:1", kind: "steps", rev: 3 }] };
+            },
+            open: (row) => opened.push(row?.id ?? null),
+          })}
+          main={false}
+        />
+      </div>,
+    );
+    await screen.getByRole("button", { name: "Mark done: Check the old email" }).click();
+    await expect
+      .poll(() => sent)
+      .toEqual([{ do: "edit", id: "steps:1", rev: 2, with: { ticked: "yes" } }]);
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => opened).toEqual([null]);
+  });
 });

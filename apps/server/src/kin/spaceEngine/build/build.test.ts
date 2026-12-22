@@ -646,3 +646,54 @@ roles:
     ["Changes only words or how pages are laid out."],
   ]);
 });
+
+it.effect("draftPage advances its day on story day steps", () =>
+  Effect.gen(function* () {
+    const build = makeSpaceBuild({
+      store: makeMemoryStore({ sources: [], today: () => "2026-12-22" }),
+      drafts: memoryDrafts(),
+      people: () => Effect.succeed([]),
+      check: () => Stream.empty,
+      engine: ENGINE_ID,
+    });
+    const body = `space: warranties
+name: Warranties
+kinds:
+  warranties:
+    title: item
+    fields:
+      item: {type: text, need: true}
+      expires: {type: date, need: true}
+      owner: {type: person, need: true, start: "me"}
+    stages: {active: {}, closed: {}}
+    moves:
+      close: {from: [active], to: closed}
+      reopen: {from: [closed], to: active}
+    values:
+      expired: "if(stage = 'active' and expires < today, 'yes', 'no')"
+    done: "stage = 'closed'"
+    waits: {on: owner, by: expires, while: "stage = 'active'"}
+figures:
+  expired_count: "count(warranties where expired = 'yes')"
+screens:
+  home:
+    now: {figures: [expired_count]}
+    all: {list: warranties, show: [item, expires, stage], sort: expires}
+examples:
+  - say: A warranty expires once its day has passed.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {add: warranties, as: lap, with: {item: Studio laptop, expires: 2026-12-24}}
+      - {day: 2026-12-26}
+      - {expect: {expired_count: 1, lap.expired: "yes"}}
+`;
+    const asker = { orgId, personId: rhea, owner: true };
+    yield* build.draftSave(asker, { space: "warranties", body });
+    const preview = yield* build.draftPage(asker, { draftId: "warranties" });
+    const figures = preview.blocks.find((block) => block._tag === "figures");
+    const list = preview.blocks.find((block) => block._tag === "list");
+    assert.strictEqual(figures?._tag === "figures" ? figures.items[0]?.value : undefined, 1);
+    assert.strictEqual(list?._tag === "list" ? list.rows[0]?.late : undefined, true);
+  }),
+);

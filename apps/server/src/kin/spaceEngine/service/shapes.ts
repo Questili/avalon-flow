@@ -415,15 +415,28 @@ export const fitting = (
       : [];
   });
 };
-/** Whether a move's own `only_if` already says no, as far as this record's own fields can tell. */
+/** Whether a move's own `only_if` or the kind's rules already say no, from visible fields alone. */
 const refusedNow = (c: C, kind: CKind, move: string, row: RawRow): boolean => {
   const asks = kind.d.moves![move]!.asks ?? [];
-  const told = (name: string) => name in row.cells && name in kind.fields && !asks.includes(name);
+  const sets = new Set((kind.sets[move] ?? []).map((one) => one.name));
+  const told = (name: string, after: boolean) =>
+    name === "stage" ||
+    (name in row.cells &&
+      name in kind.fields &&
+      !asks.includes(name) &&
+      (!after || !sets.has(name)));
   const rec = { ...plainRecord(row.id, kind.name, kind.d.moves![move]!.to), f: row.cells };
-  return (kind.only[move] ?? []).some(
-    ({ node }) =>
-      allReads(c, node, kind.name).every((read) => !read.steps.length && told(read.name)) &&
-      run(cx(c, empty(c, "2000-01-01")), node, rec) === false,
+  const blocked = (node: Node, after: boolean) => {
+    const reads = allReads(c, node, kind.name);
+    if (after && !reads.some((read) => read.name === "stage" && !read.steps.length)) return false;
+    return (
+      reads.every((read) => !read.steps.length && told(read.name, after)) &&
+      run(cx(c, empty(c, "2000-01-01")), node, rec) === false
+    );
+  };
+  return (
+    (kind.only[move] ?? []).some(({ node }) => blocked(node, false)) ||
+    kind.rules.some(({ node }) => blocked(node, true))
   );
 };
 
