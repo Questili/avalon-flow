@@ -44,6 +44,7 @@ import { registerLeadToolkit } from "../../mcp/registerToolkit.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
+import { ensureTriggerTables } from "../triggers/schema.ts";
 import { fullCheck } from "../checker/full.ts";
 import { playExamples } from "../examples.ts";
 import { compile } from "../lang.ts";
@@ -1555,6 +1556,40 @@ it.effect("a tap on a move is called off when a part or a linked record changed 
     assert.include(shared.text, "Others read this chat");
     assert.lengthOf(posted, cards);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an agent its owner's Space trigger woke reads for them, and offers changes on a card",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const { on, client } = yield* jobs;
+      yield* ensureTriggerTables();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_events SET tag = 'pulse', dedupe_key = 'space_trigger:t1:added:x',
+      json = json_object('_tag', 'pulse', 'chatId', 'own-chat',
+        'origin', json_object('agentId', ${lead}, 'chatId', 'own-chat', 'personId', ${rhea}))
+      WHERE event_id = 'ask-event'`;
+      const find = callOn(on, "space_find", { id: client });
+      // Nobody asked and no trigger stands behind it.
+      assert.include((yield* find).text, "for one person at a time");
+      yield* sql`INSERT INTO kin_engine_triggers (org_id, trigger_id, space, name, when_json,
+        action_json, made_by, state, started_at, created_at, updated_at)
+      VALUES (${orgId}, 't1', 'jobs', 'New job', '{}', '{}', ${rhea}, 'active', 0, 0, 0)`;
+      yield* sql`INSERT INTO kin_engine_trigger_fires (org_id, trigger_id, fire_key, status, summary, event_id, at)
+      VALUES (${orgId}, 't1', 'added:x', 'ran', '', 'ask-event', 0)`;
+      const read = yield* find;
+      assert.strictEqual(read.json.rows?.[0]?.title, "Kumo", read.text);
+      // A change anyone may ask for freely still waits for her tap here, and building is refused.
+      const offered = yield* callOn(on, "space_do", {
+        commands: [{ do: "edit", id: client, with: { phone: "9" } }],
+      });
+      assert.isTrue(offered.json.waiting, offered.text);
+      assert.strictEqual((yield* find).json.rows[0].fields.phone, "1");
+      assert.isTrue((yield* callOn(on, "space_guide", {})).failed);
+      yield* sql`UPDATE kin_engine_triggers SET state = 'paused' WHERE trigger_id = 't1'`;
+      assert.include((yield* find).text, "for one person at a time");
+    }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

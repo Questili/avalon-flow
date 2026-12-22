@@ -32,6 +32,7 @@ import { playExamples } from "../examples.ts";
 import type { Def, FieldDef } from "../lang.ts";
 import { near } from "../parse.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
+import { triggerMaker } from "../triggers/wake.ts";
 import type { Cmd, Company, FigureAsk, ListAsk, Outcome } from "../types.ts";
 import { problem, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
@@ -307,9 +308,14 @@ type Turn = {
   readonly orgId: KinOrgId;
   readonly asker: Asker & { readonly home: string };
   readonly chief: boolean;
+  /** Nobody asked: this owner's own Space trigger woke the agent. */
+  readonly woken: boolean;
 };
 
-/** Who asked, and what they may do. The agent has their access and nothing of its own. */
+/**
+ * Who asked, and what they may do. The agent has their access and nothing of its own. A turn an
+ * owner's Space trigger started counts as theirs, for reading and for offering a change.
+ */
 const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   lead: Lead,
   tool: string,
@@ -318,7 +324,8 @@ const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   yield* admitted(lead, tool, input);
   const build = yield* hostOf;
   if (build === undefined) return yield* refuse(ENGINE_OFF);
-  const personId = yield* chatAsker(lead);
+  const asked = yield* chatAsker(lead);
+  const personId = asked ?? (yield* triggerMaker(lead));
   const orgId = KinOrgId.make(lead.orgId);
   if (personId === null)
     return yield* refuse("I read and change Spaces for one person at a time. Ask me yourself.");
@@ -330,7 +337,8 @@ const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
     build,
     orgId,
     asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
-    chief: yield* chiefRequest(lead, personId),
+    chief: asked !== null && (yield* chiefRequest(lead, personId)),
+    woken: asked === null,
   } satisfies Turn;
 });
 /** Building changes what everyone may see and do, so it takes an owner's own fresh ask. */
@@ -928,18 +936,22 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
 });
 
 const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInput.Type) {
-  const { build, orgId, asker } = yield* turnOf(lead, "space_do", input);
+  const { build, orgId, asker, woken } = yield* turnOf(lead, "space_do", input);
   const { store } = build;
   const company = yield* store.company(orgId);
   const { c } = company;
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
-  const { commands, tap } = yield* commandsOf(
+  const { commands, tap: marked } = yield* commandsOf(
     store,
     orgId,
     who,
     company,
     input.commands as ReadonlyArray<Cmd>,
   );
+  // Anyone who may write in the Space chose the words that woke it, so nothing is saved on those alone.
+  const tap = woken
+    ? [...marked, "Nobody asked for this in the chat, so it waits for a person's tap."]
+    : marked;
   const rows = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
     const found = yield* Effect.forEach([...new Set(ids)], (id) => store.record(orgId, who, id));
     return yield* shownRows(

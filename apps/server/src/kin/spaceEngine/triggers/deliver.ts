@@ -1,11 +1,13 @@
 import {
   KinAgentId,
+  KinChatError,
   KinChatId,
   KinEvent,
   KinEventId,
   KinMemoryItemId,
   KinMessageId,
   KinPersonId,
+  type KinEngineTriggerWhen,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -20,31 +22,57 @@ import { KinChatRepository } from "../../chat/KinChatRepository.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { iso } from "../../dayText.ts";
 import { HOUR_MS } from "../../durations.ts";
-import { KinEventQueue } from "../../lead/KinEventQueue.ts";
+import {
+  KinEventQueue,
+  KinEventQueueConflict,
+  KinEventQueueRetiredAgent,
+  KinEventQueueUnknownAgent,
+  KinEventQueueUnknownEvent,
+} from "../../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
+import { quoteLine } from "../../text.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
-import { agentQuietUntil, personQuietUntil } from "../../triggers/quietHold.ts";
 import { shownRows } from "../build/records.ts";
-import type { C } from "../lang.ts";
-import type { Company, FigureAsk, RawRow, SpaceStore, Who } from "../types.ts";
+import type { Company, FigureAsk, SpaceStore } from "../types.ts";
 import {
-  figureKeyOf,
-  figureLabelOf,
+  figureNumber,
+  figureWord,
   formatAgentPrompt,
   formatFigureValue,
   formatNoticeBody,
+  kindOneWord,
+  stageWord,
+  TITLE_MAX,
   type FireContext,
 } from "./evaluate.ts";
+import { readLate } from "./late.ts";
 import { decodeChain, encodeChain, type DecodedTrigger, type StoredFireStatus } from "./schema.ts";
+import { TRIGGER_WAKE } from "./wake.ts";
 
-/** Hard ceiling on trigger -> agent turn -> Space write -> trigger cascades. */
+/**
+ * How far one agent turn may lead to another through Spaces. What a woken agent changes waits for a
+ * tap (`triggerMaker`), so this holds only for a turn a person joined.
+ */
 export const MAX_CHAIN_DEPTH = 2;
+/** What one trigger may do in an hour. At the limit it turns itself off and says so. */
 export const MAX_AGENT_TURNS_PER_HOUR = 20;
 export const MAX_NOTICES_PER_HOUR = 60;
 
 const decodeEvent = Schema.decodeUnknownEffect(KinEvent);
+const isChatError = Schema.is(KinChatError);
+const isQueueRefusal = Schema.is(
+  Schema.Union([
+    KinEventQueueConflict,
+    KinEventQueueRetiredAgent,
+    KinEventQueueUnknownAgent,
+    KinEventQueueUnknownEvent,
+  ]),
+);
+/** An answer that trying again won't change. Anything else is trouble that passes. */
+export const isRefusal = (error: unknown) =>
+  isQueueRefusal(error) || (isChatError(error) && error.reason !== "unavailable");
 
 export type ChainInfo = {
   readonly depth: number;
@@ -140,15 +168,15 @@ export const alreadyFired = Effect.fn("SpaceTriggers.alreadyFired")(function* (
 
 const underHourlyCap = Effect.fn("SpaceTriggers.underHourlyCap")(function* (
   orgId: KinOrgId,
-  triggerId: string,
-  isAgentTurn: boolean,
+  trigger: DecodedTrigger,
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const since = now - HOUR_MS;
-  const cap = isAgentTurn ? MAX_AGENT_TURNS_PER_HOUR : MAX_NOTICES_PER_HOUR;
+  const cap =
+    trigger.action._tag === "agent_turn" ? MAX_AGENT_TURNS_PER_HOUR : MAX_NOTICES_PER_HOUR;
   const [row] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_engine_trigger_fires
-    WHERE org_id = ${orgId} AND trigger_id = ${triggerId} AND status = 'ran' AND at >= ${since}`;
+    WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId} AND status = 'ran'
+      AND at >= ${now - HOUR_MS} AND at > ${trigger.startedAt}`;
   return (row?.n ?? 0) < cap;
 });
 
@@ -201,33 +229,6 @@ const chatMembers = Effect.fn("SpaceTriggers.chatMembers")(function* (
   return members.map((one) => KinPersonId.make(one.personId));
 });
 
-const whoForPerson = Effect.fn("SpaceTriggers.whoForPerson")(function* (
-  store: SpaceStore,
-  orgId: KinOrgId,
-  personId: KinPersonId,
-) {
-  const owner = yield* ownerLevel(orgId, personId);
-  return yield* store.who(orgId, { id: personId, owner });
-});
-
-/** Verifies `personId` can open the record or figure so no hidden Space data ever leaks. */
-const canViewTarget = Effect.fn("SpaceTriggers.canViewTarget")(function* (
-  store: SpaceStore,
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  target:
-    | { readonly kind: "record"; readonly recordId: string }
-    | { readonly kind: "figure"; readonly ask: FigureAsk },
-) {
-  const who = yield* whoForPerson(store, orgId, personId);
-  if (target.kind === "record") {
-    const row = yield* store.record(orgId, who, target.recordId);
-    return row === undefined ? undefined : { who, row };
-  }
-  const ans = yield* store.figure(orgId, who, target.ask);
-  return ans === undefined ? undefined : { who, figure: ans };
-});
-
 export type DeliveryDeps = {
   readonly store: SpaceStore;
   readonly chatService: Option.Option<KinChatService["Service"]>;
@@ -236,7 +237,7 @@ export type DeliveryDeps = {
   readonly eventQueue: Option.Option<KinEventQueue["Service"]>;
 };
 
-const postSystemNotice = Effect.fn("SpaceTriggers.postSystemNotice")(function* (
+export const postSystemNotice = Effect.fn("SpaceTriggers.postSystemNotice")(function* (
   deps: DeliveryDeps,
   orgId: KinOrgId,
   chatId: KinChatId,
@@ -247,365 +248,294 @@ const postSystemNotice = Effect.fn("SpaceTriggers.postSystemNotice")(function* (
   const sql = yield* SqlClient.SqlClient;
   const existing = yield* sql`SELECT 1 FROM kin_messages
     WHERE org_id = ${orgId} AND message_id = ${messageId} LIMIT 1`;
-  if (existing.length > 0) return true;
+  if (existing.length > 0) return;
   if (Option.isSome(deps.chatService)) {
-    yield* deps.chatService.value.notice({
-      orgId,
-      chatId,
-      messageId,
-      body,
-      audience: "chat",
-    });
-    return true;
+    yield* deps.chatService.value.notice({ orgId, chatId, messageId, body, audience: "chat" });
+    return;
   }
-  if (Option.isSome(deps.chatRepo)) {
-    const message = yield* deps.chatRepo.value.insertMessage({
-      orgId,
-      chatId,
-      audience: "chat",
-      messageId,
-      author: { _tag: "system" },
-      kind: "system",
-      body,
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      clientMessageId: null,
-      createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
-      editedAt: null,
-    });
-    if (Option.isSome(deps.chatHub)) {
-      yield* sql.afterCommit(
-        deps.chatHub.value.publish({ type: "message.posted", orgId, message }),
-      );
-    }
-    return true;
-  }
-  return false;
+  if (Option.isNone(deps.chatRepo))
+    return yield* new KinChatError({ reason: "unavailable", message: "Chats are unavailable." });
+  const message = yield* deps.chatRepo.value.insertMessage({
+    orgId,
+    chatId,
+    audience: "chat",
+    messageId,
+    author: { _tag: "system" },
+    kind: "system",
+    body,
+    intent: null,
+    mentions: [],
+    replyTo: null,
+    widgetId: null,
+    floorRunId: null,
+    status: "posted",
+    sentBy: null,
+    clientMessageId: null,
+    createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+    editedAt: null,
+  });
+  if (Option.isSome(deps.chatHub))
+    yield* sql.afterCommit(deps.chatHub.value.publish({ type: "message.posted", orgId, message }));
 });
 
-const buildRecordContext = Effect.fn("SpaceTriggers.buildRecordContext")(function* (
+/** What happened, in the trigger's own terms. Words are written later, for whoever reads them. */
+export type Fact =
+  | {
+      readonly _tag: "record";
+      readonly recordId: string;
+      readonly when: Exclude<KinEngineTriggerWhen, { readonly _tag: "figure" }>;
+      /** For a late record: the date it is late against. */
+      readonly due?: string;
+    }
+  | {
+      readonly _tag: "figure";
+      readonly ask: FigureAsk;
+      readonly when: Extract<KinEngineTriggerWhen, { readonly _tag: "figure" }>;
+      readonly value: number;
+      readonly home: string;
+    };
+export type FireCandidate = {
+  readonly fireKey: string;
+  readonly spaceName: string;
+  readonly fact: Fact;
+  readonly chain: ChainInfo;
+};
+
+type Seen = {
+  readonly title: string | undefined;
+  readonly stage: string | undefined;
+  readonly fields: Readonly<Record<string, string>>;
+};
+
+/** What one person can read of a fact, or why it isn't theirs to be told. */
+const seenBy = Effect.fn("SpaceTriggers.seenBy")(function* (
   store: SpaceStore,
   orgId: KinOrgId,
-  who: Who,
-  c: C,
-  spaceName: string,
-  kindLabel: string,
-  row: RawRow,
-  headline: string,
-  due?: string,
+  personId: KinPersonId,
+  company: Company,
+  fact: Fact,
+  now: string,
 ) {
-  const [shown] = yield* shownRows(store, orgId, who, c, [row]);
+  const who = yield* store.who(orgId, {
+    id: personId,
+    owner: yield* ownerLevel(orgId, personId),
+  });
+  if (fact._tag === "figure") {
+    const answer = yield* store.figure(orgId, who, fact.ask);
+    const value =
+      answer === undefined ? undefined : figureNumber(answer.value, fact.when.currency, fact.home);
+    if (value === undefined) return "can't open this number";
+    if (value !== fact.value) return "sees this number differently";
+    return { title: undefined, stage: undefined, fields: {} } satisfies Seen;
+  }
+  const row = yield* store.record(orgId, who, fact.recordId);
+  if (row === undefined) return "can't open this record";
+  const { when } = fact;
+  if (when._tag === "stage" && row.stage === null) return "can't see its step";
+  if (when._tag === "late") {
+    const hits = yield* readLate({
+      orgId,
+      who,
+      kind: when.kind,
+      wait: when.wait,
+      now,
+      recordId: row.id,
+    });
+    if (!hits.some((hit) => hit.due === fact.due)) return "can't see that it is late";
+  }
+  const titles = yield* store.titles(orgId, who, [row.id]);
+  const [shown] = yield* shownRows(store, orgId, who, company.c, [row]);
   return {
-    kind: "record" as const,
-    spaceName,
-    kindLabel,
-    recordId: row.id,
-    title: shown?.title ?? row.id,
-    ...(shown?.stage === undefined ? {} : { stage: shown.stage }),
-    ...(due === undefined ? {} : { due }),
+    title: titles.get(row.id) || undefined,
+    stage: row.stage === null ? undefined : stageWord(company.c, row.kind, row.stage),
     fields: shown?.fields ?? {},
-    headline,
-  } satisfies FireContext;
+  } satisfies Seen;
 });
 
-export type FireCandidate =
-  | {
-      readonly fireKey: string;
-      readonly kind: "record";
-      readonly recordId: string;
-      readonly row: RawRow;
-      readonly spaceName: string;
-      readonly kindLabel: string;
-      readonly headline: string;
-      readonly due?: string;
-      readonly chain: ChainInfo;
-    }
-  | {
-      readonly fireKey: string;
-      readonly kind: "figure";
-      readonly ask: FigureAsk;
-      readonly spaceName: string;
-      readonly figureValue: number;
-      readonly threshold: number;
-      readonly currency?: string;
-      readonly side: "above" | "below";
-      readonly home: string;
-      readonly chain: ChainInfo;
+/** Only what every one of them reads, in the same words. */
+const inCommon = ([first, ...others]: ReadonlyArray<Seen>): Seen => ({
+  title: others.every((one) => one.title === first?.title) ? first?.title : undefined,
+  stage: others.every((one) => one.stage === first?.stage) ? first?.stage : undefined,
+  fields: Object.fromEntries(
+    Object.entries(first?.fields ?? {}).filter(([name, value]) =>
+      others.every((one) => one.fields[name] === value),
+    ),
+  ),
+});
+
+const contextOf = (
+  company: Company,
+  { fact, spaceName }: FireCandidate,
+  seen: Seen,
+): FireContext => {
+  const { c } = company;
+  if (fact._tag === "figure") {
+    const { when } = fact;
+    const said = (value: number) =>
+      formatFigureValue(c, fact.ask.name, value, when.currency, fact.home);
+    const way = when.side === "above" ? "went above" : "dropped below";
+    return {
+      headline: `${spaceName}: ${figureWord(when.figure)} is now ${said(fact.value)} (${way} ${said(when.threshold)}).`,
     };
+  }
+  const { when, recordId } = fact;
+  const kind = kindOneWord(c, when.kind).toLowerCase();
+  const one =
+    seen.title === undefined ? `a ${kind}` : `${kind} ${quoteLine(seen.title, TITLE_MAX)}`;
+  const said =
+    when._tag === "added"
+      ? seen.title === undefined
+        ? `a new ${kind}`
+        : `new ${one}`
+      : when._tag === "stage"
+        ? `${one} reached ${stageWord(c, when.kind, when.stage)}`
+        : `${one} is late (due ${fact.due ?? ""})`;
+  return { headline: `${spaceName}: ${said}.`, record: { id: recordId, ...seen } };
+};
+
+/** The chat a trigger speaks in and everyone who reads it there, or why it can't. */
+const destinationOf = Effect.fn("SpaceTriggers.destination")(function* (
+  orgId: KinOrgId,
+  trigger: DecodedTrigger,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { action } = trigger;
+  if (action._tag === "tell_person") {
+    if (!(yield* activePerson(orgId, action.personId)))
+      return "the recipient is no longer in the company";
+    const chatId = yield* personDirectChat(orgId, action.personId);
+    if (chatId === undefined) return "the recipient has no active direct chat";
+    return { chatId, readers: [action.personId], agentId: undefined };
+  }
+  let chatId = action.chatId;
+  let agentId: KinAgentId | undefined;
+  if (action._tag === "agent_turn") {
+    const [lead] = yield* sql<{ agentId: string; ownerChatId: string }>`
+      SELECT l.agent_id AS "agentId", l.owner_chat_id AS "ownerChatId"
+      FROM kin_leads l
+      JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
+      WHERE l.org_id = ${orgId} AND l.agent_id = ${action.agentId}
+        AND a.role = 'lead' AND a.retired_at IS NULL AND a.paused_at IS NULL`;
+    if (lead === undefined) return "that agent is paused or retired";
+    agentId = KinAgentId.make(lead.agentId);
+    chatId ??=
+      (yield* directChatWith(sql, orgId, trigger.madeBy, action.agentId)) ??
+      KinChatId.make(lead.ownerChatId);
+  }
+  const readers = chatId === undefined ? undefined : yield* chatMembers(orgId, chatId);
+  if (chatId === undefined || readers === undefined) return "that chat is no longer available";
+  if (!readers.includes(trigger.madeBy)) return "the person who set this is no longer in that chat";
+  return { chatId, readers, agentId };
+});
 
 /**
- * Executes one trigger firing with loop protection, maker & recipient visibility enforcement,
- * rate limiting, and durable once-only deduplication across restarts.
+ * Executes one trigger firing: loop protection, what everyone it reaches may read, the hourly limit,
+ * and once only. The message or wake and the note that it ran are saved together or not at all, so
+ * trouble that passes fails here and the next tick tries again. "limit" when it may do no more.
  */
 export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
   deps: DeliveryDeps,
   orgId: KinOrgId,
   company: Company,
   trigger: DecodedTrigger,
-  makerWho: Who,
   candidate: FireCandidate,
+  /** The company's own time, "2026-12-22T10:00". */
+  moment: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
-  if (yield* alreadyFired(orgId, trigger.triggerId, candidate.fireKey)) return false;
-
-  const recordId = candidate.kind === "record" ? candidate.recordId : null;
-  const skip = (summary: string) =>
+  const { triggerId, action } = trigger;
+  const { fact, fireKey, chain } = candidate;
+  if (yield* alreadyFired(orgId, triggerId, fireKey)) return "done" as const;
+  const note = (
+    status: StoredFireStatus,
+    summary: string,
+    ids: { readonly messageId?: string; readonly eventId?: string } = {},
+  ) =>
     recordFire({
       orgId,
-      triggerId: trigger.triggerId,
-      fireKey: candidate.fireKey,
-      recordId,
-      status: "skipped",
+      triggerId,
+      fireKey,
+      recordId: fact._tag === "record" ? fact.recordId : null,
+      status,
       summary,
-      chain: candidate.chain,
+      ...ids,
+      chain,
       at: now,
     });
+  const skip = (why: string) => Effect.as(note("skipped", why), "done" as const);
 
-  const loop = loopReason(trigger.triggerId, candidate.chain);
+  // Only a woken agent can change a Space again. A message to people ends there.
+  const loop = action._tag === "agent_turn" ? loopReason(triggerId, chain) : undefined;
   if (loop !== undefined) return yield* skip(loop);
-
-  const isAgentTurn = trigger.action._tag === "agent_turn";
-  if (!(yield* underHourlyCap(orgId, trigger.triggerId, isAgentTurn, now))) {
-    return yield* skip(
-      isAgentTurn
-        ? "Skipped because this trigger reached its hourly agent-turn limit."
-        : "Skipped because this trigger reached its hourly notice limit.",
-    );
-  }
-
-  const target =
-    candidate.kind === "record"
-      ? ({ kind: "record", recordId: candidate.recordId } as const)
-      : ({ kind: "figure", ask: candidate.ask } as const);
-
-  const buildContextFor = Effect.fnUntraced(function* (viewerWho: Who, viewerRow?: RawRow) {
-    if (candidate.kind === "record") {
-      return yield* buildRecordContext(
-        deps.store,
-        orgId,
-        viewerWho,
-        company.c,
-        candidate.spaceName,
-        candidate.kindLabel,
-        viewerRow ?? candidate.row,
-        candidate.headline,
-        candidate.due,
+  const to = yield* destinationOf(orgId, trigger);
+  if (typeof to === "string") return yield* skip(`Skipped because ${to}.`);
+  const seen: Array<Seen> = [];
+  for (const reader of to.readers) {
+    const one = yield* seenBy(deps.store, orgId, reader, company, fact, moment);
+    if (typeof one === "string")
+      return yield* skip(
+        `Skipped because ${action._tag === "tell_person" ? "the recipient" : "someone in that chat"} ${one}.`,
       );
-    }
-    const key = figureKeyOf(trigger.space, candidate.ask.name.replace("__", "."));
-    const label = figureLabelOf(trigger.space, candidate.ask.name.replace("__", "."));
-    const valueText = formatFigureValue(
-      company.c,
-      key,
-      candidate.figureValue,
-      candidate.currency,
-      candidate.home,
+    seen.push(one);
+  }
+  if (!(yield* underHourlyCap(orgId, trigger, now))) return "limit" as const;
+
+  const ctx = contextOf(company, candidate, inCommon(seen));
+  const tell = Effect.gen(function* () {
+    const messageId = KinMessageId.make(
+      `space-trig:${shortHash(`${orgId}\0${triggerId}\0${fireKey}`, 32)}`,
     );
-    const thresholdText = formatFigureValue(
-      company.c,
-      key,
-      candidate.threshold,
-      candidate.currency,
-      candidate.home,
-    );
-    const dir = candidate.side === "above" ? "went above" : "dropped below";
-    return {
-      kind: "figure",
-      spaceName: candidate.spaceName,
-      figure: label,
-      valueText,
-      thresholdText,
-      side: candidate.side,
-      headline: `${candidate.spaceName}: ${label} is now ${valueText} (${dir} ${thresholdText}).`,
-    } satisfies FireContext;
+    const body = formatNoticeBody(ctx, action.say);
+    yield* postSystemNotice(deps, orgId, to.chatId, messageId, body, now);
+    yield* note("ran", ctx.headline, { messageId });
   });
-
-  if (trigger.action._tag === "tell_person") {
-    const { personId, say } = trigger.action;
-    if (!(yield* activePerson(orgId, personId))) {
-      return yield* skip("Skipped because the recipient is no longer in the company.");
-    }
-    const visible = yield* canViewTarget(deps.store, orgId, personId, target);
-    if (visible === undefined) {
-      return yield* skip("Skipped because the recipient can't open this record.");
-    }
-    const chatId = yield* personDirectChat(orgId, personId);
-    if (chatId === undefined) {
-      return yield* skip("Skipped because the recipient has no active direct chat.");
-    }
-    const ctx = yield* buildContextFor(visible.who, "row" in visible ? visible.row : undefined);
-    const body = formatNoticeBody(ctx, say);
-    const messageId = KinMessageId.make(
-      `space-trig:${shortHash(`${orgId}\0${trigger.triggerId}\0${candidate.fireKey}`, 32)}`,
-    );
-    const posted = yield* postSystemNotice(deps, orgId, chatId, messageId, body, now).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Space trigger notice failed", {
-          orgId,
-          triggerId: trigger.triggerId,
-          error: String(error),
-        }).pipe(Effect.as(false)),
+  const wake = Effect.fnUntraced(function* (agentId: KinAgentId, say: string) {
+    if (Option.isNone(deps.eventQueue))
+      return yield* new KinChatError({ reason: "unavailable", message: "Agents are unavailable." });
+    const dedupeKey = `${TRIGGER_WAKE}${triggerId}:${fireKey}`;
+    const eventId = KinEventId.make(`space-trig-${shortHash(`${orgId}\0${dedupeKey}`, 32)}`);
+    const event = yield* decodeEvent({
+      _tag: "pulse",
+      orgId,
+      eventId,
+      agentId,
+      receivedAt: iso(now),
+      dedupeKey,
+      provenance: { _tag: "system" },
+      factKeys: [dedupeKey],
+      chatId: to.chatId,
+      // Pins the turn's asker and audience to the maker: `triggerMaker` reads who that is again.
+      origin: { agentId, chatId: to.chatId, personId: trigger.madeBy },
+      checkIn: {
+        scheduleId: KinMemoryItemId.make(`space-trig-${triggerId}`),
+        title: trigger.name.slice(0, 200),
+        what: formatAgentPrompt(trigger.name, ctx, say),
+        slot: fireKey.slice(0, 200),
+      },
+    });
+    yield* deps.eventQueue.value.enqueue(event);
+    yield* note("ran", `Woke agent: ${ctx.headline}`, { eventId });
+  });
+  const send =
+    action._tag === "agent_turn" && to.agentId !== undefined ? wake(to.agentId, action.say) : tell;
+  yield* sql.withTransaction(send).pipe(
+    Effect.catchIf(isRefusal, (error) =>
+      Effect.logWarning("Space trigger was refused", {
+        orgId,
+        triggerId,
+        error: String(error),
+      }).pipe(
+        Effect.andThen(
+          note(
+            "failed",
+            action._tag === "agent_turn"
+              ? "Could not queue the agent turn."
+              : "Could not deliver the notice.",
+          ),
+        ),
       ),
-    );
-    return yield* recordFire({
-      orgId,
-      triggerId: trigger.triggerId,
-      fireKey: candidate.fireKey,
-      recordId,
-      status: posted ? "ran" : "failed",
-      summary: posted ? ctx.headline : "Could not deliver the notice.",
-      messageId: posted ? messageId : null,
-      chain: candidate.chain,
-      at: now,
-    });
-  }
-
-  if (trigger.action._tag === "tell_chat") {
-    const { chatId, say } = trigger.action;
-    const members = yield* chatMembers(orgId, chatId);
-    if (members === undefined || members.length === 0) {
-      return yield* skip("Skipped because that chat is no longer available.");
-    }
-    if (!makerWho.owner && !members.includes(trigger.madeBy)) {
-      return yield* skip("Skipped because the person who set this is no longer in that chat.");
-    }
-    // Every human in the chat must be allowed to see the record or figure.
-    let narrowWho = makerWho;
-    let narrowRow = candidate.kind === "record" ? candidate.row : undefined;
-    for (const memberId of members) {
-      const visible = yield* canViewTarget(deps.store, orgId, memberId, target);
-      if (visible === undefined) {
-        return yield* skip("Skipped because someone in that chat can't open this record.");
-      }
-      if (!visible.who.owner && narrowWho.owner) {
-        narrowWho = visible.who;
-        if ("row" in visible) narrowRow = visible.row;
-      }
-    }
-    const ctx = yield* buildContextFor(narrowWho, narrowRow);
-    const body = formatNoticeBody(ctx, say);
-    const messageId = KinMessageId.make(
-      `space-trig:${shortHash(`${orgId}\0${trigger.triggerId}\0${candidate.fireKey}`, 32)}`,
-    );
-    const posted = yield* postSystemNotice(deps, orgId, chatId, messageId, body, now).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Space trigger chat notice failed", {
-          orgId,
-          triggerId: trigger.triggerId,
-          error: String(error),
-        }).pipe(Effect.as(false)),
-      ),
-    );
-    return yield* recordFire({
-      orgId,
-      triggerId: trigger.triggerId,
-      fireKey: candidate.fireKey,
-      recordId,
-      status: posted ? "ran" : "failed",
-      summary: posted ? ctx.headline : "Could not deliver the notice to that chat.",
-      messageId: posted ? messageId : null,
-      chain: candidate.chain,
-      at: now,
-    });
-  }
-
-  // agent_turn
-  const { agentId, chatId: wantedChatId, say } = trigger.action;
-  if (Option.isNone(deps.eventQueue)) {
-    return yield* recordFire({
-      orgId,
-      triggerId: trigger.triggerId,
-      fireKey: candidate.fireKey,
-      recordId,
-      status: "failed",
-      summary: "Agent queue is unavailable.",
-      chain: candidate.chain,
-      at: now,
-    });
-  }
-  const [leadRow] = yield* sql<{ agentId: string; ownerChatId: string }>`
-    SELECT l.agent_id AS "agentId", l.owner_chat_id AS "ownerChatId"
-    FROM kin_leads l
-    JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
-    WHERE l.org_id = ${orgId} AND l.agent_id = ${agentId}
-      AND a.role = 'lead' AND a.retired_at IS NULL AND a.paused_at IS NULL`;
-  if (leadRow === undefined) {
-    return yield* skip("Skipped because that agent is paused or retired.");
-  }
-  const chatId =
-    wantedChatId ??
-    (yield* directChatWith(sql, orgId, trigger.madeBy, agentId)) ??
-    (makerWho.owner ? KinChatId.make(leadRow.ownerChatId) : undefined);
-  if (chatId === undefined) {
-    return yield* skip("Skipped because no direct chat with that agent is open.");
-  }
-  const members = yield* chatMembers(orgId, chatId);
-  if (members === undefined || !members.includes(trigger.madeBy)) {
-    return yield* skip("Skipped because the person who set this is no longer in that chat.");
-  }
-  for (const memberId of members) {
-    if (memberId === trigger.madeBy) continue;
-    const visible = yield* canViewTarget(deps.store, orgId, memberId, target);
-    if (visible === undefined) {
-      return yield* skip("Skipped because someone in that chat can't open this record.");
-    }
-  }
-  const ctx = yield* buildContextFor(
-    makerWho,
-    candidate.kind === "record" ? candidate.row : undefined,
+    ),
   );
-  const prompt = formatAgentPrompt(trigger.name, ctx, say);
-  const dedupeKey = `space_trigger:${trigger.triggerId}:${candidate.fireKey}`;
-  const eventId = KinEventId.make(`space-trig-${shortHash(`${orgId}\0${dedupeKey}`, 32)}`);
-  const notBefore =
-    (yield* personQuietUntil(orgId, trigger.madeBy, now)) ??
-    (yield* agentQuietUntil(orgId, agentId, now));
-  const event = yield* decodeEvent({
-    _tag: "pulse",
-    orgId,
-    eventId,
-    agentId: KinAgentId.make(leadRow.agentId),
-    receivedAt: iso(now),
-    dedupeKey,
-    provenance: { _tag: "system" },
-    factKeys: [dedupeKey],
-    chatId,
-    // Origin pins the turn's asker and audience strictly to `madeBy`, never with more rights.
-    origin: { agentId: KinAgentId.make(leadRow.agentId), chatId, personId: trigger.madeBy },
-    checkIn: {
-      scheduleId: KinMemoryItemId.make(`space-trig-${trigger.triggerId}`),
-      title: trigger.name.slice(0, 200),
-      what: prompt,
-      slot: candidate.fireKey.slice(0, 200),
-    },
-  });
-  const enqueued = yield* deps.eventQueue.value
-    .enqueue(event, notBefore === undefined ? undefined : { notBefore })
-    .pipe(
-      Effect.as(true),
-      Effect.catch((error) =>
-        Effect.logWarning("Space trigger agent wake failed", {
-          orgId,
-          triggerId: trigger.triggerId,
-          error: String(error),
-        }).pipe(Effect.as(false)),
-      ),
-    );
-  return yield* recordFire({
-    orgId,
-    triggerId: trigger.triggerId,
-    fireKey: candidate.fireKey,
-    recordId,
-    status: enqueued ? "ran" : "failed",
-    summary: enqueued ? `Woke agent: ${ctx.headline}` : "Could not queue the agent turn.",
-    eventId: enqueued ? eventId : null,
-    chain: candidate.chain,
-    at: now,
-  });
+  return "done" as const;
 });
