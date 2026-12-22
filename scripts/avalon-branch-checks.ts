@@ -18,6 +18,19 @@ import { git, gitLines } from "./check-changed.ts";
 export const SHIPPING_BRANCH = "main";
 export const MIGRATIONS = "apps/server/src/avalon/persistence/AvalonMigrations.ts";
 export const INSTRUCTIONS = "apps/server/src/avalon/lead/instructions.ts";
+// Where a base from before the rename from Kin keeps them.
+const BEFORE_RENAME: Readonly<Record<string, string>> = {
+  [MIGRATIONS]: "apps/server/src/kin/persistence/KinMigrations.ts",
+  [INSTRUCTIONS]: "apps/server/src/kin/lead/instructions.ts",
+};
+const showAt = (root: string, rev: string, file: string) => {
+  const read = (name: string) => git(root, ["show", `${rev}:${name}`]);
+  const old = BEFORE_RENAME[file];
+  return (old === undefined ? read(file) : read(file).pipe(Effect.catch(() => read(old)))).pipe(
+    Effect.map((out) => out.toString()),
+    Effect.option,
+  );
+};
 const SURVIVAL_SKIP = /(?:\.test\.|\.ndjson$|pnpm-lock|instructions\.ts$|AvalonMigrations\.ts$)/;
 const MIN_LINE = 25;
 const MIN_ALIVE = 10;
@@ -646,11 +659,7 @@ export const avalonTrunk = Effect.fn("avalonBranchChecks.avalonTrunk")(function*
   root: string,
   ref: string,
 ) {
-  const hasAvalon = (rev: string) =>
-    git(root, ["cat-file", "-e", `${rev}:${MIGRATIONS}`]).pipe(
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
+  const hasAvalon = (rev: string) => showAt(root, rev, MIGRATIONS).pipe(Effect.map(Option.isSome));
   if (yield* hasAvalon(ref)) return { ref, note: undefined };
   let closest: { ref: string; ahead: number } | undefined;
   for (const trunk of yield* gitLines(root, [
@@ -682,11 +691,7 @@ export const avalonBranchChecks = Effect.fn("avalonBranchChecks")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const show = (rev: string, file: string) =>
-    git(root, ["show", `${rev}:${file}`]).pipe(
-      Effect.map((out) => out.toString()),
-      Effect.option,
-    );
+  const show = (rev: string, file: string) => showAt(root, rev, file);
   const onDisk = (file: string) => fs.readFileString(path.join(root, file)).pipe(Effect.option);
   const trunk = (yield* fs.exists(path.join(root, MIGRATIONS)))
     ? yield* avalonTrunk(root, asked)
