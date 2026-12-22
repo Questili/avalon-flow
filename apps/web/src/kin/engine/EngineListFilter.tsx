@@ -133,7 +133,7 @@ export function EngineListFilter(props: {
           <PopoverPopup align="start" width="lg" padding="none">
             <div className="flex max-h-96 flex-col sm:flex-row">
               <div
-                className="flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-border/70 p-2 sm:w-40 sm:flex-col sm:overflow-y-auto sm:border-e sm:border-b-0"
+                className="flex shrink-0 flex-row gap-1 overflow-x-auto border-b border-border/70 p-2 [scrollbar-width:none] sm:w-40 sm:flex-col sm:overflow-y-auto sm:border-e sm:border-b-0"
                 role="tablist"
                 aria-label={gt`Fields`}
               >

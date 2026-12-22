@@ -196,7 +196,7 @@ export function EngineViewsMenu(props: {
           <DialogHeader>
             <DialogTitle>{editingId === undefined ? gt`Save view` : gt`Update view`}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={(event) => void handleSave(event)}>
+          <form className="contents" onSubmit={(event) => void handleSave(event)}>
             <DialogPanel>
               {props.problem === null ? null : (
                 <Alert variant="error">

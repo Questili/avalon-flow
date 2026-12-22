@@ -12,19 +12,19 @@ import { SpaceCount, SpaceSurface } from "../../space/surfaces";
 /** Plain-word summary of what changed since the previous revision and compared with live. */
 export function DraftChangesCard(props: {
   readonly isNew: boolean;
-  readonly rev: number;
   readonly sinceLast: ReadonlyArray<string>;
   readonly sinceLive: ReadonlyArray<string>;
   readonly defaultOpen?: boolean;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(props.defaultOpen ?? props.sinceLast.length > 0);
-  const total = props.sinceLast.length + props.sinceLive.length;
-  if (total === 0) return null;
+  // A line said under the last draft isn't said again in the list against live.
+  const besides = props.sinceLive.filter((line) => !props.sinceLast.includes(line));
+  if (props.sinceLast.length + besides.length === 0) return null;
 
   const heading =
     props.sinceLast.length > 0
-      ? gt`What changed in revision ${{ rev: props.rev }}`
+      ? gt`What changed since the last draft`
       : props.isNew
         ? gt`What this Space includes`
         : gt`What changes from the live Space`;
@@ -59,15 +59,15 @@ export function DraftChangesCard(props: {
                 </ul>
               </div>
             ) : null}
-            {props.sinceLive.length > 0 ? (
+            {besides.length > 0 ? (
               <div className="flex flex-col gap-1.5">
                 {props.sinceLast.length > 0 ? (
                   <p className="text-xs font-medium text-muted-foreground">
-                    {props.isNew ? gt`Included in this Space` : gt`All changes compared with live`}
+                    {props.isNew ? gt`Also in this Space` : gt`Also different from live`}
                   </p>
                 ) : null}
                 <ul className="flex list-disc flex-col gap-1 ps-4 text-sm text-muted-foreground">
-                  {props.sinceLive.map((line) => (
+                  {besides.map((line) => (
                     <li key={line} className="wrap-anywhere">
                       {line}
                     </li>

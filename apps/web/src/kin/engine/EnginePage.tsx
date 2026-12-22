@@ -383,8 +383,10 @@ function ReadyPage(props: {
             : { always: props.main, back: () => closeRecord(host, props.openId) }
         }
       >
-        {/* A Space nobody has used shows its first button in the page; the others stay up here. */}
-        {entries.length === 0 ? null : <AddButton entries={entries} primary={first === null} />}
+        {/* A Space nobody has used shows its first button in the page, and a draft its next step. */}
+        {entries.length === 0 ? null : (
+          <AddButton entries={entries} primary={first === null && props.notice === undefined} />
+        )}
         {host.Manage === undefined ? null : (
           <host.Manage
             target={host.target}
@@ -495,6 +497,23 @@ function EngineRecordPage(props: {
   const more = look.can.more.filter((one) => one.id !== "edit");
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
+  // One or two moves with no main one stand as buttons; with none, the menu sits by the name.
+  const spread = main === null && more.length <= 2;
+  const bare = host.made === true || (main === null && more.length === 0);
+  const menu = (
+    <EngineMore
+      title={title}
+      can={spread ? [] : more}
+      row={row ?? null}
+      disabled={disabled}
+      size="icon-sm"
+      onRun={run}
+      prints={prints}
+      lastStage={stages.at(-1)?.id}
+      {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
+      onPrint={setPrinting}
+    />
+  );
   return (
     <div
       ref={focusOnMount}
@@ -534,6 +553,7 @@ function EngineRecordPage(props: {
               {gt`Edit`}
             </Button>
           )}
+          {bare && host.made !== true ? menu : null}
           {/* Where the record covers the page, the page's own header leads back. */}
           {props.main ? null : (
             <span className="max-lg:hidden">
@@ -542,17 +562,15 @@ function EngineRecordPage(props: {
           )}
         </div>
         {look.head === null ? null : <EngineHead head={look.head} stages={stages} />}
-        {host.made === true ||
-        (main === null && more.length === 0 && prints.length === 0) ? null : (
+        {bare ? null : (
           <div className="flex flex-wrap items-center gap-2">
             {main === null ? null : (
               <Button size="sm" disabled={disabled} onClick={() => run(main)}>
                 {main.label}
               </Button>
             )}
-            {main === null && more.length <= 2 ? (
-              <>
-                {more.map((one) => (
+            {spread
+              ? more.map((one) => (
                   <Button
                     key={`${one.kind}:${one.id}`}
                     size="sm"
@@ -562,34 +580,9 @@ function EngineRecordPage(props: {
                   >
                     {one.label}
                   </Button>
-                ))}
-                <EngineMore
-                  title={title}
-                  can={[]}
-                  row={row ?? null}
-                  disabled={disabled}
-                  size="icon-sm"
-                  onRun={run}
-                  prints={prints}
-                  lastStage={stages.at(-1)?.id}
-                  {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
-                  onPrint={setPrinting}
-                />
-              </>
-            ) : (
-              <EngineMore
-                title={title}
-                can={more}
-                row={row ?? null}
-                disabled={disabled}
-                size="icon-sm"
-                onRun={run}
-                prints={prints}
-                lastStage={stages.at(-1)?.id}
-                {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
-                onPrint={setPrinting}
-              />
-            )}
+                ))
+              : null}
+            {menu}
           </div>
         )}
       </div>

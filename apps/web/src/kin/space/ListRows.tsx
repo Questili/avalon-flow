@@ -90,7 +90,7 @@ export function ListRows(props: Drawn) {
                           {who.map((one) => (
                             <span key={one.id} className="flex min-w-0 shrink-0 items-center gap-1">
                               <span aria-hidden className="shrink-0">
-                                <KinInitials seed={one.id} name={one.name} size={16} />
+                                <KinInitials seed={`person:${one.id}`} name={one.name} size={16} />
                               </span>
                               <span className="max-w-40 truncate text-foreground/80">
                                 {one.name}

@@ -89,7 +89,7 @@ export function ViewSwitch(props: {
             <Icon />
             {props.quiet === true ? null : (
               <>
-                <span>{names[view.shown]}</span>
+                <span className="@max-md/block:hidden">{names[view.shown]}</span>
                 <ChevronDownIcon />
               </>
             )}

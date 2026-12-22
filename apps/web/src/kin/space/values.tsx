@@ -157,7 +157,7 @@ export function PersonValue(props: {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5", props.className)}>
       <span aria-hidden className="shrink-0">
-        <KinInitials seed={props.id} name={props.name} size={18} />
+        <KinInitials seed={`person:${props.id}`} name={props.name} size={18} />
       </span>
       <span className="truncate">{props.name}</span>
     </span>
