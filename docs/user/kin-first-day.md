@@ -54,9 +54,11 @@ Tell it about the company the way you would tell a new colleague:
 
 It adds what you describe and tells you what it did in a line. Clients and their projects appear in
 **Clients**, work in **Tasks**, invoices in **Money**, and open deals in **Prospects** (on the phone,
-**Clients → Prospects**). Ask for a Space for the way you work ("Make me a Space for the monthly
-reports"), and it appears under **More spaces** in your sidebar, or under **Settings → Spaces** on
-the phone. Ask for something to happen every week, and it shows under **Scheduled**.
+**Clients → Prospects**). Ask for a Space for anything else your company tracks ("Make a Space for
+equipment loans"), and the Chief of staff builds it as a draft under **Drafts** in your sidebar (or
+**All Spaces → Being built** on the phone), runs a check, and sends a card for you to tap when it's
+ready to go live; see [Spaces](./kin-spaces.md). Ask for something to happen every week, and it
+shows under **Scheduled**.
 
 ## 5. Invite your team
 
@@ -77,12 +79,14 @@ The full list is in [Who sees and does what](./kin.md#who-sees-and-does-what).
 
 Each person arranges their own bar: the Spaces between **Chats** and **Files**, on the phone's bottom
 bar and at the top of the web sidebar. On the web, use the **…** beside a Space to pin it or move it.
-On the phone, open **Settings → Spaces**, pin up to three, and open **Bottom bar** to reorder them. Or
-ask your agent: "put Prospects on my bar". Your order follows you across devices and doesn't change
-anyone else's.
+On the phone, open **Settings → Navigation bar** (or **All Spaces → Customize navigation bar**) to
+pin up to three and reorder them. Or ask your agent: "put Prospects on my bar". Your order follows
+you across devices and doesn't change anyone else's.
 
-Owners can ask the Chief of staff for new lists, Spaces and workflows in their own chat
-with it. A workflow arrives as a draft. Open its Space and choose **Turn on** when it looks right.
+Owners can ask the Chief of staff for new Spaces, lists and workflows in their own direct chat with
+it. A new Space arrives as a draft you can look through with made-up records before its check passes
+and you tap its publish card; see [Spaces](./kin-spaces.md). A workflow also arrives as a draft:
+open its Space and choose **Turn on** when it looks right.
 
 ## 7. Stop things
 
@@ -94,9 +98,11 @@ with it. A workflow arrives as a draft. Open its Space and choose **Turn on** wh
 - **A workflow:** ask the Chief of staff to pause, resume or run it, or in its Space choose
   **Pause**. Waiting runs hold until you resume. **Stop pending runs** ends them. **Remove** takes a
   paused workflow away and keeps its history.
-- **A Space you no longer use:** ask the Chief of staff to archive it. A card lists the workflows
-  that will pause, and nothing changes until you confirm. Ask to restore it later; its workflows come
-  back paused.
+- **A Space you want to pause or put away:** on the web, open the Space and choose **⋯ → Pause or
+  archive** (**Status**), or ask your Chief of staff in your own chat from any device and confirm
+  on the card it sends. Pausing stops changes while keeping the Space readable; archiving hides it
+  while keeping its records, versions and roles so you can bring it back later. See
+  [Spaces](./kin-spaces.md#pause-archive-and-bring-back).
 - **Everything at once:** **Stop all agents** in Settings (on the web, under **Team & agents →
   Agents**; on the phone, under **Advanced**). Messages wait, and nothing goes out until you choose **Resume**.
 

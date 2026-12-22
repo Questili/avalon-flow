@@ -9,11 +9,12 @@ Avalon Flow was called Kin before, and a few names you type or see keep that nam
 A coding agent you set up earlier has Avalon Flow under the name `kin` in its settings; that keeps
 working, so there is no need to add it again under the new name.
 
-On your phone, open **Settings → Spaces → Bottom bar** to choose up to three tabs between **Chats** and
-**Files**: Tasks, Money, Clients, Prospects, a list or any Space you can open. Remove a tab to make
-room, add one, use the arrows to reorder it, then save. You can also ask your agent in your own chat
-("put Prospects on my bar", "move Money first"). To open something you left off the bar, go to
-**Settings → Spaces**.
+On your phone, tap **All Spaces** (the grid at the top of Chats) to open any Space you can see,
+including Spaces built for your company (and **Being built** drafts for owners). To choose up to
+three tabs between **Chats** and **Files**—Tasks, Money, Clients, Prospects, a list or a starting
+Space—open **Settings → Navigation bar** (or **All Spaces → Customize navigation bar**). Remove a
+tab to make room, add one, use the arrows to reorder it, then save. You can also ask your agent in
+your own chat ("put Prospects on my bar", "move Money first").
 
 To search without leaving Chats, pull down at the top of the list. Tap the search field and enter a conversation name. To find work, search in its Space. In Files, open **Recent files** for the latest updates across folders.
 
@@ -21,20 +22,21 @@ To search without leaving Chats, pull down at the top of the list. Tap the searc
 to anyone who hasn't chosen their own order, without changing anyone's access. Choose **Use team
 default** and save to follow the team again. Chat-only accounts have no bottom bar.
 
-On the web and desktop, **Chats** and **Files** sit at the top of the sidebar. Under **Spaces** come
-the ones on your bar, in its order, and every other Space you can open is under **More spaces**, open until you arrange a bar of your own. Pin
-or unpin a Space from its **…** menu, or move a pinned one up or down; it's the same bar as on your
-phone. The **…** beside **Spaces** takes you back to the team default, and lets owners
-make their order the team default. **Scheduled** and **Lists** sit below them. In a narrow window,
-your bar sits at the bottom of the screen, and the menu at the top left opens the sidebar. `⌘1` to `⌘5` (`Ctrl` on Windows and Linux) open Chats, Tasks, Money,
-Clients and Files. The **+** beside Spaces opens your chat with your Chief of staff, where you can
-ask for a new Space. Archived Spaces stay under **Archived**. See [Spaces](#spaces).
+On the web and desktop, **Waiting on you** and **Files** sit at the top of the sidebar. Under
+**Spaces** come up to five Spaces—the ones on your bar first, in its order—and any more fold under
+**More spaces**. Pin or unpin a Space from its **…** menu, or move a pinned one up or down; it's the
+same bar as on your phone. The **…** beside **Spaces** takes you back to the team default, and lets
+owners make their order the team default. **Scheduled** sits below them. In a narrow window, your
+bar sits at the bottom of the screen, and the menu at the top left opens the sidebar. `⌘1` to `⌘5`
+(`Ctrl` on Windows and Linux) open Chats, Tasks, Money, Clients and Files. The **+** beside Spaces
+opens your chat with your Chief of staff, where you can ask for a new Space. Owners also see
+**Drafts** for Spaces being built, and **Archived** for Spaces put away. See [Spaces](./kin-spaces.md).
 **Settings** is the gear at the bottom left on the web and the desktop app, and the gear on Chats on
 the phone and in a narrow window. It opens over whatever you're looking at; close it to carry on
 where you were. What you see in each depends on your place in the team; see
 [Who sees and does what](#who-sees-and-does-what).
 
-On a phone, **Settings** puts **This phone** first when disconnected, and folds it under **Advanced** once connected. Settings groups rows into **Account**, **Team & agents** (for owners: Team, Agents, AI accounts and Memory), and **Workspace** (Spaces, Company details, Standing rules, Connections and Avalon Flow's computer), followed by **Help & guides** and **Advanced**.
+On a phone, **Settings** puts **This phone** first when disconnected, and folds it under **Advanced** once connected. Settings groups rows into **Account**, **Team & agents** (for owners: Team, Agents, AI accounts and Memory), and **Workspace** (Navigation bar, Company details, Standing rules, Connections and Avalon Flow's computer), followed by **Help & guides** and **Advanced**.
 
 On the web and desktop, Settings has **Account** (Profile, Notifications and Appearance) for everyone, and for owners
 **Team & agents** (Team, Agents, Check-ins, Memory, and **AI accounts** your agents run on) and
@@ -290,7 +292,9 @@ says), and typing "yes" in the chat doesn't count:
 - recording what a bank statement shows (see [Bank and card statements](./kin-statements.md));
 - recording money received for a receipt that has no payment yet;
 - changing an agent's character;
-- changing the company's bank details, tax ids or document footer, since they go on every invoice.
+- changing the company's bank details, tax ids or document footer, since they go on every invoice;
+- publishing a Space, changing who holds a role in it, pausing or resuming it, archiving it or
+  bringing it back (see [Spaces](./kin-spaces.md)).
 
 Other company details, and which sections are on, change as soon as you or a co-owner ask in your
 own chat with the agent. When a teammate asks, a schedule or a mail started the turn, or the agent read
@@ -567,55 +571,42 @@ where it started. Both show on its page.
 
 ## Spaces
 
-Tasks, Projects, Money, Clients and Prospects are starting Spaces. **Chats** and
-**Files** stay fixed. A Space changes how you work with the same records. It never
-changes permissions, who can delegate, who gets notified or what agents can do.
+**Chats** and **Files** stay fixed. Tasks, Projects, Money, Clients and Prospects are starting
+Spaces, and owners can also have their Chief of staff build Spaces for anything else the company
+tracks—with their own records, rules, totals, views and roles. See [Spaces](./kin-spaces.md) for
+how to ask for one, try a draft, check and publish it, give teammates roles, change it, go back to
+an earlier version, pause or archive it.
 
-To build a Space from scratch, message your **Chief of Staff** directly. For example:
+A Space built for your company starts as a draft under **Drafts** in the web sidebar (or **All
+Spaces → Being built** on the phone), runs through a full check before it can go live, and goes live
+only when an owner taps its publish card. Every published version is kept, and owners manage roles,
+versions, pausing and archiving from **⋯** on the Space on the web or by asking the Chief of staff
+in chat on any device.
 
-> Make me a Space called Cash desk. On the first tab show amounts due and a button
-> to set up bank alerts. On the second, put a chart of tasks by status above my queue.
+On the starting Spaces (Tasks, Projects, Money, Clients and Prospects), you can also tailor how you
+view the same built-in records without changing permissions:
 
-Find it under **More spaces** in the sidebar, or **Settings → Spaces** on the phone. Ask for changes in the
-same chat: “Move bank setup to its own tab” or “Hide the chart.” Adding a setup button doesn’t turn
-alerts on, and removing it doesn’t turn them off.
-
-To put away a Space you no longer use, ask the Chief to archive it. Nothing changes until you
-confirm on its card. Archived Spaces stay under **Archived**. Ask to restore one.
-
-Changes are personal unless you ask for a team Space. Owners can create team Spaces.
-Owners and their chosen editors can change a team layout without replacing anyone’s
-personal view. If you need a new kind of record, ask the Chief to propose a list first.
-Once an owner approves it and shares it with the team, use that list in your Space.
-
-In **Settings → Appearance → Open details in**, choose **Side panel** to keep the
-list or chat beside a record, or **Main view** to give the record more room.
-This is your own preference. Narrow screens show one view at a time.
-To reassign a task, discuss an invoice or manage a project, choose **Full view**
-in the header. It keeps the record you selected.
-
-On your phone, tap **Search** to find records across the lists on a page. Tap **⋯**
-to filter the list or switch between the available views, such as a board or calendar.
-**Only mine** shows records you look after. Choose **Clear** to see the whole list again.
-
-Switching views this way leaves the saved layout alone. Ask your Chief to rearrange
-the Space if you want the change to follow you across devices. **Undo** reverses the
-latest layout change. Reset your layout to follow the team again.
-
-Open **Team layout** to change the shared view. Owners can choose editors or start a
-**New team space**. Under **Start from**, keep this Space’s records or choose a
-shared list. For example, start from an equipment list to keep maintenance entries
-separate from Tasks. The Space uses the list’s fields and access rules.
-
-On built-in records, owners and editors can add fields and workflow steps. Completing a step doesn’t close the task. Retiring a
-field hides it without deleting its values. Restore it to see them again.
+- In **Settings → Appearance → Open details in**, choose **Side panel** to keep the list or chat
+  beside a record, or **Main view** to give the record more room. This is your own preference.
+  Narrow screens show one view at a time. To reassign a task, discuss an invoice or manage a
+  project, choose **Full view** in the header. It keeps the record you selected.
+- On your phone, tap **Search** to find records across the lists on a page. Tap **⋯** to filter the
+  list or switch between the available views, such as a board or calendar. **Only mine** shows
+  records you look after. Choose **Clear** to see the whole list again.
+- Switching views leaves the saved layout alone. Ask your Chief of staff to rearrange a starting
+  Space's layout if you want the change to follow you across devices. **Undo** reverses the latest
+  layout change; reset your layout to follow the team again.
+- Open **Team layout** on a starting Space to change the shared view, choose editors or start a
+  **New team space** over existing records or a shared list. On built-in records, owners and
+  editors can add fields and workflow steps; completing a step doesn't close a task, and retiring a
+  field hides it without deleting its values.
 
 ### Prospects
 
 On your phone, open **Clients → Prospects**. You can find it there even when it's not pinned
 on your computer. If you're starting without any prospects, open it there and add the first one.
 Search finds prospects and deals without clearing your person filter. The phone groups board cards by stage and shows table rows as a list. Open a deal to change its
-stage. To adjust your layout, open **Settings → Spaces → Prospects → Your layout**. Changes follow you across devices.
+stage. To adjust your layout, open **⋯ → Your layout** inside Prospects. Changes follow you across devices.
 
 **Prospects** is the space for sales: your open pipeline, won and lost deals, how deals are going,
 what prospects worry about, and the prospects themselves, with **New prospect** and **New deal** at
