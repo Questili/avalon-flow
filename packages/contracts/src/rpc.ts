@@ -1,4 +1,4 @@
-import { KinRpcs } from "./kinRpcs.ts";
+import { AvalonRpcs } from "./avalonRpcs.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -2748,7 +2748,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
 ) {}
 
 export const WsRpcGroup = RpcGroup.make(
-  ...KinRpcs,
+  ...AvalonRpcs,
   WsIssuesListRpc,
   WsIssuesSummariesRpc,
   WsIssuesDetailRpc,

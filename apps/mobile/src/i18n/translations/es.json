@@ -9046,7 +9046,7 @@
   "346a89553cc2976d": "Add photo",
   "1e924132f3765eb6": "Change photo",
   "7b7b7987fa461b91": "Los límites están desactivados en el ordenador de Avalon Flow.",
-  "cecb7f260b6d2f03": "Para activarlos, define KIN_AGENT_WORK_LIMITS=true donde está instalado Avalon Flow.",
+  "cecb7f260b6d2f03": "Para activarlos, define AVALON_AGENT_WORK_LIMITS=true donde está instalado Avalon Flow.",
   "67d60b5a28d6623a": "Nueva lista",
   "bd00c756e373fda6": "Lleva el control de cualquier cosa con un nombre y algunos datos. Aparece aquí en Listas y los agentes pueden añadir elementos.",
   "bb3fb21e1082762a": "Crear lista",

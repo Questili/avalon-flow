@@ -1,5 +1,5 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
-import { inspectKinJoinLink, type KinJoinLinkRead } from "@t3tools/shared/kinJoinLink";
+import { inspectAvalonJoinLink, type AvalonJoinLinkRead } from "@t3tools/shared/avalonJoinLink";
 
 /**
  * The Expo dev client launches the app via
@@ -10,15 +10,15 @@ import { inspectKinJoinLink, type KinJoinLinkRead } from "@t3tools/shared/kinJoi
 export function shouldHandleAppLink(
   url: string,
   cloudConfigured: boolean,
-  onJoinRefused?: (problem: Exclude<KinJoinLinkRead["_tag"], "Link">) => void,
+  onJoinRefused?: (problem: Exclude<AvalonJoinLinkRead["_tag"], "Link">) => void,
 ): boolean {
   // Only the route: a thread link's ?prompt= may mention either lifecycle URL.
   const route = url.split(/[?#]/)[0] ?? "";
   if (
-    /^[a-z][\w+.-]*:\/\/+kin\/join\/*$/i.test(route) ||
-    /^(?:https?:\/\/[^/]+|exps?:\/\/[^/]+\/--)\/kin\/join\/*$/i.test(route)
+    /^[a-z][\w+.-]*:\/\/+avalon\/join\/*$/i.test(route) ||
+    /^(?:https?:\/\/[^/]+|exps?:\/\/[^/]+\/--)\/avalon\/join\/*$/i.test(route)
   ) {
-    const read = inspectKinJoinLink(url, { exact: true });
+    const read = inspectAvalonJoinLink(url, { exact: true });
     if (read._tag === "Link") return true;
     onJoinRefused?.(read._tag);
     return false;
@@ -27,8 +27,8 @@ export function shouldHandleAppLink(
     !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
     // A service's sign-in hands its result back here; the open sign-in sheet takes it.
-    !route.includes("://kin-oauth") &&
-    !/\/kin-oauth\/*$/.test(route) &&
+    !route.includes("://avalon-oauth") &&
+    !/\/avalon-oauth\/*$/.test(route) &&
     !/^t3code(-dev|-preview)?:\/*$/.test(url) &&
     (cloudConfigured || !CLOUD_ONLY_LINK_PATH.test(route))
   );

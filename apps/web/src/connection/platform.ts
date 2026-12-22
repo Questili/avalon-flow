@@ -52,8 +52,8 @@ import {
   type PrimaryEnvironmentTarget,
 } from "../environments/primary/target";
 import { clearComposerDraftsEnvironment } from "../composerDraftStore";
-import { clearKinDraftsEnvironment } from "../kin/kinDraft";
-import { kinWaiting } from "../kin/kinWaiting";
+import { clearAvalonDraftsEnvironment } from "../avalon/avalonDraft";
+import { avalonWaiting } from "../avalon/avalonWaiting";
 import { isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { randomUUID } from "../lib/utils";
@@ -901,8 +901,8 @@ const layerEnvironmentOwnedDataCleanup = Layer.succeed(
     clear: Effect.fn("Persistence.EnvironmentOwnedDataCleanup.clear")(function (environmentId) {
       return Effect.sync(() => {
         clearComposerDraftsEnvironment(environmentId);
-        clearKinDraftsEnvironment(environmentId);
-        void kinWaiting.clearEnvironment(environmentId);
+        clearAvalonDraftsEnvironment(environmentId);
+        void avalonWaiting.clearEnvironment(environmentId);
         clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId);
       }).pipe(
         Effect.andThen(

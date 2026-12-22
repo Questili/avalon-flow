@@ -20,7 +20,7 @@ import {
   useComposerDraftStore,
 } from "../composerDraftStore";
 import { newDraftId, newThreadId } from "../lib/utils";
-import { orderItemsByPreferredIds } from "../kin/sidebarShellHelpers";
+import { orderItemsByPreferredIds } from "../avalon/sidebarShellHelpers";
 import {
   deriveLogicalProjectKeyFromSettings,
   getProjectOrderKey,

@@ -181,9 +181,9 @@ const createFixtureSource = Effect.fn("createMigrateDevDbFixtureSource")(functio
       yield* sql`INSERT INTO auth_sessions (session_id, subject, scopes, method, issued_at, expires_at)
         VALUES ('session-1', 'user', '[]', 'pairing', '2026-08-01', '2027-08-01')`;
       if (toMigrationInclusive === undefined) yield* insertPeerLink(sql);
-      // Kin's own track adds this table; a connection names one of the owner's outside accounts.
-      yield* sql`CREATE TABLE kin_connections (org_id TEXT, connection_id TEXT, label TEXT)`;
-      yield* sql`INSERT INTO kin_connections VALUES ('org', 'conn-1', 'PostHog')`;
+      // Avalon's own track adds this table; a connection names one of the owner's outside accounts.
+      yield* sql`CREATE TABLE avalon_connections (org_id TEXT, connection_id TEXT, label TEXT)`;
+      yield* sql`INSERT INTO avalon_connections VALUES ('org', 'conn-1', 'PostHog')`;
     }),
   );
   return databasePath;
@@ -236,7 +236,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
                 (SELECT COUNT(*) FROM scheduled_task_webhook_pending) AS webhooks,
               (SELECT COUNT(*) FROM orchestration_v2_projection_context_transfers) AS transfers,
               (SELECT COUNT(*) FROM peer_environment_links) AS links,
-              (SELECT COUNT(*) FROM kin_connections) AS connections`;
+              (SELECT COUNT(*) FROM avalon_connections) AS connections`;
           return { threads, events, sessions, pullRequest, project, leftovers };
         }),
       );

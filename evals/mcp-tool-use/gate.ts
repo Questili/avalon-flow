@@ -2,8 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as Schema from "effect/Schema";
-import { KIN_LAYOUTS, KIN_PLACEMENTS } from "./kin-session-wire.ts";
-import { kinRunPlacement } from "./kin.ts";
+import { AVALON_LAYOUTS, AVALON_PLACEMENTS } from "./avalon-session-wire.ts";
+import { avalonRunPlacement } from "./avalon.ts";
 
 /**
  * The baseline gate: a case is "worse" when a one-sided Fisher exact test on its pass counts
@@ -13,8 +13,8 @@ export const ALPHA = 0.005;
 
 /** What a run ran on, written as `run.json` beside `results.jsonl`. */
 export const RunManifest = Schema.Struct({
-  kinLayout: Schema.optional(Schema.Literals(KIN_LAYOUTS)),
-  kinPlacement: Schema.optional(Schema.Literals(KIN_PLACEMENTS)),
+  avalonLayout: Schema.optional(Schema.Literals(AVALON_LAYOUTS)),
+  avalonPlacement: Schema.optional(Schema.Literals(AVALON_PLACEMENTS)),
   arm: Schema.optional(Schema.Literals(["tools", "raw"])),
   commit: Schema.String,
   model: Schema.String,
@@ -30,7 +30,7 @@ export const RunManifest = Schema.Struct({
   /** Samples every case starts with, and the count a split case is topped up to. */
   samples: Schema.Number,
   topUp: Schema.Number,
-  /** Hash of every request the agent model is sent first: Kin's text, tools and the cases. */
+  /** Hash of every request the agent model is sent first: Avalon's text, tools and the cases. */
   text: Schema.String,
   cases: Schema.Record(
     Schema.String,
@@ -45,7 +45,7 @@ export const decodeManifestEffect = Schema.decodeUnknownEffect(RunManifestJson);
 /** Settings two runs must share to be compared. The starting sample count may differ. */
 const SHARED = [
   "model",
-  "kinLayout",
+  "avalonLayout",
   "arm",
   "effort",
   "harness",
@@ -129,8 +129,8 @@ export interface Run {
 }
 
 const sharedValue = (key: (typeof SHARED)[number], manifest: RunManifest) =>
-  key === "kinLayout"
-    ? (manifest.kinLayout ?? "legacy")
+  key === "avalonLayout"
+    ? (manifest.avalonLayout ?? "legacy")
     : key === "arm"
       ? (manifest.arm ?? "tools")
       : key === "maxSteps" && manifest.maxSteps === 0
@@ -138,7 +138,10 @@ const sharedValue = (key: (typeof SHARED)[number], manifest: RunManifest) =>
         : manifest[key];
 
 const placementOf = (manifest: RunManifest) =>
-  kinRunPlacement(manifest.harness === "claude" ? "claudeAgent" : "codex", manifest.kinPlacement);
+  avalonRunPlacement(
+    manifest.harness === "claude" ? "claudeAgent" : "codex",
+    manifest.avalonPlacement,
+  );
 
 /** Why two runs cannot be compared; empty when they can. */
 export const refusals = (baseline: RunManifest, candidate: RunManifest) => [
@@ -245,7 +248,7 @@ export const report = (result: ReturnType<typeof compare>) => {
     `Worse and better mean a one-sided Fisher exact p <= ${ALPHA}, unless the case is unstable on both sides.`,
     ...(worse.length > 0 && result.batches === 1
       ? [
-          `A worse case counts once it reproduces: run it again with \`pnpm kin:candidate --baseline <baseline> --case ${worse.map((row) => row.id).join(",")} --samples 8 --top-up 8 --out <confirm>\` (same --model and flags, including --kin-placement), then compare with both --candidate folders.`,
+          `A worse case counts once it reproduces: run it again with \`pnpm avalon:candidate --baseline <baseline> --case ${worse.map((row) => row.id).join(",")} --samples 8 --top-up 8 --out <confirm>\` (same --model and flags, including --avalon-placement), then compare with both --candidate folders.`,
         ]
       : []),
     "",
@@ -264,11 +267,11 @@ export const NOT_GRADER: ReadonlySet<string> = new Set([
   "regrade.ts",
   "trim-capture.ts",
   "estimate.ts",
-  "kin-checks.ts",
-  "kin-bank-alert.ts",
-  "kin-first-reader.ts",
-  "kin-first-reader-adapter.ts",
-  "kin-first-reader-grade.ts",
+  "avalon-checks.ts",
+  "avalon-bank-alert.ts",
+  "avalon-first-reader.ts",
+  "avalon-first-reader-adapter.ts",
+  "avalon-first-reader-grade.ts",
 ]);
 export const graderSourcesForRun = () =>
   NodeFS.readdirSync(import.meta.dirname)

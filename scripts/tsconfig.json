@@ -6,7 +6,7 @@
   },
   "include": [
     "**/*.ts",
-    "../apps/server/src/kin/lead/passiveAsk.ts",
+    "../apps/server/src/avalon/lead/passiveAsk.ts",
     "../infra/task-cache/src/cacheDeployment.ts"
   ]
 }

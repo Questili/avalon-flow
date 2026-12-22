@@ -217,33 +217,33 @@
       "types": "./src/htmlRender.ts",
       "import": "./src/htmlRender.ts"
     },
-    "./kinBoundedTimer": {
-      "types": "./src/kinBoundedTimer.ts",
-      "import": "./src/kinBoundedTimer.ts"
+    "./avalonBoundedTimer": {
+      "types": "./src/avalonBoundedTimer.ts",
+      "import": "./src/avalonBoundedTimer.ts"
     },
-    "./kinOutsideAddress": {
-      "types": "./src/kinOutsideAddress.ts",
-      "import": "./src/kinOutsideAddress.ts"
+    "./avalonOutsideAddress": {
+      "types": "./src/avalonOutsideAddress.ts",
+      "import": "./src/avalonOutsideAddress.ts"
     },
-    "./kinBillPhotoSize": {
-      "types": "./src/kinBillPhotoSize.ts",
-      "import": "./src/kinBillPhotoSize.ts"
+    "./avalonBillPhotoSize": {
+      "types": "./src/avalonBillPhotoSize.ts",
+      "import": "./src/avalonBillPhotoSize.ts"
     },
-    "./kinVisual": {
-      "types": "./src/kinVisual.ts",
-      "import": "./src/kinVisual.ts"
+    "./avalonVisual": {
+      "types": "./src/avalonVisual.ts",
+      "import": "./src/avalonVisual.ts"
     },
-    "./kinVisualSvg": {
-      "types": "./src/kinVisualSvg.ts",
-      "import": "./src/kinVisualSvg.ts"
+    "./avalonVisualSvg": {
+      "types": "./src/avalonVisualSvg.ts",
+      "import": "./src/avalonVisualSvg.ts"
     },
-    "./kinDocBlocks": {
-      "types": "./src/kinDocBlocks.ts",
-      "import": "./src/kinDocBlocks.ts"
+    "./avalonDocBlocks": {
+      "types": "./src/avalonDocBlocks.ts",
+      "import": "./src/avalonDocBlocks.ts"
     },
-    "./kinDocCopyText": {
-      "types": "./src/kinDocCopyText.ts",
-      "import": "./src/kinDocCopyText.ts"
+    "./avalonDocCopyText": {
+      "types": "./src/avalonDocCopyText.ts",
+      "import": "./src/avalonDocCopyText.ts"
     },
     "./favicon": {
       "types": "./src/favicon.ts",
@@ -285,9 +285,9 @@
       "types": "./src/orchestrationTiming.ts",
       "import": "./src/orchestrationTiming.ts"
     },
-    "./kinJoinLink": {
-      "types": "./src/kinJoinLink.ts",
-      "import": "./src/kinJoinLink.ts"
+    "./avalonJoinLink": {
+      "types": "./src/avalonJoinLink.ts",
+      "import": "./src/avalonJoinLink.ts"
     },
     "./remote": {
       "types": "./src/remote.ts",
@@ -301,17 +301,17 @@
       "types": "./src/dpop.ts",
       "import": "./src/dpop.ts"
     },
-    "./kinShownText": {
-      "types": "./src/kinShownText.ts",
-      "import": "./src/kinShownText.ts"
+    "./avalonShownText": {
+      "types": "./src/avalonShownText.ts",
+      "import": "./src/avalonShownText.ts"
     },
-    "./kinProduct": {
-      "types": "./src/kinProduct.ts",
-      "import": "./src/kinProduct.ts"
+    "./avalonProduct": {
+      "types": "./src/avalonProduct.ts",
+      "import": "./src/avalonProduct.ts"
     },
-    "./kinGrant": {
-      "types": "./src/kinGrant.ts",
-      "import": "./src/kinGrant.ts"
+    "./avalonGrant": {
+      "types": "./src/avalonGrant.ts",
+      "import": "./src/avalonGrant.ts"
     },
     "./desktopBootstrapToken": {
       "types": "./src/desktopBootstrapToken.ts",

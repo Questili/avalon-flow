@@ -23,7 +23,7 @@ import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 import { HttpClient, HttpClientError } from "effect/http";
 
-import * as EnvironmentAuth from "../kin/auth/EnvironmentAuthRuntime.ts";
+import * as EnvironmentAuth from "../avalon/auth/EnvironmentAuthRuntime.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 
 import * as ServerConfig from "../config.ts";

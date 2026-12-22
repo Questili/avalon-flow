@@ -44,7 +44,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 import { vitePlusCommand } from "./check-changed-command.ts";
-import { kinChangedChecks, kinTests, kinTreeTests } from "./check-changed.kin.ts";
+import { avalonChangedChecks, avalonTests, avalonTreeTests } from "./check-changed.avalon.ts";
 
 const GiB = 1024 ** 3;
 
@@ -584,8 +584,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   for (const test of docReaderTests(files)) tests.add(test);
   // It reads files other than the ones beside it, so no changed file selects it.
   if (affected.includes("t3")) tests.add("apps/server/src/provider/AgentContextBudget.test.ts");
-  for (const test of kinTests(files, CODE, TEST)) tests.add(test);
-  for (const test of yield* kinTreeTests(root, present)) tests.add(test);
+  for (const test of avalonTests(files, CODE, TEST)) tests.add(test);
+  for (const test of yield* avalonTreeTests(root, present)) tests.add(test);
   const { vitestTests, nodeTests } = splitTests(tests, platform);
 
   // React Compiler coverage compiles every client source file, so run only the
@@ -704,7 +704,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
         ];
   const compilerFiles = compilerApps.reduce((count, app) => count + app.names.length, 0);
 
-  const extra = yield* kinChangedChecks(root, ref, files, command);
+  const extra = yield* avalonChangedChecks(root, ref, files, command);
   const steps = [
     ...extra.steps,
     ...(runPatchCheck ? [{ name: "unused patches", run: checkPatches }] : []),

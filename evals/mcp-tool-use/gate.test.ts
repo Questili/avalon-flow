@@ -123,7 +123,7 @@ it("passes unless a case is worse in every batch pooled or has no finished sampl
     "case c is not in the baseline",
   ]);
   assert.isFalse(compare(baseline, [stale]).pass);
-  // A run with no step limit (Kin's) and one with a limit are never compared, either way round.
+  // A run with no step limit (Avalon's) and one with a limit are never compared, either way round.
   const unlimited = { manifest: manifest({ maxSteps: 0 }), rows: same.rows };
   assert.deepStrictEqual(compare(baseline, [unlimited]).refused, [
     "maxSteps differs: baseline 6, candidate no limit",
@@ -134,10 +134,10 @@ it("passes unless a case is worse in every batch pooled or has no finished sampl
 });
 
 it("accepts a placement-only pair and refuses a pair whose grading differs", () => {
-  const a = { manifest: manifest({ kinPlacement: "system" }), rows: rows("a", 8, 8) };
+  const a = { manifest: manifest({ avalonPlacement: "system" }), rows: rows("a", 8, 8) };
   const b = {
     manifest: manifest({
-      kinPlacement: "first_block",
+      avalonPlacement: "first_block",
       cases: { a: { case: "1", request: "block" } },
     }),
     rows: rows("a", 8, 8),
@@ -154,6 +154,6 @@ it("accepts a placement-only pair and refuses a pair whose grading differs", () 
     "grader differs",
   );
   assert.isNotEmpty(
-    compare(a, [b, { ...b, manifest: { ...b.manifest, kinPlacement: "system" } }]).refused,
+    compare(a, [b, { ...b, manifest: { ...b.manifest, avalonPlacement: "system" } }]).refused,
   );
 });

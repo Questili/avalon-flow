@@ -48,7 +48,7 @@ With `origin` on the mirror, use `src` instead of `gh`. PRs into `main` still me
 
 ### Avalon Flow
 
-`KIN_ENABLED=true T3CODE_DEV_SEED=0 vp run dev` runs Avalon Flow with its agents: the dev server makes its own local memory repo in its state directory when `KIN_MEMORY_REPOSITORIES` is unset. [Running Avalon Flow locally](../kin/KT.md#running-avalon-flow-locally) has the rest.
+`AVALON_ENABLED=true T3CODE_DEV_SEED=0 vp run dev` runs Avalon Flow with its agents: the dev server makes its own local memory repo in its state directory when `AVALON_MEMORY_REPOSITORIES` is unset. [Running Avalon Flow locally](../avalon/KT.md#running-avalon-flow-locally) has the rest.
 
 ### Measure history reads locally
 

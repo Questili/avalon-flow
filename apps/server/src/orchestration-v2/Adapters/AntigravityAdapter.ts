@@ -62,7 +62,7 @@ import {
   normalizeAntigravityToolCall,
 } from "../../provider/acp/AntigravityProtocol.ts";
 import { isAntigravitySignInRequiredError } from "../../provider/antigravityAuthSupport.ts";
-import { makeAntigravitySeatSessions } from "../../kin/lead/turn/providers/antigravitySeatProfile.ts";
+import { makeAntigravitySeatSessions } from "../../avalon/lead/turn/providers/antigravitySeatProfile.ts";
 import {
   makeAcpAdapter,
   type AcpAdapterFlavor,

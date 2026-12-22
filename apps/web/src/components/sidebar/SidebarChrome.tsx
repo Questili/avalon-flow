@@ -1,4 +1,4 @@
-import { KinSettingsIcon, useKinSettingsLabel } from "../../kin/KinSettingsIcon";
+import { AvalonSettingsIcon, useAvalonSettingsLabel } from "../../avalon/AvalonSettingsIcon";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -42,8 +42,8 @@ import {
   useSidebarMobile,
 } from "../ui/sidebar";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
-import { useKinBrandProduct } from "../../kin/useKinListSwitch";
-import { KinSidebarBrand } from "../../kin/KinSidebarBrand";
+import { useAvalonBrandProduct } from "../../avalon/useAvalonListSwitch";
+import { AvalonSidebarBrand } from "../../avalon/AvalonSidebarBrand";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
@@ -181,12 +181,12 @@ function HistoryNavigationButton({
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
-  const kinProduct = useKinBrandProduct();
-  if (kinProduct !== null) {
+  const avalonProduct = useAvalonBrandProduct();
+  if (avalonProduct !== null) {
     return (
-      <KinSidebarBrand onBackdrop={onBackdrop}>
-        <SidebarBrandMark onBackdrop={onBackdrop} product={kinProduct} />
-      </KinSidebarBrand>
+      <AvalonSidebarBrand onBackdrop={onBackdrop}>
+        <SidebarBrandMark onBackdrop={onBackdrop} product={avalonProduct} />
+      </AvalonSidebarBrand>
     );
   }
   return (
@@ -267,7 +267,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
   const { isMobile, setOpenMobile } = useSidebarMobile();
   // A list with its own Settings is a main list, not a utility page: it keeps the everyday footer.
   const noCoding = openSettings !== undefined;
-  const kinSettingsLabel = useKinSettingsLabel(gt`Settings`);
+  const avalonSettingsLabel = useAvalonSettingsLabel(gt`Settings`);
   const isOnUtilityPage = useLocation({
     select: (location) => !noCoding && isSidebarUtilityPage(location.pathname),
   });
@@ -323,8 +323,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
         </SidebarMenuItem>
       ) : noCoding ? (
         <SidebarUtilityItem
-          icon={<KinSettingsIcon />}
-          label={kinSettingsLabel}
+          icon={<AvalonSettingsIcon />}
+          label={avalonSettingsLabel}
           onClick={handleSettingsClick}
         />
       ) : (

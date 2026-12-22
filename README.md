@@ -21,43 +21,43 @@ It runs on your team's own computer, and its agents use your team's own AI subsc
 - **Code.** An agent hands coding work to T3 Code threads and follows GitHub reviews and issues. Avalon Flow never merges code; a person merges it on GitHub.
 - **Limits.** The owner sets a daily limit on the agents' work and can stop every agent at once.
 
-The [user guide](docs/user/kin.md) covers each of these. A new company's owner starts with [Your company's first day](docs/user/kin-first-day.md).
+The [user guide](docs/user/avalon.md) covers each of these. A new company's owner starts with [Your company's first day](docs/user/avalon-first-day.md).
 
 ## Where it stands
 
 - Early, and changing every day.
 - Self-hosted: one Avalon Flow server per team, on a computer you own. The reference setup is an always-on Linux machine.
 - No published releases, installers or app store listings. Run it from source.
-- Agents run on Claude by default, and can also run on OpenAI once the owner or a co-owner turns on **Agents on other providers** in Settings → Agents (see [docs/kin/providers.md](docs/kin/providers.md)). Every agent reply is a real model turn and costs money.
+- Agents run on Claude by default, and can also run on OpenAI once the owner or a co-owner turns on **Agents on other providers** in Settings → Agents (see [docs/avalon/providers.md](docs/avalon/providers.md)). Every agent reply is a real model turn and costs money.
 
 ## Run it
 
-You need [Vite+](https://viteplus.dev/guide/) (`vp`) and a supported provider CLI signed in ([Claude Code](https://claude.com/product/claude-code) by default; see [docs/kin/providers.md](docs/kin/providers.md)). From a clone of this repository (its default branch is `main`):
+You need [Vite+](https://viteplus.dev/guide/) (`vp`) and a supported provider CLI signed in ([Claude Code](https://claude.com/product/claude-code) by default; see [docs/avalon/providers.md](docs/avalon/providers.md)). From a clone of this repository (its default branch is `main`):
 
 ```sh
 vp i
-KIN_ENABLED=true T3CODE_DEV_SEED=0 vp run dev --home-dir .t3
+AVALON_ENABLED=true T3CODE_DEV_SEED=0 vp run dev --home-dir .t3
 ```
 
 `--home-dir .t3` keeps this server's data inside the clone, apart from any T3 Code you already use. Open the pairing URL the dev server prints. Then, from another shell, create the first agent (using a supported provider instance and model, such as Claude):
 
 ```sh
-KIN_ENABLED=true node apps/server/src/bin.ts kin lead create --base-dir .t3 \
+AVALON_ENABLED=true node apps/server/src/bin.ts avalon lead create --base-dir .t3 \
   --person kin-default-owner --name "Tech lead" \
   --model claudeAgent:<model>
 ```
 
-[Running Avalon Flow locally](docs/kin/KT.md#running-avalon-flow-locally) covers memory, test mail accounts and a way to try it without a model. [The Avalon Flow host](ops/kin/host/README.md) covers installing it on an always-on Linux machine, with updates and backups.
+[Running Avalon Flow locally](docs/avalon/KT.md#running-avalon-flow-locally) covers memory, test mail accounts and a way to try it without a model. [The Avalon Flow host](ops/avalon/host/README.md) covers installing it on an always-on Linux machine, with updates and backups.
 
 ## The repository
 
-The code keeps the product's earlier name, Kin, in its identifiers: the `kin` command, `KIN_*` settings, `kin_*` tools, and folders such as `docs/kin/`. The fork's `main` is Avalon Flow's trunk; `upstream/main` is T3 Code's.
+The fork's `main` is Avalon Flow's trunk; `upstream/main` is T3 Code's.
 
-- [docs/kin/KT.md](docs/kin/KT.md) is the handover brief: what exists, where it lives and how to run it. Start there.
-- [docs/kin/VISION.md](docs/kin/VISION.md) is the end goal, [DESIGN.md](docs/kin/DESIGN.md) the design, [PLAN.md](docs/kin/PLAN.md) the roadmap, and [specs/](docs/kin/specs/) each area as built.
-- Avalon Flow's code is in its own files: [apps/server/src/kin/](apps/server/src/kin/) for the server, [apps/web/src/kin/](apps/web/src/kin/) for web and desktop, [apps/mobile/src/features/chats/](apps/mobile/src/features/chats/) for the phone, and `packages/contracts/src/kin*.ts` and [packages/client-runtime/src/kin/](packages/client-runtime/src/kin/) for what they share.
-- T3 Code's files keep T3 Code's text so merges from T3 Code stay clean. [scripts/kin-brand.ts](scripts/kin-brand.ts) applies Avalon Flow's name, icons and app identities at build time, on a copy. [KIN.md](KIN.md) has the branch, branding and sync rules.
-- [docs/kin/RULES.md](docs/kin/RULES.md) lists the mistakes the checks refuse, and [CONTRIBUTING.md](CONTRIBUTING.md) says how changes come in.
+- [docs/avalon/KT.md](docs/avalon/KT.md) is the handover brief: what exists, where it lives and how to run it. Start there.
+- [docs/avalon/VISION.md](docs/avalon/VISION.md) is the end goal, [DESIGN.md](docs/avalon/DESIGN.md) the design, [PLAN.md](docs/avalon/PLAN.md) the roadmap, and [specs/](docs/avalon/specs/) each area as built.
+- Avalon Flow's code is in its own files: [apps/server/src/avalon/](apps/server/src/avalon/) for the server, [apps/web/src/avalon/](apps/web/src/avalon/) for web and desktop, [apps/mobile/src/features/chats/](apps/mobile/src/features/chats/) for the phone, and `packages/contracts/src/avalon*.ts` and [packages/client-runtime/src/avalon/](packages/client-runtime/src/avalon/) for what they share.
+- T3 Code's files keep T3 Code's text so merges from T3 Code stay clean. [scripts/avalon-brand.ts](scripts/avalon-brand.ts) applies Avalon Flow's name, icons and app identities at build time, on a copy. [AVALON.md](AVALON.md) has the branch, branding and sync rules.
+- [docs/avalon/RULES.md](docs/avalon/RULES.md) lists the mistakes the checks refuse, and [CONTRIBUTING.md](CONTRIBUTING.md) says how changes come in.
 
 ## Security
 

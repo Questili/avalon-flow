@@ -6,7 +6,7 @@ import { mSource, msg, plural, part as gtPart } from "gt-react";
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
-import { namesKinJoinLink, readPastedKinJoin } from "../../kin/kinPastedJoinLink";
+import { namesAvalonJoinLink, readPastedAvalonJoin } from "../../avalon/avalonPastedJoinLink";
 import type { MessageResolver } from "../../i18n/messages";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
 import {
@@ -245,7 +245,7 @@ export function parsePairingUrlFields(
 ): { readonly host: string; readonly pairingCode: string } | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
-  if (namesKinJoinLink(trimmed)) return null;
+  if (namesAvalonJoinLink(trimmed)) return null;
 
   try {
     const urlLikeInput =
@@ -282,8 +282,8 @@ export function parseRemotePairingFields(
   readonly host: string;
   readonly pairingCode: string;
 } {
-  const kinJoin = readPastedKinJoin(input.host, resolve);
-  if (kinJoin !== null) return kinJoin;
+  const avalonJoin = readPastedAvalonJoin(input.host, resolve);
+  if (avalonJoin !== null) return avalonJoin;
   const parsedPairingUrl = parsePairingUrlFields(input.host);
   if (parsedPairingUrl) return parsedPairingUrl;
 
@@ -406,7 +406,7 @@ export function selectPairingEndpoint(
   );
 }
 
-/** A loopback server advertises a direct endpoint only once its Tailscale Serve URL answers, or reports a Kin public address behind a reverse proxy. */
+/** A loopback server advertises a direct endpoint only once its Tailscale Serve URL answers, or reports an Avalon public address behind a reverse proxy. */
 export function isServerNetworkAccessible(input: {
   readonly authPolicy: ServerAuthPolicy | null;
   readonly directEndpoints: ReadonlyArray<ServerDirectEndpoint> | undefined;

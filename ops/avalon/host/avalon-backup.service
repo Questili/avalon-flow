@@ -1,0 +1,13 @@
+# Nightly backup of the Avalon server's state. Installed by setup.sh for the `avalon` user.
+# Set AVALON_BACKUP_DEST (and, if the volume check can't see the encryption,
+# AVALON_BACKUP_FLAGS=--i-know-dest-is-encrypted) in ~/.config/avalon/backup.env.
+[Unit]
+Description=Back up Avalon Flow server state
+ConditionPathExists=%h/.config/avalon/backup.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/avalon/backup.env
+# Read last: PATH and AVALON_CHECKOUT (~/avalon-current), written by setup.sh and update.sh.
+EnvironmentFile=%h/.config/avalon/avalon-server.env
+ExecStart=/usr/bin/env bash ${AVALON_CHECKOUT}/ops/avalon/host/backup.sh --dest ${AVALON_BACKUP_DEST} $AVALON_BACKUP_FLAGS

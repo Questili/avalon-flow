@@ -75,8 +75,8 @@ import {
   type QueuedThreadMessage,
 } from "./thread-outbox-model";
 import { flushThreadOutbox, threadOutboxManager } from "./thread-outbox";
-import { kinComposerDraftGoesWith } from "@t3tools/client-runtime/kin/kinDraft";
-import { kinDraftWithoutFile } from "../features/chats/state/kinComposerDraft";
+import { avalonComposerDraftGoesWith } from "@t3tools/client-runtime/avalon/avalonDraft";
+import { avalonDraftWithoutFile } from "../features/chats/state/avalonComposerDraft";
 import {
   composerAttachmentUploadKey,
   composerDraftEnvironmentId,
@@ -1665,7 +1665,7 @@ export function removeComposerDraftAttachment(draftKey: string, imageId: string)
   updateComposerDrafts((current) => {
     const existing = normalizeDraft(current[draftKey]);
     if (existing.inlineReferences === false)
-      return withComposerDraft(current, draftKey, kinDraftWithoutFile(existing, imageId));
+      return withComposerDraft(current, draftKey, avalonDraftWithoutFile(existing, imageId));
     const removedIds = new Set(
       existing.context?.records
         .filter((record) => "attachmentId" in record && record.attachmentId === imageId)
@@ -2133,7 +2133,7 @@ export function removeComposerDraftsForEnvironment(
     Object.entries(drafts).filter(
       ([draftKey, draft]) =>
         !draftKey.startsWith(environmentPrefix) &&
-        !kinComposerDraftGoesWith(draftKey, environmentId) &&
+        !avalonComposerDraftGoesWith(draftKey, environmentId) &&
         draft.project?.environmentId !== environmentId,
     ),
   );

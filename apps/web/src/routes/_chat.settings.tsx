@@ -22,7 +22,7 @@ import {
   redirectSettingsEntryLazy,
   retainSettingsScope,
   validateSettingsRouteSearch,
-} from "../kin/settingsScopeRouteSearch";
+} from "../avalon/settingsScopeRouteSearch";
 import {
   getSettingsSearchTargetScope,
   getThreadAutoSettlementSearchAvailability,

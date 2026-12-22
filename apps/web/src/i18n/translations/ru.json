@@ -5176,7 +5176,7 @@
   "2e71a9eb1aa9c1b6": "Set up your profile",
   "c47177324e6b5638": "Confirm your name and add a photo so your team recognizes you.",
   "7b7b7987fa461b91": "Лимиты отключены на компьютере Avalon Flow.",
-  "cecb7f260b6d2f03": "Чтобы включить их, задайте KIN_AGENT_WORK_LIMITS=true там, где установлен Avalon Flow.",
+  "cecb7f260b6d2f03": "Чтобы включить их, задайте AVALON_AGENT_WORK_LIMITS=true там, где установлен Avalon Flow.",
   "67d60b5a28d6623a": "Новый список",
   "bd00c756e373fda6": "Отслеживайте всё, у чего есть название и несколько подробностей. Список появится здесь в разделе «Списки», и агенты смогут его пополнять.",
   "bb3fb21e1082762a": "Создать список",

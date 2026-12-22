@@ -288,9 +288,11 @@ export function V5StackHeader(props: {
   }, [searchOptions?.autoFocus, autofocusRef]);
   const searchButton = !bottomSearch && searchOptions?.placement === "integratedButton";
   const placedSearch =
-    searchButton && "kinSearchFirst" in searchOptions && searchOptions.kinSearchFirst === true;
+    searchButton &&
+    "avalonSearchFirst" in searchOptions &&
+    searchOptions.avalonSearchFirst === true;
   if (placedSearch) {
-    trailing.push({ type: "item", id: "kin-search", searchBarPlacement: true });
+    trailing.push({ type: "item", id: "avalon-search", searchBarPlacement: true });
   }
   const itemsWidth =
     BAR_MARGINS +

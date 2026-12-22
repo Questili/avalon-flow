@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# `avalon <command>` in an avalon shell: the current build's Avalon CLI against avalon's own ~/.t3, the way
+# the server runs. setup.sh installs it as ~avalon/.local/bin/avalon. Example: avalon lead list
+set -euo pipefail
+exec env AVALON_ENABLED=true T3CODE_HOME="$HOME/.t3" node "$HOME/avalon-current/apps/server/dist/bin.mjs" avalon "$@"

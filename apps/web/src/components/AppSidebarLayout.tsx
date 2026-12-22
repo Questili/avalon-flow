@@ -41,12 +41,12 @@ import {
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
-import { hasDesktopWindowChrome, kinWindowFullscreen } from "../kin/kinDesktopWindow";
-import { KinRecentThreadSwitcher } from "../kin/KinRecentThreadSwitcher";
-import { kinListShownAt } from "../kin/kinListSwitch";
-import { KinSidebar } from "../kin/KinSidebar";
-import { KIN_WEB_ONLY } from "../kin/kinWebOnly";
-import { KinThreadSidebar } from "../kin/KinThreadSidebar";
+import { hasDesktopWindowChrome, avalonWindowFullscreen } from "../avalon/avalonDesktopWindow";
+import { AvalonRecentThreadSwitcher } from "../avalon/AvalonRecentThreadSwitcher";
+import { avalonListShownAt } from "../avalon/avalonListSwitch";
+import { AvalonSidebar } from "../avalon/AvalonSidebar";
+import { AVALON_WEB_ONLY } from "../avalon/avalonWebOnly";
+import { AvalonThreadSidebar } from "../avalon/AvalonThreadSidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -89,7 +89,7 @@ let windowFullscreenSnapshot: boolean | null = null;
 
 function macosDesktopBridge() {
   if (!hasDesktopWindowChrome || !isMacPlatform(navigator.platform)) return null;
-  return window.desktopBridge ?? kinWindowFullscreen;
+  return window.desktopBridge ?? avalonWindowFullscreen;
 }
 
 function subscribeToWindowFullscreen(onChange: () => void): () => void {
@@ -431,10 +431,10 @@ export function AppSidebarLayout({
 }: {
   children: ReactNode;
   showSidebar?: boolean;
-  /** A teammate's session: Kin's list is the only one, and no thread is ever loaded. */
+  /** A teammate's session: Avalon's list is the only one, and no thread is ever loaded. */
   chatOnly?: boolean;
 }) {
-  const kinOnly = chatOnly || KIN_WEB_ONLY;
+  const avalonOnly = chatOnly || AVALON_WEB_ONLY;
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
@@ -450,7 +450,7 @@ export function AppSidebarLayout({
     renderedPathname,
     panelAnimationsActive,
   );
-  const kinListOpen = kinListShownAt(renderedPathname) === "kin";
+  const avalonListOpen = avalonListShownAt(renderedPathname) === "avalon";
   const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
   const isMacosDesktop = hasDesktopWindowChrome && isMacPlatform(navigator.platform);
   const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
@@ -500,8 +500,8 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              // oxlint-disable-next-line t3code/no-untranslated-copy -- Kin's copy stays English until Kin is translated
-              aria-label={kinListOpen ? "Avalon Flow chats" : gt`Threads`}
+              // oxlint-disable-next-line t3code/no-untranslated-copy -- Avalon's copy stays English until Avalon is translated
+              aria-label={avalonListOpen ? "Avalon Flow chats" : gt`Threads`}
               resizable={{
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,
@@ -514,18 +514,18 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              {kinOnly ? null : (
-                <KinThreadSidebar hidden={kinListOpen} routeReveal={sidebarRouteReveal} />
+              {avalonOnly ? null : (
+                <AvalonThreadSidebar hidden={avalonListOpen} routeReveal={sidebarRouteReveal} />
               )}
-              {kinListOpen || kinOnly ? <KinSidebar /> : null}
+              {avalonListOpen || avalonOnly ? <AvalonSidebar /> : null}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>
         ) : null}
         <SidebarControl showSidebar={showSidebar} />
         {children}
-        {kinOnly ? null : <BackgroundThreadAnnouncer />}
-        {kinOnly ? null : <KinRecentThreadSwitcher />}
+        {avalonOnly ? null : <BackgroundThreadAnnouncer />}
+        {avalonOnly ? null : <AvalonRecentThreadSwitcher />}
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

@@ -101,7 +101,7 @@ import {
   whenNodeRemoveLabel,
 } from "./KeybindingsSettings.logic";
 import { SettingsGroup } from "./SettingsGroup";
-import { kinKeyShown } from "~/kin/kinNoCode";
+import { avalonKeyShown } from "~/avalon/avalonNoCode";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { keybindingSearchAnchorId, useSearchableSetting } from "./settingsSearch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -1529,9 +1529,9 @@ function useKeybindingCatalog() {
   const m = useMessages();
   const merged = mergeWithDefaultKeybindings(serverKeybindings ?? []);
   return {
-    commandOptions: buildKeybindingCommandOptions(merged, m).filter((c) => kinKeyShown(c)),
+    commandOptions: buildKeybindingCommandOptions(merged, m).filter((c) => avalonKeyShown(c)),
     allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m).filter((r) =>
-      kinKeyShown(r.command),
+      avalonKeyShown(r.command),
     ),
   };
 }

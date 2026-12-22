@@ -14,7 +14,7 @@ import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
 import { DEV_PROXIED_PATH_PREFIXES } from "@t3tools/shared/devProxy";
 
 import { cliTestFiles } from "../../scripts/lib/cli-test-files";
-import { kinBrandDevPlugin } from "../../scripts/lib/kinBrandDev";
+import { avalonBrandDevPlugin } from "../../scripts/lib/avalonBrandDev";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
@@ -24,9 +24,9 @@ import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
-import { kinBrowserCommands } from "./src/kin/kinBrowserCommands";
-import { kinBrowserInstances } from "./src/kin/kinBrowserInstances";
-import { kinWebStartupChunks } from "./src/kin/kinWebStartupChunks";
+import { avalonBrowserCommands } from "./src/avalon/avalonBrowserCommands";
+import { avalonBrowserInstances } from "./src/avalon/avalonBrowserInstances";
+import { avalonWebStartupChunks } from "./src/avalon/avalonWebStartupChunks";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
@@ -164,13 +164,13 @@ const browserTestProject = {
     include: ["src/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
     testTimeout: 15_000,
-    setupFiles: ["./test/browserSetup.ts", "./src/kin/kinBrowserTeardown.testkit.ts"],
+    setupFiles: ["./test/browserSetup.ts", "./src/avalon/avalonBrowserTeardown.testkit.ts"],
     api: { port: browserTestApiPort, strictPort: false },
     browser: {
       enabled: true,
       headless: true,
       provider: traceBrowser ? tracedPlaywright() : playwright(),
-      instances: kinBrowserInstances,
+      instances: avalonBrowserInstances,
       screenshotFailures: false,
       commands: {
         // Playwright's mouse outlives each test, so whatever mounts under its last
@@ -185,7 +185,7 @@ const browserTestProject = {
         pointerUp: async ({ page }) => {
           await page.mouse.up();
         },
-        ...kinBrowserCommands,
+        ...avalonBrowserCommands,
       },
     },
   },
@@ -419,11 +419,11 @@ export default defineConfig(({ command, mode }) => {
     },
     assetsInclude: ["**/*.wasm"],
     // Keep prebundled dependencies out of React Compiler, which excludes node_modules.
-    ...(process.env.KIN_VERIFY_DIR && {
-      cacheDir: `${process.env.KIN_VERIFY_DIR}/node_modules/.vite`,
+    ...(process.env.AVALON_VERIFY_DIR && {
+      cacheDir: `${process.env.AVALON_VERIFY_DIR}/node_modules/.vite`,
     }),
     plugins: [
-      kinBrandDevPlugin(),
+      avalonBrandDevPlugin(),
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       desktopFrontendPlugin(),
@@ -554,7 +554,7 @@ export default defineConfig(({ command, mode }) => {
       rolldownOptions: {
         input: ["index.html", "epub-preview.html"],
         output: {
-          ...(command === "build" && !builtDev ? { codeSplitting: kinWebStartupChunks } : {}),
+          ...(command === "build" && !builtDev ? { codeSplitting: avalonWebStartupChunks } : {}),
           // PDF.js resolves decoder modules and ICC data relative to wasmUrl.
           assetFileNames: (asset) =>
             asset.originalFileNames.some((path) => /[/\\]pdfjs-dist[/\\]wasm[/\\]/.test(path))

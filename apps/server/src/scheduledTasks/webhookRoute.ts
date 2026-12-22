@@ -60,7 +60,7 @@ export const layer = HttpApiBuilder.group(
           allow: "GET, POST, PUT, PATCH",
         });
       }
-      // A page's <img> or <script> is a GET the reader never chose: a Kin visual or any site that
+      // A page's <img> or <script> is a GET the reader never chose: an Avalon visual or any site that
       // learned the URL could fire the hook. Tools send no Sec-Fetch-Dest; links and fetch() still work.
       const fetchDest = request.headers["sec-fetch-dest"];
       if (

@@ -212,7 +212,7 @@ vi.mock("react", () => ({
   useCallback: <T>(callback: T) => callback,
   useMemo: <T>(factory: () => T) => factory(),
 }));
-vi.mock("../kin/sidebarShellHelpers", () => ({
+vi.mock("../avalon/sidebarShellHelpers", () => ({
   orderItemsByPreferredIds: ({ items }: { items: unknown[] }) => items,
 }));
 vi.mock("../composerDraftStore", () => {

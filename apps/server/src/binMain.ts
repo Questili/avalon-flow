@@ -1,10 +1,12 @@
-import { kinWorkerCommands } from "./kin/work/workerCommands.ts";
+import { adoptKinEnvironment } from "./avalon/fromKinEnvironment.ts";
+import { avalonWorkerCommands } from "./avalon/work/workerCommands.ts";
 import { enableCliCompileCache } from "./cliCompileCache.ts";
 
 // Packaged builds load this graph with require(esm): top-level await anywhere in it breaks them.
 // ACP agents spawn `acp-mcp-bridge` per session and `acp-mcp-call` per tool call, so those fast
 // paths dispatch before the full CLI module graph (seconds of evaluation) loads.
 export async function runCliCommand() {
+  adoptKinEnvironment(process.env);
   const command = process.argv[2];
   if (process.argv.length === 3 && (command === "--version" || command === "-v")) {
     // SSH setup probes the installed version; it needs neither the socket guards nor Effect.
@@ -12,7 +14,7 @@ export async function runCliCommand() {
     printCliVersion();
     return;
   }
-  const kinWorker = kinWorkerCommands.get(command ?? "");
+  const avalonWorker = avalonWorkerCommands.get(command ?? "");
   // Install the socket guards before importing code that can open outbound connections.
   // Fast paths such as the Cursor SDK worker never reach runCli, so they need these here too.
   const { extendConnectionAttemptTimeout, ignoreMacosTypeOfServiceEinval } =
@@ -33,8 +35,8 @@ export async function runCliCommand() {
       // Exit 2 identifies document rejections; OS and process failures remain retryable.
       process.exitCode = 2;
     }
-  } else if (kinWorker) {
-    await kinWorker(process.argv[3]!);
+  } else if (avalonWorker) {
+    await avalonWorker(process.argv[3]!);
   } else if (command === "__service-preflight") {
     // The launcher checks the staged runtime again on the user's restart path.
     enableCliCompileCache();

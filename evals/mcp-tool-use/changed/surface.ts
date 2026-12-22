@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- reads and decompresses the recorded CLI templates.
 /**
- * What a Kin case can receive from this checkout, hashed by part, so a comparison reruns only cases
+ * What an Avalon case can receive from this checkout, hashed by part, so a comparison reruns only cases
  * whose input changed (`select.ts`). The part list was read off the runner at `REVIEWED_RUNNER`;
  * selection refuses another runner until this file is checked again.
  */
@@ -22,12 +22,16 @@ import { PreviewControlsToolkit } from "../../../apps/server/src/mcp/toolkits/pr
 import { PreviewToolkit } from "../../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { automaticFeedbackNote } from "../../../apps/server/src/feedback/FeedbackReport.ts";
 import { SourceControlRateLimitPausedError } from "../../../packages/source-control-core/src/server/SourceControlRateLimit.ts";
-import { TURN_EVENT_TOOLS } from "../../../apps/server/src/kin/lead/eventIds.ts";
-import { CAPTION_PROMPT, RESCUE_PROMPT } from "../../../apps/server/src/kin/reply/classify.ts";
-import { KIN_CALL_REFUSAL, kinOptions, kinDated, kinRunPlacement } from "../kin.ts";
-import { KIN_PLACEMENTS, type KinLayout, type KinPlacement } from "../kin-session-wire.ts";
+import { TURN_EVENT_TOOLS } from "../../../apps/server/src/avalon/lead/eventIds.ts";
+import { CAPTION_PROMPT, RESCUE_PROMPT } from "../../../apps/server/src/avalon/reply/classify.ts";
+import { AVALON_CALL_REFUSAL, avalonOptions, avalonDated, avalonRunPlacement } from "../avalon.ts";
+import {
+  AVALON_PLACEMENTS,
+  type AvalonLayout,
+  type AvalonPlacement,
+} from "../avalon-session-wire.ts";
 import { graderSourcesForRun, hash } from "../gate.ts";
-import { filledKinMocks } from "../kin-checks.ts";
+import { filledAvalonMocks } from "../avalon-checks.ts";
 import { rubricRequest } from "../rubric.ts";
 import {
   type Arm,
@@ -55,7 +59,7 @@ const hashJson = (value: unknown) => hash(JSON.stringify(value) ?? "undefined");
 export const runnerHash = () => hash(graderSourcesForRun().join("\0"));
 
 /** The runner this file's part list was checked against. */
-export const REVIEWED_RUNNER = "ab2b3d91e79e0c89";
+export const REVIEWED_RUNNER = "01aced86112b396e";
 
 export const CaseSurface = Schema.Struct({
   /** The case as run.json hashes it, and its first request as run.json hashes it. */
@@ -74,7 +78,7 @@ export type CaseSurface = typeof CaseSurface.Type;
 
 export const Surface = Schema.Struct({
   runner: Schema.String,
-  kinPlacement: Schema.optional(Schema.Literals(KIN_PLACEMENTS)),
+  avalonPlacement: Schema.optional(Schema.Literals(AVALON_PLACEMENTS)),
   model: Schema.String,
   effort: Schema.String,
   shellModel: Schema.String,
@@ -152,34 +156,34 @@ const decodePreviewError = Schema.decodeUnknownOption(Contracts.PreviewAutomatio
 const decodeForgePause = Schema.decodeUnknownOption(SourceControlRateLimitPausedError);
 // run.ts appends the row layout guide to t3_theme_read and refuses a bad t3_theme_set layout.
 const SIDEBAR_ROW_LAYOUT_SOURCE = sources(["packages/shared/src/sidebarRowLayout.ts"]);
-const CLASSIFY_SOURCE = sources(["apps/server/src/kin/reply/classify.ts"]);
-const BUBBLES_SOURCE = sources(["packages/contracts/src/kinPage.ts"]);
-const TURN_VOICE_SOURCE = sources(["apps/server/src/kin/reply/turnVoice.ts"]);
-const CALL_ARGUMENTS_SOURCE = sources(["apps/server/src/kin/connections/callArguments.ts"]);
+const CLASSIFY_SOURCE = sources(["apps/server/src/avalon/reply/classify.ts"]);
+const BUBBLES_SOURCE = sources(["packages/contracts/src/avalonPage.ts"]);
+const TURN_VOICE_SOURCE = sources(["apps/server/src/avalon/reply/turnVoice.ts"]);
+const CALL_ARGUMENTS_SOURCE = sources(["apps/server/src/avalon/connections/callArguments.ts"]);
 const PLACE_SOURCES = sources([
-  "apps/server/src/kin/featureMap/placeTool.ts",
-  "apps/server/src/kin/featureMap/places.ts",
+  "apps/server/src/avalon/featureMap/placeTool.ts",
+  "apps/server/src/avalon/featureMap/places.ts",
 ]);
 const TOOL_EXPOSURE_SOURCE = sources(["apps/server/src/mcp/McpToolExposure.ts"]);
 /**
- * kin.ts `recordCreateRefusal`: every file defining a schema, check, transform, constant or message
+ * avalon.ts `recordCreateRefusal`: every file defining a schema, check, transform, constant or message
  * CreateInput's decode reaches (the record_create schema hash covers only its advertised shape),
  * plus LISTS and the calendar readers that judge `due` and `at`. Imports used only by other exports
  * of these files are left out.
  */
 const RECORD_CREATE_SOURCES = sources([
-  "apps/server/src/kin/lead/eventIds.ts",
-  "apps/server/src/kin/work/goals.ts",
-  "apps/server/src/kin/work/leadFields.ts",
-  "apps/server/src/kin/work/leadSchemas.ts",
-  "apps/server/src/kin/work/leadSpine.ts",
-  "apps/server/src/kin/work/leadWork.ts",
-  "apps/server/src/kin/work/lists.ts",
-  "apps/server/src/kin/work/nameMatch.ts",
+  "apps/server/src/avalon/lead/eventIds.ts",
+  "apps/server/src/avalon/work/goals.ts",
+  "apps/server/src/avalon/work/leadFields.ts",
+  "apps/server/src/avalon/work/leadSchemas.ts",
+  "apps/server/src/avalon/work/leadSpine.ts",
+  "apps/server/src/avalon/work/leadWork.ts",
+  "apps/server/src/avalon/work/lists.ts",
+  "apps/server/src/avalon/work/nameMatch.ts",
   "packages/contracts/src/baseSchemas.ts",
-  "packages/contracts/src/kinMoney.ts",
-  "packages/contracts/src/kinPulse.ts",
-  "packages/contracts/src/kinWork.ts",
+  "packages/contracts/src/avalonMoney.ts",
+  "packages/contracts/src/avalonPulse.ts",
+  "packages/contracts/src/avalonWork.ts",
 ]);
 const QUOTED_MESSAGE = /BEGIN QUOTE: (?:owner|co-owner|member human|guest human) message/;
 
@@ -204,28 +208,30 @@ export const laterParts = (testCase: McpToolUseCase, tools: ReadonlySet<string>)
   const has = (set: ReadonlySet<string>) => [...tools].some((tool) => set.has(tool));
   const { setup, expect } = testCase;
   const later: Record<string, string> = {
-    // The reply checks and follow-up prompts read Kin's reply classifier.
-    "kin/reply/classify.ts": CLASSIFY_SOURCE,
+    // The reply checks and follow-up prompts read Avalon's reply classifier.
+    "avalon/reply/classify.ts": CLASSIFY_SOURCE,
     TURN_EVENT_TOOLS: hashJson([...TURN_EVENT_TOOLS].toSorted()),
   };
   const pinned: Array<string> = [];
-  // A Kin mock's answer is filled in by Kin's own builders, so it moves when they do.
-  const kinMocks = filledKinMocks(setup);
-  if (kinMocks.length > 0) later.kinMocks = hashJson(kinMocks);
-  if (setup.world?.kinLead === true) {
-    later["contracts/kinPage.ts"] = BUBBLES_SOURCE;
-    later["kin/reply/turnVoice.ts"] = TURN_VOICE_SOURCE;
-    later.kinTriggerSendOnly = hashJson(Contracts.DEFAULT_SERVER_SETTINGS.kinTriggerSendOnly);
+  // An Avalon mock's answer is filled in by Avalon's own builders, so it moves when they do.
+  const avalonMocks = filledAvalonMocks(setup);
+  if (avalonMocks.length > 0) later.avalonMocks = hashJson(avalonMocks);
+  if (setup.world?.avalonLead === true) {
+    later["contracts/avalonPage.ts"] = BUBBLES_SOURCE;
+    later["avalon/reply/turnVoice.ts"] = TURN_VOICE_SOURCE;
+    later.avalonTriggerSendOnly = hashJson(Contracts.DEFAULT_SERVER_SETTINGS.avalonTriggerSendOnly);
     if (QUOTED_MESSAGE.test(testCase.prompt)) {
       later.RESCUE_PROMPT = hash(RESCUE_PROMPT);
       later.CAPTION_PROMPT = hash(CAPTION_PROMPT);
     }
   }
-  // A connection call's text arguments are read as Kin reads them; text with no object is refused.
-  if (tools.has("kin_connection_call"))
-    later["kin/connections/callArguments.ts"] = hash(CALL_ARGUMENTS_SOURCE + KIN_CALL_REFUSAL);
-  // kin_place runs the matcher over the generated map, whether or not the case has mocks.
-  if (tools.has("kin_place")) later["kin/featureMap/placeTool.ts"] = PLACE_SOURCES;
+  // A connection call's text arguments are read as Avalon reads them; text with no object is refused.
+  if (tools.has("avalon_connection_call"))
+    later["avalon/connections/callArguments.ts"] = hash(
+      CALL_ARGUMENTS_SOURCE + AVALON_CALL_REFUSAL,
+    );
+  // avalon_place runs the matcher over the generated map, whether or not the case has mocks.
+  if (tools.has("avalon_place")) later["avalon/featureMap/placeTool.ts"] = PLACE_SOURCES;
   // A record_create the real service would refuse answers with that refusal, not the mock.
   if (tools.has("record_create")) later.recordCreateRefusal = RECORD_CREATE_SOURCES;
   if (tools.has("tool_search")) later["mcp/McpToolExposure.ts"] = TOOL_EXPOSURE_SOURCE;
@@ -308,11 +314,11 @@ export const surfaceOf = Effect.fn("changedCases.surfaceOf")(function* (input: {
   readonly model: Model;
   readonly effort?: string | undefined;
   readonly shellModel: string;
-  readonly kinPlacement?: KinPlacement | undefined;
-  readonly kinLayout?: KinLayout | undefined;
+  readonly avalonPlacement?: AvalonPlacement | undefined;
+  readonly avalonLayout?: AvalonLayout | undefined;
   readonly arm?: Arm | undefined;
 }) {
-  const { model, effort, kinLayout = "legacy", arm = "tools" } = input;
+  const { model, effort, avalonLayout = "legacy", arm = "tools" } = input;
   const codex = model.startsWith("gpt-");
   const native = codex
     ? {
@@ -330,7 +336,7 @@ export const surfaceOf = Effect.fn("changedCases.surfaceOf")(function* (input: {
     browserAccess: testCase.setup.world?.browserAgentAccess !== false,
     forge: testCase.setup.forge !== false,
     agentFeedback: testCase.setup.world?.agentFeedback ?? "off",
-    ...kinOptions(testCase),
+    ...avalonOptions(testCase),
   });
   const bases = new Map<string, Base>();
   const sharedBaseFor = Effect.fnUntraced(function* (testCase: McpToolUseCase) {
@@ -352,7 +358,7 @@ export const surfaceOf = Effect.fn("changedCases.surfaceOf")(function* (input: {
         })
       : buildBase(native.request, {
           ...baseOptions,
-          kinPlacement: input.kinPlacement,
+          avalonPlacement: input.avalonPlacement,
           nativeSubagent: role === "native-subagent",
         });
     const base: Base =
@@ -374,12 +380,12 @@ export const surfaceOf = Effect.fn("changedCases.surfaceOf")(function* (input: {
     const shared = yield* sharedBaseFor(testCase);
     const sample = yield* prepareDrySample(
       testCase,
-      kinDated(testCase, inWorldCwd(shared, testCase.setup.world?.cwd)),
+      avalonDated(testCase, inWorldCwd(shared, testCase.setup.world?.cwd)),
     );
     const { base, tools } = sample;
     const wireEffort = requestEffort(base, effort === "mixed" ? undefined : effort);
     efforts.add(wireEffort);
-    const { body } = firstRequestBody(sample, wireEffort, kinLayout);
+    const { body } = firstRequestBody(sample, wireEffort, avalonLayout);
     const schemas: Record<string, string> = {};
     for (const tool of [...tools, ...base.deferred]) schemas[tool.name] = hashJson(tool);
     const names = new Set(Object.keys(schemas).map(normalizeToolName));
@@ -398,7 +404,7 @@ export const surfaceOf = Effect.fn("changedCases.surfaceOf")(function* (input: {
   }
   return {
     runner: runnerHash(),
-    kinPlacement: kinRunPlacement(codex ? "codex" : "claudeAgent", input.kinPlacement),
+    avalonPlacement: avalonRunPlacement(codex ? "codex" : "claudeAgent", input.avalonPlacement),
     model,
     effort: effort ?? (efforts.size === 1 ? [...efforts][0]! : "mixed"),
     shellModel: input.shellModel,

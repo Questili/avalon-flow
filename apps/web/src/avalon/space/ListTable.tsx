@@ -1,0 +1,237 @@
+import { SpaceLink } from "./SpacePicker";
+import { avalonSpaceCell } from "@t3tools/client-runtime/avalon/avalonSpaceBlocks";
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+
+import type { AvalonSpaceRow } from "@t3tools/contracts";
+import type { ReactNode } from "react";
+
+import { cn } from "../../lib/utils";
+import {
+  amountColumn,
+  bandsShown,
+  fieldOf,
+  GroupLabel,
+  nameColumn,
+  nameOf,
+  restColumns,
+  type Drawn,
+} from "./listParts";
+import { SPACE_FILL, SPACE_HAIRLINE, SPACE_ROW_STATES, SPACE_WELL, SpaceSurface } from "./surfaces";
+import { Amount, FieldValue, isNumeric, NoValue } from "./values";
+
+/**
+ * Records in columns, with group bands and a total line. On a phone each record folds into two
+ * lines, its name and amount first, so no money is ever scrolled out of sight.
+ */
+export function ListTable(
+  props: Drawn & {
+    readonly inline?: boolean;
+    /** A row's own controls, in a last column that never opens the row. */
+    readonly rowEnd?: ((row: AvalonSpaceRow) => ReactNode) | undefined;
+  },
+) {
+  const { block, kit, groups } = props;
+  const amount = amountColumn(props);
+  const columns = [
+    nameColumn(props),
+    ...restColumns(props),
+    ...(amount === undefined ? [] : [amount]),
+  ];
+  const numeric = (name: string) => isNumeric(fieldOf(props, name));
+  const all = groups.flatMap((group) => group.rows);
+  const total =
+    props.totalText !== undefined
+      ? props.totalText
+      : block.total === undefined
+        ? null
+        : props.sum(all);
+  const firstShown = groups.findIndex((group) => group.rows.length > 0);
+  const banded = block.groupBy !== undefined && bandsShown(groups);
+  const cellFold = (name: string, index: number) =>
+    index === 0
+      ? amount === undefined
+        ? "max-sm:order-1 max-sm:basis-full"
+        : "max-sm:order-1 max-sm:basis-[60%]"
+      : name === amount
+        ? "max-sm:order-2 max-sm:basis-[calc(40%-0.75rem)]"
+        : "max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 max-sm:basis-0 max-sm:text-xs";
+  return (
+    // Clipped, not hidden, so the column heads can stick to the page as it scrolls.
+    <SpaceSurface className={props.inline ? "overflow-x-auto" : "overflow-clip"}>
+      <table className={cn("w-full text-sm", !props.inline && "max-sm:block")}>
+        <thead className={cn("text-xs text-muted-foreground", !props.inline && "max-sm:sr-only")}>
+          <tr>
+            {columns.map((name) => (
+              <th
+                key={name}
+                scope="col"
+                className={cn(
+                  "sticky top-0 z-10 h-9 px-4 text-start font-medium after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border",
+                  // The name takes what the other columns leave; they keep to their values.
+                  name === columns[0] ? "w-full" : "whitespace-nowrap",
+                  SPACE_FILL,
+                  numeric(name) && "text-end",
+                )}
+              >
+                {fieldOf(props, name)?.label ?? name}
+              </th>
+            ))}
+            {props.rowEnd === undefined ? null : (
+              <th
+                scope="col"
+                className={cn(
+                  "sticky top-0 z-10 h-9 w-0 px-2 after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border",
+                  SPACE_FILL,
+                )}
+              >
+                <span className="sr-only">{kit.m(AVALON_SPACE_COPY.moreActions)}</span>
+              </th>
+            )}
+          </tr>
+        </thead>
+        {groups.map((group, at) =>
+          group.rows.length === 0 ? null : (
+            <tbody key={group.value ?? ""} className={props.inline ? undefined : "max-sm:block"}>
+              {!banded ? null : (
+                <tr
+                  className={cn(
+                    "max-sm:flex",
+                    at > firstShown && "border-t",
+                    SPACE_WELL,
+                    SPACE_HAIRLINE,
+                  )}
+                >
+                  <th
+                    scope="rowgroup"
+                    colSpan={columns.length + (props.rowEnd === undefined ? 0 : 1)}
+                    className="h-9 px-4 text-start text-xs font-normal max-sm:flex max-sm:flex-1 max-sm:items-center"
+                  >
+                    <span className="flex w-full items-center gap-2">
+                      <GroupLabel drawn={props} value={group.value} />
+                      <span className="tabular-nums text-foreground/70">
+                        {props.groupCount?.(group.value) ?? group.rows.length}
+                      </span>
+                      <Amount
+                        text={props.groupSum?.(group.value) ?? props.sum(group.rows) ?? ""}
+                        className="ms-auto font-semibold text-foreground"
+                      />
+                    </span>
+                  </th>
+                </tr>
+              )}
+              {group.rows.map((row) => {
+                const open = props.opener(row);
+                return (
+                  <tr
+                    key={row.key}
+                    data-avalon-row={row.key}
+                    aria-current={kit.openKey === row.key ? true : undefined}
+                    className={cn(
+                      "group/row border-t",
+                      !props.inline &&
+                        "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:px-4 max-sm:py-2.5",
+                      SPACE_HAIRLINE,
+                      open !== undefined && cn("cursor-pointer", SPACE_ROW_STATES),
+                    )}
+                    onClick={open}
+                  >
+                    {columns.map((name, index) => {
+                      const field = fieldOf(props, name);
+                      const empty =
+                        index > 0 && avalonSpaceCell(name, field, row, kit.text) === null;
+                      const value =
+                        index === 0 || empty ? null : field?.kind === "link" && field.to ? (
+                          <SpaceLink kit={kit} field={field} value={row.values[name]} />
+                        ) : (
+                          <FieldValue
+                            kit={kit}
+                            field={field}
+                            row={row}
+                            name={name}
+                            className={name === amount ? "font-semibold" : undefined}
+                          />
+                        );
+                      return (
+                        <td
+                          key={name}
+                          className={cn(
+                            "h-11 px-4",
+                            !props.inline &&
+                              "max-sm:h-auto max-sm:max-w-none max-sm:min-w-0 max-sm:p-0",
+                            index === 0 ? "min-w-48" : "max-w-72",
+                            index === 0 ? "text-foreground" : "text-muted-foreground",
+                            numeric(name) && "text-end",
+                            !props.inline && cellFold(name, index),
+                          )}
+                        >
+                          {index === 0 ? (
+                            open === undefined ? (
+                              <span className="line-clamp-2 font-medium">{nameOf(props, row)}</span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="line-clamp-2 max-w-full text-start font-medium outline-none focus-visible:underline"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  open();
+                                }}
+                              >
+                                {nameOf(props, row)}
+                              </button>
+                            )
+                          ) : (
+                            <span
+                              className={cn(
+                                "flex min-w-0 items-center",
+                                numeric(name) && "justify-end",
+                              )}
+                            >
+                              {value ?? (
+                                <span className={props.inline ? undefined : "max-sm:hidden"}>
+                                  <NoValue label={kit.m(AVALON_SPACE_COPY.none)} />
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                    {props.rowEnd === undefined ? null : (
+                      <td
+                        className="h-11 w-0 px-2 text-end whitespace-nowrap"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {props.rowEnd(row)}
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          ),
+        )}
+        {total === null ? null : (
+          <tfoot className="max-sm:block">
+            <tr
+              className={cn(
+                "border-t border-border max-sm:flex max-sm:items-center max-sm:px-4",
+                SPACE_WELL,
+              )}
+            >
+              <th
+                scope="row"
+                colSpan={columns.length - 1}
+                className="h-11 px-4 text-start font-semibold text-foreground max-sm:flex-1 max-sm:p-0"
+              >
+                {kit.m(AVALON_SPACE_COPY.total)}
+              </th>
+              <td className="h-11 px-4 text-end max-sm:p-0">
+                <Amount text={total} className="font-semibold text-foreground" />
+              </td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </SpaceSurface>
+  );
+}

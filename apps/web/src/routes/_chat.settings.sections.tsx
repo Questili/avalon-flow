@@ -1,17 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { SettingsPageContainer } from "../components/settings/settingsLayout";
-import { KinSettingsMoved } from "../kin/KinSettingsView";
-import { KinSectionsPage } from "../kin/settings/KinSectionsPage";
+import { AvalonSettingsMoved } from "../avalon/AvalonSettingsView";
+import { AvalonSectionsPage } from "../avalon/settings/AvalonSectionsPage";
 
-// Kin's Settings holds this page; this address goes there once Kin's host is known.
+// Avalon's Settings holds this page; this address goes there once Avalon's host is known.
 function SettingsSectionsRoute() {
   return (
-    <KinSettingsMoved
+    <AvalonSettingsMoved
       page="sections"
       fallback={
         <SettingsPageContainer>
-          <KinSectionsPage />
+          <AvalonSectionsPage />
         </SettingsPageContainer>
       }
     />

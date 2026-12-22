@@ -1,4 +1,4 @@
-import { kinJoinAddressFields } from "@t3tools/shared/kinJoinLink";
+import { avalonJoinAddressFields } from "@t3tools/shared/avalonJoinLink";
 import { readHostedPairingRequest } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
@@ -56,8 +56,8 @@ export function parsePairingUrl(url: string): { host: string; code: string } {
   const trimmed = url.trim();
   if (!trimmed) return { host: "", code: "" };
 
-  const kinJoin = kinJoinAddressFields(trimmed);
-  if (kinJoin !== null) return kinJoin;
+  const avalonJoin = avalonJoinAddressFields(trimmed);
+  if (avalonJoin !== null) return avalonJoin;
 
   try {
     const parsed = new URL(trimmed);

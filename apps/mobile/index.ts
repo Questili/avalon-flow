@@ -12,10 +12,10 @@ import { waitForEarlyStartup } from "./src/startup";
 import { registerRootComponent } from "expo";
 import { createElement, useEffect, useState, type ComponentType } from "react";
 import { LogBox } from "react-native";
-import { defineKinBackgroundClear } from "./src/features/chats/notifications/kinBackgroundClear";
+import { defineAvalonBackgroundClear } from "./src/features/chats/notifications/avalonBackgroundClear";
 
 // Module scope, as expo-task-manager needs: a background push may start the app for this task alone.
-defineKinBackgroundClear();
+defineAvalonBackgroundClear();
 
 if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
   LogBox.ignoreAllLogs();

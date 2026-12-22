@@ -7,8 +7,8 @@ import type { CaseSurface, Surface } from "./surface.ts";
 const part = (overrides: Partial<CaseSurface> = {}): CaseSurface => ({
   case: "c",
   request: "r",
-  schemas: { Bash: "b", "mcp__t3-code__kin_github_watch": "w" },
-  later: { "kin/reply/classify.ts": "k" },
+  schemas: { Bash: "b", "mcp__t3-code__avalon_github_watch": "w" },
+  later: { "avalon/reply/classify.ts": "k" },
   judge: "",
   pinned: [],
   ...overrides,
@@ -53,15 +53,15 @@ it.each([
   // Selection never reads which samples called the tool: the baseline's 8 rows below show 1 call.
   [
     "a changed tool answer only some samples reached",
-    part({ later: { "kin/reply/classify.ts": "k", THEME_GUIDE: "new" } }),
+    part({ later: { "avalon/reply/classify.ts": "k", THEME_GUIDE: "new" } }),
     "rerun",
     ["later THEME_GUIDE added"],
   ],
   [
     "a changed deferred schema",
-    part({ schemas: { Bash: "b", "mcp__t3-code__kin_github_watch": "w2" } }),
+    part({ schemas: { Bash: "b", "mcp__t3-code__avalon_github_watch": "w2" } }),
     "rerun",
-    ["schema mcp__t3-code__kin_github_watch"],
+    ["schema mcp__t3-code__avalon_github_watch"],
   ],
   ["a changed rubric judge", part({ judge: "j2" }), "rerun", ["rubric judge"]],
   [

@@ -29,8 +29,8 @@ vi.mock("../../native/androidLaunchIntent", () => ({
   consumeAndroidLaunchIntent: vi.fn(),
 }));
 vi.mock("./androidNotifications", () => ({ setAndroidThreadOnScreen: vi.fn() }));
-vi.mock("../chats/notifications/kinNotificationSync", () => ({
-  kinPushSettledNow: async () => false,
+vi.mock("../chats/notifications/avalonNotificationSync", () => ({
+  avalonPushSettledNow: async () => false,
 }));
 
 function responseWithData(data: Record<string, unknown>, identifier = "notification-1") {
@@ -64,7 +64,7 @@ it("lists passive notifications without interrupting and hides settled ones enti
         data: {},
         sound: null,
         interruptionLevel: "passive" as const,
-        categoryIdentifier: "kin.message",
+        categoryIdentifier: "avalon.message",
         launchImageName: null,
         badge: 2,
         attachments: [],

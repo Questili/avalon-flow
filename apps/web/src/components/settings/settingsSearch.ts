@@ -17,14 +17,14 @@ import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 import {
-  KIN_SETTINGS_CATEGORY_SCOPES,
-  KIN_SETTINGS_SEARCH_ITEMS,
-  KIN_SETTINGS_SECTION_LABELS,
-  type KinSettingsPath,
-} from "../../kin/kinSettingsSearch";
+  AVALON_SETTINGS_CATEGORY_SCOPES,
+  AVALON_SETTINGS_SEARCH_ITEMS,
+  AVALON_SETTINGS_SECTION_LABELS,
+  type AvalonSettingsPath,
+} from "../../avalon/avalonSettingsSearch";
 
 export type SettingsPath =
-  | KinSettingsPath
+  | AvalonSettingsPath
   | "/settings/projects"
   | "/settings/general"
   | "/settings/diagnostics"
@@ -133,7 +133,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
   "/settings/archived": msg("Archive"),
-  ...KIN_SETTINGS_SECTION_LABELS,
+  ...AVALON_SETTINGS_SECTION_LABELS,
 };
 
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
@@ -1587,7 +1587,7 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("turn off on disable enable local server agents remote only restart")],
     desktopOnly: true,
   },
-  ...KIN_SETTINGS_SEARCH_ITEMS,
+  ...AVALON_SETTINGS_SEARCH_ITEMS,
   {
     id: "network-access",
     title: msg("Network access"),
@@ -1770,7 +1770,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/labs": null,
   "/settings/about": null,
   "/settings/archived": "project-defaults",
-  ...KIN_SETTINGS_CATEGORY_SCOPES,
+  ...AVALON_SETTINGS_CATEGORY_SCOPES,
 };
 
 const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([

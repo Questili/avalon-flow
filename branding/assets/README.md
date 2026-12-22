@@ -1,6 +1,6 @@
 # Avalon Flow assets
 
-`scripts/kin-brand.ts` copies every file here, except this README, to the same path in the branded copy. A file here whose path doesn't exist upstream fails the run unless `addAssets` in `rules.yaml` names it, so a moved upstream asset shows up at the next sync.
+`scripts/avalon-brand.ts` copies every file here, except this README, to the same path in the branded copy. A file here whose path doesn't exist upstream fails the run unless `addAssets` in `rules.yaml` names it, so a moved upstream asset shows up at the next sync.
 
 The mark is three interlaced petals around a four-point star, traced from the owner's drawing. `branding/source/avalon-flow-mark.svg` is that trace; change the lines only from a new drawing of his, never with an image filter. There are two icons: espresso (ground `#2A1810`, lines `#F3E3CC`, star `#FF8A2A`) and latte (ground `#E7D3B5`, lines `#2A1810`, star `#E8641A`), in `branding/source/avalon-flow-icon-*.svg`. The iPhone icon is latte in light mode and espresso in dark mode; every icon with one slot is espresso.
 
@@ -9,7 +9,7 @@ From 64px up the mark is the trace as it is. His lines are under a pixel wide be
 Besides images, this folder replaces a few files that carry T3 Code's identity:
 
 - `apps/web/src/components/T3Wordmark.tsx` and `apps/mobile/src/components/T3Wordmark.tsx`: the mark in one colour, with the same props. Upstream sizes it to the cap height of the text beside it, so it is drawn taller than its box; text rules put the name after it. `sourceAssets` in `rules.yaml` holds each upstream file's sha256; when upstream changes one, the run fails until you review the change, update the asset, and set the new hash.
-- `apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml`: the Linux app metadata. The .deb installs it as `com.gldroger.kin.metainfo.xml`.
+- `apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml`: the Linux app metadata. The .deb installs it as `com.questili.avalon.metainfo.xml`.
 
 The copy has no `.well-known` app-link files (`remove` in `rules.yaml`), so a server running Avalon Flow claims no app. Add its own here once it has an Apple team and signing key, and drop them from `remove`.
 

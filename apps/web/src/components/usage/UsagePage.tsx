@@ -85,8 +85,8 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
-import { refreshKinCacheDays } from "../../kin/kinClient";
-import { UsageKinCacheLines } from "./UsageKinCacheLine";
+import { refreshAvalonCacheDays } from "../../avalon/avalonClient";
+import { UsageAvalonCacheLines } from "./UsageAvalonCacheLine";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
@@ -330,7 +330,8 @@ export function UsagePage() {
 
   const refreshWindow = () => {
     if (refreshingRef.current) return;
-    for (const environment of selectedEnvironments) refreshKinCacheDays(environment.environmentId);
+    for (const environment of selectedEnvironments)
+      refreshAvalonCacheDays(environment.environmentId);
 
     if (showingLimits) {
       refreshingRef.current = true;
@@ -546,7 +547,7 @@ export function UsagePage() {
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
           <WorkspacePageContainer width="wide">
-            <UsageKinCacheLines environments={selectedEnvironments} />
+            <UsageAvalonCacheLines environments={selectedEnvironments} />
             {accessPrompts.length > 0 ? (
               <UsageAccessQuestion prompts={accessPrompts} />
             ) : selectedEnvironments.length === 0 ? (

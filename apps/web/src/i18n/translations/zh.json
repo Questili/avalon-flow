@@ -3993,7 +3993,7 @@
   "2e71a9eb1aa9c1b6": "Set up your profile",
   "c47177324e6b5638": "Confirm your name and add a photo so your team recognizes you.",
   "7b7b7987fa461b91": "Avalon Flow 的电脑上已关闭限额。",
-  "cecb7f260b6d2f03": "如需开启，请在安装 Avalon Flow 的地方设置 KIN_AGENT_WORK_LIMITS=true。",
+  "cecb7f260b6d2f03": "如需开启，请在安装 Avalon Flow 的地方设置 AVALON_AGENT_WORK_LIMITS=true。",
   "67d60b5a28d6623a": "新建列表",
   "bd00c756e373fda6": "记录任何有名称和一些细节的事物。它会显示在这里的“列表”下，智能体也可以向其中添加内容。",
   "bb3fb21e1082762a": "创建列表",

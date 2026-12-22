@@ -43,7 +43,7 @@ export function SettingsRow(props: {
     if (props.target) {
       if (inList) openSettings(navigation, props.target);
       // TypeScript checks a union argument against navigate's overloads up to 25 members only.
-      else if (props.target === "SettingsKin") navigation.navigate(props.target);
+      else if (props.target === "SettingsAvalon") navigation.navigate(props.target);
       else navigation.navigate(props.target);
     } else if (props.fullScreenTarget) {
       navigation.navigate(props.fullScreenTarget);

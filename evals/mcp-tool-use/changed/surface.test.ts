@@ -18,28 +18,28 @@ it("pins the runner files in this tree", () => {
 
 it.effect("uses the request effort when no changed-case override is given", () =>
   Effect.gen(function* () {
-    const kin: McpToolUseCase = {
-      id: "kin-owner",
-      area: "kin",
+    const avalon: McpToolUseCase = {
+      id: "avalon-owner",
+      area: "avalon",
       kind: "control",
       pattern: "owner greeting",
       experience: "Reply to the owner",
-      setup: { role: "top", world: { kinAgent: true, kinLead: true } },
+      setup: { role: "top", world: { avalonAgent: true, avalonLead: true } },
       prompt: "Hi",
       expect: {},
     };
     const input = { model: "claude-haiku-5-5", shellModel: "claude-haiku-5-5" } as const;
-    const kinOnly = yield* surfaceOf({ ...input, cases: [kin] });
-    const forced = yield* surfaceOf({ ...input, cases: [kin], effort: "low" });
+    const avalonOnly = yield* surfaceOf({ ...input, cases: [avalon] });
+    const forced = yield* surfaceOf({ ...input, cases: [avalon], effort: "low" });
     const mixed = yield* surfaceOf({
       ...input,
-      cases: [kin, { ...kin, id: "ordinary", area: "orchestration", setup: { role: "top" } }],
+      cases: [avalon, { ...avalon, id: "ordinary", area: "orchestration", setup: { role: "top" } }],
     });
-    assert.equal(kinOnly.effort, "medium");
+    assert.equal(avalonOnly.effort, "medium");
     assert.equal(forced.effort, "low");
     assert.equal(mixed.effort, "mixed");
-    assert.notEqual(forced.cases[kin.id]?.request, kinOnly.cases[kin.id]?.request);
-    assert.deepEqual(mixed.cases[kin.id], kinOnly.cases[kin.id]);
+    assert.notEqual(forced.cases[avalon.id]?.request, avalonOnly.cases[avalon.id]?.request);
+    assert.deepEqual(mixed.cases[avalon.id], avalonOnly.cases[avalon.id]);
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
@@ -49,11 +49,11 @@ it.effect(
     Effect.gen(function* () {
       const makeCase = (id: string, prompt: string): McpToolUseCase => ({
         id,
-        area: "kin",
+        area: "avalon",
         kind: "control",
         pattern: id,
         experience: id,
-        setup: { role: "top", world: { kinAgent: true, kinLead: true } },
+        setup: { role: "top", world: { avalonAgent: true, avalonLead: true } },
         prompt,
         expect: {},
       });
@@ -62,8 +62,8 @@ it.effect(
       const bills = makeCase("bills", "{{BILLS_TURN:1}}");
       const common = { shellModel: "claude-haiku-5-5" } as const;
       const claude = { ...common, model: "claude-haiku-5-5", cases: [owner, room, bills] } as const;
-      const x = yield* surfaceOf({ ...claude, kinPlacement: "system" });
-      const y = yield* surfaceOf({ ...claude, kinPlacement: "first_block" });
+      const x = yield* surfaceOf({ ...claude, avalonPlacement: "system" });
+      const y = yield* surfaceOf({ ...claude, avalonPlacement: "first_block" });
       for (const id of [owner.id, room.id]) {
         assert.notEqual(x.cases[id]?.request, y.cases[id]?.request, id);
         assert.deepEqual(
@@ -74,8 +74,8 @@ it.effect(
       assert.deepEqual(x.cases[bills.id], y.cases[bills.id]);
       const codex = { ...common, model: "gpt-6.1-sol", cases: [owner, room] } as const;
       assert.deepEqual(
-        (yield* surfaceOf({ ...codex, kinPlacement: "system" })).cases,
-        (yield* surfaceOf({ ...codex, kinPlacement: "first_block" })).cases,
+        (yield* surfaceOf({ ...codex, avalonPlacement: "system" })).cases,
+        (yield* surfaceOf({ ...codex, avalonPlacement: "first_block" })).cases,
       );
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

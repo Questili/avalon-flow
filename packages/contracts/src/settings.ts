@@ -37,7 +37,7 @@ import {
   WorktreeSubmodules,
 } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
-import * as KinSettings from "./kinSessionSettings.ts";
+import * as AvalonSettings from "./avalonSessionSettings.ts";
 import {
   CustomModelSetting,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -397,7 +397,7 @@ export const ProviderModelPreferences = Schema.Record(
   Schema.Struct({
     hiddenModels: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
     modelOrder: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-    ...KinSettings.refusalFields,
+    ...AvalonSettings.refusalFields,
   }),
 );
 export type ModelPreferences = {
@@ -1464,7 +1464,7 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
-export { DEFAULT_KIN_BACKGROUND_MODEL_SELECTION } from "./kinSessionSettings.ts";
+export { DEFAULT_AVALON_BACKGROUND_MODEL_SELECTION } from "./avalonSessionSettings.ts";
 
 export const CodexMcpToolApproval = Schema.Struct({
   projectId: ProjectId,
@@ -1492,7 +1492,7 @@ export const ServerSettings = Schema.Struct({
   worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  ...KinSettings.kinServerSettingsFields,
+  ...AvalonSettings.avalonServerSettingsFields,
   /** Server-maintained history keeps old worktrees eligible for cleanup and review diffs. */
   previousWorktreesDirectories: Schema.Array(TrimmedString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -1687,7 +1687,7 @@ export const ServerSettings = Schema.Struct({
   addProjectBaseDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Clones default to `<addProjectBaseDirectory>/<host>/<owner>/<repo>`, like ghq. */
   ghqCloneLayout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  kinBackgroundModelSelection: KinSettings.backgroundModel,
+  avalonBackgroundModelSelection: AvalonSettings.backgroundModel,
   textGenerationModelSelection: ModelSelection.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({
@@ -2275,7 +2275,7 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
   ),
   setModelsHidden: Schema.optionalKey(
-    Schema.Array(KinSettings.hiddenModelPatch(ModelFavorite.fields)),
+    Schema.Array(AvalonSettings.hiddenModelPatch(ModelFavorite.fields)),
   ),
   setProviderModelOrder: Schema.optionalKey(
     Schema.Struct({ provider: ProviderInstanceId, modelOrder: Schema.Array(TrimmedString) }),
@@ -2321,7 +2321,7 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   worktreesDirectory: Schema.optionalKey(TrimmedString),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
-  ...KinSettings.kinServerSettingsPatchFields,
+  ...AvalonSettings.avalonServerSettingsPatchFields,
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
@@ -2428,7 +2428,7 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreeSubmodules: Schema.optionalKey(Schema.NullOr(WorktreeSubmodules)),
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
-  kinBackgroundModelSelection: KinSettings.backgroundModelPatch,
+  avalonBackgroundModelSelection: AvalonSettings.backgroundModelPatch,
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
   threadTitleInstructions: Schema.optionalKey(TrimmedString),
   branchNamingMode: Schema.optionalKey(BranchNamingMode),

@@ -10,7 +10,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import { makeLinkMakerRecorder } from "../kin/auth/linkMakers.ts";
+import { makeLinkMakerRecorder } from "../avalon/auth/linkMakers.ts";
 import * as PeerClientPairing from "./PeerClientPairing.ts";
 
 // The response is a credential.

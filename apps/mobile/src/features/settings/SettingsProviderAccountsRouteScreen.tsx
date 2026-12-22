@@ -38,8 +38,8 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
 import { CLAUDE_DRIVER } from "./claude-accounts";
-import { KIN_ONLY, kinOnlyProviders } from "../../lib/kinOnlyProviders";
-import { KinProvidersOtherAgents } from "../chats/components/KinOtherProvidersSection";
+import { AVALON_ONLY, avalonOnlyProviders } from "../../lib/avalonOnlyProviders";
+import { AvalonProvidersOtherAgents } from "../chats/components/AvalonOtherProvidersSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 
 export function SettingsProviderAccountsRouteScreen() {
@@ -76,16 +76,16 @@ export function SettingsProviderAccountsRouteScreen() {
               ) : (
                 <EnvironmentProviders
                   environment={environment}
-                  providers={kinOnlyProviders(
+                  providers={avalonOnlyProviders(
                     managedProviders(environment, providersByEnvironment),
-                    environment.serverConfig.settings.kinNonClaudeAgents,
+                    environment.serverConfig.settings.avalonNonClaudeAgents,
                   )}
                 />
               )}
             </SettingsSection>
           ))
         )}
-        <KinProvidersOtherAgents targets={selectedTargets} />
+        <AvalonProvidersOtherAgents targets={selectedTargets} />
       </ScreenScrollView>
     </SettingsScreen>
   );
@@ -104,7 +104,7 @@ function EnvironmentProviders({
     (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
   );
   const canAddClaude =
-    !KIN_ONLY && isManagedDriverAllowed(environment.serverConfig.managedPolicy, CLAUDE_DRIVER);
+    !AVALON_ONLY && isManagedDriverAllowed(environment.serverConfig.managedPolicy, CLAUDE_DRIVER);
   return (
     <>
       {accounts.map((provider, index) => (

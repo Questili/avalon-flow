@@ -30,7 +30,10 @@ import { Menu } from "../components/ui/Menu";
 import { inlineCodeFileLinkRegexFor } from "@t3tools/shared/markdownLinks";
 import { useEnrichedLinkVariants } from "./useEnrichedLinkVariants";
 import { useRetryingImageSource } from "./useRetryingImageSource";
-import { kinNoImages, useKinRemoteImages } from "../features/chats/components/KinRemoteImage";
+import {
+  avalonNoImages,
+  useAvalonRemoteImages,
+} from "../features/chats/components/AvalonRemoteImage";
 import * as Dialog from "../components/ui/Dialog";
 import { attachComposerContextClipboard } from "../lib/composerContextClipboard";
 import { notifyClipboardWriteStart } from "../lib/clipboardWriteObserver";
@@ -214,7 +217,7 @@ function codeBlockElement(
         onSelectionCopy={notifyClipboardWriteStart}
         accessibilityLabels={accessibilityLabels}
         selectionMenuConfig={selectionMenuConfig}
-        resolveImageSource={kinNoImages}
+        resolveImageSource={avalonNoImages}
       />
     ) : undefined;
   }
@@ -235,7 +238,7 @@ function codeBlockElement(
 }
 
 export function MobileEnrichedMarkdownText(input: SelectableMarkdownTextProps) {
-  const props = useKinRemoteImages(input);
+  const props = useAvalonRemoteImages(input);
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();

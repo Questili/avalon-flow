@@ -811,13 +811,13 @@
       "types": "./src/providerInstanceIds.ts",
       "default": "./src/providerInstanceIds.ts"
     },
-    "./kin-push": {
-      "types": "./src/kinPush.ts",
-      "default": "./src/kinPush.ts"
+    "./avalon-push": {
+      "types": "./src/avalonPush.ts",
+      "default": "./src/avalonPush.ts"
     },
-    "./kin/*": {
-      "types": "./src/kin/*.ts",
-      "default": "./src/kin/*.ts"
+    "./avalon/*": {
+      "types": "./src/avalon/*.ts",
+      "default": "./src/avalon/*.ts"
     },
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",

@@ -1,0 +1,296 @@
+import { useMessages } from "gt-react-native";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import {
+  AVALON_RESTORE_ACTION,
+  AVALON_RETIRED_LABEL,
+  avalonAgentGroups,
+} from "@t3tools/client-runtime/avalon/avalonAgentRetire";
+import {
+  avalonAgentRowLine,
+  AVALON_AGENTS_COPY,
+} from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import {
+  AVALON_DAILY_LIMIT,
+  avalonDailyLimitWaiting,
+} from "@t3tools/client-runtime/avalon/avalonBudget";
+import { avalonCount } from "@t3tools/client-runtime/avalon/avalonCount";
+import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { AVALON_SET_UP_ON_COMPUTER } from "@t3tools/client-runtime/avalon/avalonNavigation";
+import {
+  AVALON_TEAM_AGENT_COPY,
+  avalonTeamAgentChoices,
+  avalonTeamAgentLabel,
+} from "@t3tools/client-runtime/avalon/avalonProfiles";
+import { avalonTeamAgentDetail } from "@t3tools/client-runtime/avalon/avalonReach";
+import { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
+import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { View } from "react-native";
+
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { AppBar } from "../../components/ui/AppBar";
+import { AppText as Text } from "../../components/ui/AppText";
+import * as Dialog from "../../components/ui/Dialog";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { AvalonAvatar } from "./components/AvalonAvatar";
+import { AvalonOtherProvidersSection } from "./components/AvalonOtherProvidersSection";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
+import { AvalonFoldSection } from "./components/AvalonWorkPieces";
+import { ListRow } from "../../components/ui/ListRow";
+import { ListSection } from "../../components/ui/ListSection";
+import { Menu } from "../../components/ui/Menu";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import { AvalonScrollView } from "./components/AvalonScrollView";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { SettingsRow } from "../settings/components/SettingsRow";
+import { SettingsSection } from "../settings/components/SettingsSection";
+import { avalonClient } from "./state/avalonClient";
+import { useAvalonWorkingAgents } from "./state/useAvalonInbox";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { avalonRetiredWhenNow, useAvalonAgentRetire } from "./state/useAvalonAgentRetire";
+
+const noBudgetAtom = Atom.make(AsyncResult.initial<never, never>());
+
+export type AvalonAgentsParams = { readonly environmentId: string; readonly orgId: string };
+
+const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+const decodeOrgId = Schema.decodeUnknownOption(AvalonOrgId);
+
+/** Every agent the owner has made: what each is for, a way to open one, and a way to add another. */
+export function AvalonAgentsScreen({ route }: StaticScreenProps<AvalonAgentsParams>) {
+  const environmentId = Option.getOrNull(decodeEnvironmentId(route.params.environmentId));
+  const orgId = Option.getOrNull(decodeOrgId(route.params.orgId));
+  if (environmentId === null || orgId === null) {
+    return (
+      <AvalonAgentsFrame>
+        <EmptyState
+          variant="plain"
+          title="This link doesn't open anything"
+          detail="Open Agents from Settings."
+        />
+      </AvalonAgentsFrame>
+    );
+  }
+  return <AvalonAgentsBody environmentId={environmentId} orgId={orgId} />;
+}
+
+function AvalonAgentsFrame(props: {
+  readonly onAdd?: (() => void) | undefined;
+  readonly children: React.ReactNode;
+}) {
+  const navigation = useNavigation();
+  return (
+    <View collapsable={false} className="flex-1 bg-screen">
+      <AppBar
+        title="Agents"
+        onBack={() => navigation.goBack()}
+        {...(props.onAdd === undefined
+          ? {}
+          : {
+              actions: [
+                {
+                  accessibilityLabel: "New agent",
+                  icon: "plus",
+                  primary: true,
+                  onPress: props.onAdd,
+                },
+              ],
+            })}
+      />
+      <ScreenContent surface="screen">
+        <AvalonScrollView
+          className="flex-1"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 20 }}
+        >
+          {props.children}
+        </AvalonScrollView>
+      </ScreenContent>
+    </View>
+  );
+}
+
+function AvalonAgentsBody(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
+}) {
+  const navigation = useNavigation();
+  const { environmentId, orgId } = props;
+  // Only a session that may restore an agent asks the host for the retired ones.
+  const canRestore = useAtomValue(avalonClient.leadRestore.permissionAtom(environmentId));
+  const working = useAvalonWorkingAgents(environmentId, orgId);
+  const atom = canRestore
+    ? avalonClient.agents({ environmentId, orgId })
+    : avalonClient.leads({ environmentId, input: { orgId } });
+  const result = useAtomValue(atom);
+  const canAdd = useAtomValue(avalonClient.leadCreate.permissionAtom(environmentId));
+  const retire = useAvalonAgentRetire(environmentId);
+  // Work the daily limit holds shows on its agent's row; the limit itself is set on the computer.
+  const budget = useAtomValue(
+    canAdd ? avalonClient.budget({ environmentId, input: { orgId } }) : noBudgetAtom,
+  );
+  const held = new Map(
+    avalonDailyLimitWaiting(Option.getOrNull(AsyncResult.value(budget))).map((agent) => [
+      agent.agentId,
+      agent.line,
+    ]),
+  );
+  // What was last read stays up while a change is read again.
+  const all = Option.getOrNull(AsyncResult.value(result))?.leads ?? null;
+  const groups = all === null ? null : avalonAgentGroups(all);
+  const agents = groups?.active ?? null;
+  const retired = groups?.retired ?? [];
+  const add = canAdd
+    ? () => navigation.navigate("AvalonLeadForm", { environmentId, orgId })
+    : undefined;
+  return (
+    <AvalonAgentsFrame onAdd={add}>
+      {canAdd ? <AvalonTeamAgentRow environmentId={environmentId} orgId={orgId} /> : null}
+      {agents === null ? (
+        AsyncResult.isFailure(result) ? (
+          <AvalonLoadFailed
+            title={AVALON_AGENTS_COPY.loadFailedTitle}
+            cause={result}
+            onRetry={() => appAtomRegistry.refresh(atom)}
+          />
+        ) : (
+          <View
+            className="items-center py-6"
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Loading agents"
+          >
+            <AppActivityIndicator />
+          </View>
+        )
+      ) : agents.length === 0 && retired.length === 0 ? (
+        <EmptyState
+          variant="plain"
+          title={AVALON_AGENTS_COPY.noneTitle}
+          detail={AVALON_AGENTS_COPY.explain}
+          {...(add === undefined ? {} : { actionLabel: "New agent", onAction: add })}
+        />
+      ) : (
+        <ListSection>
+          {agents.map((agent) => (
+            <ListRow
+              key={agent.agentId}
+              leading={<AvalonAvatar avatar={avalonAgentAvatar(agent.agentId)} size="small" />}
+              label={agent.name}
+              description={[avalonAgentRowLine(agent), held.get(agent.agentId) ?? null]
+                .filter((line) => line !== null)
+                .join("\n")}
+              {...(agent.paused !== undefined
+                ? { detail: "Paused" }
+                : held.has(agent.agentId)
+                  ? { detail: AVALON_DAILY_LIMIT.waiting }
+                  : working.has(agent.agentId)
+                    ? { detail: "Working" }
+                    : {})}
+              onPress={() =>
+                navigation.navigate("AvalonLead", { environmentId, orgId, agentId: agent.agentId })
+              }
+            />
+          ))}
+        </ListSection>
+      )}
+      {retired.length === 0 ? null : (
+        <AvalonFoldSection
+          title={AVALON_RETIRED_LABEL}
+          summary={avalonCount(retired.length, "agent", "agents")}
+        >
+          {retired.map((agent) => (
+            <ListRow
+              key={agent.agentId}
+              leading={<AvalonAvatar avatar={avalonAgentAvatar(agent.agentId)} size="small" />}
+              label={agent.name}
+              description={avalonRetiredWhenNow(agent.retired?.at)}
+              detail={retire.busy === agent.agentId ? "Restoring…" : AVALON_RESTORE_ACTION}
+              disabled={retire.busy !== null}
+              onPress={() => retire.restore(agent)}
+            />
+          ))}
+          <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
+            A retired agent's chats, tasks and what it remembers are kept. Restoring it starts its
+            reminders and scheduled tasks again.
+          </Text>
+        </AvalonFoldSection>
+      )}
+      {canAdd && agents !== null && agents.length > 0 ? (
+        <Text textRole="footnote" className="px-4 text-foreground-muted">
+          {AVALON_SET_UP_ON_COMPUTER.agents}
+        </Text>
+      ) : null}
+      <AvalonOtherProvidersSection environmentId={environmentId} />
+    </AvalonAgentsFrame>
+  );
+}
+
+/** Which agent every teammate can chat with, or Off: the first choice on the Agents page. */
+function AvalonTeamAgentRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId;
+}) {
+  const m = useMessages();
+  const leadsAtom = avalonClient.leads({
+    environmentId: props.environmentId,
+    input: { orgId: props.orgId },
+  });
+  const result = useAtomValue(leadsAtom);
+  const refresh = useAtomRefresh(leadsAtom);
+  const canSet = useAtomValue(avalonClient.teamAgentSet.permissionAtom(props.environmentId));
+  const set = useAtomCommand(avalonClient.teamAgentSet, { reportFailure: false });
+  const list = Option.getOrNull(AsyncResult.value(result));
+  const reach = useAtomValue(
+    avalonClient.reach({ environmentId: props.environmentId, input: { orgId: props.orgId } }),
+  );
+  const leads = list?.leads ?? [];
+  const current = list?.teamAgentId ?? null;
+  const choices = avalonTeamAgentChoices(leads);
+  return (
+    <SettingsSection
+      footer={avalonTeamAgentDetail(Option.getOrNull(AsyncResult.value(reach)), current)}
+    >
+      <Menu
+        actions={choices.map((choice) => ({
+          id: choice.agentId ?? "off",
+          title: choice.label,
+          ...(choice.suggested ? { subtitle: AVALON_TEAM_AGENT_COPY.suggested } : {}),
+          state: choice.agentId === current ? ("on" as const) : ("off" as const),
+        }))}
+        onPressAction={({ nativeEvent }) => {
+          const picked = choices.find((choice) => (choice.agentId ?? "off") === nativeEvent.event);
+          if (picked === undefined || picked.agentId === current) return;
+          void set({
+            environmentId: props.environmentId,
+            input: { orgId: props.orgId, agentId: picked.agentId },
+          }).then((outcome) => {
+            if (AsyncResult.isFailure(outcome))
+              Dialog.alert(
+                avalonFailureText(
+                  squashAtomCommandFailure(outcome),
+                  AVALON_TEAM_AGENT_COPY.failed,
+                  undefined,
+                  m,
+                ),
+              );
+            refresh();
+          });
+        }}
+      >
+        <SettingsRow
+          labelWholeWords
+          icon="bubble.left.and.bubble.right"
+          label={AVALON_TEAM_AGENT_COPY.label}
+          value={list === null ? "…" : avalonTeamAgentLabel(leads, current)}
+          valuePosition="trailing"
+          disabled={!canSet || list === null}
+        />
+      </Menu>
+    </SettingsSection>
+  );
+}

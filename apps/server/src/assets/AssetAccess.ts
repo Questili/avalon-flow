@@ -49,14 +49,14 @@ import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
-import * as AttachmentPolicy from "../kin/chat/attachmentServePolicy.ts";
+import * as AttachmentPolicy from "../avalon/chat/attachmentServePolicy.ts";
 import {
   assertSignedRoot,
   assertWsLink,
   bindWs,
   boundRootClaimFields,
   readOpenedFile,
-} from "../kin/containedFile.ts";
+} from "../avalon/containedFile.ts";
 import * as ServerConfig from "../config.ts";
 import { findThemeBackground } from "../environmentTheme.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";

@@ -305,7 +305,7 @@ export interface AcpAdapterRuntimeInput {
 
 export type AcpMakeRuntime = AcpAdapterFlavor["makeRuntime"];
 
-/** Lets the server shape each ACP session it opens (Kin plans its agents' sessions here). */
+/** Lets the server shape each ACP session it opens (Avalon plans its agents' sessions here). */
 export const AcpSessionShaper = Context.Reference<
   (make: AcpMakeRuntime, driver: ProviderDriverKind) => AcpMakeRuntime
 >("@t3tools/provider-acp/AcpSessionShaper", { defaultValue: () => (make) => make });

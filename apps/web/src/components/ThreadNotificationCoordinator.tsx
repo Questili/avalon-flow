@@ -10,7 +10,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   type EnvironmentId,
-  isKinLeadProjectId,
+  isAvalonLeadProjectId,
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -311,8 +311,8 @@ export function startThreadNotifications(
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
-      // A Kin agent's runs are told by Kin's own message alerts, never as a coding thread.
-      if (isKinLeadProjectId(rawThread.projectId)) continue;
+      // An Avalon agent's runs are told by Avalon's own message alerts, never as a coding thread.
+      if (isAvalonLeadProjectId(rawThread.projectId)) continue;
       if (
         isShownUnderParent(
           { environmentId, threadId: rawThread.id },

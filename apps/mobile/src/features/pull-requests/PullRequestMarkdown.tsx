@@ -40,7 +40,7 @@ import {
 import { ThreadMarkdownImageView } from "../threads/ThreadMarkdownImage";
 import type { MarkdownImageRenderer } from "../../native/SelectableMarkdownText";
 import type { SelectableMarkdownTextProps } from "../../native/SelectableMarkdownText.types";
-import { kinFromOutside } from "../chats/kinFromOutside";
+import { avalonFromOutside } from "../chats/avalonFromOutside";
 
 const AutolinksContext = createContext<((text: string) => ReadonlyArray<ReferenceAutolink>) | null>(
   null,
@@ -144,7 +144,7 @@ export function PullRequestMarkdown(props: {
     .filter(
       (uri) =>
         /^https?:\/\//i.test(uri) &&
-        !kinFromOutside(uri, mediaContext !== null) &&
+        !avalonFromOutside(uri, mediaContext !== null) &&
         videoMimeType({ name: uri.split(/[?#]/)[0] ?? uri, mimeType: "" }) === null,
     )
     .map((uri) => pullRequestImageSource(uri, mediaContext));

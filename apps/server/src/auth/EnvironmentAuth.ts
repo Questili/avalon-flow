@@ -1,5 +1,5 @@
-import { authHooks } from "../kin/auth/authHooks.ts";
-import { cliAuthHooks } from "../kin/auth/sessionHooks.ts";
+import { authHooks } from "../avalon/auth/authHooks.ts";
+import { cliAuthHooks } from "../avalon/auth/sessionHooks.ts";
 import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
@@ -865,7 +865,7 @@ function isBrowserOriginAllowed(
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const kinHooks = yield* authHooks;
+  const avalonHooks = yield* authHooks;
   const policy = yield* EnvironmentAuthPolicy.EnvironmentAuthPolicy;
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
   const sessions = yield* SessionStore.SessionStore;
@@ -905,7 +905,7 @@ export const make = Effect.gen(function* () {
     );
 
   const resolveRequestCredential = (request: HttpServerRequest.HttpServerRequest) => {
-    request = kinHooks.filterBrowserCookies(request, trustedBrowserOrigins);
+    request = avalonHooks.filterBrowserCookies(request, trustedBrowserOrigins);
     const selectedCredential = selectRequestCredential(
       request,
       sessions.cookieName,
@@ -977,7 +977,7 @@ export const make = Effect.gen(function* () {
         }
         return Effect.succeed(session);
       }),
-      Effect.flatMap((s) => kinHooks.renewMemberSession(s, request, credential)),
+      Effect.flatMap((s) => avalonHooks.renewMemberSession(s, request, credential)),
     );
   };
 
@@ -1078,11 +1078,13 @@ export const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause }))),
     );
-    yield* kinHooks
+    yield* avalonHooks
       .recordPairedSession(session.sessionId, grant)
       .pipe(
         Effect.mapError(
-          kinHooks.issueRefusal((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })),
+          avalonHooks.issueRefusal(
+            (cause) => new ServerAuthAuthenticatedSessionIssueError({ cause }),
+          ),
         ),
       );
     return {
@@ -1135,7 +1137,7 @@ export const make = Effect.gen(function* () {
               ? cause
               : toBootstrapExchangeError(cause),
         ),
-        Effect.tap((grant) => kinHooks.refuseOrphanedLink(grant)),
+        Effect.tap((grant) => avalonHooks.refuseOrphanedLink(grant)),
       );
     }
     return sessions.verify(credential).pipe(
@@ -1213,7 +1215,7 @@ export const make = Effect.gen(function* () {
           ),
           Effect.flatMap((grant) =>
             Effect.gen(function* () {
-              yield* kinHooks.checkExchange(input?.proofKeyThumbprint, grant);
+              yield* avalonHooks.checkExchange(input?.proofKeyThumbprint, grant);
               const grantedScopes =
                 requestedScopes === undefined
                   ? grant.scopes
@@ -1251,9 +1253,11 @@ export const make = Effect.gen(function* () {
                   },
                 })
                 .pipe(
-                  Effect.tap((session) => kinHooks.recordPairedSession(session.sessionId, grant)),
+                  Effect.tap((session) =>
+                    avalonHooks.recordPairedSession(session.sessionId, grant),
+                  ),
                   Effect.mapError(
-                    kinHooks.issueRefusal(
+                    avalonHooks.issueRefusal(
                       (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
                     ),
                   ),
@@ -1569,9 +1573,9 @@ export const make = Effect.gen(function* () {
     // A T3 Connect device would otherwise mint itself a new session right away.
     return yield* Option.match(yield* proofKeyOf(sessionId), {
       onNone: () => revokeSession(sessionId, callerSessionId),
-      // Kin keeps the host CLI's revoke to the session, so a lapsed one leaves the device trusted.
+      // Avalon keeps the host CLI's revoke to the session, so a lapsed one leaves the device trusted.
       onSome: (proofKey) =>
-        Effect.flatMap(kinHooks.revokesSessionOnly(callerSessionId), (sessionOnly) =>
+        Effect.flatMap(avalonHooks.revokesSessionOnly(callerSessionId), (sessionOnly) =>
           sessionOnly ? revokeSession(sessionId, callerSessionId) : revokeConnectDevice(proofKey),
         ),
     });
@@ -1802,7 +1806,7 @@ export const make = Effect.gen(function* () {
         Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
       );
     const approved = Effect.tap(issue, (issued) =>
-      kinHooks.refuseEndedApprover(input.approvedBy, issued.sessionId),
+      avalonHooks.refuseEndedApprover(input.approvedBy, issued.sessionId),
     );
     return (
       input.approvedAtRevocationCount === undefined

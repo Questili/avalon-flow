@@ -22,7 +22,7 @@ import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
 import { VideoAttachmentTile } from "../../components/VideoAttachmentTile";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { ThreadMarkdownImageView } from "../threads/ThreadMarkdownImage";
-import { kinOutsidePullRequestMedia } from "../chats/components/kinOutsidePullRequestMedia";
+import { avalonOutsidePullRequestMedia } from "../chats/components/avalonOutsidePullRequestMedia";
 import {
   FilePreviewModal,
   type FilePreviewSource,
@@ -63,7 +63,7 @@ type PullRequestMediaProps = {
 };
 
 export function PullRequestMedia(props: PullRequestMediaProps) {
-  const card = kinOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
+  const card = avalonOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
   return card ?? <PullRequestMediaShown {...props} />;
 }
 
@@ -178,7 +178,7 @@ type PullRequestImageAttachmentProps = {
 };
 
 export function PullRequestImageAttachment(props: PullRequestImageAttachmentProps) {
-  const card = kinOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
+  const card = avalonOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
   return card ?? <PullRequestImageShown {...props} />;
 }
 

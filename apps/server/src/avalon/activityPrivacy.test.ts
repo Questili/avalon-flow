@@ -1,0 +1,36 @@
+import { ProjectId, ThreadId, STORED_ID } from "@t3tools/contracts";
+import { assert, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+
+import { activityPrivacy, isPrivateId } from "./activityPrivacy.ts";
+import { AvalonEnabled } from "./AvalonEnabled.ts";
+
+it.effect("marks private thread IDs and inherits privacy on the relay when enabled", () =>
+  Effect.gen(function* () {
+    for (const enabled of [false, true]) {
+      const { isPrivateThread, hideUnknown } = yield* activityPrivacy.pipe(
+        Effect.provideService(AvalonEnabled, { enabled, reportFailure: () => Effect.void }),
+      );
+      const ordinary = ThreadId.make("kinetics");
+      const privateIds = [
+        `${STORED_ID.prefix}chat`,
+        `${STORED_ID.shared}chat`,
+        `${STORED_ID.dream}chat`,
+      ].map((id) => ThreadId.make(id));
+      assert.equal(hideUnknown, enabled);
+      assert.isFalse(isPrivateId(ordinary));
+      assert.isFalse(isPrivateThread(ordinary));
+      for (const id of privateIds) {
+        assert.isTrue(isPrivateId(id));
+        assert.equal(isPrivateThread(id), enabled);
+        assert.equal(
+          isPrivateThread(ordinary, {
+            projectId: ProjectId.make("project:public"),
+            lineage: { parentThreadId: id, rootThreadId: id, relationshipToParent: "subagent" },
+          }),
+          enabled,
+        );
+      }
+    }
+  }),
+);

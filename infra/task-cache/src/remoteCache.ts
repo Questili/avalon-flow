@@ -4,7 +4,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { isCheckoutCacheEndpoint } from "./cacheDeployment.ts";
 
-export const isAvalonCheckout = (root: string) => NodeFS.existsSync(NodePath.join(root, "KIN.md"));
+export const isAvalonCheckout = (root: string) =>
+  NodeFS.existsSync(NodePath.join(root, "AVALON.md"));
 
 export function remoteCacheUrl(root: string, env = process.env, home = NodeOS.homedir()) {
   const avalon = isAvalonCheckout(root);

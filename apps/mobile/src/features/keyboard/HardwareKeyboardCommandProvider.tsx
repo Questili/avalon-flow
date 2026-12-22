@@ -24,7 +24,7 @@ import {
 import { T3KeyboardCommands } from "../../native/T3KeyboardCommands";
 import { useQuietThreadShell } from "../../state/entities";
 import type { GitActionProgress } from "../../state/use-vcs-action-state";
-import { useKinIsHome } from "../chats/state/kinHome";
+import { useAvalonIsHome } from "../chats/state/avalonHome";
 import { GitActionProgressOverlay } from "../threads/GitActionProgressOverlay";
 import { CommandPalette } from "./CommandPalette";
 import {
@@ -112,11 +112,11 @@ export function HardwareKeyboardCommandProvider({
     getHardwareKeyboardCommandRegistrationVersion,
     getHardwareKeyboardCommandRegistrationVersion,
   );
-  const kinHome = useKinIsHome();
+  const avalonHome = useAvalonIsHome();
   const enabledCommands = useMemo(() => {
     const commands = new Set<HardwareKeyboardCommand>(getRegisteredHardwareKeyboardCommands());
     // New task and the palette's commands are all about coding threads.
-    if (!kinHome) {
+    if (!avalonHome) {
       commands.add("newTask");
       commands.add("commandPalette");
     }
@@ -135,7 +135,7 @@ export function HardwareKeyboardCommandProvider({
     }
     return [...commands];
     // oxlint-disable-next-line react/memo-dependencies -- registrationVersion invalidates the snapshot of the external keyboard-command registry.
-  }, [activeThreadRef, pathname, registrationVersion, navigation, kinHome]);
+  }, [activeThreadRef, pathname, registrationVersion, navigation, avalonHome]);
 
   const onCommand = useCallback(
     (command: HardwareKeyboardCommand) => {

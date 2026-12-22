@@ -11,7 +11,7 @@ finding crosses, and what is intended. The reasoning behind each boundary lives 
 [environment auth](docs/internals/04_environment-auth.md),
 [T3 Connect](docs/internals/06_t3-connect.md), and
 [remote environments](docs/internals/05_remote.md); read those before reporting
-in their area. [Avalon Flow's sign-in rules](docs/kin/auth.md) say what an Avalon Flow host changes.
+in their area. [Avalon Flow's sign-in rules](docs/avalon/auth.md) say what an Avalon Flow host changes.
 
 ## The model in one paragraph
 

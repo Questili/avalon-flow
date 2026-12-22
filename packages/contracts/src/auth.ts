@@ -8,10 +8,10 @@ import {
   ClientWebDeployment,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { AuthKinChatScope, AuthKinTasksScope, inheritsKinChat } from "./kinAuth.ts";
+import { AuthAvalonChatScope, AuthAvalonTasksScope, inheritsAvalonChat } from "./avalonAuth.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 
-export { AuthKinChatScope, AuthKinTasksScope } from "./kinAuth.ts";
+export { AuthAvalonChatScope, AuthAvalonTasksScope } from "./avalonAuth.ts";
 
 export const ServerAuthPolicy = Schema.Literals([
   "desktop-managed-local",
@@ -70,8 +70,8 @@ export const AuthEnvironmentScope = Schema.Literals([
   AuthRelayReadScope,
   AuthRelayWriteScope,
   AuthRelayConfigureScope,
-  AuthKinChatScope,
-  AuthKinTasksScope,
+  AuthAvalonChatScope,
+  AuthAvalonTasksScope,
 ]);
 export type AuthEnvironmentScope = typeof AuthEnvironmentScope.Type;
 export const AuthEnvironmentScopes = Schema.Array(AuthEnvironmentScope);
@@ -79,7 +79,7 @@ export type AuthEnvironmentScopes = typeof AuthEnvironmentScopes.Type;
 
 export const AuthGrantScope = Schema.Literals(
   AuthEnvironmentScope.literals.filter(
-    (scope) => scope !== AuthReviewWriteScope && scope !== AuthKinTasksScope,
+    (scope) => scope !== AuthReviewWriteScope && scope !== AuthAvalonTasksScope,
   ),
 );
 export type AuthGrantScope = typeof AuthGrantScope.Type;
@@ -123,7 +123,7 @@ const legacyParents: Partial<Record<AuthEnvironmentScope, AuthEnvironmentScope>>
 export function authScopeRequiredResponse(requiredPermission: AuthEnvironmentScope) {
   return {
     requiredScope:
-      requiredPermission === AuthKinChatScope || requiredPermission === AuthKinTasksScope
+      requiredPermission === AuthAvalonChatScope || requiredPermission === AuthAvalonTasksScope
         ? AuthOrchestrationReadScope
         : requiredPermission === AuthRelayConfigureScope
           ? AuthRelayWriteScope
@@ -144,7 +144,9 @@ export function sessionGrantsScope(
   scope: AuthEnvironmentScope,
 ): boolean {
   if (!session.authenticated) return false;
-  if (inheritsKinChat(scope, session.permissions ?? session.scopes ?? [], AuthStandardClientScopes))
+  if (
+    inheritsAvalonChat(scope, session.permissions ?? session.scopes ?? [], AuthStandardClientScopes)
+  )
     return true;
   if (session.permissions !== undefined) return session.permissions.includes(scope);
   if (session.scopes?.includes(scope)) return true;
@@ -153,10 +155,10 @@ export function sessionGrantsScope(
   return parent !== undefined && session.scopes?.includes(parent) === true;
 }
 
-/** A teammate's session: it reaches Kin chats and none of the coding app. */
+/** A teammate's session: it reaches Avalon chats and none of the coding app. */
 export function sessionIsChatOnly(session: SessionGrantInput): boolean {
   return (
-    sessionGrantsScope(session, AuthKinChatScope) &&
+    sessionGrantsScope(session, AuthAvalonChatScope) &&
     !sessionGrantsScope(session, AuthOrchestrationReadScope)
   );
 }
@@ -244,8 +246,8 @@ export const AuthClientPresentationMetadata = Schema.Struct({
   webDeployment: Schema.optionalKey(ClientWebDeployment),
   browser: Schema.optionalKey(TrimmedNonEmptyString),
   appVersion: Schema.optionalKey(TrimmedNonEmptyString),
-  /** The Kin phone app's level (`KIN_APP_LEVEL`), which a host may require a minimum of. */
-  kinLevel: Schema.optionalKey(Schema.Int),
+  /** The Avalon phone app's level (`AVALON_APP_LEVEL`), which a host may require a minimum of. */
+  avalonLevel: Schema.optionalKey(Schema.Int),
 });
 export type AuthClientPresentationMetadata = typeof AuthClientPresentationMetadata.Type;
 

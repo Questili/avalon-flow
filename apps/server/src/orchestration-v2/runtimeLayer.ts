@@ -1,5 +1,5 @@
-import { fencedAdapterRegistry } from "../kin/lead/turn/providers/infrastructure.ts";
-import * as KinTriggerSink from "../kin/triggers/KinTriggerSink.ts";
+import { fencedAdapterRegistry } from "../avalon/lead/turn/providers/infrastructure.ts";
+import * as AvalonTriggerSink from "../avalon/triggers/AvalonTriggerSink.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -324,7 +324,7 @@ const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
 const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      KinTriggerSink.wrapTaskDispatch(layerThreadLaunchProvided, layerThreadManagementProvided),
+      AvalonTriggerSink.wrapTaskDispatch(layerThreadLaunchProvided, layerThreadManagementProvided),
       layerManagedProjectFoldersProvided,
       layerSecretRequestsProvided,
       ProcessRunner.layer,

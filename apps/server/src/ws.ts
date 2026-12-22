@@ -1,8 +1,16 @@
-import { makeKinHandlerContext, servedWsRpcGroup, withoutKinRpcs } from "./kin/rpcHandlers.ts";
-import { guardWorkflowDefinitions } from "./kin/workflowDefinitions.ts";
-import { authorizeAttachmentReadOnHost } from "./kin/chat/attachmentAccess.ts";
-import { admitSecretAnswer } from "./kin/chat/secretAnswer.ts";
-import { gateKinFile, loadKinAppConnection, type KinAppConnection } from "./kin/appRequirement.ts";
+import {
+  makeAvalonHandlerContext,
+  servedWsRpcGroup,
+  withoutAvalonRpcs,
+} from "./avalon/rpcHandlers.ts";
+import { guardWorkflowDefinitions } from "./avalon/workflowDefinitions.ts";
+import { authorizeAttachmentReadOnHost } from "./avalon/chat/attachmentAccess.ts";
+import { admitSecretAnswer } from "./avalon/chat/secretAnswer.ts";
+import {
+  gateAvalonFile,
+  loadAvalonAppConnection,
+  type AvalonAppConnection,
+} from "./avalon/appRequirement.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -1217,7 +1225,7 @@ function projectFileFailureContext(
 const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 
 // Middleware added later wraps middleware added earlier, so instrumentation wraps authorization.
-const ServerWsRpcGroup = withoutKinRpcs(WsRpcGroup).middleware(
+const ServerWsRpcGroup = withoutAvalonRpcs(WsRpcGroup).middleware(
   RpcInstrumentation.RpcInstrumentation,
 );
 
@@ -3347,7 +3355,7 @@ export const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
-  kinApp?: KinAppConnection,
+  avalonApp?: AvalonAppConnection,
   /** Set for a socket from this machine or over Tailscale: its uploads may pass the usual cap. */
   directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
 ) =>
@@ -4711,7 +4719,7 @@ export const layerWsRpc = (
             /* Request instrumentation already owns the span; keep this helper in that context. */
             Effect.fnUntraced(function* (input) {
               const path = yield* Path.Path;
-              yield* gateKinFile(kinApp, input.resource);
+              yield* gateAvalonFile(avalonApp, input.resource);
               if (input.resource._tag === "attachment")
                 yield* authorizeAttachmentReadOnHost(currentSession, input.resource);
               if (
@@ -5023,7 +5031,7 @@ export const layerWsRpc = (
         return Context.mergeAll(
           yield* SplitWsRpcGroup.toHandlers(splitHandlers),
           yield* OtherWsRpcGroup.toHandlers(otherHandlers),
-          yield* makeKinHandlerContext(currentSession, usage, kinApp),
+          yield* makeAvalonHandlerContext(currentSession, usage, avalonApp),
         );
       }),
     ),
@@ -5037,7 +5045,7 @@ export const WS_RPC_SERVER_OPTIONS = {
 
 export interface WsConnectionContext {
   readonly session: EnvironmentAuth.AuthenticatedSession;
-  readonly kinApp?: KinAppConnection | undefined;
+  readonly avalonApp?: AvalonAppConnection | undefined;
   readonly clientAnalyticsProps: Readonly<Record<string, unknown>>;
   readonly settingsClient: ServerSettings.SettingsClient;
   readonly directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"] | undefined;
@@ -5052,7 +5060,7 @@ export const makeWsRoute = <E, R>(
     E,
     R | RpcServer.Protocol | RpcSerialization.RpcSerialization | Scope.Scope
   >,
-  connectKinApp?: Effect.Success<typeof loadKinAppConnection>,
+  connectAvalonApp?: Effect.Success<typeof loadAvalonAppConnection>,
 ) =>
   HttpRouter.add(
     "GET",
@@ -5090,8 +5098,8 @@ export const makeWsRoute = <E, R>(
         delete NodeHttpServerRequest.toIncomingMessage(request).headers["sec-websocket-extensions"];
       }
       const clientAnalyticsProps = readClientAnalyticsProps(request);
-      const kinApp =
-        connectKinApp && (yield* connectKinApp(session, url.value, clientAnalyticsProps));
+      const avalonApp =
+        connectAvalonApp && (yield* connectAvalonApp(session, url.value, clientAnalyticsProps));
       yield* analytics.recordOwners(readClientOwners(request), "client");
       const ackWindow = parseSocketAckWindow(
         url.value.searchParams.get(SOCKET_ACK_WINDOW_QUERY_PARAM),
@@ -5119,7 +5127,7 @@ export const makeWsRoute = <E, R>(
       );
       const connection: WsConnectionContext = {
         session,
-        kinApp,
+        avalonApp,
         clientAnalyticsProps,
         settingsClient: readSettingsClient(url.value),
         directFileAttachments: isDirectRouteRequest(request)
@@ -5193,7 +5201,7 @@ export const layer = Layer.unwrap(
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const sql = yield* SqlClient.SqlClient;
-    const connectKinApp = yield* loadKinAppConnection;
+    const connectAvalonApp = yield* loadAvalonAppConnection;
     const rpcGroup = yield* servedWsRpcGroup;
     const startRpcServer = (connection: WsConnectionContext) =>
       RpcServer.make(rpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5208,7 +5216,7 @@ export const layer = Layer.unwrap(
                   serverBrowser,
                   reportProfiles,
                   connection.settingsClient,
-                  connection.kinApp,
+                  connection.avalonApp,
                   connection.directFileAttachments,
                 ),
               ),
@@ -5262,6 +5270,6 @@ export const layer = Layer.unwrap(
           ),
         ),
       );
-    return makeWsRoute(startRpcServer, connectKinApp);
+    return makeWsRoute(startRpcServer, connectAvalonApp);
   }),
 ).pipe(Layer.provide(NpmRelease.layer));

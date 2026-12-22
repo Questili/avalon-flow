@@ -110,7 +110,7 @@ import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { useKinPalette } from "../kin/useKinPalette";
+import { useAvalonPalette } from "../avalon/useAvalonPalette";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
@@ -516,7 +516,7 @@ function OpenCommandPaletteDialog(props: {
   const setQuery = (query: string) => dispatchSearch({ type: "query", query });
   const deferredQuery = useDeferredValue(query);
   const isActionsOnly = deferredQuery.startsWith(">");
-  const kin = useKinPalette({ pathname, query: deferredQuery, isActionsOnly });
+  const avalon = useAvalonPalette({ pathname, query: deferredQuery, isActionsOnly });
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
   const resultListRef = useRef<LegendListRef | null>(null);
@@ -2173,7 +2173,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  kin.addTo(actionItems, recentThreadItems);
+  avalon.addTo(actionItems, recentThreadItems);
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
@@ -2249,7 +2249,7 @@ function OpenCommandPaletteDialog(props: {
           : allThreadItems,
       threadMessageItems: isLinkedThreadSearch ? [] : threadMessageItems,
       now: searchNow,
-      ...kin.searchInput(currentView !== null, settingsSearchItems),
+      ...avalon.searchInput(currentView !== null, settingsSearchItems),
     },
     messages,
   );

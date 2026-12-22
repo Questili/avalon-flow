@@ -17,7 +17,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
-import { CommandPalette } from "../kin/KinCommandPalette";
+import { CommandPalette } from "../avalon/AvalonCommandPalette";
 import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
 import { ThreadPopoutHost } from "../components/ThreadPopoutHost";
@@ -46,10 +46,14 @@ import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
-import { KinLiveAccessEndedGate, KinOwnerSessionGate } from "../kin/KinAccessEndedGate";
-import { KinChatOnlyRoot, isKinTeammateGate, routeKinSession } from "../kin/KinChatOnlyRoot";
-import { KinCodingHosts } from "../kin/KinCodingHosts";
-import { kinRootLanding } from "../kin/kinRootLanding";
+import { AvalonLiveAccessEndedGate, AvalonOwnerSessionGate } from "../avalon/AvalonAccessEndedGate";
+import {
+  AvalonChatOnlyRoot,
+  isAvalonTeammateGate,
+  routeAvalonSession,
+} from "../avalon/AvalonChatOnlyRoot";
+import { AvalonCodingHosts } from "../avalon/AvalonCodingHosts";
+import { avalonRootLanding } from "../avalon/avalonRootLanding";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
@@ -59,8 +63,8 @@ import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
-import { KinUpdatedPage, kinShowsUpdatedPage } from "../kin/KinUpdatedLine";
-import { useKinToastPosition } from "../kin/kinToastPosition";
+import { AvalonUpdatedPage, avalonShowsUpdatedPage } from "../avalon/AvalonUpdatedLine";
+import { useAvalonToastPosition } from "../avalon/avalonToastPosition";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
 // Confirming a hosted pairing link strips its token from the URL, which reloads the routes; the
@@ -79,8 +83,8 @@ export const Route = createRootRoute({
         } as const,
       };
     }
-    const kinLanding = kinRootLanding(location.pathname);
-    if (kinLanding) return kinLanding;
+    const avalonLanding = avalonRootLanding(location.pathname);
+    if (avalonLanding) return avalonLanding;
 
     if (
       location.pathname === "/pair" &&
@@ -103,7 +107,7 @@ export const Route = createRootRoute({
     }
 
     const authGateState = await resolveInitialServerAuthGateState();
-    routeKinSession(authGateState, location.pathname);
+    routeAvalonSession(authGateState, location.pathname);
     if (authGateState.status === "authenticated") {
       // Idempotent, so every navigation can ask for it.
       void configureClientTracing();
@@ -153,7 +157,7 @@ function RootRouteView() {
   // Above every branch: app services raise toasts for the whole page, so the surface they write to
   // must not unmount when the root switches branches (for example /welcome to the app shell).
   return (
-    <ToastProvider position={useKinToastPosition()}>
+    <ToastProvider position={useAvalonToastPosition()}>
       <AnchoredToastProvider>
         {/* One tooltip for every trigger in the app: mounting a tooltip per trigger made opening a
             thread, panel or message pay for tooltips nobody hovers. */}
@@ -189,8 +193,8 @@ function RootRouteBranch() {
   if (authGateState.status !== "authenticated" && authGateState.status !== "hosted-static") {
     return <Outlet />;
   }
-  if (isKinTeammateGate(authGateState))
-    return <KinLiveAccessEndedGate view={<KinChatOnlyRoot />} />;
+  if (isAvalonTeammateGate(authGateState))
+    return <AvalonLiveAccessEndedGate view={<AvalonChatOnlyRoot />} />;
 
   // Settings can reopen /welcome mid-session, so it mounts everything the app does except the
   // first-run gate and the event router, whose first navigation would leave the page.
@@ -208,7 +212,7 @@ function RootRouteBranch() {
       <ThreadGroupDialogHost />
       <ConnectDeviceApprovalCoordinator />
       <UseInAnotherAppDialogHost />
-      <KinCodingHosts primaryEnvironmentAuthenticated={primaryEnvironmentAuthenticated} />
+      <AvalonCodingHosts primaryEnvironmentAuthenticated={primaryEnvironmentAuthenticated} />
     </>
   );
   const shell = (
@@ -221,7 +225,7 @@ function RootRouteBranch() {
       <ThreadPopoutHost />
     </CommandPalette>
   );
-  const appShell = <KinOwnerSessionGate>{shell}</KinOwnerSessionGate>;
+  const appShell = <AvalonOwnerSessionGate>{shell}</AvalonOwnerSessionGate>;
 
   return (
     <>
@@ -264,7 +268,7 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
     ? window.desktopBridge.restoreBundledFrontend
     : undefined;
 
-  if (kinShowsUpdatedPage(error)) return <KinUpdatedPage />;
+  if (avalonShowsUpdatedPage(error)) return <AvalonUpdatedPage />;
   return (
     <StandalonePage>
       <StandalonePageHeader title={gt`Something went wrong.`} description={message} />

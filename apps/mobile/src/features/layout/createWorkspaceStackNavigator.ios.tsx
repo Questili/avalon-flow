@@ -42,7 +42,7 @@ import { workspaceUsesColumns } from "./workspace/workspace-tabs-state";
 import { useWorkspaceCompose } from "./workspace/useWorkspaceCompose";
 import { selectedIssueKeyOf } from "../issues/issueParams";
 import { isSettingsRoute, settingsOpenIn } from "../settings/settings-navigation";
-import { useKinIsHome } from "../chats/state/kinHome";
+import { useAvalonIsHome } from "../chats/state/avalonHome";
 import { workspaceRoutesOf } from "./workspace-overlay-routes";
 import { setNativelyPoppingWorkspaceRoute } from "./workspace/workspace-detail-selection";
 import { useCollapsedSplitColumn } from "./useCollapsedSplitColumn";
@@ -478,7 +478,7 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
   const workspace = useWorkspaceTabs()!;
-  const kinHome = useKinIsHome();
+  const avalonHome = useAvalonIsHome();
   // Native dismiss commits the route pop after the transition. Restore the dock
   // when the primary screen starts appearing, including interactive back gestures.
   const [primaryVisible, setPrimaryVisible] = useState(false);
@@ -496,8 +496,8 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
   }
   // Detail-only histories must stay single-stack: placeholder descriptors cannot own sidebar actions or setOptions.
   const primaryRoute = projection.primary;
-  // Where Kin is home there are no workspace tabs or columns: Home is the Kin list in a plain stack.
-  if (!primaryRoute || kinHome) return <V5StackView {...props} />;
+  // Where Avalon is home there are no workspace tabs or columns: Home is the Avalon list in a plain stack.
+  if (!primaryRoute || avalonHome) return <V5StackView {...props} />;
   const primaryDescriptor = props.descriptors[primaryRoute.key]!;
   const descriptors = props.descriptors;
   const baseRoute = { key: `${props.state.key}:workspace`, name: "Workspace" };

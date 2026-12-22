@@ -3,7 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import {
   mayCheckUploads,
   mayUploadAttachments,
-} from "@t3tools/client-runtime/kin/kinAttachmentAccess";
+} from "@t3tools/client-runtime/avalon/avalonAttachmentAccess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {

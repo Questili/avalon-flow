@@ -23,8 +23,8 @@ import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-g
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
-import { useKinSettingsOverride } from "../chats/KinSettings";
-import { useKinHost } from "../chats/state/useKinHost";
+import { useAvalonSettingsOverride } from "../chats/AvalonSettings";
+import { useAvalonHost } from "../chats/state/useAvalonHost";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -39,7 +39,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { openAccount } from "../layout/account-presentation";
 
 export function SettingsRouteScreen() {
-  return useKinSettingsOverride() ?? <CodingSettingsRouteScreen />;
+  return useAvalonSettingsOverride() ?? <CodingSettingsRouteScreen />;
 }
 
 function CodingSettingsRouteScreen() {
@@ -186,12 +186,12 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
   const indexSections = useSettingsIndexSections();
-  const kinRows = useKinSettingsRows();
+  const avalonRows = useAvalonSettingsRows();
   const sections = filterSettingsSections(
     [
       { rows: overflowRows },
       { title: gt`Connections`, rows: props.connections },
-      { rows: kinRows },
+      { rows: avalonRows },
       ...indexSections,
     ],
     query,
@@ -311,12 +311,14 @@ function useSettingsIndexSections(): SettingsListSection[] {
   ];
 }
 
-/** Kin's agents, schedules, approvals and notifications, once a Kin host is known. */
-function useKinSettingsRows(): SettingsListRow[] {
-  const host = useKinHost();
+/** Avalon's agents, schedules, approvals and notifications, once an Avalon host is known. */
+function useAvalonSettingsRows(): SettingsListRow[] {
+  const host = useAvalonHost();
   if (host._tag !== "host") return [];
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- Kin's copy stays English until Kin is translated
-  return [{ id: "SettingsKin", icon: "bubble.left", label: "Avalon Flow", target: "SettingsKin" }];
+  return [
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Avalon's copy stays English until Avalon is translated
+    { id: "SettingsAvalon", icon: "bubble.left", label: "Avalon Flow", target: "SettingsAvalon" },
+  ];
 }
 
 function useOverflowRows(): SettingsListRow[] {

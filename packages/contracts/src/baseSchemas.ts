@@ -57,8 +57,8 @@ export const CliArgsString = Schema.String.pipe(
 const isNulFree = Schema.makeFilter((value: string) => !value.includes("\u0000"), {
   expected: "text without NUL characters",
 });
-export const KinText = Schema.String.check(isNulFree);
-export const KinTrimmedText = TrimmedNonEmptyString.check(isNulFree);
+export const AvalonText = Schema.String.check(isNulFree);
+export const AvalonTrimmedText = TrimmedNonEmptyString.check(isNulFree);
 
 // Git forbids ASCII space and control characters in ref names but allows Unicode whitespace such
 // as U+00A0 and U+3000, which `String.prototype.trim` would strip from a name's edges.

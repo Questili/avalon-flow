@@ -30,7 +30,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import { deepMerge } from "./Struct.ts";
-import { mergeModelRefusal, mergeKinSettings } from "./kinServerSettings.ts";
+import { mergeModelRefusal, mergeAvalonSettings } from "./avalonServerSettings.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection, readCustomModelEntries } from "./model.ts";
 import {
@@ -549,7 +549,7 @@ export function applyServerSettingsPatch(
       },
     };
   }
-  const next = mergeKinSettings(current, patchForMerge);
+  const next = mergeAvalonSettings(current, patchForMerge);
   const disabled = next.disabledAgentMcpServers;
   const nextWithReplacementsBase = {
     ...next,

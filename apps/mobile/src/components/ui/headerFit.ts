@@ -1,4 +1,4 @@
-import { KIN_ONLY } from "../../lib/kinOnly";
+import { AVALON_ONLY } from "../../lib/avalonOnly";
 import { MOBILE_TYPOGRAPHY } from "../../lib/typography";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem, AppBarProps } from "./AppBar.types";
 import type { AppSymbolName } from "./AppSymbol";
@@ -14,8 +14,8 @@ export const headerTitleScale = (fontScale: number) =>
   Math.min(Math.max(fontScale, 1), HEADER_TITLE_MAX_SCALE);
 
 /** Home is shared with the coding workspace. Its owner, not the tab name, picks the title. */
-export function kinHomeTitleStyle(fontScale: number, home: "kin" | "coding") {
-  return home === "kin"
+export function avalonHomeTitleStyle(fontScale: number, home: "avalon" | "coding") {
+  return home === "avalon"
     ? {
         fontSize: MOBILE_TYPOGRAPHY.title.fontSize * headerTitleScale(fontScale),
         fontWeight: "700" as const,
@@ -23,15 +23,17 @@ export function kinHomeTitleStyle(fontScale: number, home: "kin" | "coding") {
     : undefined;
 }
 
-export function isKinHeaderRoute(route: string | undefined) {
-  return KIN_ONLY || route?.startsWith("Kin") || route === "SettingsKin";
+export function isAvalonHeaderRoute(route: string | undefined) {
+  return AVALON_ONLY || route?.startsWith("Avalon") || route === "SettingsAvalon";
 }
 
-export function kinHeaderOptions(fontScale: number, route: string | undefined) {
-  return isKinHeaderRoute(route) ? { headerTitleStyle: kinHomeTitleStyle(fontScale, "kin") } : {};
+export function avalonHeaderOptions(fontScale: number, route: string | undefined) {
+  return isAvalonHeaderRoute(route)
+    ? { headerTitleStyle: avalonHomeTitleStyle(fontScale, "avalon") }
+    : {};
 }
 
-export function shouldAutoFitKinTitle(input: {
+export function shouldAutoFitAvalonTitle(input: {
   readonly route: string | undefined;
   readonly title: string | undefined;
   readonly subtitle: string | null | undefined;
@@ -39,7 +41,7 @@ export function shouldAutoFitKinTitle(input: {
   readonly hasTitleContent: boolean;
 }) {
   return (
-    isKinHeaderRoute(input.route) &&
+    isAvalonHeaderRoute(input.route) &&
     !input.hasTitleMenu &&
     !input.hasTitleContent &&
     !input.subtitle &&

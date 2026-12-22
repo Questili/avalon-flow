@@ -2,14 +2,14 @@ import { expect, it } from "@effect/vitest";
 
 import { ASSUMED_SHAPE, caseProblems, sampleCost } from "./estimate.ts";
 
-const tools = new Set(["kin_relay", "record_create", "kin_journal"]);
+const tools = new Set(["avalon_relay", "record_create", "avalon_journal"]);
 
 it("finds a regex that doesn't compile and a needed call to a tool the agent lacks", () => {
   expect(
     caseProblems(
       {
         expect: {
-          calls: [{ tool: "kin_relays" }, { tool: "record_create|kin_relay" }],
+          calls: [{ tool: "avalon_relays" }, { tool: "record_create|avalon_relay" }],
           wroteTextMustNot: ["["],
           textMust: ["(?s).{400}", "(?i:fine)"],
         },
@@ -19,7 +19,7 @@ it("finds a regex that doesn't compile and a needed call to a tool the agent lac
   ).toEqual([
     "regex does not compile: (?s).{400}",
     "regex does not compile: [",
-    "names a tool the agent doesn't have: kin_relays",
+    "names a tool the agent doesn't have: avalon_relays",
   ]);
 });
 

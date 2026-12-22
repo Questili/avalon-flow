@@ -79,7 +79,7 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { DispatchModeLimit, exceededDispatchModeLimit } from "./DispatchModeLimit.ts";
 import { projectTurnItemForDetail } from "./WireProjection.ts";
 import { cancelledBeforeStart, neverStarted } from "./RestartBackgroundNote.ts";
-import { continuationOf, latestContinuation } from "../kin/runContinuations.ts";
+import { continuationOf, latestContinuation } from "../avalon/runContinuations.ts";
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";

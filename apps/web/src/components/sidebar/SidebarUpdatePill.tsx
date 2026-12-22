@@ -276,7 +276,7 @@ function ManualUpdateNotice({
   );
 }
 
-/** `appOnly` (Kin) shows the control only for an update to this app, not for provider updates. */
+/** `appOnly` (Avalon) shows the control only for an update to this app, not for provider updates. */
 export function SidebarUpdatePill(props: { readonly appOnly?: boolean }) {
   const state = useDesktopUpdateState();
   if (

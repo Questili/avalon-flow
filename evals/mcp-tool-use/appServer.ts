@@ -124,7 +124,7 @@ export const openAppServer = () => {
 
   const runTurn = async (turn: AppServerTurn): Promise<AppServerResult> => {
     await ready;
-    const cwd = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-eval-"));
+    const cwd = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "avalon-eval-"));
     const started = Date.now();
     const events: Array<AppServerEvent> = [];
     const items: Array<Json> = [];

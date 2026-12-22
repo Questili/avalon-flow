@@ -1,0 +1,144 @@
+/**
+ * The built-ins an Avalon agent may use in its owner's own chats, each step checked by Avalon. A chat
+ * others read gets none of them on any provider.
+ */
+export const AVALON_CAPABILITIES = [
+  "shell",
+  "backgroundShell",
+  "readFiles",
+  "editFiles",
+  "webSearch",
+  "webFetch",
+  "viewImage",
+  "subAgents",
+] as const;
+export type AvalonCapability = (typeof AVALON_CAPABILITIES)[number];
+
+/** What the agent's page and its own instructions say it can't do there. */
+export const AVALON_CAPABILITY_WORDS: Readonly<Record<AvalonCapability, string>> = {
+  shell: "run commands",
+  backgroundShell: "keep a command running in the background",
+  readFiles: "read files",
+  editFiles: "edit files",
+  webSearch: "search the web",
+  webFetch: "open a web page directly",
+  viewImage: "look at an image file",
+  subAgents: "start sub-agents",
+};
+
+/**
+ * What Avalon can't promise on a provider: its own config (skills, settings) still loads, tools the
+ * agent runs without asking can't be taken from a chat others read, or its shell inherits the
+ * server's environment.
+ */
+export type AvalonProviderLimit = "ownConfigLoads" | "ownToolsStay" | "hostEnvironment";
+
+/** "a, b or c": what a provider lacks, in the words the agent and its owner both read. */
+export const avalonCantDo = (lacks: ReadonlyArray<AvalonCapability>) => {
+  const words = lacks.map((capability) => AVALON_CAPABILITY_WORDS[capability]);
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
+};
+
+/** What clients and the host both know of a provider an agent may run on (`lead/turn/providers`). */
+export interface AvalonProviderFacts {
+  /** T3's driver kind. */
+  readonly driver: string;
+  readonly label: string;
+  /** The model option that holds Avalon's one effort label. */
+  readonly effortOption: string;
+  /** Offered only with the host's switch for agents on other providers on. */
+  readonly behindSwitch: boolean;
+  /** Offered only on a dev server: the scripted provider that runs no model. */
+  readonly devOnly: boolean;
+  /** Built-ins it lacks; the agent is told, and so is the owner on the agent's page. */
+  readonly lacks: ReadonlyArray<AvalonCapability>;
+  readonly limits: ReadonlyArray<AvalonProviderLimit>;
+  /** Words in a model id that mark its heaviest, costliest models; the owner is told what they cost. */
+  readonly heavyModels: ReadonlyArray<string>;
+  /** When its ready model list says all it offers (`hasFinalModelList`); absent: whenever ready. */
+  readonly modelList?: {
+    /** Only after its full check: before that a ready snapshot lists a placeholder. */
+    readonly afterFullCheck?: true;
+    /** A list it marks incomplete misses models on these sign-in types (an endpoint's own). */
+    readonly incompleteOn?: ReadonlyArray<string>;
+  };
+}
+
+export const AVALON_PROVIDER_FACTS: ReadonlyArray<AvalonProviderFacts> = [
+  {
+    driver: "claudeAgent",
+    label: "Claude",
+    effortOption: "effort",
+    behindSwitch: false,
+    devOnly: false,
+    lacks: [],
+    limits: [],
+    heavyModels: ["opus", "mythos", "fable"],
+    // Every first-party list says it may be incomplete; only an endpoint's own models are missing.
+    modelList: { incompleteOn: ["customEndpoint", "bedrock"] },
+  },
+  {
+    driver: "codex",
+    label: "OpenAI",
+    effortOption: "reasoningEffort",
+    behindSwitch: false,
+    devOnly: false,
+    // Under full access Codex sends stdin to an open session unasked (`stdin_approval.rs`).
+    lacks: ["backgroundShell", "webFetch"],
+    limits: [],
+    heavyModels: ["-sol"],
+  },
+  {
+    driver: "acpRegistry",
+    label: "ACP agent (dev)",
+    effortOption: "effort",
+    behindSwitch: false,
+    devOnly: true,
+    // Avalon serves an ACP agent no built-ins; what it brings of its own, Avalon sees only when it asks.
+    lacks: [...AVALON_CAPABILITIES],
+    limits: ["ownConfigLoads", "ownToolsStay", "hostEnvironment"],
+    heavyModels: [],
+    modelList: { afterFullCheck: true },
+  },
+  {
+    driver: "antigravity",
+    label: "Gemini",
+    effortOption: "thinking_level",
+    behindSwitch: false,
+    devOnly: false,
+    lacks: [...AVALON_CAPABILITIES],
+    limits: ["ownToolsStay"],
+    heavyModels: [],
+  },
+  {
+    driver: "opencode",
+    label: "OpenCode",
+    effortOption: "variant",
+    behindSwitch: false,
+    devOnly: false,
+    lacks: ["backgroundShell", "subAgents"],
+    limits: [],
+    heavyModels: [],
+  },
+];
+
+export const avalonProviderFacts = (driver: string | undefined) =>
+  AVALON_PROVIDER_FACTS.find((facts) => facts.driver === driver);
+
+/** Whether an agent may run on this driver, by the host's switch and whether it's a dev server. */
+export const avalonAgentDriverAllowed = (
+  driver: string | undefined,
+  otherProviders: boolean,
+  devServer = false,
+) => {
+  const facts = avalonProviderFacts(driver);
+  return (
+    facts !== undefined && (!facts.behindSwitch || otherProviders) && (!facts.devOnly || devServer)
+  );
+};
+
+/** Whether `model` is one of its provider's heaviest models, which use up an allowance fastest. */
+export const avalonHeavyModel = (driver: string | undefined, model: string) => {
+  const slug = model.toLowerCase();
+  return avalonProviderFacts(driver)?.heavyModels.some((word) => slug.includes(word)) ?? false;
+};

@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 import { vi } from "vite-plus/test";
 import { page, utils, type Locator, type LocatorSelectors } from "vite-plus/test/browser";
 
-import { ownTestRouter } from "../src/kin/kinTestRouter.testkit";
+import { ownTestRouter } from "../src/avalon/avalonTestRouter.testkit";
 import { DEFAULT_LOCALE } from "../src/i18n/locales";
 
 declare global {

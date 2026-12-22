@@ -66,8 +66,8 @@ import { ManagedControl } from "../ManagedPolicy";
 import { openUseInAnotherApp } from "../mcp/useInAnotherAppDialogStore";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
-import { kinClientKindLabel } from "~/kin/settings/kinClientKind";
-import { KinPairingLocalOnlyNote } from "~/kin/settings/KinPairingLocalOnly";
+import { avalonClientKindLabel } from "~/avalon/settings/avalonClientKind";
+import { AvalonPairingLocalOnlyNote } from "~/avalon/settings/AvalonPairingLocalOnly";
 import {
   formatAccessTimestamp,
   selectPairingEndpoint,
@@ -538,7 +538,7 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
       ? gt`Last connected at ${{ time: formatAccessTimestamp(lastConnectedAt, timestampFormat) }}`
       : gt`Not connected yet.`;
   const deviceInfoBits = [
-    kinClientKindLabel(clientSession.client, m),
+    avalonClientKindLabel(clientSession.client, m),
     clientSession.client.os ?? null,
     clientSession.client.browser ?? null,
     clientSession.client.ipAddress ?? null,
@@ -742,7 +742,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            {localOnly ? <KinPairingLocalOnlyNote environmentId={environmentId} /> : null}
+            {localOnly ? <AvalonPairingLocalOnlyNote environmentId={environmentId} /> : null}
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-foreground">
                 <T>Client label (optional)</T>

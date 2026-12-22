@@ -301,16 +301,16 @@ describe("remote environment authorization", () => {
   );
 
   it("the level travels on the socket URL only when given", () => {
-    const params = (kinLevel?: number) => {
+    const params = (avalonLevel?: number) => {
       const url = new URL("wss://remote.example.com/ws");
       appendClientConnectionParams(url, {
         surface: "mobile",
-        ...(kinLevel === undefined ? {} : { kinLevel }),
+        ...(avalonLevel === undefined ? {} : { avalonLevel }),
       });
       return url.searchParams;
     };
-    expect(params(3).get("clientKinLevel")).toBe("3");
-    expect(params().has("clientKinLevel")).toBe(false);
+    expect(params(3).get("clientAvalonLevel")).toBe("3");
+    expect(params().has("clientAvalonLevel")).toBe(false);
   });
 
   it.effect("hedges a hung descriptor request and keeps waiting for a success", () =>

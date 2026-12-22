@@ -1,2 +1,2 @@
-export { activityPrivacy, isPrivateId } from "./kin/activityPrivacy.ts";
-export { layer as privacyLayer } from "./kin/KinEnabled.ts";
+export { activityPrivacy, isPrivateId } from "./avalon/activityPrivacy.ts";
+export { layer as privacyLayer } from "./avalon/AvalonEnabled.ts";

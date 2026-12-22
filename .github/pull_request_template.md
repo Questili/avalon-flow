@@ -1,7 +1,7 @@
 <!--
 Read CONTRIBUTING.md before opening a PR, and open it against `main`. Solve one underlying
 problem. Use a conventional commit title in plain language, such as
-"fix(kin): the chat list no longer jumps on a new message".
+"fix(avalon): the chat list no longer jumps on a new message".
 -->
 
 ## Problem
@@ -16,7 +16,7 @@ explain why those changes are needed for the same fix. Split independent fixes. 
 
 ## Scope
 
-<!-- Link the task in docs/kin/PLAN.md or the issue this PR addresses. For a small
+<!-- Link the task in docs/avalon/PLAN.md or the issue this PR addresses. For a small
 fix of an obvious bug, say why it needs no issue. -->
 
 ## Verification

@@ -13,9 +13,9 @@ import * as Schema from "effect/Schema";
 
 import { caseState, type Check, sampleState, type State } from "./margin.ts";
 import { McpToolUseCase } from "./run.ts";
-import { expectationsForLayout } from "./kin-session-wire.ts";
-import { kinDelivery, shownText } from "./kin.ts";
-import { gradeReply } from "./kin-run.ts";
+import { expectationsForLayout } from "./avalon-session-wire.ts";
+import { avalonDelivery, shownText } from "./avalon.ts";
+import { gradeReply } from "./avalon-run.ts";
 
 const { values, positionals } = NodeUtil.parseArgs({
   allowPositionals: true,
@@ -44,7 +44,7 @@ for (const file of positionals) {
     const row = JSON.parse(line);
     const testCase = cases.get(row.id);
     if (testCase === undefined || row.error !== undefined) continue;
-    const expect = expectationsForLayout(testCase, row.arm, row.kinLayout);
+    const expect = expectationsForLayout(testCase, row.arm, row.avalonLayout);
     // Claude rows carry their responses, so their text is read again as the chat shows it.
     const responses = Array.isArray(row.transcript)
       ? row.transcript.flatMap((message: { role?: string; content?: unknown }) =>
@@ -56,7 +56,7 @@ for (const file of positionals) {
       graded = { ...row, text: shownText(responses) };
       // Captures before deliveredText all used the legacy text voice.
       if (row.deliveredText === undefined)
-        Object.assign(graded, kinDelivery({ testCase, responses, calls: row.calls }, false));
+        Object.assign(graded, avalonDelivery({ testCase, responses, calls: row.calls }, false));
     }
     const rubric: Array<Check> = Array.isArray(row.checks)
       ? row.checks.filter((check: Check) => check.check.startsWith("rubric "))

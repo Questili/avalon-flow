@@ -1,8 +1,8 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Scope from "effect/Scope";
-import type { AgentFenceRequest } from "./kinAgentFence.ts";
-export * from "./kinAgentFence.ts";
+import type { AgentFenceRequest } from "./avalonAgentFence.ts";
+export * from "./avalonAgentFence.ts";
 
 export interface AgentProcess {
   readonly agent: string;

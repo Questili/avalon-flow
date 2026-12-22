@@ -84,9 +84,10 @@ import * as DesktopWindow from "./window/DesktopWindow.ts";
 import * as DesktopWslBackend from "./wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "./wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
-import { KIN_DESKTOP_ONLY } from "./kin/KinDesktopOnly.ts";
-import * as KinShell from "./kin/KinShell.ts";
-import * as KinShellMenu from "./kin/KinShellMenu.ts";
+import { AVALON_DESKTOP_ONLY } from "./avalon/AvalonDesktopOnly.ts";
+import { adoptKinFolders } from "./avalon/avalonFromKin.ts";
+import * as AvalonShell from "./avalon/AvalonShell.ts";
+import * as AvalonShellMenu from "./avalon/AvalonShellMenu.ts";
 
 if (process.argv.includes("--version")) {
   try {
@@ -188,7 +189,7 @@ const layerDesktopPreview = PreviewManager.layer.pipe(
 
 // mergeAll types the build's choice as either layer.
 const layerDesktopWindow = Layer.mergeAll(
-  KIN_DESKTOP_ONLY ? KinShell.layer : DesktopWindow.layer,
+  AVALON_DESKTOP_ONLY ? AvalonShell.layer : DesktopWindow.layer,
 ).pipe(Layer.provideMerge(layerDesktopServerExposure), Layer.provideMerge(layerDesktopPreview));
 
 const layerDesktopSnapShot = DesktopSnapShot.layer.pipe(
@@ -229,8 +230,8 @@ const layerDesktopLocalEnvironmentAuth = DesktopLocalEnvironmentAuth.layer.pipe(
 const layerDesktopApplication = Layer.mergeAll(
   DesktopLifecycle.layer,
   layerDesktopAppActivation,
-  KIN_DESKTOP_ONLY ? KinShell.layerWebLinks : DesktopWebLinks.layer,
-  KIN_DESKTOP_ONLY ? KinShellMenu.layer : DesktopApplicationMenu.layer,
+  AVALON_DESKTOP_ONLY ? AvalonShell.layerWebLinks : DesktopWebLinks.layer,
+  AVALON_DESKTOP_ONLY ? AvalonShellMenu.layer : DesktopApplicationMenu.layer,
   DesktopLinuxUrlHandler.layer,
   DesktopCliCommand.layer,
 ).pipe(
@@ -272,5 +273,7 @@ const layerDesktopRuntime = layerDesktopClerk.pipe(
   ),
   Layer.provideMerge(DesktopPreReadyPlatform.layer),
 );
+
+if (AVALON_DESKTOP_ONLY) adoptKinFolders(Electron.app.getPath("appData"), NodeOS.homedir());
 
 DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);

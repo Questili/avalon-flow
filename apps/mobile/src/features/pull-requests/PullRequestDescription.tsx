@@ -18,7 +18,7 @@ import type { FilePreviewItem } from "../../components/ui/FilePreviewModal";
 import { isBotBadgeImage } from "./botBadgeImages";
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { pullRequestDescriptionContent } from "./pullRequestDescriptionContent";
-import { kinFromOutside } from "../chats/kinFromOutside";
+import { avalonFromOutside } from "../chats/avalonFromOutside";
 
 const COLLAPSED_HEIGHT = 240;
 
@@ -62,7 +62,7 @@ export function PullRequestDescription(props: {
       };
     });
   // An outside picture is signed by our server as it shows; it opens in a viewer of its own.
-  const waits = (uri: string) => kinFromOutside(uri, mediaContext !== null);
+  const waits = (uri: string) => avalonFromOutside(uri, mediaContext !== null);
   const gallery = images.filter((image) => !("uri" in image && waits(image.uri)));
   const hasBody = props.markdown.trim() !== "";
   const canCollapse = bodyHeight !== undefined && bodyHeight > COLLAPSED_HEIGHT;

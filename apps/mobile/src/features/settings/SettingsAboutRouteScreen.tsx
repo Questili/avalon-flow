@@ -12,7 +12,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { useDeadlinePassed } from "../../lib/clock";
-import { KIN_ONLY } from "../../lib/kinOnly";
+import { AVALON_ONLY } from "../../lib/avalonOnly";
 import {
   type AppUpdateCheckState,
   isAppUpdateCheckAvailable,
@@ -132,7 +132,7 @@ function AppSettingsSection() {
 
   return (
     <SettingsSection title={gt({ context: "settings section about this mobile app" })`App`}>
-      {KIN_ONLY ? null : (
+      {AVALON_ONLY ? null : (
         <>
           <SettingsRow
             icon="internaldrive"

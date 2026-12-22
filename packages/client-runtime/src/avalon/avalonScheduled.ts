@@ -1,0 +1,381 @@
+/**
+ * Scheduled, one model for web and phone: how a row reads, which come first, and what an edit
+ * sends. The host decides who may do what (`can`); this only words what it answered.
+ */
+
+import {
+  formatAvalonWhen,
+  type AvalonCheckIn,
+  type AvalonScheduledDetail,
+  type AvalonScheduledEdit,
+  type AvalonScheduledId,
+  type AvalonScheduledRow,
+} from "@t3tools/contracts";
+import { mSource, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
+
+import { avalonFailure } from "./avalonAnswers.ts";
+import { avalonCheckInDays, avalonCheckInTime } from "./avalonCheckIns.ts";
+import { avalonClockText, avalonZoneLabel, avalonZoneName } from "./avalonTimeZone.ts";
+import {
+  scheduledAllowance,
+  scheduledBehavior,
+  scheduledPauseLabel,
+  scheduledRelativeTime,
+  scheduledText,
+} from "./scheduledText.ts";
+
+export const AVALON_SCHEDULED = {
+  title: msg("Scheduled"),
+  mine: msg({ context: "the viewer's own scheduled items" })`Mine`,
+  everyone: msg("Everyone's"),
+  finished: msg("Finished"),
+  emptyTitle: msg("Nothing scheduled yet"),
+  emptyDetail: msg(
+    "Ask an agent in a chat to remind you of something, or to do something on a schedule. It shows up here.",
+  ),
+  emptyEveryoneTitle: msg("Nobody has anything scheduled"),
+  emptyEveryoneDetail: msg("What anyone asks an agent to do on a schedule shows up here."),
+  loadFailed: msg("Couldn't open Scheduled"),
+  itemFailed: msg("Couldn't open this item"),
+  changeFailed: msg("That didn't change."),
+  words: msg("What it says"),
+  agent: msg("Agent"),
+  chat: msg("Lands in"),
+  setBy: msg("Set by"),
+  when: msg("When"),
+  next: msg("Next"),
+  runs: msg("Last runs"),
+  noRuns: msg("No runs yet."),
+  pause: msg("Pause"),
+  resume: msg("Resume"),
+  runNow: msg("Run now"),
+  edit: msg("Edit"),
+  delete: msg("Delete"),
+  save: msg("Save"),
+  paused: msg("Paused"),
+  resumed: msg("Resumed"),
+  running: msg("It runs in a moment"),
+  starting: msg("Starting"),
+  runInProgress: msg("Working"),
+  saved: msg("Saved"),
+  deleted: msg("Deleted"),
+  deleteTitle: msg("Delete it?"),
+  deleteDetail: msg("It stops for good. To have it again, ask an agent in chat."),
+  editTitle: msg("Edit"),
+  editTitleField: msg("Title"),
+  editWords: msg("Words"),
+  editTime: msg("Time"),
+  editDays: msg("Days"),
+  editNoDays: msg("Pick at least one day."),
+  editNoTitle: msg("Give it a title."),
+  editNoWords: msg("Say what it should say or do."),
+  once: msg("Once"),
+  noDueTime: msg("No due time"),
+  notWhilePaused: msg("Not while paused"),
+  done: msg("Done"),
+  older: msg("This host's Avalon Flow is older than Scheduled. Update it to see what's set."),
+  entryLine: msg("Reminders and repeating agent runs"),
+  reconnectingTitle: msg("Reconnecting"),
+  reconnectingDetail: msg(
+    "Scheduled shows again once Avalon Flow answers, so nothing here is out of date.",
+  ),
+  cancel: msg("Cancel"),
+  badLink: msg("This link doesn't open anything in Scheduled."),
+} as const;
+
+/** The empty list's words for its scope. */
+export const avalonScheduledEmpty = (scope: AvalonScheduledScope) =>
+  scope === "mine"
+    ? { title: AVALON_SCHEDULED.emptyTitle, detail: AVALON_SCHEDULED.emptyDetail }
+    : { title: AVALON_SCHEDULED.emptyEveryoneTitle, detail: AVALON_SCHEDULED.emptyEveryoneDetail };
+
+/** Everyone's is offered where the host says so, and stays on its own page so a refused person has the way back to Mine. */
+export const avalonScheduledOffersEveryone = (
+  listed: { readonly canListEveryone: boolean } | null,
+  scope: AvalonScheduledScope,
+) => listed?.canListEveryone === true || scope === "everyone";
+
+/** What a change just did, held with what the item showed when it was done. */
+export interface AvalonScheduledSaid {
+  readonly text: string;
+  readonly before: string | null;
+  readonly paused: boolean | null;
+}
+
+export const avalonScheduledSaid = (
+  text: string,
+  item: AvalonScheduledRow | null,
+  paused: boolean | null = null,
+): AvalonScheduledSaid => ({ text, before: item?.lastRun?.at ?? null, paused });
+
+/**
+ * The line under the actions, while the item still shows what was done: a newer run, or a pause
+ * or resume from elsewhere, is newer news.
+ */
+export const avalonScheduledSaidShown = (
+  said: AvalonScheduledSaid | null,
+  item: AvalonScheduledRow,
+) =>
+  said !== null &&
+  (item.lastRun?.at ?? null) === said.before &&
+  (said.paused === null || said.paused === (item.pause !== null))
+    ? said.text
+    : null;
+
+/** A change that didn't happen, in the host's own words where it gave a sentence. */
+export const avalonScheduledRefusal = (cause: unknown, resolve: M = mSource) =>
+  avalonFailure(cause, resolve(AVALON_SCHEDULED.changeFailed)).text;
+
+/**
+ * "3 of 20 agent runs used today, resets in 9 h": relative, so no clock needs naming. Null where
+ * the host enforces no ceiling, since nothing waits for it.
+ */
+export const avalonScheduledAllowance = (
+  allowance: {
+    readonly usedToday: number;
+    readonly cap: number;
+    readonly resetsAt: string;
+    readonly limited?: boolean | undefined;
+  },
+  now: number,
+  resolve: M = mSource,
+) =>
+  allowance.limited === false
+    ? null
+    : resolve(
+        msg`${{ used: scheduledAllowance(allowance) }}, resets ${{ when: scheduledRelativeTime(allowance.resetsAt, now) }}`,
+      );
+
+/** The edit form's note on whose clock its time is. */
+export const avalonScheduledZoneNote = (zone: string, resolve: M = mSource, locale?: string) =>
+  resolve(msg`Times are in ${{ zone: avalonZoneLabel(zone, locale) }}.`);
+
+/** Name the most common clock once; rows on another clock name their own. */
+export function avalonScheduledListZone(
+  items: ReadonlyArray<AvalonScheduledRow>,
+  resolve: M = mSource,
+  locale?: string,
+) {
+  const counts = new Map<string, number>();
+  let zone = "";
+  for (const item of items) {
+    const name = avalonZoneName(item.timeZone);
+    const count = (counts.get(name) ?? 0) + 1;
+    counts.set(name, count);
+    if (count > (counts.get(zone) ?? 0)) zone = name;
+  }
+  return {
+    zone,
+    note:
+      counts.size === 0
+        ? null
+        : counts.size === 1
+          ? avalonScheduledZoneNote(zone, resolve, locale)
+          : resolve(msg`Times are in ${{ zone: avalonZoneLabel(zone, locale) }} unless noted.`),
+  };
+}
+
+/** A pause's own note, when someone wrote one; an automatic pause's reason is already its label. */
+export const avalonScheduledPauseNoteShown = (pause: AvalonScheduledRow["pause"]) =>
+  pause === null || pause.note === null || pause.note === scheduledText.pausedAfterFailures
+    ? null
+    : pause.note;
+
+/** The list's two scopes; Everyone's only when the host says this person may see it. */
+export type AvalonScheduledScope = "mine" | "everyone";
+
+/** Upcoming first, soonest first, undated after; settled one-offs apart, newest first. */
+export function avalonScheduledSorted(items: ReadonlyArray<AvalonScheduledRow>) {
+  const upcoming = items
+    .filter((item) => !item.completed)
+    .sort((a, b) => {
+      if (a.nextAt === b.nextAt) return a.title.localeCompare(b.title);
+      if (a.nextAt === null) return 1;
+      if (b.nextAt === null) return -1;
+      return Date.parse(a.nextAt) - Date.parse(b.nextAt);
+    });
+  const finished = items
+    .filter((item) => item.completed)
+    .sort(
+      (a, b) => Date.parse(b.lastRun?.at ?? b.createdAt) - Date.parse(a.lastRun?.at ?? a.createdAt),
+    );
+  return { upcoming, finished };
+}
+
+/** "Weekdays at 09:30", "Every 2 h", "Once": how often, in the item's own clock. */
+export function avalonScheduledRepeat(
+  row: Pick<AvalonScheduledRow, "schedule" | "around" | "timeZone">,
+  listZone: string | null,
+  resolve: M = mSource,
+  locale?: string,
+): string {
+  const line = repeat(row.schedule, row.around, resolve, locale);
+  return avalonZoneName(row.timeZone) === listZone
+    ? line
+    : `${line} · ${avalonZoneLabel(row.timeZone, locale)}`;
+}
+
+function repeat(
+  schedule: AvalonScheduledRow["schedule"],
+  around: boolean | undefined,
+  resolve: M,
+  locale?: string,
+): string {
+  switch (schedule.type) {
+    case "once":
+      return resolve(AVALON_SCHEDULED.once);
+    case "fixed_time": {
+      const days = avalonCheckInDays(schedule.weekdays ?? [0, 1, 2, 3, 4, 5, 6]);
+      const at = schedule.timeOfDay.padStart(5, "0");
+      if (around) return `${avalonCheckInTime(at, true, resolve, locale)} · ${days}`;
+      return resolve(msg`${{ days }} at ${{ time: avalonClockText(at, locale) }}`);
+    }
+    case "interval": {
+      const minutes = Math.round(schedule.everyMs / 60_000);
+      if (minutes % (24 * 60) === 0) return resolve(msg`Every ${{ count: minutes / (24 * 60) }} d`);
+      if (minutes % 60 === 0) return resolve(msg`Every ${{ count: minutes / 60 }} h`);
+      return resolve(msg`Every ${{ count: minutes }} min`);
+    }
+  }
+}
+
+/** The state that matters most: a pause before a wait for the allowance, both before a failure. */
+export type AvalonScheduledStatus =
+  | { readonly tone: "paused"; readonly text: string }
+  | { readonly tone: "waits"; readonly text: string }
+  | { readonly tone: "failed"; readonly text: string }
+  | null;
+
+export function avalonScheduledStatus(
+  row: AvalonScheduledRow,
+  resolve: M = mSource,
+): AvalonScheduledStatus {
+  if (row.pause !== null) return { tone: "paused", text: scheduledPauseLabel(row.pause) };
+  if (row.waitsUntil !== null) return { tone: "waits", text: scheduledText.waits };
+  if (row.runState !== undefined)
+    return {
+      tone: "waits",
+      text: resolve(
+        row.runState === "starting" ? AVALON_SCHEDULED.starting : AVALON_SCHEDULED.runInProgress,
+      ),
+    };
+  if (row.lastRun?.outcome === "could_not_run")
+    return { tone: "failed", text: scheduledText.failed };
+  return null;
+}
+
+/** The time on a row's right: relative, with the absolute time in the item's own zone. */
+export function avalonScheduledWhen(
+  row: AvalonScheduledRow,
+  now: number,
+  resolve: M = mSource,
+  locale?: string,
+): { readonly text: string; readonly full: string | null } {
+  if (row.completed) return { text: resolve(AVALON_SCHEDULED.done), full: null };
+  if (row.pause !== null) return { text: resolve(AVALON_SCHEDULED.notWhilePaused), full: null };
+  if (row.nextAt === null) return { text: resolve(AVALON_SCHEDULED.noDueTime), full: null };
+  const opening = row.around === true && row.waitsUntil === null;
+  const full = avalonScheduledAt(row.nextAt, row.timeZone, locale, opening);
+  return {
+    text: scheduledRelativeTime(row.nextAt, now),
+    full: opening ? resolve(msg`Window opens: ${{ time: full }}`) : full,
+  };
+}
+
+const avalonScheduledAt = (
+  at: string,
+  zone: string,
+  locale: string | undefined,
+  opening: boolean,
+) => {
+  const instant = Date.parse(at);
+  const time = formatAvalonWhen(instant, "dayTime", { zone, locale });
+  if (opening) return `${time}, ${avalonZoneLabel(zone, locale, instant)}`;
+  const abbreviation = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "short" })
+    .formatToParts(instant)
+    .find((part) => part.type === "timeZoneName")?.value;
+  return `${time}, ${abbreviation ?? avalonZoneLabel(zone, locale, instant)}`;
+};
+
+/**
+ * "Agent runs · Finance → Release group": the row's quiet second line. A chat named as its agent
+ * is that agent's own chat, so it isn't named twice.
+ */
+export function avalonScheduledLine(row: AvalonScheduledRow, withOwner: boolean): string {
+  const agent = row.agent?.name;
+  const chat = row.destination?.name === agent ? undefined : row.destination?.name;
+  const where = [agent, chat].filter((part): part is string => part !== undefined && part !== "");
+  return [
+    withOwner ? row.owner.name : null,
+    scheduledBehavior(row.agentRuns),
+    where.length === 0 ? null : where.join(" → "),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+}
+
+export interface AvalonScheduledDraft {
+  readonly title: string;
+  readonly words: string;
+  readonly at: string;
+  readonly days: ReadonlyArray<number>;
+}
+
+/** The edit form's start, for a fixed-time row the host lets this person edit; else null. */
+export function avalonScheduledDraft(
+  row: AvalonScheduledRow,
+  words: string,
+): AvalonScheduledDraft | null {
+  if (!row.can.edit || row.schedule.type !== "fixed_time") return null;
+  return {
+    title: row.title,
+    words,
+    at: row.schedule.timeOfDay.padStart(5, "0"),
+    days: row.schedule.weekdays ?? [0, 1, 2, 3, 4, 5, 6],
+  };
+}
+
+/** Why the draft can't be saved yet, or null. */
+export function avalonScheduledDraftProblem(
+  draft: AvalonScheduledDraft,
+  resolve: M = mSource,
+): string | null {
+  if (draft.title.trim() === "") return resolve(AVALON_SCHEDULED.editNoTitle);
+  if (draft.words.trim() === "") return resolve(AVALON_SCHEDULED.editNoWords);
+  if (draft.days.length === 0) return resolve(AVALON_SCHEDULED.editNoDays);
+  return null;
+}
+
+/** What Save sends: `around` is left out, so the host keeps the item's own setting. */
+export const avalonScheduledEditInput = (
+  key: Pick<AvalonScheduledEdit, "orgId" | "id">,
+  draft: AvalonScheduledDraft,
+): AvalonScheduledEdit => ({
+  ...key,
+  title: draft.title.trim(),
+  words: draft.words.trim(),
+  every: { at: draft.at, days: [...draft.days].sort((a, b) => a - b) },
+});
+
+const NATIVE = "native:";
+
+/** The check-in a Scheduled item stands for: Scheduled lists a check-in as `native:<its id>`. */
+export const avalonScheduledCheckInId = (id: AvalonScheduledId): string | null =>
+  id.startsWith(NATIVE) ? id.slice(NATIVE.length) : null;
+
+/**
+ * Scheduled offers no controls on a check-in: its switch is the check-in's own, as in Settings.
+ * For someone who may use that switch, the item offers it here too, so a paused check-in has a
+ * way back from the page that says it is paused.
+ */
+export function avalonScheduledWithCheckIn(
+  detail: AvalonScheduledDetail,
+  checkIn: AvalonCheckIn | null,
+): AvalonScheduledDetail {
+  if (checkIn === null || detail.item.completed) return detail;
+  return {
+    ...detail,
+    item: { ...detail.item, can: { ...detail.item.can, pause: checkIn.on, resume: !checkIn.on } },
+  };
+}

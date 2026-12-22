@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import { isSvgAttachment } from "@t3tools/shared/image";
 
 import { ownsPendingUpload, type PendingUploadOwner } from "../assets/AttachmentUpload.ts";
-import { checkReservedAttachments } from "../kin/chat/attachmentIds.ts";
+import { checkReservedAttachments } from "../avalon/chat/attachmentIds.ts";
 import { attachmentStoragePaths, extractedTextPath } from "../attachmentPaths.ts";
 import {
   parseThreadSegmentFromAttachmentId,

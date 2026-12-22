@@ -23,7 +23,7 @@ import type { doctorCommand } from "./cli/doctor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
 import type { feedbackCommand } from "./cli/feedback.ts";
 import type { installCommand } from "./cli/install.ts";
-import type { kinCommand } from "./kin/cli/lead.ts";
+import type { avalonCommand } from "./avalon/cli/lead.ts";
 import type { pairCommand } from "./cli/pair.ts";
 import type { policyCommand } from "./cli/policy.ts";
 import type { projectCommand } from "./cli/project.ts";
@@ -120,7 +120,7 @@ type LoadedCliSubcommand =
   | typeof appCommand
   | typeof pairCommand
   | typeof authCommand
-  | typeof kinCommand
+  | typeof avalonCommand
   | typeof environmentCommand
   | typeof mcpCommand
   | typeof browserCommand
@@ -203,9 +203,9 @@ function makeSubcommandEntries(
       load: () => import("./cli/auth.ts").then((m) => m.authCommand),
     },
     {
-      name: "kin",
-      description: "Avalon Flow host operator commands. Needs KIN_ENABLED=true.",
-      load: () => import("./kin/cli/lead.ts").then((m) => m.kinCommand),
+      name: "avalon",
+      description: "Avalon Flow host operator commands. Needs AVALON_ENABLED=true.",
+      load: () => import("./avalon/cli/lead.ts").then((m) => m.avalonCommand),
     },
     {
       name: "environment",

@@ -29,18 +29,18 @@
       // electron-builder loads the macOS signer and the Linux afterPack hook by path, and mobile-e2e.ts runs
       // agent-device's CLI by path, and mobile-behavior.ts spawns its runner by path.
       // release-desktop.yml runs the desktop launch check through xvfb-run, which knip
-      // does not trace. kin-verify and kin-eval run by hand, and a dev server spawns its scripted agent by path.
-      // The Kin host's update.sh runs kin-served-brand by path.
+      // does not trace. avalon-verify and avalon-eval run by hand, and a dev server spawns its scripted agent by path.
+      // The Avalon host's update.sh runs avalon-served-brand by path.
       "entry": [
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
-        "kin-eval.ts",
-        "kin-model.ts",
-        "kin-served-brand.ts",
-        "kin-verify.ts",
-        "kin-verify/phoneTap.ts",
-        "kin-verify/recorder.ts",
-        "kin-verify/script-agent.ts",
+        "avalon-eval.ts",
+        "avalon-model.ts",
+        "avalon-served-brand.ts",
+        "avalon-verify.ts",
+        "avalon-verify/phoneTap.ts",
+        "avalon-verify/recorder.ts",
+        "avalon-verify/script-agent.ts",
         "knip-schemas.ts",
         "linux-after-pack.ts",
         "mobile-behavior/fake-fx.ts",
@@ -66,15 +66,15 @@
         "src/claude-history-worker.ts!",
         "scripts/cli.ts",
         "scripts/fetch-expo-schema.ts",
-        "scripts/kin-fake-mail.ts",
-        "scripts/kin-fake-social.ts",
-        "scripts/kin-fake-tools.ts",
-        "scripts/kin-feature-map.ts",
-        "scripts/kin-push-test.ts",
-        "scripts/kin-replay-providers.ts",
-        "scripts/kin-update-test-shard-weights.ts",
-        "scripts/kin-verify-server.ts",
-        "scripts/kin-week-measure.ts",
+        "scripts/avalon-fake-mail.ts",
+        "scripts/avalon-fake-social.ts",
+        "scripts/avalon-fake-tools.ts",
+        "scripts/avalon-feature-map.ts",
+        "scripts/avalon-push-test.ts",
+        "scripts/avalon-replay-providers.ts",
+        "scripts/avalon-update-test-shard-weights.ts",
+        "scripts/avalon-verify-server.ts",
+        "scripts/avalon-week-measure.ts",
         "scripts/probe-claude-fork-local-rollback-replay.ts",
         "scripts/update-test-shard-weights.ts",
         "scripts/verify-background-live.ts",
@@ -85,13 +85,13 @@
       // The generated operations export every selection's class.
       "ignoreIssues": {
         "**/*.graphql.ts": ["exports", "types", "namespaceMembers"],
-        "src/provider/acp/AntigravityChildWork.ts": ["exports"], // Kin loads it through its seat profile.
+        "src/provider/acp/AntigravityChildWork.ts": ["exports"], // Avalon loads it through its seat profile.
       },
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.
       // Native and disk-loaded provider packages stay external to the bundle; the
       // CLI archive and desktop sidecar stage them from this manifest.
-      // Kin serves the prebuilt echarts, mermaid and d3 files to its visuals from disk.
+      // Avalon serves the prebuilt echarts, mermaid and d3 files to its visuals from disk.
       "ignoreDependencies": [
         "d3",
         "echarts",
@@ -123,7 +123,7 @@
         "src/preview-pick-preload.ts!",
         "src/preview-pip-preload.ts!",
         "src/mac-permission-preload.ts!",
-        "src/kin/kin-shell-preload.ts!",
+        "src/avalon/avalon-shell-preload.ts!",
         "src/preview/Annotation.css!",
       ],
       // The injected runtime resolves Playwright by string; release tooling runs
@@ -138,7 +138,7 @@
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.
       "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
-      // T3's CI runs it; Avalon Flow budgets startup bytes instead (scripts/kin-bundle-budget.ts).
+      // T3's CI runs it; Avalon Flow budgets startup bytes instead (scripts/avalon-bundle-budget.ts).
       "ignore": ["scripts/verify-eager-chunks.ts"],
     },
     "apps/docs": {

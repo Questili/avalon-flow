@@ -17,19 +17,19 @@ import {
   dismissChatOverlays,
   retainThreadOverlaysForThread,
 } from "./components/chat/threadOverlayRetention";
-import { resolveWindowTitleThreadStatus } from "./kin/sidebarShellHelpers";
+import { resolveWindowTitleThreadStatus } from "./avalon/sidebarShellHelpers";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
 import { startThreadNotifications } from "./components/ThreadNotificationCoordinator";
 import { startGitHubStarPromptSync } from "./components/GitHubStarPrompt";
 import { startAgentOpenedPreviews } from "./components/preview/agentOpenedPreviews";
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
-import { registerKinListCommands, startKinListTracking } from "./kin/kinListSwitch";
-import { KIN_WEB_ONLY } from "./kin/kinWebOnly";
+import { registerAvalonListCommands, startAvalonListTracking } from "./avalon/avalonListSwitch";
+import { AVALON_WEB_ONLY } from "./avalon/avalonWebOnly";
 import { APP_BASE_NAME, APP_DISPLAY_NAME, APP_STAGE_LABEL } from "./branding";
 import { resolveServerBackedAppDisplayName, resolveWindowTitle } from "./branding.logic";
 import { isElectron } from "./env";
-import { inKinDesktopWindow } from "./kin/kinDesktopWindow";
+import { inAvalonDesktopWindow } from "./avalon/avalonDesktopWindow";
 import {
   subscribeComposerDraftModelReconciliation,
   subscribeDraftThreadPromotion,
@@ -269,7 +269,7 @@ export function startAppServices(): AppRouter {
   // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
   const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
 
-  if (isElectron || inKinDesktopWindow) {
+  if (isElectron || inAvalonDesktopWindow) {
     syncDocumentElectronPlatformClasses(navigator.platform);
     syncDocumentWindowControlsOverlayClass();
   }
@@ -282,8 +282,8 @@ export function startAppServices(): AppRouter {
   startI18n();
   void whenLocaleReady().then(() => startDocumentTitle(router));
   startKeybindingsUpdateToasts();
-  // The Kin web app has no coding threads to announce or open.
-  if (!KIN_WEB_ONLY) startThreadNotifications(appAtomRegistry, router);
+  // The Avalon web app has no coding threads to announce or open.
+  if (!AVALON_WEB_ONLY) startThreadNotifications(appAtomRegistry, router);
   startHostEnvironmentLookup();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,
@@ -316,8 +316,8 @@ export function startAppServices(): AppRouter {
     pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
   });
   startMainAppLocationTracking(router);
-  startKinListTracking(router, appAtomRegistry);
-  registerKinListCommands(router, appAtomRegistry);
+  startAvalonListTracking(router, appAtomRegistry);
+  registerAvalonListCommands(router, appAtomRegistry);
   startWorkspaceFocus(router);
   startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();

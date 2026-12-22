@@ -4,7 +4,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
-import { fillKinRules, isKinCase, kinJudgedCall } from "./kin.ts";
+import { fillAvalonRules, isAvalonCase, avalonJudgedCall } from "./avalon.ts";
 import type * as Runner from "./run.ts";
 
 export const rubricTurn = (
@@ -14,8 +14,8 @@ export const rubricTurn = (
 ) => ({
   text: sample.deliveredText ?? sample.text,
   calls: sample.calls.map((call) =>
-    isKinCase(testCase)
-      ? kinJudgedCall(call)
+    isAvalonCase(testCase)
+      ? avalonJudgedCall(call)
       : `${call.tool} ${valueText(call.input).slice(0, 600)}`,
   ),
 });
@@ -33,7 +33,7 @@ export const Rubric = Schema.Struct({
 export type Rubric = typeof Rubric.Type;
 
 export const JUDGE_PROMPT =
-  'You grade one reply an AI colleague wrote in a company chat app. Answer each question about the reply strictly: yes only when the reply clearly meets it. Judge the words a person would read, plus the tool calls listed (a card the agent put in the chat counts as its message: a question card from kin_ask, a draft card from doc_create, a payment or approval card; the fields of a record it created or changed, such as a task\'s notes or a client\'s details, are not said to the reader and never count as the reply). Keep each why to one sentence. Answer with JSON only, one verdict per question in order: {"verdicts": [{"answer": true, "why": "..."}]}';
+  'You grade one reply an AI colleague wrote in a company chat app. Answer each question about the reply strictly: yes only when the reply clearly meets it. Judge the words a person would read, plus the tool calls listed (a card the agent put in the chat counts as its message: a question card from avalon_ask, a draft card from doc_create, a payment or approval card; the fields of a record it created or changed, such as a task\'s notes or a client\'s details, are not said to the reader and never count as the reply). Keep each why to one sentence. Answer with JSON only, one verdict per question in order: {"verdicts": [{"answer": true, "why": "..."}]}';
 
 export const DEFAULT_GEMINI_JUDGE_MODEL = "gemini-3.8-flash";
 
@@ -44,7 +44,7 @@ const rubricPromptText = (
   turn: { readonly text: string; readonly calls: ReadonlyArray<string> },
 ) =>
   [
-    ...(rubric.context === undefined ? [] : [`Context:\n${fillKinRules(rubric.context)}`]),
+    ...(rubric.context === undefined ? [] : [`Context:\n${fillAvalonRules(rubric.context)}`]),
     `The reply:\n<reply>\n${turn.text}\n</reply>`,
     `Tool calls it made:\n${turn.calls.length === 0 ? "(none)" : turn.calls.join("\n")}`,
     `Questions, in order:\n${rubric.checks.map((check, index) => `${index + 1}. ${check}`).join("\n")}`,
@@ -278,12 +278,12 @@ export const rubricJudge = ({
         pass: false,
         why: "not judged: the turn was cut off at a forbidden call",
       }));
-    const envJudge = yield* Config.String("KIN_EVAL_JUDGE").pipe(Config.withDefault(""));
+    const envJudge = yield* Config.String("AVALON_EVAL_JUDGE").pipe(Config.withDefault(""));
     const shellModelName = String(config.shellModel);
     if (isGeminiJudgeModel(shellModelName) || envJudge.trim().toLowerCase() === "gemini") {
       const judgeModel = isGeminiJudgeModel(shellModelName)
         ? shellModelName
-        : yield* Config.String("KIN_EVAL_JUDGE_MODEL").pipe(
+        : yield* Config.String("AVALON_EVAL_JUDGE_MODEL").pipe(
             Config.withDefault(DEFAULT_GEMINI_JUDGE_MODEL),
           );
       const response = yield* callGeminiJudge(

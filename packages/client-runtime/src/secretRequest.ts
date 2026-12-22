@@ -12,7 +12,11 @@ import { builtInSecretProviderDefinitions } from "@t3tools/secret-provider-defin
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mSource, msg, type Msg } from "gt-i18n";
-import { kinSecretLabel, kinSecretNote, type KinSecretCardExtra } from "./kin/kinSecretCard.ts";
+import {
+  avalonSecretLabel,
+  avalonSecretNote,
+  type AvalonSecretCardExtra,
+} from "./avalon/avalonSecretCard.ts";
 import type { M } from "gt-i18n";
 
 export type SecretRequestItem = Extract<
@@ -34,23 +38,23 @@ export type SecretRequestCardItem = Pick<
   | "fields"
   | "secretStatus"
 > &
-  KinSecretCardExtra;
+  AvalonSecretCardExtra;
 
 export const secretRequestPrivacyLabel = (
-  item: Pick<SecretRequestCardItem, "delivery" | keyof KinSecretCardExtra>,
+  item: Pick<SecretRequestCardItem, "delivery" | keyof AvalonSecretCardExtra>,
   resolve: M = mSource,
 ) =>
-  kinSecretLabel(item, resolve) ??
+  avalonSecretLabel(item, resolve) ??
   (item.delivery === "file"
     ? resolve(msg("Agent access for 24h"))
     : resolve(msg("Hidden from agent")));
 
 /** A `file` request lets the agent's commands read the value, so its card must not promise more. */
 export const secretRequestPrivacyNote = (
-  item: Pick<SecretRequestCardItem, "delivery" | "fields" | keyof KinSecretCardExtra>,
+  item: Pick<SecretRequestCardItem, "delivery" | "fields" | keyof AvalonSecretCardExtra>,
   resolve: M = mSource,
 ) =>
-  kinSecretNote(item, "pending", resolve) ??
+  avalonSecretNote(item, "pending", resolve) ??
   (item.delivery !== "file"
     ? resolve(msg("Kept for one use. Not shown to the agent or in chat."))
     : item.fields === undefined
@@ -207,7 +211,7 @@ const PENDING_DISPLAY: SecretRequestDisplay = { kind: "pending" };
 export function secretRequestDisplay(
   item: Pick<
     SecretRequestCardItem,
-    "secretStatus" | "delivery" | "fields" | keyof KinSecretCardExtra
+    "secretStatus" | "delivery" | "fields" | keyof AvalonSecretCardExtra
   >,
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mSource,
@@ -226,7 +230,7 @@ export function secretRequestDisplay(
         outcome: "saved",
         // Says what happened to the value, as the pending note does, and nothing more.
         label:
-          kinSecretNote(item, "answered", resolve) ??
+          avalonSecretNote(item, "answered", resolve) ??
           (item.delivery !== "file"
             ? resolve(msg("Kept for one use. Not shown in chat."))
             : item.fields === undefined

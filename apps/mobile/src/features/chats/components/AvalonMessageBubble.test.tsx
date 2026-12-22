@@ -1,0 +1,450 @@
+import { STORED_ID } from "@t3tools/contracts";
+import type { AvalonOutboxEntry } from "@t3tools/client-runtime/avalon/avalonOutbox";
+import { act, useState, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+type Props = { readonly children?: ReactNode } & Record<string, unknown>;
+
+const { asked, alert, nothing, announce, copy, deliver } = vi.hoisted(() => ({
+  asked: [] as Array<{ title: string; onConfirm: () => void }>,
+  announce: vi.fn(),
+  copy: vi.fn(async (_text: string) => true),
+  deliver: vi.fn(async (_environmentId: string) => {}),
+  alert: vi.fn(),
+  nothing: () => null,
+}));
+
+vi.mock("react-native", () => ({
+  AccessibilityInfo: { announceForAccessibility: announce },
+  // A tap is a click; a touch-and-hold is a double click here.
+  Pressable: ({ children, onPress, onLongPress, disabled, accessibilityLabel }: Props) => (
+    <button
+      type="button"
+      aria-label={accessibilityLabel as string | undefined}
+      disabled={disabled === true}
+      onClick={onPress as (() => void) | undefined}
+      onDoubleClick={onLongPress as (() => void) | undefined}
+    >
+      {children}
+    </button>
+  ),
+  StyleSheet: { create: <T,>(styles: T) => styles, flatten: () => undefined, hairlineWidth: 1 },
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
+  View: ({
+    children,
+    accessible,
+    accessibilityElementsHidden,
+    importantForAccessibility,
+  }: Props) => (
+    <div
+      aria-hidden={
+        accessible === true ||
+        accessibilityElementsHidden === true ||
+        importantForAccessibility === "no-hide-descendants"
+      }
+    >
+      {children}
+    </div>
+  ),
+}));
+vi.mock("../../../components/ui/Menu", () => ({
+  Menu: ({
+    children,
+    actions,
+    shouldOpenOnLongPress,
+    onPressAction,
+  }: {
+    children: ReactNode;
+    actions: { id: string; title: string }[];
+    shouldOpenOnLongPress: boolean;
+    onPressAction: (event: { nativeEvent: { event: string } }) => void;
+  }) => {
+    const [open, setOpen] = useState(false);
+    return (
+      <div onDoubleClick={() => setOpen(shouldOpenOnLongPress)}>
+        {children}
+        {open && (
+          <div role="menu">
+            {actions.map(({ id, title }) => (
+              <button
+                type="button"
+                key={id}
+                onClick={() => onPressAction({ nativeEvent: { event: id } })}
+              >
+                {title}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  },
+}));
+vi.mock("../../../components/ui/AppText", () => ({
+  AppText: ({ children }: Props) => <span>{children}</span>,
+}));
+vi.mock("../../../components/ui/Dialog", () => ({
+  alert,
+  confirm: (ask: (typeof asked)[number]) => asked.push(ask),
+}));
+vi.mock("../../../components/ui/FilePreviewGallery", () => ({
+  FilePreviewGallery: ({ children }: Props) => <>{children}</>,
+}));
+vi.mock("../../../components/ui/Button", () => ({ Button: nothing }));
+vi.mock("../../../components/ui/Chip", () => ({ Chip: nothing }));
+vi.mock("../../../components/ui/AppSymbol", () => ({ SymbolView: nothing }));
+vi.mock("expo-haptics", () => ({}));
+vi.mock("expo-image", () => ({ Image: nothing }));
+vi.mock("uniwind", () => ({ useResolveClassNames: () => ({}) }));
+vi.mock("@legendapp/list/react-native", () => ({ useViewabilityAmount: () => {} }));
+vi.mock("../../../lib/copyTextWithHaptic", () => ({
+  copyTextWithHaptic: () => {},
+  tryCopyTextWithHaptic: copy,
+}));
+vi.mock("../../../lib/sentImageHandoff", () => ({ sentImageHandoff: {} }));
+vi.mock("../../../native/SelectableMarkdownText", () => ({ SelectableMarkdownText: nothing }));
+vi.mock("../../threads/ThreadFeed", () => ({
+  AgentMessageFoldHeader: nothing,
+  // Each file a tap that opens its preview, as the thread feed's list is.
+  MessageAttachmentList: (props: {
+    attachments: ReadonlyArray<{ id: string; name: string }>;
+    onPressPreview: (source: { id: string }) => void;
+  }) =>
+    props.attachments.map((file) => (
+      <button key={file.id} type="button" onClick={() => props.onPressPreview({ id: file.id })}>
+        {file.name}
+      </button>
+    )),
+}));
+vi.mock("../../threads/messageImageGallery", () => ({ attachmentImageGallery: () => [] }));
+vi.mock("../state/avalonOutboxDelivery", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const count = Atom.make(2);
+  return { avalonOutbox: { deliver, retryCountAtom: () => count } };
+});
+vi.mock("../widgets/AvalonVisual", () => ({ AvalonVisualInView: nothing }));
+vi.mock("../widgets/AvalonWidgetView", () => ({ AvalonWidgetView: nothing }));
+vi.mock("../widgets/AvalonAskBlocks", () => ({ AVALON_ASK_PHONE_COPY: {} }));
+vi.mock("../widgets/AvalonCardGroup", () => ({ AvalonCardGroup: nothing }));
+vi.mock("./AvalonAskSheet", () => ({ AvalonAskSheet: nothing }));
+vi.mock("./AvalonAttachmentImage", () => ({ AvalonAttachmentImage: nothing }));
+vi.mock("./AvalonAvatar", () => ({ AvalonAvatar: nothing }));
+vi.mock("./avalonTextGrows", () => ({ avalonLines: () => 1, useAvalonTextGrows: () => false }));
+vi.mock("./AvalonDocRefs", () => ({ AvalonDocRefs: () => <p>doc link</p> }));
+vi.mock("./AvalonMessagePage", () => ({
+  AvalonLinkedText: nothing,
+  AvalonMessagePage: nothing,
+  useAvalonInlineImages: () => nothing,
+  useAvalonOpenTarget: () => () => {},
+}));
+
+import { buildAvalonFeedRows } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import { makeAvalonFixtureMessages } from "@t3tools/client-runtime/avalon/avalonChatFixtures";
+import type { AvalonMessage } from "@t3tools/contracts";
+
+import { mSource } from "gt-react-native";
+
+import {
+  AvalonMessageBubble,
+  AvalonPendingBubble,
+  AvalonRelayBubble,
+  avalonOutboxAnnouncement,
+} from "./AvalonMessageBubble";
+
+const refused = (extra: Partial<AvalonOutboxEntry> = {}) =>
+  ({
+    environmentId: "env-1",
+    chatId: "chat-1",
+    clientMessageId: "m-1",
+    body: "Send the proofs to the north desk.",
+    createdAt: "2026-12-08T09:00:00.000Z",
+    error: "Couldn't send that.",
+    state: "failed",
+    sent: null,
+    ...extra,
+  }) as unknown as AvalonOutboxEntry;
+
+let unmount: (() => Promise<void>) | null = null;
+afterEach(async () => {
+  await unmount?.();
+  unmount = null;
+});
+
+async function bubble(entry: AvalonOutboxEntry) {
+  const said = { edited: 0, deleted: 0 };
+  asked.length = 0;
+  announce.mockClear();
+  alert.mockClear();
+  copy.mockClear();
+  deliver.mockClear();
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <AvalonPendingBubble
+        entry={entry}
+        environmentId={"env-1" as never}
+        orgId="org-1"
+        onPressPreview={() => {}}
+        connected={false}
+        queueHead
+        continues={false}
+        onEdit={() => (said.edited += 1)}
+        onDiscard={() => (said.deleted += 1)}
+      />,
+    ),
+  );
+  unmount = () => act(async () => root.unmount());
+  const find = (text: string) =>
+    [...container.querySelectorAll("button")].find(
+      (one) => one.getAttribute("aria-label") === text,
+    ) ?? [...container.querySelectorAll("button")].find((one) => one.textContent === text);
+  const tap = (text: string) => act(async () => find(text)?.click());
+  const hold = () =>
+    act(async () => {
+      container
+        .querySelector("button")
+        ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+  return { said, find, tap, hold, container };
+}
+
+describe("an unsent message on the phone", () => {
+  it("tells a screen reader once when one fails or is sent, never for one there on opening", () => {
+    const sending = (id: string) => refused({ clientMessageId: id, state: "sending", error: null });
+    const step = (
+      heard: Parameters<typeof avalonOutboxAnnouncement>[0],
+      outbox: ReadonlyArray<AvalonOutboxEntry>,
+      echoed: ReadonlyArray<string> = [],
+    ) => avalonOutboxAnnouncement(heard, outbox, echoed, mSource);
+    const opened = step(null, [refused({ clientMessageId: "old" })]);
+    expect(opened.say).toBeNull();
+    const queued = step(opened.heard, [sending("old"), sending("a"), sending("b")]);
+    expect(queued.say).toBeNull();
+    const failed = step(queued.heard, [
+      refused({ clientMessageId: "old" }),
+      refused(),
+      sending("b"),
+    ]);
+    expect(failed.say).toBe("Not sent: Couldn't send that.");
+    expect(step(failed.heard, [refused(), sending("b")]).say).toBeNull();
+    const stopped = refused({ clientMessageId: "b", state: "waiting", stopped: true });
+    expect(step(queued.heard, [stopped]).say).toBe(
+      "Not sent after 3 tries. Check your connection to the server and try again.",
+    );
+    const refusedTry = refused({ clientMessageId: "b", state: "waiting", refusal: "too long" });
+    expect(step(queued.heard, [refusedTry]).say).toBe("Not sent: too long. Try again.");
+    expect(step(queued.heard, [refused({ clientMessageId: "b", state: "sent" })]).say).toBe(
+      "Message sent.",
+    );
+    expect(step(queued.heard, [sending("b")], ["b"]).say).toBe("Message sent.");
+    expect(step(opened.heard, [sending("old")], ["old"]).say).toBeNull();
+  });
+
+  it.each(["failed", "waiting"] as const)(
+    "a hold offers actions without discarding %s text",
+    async (state) => {
+      const { said, tap, hold, container } = await bubble(refused({ state, attempted: false }));
+      await hold();
+      expect(said).toEqual({ edited: 0, deleted: 0 });
+      expect(asked).toEqual([]);
+      expect(container.querySelector('[role="menu"]')?.textContent).toBe("EditCopyDelete");
+      await tap("Send the proofs to the north desk.");
+      expect(said).toEqual({ edited: 1, deleted: 0 });
+      await tap("Delete");
+      expect(said.deleted).toBe(0);
+      asked[0]?.onConfirm();
+      expect(said).toEqual({ edited: 1, deleted: 1 });
+    },
+  );
+
+  it("keeps recovery accessible but never retracts a send that may already have posted", async () => {
+    const entry = refused({ state: "waiting", attempted: true, stopped: true });
+    const { find, tap, hold, said } = await bubble(entry);
+    await hold();
+    expect(find("Edit")).toBeUndefined();
+    expect(find("Delete")).toBeUndefined();
+    expect(said).toEqual({ edited: 0, deleted: 0 });
+    for (const label of ["Copy", "Retry pending messages (2)"]) {
+      const action = find(label);
+      expect(action?.closest('[aria-hidden="true"]')).toBeNull();
+      expect(action?.getAttribute("aria-label")).toBe(label);
+      await tap(label);
+    }
+    expect(copy).toHaveBeenCalledWith(entry.body, { target: "avalon-message" });
+    expect(deliver).toHaveBeenCalledWith("env-1");
+    expect(announce.mock.calls.map(([line]) => line)).toEqual(["Copied", "Retry requested."]);
+    copy.mockResolvedValueOnce(false);
+    await tap("Copy");
+    expect(alert).toHaveBeenCalledWith("Couldn't copy the text.");
+    expect(announce).toHaveBeenCalledTimes(2);
+  });
+
+  it("lays out a long one folded while it sends", async () => {
+    const body = Array.from({ length: 60 }, (_, at) => `Invented site note ${at + 1}.`).join("\n");
+    const { container, hold, said, find } = await bubble(
+      refused({ body, state: "sending", error: null }),
+    );
+    await hold();
+    expect(said).toEqual({ edited: 0, deleted: 0 });
+    expect(find("Delete")).toBeUndefined();
+    expect(find("Edit")).toBeUndefined();
+    expect(container.textContent).toContain("Invented site note 40.");
+    expect(container.textContent).not.toContain("Invented site note 60.");
+  });
+
+  it("never deletes one with a doc link on a tap, and asks before Delete drops it", async () => {
+    const entry = refused({ refs: [{ docId: "doc-1" }] as never });
+    const { said, tap } = await bubble(entry);
+    await tap("Send the proofs to the north desk.");
+    expect(said).toEqual({ edited: 0, deleted: 0 });
+    expect(asked).toEqual([]);
+    await tap("Delete");
+    expect(asked.map((ask) => ask.title)).toEqual(["Delete this message?"]);
+    expect(said.deleted).toBe(0);
+  });
+
+  it("keeps retry and confirmed deletion reachable for a file without a text bubble", async () => {
+    const { find, tap, said } = await bubble(
+      refused({
+        state: "waiting",
+        attempted: false,
+        body: "",
+        createdAt: "2020-01-01T00:00:00Z",
+        attachments: [
+          {
+            type: "file",
+            id: "proof",
+            name: "Proof.pdf",
+            mimeType: "application/pdf",
+            sizeBytes: 2048,
+          },
+        ],
+      }),
+    );
+    expect(find("Edit")).toBeUndefined();
+    expect(find("Copy")).toBeUndefined();
+    expect(find("Retry pending messages (2)")?.closest('[aria-hidden="true"]')).toBeNull();
+    expect(find("Delete")?.closest('[aria-hidden="true"]')).toBeNull();
+    await tap("Delete");
+    expect(said.deleted).toBe(0);
+    asked[0]?.onConfirm();
+    expect(said.deleted).toBe(1);
+  });
+});
+
+describe("an agent's message it put new words in after reading a mail, on the phone", () => {
+  const read = "mail from Lena Rao <lena@brightwell.example>: New terms";
+  const drawn = async (afterReading?: string) => {
+    const message = {
+      ...makeAvalonFixtureMessages(1)[0]!,
+      author: {
+        _tag: "agent",
+        agentId: "lead",
+        memberId: "member-lead",
+        ownerPersonId: "zoya",
+        threadId: "thread-lead",
+      },
+      kind: "text",
+      status: "posted",
+      body: "Harbourline's terms are now 45 days.",
+      editedAt: "2026-11-16T04:30:00.000Z",
+      ...(afterReading === undefined ? {} : { afterReading }),
+    } as unknown as AvalonMessage;
+    const [row] = buildAvalonFeedRows([message], {
+      personId: "zoya" as never,
+      agentNames: new Map(),
+    }).filter((one) => one.type === "message");
+    if (row?.type !== "message") throw new Error("no message row");
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <AvalonMessageBubble
+          row={row}
+          markdownStyle={{} as never}
+          ownMarkdownStyle={{} as never}
+          updateMarkdownStyle={{} as never}
+          onLinkPress={() => {}}
+          widget={undefined}
+          environmentId={"env-1" as never}
+          viewerPersonId={"zoya" as never}
+          reactions={[]}
+          onReact={null}
+          onOpenActions={null}
+          direct
+          onPressPreview={() => {}}
+          onOpenReceipt={() => {}}
+        />,
+      ),
+    );
+    unmount = () => act(async () => root.unmount());
+    return container.textContent ?? "";
+  };
+
+  it("says what it read under the new words, and nothing when it read nothing", async () => {
+    expect(await drawn(read)).toContain(`Changed after reading: ${read}`);
+    await unmount?.();
+    unmount = null;
+    expect(await drawn()).not.toContain("after reading");
+  });
+});
+
+describe("a file an agent passed on with someone's words, on the phone", () => {
+  it("shows in Zoya's chat under the Sent by line and opens", async () => {
+    const relayed = {
+      ...makeAvalonFixtureMessages(1)[0]!,
+      messageId: "avalon-relay-notes",
+      author: {
+        _tag: "agent",
+        agentId: "chief",
+        memberId: "member-chief",
+        ownerPersonId: "rhea",
+        threadId: "thread-chief",
+      },
+      kind: "text",
+      status: "posted",
+      body: "Here are the Lumen call notes for tomorrow.",
+      relay: { kind: "sent_by", agentId: "chief", personId: "rhea", personName: "Rhea Kapoor" },
+      attachments: [
+        {
+          type: "file",
+          id: `${STORED_ID.attachmentDash}notes-md`,
+          name: "Call notes.md",
+          mimeType: "text/markdown",
+          sizeBytes: 1024,
+        },
+      ],
+    } as unknown as AvalonMessage;
+    const row = buildAvalonFeedRows([relayed], {
+      personId: "zoya" as never,
+      agentNames: new Map([["chief" as never, "Chief of staff"]]),
+    }).find((one) => one.type === "relay");
+    if (row?.type !== "relay") throw new Error("no relay row");
+    const opened: Array<unknown> = [];
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(
+        <AvalonRelayBubble
+          row={row}
+          environmentId={"env-1" as never}
+          markdownStyle={{} as never}
+          onLinkPress={() => {}}
+          onPressPreview={(source) => opened.push(source)}
+        />,
+      ),
+    );
+    unmount = () => act(async () => root.unmount());
+    expect(container.textContent).toContain("Sent by Rhea Kapoor");
+    const file = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Call notes.md",
+    );
+    await act(async () => file?.click());
+    expect(opened).toEqual([{ id: `${STORED_ID.attachmentDash}notes-md` }]);
+  });
+});

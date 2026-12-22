@@ -23,8 +23,8 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { SourceControlProcessInput } from "@t3tools/source-control-core/server/SourceControlHost";
 
-import { kinSafeGit } from "../kin/fence/safeGit.ts";
-import { gitConfigEnv } from "../kin/fence/gitConfigEnv.ts";
+import { avalonSafeGit } from "../avalon/fence/safeGit.ts";
+import { gitConfigEnv } from "../avalon/fence/gitConfigEnv.ts";
 import { gitCommandDuration, gitCommandsTotal, withMetrics } from "../observability/Metrics.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -235,7 +235,7 @@ const canRetryFullFsync = (stderr: string) =>
 export const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const hostPlatform = yield* HostProcess.Platform;
-  const safeGit = yield* kinSafeGit;
+  const safeGit = yield* avalonSafeGit;
   // Optional only so bare VcsProcess test harnesses build; the server always provides it.
   const baseDir = Option.map(
     yield* Effect.serviceOption(ServerConfig.ServerConfig),

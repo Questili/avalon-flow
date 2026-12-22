@@ -1,4 +1,4 @@
-import { pageEntryBuild, reloadWhenChunkOriginReachable } from "./chunkReloadGuard.kin";
+import { pageEntryBuild, reloadWhenChunkOriginReachable } from "./chunkReloadGuard.avalon";
 
 // Deploys and desktop server swaps can invalidate lazy chunks; one reload fetches the fresh index.
 // Keyed by build and kept across boots: a chunk loaded after boot can fail on every visit.

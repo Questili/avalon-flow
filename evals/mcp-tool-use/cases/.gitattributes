@@ -1,3 +1,3 @@
 # One case per line, only ever added: two branches that each add cases merge to both sets of
 # lines in a local merge instead of a conflict.
-kin*.ndjson merge=union
+avalon*.ndjson merge=union

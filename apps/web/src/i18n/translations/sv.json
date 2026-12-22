@@ -4521,7 +4521,7 @@
   "2e71a9eb1aa9c1b6": "Set up your profile",
   "c47177324e6b5638": "Confirm your name and add a photo so your team recognizes you.",
   "7b7b7987fa461b91": "Gränserna är avstängda på Avalon Flows dator.",
-  "cecb7f260b6d2f03": "Slå på dem genom att ange KIN_AGENT_WORK_LIMITS=true där Avalon Flow är installerat.",
+  "cecb7f260b6d2f03": "Slå på dem genom att ange AVALON_AGENT_WORK_LIMITS=true där Avalon Flow är installerat.",
   "67d60b5a28d6623a": "Ny lista",
   "bd00c756e373fda6": "Håll koll på allt som har ett namn och några uppgifter. Listan visas här under Listor, och agenter kan lägga till i den.",
   "bb3fb21e1082762a": "Skapa lista",

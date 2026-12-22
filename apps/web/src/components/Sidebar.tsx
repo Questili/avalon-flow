@@ -268,7 +268,7 @@ import {
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
-import { KinNav } from "../kin/KinNav";
+import { AvalonNav } from "../avalon/AvalonNav";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
@@ -3691,8 +3691,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
-      {/* With Kin on, its destinations sit above the threads as they do above its chats. */}
-      <KinNav />
+      {/* With Avalon on, its destinations sit above the threads as they do above its chats. */}
+      <AvalonNav />
       <SidebarContent
         ref={sidebarContentRef}
         className={cn(
