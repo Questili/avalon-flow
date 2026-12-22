@@ -12,6 +12,7 @@ export const STARTERS = [
   "invoices",
   "spending",
   "bank",
+  "plans",
   "overview",
 ] as const;
 

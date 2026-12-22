@@ -5,8 +5,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
-import { empty, eyes, find, type Rec, type State } from "../engine.ts";
+import type { CompanyDetails } from "../companyDetails.ts";
+import { eyes, find, type Rec } from "../engine.ts";
 import { ANY, type C } from "../lang.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { allReads, canHave } from "../sight.ts";
@@ -16,7 +18,7 @@ import type { Company, Raw, SpaceNote, Who } from "../types.ts";
 import { climbsFrom, reaches, recordsBelow } from "./climbs.ts";
 import type { LiveCursorCodec } from "./cursor.ts";
 import { pageScopeFor, sightAffectingFields, type PageScope } from "./scope.ts";
-import { loadSightRecords } from "./sight.ts";
+import { loadSightRecords, stateAt } from "./sight.ts";
 
 const BURST_WINDOW = Duration.millis(80);
 const BURST_MAX = 512;
@@ -158,7 +160,7 @@ const sawAnyBefore = Effect.fn("SpaceLive.sawAnyBefore")(function* (
   who: Who,
   today: string,
   now: string | undefined,
-  home: string | undefined,
+  facts: CompanyDetails,
   candidates: ReadonlyArray<LoggedChange & { readonly id: string; readonly kindName: string }>,
 ) {
   if (candidates.length === 0) return new Set<string>();
@@ -183,11 +185,7 @@ const sawAnyBefore = Effect.fn("SpaceLive.sawAnyBefore")(function* (
 
   // Reconstruct each record's pre-burst state by reverse-applying every change to it in the burst.
   const byId = Map.groupBy(candidates, (item) => item.id);
-  const state: State = {
-    ...empty(c, today),
-    ...(now === undefined ? {} : { now }),
-    ...(home === undefined ? {} : { home }),
-  };
+  const state = stateAt(c, today, now, facts);
   for (const { rec } of loader.recs.values()) {
     const changes = byId.get(rec.id);
     let before = rec;
@@ -220,7 +218,7 @@ const affectsVisibleChildren = Effect.fn("SpaceLive.affectsVisibleChildren")(fun
   who: Who,
   today: string,
   now: string | undefined,
-  home: string | undefined,
+  facts: CompanyDetails,
   moment: string,
   codes: ReadonlyArray<string>,
   parentKind: string,
@@ -243,7 +241,7 @@ const affectsVisibleChildren = Effect.fn("SpaceLive.affectsVisibleChildren")(fun
         size: PAGE,
       });
       if (below.length === 0) break;
-      const asked = new Query(c, names, who, moment, codes).records(
+      const asked = new Query(c, names, who, moment, codes, facts).records(
         childKind,
         { rids: below.map((one) => one.rid) },
         [],
@@ -258,11 +256,7 @@ const affectsVisibleChildren = Effect.fn("SpaceLive.affectsVisibleChildren")(fun
         ...below.map((one) => one.id),
         ...parentIds,
       ]);
-      const beforeState: State = {
-        ...empty(c, today),
-        ...(now === undefined ? {} : { now }),
-        ...(home === undefined ? {} : { home }),
-      };
+      const beforeState = stateAt(c, today, now, facts);
       const before = new Map<string, Rec>();
       for (const { rec } of loader.recs.values()) {
         const was = (parentById.get(rec.id) ?? []).reduceRight(
@@ -458,6 +452,7 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
     const codes = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
         WHERE org_id = ${asker.org} ORDER BY code`).map((one) => one.code);
     const moment = asker.now ?? `${asker.today}T00:00`;
+    const facts = yield* companyFacts(asker.org);
 
     for (const [kindName, group] of Map.groupBy(narrowedRows, (row) => row.kindName)) {
       if (scope.fullKinds.has(kindName)) {
@@ -466,7 +461,7 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
       const opensKind = rights.opens(kindName);
       if (opensKind) {
         const rids = [...new Set(group.map((one) => one.rid))];
-        const query = new Query(c, names, asker.who, moment, codes);
+        const query = new Query(c, names, asker.who, moment, codes, facts);
         const asked = query.records(kindName, { rids }, []);
         const found = yield* sql.unsafe<{ rid: number; id: string }>(
           asked.text,
@@ -503,7 +498,7 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
             asker.who,
             asker.today,
             asker.now,
-            asker.home,
+            facts,
             maybeLost,
           );
           for (const id of lost) {
@@ -530,7 +525,7 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
               asker.who,
               asker.today,
               asker.now,
-              asker.home,
+              facts,
               moment,
               codes,
               kindName,

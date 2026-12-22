@@ -1,6 +1,6 @@
 // takeBack(): which of some newly added records can go again, and why each of the others stays.
 // Beside decide(), pure and in memory, and like it knows no business.
-import { affected } from "./engine.ts";
+import { affected, lockedBy } from "./engine.ts";
 import type { C } from "./lang.ts";
 import { cx, momentOf, type Rec, type State } from "./reader.ts";
 import { eyes } from "./sight.ts";
@@ -29,18 +29,11 @@ export function takeBack(
       .flat()
       .map((rec) => [rec.id, rec]),
   );
-  const at = (id: unknown) => (typeof id === "string" ? all.get(id) : undefined);
   const e = eyes(c, state, who);
   const sees = (rec: Rec) => e.see === undefined || e.see(rec);
-  const locked = (rec: Rec | undefined): boolean => {
-    if (rec === undefined) return false;
-    const k = c.kinds[rec.kind]!;
-    if (k.d.posted) return false;
-    return (
-      k.d.stages?.[rec.stage]?.locks === true ||
-      (k.part !== undefined && locked(at(rec.f[k.part.field])))
-    );
-  };
+  // A posted record is never locked: it can always be reversed.
+  const locked = (rec: Rec) =>
+    !c.kinds[rec.kind]!.d.posted && lockedBy(c, state, rec) !== undefined;
   const may = (rec: Rec) => {
     if (who.owner) return true;
     const k = c.kinds[rec.kind]!;

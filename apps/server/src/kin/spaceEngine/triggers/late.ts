@@ -38,6 +38,7 @@ export const readLate = Effect.fn("SpaceTriggers.readLate")(function* (input: {
       input.who,
       input.now,
       live.currencies,
+      live.facts,
       kind,
       wait,
       input.recordId === undefined ? undefined : { recordId: input.recordId },

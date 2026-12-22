@@ -35,7 +35,7 @@ export const blankHint = (src: string) =>
   /\b(has|exists|is|null|empty|isblank|isnull)\b|\bblank\(\s*\)/i.test(src)
     ? " To ask if something is filled in, write not blank(price)."
     : "";
-const AGGREGATES = ["sum", "count", "earliest", "latest"] as const;
+const AGGREGATES = ["sum", "count", "earliest", "latest", "first", "last"] as const;
 export type Plain =
   | { op: "num"; v: number }
   | { op: "str"; v: string }
@@ -51,7 +51,11 @@ export type Plain =
       kind: string;
       item: string | undefined;
       on: Plain | undefined;
+      from: Plain | undefined;
+      to: Plain | undefined;
       where: Plain | undefined;
+      by: string | undefined;
+      each: Plain | undefined;
     }
   | { op: "call"; fn: string; args: Plain[] };
 export function parse(src: string, place: string): Plain {
@@ -275,21 +279,71 @@ export function parse(src: string, place: string): Plain {
       const fn = AGGREGATES.find((f) => f === name);
       if (fn) {
         const kind = id();
-        let item: string | undefined, on: Plain | undefined, where: Plain | undefined;
+        let item: string | undefined,
+          on: Plain | undefined,
+          from: Plain | undefined,
+          to: Plain | undefined,
+          where: Plain | undefined,
+          by: string | undefined,
+          each: Plain | undefined;
         if (is(".")) {
           i++;
           item = id();
         }
-        if (is("on")) {
+        const span = `${fn}(${kind}${item ? `.${item}` : ""} on day from start to end)`;
+        const grouped = `sum(${kind}.${item ?? "amount"} by tax_rate as round(${item ?? "amount"} * tax_rate / 100))`;
+        const seen = new Set<string>();
+        const word = (name: string) => {
+          if (seen.has(name))
+            throw new Problem(place, `\`${name}\` is written twice in: ${src}`, [span]);
+          seen.add(name);
           i++;
-          on = prim();
-        }
-        if (is("where")) {
-          i++;
-          where = or();
+        };
+        const PARTS = ["on", "from", "to", "where", "by", "as"];
+        const missing = (what: string, after: string, fit: string) => {
+          if (toks[i] === undefined || is(")") || PARTS.some(is))
+            throw new Problem(place, `Expected ${what} after "${after}" in: ${src}.`, [fit]);
+        };
+        while (!is(")")) {
+          if ((is("on") || is("from")) && where)
+            throw new Problem(place, `Put \`on <date>\` before \`where\` in: ${src}`, [
+              "sum(payments.amount on paid_on where stage = 'paid')",
+            ]);
+          if (is("on")) {
+            word("on");
+            on = prim();
+          } else if (is("from")) {
+            word("from");
+            missing("a start date", "from", span);
+            from = add();
+            if (!is("to"))
+              throw new Problem(place, `Expected "to" after "from" in: ${src}.`, [span]);
+            i++;
+            missing("an end date", "to", span);
+            to = add();
+          } else if (is("where")) {
+            word("where");
+            where = or();
+          } else if (is("by")) {
+            word("by");
+            missing("a field name", "by", grouped);
+            by = id();
+            if (!is("as"))
+              throw new Problem(place, `Expected "as" after "by ${by}" in: ${src}.`, [grouped]);
+            i++;
+            missing("a formula", "as", grouped);
+            each = or();
+          } else {
+            const at = toks[i] ? `before "${toks[i]!.v}"` : "at the end";
+            throw new Problem(
+              place,
+              `Expected ")" ${at} in: ${src}. A sum takes one kind, then \`on\`, \`from ... to ...\`, \`where\` or \`by ... as ...\`.`,
+              ["sum(items.amount where stage = 'paid')", "count(items where stage = 'open')"],
+            );
+          }
         }
         take(")");
-        return { op: "agg", fn, kind, item, on, where };
+        return { op: "agg", fn, kind, item, on, from, to, where, by, each };
       }
       const args = [or()];
       while (is(",")) {

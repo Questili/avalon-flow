@@ -24,7 +24,7 @@ export type Check = {
 
 type Blame = Map<string, { rec: Rec; fields: Set<string> }>;
 /** Which records and fields made this formula come out as it did, read off its shape. */
-function blame(x: Cx, n: Node, r: Rec, out: Blame): void {
+function blame(x: Cx, n: Node, r: Rec, out: Blame, outer?: Rec): void {
   const note = (name?: string) => {
     let b = out.get(r.id);
     if (!b) out.set(r.id, (b = { rec: r, fields: new Set() }));
@@ -35,29 +35,38 @@ function blame(x: Cx, n: Node, r: Rec, out: Blame): void {
       return note(n.name);
     case "stage":
       return note("stage");
+    case "currency":
+      if (n.cur.startsWith("@") && n.cur.length > 1) note(n.cur.slice(1).split(".")[0]);
+      return;
     case "value":
-      return blame(x, x.c.kinds[n.kind]!.values[n.name]!.node, r, out);
+      return blame(x, x.c.kinds[n.kind]!.values[n.name]!.node, r, out, outer);
     case "via": {
       note(n.link);
       const t = find(x.s, r.f[n.link]);
-      if (t && (!x.see || x.see(t))) blame(x, n.x, t, out);
+      if (t && (!x.see || x.see(t))) blame(x, n.x, t, out, outer);
       return;
     }
+    case "this":
+      if (outer) blame(x, n.x, outer, out);
+      return;
     case "and":
-      for (const side of [n.a, n.b]) if (run(x, side, r) !== true) blame(x, side, r, out);
+      for (const side of [n.a, n.b]) if (run(x, side, r) !== true) blame(x, side, r, out, outer);
       return;
     case "if": {
       const taken = run(x, n.c, r) === true ? n.a : n.b;
-      return blame(x, taken.op === "lit" ? n.c : taken, r, out);
+      return blame(x, taken.op === "lit" ? n.c : taken, r, out, outer);
     }
     case "agg":
+      if (n.from) blame(x, n.from, r, out, outer);
+      if (n.to) blame(x, n.to, r, out, outer);
       for (const c of counted(x, n, r)) {
         if (n.item && run(x, n.item, c) === 0) continue;
         const had = out.get(c.id);
         out.set(c.id, { rec: c, fields: had?.fields ?? new Set() });
         if (n.link) out.get(c.id)!.fields.add(n.link);
-        if (n.where) blame(x, n.where, c, out);
-        if (n.item) blame(x, n.item, c, out);
+        if (n.where) blame({ ...x, outer: r }, n.where, c, out, r);
+        if (n.item) blame({ ...x, outer: r }, n.item, c, out, r);
+        if (n.by) blame({ ...x, outer: r }, n.by, c, out, r);
       }
       return;
     case "or":
@@ -65,13 +74,13 @@ function blame(x: Cx, n: Node, r: Rec, out: Blame): void {
     case "cmp":
     case "has":
     case "days":
-      blame(x, n.a, r, out);
-      return blame(x, n.b, r, out);
+      blame(x, n.a, r, out, outer);
+      return blame(x, n.b, r, out, outer);
     case "not":
     case "round":
     case "blank":
     case "in":
-      return blame(x, n.a, r, out);
+      return blame(x, n.a, r, out, outer);
     default:
       return;
   }
