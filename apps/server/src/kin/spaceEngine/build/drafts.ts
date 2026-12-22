@@ -25,6 +25,8 @@ export type SpaceDraft = {
   readonly at: number;
   /** Kinds a person chose to have beside a similar one. */
   readonly keepBoth: ReadonlyArray<string>;
+  /** It is this earlier version again, word for word. Any edit makes it an ordinary draft. */
+  readonly back?: number;
   readonly check?: DraftCheck;
   readonly asked?: {
     readonly checkId: string;

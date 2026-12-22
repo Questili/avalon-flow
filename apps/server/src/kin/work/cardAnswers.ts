@@ -55,7 +55,7 @@ import {
   isBankAlertPlan,
   isStalePlan,
 } from "../widgets/cardPlans.ts";
-import { publishFromCard } from "../spaceEngine/build/chatCard.ts";
+import { manageFromCard, publishFromCard } from "../spaceEngine/build/chatCard.ts";
 import { KinRecords } from "./KinRecords.ts";
 import { answerUnconfirmed } from "./unconfirmedFacts.ts";
 import { iso } from "../dayText.ts";
@@ -107,6 +107,14 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
         message: "Publish a Space from its card's own buttons.",
       });
     return yield* publishFromCard(input, input.plan);
+  }
+  if (input.plan?.kind === "space_manage") {
+    if (input.via !== "tap")
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "Change a Space from its card's own buttons.",
+      });
+    return yield* manageFromCard(input, input.plan);
   }
   if (input.plan?.kind === "space_archive") {
     const shown = input.plan;

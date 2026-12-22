@@ -370,6 +370,8 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
   }
 
   return {
+    /** For `makeKinEngineGovernHooks`, so both hear one change stream. */
+    engineDefinitions: client.engineDefinitions,
     kinEngineShownAtom,
     useKinEngineDraft,
     useKinEngineSpaces,

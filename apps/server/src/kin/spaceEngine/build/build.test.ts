@@ -43,7 +43,7 @@ import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testki
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { fullCheck } from "../checker/full.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
-import { publishFromCard } from "./chatCard.ts";
+import { manageFromCard, publishFromCard } from "./chatCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { cardLines } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
@@ -165,6 +165,11 @@ const build = makeSpaceBuild({
   store,
   drafts: memoryDrafts(),
   engine: ENGINE_ID,
+  people: () =>
+    Effect.succeed([
+      { id: rhea, name: "Rhea", owner: true, here: true },
+      { id: zoya, name: "Zoya", owner: false, here: true },
+    ]),
   check: (ask) => {
     checked += 1;
     return Stream.make({
@@ -248,6 +253,7 @@ const toolkit = Toolkit.make(
   Tools.spaceDraftTool,
   Tools.spaceCheckTool,
   Tools.spacePublishAskTool,
+  Tools.spaceManageAskTool,
   Tools.spaceFindTool,
   Tools.spaceDoTool,
 );
@@ -398,7 +404,10 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const asked = yield* call("space_publish_ask", { space: "visits" });
     assert.isTrue(asked.json.asked, asked.text);
     small(asked.json.cards);
-    assert.include(asked.json.cards[0][0], "Sales will see some visits");
+    assert.strictEqual(
+      asked.json.cards[0][0],
+      "Sales will see some visits. Only owners can open it yet.",
+    );
     assert.include(asked.text, "Say how many hours it took.");
     assert.include(asked.text, "New totals: hours spent.");
     const [shown] = posted;
@@ -506,6 +515,34 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     yield* store.setRoles(orgId, { space: "clients", person: zoya, roles: ["sales"], by: rhea });
     const stale = yield* build.draft(owner, "visits");
     assert.isNull(stale.card);
+
+    // The agent can only put a card in front of an owner; the tap is what changes who opens a Space.
+    const before = posted.length;
+    const give = { space: "visits", change: "give_role", role: "sales", person: "Zoya" };
+    const given = yield* call("space_manage_ask", give);
+    assert.isTrue(given.json.asked, given.text);
+    assert.include(given.json.card, "Give Zoya the role Sales in Site visits?");
+    assert.include(given.json.card, "Sees only visits where who is them.");
+    assert.lengthOf(posted, before + 1);
+    const holds = () =>
+      Effect.map(build.people(owner, "visits"), (seen) =>
+        seen.roles.flatMap((role) => role.people.map((one) => one.name)),
+      );
+    assert.deepEqual(yield* holds(), []);
+    const [row] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
+      WHERE widget_id = ${posted.at(-1)!.widgetId}`;
+    const plan = JSON.parse(row!.plan);
+    const answer = (personId: KinPersonId) =>
+      manageFromCard({ orgId, personId }, plan).pipe(Effect.provideService(SpaceBuildHost, build));
+    assert.isTrue("refused" in (yield* answer(zoya)), "only an owner's tap counts");
+    assert.deepEqual(yield* holds(), []);
+    assert.strictEqual((yield* answer(rhea)).title, "Role given");
+    assert.deepEqual(yield* holds(), ["Zoya"]);
+    const seen = yield* call("space_map", { space: "visits" });
+    assert.deepEqual(seen.json.roles, ["sales: Zoya"]);
+    assert.lengthOf(seen.json.versions, 1);
+    const missing = yield* call("space_manage_ask", { ...give, role: "boss" });
+    assert.include(missing.text, "has no role");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -517,6 +554,12 @@ it.effect("an agent asked by someone who isn't an owner can't draft, check or as
       ["space_draft", { space: "visits", body: VISITS }],
       ["space_check", { space: "visits" }],
       ["space_publish_ask", { space: "visits" }],
+      [
+        "space_manage_ask",
+        { space: "clients", change: "give_role", role: "sales", person: "Zoya" },
+      ],
+      ["space_manage_ask", { space: "clients", change: "archive" }],
+      ["space_draft", { space: "clients", version: 1 }],
     ] as const) {
       const answer = yield* call(tool, args);
       assert.include(answer.text, Tools.ENGINE_BUILD_REFUSED, tool);

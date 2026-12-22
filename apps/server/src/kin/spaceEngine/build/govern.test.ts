@@ -1,0 +1,379 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import { type KinEngineCheckProgress, KinOrgId, KinPersonId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { ServerConfig } from "../../../config.ts";
+import * as KinPersistence from "../../persistence/KinPersistence.ts";
+import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import { ENGINE_ID } from "../checker/engineId.ts";
+import { fullCheck } from "../checker/full.ts";
+import * as SpaceEngine from "../service/SpaceEngine.ts";
+import * as SpaceRecords from "../service/SpaceRecords.ts";
+import type { Cmd } from "../types.ts";
+import { makeSpaceBuild } from "./build.ts";
+import { sqlDrafts } from "./drafts.ts";
+import { peopleIn } from "./layer.ts";
+
+// Invented company, people and records only.
+const orgId = KinOrgId.make("org");
+const at = "2026-12-22T00:00:00.000Z";
+const CLIENTS = `space: clients
+name: Clients
+kinds:
+  clients:
+    title: name
+    words: {one: Client, many: Clients}
+    fields:
+      name: {type: text, need: true}
+roles:
+  sales:
+    clients: {see: all, do: [add, edit]}
+screens:
+  home:
+    all: {list: clients, show: [name]}
+`;
+const ORDERS = `space: orders
+name: Orders
+kinds:
+  orders:
+    title: name
+    words: {one: Order, many: Orders}
+    fields:
+      name: {type: text, need: true}
+      total: {type: money, need: true}
+    stages: {open: {}, closed: {locks: true}}
+    moves:
+      close: {from: [open], to: closed}
+    values:
+      paid: "sum(payments.amount)"
+      left: "total - paid"
+    rules:
+      not_over: {say: "That is more than the order comes to.", is: "paid <= total"}
+    done: "stage = 'closed'"
+  payments:
+    posted: true
+    title: ref
+    same: [order, ref]
+    words: {one: Payment, many: Payments}
+    fields:
+      ref: {type: text, need: true}
+      order: {type: link, to: orders, need: true}
+      amount: {type: money, need: true}
+figures:
+  received: "sum(payments.amount)"
+roles:
+  sales:
+    orders: {see: all, show: [stage, name, total, paid, left], do: [add, edit, close]}
+    payments: {see: all, do: [add]}
+screens:
+  home:
+    now: {figures: [received]}
+    do: {buttons: [add orders]}
+    all: {list: orders, show: [name, total, paid, left]}
+examples:
+  - say: Lumen orders signs for 100 and pays 60, then the rest.
+    today: 2026-12-22
+    me: zoya
+    steps:
+      - {add: orders, as: signs, with: {name: Signs, total: 100}}
+      - {add: orders, as: menus, with: {name: Menus, total: 50}}
+      - {expect: {signs.paid: 0, signs.left: 100, signs.done: false, received: 0}}
+      - {add: payments, with: {ref: First, order: signs, amount: 60}}
+      - {expect: {signs.paid: 60, signs.left: 40, menus.left: 50, received: 60}}
+      - {refuse: {add: payments, with: {ref: Again, order: signs, amount: 41}}, because: not_over}
+      - {add: payments, with: {ref: Rest, order: signs, amount: 40}}
+      - {move: signs, by: close}
+      - {expect: {signs.left: 0, signs.done: true, menus.done: false, received: 100}}
+`;
+/** A step to pack an order, and how each payment came. */
+const PACKED = ORDERS.replace("{open: {}, closed", "{open: {}, packed: {}, closed")
+  .replace(
+    "      close: {from: [open], to: closed}",
+    "      pack: {from: [open], to: packed}\n      close: {from: [open, packed], to: closed}",
+  )
+  .replace(
+    "      amount: {type: money, need: true}\n",
+    "      amount: {type: money, need: true}\n      how: {type: text}\n",
+  )
+  .replace("[add, edit, close]", "[add, edit, pack, close]")
+  .replace(
+    "      - {move: signs, by: close}\n",
+    "      - {move: signs, by: pack}\n      - {expect: {signs.done: false}}\n      - {move: signs, by: close}\n",
+  );
+
+const layer = SpaceEngine.layer.pipe(
+  Layer.provideMerge(SpaceRecords.layer),
+  Layer.provideMerge(KinPersistence.layer),
+  Layer.provideMerge(makeMigratedSqliteLayer()),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-govern-" })),
+  Layer.provideMerge(NodeServices.layer),
+);
+const as = (name: string) => [{ _tag: "person" as const, orgId, personId: KinPersonId.make(name) }];
+const by = (name: string, owner = true) => ({ orgId, personId: KinPersonId.make(name), owner });
+const rhea = by("rhea");
+
+const started = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
+  yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+    VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+      ('meera', ${orgId}, 'meera', 'Meera', ${at}, 'co_owner'),
+      ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member'),
+      ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member')`;
+  const store = yield* SpaceRecords.SpaceRecords;
+  const engine = yield* SpaceEngine.SpaceEngine;
+  let checks = 0;
+  const build = makeSpaceBuild({
+    store,
+    drafts: yield* sqlDrafts,
+    engine: ENGINE_ID,
+    people: (org) => peopleIn(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    check: (ask) =>
+      Stream.sync((): KinEngineCheckProgress => {
+        checks += 1;
+        const report = fullCheck(ask, { workMs: 60_000 });
+        return { _tag: "finished", checkId: `check-${checks}`, report };
+      }),
+  });
+  const saidBy = Effect.fnUntraced(function* (space: string) {
+    const last = yield* Stream.runLast(build.check(rhea, space));
+    if (last._tag === "None" || last.value._tag !== "finished") throw new Error("no report");
+    return last.value.report;
+  });
+  /** Checks the draft, asks, and taps every card as the owner would. */
+  const putLive = Effect.fnUntraced(function* (space: string) {
+    const report = yield* saidBy(space);
+    assert.strictEqual(report.result, "passed", JSON.stringify(report.problems));
+    const { draft, cards } = yield* build.askToPublish(rhea, space);
+    for (const card of cards) {
+      const answer = card.question === undefined ? {} : { answer: draft.asked?.answer };
+      yield* build.publish(rhea, { draftId: space, checkId: card.checkId, ...answer });
+    }
+    return cards.flatMap((card) => card.lines);
+  });
+  const publishBody = Effect.fnUntraced(function* (space: string, body: string) {
+    const { problems } = yield* build.draftSave(rhea, { space, body });
+    assert.deepEqual(problems, []);
+    return yield* putLive(space);
+  });
+  let asked = 0;
+  const act = (name: string, ...commands: ReadonlyArray<Cmd>) =>
+    engine.act(as(name), {
+      orgId,
+      requestId: `request-${(asked += 1)}`,
+      commands,
+    } as Parameters<typeof engine.act>[1]);
+  const done = Effect.fnUntraced(function* (name: string, ...commands: ReadonlyArray<Cmd>) {
+    const result = yield* act(name, ...commands);
+    if (result._tag !== "done") throw new Error(JSON.stringify(result));
+    return result.wrote.map((one) => one.id);
+  });
+  const opens = (name: string, space: string) =>
+    Effect.map(Effect.exit(engine.page(as(name), { orgId, space })), (one) => one._tag);
+  return { sql, store, engine, build, saidBy, putLive, publishBody, act, done, opens };
+});
+
+it.effect("a role opens one Space, on an open page, until it is taken or they leave", () =>
+  Effect.gen(function* () {
+    const { sql, engine, store, build, publishBody, done, act, opens } = yield* started;
+    yield* store.publish(orgId, {
+      sources: [{ space: "clients", version: 1, body: CLIENTS }],
+      over: 0,
+      checkId: "check-0",
+      by: "rhea",
+    });
+    assert.include(
+      (yield* publishBody("orders", ORDERS)).join(" "),
+      "Only owners can open it yet.",
+    );
+    const heard = yield* Queue.unbounded<boolean>();
+    const { seq } = yield* store.company(orgId);
+    const listening = yield* engine.changes(as("dev"), { orgId, after: seq ?? 0 }).pipe(
+      Stream.runForEach((change) => Queue.offer(heard, change.definition)),
+      Effect.forkChild,
+    );
+
+    const shown = yield* build.people(rhea, "orders");
+    assert.deepEqual(
+      shown.roles.map(({ role, people }) => [role, people.length]),
+      [["sales", 0]],
+    );
+    const { version } = shown;
+    const sales = { space: "orders", version, role: "sales", person: "dev" };
+    assert.strictEqual(yield* opens("dev", "orders"), "Failure");
+    // Two owners at once: neither undoes the other, and giving it twice is once.
+    yield* Effect.all(
+      [
+        build.setRole(rhea, { ...sales, has: true }),
+        build.setRole(by("meera"), { ...sales, has: true }),
+        build.setRole(by("meera"), { ...sales, person: "zoya", has: true }),
+      ],
+      { concurrency: "unbounded" },
+    );
+    assert.isTrue(yield* Queue.take(heard));
+    assert.strictEqual(yield* opens("dev", "orders"), "Success");
+    assert.strictEqual(yield* opens("dev", "clients"), "Failure", "sales in Orders isn't Clients'");
+    assert.sameMembers(
+      (yield* build.people(rhea, "orders")).roles[0]!.people.map((one) => one.name),
+      ["Dev", "Zoya"],
+    );
+    const [order] = yield* done("dev", {
+      do: "add",
+      kind: "orders",
+      with: { name: "Signs", total: 100 },
+    });
+
+    // Nobody but an owner, whichever way they come.
+    for (const attempt of [
+      Effect.asVoid(build.setRole(by("dev", false), { ...sales, space: "clients", has: true })),
+      Effect.asVoid(build.people(by("dev", false), "orders")),
+      Effect.asVoid(build.versions(by("dev", false), "orders")),
+      Effect.asVoid(build.goBack(by("dev", false), { space: "orders", version: 1 })),
+      Effect.asVoid(build.notes(by("dev", false), { space: "orders" })),
+      Effect.asVoid(build.archived(by("dev", false))),
+      Effect.asVoid(build.archive(by("dev", false), "orders")),
+      Effect.asVoid(build.bringBack(by("dev", false), { space: "orders" })),
+      Effect.asVoid(build.propose(by("dev", false), "orders", { do: "archive" })),
+      Effect.asVoid(build.manage(by("dev", false), "orders", version, { do: "archive" })),
+    ])
+      assert.strictEqual((yield* Effect.exit(attempt))._tag, "Failure");
+    const stale = yield* Effect.flip(
+      build.setRole(rhea, { ...sales, version: version + 1, has: true }),
+    );
+    assert.include(stale.message, "changed since");
+    assert.isFalse(
+      yield* store.setRoles(orgId, {
+        space: "orders",
+        person: "dev",
+        roles: (had) => [...had, "boss"],
+        by: "rhea",
+        version: version + 1,
+      }),
+      "the version is looked at where the role is written",
+    );
+
+    yield* Queue.clear(heard);
+    yield* build.setRole(rhea, { ...sales, has: false });
+    assert.isTrue(yield* Queue.take(heard));
+    assert.strictEqual(yield* opens("dev", "orders"), "Failure");
+    const refused = yield* act("dev", { do: "edit", id: order!, with: { name: "Mine" } });
+    assert.strictEqual(refused._tag, "refused");
+    yield* Fiber.interrupt(listening);
+
+    // Zoya leaves and is brought back: the role isn't.
+    yield* sql`UPDATE kin_people SET removed_at = ${at} WHERE person_id = 'zoya'`;
+    assert.strictEqual(
+      (yield* Effect.exit(build.setRole(rhea, { ...sales, person: "zoya", has: true })))._tag,
+      "Failure",
+    );
+    yield* sql`UPDATE kin_people SET removed_at = NULL WHERE person_id = 'zoya'`;
+    assert.strictEqual(yield* opens("zoya", "orders"), "Failure");
+    const said = (yield* build.notes(rhea, { space: "orders" })).notes.map((one) => one.say);
+    assert.include(said, "Zoya left the company and lost Sales.");
+    assert.include(said, "Took Sales from Dev.");
+    assert.lengthOf(
+      said.filter((say) => say === "Gave Dev Sales."),
+      1,
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("goes back and forward without losing a payment, and archives and returns whole", () =>
+  Effect.gen(function* () {
+    const { store, build, saidBy, putLive, publishBody, act, done, opens } = yield* started;
+    const owner = { id: "rhea", owner: true, roles: [] };
+    const goBack = (version: number) => build.goBack(rhea, { space: "orders", version });
+    const cells = Effect.fnUntraced(function* (id: string) {
+      const row = yield* store.record(orgId, owner, id);
+      assert.isDefined(row, id);
+      return row!.cells;
+    });
+    yield* publishBody("orders", ORDERS);
+    yield* publishBody("orders", PACKED);
+    const [signs, first] = yield* done(
+      "rhea",
+      { do: "add", kind: "orders", as: "signs", with: { name: "Signs", total: 100 } },
+      {
+        do: "add",
+        kind: "payments",
+        with: { ref: "First", order: "$signs", amount: 60, how: "Card" },
+      },
+    );
+    yield* done("rhea", { do: "move", id: signs!, by: "pack" });
+
+    // Refused, naming the order at the step version 1 doesn't have; nothing moved.
+    const held = yield* goBack(1);
+    assert.include(held.problems.map((one) => one.say).join(" "), "“Signs”");
+    assert.include(held.problems.map((one) => one.say).join(" "), "packed");
+    assert.strictEqual((yield* saidBy("orders")).result, "failed");
+    assert.strictEqual((yield* build.people(rhea, "orders")).version, 2);
+
+    yield* done("rhea", { do: "move", id: signs!, by: "close" });
+    assert.deepEqual((yield* goBack(1)).problems, []);
+    const card = yield* putLive("orders");
+    assert.include(card.join(" "), "how on payments", "the card says what is taken away");
+    assert.include((yield* build.versions(rhea, "orders")).versions[0], { version: 3, backTo: 1 });
+    assert.notProperty(yield* cells(first!), "how");
+
+    const [menus, between] = yield* done(
+      "rhea",
+      { do: "add", kind: "orders", as: "menus", with: { name: "Menus", total: 50 } },
+      { do: "add", kind: "payments", with: { ref: "Between", order: "$menus", amount: 20 } },
+    );
+    assert.deepEqual((yield* goBack(2)).problems, []);
+    yield* putLive("orders");
+    assert.strictEqual((yield* cells(first!)).how, "Card", "what was hidden is back");
+    assert.strictEqual((yield* cells(between!)).amount, (yield* cells(menus!)).paid);
+    const received = () => store.figure(orgId, owner, { name: "orders__received" });
+    const before = yield* received();
+
+    // An order packed after the card was made: the tap itself is refused.
+    assert.deepEqual((yield* goBack(1)).problems, []);
+    assert.strictEqual((yield* saidBy("orders")).result, "passed");
+    const { cards } = yield* build.askToPublish(rhea, "orders");
+    yield* done("rhea", { do: "move", id: menus!, by: "pack" });
+    const late = yield* Effect.flip(
+      build.publish(rhea, { draftId: "orders", checkId: cards.at(-1)!.checkId }),
+    );
+    assert.include(late.message, "“Menus”");
+
+    const { version } = yield* build.people(rhea, "orders");
+    const dev = { space: "orders", version, role: "sales", person: "dev", has: true };
+    yield* build.setRole(rhea, dev);
+    yield* store.pause(orgId, "orders", true, "rhea");
+    const away = yield* build.archive(rhea, "orders");
+    assert.deepEqual(
+      away.people.map(({ name, role }) => [name, role]),
+      [["Dev", "Sales"]],
+    );
+    assert.strictEqual(yield* opens("dev", "orders"), "Failure");
+    assert.strictEqual(yield* opens("rhea", "orders"), "Failure");
+    // Another Space can't take its records by using its names.
+    const taken = yield* build.draftSave(rhea, {
+      space: "sales",
+      body: ORDERS.replace("space: orders", "space: sales"),
+    });
+    assert.include(taken.problems.map((one) => one.say).join(" "), "is archived");
+    // Nor does an older version, or an edited one, slip past the order at a step it doesn't have.
+    const older = yield* build.goBack(rhea, { space: "orders", version: 1, overDraft: true });
+    assert.include(older.problems.map((one) => one.say).join(" "), "“Menus”");
+    yield* build.draftSave(rhea, { space: "orders", body: `${ORDERS}\n# mine\n` });
+    assert.strictEqual((yield* saidBy("orders")).result, "failed");
+
+    const back = yield* build.bringBack(rhea, { space: "orders" });
+    assert.strictEqual(back._tag, "live");
+    assert.isTrue((yield* store.company(orgId)).paused.has("orders"), "it was paused before");
+    const still = yield* act("rhea", { do: "edit", id: menus!, with: { name: "Cards" } });
+    assert.strictEqual(still._tag, "refused");
+    yield* store.pause(orgId, "orders", false, "rhea");
+    assert.strictEqual(yield* opens("dev", "orders"), "Success");
+    assert.deepEqual(yield* received(), before);
+    assert.strictEqual((yield* cells(first!)).how, "Card");
+  }).pipe(Effect.provide(layer)),
+);

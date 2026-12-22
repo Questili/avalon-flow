@@ -27,11 +27,12 @@ const LINES = 5;
 const WORDS = 40;
 
 /** One thing to say, with a shorter way to say it when the card is full. */
-type Say = { readonly long: string; readonly short: string };
+export type Say = { readonly long: string; readonly short: string };
 /** In the order an owner should read them. */
 type Said = {
   readonly access: ReadonlyArray<Say>;
   readonly adds: ReadonlyArray<Say>;
+  readonly people: ReadonlyArray<Say>;
   readonly stops: ReadonlyArray<Say>;
   readonly sends: ReadonlyArray<Say>;
   readonly totals: ReadonlyArray<Say>;
@@ -361,11 +362,14 @@ function fitted(groups: ReadonlyArray<ReadonlyArray<Say>>): ReadonlyArray<string
 const fits = (lines: ReadonlyArray<string>) => lines.length <= LINES && total(lines) <= WORDS;
 
 /** Every role on its own line; past the limit, the rest are named and the draft shows the detail. */
-function accessCard(access: ReadonlyArray<Say>): ReadonlyArray<string> {
-  const lines = fitted(access.map((say) => [say]));
+function accessCard(access: ReadonlyArray<Say>, people: ReadonlyArray<Say>): ReadonlyArray<string> {
+  const lines = fitted([...access, ...people].map((say) => [say]));
   if (fits(lines)) return lines;
   const who = access.map((say) => say.short.replace(/ will (?:see|do) more here\.$/, ""));
-  return [`${who.length} roles will see or do more: ${listed(who.slice(0, 8))}.`];
+  return [
+    `${who.length} roles will see or do more: ${listed(who.slice(0, 8))}.`,
+    ...(people.length ? [oneLine(people, "short")] : []),
+  ];
 }
 
 /** One card, or two when it can't all be said at once: who sees more comes first, on its own. */
@@ -373,10 +377,13 @@ export function cardLines(input: {
   readonly before: Side | undefined;
   readonly after: Side;
   readonly look: ReadonlyArray<NeedsLook>;
+  /** Who gets a role from this, or that nobody has one. */
+  readonly people?: ReadonlyArray<Say>;
 }): ReadonlyArray<ReadonlyArray<string>> {
   const said: Said = {
     access: accessOf(input.before, input.after),
     adds: addsOf(input.before, input.after),
+    people: input.people ?? [],
     stops: stopsOf(input.before, input.after),
     sends: sendsOf(input.before, input.after),
     totals: totalsOf(input.before, input.after),
@@ -385,13 +392,13 @@ export function cardLines(input: {
   const others = [said.adds, said.stops, said.sends, said.totals, said.look].filter(
     (says) => says.length,
   );
-  const groups = [said.access, ...others].filter((says) => says.length);
+  const opens = [...said.access, ...said.people];
+  const groups = [opens, ...others].filter((says) => says.length);
   if (!groups.length) return [["Changes only words or how pages are laid out."]];
   const whole = groups.map((says) => oneLine(says, "long"));
   if (fits(whole)) return [whole];
-  if (!said.access.length || !others.length)
-    return [said.access.length ? accessCard(said.access) : fitted(others)];
-  return [accessCard(said.access), fitted(others)];
+  const who = opens.length ? [accessCard(said.access, said.people)] : [];
+  return [...who, ...(others.length ? [fitted(others)] : [])];
 }
 
 type Question = NonNullable<KinEnginePublishCard["question"]> & { readonly right: string };
