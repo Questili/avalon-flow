@@ -41,7 +41,7 @@ const LIMIT_NOTICE =
   "Your message wasn't answered because you've reached your daily limit for agent turns.";
 
 export type UnansweredReason =
-  | { readonly kind: "recovery" | "limit" | "no_memory" }
+  | { readonly kind: "recovery" | "limit" }
   | { readonly kind: "restricted" | "retired"; readonly agentName: string }
   | { readonly kind: "stopped"; readonly stoppedBy?: string | undefined };
 
@@ -99,10 +99,6 @@ const unansweredBody = (
           : "Avalon Flow couldn't recover it after restarting.";
       case "limit":
         return direct ? LIMIT_NOTICE : "You've reached today's limit for agent replies.";
-      case "no_memory":
-        return direct
-          ? "Your message wasn't answered because this server has no memory repository set up for its agents."
-          : "This server has no memory repository set up for its agents.";
       case "stopped":
         return direct
           ? reason.stoppedBy

@@ -175,18 +175,10 @@ export const OPERATION_REGISTRY = {
     transactional: true,
   },
   /**
-   * A person's go-ahead on a card whose payload the server sealed and holds itself (a week of
-   * posts, a money plan, a batch of bills): its own state machine keeps the hold, and this records
+   * A person's go-ahead on a card whose payload the server sealed and holds itself (a money
+   * plan, a batch of bills): its own state machine keeps the hold, and this records
    * what ran, sealed by `payloadHashOf`. The recorded operation names the card's own action.
    */
-  "social.confirm": {
-    name: "social.confirm",
-    rpcTag: "kin.widgets.act",
-    access: kinHandoverAccess("connections"),
-    mark: "change",
-    transactional: true,
-    humanOnly: true,
-  },
   "money.confirm": {
     name: "money.confirm",
     rpcTag: "kin.widgets.act",

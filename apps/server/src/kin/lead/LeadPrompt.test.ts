@@ -3986,7 +3986,6 @@ it.effect("every kind of schedule the server stores reaches the check-in prompt"
       "shared-room": "A room's own routines belong to the room's prompt.",
       "co-owner-private": "A private routine belongs to a different person's chat.",
       "another-agent": "A lead reads only its own schedules.",
-      "social-other-agent": "A lead reads only social posts that it scheduled.",
       "native-webhook": "A webhook runs on an incoming event and has no scheduled time.",
     };
     const native = (
@@ -4157,56 +4156,6 @@ it.effect("every kind of schedule the server stores reaches the check-in prompt"
       }
     }
 
-    const [socialTable] = yield* sql<{ sql: string }>`SELECT sql FROM sqlite_schema
-      WHERE type = 'table' AND name = 'kin_social_posts'`;
-    const socialKinds = socialTable?.sql
-      .match(/CHECK\s*\(kind IN\s*\(([^)]+)\)/i)?.[1]
-      ?.match(/'[^']+'/g)
-      ?.map((value) => value.slice(1, -1));
-    expect(socialKinds?.toSorted()).toEqual(["pack", "post"]);
-
-    const socialPostStates = [
-      "proposed",
-      "removed",
-      "scheduling",
-      "scheduled",
-      "undoing",
-      "cancelled",
-      "posted",
-      "failed",
-    ] as const;
-    const socialStates = {
-      proposed: "Waiting for Confirm.",
-      removed: "Removed from the card.",
-      scheduling: null,
-      scheduled: null,
-      undoing: "Undo has already been requested.",
-      cancelled: "Cancelled at the service.",
-      posted: "Already published.",
-      failed: "The service did not schedule it.",
-      draft: "A draft date is a plan.",
-      discarded: "Discarded before Confirm.",
-      ready: "A pack is for someone to post by hand.",
-    } satisfies Record<
-      (typeof socialPostStates)[number] | "draft" | "discarded" | "ready",
-      string | null
-    >;
-    for (const state of [...socialPostStates, "draft", "discarded", "ready"] as const) {
-      const id = `social-${state}`;
-      yield* sql`INSERT INTO kin_social_posts (org_id, post_id, kind, caption, at_ms, state, agent_id,
-          created_at, updated_at)
-        VALUES (${orgId}, ${id}, ${state === "ready" ? "pack" : "post"}, 'Tidewater Freight',
-          ${Date.parse(due)}, ${state}, ${agentId}, 0, 0)`;
-      const reason = socialStates[state];
-      if (reason === null) visible.push(id);
-      else omitted[id] = reason;
-    }
-
-    yield* sql`INSERT INTO kin_social_posts (org_id, post_id, kind, caption, at_ms, state, agent_id,
-        created_at, updated_at)
-      VALUES (${orgId}, 'social-other-agent', 'post', 'Tidewater Freight', ${Date.parse(due)},
-        'scheduled', ${finance}, 0, 0)`;
-
     const section =
       (yield* prompt.build({ ...input, lane: { chatId, mode: "notice" } }))
         .split(PROMPT_HEADINGS.checkIns)[1]
@@ -4220,7 +4169,7 @@ it.effect("every kind of schedule the server stores reaches the check-in prompt"
     );
     expect(line("native-fixed_time")).toContain("09:00 Mon");
     expect(line("native-interval")).toContain("60");
-    for (const id of ["alarm-remind", "native-once", "social-scheduled"])
+    for (const id of ["alarm-remind", "native-once"])
       expect(line(id)).toContain("2026-11-20T10:00:00.000+00:00");
 
     const unavailable = yield* prompt
