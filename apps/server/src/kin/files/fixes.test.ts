@@ -47,11 +47,9 @@ const seedDoc = Effect.fn("fixes.seedDoc")(function* (
   id: string,
   extra: { readonly shared?: number; readonly home?: string } = {},
 ) {
-  yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'docs', 'Docs', 'D', 1) ON CONFLICT DO NOTHING`;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+  yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind,
       owner_id, created_by_kind, origin_key, created_at, updated_at, state, team_shared, fields_json)
-    VALUES (${orgId}, ${id}, 'docs', ${`D-${id.slice(1)}`}, ${`Doc ${id}`}, 'person', ${rhea},
+    VALUES (${orgId}, ${id}, ${`D-${id.slice(1)}`}, ${`Doc ${id}`}, 'person', ${rhea},
       'person', ${`seed:${id}`}, 1, 1, 'open', ${extra.shared ?? 0},
       ${JSON.stringify({ home: extra.home ?? "company" })})`;
   yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
@@ -149,7 +147,7 @@ describe("Files, the first review's fix round", () => {
       yield* files.syncDocs(orgId);
       const doc = yield* files.get(orgId, member, { path: "Company/Doc d1.md" });
       // Docs makes it private: no sync has run, and Files already keeps it from her.
-      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'd1'`;
+      yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE record_id = 'd1'`;
       assert.strictEqual(
         (yield* failure(files.get(orgId, member, { id: doc.item.id }))).reason,
         "not_found",
@@ -158,7 +156,7 @@ describe("Files, the first review's fix round", () => {
         { _tag: "locked", id: doc.item.id },
       ]);
       // An owner keeps it to the owners in Files; Docs sharing it again doesn't undo that.
-      yield* sql`UPDATE kin_records SET sensitive = 0 WHERE record_id = 'd1'`;
+      yield* sql`UPDATE kin_docs SET sensitive = 0 WHERE record_id = 'd1'`;
       itemOf(yield* files.label(orgId, owner, doc.item.id, "owners"));
       yield* files.syncDoc(orgId, "d1");
       yield* files.syncDocs(orgId);

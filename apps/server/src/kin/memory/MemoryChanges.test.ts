@@ -35,7 +35,7 @@ import * as Kin from "../layer.ts";
 import { dormantLeadDependencies } from "../lead/layer.testkit.ts";
 import { makeKinHandlers } from "../rpcHandlers.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { KinMemoryChanges, type KinMemoryUndo } from "./MemoryChanges.ts";
 import { authorise, fingerprint, suggest } from "./sensitivity.ts";
 

@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Docs from "../docs/docs.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import * as Numbers from "../numbers/KinNumbers.ts";
@@ -301,12 +302,23 @@ it.effect("nothing a key can't reach comes back by a side door", () =>
         'h', 0, 'origin-1', '', '', 'owner_only', 0,
         ${JSON.stringify({ lines: [{ description: "Invented mug", sac: null, quantity: "2", rate: "₹100" }] })},
         '{}')`;
-    const doc = yield* make("invoice pdf", { list: "docs", originKey: "origin-1:invoice.pdf" });
+    const { row: doc } = yield* Docs.create(
+      orgId,
+      person(rhea.personId),
+      {},
+      {
+        title: "Invented invoice pdf",
+        body: "Invented.",
+        owner: { _tag: "person", personId: rhea.personId },
+        summary: "Made",
+        originKey: "origin-1:invoice.pdf",
+      },
+    );
     const linesOf = Acts.openInvoice(key, KinRecordKey.make(invoice.key)).pipe(
       Effect.map((one) => one.lines?.length ?? null),
     );
     assert.strictEqual(yield* linesOf, 1);
-    yield* records.update(orgId, person(rhea.personId), doc.key, { sensitive: true });
+    yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE record_id = ${doc.recordId}`;
     assert.strictEqual(yield* linesOf, null);
 
     // Decision 12: no money aggregate and no card about an entry the key can't reach.
@@ -918,6 +930,13 @@ const reach: Readonly<Record<string, ReadonlyArray<string> | string>> = {
   "kin.engine.triggerPause": "stays in the app: an owner manages what a space does by itself",
   "kin.engine.triggerRemove": "stays in the app: an owner manages what a space does by itself",
   "kin.engine.triggerRuns": "stays in the app: an owner manages what a space does by itself",
+  "kin.engine.feeds": "stays in the app: an owner manages mail that becomes records",
+  "kin.engine.feedTry": "stays in the app: an owner tries how mail is read",
+  "kin.engine.feedSave": "stays in the app: an owner manages mail that becomes records",
+  "kin.engine.feedTurn": "stays in the app: only an owner's own tap turns a sender on or off",
+  "kin.engine.feedItems": "stays in the app: an owner manages mail that becomes records",
+  "kin.engine.feedItem": "stays in the app: an owner settles mail that was held",
+  "kin.engine.statementTable": "stays in the app: a person imports a bank statement they have",
   "kin.engine.triggers": "stays in the app: an owner manages what a space does by itself",
   "kin.engine.undo": "stays in the app: a person takes back a change",
   "kin.engine.views.delete": "stays in the app: a person keeps their own view of a list",

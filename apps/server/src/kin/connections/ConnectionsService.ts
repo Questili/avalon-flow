@@ -316,7 +316,7 @@ import {
   mailFilesBlocked,
 } from "../files/mailFiles.ts";
 import { choiceExpired } from "../widgets/choiceCard.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { attachmentFileExtension, createDeterministicAttachmentId } from "../../attachmentStore.ts";
 import { KinRecords, layer as recordsLayer } from "../work/KinRecords.ts";
 import { readCallArguments } from "./callArguments.ts";

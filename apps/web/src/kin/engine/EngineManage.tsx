@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import {
   EllipsisIcon,
   HistoryIcon,
+  MailIcon,
   PauseIcon,
   SlidersHorizontalIcon,
   UsersRoundIcon,
@@ -25,6 +26,7 @@ import { EngineAdjust } from "./EngineAdjust";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineManageAutomations } from "./EngineManageAutomations";
 import { intoView } from "./engineManageParts";
+import { EngineManageMail } from "./EngineManageMail";
 import { EngineManagePeople } from "./EngineManagePeople";
 import { EngineManageStatus } from "./EngineManageStatus";
 import { EngineManageVersions } from "./EngineManageVersions";
@@ -35,7 +37,7 @@ import {
   type EngineTransferSheet,
 } from "./EngineTransferMenu";
 
-const PARTS = ["people", "settings", "automations", "versions", "status"] as const;
+const PARTS = ["people", "settings", "automations", "mail", "versions", "status"] as const;
 type Part = (typeof PARTS)[number];
 
 /** A Space's own menu. Whoever runs the company also manages the Space from it. */
@@ -64,6 +66,7 @@ export function EngineManageMenu(props: EngineManagePartProps) {
     people: gt({ context: "tab, who can open a Space" })`People`,
     settings: gt({ context: "tab, edit a Space's words, steps, choices and fields" })`Settings`,
     automations: gt({ context: "tab, what a Space does by itself" })`Automations`,
+    mail: gt({ context: "tab, mail that becomes records of a Space" })`From mail`,
     versions: gt({ context: "tab, a Space's published versions" })`Versions`,
     status: gt({ context: "tab, whether a Space is on, paused or archived" })`Status`,
   };
@@ -97,6 +100,10 @@ export function EngineManageMenu(props: EngineManagePartProps) {
               <MenuItem onClick={() => show("automations")}>
                 <ZapIcon />
                 {gt`What it does by itself`}
+              </MenuItem>
+              <MenuItem onClick={() => show("mail")}>
+                <MailIcon />
+                {gt`Records from mail`}
               </MenuItem>
               <MenuItem onClick={() => show("versions")}>
                 <HistoryIcon />
@@ -153,6 +160,8 @@ export function EngineManageMenu(props: EngineManagePartProps) {
                 <EngineAdjust {...props} />
               ) : part === "automations" ? (
                 <EngineManageAutomations {...props} />
+              ) : part === "mail" ? (
+                <EngineManageMail {...props} />
               ) : part === "versions" ? (
                 <EngineManageVersions {...props} />
               ) : (

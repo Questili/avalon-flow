@@ -45,7 +45,7 @@ import { signedIn } from "../people/signedIn.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { AskDraftInput, choiceCardState } from "../widgets/choiceCard.ts";
-import { DOC_BODY_MAX } from "../work/docBody.ts";
+import { DOC_BODY_MAX } from "../docs/docBody.ts";
 import { DRAFT_TEXT_MAX, draftOpening, OPENING_MAX } from "../work/draftOpening.ts";
 import { personSees, unreadableBy, viewVisible } from "../work/teamView.ts";
 import { declinedAsked } from "../work/unconfirmedFacts.ts";

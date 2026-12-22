@@ -12,6 +12,7 @@ import {
   KIN_ENGINE_VIEW_RPC_ACCESS,
   KIN_ENGINE_VIEW_RPC_SCOPES,
 } from "./kinEngineViews.ts";
+import { KIN_ENGINE_FEED_RPC_SCOPES, KinEngineFeedRpcs } from "./kinEngineFeeds.ts";
 import { KinEngineTransferRpcs, KIN_ENGINE_TRANSFER_RPC_SCOPES } from "./kinEngineTransfer.ts";
 import { KinEngineSearchRpcs, KIN_ENGINE_SEARCH_RPC_SCOPES } from "./kinEngineSearch.ts";
 import { KIN_ENGINE_NOTES_RPC_ACCESS, KIN_ENGINE_NOTES_RPC_SURFACES } from "./kinEngineNotes.ts";
@@ -363,6 +364,7 @@ export const KinRpcs = [
   ...KinEngineBuildRpcs,
   ...KinEngineViewRpcs,
   ...KinEngineTransferRpcs,
+  ...KinEngineFeedRpcs,
   ...KinEngineSearchRpcs,
   ...KinEngineAdjustRpcs,
   ...KinEngineLiveRpcs,
@@ -410,6 +412,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_ENGINE_BUILD_RPC_SCOPES,
   ...KIN_ENGINE_VIEW_RPC_SCOPES,
   ...KIN_ENGINE_TRANSFER_RPC_SCOPES,
+  ...KIN_ENGINE_FEED_RPC_SCOPES,
   ...KIN_ENGINE_SEARCH_RPC_SCOPES,
   ...KIN_ENGINE_ADJUST_RPC_SCOPES,
   ...KIN_ENGINE_LIVE_RPC_SCOPES,
@@ -725,6 +728,13 @@ const KIN_RPC_ACCESS = {
   "kin.engine.undo": "person",
   "kin.engine.search": "person",
   "kin.engine.waits": "person",
+  "kin.engine.feeds": "owner_level",
+  "kin.engine.feedTry": "owner_level",
+  "kin.engine.feedSave": "owner_level",
+  "kin.engine.feedTurn": "owner_level",
+  "kin.engine.feedItems": "owner_level",
+  "kin.engine.feedItem": "owner_level",
+  "kin.engine.statementTable": "person",
   "kin.engine.triggers": "owner_level",
   "kin.engine.triggerCreate": "owner_level",
   "kin.engine.triggerPause": "owner_level",
@@ -1196,6 +1206,13 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.act": "kin-spaces",
   "kin.engine.history": "kin-spaces",
   "kin.engine.waits": "kin-spaces",
+  "kin.engine.feeds": "kin-spaces",
+  "kin.engine.feedTry": "kin-spaces",
+  "kin.engine.feedSave": "kin-spaces",
+  "kin.engine.feedTurn": "kin-spaces",
+  "kin.engine.feedItems": "kin-spaces",
+  "kin.engine.feedItem": "kin-spaces",
+  "kin.engine.statementTable": "kin-spaces",
   "kin.engine.triggers": "kin-spaces",
   "kin.engine.triggerCreate": "kin-spaces",
   "kin.engine.triggerPause": "kin-spaces",

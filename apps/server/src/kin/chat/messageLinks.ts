@@ -30,6 +30,7 @@ import { shortHash } from "../shortHash.ts";
 import { turnChanges } from "../lead/turnChanges.ts";
 import { attachOutsideMedia } from "../media/messageMedia.ts";
 import { accessSql, isOwnerLevelSql, ownerLevel } from "../people/KinAccess.ts";
+import { docSeenBy } from "../docs/access.ts";
 import {
   KIN_OWNER_LEVEL,
   linkRecordGrants,
@@ -261,9 +262,15 @@ export const titlesIn = Effect.fn("KinMessageLinks.titlesIn")(function* (
   const lowerText = text.toLowerCase();
   const named = yield* sql<{ id: string; title: string }>`SELECT r.record_id AS id, r.title
     FROM kin_records r WHERE r.org_id = ${orgId} AND ${sql.literal(NAMED)}`;
+  const now = yield* Clock.currentTimeMillis;
   const titled = yield* sql<{ id: string }>`SELECT r.record_id AS id FROM kin_records r
     WHERE r.org_id = ${orgId}
-      AND ${titledIn(sql, yield* Clock.currentTimeMillis, lowerText)}`;
+      AND ${titledIn(sql, now, lowerText)}
+    UNION
+    SELECT r.record_id AS id FROM kin_docs r
+    WHERE r.org_id = ${orgId} AND r.state <> 'dropped'
+      AND instr(trim(r.title), ' ') > 0
+      AND instr(${lowerText}, lower(trim(r.title))) > 0`;
   const found = [...named.filter((row) => lowerText.includes(row.title.toLowerCase())), ...titled];
   return [...new Set(found.map((row) => row.id))];
 });
@@ -295,15 +302,24 @@ const linkSources = Effect.fn("KinMessageLinks.sources")(function* (
           r.key, r.title, r.register_id AS register, r.state FROM json_each(${written}) t
           CROSS JOIN kin_records r ON r.org_id = ${orgId} AND r.record_id = t.value
         WHERE ${sql.literal(NAMED)} AND ${seenBy(sql, viewer)}`;
+  const titledNow = yield* Clock.currentTimeMillis;
+  const lowerBody = text.toLowerCase();
   const titled =
     titles.length === 0
       ? []
       : yield* sql<{ key: string; title: string; register: string; state: string }>`SELECT
-          r.key, r.title, r.register_id AS register, r.state FROM json_each(${written}) t
-          CROSS JOIN kin_records r ON r.org_id = ${orgId} AND r.record_id = t.value
-        WHERE ${titledIn(sql, yield* Clock.currentTimeMillis, text.toLowerCase())}
-          AND ${seenBy(sql, viewer)}
-        ORDER BY r.key`;
+          key, title, register, state FROM (
+          SELECT r.key, r.title, r.register_id AS register, r.state FROM json_each(${written}) t
+            CROSS JOIN kin_records r ON r.org_id = ${orgId} AND r.record_id = t.value
+          WHERE ${titledIn(sql, titledNow, lowerBody)} AND ${seenBy(sql, viewer)}
+          UNION ALL
+          SELECT r.key, r.title, 'docs' AS register, r.state FROM json_each(${written}) t
+            CROSS JOIN kin_docs r ON r.org_id = ${orgId} AND r.record_id = t.value
+          WHERE r.state <> 'dropped'
+            AND instr(trim(r.title), ' ') > 0
+            AND instr(${lowerBody}, lower(trim(r.title))) > 0
+            AND ${docSeenBy(sql, viewer)}
+        ) ORDER BY key`;
   // A document's own number, such as INV/26-27/004, as it is printed and mailed.
   const numbered =
     numbers.length === 0
@@ -333,7 +349,11 @@ const linkSources = Effect.fn("KinMessageLinks.sources")(function* (
           CASE WHEN ${listNumberSeenBy(sql, viewer)}
             THEN json_extract(r.fields_json, '$.number') END AS number
         FROM kin_records r
-        WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND ${seenBy(sql, viewer)}`;
+        WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND ${seenBy(sql, viewer)}
+        UNION ALL
+        SELECT r.key, r.title, 'docs' AS register, r.state, NULL AS number
+        FROM kin_docs r
+        WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND ${docSeenBy(sql, viewer)}`;
   const record = (row: { key: string; title: string; register: string; state: string }) => ({
     to: { _tag: "record" as const, key: row.key, kind: kindOf(row.register) },
     note: noteOf(row),
@@ -508,7 +528,9 @@ export const nameKeys = Effect.fn("KinMessageLinks.nameKeys")(function* (
   const viewer = yield* chatReaders(orgId, chatId);
   const rows = yield* sql<{ key: string; title: string; number: string | null }>`SELECT r.key,
       r.title, json_extract(r.fields_json, '$.number') AS number FROM kin_records r
-    WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND ${seenBy(sql, viewer)}`;
+    WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND ${seenBy(sql, viewer)}
+    UNION ALL SELECT r.key, r.title, NULL FROM kin_docs r
+    WHERE r.org_id = ${orgId} AND r.key IN ${sql.in(keys)} AND ${docSeenBy(sql, viewer)}`;
   const printed = new Set(
     (yield* sql<{ number: string }>`SELECT json_extract(fields_json, '$.number') AS number
       FROM kin_records WHERE org_id = ${orgId}

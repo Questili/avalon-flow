@@ -3322,12 +3322,18 @@ it.effect("Start again on a follow-up card goes through the follow-up list's che
     links: ["C-1"],
     due: "2026-11-13T10:00+05:30",
   });
+  const hiddenDoc = makeDeferral("def-3", {
+    title: "Check the draft once more",
+    links: ["D-2"],
+    due: "2026-11-13T11:00+05:30",
+  });
   return Effect.gen(function* () {
     yield* setup();
     const sql = yield* SqlClient.SqlClient;
     const service = yield* TriggerService.KinTriggerService;
     yield* service.syncItem(hiddenSubject);
     yield* service.syncItem(closedSubject);
+    yield* service.syncItem(hiddenDoc);
     yield* joinChat("arjun", "member");
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
       VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0)`;
@@ -3342,6 +3348,12 @@ it.effect("Start again on a follow-up card goes through the follow-up list's che
           ${`owner-${orgId}`}, 'ours', ${sensitive}, 1, 'person', ${`owner-${orgId}`}, ${id}, 0, 0, '{}')`;
     assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-1")), "ok");
     assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-2")), "ok");
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive,
+        created_by_kind, origin_key, created_at, updated_at)
+      VALUES (${orgId}, 'invented-doc', 'D-2', 'Invented terms', 'person', ${`owner-${orgId}`}, 1,
+        'person', 'invented-doc', 0, 0)`;
+    assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-3")), "ok");
+    assert.equal(outcome(yield* tap("start_again", "arjun", "def-3")), "not_found");
 
     // Its subject is a record the teammate can't see: as the list, no such follow-up for them.
     assert.equal(outcome(yield* tap("start_again", "arjun", "def-1")), "not_found");
@@ -3354,7 +3366,7 @@ it.effect("Start again on a follow-up card goes through the follow-up list's che
     if (closed._tag === "Failure" && closed.failure._tag === "KinChatError")
       assert.equal(closed.failure.message, "This follow-up can't be started again.");
     assert.equal((yield* runOf("def-2"))?.state, "undone");
-  }).pipe(Effect.provide(layerFor([hiddenSubject, closedSubject])));
+  }).pipe(Effect.provide(layerFor([hiddenSubject, closedSubject, hiddenDoc])));
 });
 
 it.effect(

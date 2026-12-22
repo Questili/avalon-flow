@@ -1503,6 +1503,12 @@ describe("KinImport", () => {
       });
       assert.strictEqual((yield* Numbers.issue(orgId, owner, draft.key)).number, "OBK/26-27/005");
 
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, party_id,
+          created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'notes', 'D-1', 'Renewal notes', 'person', ${ownerId}, ${acme.recordId},
+          'person', 'notes', 0, 0)`;
+
       const plan = yield* imports.undo(orgId, ownerId, "oldbooks", {
         apply: false,
         includeChanged: false,
@@ -1514,7 +1520,7 @@ describe("KinImport", () => {
       });
       assert.deepStrictEqual(undone.changed, [may.key]);
       assert.deepStrictEqual(undone.kept, [
-        { key: acme.key, reason: `${[may.key, mine.key].toSorted().join(", ")} use it` },
+        { key: acme.key, reason: `${["D-1", may.key, mine.key].toSorted().join(", ")} use it` },
       ]);
       assert.deepStrictEqual(undone.removes, {
         clients: 0,
@@ -1551,7 +1557,7 @@ describe("KinImport", () => {
         apply: true,
         includeChanged: true,
       });
-      assert.deepStrictEqual(all.kept, [{ key: acme.key, reason: `${mine.key} uses it` }]);
+      assert.deepStrictEqual(all.kept, [{ key: acme.key, reason: `D-1, ${mine.key} use it` }]);
       assert.strictEqual(all.removes.entries, 1);
       assert.strictEqual(yield* recordOf("i2"), undefined);
       assert.strictEqual((yield* recordOf("c1"))?.key, acme.key);
@@ -2104,14 +2110,15 @@ describe("KinImport", () => {
       assert.deepStrictEqual([seen.length, seen.at(-1)], [Math.ceil((count + 1) / 100), count]);
       assert.strictEqual(yield* countOf("kin_records"), 0);
       const chunks = Math.ceil((count + 1) / 100);
-      // Two of each chunk's statements name its entries' scopes: their facts read, and the write.
-      assert.isAtMost(planning, 17 * chunks + 8);
+      // Three of each chunk's statements name scopes: the facts of its entries, of any docs among
+      // them, and the write.
+      assert.isAtMost(planning, 18 * chunks + 8);
       const { result: applied, statements: applying } = yield* countStatements(
         imports.apply(orgId, ownerId, many()),
       );
       assert.strictEqual(applied.entries.create, count);
       assert.strictEqual(yield* countOf("kin_records"), count);
-      assert.isAtMost(applying, 15 * chunks + 10);
+      assert.isAtMost(applying, 16 * chunks + 10);
       const { result: again, statements: retrying } = yield* countStatements(
         imports.apply(orgId, ownerId, many()),
       );
@@ -2152,7 +2159,7 @@ describe("KinImport", () => {
       );
       assert.deepStrictEqual([applied.entries.create, applied.problems.length], [count, 0]);
       assert.isAtMost(reads, 2);
-      assert.isAtMost(statements, 15 * Math.ceil((count + 1) / 100) + 15);
+      assert.isAtMost(statements, 16 * Math.ceil((count + 1) / 100) + 15);
       const sql = yield* SqlClient.SqlClient;
       assert.deepStrictEqual(
         yield* sql`SELECT COUNT(*) AS entries,

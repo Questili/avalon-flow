@@ -20,7 +20,7 @@ import * as Schema from "effect/Schema";
 
 import { oneLine } from "../text.ts";
 
-import { DOC_BODY_MAX } from "../work/docBody.ts";
+import { DOC_BODY_MAX } from "../docs/docBody.ts";
 import { DRAFT_KINDS } from "../questions/approval.ts";
 
 /** Why a question with fewer than two answers gets no card, and what to do with it instead. */

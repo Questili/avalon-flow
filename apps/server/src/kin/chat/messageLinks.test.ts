@@ -387,11 +387,11 @@ it.effect("links recently completed tasks, docs, and custom space records case-i
       VALUES (${orgId}, 'work', 'Work', 'W', 1, 0),
         (${orgId}, 'docs', 'Docs', 'D', 1, 0),
         (${orgId}, 'vendors', 'Vendors', 'V', 0, 0)`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-        owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'w-done', 'work', 'W-9', 'Ship onboarding guide', 'done', 'person', ${ownerId}, 0, 'person', 'w-done', ${now}, ${now}),
-        (${orgId}, 'd-1', 'docs', 'D-4', 'Q3 Launch Playbook', 'open', 'person', ${ownerId}, 0, 'person', 'd-1', ${now}, ${now}),
-        (${orgId}, 'v-1', 'vendors', 'V-2', 'Northwind Paper Co', 'open', 'person', ${ownerId}, 0, 'person', 'v-1', ${now}, ${now})`;
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'w-done', 'work', 'W-9', 'Ship onboarding guide', 'done', 'person', ${ownerId}, 0, 'person', 'w-done', ${now}, ${now}),
+          (${orgId}, 'v-1', 'vendors', 'V-2', 'Northwind Paper Co', 'open', 'person', ${ownerId}, 0, 'person', 'v-1', ${now}, ${now})`;
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'd-1', 'D-4', 'Q3 Launch Playbook', 'open', 'person', ${ownerId}, 0, 'person', 'd-1', ${now}, ${now})`;
     const [linked] = yield* withLinks(orgId, { _tag: "person", personId: ownerId }, [
       message(
         "We finished ship onboarding guide, updated q3 launch playbook, and paid northwind paper co.",
@@ -404,6 +404,15 @@ it.effect("links recently completed tasks, docs, and custom space records case-i
         ["q3 launch playbook", { _tag: "record", key: "D-4", kind: "doc" }],
         ["northwind paper co", { _tag: "record", key: "V-2", kind: "entry" }],
       ],
+    );
+    yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, title, last_seq, created_at)
+      VALUES (${orgId}, 'rhea-alone', 'team_group', 'Rhea', 0, 0)`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at)
+      VALUES ('rhea-alone', ${orgId}, 'rhea-alone', 'person', ${ownerId}, 'owner', 0)`;
+    assert.strictEqual(
+      (yield* nameKeys(orgId, "rhea-alone", "I changed D-4.")).body,
+      "I changed Q3 Launch Playbook.",
     );
   }).pipe(Effect.provide(layer)),
 );

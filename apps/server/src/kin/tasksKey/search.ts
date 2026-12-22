@@ -1,7 +1,7 @@
 import { KinChatError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import * as Docs from "../work/ownerDocs.ts";
+import * as Docs from "../docs/ownerDocs.ts";
 import { workFailure } from "../work/recordRows.ts";
 import { MATERIAL } from "../you/projection.ts";
 import { chatName, chatSnapshot } from "./chat.ts";

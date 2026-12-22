@@ -125,7 +125,15 @@ const PREFIX: Record<string, string> = {
 const insert = Effect.fn("test.insert")(function* (entry: Entry) {
   const sql = yield* SqlClient.SqlClient;
   const created = entry.createdAt ?? B - 30 * DAY;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+  if (entry.list === "docs")
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, category,
+        party_id, team_shared, created_by_kind, created_by_id, origin_key, created_at, updated_at)
+      VALUES (${orgId}, ${`r-${entry.id}`}, ${entry.id}, ${entry.title ?? `Invented ${entry.id}`},
+        ${entry.ownerKind ?? "agent"}, ${entry.ownerId ?? chief}, ${entry.category ?? null},
+        ${entry.partyId ?? null}, ${entry.teamShared ?? 0}, 'person', ${owner},
+        ${`origin-${entry.id}`}, ${created}, ${created})`;
+  else
+    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
       owner_id, side, category, party_id, due_at, date_at, amount_minor, currency, repeat_json, confirmed,
       team_shared, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json,
       closed_at, project_id)
@@ -1657,7 +1665,7 @@ describe("KinPulse", () => {
           WHERE record_id = 'r-P-2'`;
         yield* scopesNamed(orgId);
         yield* insert({ id: "D-9", list: "docs", title: "Dashboard brief" });
-        yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
+        yield* sql`INSERT INTO kin_doc_links (org_id, record_id, kind, target, relation,
             created_at)
           VALUES (${orgId}, 'r-D-9', 'record', 'r-P-2', 'relates', 0)`;
         const key = "project_no_plan:P-2";
@@ -2200,9 +2208,9 @@ describe("KinPulse", () => {
       // A doc linked to it that she can't open (labelled) is no first piece of hers: the next day
       // still wakes.
       yield* insert({ id: "D-9", list: "docs", createdAt: at });
-      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'r-D-9'`;
+      yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE record_id = 'r-D-9'`;
       yield* scopesNamed(orgId);
-      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
+      yield* sql`INSERT INTO kin_doc_links (org_id, record_id, kind, target, relation,
           created_at)
         VALUES (${orgId}, 'r-D-9', 'record', 'r-W-8', 'relates', ${at + HOUR})`;
       yield* TestClock.setTime(at + DAY);
@@ -2211,7 +2219,7 @@ describe("KinPulse", () => {
         key: late,
       });
       // Its label lifted, she opens it: it is the first piece, and the next day adds nothing.
-      yield* sql`UPDATE kin_records SET sensitive = 0 WHERE record_id = 'r-D-9'`;
+      yield* sql`UPDATE kin_docs SET sensitive = 0 WHERE record_id = 'r-D-9'`;
       yield* scopesNamed(orgId);
       yield* TestClock.setTime(at + 2 * DAY);
       assert.notDeepInclude((yield* KinPulse.tick(orgId, at + 2 * DAY)).drafted, {
@@ -2220,7 +2228,7 @@ describe("KinPulse", () => {
       });
       assert.isUndefined(yield* draftWakeText(orgId, { ...made!, eventId: KinEventId.make("d2") }));
       // A doc linked before it fell due is no head start: the next day it is made.
-      yield* sql`UPDATE kin_record_links SET created_at = ${B} WHERE record_id = 'r-D-9'`;
+      yield* sql`UPDATE kin_doc_links SET created_at = ${B} WHERE record_id = 'r-D-9'`;
       yield* TestClock.setTime(at + 3 * DAY);
       assert.deepInclude((yield* KinPulse.tick(orgId, at + 3 * DAY)).drafted, {
         personId: mate,
@@ -2376,7 +2384,7 @@ describe("KinPulse", () => {
       });
       // A doc she opens, linked to it since: the note is made, and the wake writes nothing more.
       yield* insert({ id: "D-9", list: "docs", createdAt: at, teamShared: 1 });
-      yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation,
+      yield* sql`INSERT INTO kin_doc_links (org_id, record_id, kind, target, relation,
           created_at)
         VALUES (${orgId}, 'r-D-9', 'record', 'r-W-40', 'relates', ${at + MINUTE})`;
       assert.isUndefined(yield* draftWakeText(orgId, hers));
@@ -2975,10 +2983,10 @@ describe("KinPulse", () => {
         createdAt: number,
       ) =>
         Effect.gen(function* () {
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
+          yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, state,
               owner_kind, owner_id, created_by_kind, created_by_id, origin_key, created_at,
               updated_at)
-            VALUES (${org}, ${`r-${worker}`}, 'docs', ${`D-${worker}`}, ${file}, 'open', 'agent',
+            VALUES (${org}, ${`r-${worker}`}, ${`D-${worker}`}, ${file}, 'open', 'agent',
               ${finance}, 'agent', ${finance}, ${`origin-${worker}`}, 0, 0)`;
           yield* scopesNamed(orgId);
           yield* sql`INSERT INTO kin_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode,

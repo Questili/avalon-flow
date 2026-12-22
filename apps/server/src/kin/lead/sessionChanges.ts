@@ -7,6 +7,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
+import { docSensitiveNow } from "../docs/docRules.ts";
+import { everyChange, latestChangeSeq } from "../docs/history.ts";
 import { Memory } from "../memory/Memory.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import { sha256Hex } from "../shortHash.ts";
@@ -93,8 +95,7 @@ export const readCursor = Effect.fn("KinSessionChanges.cursor")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const at = yield* Clock.currentTimeMillis;
-  const [row] = yield* sql<{ changeSeq: number }>`SELECT
-    COALESCE(MAX(seq), 0) AS "changeSeq" FROM kin_record_changes WHERE org_id = ${orgId}`;
+  const changeSeq = yield* latestChangeSeq(orgId);
   const chatVersions = yield* sql<Cursor["chatVersions"][number]>`
     SELECT c.chat_id AS id, c.last_seq AS seq, c.change_seq AS "changeSeq" FROM kin_chats c
     WHERE c.org_id = ${orgId} AND (c.chat_id = ${chatId} OR EXISTS (
@@ -108,7 +109,7 @@ export const readCursor = Effect.fn("KinSessionChanges.cursor")(function* (
     });
   const chat = chatVersions.find(({ id }) => id === chatId);
   return {
-    changeSeq: row?.changeSeq ?? 0,
+    changeSeq,
     at,
     memoryHead,
     chatId,
@@ -280,12 +281,14 @@ const recordWords = (row: RecordChange) => {
 };
 
 const titleSource = (sql: SqlClient.SqlClient, condition: Statement.Statement<unknown>) => sql`
-  COALESCE((SELECT ${condition} FROM kin_record_changes tc
+  COALESCE((SELECT ${condition} FROM ${everyChange(
+    sql,
+    sql`org_id = r.org_id AND record_id = r.record_id
+      AND (kind = 'created' OR EXISTS (SELECT 1 FROM json_each(fields_json)
+        WHERE json_extract(value, '$.field') = 'title'))`,
+  )} tc
     LEFT JOIN kin_event_outside os ON os.org_id = tc.org_id
       AND os.event_id = 'record-change:' || tc.record_id || ':' || tc.seq
-    WHERE tc.org_id = r.org_id AND tc.record_id = r.record_id
-      AND (tc.kind = 'created' OR EXISTS (SELECT 1 FROM json_each(tc.fields_json)
-        WHERE json_extract(value, '$.field') = 'title'))
     ORDER BY tc.seq DESC LIMIT 1), 0)`;
 
 const recordChanges = Effect.fn("KinSessionChanges.records")(function* (input: Input) {
@@ -301,19 +304,26 @@ const recordChanges = Effect.fn("KinSessionChanges.records")(function* (input: I
     Array.from(seqs, (seq) => ({ key, seq })),
   ).flat();
   const shownJson = yield* encodeJson(shownByWork);
+  const window = sql`org_id = ${orgId} AND seq > ${from.changeSeq} AND seq <= ${to.changeSeq}`;
+  const named = sql`SELECT r.org_id, r.record_id, r.key, r.title, l.name AS list,
+      ${sensitiveNow(sql)} AS sensitive
+    FROM kin_records r JOIN kin_registers l USING (org_id, register_id)
+    WHERE r.org_id = ${orgId}
+      AND r.record_id IN (SELECT record_id FROM kin_record_changes WHERE ${window})
+    UNION ALL SELECT r.org_id, r.record_id, r.key, r.title, 'Docs', ${docSensitiveNow(sql)}
+    FROM kin_docs r WHERE r.org_id = ${orgId}
+      AND r.record_id IN (SELECT record_id FROM kin_doc_changes WHERE ${window})`;
   const changes = sql`
     SELECT c.org_id, c.record_id, c.seq, c.at, c.kind, c.fields_json, c.via, c.chat_id,
       c.actor_kind, c.actor_id, c.coding_agent_key,
       ROW_NUMBER() OVER (PARTITION BY c.record_id ORDER BY c.seq DESC) AS rank
-    FROM kin_record_changes c JOIN kin_records r USING (org_id, record_id)
-    WHERE c.org_id = ${orgId} AND c.seq > ${from.changeSeq} AND c.seq <= ${to.changeSeq}
-      AND NOT ${own}
+    FROM ${everyChange(sql, window)} c JOIN named r USING (org_id, record_id)
+    WHERE NOT ${own}
       AND NOT EXISTS (SELECT 1 FROM json_each(${shownJson}) w
         WHERE json_extract(w.value, '$.seq') = c.seq AND json_extract(w.value, '$.key') = r.key)
   `;
   const joins = sql`
-    JOIN kin_records r USING (org_id, record_id)
-    JOIN kin_registers l USING (org_id, register_id)
+    JOIN named r USING (org_id, record_id)
     LEFT JOIN kin_people p ON p.org_id = c.org_id AND c.actor_kind = 'person' AND p.person_id = c.actor_id
     LEFT JOIN kin_agents a ON a.org_id = c.org_id AND c.actor_kind = 'agent' AND a.agent_id = c.actor_id
     LEFT JOIN kin_chats h ON h.org_id = c.org_id AND h.chat_id = c.chat_id
@@ -322,11 +332,12 @@ const recordChanges = Effect.fn("KinSessionChanges.records")(function* (input: I
   `;
   const eventOutside = sql`(c.coding_agent_key IS NOT NULL OR c.via = 'github' OR o.event_id IS NOT NULL)`;
   const outside = sql`(${eventOutside} OR ${titleSource(sql, sql`tc.coding_agent_key IS NOT NULL OR tc.via = 'github' OR os.event_id IS NOT NULL`)})`;
-  const rows = yield* sql<RecordChange>`WITH changes AS (${changes}),
+  const rows =
+    yield* sql<RecordChange>`WITH named AS MATERIALIZED (${named}), changes AS (${changes}),
     recent AS (SELECT * FROM changes ORDER BY at DESC, seq DESC LIMIT ${CHANGE_ROWS_LIMIT})
-    SELECT r.key, r.title, l.name AS list, c.at, c.seq, c.rank, c.kind, c.fields_json AS fields, c.via,
+    SELECT r.key, r.title, r.list, c.at, c.seq, c.rank, c.kind, c.fields_json AS fields, c.via,
       h.title AS chat, c.actor_kind AS "actorKind", c.actor_id AS "actorId", ${speakerColumns(sql)},
-      ${sensitiveNow(sql)} AS sensitive,
+      r.sensitive,
       (c.coding_agent_key IS NOT NULL OR ${titleSource(sql, sql`tc.coding_agent_key IS NOT NULL`)}) AS coding,
       ${outside} AS outside
     FROM recent c ${joins} ORDER BY c.at, c.seq`;
@@ -346,13 +357,13 @@ const recordChanges = Effect.fn("KinSessionChanges.records")(function* (input: I
       count: number;
       total: number;
     }
-  >`WITH changes AS (${changes})
-    SELECT l.name AS list, CASE WHEN c.via IN ('worker', 'import') THEN c.via ELSE '' END AS via,
+  >`WITH named AS MATERIALIZED (${named}), changes AS (${changes})
+    SELECT r.list, CASE WHEN c.via IN ('worker', 'import') THEN c.via ELSE '' END AS via,
       h.title AS chat, c.actor_kind AS "actorKind", c.actor_id AS "actorId", ${speakerColumns(sql)},
       ${eventOutside} AS outside, MAX(c.at) AS at, COUNT(*) AS count, SUM(COUNT(*)) OVER () AS total
     FROM changes c ${joins}
     WHERE (c.at, c.seq) < (${oldest.at}, ${oldest.seq})
-    GROUP BY list, via, chat, "actorKind", "actorId", outside
+    GROUP BY r.list, via, chat, "actorKind", "actorId", outside
     ORDER BY at DESC, list, "actorId" LIMIT ${OVERFLOW_GROUPS_LIMIT}`;
   const total = rest[0]?.total ?? 0;
   const grouped = rest.map((row): Line => ({

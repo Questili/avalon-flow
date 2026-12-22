@@ -10,7 +10,7 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import { keyHidden } from "../work/codingAgent.ts";
 import * as Deals from "../work/deals.ts";
 import * as Clients from "../work/ownerClients.ts";
-import * as Docs from "../work/ownerDocs.ts";
+import * as Docs from "../docs/ownerDocs.ts";
 import * as MoneyAnswers from "../work/ownerMoneyAnswers.ts";
 import { money, moneyViewer } from "../work/ownerMoney.ts";
 import { connectionViewer, list } from "../work/ownerWork.ts";

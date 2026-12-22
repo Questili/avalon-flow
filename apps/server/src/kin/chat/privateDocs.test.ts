@@ -125,16 +125,14 @@ it.effect("shows a doc labelled sensitive since as a private document to all but
       VALUES ('lead', ${orgId}, 'Lead', 0, '{}', '[]', 'lead-chat')`;
     yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
       VALUES (${orgId}, 'docs', 'Docs', 'D', 1, 0)`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-        owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-      VALUES (${orgId}, 'doc-plan', 'docs', 'D-1', 'Invented plan', 'agent', 'lead', 0, 'agent',
-        'doc-plan', 0, 0)`;
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'doc-plan', 'D-1', 'Invented plan', 'agent', 'lead', 0, 'agent', 'doc-plan', 0, 0)`;
     const page = { messages: [message], widgets: [card] };
     const seenBy = (personId: KinPersonId) => docsForViewer(orgId, { personId }, page);
     // Not sensitive: everyone in the chat sees it as it was sent.
     assert.deepStrictEqual(yield* seenBy(mateId), page);
 
-    yield* sql`UPDATE kin_records SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'D-1'`;
+    yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE org_id = ${orgId} AND key = 'D-1'`;
     const mate = yield* seenBy(mateId);
     assert.deepStrictEqual(mate.messages[0]!.refs, [
       {
@@ -161,7 +159,7 @@ it.effect("shows a doc labelled sensitive since as a private document to all but
     const otherId = KinPersonId.make("other");
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
       VALUES (${otherId}, ${orgId}, 'other', 'Other', ${at}, 'member')`;
-    yield* sql`UPDATE kin_records SET category = 'proposal',
+    yield* sql`UPDATE kin_docs SET category = 'proposal',
         fields_json = json_object('draftFor', ${mateId})
       WHERE org_id = ${orgId} AND key = 'D-1'`;
     assert.deepStrictEqual(yield* seenBy(mateId), page);
@@ -184,7 +182,7 @@ it.effect("shows a doc labelled sensitive since as a private document to all but
       yield* sql`DELETE FROM kin_doc_versions WHERE org_id = ${orgId} AND version = 2`;
     }
     assert.deepStrictEqual(yield* seenBy(mateId), page);
-    yield* sql`UPDATE kin_records SET marked_by_person_id = ${ownerId}
+    yield* sql`UPDATE kin_docs SET marked_by_person_id = ${ownerId}
       WHERE org_id = ${orgId} AND key = 'D-1'`;
     assert.notProperty((yield* seenBy(mateId)).widgets[0]!.state, "draft");
   }).pipe(Effect.provide(layer)),

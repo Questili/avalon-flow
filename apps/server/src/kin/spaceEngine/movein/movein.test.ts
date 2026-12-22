@@ -779,7 +779,7 @@ describe("Space movein one-time transfer", () => {
         );
         // What someone put off stays put off, on the record it became.
         const [held] = yield* liveHolds(orgId, NOW);
-        assert.include(held, { title: "Quiet retainer", forPersonId: ownerId });
+        assert.include(held, { title: "INV/26-27/008", forPersonId: ownerId });
         assert.match(held!.recordId, /^invoices:\d+$/);
       }).pipe(
         Effect.provide(

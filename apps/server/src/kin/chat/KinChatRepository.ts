@@ -69,9 +69,9 @@ import { isOrgOwner } from "../lead/orgState.ts";
 import { personVisibleTaskRecords, sightOf, visibleInvoiceIds } from "./memberAccess.ts";
 import { viewportRefs, viewportSubject } from "./privateDocs.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
-import { sectionsOf } from "../work/docBody.ts";
-import { sensitiveNow } from "../work/recordRows.ts";
-import { viewVersionVisible } from "../work/teamView.ts";
+import { docSensitiveNow } from "../docs/docRules.ts";
+import { sectionsOf } from "../docs/docBody.ts";
+import { docVersionVisible } from "../docs/access.ts";
 import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
 import {
   type OutsideMediaComposer,
@@ -1241,17 +1241,17 @@ const make = Effect.gen(function* () {
         body: string;
         sensitive: number;
       }>`
-        SELECT r.record_id AS "recordId", v.title, v.body, ${sensitiveNow(sql)} AS sensitive
-        FROM kin_records r JOIN kin_doc_versions v ON v.org_id = r.org_id
+        SELECT r.record_id AS "recordId", v.title, v.body, ${docSensitiveNow(sql)} AS sensitive
+        FROM kin_docs r JOIN kin_doc_versions v ON v.org_id = r.org_id
           AND v.record_id = r.record_id AND v.version = ${ref.version}
-        WHERE r.org_id = ${input.orgId} AND r.key = ${ref.key} AND r.register_id = 'docs'
+        WHERE r.org_id = ${input.orgId} AND r.key = ${ref.key}
         ORDER BY r.record_id`;
       // A teammate points only at a doc version everyone in the chat reads; one they can't is none.
       const seen =
         doc !== undefined &&
         (owner ||
           (doc.sensitive === 0 &&
-            (yield* viewVersionVisible(
+            (yield* docVersionVisible(
               input.orgId,
               readers.map((reader) => reader.personId),
               doc.recordId,
@@ -1742,10 +1742,10 @@ const make = Effect.gen(function* () {
   ) {
     const refs: Array<KinMessageRef> = [];
     for (const doc of docs) {
-      const [row] = yield* sql<{ title: string }>`SELECT v.title FROM kin_records r
+      const [row] = yield* sql<{ title: string }>`SELECT v.title FROM kin_docs r
         JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
           AND v.version = ${doc.version}
-        WHERE r.org_id = ${orgId} AND r.key = ${doc.key} AND r.register_id = 'docs'
+        WHERE r.org_id = ${orgId} AND r.key = ${doc.key}
         ORDER BY r.record_id`;
       if (row === undefined)
         return yield* new KinChatError({

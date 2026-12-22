@@ -2260,7 +2260,7 @@ export const share = Effect.fn("KinWork.share")(function* (
               if (UNSHARED.has(row.registerId))
                 return yield* new KinChatError({
                   reason: "invalid_state",
-                  message: `${key.slice(0, 40)} isn't shared on its own: tasks, docs and list entries are.`,
+                  message: `${key.slice(0, 40)} isn't shared on its own: tasks and list entries are.`,
                 });
               return yield* records.update(input.orgId, ownerWriter(person), key, {
                 team: input.shared,

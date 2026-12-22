@@ -51,6 +51,9 @@ export function makeKinEngineGovernClient<R, ER>(
       tag: "kin.engine.triggers",
     }),
   );
+  const readFeeds = kinGuardedRead(
+    createKinRpcCommand(runtime, { label: "kin:engine:feeds:read", tag: "kin.engine.feeds" }),
+  );
   return {
     /** What a Space does by itself: what its definition brings, and what an owner added by hand. */
     engineAutomations: createKinQueryAtomFamily(runtime, {
@@ -99,6 +102,32 @@ export function makeKinEngineGovernClient<R, ER>(
       execute: ({ orgId }: KinEngineOrgAsk) => readArchived({ orgId }),
       staleTimeMs: FRESH_MS,
       refreshTrigger,
+    }),
+    engineFeeds: createKinQueryAtomFamily(runtime, {
+      label: "kin:engine:feeds",
+      execute: ({ orgId, space }: KinEngineSpaceAsk) => readFeeds({ orgId, space }),
+      staleTimeMs: FRESH_MS,
+      refreshTrigger,
+    }),
+    engineFeedTry: createKinRpcCommand(runtime, {
+      label: "kin:engine:feedTry",
+      tag: "kin.engine.feedTry",
+    }),
+    engineFeedSave: createKinRpcCommand(runtime, {
+      label: "kin:engine:feedSave",
+      tag: "kin.engine.feedSave",
+    }),
+    engineFeedTurn: createKinRpcCommand(runtime, {
+      label: "kin:engine:feedTurn",
+      tag: "kin.engine.feedTurn",
+    }),
+    engineFeedItems: createKinRpcCommand(runtime, {
+      label: "kin:engine:feedItems",
+      tag: "kin.engine.feedItems",
+    }),
+    engineFeedItem: createKinRpcCommand(runtime, {
+      label: "kin:engine:feedItem",
+      tag: "kin.engine.feedItem",
     }),
     engineOlderNotes: createKinRpcCommand(runtime, {
       label: "kin:engine:notes:older",

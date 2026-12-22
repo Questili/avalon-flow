@@ -1543,13 +1543,13 @@ describe("KinLeadProvision", () => {
       const again = yield* ownerLevelSetCharacter({ ...target, body: edited.character!.body });
       assert.strictEqual(again.ownCharacter, edited.ownCharacter);
       const versions = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_doc_versions v
-        JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
+        JOIN kin_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
         WHERE r.key = ${edited.character!.key}`;
       assert.strictEqual(versions[0]!.n, 2);
       // A long character is shown whole, so saving the page never drops its end.
       const long = `${"Invented rule. ".repeat(1_330)}The end.`;
       yield* sql`UPDATE kin_doc_versions SET body = ${long}
-        WHERE record_id = (SELECT record_id FROM kin_records WHERE key = ${edited.character!.key})
+        WHERE record_id = (SELECT record_id FROM kin_docs WHERE key = ${edited.character!.key})
           AND version = (SELECT MAX(version) FROM kin_doc_versions w
             WHERE w.record_id = kin_doc_versions.record_id)`;
       const whole = yield* ownerLevelAgentPage(target);

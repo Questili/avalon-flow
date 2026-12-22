@@ -32,7 +32,7 @@ import { platformLabel } from "../textLimits.ts";
 import { draftOnCard, isLongDraft } from "./draftOpening.ts";
 import type { Lead } from "./leadWork.ts";
 import { iso, unavailable } from "./recordRows.ts";
-import { personSees } from "./teamView.ts";
+import { docHomeEntry, docOpen } from "../docs/access.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
 
 const DOC_CARD_ID = "kin-doc:";
@@ -186,13 +186,15 @@ export const sendUp = Effect.fn("KinDraftCards.sendUp")(
       state: string;
       version: number | null;
       body: string | null;
-    }>`SELECT r.key, r.title, r.party_id AS "partyId", r.state, v.version, v.body
-    FROM kin_records r
+    }>`SELECT r.key, r.title,
+      COALESCE(${docHomeEntry(sql, "party_id")}, r.party_id) AS "partyId",
+      r.state, v.version, v.body
+    FROM kin_docs r
     LEFT JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
       AND v.version = (SELECT MAX(l.version) FROM kin_doc_versions l
         WHERE l.org_id = r.org_id AND l.record_id = r.record_id)
     WHERE r.org_id = ${input.orgId} AND r.record_id = ${card.recordId}
-      AND r.register_id = 'docs' AND ${personSees(sql, person.personId)}`;
+      AND ${docOpen(sql, person.personId)}`;
     if (doc === undefined) return yield* gone;
     if (doc.state === "dropped")
       return yield* new KinChatError({

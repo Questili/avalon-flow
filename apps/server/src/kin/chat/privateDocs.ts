@@ -23,14 +23,14 @@ import { KIN_SPACE_PRESETS } from "../spaces/presets.ts";
 import { spaceHomeOpenTo } from "../spaces/spaceOpen.ts";
 import { encodeIds } from "../spaces/customRegisterSource.ts";
 import { kindOf } from "./messageLinks.ts";
-import { issuedNumber, sensitiveNow } from "../work/recordRows.ts";
 import {
-  docFileGone,
-  KIN_OWNER_LEVEL,
-  ownMoneyDraft,
-  personSees,
-  viewerOfPeople,
-} from "../work/teamView.ts";
+  docFileGone as kinDocFileGone,
+  docOpen,
+  docOwnMoneyDraft,
+  docSensitiveNow,
+} from "../docs/access.ts";
+import { issuedNumber, sensitiveNow } from "../work/recordRows.ts";
+import { KIN_OWNER_LEVEL, personSees, viewerOfPeople } from "../work/teamView.ts";
 
 /**
  * A doc pointed at or shown in a chat keeps the titles it had then. Whether it is sensitive is
@@ -54,10 +54,10 @@ export const sensitiveDocs = Effect.fn("KinPrivateDocs.sensitive")(function* (
 ) {
   if (keys.length === 0) return new Set<string>();
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ key: string }>`SELECT r.key FROM kin_records r
-    WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.key IN ${sql.in([...new Set(keys)])}
-      AND ${sensitiveNow(sql)}
-      ${personId === undefined ? sql`` : sql`AND NOT ${ownMoneyDraft(sql, personId)}`}
+  const rows = yield* sql<{ key: string }>`SELECT r.key FROM kin_docs r
+    WHERE r.org_id = ${orgId} AND r.key IN ${sql.in([...new Set(keys)])}
+      AND ${docSensitiveNow(sql)}
+      ${personId === undefined ? sql`` : sql`AND NOT ${docOwnMoneyDraft(sql, personId)}`}
     ORDER BY r.key`;
   return new Set(rows.map((row) => row.key));
 });
@@ -154,17 +154,38 @@ export const viewportRefs = Effect.fn("KinPrivateDocs.viewportRefs")(function* (
         ${sensitiveNow(sql)} AS sensitive,
         CASE WHEN r.register_id IN ('invoices','quotes','credit_notes') THEN
           COALESCE(n.number, json_extract(r.fields_json, '$.number')) END AS number,
-        CASE WHEN r.register_id = 'docs' THEN (SELECT v.outside_source FROM kin_doc_versions v
-          WHERE v.org_id = r.org_id AND v.record_id = r.record_id ORDER BY v.version DESC LIMIT 1)
-        END AS "outsideSource"
+        NULL AS "outsideSource"
       FROM kin_records r JOIN kin_registers g ON g.org_id = r.org_id AND g.register_id = r.register_id AND g.archived_at IS NULL
         LEFT JOIN kin_issued_numbers n ON n.org_id = r.org_id AND n.record_id = r.record_id
       WHERE r.org_id = ${orgId} AND r.key IN ${sql.in([...keys])} AND r.state <> 'dropped'
-        AND (r.register_id <> 'docs' OR NOT ${docFileGone(sql)})
         AND ${sight}
         ${money ? sql`` : sql`AND r.register_id NOT IN ('invoices','quotes','credit_notes','expenses','receipts','bank_transactions')`}
         ${clients ? sql`` : sql`AND r.register_id NOT IN ('clients','contacts','deals')`}`;
-    for (const row of rows) {
+    const docSight =
+      members.length === 0
+        ? sql`1`
+        : sql`NOT EXISTS (
+      SELECT 1 FROM json_each(${encodeIds(members.map((p) => p.id))}) reader
+      WHERE NOT ${docOpen(sql, sql`reader.value`)})`;
+    const docRows = yield* sql<{
+      key: string;
+      recordId: string;
+      register: string;
+      title: string;
+      number: string | null;
+      sensitive: number;
+      outsideSource: string | null;
+    }>`SELECT r.key, r.record_id AS "recordId", 'docs' AS register, r.title,
+        ${docSensitiveNow(sql)} AS sensitive,
+        NULL AS number,
+        (SELECT v.outside_source FROM kin_doc_versions v
+          WHERE v.org_id = r.org_id AND v.record_id = r.record_id ORDER BY v.version DESC LIMIT 1)
+          AS "outsideSource"
+      FROM kin_docs r
+      WHERE r.org_id = ${orgId} AND r.key IN ${sql.in([...keys])} AND r.state <> 'dropped'
+        AND NOT ${kinDocFileGone(sql)}
+        AND ${docSight}`;
+    for (const row of [...rows, ...docRows]) {
       if (row.sensitive && (shared || members.length > 0)) continue;
       result.records.set(row.key, {
         recordId: row.recordId,

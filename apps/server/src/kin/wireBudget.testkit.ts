@@ -31,7 +31,7 @@ import { KinLevelGate } from "./lead/LevelGate.ts";
 import * as KinPersistence from "./persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "./persistence/migratedSqlite.testkit.ts";
 import * as Pulse from "./pulse/people.ts";
-import * as Docs from "./work/docs.ts";
+import * as Docs from "./docs/docs.ts";
 import * as KinImport from "./work/KinImport.ts";
 import * as KinRecords from "./work/KinRecords.ts";
 import * as Clients from "./work/ownerClients.ts";

@@ -1,0 +1,91 @@
+import { KinChatError, type KinEngineStatementTable } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import type * as Redacted from "effect/Redacted";
+
+import type { Statement } from "../../work/statements/statementTable.ts";
+import { readIsolated } from "../../work/statements/statementReader.ts";
+import { formatMinorExact } from "../transfer/csv.ts";
+
+const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
+const HEADERS = [
+  "Date",
+  "Details",
+  "Reference",
+  "Amount",
+  "In or out",
+  "Money in",
+  "Money out",
+  "Change",
+  "Balance",
+  "Currency",
+  "Account",
+  "Bank",
+];
+
+/** One line a row, every way an amount can be asked for beside it, so the owner maps the one wanted. */
+export const statementCsv = (statement: Statement) => {
+  const { currency } = statement;
+  const cell = (value: string) => `"${value.replaceAll('"', '""')}"`;
+  const lines = statement.rows.map((row) => {
+    const amount = formatMinorExact(row.amountMinor, currency);
+    const into = row.direction === "credit";
+    return [
+      row.date,
+      row.description,
+      row.reference ?? "",
+      amount,
+      into ? "In" : "Out",
+      into ? amount : "",
+      into ? "" : amount,
+      into ? amount : `-${amount}`,
+      row.balanceMinor === null ? "" : formatMinorExact(row.balanceMinor, currency),
+      // Left open when the file doesn't prove it, so the person says which.
+      statement.currencyChoice === undefined ? currency : "",
+      statement.account ?? "",
+      statement.bank ?? "",
+    ];
+  });
+  return [HEADERS, ...lines].map((line) => line.map(cell).join(",")).join("\n");
+};
+
+export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(function* (
+  bytes: Uint8Array,
+  home: string,
+  password: Redacted.Redacted<string> | undefined,
+) {
+  const outcome = yield* readIsolated(bytes, home, password);
+  switch (outcome._tag) {
+    case "needs_password":
+      return { _tag: "password", wrong: false } satisfies KinEngineStatementTable;
+    case "wrong_password":
+      return { _tag: "password", wrong: true } satisfies KinEngineStatementTable;
+    case "unreadable":
+      return yield* invalid(outcome.reason);
+    case "scanned":
+      return yield* invalid(
+        "This file is a scan, so its rows can't be read. Download it from the bank as CSV or Excel.",
+      );
+    case "pages":
+      return yield* invalid(
+        "No table of rows was found in this file. Download it from the bank as CSV or Excel.",
+      );
+    case "read": {
+      const { statement } = outcome;
+      if (statement.rows.length === 0) return yield* invalid("This file has no rows.");
+      if (statement.check.status === "off")
+        return yield* invalid(
+          `${statement.check.line} Some rows may be read wrong, so none were taken. Download it from the bank as CSV or Excel.`,
+        );
+      return {
+        _tag: "table",
+        csv: statementCsv(statement),
+        rows: statement.rows.length,
+        currency: statement.currency,
+        said:
+          statement.currencyChoice === undefined
+            ? statement.check.line
+            : `${statement.check.line} The file doesn't say its currency, so choose it below.`,
+      } satisfies KinEngineStatementTable;
+    }
+  }
+});

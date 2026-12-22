@@ -12,8 +12,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { storedStamp } from "../lead/OutsideContent.ts";
 import * as Reach from "../lead/Reach.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import type { Writer } from "../work/KinRecords.ts";
+import { docOpen } from "../docs/access.ts";
 import { personSees } from "../work/teamView.ts";
 import {
   type Approval,
@@ -109,7 +110,10 @@ export const tellMade = Effect.fn("KinSentUpDraft.tell")(function* (
   if (made?.kind === "entry" || made?.kind === "doc") {
     const [entry] = yield* sql<{ key: string; list: string; sees: number }>`SELECT r.key,
         r.register_id AS list, ${personSees(sql, KinPersonId.make(asker))} AS sees
-      FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${made.recordId}`;
+      FROM kin_records r WHERE r.org_id = ${orgId} AND r.record_id = ${made.recordId}
+      UNION ALL
+      SELECT r.key, 'docs' AS list, ${docOpen(sql, KinPersonId.make(asker))} AS sees
+      FROM kin_docs r WHERE r.org_id = ${orgId} AND r.record_id = ${made.recordId}`;
     if (entry !== undefined)
       body = `${owner} approved; ${
         entry.list === "docs"

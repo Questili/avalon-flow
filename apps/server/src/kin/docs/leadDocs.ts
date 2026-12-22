@@ -20,7 +20,7 @@ import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { KinToolText } from "./leadSchemas.ts";
+import { KinToolText } from "../work/leadSchemas.ts";
 import { platformLabel } from "../textLimits.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -51,7 +51,8 @@ import { privateTo } from "../connections/privateTurn.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { DOC_BODY_MAX, outlineOf, sectionsOf, WHOLE_DOC } from "./docBody.ts";
 import * as Docs from "./docs.ts";
-import { startOfferings } from "./offerings.ts";
+import { docOpenBelowOwner, docViewSees } from "./access.ts";
+import { startOfferings } from "../work/offerings.ts";
 import {
   admitted,
   Client,
@@ -67,17 +68,16 @@ import {
   viewWriter,
   Who,
   writerFor,
-} from "./leadWork.ts";
-import { iso, type RecordRow, unavailable } from "./recordRows.ts";
-import { docCardId, draftCardOf } from "./draftCards.ts";
+} from "../work/leadWork.ts";
+import { iso, type RecordRow, unavailable } from "../work/recordRows.ts";
+import { docCardId, draftCardOf } from "../work/draftCards.ts";
 import { holdCharacterCard } from "../lead/characterCard.ts";
-import { isLongDraft } from "./draftOpening.ts";
-import { search } from "./search.ts";
+import { isLongDraft } from "../work/draftOpening.ts";
+import { search } from "../work/search.ts";
 import { placeOfList } from "../shell/sections.ts";
-import { bankTextShown } from "./recordReads.ts";
-import { turnSensitive } from "./sensitiveReads.ts";
+import { bankTextShown } from "../work/recordReads.ts";
+import { turnSensitive } from "../work/sensitiveReads.ts";
 import {
-  docOpenBelowOwner,
   DRAFT_OWN_CHAT_ONLY,
   KIN_OWNER_LEVEL,
   PICTURE_DOC_ORIGIN,
@@ -85,7 +85,7 @@ import {
   TEAM_REFUSED,
   viewSees,
   viewerOfPeople,
-} from "./teamView.ts";
+} from "../work/teamView.ts";
 import { TurnEvent } from "../lead/eventIds.ts";
 
 /** The doc tools' inputs, results and the one call each makes. Model-facing text is in `mcp/docTools.ts`. */
@@ -562,6 +562,10 @@ const projectFor = Effect.fn("KinDocTools.projectFor")(function* (
         CASE WHEN r.register_id = 'projects' THEN r.record_id ELSE r.project_id END AS "projectId"
       FROM kin_records r WHERE r.org_id = ${lead.orgId} AND r.key IN ${sql.in(input.links)}
         AND ${team === undefined ? sql`1 = 1` : viewSees(sql, team.people)}
+      UNION
+      SELECT r.project_id FROM kin_docs r
+      WHERE r.org_id = ${lead.orgId} AND r.key IN ${sql.in(input.links)}
+        AND ${team === undefined ? sql`1 = 1` : docViewSees(sql, team.people)}
       ORDER BY 1`;
     const ids = new Set(linked.map((row) => row.projectId));
     const found = only(projects.filter((row) => ids.has(row.recordId)));
@@ -1104,8 +1108,8 @@ const mayDelete = Effect.fn("KinDocTools.mayDelete")(
   function* (lead: Lead, key: string, answered: { readonly author: KinWorkPrincipal } | undefined) {
     const sql = yield* SqlClient.SqlClient;
     const writers = yield* sql<{ personId: string }>`SELECT DISTINCT v.actor_id AS "personId"
-    FROM kin_doc_versions v JOIN kin_records r ON r.org_id = v.org_id AND r.record_id = v.record_id
-    WHERE v.org_id = ${lead.orgId} AND r.key = ${key} AND r.register_id = 'docs'
+    FROM kin_doc_versions v JOIN kin_docs r ON r.org_id = v.org_id AND r.record_id = v.record_id
+    WHERE v.org_id = ${lead.orgId} AND r.key = ${key}
       AND v.actor_kind = 'person' AND v.actor_id IS NOT NULL
     ORDER BY v.actor_id`;
     if (writers.length === 0) return;

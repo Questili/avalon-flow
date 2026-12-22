@@ -128,8 +128,8 @@ export const makeWorkStream = Effect.fn("KinWorkStream.make")(function* (
   };
   /**
    * Where a burst may close. A teammate's own numbers run one by one, so a gap is a tick still on
-   * its way. Owner-level numbers also skip other orgs' logged changes and reserve numbers for
-   * announcements. A missing number could be an announcement that has yet to reach its burst.
+   * its way. Owner-level numbers also skip other orgs' logged changes and docs' (Files tells of
+   * those), and reserve numbers for announcements. A missing number could be an announcement that has yet to reach its burst.
    */
   const resumable = Effect.fn("KinWorkStream.resumable")(function* (top: number) {
     if (!viewer.teammate && top > heard && early.size > 0) {
@@ -139,8 +139,9 @@ export const makeWorkStream = Effect.fn("KinWorkStream.make")(function* (
       const encoded = yield* encodeSequences(received);
       const [unheard] = yield* sql<{ logged: number; late: number | null }>`SELECT
         COUNT(*) AS logged, MIN(CASE WHEN org_id = ${orgId} THEN seq END) AS late
-        FROM kin_record_changes WHERE seq > ${from} AND seq <= ${last}
-          AND seq NOT IN (SELECT value FROM json_each(${encoded}))`;
+        FROM (SELECT seq, org_id FROM kin_record_changes WHERE seq > ${from} AND seq <= ${last}
+          UNION ALL SELECT seq, NULL FROM kin_doc_changes WHERE seq > ${from} AND seq <= ${last})
+        WHERE seq NOT IN (SELECT value FROM json_each(${encoded}))`;
       if ((unheard?.logged ?? 0) !== last - from - received.length) {
         // Give a late announcement its own burst. A gap from another org may never send one here.
         if (blockedAt === from) return null;

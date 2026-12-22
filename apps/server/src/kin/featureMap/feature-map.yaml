@@ -146,7 +146,7 @@ features:
     tools: [doc_edit, doc_restore, record_update, record_assign]
     proof:
       - apps/server/src/kin/lead/LeadPrompt.test.ts
-      - apps/server/src/kin/work/docs.test.ts
+      - apps/server/src/kin/docs/docs.test.ts
       - .agents/skills/verify-kin/scripts/character-and-undo.sh
     walk: [web, phone]
 
@@ -1420,7 +1420,7 @@ features:
         files_restore,
       ]
     proof:
-      - apps/server/src/kin/work/docs.test.ts
+      - apps/server/src/kin/docs/docs.test.ts
       - apps/server/src/kin/files/docAccess.test.ts
       - apps/web/src/kin/KinFilesInPlace.browser.test.tsx
       - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
@@ -1484,8 +1484,8 @@ features:
     tools: [doc_create, doc_read, doc_edit, doc_rewrite, doc_link]
     proof:
       - .agents/skills/verify-kin/scripts/member-suggests-playbook.sh
-      - apps/server/src/kin/work/docs.test.ts
-      - apps/server/src/kin/work/docBody.test.ts
+      - apps/server/src/kin/docs/docs.test.ts
+      - apps/server/src/kin/docs/docBody.test.ts
       - apps/server/src/kin/chat/privateDocs.test.ts
       - apps/web/src/kin/KinFilesInPlace.browser.test.tsx
       - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
@@ -1503,7 +1503,7 @@ features:
       its draft". Agents delete with doc_move archived, into the same place.
     tools: [doc_move]
     proof:
-      - apps/server/src/kin/work/docs.test.ts
+      - apps/server/src/kin/docs/docs.test.ts
       - apps/server/src/kin/connections/ConnectionsService.test.ts
       - apps/web/src/kin/KinFilesPage.browser.test.tsx
       - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
@@ -1545,7 +1545,7 @@ features:
       Company docs and policies stay with the owner or a co-owner.
     tools: [doc_move]
     proof:
-      - apps/server/src/kin/work/docs.test.ts
+      - apps/server/src/kin/docs/docs.test.ts
       - apps/mobile/src/features/chats/KinFilesPhone.test.tsx
     walk: [web]
 

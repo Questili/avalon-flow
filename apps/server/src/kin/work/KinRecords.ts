@@ -2586,6 +2586,9 @@ const make = Effect.gen(function* () {
     input: CreateInput,
     options: InsertOptions,
   ) {
+    // Docs are kept in Files' own tables: an entry here would be a doc no one could open.
+    if (input.list === "docs")
+      return yield* invalid("Docs are made in Files, not as an entry. Use doc_create.");
     if (input.list === "credit_notes" && writer.creditNote !== true)
       return yield* invalid(
         "A credit note starts from its invoice: open the invoice and choose Credit note.",

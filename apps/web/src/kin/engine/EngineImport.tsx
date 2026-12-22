@@ -8,12 +8,14 @@ import {
   type KinEngineTransferSource,
   type KinEngineTransferUndone,
 } from "@t3tools/contracts";
+import * as Redacted from "effect/Redacted";
 import { useGT, useLocale } from "gt-react";
 import { CheckIcon, ClipboardPasteIcon, RotateCcwIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
 import {
   Select,
   SelectItem,
@@ -31,6 +33,10 @@ import type { KinWorkTarget } from "../useKinWork";
 import { EngineImportReview, NO_ANSWERS, type ImportAnswers } from "./EngineImportReview";
 import { EngineImportRuns, EngineImportUndone } from "./EngineImportRuns";
 import { useEngineImportCalls, type EngineImportCalls } from "./engineTransferCalls";
+
+/** Files only the bank statement reader opens; everything else is read as rows of text. */
+const STATEMENT_FILE = /\.(?:pdf|xlsx?)$/iu;
+type ChosenFile = Extract<KinEngineTransferSource, { readonly _tag: "file" }>;
 
 /** A checked file, with the answers it was checked with. */
 interface Review {
@@ -82,6 +88,13 @@ export function EngineImportPanel(props: {
   );
   /** How often what was imported changed from here, so the earlier imports are read again. */
   const [changes, setChanges] = useState(0);
+  /** A statement that opens with a password, held only until it is read. */
+  const [locked, setLocked] = useState<{
+    readonly file: ChosenFile;
+    readonly wrong: boolean;
+  } | null>(null);
+  /** Whether the statement under review adds up to its own balances. */
+  const [adds, setAdds] = useState<string | null>(null);
   const sending = useRef(false);
 
   const { paused } = space;
@@ -99,32 +112,57 @@ export function EngineImportPanel(props: {
     setBusy(null);
     setProblem(said);
   };
+  const look = async (source: KinEngineTransferSource, label: string, answers: ImportAnswers) => {
+    const answer = await calls.check({
+      orgId,
+      space: space.space,
+      kind: picked,
+      source,
+      ...settledIn(answers),
+    });
+    if (!answer.ok) return answer.problem;
+    const { upload, mapping } = answer.value;
+    setReview({
+      check: answer.value,
+      // The host keeps the file for now, so it is sent once.
+      source:
+        upload !== undefined && source._tag === "file"
+          ? { _tag: "upload", name: source.name, upload }
+          : source,
+      label,
+      answers: { ...answers, mapping },
+      requestId: randomUUID(),
+    });
+    setApplied(null);
+    setUndone(null);
+    return null;
+  };
   const check = (source: KinEngineTransferSource, label: string, answers: ImportAnswers) =>
+    once("checking", () => look(source, label, answers));
+  /** The bank's rows as a table, which is then matched and checked like any other. */
+  const readStatement = (file: ChosenFile, password?: string) =>
     once("checking", async () => {
-      const answer = await calls.check({
+      const answer = await calls.statement({
         orgId,
-        space: space.space,
-        kind: picked,
-        source,
-        ...settledIn(answers),
+        name: file.name,
+        data: file.data,
+        ...(password === undefined ? {} : { password: Redacted.make(password) }),
       });
       if (!answer.ok) return answer.problem;
-      const { upload, mapping } = answer.value;
-      setReview({
-        check: answer.value,
-        // The host keeps the file for now, so it is sent once.
-        source:
-          upload !== undefined && source._tag === "file"
-            ? { _tag: "upload", name: source.name, upload }
-            : source,
-        label,
-        answers: { ...answers, mapping },
-        requestId: randomUUID(),
-      });
-      setApplied(null);
-      setUndone(null);
-      return null;
+      if (answer.value._tag === "password") {
+        setLocked({ file, wrong: answer.value.wrong });
+        return null;
+      }
+      setLocked(null);
+      setAdds(answer.value.said);
+      return look({ _tag: "paste", text: answer.value.csv }, file.name, NO_ANSWERS);
     });
+  const choose = (source: KinEngineTransferSource, label: string) => {
+    setAdds(null);
+    void (source._tag === "file" && STATEMENT_FILE.test(source.name)
+      ? readStatement(source)
+      : check(source, label, NO_ANSWERS));
+  };
   const apply = ({ source, answers, check: checked, requestId }: Review) =>
     once("importing", async () => {
       const answer = await calls.apply({
@@ -227,12 +265,26 @@ export function EngineImportPanel(props: {
               </Select>
             </div>
           )}
-          <Choose
-            disabled={blocked}
-            checking={busy === "checking"}
-            onProblem={setProblem}
-            onChoose={(source, label) => void check(source, label, NO_ANSWERS)}
-          />
+          {locked === null ? (
+            <Choose
+              disabled={blocked}
+              checking={busy === "checking"}
+              onProblem={setProblem}
+              onChoose={choose}
+            />
+          ) : (
+            <Unlock
+              name={locked.file.name}
+              wrong={locked.wrong}
+              disabled={blocked}
+              checking={busy === "checking"}
+              onOpen={(password) => void readStatement(locked.file, password)}
+              onCancel={() => {
+                setLocked(null);
+                setProblem(null);
+              }}
+            />
+          )}
         </>
       ) : (
         <div className="flex flex-col gap-5" data-engine-import-review>
@@ -257,6 +309,11 @@ export function EngineImportPanel(props: {
               {gt`Start over`}
             </Button>
           </SpaceSurface>
+          {adds === null ? null : (
+            <Alert variant="info">
+              <AlertDescription className="wrap-anywhere">{adds}</AlertDescription>
+            </Alert>
+          )}
           <EngineImportReview
             check={review.check}
             answers={review.answers}
@@ -326,6 +383,61 @@ export function EngineImportPanel(props: {
   );
 }
 
+/** Asks for the password a statement opens with. */
+function Unlock(props: {
+  readonly name: string;
+  readonly wrong: boolean;
+  readonly disabled: boolean;
+  readonly checking: boolean;
+  readonly onOpen: (password: string) => void;
+  readonly onCancel: () => void;
+}) {
+  const gt = useGT();
+  const [password, setPassword] = useState("");
+  return (
+    <SpaceSurface className="p-4">
+      <form
+        className="flex flex-col gap-3"
+        data-engine-import-password
+        onSubmit={(event) => {
+          event.preventDefault();
+          props.onOpen(password);
+          setPassword("");
+        }}
+      >
+        <label htmlFor="engine-import-password" className="text-sm text-foreground wrap-anywhere">
+          {props.wrong
+            ? gt`That password didn't open ${{ file: props.name }}. Check it and type it once more.`
+            : gt`${{ file: props.name }} opens with a password. It is used once and not kept.`}
+        </label>
+        <Input
+          id="engine-import-password"
+          type="password"
+          autoComplete="off"
+          maxLength={128}
+          disabled={props.disabled}
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="submit"
+            size="sm"
+            disabled={props.disabled || password === ""}
+            aria-busy={props.checking}
+          >
+            {props.checking ? <Spinner /> : null}
+            {gt`Open it`}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={props.checking} onClick={props.onCancel}>
+            {gt`Choose another file`}
+          </Button>
+        </div>
+      </form>
+    </SpaceSurface>
+  );
+}
+
 /** A file or pasted rows to bring in. */
 function Choose(props: {
   readonly disabled: boolean;
@@ -361,7 +473,7 @@ function Choose(props: {
           props.onProblem(null);
         }}
       >
-        <Toggle value="file">{gt`CSV file`}</Toggle>
+        <Toggle value="file">{gt`File`}</Toggle>
         <Toggle value="paste">{gt`Paste rows`}</Toggle>
       </ToggleGroup>
       {paste ? (
@@ -414,19 +526,19 @@ function Choose(props: {
         >
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium text-foreground">
-              {gt`Drop a CSV file here, or choose one`}
+              {gt`Drop a CSV file or a bank statement here, or choose one`}
             </p>
             <p className="text-xs text-muted-foreground">
-              {gt`Its first row names the columns. Up to ${{ count: most }} rows at a time. Nothing is added until you say so.`}
+              {gt`A CSV names its columns in the first row. A statement can be the PDF or Excel file from the bank. Up to ${{ count: most }} rows at a time. Nothing is added until you say so.`}
             </p>
           </div>
           <input
             ref={input}
             type="file"
-            accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
+            accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,.pdf,.xls,.xlsx"
             className="sr-only"
             tabIndex={-1}
-            aria-label={gt`Choose a CSV file`}
+            aria-label={gt`Choose a file`}
             onChange={(event) => {
               const file = event.target.files?.[0];
               event.target.value = "";

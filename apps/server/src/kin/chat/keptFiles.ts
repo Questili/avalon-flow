@@ -157,6 +157,8 @@ export const heldFiles = Effect.fn("KinKeptFiles.heldFiles")(function* (
     UNION SELECT attachment_id FROM kin_file_copies WHERE org_id = ${orgId} AND attachment_id IN ${wanted}
     UNION SELECT attachment_id FROM kin_record_comment_files
       WHERE org_id = ${orgId} AND attachment_id IN ${wanted}
+    UNION SELECT attachment_id FROM kin_doc_comment_files
+      WHERE org_id = ${orgId} AND attachment_id IN ${wanted}
     UNION SELECT avatar_attachment_id FROM kin_people
       WHERE org_id = ${orgId} AND avatar_attachment_id IN ${wanted}
     UNION SELECT json_extract(profile_json, '$.logo.attachmentId') FROM kin_company_profile

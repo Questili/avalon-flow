@@ -31,7 +31,7 @@ it.each([
     "apps/server/src/kin/persistence/KinMigrations.ts",
     ["leaver", "budgets", "wire", "kinTree", "serverTree"],
   ],
-  ["apps/server/src/kin/work/mcp/docTools.ts", ["budgets", "wire", "kinTree", "serverTree"]],
+  ["apps/server/src/kin/docs/mcp/docTools.ts", ["budgets", "wire", "kinTree", "serverTree"]],
   ["apps/server/src/kin/work/leadWork.ts", ["budgets", "wire", "kinTree", "serverTree"]],
   ["apps/server/src/kin/mcp/agentContextBudget.json", ["budgets", "wire", "kinTree", "serverTree"]],
   ["apps/server/src/mcp/toolkits/thread/tools.ts", ["budgets", "seats", "serverTree", "toolkits"]],
