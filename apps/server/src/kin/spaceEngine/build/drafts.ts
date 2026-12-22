@@ -1,0 +1,95 @@
+import type { KinEngineCheckReport, KinEnginePublishCard } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+
+/** The check a draft last had, and exactly what it was a check of. */
+export type DraftCheck = {
+  readonly checkId: string;
+  readonly rev: number;
+  /** `Company.definition` underneath when it ran. */
+  readonly definition: number;
+  readonly engine: string;
+  readonly report: KinEngineCheckReport;
+};
+
+/** One working draft for each Space, live or not. */
+export type SpaceDraft = {
+  readonly orgId: string;
+  readonly space: string;
+  readonly rev: number;
+  readonly body: string;
+  readonly by: string;
+  readonly at: number;
+  /** Kinds a person chose to have beside a similar one. */
+  readonly keepBoth: ReadonlyArray<string>;
+  readonly check?: DraftCheck;
+  readonly asked?: {
+    readonly checkId: string;
+    readonly by: string;
+    readonly cards: ReadonlyArray<KinEnginePublishCard>;
+    readonly answer?: string;
+    /** Cards tapped so far, by their own ids. */
+    readonly tapped: ReadonlyArray<string>;
+  };
+};
+
+export interface DraftStore {
+  readonly get: (
+    orgId: string,
+    space: string,
+  ) => Effect.Effect<SpaceDraft | undefined, SqlError>;
+  readonly all: (orgId: string) => Effect.Effect<ReadonlyArray<SpaceDraft>, SqlError>;
+  /** Saves over revision `was` (0 when there is none); false when someone saved in between. */
+  readonly save: (draft: SpaceDraft, was: number) => Effect.Effect<boolean, SqlError>;
+}
+
+export const memoryDrafts = (): DraftStore => {
+  const kept = new Map<string, SpaceDraft>();
+  const key = (orgId: string, space: string) => `${orgId}\0${space}`;
+  return {
+    get: (orgId, space) => Effect.sync(() => kept.get(key(orgId, space))),
+    all: (orgId) =>
+      Effect.sync(() => [...kept.values()].filter((draft) => draft.orgId === orgId)),
+    save: (draft, was) =>
+      Effect.sync(() => {
+        const at = key(draft.orgId, draft.space);
+        if ((kept.get(at)?.rev ?? 0) !== was) return false;
+        kept.set(at, draft);
+        return true;
+      }),
+  };
+};
+
+type DraftRow = { readonly json: string };
+const read = (row: DraftRow) => JSON.parse(row.json) as SpaceDraft;
+
+/** Over `kin_engine_drafts (org_id, space, rev, json, saved_at, PRIMARY KEY (org_id, space))`. */
+export const sqlDrafts: Effect.Effect<DraftStore, never, SqlClient.SqlClient> = Effect.map(
+  SqlClient.SqlClient,
+  (sql): DraftStore => ({
+    get: (orgId, space) =>
+      Effect.map(
+        sql<DraftRow>`SELECT json FROM kin_engine_drafts
+          WHERE org_id = ${orgId} AND space = ${space}`,
+        ([row]) => (row === undefined ? undefined : read(row)),
+      ),
+    all: (orgId) =>
+      Effect.map(
+        sql<DraftRow>`SELECT json FROM kin_engine_drafts WHERE org_id = ${orgId} ORDER BY space`,
+        (rows) => rows.map(read),
+      ),
+    save: (draft, was) =>
+      Effect.map(
+        was === 0
+          ? sql`INSERT INTO kin_engine_drafts (org_id, space, rev, json, saved_at)
+              VALUES (${draft.orgId}, ${draft.space}, ${draft.rev}, ${JSON.stringify(draft)}, ${draft.at})
+              ON CONFLICT (org_id, space) DO NOTHING RETURNING rev`
+          : sql`UPDATE kin_engine_drafts
+              SET rev = ${draft.rev}, json = ${JSON.stringify(draft)}, saved_at = ${draft.at}
+              WHERE org_id = ${draft.orgId} AND space = ${draft.space} AND rev = ${was}
+              RETURNING rev`,
+        (rows) => rows.length > 0,
+      ),
+  }),
+);

@@ -1065,7 +1065,7 @@ features:
       starter adds a deal with Deals' own form and opens a deal's whole page, Won and Lost
       included. On the phone Clients opens the space even when unpinned; Clients keeps Deals
       available for the first deal and older hosts.
-    tools: [space_catalogue, space_read, space_shape]
+    tools: [space_catalogue, space_read, space_shape, space_map, space_guide, space_draft, space_check, space_publish_ask, space_find, space_do]
     proof:
       - apps/server/src/kin/spaces/KinSpaces.test.ts
       - apps/web/src/kin/space/SpaceDeal.browser.test.tsx

@@ -24,7 +24,7 @@ import type {
   Who,
   Written,
 } from "../types.ts";
-import { tallied, toRow, type Row } from "./answers.ts";
+import { pageAndSums, tallied, toRow, type Row } from "./answers.ts";
 import {
   columnOf,
   fitTables,
@@ -84,6 +84,8 @@ const fromCursor = (cursor: string, asked: string): After | undefined => {
 export type StoreOptions = {
   /** The moment it is for this company, on its own clock: `2026-12-22T10:05`. */
   readonly moment: (org: string) => Effect.Effect<string>;
+  /** The currency it keeps its books in. */
+  readonly home?: (org: string) => Effect.Effect<string>;
 };
 
 export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options: StoreOptions) {
@@ -133,7 +135,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     Effect.flatMap(liveOf(org), (live) => remember(org, live));
   const asking = Effect.fn("SpaceStore.asking")(function* (org: string, live: Live, who: Who) {
     const today = (yield* options.moment(org)).slice(0, 10);
-    return () => new Query(live.c, live.names, who, today);
+    const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
+      WHERE org_id = ${org} ORDER BY code`;
+    const codes = used.map((one) => one.code);
+    return () => new Query(live.c, live.names, who, today, codes);
   });
   const opens = (live: Live, who: Who, kind: string) =>
     live.c.kinds[kind] !== undefined &&
@@ -187,7 +192,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const after = cursor === undefined ? undefined : fromCursor(cursor, asked);
         const plan = query().list(ask, after, size);
         if (!plan) return undefined;
-        const page = yield* run(plan.page);
+        const [page, sums] = pageAndSums(yield* run(plan.asked));
         const shown = page.slice(0, size);
         const rids = shown.map((row) => row.rid as number);
         const found = new Map(
@@ -196,7 +201,6 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             one.row,
           ]),
         );
-        const sums = yield* run(plan.sums);
         const last = shown.at(-1);
         const { group } = plan;
         const answer: ListAnswer = {
@@ -430,6 +434,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const state: State = {
           ...empty(c, moment.slice(0, 10)),
           now: moment,
+          ...(options.home ? { home: yield* options.home(org) } : {}),
           n: Object.fromEntries(counters.map((one) => [one.name, one.n])),
         };
         for (const { rec } of [...loader.recs.values()].toSorted((a, b) => a.rid - b.rid))
@@ -457,6 +462,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           if (n !== state.n[name])
             yield* sql`INSERT INTO kin_engine_counters (org_id, name, n) VALUES (${org}, ${name}, ${n})
               ON CONFLICT (org_id, name) DO UPDATE SET n = excluded.n`;
+        for (const code of new Set(answer.wrote.map((rec) => rec.cur)))
+          yield* sql`INSERT INTO kin_engine_currencies (org_id, code) VALUES (${org}, ${code})
+            ON CONFLICT DO NOTHING`;
         const rids = new Map([...loader.recs].map(([id, one]) => [id, one.rid]));
         let seq = 0;
         for (const now of answer.wrote) {

@@ -6,8 +6,18 @@ const held = (of: Worded): Readonly<Record<string, unknown>> =>
     : typeof of?.words === "string"
       ? { one: of.words }
       : {};
-const text = (value: unknown) =>
-  typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+/** One label, or the English one (else the first) when there is one for each language. */
+const text = (value: unknown): string | undefined => {
+  if (typeof value === "string") return value.trim() || undefined;
+  if (typeof value !== "object" || value === null) return undefined;
+  const each = value as Readonly<Record<string, unknown>>;
+  return (
+    text(each.en) ??
+    Object.values(each)
+      .map(text)
+      .find((one) => one !== undefined)
+  );
+};
 
 /** "looks_after" as a person reads it. */
 export const readable = (name: string) => {
@@ -17,7 +27,12 @@ export const readable = (name: string) => {
 
 export const labelOf = (name: string, of: Worded) => {
   const words = held(of);
-  return text(words.one) ?? text(words.label) ?? readable(name);
+  return (
+    text(words.one) ??
+    text(words.label) ??
+    (of?.words === undefined ? undefined : text(words)) ??
+    readable(name)
+  );
 };
 /** What a choice or a stage is called: its field's own words, else its name. */
 export const optionLabel = (option: string, of: Worded) => {

@@ -5,6 +5,7 @@ import {
   KIN_COMPANY_SETTINGS_RPC_SCOPES,
 } from "./kinCompanySettings.ts";
 import { KinShellRpcs, KIN_SHELL_RPC_SCOPES } from "./kinShell.ts";
+import { KinEngineRpcs, KIN_ENGINE_RPC_SCOPES } from "./kinEngine.ts";
 import { KinSpaceRpcs, KIN_SPACE_RPC_SCOPES } from "./kinSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
@@ -313,6 +314,7 @@ export type KinSubscriptionRpcTag =
   | "kin.pulse.subscribe"
   | "kin.money.subscribe"
   | "kin.spaces.subscribe"
+  | "kin.engine.changes"
   | "kin.open.subscribe"
   | "kin.ui.subscribe"
   | "kin.files.subscribe"
@@ -339,6 +341,7 @@ export const KinRpcs = [
   ...KinPeopleRpcs,
   ...KinShellRpcs,
   ...KinSpaceRpcs,
+  ...KinEngineRpcs,
   ...KinTasksKeyRpcs,
   ...KinConnectionRpcs,
   ...KinMailRuleRpcs,
@@ -379,6 +382,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_PEOPLE_RPC_SCOPES,
   ...KIN_SHELL_RPC_SCOPES,
   ...KIN_SPACE_RPC_SCOPES,
+  ...KIN_ENGINE_RPC_SCOPES,
   ...KIN_TASKS_KEY_RPC_SCOPES,
   ...KIN_VISUAL_RPC_SCOPES,
   ...KIN_CONNECTION_RPC_SCOPES,
@@ -682,6 +686,18 @@ const KIN_RPC_ACCESS = {
   "kin.spaces.confirmAction": "person",
   "kin.spaces.cancelAction": "person",
   "kin.spaces.shape": "person",
+  // Records and pages are each reader's own; building, publishing and pausing are the owners'.
+  "kin.engine.spaces": "person",
+  "kin.engine.page": "person",
+  "kin.engine.list": "person",
+  "kin.engine.act": "person",
+  "kin.engine.changes": "person",
+  "kin.engine.draftSave": "owner_level",
+  "kin.engine.draft": "owner_level",
+  "kin.engine.draftPage": "owner_level",
+  "kin.engine.check": "owner_level",
+  "kin.engine.publish": "owner_level",
+  "kin.engine.pause": "owner_level",
   "kin.work.issue": "owner_level",
   "kin.work.nextNumber": "owner_level",
   "kin.work.void": "owner_level",
@@ -1102,6 +1118,17 @@ export const KIN_RPC_AGGREGATES = {
   "kin.spaces.confirmAction": "kin-work",
   "kin.spaces.cancelAction": "kin-work",
   "kin.spaces.shape": "kin-work",
+  "kin.engine.spaces": "kin-spaces",
+  "kin.engine.page": "kin-spaces",
+  "kin.engine.list": "kin-spaces",
+  "kin.engine.act": "kin-spaces",
+  "kin.engine.changes": "kin-spaces",
+  "kin.engine.draftSave": "kin-spaces",
+  "kin.engine.draft": "kin-spaces",
+  "kin.engine.draftPage": "kin-spaces",
+  "kin.engine.check": "kin-spaces",
+  "kin.engine.publish": "kin-spaces",
+  "kin.engine.pause": "kin-spaces",
   "kin.work.issue": "kin-work",
   "kin.work.void": "kin-work",
   "kin.work.unvoid": "kin-work",

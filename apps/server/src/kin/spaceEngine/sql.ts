@@ -1,5 +1,3 @@
-import { KIN_DEFAULT_HOME_CURRENCY as HOME } from "@t3tools/contracts";
-
 import { DECIMALS, placesOf } from "./reader.ts";
 import { topAggs } from "./engine.ts";
 import type { C, CGrant, CList, Node, T } from "./lang.ts";
@@ -55,6 +53,8 @@ const ALL: Sight.Lens = new Map();
 const NOWHERE: Place = { a: "", kind: "", ready: new Map() };
 /** Past this a whole number is no longer exact in JavaScript, so the answer is blank. */
 const EXACT = Number.MAX_SAFE_INTEGER;
+const OWN_COLUMN =
+  /\b(x\d+)\.(f_\d+|rid|rev|stage|cur|gone_at|added_by|added_at|changed_at|stage_since)\b/g;
 /** Making a table for a few records costs about as much as this much reading. */
 const A_SMALL_TABLE = 80;
 const FACTS = {
@@ -104,11 +104,21 @@ const rescaled = (text: string, from: number, to: number) => {
   return to > from ? `(${text} * ${by})` : `(${text} / ${by})`;
 };
 
-const exactly = (sum: string) => `CASE WHEN abs(${sum}) <= ${EXACT} THEN ${sum} END`;
+const exactly = (n: string) => `(CASE WHEN abs(${n}) <= ${EXACT} THEN ${n} END)`;
+/** Works a text out once under a short name, unless repeating it costs nothing. */
+const once = (parts: Readonly<Record<string, string>>, use: (names: Record<string, string>) => string) => {
+  const texts = Object.entries(parts);
+  if (texts.every(([, text]) => text.length < 120 && !text.includes("SELECT")))
+    return use(Object.fromEntries(texts.map(([name, text]) => [name, `(${text})`])));
+  const names = Object.fromEntries(texts.map(([name]) => [name, name]));
+  return `(SELECT ${use(names)} FROM (SELECT ${texts.map(([name, text]) => `${text} AS ${name}`).join(", ")}))`;
+};
 
 export class Query {
   readonly #values: Array<Bound> = [];
   readonly #bound = new Map<Bound, string>();
+  /** For each alias of a layer, the table row it began as. */
+  readonly #layered = new Map<string, string>();
   readonly #worked = new Map<Node, number>();
   #aliases = 0;
 
@@ -116,8 +126,17 @@ export class Query {
   readonly names: Names;
   readonly who: Who;
   readonly today: string;
+  /** Every currency this company has a record in; an amount in several is worked out for each. */
+  readonly currencies: ReadonlyArray<string>;
 
-  constructor(c: C, names: Names, who: Who, today: string) {
+  constructor(
+    c: C,
+    names: Names,
+    who: Who,
+    today: string,
+    currencies: ReadonlyArray<string> = Object.keys(DECIMALS),
+  ) {
+    this.currencies = currencies;
     this.c = c;
     this.names = names;
     this.who = who;
@@ -135,10 +154,28 @@ export class Query {
     }
     return at;
   }
-  done(text: string): Statement {
+  done(written: string): Statement {
+    const text = this.#carried(written);
     // SQLite refuses more values than the text names, and one Query can write several statements.
     const last = Math.max(0, ...[...text.matchAll(/\?(\d+)/g)].map((m) => Number(m[1])));
     return { text, values: this.#values.slice(0, last) };
+  }
+  /**
+   * Layers carry a kind's rows from one to the next, and a wide row is slow to carry, so the first
+   * takes only the columns something later reads. That is known once the whole text is written.
+   */
+  #carried(text: string): string {
+    if (this.#layered.size === 0) return text;
+    const read = new Map<string, Set<string>>();
+    for (const [, alias, column] of text.matchAll(OWN_COLUMN)) {
+      const base = this.#layered.get(alias!);
+      if (base === undefined) continue;
+      const columns = read.get(base) ?? new Set(["rid"]);
+      read.set(base, columns.add(column!));
+    }
+    return text.replace(/\{(x\d+)\}/g, (_, base: string) =>
+      [...(read.get(base) ?? ["rid"])].map((column) => `${base}.${column}`).join(", "),
+    );
   }
   alias(): string {
     this.#aliases += 1;
@@ -213,7 +250,6 @@ export class Query {
   }
   /** The currency a record's money is in, following the path its type names. */
   currency(kind: string, a: string, path: string): string {
-    if (path === "home") return this.bind(HOME);
     const [link, ...rest] = path.slice(1).split(".").filter(Boolean);
     if (link === undefined) return `${a}.cur`;
     const ty = this.c.kinds[kind]!.fields[link]!.ty;
@@ -259,15 +295,19 @@ export class Query {
       };
     let at = this.alias();
     const ctes = [
-      `${at} AS MATERIALIZED (SELECT ${base}.* FROM ${table} ${base} WHERE ${conditions})`,
+      `${at} AS MATERIALIZED (SELECT {${base}} FROM ${table} ${base} WHERE ${conditions})`,
     ];
     const ready = new Map<string, string>();
     for (const layer of layers) {
       const row = this.alias();
       const next = this.alias();
+      this.#layered.set(row, base);
       const made = layer.map((want) => {
         const how = { lens: want.lens };
-        const text = this.answer(values[want.name]!.node, { a: row, kind, ready }, how);
+        const { node } = values[want.name]!;
+        const at = { a: row, kind, ready };
+        // A number is checked where it is read, which is cheaper than here.
+        const text = isBag(node.ty) ? this.answer(node, at, how) : this.expr(node, at, how);
         return { want, column: this.alias(), text };
       });
       const columns = made.map((m) => `${m.text} AS ${m.column}`).join(", ");
@@ -276,6 +316,7 @@ export class Query {
       at = next;
     }
     const last = this.alias();
+    this.#layered.set(last, base);
     return {
       with: `WITH ${ctes.join(", ")} `,
       from: `FROM ${at} ${last} WHERE 1`,
@@ -303,13 +344,18 @@ export class Query {
       const text = this.expr(n, at, how);
       const made = n.op === "value" && at.ready.has(key({ name: n.name, lens: how.lens }));
       if (made || n.op === "field" || n.op === "lit") return text;
-      return `(SELECT CASE WHEN abs(v) <= ${EXACT} THEN CAST(v AS INTEGER) END FROM (SELECT ${text} AS v))`;
+      return once({ v: text }, ({ v }) => exactly(v!));
     }
     if (!isBag(n.ty)) return this.expr(n, at, how);
     const v = this.alias();
     const each = this.expr(n, at, { ...how, cur: `${v}.column1` });
-    const codes = Object.keys(DECIMALS).map((code) => `(${this.bind(code)})`);
+    if (this.currencies.length === 0) return this.#blankBag(n, at, how);
+    const codes = this.currencies.map((code) => `(${this.bind(code)})`);
     return `(SELECT CASE WHEN COUNT(*) = COUNT(v) AND MAX(abs(v)) <= ${EXACT} THEN json_group_object(k, v) FILTER (WHERE v <> 0) END FROM (SELECT ${v}.column1 AS k, ${each} AS v FROM (VALUES ${codes.join(", ")}) ${v}))`;
+  }
+  /** With no currency in use there is no amount yet, but the answer can still be blank. */
+  #blankBag(n: Node, at: Place, how: How): string {
+    return `(CASE WHEN ${this.expr(n, at, { ...how, cur: "''" })} IS NOT NULL THEN '{}' END)`;
   }
   /** What goes out to a reader: a link as an id rather than a row number. */
   output(n: Node, at: Place, how: How): string {
@@ -346,6 +392,7 @@ export class Query {
             lens: how.lens,
             ...cur,
           });
+        if (isNumber(n.ty) && !isBag(n.ty)) return exactly(`${at.a}.${ready}`);
         if (!how.cur || !isBag(n.ty)) return `${at.a}.${ready}`;
         return `(CASE WHEN ${at.a}.${ready} IS NOT NULL THEN COALESCE((SELECT value FROM json_each(${at.a}.${ready}) WHERE key = ${how.cur}), 0) END)`;
       }
@@ -375,10 +422,13 @@ export class Query {
       case "round": {
         const unit = 10 ** placesOf(n.a.ty);
         if (unit === 1) return go(n.a);
-        return `(SELECT (v + CASE WHEN v < 0 THEN -${unit / 2} ELSE ${unit / 2} END) / ${unit} FROM (SELECT ${go(n.a)} AS v))`;
+        return once(
+          { v: go(n.a) },
+          ({ v }) => `((${v} + CASE WHEN ${v} < 0 THEN -${unit / 2} ELSE ${unit / 2} END) / ${unit})`,
+        );
       }
       case "blank": {
-        const cur = isBag(n.a.ty) && !how.cur ? { cur: this.bind(HOME) } : {};
+        const cur = isBag(n.a.ty) && !how.cur ? { cur: "''" } : {};
         return `(${this.expr(n.a, at, { ...how, ...cur })} IS NULL)`;
       }
       case "days": {
@@ -422,7 +472,11 @@ export class Query {
     if (n.o === "/") {
       const top = `${this.expr(n.a, at, how)} * ${10 ** (places + pb)}`;
       const under = `${this.expr(n.b, at, how)} * ${10 ** pa}`;
-      return `(SELECT CASE WHEN u <> 0 THEN (2 * abs(t) + abs(u)) / (2 * abs(u)) * CASE WHEN (t < 0) <> (u < 0) THEN -1 ELSE 1 END END FROM (SELECT ${top} AS t, ${under} AS u))`;
+      return once(
+        { t: top, u: under },
+        ({ t, u }) =>
+          `(CASE WHEN ${u} <> 0 THEN (2 * abs(${t}) + abs(${u})) / (2 * abs(${u})) * CASE WHEN (${t} < 0) <> (${u} < 0) THEN -1 ELSE 1 END END)`,
+      );
     }
     return `(${this.#scaled(n.a, at, how, places)} ${n.o === "-" ? "-" : "+"} ${this.#scaled(n.b, at, how, places)})`;
   }
@@ -579,8 +633,7 @@ export class Query {
     kind: string,
     pick:
       | { readonly rids: ReadonlyArray<number> }
-      | { readonly ids: ReadonlyArray<string> }
-      | { readonly every: true },
+      | { readonly ids: ReadonlyArray<string> },
     only?: ReadonlyArray<string>,
   ) {
     const k = this.c.kinds[kind]!;
@@ -596,10 +649,9 @@ export class Query {
     const src = this.from(
       kind,
       (a) => [
-        !("every" in pick) &&
-          ("rids" in pick
+        "rids" in pick
           ? `${a}.rid IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.rids))}))`
-          : `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`),
+          : `${a}.rid IN (SELECT rid FROM kin_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`,
         this.live(kind, a, this.#mine),
       ],
       this.#needs(cols.map((one) => one.col)),
@@ -679,23 +731,27 @@ export class Query {
     const rows = (columns: ReadonlyArray<string>) =>
       `${src.with}SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`;
     const down = ask.sort?.down === true;
-    const sorted = rows([`${at.a}.rid AS rid`, `${sort ? this.#given(sort, at) : "NULL"} AS s`]);
-    const page = `SELECT rid, s FROM (${sorted}) WHERE ${this.#after(after, down)} ORDER BY s ${down ? "DESC" : "ASC"}, rid LIMIT ${this.bind(size + 1)}`;
     const ty = total?.node.ty;
     const path = ty?.t === "money" ? ty.cur : "home";
-    const counted = rows([
+    const found = rows([
+      `${at.a}.rid AS rid`,
+      `${sort ? this.#given(sort, at) : "NULL"} AS s`,
       `${group ? this.#given(group, at) : "NULL"} AS g`,
       `${total ? this.#given(total, at) : "0"} AS v`,
       `${path !== "home" && path !== "each" ? this.currency(kind, at.a, path) : "NULL"} AS k`,
       `${(total && this.#open(total, at)) ?? "1"} AS o`,
     ]);
+    const order = `ORDER BY s ${down ? "DESC" : "ASC"}, rid`;
+    const page = `SELECT rid, s FROM matches WHERE ${this.#after(after, down)} ${order} LIMIT ${this.bind(size + 1)}`;
     const tally = "COUNT(*) AS n, COUNT(v) AS filled, COALESCE(SUM(o), 0) AS open";
+    const sums =
+      path === "each"
+        ? `SELECT NULL, NULL, NULL, g, NULL AS k, ${tally}, 0 AS v FROM matches GROUP BY g UNION ALL SELECT NULL, NULL, NULL, g, e.key, 0, 0, 0, ${exactly("SUM(e.value)")} FROM matches, json_each(matches.v) e GROUP BY g, e.key`
+        : `SELECT NULL, NULL, NULL, g, k, ${tally}, ${exactly("SUM(v)")} AS v FROM matches GROUP BY g, k`;
     return {
-      page: this.done(page),
-      sums: this.done(
-        path === "each"
-          ? `WITH r AS MATERIALIZED (${`SELECT * FROM (${counted})`}) SELECT g, NULL AS k, ${tally}, 0 AS v FROM r GROUP BY g UNION ALL SELECT r.g, e.key, 0, 0, 0, ${exactly("SUM(e.value)")} FROM r, json_each(r.v) e GROUP BY 1, 2`
-          : `SELECT g, k, ${tally}, ${exactly("SUM(v)")} AS v FROM (${counted}) GROUP BY g, k`,
+      // One statement, so what every match needs is worked out once: a page's rows have a place.
+      asked: this.done(
+        `WITH matches AS MATERIALIZED (${found}) SELECT row_number() OVER (${order}) AS place, rid, s, NULL AS g, NULL AS k, NULL AS n, NULL AS filled, NULL AS open, NULL AS v FROM (${page}) UNION ALL ${sums}`,
       ),
       group: group?.node.ty,
       total: total && { ty: total.node.ty },

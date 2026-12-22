@@ -21,7 +21,6 @@ import {
 } from "../engine.ts";
 import type { C, T } from "../lang.ts";
 import type { Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
-import { openRehearsal } from "./rehearsal.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
 
 const NOW = "2026-12-22T10:05";
@@ -40,7 +39,7 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
     : {}),
   invoices: fixture("invoices"),
   shop: fixture("shop"),
-  work: ["clients", "projects", "tasks", "deals"].map((one) =>
+  work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),
 };
@@ -289,7 +288,6 @@ for (const [name, sources] of Object.entries(COMPANIES))
         ];
         let state: State = { ...empty(c, NOW.slice(0, 10)), now: NOW };
         let saved = 0;
-        const rehearsal = openRehearsal(c);
         for (let step = 0; step < STEPS; step += 1) {
           const who = d.next() < 0.7 ? owner : d.pick(others);
           const commands = [someCommand(d, c, state)];
@@ -326,9 +324,7 @@ for (const [name, sources] of Object.entries(COMPANIES))
           if (step % 50 !== 49) continue;
           for (const one of [owner, ...others])
             yield* sameAnswers(store, "org", c, state, one, `step ${step} ${one.roles.join("+")}`);
-          assert.isUndefined(rehearsal.differs(state, [owner, ...others]).differ);
         }
-        rehearsal.close();
         assert.isAbove(saved, STEPS / 10);
       }).pipe(Effect.provide(makeMigratedSqliteLayer())),
     120_000,

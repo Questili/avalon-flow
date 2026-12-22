@@ -1,0 +1,516 @@
+import {
+  KinChatError,
+  type KinEngineCheckProgress,
+  type KinEngineCheckReport,
+  type KinEngineDraftView,
+  type KinEnginePublishCard,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+
+import type { C, Def } from "../lang.ts";
+import { makeMemoryStore } from "../service/memoryStore.ts";
+import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
+import type { CheckAsk, Company, Source, SpaceStore, Who } from "../types.ts";
+import { patchBody, problem, settledBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
+import { cardLines, questionOf, type NeedsLook, type Side } from "./card.ts";
+import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
+import { playInto } from "./played.ts";
+import { secondKinds } from "./reuse.ts";
+import { defsOf, readWhole, withDraft } from "./whole.ts";
+import { capital } from "./words.ts";
+
+/** The person a draft is made for or a tap comes from; an agent passes on whoever asked it. */
+export type Asker = { readonly orgId: string; readonly personId: string; readonly owner: boolean };
+
+export type BuildDeps = {
+  readonly store: SpaceStore;
+  readonly drafts: DraftStore;
+  /** Runs in its own process. The last item is always the report. */
+  readonly check: (ask: CheckAsk) => Stream.Stream<KinEngineCheckProgress>;
+  /** Changes whenever the engine or the checker does. */
+  readonly engine: string;
+};
+
+const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
+const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
+const isChatError = (error: unknown): error is KinChatError =>
+  typeof error === "object" && error !== null && "_tag" in error && error._tag === "KinChatError";
+const kept = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.mapError((error) =>
+      isChatError(error)
+        ? error
+        : new KinChatError({ reason: "unavailable", message: "Spaces are unavailable right now." }),
+    ),
+  );
+
+const NOT_YOURS = "Only an owner or co-owner can build or change a Space.";
+const NO_DRAFT = "There is no draft of that Space.";
+const MOVED =
+  "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
+
+export type DraftState = {
+  readonly draft: SpaceDraft;
+  readonly company: Company;
+  readonly def?: Def;
+  readonly c?: C;
+  readonly problems: ReadonlyArray<ProblemLine>;
+};
+
+/** Money worked out without an example would go live with nobody having agreed what it should say. */
+const moneyNeedsExample = (def: Def, c: C, before: C): ReadonlyArray<ProblemLine> => {
+  const fresh = Object.keys(def.figures ?? {}).filter((name) => {
+    const key = `${def.space}__${name}`;
+    return c.figures[key]?.node.ty.t === "money" && before.figures[key] === undefined;
+  });
+  const expected = new Set(
+    (def.examples ?? []).flatMap((example) =>
+      example.steps.flatMap((step) => Object.keys(treeOf(step.expect))),
+    ),
+  );
+  return fresh
+    .filter((name) => !expected.has(name))
+    .map((name) =>
+      problem(
+        `figures.${name}`,
+        `No example says what "${name}" should come to. Agree one with the person and add it.`,
+        [`{expect: {${name}: 24000}} as the last step of an example`],
+      ),
+    );
+};
+
+/** The Space as the app lists it, read for an owner from whichever store holds it. */
+const spaceCard = Effect.fn("SpaceBuild.card")(function* (
+  store: SpaceStore,
+  asker: Asker,
+  space: string,
+) {
+  const cards = yield* drawSpaces({
+    store,
+    org: asker.orgId,
+    who: { id: asker.personId, owner: true, roles: [] },
+    today: DateTime.formatIsoDateUtc(yield* DateTime.now),
+    people: () => Effect.succeed(new Map()),
+  });
+  return cards.find((card) => card.space === space);
+});
+
+export const makeSpaceBuild = (deps: BuildDeps) => {
+  const { store, drafts } = deps;
+
+  const stateOf = Effect.fn("SpaceBuild.state")(function* (draft: SpaceDraft) {
+    const company = yield* store.company(draft.orgId);
+    const whole = readWhole(company.sources, draft);
+    const defs = defsOf(company.sources);
+    const second =
+      whole.def === undefined
+        ? []
+        : secondKinds({
+            draft: whole.def,
+            was: defs.get(draft.space),
+            others: new Map([...defs].filter(([space]) => space !== draft.space)),
+            keepBoth: draft.keepBoth,
+          });
+    return {
+      draft,
+      company,
+      ...(whole.def === undefined ? {} : { def: whole.def }),
+      ...(whole.c === undefined ? {} : { c: whole.c }),
+      problems: [...second, ...whole.problems],
+    } satisfies DraftState;
+  });
+
+  const owners = (asker: Asker) => (asker.owner ? Effect.void : Effect.fail(refuse(NOT_YOURS)));
+  const loaded = Effect.fn("SpaceBuild.loaded")(function* (asker: Asker, space: string) {
+    yield* owners(asker);
+    const draft = yield* drafts.get(asker.orgId, space);
+    if (draft === undefined) return yield* invalid(NO_DRAFT);
+    return yield* stateOf(draft);
+  });
+
+  const current = (state: DraftState, check: DraftCheck | undefined): check is DraftCheck =>
+    check !== undefined &&
+    check.rev === state.draft.rev &&
+    check.definition === state.company.definition &&
+    check.engine === deps.engine;
+  const askedNow = (state: DraftState) => {
+    const { asked, check } = state.draft;
+    return asked !== undefined && current(state, check) && asked.checkId === check.checkId
+      ? asked
+      : undefined;
+  };
+  const view = (state: DraftState): KinEngineDraftView => {
+    const asked = askedNow(state);
+    const { draft, company } = state;
+    return {
+      draftId: draft.space,
+      space: draft.space,
+      body: draft.body,
+      rev: draft.rev,
+      over: company.sources.find((one) => one.space === draft.space)?.version ?? null,
+      problems: state.problems,
+      card: asked?.cards.find((card) => !asked.tapped.includes(card.checkId)) ?? null,
+    };
+  };
+
+  const save = Effect.fn("SpaceBuild.save")(function* (
+    asker: Asker,
+    input: {
+      readonly space: string;
+      readonly body: string;
+      readonly rev?: number;
+      /** Only ever a person's own choice, never an agent's. */
+      readonly keepBoth?: ReadonlyArray<string>;
+    },
+  ) {
+    yield* owners(asker);
+    const was = yield* drafts.get(asker.orgId, input.space);
+    if (input.rev !== undefined && input.rev !== (was?.rev ?? 0))
+      return yield* invalid(
+        `Someone changed this draft; it is at rev ${was?.rev ?? 0}. Read it again first.`,
+      );
+    const draft: SpaceDraft = {
+      orgId: asker.orgId,
+      space: input.space,
+      body: settledBody(input.body),
+      rev: (was?.rev ?? 0) + 1,
+      by: asker.personId,
+      at: yield* Clock.currentTimeMillis,
+      keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
+    };
+    if (!(yield* drafts.save(draft, was?.rev ?? 0)))
+      return yield* invalid("Someone changed this draft just now. Read it again first.");
+    return yield* stateOf(draft);
+  });
+
+  /** Changes parts of the draft, starting from the live Space when there is no draft yet. */
+  const patch = Effect.fn("SpaceBuild.patch")(function* (
+    asker: Asker,
+    input: { readonly space: string; readonly rev?: number } & BodyPatch,
+  ) {
+    yield* owners(asker);
+    const was = yield* drafts.get(asker.orgId, input.space);
+    const live = (yield* store.company(asker.orgId)).sources.find(
+      (one) => one.space === input.space,
+    );
+    const from = was?.body ?? live?.body;
+    if (from === undefined)
+      return yield* invalid(`There is no Space or draft "${input.space}". Send its whole body.`);
+    const patched = patchBody(from, input);
+    if (patched.problems.length) {
+      const draft: SpaceDraft = was ?? {
+        orgId: asker.orgId,
+        space: input.space,
+        body: from,
+        rev: 0,
+        by: asker.personId,
+        at: 0,
+        keepBoth: [],
+      };
+      return { saved: false as const, draft, problems: patched.problems };
+    }
+    const state = yield* save(asker, {
+      space: input.space,
+      body: patched.body,
+      ...(input.rev === undefined ? {} : { rev: input.rev }),
+    });
+    return { saved: true as const, draft: state.draft, problems: state.problems };
+  });
+
+  const failed = (
+    state: DraftState,
+    problems: ReadonlyArray<ProblemLine>,
+  ): KinEngineCheckProgress => ({
+    _tag: "finished",
+    checkId: `failed-${state.draft.rev}`,
+    report: {
+      result: "failed",
+      problems,
+      notices: [],
+      unchecked: ["Examples and the search for broken rules wait until these are fixed."],
+      states: 0,
+      ms: 0,
+      engine: deps.engine,
+    },
+  });
+  const remember = Effect.fn("SpaceBuild.remember")(function* (
+    state: DraftState,
+    checkId: string,
+    report: KinEngineCheckReport,
+  ) {
+    const { asked: _old, ...draft } = state.draft;
+    yield* drafts.save(
+      {
+        ...draft,
+        check: {
+          checkId,
+          rev: draft.rev,
+          definition: state.company.definition,
+          engine: report.engine,
+          report,
+        },
+      },
+      draft.rev,
+    );
+  });
+
+  const check = (asker: Asker, space: string): Stream.Stream<KinEngineCheckProgress, KinChatError> =>
+    Stream.unwrap(
+      kept(
+        Effect.gen(function* () {
+          const state = yield* loaded(asker, space);
+          if (state.def === undefined || state.c === undefined || state.problems.length)
+            return Stream.make(failed(state, state.problems));
+          const unagreed = moneyNeedsExample(state.def, state.c, state.company.c);
+          if (unagreed.length) return Stream.make(failed(state, unagreed));
+          const had = state.draft.check;
+          if (current(state, had) && had.report.result === "passed")
+            return Stream.make<[KinEngineCheckProgress]>({
+              _tag: "finished",
+              checkId: had.checkId,
+              report: had.report,
+            });
+          return deps
+            .check({
+              sources: withDraft(state.company.sources, state.draft),
+              before: state.company.sources,
+              depth: "full",
+            })
+            .pipe(
+              Stream.tap((step) =>
+                step._tag === "finished"
+                  ? kept(remember(state, step.checkId, step.report))
+                  : Effect.void,
+              ),
+            );
+        }),
+      ),
+    );
+
+  /** Live records the change leaves without something they now need. */
+  const needsLook = Effect.fn("SpaceBuild.needsLook")(function* (
+    state: DraftState,
+    after: C,
+    who: Who,
+  ) {
+    const { c } = state.company;
+    const out: NeedsLook[] = [];
+    const count = (kind: string, filters?: ReadonlyArray<{ name: string; is: ReadonlyArray<string | null> }>) =>
+      Effect.map(
+        store.list(state.draft.orgId, who, { kind, size: 1, ...(filters ? { filters } : {}) }),
+        (found) => found?.count ?? 0,
+      );
+    for (const [kind, now] of Object.entries(after.kinds)) {
+      const was = c.kinds[kind];
+      if (was === undefined) continue;
+      const gone = was.stages.filter((stage) => !now.stages.includes(stage));
+      if (gone.length) {
+        const held = yield* count(kind, [{ name: "stage", is: gone }]);
+        if (held) out.push({ kind, count: held, why: `${capital(gone.join(", "))} is going away` });
+      }
+      for (const [name, field] of Object.entries(now.fields)) {
+        if (!field.d.need || was.fields[name]?.d.need) continue;
+        const empty = yield* count(
+          kind,
+          was.fields[name] === undefined ? undefined : [{ name, is: [null] }],
+        );
+        if (empty)
+          out.push({ kind, count: empty, why: `${name.replace(/_/g, " ")} must be filled in` });
+      }
+    }
+    return out;
+  });
+
+  const cardsOf = (state: DraftState, sides: { def: Def; c: C }, checkId: string, look: ReadonlyArray<NeedsLook>) => {
+    const isNew = !state.company.sources.some((one) => one.space === state.draft.space);
+    const before: Side = { c: state.company.c, def: state.company.c.def };
+    const groups = cardLines({
+      before: isNew && !state.company.sources.length ? undefined : before,
+      after: { c: sides.c, def: sides.c.def },
+      look,
+    });
+    const question = questionOf(sides.def, sides.c);
+    return {
+      right: question?.right,
+      cards: groups.map(
+        (lines, at): KinEnginePublishCard => ({
+          draftId: state.draft.space,
+          checkId: groups.length === 1 ? checkId : `${checkId}:${at + 1}`,
+          name: sides.def.name,
+          lines: [...lines],
+          ...(question !== undefined && at === groups.length - 1
+            ? { question: { ask: question.ask, answers: question.answers } }
+            : {}),
+        }),
+      ),
+    };
+  };
+
+  const askToPublish = Effect.fn("SpaceBuild.ask")(function* (asker: Asker, space: string) {
+    const state = yield* loaded(asker, space);
+    const had = state.draft.check;
+    if (state.problems.length || state.def === undefined || state.c === undefined)
+      return yield* invalid("The draft still has problems. Fix them, then run space_check.");
+    if (!current(state, had))
+      return yield* invalid(
+        "This draft hasn't been checked as it is now. Run space_check first, then ask.",
+      );
+    if (had.report.result !== "passed")
+      return yield* invalid(
+        had.report.result === "failed"
+          ? "The last check found problems. Fix them and check again before asking."
+          : "The last check didn't finish, so it hasn't passed. Check again before asking.",
+      );
+    const who: Who = { id: asker.personId, owner: true, roles: [] };
+    const look = yield* needsLook(state, state.c, who);
+    const { cards, right } = cardsOf(state, { def: state.def, c: state.c }, had.checkId, look);
+    const draft: SpaceDraft = {
+      ...state.draft,
+      asked: {
+        checkId: had.checkId,
+        by: asker.personId,
+        cards,
+        tapped: [],
+        ...(right === undefined ? {} : { answer: right }),
+      },
+    };
+    if (!(yield* drafts.save(draft, draft.rev))) return yield* invalid(MOVED);
+    return { draft, cards };
+  });
+
+  /**
+   * An owner's tap on a card, from their own app. No tool reaches this. It publishes only what was
+   * checked: the same draft, over the same live version, by the same engine.
+   */
+  const publish = Effect.fn("SpaceBuild.publish")(function* (
+    asker: Asker,
+    input: { readonly draftId: string; readonly checkId: string; readonly answer?: string },
+  ) {
+    const state = yield* loaded(asker, input.draftId);
+    const { draft, company } = state;
+    const live = company.sources.find((one) => one.space === draft.space);
+    const asked = askedNow(state);
+    if (asked === undefined) {
+      const repeated =
+        draft.asked?.tapped.includes(input.checkId) === true && live?.body === draft.body;
+      const liveCard = repeated ? yield* spaceCard(store, asker, draft.space) : undefined;
+      if (liveCard !== undefined) return liveCard;
+      return yield* invalid(MOVED);
+    }
+    const card = asked.cards.find((one) => one.checkId === input.checkId);
+    if (card === undefined) return yield* invalid(MOVED);
+    const waiting = asked.cards.find((one) => !asked.tapped.includes(one.checkId));
+    if (waiting !== undefined && waiting !== card && !asked.tapped.includes(card.checkId))
+      return yield* invalid("Read the first card before this one.");
+    if (card.question !== undefined && input.answer !== asked.answer)
+      return yield* invalid(
+        input.answer === undefined
+          ? "Answer the question on the card first."
+          : "This Space comes to a different answer. Go through the example together before publishing.",
+      );
+    const tapped = [...new Set([...asked.tapped, card.checkId])];
+    if (!(yield* drafts.save({ ...draft, asked: { ...asked, tapped } }, draft.rev)))
+      return yield* invalid(MOVED);
+    if (asked.cards.some((one) => !tapped.includes(one.checkId))) {
+      const pretend = makeMemoryStore({
+        sources: withDraft(company.sources, draft),
+        today: () => "2026-01-01",
+      });
+      const shown = yield* spaceCard(live === undefined ? pretend : store, asker, draft.space);
+      return shown === undefined ? yield* invalid(MOVED) : { ...shown, version: live?.version ?? 0 };
+    }
+    const done = yield* store.publish(asker.orgId, {
+      sources: withDraft(company.sources, draft),
+      over: company.definition,
+      checkId: asked.checkId,
+      by: asker.personId,
+    });
+    if (!done.ok) return yield* invalid(done.say);
+    const published = yield* spaceCard(store, asker, draft.space);
+    return published ?? (yield* invalid("It was published, but can't be shown yet. Open Spaces."));
+  });
+
+  /** The draft's own page over its examples' records, so nothing real is read or written. */
+  const draftPage = Effect.fn("SpaceBuild.draftPage")(function* (
+    asker: Asker,
+    input: { readonly draftId: string; readonly screen?: string; readonly record?: string },
+  ) {
+    const state = yield* loaded(asker, input.draftId);
+    if (state.problems.length || state.def === undefined)
+      return yield* invalid("Fix the draft's problems to see its page.");
+    const sources: ReadonlyArray<Source> = withDraft(state.company.sources, state.draft);
+    const today = state.def.examples?.at(-1)?.today ?? "2026-01-01";
+    const pretend = makeMemoryStore({ sources, today: () => today });
+    const { orgId } = asker;
+    yield* playInto(pretend, orgId, state.def);
+    const page = yield* drawPage(
+      {
+        store: pretend,
+        org: orgId,
+        who: { id: asker.personId, owner: true, roles: [] },
+        today,
+        // An example's people are made up; their ids are their names.
+        people: (ids) => Effect.succeed(new Map(ids.map((id) => [id, capital(id)] as const))),
+      },
+      {
+        space: state.draft.space,
+        ...(input.screen === undefined ? {} : { screen: input.screen }),
+        ...(input.record === undefined ? {} : { record: input.record }),
+      },
+    );
+    return page ?? (yield* invalid("The draft has no such page."));
+  });
+
+  return {
+    store,
+    /** Every draft being worked on, for the map. */
+    drafts: (asker: Asker) =>
+      kept(asker.owner ? drafts.all(asker.orgId) : Effect.succeed<ReadonlyArray<SpaceDraft>>([])),
+    save: (...args: Parameters<typeof save>) => kept(save(...args)),
+    patch: (...args: Parameters<typeof patch>) => kept(patch(...args)),
+    askToPublish: (...args: Parameters<typeof askToPublish>) => kept(askToPublish(...args)),
+    /** `kin.engine.draftSave`; `keep` names kinds this person wants beside a similar one. */
+    draftSave: (
+      asker: Asker,
+      input: {
+        readonly space: string;
+        readonly body: string;
+        readonly rev?: number | undefined;
+        readonly keep?: ReadonlyArray<string> | undefined;
+      },
+    ) =>
+      kept(
+        Effect.map(
+          save(asker, {
+            space: input.space,
+            body: input.body,
+            ...(input.rev === undefined ? {} : { rev: input.rev }),
+            ...(input.keep === undefined ? {} : { keepBoth: input.keep }),
+          }),
+          view,
+        ),
+      ),
+    /** `kin.engine.draft` */
+    draft: (asker: Asker, draftId: string) => kept(Effect.map(loaded(asker, draftId), view)),
+    /** `kin.engine.draftPage` */
+    draftPage: (...args: Parameters<typeof draftPage>) => kept(draftPage(...args)),
+    /** `kin.engine.check` */
+    check,
+    /** `kin.engine.publish` */
+    publish: (...args: Parameters<typeof publish>) => kept(publish(...args)),
+  };
+};
+export type SpaceBuild = ReturnType<typeof makeSpaceBuild>;
+
+/**
+ * Set where the Space engine is served. Until then the engine's tools aren't listed and answer
+ * that they are off, so a host without it behaves exactly as before.
+ */
+export const SpaceBuildHost = Context.Reference<SpaceBuild | undefined>(
+  "t3/kin/spaceEngine/SpaceBuildHost",
+  { defaultValue: () => undefined },
+);

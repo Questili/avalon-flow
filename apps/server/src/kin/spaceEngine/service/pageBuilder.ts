@@ -1,18 +1,19 @@
-import type {
-  KinEngineBlockView,
-  KinEngineCard,
-  KinEngineDoable,
-  KinEngineFigure,
-  KinEngineListBlock,
-  KinEngineListInput,
-  KinEnginePageView,
-  KinEngineRow,
+import {
+  KIN_DEFAULT_HOME_CURRENCY,
+  type KinEngineBlockView,
+  type KinEngineCard,
+  type KinEngineDoable,
+  type KinEngineFigure,
+  type KinEngineListBlock,
+  type KinEngineListInput,
+  type KinEnginePageView,
+  type KinEngineRow,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { nextMonth } from "../engine.ts";
-import type { CList } from "../lang.ts";
+import { addDate, nextMonth } from "../engine.ts";
+import { ANY, type CList, type T } from "../lang.ts";
 import type { Company, ListAnswer, ListAsk, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { outlinesFor, type SpaceOutline } from "./compose.ts";
 import { rightsOf } from "./rights.ts";
@@ -23,9 +24,11 @@ import {
   factCells,
   factsOf,
   fitting,
+  isLong,
   isPast,
   mentioned,
   mentionsMe,
+  PRIVATE,
   recordDoables,
   stageLabels,
   standing,
@@ -42,6 +45,8 @@ export type Drawing = {
   readonly who: Who;
   /** The company's day, as "2026-12-22". */
   readonly today: string;
+  /** The currency the company keeps its books in. */
+  readonly home?: string | undefined;
   readonly people: (
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlyMap<string, string>, SqlError>;
@@ -78,8 +83,11 @@ type Changes = Pick<KinEngineListInput, "search" | "filters" | "sort" | "group" 
 type Drawn = {
   readonly rank: number;
   readonly rows: ReadonlyArray<RawRow>;
+  readonly grouped?: Grouped | undefined;
   readonly draw: (lookup: Lookup) => KinEngineBlockView | undefined;
 };
+
+type Grouped = { readonly type: T; readonly values: ReadonlyArray<Raw> };
 
 const FIRST_PAGE = 40;
 /** Lists after the first on a page start shorter; each reads on by itself. */
@@ -91,8 +99,11 @@ const PICK = "pick.";
 const LINKED = "linked.";
 
 const PERIODS: Readonly<Record<string, (today: string) => { from: string; before: string }>> = {
-  today: (today) => ({ from: today, before: nextDay(today) }),
-  this_month: (today) => ({ from: `${today.slice(0, 7)}-01`, before: `${nextMonth(today.slice(0, 7))}-01` }),
+  today: (today) => ({ from: today, before: addDate(today, 1, "days") ?? today }),
+  this_month: (today) => ({
+    from: `${today.slice(0, 7)}-01`,
+    before: `${nextMonth(today.slice(0, 7))}-01`,
+  }),
   last_month: (today) => {
     const [year, month] = today.split("-").map(Number) as [number, number];
     const last = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
@@ -103,14 +114,13 @@ const PERIODS: Readonly<Record<string, (today: string) => { from: string; before
     before: `${Number(today.slice(0, 4)) + 1}-01-01`,
   }),
 };
-const nextDay = (day: string) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) {
   const company: Company = yield* drawing.store.company(drawing.org);
   const outlines = outlinesFor(company);
   const rights = rightsOf(company.c, drawing.who);
-  return { ...drawing, company, c: company.c, outlines, rights };
+  const home = drawing.home ?? KIN_DEFAULT_HOME_CURRENCY;
+  return { ...drawing, home, company, c: company.c, outlines, rights };
 });
 type Room = Effect.Success<ReturnType<typeof begin>>;
 
@@ -159,7 +169,9 @@ const blocksOf = (room: Room, outline: SpaceOutline, screen: string) =>
 
 const linksTo = (room: Room, kind: string, to: string) =>
   Object.values(room.c.kinds[kind]!.fields).filter(
-    (field) => field.ty.t === "link" && field.ty.to === to,
+    (field) =>
+      (field.ty.t === "link" || field.ty.t === "links") &&
+      (field.ty.to === to || field.ty.to === ANY),
   );
 
 const specOf = (
@@ -194,15 +206,15 @@ const specOf = (
 const plainColumns = (room: Room, kind: string, without?: string) => {
   const held = room.c.kinds[kind]!;
   const names = Object.keys(held.fields).filter(
-    (name) => name !== without && name !== held.d.title && !held.d.fields[name]!.long,
+    (name) => name !== without && name !== held.d.title && !isLong(held, name),
   );
   const first = (...types: ReadonlyArray<string>) =>
     names.find((name) => types.includes(held.fields[name]!.ty.t));
   const chosen = [
     held.d.title,
     held.stages.length > 0 ? "stage" : undefined,
-    held.waits?.on ?? first("person"),
-    held.waits?.by ?? first("date"),
+    held.waits[0]?.on ?? first("person"),
+    held.waits[0]?.by ?? first("date"),
     first("money"),
   ];
   return [...new Set(chosen.filter((name) => name !== undefined))];
@@ -251,10 +263,11 @@ const readList = Effect.fnUntraced(function* (
   const reads = (name: string | undefined): name is string =>
     name !== undefined && typeIn(kind, name) !== undefined && rights.reads(spec.kind, name);
   const show = spec.show.filter((name) => reads(name) && name !== spec.linked?.field);
+  const splits = (name: string) => ["choice", "person", "link"].includes(typeIn(kind, name)!.t);
   const settable = (name: string) =>
     name === "stage"
       ? Object.keys(kind.d.moves ?? {}).some((move) => rights.may(spec.kind, move))
-      : kind.fields[name] !== undefined && columnOf(c, rights, spec.kind, name).editable;
+      : splits(name) && columnOf(c, rights, spec.kind, name).editable;
   const by = reads(spec.by) && settable(spec.by) ? spec.by : undefined;
   const on = reads(spec.on) ? spec.on : undefined;
   const lasting = on === undefined ? undefined : kind.fields[on]?.d.lasts;
@@ -265,8 +278,24 @@ const readList = Effect.fnUntraced(function* (
       (view !== "board" || by !== undefined) &&
       (view !== "calendar" || on !== undefined),
   ).toSorted((a, b) => spec.views.indexOf(a) - spec.views.indexOf(b));
-  const names = [changes.sort?.name, changes.group, ...(changes.filters ?? []).map((one) => one.name)];
+  const names = [
+    changes.sort?.name,
+    changes.group,
+    ...(changes.filters ?? []).map((one) => one.name),
+  ];
   if (names.some((name) => name !== undefined && !reads(name))) return;
+  if (changes.group !== undefined && !splits(changes.group)) return;
+  const isLink = (name: string) => ["link", "links"].includes(typeIn(kind, name)!.t);
+  // The order of linked ids would show which records share one this person can't open.
+  if (changes.sort !== undefined && isLink(changes.sort.name)) return;
+  const wanted = (changes.filters ?? [])
+    .filter((filter) => isLink(filter.name))
+    .flatMap((filter) => filter.is ?? [])
+    .filter((id) => id !== null);
+  if (wanted.length > 0) {
+    const open = yield* room.store.titles(room.org, room.who, wanted);
+    if (wanted.some((id) => !open.has(id))) return;
+  }
   const group = changes.group ?? (views.includes("board") ? by : undefined);
   const answer: ListAnswer | undefined = yield* room.store.list(room.org, room.who, {
     kind: spec.kind,
@@ -282,7 +311,11 @@ const readList = Effect.fnUntraced(function* (
   if (answer === undefined) return;
   const facts = factsOf(c, rights, spec.kind);
   const cells = [
-    ...new Set([...show, ...factCells(facts), ...[by, on, lasts].filter((name) => name !== undefined)]),
+    ...new Set([
+      ...show,
+      ...factCells(facts),
+      ...[by, on, lasts].filter((name) => name !== undefined),
+    ]),
   ];
   const total = reads(spec.list?.total) ? spec.list.total : undefined;
   const parentLocked =
@@ -302,7 +335,6 @@ const readList = Effect.fnUntraced(function* (
         ? {}
         : { total: cellOf(typeIn(kind, total)!, value, null, lookup) };
     const many = kindWords(spec.kind, kind.d as never).many.toLowerCase();
-    const groupType = group === undefined ? undefined : typeIn(kind, group);
     return {
       _tag: "list",
       id: spec.id,
@@ -318,14 +350,11 @@ const readList = Effect.fnUntraced(function* (
       rows: answer.rows.map((row) => rowView(room, row, cells, can, lookup, parentLocked)),
       count: answer.count,
       ...totalCell(answer.total),
-      ...(answer.groups && groupType
+      ...(answer.groups && group !== undefined
         ? {
-            groups: groupsInOrder(room, spec.kind, group!, answer.groups).map((one) => ({
-              value: one.value === null ? "" : String(one.value),
-              label: groupLabel(room, spec.kind, group!, one.value, lookup),
-              count: one.count,
-              ...totalCell(one.total),
-            })),
+            groups: groupsOf(room, spec.kind, group, answer.groups, lookup).map(
+              ({ total: sum, ...one }) => ({ ...one, ...totalCell(sum) }),
+            ),
           }
         : {}),
       ...(answer.next === undefined ? {} : { next: answer.next }),
@@ -333,24 +362,49 @@ const readList = Effect.fnUntraced(function* (
       ...(spec.from === undefined ? {} : { from: spec.from }),
     };
   };
-  return { rows: answer.rows, count: answer.count, draw };
+  const grouped: Grouped | undefined =
+    group === undefined
+      ? undefined
+      : { type: typeIn(kind, group)!, values: (answer.groups ?? []).map((one) => one.value) };
+  return { rows: answer.rows, count: answer.count, grouped, draw };
 });
 
 type Groups = NonNullable<ListAnswer["groups"]>;
-const groupsInOrder = (room: Room, kind: string, name: string, groups: Groups) => {
-  const type = typeIn(room.c.kinds[kind]!, name);
-  if (type?.t !== "choice") return groups;
-  const at = (value: Raw) => (value === null ? type.of.length : type.of.indexOf(String(value)));
-  return groups.toSorted((a, b) => at(a.value) - at(b.value));
+type Group = {
+  readonly value: string;
+  readonly label: string;
+  readonly count: number;
+  readonly total?: Raw;
 };
-const groupLabel = (room: Room, kind: string, name: string, value: Raw, lookup: Lookup) => {
-  if (value === null) return "None";
-  const type = valueType(typeIn(room.c.kinds[kind]!, name)!, room.c.kinds[kind], name);
-  const id = String(value);
-  if (type._tag === "choice") return type.of.find((one) => one.id === id)?.label ?? readable(id);
-  if (type._tag === "person") return lookup.people.get(id) ?? "Someone";
-  if (type._tag === "link") return lookup.titles.get(id) ?? "Private";
-  return id;
+const NOT_SHOWN = "private";
+/** In the field's own order. Records linked to things this person can't open count as one group. */
+const groupsOf = (room: Room, kind: string, name: string, groups: Groups, lookup: Lookup) => {
+  const held = room.c.kinds[kind]!;
+  const type = typeIn(held, name)!;
+  const shown = valueType(type, held, name);
+  const options = shown._tag === "choice" ? shown.of : [];
+  const place = (one: Group) => {
+    if (one.value === "") return Number.MAX_SAFE_INTEGER;
+    return options.findIndex((option) => option.id === one.value);
+  };
+  const out: Array<Group> = [];
+  let hidden = 0;
+  for (const { value, count, total } of groups) {
+    const id = value === null ? "" : String(value);
+    if (type.t === "link" && id !== "" && !lookup.titles.has(id)) {
+      hidden += count;
+      continue;
+    }
+    const label =
+      id === ""
+        ? "None"
+        : (lookup.titles.get(id) ??
+          options.find((option) => option.id === id)?.label ??
+          (type.t === "person" ? (lookup.people.get(id) ?? "Someone") : readable(id)));
+    out.push({ value: id, label, count, ...(total === undefined ? {} : { total }) });
+  }
+  if (hidden > 0) out.push({ value: NOT_SHOWN, label: PRIVATE, count: hidden });
+  return out.toSorted((a, b) => place(a) - place(b));
 };
 
 const paused = (room: Room, kind: string) => {
@@ -374,7 +428,10 @@ const rowView = (
     rev: row.rev,
     title: titleOf(room.c, row, lookup),
     cells: Object.fromEntries(
-      cells.map((name) => [name, cellOf(typeIn(kind, name)!, row.cells[name], row.currency, lookup)]),
+      cells.map((name) => [
+        name,
+        cellOf(typeIn(kind, name)!, row.cells[name], row.currency, lookup),
+      ]),
     ),
     can: paused(room, row.kind) ? [] : fitting(room.c, room.rights, row, can, locked),
     ...standing(room.c, row, room.who.id, room.today),
@@ -394,7 +451,7 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
   if (answer === undefined) return;
   const type = figure.node.ty;
   const cell = (value: Raw) =>
-    cellOf(type, value, null, { titles: new Map(), people: new Map() });
+    cellOf(type, value, null, { titles: new Map(), people: new Map(), home: room.home });
   const drawn: KinEngineFigure = {
     name: written,
     label: readable(name),
@@ -408,12 +465,23 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
   return drawn;
 });
 
-const readLookup = Effect.fnUntraced(function* (room: Room, rows: ReadonlyArray<RawRow>) {
+const readLookup = Effect.fnUntraced(function* (
+  room: Room,
+  rows: ReadonlyArray<RawRow>,
+  grouped: ReadonlyArray<Grouped | undefined> = [],
+) {
   const { records, people } = mentioned(room.c, rows);
+  for (const one of grouped)
+    for (const value of one?.values ?? []) {
+      if (typeof value !== "string") continue;
+      if (one?.type.t === "link") records.add(value);
+      if (one?.type.t === "person") people.add(value);
+    }
   people.add(room.who.id);
   return {
     titles: yield* room.store.titles(room.org, room.who, [...records]),
     people: yield* room.people([...people]),
+    home: room.home,
   };
 });
 
@@ -422,7 +490,9 @@ const screenFor = (room: Room, outline: SpaceOutline, input: PageInput, about?: 
     const own = Object.entries(outline.screens).find(([, screen]) => screen.of === about.kind);
     return own?.[0];
   }
-  const asked = input.screen ?? Object.keys(outline.screens).find((name) => outline.screens[name]!.of === undefined);
+  const asked =
+    input.screen ??
+    Object.keys(outline.screens).find((name) => outline.screens[name]!.of === undefined);
   return asked !== undefined && outline.screens[asked]?.of === undefined ? asked : undefined;
 };
 
@@ -449,12 +519,7 @@ const openPage = Effect.fnUntraced(function* (room: Room, input: PageInput) {
 });
 
 /** The record's own actions: what the author put on its page first, then the rest it has. */
-const aboutView = (
-  room: Room,
-  about: RawRow,
-  buttons: ReadonlyArray<string>,
-  lookup: Lookup,
-) => {
+const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lookup: Lookup) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
   const asking = { c, rights, me: room.who.id, today: room.today, lookup };
@@ -462,7 +527,8 @@ const aboutView = (
   const adds = buttons
     .filter((button) => button.startsWith("add "))
     .flatMap(
-      (button) => addDoable({ ...asking, lookup: { ...lookup, titles } }, button.slice(4), about) ?? [],
+      (button) =>
+        addDoable({ ...asking, lookup: { ...lookup, titles } }, button.slice(4), about) ?? [],
     );
   const own = recordDoables(asking, about.kind, {
     first: buttons,
@@ -477,7 +543,9 @@ const aboutView = (
   };
   const can = paused(room, about.kind)
     ? []
-    : [...adds, ...own.filter((one) => fits.includes(one.id))].toSorted((a, b) => place(a) - place(b));
+    : [...adds, ...own.filter((one) => fits.includes(one.id))].toSorted(
+        (a, b) => place(a) - place(b),
+      );
   const facts = factsOf(c, rights, about.kind);
   return {
     row: rowView(room, about, factCells(facts), can, lookup),
@@ -498,7 +566,10 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const { outline, screen, about } = opened;
   const held = blocksOf(room, outline, screen);
   const written = held.flatMap((one) => specOf(room, one, about) ?? []);
-  const lead = written.find((spec) => mentionsMe(spec.list?.where)) ?? written[0];
+  const lead =
+    written.find((spec) => mentionsMe(spec.list?.where)) ??
+    written.find((spec) => room.c.kinds[spec.kind]!.waits.length > 0) ??
+    written[0];
   const specs = written.map((spec) =>
     spec === lead ? spec : { ...spec, size: Math.min(spec.size, NEXT_PAGE) },
   );
@@ -507,7 +578,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const buttons = held.flatMap(({ block }) => block.buttons ?? []);
 
   const waits = (spec: ListSpec) =>
-    room.c.kinds[spec.kind]!.waits !== undefined &&
+    room.c.kinds[spec.kind]!.waits.length > 0 &&
     !(spec.list && isPast(room.c, spec.list)) &&
     (about !== undefined || spec === lead);
   for (const spec of [...specs, ...linked]) {
@@ -516,7 +587,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     if (read === undefined || (spec.from !== undefined && read.count === 0)) continue;
     const past = spec.list !== undefined && isPast(room.c, spec.list);
     const rank = waits(spec) ? RANK.waiting : past ? RANK.past : RANK.list;
-    blocks.push({ rank, rows: read.rows, draw: read.draw });
+    blocks.push({ rank, rows: read.rows, grouped: read.grouped, draw: read.draw });
   }
 
   for (const { id, name, block } of held) {
@@ -543,7 +614,13 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
       rank: RANK.buttons,
       rows: [],
       draw: (lookup) => {
-        const asking = { c: room.c, rights: room.rights, me: room.who.id, today: room.today, lookup };
+        const asking = {
+          c: room.c,
+          rights: room.rights,
+          me: room.who.id,
+          today: room.today,
+          lookup,
+        };
         const can = buttons
           .filter((button) => button.startsWith("add "))
           .map((button) => button.slice(4))
@@ -558,8 +635,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     const names = (
       chosen.length > 0 ? chosen : [...Object.keys(kind.fields), ...Object.keys(kind.values)]
     ).filter(
-      (name) =>
-        name !== "stage" && name !== kind.d.title && room.rights.reads(about.kind, name),
+      (name) => name !== "stage" && name !== kind.d.title && room.rights.reads(about.kind, name),
     );
     blocks.push({
       rank: RANK.record,
@@ -576,6 +652,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const lookup = yield* readLookup(
     room,
     blocks.flatMap((block) => block.rows),
+    blocks.map((block) => block.grouped),
   );
   const page: KinEnginePageView = {
     space: cardOf(room, outline)!,
@@ -588,9 +665,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
     },
     seq: room.company.seq ?? 0,
     ...(about === undefined ? {} : { about: aboutView(room, about, buttons, lookup) }),
-    blocks: blocks
-      .toSorted((a, b) => a.rank - b.rank)
-      .flatMap((block) => block.draw(lookup) ?? []),
+    blocks: blocks.toSorted((a, b) => a.rank - b.rank).flatMap((block) => block.draw(lookup) ?? []),
   };
   return page;
 });
@@ -608,7 +683,7 @@ export const drawList = Effect.fn("SpacePages.drawList")(function* (
   if (spec === undefined) return;
   const read = yield* readList(room, spec.spec, spec.about, input);
   if (read === undefined) return;
-  return read.draw(yield* readLookup(room, read.rows));
+  return read.draw(yield* readLookup(room, read.rows, [read.grouped]));
 });
 const listSpec = Effect.fnUntraced(function* (
   room: Room,
@@ -617,7 +692,8 @@ const listSpec = Effect.fnUntraced(function* (
   if (input.block.startsWith(PICK)) {
     const kind = input.block.slice(PICK.length);
     const outline = room.outlines.find((one) => one.space === input.space);
-    if (!Object.hasOwn(room.c.kinds, kind) || !room.rights.opens(kind) || outline === undefined) return;
+    if (!Object.hasOwn(room.c.kinds, kind) || !room.rights.opens(kind) || outline === undefined)
+      return;
     const spec: ListSpec = {
       id: input.block,
       kind,
