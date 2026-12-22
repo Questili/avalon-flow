@@ -139,6 +139,21 @@ export const layer = Layer.effectContext(
         studio.tryReset(askerOf(asker), input),
       ),
       watch: (asker, input) => studio.watch(askerOf(asker), input),
+      adjustRead: Effect.fn("SpaceBuilding.adjustRead")(
+        (asker: SpaceAsker, input: Input<"adjustRead">) =>
+          build.adjustRead(askerOf(asker), input.space),
+      ),
+      adjustPreview: Effect.fn("SpaceBuilding.adjustPreview")(
+        (asker: SpaceAsker, input: Input<"adjustPreview">) =>
+          build.adjustPreview(askerOf(asker), input),
+      ),
+      adjustApply: Effect.fn("SpaceBuilding.adjustApply")(
+        (asker: SpaceAsker, input: Input<"adjustApply">) =>
+          build.adjustApply(askerOf(asker), input),
+      ),
+      adjustUndo: Effect.fn("SpaceBuilding.adjustUndo")(
+        (asker: SpaceAsker, input: Input<"adjustUndo">) => build.adjustUndo(askerOf(asker), input),
+      ),
     });
     return Context.make(SpaceBuilding, building).pipe(Context.add(SpaceBuildHost, build));
   }),

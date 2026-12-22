@@ -12,6 +12,8 @@ export const STARTERS = [
   "invoices",
   "spending",
   "bank",
+  "plans",
+  "overview",
 ] as const;
 
 export const starterSources = (): ReadonlyArray<Source> =>

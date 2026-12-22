@@ -11,7 +11,6 @@ import {
   KIN_SETTINGS_PAGE_TITLES,
   kinSettingsGroups,
 } from "@t3tools/client-runtime/kin/kinNavigation";
-import { kinSeesClients } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -19,7 +18,6 @@ import {
   BotIcon,
   BrainIcon,
   FileTextIcon,
-  ListChecksIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
   ScrollTextIcon,
@@ -33,14 +31,15 @@ import {
   type CommandPaletteSubmenuItem,
   ITEM_ICON_CLASS,
 } from "../components/CommandPalette.logic";
-import { useOpenKinAgentPage, useKinPaletteAgents } from "./kinAgentPageLink";
+import { useKinEnginePalette } from "./engine/useEnginePalette";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useKinPaletteAgents, useOpenKinAgentPage } from "./kinAgentPageLink";
 import { kinClient } from "./kinClient";
 import { isInKinDesktopWindow } from "./kinDesktopWindow";
 import { kinListShownAt, kinReturnHref } from "./kinListSwitch";
-import { kinSearchHitPlace } from "./kinPlaces";
 import { kinNewLeadTarget, noKinLeadPermissionAtom, openKinLeadForm } from "./KinNewLeadButton";
 import { useKinChatRows, useKinCreateRows, useKinPlaceRows } from "./kinPaletteRows";
+import { kinSearchHitPlace } from "./kinPlaces";
 import { kinOwnerLevelHereAtom } from "./kinPlacesAtom";
 import { openKinSettings } from "./kinSettingsAddress";
 import { kinSettingFound } from "./kinSettingsSearch";
@@ -48,8 +47,6 @@ import { kinTeamAddRequestAtom } from "./kinTeamForm";
 import { useKinPaletteHits } from "./useKinDocs";
 import { useKinHost } from "./useKinHost";
 import { useKinListSwitch } from "./useKinListSwitch";
-import { useKinAccessMeAt } from "./useKinOwnerLevel";
-import { useKinSectionOn, useKinShell } from "./useKinShell";
 
 type PaletteItem = CommandPaletteActionItem | CommandPaletteSubmenuItem;
 // The palette's own commands Kin keeps; not its theme editor.
@@ -66,9 +63,8 @@ const kinPaletteQuery = (query: string) => {
 };
 
 /**
- * Kin's part of the command palette: its commands and search hits, and over Kin's own pages
- * the palette narrowed to them, since Kin doesn't offer T3's coding threads, projects or app
- * settings.
+ * Avalon Flow's part of the command palette: built-in places, live Spaces, chats, agents, files
+ * and messages, and over Avalon Flow's own pages the palette narrowed to them.
  */
 export function useKinPalette(input: {
   readonly pathname: string;
@@ -116,25 +112,20 @@ export function useKinPalette(input: {
   const company = useAtomValue(
     kinClient.companyRead.permissionAtom(kinNewLead?.environmentId ?? null),
   );
-  // A teammate's Deals page goes with Clients, as Settings lists it (`useKinSettingsGroups`).
-  const seesKinClients =
-    kinSeesClients(useKinAccessMeAt(kinNewLead?.environmentId ?? null)) || ownerLevel;
-  const kinDealsOn = useKinSectionOn(kinNewLead?.environmentId ?? null, "deals");
-  // The pages Kin's Settings lists for this person; a found setting on any other isn't offered.
+  // The pages Settings lists for this person; a found setting on any other isn't offered.
   const settingsPages = new Set(
     kinSettingsGroups({
       ownerLevel,
       company,
       computer: false,
       notifications: true,
-      deals: seesKinClients && kinDealsOn,
+      deals: false,
       agents: canCreateKinLead,
       rules: canEditKinRules,
       team: canManageKinTeam,
     }).flatMap((group) => group.pages),
   );
   const kinAgents = useKinPaletteAgents(kinNewLead, canCreateKinLead);
-  const kinShell = useKinShell(kinNewLead?.environmentId ?? null);
   const kinChatRows = useKinChatRows(
     kinNewLead?.environmentId ?? null,
     !input.isActionsOnly && input.query.trim() !== "",
@@ -144,10 +135,16 @@ export function useKinPalette(input: {
     canOpenKinWork ? kinNewLead : null,
     kinPaletteQuery(input.query),
   );
+  const kinEnginePalette = useKinEnginePalette({
+    target: canOpenKinWork ? kinNewLead : null,
+    pathname: input.pathname,
+    query: kinPaletteQuery(input.query),
+    enabled: kinNewLead !== null,
+  });
 
   const actionItems: PaletteItem[] = [...kinPlaceRows];
 
-  // Only the way back into Kin: Kin itself doesn't offer the coding threads.
+  // Only the way back into Avalon Flow: it doesn't offer the coding threads.
   if (kinListSwitch !== null && kinListSwitch.current === "threads") {
     actionItems.push({
       kind: "action",
@@ -170,14 +167,13 @@ export function useKinPalette(input: {
       title: "New agent",
       icon: <UserRoundPlusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        // The form lives on Kin's page, so it opens there.
         await navigate({ href: kinReturnHref() });
         openKinLeadForm(kinNewLead);
       },
     });
   }
 
-  actionItems.push(...kinCreateRows, ...kinChatRows);
+  actionItems.push(...kinCreateRows, ...kinEnginePalette.addItems, ...kinChatRows);
   if (kinNewLead !== null) {
     for (const agent of kinAgents) {
       actionItems.push({
@@ -241,7 +237,6 @@ export function useKinPalette(input: {
       title: "Team: add or invite a teammate",
       icon: <UsersIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        // As the list's Add teammate: the Team page opens with its form up.
         appAtomRegistry.set(kinTeamAddRequestAtom, true);
         openKinSettings(router.history, "team");
       },
@@ -262,38 +257,42 @@ export function useKinPalette(input: {
   }
 
   const kinNarrow = kinHits.length >= KIN_SEARCH_LIMIT ? KIN_SEARCH.narrow(KIN_SEARCH_LIMIT) : null;
+  // Built-in Docs (Files) and Memory stay here; legacy hard-coded work/money hits do not.
   const kinItems = (inView: boolean): CommandPaletteActionItem[] =>
     kinNewLead === null || inView
       ? []
-      : kinHits.map((raw) => {
-          const hit = kinSearchHit(raw, kinShell);
-          const Icon = hit.kind === "docs" ? FileTextIcon : ListChecksIcon;
-          return {
-            kind: "action" as const,
-            value: `kin-hit:${hit.id}`,
-            searchTerms: [hit.title],
-            title: hit.title,
-            description: [
-              hit.kindLabel,
-              hit.identifier,
-              hit.section?.title,
-              hit.snippet,
-              hit.closed,
-            ]
-              .filter((part) => part !== null && part !== undefined)
-              .join(" · "),
-            icon: <Icon className={ITEM_ICON_CLASS} />,
-            run: async () => {
-              const place = kinSearchHitPlace(hit);
-              if (place === null) openKinSettings(router.history, "memory", hit.title);
-              else
-                await navigate({
-                  to: place.to,
-                  params: { environmentId: kinNewLead.environmentId, orgId: kinNewLead.orgId },
-                  search: place.search,
-                });
+      : kinHits.flatMap((raw) => {
+          const hit = kinSearchHit(raw, null);
+          const place = kinSearchHitPlace(hit);
+          if (hit.kind !== "docs" && place !== null) return [];
+          const Icon = hit.kind === "docs" ? FileTextIcon : BrainIcon;
+          return [
+            {
+              kind: "action" as const,
+              value: `kin-hit:${hit.id}`,
+              searchTerms: [hit.title],
+              title: hit.title,
+              description: [
+                hit.kindLabel,
+                hit.identifier,
+                hit.section?.title,
+                hit.snippet,
+                hit.closed,
+              ]
+                .filter((part) => part !== null && part !== undefined)
+                .join(" · "),
+              icon: <Icon className={ITEM_ICON_CLASS} />,
+              run: async () => {
+                if (place === null) openKinSettings(router.history, "memory", hit.title);
+                else
+                  await navigate({
+                    to: place.to,
+                    params: { environmentId: kinNewLead.environmentId, orgId: kinNewLead.orgId },
+                    search: place.search,
+                  });
+              },
             },
-          };
+          ];
         });
 
   const kinMessageItems = (inView: boolean): CommandPaletteActionItem[] =>
@@ -323,12 +322,12 @@ export function useKinPalette(input: {
           };
         });
 
-  // Kin's hits come ranked by the server, so they sit in their own groups after the palette's.
   const kinGroups = (inView: boolean): CommandPaletteGroup[] =>
     [
+      ...(inView || kinEnginePalette.searchGroup === null ? [] : [kinEnginePalette.searchGroup]),
       {
         value: "kin-search",
-        label: kinNarrow ? gt`Work and docs · ${{ kinNarrow }}` : gt`Work and docs`,
+        label: kinNarrow ? gt`Files and memory · ${{ kinNarrow }}` : gt`Files and memory`,
         items: kinItems(inView),
       },
       {
@@ -339,7 +338,6 @@ export function useKinPalette(input: {
     ].filter((group) => group.items.length > 0);
 
   return {
-    /** Adds Kin's commands before workspace focus; over Kin, narrows both lists in place. */
     addTo: (items: PaletteItem[], recentThreads: unknown[]) => {
       const focus = items.findIndex((item) => item.value.startsWith("action:workspace-focus:"));
       items.splice(focus === -1 ? items.length : focus, 0, ...actionItems);
@@ -356,15 +354,10 @@ export function useKinPalette(input: {
             ? { ...item, run: async () => openKinSettings(router.history) }
             : item,
         )
-        // How the app looks comes after everything there is to go to or start.
         .toSorted((left, right) => Number(LOOKS.has(left.value)) - Number(LOOKS.has(right.value)));
       items.splice(0, items.length, ...kept);
       recentThreads.length = 0;
     },
-    /**
-     * Kin's search hits; over Kin no coding threads, projects or app settings in search, and
-     * Kin's own settings open in Kin's Settings, on the page that holds them and at their row.
-     */
     searchInput: (inView: boolean, settingsItems: ReadonlyArray<CommandPaletteActionItem>) =>
       inKin
         ? {

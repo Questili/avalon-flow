@@ -46,12 +46,12 @@ import { playExamples } from "../examples.ts";
 import { compile } from "../lang.ts";
 import { parse, Problem } from "../parse.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
-import { manageFromCard, publishFromCard } from "./chatCard.ts";
+import { actFromCard, manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
+import { actCardVia, runActPlan, tapReasonsFor } from "./actCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { cardLines } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
-import { actFromCard } from "./tapCard.ts";
 import * as Tools from "./tools.ts";
 import { readWhole } from "./whole.ts";
 import { wordCount } from "./words.ts";
@@ -886,14 +886,15 @@ roles:
       const [planRow] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
       WHERE widget_id = ${posted.at(-1)!.widgetId}`;
       const plan = JSON.parse(planRow!.plan);
-      const wrongPerson = yield* actFromCard({ orgId, personId: zoya }, plan).pipe(
+      const widgetId = posted.at(-1)!.widgetId;
+      const wrongPerson = yield* actFromCard({ orgId, personId: zoya, widgetId }, plan).pipe(
         Effect.provideService(SpaceBuildHost, localBuild),
       );
       assert.isTrue("refused" in wrongPerson, "another non-owner cannot tap someone else's card");
-      const tapped = yield* actFromCard({ orgId, personId: rhea }, plan).pipe(
+      const tapped = yield* actFromCard({ orgId, personId: rhea, widgetId }, plan).pipe(
         Effect.provideService(SpaceBuildHost, localBuild),
       );
-      assert.strictEqual(tapped.title, "Saved", JSON.stringify(tapped));
+      assert.isFalse("refused" in tapped, JSON.stringify(tapped));
       const updated = yield* callLocal("space_find", { id: acc.id });
       assert.strictEqual(updated.json.rows[0].fields.tax_id, "29ABCDE1234F1Z5");
 
@@ -910,9 +911,10 @@ roles:
       assert.isTrue(payReq.json.waiting, payReq.text);
       const [payPlanRow] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
       WHERE widget_id = ${posted.at(-1)!.widgetId}`;
-      yield* actFromCard({ orgId, personId: rhea }, JSON.parse(payPlanRow!.plan)).pipe(
-        Effect.provideService(SpaceBuildHost, localBuild),
-      );
+      yield* actFromCard(
+        { orgId, personId: rhea, widgetId: posted.at(-1)!.widgetId },
+        JSON.parse(payPlanRow!.plan),
+      ).pipe(Effect.provideService(SpaceBuildHost, localBuild));
       const monthly = yield* callLocal("space_find", { figure: "accounts.collected", by: "month" });
       assert.lengthOf(monthly.json.parts, 1, monthly.text);
       assert.strictEqual(monthly.json.parts[0].key, "2026-12");
@@ -1034,4 +1036,670 @@ examples:
     assert.strictEqual(figures?._tag === "figures" ? figures.items[0]?.value : undefined, 1);
     assert.strictEqual(list?._tag === "list" ? list.rows[0]?.late : undefined, true);
   }),
+);
+
+it.effect(
+  "space_act card seals exact acts, record revs and Space versions; diffs changes, re-asks, acts once, guards rights and names the agent in history",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const ORDERS_V1 = `space: orders
+name: Orders
+kinds:
+  orders:
+    title: title
+    words: {one: Order, many: Orders}
+    fields:
+      title: {type: text, need: true}
+      ref: {type: serial, pattern: "ORD-{000}", at: approve}
+      amount: {type: money, need: true}
+      tax_id: {type: text}
+      note: {type: text}
+    stages: {draft: {words: Draft}, approved: {words: Approved, locks: true}}
+    moves:
+      approve: {words: Approve, from: [draft], to: approved, tap: true}
+    values:
+      paid: "sum(receipts.amount)"
+      owed: "amount - paid"
+    done: "stage = 'approved'"
+  receipts:
+    title: note
+    words: {one: Receipt, many: Receipts}
+    posted: true
+    fields:
+      order: {type: link, to: orders, need: true}
+      amount: {type: money, need: true}
+      note: {type: text}
+    rules:
+      not_over: {say: "Cannot pay more than is owed.", is: "order.owed >= 0"}
+roles:
+  approver:
+    orders: {see: all, show: [title, ref, amount, tax_id, note, paid, owed], do: [add, edit, approve]}
+    receipts: {see: all, show: [order, amount, note], do: [add, reverse]}
+`;
+      const actStore = makeMemoryStore({
+        sources: [{ space: "orders", version: 1, body: ORDERS_V1 }],
+        today: () => "2026-12-22",
+        home: "INR",
+      });
+      const actBuild = makeSpaceBuild({
+        store: actStore,
+        drafts: memoryDrafts(),
+        engine: ENGINE_ID,
+        people: () =>
+          Effect.succeed([
+            { id: rhea, name: "Rhea", owner: true, here: true },
+            { id: zoya, name: "Zoya", owner: false, here: true },
+          ]),
+        check: (ask) =>
+          Stream.make({ _tag: "finished" as const, checkId: "act-c1", report: fullCheck(ask) }),
+      });
+      const withActHost = Effect.provideService(SpaceBuildHost, actBuild);
+      const rheaWho = yield* actStore.who(orgId, { id: rhea, owner: true });
+
+      // Seed one draft order.
+      const created = yield* actStore.act(orgId, rheaWho, {
+        requestId: "seed-1",
+        via: "app",
+        commands: [
+          {
+            do: "add",
+            kind: "orders",
+            with: { title: "Studio chairs", amount: 240000, tax_id: "OLD-TAX", note: "Initial" },
+          },
+        ],
+      });
+      assert.isTrue("ok" in created);
+      const orderId = "ok" in created ? created.wrote[0]!.id : "";
+
+      // tapReasonsFor detects tap: true moves, posted records, and owner-marked tap fields (E16).
+      const comp = yield* actStore.company(orgId);
+      const reasons = tapReasonsFor(
+        comp.c,
+        [
+          { do: "edit", id: orderId, with: { tax_id: "29ABCDE1234F1Z5" } },
+          { do: "move", id: orderId, by: "approve" },
+          { do: "add", kind: "receipts", with: { order: orderId, amount: 100000, note: "Part 1" } },
+        ],
+        new Map([["orders", new Set(["tax_id"])]]),
+      );
+      assert.deepStrictEqual(
+        reasons.map((r) => [r.reason, r.field]),
+        [
+          ["tap_field", "tax_id"],
+          ["tap_move", undefined],
+          ["posted", undefined],
+        ],
+      );
+
+      const actLead = {
+        _tag: "agent" as const,
+        orgId,
+        agentId: lead,
+        ownerPersonId: rhea,
+        threadId: ThreadId.make("lead-thread"),
+        wakeupId: "wake",
+        startedAt: 0,
+      };
+      // 1. Agent proposes editing an owner-tap field + approving a tap: true move in one batch.
+      const proposed = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [
+          { do: "edit", id: orderId, with: { tax_id: "29ABCDE1234F1Z5" } },
+          { do: "move", id: orderId, by: "approve" },
+        ],
+      }).pipe(withActHost);
+      const { plan, detail, show } = proposed.prepared;
+      assert.strictEqual(plan.kind, "space_act");
+      assert.include(detail, "OLD-TAX → 29ABCDE1234F1Z5");
+      assert.include(detail, "Draft → Approved");
+      assert.include(detail, "Numbered when you tap");
+      assert.isAbove(show.length, 0);
+      assert.strictEqual(plan.spaces[0]?.version, 1);
+      assert.strictEqual(plan.revs[0]?.rev, 1);
+
+      // 2. Unauthorized teammate (Zoya has no role yet) cannot tap — refused even if record changes.
+      yield* actStore.act(orgId, rheaWho, {
+        requestId: "mutate-before-zoya",
+        via: "app",
+        commands: [{ do: "edit", id: orderId, with: { note: "Updated note" } }],
+      });
+      const zoyaDenied = yield* actFromCard(
+        { orgId, personId: zoya, widgetId: proposed.widget.widgetId },
+        plan,
+      ).pipe(withActHost, Effect.flip);
+      assert.propertyVal(zoyaDenied, "reason", "not_allowed");
+
+      // 3. Owner taps the stale card: says specifically what changed and asks again with a fresh seal.
+      const stale = yield* actFromCard(
+        { orgId, personId: rhea, widgetId: proposed.widget.widgetId },
+        plan,
+        { reask: { lead: actLead } },
+      ).pipe(withActHost);
+      assert.strictEqual(stale.title, "Nothing was done");
+      assert.include(stale.text, "Studio chairs changed");
+      assert.include(stale.text, "note is now Updated note, was Initial");
+      assert.isDefined("reasked" in stale ? stale.reasked : undefined);
+      const refreshed = "reasked" in stale ? stale.reasked! : undefined;
+      assert.strictEqual(refreshed!.prepared.plan.revs[0]?.rev, 2);
+      assert.include(refreshed!.prepared.detail, "Changed since the last card");
+
+      // 4. Space version bumps (v1 -> v2): tapping the v1 card refuses, names the Space version change, and asks again.
+      const ORDERS_V2 = ORDERS_V1.replace("name: Orders", "name: Orders\n# v2");
+      const nowComp = yield* actStore.company(orgId);
+      const pub = yield* actStore.publish(orgId, {
+        sources: [{ space: "orders", version: 2, body: ORDERS_V2 }],
+        over: nowComp.definition,
+        checkId: "act-c2",
+        by: rhea,
+      });
+      assert.isTrue(pub.ok);
+      const versionStale = yield* actFromCard(
+        { orgId, personId: rhea, widgetId: refreshed!.widget.widgetId },
+        refreshed!.prepared.plan,
+        { reask: { lead: actLead } },
+      ).pipe(withActHost);
+      assert.strictEqual(versionStale.title, "Nothing was done");
+      assert.include(versionStale.text, "Orders changed from version 1 to version 2");
+      const v2Card = "reasked" in versionStale ? versionStale.reasked! : undefined;
+      assert.strictEqual(v2Card!.prepared.plan.spaces[0]?.version, 2);
+
+      // 5. Grant Zoya the approver role; Zoya taps twice -> acts once, runs as Zoya, names agent in history.
+      yield* actStore.setRoles(orgId, {
+        space: "orders",
+        person: zoya,
+        roles: ["approver"],
+        by: rhea,
+      });
+      const firstTap = yield* actFromCard(
+        { orgId, personId: zoya, widgetId: v2Card!.widget.widgetId },
+        v2Card!.prepared.plan,
+      ).pipe(withActHost);
+      assert.strictEqual(firstTap.title, "Done", firstTap.text);
+      const afterFirst = yield* actStore.record(orgId, rheaWho, orderId);
+      assert.strictEqual(afterFirst?.stage, "approved");
+      assert.strictEqual(afterFirst?.cells.tax_id, "29ABCDE1234F1Z5");
+      assert.strictEqual(afterFirst?.cells.ref, "ORD-001");
+
+      // Second tap through actFromCard sees the record moved -> refuses (zero duplicate writes);
+      // replaying runActPlan directly with the same widgetId hits idempotent requestId -> acts once.
+      const secondTap = yield* actFromCard(
+        { orgId, personId: zoya, widgetId: v2Card!.widget.widgetId },
+        v2Card!.prepared.plan,
+      ).pipe(withActHost);
+      assert.strictEqual(secondTap.title, "Nothing was done");
+      const replayed = yield* runActPlan(
+        { orgId, personId: zoya, widgetId: v2Card!.widget.widgetId, owner: false },
+        v2Card!.prepared.plan,
+      ).pipe(withActHost);
+      assert.strictEqual(replayed.outcome.title, "Done");
+      const history = yield* actStore.history(orgId, rheaWho, orderId);
+      const cardChanges = (history ?? []).filter(
+        (entry) => entry.via === actCardVia(lead, "Chief of staff"),
+      );
+      assert.lengthOf(cardChanges, 1);
+      assert.strictEqual(cardChanges[0]?.by, zoya);
+
+      // 6. Posted record add sealed against linked order's worked-out `owed`: if another receipt lands first, stale catches `owed` change.
+      const payCard = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [
+          {
+            do: "add",
+            kind: "receipts",
+            with: { order: orderId, amount: "2,400.00", note: "Full settlement" },
+          },
+        ],
+        parse: true,
+      }).pipe(withActHost);
+      assert.include(payCard.prepared.detail, "Posted");
+      assert.strictEqual(payCard.prepared.plan.commands[0]?.do, "add");
+      // Another receipt arrives before tap, reducing owed from 240,000 to 140,000.
+      const earlier = yield* actStore.act(orgId, rheaWho, {
+        requestId: "other-receipt",
+        via: "app",
+        commands: [
+          {
+            do: "add",
+            kind: "receipts",
+            with: { order: orderId, amount: 100000, note: "Earlier" },
+          },
+        ],
+      });
+      assert.isTrue("ok" in earlier);
+      const receiptId = "ok" in earlier ? earlier.wrote[0]!.id : "";
+      const payStale = yield* actFromCard(
+        { orgId, personId: rhea, widgetId: payCard.widget.widgetId },
+        payCard.prepared.plan,
+      ).pipe(withActHost);
+      assert.strictEqual(payStale.title, "Nothing was done");
+      assert.include(payStale.text, "Studio chairs changed");
+      assert.include(payStale.text, "owed is now");
+
+      // 7. Reverse a posted record via space_act, and verify paused Space blocks tapping cleanly.
+      const revCard = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [{ do: "reverse", id: receiptId }],
+      }).pipe(withActHost);
+      assert.include(revCard.prepared.detail, "Posted → Reversed");
+      yield* actStore.pause(orgId, "orders", true, rhea);
+      const pausedTap = yield* actFromCard(
+        { orgId, personId: rhea, widgetId: revCard.widget.widgetId },
+        revCard.prepared.plan,
+      ).pipe(withActHost);
+      assert.strictEqual(pausedTap.title, "Nothing was done");
+      assert.include(pausedTap.text, "Orders is paused");
+      yield* actStore.pause(orgId, "orders", false, rhea);
+      const reversedTap = yield* actFromCard(
+        { orgId, personId: rhea, widgetId: revCard.widget.widgetId },
+        revCard.prepared.plan,
+      ).pipe(withActHost);
+      assert.strictEqual(reversedTap.title, "Done");
+
+      // Verify sealed plan was persisted in kin_card_plans.
+      const [stored] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
+        WHERE widget_id = ${payCard.widget.widgetId}`;
+      assert.strictEqual(JSON.parse(stored!.plan).kind, "space_act");
+
+      // 8. Field-level role guard + wider-sight tapper + multi-command $alias batch with @link currency.
+      const MULTI_CUR = `space: quotes
+name: Quotes
+kinds:
+  quotes:
+    title: name
+    currency: own
+    words: {one: Quote, many: Quotes}
+    fields:
+      name: {type: text, need: true}
+      note: {type: text}
+      margin: {type: money}
+    stages: {draft: {words: Draft}, sent: {words: Sent, locks: true}}
+    moves:
+      send: {words: Send, from: [draft], to: sent, tap: true}
+    done: "stage = 'sent'"
+  quote_lines:
+    title: item
+    currency: quote
+    words: {one: Line, many: Lines}
+    fields:
+      quote: {type: link, to: quotes, part: true, need: true}
+      item: {type: text, need: true}
+      price: {type: money, need: true}
+roles:
+  writer:
+    quotes: {see: all, show: [name, note], do: [add, edit]}
+`;
+      const multiStore = makeMemoryStore({
+        sources: [{ space: "quotes", version: 1, body: MULTI_CUR }],
+        today: () => "2026-12-22",
+        home: "INR",
+      });
+      const multiBuild = makeSpaceBuild({
+        store: multiStore,
+        drafts: memoryDrafts(),
+        engine: ENGINE_ID,
+        people: () =>
+          Effect.succeed([
+            { id: rhea, name: "Rhea", owner: true, here: true },
+            { id: zoya, name: "Zoya", owner: false, here: true },
+          ]),
+        check: (ask) =>
+          Stream.make({ _tag: "finished" as const, checkId: "mc-1", report: fullCheck(ask) }),
+      });
+      const withMulti = Effect.provideService(SpaceBuildHost, multiBuild);
+      yield* multiStore.setRoles(orgId, {
+        space: "quotes",
+        person: zoya,
+        roles: ["writer"],
+        by: rhea,
+      });
+
+      // Multi-command $alias batch: add USD quote + child line (@quote currency) + tap: true send move.
+      const batchCard = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [
+          { do: "add", kind: "quotes", as: "q", with: { name: "US Launch", currency: "USD" } },
+          {
+            do: "add",
+            kind: "quote_lines",
+            with: { quote: "$q", item: "Design", price: "250.00" },
+          },
+          { do: "move", id: "$q", by: "send" },
+        ],
+        parse: true,
+      }).pipe(withMulti);
+      assert.include(batchCard.prepared.detail, "Price: $250");
+      assert.include(batchCard.prepared.detail, "Draft → Sent");
+      const batchDone = yield* actFromCard(
+        { orgId, personId: rhea, widgetId: batchCard.widget.widgetId },
+        batchCard.prepared.plan,
+      ).pipe(withMulti);
+      assert.strictEqual(batchDone.title, "Done");
+
+      // Teammate with `writer` (may edit `note`, cannot see/edit `margin`) draws an edit on `note`;
+      // owner (wider sight: sees `margin` and `stage`) taps it cleanly with zero false stale diff.
+      const rheaMultiWho = yield* multiStore.who(orgId, { id: rhea, owner: true });
+      const draftQ = yield* multiStore.act(orgId, rheaMultiWho, {
+        requestId: "seed-q2",
+        via: "app",
+        commands: [
+          {
+            do: "add",
+            kind: "quotes",
+            with: { name: "EU Launch", note: "v1", margin: 9000, currency: "EUR" },
+          },
+        ],
+      });
+      assert.isTrue("ok" in draftQ);
+      const q2Id = "ok" in draftQ ? draftQ.wrote[0]!.id : "";
+
+      const zoyaCard = yield* postActCard(actLead, orgId, {
+        askerId: zoya,
+        commands: [{ do: "edit", id: q2Id, with: { note: "v2" } }],
+      }).pipe(withMulti);
+      const ownerTapsZoyaCard = yield* actFromCard(
+        { orgId, personId: rhea, widgetId: zoyaCard.widget.widgetId },
+        zoyaCard.prepared.plan,
+      ).pipe(withMulti);
+      assert.strictEqual(ownerTapsZoyaCard.title, "Done", ownerTapsZoyaCard.text);
+
+      // Owner draws an edit on hidden `margin`; then edits `note` underneath; Zoya taps ->
+      // refused at permission check (`not_allowed`), never leaking `note` or closing the card!
+      const marginCard = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [{ do: "edit", id: q2Id, with: { margin: 12000 } }],
+      }).pipe(withMulti);
+      yield* multiStore.act(orgId, rheaMultiWho, {
+        requestId: "mutate-q2-note",
+        via: "app",
+        commands: [{ do: "edit", id: q2Id, with: { note: "v3" } }],
+      });
+      const zoyaMarginDenied = yield* actFromCard(
+        { orgId, personId: zoya, widgetId: marginCard.widget.widgetId },
+        marginCard.prepared.plan,
+      ).pipe(withMulti, Effect.flip);
+      assert.propertyVal(zoyaMarginDenied, "reason", "not_allowed");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "checks and publishes a uses+screens Space, then asks whether a new matching Space should count in it",
+  () =>
+    Effect.gen(function* () {
+      const org = KinOrgId.make("org-together");
+      const rheaAsker = { orgId: org, personId: rhea, owner: true };
+      const bills = `space: bills
+name: Bills
+kinds:
+  bills:
+    title: vendor
+    words: {one: Bill, many: Bills}
+    fields:
+      vendor: {type: text, need: true}
+      amount: {type: money, need: true}
+      due: {type: date, need: true}
+    stages: {open: {}, paid: {locks: true}}
+    moves:
+      pay: {from: [open], to: paid}
+    rules:
+      positive: {say: "Amount must be above zero.", is: "amount > 0"}
+    done: "stage = 'paid'"
+figures:
+  owed: "sum(bills.amount where stage = 'open')"
+roles: {}
+screens:
+  home:
+    now: {figures: [owed]}
+    open: {list: bills, where: "stage = 'open'", show: [vendor, due, amount], sort: due, total: amount}
+examples:
+  - say: One open bill of 500 is owed until paid.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {refuse: {add: bills, with: {vendor: Power, amount: 0, due: 2026-12-30}}, because: positive}
+      - {add: bills, as: b, with: {vendor: Power, amount: 500, due: 2026-12-30}}
+      - {expect: {owed: 500, b.done: false}}
+      - {move: b, by: pay}
+      - {expect: {owed: 0, b.done: true}}
+`;
+      const dues = `space: dues
+name: Dues
+kinds:
+  dues:
+    title: filing
+    words: {one: Due, many: Dues}
+    fields:
+      filing: {type: text, need: true}
+      tax: {type: money, need: true}
+      deadline: {type: date, need: true}
+    stages: {open: {}, settled: {locks: true}}
+    moves:
+      settle: {from: [open], to: settled}
+    rules:
+      positive: {say: "Tax must be above zero.", is: "tax > 0"}
+    done: "stage = 'settled'"
+figures:
+  left: "sum(dues.tax where stage = 'open')"
+roles: {}
+screens:
+  home:
+    now: {figures: [left]}
+    open: {list: dues, where: "stage = 'open'", show: [filing, deadline, tax], sort: deadline, total: tax}
+examples:
+  - say: One open due of 300 is left until settled.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {refuse: {add: dues, with: {filing: GST, tax: 0, deadline: 2026-12-30}}, because: positive}
+      - {add: dues, as: d, with: {filing: GST, tax: 300, deadline: 2026-12-30}}
+      - {expect: {left: 300, d.done: false}}
+      - {move: d, by: settle}
+      - {expect: {left: 0, d.done: true}}
+`;
+      const store = makeMemoryStore({
+        sources: [
+          { space: "bills", version: 1, body: bills },
+          { space: "dues", version: 1, body: dues },
+        ],
+        today: () => "2026-12-22",
+      });
+      const localBuild = makeSpaceBuild({
+        store,
+        drafts: memoryDrafts(),
+        engine: ENGINE_ID,
+        people: () => Effect.succeed([{ id: rhea, name: "Rhea", owner: true, here: true }]),
+        check: (ask) =>
+          Stream.make({
+            _tag: "finished" as const,
+            checkId: `chk-${ask.sources.length}-${ask.sources.map((s) => `${s.space}@${s.version}`).join(",")}`,
+            report: fullCheck(ask),
+          }),
+      });
+
+      // Missing `uses` for a cross-Space figure or list is refused honestly.
+      const missingUses = `space: home_money
+name: Money home
+screens:
+  home:
+    now: {figures: [bills.owed]}
+`;
+      const bad = yield* localBuild.draftSave(rheaAsker, {
+        space: "home_money",
+        body: missingUses,
+      });
+      assert.isNotEmpty(bad.problems);
+      assert.include(bad.problems[0]!.say, "uses");
+
+      // A Space with ONLY `uses:` and `screens:` drafts cleanly, previews, passes fullCheck, and publishes.
+      const composite = `space: home_money
+name: Money home
+uses:
+  bills: {}
+  dues: {}
+screens:
+  home:
+    now: {figures: [bills.owed, dues.left]}
+    bills: {list: bills, where: "stage = 'open'", show: [vendor, due, amount], sort: due, total: amount}
+    dues: {list: dues, where: "stage = 'open'", show: [filing, deadline, tax], sort: deadline, total: tax}
+`;
+      const saved = yield* localBuild.draftSave(rheaAsker, {
+        space: "home_money",
+        body: composite,
+      });
+      assert.deepStrictEqual(saved.problems, []);
+      const preview = yield* localBuild.draftPage(rheaAsker, { draftId: "home_money" });
+      assert.strictEqual(preview.space.space, "home_money");
+      assert.isUndefined(preview.unused);
+      const checked = yield* Stream.runCollect(localBuild.check(rheaAsker, "home_money"));
+      const finalStep = [...checked].at(-1);
+      assert.strictEqual(finalStep?._tag, "finished");
+      if (finalStep?._tag === "finished") assert.strictEqual(finalStep.report.result, "passed");
+      const askedComposite = yield* localBuild.askToPublish(rheaAsker, "home_money");
+      assert.lengthOf(askedComposite.cards, 1);
+      const liveComposite = yield* localBuild.publish(rheaAsker, {
+        draftId: "home_money",
+        checkId: askedComposite.cards[0]!.checkId,
+      });
+      assert.strictEqual(liveComposite.space, "home_money");
+
+      // A new Space with money + date asks whether it should count in Money home.
+      const leases = `space: leases
+name: Studio leases
+kinds:
+  leases:
+    title: place
+    words: {one: Lease, many: Leases}
+    fields:
+      place: {type: text, need: true}
+      landlord: {type: text}
+      rent: {type: money, need: true}
+      renews: {type: date, need: true}
+    stages: {active: {}, ended: {locks: true}}
+    moves:
+      end: {from: [active], to: ended}
+    rules:
+      positive: {say: "Rent must be above zero.", is: "rent > 0"}
+    done: "stage = 'ended'"
+roles: {}
+screens:
+  home:
+    all: {list: leases, show: [place, renews, rent], sort: renews, total: rent}
+examples:
+  - say: A studio lease closes cleanly.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {refuse: {add: leases, with: {place: Loft, rent: 0, renews: 2026-12-30}}, because: positive}
+      - {add: leases, as: e, with: {place: Loft, rent: 1200, renews: 2026-12-30}}
+      - {expect: {e.done: false}}
+      - {move: e, by: end}
+      - {expect: {e.done: true}}
+`;
+      const retainers = `space: retainers
+name: Retainers
+kinds:
+  retainers:
+    title: client_name
+    words: {one: Retainer, many: Retainers}
+    fields:
+      client_name: {type: text, need: true}
+      scope: {type: text}
+      monthly_fee: {type: money, need: true}
+      bill_on: {type: date, need: true}
+    stages: {live: {}, paused: {locks: true}}
+    moves:
+      stop: {from: [live], to: paused}
+    rules:
+      positive: {say: "Fee must be above zero.", is: "monthly_fee > 0"}
+    done: "stage = 'paused'"
+roles: {}
+screens:
+  home:
+    all: {list: retainers, show: [client_name, bill_on, monthly_fee], sort: bill_on, total: monthly_fee}
+examples:
+  - say: A retainer stops cleanly.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {refuse: {add: retainers, with: {client_name: Lumen, monthly_fee: 0, bill_on: 2026-12-30}}, because: positive}
+      - {add: retainers, as: e, with: {client_name: Lumen, monthly_fee: 2400, bill_on: 2026-12-30}}
+      - {expect: {e.done: false}}
+      - {move: e, by: stop}
+      - {expect: {e.done: true}}
+`;
+      // Answering "No, keep it separate" leaves Money home unchanged at version 1.
+      yield* localBuild.draftSave(rheaAsker, { space: "leases", body: leases });
+      yield* Stream.runDrain(localBuild.check(rheaAsker, "leases"));
+      const leasesAsked = yield* localBuild.askToPublish(rheaAsker, "leases");
+      const leasesCountCard = leasesAsked.cards.find((card) =>
+        card.question?.ask.includes("count in Money home"),
+      );
+      assert.isDefined(leasesCountCard);
+      assert.deepStrictEqual(leasesCountCard?.question?.answers, [
+        "Yes, include it",
+        "No, keep it separate",
+      ]);
+      for (const card of leasesAsked.cards)
+        yield* localBuild.publish(rheaAsker, {
+          draftId: "leases",
+          checkId: card.checkId,
+          ...(card === leasesCountCard ? { answer: "No, keep it separate" } : {}),
+        });
+      const afterNo = (yield* store.company(org)).sources.find((s) => s.space === "home_money");
+      assert.strictEqual(afterNo?.version, 1);
+      assert.notInclude(afterNo?.body ?? "", "leases");
+
+      // Answering "Yes, include it" atomically adds the new Space to Money home (version 2).
+      yield* localBuild.draftSave(rheaAsker, { space: "retainers", body: retainers });
+      yield* Stream.runDrain(localBuild.check(rheaAsker, "retainers"));
+      const retainersAsked = yield* localBuild.askToPublish(rheaAsker, "retainers");
+      const retainersCountCard = retainersAsked.cards.find((card) =>
+        card.question?.ask.includes("count in Money home"),
+      );
+      assert.isDefined(retainersCountCard);
+      for (const card of retainersAsked.cards)
+        yield* localBuild.publish(rheaAsker, {
+          draftId: "retainers",
+          checkId: card.checkId,
+          ...(card === retainersCountCard ? { answer: "Yes, include it" } : {}),
+        });
+      const afterYes = (yield* store.company(org)).sources.find((s) => s.space === "home_money");
+      assert.strictEqual(afterYes?.version, 2);
+      assert.include(afterYes?.body ?? "", "retainers");
+
+      // A Space without money does NOT ask whether to count in Money home.
+      const notes = `space: notes
+name: Notes
+kinds:
+  notes:
+    title: what
+    words: {one: Note, many: Notes}
+    fields:
+      what: {type: text, need: true}
+    stages: {open: {}, archived: {locks: true}}
+    moves:
+      archive: {from: [open], to: archived}
+    done: "stage = 'archived'"
+roles: {}
+screens:
+  home:
+    all: {list: notes, show: [what]}
+examples:
+  - say: A note can be archived.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {add: notes, as: n, with: {what: Hello}}
+      - {expect: {n.done: false}}
+      - {move: n, by: archive}
+      - {expect: {n.done: true}}
+`;
+      yield* localBuild.draftSave(rheaAsker, { space: "notes", body: notes });
+      yield* Stream.runDrain(localBuild.check(rheaAsker, "notes"));
+      const notesAsked = yield* localBuild.askToPublish(rheaAsker, "notes");
+      assert.isUndefined(
+        notesAsked.cards.find((card) => card.question?.ask.includes("count in Money home")),
+      );
+    }),
 );

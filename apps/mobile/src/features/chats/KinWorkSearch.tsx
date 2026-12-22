@@ -18,6 +18,7 @@ import { useBarOverlap } from "../../components/ui/useBarInset";
 import { useAppForeground } from "../../lib/appState";
 import { KinResultGate } from "./components/KinResultGate";
 import { useKinResultReturn } from "./components/KinResultReturn";
+import { EngineSearchHits } from "./engine/EngineSearchHits";
 import { KinSearchHits } from "./components/KinSearchHits";
 import { KinTaskChatHits, useKinTaskChatHits } from "./components/KinTaskDiscuss";
 import { KinWorkFrame, KinWorkToggleRow } from "./components/KinWorkPieces";
@@ -82,6 +83,7 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
   const foreground = useAppForeground();
   const place = useKinResultReturn(state.hits !== null && !state.loading);
   const [initialText] = useState(() => props.initialText?.trim() ?? "");
+  const [engineCount, setEngineCount] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host once for the words the screen was opened with
   useEffect(() => {
     if (initialText !== "") search.setText(initialText);
@@ -138,6 +140,14 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
           <View className="px-4 pb-2">
             <KinTaskChatHits {...props} hits={taskChats} place={place} />
           </View>
+          {inline ? null : (
+            <EngineSearchHits
+              target={props}
+              text={state.text}
+              includeDone={state.closed}
+              onCount={setEngineCount}
+            />
+          )}
           <KinSearchHits
             place={place}
             state={inline && (state.loading || state.failed) ? { ...state, hits: null } : state}
@@ -154,7 +164,7 @@ function KinSearch(props: SearchProps & { readonly me: KinAccessMeResult }) {
                 message: row.messageId,
               })
             }
-            quietWhenNone={taskChats.length > 0}
+            quietWhenNone={taskChats.length > 0 || engineCount > 0}
           />
         </View>
       )}

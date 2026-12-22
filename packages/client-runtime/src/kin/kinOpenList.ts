@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
+import { kinSpaceWaitDetail } from "./engine/waits.ts";
 import { kinCount } from "./kinCount.ts";
 import { kinWorkDueText, type KinWorkNames } from "./kinWork.ts";
 import { kinNeedsWaitingRow, type KinNeedsYouRow } from "./kinWorkHome.ts";
@@ -91,6 +92,15 @@ export function kinOpenNeeds(
       );
     else if (item._tag === "waiting" && kinChatWaiting(item.waiting))
       needs.push(kinNeedsWaitingRow(item.waiting, input.chats, input.agentNames));
+    else if (item._tag === "spaceWait")
+      needs.push({
+        id: row.id,
+        kind: "space",
+        title: item.wait.title,
+        detail: kinSpaceWaitDetail(item.wait, input.now),
+        late: row.late,
+        open: { type: "space", space: item.wait.space, recordId: item.wait.recordId },
+      });
   }
   return {
     facts: kinOpenFacts(read),

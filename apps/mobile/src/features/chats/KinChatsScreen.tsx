@@ -99,8 +99,12 @@ import {
 } from "./state/kinIntroDismissed";
 import { kinChatsSettledOpenAtom, setKinChatsSettledOpenAtom } from "./state/kinChatsSettledOpen";
 import { kinJoinedNameAtom } from "./state/kinJoin";
+import {
+  kinOpenSpaceWaitCount,
+  kinWaitingBannerWithSpaces,
+} from "@t3tools/client-runtime/kin/engine/waits";
 import { useKinOpenAgentChat } from "./state/useKinOpenChat";
-import { useKinInboxShown } from "./state/useKinAttention";
+import { useKinInboxShown, useKinOpen } from "./state/useKinAttention";
 import { useKinInboxAt } from "./state/useKinInbox";
 import { useKinChatDraftLine } from "./state/useKinChatDraftLine";
 import { useKinHost, useKinHostAt } from "./state/useKinHost";
@@ -212,6 +216,9 @@ function KinChatsForHost({
   const openAgentChat = useKinOpenAgentChat();
   const docked = useKinTab() !== null;
   const jumpedWaiting = useRef(new Map<string, string>());
+  const openTarget =
+    host._tag === "host" && orgId !== null ? { environmentId: host.environmentId, orgId } : null;
+  const spaceWaitsCount = kinOpenSpaceWaitCount(useKinOpen(openTarget));
   const header = useKinChatsBar(newLeadAt, bar, canAddLead);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -222,6 +229,7 @@ function KinChatsForHost({
             : "no-search"
         }
         header={header}
+        spaceWaitsCount={spaceWaitsCount}
         onRefresh={reread}
         searchOrg={canSearch ? orgId : null}
         state={state}
@@ -475,6 +483,7 @@ export function KinChatsView(props: {
   readonly settleAfterHours?: KinChatsSettleAfterHours;
   /** Which agents are paused; null until the agents list is read. */
   readonly paused?: KinPausedAgents | null;
+  readonly spaceWaitsCount?: number;
 }) {
   const gt = useGT();
   const { state, onOpenChat } = props;
@@ -494,8 +503,10 @@ export function KinChatsView(props: {
   };
   const inbox = state._tag === "ready" ? state.inbox.value : null;
   const view = inbox === null ? null : selectKinInboxView(inbox);
-  const banner =
-    view === null ? null : kinWaitingBannerView(view.waiting, view.waitsFor, inbox?.chats);
+  const banner = kinWaitingBannerWithSpaces(
+    view === null ? null : kinWaitingBannerView(view.waiting, view.waitsFor, inbox?.chats),
+    props.spaceWaitsCount ?? 0,
+  );
   const rows = view === null ? [] : kinChatListRows(view, props.directory, props.paused ?? null);
   const agents =
     props.agents === undefined ||

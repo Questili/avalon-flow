@@ -33,12 +33,13 @@ export function useEngineActs(send: EngineSend) {
     title: string,
     commands: ReadonlyArray<KinEngineCommand>,
     before?: EngineBefore,
+    options?: { readonly keepAnswer?: boolean },
   ): Promise<boolean> => {
     if (sending.current) return false;
     sending.current = true;
     setBusy(before?.row.id ?? "");
     setProblem(null);
-    setAnswer(null);
+    if (options?.keepAnswer !== true) setAnswer(null);
     const out = await send(commands, before);
     sending.current = false;
     setBusy(null);
@@ -49,6 +50,7 @@ export function useEngineActs(send: EngineSend) {
     }
     if (out._tag === "done") {
       kinHaptics.success();
+      setAnswer(null);
       return true;
     }
     kinHaptics.warning();
@@ -63,7 +65,9 @@ export function useEngineActs(send: EngineSend) {
     /** Sends what looked like a record already here again, saying the two are different. */
     keepBoth: () =>
       answer?._tag === "same"
-        ? run(answer.title, kinSameChoices(answer, answer.commands).both)
+        ? run(answer.title, kinSameChoices(answer, answer.commands).both, undefined, {
+            keepAnswer: true,
+          })
         : Promise.resolve(false),
     clear: () => {
       setProblem(null);

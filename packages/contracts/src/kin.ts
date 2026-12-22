@@ -58,6 +58,13 @@ export * from "./kinSpaceOutline.ts";
 export * from "./kinEngine.ts";
 export * from "./kinEngineBuild.ts";
 export * from "./kinEngineViews.ts";
+export * from "./kinEngineSearch.ts";
+export * from "./kinEngineNotes.ts";
+export * from "./kinEngineAdjust.ts";
+export * from "./kinEnginePrints.ts";
+export * from "./kinEngineTriggers.ts";
+export * from "./kinEngineWaits.ts";
+export * from "./kinEngineLive.ts";
 export * from "./kinTasksKey.ts";
 
 export * from "./kinEmbed.ts";

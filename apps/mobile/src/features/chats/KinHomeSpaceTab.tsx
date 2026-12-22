@@ -29,6 +29,7 @@ import {
   useKinEngineSpaceOf,
   useKinEngineSpaces,
 } from "./engine/useKinEngine";
+import { useEngineOpenFile } from "./engine/useEngineOpenFile";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
 
@@ -74,6 +75,7 @@ export function KinHomeSpaceTab(props: {
   const bottomClearance = tab?.bottomClearance ?? 0;
   const toastBottom = useKinBottomInset() + useContentBottomInset() + bottomClearance + 12;
   const done = useAtomValue(kinEngineDoneAtom);
+  const openFile = useEngineOpenFile(target);
 
   if (state._tag !== "ready") {
     const card =
@@ -160,6 +162,7 @@ export function KinHomeSpaceTab(props: {
           ) : undefined
         }
         onOpen={open}
+        onOpenFile={openFile}
         onForm={(doable, row, only) => {
           const about = page.about?.row;
           if (doable.id === "edit" && row !== null && row.id !== about?.id) return open(row);

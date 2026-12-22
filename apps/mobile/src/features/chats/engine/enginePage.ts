@@ -264,15 +264,19 @@ export function engineCharts(
           : [],
       ),
     );
+    const name =
+      figure.from === undefined || figure.from === figure.label
+        ? figure.label
+        : `${figure.from}: ${figure.label}`;
     if (currencies.size === 0)
       return [
         {
           ...shared,
-          title: figure.label,
+          title: name,
           unit: { kind: "count" },
           series: [
             {
-              name: figure.label,
+              name,
               values: parts.map(({ value }) => (typeof value === "number" ? value : null)),
             },
           ],
@@ -280,11 +284,11 @@ export function engineCharts(
       ];
     return [...currencies].filter(isKinCurrency).map((currency) => ({
       ...shared,
-      title: currencies.size > 1 ? `${figure.label} · ${currency}` : figure.label,
+      title: currencies.size > 1 ? `${name} · ${currency}` : name,
       unit: { kind: "money", currency },
       series: [
         {
-          name: figure.label,
+          name,
           values: parts.map(({ value }) =>
             typeof value === "object" && value?._tag === "money"
               ? (value.amounts.find((amount) => amount.currency === currency)?.minor ?? 0)
@@ -358,7 +362,7 @@ export const engineAsksOf = (
   row: Pick<KinEngineRow, "cells">,
 ): ReadonlyArray<KinEngineFormField> =>
   columns
-    .filter((column) => column.editable && !column.worked && column.type._tag !== "file")
+    .filter((column) => column.editable && !column.worked)
     .map((column) => ({
       name: column.name,
       label: column.label,
@@ -377,3 +381,16 @@ export const engineFolded = (
   asks.length <= ALL_AT_ONCE || asks.some((field) => field.more === true)
     ? asks
     : asks.map((field) => (field.need ? field : { ...field, more: true }));
+
+const isYesNoColumn = (column: KinEngineColumn) =>
+  column.type._tag === "yesno" ||
+  (column.type._tag === "choice" &&
+    column.type.of.length === 2 &&
+    column.type.of.every((one) => one.id === "yes" || one.id === "no"));
+
+/** A checklist-shaped list (no stage/tick/date/level lead, one yes/no column) ticks in place. */
+export function engineToggleColumn(list: KinListLook): KinEngineColumn | null {
+  if (list.lead !== "name") return null;
+  const matches = list.block.columns.filter(isYesNoColumn);
+  return matches.length === 1 ? (matches[0] ?? null) : null;
+}

@@ -3,6 +3,8 @@ import {
   KinEngineBuildRpcs,
   KinEngineRpcs,
   KinEngineViewRpcs,
+  KinEngineSearchRpcs,
+  KinEngineAdjustRpcs,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -11,13 +13,26 @@ import * as Option from "effect/Option";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as Stream from "effect/Stream";
 
+import { sessionUploadOwner } from "../../../assets/AttachmentUpload.ts";
 import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
+import { SpaceSearch } from "../search/SpaceSearch.ts";
+import { SpaceNotes } from "../notes/SpaceNotes.ts";
+import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
+import { SpacePrints } from "../prints/SpacePrints.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
+import { SpaceTriggers } from "../triggers/SpaceTriggers.ts";
+import { SpaceWaits } from "../waits/service.ts";
 
-const group = RpcGroup.make(...KinEngineRpcs, ...KinEngineBuildRpcs, ...KinEngineViewRpcs);
+const group = RpcGroup.make(
+  ...KinEngineRpcs,
+  ...KinEngineBuildRpcs,
+  ...KinEngineViewRpcs,
+  ...KinEngineSearchRpcs,
+  ...KinEngineAdjustRpcs,
+);
 const disabled = new KinChatError({
   reason: "disabled",
   message: "Avalon Flow is not running on this host.",
@@ -38,6 +53,7 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     return {
       context,
       engine: Context.get(context, SpaceEngine),
+      transfer: Context.get(context, SpaceTransfer),
       people: yield* Context.get(context, KinIdentity).resolve(session),
     };
   });
@@ -67,6 +83,14 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.act": Effect.fn("SpaceEngine.rpc.act")(function* (input) {
       const { engine, people } = yield* services;
       return yield* engine.act(people, input);
+    }),
+    "kin.engine.history": Effect.fn("SpaceEngine.rpc.history")(function* (input) {
+      const { engine, people } = yield* services;
+      return yield* engine.history(people, input);
+    }),
+    "kin.engine.undo": Effect.fn("SpaceEngine.rpc.undo")(function* (input) {
+      const { engine, people } = yield* services;
+      return yield* engine.undo(people, input);
     }),
     "kin.engine.changes": (input) =>
       Stream.unwrap(Effect.map(services, ({ engine, people }) => engine.changes(people, input))),
@@ -198,6 +222,106 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
         yield* engine.asker(people, input.orgId),
         input,
       );
+    }),
+    "kin.engine.search": Effect.fn("SpaceEngine.rpc.search")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSearch).search(people, input);
+    }),
+    "kin.engine.quickAdd": Effect.fn("SpaceEngine.rpc.quickAdd")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSearch).quickAdd(people, input);
+    }),
+    "kin.engine.resolveKey": Effect.fn("SpaceEngine.rpc.resolveKey")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceSearch).resolveKey(people, input);
+    }),
+    "kin.engine.notes.list": Effect.fn("SpaceEngine.rpc.notesList")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceNotes).list(people, input);
+    }),
+    "kin.engine.notes.add": Effect.fn("SpaceEngine.rpc.notesAdd")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceNotes).add(
+        people,
+        input,
+        sessionUploadOwner(session),
+      );
+    }),
+    "kin.engine.notes.remove": Effect.fn("SpaceEngine.rpc.notesRemove")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceNotes).remove(people, input);
+    }),
+    "kin.engine.notes.talk": Effect.fn("SpaceEngine.rpc.notesTalk")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceNotes).talk(people, input);
+    }),
+    "kin.engine.adjustRead": Effect.fn("SpaceEngine.rpc.adjustRead")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustRead(asker, input);
+    }),
+    "kin.engine.adjustPreview": Effect.fn("SpaceEngine.rpc.adjustPreview")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustPreview(asker, input);
+    }),
+    "kin.engine.adjustApply": Effect.fn("SpaceEngine.rpc.adjustApply")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustApply(asker, input);
+    }),
+    "kin.engine.adjustUndo": Effect.fn("SpaceEngine.rpc.adjustUndo")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustUndo(asker, input);
+    }),
+    "kin.engine.transfer.check": Effect.fn("SpaceEngine.rpc.transferCheck")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.check(people, input);
+    }),
+    "kin.engine.transfer.apply": Effect.fn("SpaceEngine.rpc.transferApply")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.apply(people, input);
+    }),
+    "kin.engine.transfer.runs": Effect.fn("SpaceEngine.rpc.transferRuns")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.runs(people, input);
+    }),
+    "kin.engine.transfer.undo": Effect.fn("SpaceEngine.rpc.transferUndo")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.undo(people, input);
+    }),
+    "kin.engine.transfer.export": Effect.fn("SpaceEngine.rpc.transferExport")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.exportCsv(people, input);
+    }),
+    "kin.engine.print": Effect.fn("SpaceEngine.rpc.print")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpacePrints).print(people, input);
+    }),
+    "kin.engine.printMail": Effect.fn("SpaceEngine.rpc.printMail")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpacePrints).mail(people, input);
+    }),
+    "kin.engine.triggers": Effect.fn("SpaceEngine.rpc.triggers")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).list(people, input);
+    }),
+    "kin.engine.triggerCreate": Effect.fn("SpaceEngine.rpc.triggerCreate")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).create(people, input);
+    }),
+    "kin.engine.triggerPause": Effect.fn("SpaceEngine.rpc.triggerPause")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).pause(people, input);
+    }),
+    "kin.engine.triggerRemove": Effect.fn("SpaceEngine.rpc.triggerRemove")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).remove(people, input);
+    }),
+    "kin.engine.triggerRuns": Effect.fn("SpaceEngine.rpc.triggerRuns")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceTriggers).runs(people, input);
+    }),
+    "kin.engine.waits": Effect.fn("SpaceEngine.rpc.waits")(function* (input) {
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceWaits).waits(people, input.orgId);
     }),
   });
 });

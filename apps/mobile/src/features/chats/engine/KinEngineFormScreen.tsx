@@ -1,8 +1,14 @@
-import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import {
+  StackActions,
+  useNavigation,
+  usePreventRemove,
+  type StaticScreenProps,
+} from "@react-navigation/native";
 import type { KinEngineDoable, KinEngineRow } from "@t3tools/contracts";
 import { useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 
+import { useHardwareBack } from "../../../lib/backHandler";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { useKinAskBeforeDiscard } from "../components/KinWorkPieces";
 import { NO_LINK, targetOf } from "../KinWorkFormScreens";
@@ -10,7 +16,12 @@ import { useKinHomeCurrency } from "../state/useKinMoney";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineForm } from "./EngineForm";
 import { engineLocale } from "./enginePage";
-import { useKinEngineChoices, useKinEngineSend, useKinEngineSpaceOf } from "./useKinEngine";
+import {
+  kinEngineFileUpload,
+  useKinEngineChoices,
+  useKinEngineSend,
+  useKinEngineSpaceOf,
+} from "./useKinEngine";
 
 type Params = {
   readonly environmentId: string;
@@ -18,6 +29,8 @@ type Params = {
   readonly space: string;
   readonly doable: KinEngineDoable;
   readonly row: KinEngineRow | null;
+  /** The record whose page opened this form, so a new part doesn't re-ask its parent link. */
+  readonly about?: KinEngineRow;
   /** Of the record this is about: a payment on a dollar invoice is typed in dollars. */
   readonly currency?: string;
   /** The stage the record is in, and what it is once this is saved, for the way back. */
@@ -38,23 +51,30 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const locale = useLocale();
   const now = useNowMinuteMs();
   const [typed, setTyped] = useState(false);
-  const leave = useKinAskBeforeDiscard(typed);
+  const [busy, setBusy] = useState(false);
+  const leave = useKinAskBeforeDiscard(typed && !busy);
+  usePreventRemove(busy, () => {});
+  useHardwareBack(busy, () => true);
   const home = useKinHomeCurrency(target);
   const { zone } = useKinWorkZone(target);
   const { send } = useKinEngineSend(target, params.space);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
   const choices = useKinEngineChoices(target, params.space);
+  const uploadFile = kinEngineFileUpload(target);
   return (
     <EngineForm
       doable={params.doable}
       row={params.row}
+      about={params.about}
       stage={params.stage}
       became={params.became}
       currency={params.currency ?? home ?? null}
       context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
       choices={choices}
+      uploadFile={uploadFile}
       send={send}
       onTyped={setTyped}
+      onBusy={setBusy}
       onClose={() => navigation.goBack()}
       onSaved={() => {
         leave();

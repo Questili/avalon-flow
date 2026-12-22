@@ -190,6 +190,7 @@ export const SECTIONS = {
     space_manage_ask: null,
     space_find: null,
     space_do: null,
+    space_trigger: null,
   } satisfies Record<keyof typeof SHARED_TOOLS, SectionId | null>,
   lists: {
     work: null,

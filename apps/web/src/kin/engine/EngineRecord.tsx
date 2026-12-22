@@ -10,6 +10,7 @@ import { useMessages } from "gt-react";
 
 import { RecordProperties } from "../space/RecordBlock";
 import { ENGINE_LIST, engineField, type useEngineKit } from "./engineDrawn";
+import { EngineHistory } from "./EngineHistory";
 import type { EngineHost } from "./engineHost";
 import type { EngineActs } from "./useEngineActs";
 import { toastKinDone } from "../kinUndoToast";
@@ -66,45 +67,50 @@ export function EngineRecordFields(props: {
     can: { edit: mayEdit && acts.busy === null, remove: false },
   };
   return (
-    <section data-kin-block={look.id}>
-      <RecordProperties
-        kit={{
-          ...kit,
-          edit: async (_list, _row, values) => {
-            const [name, next] = Object.entries(values)[0] ?? [];
-            const field = look.fields.find((one) => one.name === name);
-            if (field === undefined) return false;
-            const typed =
-              next !== null && typeof next === "object" && "minor" in next
-                ? kinMoneyDraft(next, "")
-                : String(next ?? "");
-            const draft =
-              field.column.type._tag === "person"
-                ? typed === ""
-                  ? []
-                  : [{ id: typed, text: typed }]
-                : typed;
-            const made = kinCellCommand(look.row, field.column, draft, {
-              currency: kinRowCurrency(look.row) ?? host.currency,
-              m,
-            });
-            if (!made.ok) {
-              toastKinDone("", made.problems[field.name] ?? null);
-              return false;
-            }
-            return made.command === null || acts.send([made.command], look.row);
-          },
-        }}
-        list={ENGINE_LIST}
-        row={row}
-        fields={look.fields.map((one) => ({
-          ...engineField(one.column),
-          ...(one.column.type._tag === "link" && !one.column.type.many
-            ? { kind: "link" as const }
-            : {}),
-          writes: inPlace(one),
-        }))}
-      />
-    </section>
+    <div className="flex flex-col gap-8">
+      <section data-kin-block={look.id}>
+        <RecordProperties
+          kit={{
+            ...kit,
+            edit: async (_list, _row, values) => {
+              const [name, next] = Object.entries(values)[0] ?? [];
+              const field = look.fields.find((one) => one.name === name);
+              if (field === undefined) return false;
+              const typed =
+                next !== null && typeof next === "object" && "minor" in next
+                  ? kinMoneyDraft(next, "")
+                  : String(next ?? "");
+              const draft =
+                field.column.type._tag === "person"
+                  ? typed === ""
+                    ? []
+                    : [{ id: typed, text: typed }]
+                  : typed;
+              const made = kinCellCommand(look.row, field.column, draft, {
+                currency: kinRowCurrency(look.row) ?? host.currency,
+                m,
+              });
+              if (!made.ok) {
+                toastKinDone("", made.problems[field.name] ?? null);
+                return false;
+              }
+              return made.command === null || acts.send([made.command], look.row);
+            },
+          }}
+          list={ENGINE_LIST}
+          row={row}
+          fields={look.fields.map((one) => ({
+            ...engineField(one.column),
+            ...(one.column.type._tag === "link" && !one.column.type.many
+              ? { kind: "link" as const }
+              : {}),
+            writes: inPlace(one),
+          }))}
+        />
+      </section>
+      {host.made === true ? null : (
+        <EngineHistory recordId={look.row.id} rev={look.row.rev} host={host} />
+      )}
+    </div>
   );
 }

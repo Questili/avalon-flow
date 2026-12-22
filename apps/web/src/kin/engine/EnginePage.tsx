@@ -14,6 +14,7 @@ import {
   type KinEngineCard,
   type KinEngineDoable,
   type KinEnginePageView,
+  type KinEnginePrintOption,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { PencilIcon, PlusIcon, XIcon } from "lucide-react";
@@ -35,6 +36,8 @@ import { EngineBars, EngineFigures, EngineHead, EngineMore } from "./EngineBlock
 import { useEngineKit, withEngineTick } from "./engineDrawn";
 import type { EngineHost } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
+import { EngineNotes } from "./EngineNotes";
+import { EnginePrintDialog } from "./EnginePrint";
 import { EngineRecordFields } from "./EngineRecord";
 import { useEngineActs } from "./useEngineActs";
 
@@ -417,7 +420,10 @@ function EngineRecordPage(props: {
   const row = page.about?.row;
   const { look, acts, draw } = useEngineScreen(page, host, null);
   const { title } = look;
-  const stages = page.space.kinds.find((one) => one.kind === row?.kind)?.stages ?? [];
+  const kindCard = page.space.kinds.find((one) => one.kind === row?.kind);
+  const stages = kindCard?.stages ?? [];
+  const prints = host.made === true || !host.online ? [] : (page.about?.prints ?? []);
+  const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
   const run = (one: KinEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
   const { main } = look.can;
   const edit = host.made === true ? undefined : look.can.more.find((one) => one.id === "edit");
@@ -473,7 +479,8 @@ function EngineRecordPage(props: {
           <CloseRecord onClose={close} />
         </div>
         {look.head === null ? null : <EngineHead head={look.head} stages={stages} />}
-        {host.made === true || (main === null && more.length === 0) ? null : (
+        {host.made === true ||
+        (main === null && more.length === 0 && prints.length === 0) ? null : (
           <div className="flex flex-wrap items-center gap-2">
             {main === null ? null : (
               <Button size="sm" disabled={disabled} onClick={() => run(main)}>
@@ -481,17 +488,30 @@ function EngineRecordPage(props: {
               </Button>
             )}
             {main === null && more.length <= 2 ? (
-              more.map((one) => (
-                <Button
-                  key={`${one.kind}:${one.id}`}
-                  size="sm"
-                  variant="outline"
+              <>
+                {more.map((one) => (
+                  <Button
+                    key={`${one.kind}:${one.id}`}
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled}
+                    onClick={() => run(one)}
+                  >
+                    {one.label}
+                  </Button>
+                ))}
+                <EngineMore
+                  title={title}
+                  can={[]}
+                  row={row ?? null}
                   disabled={disabled}
-                  onClick={() => run(one)}
-                >
-                  {one.label}
-                </Button>
-              ))
+                  size="icon-sm"
+                  onRun={run}
+                  prints={prints}
+                  {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
+                  onPrint={setPrinting}
+                />
+              </>
             ) : (
               <EngineMore
                 title={title}
@@ -500,6 +520,9 @@ function EngineRecordPage(props: {
                 disabled={disabled}
                 size="icon-sm"
                 onRun={run}
+                prints={prints}
+                {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
+                onPrint={setPrinting}
               />
             )}
           </div>
@@ -507,7 +530,20 @@ function EngineRecordPage(props: {
       </div>
       <PageNotes host={host} readAt={null} space={page.space} />
       {kinPageTabs(look).map((block) => draw(block, true))}
+      {host.made === true || row === undefined ? null : (
+        <EngineNotes host={host} record={row} space={page.space} />
+      )}
       {acts.dialog}
+      {row === undefined ? null : (
+        <EnginePrintDialog
+          target={host.target}
+          space={page.space.space}
+          recordId={row.id}
+          option={printing}
+          online={host.online}
+          onClose={() => setPrinting(null)}
+        />
+      )}
     </div>
   );
 }

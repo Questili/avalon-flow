@@ -12,9 +12,12 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+
+import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
 
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
@@ -151,6 +154,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
       const DAY_TURNED = -3;
       const LAPSED = -4;
       const PEOPLE_MOVED = -5;
+      const SPACE_MOVED = -6;
       const work = (yield* KinRecords).changes(input.orgId).pipe(
         Stream.tap((tick) =>
           Effect.sync(() => {
@@ -236,6 +240,20 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
               ),
         ),
       );
+      const spaceRecords = yield* Effect.serviceOption(SpaceRecords);
+      const spaceSeq = Option.isNone(spaceRecords)
+        ? 0
+        : yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
+            FROM kin_engine_changes WHERE org_id = ${input.orgId}`.pipe(
+            Effect.map(([row]) => row?.seq ?? 0),
+            Effect.orElseSucceed(() => 0),
+          );
+      const spaces: Stream.Stream<number> = Option.isNone(spaceRecords)
+        ? Stream.empty
+        : spaceRecords.value.changes(input.orgId, spaceSeq).pipe(
+            Stream.map(() => SPACE_MOVED),
+            Stream.catch(() => Stream.empty),
+          );
       const live = hashedLive({
         held,
         hash: openHash,
@@ -248,14 +266,19 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
       let started = false;
       let shownAt: number | undefined;
       return coalesced(
-        Stream.mergeAll([pulse, work, waiting, owners, dayTurns, lapsed], { concurrency: 6 }),
+        Stream.mergeAll([pulse, work, waiting, owners, dayTurns, lapsed, spaces], {
+          concurrency: 7,
+        }),
         (asked) =>
           Effect.gen(function* () {
             if (started) yield* KinPulse.yieldToLoop;
             const at = yield* Clock.currentTimeMillis;
             const tick = KinPulse.lastTick(input.orgId);
             const personalWake =
-              asked.includes(WAITING_MOVED) || asked.includes(DAY_TURNED) || asked.includes(LAPSED);
+              asked.includes(WAITING_MOVED) ||
+              asked.includes(DAY_TURNED) ||
+              asked.includes(LAPSED) ||
+              asked.includes(SPACE_MOVED);
             const reuse =
               !member &&
               !asked.includes(WORK_MOVED) &&

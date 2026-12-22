@@ -57,6 +57,7 @@ import { makeKinCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts
 import { makeKinShellHandlers } from "./shell/rpcHandlers.ts";
 import { makeKinSpaceHandlers } from "./spaces/rpcHandlers.ts";
 import { makeKinEngineHandlers } from "./spaceEngine/service/rpcHandlers.ts";
+import { makeKinEngineLiveHandlers } from "./spaceEngine/live/rpcHandlers.ts";
 import { makeKinUiHandlers } from "./ui/rpcHandlers.ts";
 import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts";
 import { REFUSAL_WORDS } from "./refusalWords.ts";
@@ -198,6 +199,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinShellHandlers(session)),
     ...(yield* makeKinSpaceHandlers(session)),
     ...(yield* makeKinEngineHandlers(session)),
+    ...(yield* makeKinEngineLiveHandlers(session)),
     ...(yield* makeKinUiHandlers(session)),
     ...(yield* makeKinCompanySettingsHandlers(session)),
     ...(yield* makeKinTasksKeyHandlers(session)),
@@ -300,8 +302,12 @@ const outsideGroup = RpcGroup.make(...KinRpcs.filter(isOutside));
 type UiRpc = Extract<KinRpc, { readonly _tag: `kin.ui.${string}` }>;
 const isUi = (rpc: KinRpc): rpc is UiRpc => rpc._tag.startsWith("kin.ui.");
 const uiGroup = RpcGroup.make(...KinRpcs.filter(isUi));
-type OtherRpc = Exclude<KinRpc, WorkRpc | OutsideRpc | UiRpc>;
-const isOther = (rpc: KinRpc): rpc is OtherRpc => !isWork(rpc) && !isOutside(rpc) && !isUi(rpc);
+type EngineRpc = Extract<KinRpc, { readonly _tag: `kin.engine.${string}` }>;
+const isEngine = (rpc: KinRpc): rpc is EngineRpc => rpc._tag.startsWith("kin.engine.");
+const engineGroup = RpcGroup.make(...KinRpcs.filter(isEngine));
+type OtherRpc = Exclude<KinRpc, WorkRpc | OutsideRpc | UiRpc | EngineRpc>;
+const isOther = (rpc: KinRpc): rpc is OtherRpc =>
+  !isWork(rpc) && !isOutside(rpc) && !isUi(rpc) && !isEngine(rpc);
 const otherGroup = RpcGroup.make(...KinRpcs.filter(isOther));
 
 export const makeKinHandlerContext = Effect.fn("KinRpc.handlers")(function* (
@@ -312,10 +318,12 @@ export const makeKinHandlerContext = Effect.fn("KinRpc.handlers")(function* (
   const other: Pick<typeof handlers, RpcGroup.Rpcs<typeof otherGroup>["_tag"]> = handlers;
   const outside: Pick<typeof handlers, OutsideRpc["_tag"]> = handlers;
   const ui: Pick<typeof handlers, UiRpc["_tag"]> = handlers;
+  const engine: Pick<typeof handlers, EngineRpc["_tag"]> = handlers;
   return Context.mergeAll(
     yield* workGroup.toHandlers(work),
     yield* outsideGroup.toHandlers(outside),
     yield* uiGroup.toHandlers(ui),
+    yield* engineGroup.toHandlers(engine),
     yield* otherGroup.toHandlers(other),
   );
 });

@@ -14,15 +14,23 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { migrationNeedsLook, runMigration, type AdjustPlan } from "../adjust/migrate.ts";
+import { makeSpaceAdjust } from "../adjust/service.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
-import type { CheckAsk, Company, Source, SpaceStore, Who } from "../types.ts";
+import type { CheckAsk, Company, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { cardLines, questionOf, type NeedsLook, type Say, type Side } from "./card.ts";
+import {
+  appendCountInCards,
+  COUNT_IN_YES,
+  countInCandidates,
+  includeInComposite,
+} from "./countIn.ts";
 import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
 import { playInto } from "./played.ts";
 import { secondKinds } from "./reuse.ts";
@@ -243,6 +251,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       readonly keepBoth?: ReadonlyArray<string>;
       /** Set only by going back, which sends that version's own body. */
       readonly back?: number;
+      /** Set only by Settings when records need to move out of removed steps or choices. */
+      readonly adjust?: AdjustPlan;
     },
   ) {
     yield* owners(asker);
@@ -260,6 +270,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       at: yield* Clock.currentTimeMillis,
       keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
       ...(input.back === undefined ? {} : { back: input.back }),
+      ...(input.adjust === undefined ? {} : { adjust: input.adjust }),
     };
     if (!(yield* drafts.save(draft, was?.rev ?? 0)))
       return yield* invalid("Someone changed this draft just now. Read it again first.");
@@ -399,13 +410,30 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               checkId: had.checkId,
               report: had.report,
             });
+          if (state.draft.adjust !== undefined) {
+            const dry = yield* runMigration({
+              store,
+              orgId: asker.orgId,
+              who: { id: asker.personId, owner: true, roles: [] },
+              company: state.company,
+              plan: state.draft.adjust,
+              requestId: `adjust-check:${state.draft.space}:${state.draft.rev}`,
+              dry: true,
+            });
+            if (!dry.ok)
+              return Stream.make(failed(state, [problem(`space.${state.draft.space}`, dry.say)]));
+          }
+          const hasRemovals =
+            state.draft.adjust !== undefined &&
+            (state.draft.adjust.removedStages.length > 0 ||
+              state.draft.adjust.removedChoices.length > 0);
           const asking = deps
             .check({
               sources: state.sources,
-              // An earlier version may have fewer steps than the live one. Today's records were just
-              // held against it, so it is checked as new, not refused for what they could have been.
+              // An earlier version, or a Settings migration with chosen destinations, moves or
+              // validates today's records directly rather than failing for removed steps/choices.
               before:
-                state.draft.back !== undefined
+                state.draft.back !== undefined || hasRemovals
                   ? withoutSpace(state.company.sources, state.draft.space)
                   : state.company.sources,
               depth: "full",
@@ -431,6 +459,20 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   ) {
     const { c } = state.company;
     const out: NeedsLook[] = [];
+    const plannedStages = new Set(
+      (state.draft.adjust?.stageMoves ?? []).map((one) => `${one.kind}:${one.from}`),
+    );
+    if (state.draft.adjust !== undefined) {
+      out.push(
+        ...(yield* migrationNeedsLook({
+          store,
+          orgId: state.draft.orgId,
+          who,
+          company: state.company,
+          plan: state.draft.adjust,
+        })),
+      );
+    }
     const count = (
       kind: string,
       filters?: ReadonlyArray<{ name: string; is: ReadonlyArray<string | null> }>,
@@ -442,7 +484,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     for (const [kind, now] of Object.entries(after.kinds)) {
       const was = c.kinds[kind];
       if (was === undefined) continue;
-      const gone = was.stages.filter((stage) => !now.stages.includes(stage));
+      const gone = was.stages.filter(
+        (stage) => !now.stages.includes(stage) && !plannedStages.has(`${kind}:${stage}`),
+      );
       if (gone.length) {
         const held = yield* count(kind, [{ name: "stage", is: gone }]);
         if (held) out.push({ kind, count: held, why: `${capital(gone.join(", "))} is going away` });
@@ -544,7 +588,28 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const sides = { def: state.def, c: state.c };
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
     const people = yield* peopleOf(state, state.def);
-    const { cards, right } = cardsOf(state, sides, had.checkId, look, people, home);
+    const { cards: baseCards, right } = cardsOf(state, sides, had.checkId, look, people, home);
+    const defs = defsOf(state.sources);
+    const candidates =
+      state.draft.back === undefined
+        ? countInCandidates({
+            company: state.company,
+            draft: state.draft,
+            beside: state.beside,
+            c: state.c,
+            defs,
+          })
+        : [];
+    const { cards, countIn } = appendCountInCards({
+      cards: baseCards,
+      candidates,
+      draftId: state.draft.space,
+      draftName: listed([
+        sides.def.name,
+        ...state.beside.map(({ space }) => defs.get(space)?.name ?? space),
+      ]),
+      checkId: had.checkId,
+    });
     const draft: SpaceDraft = {
       ...state.draft,
       asked: {
@@ -553,6 +618,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         cards,
         tapped: [],
         ...(right === undefined ? {} : { answer: right }),
+        ...(countIn.length === 0 ? {} : { countIn }),
       },
     };
     if (!(yield* drafts.save(draft, draft.rev))) return yield* invalid(MOVED);
@@ -588,14 +654,24 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const waiting = asked.cards.find((one) => !asked.tapped.includes(one.checkId));
     if (waiting !== undefined && waiting !== card && !asked.tapped.includes(card.checkId))
       return yield* invalid("Read the first card before this one.");
-    if (card.question !== undefined && input.answer !== asked.answer)
+    const countChoice = asked.countIn?.find((one) => one.checkId === card.checkId);
+    if (countChoice !== undefined) {
+      if (input.answer === undefined || !card.question?.answers.includes(input.answer))
+        return yield* invalid("Answer the question on the card first.");
+    } else if (card.question !== undefined && input.answer !== asked.answer)
       return yield* invalid(
         input.answer === undefined ? "Answer the question on the card first." : DIFFERENT_ANSWER,
       );
     const tapped = [...new Set([...asked.tapped, card.checkId])];
+    const countIn = asked.countIn?.map((one) =>
+      one.checkId === card.checkId ? { ...one, included: input.answer === COUNT_IN_YES } : one,
+    );
+    const answered = {
+      ...draft,
+      asked: { ...asked, tapped, ...(countIn === undefined ? {} : { countIn }) },
+    };
     if (asked.cards.some((one) => !tapped.includes(one.checkId))) {
-      if (!(yield* drafts.save({ ...draft, asked: { ...asked, tapped } }, draft.rev)))
-        return yield* invalid(MOVED);
+      if (!(yield* drafts.save(answered, draft.rev))) return yield* invalid(MOVED);
       const pretend = makeMemoryStore({
         sources: state.sources,
         today: () => "2026-01-01",
@@ -605,25 +681,60 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ? yield* invalid(MOVED)
         : { ...shown, version: live?.version ?? 0 };
     }
+    let finalSources = state.sources;
+    const notes: Array<SpaceNote> = [
+      {
+        did: "published",
+        space: draft.space,
+        version: state.sources.find((one) => one.space === draft.space)!.version,
+        said: asked.cards.flatMap((one) => one.lines),
+        ...(draft.back === undefined ? {} : { backTo: draft.back }),
+      },
+    ];
+    const chosen = (countIn ?? []).filter((one) => one.included === true);
+    if (chosen.length > 0 && state.c !== undefined) {
+      const updated = new Map<string, Source>();
+      for (const choice of chosen) {
+        const host = finalSources.find((one) => one.space === choice.host);
+        const next = host && includeInComposite(host, choice.kinds, state.c);
+        if (next === undefined) continue;
+        updated.set(next.space, next);
+        notes.push({
+          did: "published",
+          space: next.space,
+          version: next.version,
+          said: [`Included ${card.name}.`],
+        });
+      }
+      if (updated.size > 0) {
+        finalSources = finalSources.map((one) => updated.get(one.space) ?? one);
+        const checked = compileSources(finalSources);
+        if (checked.problems.length > 0) return yield* invalid(checked.problems[0]!.message);
+      }
+    }
+    if (draft.adjust !== undefined) {
+      const migrated = yield* runMigration({
+        store,
+        orgId: asker.orgId,
+        who: { id: asker.personId, owner: true, roles: [] },
+        company,
+        plan: draft.adjust,
+        requestId: `adjust-publish:${draft.space}:${asked.checkId}`,
+        dry: false,
+      });
+      if (!migrated.ok) return yield* invalid(migrated.say);
+    }
     const done = yield* store.publish(asker.orgId, {
-      sources: state.sources,
+      sources: finalSources,
       over: company.definition,
       checkId: asked.checkId,
       by: asker.personId,
       ...(input.why === undefined ? {} : { why: input.why }),
-      notes: [
-        {
-          did: "published",
-          space: draft.space,
-          version: state.sources.find((one) => one.space === draft.space)!.version,
-          said: asked.cards.flatMap((one) => one.lines),
-          ...(draft.back === undefined ? {} : { backTo: draft.back }),
-        },
-      ],
+      notes,
       holds: state.returning || company.sources.length > 0,
     });
     if (!done.ok) return yield* invalid(done.say);
-    yield* drafts.save({ ...draft, asked: { ...asked, tapped } }, draft.rev);
+    yield* drafts.save(answered, draft.rev);
     const published = yield* spaceCard(store, asker, draft.space);
     return published ?? (yield* invalid("It was published, but can't be shown yet. Open Spaces."));
   });
@@ -641,10 +752,20 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     if (state.problems.length || state.def === undefined)
       return yield* invalid("Fix the draft's problems to see its page.");
     const { sources } = state;
-    let at = state.def.examples?.[0]?.today ?? "2026-01-01";
+    const defs = defsOf(sources);
+    const used = Object.keys(state.def.uses ?? {});
+    const examples =
+      (state.def.examples?.length ?? 0) > 0
+        ? state.def.examples!
+        : [...defs.values()].flatMap((def) =>
+            def.space !== state.def!.space && used.some((kind) => def.kinds[kind] !== undefined)
+              ? (def.examples?.slice(0, 1) ?? [])
+              : [],
+          );
+    let at = examples[0]?.today ?? "2026-01-01";
     const { orgId, home = KIN_DEFAULT_HOME_CURRENCY } = asker;
     const pretend = makeMemoryStore({ sources, today: () => at, home });
-    yield* playInto(pretend, orgId, state.def, home, (next) => {
+    yield* playInto(pretend, orgId, { ...state.def, examples }, home, (next) => {
       at = next;
     });
     const page = yield* drawPage(
@@ -676,6 +797,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     card: spaceCard.bind(undefined, store),
     saveBack: save,
     view,
+  });
+  const adjust = makeSpaceAdjust({
+    store,
+    drafts,
+    saveDraft: save,
+    viewDraft: view,
   });
 
   return {
@@ -747,6 +874,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     check,
     /** `kin.engine.publish` */
     publish: (...args: Parameters<typeof publish>) => kept(publish(...args)),
+    /** `kin.engine.adjust*` */
+    adjustRead: adjust.read,
+    adjustPreview: adjust.preview,
+    adjustApply: adjust.apply,
+    adjustUndo: adjust.undoLooks,
   };
 };
 export type SpaceBuild = ReturnType<typeof makeSpaceBuild>;

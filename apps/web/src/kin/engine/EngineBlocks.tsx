@@ -1,18 +1,20 @@
 import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinFiguresLook, KinPageLook } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import {
   kinChartProblem,
   type KinChartSpec,
   type KinEngineBlockView,
   type KinEngineDoable,
+  type KinEnginePrintOption,
   type KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { EllipsisIcon } from "lucide-react";
+import { EllipsisIcon, PrinterIcon } from "lucide-react";
 
 import { Button } from "../../components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
 import { KinChart } from "../KinChart";
 import { KIN_TASK_LEAD_TONE } from "../KinTaskRowParts";
 import { FigureStrip, FigureTile } from "../space/FigureTile";
@@ -36,7 +38,11 @@ export function EngineFigures(props: { readonly look: KinFiguresLook }) {
           tile: (
             <FigureTile
               id={one.name}
-              title={one.from === null ? one.label : `${one.from}: ${one.label}`}
+              title={
+                one.from === null || one.from === one.label
+                  ? one.label
+                  : `${one.from}: ${one.label}`
+              }
               none={m(KIN_SPACE_COPY.none)}
               numbers={one.each.length === 0 ? null : one.each}
               note={one.period ?? undefined}
@@ -78,7 +84,10 @@ export function EngineBars(props: {
           : "category",
       labels: keys,
       series: block.series.map((one) => ({
-        name: one.label,
+        name:
+          one.from === undefined || one.from === one.label
+            ? one.label
+            : `${one.from}: ${one.label}`,
         values: keys.map((key) => {
           const value = one.parts?.find((part) => part.key === key)?.value ?? null;
           if (typeof value === "number") return currency === null ? value : null;
@@ -156,9 +165,14 @@ export function EngineMore(props: {
   readonly disabled: boolean;
   readonly size?: "icon-xs" | "icon-sm";
   readonly onRun: (can: KinEngineDoable) => void;
+  readonly prints?: ReadonlyArray<KinEnginePrintOption>;
+  readonly kindLabel?: string;
+  readonly onPrint?: (option: KinEnginePrintOption) => void;
 }) {
   const gt = useGT();
-  if (props.can.length === 0) return null;
+  const m = useMessages();
+  const prints = props.prints ?? [];
+  if (props.can.length === 0 && prints.length === 0) return null;
   return (
     <Menu>
       <MenuTrigger
@@ -166,7 +180,7 @@ export function EngineMore(props: {
           <Button
             size={props.size ?? "icon-xs"}
             variant="ghost-muted"
-            disabled={props.disabled}
+            disabled={props.disabled && prints.length === 0}
             aria-label={props.title.trim() === "" ? gt`More` : gt`More for ${props.title}`}
           >
             <EllipsisIcon />
@@ -175,8 +189,19 @@ export function EngineMore(props: {
       />
       <MenuPopup align="end">
         {props.can.map((one) => (
-          <MenuItem key={`${one.kind}:${one.id}`} onClick={() => props.onRun(one)}>
+          <MenuItem
+            key={`${one.kind}:${one.id}`}
+            disabled={props.disabled}
+            onClick={() => props.onRun(one)}
+          >
             {one.label}
+          </MenuItem>
+        ))}
+        {props.can.length > 0 && prints.length > 0 ? <MenuSeparator /> : null}
+        {prints.map((option) => (
+          <MenuItem key={`print:${option.id}`} onClick={() => props.onPrint?.(option)}>
+            <PrinterIcon />
+            {kinPrintLabel(option, prints.length === 1, props.kindLabel, m)}
           </MenuItem>
         ))}
       </MenuPopup>

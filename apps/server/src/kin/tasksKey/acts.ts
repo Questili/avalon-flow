@@ -1073,6 +1073,7 @@ export const waitingRows = (
           ];
     // Overdue money is money_summary's, which leaves out what a key never carries.
     if (item._tag === "money") return [];
+    if (item._tag === "spaceWait") return [];
     return [
       {
         what: "news",

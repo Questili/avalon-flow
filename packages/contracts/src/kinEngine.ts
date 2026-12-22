@@ -4,7 +4,21 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
+import { KIN_ENGINE_NOTES_RPC_SCOPES, KinEngineNotesRpcs } from "./kinEngineNotes.ts";
+import { KIN_ENGINE_HISTORY_RPC_SCOPES, KinEngineHistoryRpcs } from "./kinEngineHistory.ts";
+import {
+  KIN_ENGINE_PRINT_RPC_SCOPES,
+  KinEnginePrintOption,
+  KinEnginePrintRpcs,
+} from "./kinEnginePrints.ts";
+import { KIN_ENGINE_WAITS_RPC_SCOPES, KinEngineWaitsRpcs } from "./kinEngineWaits.ts";
 import { KinRequestId } from "./kinSchemas.ts";
+import { KIN_ENGINE_TRANSFER_RPC_SCOPES, KinEngineTransferRpcs } from "./kinEngineTransfer.ts";
+
+export * from "./kinEngineTransfer.ts";
+
+export * from "./kinEngineHistory.ts";
+import { KIN_ENGINE_TRIGGER_RPC_SCOPES, KinEngineTriggerRpcs } from "./kinEngineTriggers.ts";
 
 /**
  * Spaces that a definition describes: the host works out a page for one person, and every app
@@ -228,6 +242,7 @@ export const KinEnginePageView = Schema.Struct({
       stage: Schema.optional(Name),
       can: Schema.Array(KinEngineDoable),
       facts: Schema.optional(KinEngineFacts),
+      prints: Schema.optional(Schema.Array(KinEnginePrintOption)),
     }),
   ),
   blocks: Schema.Array(KinEngineBlockView),
@@ -586,9 +601,18 @@ export const KinEngineRpcs = [
     ]),
     error,
   }),
+  ...KinEngineNotesRpcs,
+  ...KinEngineHistoryRpcs,
+  ...KinEngineTransferRpcs,
+  ...KinEnginePrintRpcs,
+  ...KinEngineTriggerRpcs,
+  ...KinEngineWaitsRpcs,
 ] as const;
 
 export const KIN_ENGINE_RPC_SCOPES = {
+  ...KIN_ENGINE_NOTES_RPC_SCOPES,
+  ...KIN_ENGINE_HISTORY_RPC_SCOPES,
+  ...KIN_ENGINE_PRINT_RPC_SCOPES,
   "kin.engine.spaces": AuthKinChatScope,
   "kin.engine.page": AuthKinChatScope,
   "kin.engine.list": AuthKinChatScope,
@@ -608,4 +632,7 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.archived": AuthKinChatScope,
   "kin.engine.archive": AuthKinChatScope,
   "kin.engine.bringBack": AuthKinChatScope,
+  ...KIN_ENGINE_TRANSFER_RPC_SCOPES,
+  ...KIN_ENGINE_TRIGGER_RPC_SCOPES,
+  ...KIN_ENGINE_WAITS_RPC_SCOPES,
 } as const;

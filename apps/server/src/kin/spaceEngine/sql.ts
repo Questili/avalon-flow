@@ -1,7 +1,7 @@
 import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
-import { DECIMALS, FIRST_SECOND, LAST_SECOND, UNIT, whole } from "./reader.ts";
+import { FIRST_SECOND, LAST_SECOND, UNIT, whole } from "./reader.ts";
 import { kindOfId, topAggs } from "./engine.ts";
 import {
   ANY,
@@ -339,8 +339,9 @@ export class Query {
     who: Who,
     /** The moment it is for this company, on its own clock: `2026-12-22T10:05`. */
     moment: string,
-    currencies: ReadonlyArray<string> = Object.keys(DECIMALS),
-    company?: CompanyDetails,
+    currencies: ReadonlyArray<string>,
+    /** What `company.<detail>` says. Without it those formulas are blank, so every asker has to say. */
+    company: CompanyDetails | undefined,
     passes?: ReadonlyMap<string, PreparedPass>,
   ) {
     this.currencies = currencies;

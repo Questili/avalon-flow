@@ -6,6 +6,7 @@ import * as KinPeopleHttp from "./people/http.ts";
 import * as KinRecoveryHttp from "./auth/recoveryHttp.ts";
 import * as KinExportHttp from "./work/exportHttp.ts";
 import * as KinFilesHttp from "./files/http.ts";
+import * as Spaces from "./spaceEngine/layer.ts";
 import * as KinOutsideMediaHttp from "./media/http.ts";
 import * as KinOutsideMedia from "./media/KinOutsideMedia.ts";
 import * as KinVisualFonts from "./visualFonts.ts";
@@ -96,10 +97,6 @@ import * as McpGateway from "./connections/McpGateway.ts";
 
 import { nameOrgScopes } from "./access/KinScopes.ts";
 import * as KinNumbers from "./numbers/KinNumbers.ts";
-import * as SpaceBuild from "./spaceEngine/build/layer.ts";
-import * as SpaceEngine from "./spaceEngine/service/SpaceEngine.ts";
-import * as SpaceRecords from "./spaceEngine/service/SpaceRecords.ts";
-import * as SpaceViews from "./spaceEngine/views/SpaceViews.ts";
 import * as KinShell from "./shell/KinShell.ts";
 import * as KinFiles from "./files/KinFiles.ts";
 import * as KinScopes from "./access/KinScopes.ts";
@@ -295,11 +292,7 @@ const enabled = Layer.effect(
       ),
     ).pipe(
       Layer.merge(KinShell.layer),
-      Layer.merge(
-        Layer.mergeAll(SpaceEngine.layer, SpaceBuild.layer, SpaceViews.layer).pipe(
-          Layer.provideMerge(SpaceRecords.layer),
-        ),
-      ),
+      Layer.merge(Spaces.layer),
       Layer.merge(KinOutsideMedia.layer),
       Layer.merge(fenceLayer),
       Layer.merge(ScopedMemoryStore.liveLayer),
@@ -323,6 +316,7 @@ const enabled = Layer.effect(
       Layer.merge(ReferenceRates.layer.pipe(Layer.provide(EgressGuard.layer))),
       Layer.provideMerge(KinChat.layerWithWork),
       (core) => Bills.previewLayer.pipe(Layer.provideMerge(core)),
+      (core) => Spaces.chatLayer.pipe(Layer.provideMerge(core)),
       (core) => MailRules.layer.pipe(Layer.provideMerge(core)),
       (core) => KinWhy.layer.pipe(Layer.provideMerge(core)),
     ),

@@ -297,7 +297,8 @@ export function engineDrawn(input: {
   const base = {
     type: "list" as const,
     id: look.id,
-    title: look.label,
+    title:
+      look.from === null || look.from === look.label ? look.label : `${look.label} · ${look.from}`,
     source: { list: ENGINE_LIST },
     columns: ["title", ...names, ...(total === undefined ? [] : [total])],
     ...(byName === undefined ? {} : { groupBy: byName }),

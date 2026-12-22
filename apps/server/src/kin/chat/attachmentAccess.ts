@@ -16,6 +16,7 @@ import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../../auth/SessionStore.ts";
 import { logoFile } from "../gendocs/brand.ts";
 import { KinServer } from "../KinServer.ts";
+import { SpaceNotes } from "../spaceEngine/notes/SpaceNotes.ts";
 import { readProfile } from "../work/companyProfile.ts";
 import { KIN_ATTACHMENT_ID_PREFIX } from "./attachmentIds.ts";
 import { KinChatService } from "./KinChatServiceKey.ts";
@@ -72,7 +73,12 @@ export const authorizeAttachmentRead = Effect.fn("Kin.authorizeAttachmentRead")(
                 )
               : undefined;
           const fileId = source ?? attachmentId;
-          return yield* Context.get(kin.value, KinChatService).attachmentReadable(people, fileId);
+          if (yield* Context.get(kin.value, KinChatService).attachmentReadable(people, fileId))
+            return true;
+          const spaceNotes = Context.getOption(kin.value, SpaceNotes);
+          return Option.isSome(spaceNotes)
+            ? yield* spaceNotes.value.attachmentReadable(people, fileId)
+            : false;
         }),
       ),
       // A failed lookup is refused like a stranger: reading is denied by default.

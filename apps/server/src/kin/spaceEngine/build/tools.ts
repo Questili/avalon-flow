@@ -20,12 +20,13 @@ import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
-import { chatAsker } from "../../lead/Audience.ts";
+import { chatAsker, turnChat } from "../../lead/Audience.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../spaces/chief.ts";
+import { SpaceActCmd } from "../../widgets/cardPlans.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
 import { playExamples } from "../examples.ts";
@@ -35,14 +36,14 @@ import { rightsOf, type Rights } from "../service/rights.ts";
 import type { Cmd, Company, FigureAsk, ListAsk, Outcome } from "../types.ts";
 import { problem, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
-import { postCards, postManageCard } from "./chatCard.ts";
+import { postActCard, postCards, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
 import { commandsOf, figureText, filterValuesOf, formatHistory, shownRows } from "./records.ts";
-import { postActTapCard } from "./tapCard.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
 import { capital, listed as listedNames, manyOf } from "./words.ts";
 
+const sealable = Schema.decodeUnknownEffect(Schema.Array(SpaceActCmd));
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -998,24 +999,24 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
       dry: true,
     });
     if (!("ok" in check)) return yield* explainFailure(check);
-    const posted = yield* postActTapCard(lead, orgId, asker.personId, {
-      requestId,
-      commands,
-      question: tap.question,
-      detail: tap.detail,
-      yes: tap.yes,
+    if ((yield* turnChat(lead)) === undefined)
+      return {
+        ok: false as const,
+        say: `Nothing was saved. ${tap.reasons.join(" ")} Ask the person to open the Space and confirm.`,
+      };
+    const sealed = yield* sealable(commands).pipe(
+      Effect.mapError(() => invalid("One of these values can't go on a card. Write it as text.")),
+    );
+    const { prepared } = yield* postActCard(lead, orgId, {
+      askerId: asker.personId,
+      commands: sealed,
     });
-    return posted.posted
-      ? {
-          ok: false as const,
-          waiting: true as const,
-          card: posted.card,
-          say: "Waiting for a tap on the card in this chat. Nothing was saved yet. Don't repeat the card.",
-        }
-      : {
-          ok: false as const,
-          say: `Nothing was saved. ${tap.reasons.join(" ")} Ask the person to open the Space and confirm.`,
-        };
+    return {
+      ok: false as const,
+      waiting: true as const,
+      card: `${prepared.question}\n${prepared.detail}`,
+      say: "Waiting for a tap on the card in this chat. Nothing was saved yet. Don't repeat the card.",
+    };
   }
 
   const done = yield* store.act(orgId, who, {

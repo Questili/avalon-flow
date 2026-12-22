@@ -12,7 +12,7 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
-import { canHave, eyes, fieldFor, grantsOf, listOpen } from "./sight.ts";
+import { canHave, eyes, fieldFor, grantsOf, listOpen, type Eyes } from "./sight.ts";
 import type { Who } from "./types.ts";
 
 export const month = (d: string) => d.slice(0, 7);
@@ -174,10 +174,39 @@ export function view(
     ];
     const seen = s.by[k.name]!.filter((r) => !r.undone && (!e.see || e.see(r)));
     out.records[k.name] = seen.map((r) => cells(r, names));
-    for (const r of seen) out.waits.push(...waitsFor(e.open, k, r));
+    for (const r of seen) out.waits.push(...visibleWaits(e, k, r));
   }
   return out;
 }
+const readInSight = (e: Eyes, kind: string, node: Node, r: Rec) => {
+  const mine = e.mine(node, kind);
+  if (!mine || (mine.see && !mine.see(r))) return undefined;
+  return run(mine, node, r);
+};
+/** Everyone this record is waiting on, worked out only from what this viewer may know. */
+export const visibleWaits = (e: Eyes, k: CKind, r: Rec): Waiting[] => {
+  if (r.undone || !k.waits.length || !k.done || (e.see && !e.see(r))) return [];
+  const done = readInSight(e, k.name, k.done, r);
+  if (done === undefined || done === true) return [];
+  const out: Waiting[] = [];
+  for (const w of k.waits) {
+    if (w.while) {
+      const active = readInSight(e, k.name, w.while, r);
+      if (active !== true) continue;
+    }
+    const who = readInSight(e, k.name, w.who, r);
+    if (who === undefined) continue;
+    const by = w.until ? readInSight(e, k.name, w.until, r) : null;
+    out.push({
+      id: r.id,
+      wait: w.name,
+      who,
+      by: by === undefined ? null : by,
+      ...(w.say ? { say: w.say } : {}),
+    });
+  }
+  return out;
+};
 export const isDone = (x: Cx, k: CKind, r: Rec): boolean =>
   !!r.undone || !k.done || run(x, k.done, r) === true;
 /** Everyone this record is waiting on now, and until when. */

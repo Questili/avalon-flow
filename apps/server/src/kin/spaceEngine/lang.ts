@@ -1581,7 +1581,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       });
   }
   const lists: CList[] = [];
-  const checkBlock = (x: Block, of: string | undefined, p: string) => {
+  const checkBlock = (
+    x: Block,
+    of: string | undefined,
+    screenSpace: string | undefined,
+    p: string,
+  ) => {
     for (const n of x.record ?? [])
       if (!of || !names(of).includes(n))
         throw new Problem(
@@ -1593,8 +1598,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     const prints = Object.values(def.kinds).flatMap((k) => k.prints ?? []);
     for (const button of x.buttons ?? []) {
       const [verb, what = "", more] = button.split(" ");
-      if ((verb === "add" || verb === "read") && what && !more) kindOf(what, p);
-      else if (verb === "print" && prints.includes(what) && !more) continue;
+      if ((verb === "add" || verb === "read") && what && !more) {
+        kindOf(what, p);
+        declared(screenSpace, what, p);
+      } else if (verb === "print" && prints.includes(what) && !more) continue;
       else if (!moves.includes(button))
         throw new Problem(p, `Nothing here is called "${button}".`, [
           ...near(button, moves).slice(0, 3),
@@ -1604,38 +1611,58 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     }
   };
   for (const [scr, blocks] of Object.entries(def.screens ?? {})) {
+    const split = !alone ? scr.indexOf("__") : -1;
+    const screenSpace = split === -1 ? undefined : scr.slice(0, split);
     const of = typeof blocks?.of === "string" ? blocks.of : undefined;
-    if (of) guard(() => kindOf(of, `screens.${scr}.of`));
+    if (of)
+      guard(() => {
+        kindOf(of, `screens.${scr}.of`);
+        declared(screenSpace, of, `screens.${scr}.of`);
+      });
     for (const [b, block] of Object.entries(blocks ?? {}))
       guard(() => {
         const p = `screens.${scr}.${b}`;
         const x = block as Block | string | null;
-        if (b === "of" || x === null) return;
+        if (b === "of" || b === "words" || x === null) return;
         if (typeof x === "string") throw new Problem(p, "This needs a block, such as a list.");
-        checkBlock(x, of && kinds[of] ? of : undefined, p);
+        checkBlock(x, of && kinds[of] ? of : undefined, screenSpace, p);
         for (const f of x.figures ?? []) {
-          const m = /^(\w+)(?: (in|by) (\w+))?$/.exec(f);
-          if (!m || !(def.figures ?? {})[m[1]!])
+          const raw =
+            screenSpace !== undefined && f.startsWith(`${screenSpace}__`)
+              ? f.slice(screenSpace.length + 2)
+              : f;
+          const m = /^(?:(\w+)\.)?(\w+)(?: (in|by) (\w+))?$/.exec(raw);
+          const target = m?.[1] ?? screenSpace;
+          const key = !m ? "" : alone ? m[2]! : `${target}__${m[2]!}`;
+          if (!m || (alone && m[1] !== undefined) || !(def.figures ?? {})[key]) {
+            const choices = Object.keys(def.figures ?? {}).map((one) => {
+              if (alone || screenSpace === undefined) return one;
+              return one.startsWith(`${screenSpace}__`)
+                ? one.slice(screenSpace.length + 2)
+                : one.replace("__", ".");
+            });
+            throw new Problem(p, `There is no figure "${raw}".`, near(raw, choices));
+          }
+          if (m[1] !== undefined && m[1] !== screenSpace && figures[key])
+            walk(figures[key].node, (n) => {
+              if (n.op === "agg") declared(screenSpace, n.kind, p);
+            });
+          const said = m[1] ? `${m[1]}.${m[2]}` : m[2]!;
+          const fig = figures[key];
+          if (m[3] === "in" && fig?.dated === false)
             throw new Problem(
               p,
-              `There is no figure "${f}".`,
-              near(f, Object.keys(def.figures ?? {})),
+              `"${said}" has a part with no date, so it can't be split by period.`,
+              [`add "on" to each part of figures.${said}`],
             );
-          const fig = figures[m[1]!];
-          if (m[2] === "in" && fig?.dated === false)
-            throw new Problem(
-              p,
-              `"${m[1]}" has a part with no date, so it can't be split by period.`,
-              [`add "on" to each part of figures.${m[1]}`],
-            );
-          if (m[2] === "by") {
-            const by = m[3]!;
+          if (m[3] === "by") {
+            const by = m[4]!;
             if (by === "month") {
               if (fig?.dated === false)
                 throw new Problem(
                   p,
-                  `"${m[1]}" has a part with no date, so it can't be split by period.`,
-                  [`add "on" to each part of figures.${m[1]}`],
+                  `"${said}" has a part with no date, so it can't be split by period.`,
+                  [`add "on" to each part of figures.${said}`],
                 );
             } else if (fig) {
               const aggs: Array<Extract<Node, { op: "agg" }>> = [];
@@ -1644,7 +1671,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
                 else for (const child of inside(node)) findAggs(child);
               };
               findAggs(fig.node);
-              if (!aggs.length) throw new Problem(p, `"${m[1]}" has nothing to split by "${by}".`);
+              if (!aggs.length) throw new Problem(p, `"${said}" has nothing to split by "${by}".`);
               const SPLITTABLE = new Set(["choice", "text", "person", "link", "date"]);
               for (const agg of aggs) {
                 const tk = kinds[agg.kind]!;
@@ -1657,13 +1684,13 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
                 if (!ty)
                   throw new Problem(
                     p,
-                    `${agg.kind} has no "${by}" to split "${m[1]}" by.`,
+                    `${agg.kind} has no "${by}" to split "${said}" by.`,
                     near(by, names(agg.kind)),
                   );
                 if (!SPLITTABLE.has(ty.t) || (ty.t === "link" && ty.to === ANY))
                   throw new Problem(
                     p,
-                    `"${m[1]}" can't be split by "${by}" (${show(ty)}). Split by a choice, text, person, link, date, or stage.`,
+                    `"${said}" can't be split by "${by}" (${show(ty)}). Split by a choice, text, person, link, date, or stage.`,
                   );
               }
               if (!fig.splits.includes(by)) fig.splits.push(by);
@@ -1672,6 +1699,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         }
         if (!x.list) return;
         const listed = kindOf(x.list, p);
+        declared(screenSpace, x.list, p);
         const all = names(x.list);
         const usual = all.filter((n) => !listed.facts[n]);
         const other = x.instead_of && (blocks?.[x.instead_of] as Block | undefined);

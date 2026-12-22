@@ -397,4 +397,185 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         assert.deepEqual(finish?.backSteps?.doing, ["reopen", "start"]);
       }).pipe(Effect.provide(layer)),
   );
+
+  it.effect(
+    "draws a cross-Space overview page with each viewer's own rights and zero trace of unseen Spaces",
+    () =>
+      Effect.gen(function* () {
+        const { client, app } = yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const store = yield* SpaceRecords.SpaceRecords;
+
+        // Seed Bank, Invoices and Spending records (plus a private invoice dev/nita can never see).
+        const created = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "accounts",
+            as: "acc",
+            with: {
+              name: "HIDDEN Main bank",
+              bank: "HDFC",
+              opening: { minor: 5_000_000, currency: "INR" },
+              opened_on: "2026-12-01",
+            },
+          },
+          {
+            do: "add",
+            kind: "invoices",
+            as: "open_inv",
+            with: {
+              what: "Booking sprint",
+              client,
+              project: app,
+              due: "2026-12-30",
+              typed_total: { minor: 100_000, currency: "INR" },
+            },
+          },
+          {
+            do: "add",
+            kind: "invoices",
+            as: "priv_inv",
+            with: {
+              what: "HIDDEN private invoice",
+              client,
+              project: app,
+              private: "yes",
+              due: "2026-12-30",
+              typed_total: { minor: 777_700, currency: "INR" },
+            },
+          },
+          {
+            do: "add",
+            kind: "expenses",
+            as: "bill",
+            with: {
+              what: "HIDDEN cloud bill",
+              amount: { minor: 25_000, currency: "INR" },
+              due: "2026-12-28",
+            },
+          },
+          {
+            do: "add",
+            kind: "subscriptions",
+            as: "sub",
+            with: {
+              what: "HIDDEN Figma plan",
+              amount: { minor: 4_500, currency: "INR" },
+              cycle: "monthly",
+              renews: "2027-01-05",
+            },
+          },
+        ]);
+        const openInv = idOf(created, "open_inv");
+        const privInv = idOf(created, "priv_inv");
+        const issued = yield* act("rhea", [
+          { do: "move", id: openInv, by: "issue", with: { issued: "2026-12-10" } },
+          { do: "move", id: privInv, by: "issue", with: { issued: "2026-12-10" } },
+        ]);
+        assert.strictEqual(issued._tag, "done");
+
+        // Owner sees Bank, Invoices and Spending together, each block naming its source Space.
+        const ownerOverview = yield* page("rhea", "overview");
+        assert.strictEqual(ownerOverview.space.space, "overview");
+        assert.strictEqual(ownerOverview.space.name, "Money");
+        const figBlock = ownerOverview.blocks.find((block) => block._tag === "figures");
+        assert.isDefined(figBlock);
+        const figureFroms =
+          figBlock?._tag === "figures"
+            ? figBlock.items.map((one) => `${one.from}:${one.label}`)
+            : [];
+        assert.includeMembers(figureFroms, [
+          "Bank:In the bank",
+          "Invoices:Owed",
+          "Spending:To pay",
+        ]);
+        const listFroms = ownerOverview.blocks.flatMap((block) =>
+          block._tag === "list" ? [`${block.from}:${block.id}`] : [],
+        );
+        assert.includeMembers(listFroms, [
+          "Invoices:home.owed",
+          "Invoices:home.coming_in",
+          "Spending:home.to_pay",
+          "Spending:home.going_out",
+          "Spending:home.renewing",
+          "Bank:home.accounts",
+        ]);
+        const barsBlock = ownerOverview.blocks.find((block) => block._tag === "bars");
+        assert.strictEqual(barsBlock?._tag, "bars");
+        if (barsBlock?._tag === "bars")
+          assert.sameMembers(
+            barsBlock.series.map((one) => one.from),
+            ["Invoices", "Spending"],
+          );
+        // Opening a record from overview uses its home Space's record screen.
+        const openedInv = yield* page("rhea", "overview", openInv);
+        assert.strictEqual(openedInv.space.space, "invoices");
+        assert.strictEqual(openedInv.about?.row.id, openInv);
+
+        // Next 30 days screen draws coming in, going out and renewing together.
+        const next30 = yield* engine.page(as("rhea"), {
+          orgId,
+          space: "overview",
+          screen: "next_30_days",
+        });
+        yield* sendPage(next30);
+        assert.includeMembers(
+          next30.blocks.flatMap((block) => (block._tag === "list" ? [block.id] : [])),
+          ["next_30_days.coming_in", "next_30_days.going_out", "next_30_days.renewing"],
+        );
+
+        // Nita has no roles in Bank, Invoices or Spending: overview leaves zero trace.
+        const nitaSpaces = yield* engine.spaces(as("nita"), orgId);
+        assert.notInclude(
+          nitaSpaces.spaces.map((one) => one.space),
+          "overview",
+        );
+        assert.strictEqual(
+          (yield* Effect.flip(page("nita", "overview"))).message,
+          "You can't open this.",
+        );
+
+        // Dev gets money_reader on Invoices ONLY: sees his project's non-private invoice, zero trace of Bank/Spending/private.
+        yield* store.setRoles(orgId, {
+          space: "invoices",
+          person: "dev",
+          roles: ["money_reader"],
+          by: "rhea",
+        });
+        const devSpaces = yield* engine.spaces(as("dev"), orgId);
+        const devOverviewCard = devSpaces.spaces.find((one) => one.space === "overview");
+        assert.isDefined(devOverviewCard);
+        // Composite Space keeps `kinds: []` in spaces list so record links still route to home Spaces.
+        assert.deepEqual(devOverviewCard?.kinds, []);
+        const devOverview = yield* page("dev", "overview");
+        const devText = JSON.stringify(devOverview);
+        for (const forbidden of ["Bank", "Spending", "HIDDEN", "777700", "25000", "4500", privInv])
+          assert.notInclude(devText, forbidden);
+        assert.include(devText, "Booking sprint");
+        const devFigs = devOverview.blocks.find((block) => block._tag === "figures");
+        const devOwed =
+          devFigs?._tag === "figures"
+            ? devFigs.items.find((one) => one.name === "invoices.owed")?.value
+            : undefined;
+        assert.deepEqual(devOwed, {
+          _tag: "money",
+          amounts: [{ minor: 100_000, currency: "INR" }],
+        });
+        const devLists = devOverview.blocks.flatMap((block) =>
+          block._tag === "list" ? [block.id] : [],
+        );
+        assert.sameMembers(devLists, ["home.owed", "home.coming_in", "home.recent_in"]);
+        assert.strictEqual(
+          (yield* Effect.flip(
+            engine.list(as("dev"), {
+              orgId,
+              space: "overview",
+              screen: "home",
+              block: "home.accounts",
+            }),
+          )).message,
+          "You can't open this.",
+        );
+      }).pipe(Effect.provide(layer)),
+  );
 });

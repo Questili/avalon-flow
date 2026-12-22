@@ -145,6 +145,12 @@ import * as Operations from "../operations/Operations.ts";
 
 const isAuthError = Schema.is(EnvironmentAuthorizationError);
 import {
+  checkActPlan,
+  prepareActCard,
+  runActPlan,
+  SpaceActInput,
+} from "../spaceEngine/build/actCard.ts";
+import {
   ASK_ACTIONS,
   CARD_HANDOVERS,
   type ActionName,
@@ -170,6 +176,7 @@ import {
   type PaymentPlan,
   type RepaidPlan,
   type RepayPartnerPlan,
+  type SpaceActPlan,
   type WaitedPlan,
   RepaidUndoPlan,
   markStalePlan,
@@ -2112,6 +2119,73 @@ const mailEntry = <K extends MailPlan["kind"]>(
 const mailSendEntry = mailEntry("mail.send", "mail_send");
 const mailCancelEntry = mailEntry("mail.cancel", "mail_cancel");
 
+const spaceActShown = (plan: SpaceActPlan) => ({ button: plan.button, line: plan.line });
+
+const spaceActEntry = define({
+  name: "space.act",
+  kind: "space_act",
+  protected: false,
+  tapper: "turn_people",
+  sealedBy: "agent",
+  input: SpaceActInput,
+  shown: spaceActShown,
+  prepare: Effect.fn("KinActionCatalogue.prepareSpaceAct")(function* (
+    input: SpaceActInput,
+    ctx: AgentCtx,
+  ) {
+    const readers = [...new Set([...ctx.turn.drawn.people, ...ctx.turn.teammates])];
+    if (readers.length > 1)
+      return yield* notAllowed(
+        "Others read this chat, and each person sees different records. Ask me again in your own chat with me.",
+      );
+    const asker = ctx.turn.drawn.askers[0] ?? ctx.turn.drawn.people[0];
+    if (asker === undefined)
+      return yield* notAllowed(
+        "I read and change Spaces for one person at a time. Ask me yourself.",
+      );
+    const askerId = KinPersonId.make(asker);
+    const owner = yield* ownerLevel(ctx.lead.orgId, askerId);
+    const prepared = yield* prepareActCard({
+      orgId: ctx.lead.orgId,
+      askerId,
+      owner,
+      draw: ctx.turn.drawn,
+      commands: input.commands,
+      ...(input.parse === undefined ? {} : { parse: input.parse }),
+    });
+    return {
+      plan: prepared.plan,
+      button: prepared.button,
+      line: prepared.line,
+      show: prepared.show,
+    };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkSpaceAct")(function* (plan: SpaceActPlan, ctx: TapCtx) {
+    const verdict = yield* checkActPlan(
+      { orgId: ctx.tap.orgId, personId: ctx.tap.personId, owner: ctx.owner },
+      plan,
+    );
+    if (!verdict.ok) {
+      return yield* new CardStale({
+        why: verdict.why,
+        outcome: { title: NOTHING_DONE, text: verdict.text },
+      });
+    }
+  }),
+  run: Effect.fn("KinActionCatalogue.runSpaceAct")(function* (plan: SpaceActPlan, ctx: TapCtx) {
+    const done = yield* runActPlan(
+      {
+        orgId: ctx.tap.orgId,
+        personId: ctx.tap.personId,
+        widgetId: ctx.tap.widget.widgetId,
+        owner: ctx.owner,
+      },
+      plan,
+    );
+    return done.stale ? markStalePlan(done.outcome) : done.outcome;
+  }),
+});
+
 const ENTRIES = [
   ...KIN_CARD_ENTRIES,
   TASKS.done,
@@ -2131,6 +2205,7 @@ const ENTRIES = [
   mailEntry("mail.read", "mail_read"),
   mailSendEntry,
   mailCancelEntry,
+  spaceActEntry,
 ] as const;
 
 type Entry = (typeof ENTRIES)[number];

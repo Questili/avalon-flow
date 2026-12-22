@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId, KinWaitingItem } from "./kinChat.ts";
+import { KinEngineWaitItem } from "./kinEngineWaits.ts";
 import { CanonicalUtcTimestamp } from "./kinLead.ts";
 import { KinPulseFact, KinPulseListInput } from "./kinPulse.ts";
 import { KinRecordKey } from "./kinWork.ts";
@@ -28,6 +29,7 @@ export const KinOpenItem = Schema.Union([
     clientTitle: Schema.optional(Schema.String),
   }),
   Schema.TaggedStruct("money", { invoices: PositiveInt }),
+  Schema.TaggedStruct("spaceWait", { wait: KinEngineWaitItem }),
 ]);
 export type KinOpenItem = typeof KinOpenItem.Type;
 
@@ -49,6 +51,10 @@ export const KinOpenCounts = Schema.Struct({
    * the Tasks badge with the list's deal facts. Absent from older hosts.
    */
   tasks: Schema.optional(NonNegativeInt),
+  /** Waiting records on this viewer across every live Space, uncapped. */
+  spaceWaits: Schema.optional(NonNegativeInt),
+  /** Waiting records on this viewer per live Space id, for badges. */
+  spaces: Schema.optional(Schema.Record(Schema.String, NonNegativeInt)),
 });
 export type KinOpenCounts = typeof KinOpenCounts.Type;
 
@@ -126,7 +132,9 @@ export function kinOpenDiff(
   const countsMoved =
     held.counts.needsYou !== next.counts.needsYou ||
     held.counts.waiting !== next.counts.waiting ||
-    held.counts.tasks !== next.counts.tasks;
+    held.counts.tasks !== next.counts.tasks ||
+    held.counts.spaceWaits !== next.counts.spaceWaits ||
+    JSON.stringify(held.counts.spaces ?? null) !== JSON.stringify(next.counts.spaces ?? null);
   if (removed.length === 0 && updated.length === 0 && !orderMoved && !countsMoved) return null;
   return {
     asOf: next.asOf,

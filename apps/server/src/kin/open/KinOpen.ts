@@ -26,10 +26,11 @@ import type {
 } from "../pulse/sharedBasis.ts";
 import { iso, type SensedFact } from "../pulse/senses/shared.ts";
 import { validZone } from "../triggers/quietHold.ts";
-import { dayIn } from "../work/money.ts";
+import { dayIn, timeIn } from "../work/money.ts";
 import { moneyViewer } from "../work/ownerMoney.ts";
 import { endOfDay, owedInvoices, ownerZone } from "../work/recordRows.ts";
 import { viewSees } from "../work/teamView.ts";
+import { readMySpaceWaits, viewerWho } from "../spaceEngine/waits/query.ts";
 
 /**
  * Everything open for one person, built at read time from the reads that already exist: the
@@ -270,6 +271,16 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
   // A fact on a record stands for its task, handled or not, as Needs you shows it today.
   const covered = new Set(facts.flatMap((fact) => kinPulseFactRecord(fact) ?? []));
   const waiting = yield* waitingWithSettled(orgId, viewer.personId, at);
+  const sql = yield* SqlClient.SqlClient;
+  const [personRow] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
+    WHERE org_id = ${orgId} AND person_id = ${viewer.personId} LIMIT 1`;
+  const zone = validZone(personRow?.zone) ?? (yield* ownerZone(orgId));
+  const who = yield* viewerWho(orgId, { id: viewer.personId, owner: viewer.ownerLevel });
+  const spaceWaits = yield* readMySpaceWaits({
+    orgId,
+    who,
+    moment: timeIn(at, zone).slice(0, 16),
+  });
   return {
     facts: facts.filter((fact) => fact.handled === null),
     covered,
@@ -277,6 +288,7 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
     ...waiting,
     tasks: yield* needsTasks(orgId, viewer, at, holds, preloaded?.attention),
     overdue: yield* overdueFor(orgId, viewer, at, holds, preloaded?.ownerOwed),
+    spaceWaits,
   };
 });
 export type OpenSources = Effect.Success<ReturnType<typeof sources>>;
@@ -337,13 +349,35 @@ export const rowsOf = (from: OpenSources, at: number, cap = ROW_CAP): KinOpenRea
       },
     });
   }
+  for (const wait of from.spaceWaits.items) {
+    const dueMs =
+      wait.by === undefined
+        ? Number.MAX_SAFE_INTEGER
+        : Date.parse(`${wait.by.length > 10 ? wait.by : `${wait.by}T23:59`}:00Z`) || 0;
+    ranked.push({
+      rank: wait.late ? 3 : 5,
+      at: dueMs,
+      row: {
+        id: `space:${wait.recordId}:${wait.wait}`,
+        late: wait.late,
+        item: { _tag: "spaceWait", wait },
+      },
+    });
+  }
   ranked.sort(
     (a, b) =>
       a.rank - b.rank || a.at - b.at || (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0),
   );
   return {
     asOf: iso(at),
-    counts: { needsYou: ranked.length - others, waiting, tasks: from.tasks.length },
+    counts: {
+      needsYou: ranked.length - others,
+      waiting,
+      tasks: from.tasks.length,
+      ...(from.spaceWaits.total === 0
+        ? {}
+        : { spaceWaits: from.spaceWaits.total, spaces: from.spaceWaits.bySpace }),
+    },
     rows: ranked.slice(0, cap).map((one) => one.row),
   };
 };
