@@ -18,7 +18,7 @@ import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
-import type { AppBarAction, AppBarMenu } from "../../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../../components/ui/AppBar.types";
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -70,6 +70,8 @@ export interface KinEnginePageProps {
   readonly draft?: ReactNode;
   /** Floats over the page: the way back from the last change. */
   readonly over?: ReactNode;
+  /** Owner-only Space management items folded into the bar's overflow menu. */
+  readonly manage?: ReadonlyArray<AppBarMenuItem>;
 }
 
 /** One person's page of a Space, whatever the Space is for. */
@@ -231,12 +233,20 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             onPress: () => act(add, null),
           },
         ];
+  const moreItems: ReadonlyArray<AppBarMenuItem> = [
+    ...more.map(menuItem),
+    ...(props.manage && props.manage.length > 0
+      ? more.length > 0
+        ? [{ id: "govern:group", inline: true, items: props.manage }]
+        : props.manage
+      : []),
+  ];
   const menus: ReadonlyArray<AppBarMenu> = [
     ...(adds.length > 1
       ? [{ title: gt`Add`, icon: "plus" as const, primary: true, items: adds.map(menuItem) }]
       : []),
-    ...(more.length > 0
-      ? [{ title: gt`More actions`, icon: "ellipsis" as const, items: more.map(menuItem) }]
+    ...(moreItems.length > 0
+      ? [{ title: gt`More actions`, icon: "ellipsis" as const, items: moreItems }]
       : []),
   ];
   const searches =

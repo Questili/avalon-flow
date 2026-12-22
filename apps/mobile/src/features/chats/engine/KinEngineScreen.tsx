@@ -29,6 +29,8 @@ import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineDraft } from "./EngineDraft";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
+import { EngineGoneScreen } from "./govern/EngineArchived";
+import { useEngineManageMenuItems } from "./govern/useKinEngineGovern";
 import { KinEnginePage } from "./KinEnginePage";
 import { useEngineSearch } from "./useEngineSearch";
 import {
@@ -154,8 +156,14 @@ function LivePage({ target, params }: PageProps) {
   const bottom = useKinBottomInset() + useContentBottomInset() + 12;
   const done = useAtomValue(kinEngineDoneAtom);
   const gt = useGT();
+  const manage = useEngineManageMenuItems(
+    target,
+    state._tag === "ready" && record === undefined ? state.value.space : null,
+  );
   const onScreen = (next: string) => navigation.setParams({ screen: next } as never);
   if (state._tag !== "ready") {
+    if ((state._tag === "gone" || state._tag === "refused") && record === undefined)
+      return <EngineGoneScreen target={target} space={space} state={state} onRestored={refresh} />;
     const card =
       spaces._tag === "ready" ? spaces.value.spaces.find((one) => one.space === space) : undefined;
     return (
@@ -195,6 +203,7 @@ function LivePage({ target, params }: PageProps) {
       zone={zone}
       place={{ target, record }}
       send={send}
+      manage={manage}
       onScreen={onScreen}
       over={
         done === null ||

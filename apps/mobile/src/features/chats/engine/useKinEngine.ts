@@ -15,6 +15,7 @@ const { kinHostConnected, registry, runtime } = kinHookApp;
 
 const hooks = makeKinEngineHooks(kinHookApp);
 export const {
+  engineDefinitions,
   kinEngineShownAtom,
   useKinEngineDraft,
   useKinEngineList,
