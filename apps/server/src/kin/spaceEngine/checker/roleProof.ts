@@ -482,6 +482,12 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
         rests.add(`${check.kind}.${check.name}`);
       else for (const field of check.reads.flatMap(missed)) unshown.add(field);
 
+    // Adding one is refused when they couldn't open it afterwards.
+    if (may("add") && grant.see)
+      for (const field of allReads(c, grant.see, k.name).flatMap((r) =>
+        r.steps.length ? missed(r) : [],
+      ))
+        unshown.add(field);
     const tell = (name: string) => {
       if (!alone.isGiven(k.name, name)) unshown.add(`${k.name}.${name}`);
     };
@@ -495,8 +501,11 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
       if (k.same.some((f) => filled.has(f))) rests.add(`${k.name}.same`);
       k.same.forEach(tell);
     }
-    const locks = Object.values(k.d.stages ?? {}).some((stage) => stage?.locks);
-    if (moves.length || (may("edit") && locks)) tell("stage");
+    // A step decides which moves there are, whether an edit is let in, and what an edit may leave empty.
+    const matters =
+      Object.values(k.d.stages ?? {}).some((stage) => stage?.locks) ||
+      Object.values(k.fields).some((f) => f.d.need_at);
+    if (moves.length || (may("edit") && matters)) tell("stage");
     const sent = new Set(Object.keys(k.fields).filter((f) => maySet(c, grant, k.name, f)));
     for (const f of Object.values(k.fields)) {
       if (f.ty.t !== "money" || !f.ty.cur.startsWith("@") || !sent.has(f.name)) continue;

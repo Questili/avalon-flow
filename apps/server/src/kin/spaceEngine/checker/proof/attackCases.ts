@@ -729,6 +729,75 @@ roles:
     },
   },
   {
+    name: "role_asks_hidden_field",
+    why: "Sound: a move asks for a day this role isn't shown, and asks them for it whether or not one is there already.",
+    spaces: [
+      `
+space: hires
+name: Hires
+kinds:
+  hires:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      back: { type: date }
+    stages: { out: {}, in: {} }
+    moves: { take_in: { from: [out], to: in, asks: [back] } }
+    done: "stage = 'in'"
+roles:
+  yard:
+    hires: { see: all, show: [name, stage], do: [take_in] }`,
+    ],
+    stories: `
+- say: Taking it in needs the day it came back.
+  today: 2026-12-22
+  steps:
+    - { add: hires, as: h, with: { name: Drill } }
+    - { expect: { h.done: false } }
+    - { refuse: { move: h, by: take_in }, because: needs }
+    - { move: h, by: take_in, with: { back: 2026-12-22 } }
+    - { expect: { h.done: true } }`,
+    bounds: { most: { hires: 1 }, room: 0 },
+    faults: [],
+  },
+  {
+    name: "role_edit_needs_by_step",
+    why: "What an edit may leave empty depends on the step, so with the step not shown a refused edit tells it.",
+    spaces: [
+      `
+space: visits
+name: Visits
+kinds:
+  visits:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      note: { type: choice, of: [fine, poor], need_at: [seen] }
+    stages: { booked: {}, seen: {} }
+    moves: { see: { from: [booked], to: seen, asks: [note] } }
+    done: "stage = 'seen'"
+roles:
+  desk:
+    visits: { see: all, show: [name, note], do: [edit] }`,
+    ],
+    stories: `
+- say: Once seen, a visit keeps its note.
+  today: 2026-12-22
+  steps:
+    - { add: visits, as: v, with: { name: Asha } }
+    - { expect: { v.done: false } }
+    - { refuse: { move: v, by: see }, because: needs }
+    - { move: v, by: see, with: { note: fine } }
+    - { expect: { v.done: true } }
+    - { refuse: { edit: v, with: { note: null } }, because: needs }`,
+    bounds: { most: { visits: 1 }, room: 0 },
+    faults: ["told roles.desk.visits.stage"],
+    gap: {
+      is: "on the card",
+      because: "The card names the step among the fields a refusal can tell this role about.",
+    },
+  },
+  {
     name: "auto_field_edited_to_unstick",
     why: "An auto verdict set to 'fail' blocks closing an unlocked item forever, but world.ts edits the auto field as OWNER to finish it.",
     spaces: [

@@ -542,7 +542,7 @@ function readers(
             () => trail(i, cmd),
           );
         } else if ("ok" in a && "ok" in b) {
-          compareAfter(by, a.state, b.state, full, less, who, () => trail(i, cmd));
+          compareAfter(by, s, a.state, b.state, full, less, who, () => trail(i, cmd));
         }
       }
     }
@@ -552,6 +552,7 @@ function readers(
   /** What the person reads once both have done the same thing: a field first, for what is worked out from it follows. */
   function compareAfter(
     by: string,
+    was: State,
     one: State,
     two: State,
     before: View,
@@ -559,9 +560,22 @@ function readers(
     who: Who,
     steps: () => string[],
   ) {
+    // What their own act opens to them is theirs from then on.
+    const [sees, now] = [seer(c, was, who)!, seer(c, one, who)!];
+    const opens = Object.values(was.by)
+      .flat()
+      .some((r) => !sees(r) && now(find(one, r.id)!));
+    if (opens) return;
     const [x, y] = [view(c, one, who), view(c, two, who)];
     const row = (v: View, kind: string, id: Cell | undefined) =>
       v.records[kind]?.find((r) => r.id === id) ?? {};
+    const gone = Object.entries(x.records).find(
+      ([kind, rows]) => rows.length !== y.records[kind]!.length,
+    );
+    if (gone) {
+      const say = "What they can open afterwards depends on something hidden.";
+      return report("hidden", `roles.${by}.${gone[0]}.see`, say, steps);
+    }
     let isField = false;
     for (const group of ["fields", "values"] as const)
       for (const [kind, rows] of Object.entries(x.records))
@@ -591,34 +605,44 @@ function readers(
       for (const r of Object.values(s.by).flat()) {
         if (r.undone || !see(r)) continue;
         const row = full.records[r.kind]!.find((one) => one.id === r.id)!;
-        for (const f of Object.values(c.kinds[r.kind]!.fields)) {
-          if (f.name in row || f.d.type === "serial") continue;
-          for (const v of could(c.kinds[r.kind]!, f, s)) {
-            if (JSON.stringify(v) === JSON.stringify(r.f[f.name] ?? null)) continue;
-            const rec = { ...r, f: { ...r.f, [f.name]: v } };
-            const other: State = {
-              ...s,
-              by: { ...s.by, [r.kind]: s.by[r.kind]!.map((o) => (o.id === r.id ? rec : o)) },
-            };
-            const less = view(c, other, who);
-            // A value or an access that is written to stand on the field shows it openly.
-            if (JSON.stringify([less.records, less.figures, less.lists, less.months]) !== seenOnes)
-              continue;
-            for (const cmd of every(s, bounds.most)) {
-              if (cmd.do !== "add" && !see(find(s, cmd.id)!)) continue;
-              const [a, b] = [act(c, s, who, cmd), act(c, other, who, cmd)];
-              const answer = (x: Answer) =>
-                "ok" in x ? "Yes." : "no" in x ? x.no : "The same one?";
-              if (answer(a) !== answer(b))
-                report(
-                  "told",
-                  `roles.${by}.${r.kind}.${f.name}`,
-                  `"${answer(a)}" with ${JSON.stringify(r.f[f.name] ?? null)} in it, "${answer(b)}" with ${JSON.stringify(v)}, and ${roles.join(" and ")} never shows it.`,
-                  () => trail(i, cmd),
-                );
-              else if ("ok" in a && "ok" in b)
-                compareAfter(by, a.state, b.state, full, less, who, () => trail(i, cmd));
-            }
+        const k = c.kinds[r.kind]!;
+        const twins = [
+          ...Object.values(k.fields).flatMap((f) =>
+            f.name in row || f.d.type === "serial"
+              ? []
+              : could(k, f, s).map((v) => ({
+                  name: f.name,
+                  was: r.f[f.name] ?? null,
+                  v,
+                  rec: { ...r, f: { ...r.f, [f.name]: v } },
+                })),
+          ),
+          ...("stage" in row
+            ? []
+            : k.stages.map((v) => ({ name: "stage", was: r.stage, v, rec: { ...r, stage: v } }))),
+        ].filter(({ was, v }) => JSON.stringify(was) !== JSON.stringify(v));
+        for (const { name, was, v, rec } of twins) {
+          const other: State = {
+            ...s,
+            by: { ...s.by, [r.kind]: s.by[r.kind]!.map((o) => (o.id === r.id ? rec : o)) },
+          };
+          const less = view(c, other, who);
+          // A value or an access that is written to stand on the field shows it openly.
+          if (JSON.stringify([less.records, less.figures, less.lists, less.months]) !== seenOnes)
+            continue;
+          for (const cmd of every(s, bounds.most)) {
+            if (cmd.do !== "add" && !see(find(s, cmd.id)!)) continue;
+            const [a, b] = [act(c, s, who, cmd), act(c, other, who, cmd)];
+            const answer = (x: Answer) => ("ok" in x ? "Yes." : "no" in x ? x.no : "The same one?");
+            if (answer(a) !== answer(b))
+              report(
+                "told",
+                `roles.${by}.${r.kind}.${name}`,
+                `"${answer(a)}" with ${JSON.stringify(was)} in it, "${answer(b)}" with ${JSON.stringify(v)}, and ${roles.join(" and ")} never shows it.`,
+                () => trail(i, cmd),
+              );
+            else if ("ok" in a && "ok" in b)
+              compareAfter(by, s, a.state, b.state, full, less, who, () => trail(i, cmd));
           }
         }
       }

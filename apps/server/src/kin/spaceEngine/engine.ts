@@ -26,7 +26,7 @@ import {
   type State,
 } from "./reader.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
-import { canHave, eyes, maySet, topKind, type Eyes } from "./sight.ts";
+import { canHave, eyes, maySet, shows, topKind, type Eyes } from "./sight.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
 export * from "./reader.ts";
@@ -435,8 +435,14 @@ export function draft(
       now = { ...next, stage: m.to, since: m.to === was!.stage ? was!.since : stamp };
       const x = cx(c, s, who.id);
       for (const { name, node } of k.sets[cmd.by] ?? []) now.f[name] = run(x, node, now);
+      // One already filled in is enough only for whoever is shown it, or the answer would tell them.
+      const isUnknown = (f: string) =>
+        !(f in vals) &&
+        !k.sets[cmd.by]?.some(({ name }) => name === f) &&
+        !e.through(was!).some((g) => shows(c, g, kind, f));
       for (const f of m.asks ?? [])
-        if (now.f[f] == null) return no(`Fill in ${f} first.`, "needs", f);
+        if (now.f[f] == null || (!who.owner && isUnknown(f)))
+          return no(`Fill in ${f} first.`, "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by);
     }
   }
