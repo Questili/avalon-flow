@@ -327,7 +327,7 @@ export const makeMemoryStore = (options: {
     return PubSub.publish(room.moved, { seq: room.seq, kinds: [], definition: true });
   };
 
-  return {
+  const store: SpaceStore = {
     company: (org) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -489,6 +489,12 @@ export const makeMemoryStore = (options: {
         return no("Something else was published first. Check this again.");
       const { c, problems } = compileSources(ask.sources);
       if (problems.length > 0) return no(problems[0]!.message);
+      if (ask.moving?.commands.length) {
+        const { who, via, commands } = ask.moving;
+        const requestId = `moving:${room.company.definition}`;
+        const moved = yield* store.act(org, who, { requestId, via, commands });
+        if ("no" in moved) return no(moved.no);
+      }
       for (const { space, version, body } of ask.sources) {
         const had = room.versions.get(space) ?? [];
         if (had.some((one) => one.version === version)) continue;
@@ -517,7 +523,13 @@ export const makeMemoryStore = (options: {
       return { ok: true as const, definition: room.company.definition };
     }),
     // Drafts are drawn over made-up records, which nothing has to fit.
-    misfits: () => Effect.succeed([]),
+    misfits: (org, _sources, moving) =>
+      Effect.sync(() => {
+        if (moving === undefined) return [];
+        const { company, state } = roomOf(org);
+        const answer = decide(company.c, state, moving.who, moving.commands);
+        return "no" in answer ? [{ place: "the records", say: answer.no }] : [];
+      }),
     kept: (org) =>
       Effect.sync(() => {
         const room = roomOf(org);
@@ -574,4 +586,5 @@ export const makeMemoryStore = (options: {
         }),
       ),
   };
+  return store;
 };

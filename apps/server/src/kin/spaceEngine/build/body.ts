@@ -1,5 +1,5 @@
 import type { KinEngineProblemLine } from "@t3tools/contracts";
-import { isMap, isSeq, parse, parseDocument } from "yaml";
+import { isMap, isSeq, LineCounter, parse, parseDocument, visit, type Document } from "yaml";
 
 import type { Def } from "../lang.ts";
 import { shapeProblems } from "../shape.ts";
@@ -20,8 +20,38 @@ export type ReadBody =
   | { readonly def: Def; readonly problems: readonly [] }
   | { readonly def?: undefined; readonly problems: ReadonlyArray<ProblemLine> };
 
+/** A word that starts with "*" points at another part of the text, which a Space never does. */
+const starred = (doc: Document, lines: LineCounter): ReadonlyArray<ProblemLine> => {
+  const found: ProblemLine[] = [];
+  visit(doc, {
+    Alias: (_key, node) => {
+      const line = node.range ? lines.linePos(node.range[0]).line : undefined;
+      const text = `*${node.source}`;
+      found.push(
+        problem(
+          line === undefined ? "the text" : `line ${line}`,
+          `Put quotes around "${text}". A word can't start with * without them.`,
+          [JSON.stringify(text)],
+        ),
+      );
+    },
+  });
+  return found.slice(0, 10);
+};
+
+/** What is wrong with a draft's text is always an answer, never a throw: its owner has to open it. */
 export function readBody(space: string, body: string): ReadBody {
-  const doc = parseDocument(body, { prettyErrors: true });
+  try {
+    return readText(space, body);
+  } catch (error) {
+    const why = error instanceof Error ? error.message : "unknown";
+    return { problems: [problem("the text", `This can't be read as a Space: ${why}`)] };
+  }
+}
+
+function readText(space: string, body: string): ReadBody {
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(body, { prettyErrors: true, lineCounter });
   if (doc.errors.length)
     return {
       problems: doc.errors
@@ -34,6 +64,8 @@ export function readBody(space: string, body: string): ReadBody {
           ),
         ),
     };
+  const stars = starred(doc, lineCounter);
+  if (stars.length) return { problems: stars };
   const def: unknown = doc.toJS();
   if (!isTree(def))
     return { problems: [problem("the text", "Start with the Space.", [`space: ${space}`])] };
@@ -59,13 +91,19 @@ export function patchBody(
   body: string,
   patch: BodyPatch,
 ): { readonly body: string; readonly problems: ReadonlyArray<ProblemLine> } {
-  const doc = parseDocument(body);
+  const unread = {
+    body,
+    problems: [problem("the text", "This draft can't be read yet. Send the whole body.")],
+  };
+  const lineCounter = new LineCounter();
+  let doc: ReturnType<typeof parseDocument>;
+  try {
+    doc = parseDocument(body, { lineCounter });
+  } catch {
+    return unread;
+  }
   const problems: ProblemLine[] = [];
-  if (doc.errors.length)
-    return {
-      body,
-      problems: [problem("the text", "This draft can't be read yet. Send the whole body.")],
-    };
+  if (doc.errors.length) return unread;
   for (const path of patch.clear ?? []) {
     const steps = stepsOf(path);
     if (doc.hasIn(steps)) doc.deleteIn(steps);
@@ -101,5 +139,7 @@ export function patchBody(
       problems.push(problem(path, "This path runs through something that has no parts."));
     }
   }
+  const left = starred(doc, lineCounter);
+  if (left.length) return { body, problems: [...problems, ...left] };
   return { body: doc.toString({ lineWidth: 0 }), problems };
 }

@@ -18,6 +18,7 @@ import {
 } from "../../components/ui/sheet";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { EngineAdjustEditor } from "./EngineAdjust";
+import { useCheckOnArrival } from "./engineSettingsDraft";
 
 const SAMPLE_VIEW: KinEngineAdjustView = {
   space: "deals",
@@ -192,6 +193,7 @@ function Harness(props: {
             problem={null}
             lastUndo={lastUndo}
             onClearUndo={() => setLastUndo(null)}
+            onOpenDraft={() => undefined}
             onUndo={async (version, backTo) => {
               await props.onUndo?.(version, backTo);
               setView((prev) => ({ ...prev, name: SAMPLE_VIEW.name, version: prev.version + 1 }));
@@ -294,5 +296,45 @@ describe("EngineAdjustEditor", () => {
     const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
     expect(overflow).toBe(false);
     expect(screen.container).toBeTruthy();
+  });
+});
+
+function Arrival(props: {
+  readonly draft: Parameters<typeof useCheckOnArrival>[0]["draft"];
+  readonly log: Array<string>;
+}) {
+  useCheckOnArrival({
+    made: 4,
+    draft: props.draft,
+    online: true,
+    refresh: () => props.log.push("refresh"),
+    check: () => props.log.push("check"),
+  });
+  return null;
+}
+
+describe("useCheckOnArrival", () => {
+  const draft = { rev: 4, problems: [], card: null };
+  it("reads a draft again that is older than the change, then checks it once", async () => {
+    const log: Array<string> = [];
+    await using screen = await render(<Arrival draft={{ ...draft, rev: 3 }} log={log} />);
+    await screen.rerender(<Arrival draft={{ ...draft, rev: 3 }} log={log} />);
+    expect(log).toEqual(["refresh"]);
+    await screen.rerender(<Arrival draft={draft} log={log} />);
+    await screen.rerender(<Arrival draft={{ ...draft }} log={log} />);
+    expect(log).toEqual(["refresh", "check"]);
+  });
+  it("leaves a draft alone that has problems or is being checked", async () => {
+    const log: Array<string> = [];
+    await using _checking = await render(
+      <Arrival draft={{ ...draft, checking: true }} log={log} />,
+    );
+    await using _broken = await render(
+      <Arrival
+        draft={{ ...draft, problems: [{ place: "kinds", say: "No.", fits: [] }] }}
+        log={log}
+      />,
+    );
+    expect(log).toEqual([]);
   });
 });

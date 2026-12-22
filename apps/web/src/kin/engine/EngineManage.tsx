@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
   EllipsisIcon,
@@ -40,12 +41,21 @@ export function EngineManageMenu(props: EngineManagePartProps) {
   const { space } = props;
   const owner = useKinOwnerLevel(props.target.environmentId);
   const [moving, setMoving] = useState<EngineTransferSheet | null>(null);
-  const [part, setPart] = useState<Part>("people");
-  const [open, setOpen] = useState(false);
+  const { history } = useRouter();
+  const [part, setPart] = useState<Part>(() =>
+    history.location.state.kinEngineSettings ? "settings" : "people",
+  );
+  const [open, setOpen] = useState(() => history.location.state.kinEngineSettings === true);
   const trigger = useRef<HTMLButtonElement>(null);
   const show = (next: Part) => {
     setPart(next);
     setOpen(true);
+  };
+  const close = () => {
+    setOpen(false);
+    // Closed once, it stays closed when this page is drawn again.
+    const { href, state } = history.location;
+    if (state.kinEngineSettings) history.replace(href, { ...state, kinEngineSettings: false });
   };
   const names: Record<Part, string> = {
     people: gt({ context: "tab, who can open a Space" })`People`,
@@ -102,7 +112,7 @@ export function EngineManageMenu(props: EngineManagePartProps) {
         trigger={trigger}
       />
       {owner ? (
-        <Sheet open={open} onOpenChange={setOpen}>
+        <Sheet open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
           <SheetPopup side="right" finalFocus={trigger}>
             <SheetHeader>
               <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${space.name}`}</SheetTitle>
