@@ -183,6 +183,7 @@ and memory caps are only hard stops against a hang or runaway memory, and trippi
   whole company to confirm or expand the cut; an unresolved suspect makes the check `unfinished`.
 - Every example passed, every reachable planted mistake was caught (including `done` tested at every
   stage), and SQL matched the in-memory reader on every checked state.
+- Every page the examples lead to could be drawn and sent, for an owner and for each role.
 
 **`unfinished` is never `passed`, and cannot be published.** Everything left out is listed under
 `unchecked`. A quick check always returns `unfinished`. A new engine fingerprint (`ENGINE_ID`) makes
