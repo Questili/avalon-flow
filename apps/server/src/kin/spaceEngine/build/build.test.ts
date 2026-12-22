@@ -14,6 +14,7 @@ import {
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -1575,8 +1576,9 @@ it.effect(
       json = json_object('_tag', 'pulse', 'chatId', 'own-chat',
         'origin', json_object('agentId', ${lead}, 'chatId', 'own-chat', 'personId', ${rhea}))
       WHERE event_id = 'ask-event'`;
+      yield* sql`UPDATE kin_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = 'own-chat'`;
       const find = callOn(on, "space_find", { id: client });
-      // Nobody asked and no trigger stands behind it.
+      // Nobody asked, it is nobody's own chat and no trigger stands behind it.
       assert.include((yield* find).text, "for one person at a time");
       yield* sql`INSERT INTO kin_engine_triggers (org_id, trigger_id, space, name, when_json,
         action_json, made_by, state, started_at, created_at, updated_at)
@@ -1594,6 +1596,33 @@ it.effect(
       assert.isTrue((yield* callOn(on, "space_guide", {})).failed);
       yield* sql`UPDATE kin_engine_triggers SET state = 'paused' WHERE trigger_id = 't1'`;
       assert.include((yield* find).text, "for one person at a time");
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a check-in in a person's own chat reads Spaces for them, and changes nothing alone",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const { on, client } = yield* jobs;
+      yield* ensureTriggerTables();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_chats SET kind = 'direct', direct_key = ${`${rhea}:${lead}`}
+      WHERE chat_id = 'own-chat'`;
+      yield* sql`UPDATE kin_events SET tag = 'pulse', dedupe_key = 'check-in:x',
+      json = json_object('_tag', 'pulse', 'chatId', 'own-chat') WHERE event_id = 'ask-event'`;
+      const find = callOn(on, "space_find", { id: client });
+      const read = yield* find;
+      assert.strictEqual(read.json.rows?.[0]?.title, "Kumo", read.text);
+      const offered = yield* callOn(on, "space_do", {
+        commands: [{ do: "edit", id: client, with: { phone: "9" } }],
+      });
+      assert.isTrue(offered.json.waiting, offered.text);
+      assert.strictEqual((yield* find).json.rows[0].fields.phone, "1");
+      assert.isTrue((yield* callOn(on, "space_guide", {})).failed);
+      yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('zoya-too', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', 0)`;
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(find)));
     }).pipe(Effect.provide(layer)),
 );
 

@@ -22,6 +22,7 @@ import {
   type ServerSettings,
   type TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -55,6 +56,10 @@ import { KinStop } from "./KinStop.ts";
 import * as Retirement from "./Retirement.ts";
 import { tracked } from "./tracked.ts";
 import { KinHostCare } from "../host/KinHostCare.ts";
+import { whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { readSpaceWaits } from "../spaceEngine/waits/query.ts";
+import { timeIn } from "../work/money.ts";
+import { fieldDateAt, ownerZone } from "../work/recordRows.ts";
 import { checkLeadNoticeNow } from "../hostBackup.ts";
 import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
@@ -477,7 +482,7 @@ type Tracked = Effect.Success<ReturnType<typeof tracked>>[number];
 
 /**
  * Which reminders and schedules `personId` may see in a lead's list: only ones in a chat they are
- * in now, whose card is at or after where they joined. Work entries are listed as before.
+ * in now, whose card is at or after where they joined.
  */
 const readableBy = Effect.fn("KinLeadProvision.readableBy")(function* (
   orgId: KinOrgId,
@@ -491,10 +496,43 @@ const readableBy = Effect.fn("KinLeadProvision.readableBy")(function* (
     ORDER BY chat_id`.pipe(Effect.mapError(toPersistenceSqlError("KinLeadProvision.readableBy")));
   const from = new Map(rows.map((row) => [row.chatId, row.from ?? 0]));
   return (item: Tracked) => {
-    if (item.kind === "work") return true;
     const joined = item.chatId === null ? undefined : from.get(item.chatId);
     return joined !== undefined && (item.anchorSeq === null || item.anchorSeq >= joined);
   };
+});
+
+/** What waits on agents in the company's Spaces, as `personId` may know it, soonest first. */
+export const waitingFor = Effect.fn("KinLeadProvision.waitingFor")(function* (
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  agentId?: KinAgentId,
+) {
+  const zone = yield* ownerZone(orgId);
+  const found = yield* readSpaceWaits({
+    orgId,
+    who: yield* whoFor(orgId, personId),
+    moment: timeIn(yield* Clock.currentTimeMillis, zone).slice(0, 16),
+    ...(agentId === undefined ? {} : { on: agentId }),
+  });
+  return found
+    .toSorted((a, b) =>
+      a.by === b.by ? 0 : b.by === null || (a.by !== null && a.by < b.by) ? -1 : 1,
+    )
+    .map((item) => {
+      const due = item.by === null ? undefined : fieldDateAt(item.by, zone);
+      return {
+        agentId: item.holder,
+        row: {
+          kind: "work",
+          title: capText(item.title, 280),
+          ...(due === undefined
+            ? {}
+            : { dueAt: DateTime.formatIso(DateTime.makeUnsafe(due.at)), dueAllDay: due.allDay }),
+          chatId: null,
+          record: { space: item.space, id: item.id },
+        } satisfies KinLeadTracking,
+      };
+    });
 });
 
 const profileOf = (
@@ -502,6 +540,7 @@ const profileOf = (
   working: ReadonlySet<string>,
   items: ReadonlyArray<Tracked>,
   sees: (item: Tracked) => boolean,
+  waits: Effect.Success<ReturnType<typeof waitingFor>>,
 ): KinLeadProfile => ({
   orgId: lead.orgId,
   agentId: lead.agentId,
@@ -513,28 +552,19 @@ const profileOf = (
   model: lead.model.model,
   ownerChatId: lead.ownerChatId,
   working: working.has(lead.agentId),
-  tracking: items
-    .filter((item) => item.agentId === lead.agentId && item.title.trim() !== "" && sees(item))
-    .slice(0, KIN_LEAD_TRACKING_CAP)
-    .map((item): KinLeadTracking => ({
-      kind: item.kind,
-      title: capText(item.title, 280),
-      ...(item.dueAt === null
-        ? {}
-        : { dueAt: DateTime.formatIso(DateTime.makeUnsafe(item.dueAt)) }),
-      ...(item.dueAllDay === 1 ? { dueAllDay: true } : {}),
-      chatId: item.chatId,
-      ...(item.key === null ? {} : { key: item.key }),
-      ...(item.state === null ? {} : { state: item.state }),
-      ...(item.waitingOnKind === null || item.waitingOnId === null
-        ? {}
-        : {
-            waitingOn:
-              item.waitingOnKind === "agent"
-                ? { _tag: "agent" as const, agentId: KinAgentId.make(item.waitingOnId) }
-                : { _tag: "person" as const, personId: KinPersonId.make(item.waitingOnId) },
-          }),
-    })),
+  tracking: [
+    ...waits.filter((item) => item.agentId === lead.agentId).map((item) => item.row),
+    ...items
+      .filter((item) => item.agentId === lead.agentId && item.title.trim() !== "" && sees(item))
+      .map((item): KinLeadTracking => ({
+        kind: item.kind,
+        title: capText(item.title, 280),
+        ...(item.dueAt === null
+          ? {}
+          : { dueAt: DateTime.formatIso(DateTime.makeUnsafe(item.dueAt)) }),
+        chatId: item.chatId,
+      })),
+  ].slice(0, KIN_LEAD_TRACKING_CAP),
   ...(lead.pausedAt === null
     ? {}
     : { paused: { at: DateTime.formatIso(DateTime.makeUnsafe(lead.pausedAt)) } }),
@@ -595,7 +625,8 @@ export const profiles = Effect.fn("KinLeadProvision.profiles")(function* (
   const working = new Set(running.map((row) => row.agentId));
   const items = yield* tracked(person.orgId);
   const sees = yield* readableBy(person.orgId, person.personId);
-  return leads.map((lead) => profileOf(lead, working, items, sees));
+  const waits = yield* waitingFor(person.orgId, person.personId);
+  return leads.map((lead) => profileOf(lead, working, items, sees, waits));
 });
 
 /**
@@ -683,6 +714,7 @@ export const profileIn = Effect.fn("KinLeadProvision.profileIn")(function* (
     new Set(running.length > 0 ? [lead.agentId] : []),
     yield* tracked(lead.orgId),
     yield* readableBy(lead.orgId, reader),
+    yield* waitingFor(lead.orgId, reader, lead.agentId),
   );
 });
 

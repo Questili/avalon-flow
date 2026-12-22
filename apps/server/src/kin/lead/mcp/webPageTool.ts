@@ -1,4 +1,4 @@
-import { registerLeadToolkit } from "../mcp/registerToolkit.ts";
+import { registerLeadToolkit } from "../../mcp/registerToolkit.ts";
 import { KinChatError, OrchestratorMcpFailure } from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Context from "effect/Context";
@@ -9,18 +9,16 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
-import * as McpToolAccess from "../../mcp/McpToolAccess.ts";
-import { KinIdentity } from "../chat/KinIdentity.ts";
-import { KinFiles } from "../files/KinFiles.ts";
-import { storedWebFileFinder, storedWebMemoryReader } from "../lead/OutsideContent.ts";
-import * as Memory from "../memory/Memory.ts";
-import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
-import { KinRecords } from "../work/KinRecords.ts";
-import { PipelineInput, PipelineResult, pipelineRead } from "./pipeline.ts";
-import { WebPageInput, WebPageResult, webPage } from "./read.ts";
-import { PIPELINE_READ_DESCRIPTION, WEB_PAGE_DESCRIPTION } from "./text.ts";
-import * as WebPages from "./webPage.ts";
+import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
+import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
+import { KinIdentity } from "../../chat/KinIdentity.ts";
+import { KinFiles } from "../../files/KinFiles.ts";
+import { storedWebFileFinder, storedWebMemoryReader } from "../OutsideContent.ts";
+import * as Memory from "../../memory/Memory.ts";
+import { KinMemoryChanges } from "../../memory/MemoryChanges.ts";
+import { WebPageInput, WebPageResult, webPage } from "../../sales/read.ts";
+import { WEB_PAGE_DESCRIPTION } from "../../sales/text.ts";
+import * as WebPages from "../../sales/webPage.ts";
 
 // tools/list runs this before handler services are provided; the Kin MCP endpoint provides `KinIdentity`.
 const enabled = McpToolAccess.threadBoundGate(() => {
@@ -37,17 +35,11 @@ const enabled = McpToolAccess.threadBoundGate(() => {
 const shared = {
   failure: Schema.Union([KinChatError, OrchestratorMcpFailure]),
   failureMode: "return" as const,
-  dependencies: [McpInvocationContext, KinIdentity, KinRecords, SqlClient.SqlClient],
+  dependencies: [McpInvocationContext, KinIdentity, SqlClient.SqlClient],
 };
 
-/** The sales seat's tools: the pipeline as the turn's people see it, and one public page. */
-export const KinSalesToolkit = Toolkit.make(
-  Tool.make("pipeline_read", {
-    ...shared,
-    description: PIPELINE_READ_DESCRIPTION,
-    parameters: PipelineInput,
-    success: PipelineResult,
-  }).annotate(McpSchema.EnabledWhen, enabled),
+/** One public page, read for whoever the turn works for. */
+export const KinWebPageToolkit = Toolkit.make(
   Tool.make("web_page", {
     ...shared,
     dependencies: [...shared.dependencies, WebPages.KinWebPages],
@@ -68,7 +60,7 @@ const failure = (error: unknown) =>
 
 // Kin's services check the persisted lead and wake-up, rather than T3 thread-control grants.
 const handlers = McpToolAccess.toLayer(
-  KinSalesToolkit,
+  KinWebPageToolkit,
   Effect.gen(function* () {
     const memory = yield* Effect.serviceOption(Memory.Memory);
     const memoryChanges = yield* Effect.serviceOption(KinMemoryChanges);
@@ -89,13 +81,8 @@ const handlers = McpToolAccess.toLayer(
       return next;
     };
     return {
-      pipeline_read: McpToolAccess.reads(
-        Effect.fn("KinSalesToolkit.pipeline")(function* (input) {
-          return yield* pipelineRead(yield* McpInvocationContext, input);
-        }, Effect.mapError(failure)),
-      ),
       web_page: McpToolAccess.reads(
-        Effect.fn("KinSalesToolkit.webPage")(function* (input) {
+        Effect.fn("KinWebPageToolkit.webPage")(function* (input) {
           return yield* webPage(yield* McpInvocationContext, input).pipe(withStoredSources);
         }, Effect.mapError(failure)),
       ),
@@ -103,6 +90,6 @@ const handlers = McpToolAccess.toLayer(
   }),
 );
 
-export const registration = registerLeadToolkit(KinSalesToolkit, handlers).pipe(
+export const registration = registerLeadToolkit(KinWebPageToolkit, handlers).pipe(
   Layer.provide(WebPages.layer),
 );

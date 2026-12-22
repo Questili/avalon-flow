@@ -61,39 +61,39 @@ const refusalReasonOf = (rule: string): UndoRefusalReason => {
 
 type Line = SeenChange & { readonly entry: KinEngineHistoryEntry };
 
+export const resolveWakeups = Effect.fn("SpaceHistory.wakeups")(function* (
+  orgId: string,
+  ids: ReadonlyArray<string>,
+) {
+  if (ids.length === 0)
+    return new Map<string, { readonly agentId: string; readonly name: string }>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ wakeupId: string; agentId: string; name: string }>`
+    SELECT w.wakeup_id AS "wakeupId", w.agent_id AS "agentId",
+      COALESCE(a.display_name, w.agent_id) AS name
+    FROM kin_wakeups w
+    LEFT JOIN kin_agents a ON a.org_id = w.org_id AND a.agent_id = w.agent_id
+    WHERE w.org_id = ${orgId} AND ${sql.in("w.wakeup_id", ids)}`;
+  return new Map(rows.map((row) => [row.wakeupId, { agentId: row.agentId, name: row.name }]));
+});
+
+export const resolveKeys = Effect.fn("SpaceHistory.keys")(function* (
+  orgId: string,
+  ids: ReadonlyArray<string>,
+) {
+  if (ids.length === 0) return new Map<string, string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string; label: string }>`
+    SELECT session_id AS id, label FROM kin_tasks_keys
+    WHERE org_id = ${orgId} AND ${sql.in("session_id", ids)}`;
+  return new Map(rows.map((row) => [row.id, row.label.trim() || "Coding agent"]));
+});
+
 /**
  * Record history ("What happened") and server-side Undo for one company's Spaces. Everything is
  * read through `openViewer`, so hidden records and fields never appear, get counted or hold up an Undo.
  */
 export const makeSpaceHistory = () => {
-  const resolveWakeups = Effect.fn("SpaceHistory.wakeups")(function* (
-    orgId: string,
-    ids: ReadonlyArray<string>,
-  ) {
-    if (ids.length === 0)
-      return new Map<string, { readonly agentId: string; readonly name: string }>();
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{ wakeupId: string; agentId: string; name: string }>`
-      SELECT w.wakeup_id AS "wakeupId", w.agent_id AS "agentId",
-        COALESCE(a.display_name, w.agent_id) AS name
-      FROM kin_wakeups w
-      LEFT JOIN kin_agents a ON a.org_id = w.org_id AND a.agent_id = w.agent_id
-      WHERE w.org_id = ${orgId} AND ${sql.in("w.wakeup_id", ids)}`;
-    return new Map(rows.map((row) => [row.wakeupId, { agentId: row.agentId, name: row.name }]));
-  });
-
-  const resolveKeys = Effect.fn("SpaceHistory.keys")(function* (
-    orgId: string,
-    ids: ReadonlyArray<string>,
-  ) {
-    if (ids.length === 0) return new Map<string, string>();
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{ id: string; label: string }>`
-      SELECT session_id AS id, label FROM kin_tasks_keys
-      WHERE org_id = ${orgId} AND ${sql.in("session_id", ids)}`;
-    return new Map(rows.map((row) => [row.id, row.label.trim() || "Coding agent"]));
-  });
-
   /** The newest lines this person can read, and how many earlier ones there are. */
   const linesOf = Effect.fn("SpaceHistory.lines")(function* (
     viewer: Viewer,

@@ -2,13 +2,11 @@ import type { KinAgentId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as KinShell from "../shell/KinShell.ts";
-import { sectionOfTool } from "../shell/sections.ts";
 import { seatOf } from "./characterDefaults.ts";
 import { isEngineeringDomain } from "./t3Tools.ts";
 
 /**
- * Money and pipeline tools an engineering or social lead leaves to the seat they belong to, once
+ * Money tools an engineering or social lead leaves to the seat they belong to, once
  * the company has a lead in it; with none, every lead keeps them.
  */
 const SEAT_HOME: Readonly<Record<string, string>> = {
@@ -20,14 +18,7 @@ const SEAT_HOME: Readonly<Record<string, string>> = {
   bill_recut: "finance",
   bill_cut: "finance",
   bill_read: "finance",
-  money_query: "finance",
-  money_in_check: "finance",
-  money_summary: "finance",
-  payment_record: "finance",
-  budget_set: "finance",
   kin_receipt: "finance",
-  pipeline_read: "growth",
-  deal_stages: "growth",
 };
 const LEAVES_TO_HOME: ReadonlySet<string> = new Set(["engineering", "social"]);
 
@@ -44,13 +35,11 @@ export const leftToHome = (
 };
 
 /**
- * Whether a lead's own owner-only thread lists `name`, as `visibleOnKinEndpoint` decides it: its
- * section on, and not a tool its seat leaves to another lead.
+ * Whether a lead's own owner-only thread lists `name`, as `visibleOnKinEndpoint` decides it: not a
+ * tool its seat leaves to another lead.
  */
 export const leadListsTool = Effect.fn("KinSeatHome.leadListsTool")(
   function* (orgId: KinOrgId, agentId: KinAgentId, name: string) {
-    const section = sectionOfTool(name);
-    if (section !== null && !(yield* KinShell.sectionOnFor(orgId, section))) return false;
     if (seatHomeOf(name) === undefined) return true;
     const sql = yield* SqlClient.SqlClient;
     const leads = yield* sql<{ domain: string; own: number }>`SELECT l.domain,

@@ -32,7 +32,6 @@ export const TURN_EVENT_TOOLS: ReadonlySet<string> = new Set([
   "bills_add",
   "bill_recut",
   "bill_set",
-  "budget_set",
   "company_profile",
   "doc_create",
   "doc_edit",
@@ -53,16 +52,9 @@ export const TURN_EVENT_TOOLS: ReadonlySet<string> = new Set([
   "kin_schedule",
   "mail_rule",
   "kin_take_private",
-  "list_define",
   "memory_label",
   "memory_write",
-  "payment_record",
-  "record_assign",
-  "record_create",
-  "record_hand_back",
-  "record_update",
   "statement_read",
-  "touch_log",
 ]);
 
 export const turnEventToolkit = <Tools extends ReadonlyArray<Tool.Any>>(...tools: Tools) =>

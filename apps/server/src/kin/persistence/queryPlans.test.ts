@@ -17,7 +17,6 @@ import * as RefreshHub from "../chat/KinRefreshHub.ts";
 import { rowsFor } from "../arrivals/ArrivalStore.ts";
 import { visible } from "../files/visibility.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
-import { loads } from "../lead/peopleRead.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinRecords from "../work/KinRecords.ts";
@@ -104,13 +103,6 @@ const HOT_QUERIES: ReadonlyArray<HotQuery> = [
     match: /category = 'obligation'/,
     alias: "kin_records",
     index: "idx_kin_records_register",
-  },
-  {
-    name: "What each person and agent holds, in an owner's turn",
-    run: loads(orgId, Date.parse("2026-01-02T00:00:00.000Z")),
-    match: /GROUP BY owner_kind, owner_id/,
-    alias: "kin_records",
-    index: "idx_kin_records_open_work_load",
   },
   {
     name: "A mail-feed pass's open invoices and quotes",

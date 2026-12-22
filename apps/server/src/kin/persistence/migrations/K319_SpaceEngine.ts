@@ -126,6 +126,9 @@ export default Effect.gen(function* () {
     ON kin_engine_changes (rid, seq)`;
   yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_changes_org
     ON kin_engine_changes (org_id, seq)`;
+  // What one agent turn did, for the receipt under each of its replies.
+  yield* sql`CREATE INDEX IF NOT EXISTS kin_engine_changes_turn
+    ON kin_engine_changes (org_id, via) WHERE via >= 'turn:' AND via < 'turn;'`;
   yield* sql`CREATE TRIGGER IF NOT EXISTS kin_engine_changes_kept
     BEFORE DELETE ON kin_engine_changes
     BEGIN SELECT RAISE(ABORT, 'history is kept'); END`;

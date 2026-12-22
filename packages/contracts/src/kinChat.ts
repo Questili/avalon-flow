@@ -68,6 +68,8 @@ export type KinDocSectionId = typeof KinDocSectionId.Type;
 // Docs' and records' keys, such as `D-12` or `INV-16`; `KinRecordKey` lives in kinWork, which imports this file.
 const KinRefKey = Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}$/));
 const KinSpaceRefId = TrimmedNonEmptyString.check(Schema.isMaxLength(80));
+/** A doc's key, or the id of a record in a Space, such as `task:12`. */
+export const KinRecordName = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
 /** What a person points at from the composer: a doc section, a record, or a Space. */
 export const KinDocMessageRefInput = Schema.TaggedStruct("doc", {
   key: KinRefKey,
@@ -194,7 +196,7 @@ export type KinPrincipal = typeof KinPrincipal.Type;
 
 /** Live reference to the task a task-discussion chat belongs to, for pinning on top and settling. */
 export const KinChatTaskRef = Schema.Struct({
-  key: KinRefKey,
+  key: KinRecordName,
   title: Schema.String,
   state: KinChatTaskState,
   dueAt: Schema.NullOr(IsoDateTime),
@@ -398,7 +400,7 @@ export const KIN_TURN_CHANGES_SHOWN = 5;
  * phrase ("given to Finance"); `change` is what `kin.lead.undoChange` takes with the org.
  */
 export const KinTurnChange = Schema.Struct({
-  key: KinRefKey,
+  key: KinRecordName,
   // Absent from an older host.
   kind: Schema.optional(KinRecordLinkKind),
   /** A contact's client, whose page lists it, when this reader sees it; absent from an older host. */
@@ -1016,7 +1018,7 @@ export const KIN_TASK_PROGRESS_MAX = 200;
 export const KIN_TASK_STEER_MAX = 2000;
 
 export const KinTaskCardState = Schema.Struct({
-  workKey: Schema.optional(KinRefKey),
+  workKey: Schema.optional(KinRecordName),
   workRecordId: Schema.optional(TrimmedNonEmptyString),
   progress: Schema.optional(KinTrimmedText.check(Schema.isMaxLength(KIN_TASK_PROGRESS_MAX))),
   taskId: NodeId,

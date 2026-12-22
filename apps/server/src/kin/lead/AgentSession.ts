@@ -8,8 +8,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as KinBlocks from "../blocks/KinBlocks.ts";
-import * as KinShell from "../shell/KinShell.ts";
-import { sectionOfTool } from "../shell/sections.ts";
 import * as McpToolPolicy from "../mcp/toolPolicy.ts";
 import { McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import * as McpToolExposure from "../../mcp/McpToolExposure.ts";
@@ -394,34 +392,13 @@ export const visibleOnKinEndpoint = Effect.fn("KinAgentSession.visible")(functio
   return !codingT3Tools.has(name) || (yield* threadSeat(threadId))?.seat === "engineering";
 });
 
-/** Discovery uses the same thread policy for a tool's name and its full definition. */
-const visibleForDiscovery = Effect.fnUntraced(function* (name: string, threadId: ThreadId) {
-  if (name === "record_comment") return false;
-  const section = sectionOfTool(name);
-  if (section !== null) {
-    const kin = yield* Effect.serviceOption(KinServer);
-    const services = Option.flatMap(kin, (entry) => entry.services);
-    if (Option.isNone(services)) return false;
-    const { owner } = Context.get(services.value, KinIdentity);
-    if (
-      !(yield* KinShell.sectionOnFor(owner.orgId, section).pipe(
-        Effect.provideContext(services.value),
-        // Discovery only accepts a boolean. Fail the request rather than cache a partial catalog.
-        Effect.orDie,
-      ))
-    )
-      return false;
-  }
-  return yield* visibleOnKinEndpoint(name, threadId);
-});
-
 /** A stable index for a thread's current configuration, with no records or turn/user text. */
 export const leadCatalog = Effect.fn("KinAgentSession.toolCatalog")(function* (thread: ThreadId) {
   const kin = yield* Effect.serviceOption(KinServer);
   const services = Option.flatMap(kin, (entry) => entry.services);
   if (Option.isNone(services) || Context.getOption(services.value, KinIdentity)._tag === "None")
     return "";
-  const names = yield* Effect.filter(leadToolNames, (name) => visibleForDiscovery(name, thread));
+  const names = yield* Effect.filter(leadToolNames, (name) => visibleOnKinEndpoint(name, thread));
   return names.map((name) => `${name}: ${leadToolSummaries[name]}`).join("\n");
 });
 
@@ -430,7 +407,7 @@ export const discovery = Effect.fn("KinAgentSession.discovery")(function* (name:
   const thread = Option.getOrUndefined(scope)?.thread?.threadId;
   if (thread === undefined) return false;
   if (Option.isSome(yield* Effect.serviceOption(KinResearchHelper))) return HELPER_TOOLS.has(name);
-  return yield* visibleForDiscovery(name, thread);
+  return yield* visibleOnKinEndpoint(name, thread);
 });
 
 export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
@@ -445,7 +422,7 @@ export const endpointVisibility = McpToolPolicy.toolVisibility((name, method) =>
       if (method !== "tools/list") yield* recordHiddenTool(thread, name);
       return false;
     }
-    if (method === "tools/list") return yield* visibleForDiscovery(name, thread);
+    if (method === "tools/list") return yield* visibleOnKinEndpoint(name, thread);
     // Calls on a triage thread get the running turn's refusal from KinToolGate.
     if (thread.startsWith(TRIAGE_THREAD_PREFIX)) return true;
     const visible = yield* visibleOnKinEndpoint(name, thread);

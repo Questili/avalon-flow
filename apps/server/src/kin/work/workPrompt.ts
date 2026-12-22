@@ -7,7 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import {
   codingAgentSource,
   codingAgentTextShown,
-  markLabelledRecordsShown,
+  markLabelledDocsShown,
   standingTitle,
 } from "../lead/OutsideContent.ts";
 import { dayIn, dayWords, timeIn } from "./money.ts";
@@ -303,7 +303,7 @@ export const buildWorkSection = Effect.fn("KinWorkPrompt.build")(function* (inpu
       if (key !== undefined) factKeys.push(key);
     }
   }
-  const afterOutside = yield* markLabelledRecordsShown(
+  const afterOutside = yield* markLabelledDocsShown(
     { orgId, agentId },
     {
       recordIds: [...shown.map(({ row }) => row.recordId), ...helping.map((task) => task.recordId)],

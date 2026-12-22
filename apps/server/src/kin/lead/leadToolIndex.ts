@@ -18,13 +18,13 @@ import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
-import { KinSalesToolkit } from "../sales/mcp.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
 import { KinHelpersToolkit } from "./helpersMcp.ts";
+import { KinCompanyToolkit } from "./mcp/companyTools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
+import { KinWebPageToolkit } from "./mcp/webPageTool.ts";
 import type { LeadToolName } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { isCore, type KIN_CORE, summarizeToolDescription } from "./toolCatalog.ts";
@@ -32,7 +32,7 @@ import { isCore, type KIN_CORE, summarizeToolDescription } from "./toolCatalog.t
 export const KIN_TOOLKITS = [
   KinChatToolkit,
   KinLeadToolkit,
-  KinWorkToolkit,
+  KinCompanyToolkit,
   KinPlaceToolkit,
   KinStatementToolkit,
   KinBillToolkit,
@@ -42,7 +42,7 @@ export const KIN_TOOLKITS = [
   KinDocumentToolkit,
   KinConnectionsToolkit,
   KinPulseToolkit,
-  KinSalesToolkit,
+  KinWebPageToolkit,
   KinHelpersToolkit,
 ] as const;
 
@@ -75,11 +75,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   bill_set: "Set fields a person stated on unkept bills",
   bills_add: "Read sent bill or receipt files into expenses",
   bills_list: "List a batch's bills not kept yet",
-  budget_set: "Set a monthly spending limit, as the owner said",
   company_profile: "Read or set legal name, address, tax, bank, logo",
-  company_sections: "Turn an app section on or off, or rename it",
-  dates_query: "List what is due or dated between two days",
-  deal_stages: "List the stages a deal can be in",
   delegate_task:
     "Run deep multi-source research, comparisons, synthesis or code in a child thread; its result wakes you",
   device_list: "List simulators and emulators you can open",
@@ -132,24 +128,15 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   memory_write: "Save, update or retire a memory item",
   message_replace: "Correct a message of yours nobody answered",
   message_withdraw: "Take back a message of yours nobody answered",
-  money_in_check: "Compare money received with the bank",
-  money_propose: "Propose a payment, bill or repayment to record",
-  numbers_watch: "Propose numbers to watch, with limits",
   orchestrator_capabilities: "List providers and models for delegate_task",
-  payment_record: "Propose an invoice payment for the owner to record",
-  pipeline_read: "Read deals, prospects and win rates",
   preview_dialog: "Answer a page's dialog",
   preview_snapshot: "See the page: elements, state, screenshot",
   preview_status: "Report open tabs and any dialog",
   preview_wait_for: "Wait for text, an element or a URL",
-  project_note: "Set the note shown on all a project's tasks",
   pulse_handle: "Mark a pulse fact dealt with, or set it aside",
   pulse_nudge: "Nudge a teammate about one of their open tasks",
   pulse_read: "See what needs attention: late, overdue, stuck",
   read_pull_request_guide: "Read a PR's review guide",
-  record_assign: "Give tasks to people or agents",
-  record_comment: "Removed; use kin_chat_post",
-  record_update: "Change fields or state of entries",
   request_secret: "Ask for a password or key on a private card",
   space_check: "Test a drafted Space fully before asking to publish",
   space_do: "Add, edit or move records in a built Space",
@@ -160,9 +147,6 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   space_map: "What the company keeps: Spaces, kinds, links, figures",
   space_publish_ask: "Ask an owner to publish a checked draft",
   space_trigger: "Set up, pause, remove or check Space triggers",
-  space_catalogue: "List a Space's possible columns, sort, board, fields",
-  space_read: "Read a Space's layout and counts",
-  space_shape: "Edit built-in/team columns, sort, board, fields; pin your bottom bar",
   statement_read: "Read a bank or card statement someone sent",
   statement_rows: "See a read statement's rows and matches",
   t3_attachment_prepare_upload: "Get an upload URL for a file",
@@ -174,7 +158,6 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   t3_thread_send_attachments: "Send uploaded files to a thread",
   t3_worktree_handoff: "Move this thread into a new git worktree",
   t3_worktree_list: "List a workspace's branches and checkouts",
-  touch_log: "Log a call, meeting or mail with a client",
   unlink_pull_requests: "Unlink a thread's PRs by state",
   watch_pull_request: "Watch a PR; you are woken when it changes",
   web_page: "Read a public web page by its https address",

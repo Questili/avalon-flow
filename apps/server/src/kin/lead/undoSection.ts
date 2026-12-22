@@ -2,8 +2,8 @@ import type { KinAgentId, KinChatId, KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { everyChange } from "../docs/history.ts";
-import * as KinSpaces from "../spaces/KinSpaces.ts";
+import { recentChanges } from "../spaceEngine/history/recent.ts";
+import { whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { cutText } from "../text.ts";
 import { parseChanges } from "../work/recordRows.ts";
 import { chatAsker } from "./Audience.ts";
@@ -46,19 +46,6 @@ const setupChanges = Effect.fn("KinLeadPrompt.setupChanges")(function* (turn: Ch
   if (personId === null) return [];
   const here = sql`w.org_id = ${orgId} AND w.agent_id = ${agentId} AND w.reply_chat_id = ${chatId}`;
   const changes: Change[] = [];
-  const lists = yield* sql<{ wakeupId: string; at: number; name: string }>`
-    SELECT p.wakeup_id AS "wakeupId", p.defined_at AS at, r.name
-    FROM kin_list_proposals p JOIN kin_registers r USING(org_id, register_id)
-    WHERE p.org_id = ${orgId} AND p.agent_id = ${agentId} AND p.chat_id = ${chatId}
-      AND p.extends_existing = 0 AND p.defined_at >= ${since} AND r.created_at = p.defined_at
-      AND r.archived_at IS NULL ORDER BY p.defined_at DESC LIMIT ${CHANGES}`;
-  for (const { wakeupId, at, name } of lists)
-    changes.push({
-      wakeupId,
-      at,
-      line: `List ${shown(name)} created; Lists → List settings → Put this list away`,
-    });
-
   const schedules = yield* sql<{
     wakeupId: string;
     at: number;
@@ -89,66 +76,45 @@ const setupChanges = Effect.fn("KinLeadPrompt.setupChanges")(function* (turn: Ch
       }`,
     });
 
-  // A private layout belongs only in its maker's own direct chat.
-  if (personId !== turn.directWith) return changes;
-  const shapes = yield* sql<{
-    wakeupId: string;
-    at: number;
-    space: string;
-    team: number;
-    rev: number;
-    why: string | null;
-    name: string | null;
-  }>`SELECT w.wakeup_id AS "wakeupId", s.set_at AS at, s.space_id AS space,
-      s.person_id = '' AS team, s.rev, s.why,
-      CASE WHEN json_valid(s.body_json) THEN json_extract(s.body_json, '$.name') END AS name
-    FROM kin_space_shapes s JOIN kin_wakeups w ON w.org_id = s.org_id AND w.wakeup_id = substr(s.via, 6)
-    WHERE ${here} AND s.via = 'turn:' || w.wakeup_id AND s.set_by = ${"agent:" + agentId}
-      AND s.person_id IN ('', ${personId}) AND s.set_at >= ${since}
-    ORDER BY s.set_at DESC, s.rev DESC LIMIT ${CHANGES}`;
-  if (!shapes.length) return changes;
-  const open = new Set<string>();
-  for (const space of new Set(shapes.map((row) => row.space))) {
-    if (yield* Effect.isSuccess(KinSpaces.checkSpaceOpen({ orgId, personId, space })))
-      open.add(space);
-  }
-  const checked = new Set<string>();
-  for (const { wakeupId, at, space, rev, team, why, name } of shapes) {
-    if (!open.has(space)) {
-      if (checked.has(space)) continue;
-      checked.add(space);
-      const [closed] = yield* sql<{ name: string }>`SELECT json_extract(body_json, '$.name') AS name
-        FROM kin_space_shapes s WHERE s.org_id = ${orgId} AND s.space_id = ${space}
-          AND s.person_id IN ('', ${personId}) AND json_valid(body_json) AND json_extract(body_json, '$.archived')
-          AND rev = (SELECT max(rev) FROM kin_space_shapes WHERE org_id = s.org_id
-            AND space_id = s.space_id AND person_id = s.person_id) LIMIT 1`;
-      if (closed) {
-        changes.push({
-          wakeupId,
-          at,
-          line: `Space ${shown(closed.name)} now archived; Spaces (phone: Settings → Spaces) → Archived → Restore space`,
-        });
-      }
-      continue;
-    }
-    const created = rev === 1 && (team ? space.startsWith("team-") : space.startsWith("mine-"));
-    const back = created
-      ? `${team ? "Team layout → " : ""}Archive space`
-      : `space_shape ${team ? "team:true " : ""}rev:${rev} undo:true`;
-    changes.push({
-      wakeupId,
-      at,
-      line: `${team ? "Team" : "Personal"} Space ${name ? shown(name) + " " : ""}${space} ${shown(why ?? "layout changed")}; ${back}`,
-    });
-  }
   return changes;
+});
+
+/** What this agent's turns here did to records this chat's asker may read, with what was there. */
+const spaceChanges = Effect.fn("KinLeadPrompt.spaceChanges")(function* (turn: ChatTurn) {
+  const { orgId, agentId, chatId } = turn;
+  const sql = yield* SqlClient.SqlClient;
+  const personId = yield* chatAsker(turn);
+  if (personId === null) return [];
+  const since = turn.now - WINDOW_MS;
+  const wakeups = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId" FROM kin_wakeups
+    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND reply_chat_id = ${chatId}
+      AND (ended_at IS NULL OR ended_at >= ${since})
+    ORDER BY started_at DESC LIMIT ${CHANGES}`;
+  const { items } = yield* recentChanges({
+    orgId,
+    who: yield* whoFor(orgId, personId),
+    from: since,
+    wakeups: wakeups.map((one) => one.wakeupId),
+    limit: CHANGES,
+  });
+  return items.map(({ entry, wakeupId }): Change => {
+    const fields = entry.changes
+      .map((one) => `${one.label} ${shown(one.from)} → ${shown(one.to)}`)
+      .join("; ");
+    const did = entry.op === "add" ? "created" : entry.op === "reverse" ? "reversed" : "updated";
+    return {
+      wakeupId: wakeupId ?? "",
+      at: entry.at,
+      line: `${entry.record.id} ${quoted(entry.record.title)} ${did}${fields === "" ? "" : `: ${fields}`}`,
+    };
+  });
 });
 
 /**
  * What changed for this chat lately, newest first: this agent's last few turns here.
  * One list serves every "undo it", whoever made the change.
  */
-export const recentChanges = Effect.fn("KinLeadPrompt.recentChanges")(function* (input: ChatTurn) {
+export const changedLately = Effect.fn("KinLeadPrompt.changedLately")(function* (input: ChatTurn) {
   const sql = yield* SqlClient.SqlClient;
   const since = input.now - WINDOW_MS;
   const rows = yield* sql<{
@@ -158,19 +124,17 @@ export const recentChanges = Effect.fn("KinLeadPrompt.recentChanges")(function* 
     title: string;
     kind: string;
     fieldsJson: string;
-  }>`SELECT c.wakeup_id AS "wakeupId", c.at, COALESCE(r.key, d.key) AS key,
-      COALESCE(r.title, d.title) AS title, c.kind, c.fields_json AS "fieldsJson"
-    FROM ${everyChange(
-      sql,
-      sql`org_id = ${input.orgId} AND actor_kind = 'agent' AND actor_id = ${input.agentId}
-        AND at >= ${since} AND (chat_id = ${input.chatId} OR chat_id IS NULL)`,
-    )} c
-    LEFT JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-    LEFT JOIN kin_docs d ON d.org_id = c.org_id AND d.record_id = c.record_id
-    WHERE COALESCE(r.key, d.key) IS NOT NULL
+  }>`SELECT c.wakeup_id AS "wakeupId", c.at, d.key, d.title, c.kind, c.fields_json AS "fieldsJson"
+    FROM kin_doc_changes c JOIN kin_docs d ON d.org_id = c.org_id AND d.record_id = c.record_id
+    WHERE c.org_id = ${input.orgId} AND c.actor_kind = 'agent' AND c.actor_id = ${input.agentId}
+      AND c.at >= ${since} AND (c.chat_id = ${input.chatId} OR c.chat_id IS NULL)
     ORDER BY c.seq DESC LIMIT ${CHANGES}`;
   const turns: Array<string | null> = [];
-  const combined = [...rows, ...(yield* setupChanges(input))].toSorted((a, b) => b.at - a.at);
+  const combined = [
+    ...rows,
+    ...(yield* spaceChanges(input)),
+    ...(yield* setupChanges(input)),
+  ].toSorted((a, b) => b.at - a.at);
   for (const row of combined)
     if (!turns.includes(row.wakeupId) && turns.length < TURNS) turns.push(row.wakeupId);
   const own = combined.filter((row) => turns.includes(row.wakeupId));
@@ -197,4 +161,4 @@ export const recentChanges = Effect.fn("KinLeadPrompt.recentChanges")(function* 
 });
 
 export const UNDO_RULE =
-  "What changed here lately, newest first, with previous values or ways back: your turns (turn 1 is your latest). Undo with the tool shown or put values back (record_update, record_assign, doc_restore to the version before). Say what you undid and what needs a person or can't be undone, such as a sent message.";
+  "What changed here lately, newest first, with previous values or ways back: your turns (turn 1 is your latest). Undo with the tool shown or put values back (space_do for a record, doc_restore to the version before for a doc). Say what you undid and what needs a person or can't be undone, such as a sent message.";

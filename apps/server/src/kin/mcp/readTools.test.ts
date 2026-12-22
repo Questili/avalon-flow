@@ -40,15 +40,14 @@ import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { handlers as pulseHandlers, KinPulseToolkit } from "../pulse/mcp.ts";
-import * as SalesMcp from "../sales/mcp.ts";
+import * as SalesMcp from "../lead/mcp/webPageTool.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import * as Docs from "../docs/docs.ts";
 import { defineList, PRESETS, presetDefinition } from "../work/registers.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
 import { handlers as docHandlers } from "../docs/mcp/docHandlers.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
-import { KinWorkToolkit } from "../work/mcp/tools.ts";
+import { handlers as companyHandlers, KinCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import { sensitiveShown, turnSensitive } from "../work/sensitiveReads.ts";
 import { markOutside, outsideStamp, stampKey } from "../lead/OutsideContent.ts";
 import { labelledReadByAgent, markLabelledRead } from "../lead/outsideLabels.ts";
@@ -102,7 +101,7 @@ const kinServices = Layer.unwrap(
 const layer = Layer.mergeAll(
   McpHttpServer.toolkitRegistration(KinLeadToolkit, leadHandlers, { kin: true }),
   McpHttpServer.toolkitRegistration(KinPulseToolkit, pulseHandlers, { kin: true }),
-  registerLeadToolkit(KinWorkToolkit, workHandlers),
+  registerLeadToolkit(KinCompanyToolkit, companyHandlers),
   McpHttpServer.toolkitRegistration(KinDocsToolkit, docHandlers, { kin: true }),
   SalesMcp.registration,
   KinToolGate.layer,

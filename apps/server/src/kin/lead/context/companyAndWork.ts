@@ -3,24 +3,23 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as KinNumbers from "../../numbers/KinNumbers.ts";
-import * as KinShell from "../../shell/KinShell.ts";
-import { listSectionsShown } from "../../shell/listSections.ts";
 import { setUpAsked } from "../../shell/setUp.ts";
-import { thisCompanyLines } from "../../shell/words.ts";
+import { EVERYTHING, readSpaceWaits } from "../../spaceEngine/waits/query.ts";
+import { timeIn } from "../../work/money.ts";
 import { OFFERINGS_NONE, offeringsArchived, offeringsPromptIndex } from "../../work/offerings.ts";
 import { playbookIndex, playbooksNotListed } from "../../work/playbooks.ts";
-import { entriesShown, sensitiveShown } from "../../work/sensitiveReads.ts";
+import { ownerZone } from "../../work/recordRows.ts";
+import { sensitiveShown } from "../../work/sensitiveReads.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../../work/teamView.ts";
-import { WORK_RULE } from "../../work/workPrompt.ts";
 import { turnPeople } from "../Audience.ts";
-import { markLabelledRecordsShown, standingTitle } from "../OutsideContent.ts";
+import { markLabelledDocsShown, standingTitle } from "../OutsideContent.ts";
 import { CHIEF_OF_STAFF_SET_UP, seatOf } from "../characterDefaults.ts";
 import { quote } from "../quote.ts";
 import { STARTED_RULE, buildStartedSection, relaysFor } from "../startedSection.ts";
 import {
   PROMPT_HEADINGS,
   QUOTE_LABELS,
+  WORK_RULE,
   WORK_UNREADABLE,
   promptSectionPlaces,
 } from "./constants.ts";
@@ -30,9 +29,10 @@ import {
   partEntry,
   readFailed,
   sharedPart,
-  type LeadContextEntry,
   type LeadContextProvider,
 } from "./types.ts";
+
+const WORK_SHOWN = 15;
 
 export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
   {
@@ -59,7 +59,7 @@ export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
         const key = line.split(" ")[0];
         return key ? [key] : [];
       });
-      const afterOutside = yield* markLabelledRecordsShown(
+      const afterOutside = yield* markLabelledDocsShown(
         { orgId: ctx.orgId, agentId: ctx.agentId },
         { keys },
       ).pipe(
@@ -93,67 +93,6 @@ export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
     }),
   },
   {
-    id: "company.profile",
-    priority: 170,
-    requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
-    entries: Effect.fnUntraced(function* (ctx) {
-      const numbers = ctx.ownerOnly
-        ? yield* KinNumbers.forAgent({
-            _tag: "agent",
-            orgId: ctx.orgId,
-            agentId: ctx.agentId,
-            wakeupId: ctx.input.wakeupId,
-          }).pipe(
-            Effect.provideService(SqlClient.SqlClient, ctx.sql),
-            Effect.catch(readFailed("Kin watched numbers unavailable")),
-          )
-        : undefined;
-      const shell = yield* KinShell.getForDisplay(ctx.orgId).pipe(
-        Effect.provideService(SqlClient.SqlClient, ctx.sql),
-      );
-      const lists = yield* Effect.gen(function* () {
-        if (!shell.sections.some((section) => KinShell.listOfSection(section.id) !== undefined))
-          return [];
-        if (ctx.ownerOnly) return yield* listSectionsShown(ctx.orgId, KIN_OWNER_LEVEL);
-        const behind = yield* turnPeople(ctx.input);
-        if (behind === undefined) return [];
-        return yield* listSectionsShown(
-          ctx.orgId,
-          behind.people.length === 0 ? KIN_OWNER_LEVEL : viewerOfPeople(behind.people),
-        );
-      }).pipe(
-        Effect.provideService(SqlClient.SqlClient, ctx.sql),
-        Effect.catch(readFailed("Kin list sections unavailable")),
-      );
-      const thisCompany = [
-        ...thisCompanyLines(shell, numbers ?? undefined, lists ?? []),
-        ...(numbers === null
-          ? [
-              "Avalon Flow couldn't read the company's watched numbers this turn, so don't say there are none.",
-            ]
-          : []),
-      ];
-      const entries: Array<LeadContextEntry> = [];
-      if (thisCompany.length > 0) {
-        entries.push(
-          partEntry(sharedPart(promptSectionPlaces.thisCompany, PROMPT_HEADINGS.thisCompany)),
-          partEntry(sharedPart("standing", thisCompany.join("\n"))),
-        );
-      }
-      if (lists === null) {
-        entries.push(
-          partEntry(
-            sharedPart(
-              "message",
-              "Avalon Flow couldn't read which lists are shown as sections this turn, so don't say there are none.",
-            ),
-          ),
-        );
-      }
-      return entries;
-    }),
-  },
-  {
     id: "company.offerings",
     priority: 172,
     requiredScopes: [LEAD_CONTEXT_SCOPES.standard],
@@ -182,7 +121,7 @@ export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
       if (offerings._tag === "hidden") return [];
       const afterOutside =
         offerings._tag === "index"
-          ? yield* markLabelledRecordsShown(
+          ? yield* markLabelledDocsShown(
               { orgId: ctx.orgId, agentId: ctx.agentId },
               { keys: [offerings.index.key] },
             ).pipe(
@@ -273,58 +212,57 @@ export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
     ],
     entries: Effect.fnUntraced(function* (ctx) {
       if (ctx.input.lane === undefined) return [];
-      const workContext = yield* ctx.readWorkContext(
-        {
+      const waiting = yield* Effect.gen(function* () {
+        const zone = yield* ownerZone(ctx.orgId);
+        return yield* readSpaceWaits({
           orgId: ctx.orgId,
-          agentId: ctx.agentId,
-          chatId: ctx.input.lane.chatId,
-          now: ctx.now,
-          wakeupId: ctx.input.wakeupId,
-        },
-        ctx.continued,
+          who: EVERYTHING,
+          moment: timeIn(ctx.now, zone).slice(0, 16),
+          on: ctx.agentId,
+        });
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, ctx.sql),
+        Effect.catch(readFailed("Kin Space work unavailable")),
       );
-      if (workContext === null) {
+      if (waiting === null) {
         return [
           partEntry(ownerPart(promptSectionPlaces.work, PROMPT_HEADINGS.work)),
           partEntry(ownerPart("work", WORK_UNREADABLE)),
         ];
       }
-      const { work, rendered } = workContext;
-      const workKeys = [
-        ...work.changed.map((entry) => entry.key),
-        ...(work.helpingOn?.map((entry) => entry.key) ?? []),
-      ];
-      if (work.changed.length > 0) {
-        yield* entriesShown({
-          orgId: ctx.orgId,
-          wakeupId: ctx.input.wakeupId,
-          recordIds: [],
-          keys: work.changed.map((entry) => entry.key),
-        }).pipe(
-          Effect.provideService(SqlClient.SqlClient, ctx.sql),
-          Effect.catch((cause) =>
-            Effect.logWarning("Kin couldn't record the Work a prompt shows", cause),
-          ),
-        );
-      }
-      if (workKeys.length > 0) {
-        yield* markLabelledRecordsShown(
-          { orgId: ctx.orgId, agentId: ctx.agentId },
-          { keys: workKeys },
-        ).pipe(
-          Effect.provideService(SqlClient.SqlClient, ctx.sql),
-          Effect.catch((cause) =>
-            Effect.logWarning("Kin couldn't record labelled items a prompt shows", cause),
-          ),
-        );
-      }
-      if (work.open === 0 && work.changed.length === 0 && work.helpingOn === undefined) {
-        return [];
-      }
+      if (waiting.length === 0) return [];
+      const shown = waiting.slice(0, WORK_SHOWN);
+      yield* sensitiveShown({ orgId: ctx.orgId, wakeupId: ctx.input.wakeupId }).pipe(
+        Effect.provideService(SqlClient.SqlClient, ctx.sql),
+        Effect.catch((cause) =>
+          Effect.logWarning("Kin couldn't record the work a prompt shows", cause),
+        ),
+      );
       return [
-        partEntry(ownerPart(promptSectionPlaces.work, PROMPT_HEADINGS.work), "dynamic", rendered),
+        partEntry(ownerPart(promptSectionPlaces.work, PROMPT_HEADINGS.work)),
         partEntry(ownerPart("work", WORK_RULE)),
-        partEntry(ownerPart("work", quote(QUOTE_LABELS.work, work, true))),
+        partEntry(
+          ownerPart(
+            "work",
+            quote(
+              QUOTE_LABELS.work,
+              {
+                waitingOnYou: shown.map((item) => ({
+                  id: item.id,
+                  title: ctx.clip(item.title, 200),
+                  kind: item.kindLabel,
+                  space: item.spaceName,
+                  ...(item.by === null ? {} : { due: item.by }),
+                  ...(item.state === "late" ? { late: true } : {}),
+                })),
+                ...(waiting.length > shown.length
+                  ? { notShown: waiting.length - shown.length }
+                  : {}),
+              },
+              true,
+            ),
+          ),
+        ),
       ];
     }),
   },

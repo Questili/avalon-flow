@@ -66,8 +66,7 @@ import { PLAYBOOK_SEEDS, seedPlaybooks } from "../work/playbookSeeds.ts";
 import { characters, parseCharacter, seedCharacters, setCharacter } from "../lead/characters.ts";
 import { indexDoc, searchDocs } from "./search.ts";
 import { addRecord, editRecord, keepRecord, openStudio } from "../access/studio.testkit.ts";
-import { docLinksOf, getDocByKey, linkDoc, updateDoc } from "./store.ts";
-import { agentChanges, ownerLevelUndoAgentChange } from "../lead/agentChanges.ts";
+import { getDocByKey, updateDoc } from "./store.ts";
 import { heldFiles } from "../chat/keptFiles.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 
@@ -4443,39 +4442,6 @@ it.effect("a doc an agent moves out of a sensitive project keeps the label", () 
       projectId: open,
     });
     assert.strictEqual(freed.sensitive, 0);
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect("an agent's doc changes are on its page in order, and Undo puts one back", () =>
-  Effect.gen(function* () {
-    yield* seed;
-    const { row } = yield* newDoc(plan, { sensitive: true });
-    yield* openStudio(orgId, "team", "crew");
-    const task = yield* addRecord(orgId, "tasks", { title: "Book the hall" });
-    yield* updateDoc(orgId, agentWriter(lead), row.key, { title: "Renamed plan" });
-    yield* linkDoc(orgId, agentWriter(lead), row.recordId, {
-      kind: "record",
-      target: task,
-      relation: "relates",
-    });
-    const listed = yield* agentChanges(KIN_OWNER_LEVEL, orgId, lead);
-    assert.deepStrictEqual(
-      listed.map((one) => [one.key as string, one.kind]),
-      [
-        [row.key, "linked"],
-        [row.key, "updated"],
-        [row.key, "created"],
-      ],
-    );
-    const seqs = listed.map((one) => one.seq);
-    assert.strictEqual(new Set(seqs).size, 3);
-    assert.deepStrictEqual(yield* agentChanges(viewerOfPeople([mateId]), orgId, lead), []);
-    const undo = (seq: number) =>
-      ownerLevelUndoAgentChange({ orgId, agentId: lead, seq, by: ownerId });
-    yield* undo(seqs[0]!);
-    yield* undo(seqs[1]!);
-    assert.strictEqual((yield* getDocByKey(orgId, row.key))!.title, "Invented launch plan");
-    assert.deepStrictEqual(yield* docLinksOf(orgId, row.recordId, KIN_OWNER_LEVEL), []);
   }).pipe(Effect.provide(layer)),
 );
 

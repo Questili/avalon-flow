@@ -25,7 +25,7 @@ import { KinConnectionsToolkit } from "../connections/mcp.ts";
 import { KinDocumentToolkit } from "../gendocs/mcp.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
-import { KinSalesToolkit } from "../sales/mcp.ts";
+import { KinWebPageToolkit } from "../lead/mcp/webPageTool.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
@@ -58,7 +58,7 @@ it("gives every lead tool a status a person would say, never Kin's own vocabular
     KinBillToolkit,
     KinStatementToolkit,
     KinDocumentToolkit,
-    KinSalesToolkit,
+    KinWebPageToolkit,
     KinConnectionsToolkit,
     KinPulseToolkit,
   ].flatMap((toolkit) => Object.keys(toolkit.tools).map((name) => [name, call(name)] as const));

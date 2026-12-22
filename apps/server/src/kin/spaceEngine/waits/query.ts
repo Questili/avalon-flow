@@ -477,6 +477,56 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
   );
 });
 
+/**
+ * How many records wait on each person and agent, how many of those are late, and how many are
+ * late or due by `soon` (a day), in the company's own truth.
+ */
+export const readWaitLoads = Effect.fn("SpaceWaits.loads")(function* (
+  orgId: string,
+  moment: string,
+  soon: string,
+) {
+  const store = yield* spaceStore();
+  return yield* inOnePicture(
+    Effect.gen(function* () {
+      const room = yield* roomFor(orgId, store);
+      const held = new Map<
+        string,
+        { readonly open: Set<string>; readonly late: Set<string>; readonly soon: Set<string> }
+      >();
+      for (const { kind } of waitingKinds(room.company, room.catalog))
+        for (const wait of kind.waits) {
+          const src = waitingOver(room, EVERYTHING, moment, kind, wait, undefined);
+          if (src === undefined) continue;
+          const rows = yield* run<{ id: string; holder: string; due: string | null }>(
+            src.select(
+              `${idOf(src.a)} AS id, ${src.holder} AS holder, ${src.maybe(wait.until)} AS due`,
+              src.open,
+            ),
+          );
+          for (const row of rows) {
+            const due = row.due === "" ? null : row.due;
+            const mine = held.get(row.holder) ?? {
+              open: new Set(),
+              late: new Set(),
+              soon: new Set(),
+            };
+            held.set(row.holder, mine);
+            mine.open.add(row.id);
+            if (standing(due, moment).state === "late") mine.late.add(row.id);
+            if (due !== null && due.slice(0, 10) <= soon) mine.soon.add(row.id);
+          }
+        }
+      return new Map(
+        [...held].map(([id, one]) => [
+          id,
+          { open: one.open.size, late: one.late.size, soon: one.soon.size },
+        ]),
+      );
+    }),
+  );
+});
+
 export interface OpenRecord {
   readonly id: string;
   readonly kind: string;

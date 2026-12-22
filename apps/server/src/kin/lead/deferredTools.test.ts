@@ -10,7 +10,7 @@ import { inputPropertyPaths } from "../mcp/inputPropertyPaths.testHelper.ts";
 import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
 import contextBudget from "../mcp/agentContextBudget.json" with { type: "json" };
 import { KinPulseToolkit } from "../pulse/mcp.ts";
-import { KinSalesToolkit } from "../sales/mcp.ts";
+import { KinWebPageToolkit } from "./mcp/webPageTool.ts";
 import { KinBillToolkit } from "../bills/mcp/billTools.ts";
 import { KinFilesReadToolkit } from "../files/mcp/readTools.ts";
 import { KinFilesSaveToolkit } from "../files/mcp/saveTool.ts";
@@ -27,7 +27,6 @@ import {
 import { listedOnSharedThread, SHARED_TOOLS } from "./SharedTools.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
 import { KinLeadToolkit } from "./mcp/tools.ts";
-import { renderInstructions } from "./instructions.ts";
 
 const kinTools = [
   KinChatToolkit,
@@ -42,7 +41,7 @@ const kinTools = [
   KinDocumentToolkit,
   KinConnectionsToolkit,
   KinPulseToolkit,
-  KinSalesToolkit,
+  KinWebPageToolkit,
 ].flatMap((toolkit) => Object.values(toolkit.tools) as Array<Tool.Any>);
 
 it("the same core serves a private or shared lead, and everything else derives one line from its description", () => {
@@ -207,62 +206,4 @@ it("omits the retired known_biller class from the advertised mail_rule schema", 
   const advertised = advertisedJsonSchema(KinLeadToolkit.tools.mail_rule, { kin: true });
   assert.notInclude(JSON.stringify(advertised), "known_biller");
   assert.include(JSON.stringify(advertised), "client");
-});
-
-it("tells leads to post the list_define card for whoever asked and limits records_query side to tasks and promises", () => {
-  const listDefine = Tool.getDescription(KinWorkToolkit.tools.list_define) ?? "";
-  assert.include(listDefine, "posts the card in this chat, for whoever asked to tap");
-  assert.notInclude(listDefine, "asking the owner");
-  assert.strictEqual(leadToolSummaries.list_define, "Call as soon as asked to track something new");
-
-  for (const placement of ["system", "leadingBlock"] as const) {
-    const text = renderInstructions(placement);
-    assert.include(text, "call list_define at once; the card is the asking");
-    assert.notInclude(text, "New lists need later consent");
-  }
-
-  const recordsQuery = Tool.getDescription(KinWorkToolkit.tools.records_query) ?? "";
-  assert.include(
-    recordsQuery,
-    "side (tasks and promises only; ours: we owe it, theirs: they owe us)",
-  );
-  assert.strictEqual(summarizeToolDescription(recordsQuery), "Find tasks and list rows");
-});
-
-it("describes Space edits, team scope, kin_place about, and files_save target accurately", () => {
-  const spaceShapeDesc = Tool.getDescription(KinWorkToolkit.tools.space_shape) ?? "";
-  assert.include(spaceShapeDesc, "Create, hide or undo in Chief DM only");
-  assert.include(spaceShapeDesc, "archive with space only, never strip parts");
-  assert.include(spaceShapeDesc, "Personal unless team asked");
-  assert.include(spaceShapeDesc, '"source":{"list":"deals","sort":{"field":"due","dir":"asc"}}');
-
-  const pipelineSchema = advertisedJsonSchema(KinSalesToolkit.tools.pipeline_read, { kin: true });
-  assert.notInclude((pipelineSchema.required as ReadonlyArray<string> | undefined) ?? [], "view");
-
-  for (const name of ["space_read", "space_shape"] as const) {
-    const schema = advertisedJsonSchema(KinWorkToolkit.tools[name], { kin: true });
-    const desc = (schema.properties as Record<string, { description?: string }> | undefined)?.team
-      ?.description;
-    assert.isString(desc, `${name}.team should be described`);
-    assert.include(desc!.toLowerCase(), "everyone");
-  }
-
-  const listDefineSchema = advertisedJsonSchema(KinWorkToolkit.tools.list_define, { kin: true });
-  const listTeamDesc = (
-    listDefineSchema.properties as Record<string, { description?: string }> | undefined
-  )?.team?.description;
-  assert.isString(listTeamDesc);
-  assert.include(listTeamDesc!.toLowerCase(), "only when asked");
-
-  const placeSchema = advertisedJsonSchema(KinPlaceToolkit.tools.kin_place, { kin: true });
-  const aboutDesc = (placeSchema.properties as Record<string, { description?: string }> | undefined)
-    ?.about?.description;
-  assert.isString(aboutDesc);
-  assert.notProperty(placeSchema.properties, "query");
-
-  const filesSaveDesc = Tool.getDescription(KinFilesSaveToolkit.tools.files_save) ?? "";
-  assert.include(filesSaveDesc, "target {parentId, name}");
-  assert.include(filesSaveDesc, "target {task, name}");
-  assert.include(filesSaveDesc, "target {id, revision}");
-  assert.notInclude(filesSaveDesc, "(parentId and name)");
 });

@@ -110,12 +110,8 @@ it.effect(
 
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
         VALUES (${owner.orgId}, 'work', 'Work', 'W', 1, 0)`;
-      yield* sql`INSERT INTO kin_records (org_id,record_id,register_id,key,title,state,owner_kind,
-        owner_id,created_by_kind,created_by_id,origin_key,created_at,updated_at)
-        VALUES (${owner.orgId}, 'rec-12', 'work', 'W-12', 'Dark mode', 'doing', 'agent',
-          ${agentId}, 'person', ${owner.personId}, 'invented:dark', 0, 0)`;
       yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, created_at, task_record_id,last_seq)
-        VALUES (${owner.orgId},'task-discussion','team_group',${at},'rec-12',0)`;
+        VALUES (${owner.orgId},'task-discussion','team_group',${at},'tasks:12',0)`;
       yield* sql`UPDATE kin_agent_threads SET chat_id = 'task-discussion'
         WHERE org_id = ${owner.orgId} AND thread_id = ${session}`;
 
@@ -179,8 +175,8 @@ it.effect(
       assert.strictEqual(cards[0]!.chatId, direct.chatId);
       assert.include(JSON.parse(cards[0]!.state), {
         taskId: "invented-task",
-        workKey: "W-12",
-        workRecordId: "rec-12",
+        workKey: "tasks:12",
+        workRecordId: "tasks:12",
         threadId: child,
         title: "Invented: add a dark mode toggle",
       });
