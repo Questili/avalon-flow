@@ -36,9 +36,7 @@ const valueOf = (field: Field, raw: KinEngineCell | undefined): KinSpaceValue =>
   if (raw._tag === "people" && raw.who.length === 1) return raw.who[0]?.id ?? null;
   if (raw._tag === "links" && raw.to.length === 1) {
     const one = raw.to[0];
-    return one === undefined || one.id === null
-      ? field.text
-      : { key: one.id, title: one.title };
+    return one === undefined || one.id === null ? field.text : { key: one.id, title: one.title };
   }
   return field.text;
 };

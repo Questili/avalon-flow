@@ -277,8 +277,7 @@ function PageNotes(props: {
 }) {
   const gt = useGT();
   const { host, readAt } = props;
-  const time =
-    readAt === null ? null : formatKinWhen(readAt, "time", { zone: host.zone });
+  const time = readAt === null ? null : formatKinWhen(readAt, "time", { zone: host.zone });
   return (
     <>
       {host.online ? null : (
@@ -317,7 +316,10 @@ function EngineRecordPage(props: {
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   return (
     <div
-      className={cn("flex flex-col gap-8 px-5 pt-5 pb-8 sm:px-6", props.main && "mx-auto w-full max-w-3xl")}
+      className={cn(
+        "flex flex-col gap-8 px-5 pt-5 pb-8 sm:px-6",
+        props.main && "mx-auto w-full max-w-3xl",
+      )}
       data-engine-record={row?.id}
     >
       <div className="flex flex-col gap-3">

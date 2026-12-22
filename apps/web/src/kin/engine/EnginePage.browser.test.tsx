@@ -232,7 +232,11 @@ describe.runIf(folder)("pictures", () => {
       />,
     );
     await page.viewport(1440, 1000);
-    await screen.getByRole("complementary").getByRole("button", { name: "Record payment" }).first().click();
+    await screen
+      .getByRole("complementary")
+      .getByRole("button", { name: "Record payment" })
+      .first()
+      .click();
     const amount = page.getByRole("dialog").getByRole("textbox", { name: "Amount (INR)" });
     await amount.fill("30000");
     await page.getByRole("dialog").getByRole("button", { name: "Record payment" }).click();
@@ -262,7 +266,11 @@ describe.runIf(folder)("pictures", () => {
       />,
     );
     await page.viewport(1440, 1000);
-    await screen.getByRole("complementary").getByRole("button", { name: "Record payment" }).first().click();
+    await screen
+      .getByRole("complementary")
+      .getByRole("button", { name: "Record payment" })
+      .first()
+      .click();
     await page.getByRole("dialog").getByRole("button", { name: "Record payment" }).click();
     await shoot("same");
   });

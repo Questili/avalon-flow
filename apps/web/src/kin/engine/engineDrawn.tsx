@@ -194,7 +194,8 @@ export function engineDrawn(input: {
   const drawnRow = (row: KinRowLook): KinSpaceRow => {
     const cells = [...cellsOf(row), ...(row.trailing === null ? [] : [row.trailing])];
     const values: Record<string, KinSpaceValue> = { title: row.title };
-    if (stageColumn !== undefined) values[stageColumn.name] = row.row.cells[stageColumn.name] as string;
+    if (stageColumn !== undefined)
+      values[stageColumn.name] = row.row.cells[stageColumn.name] as string;
     for (const cell of cells)
       if (cell.name !== "title") values[cell.name] = drawnValue(cell, row.row.cells[cell.name]);
     if (on !== undefined) {

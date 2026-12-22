@@ -42,9 +42,7 @@ export interface EngineHost {
 
 /** A list the host narrows, sorts, groups and pages. */
 export function LiveListRead(props: EngineListReadProps) {
-  return props.children(
-    useKinEngineList(props.target, props.place, props.block, props.seq),
-  );
+  return props.children(useKinEngineList(props.target, props.place, props.block, props.seq));
 }
 
 /** A list as its page has it, where nothing can be asked again: a draft's made-up records. */
