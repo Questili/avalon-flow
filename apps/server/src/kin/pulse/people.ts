@@ -14,7 +14,6 @@ import {
   kinPulsePage,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -22,24 +21,16 @@ import * as Stream from "effect/Stream";
 import { KinIdentity, type PersonIdentity } from "../chat/KinIdentity.ts";
 import { KinRefreshHub } from "../chat/KinRefreshHub.ts";
 import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
-import { holdsFor, liveHolds } from "./holds.ts";
+import { liveHolds } from "./holds.ts";
 import type { SensedFact } from "./senses/shared.ts";
-import {
-  basisKeyOf,
-  computeAttentionTasks,
-  getSharedPulseBasis,
-  type SharedPulseBasis,
-} from "./sharedBasis.ts";
+import { basisKeyOf, getSharedPulseBasis, type SharedPulseBasis } from "./sharedBasis.ts";
 
 /** "Needs attention" on people's screens: the same read and handling agents use, as that person. */
 
 const SCREEN_CAP = 200;
-/** Coalescing window for Work bursts on `kin.pulse.subscribe`, matching Money and Work streams. */
-export const KIN_PULSE_SETTLE = Duration.millis(50);
 
 /** A failed read of Kin's rows reaches a client as Kin being unavailable, logged here. */
 const unavailableOn = (cause: unknown) =>
@@ -86,9 +77,6 @@ export const viewerIn = Effect.fn("KinPulsePeople.viewer")(function* (
   return { person, viewer };
 });
 
-// Numbers have no screen: their facts still wake the number's keeper and reach agents' reads.
-const NO_SCREEN = ["number_off", "number_stale"];
-
 /**
  * Screens show the consequence, which already says the measure; agents' reads keep it. A sense
  * newer than the client goes only to one that says it reads it.
@@ -97,10 +85,9 @@ export const screenFacts = <F extends KinPulseFact>(
   facts: ReadonlyArray<F>,
   acceptSenses: ReadonlyArray<string> | undefined,
 ) => {
-  const unread = new Set<string>([
-    ...NO_SCREEN,
-    ...KIN_PULSE_LATER_SENSES.filter((sense) => !(acceptSenses ?? []).includes(sense)),
-  ]);
+  const unread = new Set<string>(
+    KIN_PULSE_LATER_SENSES.filter((sense) => !(acceptSenses ?? []).includes(sense)),
+  );
   return facts
     .filter((fact) => !unread.has(fact.sense))
     .map(({ measure: _measure, ...fact }) => fact);
@@ -112,7 +99,6 @@ const readFor = Effect.fn("KinPulsePeople.read")(function* (
   sensed?: ReadonlyArray<SensedFact>,
   basis?: SharedPulseBasis,
   reusedTick?: { readonly at: number; readonly facts: ReadonlyArray<SensedFact> },
-  teamSeq?: number,
 ) {
   const { person, viewer } = yield* viewerIn(people, input.orgId);
   const at = reusedTick?.at ?? basis?.at ?? (yield* Clock.currentTimeMillis);
@@ -128,7 +114,6 @@ const readFor = Effect.fn("KinPulsePeople.read")(function* (
         includeHandled: input.includeHandled ?? false,
         excludeOverflow,
         limit: SCREEN_CAP,
-        teamSeq,
         reusedTick,
       })
       .pipe(Effect.catchTags({ SqlError: unavailableOn }));
@@ -143,11 +128,8 @@ const readFor = Effect.fn("KinPulsePeople.read")(function* (
       holds,
       viewer,
       sensed: sensed ?? sensedFromBasis?.sensed,
-      shell: basis?.shell,
-      onDeals: basis?.onDeals,
       ownerLevel: basis?.ownerLevel,
       stored: sensedFromBasis?.stored,
-      eligibleWorkIds: sensedFromBasis?.eligibleWorkIds,
       personId: person.personId,
       includeHandled: input.includeHandled,
       scope: input.scope,
@@ -160,7 +142,7 @@ const readFor = Effect.fn("KinPulsePeople.read")(function* (
     input.limit === undefined
       ? { ...read, facts }
       : { ...read, ...kinPulsePage(facts, input.limit) };
-  return { page, at, holds, ownerLevel: viewer._tag === "owner" };
+  return { page };
 });
 
 export const read = (
@@ -171,85 +153,39 @@ export const read = (
 
 /** Names a page by what a screen shows of it (not `asOf`). */
 const pulseHash = (read: KinPulseScreenRead) =>
-  viewHash(
-    JSON.stringify([
-      read.total,
-      read.facts,
-      read.outline ?? null,
-      read.setAside ?? [],
-      read.tasksNeedsYou,
-    ]),
-  );
+  viewHash(JSON.stringify([read.total, read.facts, read.outline ?? null, read.setAside ?? []]));
 
-/** The reminder count and open rows omit snoozed work. A separate waiting card still counts. */
-export const attentionTasks = computeAttentionTasks;
-
-/** What a Work change asks of a pulse stream: its page sensed afresh, only Tasks' count, or immediate access check. */
-const RESENSE = -1;
-const RECOUNT = -2;
-const PEOPLE_MOVED = -3;
+/** What a change asks of a pulse stream beyond the pulse's own: people or their level moved. */
+const PEOPLE_MOVED = -1;
 
 /**
- * `kin.pulse.subscribe`: `read`'s page, then what moved in it. A member's page also turns on the
- * Work they see, and follows their level as it changes. With `tasksNeedsYou`, Tasks' count rides
- * along, counted again as their tasks move. Nothing is sent when the page stayed put.
+ * `kin.pulse.subscribe`: `read`'s page, then what moved in it, as the pulse ticks (seconds after a
+ * Space changes) and as people's level changes. Nothing is sent when the page stayed put.
  */
 export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulseSubscribeInput) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const { person, viewer } = yield* viewerIn(people, input.orgId);
-      const { held, tasksNeedsYou: counting, ...listInput } = input;
+      yield* viewerIn(people, input.orgId);
+      const { held, tasksNeedsYou: _tasksNeedsYou, ...listInput } = input;
       let topics: KinRefreshes | null = null;
-      const pulse = (yield* KinRefreshHub).changes(input.orgId).pipe(
+      const hub = yield* KinRefreshHub;
+      const moved = hub.changes(input.orgId).pipe(
         Stream.tap((now) =>
           Effect.sync(() => {
             topics = now;
           }),
         ),
+      );
+      const pulse = moved.pipe(
         Stream.map((now) => now.pulse ?? 0),
         Stream.changes,
       );
-      let member = viewer._tag !== "owner";
-      let workSeq = 0;
-      let workTickId = 0;
-      let teamSeq = 0;
-      const work = (yield* KinRecords).changes(input.orgId).pipe(
-        Stream.tap((tick) =>
-          Effect.sync(() => {
-            workSeq = Math.max(workSeq, tick.seq);
-            const mine = tick.team?.get(person.personId);
-            if (mine !== undefined) teamSeq = Math.max(teamSeq, mine);
-          }),
-        ),
-        // The first is where Work stands, not a change.
+      const access = moved.pipe(
+        Stream.map((now) => now.people ?? 0),
+        Stream.changes,
+        // The first is where they stand, not a change.
         Stream.drop(1),
-        Stream.tap((tick) =>
-          Effect.sync(() => {
-            if (tick.id !== undefined) workTickId = tick.id;
-          }),
-        ),
-        Stream.mapEffect((tick) => {
-          // Their level or places moved: what their page shows may have, whatever they were.
-          if (tick.people?.includes(person.personId) === true)
-            return viewerIn(people, input.orgId).pipe(
-              Effect.map((now) => {
-                member = now.viewer._tag !== "owner";
-                return PEOPLE_MOVED;
-              }),
-              // Gone from the org: the read says so and ends the stream.
-              Effect.orElseSucceed(() => PEOPLE_MOVED),
-            );
-          if (member && (tick.key === undefined || tick.team?.has(person.personId) === true))
-            return Effect.succeed(RESENSE);
-          return Effect.succeed(
-            counting === true &&
-              !member &&
-              (tick.registerId === undefined || tick.registerId === "work")
-              ? RECOUNT
-              : null,
-          );
-        }),
-        Stream.filter((moved) => moved !== null),
+        Stream.map(() => PEOPLE_MOVED),
       );
       const live = hashedLive({
         held,
@@ -259,100 +195,28 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
         diff: kinPulseDiff,
         apply: kinPulseApply,
       });
-      // Moved by the pulse, it shows what the last tick sensed, if no older than what it shows; a
-      // member's Work change is sensed afresh, shared across subscribers on the same tick.
-      let started = false;
+      // Moved by the pulse, it shows what the last tick sensed, if no older than what it shows.
       let shownAt: number | undefined;
-      let shownTickAt: number | undefined;
-      let lastPage: KinPulseScreenRead | undefined;
-      let count: number | undefined;
-      let asides: string | undefined;
-      return coalesced(
-        Stream.merge(pulse, work),
-        (asked) =>
-          Effect.gen(function* () {
-            if (started) yield* KinPulse.yieldToLoop;
-            const tick = KinPulse.lastTick(input.orgId);
-            const reuse =
-              !asked.includes(RESENSE) &&
-              !asked.includes(PEOPLE_MOVED) &&
-              shownAt !== undefined &&
-              tick !== undefined &&
-              tick.at >= shownAt;
-            const at = yield* Clock.currentTimeMillis;
-            const basisKey = basisKeyOf(workSeq, topics, workTickId);
-            const basis = yield* getSharedPulseBasis({
-              orgId: input.orgId,
-              key: basisKey,
-              at,
-            }).pipe(Effect.catch(unavailableOn));
-            // Owner-level Work edit reusing the same tick only moves Tasks' count, not pulse facts.
-            const heldPage = lastPage;
-            const recountOnly =
-              started &&
-              reuse &&
-              tick !== undefined &&
-              shownTickAt === tick.at &&
-              heldPage !== undefined &&
-              counting === true &&
-              asked.every((one) => one === RECOUNT);
-            if (recountOnly && heldPage !== undefined) {
-              const nowViewer = yield* viewerIn(people, input.orgId);
-              const ownerLevel = nowViewer.viewer._tag === "owner";
-              const nextAsides = holdsFor(basis.holds, {
-                _tag: "people",
-                people: [person.personId],
-              })
-                .map((one) => one.holdId)
-                .join(",");
-              if (ownerLevel && !member && asides === nextAsides) {
-                count = (yield* basis
-                  .attention(person.personId, true, teamSeq)
-                  .pipe(Effect.catchTags({ SqlError: unavailableOn, SchemaError: unavailableOn })))
-                  .counted.length;
-                return live.next({ ...heldPage, tasksNeedsYou: count });
-              }
-            }
-            const reusedTick = reuse ? tick : undefined;
-            const { page, holds, ownerLevel } = yield* readFor(
-              people,
-              listInput,
-              undefined,
-              basis,
-              reusedTick,
-              teamSeq,
-            );
-            started = true;
-            shownAt = reusedTick?.at ?? basis.at;
-            shownTickAt = reusedTick?.at;
-            lastPage = page;
-            if (counting !== true) return live.next(page);
-            const nextAsides = holdsFor(holds, { _tag: "people", people: [person.personId] })
-              .map((one) => one.holdId)
-              .join(",");
-            if (
-              count === undefined ||
-              member === ownerLevel ||
-              asides !== nextAsides ||
-              asked.includes(RESENSE) ||
-              asked.includes(RECOUNT) ||
-              asked.includes(PEOPLE_MOVED)
-            ) {
-              member = !ownerLevel;
-              count = (yield* basis
-                .attention(person.personId, ownerLevel, teamSeq)
-                .pipe(Effect.catchTags({ SqlError: unavailableOn, SchemaError: unavailableOn })))
-                .counted.length;
-              asides = nextAsides;
-            }
-            return live.next({ ...page, tasksNeedsYou: count });
-          }),
-        (asked) =>
-          started &&
-          !asked.includes(PEOPLE_MOVED) &&
-          asked.every((one) => one === RESENSE || one === RECOUNT)
-            ? KIN_PULSE_SETTLE
-            : undefined,
+      return coalesced(Stream.merge(pulse, access), (asked) =>
+        Effect.gen(function* () {
+          if (shownAt !== undefined) yield* KinPulse.yieldToLoop;
+          const tick = KinPulse.lastTick(input.orgId);
+          const reusedTick =
+            !asked.includes(PEOPLE_MOVED) &&
+            shownAt !== undefined &&
+            tick !== undefined &&
+            tick.at >= shownAt
+              ? tick
+              : undefined;
+          const basis = yield* getSharedPulseBasis({
+            orgId: input.orgId,
+            key: basisKeyOf(topics),
+            at: yield* Clock.currentTimeMillis,
+          }).pipe(Effect.catch(unavailableOn));
+          const { page } = yield* readFor(people, listInput, undefined, basis, reusedTick);
+          shownAt = reusedTick?.at ?? basis.at;
+          return live.next(page);
+        }),
       );
     }),
   );

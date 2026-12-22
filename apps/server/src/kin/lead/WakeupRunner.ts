@@ -1,4 +1,3 @@
-import * as KinBlocks from "../blocks/KinBlocks.ts";
 import { manualScheduledFire } from "../scheduled/runs.ts";
 import { scheduledId } from "../scheduled/rows.ts";
 import {
@@ -71,10 +70,8 @@ import * as OwnerCheck from "../triggers/ownerCheck.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { ghApiLayer, KinGitHubApi } from "../github/GitHubWatch.ts";
 import { askedReviewMayStart } from "../github/reviewAsk.ts";
-import { isPrepareWake, prepareWakeText, wakeHeldUntil } from "../pulse/prepareWake.ts";
 import { reportRuleWordingChanged } from "../arrivals/ruleWake.ts";
 import { dropRuleWake, holdRuleWake } from "../arrivals/ruleRunStore.ts";
-import { draftWakeGone, isDraftWake } from "../pulse/draftWake.ts";
 import { askTurnText } from "../questions/KinAsks.ts";
 import { dueTurnText } from "../questions/openQuestions.ts";
 import { chatShared } from "../chat/sharing.ts";
@@ -906,17 +903,9 @@ const make = Effect.gen(function* () {
       // A Space trigger turned off, or its maker gone from the chat, since it woke this agent.
       if (event._tag === "pulse" && event.dedupeKey?.startsWith(TRIGGER_WAKE))
         return !(yield* stillWanted(orgId, event.eventId).pipe(provideSql));
-      // A person's own task: no longer theirs and due, or this agent may no longer draft it.
-      if (event._tag === "pulse" && isDraftWake(event)) return yield* draftWakeGone(orgId, event);
       // Bills someone added, every one answered or taken back since they were queued.
       if (event._tag === "bills.read")
         return !(yield* Bills.stillToRead(orgId, event.bills).pipe(provideSql));
-      // A head start Kin woke it for, on a fact handled or no longer true since it was queued.
-      if (isPrepareWake(event))
-        return (
-          (yield* prepareWakeText(orgId, event.factKeys, yield* Clock.currentTimeMillis)) ===
-          undefined
-        );
       if (event._tag !== "deferral.due") return false;
       const subject = event.subject;
       if (subject.type === "ask")
@@ -2433,35 +2422,6 @@ const make = Effect.gen(function* () {
                 wakeupId,
                 level: current.level,
               });
-            }
-            // Kin's own wake claimed inside the quiet hours it waits out goes back until they end.
-            const heldUntil = yield* wakeHeldUntil(
-              orgId,
-              agentId,
-              events,
-              yield* Clock.currentTimeMillis,
-            ).pipe(
-              provideSql,
-              Effect.orElseSucceed(() => undefined),
-            );
-            if (heldUntil !== undefined) {
-              yield* queue.release({
-                orgId,
-                wakeupId,
-                countAttempt: false,
-                notBefore: heldUntil,
-              });
-              yield* KinBlocks.record({
-                orgId,
-                agentId,
-                wakeupId,
-                personId: KinBlocks.onlyAsker(events.map(KinBlocks.eventAsker)),
-                rule: "hold.turn_hours",
-                releaseAt: heldUntil,
-                attempted: "turn",
-                place: "chat",
-              }).pipe(provideSql);
-              return;
             }
             const admitted = yield* admitEvents(orgId, agentId, events);
             const atLimit = admitted.atLimit;

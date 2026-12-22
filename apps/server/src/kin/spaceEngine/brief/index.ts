@@ -6,7 +6,7 @@ export {
   formatMorningSections,
   formatWaitLine,
   hasLiveSpaces,
-  hasSpaceBriefNews,
+  hasMorningFigures,
   isOwnerPerson,
   latestSpaceChangeSeq,
   spaceWaitSenses,

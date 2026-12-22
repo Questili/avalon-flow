@@ -35,7 +35,6 @@ export const systemSenses = Effect.fn("KinPulse.systemSenses")(function* (ctx: S
     {
       sense: "task_stuck",
       plural: "tasks waiting on a decision, blocked or recently failed",
-      access: "system",
     },
     sql`SELECT w.widget_id AS "widgetId", m.author_agent_id AS "agentId",
       json_extract(w.state_json, '$.threadId') AS "threadId",
@@ -102,7 +101,7 @@ export const systemSenses = Effect.fn("KinPulse.systemSenses")(function* (ctx: S
   }>(
     ctx,
     facts,
-    { sense: "mail_gap", plural: "mail gaps", access: "system" },
+    { sense: "mail_gap", plural: "mail gaps" },
     sql`SELECT a.arrival_id AS "arrivalId", c.person_id AS "personId",
       COALESCE(c.account_label, c.label) AS mailbox, a.received_at AS "from", a.noticed_at AS "to",
       a.retry_at AS "retryAt", a.refs_json AS "refsJson"

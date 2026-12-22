@@ -300,7 +300,6 @@ const make = Effect.gen(function* () {
                     ...(typeof look.by === "string"
                       ? { domain: look.by }
                       : { domain: "chief" as const, replyAgentId: look.by.agentId }),
-                    ...(look.clientId === undefined ? {} : { clientId: look.clientId }),
                     arrivalId,
                     mailClass,
                   }

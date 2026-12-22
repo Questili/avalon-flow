@@ -114,8 +114,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "pulse/KinPulse.ts": "READ_CAP",
   "pulse/checkIn.ts": "OUTSIDE_CAP CONVERSATION_HOLD_CAP_MS",
   "pulse/clientHistory.ts": "CAP",
-  "pulse/factCards.ts": "QUESTION_MAX ACTION_LINE_MAX",
-  "pulse/headStart.ts": "SAID_CAP",
   "pulse/nowState.ts": "CONNECTION_LIMIT",
   "pulse/people.ts": "SCREEN_CAP",
   "pulse/prompt.ts": "SECTION_CAP CHECK_IN_CAP",
@@ -201,11 +199,6 @@ const wired = [
   ["github/githubTriggers.ts", "TRIAGE_REPLIES", "github/GitHubWatch.ts"],
   ["lead/KinBudget.ts", "USUAL_LIMITS", "lead/KinBudget.ts"],
   ["lead/LeadAccess.ts", "DEFAULT_TEAMMATE_DAILY_TURNS", "lead/KinBudget.ts"],
-  ["pulse/draftWake.ts", "DOC_TRIES", "pulse/draftWake.ts"],
-  ["pulse/factCards.ts", "MILESTONE_CARDS_PER_PASS", "pulse/factCards.ts"],
-  ["pulse/factCards.ts", "NOTICE_CARDS_PER_PASS", "pulse/factCards.ts"],
-  ["pulse/prepareSenses.ts", "HEAD_STARTS_PER_DAY", "pulse/KinPulse.ts"],
-  ["pulse/prepareSenses.ts", "PREPARES_PER_TURN", "lead/KinEventQueue.ts"],
   ["bills/billMail/billSenderCards.ts", "DAILY_CARDS", "bills/billMail/billSenderCards.ts"],
 ] as const;
 

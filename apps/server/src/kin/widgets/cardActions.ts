@@ -28,8 +28,6 @@ import { connectionNoteShown, runConnectionNoteCard } from "../connections/Conne
 import { privateShareShown, runPrivateShare } from "../lead/privateShare.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
 import { handoverShown, runHandover } from "../people/handoverCard.ts";
-import { factCardShown } from "../pulse/factCards.ts";
-import { runFactCard } from "../pulse/factCardTaps.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import * as Memory from "../memory/Memory.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -85,7 +83,6 @@ import {
   isRuleHeld,
   isBankAlertPlan,
   isPrivateShare,
-  isFactCard,
   isMoneyAskPlan,
   isStalePlan,
   isTaken,
@@ -194,13 +191,6 @@ const labelOf = (plan: PresentedPlan): string => {
     case "private_send":
     case "private_keep":
       return privateShareShown(plan).label;
-    case "waited_answer":
-    case "stall_answer":
-    case "move_due":
-    case "keep_due":
-    case "notice_renew":
-    case "invoice_choice":
-      return factCardShown(plan).label;
     case "undo_default":
       return "Undo";
     case "keep_default":
@@ -268,13 +258,6 @@ const lineOf = (plan: PresentedPlan): string => {
     case "private_send":
     case "private_keep":
       return privateShareShown(plan).line;
-    case "waited_answer":
-    case "stall_answer":
-    case "move_due":
-    case "keep_due":
-    case "notice_renew":
-    case "invoice_choice":
-      return factCardShown(plan).line;
     case "undo_default":
       return undoLine(plan);
     case "keep_default":
@@ -393,8 +376,7 @@ const drawDefault = Effect.fn("KinCardActions.drawDefault")(function* (
     sealed?.kind === "repay_partner" ||
     sealed?.kind === "issue_invoice" ||
     (sealed !== undefined &&
-      (isFactCard(sealed) ||
-        isQuiet(sealed) ||
+      (isQuiet(sealed) ||
         isRuleHeld(sealed) ||
         isBankAlertPlan(sealed) ||
         isCharacterPlan(sealed) ||
@@ -554,7 +536,6 @@ export const redraw = Effect.fn("KinCardActions.redraw")(function* (
     sealed.kind === "repay_partner" ||
     sealed.kind === "issue_invoice" ||
     isMailPlan(sealed) ||
-    isFactCard(sealed) ||
     isTaken(sealed) ||
     isAnswered(sealed) ||
     isQuiet(sealed) ||
@@ -634,13 +615,10 @@ export const run = Effect.fn("KinCardActions.run")(function* (
   return outcome;
 });
 
-/** A plan whose tap records company money: a money action, or an invoice picked for a credit. */
+/** A plan whose tap records company money: a money action. */
 const moneyPlanOf = (plan: CardPlan) => {
   const ran = plan.kind === "take_default" ? plan.final : plan;
-  return ran !== null &&
-    (isMoneyAskPlan(ran) || (ran.kind === "invoice_choice" && ran.payment !== null))
-    ? ran
-    : undefined;
+  return ran !== null && isMoneyAskPlan(ran) ? ran : undefined;
 };
 
 /**
@@ -712,7 +690,6 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   if (plan.kind === "leaver") return yield* runLeaver(tap, plan, deps.chat);
   if (plan.kind === "handover") return yield* runHandover(tap, plan);
   if (plan.kind === "undo_repaid") return yield* runOne(tap, plan, deps, []);
-  if (isFactCard(plan)) return yield* runFactCard(tap, plan, deps.records);
   if (isQuiet(plan)) return yield* runQuiet(tap, plan);
   if (isRuleHeld(plan)) return yield* runRuleHeld(tap, plan);
   if (isCharacterPlan(plan)) return yield* runCharacterCard(tap, plan);

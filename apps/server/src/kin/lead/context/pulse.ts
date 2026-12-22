@@ -200,14 +200,11 @@ export const pulseProviders: ReadonlyArray<LeadContextProvider> = [
                   ),
                   checkIn,
                   checkInEvents,
-                  ownAccounts: (ctx.ownRows ?? []).map((row) => ({
-                    connection: row.connectionId,
-                    account: row.accountLabel ?? row.label,
-                  })),
+                  wakeupId: ctx.input.wakeupId,
                 }),
               ),
               Effect.tap((section) =>
-                section?.byProject.some((group) => group.facts.some((fact) => fact.sensitive))
+                section?.facts.some((fact) => fact.sensitive)
                   ? sensitiveShown({ orgId: ctx.orgId, wakeupId: ctx.input.wakeupId })
                   : Effect.void,
               ),

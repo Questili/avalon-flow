@@ -78,7 +78,6 @@ import {
   cardHandover,
   plansOf,
   isCompanyAskPlan,
-  isFactCard,
   isMailAskPlan,
   isMailPlan,
   isMoneyAskPlan,
@@ -90,7 +89,7 @@ import {
   CardPlan,
 } from "../widgets/cardPlans.ts";
 import { choiceCardState, type AskInput } from "../widgets/choiceCard.ts";
-import { unreadableBy, viewVisible } from "../work/teamView.ts";
+import { unreadableBy } from "../work/teamView.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
 
@@ -1785,21 +1784,6 @@ const make = Effect.gen(function* () {
     // keeping only the fact the card came from to tell again with the moot close.
     const plan = sealed?.plan;
     if (!readable) {
-      if (
-        input.via === "tap" &&
-        row.source === "kin" &&
-        plan !== undefined &&
-        isFactCard(plan) &&
-        plan.kind !== "invoice_choice" &&
-        input.personId === plan.personId &&
-        !(yield* viewVisible(row.orgId, [input.personId], plan.recordId))
-      ) {
-        const text =
-          "This changed since the card was made: you can no longer see that item, so nothing was done.";
-        const error = new KinChatError({ reason: "widget_changed", message: text });
-        yield* end(row, "stale", now, { title: "Nothing was done", text, refused: true });
-        return error;
-      }
       return yield* notAllowed;
     }
     const ran =
