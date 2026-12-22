@@ -6,7 +6,7 @@ import { KinRecords, type Writer } from "./KinRecords.ts";
 import { fieldText, parseFields } from "./lists.ts";
 import { checkFields, listDef } from "./registers.ts";
 import { addUp, dayIn, formatMoney } from "./money.ts";
-import { countedEntry, moneyDay, ownerZone } from "./recordRows.ts";
+import { countedEntry, countedPayment, moneyDay, ownerZone } from "./recordRows.ts";
 import {
   FUNDED_BY,
   fundingOf,
@@ -45,7 +45,7 @@ export type PartnerOwed = {
 const owedMinor = (sql: SqlClient.SqlClient) =>
   sql`(r.amount_minor - CASE WHEN r.state = 'done' THEN 0 ELSE (
     SELECT COALESCE(SUM(p.amount_minor), 0) FROM kin_record_payments p
-    WHERE p.org_id = r.org_id AND p.record_id = r.record_id AND p.voided_at IS NULL) END)`;
+    WHERE p.org_id = r.org_id AND p.record_id = r.record_id AND ${countedPayment(sql)}) END)`;
 
 /**
  * Every partner the company owes, most owed first by entry count, with each owed expense. Only
