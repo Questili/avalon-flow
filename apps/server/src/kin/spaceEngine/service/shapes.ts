@@ -8,7 +8,16 @@ import type {
 } from "@t3tools/contracts";
 
 import { allReads, cx, empty, run, type Rec } from "../engine.ts";
-import { ANY, walk, type C, type CKind, type CList, type Node, type T } from "../lang.ts";
+import {
+  ANY,
+  walk,
+  type C,
+  type CKind,
+  type CList,
+  type Late,
+  type Node,
+  type T,
+} from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import type { Rights } from "./rights.ts";
 import { kindWords, labelOf, optionLabel } from "./words.ts";
@@ -38,10 +47,15 @@ const wordsFor = (kind: CKind, name: string) => {
 };
 const stageWords = (kind: CKind, stage: string) =>
   kind.d.stages?.[stage] as { words?: unknown } | undefined;
-export const stageLabels = (kind: CKind) =>
-  kind.stages.map((id) => ({ id, label: labelOf(id, stageWords(kind, id)) }));
+/** Its steps by name; given the company, also which of them finish a record. */
+export const stageLabels = (kind: CKind, c?: C) =>
+  kind.stages.map((id) => ({
+    id,
+    label: labelOf(id, stageWords(kind, id)),
+    ...(c && finishes(c, kind, id) ? { done: true } : {}),
+  }));
 
-export const valueType = (type: T, kind?: CKind, name?: string): KinEngineValueType => {
+export const valueType = (type: T, kind?: CKind, name?: string, c?: C): KinEngineValueType => {
   const field = name === undefined ? undefined : kind?.d.fields[name];
   const more = field as { long?: boolean; as?: never } | undefined;
   switch (type.t) {
@@ -60,7 +74,7 @@ export const valueType = (type: T, kind?: CKind, name?: string): KinEngineValueT
         _tag: "choice",
         of:
           name === "stage" && kind
-            ? stageLabels(kind)
+            ? stageLabels(kind, c)
             : type.of.map((id) => ({ id, label: optionLabel(id, field as never) })),
       };
     case "person":
@@ -180,13 +194,21 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
   return {
     name,
     label: labelOf(name, wordsFor(kind, name)),
-    type: valueType(typeIn(kind, name)!, kind, name),
+    type: valueType(typeIn(kind, name)!, kind, name, c),
     worked: kind.values[name] !== undefined,
     editable:
       changeable(kind, name) &&
       rights.fills(kindName, "edit", name) &&
       answerable(rights, kind.fields[name]!),
+    ...(kind.values[name]?.late === undefined ? {} : { late: kind.values[name].late }),
   };
+};
+/** Whether an answer marked late says so now. */
+export const saysLate = (late: Late | undefined, value: Raw): boolean => {
+  if (late === undefined || value === null) return false;
+  if (late !== true) return late.includes(String(value));
+  if (typeof value === "object") return Object.values(value).some((amount) => Number(amount) > 0);
+  return value === true || value === "yes" || (typeof value === "number" && value > 0);
 };
 
 const startsWith = (node: Node | undefined, me: string, today: string): Raw =>
@@ -255,11 +277,18 @@ const askedFirst = (kind: CKind) => {
 export const addDoable = (
   asking: Asking,
   kindName: string,
-  about?: { readonly id: string; readonly kind: string },
+  about?: Pick<RawRow, "id" | "kind" | "stage">,
 ): KinEngineDoable | undefined => {
   const { c, rights } = asking;
   const kind = c.kinds[kindName];
   if (kind === undefined || !rights.may(kindName, "add")) return;
+  // A record at a step that locks it takes no more parts.
+  if (
+    about?.stage != null &&
+    kind.part?.to === about.kind &&
+    c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true
+  )
+    return;
   const first = askedFirst(kind);
   // What a later step needs is asked by the move that gets there.
   const fields = Object.values(kind.fields)
@@ -594,17 +623,8 @@ const levelOf = (kind: CKind) => {
 export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts => {
   const kind = c.kinds[kindName]!;
   const reads = (name: string) => rights.reads(kindName, name);
-  const first = kind.stages[0];
-  const tick =
-    kind.waits.length > 0 && first !== undefined && reads("stage")
-      ? Object.entries(kind.d.moves ?? {}).find(
-          ([, move]) =>
-            move.from.includes(first) &&
-            !move.tap &&
-            (move.asks ?? []).length === 0 &&
-            finishes(c, kind, move.to),
-        )?.[0]
-      : undefined;
+  const ticks = Object.entries(kind.d.moves ?? {}).find(([, move]) => move.tick);
+  const tick = reads("stage") ? ticks?.[0] : undefined;
   const level = levelOf(kind);
   const due = kind.waits
     .map((wait) => nameOf(wait.until))

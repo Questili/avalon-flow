@@ -4,7 +4,7 @@
  * real 5-tab bar before network probe and Spaces list finish loading.
  */
 
-import type { KinSpaceIcon } from "@t3tools/contracts";
+import { KinSpaceIcon } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import type { KinDockTab } from "./kinJoin.ts";
@@ -14,28 +14,11 @@ const LegacyDockTabsSchema = Schema.Array(
   Schema.Literals(["chats", "tasks", "money", "clients", "files", "docs"]),
 );
 
-const SpaceIconLiteralSchema = Schema.Literals([
-  "tasks",
-  "money",
-  "clients",
-  "projects",
-  "prospects",
-  "stamp",
-  "wrench",
-  "calendar",
-  "clipboard",
-  "layers",
-  "briefcase",
-  "heart",
-  "package",
-  "flag",
-]);
-
 export const KinCachedDockV2Schema = Schema.Struct({
   v: Schema.Literal(2),
   tabs: Schema.Array(Schema.String),
   titles: Schema.Record(Schema.String, Schema.String),
-  icons: Schema.Record(Schema.String, SpaceIconLiteralSchema),
+  icons: Schema.Record(Schema.String, KinSpaceIcon),
 });
 
 export const KinCachedDockStoredSchema = Schema.Union([

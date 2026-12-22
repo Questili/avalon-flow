@@ -5,7 +5,7 @@ import {
   type KinSpacePlace,
 } from "@t3tools/client-runtime/kin/engine/places";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
-import type { KinEngineCard } from "@t3tools/contracts";
+import { KinSpaceIcon, type KinEngineCard } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 /** A Space tab on the phone dock, keyed by the place's id: a Space by itself, or what holds it. */
@@ -37,11 +37,15 @@ export function isKinPhoneDockTab(tab: string): tab is KinPhoneDockTab {
   return tab === "chats" || tab === "files" || tab === "waiting" || kinPhoneSpaceId(tab) !== null;
 }
 
-export type KinPhoneSpaceCard = Pick<KinEngineCard, "space" | "name" | "paused" | "inside">;
+export type KinPhoneSpaceCard = Pick<
+  KinEngineCard,
+  "space" | "name" | "paused" | "inside" | "icon"
+>;
 
 export interface KinPhoneDockLayout<Card extends KinPhoneSpaceCard = KinPhoneSpaceCard> {
   readonly tabs: readonly KinPhoneDockTab[];
   readonly titles: Readonly<Record<string, string>>;
+  readonly icons: Readonly<Record<string, KinSpaceIcon>>;
   readonly pinnedSpaces: readonly string[];
   readonly places: readonly KinSpacePlace<Card>[];
   readonly unpinnedSpaces: readonly KinSpacePlace<Card>[];
@@ -89,12 +93,14 @@ export function kinPhoneDockLayout<Card extends KinPhoneSpaceCard>(input: {
     ...pinnedSpaces.map(kinPhoneSpaceTab),
   ];
   const titles: Record<string, string> = {};
+  const icons: Record<string, KinSpaceIcon> = {};
   for (const id of pinnedSpaces) {
     const place = kinPlaceOf(available, id);
     if (place !== undefined) titles[kinPhoneSpaceTab(id)] = place.name;
+    if (place?.icon !== undefined) icons[kinPhoneSpaceTab(id)] = place.icon;
   }
   const unpinnedSpaces = available.filter((card) => !pinnedSet.has(card.space));
-  return { tabs, titles, pinnedSpaces, places: available, unpinnedSpaces };
+  return { tabs, titles, icons, pinnedSpaces, places: available, unpinnedSpaces };
 }
 
 /** The dock tab a held one is now: a Space that went inside another is found in that one's tab. */
@@ -203,12 +209,14 @@ export const KinPhoneCachedDockSchema = Schema.Struct({
   v: Schema.Literal(1),
   tabs: Schema.Array(Schema.String),
   titles: Schema.Record(Schema.String, Schema.String),
+  icons: Schema.optional(Schema.Record(Schema.String, KinSpaceIcon)),
 });
 export type KinPhoneCachedDockStored = typeof KinPhoneCachedDockSchema.Type;
 
 export interface KinPhoneCachedDock {
   readonly tabs: readonly KinPhoneDockTab[];
   readonly titles: Readonly<Record<string, string>>;
+  readonly icons?: Readonly<Record<string, KinSpaceIcon>> | undefined;
 }
 
 export function normalizeKinPhoneCachedDock(
@@ -233,7 +241,7 @@ export function normalizeKinPhoneCachedDock(
     if (typeof title === "string" && title.length > 0) titles[tab] = title;
     else if (space !== null) titles[tab] = space;
   }
-  return { tabs, titles };
+  return { tabs, titles, ...(stored.icons === undefined ? {} : { icons: stored.icons }) };
 }
 
 export function buildKinPhoneCachedDock(snapshot: KinPhoneCachedDock): KinPhoneCachedDockStored {
@@ -244,7 +252,7 @@ export function buildKinPhoneCachedDock(snapshot: KinPhoneCachedDock): KinPhoneC
     const title = snapshot.titles[tab];
     if (typeof title === "string" && title.length > 0) titles[tab] = title;
   }
-  return { v: 1, tabs, titles };
+  return { v: 1, tabs, titles, ...(snapshot.icons === undefined ? {} : { icons: snapshot.icons }) };
 }
 
 export function kinPhoneCachedDockKey(snapshot: KinPhoneCachedDock | null | undefined): string {
@@ -252,6 +260,7 @@ export function kinPhoneCachedDockKey(snapshot: KinPhoneCachedDock | null | unde
   return JSON.stringify({
     tabs: snapshot.tabs,
     titles: snapshot.tabs.map((tab) => snapshot.titles[tab] ?? ""),
+    icons: snapshot.tabs.map((tab) => snapshot.icons?.[tab] ?? ""),
   });
 }
 
@@ -266,10 +275,10 @@ export function kinPhoneColdOpenDock(input: {
   readonly cached: KinPhoneCachedDock | null;
 }): KinPhoneCachedDock & { readonly known: boolean } {
   if (input.live !== null) {
-    return { tabs: input.live.tabs, titles: input.live.titles, known: true };
+    return { ...input.live, known: true };
   }
   if (input.cached !== null && input.cached.tabs.length > 0) {
-    return { tabs: input.cached.tabs, titles: input.cached.titles, known: false };
+    return { ...input.cached, known: false };
   }
   return { tabs: DEFAULT_COLD_TABS, titles: {}, known: false };
 }

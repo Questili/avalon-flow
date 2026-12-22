@@ -97,7 +97,7 @@ export function kinOpenNeeds(
         id: row.id,
         kind: "space",
         title: item.wait.title,
-        detail: kinSpaceWaitDetail(item.wait, input.now),
+        detail: kinSpaceWaitDetail(item.wait, { now: input.now.getTime() }),
         late: row.late,
         open: { type: "space", space: item.wait.space, recordId: item.wait.recordId },
       });

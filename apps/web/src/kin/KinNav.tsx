@@ -43,7 +43,7 @@ import { KinEngineSpaceMenu, KinEngineSpacesArrangeMenu } from "./KinEngineNavMe
 import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
 import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
 import { useKinNewSpaceAsk } from "./kinNavSpaces";
-import { kinSpaceLucide } from "./kinSpaceIcon";
+import { kinEngineLucide, kinSpaceLucide } from "./kinSpaceIcon";
 import { useKinOpenSpaceWaits } from "./useKinSidebarAttention";
 import { useKinDestinations } from "./useKinDestinations";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
@@ -181,7 +181,7 @@ function KinNavList(props: KinWorkTarget) {
 
   const makeLiveRow = (
     space: Pick<KinSpacePlace, "space" | "name"> &
-      Partial<Pick<KinSpacePlace, "paused" | "spaces" | "opens">>,
+      Partial<Pick<KinSpacePlace, "paused" | "spaces" | "opens" | "icon">>,
     options: { readonly index?: number; readonly hidden?: boolean } = {},
   ): KinNavRow => {
     const paused = space.paused === true;
@@ -195,7 +195,7 @@ function KinNavList(props: KinWorkTarget) {
     const canMoveDown = !isHidden && index >= 0 && index < ordered.visible.length - 1;
     return {
       id: `engine:${space.space}`,
-      icon: kinSpaceLucide(space.space),
+      icon: kinEngineLucide(space),
       name: space.name,
       active:
         engineAt !== null &&

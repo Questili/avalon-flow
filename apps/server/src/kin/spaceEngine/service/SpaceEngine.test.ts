@@ -265,6 +265,51 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "a page carries what its definition says about looks, and no part for a locked record",
+    () =>
+      Effect.gen(function* () {
+        const { client } = yield* seed;
+        const made = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { what: "Site", client, due: "2026-12-10" },
+          },
+          { do: "add", kind: "lines", with: { invoice: "$inv", what: "Work", qty: 1, rate: 5000 } },
+        ]);
+        const invoice = idOf(made, "inv");
+        const lines = Effect.map(page("rhea", "invoices", invoice), (view) =>
+          view.blocks.flatMap((one) =>
+            one._tag === "list" && one.kind === "lines"
+              ? [one.can.some((can) => can.id === "add")]
+              : [],
+          ),
+        );
+        assert.deepEqual(yield* lines, [true]);
+        yield* act("rhea", [
+          { do: "move", id: invoice, by: "issue", with: { issued: "2026-12-01" } },
+        ]);
+        assert.deepEqual(yield* lines, [false]);
+
+        const home = yield* page("rhea", "invoices");
+        assert.strictEqual(home.space.icon, "invoice");
+        const steps = home.space.kinds.find((one) => one.kind === "quotes")!.stages;
+        assert.deepEqual(
+          steps.filter((one) => one.done).map((one) => one.id),
+          ["accepted", "void"],
+        );
+        const figures = home.blocks.flatMap((one) => (one._tag === "figures" ? one.items : []));
+        assert.deepEqual(
+          figures.filter((one) => one.late).map((one) => one.name),
+          ["overdue"],
+        );
+        // Accepting a quote or ending a subscription takes more thought than one tap on a row.
+        const lists = home.blocks.filter((one) => one._tag === "list");
+        assert.isTrue(lists.every((one) => one._tag === "list" && one.facts?.tick === undefined));
+      }).pipe(Effect.provide(layer)),
+  );
   it.effect("saves a client, project and task together, or nothing", () =>
     Effect.gen(function* () {
       const { client } = yield* seed;

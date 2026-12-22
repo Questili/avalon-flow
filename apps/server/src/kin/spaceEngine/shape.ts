@@ -1,6 +1,10 @@
 // The shape of a definition: which keys may be where and what each holds. Checked before anything reads it,
 // so a slip such as `onlyif` is reported instead of being quietly left out.
+import { KIN_SPACE_ICONS } from "@t3tools/contracts";
+
 import { near, Problem } from "./parse.ts";
+
+const ICONS: ReadonlySet<string> = new Set(KIN_SPACE_ICONS);
 
 type Shape =
   | "text"
@@ -73,13 +77,29 @@ const MOVE: Shape = {
     sets: { map: "formula" },
     makes: MAKES,
     tap: "flag",
+    tick: "flag",
     on: "text",
     words: WORDS,
     only_if: ONLY_IF,
   },
   need: ["from", "to"],
 };
-const KIND: Shape = {
+/** A formula, or a formula with what it counts in and when its answer means late. */
+const WORKED: Shape = {
+  either: [
+    "formula",
+    {
+      keys: {
+        is: "formula",
+        unit: "text",
+        late: { either: ["flag", "names"], say: "true, or the choices that mean late" },
+      },
+      need: ["is"],
+    },
+  ],
+  say: "a formula, or `is` with `unit` or `late`",
+};
+const KIND: { keys: Record<string, Shape> } = {
   keys: {
     title: "text",
     words: { map: WORDS },
@@ -90,7 +110,7 @@ const KIND: Shape = {
     stages: { map: { keys: { locks: "flag", words: WORDS } } },
     moves: { map: MOVE },
     asks: "names",
-    values: { map: "formula" },
+    values: { map: WORKED },
     rules: { map: TEST },
     only_if: ONLY_IF,
     unique: {
@@ -199,10 +219,11 @@ const DEF: Shape = {
   keys: {
     space: "text",
     name: "text",
+    icon: "text",
     holds: "names",
-    uses: { map: KIND }, // What it may not add is refused by name in company.ts.
+    uses: { map: { keys: { ...KIND.keys, values: { map: "formula" } } } }, // What it may not add is refused by name in company.ts.
     kinds: { map: KIND },
-    figures: { map: "formula" },
+    figures: { map: WORKED },
     roles: {
       map: {
         map: {
@@ -296,6 +317,14 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
 export const shapeProblems = (def: unknown, alone: boolean): Problem[] => {
   const out: Problem[] = [];
   const space = isMap(def) && typeof def.space === "string" ? def.space : "This Space";
+  if (isMap(def) && typeof def.icon === "string" && !ICONS.has(def.icon))
+    out.push(
+      new Problem(
+        alone ? "icon" : `${space}: icon`,
+        `There is no icon "${def.icon}".`,
+        [...near(def.icon, [...ICONS]), ...ICONS].slice(0, 6),
+      ),
+    );
   look(def, DEF, alone ? "" : `${space}: `, out);
   return out;
 };

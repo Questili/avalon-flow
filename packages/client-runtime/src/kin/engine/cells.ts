@@ -139,6 +139,18 @@ export function kinCellRole(type: KinEngineValueType): KinCellRole {
   }
 }
 
+/** Whether a cell the definition marks as late says so now. */
+export function kinCellLate(
+  { late }: Pick<KinEngineColumn, "late">,
+  cell: KinEngineCell | undefined,
+): boolean {
+  if (late === undefined || cell === null || cell === undefined) return false;
+  if (late !== true) return typeof cell === "string" && late.includes(cell);
+  if (typeof cell === "object")
+    return cell._tag === "money" && cell.amounts.some((one) => one.minor > 0);
+  return cell === true || cell === "yes" || (typeof cell === "number" && cell > 0);
+}
+
 export function kinCellLook(
   column: KinEngineColumn,
   cell: KinEngineCell | undefined,

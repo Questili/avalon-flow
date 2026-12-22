@@ -13,6 +13,7 @@ import { mSource } from "gt-i18n";
 import { kinMonthLabel } from "../kinLists.ts";
 import {
   kinAmountTexts,
+  kinCellLate,
   kinCellLook,
   kinCellText,
   kinDaysFrom,
@@ -304,13 +305,25 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const lead = rowLead(plan, row);
   const due = block.facts?.due;
   const dueShown = plan.columns.some((one) => one.name === due) || plan.leadColumn?.name === due;
-  const late = row.late === true && row.done !== true;
+  // What the definition marks late is its own word for it, so beside that nothing else says "Late".
+  const marks = plan.block.columns.filter((one) => one.late !== undefined);
+  const saysSo = new Set(
+    marks.filter((one) => kinCellLate(one, row.cells[one.name])).map((one) => one.name),
+  );
+  const late = row.done !== true && (marks.length > 0 ? saysSo.size > 0 : row.late === true);
   const cells = plan.columns.map((column) => {
     const cell = kinCellLook(
       column,
       row.cells[column.name],
       context,
-      late && (dueShown ? column.name === due : column.type._tag === "choice") ? "late" : "plain",
+      late &&
+        (marks.length > 0
+          ? saysSo.has(column.name) || column.name === due
+          : dueShown
+            ? column.name === due
+            : column.type._tag === "choice")
+        ? "late"
+        : "plain",
     );
     return isYesNo(cell) && saysNothing(cell, row.cells[column.name])
       ? { ...cell, text: null, tone: "quiet" as const }
@@ -447,16 +460,19 @@ function lanesOf(
   const others = [...held]
     .filter(([value]) => !known.some((one) => one.value === value))
     .map(([value, rows]) => ({ value, label: labelOf(rows[0]!), count: rows.length }));
-  const finish = block.can.find((one) => one.id === block.facts?.tick)?.to;
-  const finishAt = known.findIndex((one) => one.value === finish);
+  const ended = new Set(
+    group === STAGE ? choices.flatMap((one) => (one.done ? [one.id] : [])) : [],
+  );
+  // A list of finished records keeps its lanes: folding all of them would show nothing.
+  const folds = known.some((one) => !ended.has(one.value));
   const grouped: ListPlan = { ...plan, group };
-  return [...known, ...others].map((one, at) => ({
+  return [...known, ...others].map((one) => ({
     value: one.value === "" ? null : one.value,
     label: one.label,
     count: one.count ?? held.get(one.value)?.length ?? 0,
     total: "total" in one ? kinCellText({ _tag: "money" }, one.total, context) : null,
     rows: (held.get(one.value) ?? []).map((row) => rowLook(grouped, row)),
-    folded: group === STAGE && finishAt >= 0 && at > finishAt && at < known.length,
+    folded: folds && ended.has(one.value),
   }));
 }
 
@@ -575,7 +591,14 @@ export function kinFigureLook(figure: KinEngineFigure, context: KinLookContext):
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
     period: figure.period ?? null,
     from: figure.from ?? null,
-    spoken: [figure.from, figure.label, figure.period, text ?? resolver(context)(COPY.none)]
+    late: figure.late === true,
+    spoken: [
+      figure.from,
+      figure.label,
+      figure.period,
+      text ?? resolver(context)(COPY.none),
+      figure.late ? resolver(context)(COPY.late) : undefined,
+    ]
       .filter((one) => one !== undefined)
       .join(", "),
   };
@@ -778,7 +801,11 @@ export function spaceLook(page: KinEnginePageView, context: KinLookContext): Kin
                   column,
                   block.row.cells[column.name],
                   context,
-                  block.row.late && column.name === page.about?.facts?.due ? "late" : "plain",
+                  !block.row.done &&
+                    (kinCellLate(column, block.row.cells[column.name]) ||
+                      (block.row.late && column.name === page.about?.facts?.due))
+                    ? "late"
+                    : "plain",
                 ),
               )
               .filter((one) => one.text !== null || one.column.editable),

@@ -3,13 +3,14 @@ import { msg, type M } from "gt-i18n";
 
 import { formatConjunctionList } from "../../listFormat.ts";
 
-type Card = Pick<KinEngineCard, "space" | "name" | "paused" | "inside">;
+type Card = Pick<KinEngineCard, "space" | "name" | "paused" | "inside" | "icon">;
 
 /** One row, tab or button in an app's navigation: a Space by itself, or one with the parts it holds. */
 export interface KinSpacePlace<C extends Card = KinEngineCard> {
   /** The holder's id, even for someone who can open only a part of it. */
   readonly space: string;
   readonly name: string;
+  readonly icon?: KinEngineCard["icon"];
   /** Nothing in it can change: every Space here is paused. */
   readonly paused: boolean;
   /** What this person can open here, in order: the holder first when it is one of them. */
@@ -32,6 +33,7 @@ export function kinSpacePlaces<C extends Card>(
   return [...places].map(([space, { name, spaces }]) => ({
     space,
     name,
+    icon: spaces.find((card) => card.space === space)?.icon,
     paused: spaces.every((card) => card.paused),
     spaces,
     opens: spaces[0]!.space,

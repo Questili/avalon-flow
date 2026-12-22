@@ -32,7 +32,7 @@ import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
 import { kinPlacesAtom } from "./kinPlacesAtom";
-import { kinSpaceLucide } from "./kinSpaceIcon";
+import { kinEngineLucide, kinSpaceLucide } from "./kinSpaceIcon";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
@@ -152,7 +152,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       row(
         `engine-${space.space}`,
         space.name,
-        kinSpaceLucide(space.space),
+        kinEngineLucide(space),
         [
           "go",
           "open",
@@ -179,7 +179,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       row(
         `engine-${space.space}`,
         space.name,
-        kinSpaceLucide(space.space),
+        kinEngineLucide(space),
         [
           "go",
           "open",
@@ -208,7 +208,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       row(
         `engine-${part.space}`,
         part.name,
-        kinSpaceLucide(part.space),
+        kinEngineLucide(part),
         ["go", "open", "space", part.name, ...part.kinds.flatMap((kind) => [kind.one, kind.many])],
         async () => {
           await navigate({

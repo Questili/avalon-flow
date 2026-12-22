@@ -1,6 +1,7 @@
 import { KinLiveActive } from "@t3tools/client-runtime/kin/react/kinHookApp";
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import type { KinSpaceIcon } from "@t3tools/contracts";
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
 import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
@@ -131,6 +132,7 @@ export function KinHomeScreen(props: {
       <KinHomeTabs
         tabs={cold.tabs}
         titles={cold.titles}
+        icons={cold.icons}
         known={false}
         workTarget={null}
         hostOlder={hostOlder}
@@ -159,11 +161,13 @@ function KinHomeWithSpaces(props: {
 }) {
   const { environmentId } = props.workTarget;
   const phoneDock = useKinPhoneDock(props.workTarget);
-  const live = phoneDock.answered ? { tabs: phoneDock.tabs, titles: phoneDock.titles } : null;
+  const live = phoneDock.answered
+    ? { tabs: phoneDock.tabs, titles: phoneDock.titles, icons: phoneDock.icons }
+    : null;
   const dock = kinPhoneColdOpenDock({ live, cached: props.cachedDock });
   const save = useAtomSet(saveKinPhoneCachedDockAtom);
   const liveSnapshot: KinPhoneCachedDock | null = phoneDock.known
-    ? { tabs: phoneDock.tabs, titles: phoneDock.titles }
+    ? { tabs: phoneDock.tabs, titles: phoneDock.titles, icons: phoneDock.icons }
     : null;
   const liveKey = kinPhoneCachedDockKey(liveSnapshot);
   const cachedKey = kinPhoneCachedDockKey(props.cachedDock);
@@ -179,6 +183,7 @@ function KinHomeWithSpaces(props: {
     <KinHomeTabs
       tabs={dock.tabs}
       titles={dock.titles}
+      icons={dock.icons}
       places={phoneDock.places}
       known={dock.known && phoneDock.known}
       workTarget={props.workTarget}
@@ -190,6 +195,7 @@ function KinHomeWithSpaces(props: {
 function KinHomeTabs(props: {
   readonly tabs: ReadonlyArray<KinPhoneDockTab>;
   readonly titles?: Readonly<Record<string, string>>;
+  readonly icons?: Readonly<Record<string, KinSpaceIcon>> | undefined;
   readonly places?: ReadonlyArray<KinSpacePlace>;
   /** The host has said which Spaces this person may open; a cached dock moves nobody. */
   readonly known: boolean;
@@ -364,6 +370,7 @@ function KinHomeTabs(props: {
       {!docked ? null : (
         <KinDock<KinPhoneDockTab>
           {...(props.titles === undefined ? {} : { titles: props.titles })}
+          {...(props.icons === undefined ? {} : { icons: props.icons })}
           tabs={props.tabs}
           selectedTab={tab}
           onSelect={select}

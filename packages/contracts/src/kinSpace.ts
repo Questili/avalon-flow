@@ -564,6 +564,10 @@ export const KIN_SPACE_ICONS = [
   "heart",
   "package",
   "flag",
+  "bank",
+  "invoice",
+  "wallet",
+  "chart",
 ] as const;
 export const KinSpaceIcon = Schema.Literals(KIN_SPACE_ICONS);
 export type KinSpaceIcon = typeof KinSpaceIcon.Type;
@@ -579,6 +583,11 @@ export function kinSpaceIcon(id: string, icon?: KinSpaceIcon): KinSpaceIcon {
       return icon ?? "layers";
   }
 }
+/** A Space made from a definition keeps the icon that names, whatever its id is. */
+export const kinEngineIcon = (space: {
+  readonly space: string;
+  readonly icon?: KinSpaceIcon | undefined;
+}): KinSpaceIcon => space.icon ?? kinSpaceIcon(space.space);
 
 export const KinSpaceComputations = Schema.Array(
   Schema.Struct({ list: KinSpaceList, ...KinComputedField.fields }),

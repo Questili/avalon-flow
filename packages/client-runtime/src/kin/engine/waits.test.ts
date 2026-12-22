@@ -101,10 +101,12 @@ describe("client-runtime engine waits helpers", () => {
     });
     const undated = item({ by: undefined, late: false, dueToday: false });
 
-    expect(kinSpaceWaitDetail(late, NOW)).toContain("Clinic · Late · Due ");
-    expect(kinSpaceWaitDetail(late, NOW)).toContain("See patient");
-    expect(kinSpaceWaitDetail(todayTimed, NOW)).toBe("Clinic · Due today at 14:30");
-    expect(kinSpaceWaitDetail(undated, NOW)).toBe("Clinic");
+    expect(kinSpaceWaitDetail(late, { now: NOW.getTime() })).toContain("Clinic · Late · Due ");
+    expect(kinSpaceWaitDetail(late, { now: NOW.getTime() })).toContain("See patient");
+    expect(kinSpaceWaitDetail(todayTimed, { now: NOW.getTime() })).toBe(
+      "Clinic · Due today, 14:30",
+    );
+    expect(kinSpaceWaitDetail(undated, { now: NOW.getTime() })).toBe("Clinic");
 
     const listed = kinOpenNeeds(readWith([late]), {
       owed: null,
@@ -118,7 +120,7 @@ describe("client-runtime engine waits helpers", () => {
         id: "space:bookings:1:waits",
         kind: "space",
         title: "Asha",
-        detail: kinSpaceWaitDetail(late, NOW),
+        detail: kinSpaceWaitDetail(late, { now: NOW.getTime() }),
         late: true,
         open: { type: "space", space: "clinic", recordId: "bookings:1" },
       },

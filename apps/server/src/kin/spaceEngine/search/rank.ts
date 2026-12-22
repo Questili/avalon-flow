@@ -1,4 +1,4 @@
-import type { KinEngineSearchHit, KinEngineSearchMatchBy } from "@t3tools/contracts";
+import type { KinEngineSearchHit, KinEngineSearchMatchBy, KinSpaceIcon } from "@t3tools/contracts";
 
 import type { C, CKind } from "../lang.ts";
 import { stageLabels, standing, titleOf, typeIn, type Lookup } from "../service/shapes.ts";
@@ -106,7 +106,11 @@ const secondarySnippet = (
 export interface ScoreInput {
   readonly c: C;
   readonly row: RawRow;
-  readonly space: { readonly space: string; readonly name: string };
+  readonly space: {
+    readonly space: string;
+    readonly name: string;
+    readonly icon?: KinSpaceIcon | undefined;
+  };
   readonly lookup: Lookup;
   readonly query: ParsedQuery;
   readonly matchedPeople: ReadonlyMap<
@@ -273,6 +277,7 @@ export const verifyAndScore = (input: ScoreInput): KinEngineSearchHit | undefine
     key,
     space: space.space,
     spaceName: space.name,
+    ...(space.icon === undefined ? {} : { icon: space.icon }),
     kind: row.kind,
     kindLabel: kindWords(row.kind, kind.d as never).one,
     title,

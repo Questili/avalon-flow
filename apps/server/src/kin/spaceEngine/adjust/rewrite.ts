@@ -8,7 +8,7 @@ import { isMap, isSeq, Pair, parseDocument } from "yaml";
 import { problem, readBody, type ProblemLine } from "../build/body.ts";
 import { manyOf } from "../build/words.ts";
 import { compileSources } from "../company.ts";
-import type { C, Def, OnlyIf } from "../lang.ts";
+import { formulaOf, type C, type Def, type OnlyIf } from "../lang.ts";
 import { kindWords, labelOf } from "../service/words.ts";
 import type { Source } from "../types.ts";
 import { joinSteps } from "./addSteps.ts";
@@ -717,10 +717,12 @@ export function rewriteSpaceBody(input: {
           if (next.changed) doc.setIn([...path, "is"], next.formula);
           if (bucket.say !== undefined) doc.setIn([...path, "say"], bucket.say);
         } else {
-          const formula = kindDef.values?.[bucket.name];
-          if (formula === undefined) continue;
-          const next = replaceNumbers(formula, bucket.edits);
-          if (next.changed) doc.setIn(["kinds", kindName, "values", bucket.name], next.formula);
+          const worked = kindDef.values?.[bucket.name];
+          if (worked === undefined) continue;
+          const next = replaceNumbers(formulaOf(worked), bucket.edits);
+          const at = ["kinds", kindName, "values", bucket.name];
+          if (next.changed)
+            doc.setIn(typeof worked === "object" ? [...at, "is"] : at, next.formula);
         }
       }
     }

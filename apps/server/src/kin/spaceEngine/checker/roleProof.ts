@@ -52,6 +52,7 @@ const MOVE_WORDS = {
   sets: "fills in",
   makes: "adds, refuses",
   tap: "asks a person",
+  tick: "marks a button",
   on: "names a date",
   words: "a label",
   only_if: "refuses",

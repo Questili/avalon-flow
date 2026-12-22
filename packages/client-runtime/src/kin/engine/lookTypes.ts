@@ -123,7 +123,7 @@ export interface KinLaneLook {
   readonly count: number;
   readonly total: string | null;
   readonly rows: ReadonlyArray<KinRowLook>;
-  /** Later finished stages: shown in the last lane's header as "1 Dropped", opened by a tap. */
+  /** Finished stages: shown in the last lane's header as "1 Dropped", opened by a tap. */
   readonly folded: boolean;
 }
 export interface KinActionsLook {
@@ -167,6 +167,8 @@ export interface KinFigureLook {
   /** Each currency on its own, for a place too narrow for all of them. */
   readonly each: ReadonlyArray<string>;
   readonly period: string | null;
+  /** It counts something late, and there is some now. */
+  readonly late: boolean;
   readonly from: string | null;
   readonly spoken: string;
 }

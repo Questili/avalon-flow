@@ -13,6 +13,7 @@ import {
 } from "./kinEnginePrints.ts";
 import { KIN_ENGINE_WAITS_RPC_SCOPES, KinEngineWaitsRpcs } from "./kinEngineWaits.ts";
 import { KinRequestId } from "./kinSchemas.ts";
+import { KinSpaceIcon } from "./kinSpace.ts";
 
 export * from "./kinEngineHistory.ts";
 import {
@@ -28,6 +29,12 @@ import {
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = KinTrimmedText;
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+/** A step a record can stand at. `done` when a record there is finished, whatever else it holds. */
+const Step = Schema.Struct({
+  id: Schema.String,
+  label: Words,
+  done: Schema.optional(Schema.Boolean),
+});
 const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d\d-\d\d$/));
 
 export const KinEngineValueType = Schema.Union([
@@ -41,7 +48,7 @@ export const KinEngineValueType = Schema.Union([
   }),
   Schema.TaggedStruct("date", { time: Schema.Boolean }),
   Schema.TaggedStruct("choice", {
-    of: Schema.Array(Schema.Struct({ id: Schema.String, label: Words })),
+    of: Schema.Array(Step),
   }),
   Schema.TaggedStruct("text", {
     long: Schema.optional(Schema.Boolean),
@@ -86,6 +93,8 @@ export const KinEngineColumn = Schema.Struct({
   worked: Schema.Boolean,
   /** This person may change it from a row or a record. */
   editable: Schema.Boolean,
+  /** What says a record is late: these choices, or any "yes" and any amount above nothing. */
+  late: Schema.optional(Schema.Union([Schema.Literal(true), Schema.Array(Schema.String)])),
 });
 export type KinEngineColumn = typeof KinEngineColumn.Type;
 
@@ -144,7 +153,7 @@ export type KinEngineRow = typeof KinEngineRow.Type;
 export const KinEngineFacts = Schema.Struct({
   /** Only added and reversed: a ledger. */
   posted: Schema.optional(Schema.Boolean),
-  /** The kind waits on someone, and this one untapped move from its first stage finishes it. */
+  /** The move its definition marks as a tick: one tap on a row finishes it. */
   tick: Schema.optional(Name),
   /** A rule bounds what is left of a whole. */
   level: Schema.optional(Schema.Struct({ left: Name, of: Name })),
@@ -162,6 +171,8 @@ export const KinEngineFigure = Schema.Struct({
   value: KinEngineCell,
   period: Schema.optional(Words),
   parts: Schema.optional(Schema.Array(Schema.Struct({ key: Schema.String, value: KinEngineCell }))),
+  /** It counts something late, and there is some now. */
+  late: Schema.optional(Schema.Boolean),
 });
 export type KinEngineFigure = typeof KinEngineFigure.Type;
 
@@ -220,6 +231,7 @@ export type KinEngineBlockView = typeof KinEngineBlockView.Type;
 export const KinEngineCard = Schema.Struct({
   space: Name,
   name: Words,
+  icon: Schema.optional(KinSpaceIcon),
   version: NonNegativeInt,
   screens: Schema.Array(Schema.Struct({ id: Name, label: Words })),
   kinds: Schema.Array(
@@ -227,7 +239,7 @@ export const KinEngineCard = Schema.Struct({
       kind: Name,
       one: Words,
       many: Words,
-      stages: Schema.Array(Schema.Struct({ id: Name, label: Words })),
+      stages: Schema.Array(Step),
       /** This person may add records of it. */
       add: Schema.optional(Schema.Boolean),
     }),

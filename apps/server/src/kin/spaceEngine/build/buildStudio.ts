@@ -15,6 +15,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { compileSources } from "../company.ts";
+import { iconOf } from "../service/compose.ts";
 import type { C, Def } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
@@ -440,6 +441,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       out.push({
         space: source.space,
         name: def.name,
+        ...(iconOf(def) === undefined ? {} : { icon: iconOf(def) }),
         summary: starterSummary(def),
         kinds: Object.keys(def.kinds ?? {}).map((k) => manyOf(def, k)),
         roles: Object.keys(def.roles ?? {}).map(roleWord),

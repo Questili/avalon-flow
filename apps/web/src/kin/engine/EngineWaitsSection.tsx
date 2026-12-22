@@ -1,7 +1,7 @@
 import { kinSpaceWaitDetail } from "@t3tools/client-runtime/kin/engine/waits";
 import type { EnvironmentId, KinEngineWaitItem, KinOrgId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
@@ -16,14 +16,18 @@ export function EngineWaitsSection(props: {
   readonly nowMs: number;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
   if (props.items.length === 0) return null;
-  const now = new Date(props.nowMs);
   return (
     <SpaceSurface className="overflow-hidden">
       <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)} data-kin-engine-waits="">
         {props.items.map((item) => {
           // Late is said once, in its own colour, before the line.
-          const detail = kinSpaceWaitDetail({ ...item, late: false }, now);
+          const detail = kinSpaceWaitDetail(
+            { ...item, late: false },
+            { now: props.nowMs, locale, m },
+          );
           return (
             <li key={`${item.recordId}:${item.wait}`}>
               <Link

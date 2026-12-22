@@ -950,3 +950,35 @@ kinds:
     expect(offered({ amount: { USD: 0 }, who: "zoya", day: "2026-12-23" })).toEqual([]);
   });
 });
+
+describe("what a definition says about how it looks", () => {
+  const body = `space: desk
+name: Desk
+icon: stamp
+kinds:
+  jobs:
+    title: name
+    fields: { name: { type: text, need: true }, due: { type: date } }
+    stages: { open: {}, shut: {} }
+    moves: { shut: { from: [open], to: shut, tick: true } }
+    values: { state: { is: "if(due < today, 'late', 'fine')", late: [late] } }
+figures:
+  rate: { is: "100 * count(jobs where stage = 'shut') / count(jobs)", unit: "%" }
+  late: { is: "count(jobs where state = 'late')", late: true }
+`;
+  it("reads a unit, what means late, the tick and the icon", () => {
+    const c = company(body);
+    expect(c.figures.desk__rate!.node.ty).toMatchObject({ t: "num", unit: "%" });
+    expect(c.figures.desk__late!.late).toBe(true);
+    expect(c.kinds.jobs!.values.state!.late).toEqual(["late"]);
+  });
+  it.each([
+    ["late: [late]", "late: [lte]", 'This never answers "lte".'],
+    ["late: [late]", "unit: days", "Only a number has a unit."],
+    ["late: [late]", "late: true", "Name the choices that mean late"],
+    ["tick: true", "asks: [due], tick: true", "A tick is one tap"],
+    ["icon: stamp", "icon: stmp", 'There is no icon "stmp".'],
+  ])("refuses %s written as %s", (was, now, say) => {
+    expect(said(body.replace(was, now))).toContain(say);
+  });
+});

@@ -23,6 +23,7 @@ import { Menu } from "../../components/ui/Menu";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { kinEngineSymbol } from "./kinBar";
 import { KinLoadFailed } from "./components/KinLoadFailed";
 import { KinPlainSheet } from "./components/KinPlainSheet";
 import { KinScrollView } from "./components/KinScrollView";
@@ -153,7 +154,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                         className="min-w-0 flex-1 bg-grouped-card"
                       >
                         <ListRowLayout
-                          icon="square.grid.2x2"
+                          icon={kinEngineSymbol(card)}
                           label={card.name}
                           {...describe(card)}
                         />
@@ -218,7 +219,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                         className="min-w-0 flex-1 bg-grouped-card"
                       >
                         <ListRowLayout
-                          icon="square.grid.2x2"
+                          icon={kinEngineSymbol(card)}
                           label={card.name}
                           {...describe(card)}
                         />
@@ -280,7 +281,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                   {archived.map((space) => (
                     <ListRow
                       key={space.space}
-                      icon="square.grid.2x2"
+                      icon={kinEngineSymbol(space)}
                       label={space.name}
                       onPress={() => {
                         navigation.goBack();
@@ -316,7 +317,7 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
               {pinnedCards.map((card) => (
                 <ListRow
                   key={card.space}
-                  icon="square.grid.2x2"
+                  icon={kinEngineSymbol(card)}
                   label={card.name}
                   onPress={() => {
                     dock.apply({

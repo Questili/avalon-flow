@@ -12,6 +12,7 @@ import {
   KinEnginePageView,
 } from "./kinEngine.ts";
 import { KinRequestId } from "./kinSchemas.ts";
+import { KinSpaceIcon } from "./kinSpace.ts";
 
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = KinTrimmedText;
@@ -23,6 +24,7 @@ const RoleId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)
 export const KinEngineStarter = Schema.Struct({
   space: Name,
   name: Words,
+  icon: Schema.optional(KinSpaceIcon),
   summary: Words,
   kinds: Schema.Array(Words),
   roles: Schema.Array(Words),

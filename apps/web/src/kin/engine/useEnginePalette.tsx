@@ -12,7 +12,7 @@ import {
   type CommandPaletteGroup,
   ITEM_ICON_CLASS,
 } from "../../components/CommandPalette.logic";
-import { kinSpaceLucide } from "../kinSpaceIcon";
+import { kinEngineLucide } from "../kinSpaceIcon";
 import type { KinWorkTarget } from "../useKinWork";
 import {
   openKinEngineQuickAdd,
@@ -75,7 +75,7 @@ export function useKinEnginePalette(input: {
           value: "kin-engine-search",
           label: state.more ? gt`Spaces · add a word to narrow` : gt`Spaces`,
           items: hits.map((hit) => {
-            const Icon = kinSpaceLucide(hit.space);
+            const Icon = kinEngineLucide(hit);
             return {
               kind: "action",
               value: `kin-engine-hit:${hit.id}`,

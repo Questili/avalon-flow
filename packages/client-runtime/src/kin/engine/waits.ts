@@ -1,7 +1,12 @@
-import { formatKinWhen, type KinEngineWaitItem, type KinOpenRead } from "@t3tools/contracts";
+import type { KinEngineWaitItem, KinOpenRead } from "@t3tools/contracts";
+import { mSource } from "gt-i18n";
 
 import { KIN_WAITING_TITLE } from "../kinInboxModel.ts";
 import type { KinWaitingBannerView } from "../kinScreenState.ts";
+import { kinSpaceDay } from "../kinSpace.ts";
+import { kinEngineTime } from "./cells.ts";
+import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
+import type { KinLookContext } from "./lookTypes.ts";
 
 const EMPTY_ITEMS: ReadonlyArray<KinEngineWaitItem> = [];
 const EMPTY_BY_SPACE: Readonly<Record<string, number>> = {};
@@ -57,26 +62,25 @@ export function kinOpenSpaceWaitsSummary(
   return { items, total, bySpace };
 }
 
-const formatDay = (by: string, now: Date) => {
-  const day = by.slice(0, 10);
-  const parsed = Date.parse(`${day}T12:00:00Z`);
-  if (Number.isNaN(parsed)) return by;
-  const style = Number(day.slice(0, 4)) === now.getFullYear() ? "date" : "dateYear";
-  const text = formatKinWhen(parsed, style, { zone: "UTC" }).replace(/,/g, "");
-  return by.length > 10 ? `${text} at ${by.slice(11, 16)}` : text;
-};
-
 /** Short, plain subtitle for one waiting Space record: Space name, status/due day, and hint. */
-export function kinSpaceWaitDetail(item: KinEngineWaitItem, now: Date): string {
-  const dueText =
-    item.by === undefined
-      ? null
-      : item.dueToday
-        ? item.by.length > 10
-          ? `Due today at ${item.by.slice(11, 16)}`
-          : "Due today"
-        : `Due ${formatDay(item.by, now)}`;
-  return [item.spaceName, item.late ? "Late" : null, dueText, item.say ?? null]
+export function kinSpaceWaitDetail(item: KinEngineWaitItem, asked: KinLookContext): string {
+  const context = { ...asked, locale: asked.locale ?? "en-GB" };
+  const m = context.m ?? mSource;
+  const due = (by: string) => {
+    const time = kinEngineTime(by, context);
+    if (item.dueToday) return time === null ? m(COPY.dueToday) : m(COPY.dueTodayAt(time));
+    const day = kinSpaceDay(by.slice(0, 10), {
+      now: context.now,
+      locale: context.locale,
+    });
+    return m(COPY.due(time === null ? day : m(COPY.dayAt(day, time))));
+  };
+  return [
+    item.spaceName,
+    item.late ? m(COPY.late) : null,
+    item.by === undefined ? null : due(item.by),
+    item.say ?? null,
+  ]
     .filter((part): part is string => part !== null && part !== "")
     .join(" · ");
 }

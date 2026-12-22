@@ -31,6 +31,7 @@ import {
   mentioned,
   mentionsMe,
   recordDoables,
+  saysLate,
   stageLabels,
   standing,
   titleOf,
@@ -172,6 +173,7 @@ const cardOf = (
   return {
     space: outline.space,
     name: outline.name,
+    ...(outline.icon === undefined ? {} : { icon: outline.icon }),
     version: outline.version,
     screens: screens.map(([id, screen]) => ({
       id,
@@ -180,7 +182,7 @@ const cardOf = (
     kinds: kinds.map((kind) => {
       const held = room.c.kinds[kind]!;
       const { one, many } = kindWords(kind, held.d as never);
-      const stages = room.rights.reads(kind, "stage") ? stageLabels(held) : [];
+      const stages = room.rights.reads(kind, "stage") ? stageLabels(held, room.c) : [];
       return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
     }),
     paused: room.company.paused.has(outline.space),
@@ -489,6 +491,7 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     ...(source === undefined ? {} : { from: source }),
     type: valueType(type),
     value: cell(answer.value),
+    ...(saysLate(figure.late, answer.value) ? { late: true } : {}),
     ...(how === "in" ? { period: readable(period) } : {}),
     ...(answer.parts
       ? { parts: answer.parts.map((part) => ({ key: part.key, value: cell(part.value) })) }

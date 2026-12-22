@@ -1,6 +1,6 @@
 import { kinSpaceWaitDetail } from "@t3tools/client-runtime/kin/engine/waits";
 import type { EnvironmentId, KinEngineWaitItem, KinOrgId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -17,8 +17,9 @@ export function EngineWaitsList(props: {
   readonly onOpen: (space: string, recordId: string) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  const locale = useLocale();
   if (props.items.length === 0) return null;
-  const now = new Date(props.nowMs);
   return (
     <ListSection>
       {props.items.map((item) => (
@@ -33,7 +34,7 @@ export function EngineWaitsList(props: {
             />
           }
           label={item.title}
-          description={kinSpaceWaitDetail(item, now)}
+          description={kinSpaceWaitDetail(item, { now: props.nowMs, locale, m })}
           {...(item.late
             ? {
                 meta: (

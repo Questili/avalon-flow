@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { KIN_ENGINE_SAMPLE_TODAY, KIN_ENGINE_SAMPLES } from "./samples.ts";
-import { kinFigureLook, spaceLook, type KinListLook, type KinLookContext } from "./spaceLook.ts";
+import {
+  kinFigureLook,
+  kinListLook,
+  spaceLook,
+  type KinListLook,
+  type KinLookContext,
+} from "./spaceLook.ts";
 
 const context: KinLookContext = {
   now: Date.parse(`${KIN_ENGINE_SAMPLE_TODAY}T06:00:00Z`),
@@ -62,12 +68,15 @@ describe("spaceLook", () => {
     expect(day!.columns.map((one) => one.name)).not.toContain("stage");
   });
 
-  it("finishes a task with its circle and folds the stages after done", () => {
+  it("finishes a task with its circle and folds the finished stages", () => {
     const [team] = listsOf("taskBoard");
     const leads = team!.rows.map((row) => (row.lead._tag === "tick" ? row.lead : null));
     expect(leads[0]).toMatchObject({ on: false, run: { id: "finish" } });
     expect(leads[5]).toMatchObject({ on: true, run: { id: "reopen" } });
-    expect(team!.lanes.filter((one) => one.folded).map((one) => one.label)).toEqual(["Dropped"]);
+    expect(team!.lanes.filter((one) => one.folded).map((one) => one.label)).toEqual([
+      "Done",
+      "Dropped",
+    ]);
   });
 
   it("keeps the source Space name on cross-Space figures and bar series", () => {
@@ -88,6 +97,22 @@ describe("spaceLook", () => {
     expect(figures?._tag === "figures" ? figures.items[0]?.from : null).toBe("Invoices");
     expect(figures?._tag === "figures" ? figures.items[0]?.spoken : "").toContain("Invoices");
     expect(bars?._tag === "bars" ? bars.series[0]?.label : "").toContain("Invoices:");
+  });
+
+  it("takes the definition's own word for late, and never says it beside another", () => {
+    const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const marked = {
+      ...list!,
+      columns: list!.columns.map((one) =>
+        one.name === "status" ? { ...one, late: ["overdue"] } : one,
+      ),
+      // The app thinks both are late by their day; only the first one's status says so.
+      rows: list!.rows.slice(0, 2).map((row) => ({ ...row, late: true })),
+    };
+    const look = kinListLook(marked, context);
+    expect(look.rows.map((row) => row.tone)).toEqual(["late", "plain"]);
+    expect(look.rows[1]!.spoken).not.toContain("Late");
+    expect(look.rows[0]!.cells.find((one) => one.name === "status")?.tone).toBe("late");
   });
 
   it("reads a worked figure without the places it was worked out to", () => {
