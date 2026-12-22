@@ -193,10 +193,14 @@ const make = Effect.gen(function* () {
           const [page, sums] = pageAndSums(yield* run(plan.asked));
           const shown = page.slice(0, size);
           const rids = shown.map((row) => row.rid as number);
-          const hydrated = new Query(room.c, names, asker.who, moment, currencies).records(
-            spec.kind,
-            { rids },
-          );
+          const hydrated = new Query(
+            room.c,
+            names,
+            asker.who,
+            moment,
+            currencies,
+            room.home,
+          ).records(spec.kind, { rids });
           const rawRows = rids.length === 0 ? [] : yield* run(hydrated);
           const found = new Map(
             rawRows

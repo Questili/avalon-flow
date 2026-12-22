@@ -172,16 +172,21 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const session = yield* CurrentReadSession;
     const key = `asking:${org}`;
     let env = session?.cache.get(key) as
-      | { readonly moment: string; readonly codes: ReadonlyArray<string> }
+      | { readonly moment: string; readonly codes: ReadonlyArray<string>; readonly home?: string }
       | undefined;
     if (env === undefined) {
       const moment = yield* options.moment(org);
       const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
         WHERE org_id = ${org} ORDER BY code`;
-      env = { moment, codes: used.map((one) => one.code) };
+      env = {
+        moment,
+        codes: used.map((one) => one.code),
+        ...(options.home ? { home: yield* options.home(org) } : {}),
+      };
       session?.cache.set(key, env);
     }
-    return () => new Query(live.c, live.names, who, env.moment, env.codes, session?.passes);
+    return () =>
+      new Query(live.c, live.names, who, env.moment, env.codes, env.home, session?.passes);
   });
   const preparePass = Effect.fnUntraced(function* (
     session: ActiveReadSession | undefined,

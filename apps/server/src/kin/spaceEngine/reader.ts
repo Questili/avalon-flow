@@ -59,6 +59,10 @@ export type Cx = {
   /** A period: from a day, up to but not including another. `from: ""` means records with no date. */
   from?: string;
   to?: string;
+  /** The enclosing record while an aggregate runs `where` or `on` on another kind. */
+  outer?: Rec | undefined;
+  /** The summed item and group key while `by ... as ...` runs once per group. */
+  group?: { item: Cell; by: Cell } | undefined;
   memo: Map<Rec, Cell[]>;
 };
 type Fn = (x: Cx, r: Rec) => Cell;
@@ -111,11 +115,17 @@ export const addDate = (d: string, n: number, unit: string) => {
 const dayNumber = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`) / UNIT.days!;
 
 /** The currency a record's money is in, following the path the type names. */
-export const curAt = (s: State, r: Rec | undefined, path: string): string | null => {
+export const curAt = (
+  s: State,
+  r: Rec | undefined,
+  path: string,
+  see?: (r: Rec) => boolean,
+): string | null => {
   let at = r;
   for (const link of path.slice(1).split(".").filter(Boolean)) {
     if (!at) return null;
     at = find(s, at.f[link]);
+    if (at && (at.undone || (see && !see(at)))) return null;
   }
   return at ? at.cur : null;
 };
@@ -169,6 +179,11 @@ function build(n: Node): Fn {
       return (x) => x.me;
     case "stage":
       return (_, r) => r.stage;
+    case "currency": {
+      const path = n.cur;
+      if (path === "home") return (x) => homeOf(x.s);
+      return (x, r) => curAt(x.s, r, path, x.see);
+    }
     case "fact": {
       const key = FACT[n.name];
       return (_, r) => r[key];
@@ -203,6 +218,14 @@ function build(n: Node): Fn {
         const t = find(x.s, r.f[link]);
         return t && !t.undone && (!x.see || x.see(t)) ? f(x, t) : null;
       };
+    }
+    case "this": {
+      const f = fn(n.x);
+      return (x) => (x.outer ? f(x, x.outer) : null);
+    }
+    case "group": {
+      const which = n.which;
+      return (x) => (x.group ? x.group[which] : null);
     }
     case "and":
     case "or": {
@@ -333,12 +356,21 @@ function sums(n: Extract<Node, { op: "bin" }>): Fn {
 export function* counted(x: Cx, n: Extract<Node, { op: "agg" }>, r: Rec): Generator<Rec> {
   const where = n.where && fn(n.where);
   const on = n.on && fn(n.on);
+  const spanFrom = n.from ? (fn(n.from)(x, r) as string | null)?.slice(0, 10) : undefined;
+  const spanTo = n.to ? (fn(n.to)(x, r) as string | null)?.slice(0, 10) : undefined;
+  if (n.from && (!spanFrom || !spanTo)) return;
+  const sub: Cx = { ...x, outer: r };
   for (const c of x.s.by[n.kind]!) {
     if (c.undone || (n.link && c.f[n.link] !== r.id) || (x.see && !x.see(c))) continue;
-    if (where && where(x, c) !== true) continue;
-    if (on && x.from !== undefined) {
-      const d = (on(x, c) as string | null)?.slice(0, 10);
-      if (x.from === "" ? d !== undefined : d === undefined || d < x.from || d >= x.to!) continue;
+    if (where && where(sub, c) !== true) continue;
+    if (on) {
+      if (n.from) {
+        const d = (on(sub, c) as string | null)?.slice(0, 10);
+        if (d === undefined || d < spanFrom! || d > spanTo!) continue;
+      } else if (x.from !== undefined) {
+        const d = (on(sub, c) as string | null)?.slice(0, 10);
+        if (x.from === "" ? d !== undefined : d === undefined || d < x.from || d >= x.to!) continue;
+      }
     }
     yield c;
   }
@@ -352,18 +384,71 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
     };
   const item = n.item!;
   const it = fn(item);
+  if (n.fn === "first" || n.fn === "last") {
+    const on = fn(n.on!);
+    const last = n.fn === "last";
+    const bag = isBag(n.ty);
+    const path = item.ty.t === "money" ? item.ty.cur : "";
+    return (x, r) => {
+      const sub: Cx = { ...x, outer: r };
+      let best: Rec | undefined;
+      let bestD: string | null = null;
+      for (const c of counted(x, n, r)) {
+        const d = on(sub, c) as string | null;
+        if (d === null) continue;
+        if (bestD === null || (last ? d >= bestD : d < bestD)) {
+          best = c;
+          bestD = d;
+        }
+      }
+      if (!best) return null;
+      const v = it(sub, best);
+      if (v === null || !bag) return v;
+      return { [curAt(x.s, best, path, x.see) ?? "?"]: v as number };
+    };
+  }
   if (n.fn !== "sum") {
     const first = n.fn === "earliest";
     return (x, r) => {
+      const sub: Cx = { ...x, outer: r };
       let best: string | null = null;
       for (const c of counted(x, n, r)) {
-        const v = it(x, c) as string | null;
+        const v = it(sub, c) as string | null;
         if (v !== null && (best === null || (first ? v < best : v > best))) best = v;
       }
       return best;
     };
   }
   const p = placesOf(item.ty);
+  if (n.by && n.each) {
+    const byFn = fn(n.by);
+    const eachFn = fn(n.each);
+    const pEach = placesOf(n.ty);
+    return (x, r) => {
+      const sub: Cx = { ...x, outer: r };
+      const groups = new Map<Cell, number | null>();
+      for (const c of counted(x, n, r)) {
+        const g = byFn(sub, c);
+        const v = it(sub, c);
+        if (v === null) {
+          groups.set(g, null);
+          continue;
+        }
+        const had = groups.get(g);
+        if (had === null) continue;
+        const next = (had ?? 0) + whole(v as number, p);
+        groups.set(g, Number.isSafeInteger(next) ? next : null);
+      }
+      let total = 0;
+      for (const [g, sumWhole] of groups) {
+        const itemVal = sumWhole === null ? null : back(sumWhole, p);
+        const ev = eachFn({ ...sub, group: { item: itemVal, by: g } }, r);
+        if (ev === null) return null;
+        total += whole(ev as number, pEach);
+      }
+      return back(total, pEach);
+    };
+  }
   if (!isBag(n.ty))
     return (x, r) => {
       let t = 0;
@@ -380,7 +465,8 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
     for (const c of counted(x, n, r)) {
       const v = it(x, c);
       if (v === null) return null;
-      const more = path === "each" ? (v as Bag) : { [curAt(x.s, c, path) ?? "?"]: v as number };
+      const more =
+        path === "each" ? (v as Bag) : { [curAt(x.s, c, path, x.see) ?? "?"]: v as number };
       bag = merge(bag, more, 1, p);
       if (!bag) return null;
     }

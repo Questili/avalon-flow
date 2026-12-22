@@ -35,7 +35,7 @@ export const blankHint = (src: string) =>
   /\b(has|exists|is|null|empty|isblank|isnull)\b|\bblank\(\s*\)/i.test(src)
     ? " To ask if something is filled in, write not blank(price)."
     : "";
-const AGGREGATES = ["sum", "count", "earliest", "latest"] as const;
+const AGGREGATES = ["sum", "count", "earliest", "latest", "first", "last"] as const;
 export type Plain =
   | { op: "num"; v: number }
   | { op: "str"; v: string }
@@ -51,7 +51,11 @@ export type Plain =
       kind: string;
       item: string | undefined;
       on: Plain | undefined;
+      from: Plain | undefined;
+      to: Plain | undefined;
       where: Plain | undefined;
+      by: string | undefined;
+      each: Plain | undefined;
     }
   | { op: "call"; fn: string; args: Plain[] };
 export function parse(src: string, place: string): Plain {
@@ -275,21 +279,76 @@ export function parse(src: string, place: string): Plain {
       const fn = AGGREGATES.find((f) => f === name);
       if (fn) {
         const kind = id();
-        let item: string | undefined, on: Plain | undefined, where: Plain | undefined;
+        let item: string | undefined,
+          on: Plain | undefined,
+          from: Plain | undefined,
+          to: Plain | undefined,
+          where: Plain | undefined,
+          by: string | undefined,
+          each: Plain | undefined;
         if (is(".")) {
           i++;
           item = id();
         }
-        if (is("on")) {
-          i++;
-          on = prim();
-        }
-        if (is("where")) {
-          i++;
-          where = or();
+        const hint = `${fn}(${kind}${item ? `.${item}` : ""} on day from start to end)`;
+        const byHint = `sum(${kind}.${item ?? "amount"} by tax_rate as round(${item ?? "amount"} * tax_rate / 100))`;
+        while (!is(")")) {
+          if (is("on")) {
+            if (on) throw new Problem(place, `\`on\` is written twice in: ${src}`);
+            i++;
+            on = prim();
+          } else if (is("from")) {
+            if (from) throw new Problem(place, `\`from\` is written twice in: ${src}`);
+            i++;
+            if (is("to") || is("where") || is("by") || is(")"))
+              throw new Problem(
+                place,
+                `Expected a start date after "from" in: ${src}. Write: ${hint}.`,
+              );
+            from = add();
+            if (!is("to"))
+              throw new Problem(place, `Expected "to" after "from" in: ${src}. Write: ${hint}.`);
+            i++;
+            if (is("where") || is("on") || is("by") || is(")"))
+              throw new Problem(
+                place,
+                `Expected an end date after "to" in: ${src}. Write: ${hint}.`,
+              );
+            to = add();
+          } else if (is("where")) {
+            if (where) throw new Problem(place, `\`where\` is written twice in: ${src}`);
+            i++;
+            where = or();
+          } else if (is("by")) {
+            if (by) throw new Problem(place, `\`by\` is written twice in: ${src}`);
+            i++;
+            if (toks[i]?.k !== "id")
+              throw new Problem(
+                place,
+                `Expected a field name after "by" in: ${src}. Write: ${byHint}.`,
+              );
+            by = id();
+            if (!is("as"))
+              throw new Problem(
+                place,
+                `Expected "as" after "by ${by}" in: ${src}. Write: ${byHint}.`,
+              );
+            i++;
+            if (is("where") || is("on") || is("from") || is("by") || is(")"))
+              throw new Problem(
+                place,
+                `Expected a formula after "as" in: ${src}. Write: ${byHint}.`,
+              );
+            each = or();
+          } else {
+            throw new Problem(
+              place,
+              `Expected ")", "on", "from", "where" or "by" before "${toks[i]?.v ?? "end"}" in: ${src}`,
+            );
+          }
         }
         take(")");
-        return { op: "agg", fn, kind, item, on, where };
+        return { op: "agg", fn, kind, item, on, from, to, where, by, each };
       }
       const args = [or()];
       while (is(",")) {

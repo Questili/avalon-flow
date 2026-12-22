@@ -59,7 +59,7 @@ export function buildViewListSql(
   after: After | undefined,
   size: number,
 ): ViewListPlan | undefined {
-  const q = new Query(c, names, who, moment, currencies);
+  const q = new Query(c, names, who, moment, currencies, ask.homeCurrency);
   const mine: Lens | undefined = who.owner ? undefined : SHOWN;
   const { kind } = ask;
   const k = c.kinds[kind];

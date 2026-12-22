@@ -48,6 +48,18 @@ export function proveRole(
     if (n.op === "value") return isShaky(c.kinds[n.kind]!.values[n.name]!.node, sent);
     if (n.op === "agg") return !isOpen(n.kind) || inside(n).some((m) => isShaky(m));
     if (n.op === "via") return (!isOpen(n.to) && !sent?.has(n.link)) || isShaky(n.x);
+    if (n.op === "currency") {
+      let atKind = n.kind;
+      let first = true;
+      for (const link of n.cur.startsWith("@") ? n.cur.slice(1).split(".").filter(Boolean) : []) {
+        const to = linkTo(c.kinds[atKind]!, link);
+        if (!to) break;
+        if (!isOpen(to) && !(first && sent?.has(link))) return true;
+        atKind = to;
+        first = false;
+      }
+      return false;
+    }
     return inside(n).some((m) => isShaky(m, sent));
   };
   /** Without the hidden records the answer is the same or blank, never another. */
@@ -99,7 +111,11 @@ export function proveRole(
   const onlyFewer = (n: Node): boolean =>
     n.op === "value"
       ? onlyFewer(c.kinds[n.kind]!.values[n.name]!.node)
-      : n.op === "agg" && n.fn === "count" && (!n.where || neverTurns(n.where, true));
+      : n.op === "agg" &&
+        n.fn === "count" &&
+        !n.from &&
+        !n.to &&
+        (!n.where || neverTurns(n.where, true));
 
   const mine = Object.values(c.kinds).filter((k) => grantOf(c, role, k.name));
   const access = new Map<string, ReadonlyArray<string>>();

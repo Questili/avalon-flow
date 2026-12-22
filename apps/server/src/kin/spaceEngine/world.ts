@@ -53,10 +53,13 @@ export function atomsOf(c: C): Record<string, Atom[]> {
       }
     }
     if (n.op === "agg") {
-      for (const x of [n.item, n.on, n.where]) if (x) go(x, n.kind);
+      for (const x of [n.from, n.to]) if (x) go(x, kind);
+      for (const x of [n.item, n.on, n.where, n.by]) if (x) go(x, n.kind);
+      if (n.each) go(n.each, "");
       return;
     }
     if (n.op === "via") return go(n.x, n.to);
+    if (n.op === "this") return go(n.x, n.kind);
     for (const k of ["a", "b", "c"] as const) {
       const m = (n as any)[k];
       if (m && typeof m === "object") go(m, kind);
@@ -326,8 +329,21 @@ export function tellsApart(c: C): Set<string> {
       inValues(c, n, (m) => {
         if (m.op === "agg") {
           const had = asked.get(m.kind) ?? new Set<string>();
-          asked.set(m.kind, had.add(JSON.stringify([m.link, m.where])));
-          if (m.fn === "earliest" || m.fn === "latest") out.add(m.kind);
+          asked.set(m.kind, had.add(JSON.stringify([m.link, m.from, m.to, m.where, m.by, m.each])));
+          let usesThis = false;
+          walk(m, (x) => {
+            if (x.op === "this") usesThis = true;
+          });
+          if (
+            m.fn === "earliest" ||
+            m.fn === "latest" ||
+            m.fn === "first" ||
+            m.fn === "last" ||
+            m.from ||
+            m.by ||
+            usesThis
+          )
+            out.add(m.kind);
         }
         if (m.op === "cmp" && m.a.ty.t === "link") out.add(m.a.ty.to);
       });
