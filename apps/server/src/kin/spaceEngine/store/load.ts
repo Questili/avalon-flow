@@ -218,11 +218,12 @@ export class Loader {
     for (const [kind, some] of Map.groupBy(ids, (id) => this.#fresh.get(id)?.kind ?? kindOfId(id))) {
       let now: Ids = new Set(some);
       let at = this.c.kinds[kind];
-      while (at?.part) {
+      while (at) {
+        for (const link of at.follows) yield* this.#sight(yield* this.#up(now, link));
+        if (!at.part) break;
         now = yield* this.#up(now, at.part.field);
         at = this.c.kinds[at.part.to];
       }
-      for (const link of at?.follows ?? []) yield* this.#sight(yield* this.#up(now, link));
       if (!at || this.who.owner) continue;
       for (const grant of grantsOf(this.c, this.who, at.name))
         yield* this.#formula(now, grant.see, at.name);
