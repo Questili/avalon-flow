@@ -455,3 +455,16 @@ examples:
           because: not_ahead,
         }
       - { add: touches, with: { client: orbit, how: call, at: "2026-12-22T09:31" } }
+  - say: You still owe Orbit a draft and its website is still open. It can't be closed until both are finished.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: tasks, as: draft, with: { what: Send the draft, client: orbit } }
+      - { add: projects, as: site, with: { name: Website, client: orbit } }
+      - { refuse: { move: orbit, by: close }, because: nothing_open }
+      - { move: draft, by: finish }
+      - { refuse: { move: orbit, by: close }, because: nothing_open }
+      - { move: site, by: finish }
+      - { move: orbit, by: close }
+      - { expect: { orbit.done: true } }

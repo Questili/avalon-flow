@@ -1487,3 +1487,41 @@ examples:
       - { day: 2027-04-02 }
       - { move: b, by: issue, with: { issued: 2027-04-02 } }
       - { expect: { b.number: "INV/27-28/001" } }
+  - say: Lumen sends ₹30,000 ahead and gets a receipt for it. When it goes on the ₹1,00,000 invoice, no tax was held back and there is no second receipt. The accepted quote stays invoiced after the invoice is sent.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove } }
+      - { add: projects, as: app, with: { name: Booking app, client: lumen } }
+      - {
+          add: quotes,
+          as: q,
+          with: { what: Booking app, client: lumen, project: app, typed_total: 100000 },
+        }
+      - { move: q, by: send, with: { dated: 2026-12-01, valid_until: 2026-12-31 } }
+      - {
+          add: advances,
+          as: ahead,
+          with: { client: lumen, project: app, amount: 30000, arrived: 30000, paid_on: 2026-12-10 },
+        }
+      - { add: receipts, as: r, with: { advance: ahead } }
+      - { move: r, by: issue }
+      - { expect: { r.in_advance: 30000, r.on_it: "yes" } }
+      - { move: q, by: make_invoice, as: inv }
+      - { move: inv, by: issue, with: { issued: 2026-12-15 } }
+      - { expect: { inv.owed: 100000, q.invoiced: 1, q.left_to_invoice: "no" } }
+      - {
+          add: payments,
+          as: used,
+          with:
+            { invoice: inv, how: from advance, advance: ahead, amount: 30000, paid_on: 2026-12-15 },
+        }
+      - { expect: { inv.owed: 70000, tax_withheld: 0, received: 30000 } }
+      - { refuse: { add: receipts, with: { payment: used } }, because: real_money }
+  - say: Until you fill in your own state, no invoice counts as same state, whether or not it says where the client is.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: invoices, as: a, with: { what: Local work, bill_to_place: Karnataka } }
+      - { add: invoices, as: b, with: { what: Place not known } }
+      - { expect: { a.same_state: "no", b.same_state: "no" } }

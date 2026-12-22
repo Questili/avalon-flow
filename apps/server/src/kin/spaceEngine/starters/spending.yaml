@@ -469,6 +469,7 @@ examples:
               due_soon: 96350,
               spent: 0,
               laptop.late: "no",
+              laptop.done: false,
               paper.late: "yes",
             },
         }
