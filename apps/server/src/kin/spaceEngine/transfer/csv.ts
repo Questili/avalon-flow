@@ -25,15 +25,19 @@ export const escapeCsvCell = (value: string, options?: { readonly numeric?: bool
   return neutralized;
 };
 
+export const csvLines = (rows: ReadonlyArray<ReadonlyArray<CsvCellOut>>): string =>
+  rows
+    .map((row) =>
+      row.map((cell) => escapeCsvCell(cell.text, { numeric: cell.numeric === true })).join(","),
+    )
+    .join("\r\n");
+
 export const writeCsv = (
   headers: ReadonlyArray<string>,
   rows: ReadonlyArray<ReadonlyArray<CsvCellOut>>,
 ): string => {
-  const head = headers.map((one) => escapeCsvCell(one)).join(",");
-  const body = rows.map((row) =>
-    row.map((cell) => escapeCsvCell(cell.text, { numeric: cell.numeric === true })).join(","),
-  );
-  return [head, ...body].join("\r\n");
+  const head = csvLines([headers.map((text) => ({ text }))]);
+  return rows.length === 0 ? head : `${head}\r\n${csvLines(rows)}`;
 };
 
 /** Exact decimal string from integer minor units without floating-point drift. */
@@ -55,7 +59,7 @@ export const decimalToMinor = (amountText: string, currency: string): number | u
   if (match === null) return undefined;
   const neg = match[1] === "-";
   const whole = match[2]!;
-  const frac = (match[3] ?? "").replace(/0+$/, "");
+  const frac = (match[3] ?? "").replace(/(?<!0)0+$/, "");
   const decimals = kinCurrency(currency).decimals;
   if (frac.length > decimals) return undefined;
   const scaled = Number(whole + frac.padEnd(decimals, "0"));
@@ -120,7 +124,7 @@ export const parseNumberCell = (
 
   if (normalized === undefined) return { ok: false, say: "This needs a number." };
   const places = options.places ?? 0;
-  const fracPart = (normalized.split(".")[1] ?? "").replace(/0+$/, "");
+  const fracPart = (normalized.split(".")[1] ?? "").replace(/(?<!0)0+$/, "");
   if (fracPart.length > places) {
     return {
       ok: false,

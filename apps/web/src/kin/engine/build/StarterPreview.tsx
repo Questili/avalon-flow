@@ -9,7 +9,7 @@ import { useNowMinuteMs } from "../../useKinClock";
 import { useKinHomeCurrency } from "../../useKinMoney";
 import type { KinWorkTarget } from "../../useKinWork";
 import { StillListRead, type EngineHost } from "../engineHost";
-import { EnginePage } from "../EnginePage";
+import { EnginePage, type EnginePageState } from "../EnginePage";
 import { DraftRoleBar, OWNER_DRAFT_ROLE } from "./DraftRoleBar";
 import { useKinEngineStarterPage } from "./kinEngineBuildHooks";
 
@@ -25,10 +25,14 @@ export function StarterPreview(props: {
   const [screen, setScreen] = useState<string | undefined>(undefined);
   const [record, setRecord] = useState<string | null>(null);
 
-  const read = useKinEngineStarterPage(target, {
+  const home = useKinEngineStarterPage(target, {
     space: starter.space,
     role,
     screen,
+  });
+  const opened = useKinEngineStarterPage(target, {
+    space: record === null ? null : starter.space,
+    role,
     record: record ?? undefined,
   });
   const now = useNowMinuteMs();
@@ -50,7 +54,7 @@ export function StarterPreview(props: {
     open: (row) => setRecord(row?.id ?? null),
   };
 
-  if (read._tag === "loading") {
+  if (home._tag === "loading") {
     return (
       <div className="flex flex-col gap-3">
         <SpaceSkeleton />
@@ -58,21 +62,31 @@ export function StarterPreview(props: {
     );
   }
 
-  if (read._tag === "failed") {
+  if (home._tag === "failed") {
     return (
       <KinLoadFailed
         what={gt`Couldn't load the preview`}
-        cause={read.cause}
-        onRetry={read.refresh}
+        cause={home.cause}
+        onRetry={home.refresh}
         className="w-full"
       />
     );
   }
 
-  const ready = read._tag === "ready" ? read.value : null;
+  const ready = home._tag === "ready" ? home.value : null;
+  const recordState: EnginePageState | null =
+    record === null
+      ? null
+      : opened._tag === "ready"
+        ? { _tag: "ready", page: opened.value.page, readAt: null }
+        : opened._tag === "failed"
+          ? { _tag: "failed", cause: opened.cause, retry: opened.refresh }
+          : opened._tag === "loading"
+            ? { _tag: "loading" }
+            : { _tag: "gone" };
 
   return (
-    <div className="flex flex-col gap-3" data-engine-starter-preview={starter.space}>
+    <div className="flex min-w-0 flex-col gap-3" data-engine-starter-preview={starter.space}>
       {starter.needs.length > 0 ? (
         <Alert variant="info">
           <AlertDescription>
@@ -104,10 +118,10 @@ export function StarterPreview(props: {
           detail={gt`Switch back to Owner or another role above to see what this Space includes.`}
         />
       ) : (
-        <div className="max-h-[46dvh] overflow-y-auto rounded-xl border border-border bg-background">
+        <div className="max-h-[46dvh] min-w-0 overflow-y-auto rounded-xl border border-border bg-background">
           <EnginePage
             state={{ _tag: "ready", page: ready.page, readAt: null }}
-            record={null}
+            record={recordState}
             host={host}
             main={false}
           />

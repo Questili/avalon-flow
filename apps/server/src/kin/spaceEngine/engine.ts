@@ -1,6 +1,7 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
 import { companyYearOf } from "./companyDetails.ts";
+import { EMAIL } from "./email.ts";
 import { dayOfMonth, nextRepeatDate } from "./repeatDate.ts";
 import { ANY, type C, type CKind, type Node, type Read, type Rule, type Step } from "./lang.ts";
 import {
@@ -8,6 +9,7 @@ import {
   curAt,
   find,
   addDate,
+  largest,
   DECIMALS,
   homeOf,
   kindOfId,
@@ -207,17 +209,21 @@ const serials = (k: CKind, s: State, r: Rec, at: string | undefined): [State, Re
 };
 
 const BIGGEST = 10 ** 15;
+/** What one field holds: about twenty pages of text, or this many of anything. */
+const LONGEST = 50_000;
+const MOST = 500;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/;
 const real = (d: string) => addDate(d, 0, "days") === d;
 const AS: Record<string, [RegExp, string]> = {
-  email: [/^\S+@\S+\.\S+$/, "This needs an email address."],
+  email: [EMAIL, "This needs an email address."],
   phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
   web: [/^https?:\/\/\S+$/, "This needs a web address that starts with http."],
 };
 type Openable = (r: Rec) => boolean;
 const listOf = (v: Cell, one: (x: string) => string | undefined, none: string) => {
   if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) return none;
+  if (v.length > MOST) return `This is too many. Up to ${MOST} fit here.`;
   for (const x of v as string[]) {
     const bad = one(x);
     if (bad) return bad;
@@ -231,6 +237,8 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   const { ty, d } = f;
   const text = (x: Cell) => {
     if (typeof x !== "string") return "This needs words.";
+    if (x.length > LONGEST)
+      return `This is too long. Up to ${LONGEST / 1000},000 characters fit here.`;
     const shape = d.as && AS[d.as];
     return shape && !shape[0].test(x) ? shape[1] : undefined;
   };
@@ -246,8 +254,9 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
       if (ty.t === "money" && !Number.isInteger(v))
         return "This needs an amount in the smallest unit.";
       if (v < 0 && !d.signed) return "This can't be below zero.";
-      if (Math.abs(v) > BIGGEST) return "This is too large.";
       const places = ty.places ?? 0;
+      if (Math.abs(v) > BIGGEST || Math.abs(v) * 10 ** places > largest(places))
+        return "This is too large.";
       if (Number(v.toFixed(places)) === v) return undefined;
       return places ? `This takes up to ${places} decimal places.` : "This needs a whole number.";
     }
@@ -273,7 +282,7 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
 };
 
 /** The record that makes this one read-only: itself, or one it is part of. */
-const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
+export const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
   if (!r) return undefined;
   const k = c.kinds[r.kind]!;
   if (k.d.stages?.[r.stage]?.locks) return r;
@@ -375,7 +384,7 @@ export function draft(
   if (cmd.do === "add") {
     if (currency !== undefined && k.cur !== "@")
       return no("This takes its currency from elsewhere.", "type", "currency");
-    if (currency !== undefined && !(String(currency) in DECIMALS))
+    if (currency !== undefined && !Object.hasOwn(DECIMALS, String(currency)))
       return no("This needs a currency's three letters, such as INR.", "type", "currency");
     now = {
       id: `${kind}:${(s.n[kind] ?? 0) + 1}`,

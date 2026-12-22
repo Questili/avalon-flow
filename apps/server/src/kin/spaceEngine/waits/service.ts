@@ -18,13 +18,16 @@ import { personIn } from "../../spaces/KinSpaces.ts";
 import { validZone } from "../../triggers/quietHold.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
-import { readMySpaceWaitsReadOnly, viewerWho } from "./query.ts";
-import { ensureWaitTables, sweepOrg, type SweepSummary } from "./remind.ts";
+import { SpaceRecords } from "../service/SpaceRecords.ts";
+import { readMySpaceWaits } from "./query.ts";
+import { sweepOrg, type SweepSummary } from "./sweep.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
 
 const SWEEP_EVERY_MS = 60_000;
+/** While records keep changing, how long one sweep covers them. */
+const SWEEP_REST_MS = 10_000;
 const isChatError = Schema.is(KinChatError);
 const unavailable = new KinChatError({
   reason: "unavailable",
@@ -50,6 +53,7 @@ export class SpaceWaits extends Context.Service<
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const store = yield* SpaceRecords;
   const chats = yield* Effect.serviceOption(KinChatService);
   const push = yield* Effect.serviceOption(KinPushSender);
   const scheduler = yield* Effect.serviceOption(Scheduler.Scheduler);
@@ -58,27 +62,29 @@ const make = Effect.gen(function* () {
   const runWithEnv = <A, E>(
     effect: Effect.Effect<A, E, SqlClient.SqlClient>,
   ): Effect.Effect<A, E> => {
-    let out: Effect.Effect<A, E> = Effect.provideService(effect, SqlClient.SqlClient, sql);
+    let out: Effect.Effect<A, E> = effect.pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.provideService(SpaceRecords, store),
+    );
     if (Option.isSome(chats)) out = Effect.provideService(out, KinChatService, chats.value);
     if (Option.isSome(push)) out = Effect.provideService(out, KinPushSender, push.value);
     return out;
   };
 
-  yield* ensureWaitTables().pipe(Effect.provideService(SqlClient.SqlClient, sql));
-
   const waits = Effect.fn("SpaceWaits.waits")(
     function* (people: People, orgId: KinOrgId) {
       const person = yield* personIn(people, orgId);
       const owner = yield* ownerLevel(orgId, person.personId);
-      const who = yield* viewerWho(orgId, { id: person.personId, owner });
+      const who = yield* store.who(orgId, { id: person.personId, owner });
       const [row] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
         WHERE org_id = ${orgId} AND person_id = ${person.personId} LIMIT 1`;
       const zone = validZone(row?.zone) ?? (yield* ownerZone(orgId));
       const moment = timeIn(yield* Clock.currentTimeMillis, zone).slice(0, 16);
-      return yield* readMySpaceWaitsReadOnly({ orgId, who, moment });
+      return yield* readMySpaceWaits({ orgId, who, moment });
     },
     settled,
     Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.provideService(SpaceRecords, store),
   );
 
   const sweep = Effect.fn("SpaceWaits.sweep")(function* (orgId: KinOrgId, nowOverride?: number) {
@@ -100,7 +106,11 @@ const make = Effect.gen(function* () {
         for (const { orgId, seq } of orgs) {
           const seen = last.get(orgId);
           const currentSeq = seq ?? 0;
-          if (seen !== undefined && seen.seq === currentSeq && now - seen.at < SWEEP_EVERY_MS)
+          if (
+            seen !== undefined &&
+            now >= seen.at &&
+            now - seen.at < (seen.seq === currentSeq ? SWEEP_EVERY_MS : SWEEP_REST_MS)
+          )
             continue;
           const ok = yield* sweep(KinOrgId.make(orgId)).pipe(
             Effect.as(true),

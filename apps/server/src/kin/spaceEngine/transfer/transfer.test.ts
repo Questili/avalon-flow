@@ -1,9 +1,17 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { KinOrgId, KinPersonId, type KinEngineCommand } from "@t3tools/contracts";
+import {
+  KIN_ENGINE_TRANSFER_MAX_ROWS,
+  KinOrgId,
+  KinPersonId,
+  type KinEngineCommand,
+  type KinEngineTransferCheckInput,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
@@ -14,11 +22,84 @@ import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import { escapeCsvCell } from "./csv.ts";
+import { exportTransfer } from "./exportCsv.ts";
+import * as SpaceViews from "../views/SpaceViews.ts";
 import * as SpaceTransfer from "./SpaceTransfer.ts";
 
 const orgId = KinOrgId.make("org");
 const TODAY = "2026-12-22";
-const sources = starterSources();
+/** Things kept in places, to try every rule an import and its undo must respect. */
+const SHELF = {
+  space: "shelf",
+  version: 1,
+  body: JSON.stringify({
+    space: "shelf",
+    name: "Shelf",
+    kinds: {
+      depots: {
+        title: "name",
+        currency: "own",
+        fields: { name: { type: "text", need: true }, float: { type: "money" } },
+      },
+      bins: {
+        title: "name",
+        currency: "depot",
+        fields: {
+          name: { type: "text", need: true },
+          depot: { type: "link", to: "depots", need: true },
+          float: { type: "money" },
+        },
+      },
+      boxes: {
+        title: "code",
+        currency: "bin",
+        fields: {
+          code: { type: "text", need: true },
+          bin: { type: "link", to: "bins" },
+          shut: { type: "choice", of: ["yes", "no"], start: "'no'" },
+          worth: { type: "money" },
+          keeper: { type: "person" },
+        },
+        stages: { open: {}, sealed: { locks: true } },
+        moves: { seal: { from: ["open"], to: "sealed", tap: true } },
+        unique: { fields: ["code"], where: "shut = 'no'", say: "That code is taken." },
+      },
+      marks: {
+        posted: true,
+        title: "label",
+        fields: { label: { type: "text", need: true }, day: { type: "date" } },
+        same: ["day"],
+      },
+      crates: {
+        title: "name",
+        fields: { name: { type: "text", need: true } },
+        stages: { open: {}, closed: {} },
+        moves: { close: { from: ["open"], to: "closed" }, open: { from: ["closed"], to: "open" } },
+        rules: {
+          filled: {
+            say: "A closed crate holds something.",
+            is: "stage = 'open' or count(slips) > 0",
+          },
+        },
+      },
+      slips: {
+        title: "name",
+        fields: {
+          name: { type: "text", need: true },
+          crate: { type: "link", to: "crates", need: true },
+        },
+      },
+    },
+    roles: {
+      packer: {
+        boxes: { see: "blank(keeper) or keeper = me", show: "all", do: ["add"] },
+        bins: { see: "all", show: "all", do: ["add"] },
+        depots: { see: "all", show: "all", do: ["add"] },
+      },
+    },
+  }),
+};
+const sources = [...starterSources(), SHELF];
 
 const database = KinPersistence.layer.pipe(
   Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -27,6 +108,7 @@ const database = KinPersistence.layer.pipe(
 );
 const engineLayer = SpaceEngine.layer.pipe(Layer.provideMerge(SpaceRecords.layer));
 const testLayer = SpaceTransfer.layer.pipe(
+  Layer.provideMerge(SpaceViews.layer),
   Layer.provideMerge(engineLayer),
   Layer.provideMerge(database),
 );
@@ -54,9 +136,13 @@ const seed = Effect.gen(function* () {
       ('zoya', ${orgId}, 'zoya', 'Zoya Khan', ${at}, NULL)`;
   const store = yield* SpaceRecords.SpaceRecords;
   const { definition } = yield* store.company(orgId);
-  assert.isTrue(
-    (yield* store.publish(orgId, { sources, over: definition, checkId: "check", by: "rhea" })).ok,
-  );
+  const published = yield* store.publish(orgId, {
+    sources,
+    over: definition,
+    checkId: "check",
+    by: "rhea",
+  });
+  assert.isTrue(published.ok, JSON.stringify(published));
   // Dev can open non-private clients and add clients/contacts; cannot see private clients.
   yield* store.setRoles(orgId, { space: "clients", person: "dev", roles: ["sales"], by: "rhea" });
   yield* store.setRoles(orgId, {
@@ -66,6 +152,7 @@ const seed = Effect.gen(function* () {
     by: "rhea",
   });
   yield* store.setRoles(orgId, { space: "projects", person: "dev", roles: ["team"], by: "rhea" });
+  yield* store.setRoles(orgId, { space: "shelf", person: "dev", roles: ["packer"], by: "rhea" });
 
   const made = yield* act("rhea", [
     { do: "add", kind: "clients", as: "orbit", with: { name: "Orbit Dental" } },
@@ -105,6 +192,45 @@ const seed = Effect.gen(function* () {
     secret: idOf("secret"),
     proj: idOf("proj"),
   };
+});
+
+type Fill = Partial<KinEngineTransferCheckInput>;
+const checkPaste = Effect.fnUntraced(function* (
+  name: string,
+  space: string,
+  kind: string,
+  text: string,
+  fill: Fill = {},
+) {
+  const transfer = yield* SpaceTransfer.SpaceTransfer;
+  return yield* transfer.check(as(name), {
+    orgId,
+    space,
+    kind,
+    source: { _tag: "paste", text },
+    ...fill,
+  });
+});
+const importPaste = Effect.fnUntraced(function* (
+  name: string,
+  space: string,
+  kind: string,
+  text: string,
+  fill: Omit<Fill, "mapping"> = {},
+) {
+  const transfer = yield* SpaceTransfer.SpaceTransfer;
+  const checked = yield* checkPaste(name, space, kind, text, fill);
+  assert.isTrue(checked.ready, JSON.stringify([checked.problems, checked.asks]));
+  return yield* transfer.apply(as(name), {
+    orgId,
+    space,
+    kind,
+    fingerprint: checked.fingerprint,
+    requestId: nextReq(),
+    source: { _tag: "paste", text },
+    mapping: checked.mapping,
+    ...fill,
+  });
 });
 
 describe("SpaceTransfer", () => {
@@ -160,7 +286,6 @@ describe("SpaceTransfer", () => {
             orgId,
             space: "clients",
             kind: "clients",
-            batch: first.batch,
             fingerprint: first.fingerprint,
             requestId: nextReq(),
             source: { _tag: "paste", text: paste },
@@ -186,7 +311,6 @@ describe("SpaceTransfer", () => {
           orgId,
           space: "clients",
           kind: "clients",
-          batch: fixed.batch,
           fingerprint: fixed.fingerprint,
           requestId: nextReq(),
           source: { _tag: "paste", text: paste },
@@ -212,7 +336,6 @@ describe("SpaceTransfer", () => {
 
         // Undo keeps the edited record and the linked record, removes the untouched one (Kaveri).
         const undone = yield* transfer.undo(as("rhea"), { orgId, batch: applied.batch });
-        assert.isFalse(undone.alreadyUndone);
         assert.strictEqual(undone.removed, 1);
         assert.strictEqual(undone.kept.length, 2);
         assert.isTrue(undone.kept.some((k) => k.id === paperId && k.reason.includes("changed")));
@@ -223,9 +346,9 @@ describe("SpaceTransfer", () => {
         assert.isUndefined(yield* store.record(orgId, who, applied.ids[0]!));
         yield* act("rhea", [{ do: "add", kind: "clients", with: { name: "Kaveri Foods" } }]);
 
-        // Second undo is idempotent.
+        // Undoing again takes nothing more while those two are still changed and linked.
         const again = yield* transfer.undo(as("rhea"), { orgId, batch: applied.batch });
-        assert.isTrue(again.alreadyUndone);
+        assert.deepStrictEqual([again.removed, again.left], [0, 2]);
       }).pipe(Effect.provide(testLayer)),
   );
 
@@ -270,7 +393,6 @@ describe("SpaceTransfer", () => {
           orgId,
           space: "clients",
           kind: "contacts",
-          batch: check2.batch,
           fingerprint: check2.fingerprint,
           requestId: nextReq(),
           source: { _tag: "upload", name: "contacts.csv", upload: check1.upload! },
@@ -279,7 +401,7 @@ describe("SpaceTransfer", () => {
         });
         assert.strictEqual(applied.added, 2);
 
-        // 2. Look-alikes: close spelling ("Orbit Dentl") asks, unique exact match blocks, numbered ("Orbit 02") does not false-positive.
+        // 2. Look-alikes: close spelling ("Orbit Dentl") asks, an exact match asks too, numbered ("Orbit 02") does not false-positive.
         const csvLook = [
           "Name,Kind",
           "Orbit Dentl,client",
@@ -297,7 +419,7 @@ describe("SpaceTransfer", () => {
         const fuzzy = lookCheck.asks.lookAlikes.find((one) => one.row === 1)!;
         const exact = lookCheck.asks.lookAlikes.find((one) => one.row === 2)!;
         assert.isFalse(fuzzy.uniqueBlock);
-        assert.isTrue(exact.uniqueBlock);
+        assert.isFalse(exact.uniqueBlock);
 
         // Decide: add row 1 (keep both), skip row 2 (exact duplicate).
         const decided = yield* transfer.check(as("rhea"), {
@@ -306,7 +428,8 @@ describe("SpaceTransfer", () => {
           kind: "clients",
           source: { _tag: "paste", text: csvLook },
           mapping: lookCheck.mapping,
-          lookAlikes: { "1": "add", "2": "skip" },
+          keepBoth: [1],
+          skipRows: [2],
         });
         assert.isTrue(decided.ready, JSON.stringify(decided.problems));
         assert.strictEqual(decided.willAdd, 2);
@@ -345,6 +468,339 @@ describe("SpaceTransfer", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("undo leaves what is locked, and what a rule on another record still needs", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const boxes = yield* importPaste(
+        "rhea",
+        "shelf",
+        "boxes",
+        "Code\tStage\nA1\tSealed\nA2\tOpen",
+      );
+      const boxesUndone = yield* transfer.undo(as("rhea"), { orgId, batch: boxes.batch });
+      assert.strictEqual(boxesUndone.removed, 1);
+      assert.deepStrictEqual(
+        boxesUndone.kept.map((one) => [one.id, one.title]),
+        [[boxes.ids[0]!, "A1"]],
+      );
+      assert.include(boxesUndone.kept[0]!.reason, "locked");
+
+      const crate = (yield* act("rhea", [{ do: "add", kind: "crates", with: { name: "Crate" } }]))
+        .wrote[0]!.id;
+      const slips = yield* importPaste(
+        "rhea",
+        "shelf",
+        "slips",
+        "Name\tCrate\nOne\tCrate\nTwo\tCrate",
+      );
+      yield* act("rhea", [{ do: "move", id: crate, by: "close" }]);
+      const slipsUndone = yield* transfer.undo(as("rhea"), { orgId, batch: slips.batch });
+      assert.strictEqual(slipsUndone.removed, 0);
+      assert.strictEqual(slipsUndone.kept.length, 2);
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      assert.isDefined(yield* store.record(orgId, rhea, slips.ids[0]!));
+
+      // The crate opens, so the same undo can now finish what it left.
+      yield* act("rhea", [{ do: "move", id: crate, by: "open" }]);
+      const rest = yield* transfer.undo(as("rhea"), { orgId, batch: slips.batch });
+      assert.strictEqual(rest.removed, 2);
+      assert.strictEqual((yield* transfer.undo(as("rhea"), { orgId, batch: slips.batch })).left, 0);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "the same file imported, undone and imported again is a new import with its own undo",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const transfer = yield* SpaceTransfer.SpaceTransfer;
+        const text = "Name\nTile Works\nReed House";
+        const first = yield* importPaste("rhea", "shelf", "crates", text);
+        yield* transfer.undo(as("rhea"), { orgId, batch: first.batch });
+        const second = yield* importPaste("rhea", "shelf", "crates", text);
+        assert.notStrictEqual(second.batch, first.batch);
+        const { runs } = yield* transfer.runs(as("rhea"), { orgId, space: "shelf" });
+        assert.deepStrictEqual(
+          new Map(runs.map((run) => [run.batch, run.undone === null])),
+          new Map([
+            [first.batch, false],
+            [second.batch, true],
+          ]),
+        );
+        const undone = yield* transfer.undo(as("rhea"), { orgId, batch: second.batch });
+        assert.strictEqual(undone.removed, 2);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("sending the same import again answers with the first one and adds nothing", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const text = "Name\nTile Works";
+      const checked = yield* checkPaste("rhea", "shelf", "crates", text);
+      const input = {
+        orgId,
+        space: "shelf",
+        kind: "crates",
+        fingerprint: checked.fingerprint,
+        requestId: nextReq(),
+        source: { _tag: "paste" as const, text },
+        mapping: checked.mapping,
+      };
+      const first = yield* transfer.apply(as("rhea"), input);
+      const again = yield* transfer.apply(as("rhea"), input);
+      assert.isTrue(again.repeat);
+      assert.deepStrictEqual(again.ids, first.ids);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("undo never names a record that has since been hidden from whoever imported it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const boxes = yield* importPaste("dev", "shelf", "boxes", "Code\nB1\nB2");
+      yield* act("rhea", [{ do: "edit", id: boxes.ids[0]!, with: { keeper: "rhea" } }]);
+      const undone = yield* transfer.undo(as("dev"), { orgId, batch: boxes.batch });
+      assert.strictEqual(undone.removed, 1);
+      assert.deepStrictEqual(undone.kept, []);
+      assert.notInclude(JSON.stringify(undone), boxes.ids[0]!);
+      // What an owner's undo kept is read back by the same rule.
+      const again = yield* transfer.undo(as("rhea"), { orgId, batch: boxes.batch });
+      assert.strictEqual(again.kept[0]?.id, boxes.ids[0]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an undo is news to everyone with the page open, and shows in no search", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const made = yield* importPaste("rhea", "shelf", "crates", "Name\nTile Works");
+      const seen = yield* store
+        .changes(orgId, made.seq)
+        .pipe(Stream.take(1), Stream.runCollect, Effect.forkChild({ startImmediately: true }));
+      yield* transfer.undo(as("rhea"), { orgId, batch: made.batch });
+      const [news] = yield* Fiber.join(seen);
+      assert.deepStrictEqual(news?.kinds, ["crates"]);
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const found = yield* store.list(orgId, rhea, { kind: "crates", search: "Tile" });
+      assert.strictEqual(found?.count, 0);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "the Space's own rules decide what is a duplicate, and every look-alike can be kept",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        yield* act("rhea", [{ do: "add", kind: "boxes", with: { code: "C1", shut: "yes" } }]);
+        // `unique` counts only open boxes, so three shut ones may share a code.
+        yield* importPaste("rhea", "shelf", "boxes", "Code\tShut\nC1\tyes\nC1\tyes", {
+          keepBoth: [1, 2],
+        });
+        const clash = yield* checkPaste("rhea", "shelf", "boxes", "Code\tShut\nD1\tno\nD1\tno");
+        assert.isFalse(clash.ready);
+        assert.include(JSON.stringify(clash.problems), "That code is taken.");
+
+        const day = { day: "2026-12-01" };
+        yield* act(
+          "rhea",
+          [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+            do: "add" as const,
+            kind: "marks",
+            with: { label: `Mark ${n}`, ...day },
+            notSameAs: Array.from({ length: n }, (_, at) => `marks:${at + 1}`),
+          })),
+        );
+        const text = "Label\tDay\nFresh\t2026-12-01";
+        const asked = yield* checkPaste("rhea", "shelf", "marks", text);
+        assert.strictEqual(asked.asks.lookAlikes.length, 1);
+        const kept = yield* checkPaste("rhea", "shelf", "marks", text, { keepBoth: [1] });
+        assert.isTrue(kept.ready, JSON.stringify(kept.asks));
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an amount takes its currency from the far end of a chain of links", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* act("rhea", [
+        { do: "add", kind: "depots", as: "osaka", with: { name: "Osaka", currency: "JPY" } },
+        { do: "add", kind: "bins", with: { name: "Top bin", depot: "$osaka" } },
+      ]);
+      const made = yield* importPaste(
+        "rhea",
+        "shelf",
+        "boxes",
+        "Code\tBin\tWorth\nE1\tTop bin\t1250",
+      );
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const box = yield* store.record(orgId, rhea, made.ids[0]!);
+      assert.deepStrictEqual(box?.cells.worth, { JPY: 1250 });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a file or a list too large is said so or brought whole, never cut", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const views = yield* SpaceViews.SpaceViews;
+      const text = `Name\n${"Crate\n".repeat(KIN_ENGINE_TRANSFER_MAX_ROWS + 1)}`;
+      const refused = yield* Effect.flip(checkPaste("rhea", "shelf", "crates", text));
+      assert.include(refused.message, `Up to ${KIN_ENGINE_TRANSFER_MAX_ROWS} rows`);
+
+      const asker = yield* engine.asker(as("rhea"), orgId);
+      const pages = 260;
+      const long = (name: string) => ({
+        ...asker,
+        store: {
+          ...asker.store,
+          list: (_org: string, _who: unknown, ask: { readonly cursor?: string }) => {
+            const at = Number(ask.cursor ?? 0);
+            const rows = Array.from({ length: 200 }, (_, n) => ({
+              id: `crates:${at * 200 + n + 1}`,
+              kind: "crates",
+              rev: 1,
+              stage: "open",
+              currency: null,
+              cells: { name },
+            }));
+            return Effect.succeed({
+              rows,
+              count: pages * 200,
+              ...(at + 1 < pages ? { next: String(at + 1) } : {}),
+            });
+          },
+        },
+      });
+      const whole = yield* exportTransfer(
+        long("Crate"),
+        { orgId, space: "shelf", kind: "crates" },
+        views.query,
+      );
+      assert.strictEqual(whole.files[0]?.rows, pages * 200);
+      assert.strictEqual(whole.files[0]?.csv.split("\r\n").length, pages * 200 + 1);
+      const over = yield* Effect.flip(
+        exportTransfer(
+          long("C".repeat(500)),
+          { orgId, space: "shelf", kind: "crates" },
+          views.query,
+        ),
+      );
+      assert.include(String(over), "too large");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "an id someone's app sends never stands for an import, an undo or another person's",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const transfer = yield* SpaceTransfer.SpaceTransfer;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const made = yield* importPaste(
+          "rhea",
+          "clients",
+          "clients",
+          "Name\nKaveri Foods\nStudio 01",
+        );
+        const add = (name: string, requestId: string) =>
+          engine.act(as(name), {
+            orgId,
+            requestId,
+            commands: [
+              { do: "add", kind: "clients", with: { name: `Plain ${name} ${requestId}` } },
+            ],
+          });
+        for (const id of [
+          `transfer-undo:${made.batch}`,
+          "transfer-meta:mine",
+          `transfer:${made.batch}`,
+          "same-id",
+        ])
+          assert.strictEqual((yield* add("dev", id))._tag, "done", id);
+        assert.strictEqual((yield* add("rhea", "same-id"))._tag, "done");
+
+        const { runs } = yield* transfer.runs(as("rhea"), { orgId, space: "clients" });
+        assert.deepStrictEqual(
+          runs.map(({ batch, undone }) => ({ batch, undone })),
+          [{ batch: made.batch, undone: null }],
+        );
+        const undone = yield* transfer.undo(as("rhea"), { orgId, batch: made.batch });
+        assert.strictEqual(undone.removed, 2);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a Space someone can't open answers as one that isn't there", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const made = yield* importPaste("rhea", "clients", "clients", "Name\nKaveri Foods");
+      const answers = (space: string, kind: string, batch: string) =>
+        Effect.gen(function* () {
+          const check = yield* Effect.flip(checkPaste("zoya", space, kind, "Name\nOne"));
+          const runs = yield* Effect.flip(transfer.runs(as("zoya"), { orgId, space }));
+          const undo = yield* Effect.flip(transfer.undo(as("zoya"), { orgId, batch }));
+          const file = yield* Effect.flip(transfer.exportCsv(as("zoya"), { orgId, space }));
+          return [check, runs, undo, file].map(({ reason, message }) => ({ reason, message }));
+        });
+      const nowhere = yield* answers("nowhere", "nothing", "imp-none");
+      assert.deepStrictEqual(yield* answers("clients", "clients", made.batch), nowhere);
+      yield* store.pause(orgId, "clients", true, "rhea");
+      assert.deepStrictEqual(yield* answers("clients", "clients", made.batch), nowhere);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an amount that can be read two ways is asked about, never guessed", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const text = "Client\tFor\tAmount\tDue\nOrbit Dental\tDesign\t1.234\t2026-12-30";
+      const asked = yield* checkPaste("rhea", "invoices", "invoices", text);
+      assert.isFalse(asked.ready);
+      assert.isTrue(asked.asks.decimalMark);
+      assert.deepStrictEqual(asked.problems, []);
+      const settled = yield* checkPaste("rhea", "invoices", "invoices", text, {
+        mapping: { ...asked.mapping, decimalMark: "," },
+      });
+      assert.isTrue(settled.ready, JSON.stringify(settled.problems));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  // A pattern that goes back over the text takes hours on this one, and nothing else runs meanwhile.
+  it.effect("a long text in an email column is refused at once", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const checked = yield* checkPaste(
+        "rhea",
+        "clients",
+        "contacts",
+        `Name,Client,Emails\nAna,Orbit Dental,${"@.".repeat(20_000)} x\nBen,Orbit Dental,ben@lumen.test\nCy,Orbit Dental,cy@lumen`,
+      );
+      assert.deepStrictEqual(
+        checked.problems.filter((one) => one.field === "emails").map((one) => one.row),
+        [1, 3],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a Space says which of its kinds this person may add to", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const adds = (name: string) =>
+        Effect.map(engine.spaces(as(name), orgId), ({ spaces }) =>
+          spaces
+            .find((one) => one.space === "clients")
+            ?.kinds.flatMap((one) => (one.add ? [one.kind] : [])),
+        );
+      assert.deepStrictEqual(yield* adds("rhea"), ["clients", "contacts", "touches"]);
+      assert.isUndefined(yield* adds("zoya"));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("imports and undoes posted kinds using engine reverse", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -368,7 +824,6 @@ describe("SpaceTransfer", () => {
         orgId,
         space: "clients",
         kind: "touches",
-        batch: checked.batch,
         fingerprint: checked.fingerprint,
         requestId: nextReq(),
         source: { _tag: "paste", text: csvTouches },
@@ -447,6 +902,16 @@ describe("SpaceTransfer", () => {
         assert.strictEqual(devListExport.files[0]!.rows, 1);
         assert.include(devListExport.files[0]!.csv, "Ship header");
         assert.notInclude(devListExport.files[0]!.csv, "HIDDEN");
+
+        // Whatever a list can be narrowed by on screen narrows its export too.
+        const narrowed = (contains: string) =>
+          transfer.exportCsv(as("dev"), {
+            orgId,
+            space: "tasks",
+            list: { screen: "home", block: "home.mine", filters: [{ name: "what", contains }] },
+          });
+        assert.strictEqual((yield* narrowed("header")).files[0]!.rows, 1);
+        assert.strictEqual((yield* narrowed("no such words")).files[0]!.rows, 0);
       }).pipe(Effect.provide(testLayer)),
   );
 
@@ -506,7 +971,6 @@ describe("SpaceTransfer", () => {
           orgId,
           space: "invoices",
           kind: "payments",
-          batch: payCheck2.batch,
           fingerprint: payCheck2.fingerprint,
           requestId: nextReq(),
           source: { _tag: "paste", text: payCsv },
@@ -531,7 +995,6 @@ describe("SpaceTransfer", () => {
           orgId,
           space: "tasks",
           kind: "tasks",
-          batch: taskCheck.batch,
           fingerprint: taskCheck.fingerprint,
           requestId: nextReq(),
           source: { _tag: "paste", text: taskCsv },
@@ -551,7 +1014,6 @@ describe("SpaceTransfer", () => {
           orgId,
           space: "clients",
           kind: "clients",
-          batch: rheaClientCheck.batch,
           fingerprint: rheaClientCheck.fingerprint,
           requestId: nextReq(),
           source: { _tag: "paste", text: "Name\nRhea Added Co" },
@@ -569,7 +1031,6 @@ describe("SpaceTransfer", () => {
           orgId,
           space: "clients",
           kind: "clients",
-          batch: devClientCheck.batch,
           fingerprint: devClientCheck.fingerprint,
           requestId: nextReq(),
           source: { _tag: "paste", text: "Name\nDev Added Co" },

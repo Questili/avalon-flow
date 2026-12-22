@@ -47,6 +47,7 @@ const SECOND_LINE = 3;
 /** Fewer rows than this say what they share themselves. */
 const SAID_ONCE = 4;
 const MOST_DOTS = 12;
+const FIGURE_PLACES = 2;
 const NO_LEAD: KinRowLead = { _tag: "none" };
 
 /** The order things take on a row's second line; what isn't here waits on the record. */
@@ -554,9 +555,16 @@ export function kinListLook(
 
 export function kinFigureLook(figure: KinEngineFigure, context: KinLookContext): KinFigureLook {
   // The label already says what is counted, and one word can't agree with every number.
+  // A worked number carries more places than anyone reads at a glance.
   const type =
-    figure.type._tag === "number" && figure.type.unit !== "%"
-      ? { ...figure.type, unit: undefined }
+    figure.type._tag === "number"
+      ? {
+          _tag: "number" as const,
+          ...(figure.type.unit === "%" ? { unit: "%" } : {}),
+          ...(figure.type.places !== undefined && figure.type.places <= FIGURE_PLACES
+            ? { places: figure.type.places }
+            : {}),
+        }
       : figure.type;
   const text = kinCellText(type, figure.value, context);
   const amounts = kinAmountTexts(figure.value, context);

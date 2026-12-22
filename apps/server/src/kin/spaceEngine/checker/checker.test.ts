@@ -225,7 +225,7 @@ describe("a law", () => {
     const { c } = compile(fixture("tasks"));
     const states = sample(check(fixture("tasks"), { limits: SMALL }).reached, 200).map((x) => x.s);
     expect(parity(c, states).differ).toBeUndefined();
-    const twist = (text: string) => text.replaceAll("COUNT(*)", "(COUNT(*) + 1)");
+    const twist = (text: string) => text.replaceAll(/COUNT\(\*\)(?! FILTER)/g, "(COUNT(*) + 1)");
     expect(parity(c, states, { twist }).differ).toBeDefined();
   });
 });

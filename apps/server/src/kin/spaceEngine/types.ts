@@ -38,6 +38,13 @@ export type Cmd =
     }
   | { readonly do: "reverse"; readonly id: string };
 
+/** Changes to live records that a new version needs, made under the rules of the one before it. */
+export type Moving = {
+  readonly who: Who;
+  readonly via: string;
+  readonly commands: ReadonlyArray<Exclude<Cmd, { readonly do: "add" }>>;
+};
+
 export type Refusal = {
   readonly no: string;
   readonly rule: string;
@@ -59,9 +66,19 @@ export type Outcome =
       readonly seq: number;
       readonly wrote: ReadonlyArray<Written>;
       readonly repeat: boolean;
+      /** Only on a dry run: each of `wrote`, in its order, as it would be saved (`wouldSave.ts`). */
+      readonly would?: ReadonlyArray<RawRow>;
     }
   | { readonly ask: ReadonlyArray<string>; readonly step: number }
   | Refusal;
+
+/** A record as some request left it when it added it. */
+export type AddedRecord = { readonly id: string; readonly rev: number };
+/** A record that stays when others are taken back, and why. */
+export type Stayed = {
+  readonly id: string;
+  readonly why: "locked" | "changed" | "linked" | "rule" | "not allowed";
+};
 
 /** One Space as its author wrote it. Several of these make a company. */
 export type Source = { readonly space: string; readonly version: number; readonly body: string };
@@ -255,6 +272,20 @@ export interface SpaceStore {
       readonly dry?: boolean;
     },
   ) => Io<Outcome>;
+  /** Takes back records just as they were added, each one that can go, and says why the others stay. */
+  readonly takeBack: (
+    org: string,
+    who: Who,
+    ask: { readonly via: string; readonly records: ReadonlyArray<AddedRecord> },
+  ) => Io<
+    | {
+        readonly gone: ReadonlyArray<string>;
+        readonly stayed: ReadonlyArray<Stayed>;
+        /** How many stay that the asker can't open. */
+        readonly hidden: number;
+      }
+    | { readonly no: string }
+  >;
   readonly history: (org: string, who: Who, id: string) => Io<ReadonlyArray<Change> | undefined>;
   /** Puts checked sources live in one transaction, or says what moved underneath. */
   readonly publish: (
@@ -271,13 +302,19 @@ export interface SpaceStore {
       readonly holds?: boolean;
       /** Spaces that come back paused, as they were put away. */
       readonly paused?: ReadonlyArray<string>;
+      /** Records that change with it: both are saved, or neither. */
+      readonly moving?: Moving;
     },
   ) => Io<
     | { readonly ok: true; readonly definition: number }
     | { readonly ok: false; readonly say: string }
   >;
-  /** What `publish` with `holds` would refuse. Saves nothing. */
-  readonly misfits: (org: string, sources: ReadonlyArray<Source>) => Io<ReadonlyArray<Misfit>>;
+  /** What `publish` with `holds` would refuse, once `moving` has happened. Saves nothing. */
+  readonly misfits: (
+    org: string,
+    sources: ReadonlyArray<Source>,
+    moving?: Moving,
+  ) => Io<ReadonlyArray<Misfit>>;
   readonly kept: (org: string) => Io<ReadonlyArray<KeptSpace>>;
   /** Newest first. */
   readonly versions: (org: string, space: string) => Io<ReadonlyArray<SpaceVersion>>;

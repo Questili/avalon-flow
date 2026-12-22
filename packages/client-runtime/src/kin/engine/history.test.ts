@@ -66,6 +66,9 @@ describe("engine history helpers", () => {
     );
     expect(undoLine.through).toBeNull();
 
+    // The page's clock moves once a minute, so a fresh change can be ahead of it.
+    expect(kinEngineHistoryLine(makeEntry(4, { at: now + 40_000 }), now).when).toBe("just now");
+
     expect(kinEngineUndoActive({ seq: 3, until: now + 5_000, allowed: true }, now)).not.toBeNull();
     expect(kinEngineUndoActive({ seq: 3, until: now - 1, allowed: true }, now)).toBeNull();
   });

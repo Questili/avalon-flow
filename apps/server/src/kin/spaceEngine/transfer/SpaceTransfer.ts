@@ -6,8 +6,8 @@ import {
   type KinEngineTransferCheckInput,
   type KinEngineTransferExport,
   type KinEngineTransferExportInput,
-  type KinEngineTransferRun,
   type KinEngineTransferRunsInput,
+  type KinEngineTransferRunsPage,
   type KinEngineTransferUndoInput,
   type KinEngineTransferUndone,
 } from "@t3tools/contracts";
@@ -19,9 +19,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { SpaceEngine } from "../service/SpaceEngine.ts";
+import { SpaceViews } from "../views/SpaceViews.ts";
 import { exportTransfer } from "./exportCsv.ts";
 import { applyImport, planImport } from "./importPlan.ts";
-import { listTransferRuns, undoTransferBatch } from "./undoBatch.ts";
+import { listTransferRuns, undoTransferBatch } from "./batches.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -40,7 +41,7 @@ export class SpaceTransfer extends Context.Service<
     readonly runs: (
       people: People,
       input: KinEngineTransferRunsInput,
-    ) => Answer<{ readonly runs: ReadonlyArray<KinEngineTransferRun> }>;
+    ) => Answer<KinEngineTransferRunsPage>;
     readonly undo: (
       people: People,
       input: KinEngineTransferUndoInput,
@@ -70,6 +71,7 @@ const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 const make = Effect.gen(function* () {
   const engine = yield* SpaceEngine;
+  const views = yield* SpaceViews;
   const sql = yield* SqlClient.SqlClient;
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
 
@@ -94,7 +96,7 @@ const make = Effect.gen(function* () {
   const runs = Effect.fn("SpaceTransfer.runs")(
     function* (people: People, input: KinEngineTransferRunsInput) {
       const asker = yield* engine.asker(people, input.orgId);
-      return { runs: yield* listTransferRuns(asker, input) };
+      return yield* listTransferRuns(asker, input);
     },
     settled,
     withSql,
@@ -112,7 +114,7 @@ const make = Effect.gen(function* () {
   const exportCsv = Effect.fn("SpaceTransfer.export")(
     function* (people: People, input: KinEngineTransferExportInput) {
       const asker = yield* engine.asker(people, input.orgId);
-      return yield* exportTransfer(asker, input);
+      return yield* exportTransfer(asker, input, views.query);
     },
     settled,
     withSql,

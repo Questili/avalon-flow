@@ -8,15 +8,21 @@ import {
   type KinLookContext,
   type KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { kinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinBoardDrop, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
-import type { KinEngineListBlock, KinEngineRow, KinEngineViewMode } from "@t3tools/contracts";
+import type {
+  KinEngineCard,
+  KinEngineListBlock,
+  KinEngineRow,
+  KinEngineViewMode,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { KinTaskTick } from "../KinTaskRowParts";
 import { BlockHeader } from "../space/BlockHeader";
@@ -25,7 +31,6 @@ import { ListCalendar } from "../space/ListCalendar";
 import { ListRows } from "../space/ListRows";
 import { ListTable } from "../space/ListTable";
 import { ViewSwitch } from "../space/ListTools";
-import { SpaceNote } from "../space/surfaces";
 import { Amount } from "../space/values";
 import { EngineMore } from "./EngineBlocks";
 import { EngineFilterChips, EngineListFilter } from "./EngineListFilter";
@@ -33,6 +38,7 @@ import { EngineViewsMenu } from "./EngineViewsBar";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
 import type { EngineHost, EngineListRead } from "./engineHost";
 import { useKinEngineViews } from "./kinEngineViewsHooks";
+import { EngineListMenu } from "./EngineTransferMenu";
 import type { EngineActs } from "./useEngineActs";
 
 const GLANCE = 8;
@@ -53,6 +59,7 @@ export interface EngineTabs {
 export function EngineList(props: {
   readonly state: EngineListRead;
   readonly host: EngineHost;
+  readonly space: KinEngineCard;
   readonly context: KinLookContext;
   readonly kit: ReturnType<typeof useEngineKit>;
   readonly acts: EngineActs;
@@ -61,6 +68,8 @@ export function EngineList(props: {
   readonly narrow: boolean;
   /** The page's own button already adds one of these. */
   readonly addShown: boolean;
+  /** What the page's own figures already say, so a list's total doesn't say it again. */
+  readonly said: ReadonlySet<string>;
   readonly tabs?: EngineTabs | undefined;
 }) {
   const { state, host, acts, tabs } = props;
@@ -158,12 +167,15 @@ export function EngineList(props: {
           state={lead.on ? "done" : "open"}
           tick={lead.run === null || !host.online || !host.may ? null : lead.on ? "reopen" : "done"}
           title={row.title || row.row.title}
+          label={lead.run?.label}
           saving={acts.busy === row.id}
           onTick={() => lead.run !== null && void acts.run(lead.run, row.row)}
         />
       </span>
     );
   };
+  const steps = block.columns.find((one) => one.name === "stage")?.type;
+  const lastStage = steps?._tag === "choice" ? steps.of.at(-1)?.id : undefined;
   const menuOf = (row: KinRowLook) => {
     const tick = row.lead._tag === "tick" ? row.lead.run : null;
     // A row carries only the fields its list shows, so changing one is done on its own page.
@@ -173,6 +185,7 @@ export function EngineList(props: {
         title={row.title || row.row.title}
         can={can}
         row={row.row}
+        lastStage={lastStage}
         disabled={blocked}
         onRun={(one) => void acts.run(one, row.row)}
       />
@@ -239,7 +252,8 @@ export function EngineList(props: {
       : baseDrawn;
 
   const count = block.count;
-  // A few records on a record's page are read at a glance: narrowing them is only noise unless active.
+  // A few records on a record's page, or a single one anywhere, are read at a glance: narrowing
+  // them is only noise unless active.
   const narrows =
     state.still !== true &&
     (searching ||
@@ -247,23 +261,31 @@ export function EngineList(props: {
       views.saved.length > 0 ||
       ask.sort !== undefined ||
       ask.group !== undefined ||
-      block.count > (props.about === undefined ? (tabs === undefined ? 0 : 0) : GLANCE));
-  const total = shape === "table" ? null : look.total;
+      block.count > (props.about === undefined ? 1 : GLANCE));
+  const total =
+    shape === "table" || look.total === null || props.said.has(look.total) ? null : look.total;
   const empty = look.rows.length === 0 && !narrowed && failed === null;
   // On a record's page an empty list is one line, so the record's own fields stay in sight.
   const quiet = empty && props.about !== undefined && tabs === undefined;
+  // With nothing in it and its one way in already on the page, it has nothing to say there.
+  const spare = quiet && (look.add === null || props.addShown);
   const nothing = empty && (tabs?.lists.every((one) => one.count === 0) ?? true);
 
   const search = (
-    <Input
-      autoFocus={tabs === undefined}
-      type="search"
-      {...(tabs === undefined ? { size: "sm" as const } : {})}
-      aria-label={gt`Search ${look.label}`}
-      placeholder={gt`Search`}
-      value={ask.search ?? ""}
-      onChange={(event) => views.setQuery({ ...ask, search: event.currentTarget.value })}
-    />
+    <InputGroup>
+      <InputGroupAddon>
+        <SearchIcon aria-hidden />
+      </InputGroupAddon>
+      <InputGroupInput
+        size="sm"
+        autoFocus={tabs === undefined}
+        type="search"
+        aria-label={gt`Search ${look.label}`}
+        placeholder={gt`Search`}
+        value={ask.search ?? ""}
+        onChange={(event) => views.setQuery({ ...ask, search: event.currentTarget.value })}
+      />
+    </InputGroup>
   );
 
   const tools = (
@@ -317,6 +339,7 @@ export function EngineList(props: {
         <ViewSwitch
           block={drawn.block}
           kit={{ m }}
+          quiet={props.about !== undefined && !narrows}
           view={{
             views: views.views as ReadonlyArray<KinEngineViewMode>,
             shown: shape,
@@ -335,9 +358,22 @@ export function EngineList(props: {
           {look.add.label}
         </Button>
       )}
+      {livePlace === undefined || host.made === true || quiet ? null : (
+        <EngineListMenu
+          target={host.target}
+          space={props.space}
+          zone={host.zone}
+          online={host.online}
+          may={host.may}
+          kind={block.kind}
+          list={kinExportList(livePlace, block, ask)}
+          exportOnly={props.about !== undefined}
+        />
+      )}
     </>
   );
 
+  if (spare) return null;
   return (
     <section
       className="group/block @container/block flex min-w-0 flex-col gap-3"
@@ -357,7 +393,7 @@ export function EngineList(props: {
           {searching ? search : null}
         </>
       ) : (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <div className="max-w-full min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
             <ToggleGroup
               aria-label={gt`Lists`}
@@ -380,7 +416,7 @@ export function EngineList(props: {
             </ToggleGroup>
           </div>
           {/* They go to the next line together, or not at all. */}
-          <div className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 basis-80 flex-wrap items-center gap-1">
             <div className="min-w-24 flex-1">
               {state.still === true || (nothing && ask.search === undefined) ? null : search}
             </div>
@@ -426,8 +462,8 @@ export function EngineList(props: {
           ) : null}
         </div>
       ) : quiet ? null : look.rows.length === 0 ? (
-        <SpaceNote className="flex-col gap-3">
-          {narrowed ? gt`No ${views.many} match.` : look.empty}
+        <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+          <p>{narrowed ? gt`No ${views.many} match.` : look.empty}</p>
           {narrowed ? (
             <Button size="sm" variant="outline" onClick={views.clearNarrowing}>
               {gt`Clear`}
@@ -443,7 +479,7 @@ export function EngineList(props: {
               {look.add.label}
             </Button>
           ) : null}
-        </SpaceNote>
+        </div>
       ) : shape === "board" ? (
         <ListBoard {...drawn} />
       ) : shape === "calendar" ? (

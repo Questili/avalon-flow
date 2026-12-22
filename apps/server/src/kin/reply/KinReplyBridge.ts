@@ -16,9 +16,8 @@ import {
   KinEvent,
   kinAsPage,
   kinIsPage,
-  KIN_MONEY_SECTION,
+  KIN_SPACES_SECTION,
   kinPageWithLines,
-  kinPageSections,
   kinPageShape,
   kinReplyBubbles,
   KIN_FIGURE_SCHEME,
@@ -153,9 +152,9 @@ import { KinHostCare } from "../host/KinHostCare.ts";
 import { KinPresence, syncQueued } from "./KinPresence.ts";
 import { personReads } from "../chat/sharing.ts";
 import { missingCard, NUDGE_PREFIX, relayPrefix, type RelayAttempt } from "./promises.ts";
-import { morningMoneyFor } from "../pulse/morningMoney.ts";
+import { briefLinesForChat } from "../spaceEngine/brief/index.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
-import { reservedByFailures, settleCheckInTold, toldBy } from "../pulse/told.ts";
+import { reservedByFailures, settleCheckInTold } from "../pulse/told.ts";
 import { weeklyFigures } from "../pulse/weekly.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
@@ -949,7 +948,7 @@ const make = Effect.gen(function* () {
     slot: Slot,
     input: {
       readonly body: string;
-      readonly money?: ReadonlyArray<string>;
+      readonly lines?: ReadonlyArray<string>;
     },
     ordinal: number,
   ) {
@@ -1147,7 +1146,7 @@ const make = Effect.gen(function* () {
       }
       const brief = yield* briefIn(wake, ["checkin-morning", "checkin-weekly"]);
       if (brief === undefined) return;
-      // Kin's page carries the company's money: only for a turn only the owner level reads.
+      // Kin's page carries what the company's Spaces say: only for a turn only the owner level reads.
       if (
         (yield* effectiveAudience(wake).pipe(Effect.provideService(SqlClient.SqlClient, sql))) !==
         "owner_only"
@@ -1168,32 +1167,26 @@ const make = Effect.gen(function* () {
         wake.answered = true;
         wake.replied = true;
       }
-      // Each morning but the figures' day, which lists them, Kin's own Money lines go on the page.
+      // Each morning but the figures' day, which lists them, Avalon Flow's Space brief lines go on the page.
       if (brief.figures !== 1) {
-        const money = yield* morningMoneyFor({
+        const lines = yield* briefLinesForChat({
           orgId: wake.orgId,
           chatId: wake.lane.chatId,
           now: yield* Clock.currentTimeMillis,
-          offeredFacts: yield* toldBy(wake.orgId, [brief.eventId]).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          ),
-          said: kinPageSections(slot.body)
-            .filter(({ title }) => title !== null && KIN_MONEY_SECTION.match.test(title.trim()))
-            .map(({ markdown }) => markdown)
-            .join("\n"),
+          said: slot.body,
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-        if (money.length === 0) return;
-        const page = kinPageWithLines(slot.body, KIN_MONEY_SECTION, money);
+        if (lines.length === 0) return;
+        const page = kinPageWithLines(slot.body, KIN_SPACES_SECTION, lines);
         if (page.length <= REPLY_PART_CHARS) {
-          const result = yield* store(wake, slot, { body: page, money }, -1);
+          const result = yield* store(wake, slot, { body: page, lines }, -1);
           if (result._tag === "posted") return;
           if (result.reason !== "not_found") {
             wake.withheld = { ...result, auxiliary: true };
             return;
           }
         }
-        const section = kinPageWithLines("", KIN_MONEY_SECTION, money);
-        const result = yield* deliver(wake, `kin-money:${wake.wakeupId}`, [section], -1);
+        const section = kinPageWithLines("", KIN_SPACES_SECTION, lines);
+        const result = yield* deliver(wake, `kin-spaces:${wake.wakeupId}`, [section], -1);
         if (result._tag === "withheld") wake.withheld = { ...result, auxiliary: true };
         return;
       }
@@ -1205,6 +1198,7 @@ const make = Effect.gen(function* () {
             chatId: wake.lane.chatId,
             now: yield* Clock.currentTimeMillis,
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+          if (figures === "") return;
           if (slot.body.length + 2 + figures.length <= REPLY_PART_CHARS - MORNING_HEADROOM) {
             const result = yield* appendTo(wake, slot, figures, -1);
             if (result._tag === "posted") return;

@@ -5,21 +5,25 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
-import { empty, eyes, find, type Rec, type State } from "../engine.ts";
+import type { CompanyDetails } from "../companyDetails.ts";
+import { eyes, find, type Rec } from "../engine.ts";
 import { ANY, type C } from "../lang.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import { allReads, canHave, topKind } from "../sight.ts";
+import { allReads, canHave } from "../sight.ts";
 import { Query } from "../sql.ts";
 import { columnOf, namesOf, readCatalog, tableOf, type Catalog } from "../store/catalog.ts";
 import type { Company, Raw, SpaceNote, Who } from "../types.ts";
+import { climbsFrom, reaches, recordsBelow } from "./climbs.ts";
 import type { LiveCursorCodec } from "./cursor.ts";
 import { pageScopeFor, sightAffectingFields, type PageScope } from "./scope.ts";
-import { loadSightRecords } from "./sight.ts";
+import { loadSightRecords, stateAt } from "./sight.ts";
 
 const BURST_WINDOW = Duration.millis(80);
 const BURST_MAX = 512;
-const SCAN_LIMIT = 500;
+/** Rows read at a time. A longer run is read in turns, never cut. */
+const PAGE = 500;
 const MAX_RECORDS_NAMED = 25;
 const CACHE_CAP = 64;
 
@@ -55,7 +59,7 @@ export const makeBurstCache = () => {
       LEFT JOIN kin_engine_ids i ON i.rid = c.rid
       WHERE c.org_id = ${org} AND c.seq > ${afterSeq} AND c.seq <= ${upToSeq}
       ORDER BY c.seq
-      LIMIT ${SCAN_LIMIT + 1}`;
+      LIMIT ${PAGE}`;
     if (entries.size >= CACHE_CAP) {
       const oldest = entries.keys().next().value;
       if (oldest !== undefined) entries.delete(oldest);
@@ -156,7 +160,7 @@ const sawAnyBefore = Effect.fn("SpaceLive.sawAnyBefore")(function* (
   who: Who,
   today: string,
   now: string | undefined,
-  home: string | undefined,
+  facts: CompanyDetails,
   candidates: ReadonlyArray<LoggedChange & { readonly id: string; readonly kindName: string }>,
 ) {
   if (candidates.length === 0) return new Set<string>();
@@ -181,11 +185,7 @@ const sawAnyBefore = Effect.fn("SpaceLive.sawAnyBefore")(function* (
 
   // Reconstruct each record's pre-burst state by reverse-applying every change to it in the burst.
   const byId = Map.groupBy(candidates, (item) => item.id);
-  const state: State = {
-    ...empty(c, today),
-    ...(now === undefined ? {} : { now }),
-    ...(home === undefined ? {} : { home }),
-  };
+  const state = stateAt(c, today, now, facts);
   for (const { rec } of loader.recs.values()) {
     const changes = byId.get(rec.id);
     let before = rec;
@@ -207,70 +207,165 @@ const sawAnyBefore = Effect.fn("SpaceLive.sawAnyBefore")(function* (
 
 /**
  * Checks whether a parent kind change (where the viewer doesn't open the parent kind directly)
- * affected any child records of `childKinds` that the viewer opens on this page.
+ * actually changed visibility (`sawBefore !== seesNow`) of any child record in `childKinds`.
+ * Edits to secret parents that never affected this viewer's children emit zero events.
  */
 const affectsVisibleChildren = Effect.fn("SpaceLive.affectsVisibleChildren")(function* (
   org: string,
   c: C,
   catalog: Catalog,
+  names: ReturnType<typeof namesOf>,
   who: Who,
+  today: string,
+  now: string | undefined,
+  facts: CompanyDetails,
+  moment: string,
+  codes: ReadonlyArray<string>,
   parentKind: string,
-  parentRids: ReadonlyArray<number>,
+  parentRows: ReadonlyArray<
+    LoggedChange & { readonly rid: number; readonly id: string; readonly kindName: string }
+  >,
   childKinds: ReadonlySet<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const parentRids = [...new Set(parentRows.map((row) => row.rid))];
+  const parentIds = [...new Set(parentRows.map((row) => row.id))];
+  const parentById = Map.groupBy(parentRows, (row) => row.id);
   const affected: Array<string> = [];
   for (const childKind of childKinds) {
-    const k = c.kinds[childKind];
-    const table = catalog.get(childKind);
-    if (!k || !table) continue;
-    const linkFields: Array<number> = [];
-    for (const f of k.follows) {
-      const col = table.live.get(f);
-      const ty = k.fields[f]?.ty;
-      if (
-        col?.holds === "link" &&
-        ty &&
-        (ty.t === "link" || ty.t === "links") &&
-        (ty.to === parentKind || ty.to === ANY)
-      ) {
-        linkFields.push(col.field);
-      }
-    }
-    if (k.part && k.part.to === parentKind) {
-      const col = table.live.get(k.part.field);
-      if (col?.holds === "link") linkFields.push(col.field);
-    }
-    const top = topKind(c, childKind);
-    for (const role of who.roles) {
-      const grant = c.roles[role]?.[top];
-      if (!grant?.see) continue;
-      for (const read of allReads(c, grant.see, top)) {
-        const first = read.steps[0];
-        if (first && "up" in first && (first.to === parentKind || first.to === ANY)) {
-          const col = table.live.get(first.up);
-          if (col?.holds === "link") linkFields.push(col.field);
-        }
-      }
-    }
-    for (const fieldNum of new Set(linkFields)) {
-      const rows = yield* sql.unsafe<{ rid: number }>(
-        `SELECT rid FROM ${tableOf(table.kind)}
-         WHERE ${columnOf(fieldNum)} IN (SELECT value FROM json_each(?))
-         LIMIT 1`,
-        [asJson(parentRids)],
+    const climbs = reaches(climbsFrom(c, childKind, who.roles), parentKind);
+    let after = 0;
+    while (true) {
+      const below = yield* recordsBelow(catalog, childKind, climbs, parentRids, {
+        after,
+        size: PAGE,
+      });
+      if (below.length === 0) break;
+      const asked = new Query(c, names, who, moment, codes, facts).records(
+        childKind,
+        { rids: below.map((one) => one.rid) },
+        [],
       );
-      if (rows.length > 0) {
+      const nowVisible = new Set(
+        (yield* sql.unsafe<{ rid: number }>(
+          asked.text,
+          asked.values as ReadonlyArray<unknown>,
+        )).map((one) => one.rid),
+      );
+      const loader = yield* loadSightRecords(org, c, catalog, [
+        ...below.map((one) => one.id),
+        ...parentIds,
+      ]);
+      const beforeState = stateAt(c, today, now, facts);
+      const before = new Map<string, Rec>();
+      for (const { rec } of loader.recs.values()) {
+        const was = (parentById.get(rec.id) ?? []).reduceRight(
+          (one, change) => applyWas(catalog, one, change.was, change.op),
+          rec,
+        );
+        before.set(was.id, was);
+        beforeState.by[was.kind]?.push(was);
+      }
+      const at = eyes(c, beforeState, who);
+      const differs = below.some(({ rid, id }) => {
+        const rec = before.get(id);
+        const saw = rec !== undefined && !rec.undone && (!at.see || at.see(rec));
+        return saw !== nowVisible.has(rid);
+      });
+      if (differs) {
         affected.push(childKind);
         break;
       }
+      if (below.length < PAGE) break;
+      after = below.at(-1)!.rid;
     }
   }
   return affected;
 });
 
-/** Evaluates a burst of logged changes for one viewer's open page; returns null if nothing visible changed. */
-export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (params: {
+/**
+ * Narrows child-kind rows on a record page to those that actually point at `targetId` now or did
+ * before the change (`was`), so unrelated sibling records never trigger a refetch.
+ */
+const filterLinkedToRecord = Effect.fn("SpaceLive.filterLinkedToRecord")(function* (
+  org: string,
+  catalog: Catalog,
+  targetId: string,
+  linkedFields: ReadonlyMap<string, ReadonlyArray<string>>,
+  rows: ReadonlyArray<
+    LoggedChange & { readonly rid: number; readonly id: string; readonly kindName: string }
+  >,
+) {
+  if (linkedFields.size === 0 || rows.length === 0) return rows;
+  const sql = yield* SqlClient.SqlClient;
+  const [target] = yield* sql<{ rid: number }>`
+    SELECT rid FROM kin_engine_ids WHERE org_id = ${org} AND id = ${targetId}`;
+  if (!target) return rows;
+  const targetRid = target.rid;
+
+  const kept: Array<
+    LoggedChange & { readonly rid: number; readonly id: string; readonly kindName: string }
+  > = [];
+  for (const [kindName, group] of Map.groupBy(rows, (row) => row.kindName)) {
+    const fields = linkedFields.get(kindName);
+    if (!fields || fields.length === 0) {
+      kept.push(...group);
+      continue;
+    }
+    const table = catalog.get(kindName);
+    if (!table) {
+      kept.push(...group);
+      continue;
+    }
+    // Check `was` first so a child moved AWAY from `targetId` still notifies `targetId`.
+    const fromWas = new Set<number>();
+    const fieldNums = fields.flatMap((name) => {
+      const col = table.live.get(name);
+      return col ? [col] : [];
+    });
+    for (const row of group) {
+      const was = parseRecordJson(row.was);
+      for (const col of fieldNums) {
+        const prev = was[String(col.field)];
+        if (prev === targetId || (Array.isArray(prev) && prev.includes(targetId))) {
+          fromWas.add(row.rid);
+        }
+      }
+    }
+    const checkRids = [...new Set(group.filter((r) => !fromWas.has(r.rid)).map((r) => r.rid))];
+    const linkedNow = new Set<number>();
+    if (checkRids.length > 0 && fieldNums.length > 0) {
+      const clauses: Array<string> = [];
+      const values: Array<unknown> = [asJson(checkRids)];
+      for (const col of fieldNums) {
+        if (col.holds === "link") {
+          clauses.push(`t.${columnOf(col.field)} = ?`);
+          values.push(targetRid);
+        } else if (col.holds === "links") {
+          clauses.push(
+            `EXISTS (SELECT 1 FROM kin_engine_links l WHERE l.from_rid = t.rid AND l.field = ? AND l.to_rid = ?)`,
+          );
+          values.push(col.field, targetRid);
+        }
+      }
+      if (clauses.length > 0) {
+        const matched = yield* sql.unsafe<{ rid: number }>(
+          `SELECT t.rid FROM ${tableOf(table.kind)} t
+           WHERE t.rid IN (SELECT value FROM json_each(?)) AND (${clauses.join(" OR ")})`,
+          values,
+        );
+        for (const one of matched) linkedNow.add(one.rid);
+      }
+    }
+    for (const row of group) {
+      if (fromWas.has(row.rid) || linkedNow.has(row.rid)) kept.push(row);
+    }
+  }
+  return kept;
+});
+
+/** Evaluates one page of logged changes for one viewer's open page; null if nothing visible changed. */
+const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
   readonly asker: SpaceAsker;
   readonly company: Company;
   readonly scope: PageScope;
@@ -281,9 +376,6 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
   const { asker, company, scope, rows, upToSeq, codec } = params;
   const cursor = codec.seal(asker.org, asker.person.personId, upToSeq);
   if (rows.length === 0) return null;
-  if (rows.length > SCAN_LIMIT) {
-    return { _tag: "changed", cursor, kinds: [], records: [], definition: true, reload: true };
-  }
 
   let definition = false;
   const recordRows: Array<
@@ -320,14 +412,14 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
   const visibleKinds = new Set<string>();
   const visibleRecords = new Set<string>();
 
-  // Record-page narrowing: ignore unrelated records of the same kind when the kind has no self-reference.
-  const narrowedRows =
+  // Record-page narrowing: ignore unrelated records of the same kind (unless self-linked)
+  // and ignore child records that link to a different parent record.
+  const sameKindFiltered =
     scope.record === undefined
       ? recordRows
       : recordRows.filter((row) => {
           if (row.id === scope.record!.id) return true;
           if (row.kindName !== scope.record!.kind) return true;
-          // Another record of the same kind only matters if the kind references itself.
           const k = c.kinds[row.kindName];
           if (!k) return false;
           return Object.values(k.fields).some(
@@ -337,6 +429,18 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
           );
         });
 
+  const catalog = yield* readCatalog(asker.org);
+  const narrowedRows =
+    scope.record === undefined
+      ? sameKindFiltered
+      : yield* filterLinkedToRecord(
+          asker.org,
+          catalog,
+          scope.record.id,
+          scope.record.linkedFields,
+          sameKindFiltered,
+        );
+
   if (asker.who.owner) {
     for (const row of narrowedRows) {
       visibleKinds.add(row.kindName);
@@ -344,11 +448,11 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
     }
   } else {
     const sql = yield* SqlClient.SqlClient;
-    const catalog = yield* readCatalog(asker.org);
     const names = namesOf(catalog);
     const codes = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
         WHERE org_id = ${asker.org} ORDER BY code`).map((one) => one.code);
     const moment = asker.now ?? `${asker.today}T00:00`;
+    const facts = yield* companyFacts(asker.org);
 
     for (const [kindName, group] of Map.groupBy(narrowedRows, (row) => row.kindName)) {
       if (scope.fullKinds.has(kindName)) {
@@ -357,7 +461,7 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
       const opensKind = rights.opens(kindName);
       if (opensKind) {
         const rids = [...new Set(group.map((one) => one.rid))];
-        const query = new Query(c, names, asker.who, moment, codes);
+        const query = new Query(c, names, asker.who, moment, codes, facts);
         const asked = query.records(kindName, { rids }, []);
         const found = yield* sql.unsafe<{ rid: number; id: string }>(
           asked.text,
@@ -394,7 +498,7 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
             asker.who,
             asker.today,
             asker.now,
-            asker.home,
+            facts,
             maybeLost,
           );
           for (const id of lost) {
@@ -407,21 +511,25 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
         const childKinds = scope.sightParentKinds.get(kindName);
         if (childKinds && childKinds.size > 0) {
           const sightFields = sightAffectingFields(c, kindName);
-          const relevantParentRids = group
-            .filter(
-              (row) =>
-                row.op === "reverse" ||
-                changedFieldNames(catalog, kindName, row.became).some((f) => sightFields.has(f)),
-            )
-            .map((row) => row.rid);
-          if (relevantParentRids.length > 0) {
+          const relevantParentRows = group.filter(
+            (row) =>
+              row.op === "reverse" ||
+              changedFieldNames(catalog, kindName, row.became).some((f) => sightFields.has(f)),
+          );
+          if (relevantParentRows.length > 0) {
             const affected = yield* affectsVisibleChildren(
               asker.org,
               c,
               catalog,
+              names,
               asker.who,
+              asker.today,
+              asker.now,
+              facts,
+              moment,
+              codes,
               kindName,
-              [...new Set(relevantParentRids)],
+              relevantParentRows,
               childKinds,
             );
             for (const childKind of affected) visibleKinds.add(childKind);
@@ -437,6 +545,37 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
     cursor,
     kinds: [...visibleKinds],
     records: [...visibleRecords],
+    definition,
+  };
+});
+
+/** Everything a run of changes did to one viewer's open page, however long the run is. */
+const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (
+  burstCache: BurstCache,
+  afterSeq: number,
+  params: Omit<Parameters<typeof evaluatePage>[0], "rows">,
+): Effect.fn.Return<KinEngineLiveEvent | null, SqlError, SqlClient.SqlClient> {
+  const kinds = new Set<string>();
+  const records = new Set<string>();
+  let definition = false;
+  let after = afterSeq;
+  while (true) {
+    const rows = yield* burstCache.read(params.asker.org, after, params.upToSeq);
+    const event = yield* evaluatePage({ ...params, rows });
+    if (event?._tag === "changed") {
+      definition ||= event.definition;
+      for (const kind of event.kinds) kinds.add(kind);
+      for (const id of event.records) if (records.size < MAX_RECORDS_NAMED) records.add(id);
+    }
+    if (rows.length < PAGE) break;
+    after = rows.at(-1)!.seq;
+  }
+  if (!definition && kinds.size === 0) return null;
+  return {
+    _tag: "changed",
+    cursor: params.codec.seal(params.asker.org, params.asker.person.personId, params.upToSeq),
+    kinds: [...kinds],
+    records: [...records],
     definition,
   };
 });
@@ -472,18 +611,18 @@ export const makeLiveStream = <E>(params: {
         .changes(initial.org, nowSeq)
         .pipe(Stream.mapError(params.onError));
 
+      const { after, seq } = params.input;
       let opening: KinEngineLiveEvent;
-      if (params.input.after === undefined) {
+      if (after === undefined && seq === undefined) {
         opening = {
           _tag: "ready",
           cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
         };
       } else {
-        const afterSeq = params.codec.open(
-          initial.org,
-          initial.person.personId,
-          params.input.after,
-        );
+        const afterSeq =
+          after === undefined
+            ? seq
+            : params.codec.open(initial.org, initial.person.personId, after);
         if (afterSeq === undefined) {
           // Cursor from before a host restart (or invalid): ask client for one clean reload.
           opening = {
@@ -500,14 +639,10 @@ export const makeLiveStream = <E>(params: {
             cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
           };
         } else {
-          const missedRows = yield* params.burstCache
-            .read(initial.org, afterSeq, nowSeq)
-            .pipe(Effect.mapError(params.onError));
-          const caught = yield* evaluateBurst({
+          const caught = yield* evaluateBurst(params.burstCache, afterSeq, {
             asker: initial,
             company: company0,
             scope: initialScope,
-            rows: missedRows,
             upToSeq: nowSeq,
             codec: params.codec,
           }).pipe(Effect.mapError(params.onError));
@@ -543,14 +678,10 @@ export const makeLiveStream = <E>(params: {
               cachedRoleKey = roleKey;
               cachedScope = pageScopeFor(company, asker.who, target);
             }
-            const rows = yield* params.burstCache
-              .read(asker.org, prevSeq, topSeq)
-              .pipe(Effect.mapError(params.onError));
-            return yield* evaluateBurst({
+            return yield* evaluateBurst(params.burstCache, prevSeq, {
               asker,
               company,
               scope: cachedScope,
-              rows,
               upToSeq: topSeq,
               codec: params.codec,
             }).pipe(Effect.mapError(params.onError));

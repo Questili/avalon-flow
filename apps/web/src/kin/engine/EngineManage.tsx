@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
   EllipsisIcon,
@@ -9,7 +10,7 @@ import {
 import { useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../../components/ui/menu";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
 import {
   Sheet,
   SheetDescription,
@@ -24,24 +25,36 @@ import type { EngineManagePartProps } from "./engineHost";
 import { EngineManagePeople } from "./EngineManagePeople";
 import { EngineManageStatus } from "./EngineManageStatus";
 import { EngineManageVersions } from "./EngineManageVersions";
+import {
+  EngineTransferItems,
+  EngineTransferSheets,
+  type EngineTransferSheet,
+} from "./EngineTransferMenu";
 
 const PARTS = ["people", "settings", "versions", "status"] as const;
 type Part = (typeof PARTS)[number];
 
-/** A Space's own menu, for whoever runs the company; nothing at all for everyone else. */
+/** A Space's own menu. Whoever runs the company also manages the Space from it. */
 export function EngineManageMenu(props: EngineManagePartProps) {
-  return useKinOwnerLevel(props.target.environmentId) ? <OwnersMenu {...props} /> : null;
-}
-
-function OwnersMenu(props: EngineManagePartProps) {
   const gt = useGT();
   const { space } = props;
-  const [part, setPart] = useState<Part>("people");
-  const [open, setOpen] = useState(false);
+  const owner = useKinOwnerLevel(props.target.environmentId);
+  const [moving, setMoving] = useState<EngineTransferSheet | null>(null);
+  const { history } = useRouter();
+  const [part, setPart] = useState<Part>(() =>
+    history.location.state.kinEngineSettings ? "settings" : "people",
+  );
+  const [open, setOpen] = useState(() => history.location.state.kinEngineSettings === true);
   const trigger = useRef<HTMLButtonElement>(null);
   const show = (next: Part) => {
     setPart(next);
     setOpen(true);
+  };
+  const close = () => {
+    setOpen(false);
+    // Closed once, it stays closed when this page is drawn again.
+    const { href, state } = history.location;
+    if (state.kinEngineSettings) history.replace(href, { ...state, kinEngineSettings: false });
   };
   const names: Record<Part, string> = {
     people: gt({ context: "tab, who can open a Space" })`People`,
@@ -58,7 +71,7 @@ function OwnersMenu(props: EngineManagePartProps) {
               ref={trigger}
               size="icon-sm"
               variant="ghost-muted"
-              aria-label={gt`Manage ${space.name}`}
+              aria-label={owner ? gt`Manage ${space.name}` : gt`More for ${space.name}`}
               data-engine-manage
             >
               <EllipsisIcon />
@@ -66,62 +79,76 @@ function OwnersMenu(props: EngineManagePartProps) {
           }
         />
         <MenuPopup align="end">
-          <MenuItem onClick={() => show("people")}>
-            <UsersRoundIcon />
-            {gt`Who can open it`}
-          </MenuItem>
-          <MenuItem onClick={() => show("settings")}>
-            <SlidersHorizontalIcon />
-            {gt`Settings`}
-          </MenuItem>
-          <MenuItem onClick={() => show("versions")}>
-            <HistoryIcon />
-            {gt`Versions`}
-          </MenuItem>
-          <MenuItem onClick={() => show("status")}>
-            <PauseIcon />
-            {space.paused ? gt`Turn on or archive` : gt`Pause or archive`}
-          </MenuItem>
+          {owner ? (
+            <>
+              <MenuItem onClick={() => show("people")}>
+                <UsersRoundIcon />
+                {gt`Who can open it`}
+              </MenuItem>
+              <MenuItem onClick={() => show("settings")}>
+                <SlidersHorizontalIcon />
+                {gt`Settings`}
+              </MenuItem>
+              <MenuItem onClick={() => show("versions")}>
+                <HistoryIcon />
+                {gt`Versions`}
+              </MenuItem>
+              <MenuItem onClick={() => show("status")}>
+                <PauseIcon />
+                {space.paused ? gt`Turn on or archive` : gt`Pause or archive`}
+              </MenuItem>
+              <MenuSeparator />
+            </>
+          ) : null}
+          <EngineTransferItems {...props} onOpen={setMoving} />
         </MenuPopup>
       </Menu>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetPopup side="right" finalFocus={trigger}>
-          <SheetHeader>
-            <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${space.name}`}</SheetTitle>
-            <SheetDescription>{gt`Only owners see this.`}</SheetDescription>
-            <ToggleGroup
-              variant="segmented"
-              className="mt-2"
-              aria-label={gt`What to manage`}
-              value={[part]}
-              onValueChange={(values) => {
-                const next = PARTS.find((one) => one === values[0]);
-                if (next !== undefined) setPart(next);
-              }}
+      <EngineTransferSheets
+        {...props}
+        open={moving}
+        onClose={() => setMoving(null)}
+        trigger={trigger}
+      />
+      {owner ? (
+        <Sheet open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
+          <SheetPopup side="right" finalFocus={trigger}>
+            <SheetHeader>
+              <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${space.name}`}</SheetTitle>
+              <SheetDescription>{gt`Only owners see this.`}</SheetDescription>
+              <ToggleGroup
+                variant="segmented"
+                className="mt-2"
+                aria-label={gt`What to manage`}
+                value={[part]}
+                onValueChange={(values) => {
+                  const next = PARTS.find((one) => one === values[0]);
+                  if (next !== undefined) setPart(next);
+                }}
+              >
+                {PARTS.map((one) => (
+                  <Toggle key={one} value={one}>
+                    {names[one]}
+                  </Toggle>
+                ))}
+              </ToggleGroup>
+            </SheetHeader>
+            <div
+              className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-8"
+              data-engine-manage-part={part}
             >
-              {PARTS.map((one) => (
-                <Toggle key={one} value={one}>
-                  {names[one]}
-                </Toggle>
-              ))}
-            </ToggleGroup>
-          </SheetHeader>
-          <div
-            className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-8"
-            data-engine-manage-part={part}
-          >
-            {part === "people" ? (
-              <EngineManagePeople {...props} />
-            ) : part === "settings" ? (
-              <EngineAdjust {...props} />
-            ) : part === "versions" ? (
-              <EngineManageVersions {...props} />
-            ) : (
-              <EngineManageStatus {...props} />
-            )}
-          </div>
-        </SheetPopup>
-      </Sheet>
+              {part === "people" ? (
+                <EngineManagePeople {...props} />
+              ) : part === "settings" ? (
+                <EngineAdjust {...props} />
+              ) : part === "versions" ? (
+                <EngineManageVersions {...props} />
+              ) : (
+                <EngineManageStatus {...props} />
+              )}
+            </div>
+          </SheetPopup>
+        </Sheet>
+      ) : null}
     </>
   );
 }

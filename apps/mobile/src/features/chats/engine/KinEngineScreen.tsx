@@ -5,33 +5,23 @@ import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { KIN_CHECK_CONNECTION } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
+import type { KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  ChatAttachmentId,
   type KinEngineDoable,
   type KinEnginePageView,
   type KinEnginePrintOption,
   type KinEngineRow,
 } from "@t3tools/contracts";
-import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 
-import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
 import { useContentBottomInset } from "../../../components/ui/useBarInset";
-import { downloadAndShareAttachment } from "../../../lib/attachmentDownload";
-import { assetEnvironment } from "../../../state/assets";
-import { usePreparedConnection } from "../../../state/session";
-import { useAtomQueryRunner } from "../../../state/use-atom-query-runner";
 import { KinLoadFailed } from "../components/KinLoadFailed";
 import { KinSkeletonStatus, KinWorkRowSkeletons } from "../components/KinSkeletons";
 import { KinTabChips } from "../components/KinTabChips";
@@ -43,12 +33,14 @@ import { targetOf } from "../KinWorkFormScreens";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineDraft } from "./EngineDraft";
+import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
 import { EngineGoneScreen } from "./govern/EngineArchived";
 import { useEngineManageMenuItems } from "./govern/useKinEngineGovern";
 import { KinEnginePage } from "./KinEnginePage";
+import { useEngineOpenFile } from "./useEngineOpenFile";
 import { useEngineSearch } from "./useEngineSearch";
 import {
   dismissKinEngineDone,
@@ -173,65 +165,14 @@ function LivePage({ target, params }: PageProps) {
   const bottom = useKinBottomInset() + useContentBottomInset() + 12;
   const done = useAtomValue(kinEngineDoneAtom);
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
+  const [exporting, setExporting] = useState<{ readonly list: KinExportList | null } | null>(null);
+  const mayExport = useEngineMayExport(target.environmentId);
   const gt = useGT();
   const manage = useEngineManageMenuItems(
     target,
     state._tag === "ready" && record === undefined ? state.value.space : null,
   );
-  const m = useMessages();
-  const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
-    refresh: true,
-    reportFailure: false,
-  });
-  const prepared = usePreparedConnection(target.environmentId);
-  const httpBaseUrl = Option.isSome(prepared) ? prepared.value.httpBaseUrl : null;
-  const openFile = (id: string, name: string) => {
-    if (/^F-[1-9]\d{0,9}$/.test(id)) {
-      navigation.dispatch(StackActions.push("KinFile", { ...target, file: id, name }));
-      return;
-    }
-    if (httpBaseUrl === null) {
-      Dialog.alert(gt`Could not open file`, m(KIN_CHECK_CONNECTION));
-      return;
-    }
-    void (async () => {
-      const mimeType = /\.pdf$/i.test(name) ? "application/pdf" : "application/octet-stream";
-      const result = await createAssetUrl({
-        environmentId: target.environmentId,
-        input: {
-          resource: {
-            _tag: "attachment",
-            attachmentId: ChatAttachmentId.make(id),
-            fileName: name,
-            mimeType,
-          },
-        },
-      });
-      if (result._tag === "Failure") {
-        const message =
-          errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`The file is unavailable.`;
-        Dialog.alert(gt`Could not open file`, message);
-        return;
-      }
-      const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
-      if (url === null) {
-        Dialog.alert(gt`Could not open file`, gt`The file could not be opened.`);
-        return;
-      }
-      const shared = await settlePromise(() =>
-        downloadAndShareAttachment({
-          url,
-          attachment: { name, mimeType },
-          signal: new AbortController().signal,
-        }),
-      );
-      if (shared._tag === "Failure") {
-        const message =
-          errorDisplayMessage(squashAtomCommandFailure(shared), m) ?? gt`The file is unavailable.`;
-        Dialog.alert(gt`Could not open file`, message);
-      }
-    })();
-  };
+  const openFile = useEngineOpenFile(target);
   const onScreen = (next: string) => navigation.setParams({ screen: next } as never);
   if (state._tag !== "ready") {
     if ((state._tag === "gone" || state._tag === "refused") && record === undefined)
@@ -279,6 +220,7 @@ function LivePage({ target, params }: PageProps) {
         manage={manage}
         onScreen={onScreen}
         onPrint={setPrinting}
+        onExport={mayExport ? (list) => setExporting({ list }) : undefined}
         over={
           done === null ||
           !focused ||
@@ -330,6 +272,14 @@ function LivePage({ target, params }: PageProps) {
           recordId={page.about.row.id}
           option={printing}
           onClose={() => setPrinting(null)}
+        />
+      )}
+      {exporting === null ? null : (
+        <EngineExportSheet
+          target={target}
+          space={page.space}
+          list={exporting.list}
+          onClose={() => setExporting(null)}
         />
       )}
     </>

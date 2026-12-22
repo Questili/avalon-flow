@@ -84,16 +84,20 @@ export function EngineDraftFrame(props: {
 
   return (
     <div className="flex flex-col gap-3" data-engine-draft>
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
           <Badge size="sm" variant="info">
-            {draft.over === null ? gt`New Space draft` : gt`Draft · rev ${{ rev: draft.rev }}`}
+            {draft.backTo !== undefined
+              ? gt`Restoring version ${{ version: draft.backTo }}`
+              : draft.over === null
+                ? gt`Draft`
+                : gt`Draft of changes`}
           </Badge>
           {studio?.savedBy !== null && studio?.savedBy !== undefined ? (
             <span>
               {savedAt === null
-                ? gt`Updated by ${{ name: studio.savedBy.name }}`
-                : gt`Updated by ${{ name: studio.savedBy.name }} · ${{ when: savedAt }}`}
+                ? gt`Last changed by ${{ name: studio.savedBy.name }}`
+                : gt`Last changed by ${{ name: studio.savedBy.name }}, ${{ when: savedAt }}`}
             </span>
           ) : (
             <span>
@@ -129,7 +133,6 @@ export function EngineDraftFrame(props: {
         <DraftChangesCard
           key={draft.rev}
           isNew={draft.over === null}
-          rev={draft.rev}
           sinceLast={studio.sinceLast}
           sinceLive={studio.sinceLive}
           defaultOpen={props.updatedNotice !== null || studio.sinceLast.length > 0}
@@ -223,6 +226,7 @@ export function EnginePublish(props: {
 }) {
   const { card } = props;
   const gt = useGT();
+  const locale = useLocale();
   const asks = useId();
   const whyId = useId();
   const [answer, setAnswer] = useState<string | undefined>();
@@ -303,8 +307,8 @@ export function EnginePublish(props: {
 
       <p className="text-xs text-muted-foreground">
         {props.statesChecked !== undefined && props.statesChecked > 0
-          ? gt`Checked ${{ count: props.statesChecked }} situations. Amounts and days were tested at the edges your rules name.`
-          : gt`Amounts and days were checked at the edges your rules name.`}
+          ? gt`Tried in ${{ count: props.statesChecked.toLocaleString(locale) }} situations, with amounts and days right at your rules' limits.`
+          : gt`Tried with amounts and days right at your rules' limits.`}
       </p>
 
       {props.problem === null ? null : (

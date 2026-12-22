@@ -24,10 +24,8 @@ export const PRINT_TEMPLATE = String.raw`#let d = json("/inputs.json")
     grid(
       columns: (1fr, auto),
       align: (left + bottom, right + bottom),
-      text(size: 7.5pt, fill: soft)[
-        #if c.footer != none [#c.footer · ]#d.generatedOn
-      ],
-      text(size: 7.5pt, fill: soft)[Page #page-num],
+      text(size: 7.5pt, fill: soft)[#if c.footer != none [#c.footer]],
+      text(size: 7.5pt, fill: soft)[#d.generatedOn · Page #page-num],
     )
   },
 )
@@ -64,16 +62,35 @@ export const PRINT_TEMPLATE = String.raw`#let d = json("/inputs.json")
   #v(3mm)
 ]
 
-#if d.party != none [
+#if d.party != none and d.fields.len() > 0 [
+  #grid(
+    columns: (1fr, 1fr),
+    column-gutter: 10mm,
+    align: (left + top, left + top),
+    [
+      #eyebrow(d.party.label) \
+      #text(weight: "bold", d.party.name)
+      #for line in d.party.lines [ \ #line]
+    ],
+    grid(
+      columns: (1fr, 1fr),
+      column-gutter: 6mm,
+      row-gutter: 3mm,
+      ..d.fields.map(f => [
+        #eyebrow(f.label) \
+        #f.value
+      ])
+    ),
+  )
+  #v(5mm)
+] else if d.party != none [
   #block(width: 100%, inset: (y: 2mm))[
     #eyebrow(d.party.label) \
     #text(weight: "bold", d.party.name)
     #for line in d.party.lines [ \ #line]
   ]
-  #v(2mm)
-]
-
-#if d.fields.len() > 0 [
+  #v(3mm)
+] else if d.fields.len() > 0 [
   #grid(
     columns: (1fr, 1fr),
     column-gutter: 10mm,
@@ -100,7 +117,7 @@ export const PRINT_TEMPLATE = String.raw`#let d = json("/inputs.json")
     inset: (x: 5pt, y: 5.5pt),
     align: (x, y) => col-align.at(x),
     table.header(
-      text(weight: "bold")[#],
+      text(weight: "bold", "#"),
       ..tbl.columns.map(col => text(weight: "bold", col.label)),
     ),
     ..tbl.rows.enumerate().map(((idx, r)) => (str(idx + 1), ..r)).flatten(),
@@ -108,10 +125,14 @@ export const PRINT_TEMPLATE = String.raw`#let d = json("/inputs.json")
       let span = tbl.columns.len()
       (
         table.cell(colspan: span, align: right, text(weight: "bold", tbl.totalLabel)),
-        text(weight: "bold", tbl.totalValue),
+        table.cell(align: right, text(weight: "bold", tbl.totalValue)),
       )
     } else { () },
   )
+  #if tbl.at("truncatedNote", default: none) != none [
+    #v(1.5mm)
+    #text(size: 8pt, fill: soft, tbl.truncatedNote)
+  ]
   #v(4mm)
 ]
 

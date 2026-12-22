@@ -22,7 +22,7 @@ import {
   RotateCcwIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
@@ -39,13 +39,11 @@ import { toastManager } from "../../components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { KinConfirm } from "../KinConfirm";
 import { kinHookApp } from "../kinHookApp";
-import { useKinAskChief } from "../kinNavSpaces";
 import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
-import { EngineDraftFrame } from "./EngineDraft";
 import type { EngineManagePartProps } from "./engineHost";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
-import { useOpenEngineDraft } from "./EngineManageVersions";
-import { kinEngineHooks, useKinEngineDraft } from "./kinEngineHooks";
+import { useOpenSettingsDraft } from "./engineSettingsDraft";
+import { kinEngineHooks } from "./kinEngineHooks";
 
 const { useKinEngineAdjust } = makeKinEngineAdjustHooks(kinHookApp, kinEngineHooks);
 
@@ -312,8 +310,7 @@ export function EngineAdjust(props: EngineManagePartProps) {
   const { target, space, online } = props;
   const gt = useGT();
   const adjust = useKinEngineAdjust(target, space.space);
-  const openDraft = useOpenEngineDraft(target);
-  const [checkingDraft, setCheckingDraft] = useState(false);
+  const openDraft = useOpenSettingsDraft(target);
   const [lastUndo, setLastUndo] = useState<{
     readonly version: number;
     readonly backTo: number;
@@ -324,21 +321,6 @@ export function EngineAdjust(props: EngineManagePartProps) {
     return (
       <ManageGap target={target} state={adjust.view} online={online} onRetry={adjust.refresh} />
     );
-
-  if (checkingDraft) {
-    return (
-      <AdjustDraftCheck
-        target={target}
-        space={space.space}
-        online={online}
-        onBack={() => {
-          setCheckingDraft(false);
-          adjust.refresh();
-        }}
-        onOpenFull={() => openDraft(space.space)}
-      />
-    );
-  }
 
   return (
     <EngineAdjustEditor
@@ -357,6 +339,7 @@ export function EngineAdjust(props: EngineManagePartProps) {
           toastManager.add({ type: "success", title: gt`Undid display changes` });
         }
       }}
+      onOpenDraft={() => openDraft(space.space, 0)}
       onPreview={adjust.preview}
       onApply={async (version, patch, overDraft) => {
         const done = await adjust.apply(version, patch, overDraft);
@@ -366,97 +349,10 @@ export function EngineAdjust(props: EngineManagePartProps) {
           return true;
         }
         setLastUndo(null);
-        setCheckingDraft(true);
+        openDraft(space.space, done.draft.rev);
         return true;
       }}
     />
-  );
-}
-
-/** Runs the exact same check and publish card for a meaning change saved from Settings. */
-function AdjustDraftCheck(props: {
-  readonly target: EngineManagePartProps["target"];
-  readonly space: string;
-  readonly online: boolean;
-  readonly onBack: () => void;
-  readonly onOpenFull: () => void;
-}) {
-  const gt = useGT();
-  const read = useKinEngineDraft(props.target, {
-    draftId: props.space,
-    screen: undefined,
-    record: null,
-  });
-  const askChief = useKinAskChief(props.target);
-  const startedKey = useRef<string | null>(null);
-  const [asking, setAsking] = useState(false);
-
-  const view = read.draft._tag === "ready" ? read.draft.value : null;
-  const autoKey = view === null ? null : `${view.draftId}@${view.rev}`;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- triggers the server check stream once when Settings hands off a freshly saved draft
-  useEffect(() => {
-    if (
-      view === null ||
-      autoKey === null ||
-      autoKey === startedKey.current ||
-      view.live === true ||
-      view.card !== null ||
-      view.report !== undefined ||
-      view.checking === true ||
-      read.checking
-    ) {
-      return;
-    }
-    startedKey.current = autoKey;
-    read.check();
-  }, [autoKey, read, view]);
-
-  if (read.draft._tag !== "ready") {
-    return (
-      <ManageGap
-        target={props.target}
-        state={read.draft}
-        online={props.online}
-        onRetry={read.refresh}
-      />
-    );
-  }
-
-  const draft = read.draft.value;
-  const fix = async () => {
-    if (askChief === null) return;
-    setAsking(true);
-    const problem = await askChief(
-      gt`Please fix the draft of ${draft.name ?? props.space}, then check it again.`,
-    );
-    setAsking(false);
-    if (problem !== null) toastManager.add({ type: "error", title: problem });
-  };
-
-  return (
-    <div className="flex flex-col gap-4" data-engine-adjust-draft>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button size="xs" variant="ghost" onClick={props.onBack}>
-          {gt`Back to settings`}
-        </Button>
-        <Button size="xs" variant="outline" onClick={props.onOpenFull}>
-          {gt`Preview draft`}
-        </Button>
-      </div>
-      <EngineDraftFrame
-        draft={draft}
-        progress={read.progress}
-        checking={read.checking}
-        busy={read.busy}
-        online={props.online}
-        problem={read.problem}
-        onCheck={read.check}
-        onFix={askChief === null || asking ? null : () => void fix()}
-        onOpenLive={props.onBack}
-        onPublish={(card, answer) => void read.publish(card, answer)}
-      />
-    </div>
   );
 }
 
@@ -472,6 +368,7 @@ export function EngineAdjustEditor(props: {
     readonly summary: ReadonlyArray<string>;
   } | null;
   readonly onClearUndo: () => void;
+  readonly onOpenDraft: () => void;
   readonly onUndo: (version: number, backTo: number) => Promise<void>;
   readonly onPreview: (
     version: number,
@@ -542,6 +439,20 @@ export function EngineAdjustEditor(props: {
   return (
     <div className="flex flex-col gap-5" style={SPACE_VARS} data-engine-adjust>
       <ManageNotice online={online} may={may} problem={problem} />
+
+      {view.draftWaits ? (
+        <Alert variant="info" data-engine-adjust-waits>
+          <AlertTitle>{gt`Some changes wait in a draft`}</AlertTitle>
+          <AlertDescription>
+            {gt`These settings show what is live now. The draft goes live when you publish it.`}
+          </AlertDescription>
+          <AlertAction>
+            <Button size="xs" variant="outline" onClick={props.onOpenDraft}>
+              {gt`Open the draft`}
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
 
       {lastUndo !== null && lastUndo.version === view.version ? (
         <Alert ref={intoView} variant="success" data-engine-adjust-undo>
@@ -630,7 +541,7 @@ export function EngineAdjustEditor(props: {
 
       {patch !== null ? (
         <div
-          className="sticky -bottom-8 z-10 -mx-6 -mb-8 flex flex-col gap-2.5 border-t border-border bg-card px-6 py-3.5 shadow-lg"
+          className="sticky -bottom-8 z-10 -mx-6 -mb-8 flex max-h-[60dvh] flex-col gap-2.5 overflow-y-auto border-t border-border bg-card px-6 py-3.5 shadow-lg"
           data-engine-adjust-review
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -646,14 +557,11 @@ export function EngineAdjustEditor(props: {
 
           {preview !== null && preview.summary.length > 0 ? (
             <ul className="flex list-disc flex-col gap-1 ps-4 text-xs text-muted-foreground">
-              {preview.summary.slice(0, 3).map((line) => (
+              {preview.summary.map((line) => (
                 <li key={line} className="wrap-anywhere">
                   {line}
                 </li>
               ))}
-              {preview.summary.length > 3 ? (
-                <li>{gt`${{ count: preview.summary.length - 3 }} more`}</li>
-              ) : null}
             </ul>
           ) : null}
 
@@ -676,11 +584,13 @@ export function EngineAdjustEditor(props: {
             </div>
           ) : null}
 
-          {preview !== null && preview.problems.length > 0 && preview.impact.length === 0 ? (
-            <Alert variant="error">
-              <AlertDescription>{preview.problems[0]!.say}</AlertDescription>
-            </Alert>
-          ) : null}
+          {(preview?.problems ?? [])
+            .filter(({ say }) => !preview?.impact.some((item) => item.say === say))
+            .map(({ place, say }) => (
+              <Alert key={`${place}:${say}`} variant="error">
+                <AlertDescription>{say}</AlertDescription>
+              </Alert>
+            ))}
 
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button

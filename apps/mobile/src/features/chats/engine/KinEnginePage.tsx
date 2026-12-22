@@ -1,6 +1,7 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinExportList, type KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import type {
@@ -38,6 +39,7 @@ import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppBar } from "../components/KinAppBar";
 import { KinTabChips } from "../components/KinTabChips";
 import { useKinBottomInset } from "../components/KinScrollView";
+import { kinTabActions, kinTabFoot, useKinTab } from "../components/KinTab";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
 import { EngineListHead } from "./EngineListHead";
@@ -71,6 +73,8 @@ export interface KinEnginePageProps {
   readonly onScreen: (screen: string) => void;
   /** Opens the A4 PDF print sheet for this record. */
   readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
+  /** Takes out a list as it is narrowed now, or everything here when it names none. */
+  readonly onExport?: ((list: KinExportList | null) => void) | undefined;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
@@ -107,6 +111,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const [views, setViews] = useState<Readonly<Record<string, KinListView>>>({});
   const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
+  const tab = useKinTab();
   useHardwareBack(holding !== null || acts.answer !== null, () => {
     if (acts.answer !== null) {
       if (acts.busy === null) acts.clear();
@@ -264,11 +269,47 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     title: kinPrintLabel(option, printOptions.length === 1, kindLabel, m),
     onPress: () => props.onPrint?.(option),
   }));
+  const { onExport, place } = props;
+  const exportItems: ReadonlyArray<AppBarMenuItem> =
+    onExport === undefined || place === null
+      ? []
+      : [
+          ...states
+            .filter(({ block }) => about === null || block.count > 0)
+            .map(({ block, query }) => ({
+              id: `export:${block.id}`,
+              title: block.label,
+              onPress: () =>
+                onExport(
+                  kinExportList(
+                    {
+                      space: page.space.space,
+                      screen: page.screen.id,
+                      ...(place.record === undefined ? {} : { record: place.record }),
+                    },
+                    block,
+                    query,
+                  ),
+                ),
+            })),
+          ...(about === null
+            ? [
+                {
+                  id: "export:all",
+                  title: gt`Everything in ${{ space: page.space.name }}`,
+                  onPress: () => onExport(null),
+                },
+              ]
+            : []),
+        ];
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
     ...more.map(menuItem),
     ...printItems,
+    ...(exportItems.length === 0
+      ? []
+      : [{ id: "export", title: gt`Export`, icon: "square.and.arrow.up", items: exportItems }]),
     ...(props.manage && props.manage.length > 0
-      ? more.length > 0
+      ? more.length > 0 || exportItems.length > 0
         ? [{ id: "govern:group", inline: true, items: props.manage }]
         : props.manage
       : []),
@@ -494,7 +535,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             ? look.title
             : (page.space.kinds.find((one) => one.kind === about.row.kind)?.one ?? look.title)
         }
-        actions={actions}
+        actions={kinTabActions(tab, actions)}
         menus={menus}
         {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
         {...(searches ? { search: bar } : {})}
@@ -507,7 +548,10 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           contentInsetAdjustmentBehavior="automatic"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingTop: 12, paddingBottom: 24 + bottomInset }}
+          contentContainerStyle={{
+            paddingTop: 12,
+            paddingBottom: tab === null ? 24 + bottomInset : kinTabFoot(tab.bottomClearance),
+          }}
           data={unused === null ? items : NOTHING_YET}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
@@ -592,7 +636,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           <View
             pointerEvents="box-none"
             className="absolute inset-x-0 bottom-0 px-4"
-            style={{ paddingBottom: bottomInset + 16 }}
+            style={{ paddingBottom: bottomInset + (tab?.bottomClearance ?? 0) + 16 }}
           >
             <Notice floating tone="danger" message={acts.problem} onDismiss={acts.clear} />
           </View>

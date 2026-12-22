@@ -1,11 +1,12 @@
 // The in-memory reader of the formula tree. The database reads the same tree through sql.ts.
 import { KIN_CURRENCY_CODES, KIN_DEFAULT_HOME_CURRENCY, kinCurrency } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Option from "effect/Option";
 
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
-import { fieldNode, type C, type Node, type T } from "./lang.ts";
+import { fieldNode, largest, placesOf, type C, type Node, type T } from "./lang.ts";
 import type { Raw } from "./types.ts";
+
+export { largest, placesOf } from "./lang.ts";
 
 export type Bag = Record<string, number>;
 export type Cell = Raw;
@@ -53,7 +54,10 @@ export const empty = (c: C, today: string): State => ({
 export const kindOfId = (id: string) => id.slice(0, id.lastIndexOf(":"));
 export const find = (s: State, id: Cell | undefined): Rec | undefined => {
   if (typeof id !== "string" || !id) return undefined;
-  for (const r of s.by[kindOfId(id)] ?? []) if (r.id === id) return r;
+  const all: unknown = s.by[kindOfId(id)];
+  // A made-up kind can be a name every object has, such as "constructor".
+  if (!Array.isArray(all)) return undefined;
+  for (const r of all as Rec[]) if (r.id === id) return r;
   return undefined;
 };
 
@@ -65,8 +69,8 @@ export type Cx = {
   /** Where a value of this record is worked out, for someone who may not see everything. */
   at?: (r: Rec, name: string) => Cx | undefined;
   /** A period: from a day, up to but not including another. `from: ""` means records with no date. */
-  from?: string;
-  to?: string;
+  from?: string | undefined;
+  to?: string | undefined;
   /** The one part of a figure being worked out, while it is split by a field. */
   split?: { readonly field: string; readonly key: string | null } | undefined;
   /** The enclosing record while an aggregate runs `where` or `on` on another kind. */
@@ -87,13 +91,29 @@ export const cx = (c: C, s: State, me = "", see?: Cx["see"]): Cx => ({
 // Every number has a fixed count of decimal places. Sums are done on whole numbers at that scale,
 // so 0.1 + 0.2 is 0.3. What no longer fits is blank, never nearly right.
 const scale = (places: number) => 10 ** places;
-const whole = (v: number, places: number) => (places ? Math.round(v * scale(places)) : v);
-const back = (n: number, places: number) =>
-  Number.isSafeInteger(n) ? (places ? n / scale(places) : n) || 0 : null;
-export const placesOf = (ty: T): number =>
-  ty.t === "num" || ty.t === "money" ? (ty.places ?? 0) : 0;
-const plus = (a: number, b: number, sign: number, p: number) =>
-  back(whole(a, p) + sign * whole(b, p), p);
+export const whole = (v: number, places: number): number => {
+  if (!places) return v;
+  const unit = scale(places);
+  const n = Math.round(v * unit);
+  return n / unit === v ? n : ([n - 1, n + 1].find((near) => near / unit === v) ?? n);
+};
+export const back = (n: number | bigint, places: number) =>
+  n <= largest(places) && n >= -largest(places)
+    ? (places ? Number(n) / scale(places) : Number(n)) || 0
+    : null;
+/** Adds without losing a digit on the way: a total may pass the largest and come back. */
+export const adding = (total: number | bigint, v: number): number | bigint => {
+  if (typeof total === "bigint") return total + BigInt(v);
+  const next = total + v;
+  return Number.isSafeInteger(next) ? next : BigInt(total) + BigInt(v);
+};
+const plus = (a: number, pa: number, b: number, pb: number, sign: number, p: number) => {
+  const l = whole(a, pa) * scale(p - pa);
+  const r = whole(b, pb) * scale(p - pb) * sign;
+  if (Number.isSafeInteger(l) && Number.isSafeInteger(r)) return back(l + r, p);
+  const up = (v: number, from: number) => BigInt(whole(v, from)) * 10n ** BigInt(p - from);
+  return back(up(a, pa) + BigInt(sign) * up(b, pb), p);
+};
 const times = (a: number, pa: number, b: number, pb: number) =>
   back(whole(a, pa) * whole(b, pb), pa + pb);
 /** Whole-number division, half away from zero. */
@@ -107,44 +127,65 @@ export const divide = (top: bigint, under: bigint): bigint => {
 const over = (a: number, pa: number, b: number, pb: number, p: number) => {
   const top = BigInt(whole(a, pa)) * 10n ** BigInt(p + pb);
   const under = BigInt(whole(b, pb)) * 10n ** BigInt(pa);
-  return under === 0n ? null : back(Number(divide(top, under)), p);
+  return under === 0n ? null : back(divide(top, under), p);
 };
 const half = (v: number, p: number) =>
   p ? Number(divide(BigInt(whole(v, p)), 10n ** BigInt(p))) || 0 : v;
 
-const UNIT: Record<string, number> = { min: 60e3, hours: 3600e3, days: 86400e3 };
-export const addDate = (d: string, n: number, unit: string) => {
-  const from = Date.parse(`${d.length > 10 ? d : `${d}T00:00`}:00Z`);
-  const to = DateTime.make(from + Math.round(n * UNIT[unit]!));
+export const UNIT: Readonly<Record<string, number>> = { min: 60, hours: 3600, days: 86400 };
+/** The first and last second a date of four digits can name. */
+export const FIRST_SECOND = -62167219200;
+export const LAST_SECOND = 253402300799;
+const moved = (d: string, seconds: bigint) => {
+  const from = Date.parse(`${d.length > 10 ? d : `${d}T00:00`}:00Z`) / 1000;
+  if (Number.isNaN(from)) return null;
+  const to = Number(BigInt(from) + seconds);
   // Past the last day a clock can name, there is no answer.
-  return Option.match(to, {
-    onNone: () => null,
-    onSome: (t) => DateTime.formatIso(t).slice(0, d.length > 10 ? 16 : 10),
-  });
+  if (to < FIRST_SECOND || to > LAST_SECOND) return null;
+  return DateTime.formatIso(DateTime.makeUnsafe(to * 1000)).slice(0, d.length > 10 ? 16 : 10);
 };
-const dayNumber = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`) / UNIT.days!;
+export const addDate = (d: string, n: number, unit: string) => moved(d, BigInt(n * UNIT[unit]!));
+const dayNumber = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`) / 864e5;
 
-/** The currency a record's money is in, following the path the type names. */
-export const curAt = (
-  s: State,
-  r: Rec | undefined,
-  path: string,
-  see?: (r: Rec) => boolean,
-): string | null => {
+/**
+ * The currency a record's money is in, following the path the type names. It belongs to the amount,
+ * so whoever may read the amount may know it, also when the record it comes from is hidden or undone.
+ */
+export const curAt = (s: State, r: Rec | undefined, path: string): string | null => {
   let at = r;
   for (const link of path.slice(1).split(".").filter(Boolean)) {
     if (!at) return null;
     at = find(s, at.f[link]);
-    if (at && (at.undone || (see && !see(at)))) return null;
   }
   return at ? at.cur : null;
 };
-export const merge = (a: Bag, b: Bag, sign = 1, p = 0): Bag | null => {
-  const out = { ...a };
-  for (const [k, v] of Object.entries(b)) {
-    const sum = plus(out[k] ?? 0, v, sign, p);
+/** Adds amounts up, each in its own currency; blank when one is, or nobody can say its currency. */
+export const bagOf = (amounts: Iterable<Bag | null>, places: number): Bag | null => {
+  const totals = new Map<string, number | bigint>();
+  for (const bag of amounts) {
+    if (bag === null) return null;
+    for (const code of Object.keys(bag))
+      totals.set(code, adding(totals.get(code) ?? 0, whole(bag[code]!, places)));
+  }
+  const out: Bag = {};
+  for (const [code, total] of totals) {
+    const v = back(total, places);
+    if (v === null) return null;
+    out[code] = v;
+  }
+  return out;
+};
+/** One amount in the currency its record is in. */
+export const inCurrency = (s: State, r: Rec, path: string, v: number): Bag | null => {
+  const code = curAt(s, r, path);
+  return code === null ? null : { [code]: v };
+};
+const merge = (a: Bag, pa: number, b: Bag, pb: number, sign: number, p: number): Bag | null => {
+  const out: Bag = {};
+  for (const code of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const sum = plus(a[code] ?? 0, pa, b[code] ?? 0, pb, sign, p);
     if (sum === null) return null;
-    out[k] = sum;
+    out[code] = sum;
   }
   return out;
 };
@@ -174,6 +215,7 @@ const compare = (o: string, p: Cell, q: Cell): boolean => {
   return o === ">" ? a > b : a >= b;
 };
 const isBag = (ty: T) => ty.t === "money" && ty.cur === "each";
+const isNumber = (ty: T) => ty.t === "money" || ty.t === "num";
 
 function build(n: Node): Fn {
   switch (n.op) {
@@ -196,7 +238,7 @@ function build(n: Node): Fn {
     case "currency": {
       const path = n.cur;
       if (path === "home") return (x) => homeOf(x.s);
-      return (x, r) => curAt(x.s, r, path, x.see);
+      return (x, r) => curAt(x.s, r, path);
     }
     case "fact": {
       const key = FACT[n.name];
@@ -265,12 +307,26 @@ function build(n: Node): Fn {
       const c = fn(n.c);
       const a = fn(n.a);
       const b = fn(n.b);
-      const bag = isBag(n.ty);
+      const places = placesOf(n.ty);
+      // A side kept at fewer places than the answer has to fit at the answer's.
+      const side = (m: Node, f: Fn): Fn => {
+        const from = placesOf(m.ty);
+        if (isBag(n.ty))
+          return (x, r) => {
+            const v = f(x, r);
+            return v === null ? null : merge((v || {}) as Bag, from, {}, 0, 1, places);
+          };
+        if (from === places || !isNumber(n.ty)) return f;
+        return (x, r) => {
+          const v = f(x, r);
+          return v === null ? null : plus(v as number, from, 0, 0, 1, places);
+        };
+      };
+      const yes = side(n.a, a);
+      const no = side(n.b, b);
       return (x, r) => {
         const p = c(x, r);
-        if (p === null) return null;
-        const v = p ? a(x, r) : b(x, r);
-        return bag && v === 0 ? {} : v;
+        return p === null ? null : p ? yes(x, r) : no(x, r);
       };
     }
     case "round": {
@@ -345,25 +401,31 @@ function sums(n: Extract<Node, { op: "bin" }>): Fn {
     };
   const sign = n.o === "-" ? -1 : 1;
   const p = placesOf(n.ty);
+  const pa = placesOf(n.a.ty);
+  const pb = placesOf(n.b.ty);
   if (n.ty.t === "date") {
-    const unit = (n.b.ty.t === "num" && n.b.ty.unit) || "days";
+    const unit = 10n ** BigInt(pb);
+    // A part of a second is dropped, as whole-number division in the database does.
+    const seconds = BigInt(UNIT[(n.b.ty.t === "num" && n.b.ty.unit) || "days"]!);
     return (x, r) => {
       const d = a(x, r);
       const q = b(x, r);
-      return d === null || q === null ? null : addDate(d as string, sign * (q as number), unit);
+      return d === null || q === null
+        ? null
+        : moved(d as string, (BigInt(whole(q as number, pb) * sign) * seconds) / unit);
     };
   }
   if (isBag(n.ty))
     return (x, r) => {
       const l = a(x, r);
       const q = b(x, r);
-      return l === null || q === null ? null : merge((l || {}) as Bag, (q || {}) as Bag, sign, p);
+      return l === null || q === null
+        ? null
+        : merge((l || {}) as Bag, pa, (q || {}) as Bag, pb, sign, p);
     };
-  const pa = placesOf(n.a.ty);
-  const pb = placesOf(n.b.ty);
   if (n.o === "*") return both((l, r) => times(l, pa, r, pb));
   if (n.o === "/") return both((l, r) => over(l, pa, r, pb, p));
-  return both((l, r) => plus(l, r, sign, p));
+  return both((l, r) => plus(l, pa, r, pb, sign, p));
 }
 
 /** The bucket key of a record for a figure split by `field`; hidden links collapse to null. */
@@ -440,8 +502,7 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
       }
       if (!best) return null;
       const v = it(sub, best);
-      if (v === null || !bag) return v;
-      return { [curAt(x.s, best, path, x.see) ?? "?"]: v as number };
+      return v === null || !bag ? v : inCurrency(x.s, best, path, v as number);
     };
   }
   if (n.fn !== "sum") {
@@ -463,7 +524,7 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
     const pEach = placesOf(n.ty);
     return (x, r) => {
       const sub = within(x, r);
-      const groups = new Map<Cell, number | null>();
+      const groups = new Map<Cell, number | bigint | null>();
       for (const c of counted(x, n, r)) {
         const g = byFn(sub, c);
         const v = it(sub, c);
@@ -473,15 +534,14 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
         }
         const had = groups.get(g);
         if (had === null) continue;
-        const next = (had ?? 0) + whole(v as number, p);
-        groups.set(g, Number.isSafeInteger(next) ? next : null);
+        groups.set(g, adding(had ?? 0, whole(v as number, p)));
       }
-      let total = 0;
+      let total: number | bigint = 0;
       for (const [g, sumWhole] of groups) {
         const itemVal = sumWhole === null ? null : back(sumWhole, p);
         const ev = eachFn({ ...sub, group: { item: itemVal, by: g } }, r);
         if (ev === null) return null;
-        total += whole(ev as number, pEach);
+        total = adding(total, whole(ev as number, pEach));
       }
       return back(total, pEach);
     };
@@ -489,26 +549,25 @@ function many(n: Extract<Node, { op: "agg" }>): Fn {
   if (!isBag(n.ty))
     return (x, r) => {
       const sub = within(x, r);
-      let t = 0;
+      let t: number | bigint = 0;
       for (const c of counted(x, n, r)) {
         const v = it(sub, c);
         if (v === null) return null;
-        t += whole(v as number, p);
+        t = adding(t, whole(v as number, p));
       }
       return back(t, p);
     };
   const path = item.ty.t === "money" ? item.ty.cur : "";
   return (x, r) => {
     const sub = within(x, r);
-    let bag: Bag | null = {};
-    for (const c of counted(x, n, r)) {
-      const v = it(sub, c);
-      if (v === null) return null;
-      const more =
-        path === "each" ? (v as Bag) : { [curAt(x.s, c, path, x.see) ?? "?"]: v as number };
-      bag = merge(bag, more, 1, p);
-      if (!bag) return null;
-    }
-    return bag;
+    const amounts = function* () {
+      for (const c of counted(x, n, r)) {
+        const v = it(sub, c);
+        yield v === null || path === "each"
+          ? (v as Bag | null)
+          : inCurrency(x.s, c, path, v as number);
+      }
+    };
+    return bagOf(amounts(), p);
   };
 }

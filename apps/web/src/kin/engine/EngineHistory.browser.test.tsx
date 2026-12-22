@@ -110,6 +110,36 @@ describe("EngineHistoryView", () => {
     expect(screen.container.querySelectorAll("[data-engine-history-seq]").length).toBe(3);
   });
 
+  it("offers no Undo once the record can't be read any more", async () => {
+    await using screen = await render(
+      <div className="bg-background p-4 text-foreground">
+        <EngineHistoryView
+          entries={[entry(1)]}
+          older={0}
+          loading={false}
+          failed={{ problem: "You can't open this.", retry: false }}
+          loadingMore={false}
+          moreProblem={null}
+          undoOffer={{ seq: 1, until: NOW + 30_000, allowed: true }}
+          undoBusy={false}
+          undoProblem={null}
+          mayUndo
+          online
+          now={NOW}
+          zone="Asia/Kolkata"
+          onLoadEarlier={() => undefined}
+          onRetry={() => undefined}
+          onOpen={() => undefined}
+          onUndo={async () => ({ _tag: "refused", reason: "rule", say: "No" })}
+        />
+      </div>,
+    );
+
+    await expect.element(screen.getByText("You can't open this.")).toBeVisible();
+    expect(screen.container.querySelectorAll("button").length).toBe(0);
+    expect(screen.container.querySelectorAll("[data-engine-history-seq]").length).toBe(0);
+  });
+
   it("explains why undo is unavailable when the server refuses it", async () => {
     await using screen = await render(
       <div className="bg-background p-4 text-foreground">

@@ -30,7 +30,6 @@ import {
   isPast,
   mentioned,
   mentionsMe,
-  PRIVATE,
   recordDoables,
   stageLabels,
   standing,
@@ -40,6 +39,7 @@ import {
   type Lookup,
 } from "./shapes.ts";
 import { kindWords, labelOf, readable } from "./words.ts";
+import { groupsOf } from "./groups.ts";
 
 export type Drawing = {
   readonly store: SpaceStore;
@@ -175,7 +175,7 @@ const cardOf = (
       const held = room.c.kinds[kind]!;
       const { one, many } = kindWords(kind, held.d as never);
       const stages = room.rights.reads(kind, "stage") ? stageLabels(held) : [];
-      return { kind, one, many, stages };
+      return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
     }),
     paused: room.company.paused.has(outline.space),
   };
@@ -404,7 +404,7 @@ const readList = Effect.fnUntraced(function* (
       ...totalCell(answer.total),
       ...(answer.groups && group !== undefined
         ? {
-            groups: groupsOf(room, spec.kind, group, answer.groups, lookup).map(
+            groups: groupsOf(room.c, spec.kind, group, answer.groups, lookup).map(
               ({ total: sum, ...one }) => ({ ...one, ...totalCell(sum) }),
             ),
           }
@@ -421,44 +421,6 @@ const readList = Effect.fnUntraced(function* (
       : { type: typeIn(kind, group)!, values: (answer.groups ?? []).map((one) => one.value) };
   return { rows: answer.rows, count: answer.count, grouped, draw };
 });
-
-type Groups = NonNullable<ListAnswer["groups"]>;
-type Group = {
-  readonly value: string;
-  readonly label: string;
-  readonly count: number;
-  readonly total?: Raw;
-};
-const NOT_SHOWN = "private";
-/** In the field's own order. Records linked to things this person can't open count as one group. */
-const groupsOf = (room: Room, kind: string, name: string, groups: Groups, lookup: Lookup) => {
-  const held = room.c.kinds[kind]!;
-  const type = typeIn(held, name)!;
-  const shown = valueType(type, held, name);
-  const options = shown._tag === "choice" ? shown.of : [];
-  const place = (one: Group) => {
-    if (one.value === "") return Number.MAX_SAFE_INTEGER;
-    return options.findIndex((option) => option.id === one.value);
-  };
-  const out: Array<Group> = [];
-  let hidden = 0;
-  for (const { value, count, total } of groups) {
-    const id = value === null ? "" : String(value);
-    if (type.t === "link" && id !== "" && !lookup.titles.has(id)) {
-      hidden += count;
-      continue;
-    }
-    const label =
-      id === ""
-        ? "None"
-        : (lookup.titles.get(id) ??
-          options.find((option) => option.id === id)?.label ??
-          (type.t === "person" ? (lookup.people.get(id) ?? "Someone") : readable(id)));
-    out.push({ value: id, label, count, ...(total === undefined ? {} : { total }) });
-  }
-  if (hidden > 0) out.push({ value: NOT_SHOWN, label: PRIVATE, count: hidden });
-  return out.toSorted((a, b) => place(a) - place(b));
-};
 
 const paused = (room: Room, kind: string) => {
   const home = homeOf(room, kind);
@@ -837,16 +799,6 @@ export const drawRows = Effect.fn("SpacePages.drawRows")(function* (
     const names = plainColumns(room, row.kind).filter((name) => room.rights.reads(row.kind, name));
     return rowView(room, row, names, [], lookup);
   });
-});
-
-/** Which of these kinds this person can open anything of. */
-export const openKinds = Effect.fn("SpacePages.openKinds")(function* (
-  drawing: Pick<Drawing, "store" | "org" | "who">,
-  kinds: ReadonlyArray<string>,
-) {
-  const { c } = yield* drawing.store.company(drawing.org);
-  const rights = rightsOf(c, drawing.who);
-  return kinds.filter((kind) => Object.hasOwn(c.kinds, kind) && rights.opens(kind));
 });
 
 export const isPausedFor = (company: Company, kind: string) => {

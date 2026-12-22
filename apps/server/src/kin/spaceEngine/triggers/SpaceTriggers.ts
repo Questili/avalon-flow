@@ -1,5 +1,6 @@
 import {
   KinChatError,
+  KinMessageId,
   KinOrgId,
   KinPersonId,
   type KinEngineTrigger,
@@ -30,20 +31,26 @@ import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinEventQueue } from "../../lead/KinEventQueue.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { personIn } from "../../spaces/KinSpaces.ts";
+import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
-import type { Company, RawRow, SpaceStore, Who } from "../types.ts";
+import type { Company, Who } from "../types.ts";
 import {
   alreadyFired,
   deliverFire,
   emptyChain,
+  isRefusal,
+  MAX_AGENT_TURNS_PER_HOUR,
+  MAX_NOTICES_PER_HOUR,
   personDirectChat,
+  postSystemNotice,
   recordFire,
   traceChain,
   type DeliveryDeps,
+  type FireCandidate,
 } from "./deliver.ts";
 import {
   defaultTriggerName,
@@ -51,11 +58,9 @@ import {
   figureNumber,
   isCrossed,
   kindHasLateWait,
-  kindOneWord,
-  lateWaitsForRow,
   periodRange,
-  stageWord,
 } from "./evaluate.ts";
+import { readLate } from "./late.ts";
 import {
   decodeAction,
   decodeWhen,
@@ -71,7 +76,6 @@ type Answer<A> = Effect.Effect<A, KinChatError>;
 
 const RUNS_PAGE = 50;
 const CHANGE_BATCH = 200;
-const LATE_PAGE = 200;
 
 const isChatError = Schema.is(KinChatError);
 const ownersOnly = new KinChatError({
@@ -183,6 +187,8 @@ const make = Effect.gen(function* () {
       cursorSeq: row.cursorSeq,
       crossed: row.crossed === 1,
       episode: row.episode,
+      startedAt: row.startedAt,
+      asleep: row.asleep === 1,
       lastRanAt: row.lastRanAt,
       runCount: row.runCount,
       createdAt: row.createdAt,
@@ -209,7 +215,8 @@ const make = Effect.gen(function* () {
     t.when_json AS "whenJson", t.action_json AS "actionJson", t.made_by AS "madeBy",
     COALESCE(p.display_name, t.made_by) AS "madeByName", t.source_event AS "sourceEvent",
     t.state, t.paused_by AS "pausedBy", t.paused_at AS "pausedAt", t.paused_why AS "pausedWhy",
-    t.cursor_seq AS "cursorSeq", t.crossed, t.episode, t.last_ran_at AS "lastRanAt",
+    t.cursor_seq AS "cursorSeq", t.crossed, t.episode,
+    t.started_at AS "startedAt", t.asleep, t.last_ran_at AS "lastRanAt",
     t.run_count AS "runCount", t.created_at AS "createdAt", t.updated_at AS "updatedAt"`;
 
   const loadOne = Effect.fn("SpaceTriggers.loadOne")(function* (
@@ -222,68 +229,6 @@ const make = Effect.gen(function* () {
       WHERE t.org_id = ${orgId} AND t.trigger_id = ${triggerId}`;
     if (row === undefined) return yield* notFound;
     return yield* decodeRow(row);
-  });
-
-  /** Collects every currently late wait key for a kind, in `who`'s sight only. */
-  const collectLateRows = Effect.fn("SpaceTriggers.collectLateRows")(function* (
-    orgId: KinOrgId,
-    company: Company,
-    who: Who,
-    kind: string,
-    waitName: string | undefined,
-    now: string,
-  ) {
-    const found: Array<{ readonly row: RawRow; readonly wait: string; readonly due: string }> = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < 50; page += 1) {
-      const answer = yield* store.list(orgId, who, {
-        kind,
-        size: LATE_PAGE,
-        ...(cursor === undefined ? {} : { cursor }),
-      });
-      if (answer === undefined) break;
-      for (const row of answer.rows) {
-        for (const hit of lateWaitsForRow(company.c, row, who.id, now, waitName)) {
-          found.push({ row, ...hit });
-        }
-      }
-      if (answer.next === undefined) break;
-      cursor = answer.next;
-    }
-    return found;
-  });
-
-  const lateFireKey = (
-    recordId: string,
-    wait: string,
-    due: string,
-    namedWait: string | undefined,
-  ) => (namedWait === undefined ? `late:${recordId}:${due}` : `late:${recordId}:${wait}:${due}`);
-
-  /** Records already-late records as baseline so creating or resuming a trigger never floods old items. */
-  const seedLateBaseline = Effect.fn("SpaceTriggers.seedLateBaseline")(function* (
-    orgId: KinOrgId,
-    triggerId: string,
-    company: Company,
-    who: Who,
-    kind: string,
-    waitName: string | undefined,
-    at: number,
-  ) {
-    const { now } = yield* momentOf(orgId);
-    const hits = yield* collectLateRows(orgId, company, who, kind, waitName, now);
-    for (const hit of hits) {
-      yield* recordFire({
-        orgId,
-        triggerId,
-        fireKey: lateFireKey(hit.row.id, hit.wait, hit.due, waitName),
-        recordId: hit.row.id,
-        status: "baseline",
-        summary: "Already late when trigger started.",
-        chain: emptyChain,
-        at,
-      });
-    }
   });
 
   /** Evaluates whether a figure trigger is currently crossed, in `who`'s sight. */
@@ -310,12 +255,58 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /**
+   * Starts a trigger from what is true now: what is already late or past its limit is old news, and
+   * is not told. Returns how much of it became so since the trigger last looked.
+   */
+  const startFromNow = Effect.fn("SpaceTriggers.startFromNow")(function* (
+    orgId: KinOrgId,
+    trigger: Pick<DecodedTrigger, "triggerId" | "space" | "when" | "crossed">,
+    who: Who,
+    at: number,
+  ) {
+    const { triggerId, space, when } = trigger;
+    if (when._tag === "figure") {
+      const { crossed } = yield* readFigureCrossed(orgId, space, when, who);
+      yield* sql`UPDATE kin_engine_triggers
+        SET crossed = ${crossed ? 1 : 0}, cursor_seq = ${yield* maxSeq(orgId)}
+        WHERE org_id = ${orgId} AND trigger_id = ${triggerId}`;
+      return crossed && !trigger.crossed ? 1 : 0;
+    }
+    if (when._tag !== "late") return 0;
+    const { now } = yield* momentOf(orgId);
+    const hits = yield* readLate({
+      orgId,
+      who,
+      kind: when.kind,
+      wait: when.wait,
+      now,
+      unfired: triggerId,
+    });
+    for (const hit of hits)
+      yield* recordFire({
+        orgId,
+        triggerId,
+        fireKey: hit.fireKey,
+        recordId: hit.recordId,
+        status: "baseline",
+        summary: "Already late when the trigger started.",
+        chain: emptyChain,
+        at,
+      });
+    return hits.length;
+  });
+
   const validateWhen = (company: Company, space: string, when: KinEngineTriggerWhen) => {
     const outline = outlinesFor(company).find((one) => one.space === space);
     if (outline === undefined)
       return invalid(`There is no live Space "${space}". Publish it first.`);
     if (when._tag === "figure") {
       const key = figureKeyOf(space, when.figure);
+      if (!key.startsWith(`${space}__`))
+        return invalid(
+          `"${when.figure}" is kept in another Space. Put the trigger in that Space, so it rests when that one does.`,
+        );
       const fig = company.c.figures[key];
       if (fig === undefined) {
         const available = Object.keys(company.c.figures)
@@ -357,6 +348,7 @@ const make = Effect.gen(function* () {
 
   const resolveTargetLabel = Effect.fn("SpaceTriggers.resolveTargetLabel")(function* (
     orgId: KinOrgId,
+    makerId: KinPersonId,
     action: KinEngineTriggerAction,
   ) {
     if (action._tag === "tell_person") {
@@ -369,20 +361,39 @@ const make = Effect.gen(function* () {
       return person.name;
     }
     if (action._tag === "tell_chat") {
-      const [chat] = yield* sql<{ title: string | null }>`SELECT title FROM kin_chats
-        WHERE org_id = ${orgId} AND chat_id = ${action.chatId} AND archived_at IS NULL`;
-      if (chat === undefined) return yield* invalid("That chat wasn't found or is archived.");
+      const [chat] = yield* sql<{ title: string | null }>`SELECT c.title FROM kin_chats c
+        JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+          AND m.principal_kind = 'person' AND m.person_id = ${makerId} AND m.left_at IS NULL
+        WHERE c.org_id = ${orgId} AND c.chat_id = ${action.chatId} AND c.archived_at IS NULL`;
+      if (chat === undefined)
+        return yield* invalid("That chat wasn't found, is archived, or you aren't in it.");
       return chat.title?.trim() || "that chat";
     }
-    const [agent] = yield* sql<{ name: string }>`SELECT l.name FROM kin_leads l
+    const [agent] = yield* sql<{ name: string; ownerChatId: string }>`
+      SELECT l.name, l.owner_chat_id AS "ownerChatId" FROM kin_leads l
       JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
       WHERE l.org_id = ${orgId} AND l.agent_id = ${action.agentId}
         AND a.role = 'lead' AND a.retired_at IS NULL`;
     if (agent === undefined) return yield* invalid("That agent isn't available.");
     if (action.chatId !== undefined) {
-      const [chat] = yield* sql`SELECT 1 FROM kin_chats
-        WHERE org_id = ${orgId} AND chat_id = ${action.chatId} AND archived_at IS NULL`;
-      if (chat === undefined) return yield* invalid("That chat wasn't found or is archived.");
+      const [member] = yield* sql`SELECT 1 FROM kin_chats c
+        JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+          AND m.principal_kind = 'person' AND m.person_id = ${makerId} AND m.left_at IS NULL
+        WHERE c.org_id = ${orgId} AND c.chat_id = ${action.chatId} AND c.archived_at IS NULL`;
+      if (member === undefined) {
+        return yield* invalid("That chat wasn't found, is archived, or you aren't in it.");
+      }
+    } else {
+      const direct = yield* directChatWith(sql, orgId, makerId, action.agentId);
+      const [inOwnerChat] =
+        direct !== undefined
+          ? [{ ok: 1 }]
+          : yield* sql`SELECT 1 AS ok FROM kin_chat_members
+              WHERE org_id = ${orgId} AND chat_id = ${agent.ownerChatId}
+                AND principal_kind = 'person' AND person_id = ${makerId} AND left_at IS NULL`;
+      if (inOwnerChat === undefined) {
+        return yield* invalid(`Open a direct chat with ${agent.name} before setting this trigger.`);
+      }
     }
     return agent.name;
   });
@@ -414,7 +425,7 @@ const make = Effect.gen(function* () {
       const company = yield* store.company(input.orgId);
       const problem = validateWhen(company, input.space, input.when);
       if (problem !== undefined) return yield* problem;
-      const targetLabel = yield* resolveTargetLabel(input.orgId, input.action);
+      const targetLabel = yield* resolveTargetLabel(input.orgId, person.personId, input.action);
       const home = yield* homeCurrency(input.orgId);
       const name =
         input.name?.trim() ||
@@ -423,32 +434,23 @@ const make = Effect.gen(function* () {
       const triggerId = `trg_${SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16)}`;
       const cursorSeq = yield* maxSeq(input.orgId);
       const who = yield* store.who(input.orgId, { id: person.personId, owner: true });
-      const initialCrossed =
-        input.when._tag === "figure"
-          ? (yield* readFigureCrossed(input.orgId, input.space, input.when, who)).crossed
-          : false;
       const whenJson = yield* encodeWhen(input.when);
       const actionJson = yield* encodeAction(input.action);
       yield* sql.withTransaction(
         Effect.gen(function* () {
           yield* sql`INSERT INTO kin_engine_triggers
             (org_id, trigger_id, space, name, when_json, action_json, made_by, source_event,
-             state, cursor_seq, crossed, episode, run_count, created_at, updated_at)
+             state, cursor_seq, started_at, created_at, updated_at)
           VALUES
             (${input.orgId}, ${triggerId}, ${input.space}, ${name}, ${whenJson}, ${actionJson},
              ${person.personId}, ${input.sourceEvent ?? null}, 'active', ${cursorSeq},
-             ${initialCrossed ? 1 : 0}, 0, 0, ${now}, ${now})`;
-          if (input.when._tag === "late") {
-            yield* seedLateBaseline(
-              input.orgId,
-              triggerId,
-              company,
-              who,
-              input.when.kind,
-              input.when.wait,
-              now,
-            );
-          }
+             ${now}, ${now}, ${now})`;
+          yield* startFromNow(
+            input.orgId,
+            { triggerId, space: input.space, when: input.when, crossed: false },
+            who,
+            now,
+          );
         }),
       );
       return toWire(yield* loadOne(input.orgId, triggerId));
@@ -456,6 +458,18 @@ const make = Effect.gen(function* () {
     settled,
     withSql,
   );
+
+  /** Why a trigger may not run any more because of who made it. It has their access and no other. */
+  const makerGone = Effect.fn("SpaceTriggers.makerGone")(function* (
+    orgId: KinOrgId,
+    trigger: DecodedTrigger,
+  ) {
+    const [here] = yield* sql`SELECT 1 FROM kin_people
+      WHERE org_id = ${orgId} AND person_id = ${trigger.madeBy} AND removed_at IS NULL`;
+    if (here === undefined) return { here: false, why: "The person who set this has left." };
+    if (yield* ownerLevel(orgId, trigger.madeBy)) return undefined;
+    return { here: true, why: `${trigger.madeByName} set this and is no longer an owner.` };
+  });
 
   const pause = Effect.fn("SpaceTriggers.pause")(
     function* (people: People, input: KinEngineTriggerPauseInput) {
@@ -471,39 +485,20 @@ const make = Effect.gen(function* () {
               paused_why = NULL, updated_at = ${now}
           WHERE org_id = ${input.orgId} AND trigger_id = ${input.triggerId}`;
       } else {
-        const [maker] = yield* sql`SELECT 1 FROM kin_people
-          WHERE org_id = ${input.orgId} AND person_id = ${existing.madeBy} AND removed_at IS NULL`;
-        if (maker === undefined) {
-          return yield* invalid(
-            "The person who set this trigger has left. Remove it and make a new one.",
-          );
-        }
+        const gone = yield* makerGone(input.orgId, existing);
+        if (gone !== undefined) return yield* invalid(`${gone.why} Remove it and make a new one.`);
         const company = yield* store.company(input.orgId);
+        const problem = validateWhen(company, existing.space, existing.when);
+        if (problem !== undefined) return yield* problem;
+        const who = yield* store.who(input.orgId, { id: existing.madeBy, owner: true });
         const cursorSeq = yield* maxSeq(input.orgId);
-        const makerOwner = yield* ownerLevel(input.orgId, existing.madeBy);
-        const makerWho = yield* store.who(input.orgId, { id: existing.madeBy, owner: makerOwner });
-        const crossed =
-          existing.when._tag === "figure"
-            ? (yield* readFigureCrossed(input.orgId, existing.space, existing.when, makerWho))
-                .crossed
-            : false;
         yield* sql.withTransaction(
           Effect.gen(function* () {
             yield* sql`UPDATE kin_engine_triggers
               SET state = 'active', paused_by = NULL, paused_at = NULL, paused_why = NULL,
-                  cursor_seq = ${cursorSeq}, crossed = ${crossed ? 1 : 0}, updated_at = ${now}
+                  cursor_seq = ${cursorSeq}, started_at = ${now}, asleep = 0, updated_at = ${now}
               WHERE org_id = ${input.orgId} AND trigger_id = ${input.triggerId}`;
-            if (existing.when._tag === "late") {
-              yield* seedLateBaseline(
-                input.orgId,
-                existing.triggerId,
-                company,
-                makerWho,
-                existing.when.kind,
-                existing.when.wait,
-                now,
-              );
-            }
+            yield* startFromNow(input.orgId, existing, who, now);
           }),
         );
       }
@@ -546,46 +541,92 @@ const make = Effect.gen(function* () {
           ${input.before === undefined ? sql`` : sql`AND at < ${input.before}`}
         ORDER BY at DESC, fire_key DESC
         LIMIT ${RUNS_PAGE + 1}`;
-      const shown = rows.slice(0, RUNS_PAGE);
-      const next = rows.length > RUNS_PAGE ? shown.at(-1)?.at : undefined;
-      return { runs: shown, ...(next === undefined ? {} : { next }) };
+      const last = rows.length > RUNS_PAGE ? rows[RUNS_PAGE - 1]!.at : undefined;
+      if (last === undefined) return { runs: rows };
+      // The next page starts before this moment, so every run of the moment belongs on this one.
+      const tied = yield* sql<(typeof rows)[number]>`SELECT fire_key AS "fireKey",
+          record_id AS "recordId", status, summary, at FROM kin_engine_trigger_fires
+        WHERE org_id = ${input.orgId} AND trigger_id = ${input.triggerId}
+          AND status <> 'baseline' AND at = ${last} ORDER BY fire_key DESC`;
+      return { runs: [...rows.filter((row) => row.at > last), ...tied], next: last };
     },
     settled,
     withSql,
   );
 
-  const autoPauseDeparted = Effect.fn("SpaceTriggers.autoPauseDeparted")(function* (
+  /** Turns a trigger off by itself, and says why where its maker will see it. */
+  const stop = Effect.fn("SpaceTriggers.stop")(function* (
     orgId: KinOrgId,
     trigger: DecodedTrigger,
-    now: number,
+    why: string,
+    tellMaker = true,
   ) {
-    yield* sql`UPDATE kin_engine_triggers
-      SET state = 'paused', paused_at = ${now},
-          paused_why = 'The person who set this has left.', updated_at = ${now}
-      WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId} AND state = 'active'`;
-    yield* recordFire({
-      orgId,
-      triggerId: trigger.triggerId,
-      fireKey: `maker_left:${now}`,
-      recordId: null,
-      status: "skipped",
-      summary: "Paused because the person who set this trigger has left.",
-      chain: emptyChain,
-      at: now,
-    });
+    const at = yield* Clock.currentTimeMillis;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const stopped = yield* sql`UPDATE kin_engine_triggers
+          SET state = 'paused', paused_at = ${at}, paused_why = ${why}, updated_at = ${at}
+          WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId} AND state = 'active'
+          RETURNING trigger_id`;
+        if (stopped.length === 0) return;
+        yield* recordFire({
+          orgId,
+          triggerId: trigger.triggerId,
+          fireKey: `stopped:${at}`,
+          recordId: null,
+          status: "skipped",
+          summary: `Paused. ${why}`,
+          chain: emptyChain,
+          at,
+        });
+        const chatId = tellMaker ? yield* personDirectChat(orgId, trigger.madeBy) : undefined;
+        if (chatId === undefined) return;
+        const messageId = KinMessageId.make(`space-trig-stop:${trigger.triggerId}:${at}`);
+        const body = `Your trigger “${trigger.name}” is paused. ${why}`;
+        yield* postSystemNotice(deps, orgId, chatId, messageId, body, at).pipe(
+          Effect.catchIf(isRefusal, () => Effect.void),
+        );
+      }),
+    );
   });
 
-  const evalChangeTrigger = Effect.fn("SpaceTriggers.evalChangeTrigger")(function* (
+  /** Fires once. False when the trigger reached its limit and turned itself off. */
+  const fire = Effect.fn("SpaceTriggers.fire")(function* (
     orgId: KinOrgId,
     company: Company,
-    spaceName: string,
     trigger: DecodedTrigger,
-    makerWho: Who,
+    candidate: FireCandidate,
+    now: string,
+  ) {
+    const result = yield* deliverFire(deps, orgId, company, trigger, candidate, now);
+    if (result === "done") return true;
+    yield* stop(
+      orgId,
+      trigger,
+      trigger.action._tag === "agent_turn"
+        ? `It woke an agent ${MAX_AGENT_TURNS_PER_HOUR} times in an hour, the most a trigger may. What came after was not passed on. Turn it on again when you're ready.`
+        : `It sent ${MAX_NOTICES_PER_HOUR} messages in an hour, the most a trigger may. What came after was not told. Turn it on again when you're ready.`,
+    );
+    return false;
+  });
+
+  type Run = {
+    readonly orgId: KinOrgId;
+    readonly company: Company;
+    readonly spaceName: string;
+    readonly trigger: DecodedTrigger;
+    readonly who: Who;
+    /** The company's own time and its newest change, both read before anything else. */
+    readonly now: string;
+    readonly seq: number;
+  };
+
+  const runChanges = Effect.fn("SpaceTriggers.runChanges")(function* (
+    { orgId, company, spaceName, trigger, who, now, seq }: Run,
     when: Extract<KinEngineTriggerWhen, { readonly _tag: "added" | "stage" }>,
   ) {
-    const kindLabel = kindOneWord(company.c, when.kind);
     let cursor = trigger.cursorSeq;
-    while (true) {
+    while (cursor < seq) {
       const changes = yield* sql<{
         seq: number;
         recordId: string;
@@ -597,146 +638,144 @@ const make = Effect.gen(function* () {
         FROM kin_engine_changes c
         JOIN kin_engine_ids i ON i.org_id = c.org_id AND i.rid = c.rid
         JOIN kin_engine_kinds k ON k.org_id = c.org_id AND k.kind = c.kind
-        WHERE c.org_id = ${orgId} AND c.seq > ${cursor} AND k.name = ${when.kind}
+        WHERE c.org_id = ${orgId} AND c.seq > ${cursor} AND c.seq <= ${seq} AND k.name = ${when.kind}
           AND c.op IN ('add', 'move')
         ORDER BY c.seq ASC
         LIMIT ${CHANGE_BATCH}`;
-      if (changes.length === 0) break;
       for (const change of changes) {
-        cursor = change.seq;
-        let matches = false;
-        let fireKey = "";
-        let headline = "";
-        if (when._tag === "added") {
-          matches = change.op === "add";
-          fireKey = `added:${change.recordId}`;
-        } else {
-          const was = parseJsonObject(change.was);
-          const became = parseJsonObject(change.became);
-          matches = became.stage === when.stage && was.stage !== when.stage;
-          fireKey = `stage:${change.recordId}:${when.stage}:${change.seq}`;
-        }
-        if (!matches) continue;
-        if (yield* alreadyFired(orgId, trigger.triggerId, fireKey)) continue;
-        const row = yield* store.record(orgId, makerWho, change.recordId);
-        if (row === undefined) continue;
-        const titles = yield* store.titles(orgId, makerWho, [change.recordId]);
-        const title = titles.get(change.recordId) || change.recordId;
-        headline =
+        const became = parseJsonObject(change.became).stage;
+        const matches =
           when._tag === "added"
-            ? `${spaceName}: new ${kindLabel.toLowerCase()} "${title}".`
-            : `${spaceName}: ${kindLabel.toLowerCase()} "${title}" reached ${stageWord(company.c, when.kind, when.stage)}.`;
+            ? change.op === "add"
+            : became === when.stage && parseJsonObject(change.was).stage !== when.stage;
+        if (!matches) continue;
+        const { recordId } = change;
+        const fireKey =
+          when._tag === "added"
+            ? `added:${recordId}`
+            : `stage:${recordId}:${when.stage}:${change.seq}`;
+        if (yield* alreadyFired(orgId, trigger.triggerId, fireKey)) continue;
+        // Reversed since: there is nothing to open any more.
+        if ((yield* store.record(orgId, who, recordId)) === undefined) continue;
         const chain = yield* traceChain(orgId, change.via);
-        yield* deliverFire(deps, orgId, company, trigger, makerWho, {
-          fireKey,
-          kind: "record",
-          recordId: change.recordId,
-          row,
-          spaceName,
-          kindLabel,
-          headline,
-          chain,
-        });
+        const fact = { _tag: "record", recordId, when } as const;
+        if (!(yield* fire(orgId, company, trigger, { fireKey, spaceName, fact, chain }, now)))
+          return false;
       }
+      cursor = changes.length < CHANGE_BATCH ? seq : changes.at(-1)!.seq;
       yield* sql`UPDATE kin_engine_triggers SET cursor_seq = ${cursor}
         WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId} AND cursor_seq < ${cursor}`;
-      if (changes.length < CHANGE_BATCH) break;
     }
-    const latest = yield* maxSeq(orgId);
-    if (latest > cursor) {
-      yield* sql`UPDATE kin_engine_triggers SET cursor_seq = ${latest}
-        WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId} AND cursor_seq < ${latest}`;
-    }
+    return true;
   });
 
-  const evalLateTrigger = Effect.fn("SpaceTriggers.evalLateTrigger")(function* (
-    orgId: KinOrgId,
-    company: Company,
-    spaceName: string,
-    trigger: DecodedTrigger,
-    makerWho: Who,
+  const runLate = Effect.fn("SpaceTriggers.runLate")(function* (
+    { orgId, company, spaceName, trigger, who, now }: Run,
     when: Extract<KinEngineTriggerWhen, { readonly _tag: "late" }>,
   ) {
-    const { now } = yield* momentOf(orgId);
-    const kindLabel = kindOneWord(company.c, when.kind);
-    const hits = yield* collectLateRows(orgId, company, makerWho, when.kind, when.wait, now);
-    if (hits.length === 0) return;
-    const titles = yield* store.titles(
+    const hits = yield* readLate({
       orgId,
-      makerWho,
-      hits.map((one) => one.row.id),
-    );
-    for (const hit of hits) {
-      const fireKey = lateFireKey(hit.row.id, hit.wait, hit.due, when.wait);
-      if (yield* alreadyFired(orgId, trigger.triggerId, fireKey)) continue;
-      // Check latest change on this record to catch self-triggered edits pushing due into the past.
+      who,
+      kind: when.kind,
+      wait: when.wait,
+      now,
+      unfired: trigger.triggerId,
+    });
+    for (const { recordId, due, fireKey } of hits) {
       const [latest] = yield* sql<{ via: string }>`SELECT c.via FROM kin_engine_changes c
         JOIN kin_engine_ids i ON i.org_id = c.org_id AND i.rid = c.rid
-        WHERE c.org_id = ${orgId} AND i.id = ${hit.row.id}
+        WHERE c.org_id = ${orgId} AND i.id = ${recordId}
         ORDER BY c.seq DESC LIMIT 1`;
       const chain = yield* traceChain(orgId, latest?.via);
-      const title = titles.get(hit.row.id) || hit.row.id;
-      yield* deliverFire(deps, orgId, company, trigger, makerWho, {
-        fireKey,
-        kind: "record",
-        recordId: hit.row.id,
-        row: hit.row,
-        spaceName,
-        kindLabel,
-        due: hit.due,
-        headline: `${spaceName}: ${kindLabel.toLowerCase()} "${title}" is late (due ${hit.due}).`,
-        chain,
-      });
+      const fact = { _tag: "record", recordId, when, due } as const;
+      if (!(yield* fire(orgId, company, trigger, { fireKey, spaceName, fact, chain }, now)))
+        return false;
     }
+    return true;
   });
 
-  const evalFigureTrigger = Effect.fn("SpaceTriggers.evalFigureTrigger")(function* (
-    orgId: KinOrgId,
-    company: Company,
-    spaceName: string,
-    trigger: DecodedTrigger,
-    makerWho: Who,
+  const runFigure = Effect.fn("SpaceTriggers.runFigure")(function* (
+    { orgId, company, spaceName, trigger, who, now, seq }: Run,
     when: Extract<KinEngineTriggerWhen, { readonly _tag: "figure" }>,
   ) {
-    const reading = yield* readFigureCrossed(orgId, trigger.space, when, makerWho);
-    const latestSeq = yield* maxSeq(orgId);
-    if (reading.value === undefined) return;
-    if (!reading.crossed) {
-      if (trigger.crossed || latestSeq > trigger.cursorSeq) {
-        yield* sql`UPDATE kin_engine_triggers
-          SET crossed = 0, cursor_seq = MAX(cursor_seq, ${latestSeq})
-          WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId}`;
-      }
+    const { ask, home, value, crossed } = yield* readFigureCrossed(orgId, trigger.space, when, who);
+    if (value === undefined) return true;
+    let { episode } = trigger;
+    if (crossed && !trigger.crossed) {
+      episode += 1;
+      const [latest] = yield* sql<{ via: string }>`SELECT via FROM kin_engine_changes
+        WHERE org_id = ${orgId} AND seq > ${trigger.cursorSeq} AND rid IS NOT NULL
+        ORDER BY seq DESC LIMIT 1`;
+      const chain = yield* traceChain(orgId, latest?.via);
+      const fact = { _tag: "figure", ask, when, value, home } as const;
+      const fireKey = `figure:ep:${episode}`;
+      if (!(yield* fire(orgId, company, trigger, { fireKey, spaceName, fact, chain }, now)))
+        return false;
+    }
+    if (crossed !== trigger.crossed || seq > trigger.cursorSeq)
+      yield* sql`UPDATE kin_engine_triggers SET crossed = ${crossed ? 1 : 0}, episode = ${episode},
+          cursor_seq = MAX(cursor_seq, ${seq})
+        WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId}`;
+    return true;
+  });
+
+  // What each trigger last looked at in full: nothing it watches moves without one of these moving.
+  const looked = new Map<string, string>();
+
+  const runOne = Effect.fn("SpaceTriggers.runOne")(function* (
+    orgId: KinOrgId,
+    company: Company,
+    trigger: DecodedTrigger,
+    now: string,
+    seq: number,
+  ) {
+    const { triggerId, space, when } = trigger;
+    const gone = yield* makerGone(orgId, trigger);
+    if (gone !== undefined) return yield* stop(orgId, trigger, gone.why, gone.here);
+    const outline = outlinesFor(company).find((one) => one.space === space);
+    if (outline === undefined || company.paused.has(space)) {
+      if (!trigger.asleep)
+        yield* sql`UPDATE kin_engine_triggers SET asleep = 1
+          WHERE org_id = ${orgId} AND trigger_id = ${triggerId}`;
       return;
     }
-    if (trigger.crossed) {
-      if (latestSeq > trigger.cursorSeq) {
-        yield* sql`UPDATE kin_engine_triggers SET cursor_seq = ${latestSeq}
-          WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId} AND cursor_seq < ${latestSeq}`;
-      }
-      return;
+    const problem = validateWhen(company, space, when);
+    if (problem !== undefined) return yield* stop(orgId, trigger, problem.message);
+    const who = yield* store.who(orgId, { id: trigger.madeBy, owner: true });
+    if (trigger.asleep) {
+      const at = yield* Clock.currentTimeMillis;
+      return yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`UPDATE kin_engine_triggers SET asleep = 0
+            WHERE org_id = ${orgId} AND trigger_id = ${triggerId}`;
+          const missed = yield* startFromNow(orgId, trigger, who, at);
+          if (missed === 0) return;
+          yield* recordFire({
+            orgId,
+            triggerId,
+            fireKey: `woke:${at}`,
+            recordId: null,
+            status: "skipped",
+            summary:
+              when._tag === "figure"
+                ? `The number crossed its limit while ${outline.name} was off. Nobody was told.`
+                : `${missed} became late while ${outline.name} was off. Nobody was told.`,
+            chain: emptyChain,
+            at,
+          });
+        }),
+      );
     }
-    // Transition 0 -> 1: trace the most recent change since cursor_seq for loop detection.
-    const [latestChange] = yield* sql<{ via: string }>`SELECT via FROM kin_engine_changes
-      WHERE org_id = ${orgId} AND seq > ${trigger.cursorSeq} AND rid IS NOT NULL
-      ORDER BY seq DESC LIMIT 1`;
-    const chain = yield* traceChain(orgId, latestChange?.via);
-    const nextEpisode = trigger.episode + 1;
-    yield* sql`UPDATE kin_engine_triggers
-      SET crossed = 1, episode = ${nextEpisode}, cursor_seq = MAX(cursor_seq, ${latestSeq})
-      WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId}`;
-    yield* deliverFire(deps, orgId, company, trigger, makerWho, {
-      fireKey: `figure:ep:${nextEpisode}`,
-      kind: "figure",
-      ask: reading.ask,
-      spaceName,
-      figureValue: reading.value,
-      threshold: when.threshold,
-      ...(when.currency === undefined ? {} : { currency: when.currency }),
-      side: when.side,
-      home: reading.home,
-      chain,
-    });
+    const at = `${company.definition}:${seq}:${now}`;
+    if (looked.get(triggerId) === at) return;
+    const run: Run = { orgId, company, spaceName: outline.name, trigger, who, now, seq };
+    const finished =
+      when._tag === "late"
+        ? yield* runLate(run, when)
+        : when._tag === "figure"
+          ? yield* runFigure(run, when)
+          : yield* runChanges(run, when);
+    if (finished) looked.set(triggerId, at);
   });
 
   const tickOrg = Effect.fn("SpaceTriggers.tickOrg")(
@@ -748,36 +787,12 @@ const make = Effect.gen(function* () {
         ORDER BY t.created_at, t.trigger_id`;
       if (rows.length === 0) return;
       const company = yield* store.company(orgId);
-      const outlines = new Map(outlinesFor(company).map((one) => [one.space, one]));
-      const now = yield* Clock.currentTimeMillis;
-
-      for (const row of rows) {
-        yield* Effect.gen(function* () {
-          const trigger = yield* decodeRow(row);
-          if (company.paused.has(trigger.space)) return;
-          const outline = outlines.get(trigger.space);
-          if (outline === undefined) return;
-          const [maker] = yield* sql`SELECT 1 FROM kin_people
-            WHERE org_id = ${orgId} AND person_id = ${trigger.madeBy} AND removed_at IS NULL`;
-          if (maker === undefined) {
-            yield* autoPauseDeparted(orgId, trigger, now);
-            return;
-          }
-          // Re-evaluated on every tick: runs as maker's current access, never with more rights.
-          const makerOwner = yield* ownerLevel(orgId, trigger.madeBy);
-          const makerWho = yield* store.who(orgId, { id: trigger.madeBy, owner: makerOwner });
-          if (trigger.when._tag === "added" || trigger.when._tag === "stage") {
-            if (company.c.kinds[trigger.when.kind] === undefined) return;
-            yield* evalChangeTrigger(orgId, company, outline.name, trigger, makerWho, trigger.when);
-          } else if (trigger.when._tag === "late") {
-            if (company.c.kinds[trigger.when.kind] === undefined) return;
-            yield* evalLateTrigger(orgId, company, outline.name, trigger, makerWho, trigger.when);
-          } else {
-            const key = figureKeyOf(trigger.space, trigger.when.figure);
-            if (company.c.figures[key] === undefined) return;
-            yield* evalFigureTrigger(orgId, company, outline.name, trigger, makerWho, trigger.when);
-          }
-        }).pipe(
+      const { now } = yield* momentOf(orgId);
+      const seq = yield* maxSeq(orgId);
+      for (const row of rows)
+        yield* Effect.flatMap(decodeRow(row), (trigger) =>
+          runOne(orgId, company, trigger, now, seq),
+        ).pipe(
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause)
               ? Effect.interrupt
@@ -788,7 +803,6 @@ const make = Effect.gen(function* () {
                 }),
           ),
         );
-      }
     },
     withSql,
     Effect.catchCause((cause) =>
@@ -824,4 +838,3 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(SpaceTriggers, make);
-export type { SpaceStore };

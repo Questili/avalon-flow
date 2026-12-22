@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { allReads, checksOf, grantsOf, kindOfId, type Rec } from "../engine.ts";
+import { allReads, checksOf, grantsOf, kindOfId, whole, type Rec } from "../engine.ts";
 import { ANY, type C, type Node, type Read, type Step } from "../lang.ts";
 import type { Cmd, Raw, Who } from "../types.ts";
 import { columnOf, tableOf, type Catalog, type KindTable } from "./catalog.ts";
@@ -13,6 +13,13 @@ type Values = Map<string, Set<string>>;
 type Fresh = { readonly kind: string; readonly values: Values };
 
 const BLANK = JSON.stringify(null);
+const isSaid = (value: unknown): value is { readonly minor: number; readonly currency: string } =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  "minor" in value &&
+  "currency" in value;
+const kindOf = (id: string) => (id.includes(":") ? kindOfId(id) : "");
 
 export const columnsOf = (table: KindTable) =>
   [...table.live.values()].map((column) => {
@@ -47,6 +54,7 @@ export class Loader {
   readonly #whole = new Set<string>();
   readonly #given = new Map<string, Values>();
   readonly #fresh = new Map<string, Fresh>();
+  readonly #unknown = new Set<string>();
 
   readonly sql: SqlClient.SqlClient;
   readonly org: string;
@@ -108,7 +116,7 @@ export class Loader {
     const wanted = [...new Set(ids)].filter(
       (id) => !this.recs.has(id) && !this.#fresh.has(id) && !this.#missing.has(id),
     );
-    for (const [kind, some] of Map.groupBy(wanted, kindOfId)) {
+    for (const [kind, some] of Map.groupBy(wanted, kindOf)) {
       for (const id of some) this.#missing.add(id);
       const table = this.catalog.get(kind);
       if (!table || !this.c.kinds[kind]) continue;
@@ -232,10 +240,7 @@ export class Loader {
   }
   /** What deciding whether the asker may open these records reads. */
   *#sight(ids: Iterable<string>): Reads<void> {
-    for (const [kind, some] of Map.groupBy(
-      ids,
-      (id) => this.#fresh.get(id)?.kind ?? kindOfId(id),
-    )) {
+    for (const [kind, some] of Map.groupBy(ids, (id) => this.#fresh.get(id)?.kind ?? kindOf(id))) {
       let now: Ids = new Set(some);
       let at = this.c.kinds[kind];
       while (at) {
@@ -256,16 +261,18 @@ export class Loader {
     const table = this.#table(kind);
     for (const field of fields) {
       const held = new Set([...ids].flatMap((id) => [...this.#holds(id, field)]));
-      const unknown = [...ids].some((id) => this.#holds(id, field).size === 0);
+      const unknown = [...ids].some(
+        (id) => this.#unknown.has(`${id}\0${field}`) || this.#holds(id, field).size === 0,
+      );
       const column = table.live.get(field)!;
       if (unknown || column.holds === "list" || column.holds === "links") continue;
       const at = `t.${columnOf(column.field)}`;
-      const unit = column.holds === "number" ? 10 ** column.places : 1;
       const some = JSON.stringify(
         [...held].flatMap((text) => {
           const value = JSON.parse(text) as unknown;
           if (value === null) return [];
-          return typeof value === "number" ? [Math.round(value * unit)] : [value];
+          const plain = isSaid(value) ? value.minor : value;
+          return typeof plain === "number" ? [whole(plain, column.places)] : [plain];
         }),
       );
       const is =
@@ -308,12 +315,23 @@ export class Loader {
       for (const [name, value] of Object.entries(("with" in cmd && cmd.with) || {})) {
         if (!k.fields[name]) continue;
         if (!values.has(name)) values.set(name, new Set());
-        values.get(name)!.add(JSON.stringify(named(value) ?? null));
+        const plain = isSaid(value) ? value.minor : value;
+        values.get(name)!.add(JSON.stringify(named(plain) ?? null));
       }
       if (cmd.do === "add")
         for (const field of Object.values(k.fields))
           if (!field.start && !values.has(field.name) && field.d.type !== "serial")
             values.set(field.name, new Set([BLANK]));
+      if (cmd.do === "move") {
+        const step = k.d.moves?.[cmd.by];
+        for (const name of [
+          ...(k.sets[cmd.by] ?? []).map((one) => one.name),
+          ...(step?.clears ?? []),
+        ])
+          this.#unknown.add(`${id}\0${name}`);
+        for (const field of Object.values(k.fields))
+          if (field.d.type === "serial") this.#unknown.add(`${id}\0${field.name}`);
+      }
     }
     const touched = new Set(idOf.filter((_, at) => kindAt(at)));
     for (const [at, cmd] of commands.entries()) {
@@ -341,7 +359,7 @@ export class Loader {
 
     const linked = new Set<string>();
     for (const id of touched) {
-      const kind = this.#fresh.get(id)?.kind ?? kindOfId(id);
+      const kind = this.#fresh.get(id)?.kind ?? kindOf(id);
       for (const field of Object.values(c.kinds[kind]!.fields))
         if (field.ty.t === "link" || field.ty.t === "links")
           for (const to of this.#links(id, field.name)) linked.add(to);
@@ -355,26 +373,26 @@ export class Loader {
     const { all, when } = checksOf(c);
     const judge = (check: number, ids: Ids) => {
       const key = String(check);
-      judged.set(key, new Set([...(judged.get(key) ?? []), ...ids]));
+      const had = judged.get(key);
+      if (had) for (const id of ids) had.add(id);
+      else judged.set(key, new Set(ids));
     };
     for (const [at, cmd] of commands.entries()) {
       const k = kindAt(at);
       if (!k) continue;
       const self = new Set([idOf[at]!]);
+      const sets = cmd.do === "move" ? (k.sets[cmd.by] ?? []) : [];
+      for (const one of sets) yield* this.#formula(self, one.node, k.name);
       const changed =
         cmd.do === "add" || cmd.do === "reverse"
           ? ["stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
           : [
               ...(cmd.do === "move"
-                ? [
-                    "stage",
-                    "stage_since",
-                    ...(k.d.moves?.[cmd.by]?.clears ?? []),
-                    ...(k.sets[cmd.by] ?? []).map((s) => s.name),
-                  ]
+                ? ["stage", "stage_since", ...(k.d.moves?.[cmd.by]?.clears ?? [])]
                 : []),
               "changed_at",
               ...Object.keys(cmd.with ?? {}),
+              ...sets.map((one) => one.name),
               ...Object.values(k.fields).flatMap((f) => (f.d.type === "serial" ? [f.name] : [])),
             ];
       if (cmd.do === "add")

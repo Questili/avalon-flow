@@ -317,6 +317,7 @@ export const OUTSIDE_TOOLS = {
   space_check: "allowed",
   space_publish_ask: "allowed",
   space_manage_ask: "allowed",
+  // What a turn saves here keeps its stamp, and marks whoever reads it later (`outside.ts`).
   space_find: "allowed",
   space_do: "allowed",
   space_trigger: "allowed",
@@ -424,6 +425,8 @@ export type OutsideReadItem = { readonly id?: string; readonly own?: string } & 
   /** A repo `kin_github_read` read in a shared turn (`name`), for the person asking (`for`). */
   | { readonly k: "repo"; readonly name?: string; readonly for?: string }
   | { readonly k: "coding-agent"; readonly name?: string }
+  /** A Space's record that woke the turn: whoever may write in the Space chose its words. */
+  | { readonly k: "space"; readonly name?: string }
 );
 
 /**
@@ -439,6 +442,7 @@ const keyRead = (key: string): OutsideReadItem => {
   if (key === "mail-rule") return { k: "mail" };
   if (key === "github") return { k: "github" };
   if (key === "web search") return { k: "web" };
+  if (key === "space") return { k: "space" };
   if (key.startsWith("web:")) return { k: "web", host: key.slice("web:".length) };
   if (key.startsWith("social:")) return { k: "social", handle: key.slice("social:".length) };
   if (key.startsWith(CODING_AGENT_SOURCE))
@@ -457,6 +461,7 @@ const KINDS = new Set([
   "github",
   "repo",
   "coding-agent",
+  "space",
 ]);
 // Bidi and other control characters would reorder or hide what a label shows.
 const part = (value: unknown) => {
@@ -585,6 +590,8 @@ const detailOf = (read: OutsideReadItem): string => {
       return read.name === undefined ? "a repo on GitHub" : `the repo ${read.name}`;
     case "coding-agent":
       return read.name === undefined ? "a coding agent" : `${read.name}, a coding agent`;
+    case "space":
+      return read.name === undefined ? "a record in a Space" : `a record in ${read.name}`;
   }
 };
 /** A read as anyone may read it: its kind, with no sender, subject, account or connection. */
@@ -611,6 +618,8 @@ const neutralOf = (read: OutsideReadItem): string => {
       return "text from GitHub";
     case "coding-agent":
       return "a coding agent";
+    case "space":
+      return "a record in a Space";
   }
 };
 

@@ -147,9 +147,11 @@ const isAuthError = Schema.is(EnvironmentAuthorizationError);
 import {
   checkActPlan,
   prepareActCard,
+  resolveSpaceStore,
   runActPlan,
   SpaceActInput,
 } from "../spaceEngine/build/actCard.ts";
+import { commandsOf } from "../spaceEngine/build/records.ts";
 import {
   ASK_ACTIONS,
   CARD_HANDOVERS,
@@ -2144,14 +2146,22 @@ const spaceActEntry = define({
         "I read and change Spaces for one person at a time. Ask me yourself.",
       );
     const askerId = KinPersonId.make(asker);
-    const owner = yield* ownerLevel(ctx.lead.orgId, askerId);
+    const { orgId } = ctx.lead;
+    const owner = yield* ownerLevel(orgId, askerId);
+    const store = yield* resolveSpaceStore;
+    const { commands } = yield* commandsOf(
+      store,
+      orgId,
+      yield* store.who(orgId, { id: askerId, owner }),
+      yield* store.company(orgId),
+      input.commands,
+    );
     const prepared = yield* prepareActCard({
-      orgId: ctx.lead.orgId,
+      orgId,
       askerId,
       owner,
       draw: ctx.turn.drawn,
-      commands: input.commands,
-      ...(input.parse === undefined ? {} : { parse: input.parse }),
+      commands,
     });
     return {
       plan: prepared.plan,
@@ -2171,6 +2181,8 @@ const spaceActEntry = define({
         outcome: { title: NOTHING_DONE, text: verdict.text },
       });
     }
+    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    if (why !== undefined) return yield* stale(why);
   }),
   run: Effect.fn("KinActionCatalogue.runSpaceAct")(function* (plan: SpaceActPlan, ctx: TapCtx) {
     const done = yield* runActPlan(

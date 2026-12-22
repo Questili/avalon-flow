@@ -160,6 +160,18 @@ export function kinNoteBodyRuns(
   return runs.length === 0 ? [{ offset: 0, text: note.body, mention: false }] : runs;
 }
 
+export interface KinKeptRequest {
+  readonly about: string;
+  readonly requestId: string;
+}
+
+/** The same words about the same thing go again under the request they first went under. */
+export const kinKeptRequest = (
+  held: KinKeptRequest | null,
+  about: string,
+  newId: () => string,
+): KinKeptRequest => (held?.about === about ? held : { about, requestId: newId() });
+
 interface NotesAsk {
   readonly orgId: KinOrgId;
   readonly recordId: string;
@@ -232,11 +244,8 @@ export function makeKinEngineNotesHooks<R, ER>(app: KinHookApp<R, ER>) {
     const [removingId, setRemovingId] = useState<string | null>(null);
     const [talking, setTalking] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    const pendingAddRef = useRef<{
-      readonly key: string;
-      readonly fingerprint: string;
-      readonly requestId: string;
-    } | null>(null);
+    const pendingAddRef = useRef<KinKeptRequest | null>(null);
+    const pendingTalkRef = useRef<KinKeptRequest | null>(null);
 
     const activeOlder = older?.key === scopeKey ? older : null;
     const ready = state._tag === "ready" ? state.value : null;
@@ -274,12 +283,11 @@ export function makeKinEngineNotesHooks<R, ER>(app: KinHookApp<R, ER>) {
       if (posting) return null;
       const trimmed = body.trim();
       if (trimmed === "" && files.length === 0) return null;
-      const fingerprint = JSON.stringify([trimmed, files.map((file) => `${file.id}:${file.name}`)]);
-      const requestId =
-        pendingAddRef.current?.key === scopeKey && pendingAddRef.current.fingerprint === fingerprint
-          ? pendingAddRef.current.requestId
-          : app.newId();
-      pendingAddRef.current = { key: scopeKey, fingerprint, requestId };
+      const { requestId } = (pendingAddRef.current = kinKeptRequest(
+        pendingAddRef.current,
+        JSON.stringify([scopeKey, trimmed, files.map((file) => `${file.id}:${file.name}`)]),
+        app.newId,
+      ));
       setPosting(true);
       setProblem(null);
       const result = await kinListSend({
@@ -341,6 +349,11 @@ export function makeKinEngineNotesHooks<R, ER>(app: KinHookApp<R, ER>) {
       setTalking(true);
       setProblem(null);
       const trimmed = message?.trim() ?? "";
+      const { requestId } = (pendingTalkRef.current = kinKeptRequest(
+        pendingTalkRef.current,
+        JSON.stringify([scopeKey, agentId, trimmed]),
+        app.newId,
+      ));
       const result = await kinListSend({
         online: () => app.kinHostConnected(environmentId),
         send: () =>
@@ -351,7 +364,7 @@ export function makeKinEngineNotesHooks<R, ER>(app: KinHookApp<R, ER>) {
               recordId,
               agentId,
               ...(trimmed === "" ? {} : { message: trimmed }),
-              requestId: app.newId(),
+              requestId,
             },
           }),
       });
@@ -360,6 +373,7 @@ export function makeKinEngineNotesHooks<R, ER>(app: KinHookApp<R, ER>) {
         setProblem(result.problem);
         return null;
       }
+      pendingTalkRef.current = null;
       return result.value;
     };
 

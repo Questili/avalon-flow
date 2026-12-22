@@ -33,22 +33,24 @@ export function DraftRoleBar(props: {
             <ShieldCheckIcon className="size-3.5 shrink-0" aria-hidden />
             {gt`Try as`}
           </span>
-          <ToggleGroup
-            variant="segmented"
-            size="sm"
-            aria-label={gt`Preview role`}
-            value={[props.role]}
-            onValueChange={(values) => {
-              const next = values[0];
-              if (typeof next === "string" && next.length > 0) props.onRole(next);
-            }}
-          >
-            {props.roles.map((one) => (
-              <Toggle key={one.id} value={one.id}>
-                {one.name}
-              </Toggle>
-            ))}
-          </ToggleGroup>
+          <div className="max-w-full overflow-x-auto">
+            <ToggleGroup
+              variant="segmented"
+              size="sm"
+              aria-label={gt`Preview role`}
+              value={[props.role]}
+              onValueChange={(values) => {
+                const next = values[0];
+                if (typeof next === "string" && next.length > 0) props.onRole(next);
+              }}
+            >
+              {props.roles.map((one) => (
+                <Toggle key={one.id} value={one.id}>
+                  {one.name}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+          </div>
         </div>
         {props.onReset === undefined ? null : (
           <Button
@@ -71,22 +73,24 @@ export function DraftRoleBar(props: {
       {hasMultipleScreens && props.screens !== undefined ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-2.5">
           <span className="text-xs font-medium text-muted-foreground">{gt`Screen`}</span>
-          <ToggleGroup
-            variant="segmented"
-            size="sm"
-            aria-label={gt`Preview screen`}
-            value={[props.screen ?? props.screens[0]?.id ?? "home"]}
-            onValueChange={(values) => {
-              const next = values[0];
-              if (typeof next === "string" && next.length > 0) props.onScreen?.(next);
-            }}
-          >
-            {props.screens.map((one) => (
-              <Toggle key={one.id} value={one.id}>
-                {one.label}
-              </Toggle>
-            ))}
-          </ToggleGroup>
+          <div className="max-w-full overflow-x-auto">
+            <ToggleGroup
+              variant="segmented"
+              size="sm"
+              aria-label={gt`Preview screen`}
+              value={[props.screen ?? props.screens[0]?.id ?? "home"]}
+              onValueChange={(values) => {
+                const next = values[0];
+                if (typeof next === "string" && next.length > 0) props.onScreen?.(next);
+              }}
+            >
+              {props.screens.map((one) => (
+                <Toggle key={one.id} value={one.id}>
+                  {one.label}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+          </div>
         </div>
       ) : null}
 

@@ -4,6 +4,7 @@ import {
   makeKinEngineSearchClient,
   type KinEngineSearchState,
 } from "@t3tools/client-runtime/kin/engine/search";
+import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import type { KinEngineQuickAddOption, KinEngineRow } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -93,17 +94,19 @@ export function useKinEngineSearch(
   return { state: current, retry: () => search?.retry() };
 }
 
+const NOTHING_TO_ADD: {
+  readonly key: string;
+  readonly options: ReadonlyArray<KinEngineQuickAddOption>;
+  readonly about: KinEngineRow | undefined;
+} = { key: "", options: [], about: undefined };
+
 /** Addable kinds across all unpaused Spaces, filled in from the current page and record. */
 export function useKinEngineQuickAddOptions(
   target: KinWorkTarget | null,
   context: { readonly space?: string; readonly record?: string },
   active: boolean,
 ) {
-  const [data, setData] = useState<{
-    readonly key: string;
-    readonly options: ReadonlyArray<KinEngineQuickAddOption>;
-    readonly about: KinEngineRow | undefined;
-  }>({ key: "", options: [], about: undefined });
+  const [data, setData] = useState(NOTHING_TO_ADD);
   const environmentId = target?.environmentId ?? null;
   const orgId = target?.orgId ?? null;
   const space = context.space;
@@ -125,7 +128,12 @@ export function useKinEngineQuickAddOptions(
         ...(record === undefined ? {} : { record }),
       },
     }).then((result) => {
-      if (cancelled || !AsyncResult.isSuccess(result)) return;
+      if (cancelled) return;
+      if (!AsyncResult.isSuccess(result)) {
+        // Refused: what the page offered before is closed to them now, so it goes.
+        if (!kinFailure(result, "").retry) setData(NOTHING_TO_ADD);
+        return;
+      }
       setData({ key: requestKey, options: result.value.options, about: result.value.about });
     });
     return () => {

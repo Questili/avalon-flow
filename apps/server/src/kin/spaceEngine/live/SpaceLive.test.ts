@@ -625,4 +625,455 @@ describe("SpaceLive (E4, E13, E14)", () => {
         );
       }).pipe(Effect.provide(makeTestLayer())),
   );
+
+  it.effect(
+    "E4 record-page narrowing, indirect parent sight loss, reversals, and removed-person termination",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(1_797_919_200_000);
+        const { client, app, api } = yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const live = yield* SpaceLive.SpaceLive;
+
+        // Add a second project and a task on it.
+        const extra = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "projects",
+            as: "other_app",
+            with: { name: "Website redesign", client },
+          },
+          {
+            do: "add",
+            kind: "tasks",
+            as: "other_task",
+            with: { what: "Draw wireframes", project: "$other_app", owner: "rhea" },
+          },
+        ]);
+        const otherApp = idOf(extra, "other_app");
+        const otherTask = idOf(extra, "other_task");
+
+        // 1) Rhea opens record page for `app`. Edits to `otherApp` or `otherTask` must emit ZERO events!
+        const appEvents: Array<KinEngineLiveEvent> = [];
+        const appFiber = yield* live
+          .live(as("rhea"), { orgId, space: "projects", record: app })
+          .pipe(
+            Stream.runForEach((e) => Effect.sync(() => void appEvents.push(e))),
+            Effect.forkChild,
+          );
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 1);
+
+        yield* act("rhea", [
+          { do: "edit", id: otherApp, with: { name: "Website redesign v2" } },
+          { do: "edit", id: otherTask, with: { what: "Draw wireframes v2" } },
+        ]);
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 1);
+
+        // Moving `api` OUT of `app` to `otherApp` MUST notify `app` (because `was` pointed at `app`)!
+        yield* act("rhea", [{ do: "edit", id: api, with: { project: otherApp } }]);
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 2);
+        assert.strictEqual(appEvents[1]!._tag, "changed");
+        // Move `api` back to `app`.
+        yield* act("rhea", [{ do: "edit", id: api, with: { project: app } }]);
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 3);
+        yield* Fiber.interrupt(appFiber);
+
+        // 2) Indirect parent sight loss: Nita watches `tasks`; editing a secret parent (`otherApp`)
+        // she isn't on emits ZERO events, while removing Nita from `app.people` notifies her!
+        const nitaEvents: Array<KinEngineLiveEvent> = [];
+        const nitaFiber = yield* live.live(as("nita"), { orgId, space: "tasks" }).pipe(
+          Stream.runForEach((e) => Effect.sync(() => void nitaEvents.push(e))),
+          Effect.forkChild,
+        );
+        yield* flushBursts;
+        assert.lengthOf(nitaEvents, 1);
+        yield* act("rhea", [{ do: "edit", id: otherApp, with: { people: ["mira"] } }]);
+        yield* flushBursts;
+        assert.lengthOf(nitaEvents, 1);
+        yield* act("rhea", [{ do: "edit", id: app, with: { people: ["mira"] } }]);
+        yield* flushBursts;
+        assert.lengthOf(nitaEvents, 2);
+        assert.strictEqual(nitaEvents[1]!._tag, "changed");
+        yield* Fiber.interrupt(nitaFiber);
+
+        // 3) Reversing a posted record notifies viewers who saw it and shows in `sinceLooked`.
+        yield* live.look(as("rhea"), { orgId, space: "invoices" });
+        const inv = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { what: "Design sprint", client, typed_total: { minor: 10000, currency: "INR" } },
+          },
+        ]);
+        const invId = idOf(inv, "inv");
+        yield* act("rhea", [{ do: "move", id: invId, by: "issue", with: { issued: TODAY } }]);
+        const paid = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "payments",
+            as: "pay",
+            with: {
+              invoice: invId,
+              how: "cash",
+              amount: { minor: 5000, currency: "INR" },
+              paid_on: TODAY,
+            },
+          },
+        ]);
+        const payId = idOf(paid, "pay");
+        yield* live.look(as("rhea"), { orgId, space: "invoices" });
+        const invEvents: Array<KinEngineLiveEvent> = [];
+        const invFiber = yield* live.live(as("rhea"), { orgId, space: "invoices" }).pipe(
+          Stream.runForEach((e) => Effect.sync(() => void invEvents.push(e))),
+          Effect.forkChild,
+        );
+        yield* flushBursts;
+        yield* act("rhea", [{ do: "reverse", id: payId }], "chief");
+        yield* flushBursts;
+        assert.lengthOf(invEvents, 2);
+        const sinceInv = yield* live.sinceLooked(as("rhea"), { orgId, space: "invoices" });
+        assert.strictEqual(sinceInv.spaces[0]!.total, 1);
+        assert.include(sinceInv.spaces[0]!.items[0]!.summary, "reversed");
+        yield* Fiber.interrupt(invFiber);
+
+        // 4) Removing a person terminates their open live stream on the next burst instead of leaking.
+        const devFiber = yield* live
+          .live(as("dev"), { orgId, space: "tasks" })
+          .pipe(Stream.runDrain, Effect.exit, Effect.forkChild);
+        yield* flushBursts;
+        yield* sql`UPDATE kin_people SET removed_at = ${`${TODAY}T01:00:00.000Z`}
+          WHERE org_id = ${orgId} AND person_id = 'dev'`;
+        yield* act("rhea", [{ do: "edit", id: api, with: { what: "After removal" } }]);
+        yield* flushBursts;
+        const exit = yield* Fiber.join(devFiber);
+        assert.strictEqual(exit._tag, "Failure");
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect(
+    "WAL reader pool: live, sinceLooked, sight, and sightChange run read-only on file SQLite",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(1_797_919_200_000);
+        const { api } = yield* seed;
+        const live = yield* SpaceLive.SpaceLive;
+
+        // Write on writer (`look`), then read on WAL reader pool (`live`, `sinceLooked`, `sight`, `sightChange`).
+        yield* live.look(as("dev"), { orgId, space: "tasks" });
+        yield* act("rhea", [{ do: "edit", id: api, with: { what: "WAL reader test" } }]);
+
+        const [first] = yield* live
+          .live(as("dev"), { orgId, space: "tasks" })
+          .pipe(Stream.take(1), Stream.runCollect);
+        assert.strictEqual(first?._tag, "ready");
+
+        const since = yield* live.sinceLooked(as("dev"), { orgId, space: "tasks" });
+        assert.strictEqual(since.spaces[0]!.total, 1);
+
+        const who = yield* live.sight(as("dev"), { orgId, space: "tasks", record: api });
+        assert.include(
+          who.people.map((p) => p.id),
+          "dev",
+        );
+
+        const preview = yield* live.sightChange(as("rhea"), {
+          orgId,
+          commands: [{ do: "edit", id: api, with: { private: "yes" } }],
+        });
+        assert.deepEqual(
+          preview.loses.map((one) => one.personId),
+          ["nita"],
+        );
+      }).pipe(
+        Effect.provide(
+          SpaceLive.layer.pipe(
+            Layer.provideMerge(SpaceEngine.layer),
+            Layer.provideMerge(SpaceRecords.layer),
+            Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+          ),
+        ),
+      ),
+  );
+});
+
+const floor = `space: floor
+name: Floor
+kinds:
+  floors:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      boss: { type: person }
+  boards:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      crew: { type: person, many: true }
+      floor: { type: link, to: floors }
+    values:
+      boss: floor.boss
+  cards:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      keeper: { words: Keeper, type: person }
+      board: { type: link, to: boards }
+  slips:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      keeper: { words: Keeper, type: person }
+roles:
+  hand:
+    cards: { see: "keeper = me or board.crew has me or board.boss = me", do: [] }
+    slips: { see: "keeper = me", do: [] }
+  passer:
+    slips: { see: all, show: [name], do: [] }
+screens:
+  home:
+    all: { list: cards, show: [name] }
+`;
+
+describe("SpaceLive over a made-up Space", () => {
+  const floorSeed = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const at = `${TODAY}T00:00:00.000Z`;
+    yield* TestClock.setTime(1_797_919_200_000);
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Floor', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+        ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member'),
+        ('mira', ${orgId}, 'mira', 'Mira', ${at}, 'member')`;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const published = yield* store.publish(orgId, {
+      sources: [{ space: "floor", version: 1, body: floor }],
+      over: 0,
+      checkId: "c1",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok, JSON.stringify(published));
+    for (const [person, roles] of [
+      ["dev", ["hand", "passer"]],
+      ["mira", ["hand"]],
+    ] as const)
+      yield* store.setRoles(orgId, { space: "floor", person, roles, by: "rhea" });
+    const made = yield* act("rhea", [
+      { do: "add", kind: "floors", as: "floor", with: { name: "Ground" } },
+      {
+        do: "add",
+        kind: "boards",
+        as: "board",
+        with: { name: "Plan", floor: "$floor", crew: ["dev"] },
+      },
+    ]);
+    return { floor: idOf(made, "floor"), board: idOf(made, "board") };
+  });
+  const cards = Effect.fnUntraced(function* (count: number, cells: Record<string, string>) {
+    for (let at = 0; at < count; at += 50)
+      yield* act(
+        "rhea",
+        Array.from({ length: Math.min(50, count - at) }, (_, i) => ({
+          do: "add" as const,
+          kind: "cards",
+          with: { name: `Card ${at + i}`, ...cells },
+        })),
+      );
+  });
+  const watch = Effect.fnUntraced(function* (name: string) {
+    const live = yield* SpaceLive.SpaceLive;
+    const heard: Array<KinEngineLiveEvent> = [];
+    yield* live.live(as(name), { orgId, space: "floor" }).pipe(
+      Stream.runForEach((event) => Effect.sync(() => void heard.push(event))),
+      Effect.forkChild,
+    );
+    yield* flushBursts;
+    return heard;
+  });
+
+  it.effect(
+    "hears of the one card lost behind hundreds that stay, and counts every card lost",
+    () =>
+      Effect.gen(function* () {
+        const { board } = yield* floorSeed;
+        yield* cards(520, { board, keeper: "dev" });
+        yield* cards(260, { board, keeper: "rhea" });
+        const live = yield* SpaceLive.SpaceLive;
+        const commands: ReadonlyArray<KinEngineCommand> = [
+          { do: "edit", id: board, with: { crew: [] } },
+        ];
+        const { loses } = yield* live.sightChange(as("rhea"), { orgId, commands });
+        assert.lengthOf(loses, 1);
+        assert.strictEqual(loses[0]!.personId, "dev");
+        assert.strictEqual(loses[0]!.kind, "cards");
+        assert.strictEqual(loses[0]!.alsoCount, 259);
+
+        const heard = yield* watch("dev");
+        yield* act("rhea", commands);
+        yield* flushBursts;
+        assert.lengthOf(heard, 2);
+        assert.deepStrictEqual(heard[1]?._tag === "changed" && heard[1].kinds, ["cards"]);
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect("hears of a card won or lost two links up", () =>
+    Effect.gen(function* () {
+      const made = yield* floorSeed;
+      yield* act("rhea", [{ do: "edit", id: made.board, with: { crew: [] } }]);
+      yield* cards(1, { board: made.board, keeper: "rhea" });
+      const heard = yield* watch("mira");
+      yield* act("rhea", [{ do: "edit", id: made.floor, with: { name: "Ground floor" } }]);
+      yield* flushBursts;
+      assert.lengthOf(heard, 1);
+      yield* act("rhea", [{ do: "edit", id: made.floor, with: { boss: "mira" } }]);
+      yield* flushBursts;
+      assert.lengthOf(heard, 2);
+      const live = yield* SpaceLive.SpaceLive;
+      const { loses } = yield* live.sightChange(as("rhea"), {
+        orgId,
+        commands: [{ do: "edit", id: made.floor, with: { boss: "dev" } }],
+      });
+      assert.deepStrictEqual(
+        loses.map((one) => [one.personId, one.recordTitle]),
+        [["mira", "Card 0"]],
+      );
+    }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect("a long run of hidden changes says nothing and hides nothing", () =>
+    Effect.gen(function* () {
+      yield* floorSeed;
+      const live = yield* SpaceLive.SpaceLive;
+      yield* live.look(as("dev"), { orgId, space: "floor" });
+      const [opened] = yield* watch("dev");
+      const since = () =>
+        live
+          .live(as("dev"), { orgId, space: "floor", after: opened!.cursor })
+          .pipe(Stream.take(1), Stream.runCollect);
+
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const { seq } = yield* engine.page(as("dev"), { orgId, space: "floor" });
+      const sincePage = live
+        .live(as("dev"), { orgId, space: "floor", seq })
+        .pipe(Stream.take(1), Stream.runCollect);
+
+      yield* cards(510, { keeper: "rhea" });
+      assert.strictEqual((yield* since())[0]?._tag, "ready");
+      assert.strictEqual((yield* sincePage)[0]?._tag, "ready");
+
+      yield* cards(1, { keeper: "dev" });
+      yield* cards(510, { keeper: "rhea" });
+      const [event] = yield* since();
+      assert.strictEqual((yield* sincePage)[0]?._tag, "changed");
+      assert.deepStrictEqual(event?._tag === "changed" && [event.kinds, event.reload], [
+        ["cards"],
+        undefined,
+      ]);
+      const { spaces } = yield* live.sinceLooked(as("dev"), { orgId, space: "floor" });
+      assert.strictEqual(spaces[0]!.total, 1);
+      assert.isFalse(spaces[0]!.capped);
+    }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect("tells someone who can open a record but not change it only that they may not", () =>
+    Effect.gen(function* () {
+      const { board } = yield* floorSeed;
+      const made = yield* act("rhea", [
+        { do: "add", kind: "cards", as: "card", with: { name: "Card", keeper: "mira", board } },
+      ]);
+      const commands: ReadonlyArray<KinEngineCommand> = [
+        { do: "edit", id: idOf(made, "card"), with: { keeper: "rhea" } },
+      ];
+      const live = yield* SpaceLive.SpaceLive;
+      const asked = yield* live.sightChange(as("dev"), { orgId, commands });
+      const done = yield* act("dev", commands);
+      assert.deepStrictEqual(asked, {
+        loses: [],
+        gains: [],
+        refused: done._tag === "refused" ? done.say : "",
+      });
+      const owner = yield* live.sightChange(as("rhea"), { orgId, commands });
+      assert.deepStrictEqual(
+        owner.loses.map((one) => one.personId),
+        ["mira"],
+      );
+    }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect("never explains someone's sight by a field the asker can't read on that record", () =>
+    Effect.gen(function* () {
+      yield* floorSeed;
+      const made = yield* act("rhea", [
+        { do: "add", kind: "slips", as: "slip", with: { name: "Slip", keeper: "mira" } },
+      ]);
+      const live = yield* SpaceLive.SpaceLive;
+      const whyMira = (asker: string) =>
+        Effect.map(
+          live.sight(as(asker), { orgId, space: "floor", record: idOf(made, "slip") }),
+          ({ people }) => people.find((one) => one.id === "mira")?.why,
+        );
+      assert.strictEqual(yield* whyMira("rhea"), "Keeper");
+      assert.strictEqual(yield* whyMira("dev"), "Hand in Floor");
+    }).pipe(Effect.provide(makeTestLayer())),
+  );
+});
+
+describe("who may ask what a change would do to sight", () => {
+  it.effect("answers only those who could make the change, and saves nothing", () =>
+    Effect.gen(function* () {
+      const { api, secret } = yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const live = yield* SpaceLive.SpaceLive;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const hide = (id: string): ReadonlyArray<KinEngineCommand> => [
+        { do: "edit", id, with: { private: "yes" } },
+      ];
+      const ask = (name: string, commands: ReadonlyArray<KinEngineCommand>) =>
+        live.sightChange(as(name), { orgId, commands });
+      const saved = sql`SELECT
+        (SELECT COUNT(*) FROM kin_engine_changes) AS changes,
+        (SELECT COUNT(*) FROM kin_engine_requests) AS requests,
+        (SELECT COUNT(*) FROM kin_engine_ids) AS ids`;
+      const before = yield* saved;
+
+      // The owner and the person whose task it is may make this change, so they are told.
+      for (const name of ["rhea", "dev"])
+        assert.include(
+          (yield* ask(name, hide(api))).loses.map((one) => one.personId),
+          "nita",
+        );
+      // Dev can't open the secret task, so it answers as one that isn't there.
+      const hidden = yield* ask("dev", hide(secret));
+      const missing = yield* ask("dev", hide("tasks:99999"));
+      assert.deepStrictEqual(hidden, missing);
+      assert.isEmpty(hidden.loses);
+      assert.isEmpty(hidden.gains);
+      assert.deepStrictEqual(yield* saved, before);
+      const done = yield* act("dev", hide(secret));
+      assert.strictEqual(done._tag === "refused" && done.say, hidden.refused);
+
+      yield* engine.pause(as("rhea"), { orgId, space: "tasks", paused: true });
+      const paused = yield* act("rhea", hide(api));
+      assert.deepStrictEqual(yield* ask("rhea", hide(api)), {
+        loses: [],
+        gains: [],
+        refused: paused._tag === "refused" ? paused.say : "",
+      });
+
+      // Someone removed, and someone from nowhere, get no answer.
+      yield* sql`UPDATE kin_people SET removed_at = ${`${TODAY}T01:00:00.000Z`}
+        WHERE person_id = 'dev'`;
+      for (const name of ["dev", "stranger"]) {
+        const refused = yield* Effect.flip(ask(name, hide(api)));
+        assert.strictEqual(refused._tag, "KinChatError");
+        assert.notStrictEqual(refused.reason, "unavailable");
+      }
+      const outside = yield* Effect.flip(live.sightChange([], { orgId, commands: hide(api) }));
+      assert.notStrictEqual(outside.reason, "unavailable");
+    }).pipe(Effect.provide(makeTestLayer())),
+  );
 });

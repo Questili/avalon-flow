@@ -6,9 +6,14 @@ import {
 import { kinMoneyDraft } from "@t3tools/client-runtime/kin/kinLists";
 import type { KinRecordLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import type { KinEngineCell, KinSpaceRow, KinSpaceValue } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { useState } from "react";
+
+import { Button } from "../../components/ui/button";
 
 import { RecordProperties } from "../space/RecordBlock";
+import { SpaceHeading } from "../space/surfaces";
 import { ENGINE_LIST, engineField, type useEngineKit } from "./engineDrawn";
 import { EngineHistory } from "./EngineHistory";
 import type { EngineHost } from "./engineHost";
@@ -16,6 +21,8 @@ import type { EngineActs } from "./useEngineActs";
 import { toastKinDone } from "../kinUndoToast";
 
 type Field = KinRecordLook["fields"][number];
+/** This many blanks are read past; more of them hide what the record does say. */
+const BLANKS_SHOWN = 2;
 
 /** Typed in place: one plain value. Links, files, times and several people go through the form. */
 const inPlace = ({ column }: Field) => {
@@ -55,7 +62,12 @@ export function EngineRecordFields(props: {
   readonly acts: EngineActs;
 }) {
   const { look, host, acts } = props;
+  const gt = useGT();
   const m = useMessages();
+  const [all, setAll] = useState(false);
+  const blanks = look.fields.filter((one) => one.text === null).length;
+  const folds = blanks > BLANKS_SHOWN;
+  const shown = folds && !all ? look.fields.filter((one) => one.text !== null) : look.fields;
   const mayEdit = look.row.can.includes("edit") && host.online && host.may;
   const kit = props.kit(look.fields.map((one) => [one, look.row.cells[one.name]] as const));
   const row: KinSpaceRow = {
@@ -68,7 +80,8 @@ export function EngineRecordFields(props: {
   };
   return (
     <div className="flex flex-col gap-8">
-      <section data-kin-block={look.id}>
+      <section className="flex flex-col gap-2" data-kin-block={look.id}>
+        <SpaceHeading title={gt`Details`} />
         <RecordProperties
           kit={{
             ...kit,
@@ -99,7 +112,7 @@ export function EngineRecordFields(props: {
           }}
           list={ENGINE_LIST}
           row={row}
-          fields={look.fields.map((one) => ({
+          fields={shown.map((one) => ({
             ...engineField(one.column),
             ...(one.column.type._tag === "link" && !one.column.type.many
               ? { kind: "link" as const }
@@ -107,6 +120,18 @@ export function EngineRecordFields(props: {
             writes: inPlace(one),
           }))}
         />
+        {folds ? (
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            className="-ms-2 self-start"
+            aria-expanded={all}
+            onClick={() => setAll(!all)}
+          >
+            {all ? <ChevronUpIcon /> : <ChevronDownIcon />}
+            {all ? gt`Hide empty` : gt`Show ${blanks} empty`}
+          </Button>
+        ) : null}
       </section>
       {host.made === true ? null : (
         <EngineHistory recordId={look.row.id} rev={look.row.rev} host={host} />

@@ -25,6 +25,8 @@ export interface EngineManagePartProps {
   readonly space: KinEngineCard;
   readonly zone: string | undefined;
   readonly online: boolean;
+  /** This person may change things from this device. */
+  readonly may: boolean;
 }
 export interface EngineListReadProps {
   readonly target: KinWorkTarget;
@@ -53,7 +55,7 @@ export interface EngineHost {
   readonly ListRead: (props: EngineListReadProps) => ReactNode;
   /** All of these are saved, or none. */
   readonly act: (commands: ReadonlyArray<KinEngineCommand>) => Promise<KinEngineAnswer>;
-  /** The Space's own menu, for its owners; a draft has none. */
+  /** The Space's own menu; a draft has none. */
   readonly Manage?: (props: EngineManagePartProps) => ReactNode;
   /** How often something was saved from here, so a list shows it at once. */
   readonly saves: number;

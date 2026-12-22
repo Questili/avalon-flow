@@ -13,7 +13,7 @@ import {
   buildPulseSection,
   checkInIndex,
 } from "../../pulse/prompt.ts";
-import { morningMoneyFor } from "../../pulse/morningMoney.ts";
+import { briefLinesForChat } from "../../spaceEngine/brief/index.ts";
 import { toldBy } from "../../pulse/told.ts";
 import {
   WEEKLY_RULE,
@@ -273,11 +273,10 @@ export const pulseAndMoneyProviders: ReadonlyArray<LeadContextProvider> = [
       if (chatId === undefined || briefs.length === 0) return [];
       const lines = yield* Effect.gen(function* () {
         if (!wantsWeekly(ctx.input.events))
-          return yield* morningMoneyFor({
+          return yield* briefLinesForChat({
             orgId: ctx.orgId,
             chatId,
             now: ctx.now,
-            offeredFacts: yield* toldBy(ctx.orgId, briefs),
           });
         const figures = yield* weeklyFigures({ orgId: ctx.orgId, now: ctx.now, chatId });
         return figures.split("\n").filter((line) => line !== "");
