@@ -137,6 +137,26 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   kin_push_about: { is: "stays", names: { ref: "inside", key: "inside" } },
   kin_scopes: { is: "stays", names: { ref_id: "id" } },
   kin_shadow_entries: { is: "stays", names: { entry_id: "own" } },
+  kin_docs: {
+    is: "stays",
+    names: {
+      record_id: "own",
+      party_id: "id",
+      project_id: "id",
+      notes: "inside",
+      fields_json: "inside",
+    },
+  },
+  kin_doc_links: { is: "stays", names: { record_id: "own", target: "id" } },
+  kin_doc_changes: { is: "stays", names: { record_id: "own", fields_json: "inside" } },
+  kin_doc_comments: { is: "stays", names: { record_id: "own", body: "inside" } },
+  kin_doc_looks: { is: "stays", names: { record_id: "own" } },
+  ...each("kin_doc_comment_files kin_doc_sequences", { is: "stays" }),
+  ...each(
+    `kin_doc_search kin_doc_search_config kin_doc_search_content kin_doc_search_data
+     kin_doc_search_docsize kin_doc_search_idx kin_doc_search_rows`,
+    { is: "index" },
+  ),
   kin_event_outside: { is: "stays", names: { event_id: "inside" } },
   kin_widgets: { is: "stays", names: { state_json: "inside" } },
   kin_workers: { is: "stays", names: { project_id: "own" } },
