@@ -50,6 +50,15 @@ export type Trap = {
   readonly at: string;
   readonly why: string;
 };
+export type WaysOut = {
+  /** Steps with no way to finish that works whatever the other records say. */
+  readonly traps: ReadonlyArray<Trap>;
+  /** Steps it ran out of time for. They may be right or wrong, so they don't pass either. */
+  readonly unknown: ReadonlyArray<Trap>;
+  readonly tried: number;
+};
+/** Why each move to an end can be refused, and whether time ran out before all was tried. */
+type Failed = { readonly by: ReadonlyMap<string, string>; readonly isCut: boolean };
 
 const MOST_PLANS = 90;
 const MOST_ACTS = 5;
@@ -58,7 +67,7 @@ const MOST_PATHS = 12;
 const FUEL = [3_000, 60_000] as const;
 const NONE: ReadonlySet<string> = new Set();
 
-export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
+export function waysOut(c: C, before?: C): WaysOut {
   const spent = { tried: 0 };
   /** Kinds that something was kept from because it would undo what was agreed. */
   const limited = new Set<string>();
@@ -563,11 +572,15 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
       };
       const first = (...acts: Act[]) =>
         out.push([...plan.slice(0, at), ...acts, ...unsolved(plan.slice(at))]);
+      // It is written over as late as it can be, while no step it has reached locks it.
+      let open = at;
+      while (open > 0 && locks(k, stageBefore(plan, open))) open--;
+      const canEdit = !locks(k, stageBefore(plan, open));
       const edit = (name: string, fill: Fill) => {
-        const had = plan[at - 1];
-        if (had?.do === "edit") {
-          if (!(name in had.fills)) change(at - 1, name, fill);
-        } else first({ do: "edit", of: "r", kind: k.name, fills: { [name]: fill } });
+        const had = plan[open - 1];
+        const act: Act = { do: "edit", of: "r", kind: k.name, fills: { [name]: fill } };
+        if (had?.do !== "edit") out.push([...plan.slice(0, open), act, ...unsolved(plan.slice(open))]);
+        else if (!(name in had.fills)) change(open - 1, name, fill);
       };
       if (needs) {
         const act = plan[at]!;
@@ -577,7 +590,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         const isEdited = act.do === "edit";
         for (const fill of answers(f, kind).filter((x) => x !== "blank"))
           if (isHere || isEdited) change(at, f.name, fill);
-          else if (act.of === "r" && isOpen(f) && !f.d.part && !locks(k, here)) edit(f.name, fill);
+          else if (act.of === "r" && isOpen(f) && !f.d.part && canEdit) edit(f.name, fill);
         return out;
       }
       if (!foot) return out;
@@ -596,7 +609,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         }
       }
       if (plan.length >= MOST_ACTS) return out;
-      if (!locks(k, here))
+      if (canEdit)
         for (const f of Object.values(k.fields))
           if (isOpen(f) && !f.d.part && foot.has(`${k.name}.${f.name}`))
             for (const fill of answers(f, k)) edit(f.name, fill);
@@ -733,7 +746,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         }
         const key = keyOfPlan(unsolved(plan));
         won = [isHeavy(plan) ? filled : unsolved(plan), ...won.filter((one) => keyOfPlan(unsolved(one)) !== key)];
-        return except.every((x) => {
+        const isSaved = (x: Except) => {
           const met = new Set(seen);
           const more: Next[] = [];
           for (const next of repairs(filled, x.no)) {
@@ -743,18 +756,30 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
             met.add(nextKey);
           }
           return isSolved(x.p, [...more, ...queue], met);
+        };
+        // A first refusal says more than what went wrong with the ways around it.
+        return except.every((x) => {
+          let is = false;
+          try {
+            is = isSaved(x);
+          } finally {
+            if (!is && !x.no.needs) reasons = new Map([...reasons, [lastOf(plan), x.no.say]]);
+          }
+          return is;
         });
       }
       return p.isRuledOut();
     };
-    return (): ReadonlyMap<string, string> | undefined => {
+    return (): Failed | undefined => {
       try {
         const queue = starts.map((plan) => ({ plan, left: plan.length - 1, rank: 0 }));
         const seen = new Set(starts.map(keyOfPlan));
-        return isSolved(at(k.name, stage, settled), queue, seen, true) ? undefined : reasons;
+        return isSolved(at(k.name, stage, settled), queue, seen, true)
+          ? undefined
+          : { by: reasons, isCut: false };
       } catch (e) {
         if (e !== TOO_MUCH) throw e;
-        return reasons;
+        return { by: reasons, isCut: true };
       }
     };
   }
@@ -763,7 +788,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
   const kinds = Object.values(c.kinds).filter((k) => k.done);
   const settled = new Set<string>();
   const good = { finish: new Map<string, Set<string>>(), forward: new Map<string, Set<string>>() };
-  const why = new Map<string, ReadonlyMap<string, string>>();
+  const why = new Map<string, Failed>();
   const failed = new Set<string>();
   const stagesOf = (k: CKind) => {
     if (!k.stages.length) return [""];
@@ -819,6 +844,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
     }
   }
   const traps: Trap[] = [];
+  const unknown: Trap[] = [];
   for (const k of kinds) {
     if (isAll(k, "forward")) continue;
     good.finish.set(k.name, new Set(good.forward.get(k.name)));
@@ -827,14 +853,16 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
     for (const stage of stagesOf(k)) {
       if (good.forward.get(k.name)!.has(stage)) continue;
       const law = good.finish.get(k.name)!.has(stage) ? "forward" : "finish";
-      traps.push({
+      const spot = `${k.name}.${stage}`;
+      const { by, isCut } = (why.get(`${law} ${spot}`) ?? why.get(`forward ${spot}`))!;
+      (isCut ? unknown : traps).push({
         law,
         at: `kinds.${k.name}${stage ? `.stages.${stage}` : ".done"}`,
-        why: inWords(k, stage, law, (why.get(`${law} ${k.name}.${stage}`) ?? why.get(`forward ${k.name}.${stage}`))!),
+        why: inWords(k, stage, law, by, isCut),
       });
     }
   }
-  return { traps, tried: spent.tried };
+  return { traps, unknown, tried: spent.tried };
 }
 
 /** The first part of a formula that isn't so, and how many parts before it are. */
@@ -904,14 +932,19 @@ function inWords(
   k: CKind,
   stage: string,
   law: Trap["law"],
-  reasons: ReadonlyMap<string, string>,
+  by: Failed["by"],
+  isCut: boolean,
 ): string {
-  const where = stage ? ` at “${said(stage)}”` : "";
-  const each = [...reasons].map(([by, why]) =>
-    by ? `“${said(by)}” can be refused: ${why.replace(/[.”]*$/, (end) => (end.includes("”") ? "”" : ""))}` : why,
-  );
-  const because = each.length ? ` ${each.join("; ")}.` : " No move leads on from there.";
+  const one = `one of the ${said(k.name)}${stage ? ` at “${said(stage)}”` : ""}`;
+  const each = [...by].map(([move, say]) => {
+    const plain = say.replace(/[.”]*$/, (end) => (end.includes("”") ? "”" : ""));
+    return move ? `“${said(move)}” can be refused: ${plain}.` : `As it is, ${plain}.`;
+  });
+  const because = each.length ? each.join(" ") : "No move leads on from there.";
   if (law === "forward")
-    return `One of the ${said(k.name)}${where} can come to where it is finished only by rewriting what was agreed, dating something back or reopening it.${because}`;
-  return `One of the ${said(k.name)}${where} can come to where nothing finishes it.${because} Add a step such as cancelled that nothing can block, or say in the rule when it may still finish.`;
+    return `${isCut ? "It took too long to tell whether" : "Sometimes"} ${one} can be finished${isCut ? " without" : " only by"} writing over what was agreed, dating something back or reopening it. ${because}`;
+  const start = isCut
+    ? `It took too long to tell whether ${one} can always be finished.`
+    : `Nothing is sure to finish ${one}.`;
+  return `${start} ${because} Add a step such as cancelled that nothing can block, or say in the rule when it may still finish.`;
 }
