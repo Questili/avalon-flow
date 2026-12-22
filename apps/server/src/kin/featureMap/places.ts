@@ -926,7 +926,11 @@ export const KIN_PLACES = [
   {
     "id": "shared-list-entry",
     "name": "Add an entry in a team list",
-    "web": [],
+    "web": [
+      "lists",
+      "?list",
+      "dialog:Add entry"
+    ],
     "phone": [
       "tab:tasks",
       "KinLists",
@@ -934,10 +938,10 @@ export const KIN_PLACES = [
       "KinListEntryNew"
     ],
     "roles": {
-      "owner": "phone",
-      "co_owner": "phone",
-      "lead": "phone",
-      "member": "phone"
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
     },
     "note": "Only for custom lists shared with the team. The host decides which entries, fields and status changes the viewer can see and edit.",
     "form": true
