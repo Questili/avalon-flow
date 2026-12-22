@@ -85,7 +85,10 @@ export function EngineForm(props: EngineFormProps) {
   };
   const sent = kinFormCommand(doable, draft, row, typing);
   const { answer } = acts;
-  const refusal = answer?._tag === "refused" ? kinRefusal(answer, doable, m) : null;
+  const refusal =
+    answer?._tag === "refused" ? kinRefusal(answer, doable, m, props.about?.id) : null;
+  /** The field it is about says it, so nothing more has to. */
+  const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
   const problemOf = (name: string) =>
     refusal?.field === name ? refusal.say : checked && !sent.ok ? sent.problems[name] : undefined;
   const [all, setAll] = useState(false);
@@ -132,10 +135,11 @@ export function EngineForm(props: EngineFormProps) {
   const boxes = useRef(new Map<string, ComponentRef<typeof View>>());
   /** What to bring into view: a field to put right, or the top, where an answer is drawn. */
   const [show, setShow] = useState<{ readonly field: string | null } | null>(null);
+  const boxOf = useEffectEvent((field: string | null) => boxes.current.get(field ?? named ?? ""));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the native scroll view once what a save found is drawn, so a problem is never left out of sight
   useEffect(() => {
     if (show === null) return;
-    const box = show.field === null ? undefined : boxes.current.get(show.field);
+    const box = boxOf(show.field);
     if (box === undefined || content.current === null)
       return scroll.current?.scrollTo({ y: -overlap, animated: true });
     box.measureLayout(content.current, (_x, y) =>
@@ -230,9 +234,13 @@ export function EngineForm(props: EngineFormProps) {
       {acts.problem === null ? null : (
         <Notice tone="danger" message={acts.problem} onDismiss={acts.clear} />
       )}
-      {answer === null ? null : (
+      {answer === null || named !== null ? null : (
         <EngineAnswerBody
-          answer={answer}
+          answer={
+            refusal === null || answer._tag !== "refused"
+              ? answer
+              : { ...answer, fix: refusal.fix.map((one) => one.row) }
+          }
           busy={busy}
           atMost={NAMED_AT_MOST}
           onClose={answer._tag === "same" ? props.onSaved : acts.clear}

@@ -719,7 +719,7 @@ describe("SpaceLive (E4, E13, E14)", () => {
             as: "pay",
             with: {
               invoice: invId,
-              how: "cash",
+              how: "money received",
               amount: { minor: 5000, currency: "INR" },
               paid_on: TODAY,
             },

@@ -179,6 +179,8 @@ export type SpaceNote =
       /** What the card said, as the owner read it. */
       readonly said: ReadonlyArray<string>;
       readonly backTo?: number;
+      /** Changed only for another Space, moved or counted in: what it does by itself keeps its maker. */
+      readonly beside?: true;
     }
   | {
       readonly did: "archived";
@@ -281,6 +283,8 @@ export interface SpaceStore {
     ask: {
       readonly requestId: string;
       readonly via: string;
+      /** The stamp of where its words came from, when that is outside and `via` can't say so. */
+      readonly outside?: string;
       readonly commands: ReadonlyArray<Cmd>;
       readonly dry?: boolean;
       /** Files made for this request alone, which nobody could open before. */

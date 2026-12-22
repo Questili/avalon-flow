@@ -139,7 +139,12 @@ export function explain(
     const d = c.kinds[r.kind]!.fields[f]?.d;
     return !!d && d.type !== "serial";
   };
-  // Of what they sent, a plain value is likelier to be the slip than the link that led to the rule.
+  // Of what they sent, an amount or a day is likelier to be the slip than a choice, and a link last.
+  const LIKELY = ["money", "num", "date"];
+  const likely = (rec: Rec, f: string) => {
+    const at = LIKELY.indexOf(c.kinds[rec.kind]!.fields[f]!.ty.t);
+    return at < 0 ? LIKELY.length : at;
+  };
   let field: string | undefined;
   let step: number | undefined;
   let plain = false;
@@ -147,7 +152,9 @@ export function explain(
     const mine = sent.get(id);
     if (!mine || plain) continue;
     const named = [...fields].filter((f) => editable(mine.rec, f) && mine.fields.has(f));
-    const best = named.find((f) => c.kinds[mine.rec.kind]!.fields[f]!.ty.t !== "link");
+    const [best] = named
+      .filter((f) => c.kinds[mine.rec.kind]!.fields[f]!.ty.t !== "link")
+      .toSorted((a, b) => likely(mine.rec, a) - likely(mine.rec, b));
     plain = !!best;
     const pick = best ?? (field ? undefined : named[0]);
     if (pick) [field, step] = [pick, mine.step];

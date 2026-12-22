@@ -70,7 +70,7 @@ import { KinChatRepository } from "../chat/KinChatRepository.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { type PersonIdentity } from "../chat/KinIdentity.ts";
 import { typedSql } from "../chat/keySent.ts";
-import { markOutside } from "../lead/OutsideContent.ts";
+import { markOutside, outsideSource, type OutsideReadItem } from "../lead/OutsideContent.ts";
 import { billsOnly } from "../lead/billsOnly.ts";
 import { hashedEventId } from "../lead/eventIds.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
@@ -2083,6 +2083,9 @@ const chatBatch = Effect.fn("KinBills.chatBatch")(function* (
   return { id, rows, name, nameFor, records, state, byHash, rootOf };
 });
 
+/** What a bill says was written by whoever sent it. */
+const BILL_WORDS: ReadonlyArray<OutsideReadItem> = [{ k: "service", label: "bills" }];
+
 const missingOf = (problem: string | null) => {
   const missing = /^Couldn't read: ([^.]+)/u.exec(problem ?? "")?.[1]?.split(", ") ?? [];
   return missingFields.filter((field) => missing.includes(field));
@@ -2094,7 +2097,7 @@ export const listForChat = Effect.fn("KinBills.listForChat")(function* (
 ) {
   const { orgId } = turn;
   const speaker = yield* billSpeaker(turn, "bills_list");
-  yield* markOutside(turn, "bills", [{ k: "service", label: "bills" }]);
+  yield* markOutside(turn, "bills", BILL_WORDS);
   const batch = yield* chatBatch(orgId, speaker.chatId, speaker.personId, batchId);
   return {
     batchId: batch.id,
@@ -2852,6 +2855,7 @@ const writeBillToSpace = Effect.fn("KinBills.writeBillToSpace")(function* (
   return yield* createBillRecord(orgId, who, target, {
     requestId: how.requestId,
     via: how.via,
+    ...(by === undefined ? { outside: outsideSource("bills", BILL_WORDS) } : {}),
     different: how.different,
     title,
     vendor,

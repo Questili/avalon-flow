@@ -31,6 +31,7 @@ import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinEventQueue } from "../../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
+import { HOUR_MS } from "../../durations.ts";
 import { shortHash } from "../../shortHash.ts";
 import { personIn } from "../../spaces/KinSpaces.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
@@ -43,7 +44,6 @@ import type { Company, Who } from "../types.ts";
 import { peopleNames } from "../waits/query.ts";
 import { inTheDay } from "../waits/tell.ts";
 import {
-  alreadyFired,
   deliverFire,
   emptyChain,
   isRefusal,
@@ -53,6 +53,8 @@ import {
   postSystemNotice,
   recordFire,
   traceChain,
+  unfired,
+  type ChainInfo,
   type DeliveryDeps,
   type FireCandidate,
 } from "./deliver.ts";
@@ -78,8 +80,10 @@ type Answer<A> = Effect.Effect<A, KinChatError>;
 const RUNS_PAGE = 50;
 const CHANGE_BATCH = 200;
 
-/** Written in one go from a file, an older list or a change of steps: not news one by one. */
-const IN_BULK = /^(import|movein|adjust)\b/;
+/** Brought over from an older list or put on another step by a new version: nothing happened now. */
+const NOT_NEWS = /^(movein|adjust)\b/;
+/** More than this in one look is one notice with the count. */
+const ONE_BY_ONE = 5;
 
 const isChatError = Schema.is(KinChatError);
 const ownersOnly = new KinChatError({
@@ -441,7 +445,8 @@ const make = Effect.gen(function* () {
 
   /**
    * Switches on what live Spaces bring: publishing a Space, or bringing it back, is switching on
-   * what is in it, so each acts as whoever did that. One an owner switched off stays off.
+   * what is in it, so each acts as whoever did that. Moving it is not. One an owner switched off
+   * stays off.
    */
   const settle = Effect.fn("SpaceTriggers.settle")(function* (orgId: KinOrgId, company: Company) {
     if (settledFrom.get(orgId) === company.definition) return;
@@ -458,6 +463,7 @@ const make = Effect.gen(function* () {
           const [live] = yield* sql<{ seq: number; by: string }>`SELECT seq, by_id AS "by"
             FROM kin_engine_changes WHERE org_id = ${orgId} AND rid IS NULL
               AND op = 'publish' AND json_extract(became, '$.space') = ${space}
+              AND json_extract(became, '$.beside') IS NULL
             ORDER BY seq DESC LIMIT 1`;
           if (live === undefined) continue;
           for (const automation of company.c.automations) {
@@ -730,24 +736,33 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Fires once. False when the trigger reached its limit and turned itself off. */
+  /** Tells one by one, or as one notice when it is many. False when the rest waits for its hour. */
   const fire = Effect.fn("SpaceTriggers.fire")(function* (
-    orgId: KinOrgId,
-    company: Company,
-    trigger: DecodedTrigger,
-    candidate: FireCandidate,
-    now: string,
+    { orgId, company, spaceName, trigger, now }: Run,
+    candidates: ReadonlyArray<FireCandidate>,
   ) {
-    const result = yield* deliverFire(deps, orgId, company, trigger, candidate, now);
-    if (result === "done") return true;
-    yield* stop(
-      orgId,
-      trigger,
-      trigger.action._tag === "agent_turn"
-        ? `It asked an agent ${MAX_AGENT_TURNS_PER_HOUR} times in an hour, the most it may. What came after was not passed on. Switch it on again when you're ready.`
-        : `It sent ${MAX_NOTICES_PER_HOUR} messages in an hour, the most it may. What came after was not told. Switch it on again when you're ready.`,
-    );
-    return false;
+    const groups =
+      candidates.length > ONE_BY_ONE ? [candidates] : candidates.map((candidate) => [candidate]);
+    for (const some of groups) {
+      const result = yield* deliverFire(deps, orgId, company, trigger, spaceName, some, now);
+      if (result === "done") continue;
+      const at = yield* Clock.currentTimeMillis;
+      yield* recordFire({
+        orgId,
+        triggerId: trigger.triggerId,
+        fireKey: `waits:${Math.floor(at / HOUR_MS)}`,
+        recordId: null,
+        status: "skipped",
+        summary:
+          trigger.action._tag === "agent_turn"
+            ? `It asked an agent ${MAX_AGENT_TURNS_PER_HOUR} times in an hour, the most it may. What comes now waits, and is passed on together.`
+            : `It sent ${MAX_NOTICES_PER_HOUR} messages in an hour, the most it may. What comes now waits, and is told together.`,
+        chain: emptyChain,
+        at,
+      });
+      return false;
+    }
+    return true;
   });
 
   type Run = {
@@ -803,11 +818,13 @@ const make = Effect.gen(function* () {
   });
 
   const runChanges = Effect.fn("SpaceTriggers.runChanges")(function* (
-    { orgId, company, spaceName, trigger, who, now, seq }: Run,
+    run: Run,
     when: Extract<KinEngineTriggerWhen, { readonly _tag: "added" | "stage" }>,
   ) {
+    const { orgId, trigger, who, seq } = run;
     let cursor = trigger.cursorSeq;
-    let many = 0;
+    let old = 0;
+    const found: Array<{ fireKey: string; recordId: string; via: string }> = [];
     while (cursor < seq) {
       const changes = yield* sql<{
         seq: number;
@@ -825,42 +842,57 @@ const make = Effect.gen(function* () {
         ORDER BY c.seq ASC
         LIMIT ${CHANGE_BATCH}`;
       for (const change of changes) {
+        const { recordId, via } = change;
         const became = parseJsonObject(change.became).stage;
         const matches =
           when._tag === "added"
             ? change.op === "add"
             : became === when.stage && parseJsonObject(change.was).stage !== when.stage;
         if (!matches) continue;
-        if (IN_BULK.test(change.via)) {
-          many += 1;
+        if (NOT_NEWS.test(via)) {
+          old += 1;
           continue;
         }
-        const { recordId } = change;
         const fireKey =
           when._tag === "added"
             ? `added:${recordId}`
             : `stage:${recordId}:${when.stage}:${change.seq}`;
-        if (yield* alreadyFired(orgId, trigger.triggerId, fireKey)) continue;
-        // Reversed since: there is nothing to open any more.
-        if ((yield* store.record(orgId, who, recordId)) === undefined) continue;
-        const chain = yield* traceChain(orgId, change.via);
-        const fact = { _tag: "record", recordId, when } as const;
-        if (!(yield* fire(orgId, company, trigger, { fireKey, spaceName, fact, chain }, now)))
-          return false;
+        found.push({ fireKey, recordId, via });
       }
       cursor = changes.length < CHANGE_BATCH ? seq : changes.at(-1)!.seq;
-      yield* sql`UPDATE kin_engine_triggers SET cursor_seq = ${cursor}
-        WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId} AND cursor_seq < ${cursor}`;
     }
-    if (many > 0)
-      yield* noted(orgId, trigger.triggerId, `${many} came in all at once. Nobody was told.`);
+    const waiting = yield* unfired(orgId, trigger.triggerId, found);
+    // Reversed since: there is nothing to open any more.
+    const there = yield* store.titles(
+      orgId,
+      who,
+      waiting.map((one) => one.recordId),
+    );
+    const chains = new Map<string, ChainInfo>();
+    const candidates: Array<FireCandidate> = [];
+    for (const { fireKey, recordId, via } of waiting) {
+      if (!there.has(recordId)) continue;
+      const chain = chains.get(via) ?? (yield* traceChain(orgId, via));
+      chains.set(via, chain);
+      candidates.push({ fireKey, fact: { _tag: "record", recordId, when }, chain });
+    }
+    if (!(yield* fire(run, candidates))) return false;
+    yield* sql`UPDATE kin_engine_triggers SET cursor_seq = ${seq}
+      WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId} AND cursor_seq < ${seq}`;
+    if (old > 0)
+      yield* noted(
+        orgId,
+        trigger.triggerId,
+        `${old} came from an older list or a new version of the Space. Nobody was told.`,
+      );
     return true;
   });
 
   const runLate = Effect.fn("SpaceTriggers.runLate")(function* (
-    { orgId, company, spaceName, trigger, who, now }: Run,
+    run: Run,
     when: Extract<KinEngineTriggerWhen, { readonly _tag: "late" }>,
   ) {
+    const { orgId, trigger, who, now } = run;
     // A date passes at midnight, and nobody needs to hear it then.
     if (!inTheDay(now.slice(11, 16))) return false;
     const zone = yield* ownerZone(orgId);
@@ -873,6 +905,7 @@ const make = Effect.gen(function* () {
       now,
       unfired: trigger.triggerId,
     });
+    const candidates: Array<FireCandidate> = [];
     for (const hit of hits) {
       const { recordId, due, holder, wait, fireKey } = hit;
       const [latest] = yield* sql<{
@@ -882,7 +915,7 @@ const make = Effect.gen(function* () {
         JOIN kin_engine_ids i ON i.org_id = c.org_id AND i.rid = c.rid
         WHERE c.org_id = ${orgId} AND i.id = ${recordId}
         ORDER BY c.seq DESC LIMIT 1`;
-      if (latest !== undefined && IN_BULK.test(latest.via)) {
+      if (latest !== undefined && NOT_NEWS.test(latest.via)) {
         const day = timeIn(latest.at, zone).slice(0, 10);
         if (due.slice(0, 10) <= lastDueDay(day, when.days)) {
           yield* oldNews(orgId, trigger.triggerId, hit, latest.at);
@@ -891,16 +924,16 @@ const make = Effect.gen(function* () {
       }
       const chain = yield* traceChain(orgId, latest?.via);
       const fact = { _tag: "record", recordId, when, due, holder, wait } as const;
-      if (!(yield* fire(orgId, company, trigger, { fireKey, spaceName, fact, chain }, now)))
-        return false;
+      candidates.push({ fireKey, fact, chain });
     }
-    return true;
+    return yield* fire(run, candidates);
   });
 
   const runFigure = Effect.fn("SpaceTriggers.runFigure")(function* (
-    { orgId, company, spaceName, trigger, who, now, seq }: Run,
+    run: Run,
     when: Extract<KinEngineTriggerWhen, { readonly _tag: "figure" }>,
   ) {
+    const { orgId, trigger, who, seq } = run;
     const { ask, home, value, crossed } = yield* readFigureCrossed(orgId, trigger.space, when, who);
     if (value === undefined) return true;
     let { episode } = trigger;
@@ -912,8 +945,7 @@ const make = Effect.gen(function* () {
       const chain = yield* traceChain(orgId, latest?.via);
       const fact = { _tag: "figure", ask, when, value, home } as const;
       const fireKey = `figure:ep:${episode}`;
-      if (!(yield* fire(orgId, company, trigger, { fireKey, spaceName, fact, chain }, now)))
-        return false;
+      if (!(yield* fire(run, [{ fireKey, fact, chain }]))) return false;
     }
     if (crossed !== trigger.crossed || seq > trigger.cursorSeq)
       yield* sql`UPDATE kin_engine_triggers SET crossed = ${crossed ? 1 : 0}, episode = ${episode},
