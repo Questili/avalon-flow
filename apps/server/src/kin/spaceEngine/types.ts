@@ -80,6 +80,8 @@ export type RawRow = {
   readonly stage: string | null;
   readonly currency: string | null;
   readonly cells: Readonly<Record<string, Raw>>;
+  /** The asker's roles that show them this record, so the page offers only what those roles may do. Absent for an owner. */
+  readonly through?: ReadonlyArray<string>;
 };
 export type ListAsk = {
   readonly kind: string;
