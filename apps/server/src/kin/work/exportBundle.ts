@@ -67,6 +67,7 @@ import {
 import { spacesFor, schedulesFor } from "./exportSpaces.ts";
 import { numbersFor, budgetsFor, linksFor, statementsFor } from "./exportFigures.ts";
 import { agentsFor, companyFor, projectMembersFor } from "./exportCompany.ts";
+import { socialPostsFor } from "./exportSocial.ts";
 import { assignmentsFor, entryHistoryFor, numberSeriesFor } from "./exportHistory.ts";
 import {
   connectionsFor,
@@ -112,6 +113,8 @@ export const EXPORT_READS = [
   "kin_space_shapes",
   "kin_schedules",
   "kin_scheduled_memory",
+  "kin_social_groups",
+  "kin_social_posts",
   "kin_number_series",
   "kin_record_changes",
   "kin_trigger_settings",
@@ -1209,8 +1212,8 @@ const make = Effect.fn("KinExport.make")(function* (
     "entry-history.txt and entry-history.jsonl  Every change to every entry, oldest first: who, when and each field's before and after.",
     "Entry history holds earlier values of notes and fields; values that look like passwords or keys are left out.",
     "docs/history/  Each doc's earlier versions as its History shows them. Earlier versions of file docs are not included.",
-    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning/run settings, bar and dock sections, team bar pins and your own bar pins, daily work limits, picture settings, agent defaults, your own agent instructions, allowed visual hosts, doc recipe defaults and reach limits.",
-    "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, social profiles and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
+    "settings.txt and settings.jsonl  Company settings: time zone, quiet hours, warning/run settings, bar and dock sections, team bar pins and your own bar pins, daily work limits, agent defaults, your own agent instructions, allowed visual hosts, doc recipe defaults and reach limits.",
+    "connections.txt and connections.jsonl  Connected services (company connections and tool modes, teammates' connected mailbox accounts, teammates' own services by label and host, and GitHub watch/repo settings), with no tokens, keys, auth headers or mailbox contents.",
     "mail-rules.txt and mail-rules.jsonl  Active and paused company-mailbox mail rules (rules on personal mailboxes, including your own, are left out), plus approved, waiting and declined billing and bank alert senders (with four-digit account endings).",
     "promises.txt and promises.jsonl  Your own chat promises from chats you can read. Company obligation entries are in avalon-flow.jsonl.",
     "file-history.txt and file-history.jsonl  Files Activity and undo history for files you can open.",
@@ -1347,6 +1350,7 @@ const make = Effect.fn("KinExport.make")(function* (
       Stream.concat(section("statements", statementsFor(viewer))),
       Stream.concat(section("agents", agentsFor(viewer))),
       Stream.concat(section("company", Stream.make(company))),
+      Stream.concat(section("social-posts", socialPostsFor(orgId))),
       Stream.concat(
         section("project-members", projectMembersFor(orgId)).pipe(
           Stream.concat(section("assignments", assignmentsFor(orgId))),
