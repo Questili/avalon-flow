@@ -126,8 +126,8 @@ it.effect("a gated phone is refused everything but finding its host and the requ
     ).pipe(Effect.flip);
     for (const refusal of [subscribed, acted]) {
       assert.deepStrictEqual(
-        [refusal._tag, refusal.message],
-        ["EnvironmentAuthorizationError", TOO_OLD],
+        [refusal._tag, refusal.message, refusal.appTooOld],
+        ["EnvironmentAuthorizationError", TOO_OLD, true],
       );
     }
     assert.strictEqual(

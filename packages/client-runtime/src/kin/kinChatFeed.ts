@@ -98,7 +98,7 @@ export function kinChatScreenState(
   let message: string | null = null;
   if (chat._tag === "Failure") {
     const error = Cause.squash(chat.cause);
-    if (isAuthorizationError(error)) return { _tag: "unauthorized" };
+    if (isAuthorizationError(error) && error.appTooOld !== true) return { _tag: "unauthorized" };
     // A chat the reader lost (a task they no longer see, say) ends as removal does: no retry.
     if (isKinChatError(error) && error.reason === "not_found")
       return { _tag: "gone", reason: "not_found" };

@@ -9,6 +9,7 @@ import { createWorkspaceStackNavigator as createPlatformStackNavigator } from ".
 import { AdaptiveWorkspaceLayout as PlatformWorkspaceLayout } from "../features/layout/AdaptiveWorkspaceLayout";
 import { AppHomeScreen } from "../features/layout/workspace/AppHomeScreen";
 import { pageRoute } from "../features/layout/route-options";
+import { withKinUpdateGate } from "../features/chats/KinUpdateScreen";
 import { KIN_SCREENS } from "../features/chats/routes";
 import { kinLinkLanding } from "../features/chats/kinLinkLanding";
 import { readKinIsHome } from "../features/chats/state/kinHome";
@@ -58,13 +59,14 @@ export const createWorkspaceStackNavigator = <const Config extends StackConfig>(
   createPlatformStackNavigator(withKin(config));
 
 function withKin<Config extends StackConfig>(config: Config) {
+  const kinScreens = withKinUpdateGate(KIN_SCREENS);
   const screens: Record<string, unknown> = {};
   for (const [name, screen] of Object.entries(config.screens)) {
-    if (name === "SettingsLegal") Object.assign(screens, KIN_SCREENS);
+    if (name === "SettingsLegal") Object.assign(screens, kinScreens);
     screens[name] = screen;
   }
   // If T3 renames SettingsLegal, Kin's screens still register, at the end.
-  Object.assign(screens, { ...KIN_SCREENS, ...screens });
+  Object.assign(screens, { ...kinScreens, ...screens });
   screens.Home = { ...(screens.Home as object), screen: AppHomeScreen };
   if (KIN_ONLY)
     for (const name of ["SettingsEnvironmentNew", "ConnectionsNew"]) {

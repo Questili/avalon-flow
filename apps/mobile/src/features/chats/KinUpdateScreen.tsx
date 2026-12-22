@@ -9,11 +9,13 @@ import {
 import { kinAppGate } from "@t3tools/client-runtime/kin/kinAppGate";
 import { KIN_APP_LEVEL } from "@t3tools/client-runtime/kin/kinAppLevel";
 import { KIN_THIS_PHONE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
-import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
-import type { KinAppRequirement } from "@t3tools/contracts";
+import { kinHostLink, type KinRouteHost } from "@t3tools/client-runtime/kin/kinHost";
+import { EnvironmentId, type KinAppRequirement } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useMessages } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Linking, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -27,7 +29,7 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { isAppUpdateCheckAvailable, runAppUpdateCheck } from "../updates/app-updates";
 import { kinClient } from "./state/kinClient";
-import { kinHostAtom } from "./state/useKinHost";
+import { kinHostAtAtom, kinHostAtom } from "./state/useKinHost";
 
 const noRequirementAtom = Atom.make(AsyncResult.initial<KinAppRequirement, unknown>());
 
@@ -63,9 +65,13 @@ function retryOverTheAir() {
   startOverTheAir();
 }
 
-/** What the Kin home's place draws: the home, its loading state, or the update screen. */
-export function useKinAppScreen(): KinAppScreen {
-  const host = useAtomValue(kinHostAtom);
+/**
+ * What the Kin home's place draws: the home, its loading state, or the update screen. `at` names
+ * a route's own host.
+ */
+export function useKinAppScreen(at?: EnvironmentId): KinAppScreen {
+  const hostAtom: Atom.Atom<KinRouteHost> = at === undefined ? kinHostAtom : kinHostAtAtom(at);
+  const host = useAtomValue(hostAtom);
   const requirementAtom: Atom.Atom<AsyncResult.AsyncResult<KinAppRequirement, unknown>> =
     host._tag === "host"
       ? kinClient.appRequirement({ environmentId: host.environmentId, input: {} })
@@ -79,9 +85,54 @@ export function useKinAppScreen(): KinAppScreen {
   });
 }
 
-/** Full screen, in place of the Kin home, when this app is older than the host accepts. */
+const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+
+/** A route that names its host, or the update screen while that host needs a newer app. */
+function KinUpdateGate(props: {
+  readonly environmentId: EnvironmentId;
+  readonly children: ReactNode;
+}) {
+  const navigation = useNavigation();
+  const screen = useKinAppScreen(props.environmentId);
+  if (screen._tag === "home") return props.children;
+  return (
+    <KinUpdateScreen
+      screen={screen}
+      {...(navigation.canGoBack() ? { onBack: () => navigation.goBack() } : {})}
+    />
+  );
+}
+
+/** Kin's routes with the gate over each, so a link or a push never opens one the host refuses. */
+export function withKinUpdateGate(screens: object): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(screens as Record<string, { readonly screen: ComponentType<RouteProps> }>).map(
+      ([name, config]) => {
+        const Screen = config.screen;
+        const Gated = (props: RouteProps) => {
+          const environmentId = decodeEnvironmentId(props.route.params?.environmentId);
+          return Option.isNone(environmentId) ? (
+            <Screen {...props} />
+          ) : (
+            <KinUpdateGate environmentId={environmentId.value}>
+              <Screen {...props} />
+            </KinUpdateGate>
+          );
+        };
+        return [name, { ...config, screen: Gated }];
+      },
+    ),
+  );
+}
+
+type RouteProps = {
+  readonly route: { readonly params?: { readonly environmentId?: unknown } };
+};
+
+/** Full screen, in place of what it covers, when this app is older than the host accepts. */
 export function KinUpdateScreen(props: {
   readonly screen: Extract<KinAppScreen, { _tag: "updating" | "store" | "noLink" }>;
+  readonly onBack?: () => void;
 }) {
   const { screen } = props;
   const m = useMessages();
@@ -95,7 +146,10 @@ export function KinUpdateScreen(props: {
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <NativeStackScreenOptions options={{ headerTitle: undefined }} />
-      <AppBar title="Avalon Flow" />
+      <AppBar
+        title="Avalon Flow"
+        {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
+      />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
