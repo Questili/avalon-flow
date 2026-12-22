@@ -44,7 +44,8 @@ kinds:
       standing: "if(type = 'vendor', 'vendor', if(prospect = 'yes' and count(deals where stage = 'won') = 0, 'prospect', 'client'))"
       we_owe: "count(tasks where finished = 'no' and side = 'ours')"
       they_owe: "count(tasks where finished = 'no' and side = 'theirs')"
-      late: "count(tasks where late = 'yes')"
+      late: "count(tasks where late = 'yes' and side = 'ours')"
+      they_late: "count(tasks where late = 'yes' and side = 'theirs')"
       open_projects: "count(projects where stage = 'open')"
       my_client: "if(looks_after = me or count(deals where result = 'open' and keeper = me) > 0, 'yes', 'no')"
       open_deals: "count(deals where result = 'open')"
@@ -129,6 +130,7 @@ roles:
             we_owe,
             they_owe,
             late,
+            they_late,
             open_projects,
             open_deals,
           ],
@@ -209,7 +211,7 @@ examples:
       - { add: deals, as: old2, with: { name: Older site, client: orbit } }
       - { move: old, by: lose, with: { closed_on: 2026-12-01, lost_reason: No budget } }
       - { move: old2, by: lose, with: { closed_on: 2026-12-01, lost_reason: No budget } }
-      - { expect: { orbit.they_owe: 3, orbit.we_owe: 0, orbit.late: 1, orbit.open_deals: 1 } }
+      - { expect: { orbit.they_owe: 3, orbit.we_owe: 0, orbit.they_late: 1, orbit.open_deals: 1 } }
   - say: A second Orbit Dental, a second billing contact and a call logged for tomorrow are all refused.
     today: 2026-12-22
     me: rhea
