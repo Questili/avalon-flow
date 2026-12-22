@@ -89,3 +89,10 @@ describe("a form", () => {
     ]);
   });
 });
+
+it("takes a day on its own where a time may be given too", () => {
+  const due = { name: "due", type: { _tag: "date", time: true } } as const;
+  for (const said of ["2026-12-23", "2026-12-23T10:00"])
+    expect(kinFieldSent(due, said)).toEqual({ ok: true, value: said });
+  expect(kinFieldSent(due, "2026-12-23T25:00").ok).toBe(false);
+});

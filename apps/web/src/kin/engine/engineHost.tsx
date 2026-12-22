@@ -1,6 +1,6 @@
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import type { KinEngineListPlace } from "@t3tools/client-runtime/kin/engine/hooks";
-import { KIN_LIST_QUERY } from "@t3tools/client-runtime/kin/engine/lists";
+import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import type {
   KinEngineCard,
   KinEngineCommand,
@@ -31,6 +31,9 @@ export interface EngineListReadProps {
   readonly place: KinEngineListPlace;
   readonly block: KinEngineListBlock;
   readonly seq: number;
+  /** What it opens narrowed to, such as the words typed in the tab beside it. */
+  readonly start?: KinListQuery | undefined;
+  readonly saves: number;
   readonly children: (read: EngineListRead) => ReactNode;
 }
 
@@ -52,12 +55,16 @@ export interface EngineHost {
   readonly act: (commands: ReadonlyArray<KinEngineCommand>) => Promise<KinEngineAnswer>;
   /** The Space's own menu, for its owners; a draft has none. */
   readonly Manage?: (props: EngineManagePartProps) => ReactNode;
+  /** How often something was saved from here, so a list shows it at once. */
+  readonly saves: number;
   readonly open: (row: Pick<KinEngineRow, "id" | "kind"> | null) => void;
 }
 
 /** A list the host narrows, sorts, groups and pages. */
 export function LiveListRead(props: EngineListReadProps) {
-  return props.children(useKinEngineList(props.target, props.place, props.block, props.seq));
+  return props.children(
+    useKinEngineList(props.target, props.place, props.block, props.seq, props.start, props.saves),
+  );
 }
 
 /** A list as its page has it, where nothing can be asked again: a draft's made-up records. */

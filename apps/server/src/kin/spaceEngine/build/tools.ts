@@ -125,7 +125,7 @@ export const SpaceDraftResult = Schema.Struct({
 
 export const SpaceCheckInput = Schema.Struct({ space: SpaceId });
 export const SpaceCheckResult = Schema.Struct({
-  result: Schema.Literals(["passed", "failed", "unfinished"]),
+  result: Schema.Literals(["passed", "failed", "unfinished", "checking"]),
   problems: Schema.Array(KinEngineProblemLine),
   notices: Schema.Array(Schema.String),
   unchecked: Schema.Array(Schema.String),
@@ -475,9 +475,22 @@ const drafted = (
     : "Saved as a draft; nothing is live. Run space_check next.",
 });
 
+/** Agent apps give up on a call after a minute or so; the check itself doesn't stop. */
+const CHECK_WAIT = "45 seconds";
 const runCheck = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceCheckInput.Type) {
   const { build, asker } = yield* builderOf(lead, "space_check", input);
-  const last = yield* build.check(asker, input.space).pipe(Stream.runLast);
+  const heard = yield* build
+    .check(asker, input.space)
+    .pipe(Stream.runLast, Effect.timeoutOption(CHECK_WAIT));
+  if (Option.isNone(heard))
+    return {
+      result: "checking" as const,
+      problems: [],
+      notices: [],
+      unchecked: [],
+      next: "Still checking; it carries on by itself. Run space_check again for the answer. Changing the draft starts it over.",
+    };
+  const last = heard.value;
   if (Option.isNone(last) || last.value._tag !== "finished")
     return yield* invalid("The check stopped before it finished. Run it again.");
   const { result, problems, notices, unchecked } = last.value.report;
@@ -491,7 +504,7 @@ const runCheck = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceChe
         ? "Passed. Run space_publish_ask to ask an owner."
         : result === "failed"
           ? "Each problem's steps show how it goes wrong. Fix the draft, then check again."
-          : "This didn't finish, so it hasn't passed. Run it again; if it repeats, make the draft smaller.",
+          : "No mistake was found, but there was too much to try, so it can't be published. unchecked says what was left out. Running it again gives the same answer. If something there isn't needed, take it out; otherwise tell the person it can't go live yet. Don't drop what they asked for to get a pass.",
   };
 });
 
@@ -711,7 +724,7 @@ export const spaceDraftTool = Tool.make("space_draft", {
 export const spaceCheckTool = Tool.make("space_check", {
   ...shared,
   description:
-    "Test a draft fully: its examples, and a search for ways it could go wrong. May take minutes. Problems come as steps a person could follow.",
+    "Test a draft fully: its examples, and a search for ways it could go wrong. May take minutes: if it answers checking, run it again. Problems come as steps a person could follow.",
   parameters: SpaceCheckInput,
   success: SpaceCheckResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

@@ -629,7 +629,7 @@ export class Query {
         period.before !== undefined && `${day} < ${this.bind(period.before)}`,
       ]);
       months.push(
-        `SELECT m FROM (${src.with}SELECT substr(${day}, 1, 7) AS m ${src.from} AND ${within})`,
+        `SELECT DISTINCT m FROM (${src.with}SELECT substr(${day}, 1, 7) AS m ${src.from} AND ${within})`,
       );
     }
     if (months.length === 0) return undefined;

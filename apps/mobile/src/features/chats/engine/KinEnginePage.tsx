@@ -7,7 +7,7 @@ import type {
   KinPageLook,
   KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinListLook, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { kinListLook, kinUnused, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import {
   kinWhenParts,
   type KinEngineDoable,
@@ -49,6 +49,7 @@ import {
 } from "./enginePage";
 import { engineStageOf, type EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import { useEngineSearch } from "./useEngineSearch";
 
 export interface KinEnginePageProps {
   readonly page: KinEnginePageView;
@@ -94,6 +95,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   });
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
   const [views, setViews] = useState<Readonly<Record<string, KinListView>>>({});
+  const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
   const page: KinEnginePageView = {
     ...props.page,
@@ -129,10 +131,12 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   };
   const clock = kinWhenParts(now, zone ?? "UTC");
   const two = (value: number) => String(value).padStart(2, "0");
+  const unused = draft === undefined ? kinUnused(page, context) : null;
   const items = enginePageItems(
     look,
     { day: (day) => kinEngineDay(day, context), undated: gt`No date` },
     `${clock.isoDay}T${two(clock.hour)}:${two(clock.minute)}`,
+    { picked: tabs, searching: typed.trim() !== "" },
   );
 
   const typeOf = (name: string) =>
@@ -235,7 +239,12 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
       ? [{ title: gt`More actions`, icon: "ellipsis" as const, items: more.map(menuItem) }]
       : []),
   ];
-  const searches = about === null && page.blocks.some((block) => block._tag === "list");
+  const searches =
+    unused === null &&
+    about === null &&
+    props.place !== null &&
+    page.blocks.some((block) => block._tag === "list");
+  const bar = useEngineSearch(page.space.name, typed, search);
   const { screens } = page.space;
 
   const draw = (item: EngineItem) => {
@@ -291,6 +300,8 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
         return (
           <EngineListHead
             list={item.list}
+            tabs={item.tabs}
+            onTab={(place, list) => setTabs((all) => ({ ...all, [place]: list }))}
             state={state}
             onView={(view) => setViews((all) => ({ ...all, [item.list.id]: view }))}
             now={new Date(now)}
@@ -334,7 +345,11 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
                 ? gt`Nothing matches “${{ text: query.search }}”`
                 : gt`Nothing matches these filters`
             }
-            detail={gt`Clear them to see everything again.`}
+            detail={
+              query.search
+                ? gt`Clear the search to see everything again.`
+                : gt`Clear them to see everything again.`
+            }
             action={
               <Button
                 tone="secondary"
@@ -415,19 +430,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
         actions={actions}
         menus={menus}
         {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
-        {...(searches
-          ? {
-              search: {
-                value: typed,
-                onChangeText: search,
-                placement: "top" as const,
-                compactToolbar: false,
-                placeholder: gt`Search ${{ space: page.space.name }}`,
-                closeAccessibilityLabel: gt`Close search`,
-                clearAccessibilityLabel: gt`Clear`,
-              },
-            }
-          : {})}
+        {...(searches ? { search: bar } : {})}
       />
       <ScreenContent surface="screen">
         <LegendList<EngineItem>
@@ -438,10 +441,10 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingTop: 12, paddingBottom: 24 + bottomInset }}
-          data={items}
+          data={unused === null ? items : NOTHING_YET}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
-          extraData={{ page, busy: acts.busy, views, locale }}
+          extraData={{ page, busy: acts.busy, views, tabs, locale }}
           estimatedItemSize={64}
           onEndReached={() => {
             if (last?.kind !== "foot") return;
@@ -450,6 +453,27 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           }}
           onEndReachedThreshold={0.5}
           onScrollBeginDrag={hold}
+          ListEmptyComponent={
+            unused === null ? null : (
+              <View className="px-4">
+                <EmptyState
+                  variant="plain"
+                  title={unused.title}
+                  detail={unused.detail}
+                  action={
+                    unused.add === null || fixed ? undefined : (
+                      <Button
+                        tone="primary"
+                        icon="plus"
+                        label={unused.add.label}
+                        onPress={() => act(unused.add!, null)}
+                      />
+                    )
+                  }
+                />
+              </View>
+            )
+          }
           ListHeaderComponent={
             <View className="gap-3 px-4 pb-1">
               {about === null && screens.length > 1 ? (
@@ -519,6 +543,8 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     </View>
   );
 }
+
+const NOTHING_YET: ReadonlyArray<EngineItem> = [];
 
 /** A board runs edge to edge; a row touches the one above it; everything else keeps the page's margin. */
 const SPACING: Record<EngineItem["kind"], string> = {

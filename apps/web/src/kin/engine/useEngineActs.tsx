@@ -1,10 +1,14 @@
+import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import {
   kinFormCommand,
+  kinFormParts,
+  kinFormSave,
   kinFormStart,
   kinRefusal,
   kinRowCurrency,
   kinSameChoices,
+  kinUndo,
   type KinEngineDraft,
   type KinRefusal,
 } from "@t3tools/client-runtime/kin/engine/forms";
@@ -13,20 +17,22 @@ import type {
   KinEngineColumn,
   KinEngineCommand,
   KinEngineDoable,
-  KinEngineListBlock,
+  KinEnginePageView,
   KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { KinSettingsDialog, KinSettingsFormDialog } from "../settings/KinSettingsControls";
-import { toastKinDone } from "../kinUndoToast";
+import { toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
+import { UNDO_FOR } from "../space/kit";
 import type { DrawnKit } from "../space/listParts";
-import { EngineField, linkOptions } from "./EngineForm";
+import { EngineField } from "./EngineForm";
 import type { EngineHost } from "./engineHost";
 
 type Same = Extract<KinEngineActResult, { readonly _tag: "same" }>;
@@ -42,12 +48,14 @@ interface Asking {
 export function useEngineActs(input: {
   readonly host: EngineHost;
   readonly kit: DrawnKit;
-  readonly lists: ReadonlyArray<KinEngineListBlock>;
+  readonly space: string;
   readonly columns: (kind: string) => ReadonlyArray<KinEngineColumn>;
+  readonly page: KinEnginePageView;
   /** The record this page is about, whose currency a new record's amounts are read in. */
   readonly about: KinEngineRow | undefined;
 }) {
   const { host } = input;
+  const gt = useGT();
   const m = useMessages();
   const [asking, setAsking] = useState<Asking | null>(null);
   const [refused, setRefused] = useState<{
@@ -62,10 +70,58 @@ export function useEngineActs(input: {
       if (document.activeElement !== document.body && document.activeElement !== null) return;
       document.querySelector<HTMLElement>(`[data-kin-row="${CSS.escape(id)}"]`)?.focus();
     });
+  const { page } = input;
+  /** Says what became of the record, with the way back where there is one. */
+  const saved = (
+    answer: KinEngineAnswer,
+    commands: ReadonlyArray<KinEngineCommand>,
+    row: KinEngineRow | undefined,
+  ) => {
+    const [command, another] = commands;
+    if (answer._tag !== "done" || row === undefined) return;
+    if (command === undefined || another !== undefined) return;
+    if (command.do !== "move" && command.do !== "edit") return;
+    const can = [
+      ...(page.about?.can ?? []),
+      ...page.blocks.flatMap((one) => (one._tag === "list" ? one.can : [])),
+    ];
+    const move =
+      command.do === "move"
+        ? can.find((one) => one.kind === row.kind && one.id === command.by)
+        : undefined;
+    // A record's own page keeps what it holds on its edit form, not in its row.
+    const form =
+      page.about?.row.id === row.id ? page.about.can.find((one) => one.id === "edit") : undefined;
+    const undo = kinUndo({
+      command,
+      row,
+      rev: answer.wrote.find((one) => one.id === row.id)?.rev,
+      move,
+      fields:
+        form?.asks.map((one) => ({ ...one, start: one.start ?? null })) ??
+        input.columns(row.kind).filter((one) => one.editable),
+    });
+    const stage = page.space.kinds
+      .find((one) => one.kind === row.kind)
+      ?.stages.find((one) => one.id === move?.to)?.label;
+    toastKinUndo({
+      title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
+      timeout: UNDO_FOR,
+      undone: gt`Put back`,
+      undo:
+        undo === null
+          ? null
+          : async () => {
+              const back = await host.act(undo);
+              return back._tag === "refused" || back._tag === "unsent" ? back.say : null;
+            },
+    });
+  };
   const send = async (commands: ReadonlyArray<KinEngineCommand>, row: KinEngineRow) => {
     setBusy(row.id);
     const answer = await host.act(commands);
     setBusy(null);
+    saved(answer, commands, row);
     if (answer._tag === "refused")
       setRefused({ title: row.title, answer: kinRefusal(answer, undefined, m) });
     if (answer._tag === "unsent") toastKinDone("", answer.say);
@@ -96,8 +152,10 @@ export function useEngineActs(input: {
           asking={asking}
           host={host}
           kit={input.kit}
-          lists={input.lists}
+          space={input.space}
+          about={input.about}
           currency={kinRowCurrency(asking.row ?? input.about) ?? host.currency}
+          onDone={(answer, commands) => saved(answer, commands, asking.row)}
           onClose={() => setAsking(null)}
         />
       )}
@@ -122,8 +180,11 @@ function EngineFormDialog(props: {
   readonly asking: Asking;
   readonly host: EngineHost;
   readonly kit: DrawnKit;
-  readonly lists: ReadonlyArray<KinEngineListBlock>;
+  readonly space: string;
+  /** The record whose page this was opened from. */
+  readonly about: KinEngineRow | undefined;
   readonly currency: string | undefined;
+  readonly onDone: (answer: KinEngineAnswer, commands: ReadonlyArray<KinEngineCommand>) => void;
   readonly onClose: () => void;
 }) {
   const { asking, host, kit } = props;
@@ -131,6 +192,9 @@ function EngineFormDialog(props: {
   const gt = useGT();
   const m = useMessages();
   const start = kinFormStart(can, row);
+  const parts = kinFormParts(can, start, props.about);
+  const blank = parts.first.find((field) => start[field.name] === "");
+  const [more, setMore] = useState(false);
   const [typed, setTyped] = useState<KinEngineDraft>({});
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -142,17 +206,25 @@ function EngineFormDialog(props: {
   const problems = tried && !made.ok ? made.problems : {};
   const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m) : null;
   const same = answer?._tag === "same" ? answer : null;
-  const focus = (name: string) =>
-    body.current
-      ?.querySelector<HTMLElement>(`[data-engine-field="${CSS.escape(name)}"]`)
-      ?.querySelector<HTMLElement>("input, textarea, button")
-      ?.focus();
+  /** Opens "More details" first when that is where the field waits. */
+  const focus = (name: string) => {
+    if (parts.later.some((field) => field.name === name)) setMore(true);
+    requestAnimationFrame(() =>
+      body.current
+        ?.querySelector<HTMLElement>(`[data-engine-field="${CSS.escape(name)}"]`)
+        ?.querySelector<HTMLElement>("input, textarea, button")
+        ?.focus(),
+    );
+  };
   const send = async (commands: ReadonlyArray<KinEngineCommand>) => {
     setBusy(true);
     setSent(commands);
     const next = await host.act(commands);
     setBusy(false);
-    if (next._tag === "done") return props.onClose();
+    if (next._tag === "done") {
+      props.onDone(next, commands);
+      return props.onClose();
+    }
     setAnswer(next);
     const field = next._tag === "refused" ? kinRefusal(next, can, m).field : null;
     // The control was off while it was sent; it takes the keyboard once it is back.
@@ -185,12 +257,12 @@ function EngineFormDialog(props: {
       title={can.label}
       description={
         !can.confirm
-          ? row?.title
+          ? (row?.title ?? (parts.settled ? props.about?.title : undefined))
           : row === undefined
             ? gt`This can't be undone.`
             : gt`${row.title}. This can't be undone.`
       }
-      submitLabel={same === null ? can.label : kinSameChoices(same, sent, m).bothLabel}
+      submitLabel={same === null ? kinFormSave(can, m) : kinSameChoices(same, sent, m).bothLabel}
       busy={busy}
       notReady={host.online ? null : gt`Needs a connection.`}
       problem={answer?._tag === "unsent" ? answer.say : null}
@@ -199,7 +271,7 @@ function EngineFormDialog(props: {
       onClose={props.onClose}
     >
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
-        {can.asks.map((field, at) => (
+        {(more ? [...parts.first, ...parts.later] : parts.first).map((field, at) => (
           <EngineField
             key={field.name}
             field={field}
@@ -207,21 +279,33 @@ function EngineFormDialog(props: {
             problem={problems[field.name] ?? null}
             currency={amountCurrency(field)}
             busy={busy}
-            first={at === 0}
+            first={can.id === "add" && blank !== undefined ? field === blank : at === 0}
             kit={kit}
-            options={
-              field.type._tag === "person"
-                ? host.people
-                : field.type._tag === "link"
-                  ? linkOptions(props.lists, field.type.kind)
-                  : []
-            }
+            people={host.people}
+            target={host.target}
+            space={props.space}
             onChange={(next) => {
               setTyped((held) => ({ ...held, [field.name]: next }));
               if (answer !== null) setAnswer(null);
             }}
           />
         ))}
+        {more || parts.later.length === 0 ? null : (
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            className="self-start"
+            disabled={busy}
+            onClick={() => {
+              const [next] = parts.later;
+              if (next !== undefined) focus(next.name);
+            }}
+          >
+            <PlusIcon />
+            {m(KIN_ENGINE_COPY.moreDetails)}
+          </Button>
+        )}
       </div>
       {refusal === null ? null : <Refusal answer={refusal} onOpen={open} />}
       {same === null ? null : <LooksTheSame answer={same} onOpen={open} />}

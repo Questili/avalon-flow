@@ -5,6 +5,7 @@ import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -23,11 +24,13 @@ import { KinWorkFrame, KinWorkStaleNotice } from "../components/KinWorkPieces";
 import { useKinBottomInset } from "../components/KinScrollView";
 import { useKinListPull } from "../components/useKinListPull";
 import { targetOf } from "../KinWorkFormScreens";
+import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineDraft } from "./EngineDraft";
-import { engineAsksOf } from "./enginePage";
+import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
 import { KinEnginePage } from "./KinEnginePage";
+import { useEngineSearch } from "./useEngineSearch";
 import {
   dismissKinEngineDone,
   kinEngineDoneAtom,
@@ -81,13 +84,20 @@ function Waiting(props: {
   readonly title: string;
   readonly onRetry: () => void;
   readonly tabs?: ReactNode;
+  /** The page it stands in for can be searched. */
+  readonly searches?: boolean;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const { state } = props;
+  const search = useEngineSearch(props.title);
   return (
-    <KinWorkFrame title={props.title} onBack={() => navigation.goBack()}>
+    <KinWorkFrame
+      title={props.title}
+      onBack={() => navigation.goBack()}
+      {...(props.searches && state._tag === "loading" ? { search } : {})}
+    >
       {props.tabs}
       {state._tag === "loading" ? (
         <KinSkeletonStatus label={gt`Loading`}>
@@ -120,7 +130,10 @@ function formOf(page: KinEnginePageView, doable: KinEngineDoable, only: string |
     doable.asks.length > 0 || record === undefined
       ? doable.asks
       : engineAsksOf(record.columns, record.row);
-  return { ...doable, asks: only === undefined ? asks : asks.filter((one) => one.name === only) };
+  return {
+    ...doable,
+    asks: only === undefined ? engineFolded(asks) : asks.filter((one) => one.name === only),
+  };
 }
 
 function LivePage({ target, params }: PageProps) {
@@ -135,6 +148,7 @@ function LivePage({ target, params }: PageProps) {
   const spaceOf = useKinEngineSpaceOf(target, space);
   const { zone } = useKinWorkZone(target);
   const { send, undo } = useKinEngineSend(target, space);
+  const link = kinHostLink(useKinHostAt(target.environmentId));
   const pull = useKinListPull(false, refresh);
   const focused = useIsFocused();
   const bottom = useKinBottomInset() + useContentBottomInset() + 12;
@@ -148,6 +162,7 @@ function LivePage({ target, params }: PageProps) {
       <Waiting
         state={state}
         title={card?.name ?? ""}
+        searches={record === undefined}
         onRetry={refresh}
         tabs={
           card === undefined || record !== undefined || card.screens.length < 2 ? null : (
@@ -168,7 +183,11 @@ function LivePage({ target, params }: PageProps) {
   const page = state.value;
   const open = (row: Pick<KinEngineRow, "id" | "kind">) =>
     navigation.dispatch(
-      StackActions.push("KinEngine", { ...target, space: spaceOf(row.kind), record: row.id }),
+      StackActions.push("KinEngineRecord", {
+        ...target,
+        space: spaceOf(row.kind),
+        record: row.id,
+      }),
     );
   return (
     <KinEnginePage
@@ -193,7 +212,7 @@ function LivePage({ target, params }: PageProps) {
       }
       pull={pull}
       notice={
-        state.stale ? (
+        state.stale || link === "offline" ? (
           <KinWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
         ) : undefined
       }
@@ -291,7 +310,7 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
       }
       onBack={() => navigation.goBack()}
       onOpen={(row) =>
-        navigation.dispatch(StackActions.push("KinEngine", { ...params, record: row.id }))
+        navigation.dispatch(StackActions.push("KinEngineRecord", { ...params, record: row.id }))
       }
       onForm={nothing}
     />

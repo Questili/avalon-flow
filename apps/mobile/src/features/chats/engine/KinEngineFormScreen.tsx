@@ -62,7 +62,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
       }}
       onOpen={(row) =>
         navigation.dispatch(
-          StackActions.replace("KinEngine", {
+          StackActions.replace("KinEngineRecord", {
             ...target,
             space: spaceOf(row.kind),
             record: row.id,

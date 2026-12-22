@@ -4,7 +4,9 @@ import type {
   KinListLook,
   KinPageLook,
   KinRowLook,
+  KinTabsLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import { kinPageTabs } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import {
   isKinCurrency,
   type KinChartSpec,
@@ -23,7 +25,13 @@ import {
 export type EngineItem =
   | { readonly kind: "headline"; readonly id: string }
   | { readonly kind: "block"; readonly id: string; readonly at: number }
-  | { readonly kind: "head"; readonly id: string; readonly list: KinListLook }
+  | {
+      readonly kind: "head";
+      readonly id: string;
+      readonly list: KinListLook;
+      /** The lists it shares its place with, itself among them. */
+      readonly tabs: KinTabsLook | null;
+    }
   | {
       readonly kind: "group";
       readonly id: string;
@@ -162,19 +170,39 @@ export function enginePageItems(
   look: KinPageLook,
   words: EngineWords,
   now: string,
+  reader: {
+    /** The tab picked in each place that several lists share. */
+    readonly picked?: Readonly<Record<string, string>>;
+    /** Lists with no match step aside, and one line says so when none has any. */
+    readonly searching?: boolean;
+  } = {},
 ): ReadonlyArray<EngineItem> {
+  const { picked = {}, searching = false } = reader;
+  const places = kinPageTabs(look);
   const record = look.blocks.some((block) => block._tag === "record");
-  const alone = !record && look.blocks.filter((block) => block._tag === "list").length === 1;
+  const alone =
+    !record && places.filter((one) => one._tag === "list" || one._tag === "tabs").length === 1;
   const head: ReadonlyArray<EngineItem> =
     record || look.head !== null ? [{ kind: "headline", id: "headline" }] : [];
-  const blocks = look.blocks.flatMap((block, at): ReadonlyArray<EngineItem> => {
-    if (block._tag !== "list") return [{ kind: "block", id: block.id, at }];
+  const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
+    const tabs = place._tag === "tabs" ? place : null;
+    const block =
+      place._tag === "tabs"
+        ? (place.lists.find((one) => one.id === picked[place.id]) ??
+          place.lists.find((one) => one.id === place.open) ??
+          place.lists[0]!)
+        : place;
+    if (block._tag !== "list")
+      return [{ kind: "block", id: block.id, at: look.blocks.indexOf(block) }];
+    if (searching && (tabs?.lists ?? [block]).every((one) => one.rows.length === 0)) return [];
     // The page's own buttons already hold most adds; one only this list offers sits under it.
     const add =
       block.add === null || engineActs(look.can).some((one) => sameAct(one, block.add!))
         ? null
         : block.add;
-    const items: EngineItem[] = [{ kind: "head", id: `${block.id}/head`, list: block }];
+    const items: EngineItem[] = [
+      { kind: "head", id: `${tabs?.id ?? block.id}/head`, list: block, tabs },
+    ];
     if (block.rows.length === 0)
       items.push({ kind: "empty", id: `${block.id}/empty`, list: block, alone, add });
     else if (block.view === "board" && block.lanes.length > 0)
@@ -199,7 +227,12 @@ export function enginePageItems(
       items.push({ kind: "add", id: `${block.id}/add`, list: block, doable: add });
     return items;
   });
-  return [...head, ...blocks];
+  const [list] = look.blocks.filter((block) => block._tag === "list");
+  const none: ReadonlyArray<EngineItem> =
+    searching && list !== undefined && !blocks.some((item) => item.kind === "head")
+      ? [{ kind: "empty", id: "no-match", list, alone: true, add: null }]
+      : [];
+  return [...head, ...blocks, ...none];
 }
 
 /** The app writes its English days one way; another language keeps its own. */
@@ -334,17 +367,13 @@ export const engineAsksOf = (
       start: row.cells[column.name] ?? null,
     }));
 
-/** With this many or fewer to fill in, all of them show. */
+/** With this many or fewer to change, the blank ones show too. */
 const ALL_AT_ONCE = 8;
-const LEADING = 5;
 
-/** What a long form shows before "More details": what it needs, and for a change, what is filled. */
-export function engineFirstAsks(doable: KinEngineDoable): ReadonlyArray<KinEngineFormField> {
-  const { asks } = doable;
-  if (asks.length <= ALL_AT_ONCE) return asks;
-  const filled = (field: KinEngineFormField) => field.start !== undefined && field.start !== null;
-  const first = asks.filter(
-    (field, index) => field.need || (doable.id === "edit" ? filled(field) : index < LEADING),
-  );
-  return first.length === 0 ? asks.slice(0, LEADING) : first;
-}
+/** A long change keeps what is blank under More: the host says that only of a new record's form. */
+export const engineFolded = (
+  asks: ReadonlyArray<KinEngineFormField>,
+): ReadonlyArray<KinEngineFormField> =>
+  asks.length <= ALL_AT_ONCE || asks.some((field) => field.more === true)
+    ? asks
+    : asks.map((field) => (field.need ? field : { ...field, more: true }));

@@ -813,6 +813,8 @@ export const KinChoiceCardState = Schema.Struct({
   draftDoc: Schema.optionalKey(
     Schema.Struct({ recordId: KinTrimmedText, key: KinRefKey, version: PositiveInt }),
   ),
+  /** On a card that asks to publish a Space: its draft, which opens to be looked round first. */
+  spaceDraft: Schema.optionalKey(KinTrimmedText.check(Schema.isMaxLength(200))),
   // As many options as the asker gives: an agent's kin_ask or one of Kin's own cards, such as a statement's currency.
   /** For one-button asks, include that button plus the ask's other option or "Reply in words". */
   options: Schema.Array(KinChoiceOption).check(Schema.isMinLength(2)),

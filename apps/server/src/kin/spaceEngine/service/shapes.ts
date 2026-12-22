@@ -182,7 +182,10 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
     label: labelOf(name, wordsFor(kind, name)),
     type: valueType(typeIn(kind, name)!, kind, name),
     worked: kind.values[name] !== undefined,
-    editable: changeable(kind, name) && rights.fills(kindName, "edit", name),
+    editable:
+      changeable(kind, name) &&
+      rights.fills(kindName, "edit", name) &&
+      answerable(rights, kind.fields[name]!),
   };
 };
 
@@ -219,14 +222,30 @@ const formField = (
     ...(field.d.signed ? { signed: true } : {}),
   };
 };
+/** A link to records this person can't open would name them and offer nothing to pick. */
+const answerable = (rights: Rights, field: CKind["fields"][string]) =>
+  field.ty.t !== "link" || rights.opens(field.ty.to);
+
 /** What an add form asks, in its order: what the kind says to ask first, then what it needs. */
 const askedFirst = (kind: CKind) => {
   const asks = kind.d.asks ?? [];
+  const start = kind.stages[0] ?? "";
   const place = (field: CKind["fields"][string]) => {
     const at = asks.indexOf(field.name);
     return at >= 0 ? at : field.d.need ? asks.length : asks.length + 1;
   };
   return {
+    /** The move out of the first stage asks for it then, so an add form doesn't. */
+    later: (field: CKind["fields"][string]) =>
+      asks.length > 0 &&
+      !asks.includes(field.name) &&
+      !field.d.need &&
+      Object.values(kind.d.moves ?? {}).some(
+        (move) =>
+          move.from.includes(start) &&
+          move.to !== start &&
+          move.asks?.includes(field.name) === true,
+      ),
     byPlace: (a: CKind["fields"][string], b: CKind["fields"][string]) => place(a) - place(b),
     waits: (field: CKind["fields"][string]) =>
       asks.length > 0 && !asks.includes(field.name) && !(field.d.need && !field.start),
@@ -247,6 +266,8 @@ export const addDoable = (
     .filter(
       (field) =>
         field.d.type !== "serial" &&
+        !first.later(field) &&
+        answerable(rights, field) &&
         (!field.d.need_at || field.d.need_at.includes(kind.stages[0] ?? "")) &&
         rights.fills(kindName, "add", field.name),
     )
@@ -268,7 +289,7 @@ export const addDoable = (
     );
     return !here && first.waits(field) ? { ...asked, more: true } : asked;
   });
-  if (kind.cur === "@")
+  if (kind.cur === "@" && asks.some((field) => field.type._tag === "money"))
     asks.push({
       name: "currency",
       label: "Currency",
@@ -286,11 +307,14 @@ export const addDoable = (
 const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | undefined => {
   const move = kind.d.moves?.[id];
   if (move === undefined || !asking.rights.may(kind.name, id)) return;
-  const back = Object.entries(kind.d.moves ?? {}).some(
+  const backs = Object.entries(kind.d.moves ?? {}).filter(
     ([other, one]) =>
       one.from.includes(move.to) &&
       move.from.includes(one.to) &&
       asking.rights.may(kind.name, other),
+  );
+  const atOnce = backs.filter(
+    ([, one]) => one.tap !== true && (one.asks ?? []).length === 0 && one.to !== move.to,
   );
   return {
     id,
@@ -306,8 +330,11 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
         null,
       ),
     ),
-    confirm: move.tap === true || !back,
+    confirm: move.tap === true || backs.length === 0,
     to: move.to,
+    ...(move.tap === true || atOnce.length === 0
+      ? {}
+      : { back: Object.fromEntries(atOnce.map(([other, one]) => [one.to, other])) }),
   };
 };
 
@@ -338,24 +365,30 @@ export const recordDoables = (
   const can = moves.flatMap((move) => moveDoable(asking, kind, move) ?? []);
   if (kind.d.posted && rights.may(kindName, "reverse"))
     can.push({ id: "reverse", kind: kindName, label: `Remove ${one}`, asks: [], confirm: true });
+  const { waits } = askedFirst(kind);
   const edits = options.edits.filter(
-    (name) => changeable(kind, name) && rights.fills(kindName, "edit", name),
+    (name) =>
+      changeable(kind, name) &&
+      rights.fills(kindName, "edit", name) &&
+      answerable(rights, kind.fields[name]!),
   );
   if (edits.length > 0)
     can.push({
       id: "edit",
       kind: kindName,
       label: `Edit ${one}`,
-      asks: edits.map((name) =>
-        formField(
+      asks: edits.map((name) => {
+        const field = kind.fields[name]!;
+        const asked = formField(
           asking,
           kindName,
           name,
-          kind.fields[name]!.d.need ?? false,
+          field.d.need ?? false,
           options.row?.cells[name],
           options.row?.currency ?? null,
-        ),
-      ),
+        );
+        return waits(field) ? { ...asked, more: true } : asked;
+      }),
       confirm: false,
     });
   return can;
