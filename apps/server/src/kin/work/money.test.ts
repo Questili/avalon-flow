@@ -11130,6 +11130,51 @@ describe("money answers", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("the weekly report totals every unpaid invoice and counts a payment in one week", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* defined(1, { template: "invoices" });
+      yield* defined(3, { template: "expenses" });
+      const records = yield* KinRecords.KinRecords;
+      for (let n = 1; n <= 25; n += 1)
+        yield* records.create(orgId, system, {
+          list: "invoices",
+          title: `Invented work ${n}`,
+          owner,
+          amount: inr(1_000),
+          state: "waiting",
+          dueAt: dueOn("2026-11-30"),
+          dueAllDay: true,
+          originKey: `work-${n}`,
+        });
+      yield* records.pay(orgId, system, "INV-1", {
+        amount: inr(400),
+        paidOn: "2026-11-12",
+        originKey: "part",
+      });
+      yield* records.create(orgId, system, {
+        list: "expenses",
+        title: "Invented rent",
+        owner,
+        state: "done",
+        amount: inr(300),
+        dateAt: dueOn("2026-11-12"),
+        dateAllDay: true,
+        originKey: "rent",
+      });
+      const thisWeek = yield* weeklyFigures({ orgId, now: NOW });
+      const nextWeek = yield* weeklyFigures({ orgId, now: NOW + 7 * 86_400_000 });
+      assert.include(thisWeek, "Still to come in: ₹24,600.00");
+      assert.strictEqual(thisWeek.match(/^- INV-\d+: /gm)?.length, 20);
+      assert.match(thisWeek, /^- and 5 more$/m);
+      assert.include(thisWeek, "2026-11-06 to 2026-11-12");
+      for (const line of ["In this week: ₹400.00", "Out this week: ₹300.00"]) {
+        assert.include(thisWeek, line);
+        assert.notInclude(nextWeek, line);
+      }
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "expect issued invoices in and what we owe out, never overdue or void invoices, with runway",
     () =>
