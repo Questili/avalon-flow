@@ -450,7 +450,27 @@ export function rewriteSpaceBody(input: {
                   if (!isSeq(stepsSeq)) continue;
                   const aliasStage = new Map<string, string>();
                   const rewritten: Array<unknown> = [];
-                  for (const step of stepsSeq.items) {
+                  // A story may count its moves, so the next one is told where this one fell out.
+                  const nextMoveNow = (at: number, alias: string) => {
+                    const after = stepsSeq.items.slice(at + 1);
+                    const next = after.find((one) => !(isMap(one) && one.has("expect")));
+                    if (!isMap(next) || String(next.get("move") ?? "") !== alias) return;
+                    const info = moveInfo.get(String(next.get("by") ?? ""));
+                    const namesStep = after
+                      .slice(0, after.indexOf(next))
+                      .some((one) => isMap(one) && one.hasIn(["expect", `${alias}.stage`]));
+                    if (
+                      info === undefined ||
+                      namesStep ||
+                      !info.from.includes(aliasStage.get(alias) ?? "") ||
+                      stageIsDone(companyC, cKind, info.to)
+                    ) {
+                      return;
+                    }
+                    rewritten.push(next.clone());
+                    aliasStage.set(alias, info.to);
+                  };
+                  for (const [at, step] of stepsSeq.items.entries()) {
                     if (isMap(step) && String(step.get("add") ?? "") === kindName) {
                       const alias = String(step.get("as") ?? "");
                       if (alias && initialStage) aliasStage.set(alias, initialStage);
@@ -475,12 +495,15 @@ export function rewriteSpaceBody(input: {
                             aliasStage.set(alias, targetStage);
                             rewritten.push(step);
                           }
+                        } else {
+                          nextMoveNow(at, alias);
                         }
                         continue;
                       }
                       const info = moveInfo.get(by);
                       if (info !== undefined) {
                         if (cur !== undefined && cur === info.to && !info.from.includes(cur)) {
+                          nextMoveNow(at, alias);
                           continue;
                         }
                         aliasStage.set(alias, info.to);

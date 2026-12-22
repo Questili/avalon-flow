@@ -9,6 +9,7 @@ import { memoryDrafts, sqlDrafts } from "../build/drafts.ts";
 import { compileSources } from "../company.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { fullCheck } from "../checker/full.ts";
+import { playExamples } from "../examples.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { readBody } from "../build/body.ts";
 import type { Def } from "../lang.ts";
@@ -998,4 +999,40 @@ it("changes one language's words, keeps what a story expects, and leaves fixed c
 
   const fixed = rewrite({ choices: [{ field: "open_to_all", options: ["yes"] }] });
   assert.include(fixed.problems[0]?.say, "yes/no option");
+});
+
+it("taking any open step out of the shipped Deals leaves its examples true", () => {
+  const sources = starterSources();
+  const { c } = compileSources(sources);
+  const deals = sources.find((one) => one.space === "deals")!;
+  const open = ["new", "in_talks", "proposal", "deciding"];
+  for (const from of open) {
+    for (const to of open.filter((id) => id !== from)) {
+      const next = rewriteSpaceBody({
+        sources,
+        companyC: c!,
+        space: "deals",
+        body: deals.body,
+        patch: {
+          kinds: [
+            {
+              kind: "deals",
+              stages: c!.kinds
+                .deals!.stages.filter((id) => id !== from)
+                .map((id) => ({
+                  id,
+                  label: id,
+                })),
+              stageMoves: [{ from, to }],
+            },
+          ],
+        },
+      });
+      assert.deepStrictEqual(next.problems, []);
+      const after = compileSources(
+        sources.map((one) => (one === deals ? { ...one, body: next.body } : one)),
+      );
+      assert.deepStrictEqual(playExamples(after.c!), [], `${from} to ${to}`);
+    }
+  }
 });
