@@ -22,6 +22,7 @@ import {
   cellOf,
   columnOf,
   factCells,
+  nameOf,
   factsOf,
   fitting,
   isLong,
@@ -213,8 +214,8 @@ const plainColumns = (room: Room, kind: string, without?: string) => {
   const chosen = [
     held.d.title,
     held.stages.length > 0 ? "stage" : undefined,
-    held.waits[0]?.on ?? first("person"),
-    held.waits[0]?.by ?? first("date"),
+    nameOf(held.waits[0]?.who) ?? first("person"),
+    nameOf(held.waits[0]?.until) ?? first("date"),
     first("money"),
   ];
   return [...new Set(chosen.filter((name) => name !== undefined))];
