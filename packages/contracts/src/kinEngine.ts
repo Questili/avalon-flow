@@ -361,6 +361,8 @@ export const KinEnginePublishCard = Schema.Struct({
   /** Access first, at most five lines. */
   lines: Schema.Array(Words).check(Schema.isMaxLength(5)),
   question: Schema.optional(Schema.Struct({ ask: Words, answers: Schema.Array(Words) })),
+  /** When there is more than fits one card: a tap on any but the last only says it was read. */
+  part: Schema.optional(Schema.Struct({ at: NonNegativeInt, of: NonNegativeInt })),
 });
 export type KinEnginePublishCard = typeof KinEnginePublishCard.Type;
 export const KinEngineDraftView = Schema.Struct({

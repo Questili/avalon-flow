@@ -54,8 +54,8 @@ export function EngineDraftFrame(props: {
       <Alert variant="info">
         <AlertDescription>
           {draft.over === null
-            ? gt`This is a draft. Nobody is using it yet, and its records are made up.`
-            : gt`This is a draft with made-up records. Everyone still uses the live one.`}
+            ? gt`This is a draft. Nobody is using it yet, and any records you see are made up.`
+            : gt`This is a draft. Any records you see are made up, and everyone still uses the live one.`}
         </AlertDescription>
       </Alert>
       {checking ? (
@@ -157,10 +157,15 @@ export function EnginePublish(props: {
   const gt = useGT();
   const asks = useId();
   const [answer, setAnswer] = useState<string | undefined>();
+  const { part } = card;
+  const last = part === undefined || part.at === part.of;
   const waits = card.question !== undefined && answer === undefined;
   return (
     <SpaceSurface className="flex flex-col gap-4 px-4 py-4 sm:px-5" data-engine-publish>
-      <SpaceHeading title={card.name} />
+      <SpaceHeading
+        title={card.name}
+        aside={part === undefined ? null : gt`${part.at} of ${part.of}`}
+      />
       <ul className="flex flex-col gap-1.5 text-sm text-foreground">
         {card.lines.map((line) => (
           <li key={line} className="wrap-anywhere">
@@ -204,7 +209,11 @@ export function EnginePublish(props: {
           aria-busy={props.busy}
           onClick={() => props.onPublish(card, answer)}
         >
-          {props.first ? gt`Start using ${card.name}` : gt`Put this version live`}
+          {!last
+            ? gt`Next`
+            : props.first
+              ? gt`Start using ${card.name}`
+              : gt`Put this version live`}
         </Button>
       </div>
     </SpaceSurface>

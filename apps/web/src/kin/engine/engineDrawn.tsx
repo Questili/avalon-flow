@@ -237,7 +237,14 @@ export function engineDrawn(input: {
     : [{ value: null, rows: look.rows.map(drawnRow) }];
   const fields: KinSpaceField[] = [
     { name: "title", label: titleLabel(look), kind: "text", writes: false },
-    ...look.block.columns.filter((one) => one.name !== "title").map((one) => engineField(one)),
+    ...look.block.columns
+      .filter((one) => one.name !== "title")
+      .map((one) =>
+        // The shared rows take any number for the total and draw a dash where one has none.
+        shape === "table" || one.name === total
+          ? engineField(one)
+          : { ...engineField(one), ...(isSize(one) ? { kind: "text" as const } : {}) },
+      ),
     ...(board && by !== undefined ? [{ ...engineField(by, LANE_FIELD), writes: true }] : []),
   ];
   const base = {
@@ -300,6 +307,7 @@ export function engineDrawn(input: {
   };
 }
 
+const isSize = ({ type }: KinEngineColumn) => type._tag === "number" || type._tag === "money";
 const titleLabel = (look: KinListLook) => look.titleColumn?.label ?? look.label;
 
 /** What a record is read by before its name: its day in a ledger, its time in a day. */
