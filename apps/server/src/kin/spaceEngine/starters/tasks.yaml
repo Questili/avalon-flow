@@ -214,9 +214,13 @@ examples:
         }
       - { add: tasks, as: rent, with: { what: Pay rent, repeat_every: month, due: 2027-01-31 } }
       - { refuse: { move: rent, by: made_by_mistake }, because: promises_only }
+      - { add: tasks, as: bug, with: { what: Login crash, type: issue } }
+      - { refuse: { move: bug, by: made_by_mistake }, because: promises_only }
+      - { add: tasks, as: call, with: { what: Kickoff, type: meeting } }
+      - { refuse: { move: call, by: made_by_mistake }, because: promises_only }
       - { add: tasks, as: p, with: { what: Send the wireframes, type: promise } }
       - { move: p, by: made_by_mistake }
-      - { expect: { open: 1, p.finished: "yes" } }
+      - { expect: { open: 3, p.finished: "yes" } }
   - say: A call was due at 09:30. At 09:31 it is late. The one due at 09:31 isn't yet, and the banner has until the end of today.
     today: "2026-12-22T09:31"
     me: rhea

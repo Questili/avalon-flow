@@ -434,3 +434,24 @@ examples:
       - { expect: { web.stuck_tasks: 0, web.health: on track } }
       - { move: m, by: drop }
       - { expect: { m.at_risk: "no" } }
+  - say: A waiting task is not stuck after seven days, and becomes stuck on day eight. Tasks at other steps never count as stuck.
+    today: 2026-12-01
+    me: rhea
+    steps:
+      - { add: projects, as: web, with: { name: Website } }
+      - { add: tasks, as: waiting_task, with: { what: Hear from printer, project: web } }
+      - { add: tasks, as: open_task, with: { what: Write copy, project: web } }
+      - { add: tasks, as: doing_task, with: { what: Build footer, project: web } }
+      - { add: tasks, as: done_task, with: { what: Pick colours, project: web } }
+      - { add: tasks, as: dropped_task, with: { what: Old idea, project: web } }
+      - { add: tasks, as: slip_task, with: { what: Wrong promise, type: promise, project: web } }
+      - { move: waiting_task, by: wait }
+      - { move: doing_task, by: start }
+      - { move: done_task, by: finish }
+      - { move: dropped_task, by: drop }
+      - { move: slip_task, by: made_by_mistake }
+      - { expect: { web.stuck_tasks: 0, web.health: on track } }
+      - { day: 2026-12-08 }
+      - { expect: { web.stuck_tasks: 0, web.health: on track } }
+      - { day: 2026-12-09 }
+      - { expect: { web.stuck_tasks: 1, web.health: at risk } }

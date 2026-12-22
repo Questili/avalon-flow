@@ -342,3 +342,4 @@ examples:
           with: { statement: dec, day: 2026-12-05, what: FEE, direction: out, amount: 5 },
         }
       - { expect: { dec.off_by: 5 } }
+      - { refuse: { move: dec, by: confirm }, because: adds_up }
