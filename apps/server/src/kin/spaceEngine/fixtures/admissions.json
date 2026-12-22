@@ -2307,7 +2307,7 @@
           "as": "rao",
           "with": {
             "name": "Rao",
-            "phone": "557"
+            "phone": "55700"
           }
         },
         {
@@ -2353,6 +2353,56 @@
           "expect": {
             "mia.done": true,
             "c1.taken": 0
+          }
+        }
+      ]
+    },
+    {
+      "say": "A family can withdraw before it brings the certificate.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "classes",
+          "as": "c1",
+          "with": {
+            "name": "Class 1",
+            "seats": 5,
+            "fee": 100,
+            "closes": "2027-01-31"
+          }
+        },
+        {
+          "add": "families",
+          "as": "rao",
+          "with": {
+            "name": "Rao",
+            "phone": "55700"
+          }
+        },
+        {
+          "add": "applications",
+          "as": "mia",
+          "with": {
+            "child": "Mia",
+            "born": "2020-05-01",
+            "family": "rao",
+            "class": "c1"
+          }
+        },
+        {
+          "move": "mia",
+          "by": "submit"
+        },
+        {
+          "move": "mia",
+          "by": "withdraw",
+          "with": {
+            "why": "Moved away"
+          }
+        },
+        {
+          "expect": {
+            "mia.done": true
           }
         }
       ]

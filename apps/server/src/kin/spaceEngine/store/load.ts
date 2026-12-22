@@ -48,13 +48,19 @@ export class Loader {
   readonly #given = new Map<string, Values>();
   readonly #fresh = new Map<string, Fresh>();
 
-  constructor(
-    readonly sql: SqlClient.SqlClient,
-    readonly org: string,
-    readonly c: C,
-    readonly catalog: Catalog,
-    readonly who: Who,
-  ) {}
+  readonly sql: SqlClient.SqlClient;
+  readonly org: string;
+  readonly c: C;
+  readonly catalog: Catalog;
+  readonly who: Who;
+
+  constructor(sql: SqlClient.SqlClient, org: string, c: C, catalog: Catalog, who: Who) {
+    this.sql = sql;
+    this.org = org;
+    this.c = c;
+    this.catalog = catalog;
+    this.who = who;
+  }
 
   #table(kind: string): KindTable {
     return this.catalog.get(kind)!;
