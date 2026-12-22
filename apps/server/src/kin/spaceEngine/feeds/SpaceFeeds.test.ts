@@ -30,6 +30,9 @@ import * as SpaceViews from "../views/SpaceViews.ts";
 import { type FeedMail, readField } from "./readMail.ts";
 import * as SpaceFeeds from "./SpaceFeeds.ts";
 import { statementCsv } from "./statementTable.ts";
+import * as Asks from "../../questions/KinAsks.testkit.ts";
+import { everyRow, systemWho } from "../service/chatRefs.ts";
+import { publishStarters, writeAs } from "../tasks.testkit.ts";
 
 const orgId = KinOrgId.make("org");
 const NOW = Date.parse("2026-12-22T10:00:00.000Z");
@@ -74,6 +77,7 @@ const outside = Layer.mergeAll(
   } as unknown as KinConnections["Service"]),
   Layer.succeed(KinChatService, {
     notice: (input: { chatId: string; body: string }) => Effect.sync(() => notices.push(input)),
+    mootAsks: () => Effect.succeed(0),
   } as unknown as KinChatService["Service"]),
 );
 const database = KinPersistence.layer.pipe(
@@ -149,8 +153,14 @@ Lumen North`;
 const arrive = Effect.fnUntraced(function* (
   id: string,
   mail: Partial<MailMessage> & { readonly text?: string } = {},
-  at: { readonly box?: string; readonly key?: null; readonly noticedAt?: number } = {},
+  at: {
+    readonly org?: KinOrgId;
+    readonly box?: string;
+    readonly key?: null;
+    readonly noticedAt?: number;
+  } = {},
 ) {
+  const org = at.org ?? orgId;
   const sql = yield* SqlClient.SqlClient;
   const box = at.box ?? "box-1";
   const messageId = mail.messageId === undefined ? `<${id}@larkbank.example>` : mail.messageId;
@@ -176,8 +186,8 @@ const arrive = Effect.fnUntraced(function* (
   const noticedAt = at.noticedAt ?? NOW + HOUR;
   yield* sql`INSERT INTO kin_arrivals (org_id, arrival_id, connection_id, message_id, mail_key,
       from_address, received_at, noticed_at, class, state)
-    VALUES (${orgId}, ${arrivalIdOf(orgId, box, id)}, ${box}, ${id},
-      ${at.key === null ? null : mailKeyOf(orgId, FROM, messageId)}, ${FROM}, ${noticedAt},
+    VALUES (${org}, ${arrivalIdOf(org, box, id)}, ${box}, ${id},
+      ${at.key === null ? null : mailKeyOf(org, FROM, messageId)}, ${FROM}, ${noticedAt},
       ${noticedAt}, 'automated', 'settled')`;
 });
 
@@ -586,5 +596,147 @@ describe("SpaceFeeds", () => {
       assert.strictEqual(undone.removed, 3);
       assert.lengthOf(yield* moves, 0);
     }).pipe(Effect.provide(testLayer)),
+  );
+});
+
+const withChat = SpaceFeeds.layer.pipe(
+  Layer.provideMerge(SpaceViews.layer),
+  Layer.provideMerge(SpaceEngine.layer),
+  Layer.provideMerge(
+    Layer.succeed(KinConnections, {
+      billMessage: (_org: string, _box: string, id: string) =>
+        Effect.succeed(mails.get(id) ?? null),
+    } as unknown as KinConnections["Service"]),
+  ),
+  Layer.provideMerge(Asks.layer),
+);
+const PAID: KinEngineFeedPlan = {
+  space: "invoices",
+  kind: "payments",
+  address: FROM,
+  dateFormat: "dmy",
+  currency: "INR",
+  fields: [
+    { field: "amount", read: from("Rs.", "came in") },
+    { field: "paid_on", read: from("came in on") },
+    {
+      field: "how",
+      read: { _tag: "words", part: "text", pick: [{ has: "came in", means: "money received" }] },
+    },
+  ],
+};
+
+describe("mail that doesn't say which record it is for", () => {
+  it.effect("asks the owners among the records that fit, and their tap adds it once", () =>
+    Effect.gen(function* () {
+      const { sql, chat } = yield* Asks.seed();
+      const { orgId, rhea, meera, zoya } = Asks;
+      yield* publishStarters(orgId, rhea.personId);
+      const [north, south] = yield* writeAs(orgId, rhea.personId, [
+        { do: "add", kind: "clients", with: { name: "Lumen North" } },
+        { do: "add", kind: "clients", with: { name: "Harbourline" } },
+      ]);
+      const bill = Effect.fnUntraced(function* (client: string, what: string, amount: number) {
+        const [id] = yield* writeAs(orgId, rhea.personId, [
+          { do: "add", kind: "invoices", with: { client, what, typed_total: amount } },
+        ]);
+        yield* writeAs(orgId, rhea.personId, [
+          { do: "move", id: id!, by: "issue", with: { issued: "2026-11-01" } },
+        ]);
+        return id!;
+      });
+      const other = yield* bill(south!, "Signs", 99_000_00);
+      const theirs = yield* bill(north!, "Packs", 40_000_00);
+      const twin = yield* bill(south!, "Cards", 40_000_00);
+      yield* writeAs(orgId, rhea.personId, [
+        {
+          do: "add",
+          kind: "invoices",
+          with: { client: north, what: "Draft", typed_total: 40_000_00 },
+        },
+      ]);
+      yield* sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind, url_host,
+          auth, reach, state, created_at, updated_at)
+        VALUES (${orgId}, 'box-1', 'google', 'box-1', 'builtin', 'gmail.googleapis.com', 'oauth',
+          'closed', 'active', 1, 1)`;
+      const feeds = yield* SpaceFeeds.SpaceFeeds;
+      const saved = yield* feeds.save([rhea], { orgId, plan: PAID });
+      yield* feeds.turn([rhea], { orgId, feedId: saved.feedId, to: "on", mark: saved.mark });
+      for (const id of ["p-1", "p-2"])
+        yield* arrive(
+          id,
+          { text: `Rs. 40,000.00 came in on 27/11/2026\nFrom LUMEN NORTH ${id}` },
+          { org: orgId, noticedAt: Asks.started + HOUR },
+        );
+      yield* feeds.tick();
+
+      const cards = yield* sql<{ askId: string; recipient: string }>`SELECT ask_id AS "askId",
+          recipient FROM kin_asks WHERE org_id = ${orgId} ORDER BY serial`;
+      assert.lengthOf(cards, 2);
+      const read = (at: number) => chat.readAsk([rhea], cards[at]!.askId as never);
+      const { widget } = yield* read(0);
+      const shown = JSON.stringify(widget.state);
+      assert.include(shown, "Which invoice is this payment for?");
+      const labels = (widget.state as { options: ReadonlyArray<{ label: string }> }).options.map(
+        (one) => one.label,
+      );
+      const titles = yield* (yield* SpaceRecords.SpaceRecords).titles(
+        orgId,
+        { id: "rhea", owner: true, roles: [] } as never,
+        [other, theirs, twin],
+      );
+      assert.deepStrictEqual(labels, [
+        titles.get(theirs),
+        titles.get(twin),
+        titles.get(other),
+        "None of these",
+      ]);
+      assert.include(shown, "Lumen North");
+      assert.include(shown, "₹40,000");
+      // The mail's own words stay out of a chat agents read.
+      assert.notInclude(shown, "LUMEN NORTH p-1");
+
+      const paid = Effect.map(everyRow(orgId, systemWho(), { kind: "payments" }), (rows) =>
+        rows.map((row) => row.cells.invoice),
+      );
+      assert.deepStrictEqual(yield* paid, []);
+      const tap = (one: typeof widget, value: string) => ({
+        widgetId: one.widgetId,
+        revision: one.revision,
+        actionId: "choose",
+        value,
+        clientActionId: `tap:${one.widgetId}:${value}`,
+      });
+      assert.propertyVal(
+        yield* Effect.flip(chat.act(zoya, tap(widget, "option-1"))),
+        "reason",
+        "not_found",
+      );
+      yield* chat.act(meera, tap(widget, "option-1"));
+      assert.include(
+        JSON.stringify((yield* read(0)).widget.state),
+        `Saved on ${titles.get(theirs)}.`,
+      );
+      // A question is enough: no notice sends her to look for the same mail.
+      const [said] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_messages
+        WHERE org_id = ${orgId} AND body LIKE '%is waiting for you%'`;
+      assert.strictEqual(said?.n, 0);
+      yield* Effect.exit(chat.act(rhea, tap(widget, "option-2")));
+      assert.deepStrictEqual(yield* paid, [theirs]);
+      const items = Effect.map(
+        feeds.items([rhea], { orgId, feedId: saved.feedId }),
+        ({ items }) => new Map(items.map((one) => [one.itemId, one])),
+      );
+      const [first, second] = ["p-1", "p-2"].map((id) => arrivalIdOf(orgId, "box-1", id));
+      assert.strictEqual((yield* items).get(first!)?.state, "made");
+
+      // Passed over in the Space instead: the question goes, and a late tap adds nothing.
+      yield* feeds.item([rhea], { orgId, feedId: saved.feedId, itemId: second!, do: "skip" });
+      const gone = (yield* read(1)).widget;
+      assert.isNotNull(gone.closedAt);
+      yield* Effect.exit(chat.act(meera, tap(gone, "option-1")));
+      assert.deepStrictEqual(yield* paid, [theirs]);
+      assert.strictEqual((yield* items).get(second!)?.state, "skipped");
+    }).pipe(Effect.provide(withChat)),
   );
 });
