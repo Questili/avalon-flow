@@ -212,7 +212,8 @@ export function enginePageItems(
     if (!record && !alone && holds && (tabs?.lists ?? [block]).every(isEmpty)) return [];
     // On a record's page an empty list is only its button, among the others nothing is in yet.
     if (record && tabs === null && isEmpty(block)) {
-      if (block.add !== null && block.add !== look.can.main) begins.push(block.add);
+      if (block.add !== null && (look.can.main === null || !sameAct(block.add, look.can.main)))
+        begins.push(block.add);
       return [];
     }
     const items: EngineItem[] = [
@@ -258,11 +259,11 @@ export function enginePageItems(
     first: at === 0,
     last: at === begins.length - 1,
   }));
-  // Its own fields close the page, under everything that belongs to it.
+  // Its own fields stand under everything that belongs to it; what could still be added comes last.
   const fields = blocks.findIndex(
     (item) => item.kind === "block" && look.blocks[item.at]?._tag === "record",
   );
-  const before = fields === -1 ? blocks.length : fields;
+  const before = fields === -1 ? blocks.length : fields + 1;
   return [...head, ...blocks.slice(0, before), ...starts, ...blocks.slice(before), ...none];
 }
 
