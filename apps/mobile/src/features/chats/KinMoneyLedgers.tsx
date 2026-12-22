@@ -6,10 +6,10 @@ import {
 } from "@t3tools/client-runtime/kin/kinMoneyHome";
 import type { KinListDefinition } from "@t3tools/contracts";
 import { useMessages } from "gt-react-native";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { Chip } from "../../components/ui/Chip";
+import { KinTabChips } from "./components/KinTabChips";
 
 /**
  * Money's ledger chips: Overview (here), each list this viewer has, Reports. One line that scrolls
@@ -25,39 +25,33 @@ export function KinMoneyLedgerChips(props: {
   const m = useMessages();
   const tabs = kinMoneyTabs(props.lists, props.invoicesOn);
   return (
-    <View accessibilityLabel={props.title ?? m(KIN_MONEY_HOME_COPY.ledgers)} className="gap-2">
+    <View className="gap-2">
       {props.title ? (
         <Text textRole="footnote" className="font-t3-medium text-foreground-muted">
           {props.title}
         </Text>
       ) : null}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        className="-mx-4"
-        contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
-      >
-        {tabs.map((tab) => {
+      <KinTabChips
+        label={props.title ?? m(KIN_MONEY_HOME_COPY.ledgers)}
+        tabs={tabs.map((tab) => {
           const { open } = tab;
-          return (
-            <Chip
-              key={tab.id}
-              label={m(KIN_MONEY_TAB_LABELS[tab.id])}
-              selected={tab.id === "overview"}
-              {...(tab.id === "overview"
-                ? {}
-                : {
-                    onPress:
-                      tab.id === "reports"
-                        ? props.onReports
-                        : () => {
-                            if (open !== null) props.onOpenList(open);
-                          },
-                  })}
-            />
-          );
+          return {
+            id: tab.id,
+            label: m(KIN_MONEY_TAB_LABELS[tab.id]),
+            selected: tab.id === "overview",
+            ...(tab.id === "overview"
+              ? {}
+              : {
+                  onPress:
+                    tab.id === "reports"
+                      ? props.onReports
+                      : () => {
+                          if (open !== null) props.onOpenList(open);
+                        },
+                }),
+          };
         })}
-      </ScrollView>
+      />
     </View>
   );
 }

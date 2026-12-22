@@ -16,12 +16,16 @@ export function KinListPickRow(props: {
   readonly current: string | null;
   readonly choices: ReadonlyArray<{ readonly value: string; readonly label: string }>;
   readonly disabled: boolean;
+  /** The detail's name first and its value at the end, as in a form. */
+  readonly labelFirst?: boolean;
+  /** What a detail that must be picked says until it is; there is then no way to pick nothing. */
+  readonly needs?: string | undefined;
   /** Its own page, when it is a client or a project. */
   readonly onOpen?: (() => void) | undefined;
   readonly onPick: (value: string | null) => void;
 }) {
   const gt = useGT();
-  const shown = props.shown ?? KIN_LISTS.entry.none;
+  const shown = props.shown ?? props.needs ?? KIN_LISTS.entry.none;
   return (
     <Menu
       title={props.label}
@@ -36,7 +40,9 @@ export function KinListPickRow(props: {
           title: choice.label,
           state: choice.value === props.current ? ("on" as const) : ("off" as const),
         })),
-        ...(props.current === null ? [] : [{ id: NOTHING, title: KIN_LISTS.entry.none }]),
+        ...(props.current === null || props.needs !== undefined
+          ? []
+          : [{ id: NOTHING, title: KIN_LISTS.entry.none }]),
       ]}
       onPressAction={({ nativeEvent: { event } }) => {
         if (event === OPEN) return props.onOpen?.();
@@ -47,7 +53,11 @@ export function KinListPickRow(props: {
       }}
     >
       <View pointerEvents="none">
-        <ListRowLayout label={shown} detail={props.label} disabled={props.disabled} />
+        <ListRowLayout
+          label={props.labelFirst ? props.label : shown}
+          detail={props.labelFirst ? shown : props.label}
+          disabled={props.disabled}
+        />
       </View>
     </Menu>
   );

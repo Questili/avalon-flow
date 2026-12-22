@@ -1,5 +1,10 @@
-import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
+import { useAtomValue } from "@effect/atom-react";
+import {
+  StackActions,
+  useIsFocused,
+  useNavigation,
+  type StaticScreenProps,
+} from "@react-navigation/native";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -9,19 +14,26 @@ import type { ReactNode } from "react";
 
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
+import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { KinLoadFailed } from "../components/KinLoadFailed";
 import { KinSkeletonStatus, KinWorkRowSkeletons } from "../components/KinSkeletons";
+import { KinTabChips } from "../components/KinTabChips";
+import { KinTasksUndoToast } from "../components/KinTasksUndoToast";
 import { KinWorkFrame, KinWorkStaleNotice } from "../components/KinWorkPieces";
+import { useKinBottomInset } from "../components/KinScrollView";
 import { useKinListPull } from "../components/useKinListPull";
 import { targetOf } from "../KinWorkFormScreens";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineDraft } from "./EngineDraft";
 import { engineAsksOf } from "./enginePage";
+import { engineStageOf } from "./engineUndo";
 import { KinEnginePage } from "./KinEnginePage";
 import {
-  useKinEngineAct,
+  dismissKinEngineDone,
+  kinEngineDoneAtom,
   useKinEngineDraft,
   useKinEnginePage,
+  useKinEngineSend,
   useKinEngineSpaceOf,
   useKinEngineSpaces,
 } from "./useKinEngine";
@@ -54,6 +66,7 @@ export function KinEngineScreen({ route }: StaticScreenProps<Params>) {
         />
       </KinWorkFrame>
     );
+  // Another of the Space's screens is the same page to Back, but starts afresh.
   const key = JSON.stringify(params);
   return params.draft === undefined ? (
     <LivePage key={key} target={target} params={params} />
@@ -67,6 +80,7 @@ function Waiting(props: {
   readonly state: Exclude<KinWorkReadState<unknown>, { readonly _tag: "ready" }>;
   readonly title: string;
   readonly onRetry: () => void;
+  readonly tabs?: ReactNode;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -74,6 +88,7 @@ function Waiting(props: {
   const { state } = props;
   return (
     <KinWorkFrame title={props.title} onBack={() => navigation.goBack()}>
+      {props.tabs}
       {state._tag === "loading" ? (
         <KinSkeletonStatus label={gt`Loading`}>
           <KinWorkRowSkeletons />
@@ -119,20 +134,37 @@ function LivePage({ target, params }: PageProps) {
   const spaces = useKinEngineSpaces(target);
   const spaceOf = useKinEngineSpaceOf(target, space);
   const { zone } = useKinWorkZone(target);
-  const { act } = useKinEngineAct(target);
+  const { send, undo } = useKinEngineSend(target, space);
   const pull = useKinListPull(false, refresh);
-  if (state._tag !== "ready")
+  const focused = useIsFocused();
+  const bottom = useKinBottomInset() + useContentBottomInset() + 12;
+  const done = useAtomValue(kinEngineDoneAtom);
+  const gt = useGT();
+  const onScreen = (next: string) => navigation.setParams({ screen: next } as never);
+  if (state._tag !== "ready") {
+    const card =
+      spaces._tag === "ready" ? spaces.value.spaces.find((one) => one.space === space) : undefined;
     return (
       <Waiting
         state={state}
-        title={
-          spaces._tag === "ready"
-            ? (spaces.value.spaces.find((card) => card.space === space)?.name ?? "")
-            : ""
-        }
+        title={card?.name ?? ""}
         onRetry={refresh}
+        tabs={
+          card === undefined || record !== undefined || card.screens.length < 2 ? null : (
+            <KinTabChips
+              label={gt`Pages in ${{ space: card.name }}`}
+              tabs={card.screens.map((one, index) => ({
+                id: one.id,
+                label: one.label,
+                selected: screen === undefined ? index === 0 : one.id === screen,
+                onPress: () => onScreen(one.id),
+              }))}
+            />
+          )
+        }
       />
     );
+  }
   const page = state.value;
   const open = (row: Pick<KinEngineRow, "id" | "kind">) =>
     navigation.dispatch(
@@ -143,7 +175,22 @@ function LivePage({ target, params }: PageProps) {
       page={page}
       zone={zone}
       place={{ target, record }}
-      send={act}
+      send={send}
+      onScreen={onScreen}
+      over={
+        done === null ||
+        !focused ||
+        done.environmentId !== target.environmentId ||
+        done.orgId !== target.orgId ? null : (
+          <KinTasksUndoToast
+            key={done.at}
+            text={done.text}
+            bottom={bottom}
+            onUndo={done.back === null ? null : () => void undo(done.back!)}
+            onDismiss={dismissKinEngineDone}
+          />
+        )
+      }
       pull={pull}
       notice={
         state.stale ? (
@@ -157,11 +204,17 @@ function LivePage({ target, params }: PageProps) {
         // A list's row carries only the columns it shows, so a change starts from the whole record.
         if (doable.id === "edit" && row !== null && row.id !== about?.id) return open(row);
         const currency = kinRowCurrency(row ?? about);
+        const stage = row === null ? undefined : engineStageOf(row, page.about);
+        const became = page.space.kinds
+          .find((one) => one.kind === doable.kind)
+          ?.stages.find((stage) => stage.id === doable.to)?.label;
         navigation.navigate("KinEngineForm", {
           ...target,
           space: page.space.space,
           doable: formOf(page, doable, only),
           row,
+          ...(stage === undefined ? {} : { stage }),
+          ...(became === undefined ? {} : { became }),
           ...(currency === undefined ? {} : { currency }),
         });
       }}
@@ -174,52 +227,46 @@ const nothing = () => {};
 function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: string }) {
   const navigation = useNavigation();
   const gt = useGT();
-  const m = useMessages();
   const { screen, record } = params;
-  const held = useKinEngineDraft(target, {
-    draftId,
-    ...(screen === undefined ? {} : { screen }),
-    ...(record === undefined ? {} : { record }),
-  });
+  const held = useKinEngineDraft(target, { draftId, screen, record: record ?? null });
   const { zone } = useKinWorkZone(target);
-  const pull = useKinListPull(false, held.refresh);
-  const { draft, page } = held;
+  const again = () => {
+    held.refresh();
+    held.refreshPage();
+  };
+  const pull = useKinListPull(false, again);
+  const { draft } = held;
+  const page = record === undefined ? held.home : held.opened;
   if (draft._tag !== "ready")
     return <Waiting state={draft} title={gt`Draft`} onRetry={held.refresh} />;
-  const card: ReactNode = (
+  const { value } = draft;
+  const name = value.name ?? gt`Draft`;
+  const about: ReactNode = (
     <EngineDraft
-      draft={draft.value}
-      check={held.check}
+      draft={value}
+      progress={held.progress}
       checking={held.checking}
-      publishing={held.publishing}
-      problem={
-        held.problem ??
-        (held.checkFailure === null
-          ? null
-          : kinFailureText(
-              held.checkFailure,
-              gt`The check stopped before it finished.`,
-              undefined,
-              m,
-            ))
-      }
-      onCheck={held.startCheck}
-      onPublish={(checkId, answer) =>
-        void held.publish(checkId, answer).then((live) => {
-          if (live === null) return;
-          navigation.dispatch(StackActions.replace("KinEngine", { ...target, space: live.space }));
-        })
+      busy={held.busy}
+      problem={held.problem}
+      onCheck={held.check}
+      onPublish={(card, answer) => void held.publish(card, answer)}
+      onOpenLive={() =>
+        navigation.dispatch(StackActions.replace("KinEngine", { ...target, space: value.space }))
       }
     />
   );
+  // A draft with mistakes in it has no page yet; what needs fixing still shows.
   if (page._tag !== "ready")
-    // A draft with mistakes in it may have no page yet; what needs fixing still shows.
-    return page._tag === "loading" ? (
-      <Waiting state={page} title={gt`Draft`} onRetry={held.refresh} />
-    ) : (
-      <KinWorkFrame title={gt`Draft`} onBack={() => navigation.goBack()}>
-        {card}
-        <Notice message={gt`There's no page to show until this is fixed.`} />
+    return (
+      <KinWorkFrame title={name} onBack={() => navigation.goBack()}>
+        {about}
+        {value.problems.length > 0 ? null : page._tag === "loading" ? (
+          <KinSkeletonStatus label={gt`Loading`}>
+            <KinWorkRowSkeletons />
+          </KinSkeletonStatus>
+        ) : (
+          <Notice message={gt`There's no page to show until this is fixed.`} />
+        )}
       </KinWorkFrame>
     );
   return (
@@ -230,14 +277,15 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
       send={() =>
         Promise.resolve({ _tag: "unsent", say: gt`Nothing in a draft is saved.`, retry: false })
       }
+      onScreen={(next) => navigation.setParams({ screen: next } as never)}
       pull={pull}
       draft={
         record === undefined ? (
-          card
+          about
         ) : (
           <Notice
             icon="pencil"
-            message={gt`This is a draft. Everything in it is made up, and nothing here is saved.`}
+            message={gt`This is a draft. Nobody is using it yet, and its records are made up.`}
           />
         )
       }

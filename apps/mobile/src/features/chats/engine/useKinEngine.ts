@@ -1,43 +1,33 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { makeKinEngineHooks } from "@t3tools/client-runtime/kin/engine/hooks";
-import {
-  createKinQueryAtomFamily,
-  createKinRpcCommand,
-} from "@t3tools/client-runtime/kin/kinAccess";
-import { kinGuardedRead } from "@t3tools/client-runtime/kin/kinClient";
+import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
-import { retryWhileKinUnavailable } from "@t3tools/client-runtime/kin/kinStreams";
-import { subscribeKinDynamic } from "@t3tools/client-runtime/kin/kinSubscription";
-import { kinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { makeKinLiveHooks } from "@t3tools/client-runtime/kin/react/kinHookApp";
-import { createEnvironmentSubscriptionAtomFamily } from "@t3tools/client-runtime/state/runtime";
-import type {
-  KinEngineCheckProgress,
-  KinEngineDraftView,
-  KinEnginePageView,
-  KinOrgId,
-} from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
-import { useState } from "react";
+import type { KinEngineCommand } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 
 import { kinHookApp } from "../state/kinHookApp";
 import { useKinWorkDirectory, type KinWorkTarget } from "../state/useKinWork";
 import type { EngineChoices } from "./EngineFormFields";
+import { engineEditBack, engineMoveBack, type EngineBefore } from "./engineUndo";
+import type { EngineSend } from "./useEngineActs";
 
 const { kinHostConnected, registry, runtime } = kinHookApp;
 
-export const { useKinEngineSpaces, useKinEnginePage, useKinEngineList, useKinEngineAct } =
-  makeKinEngineHooks(kinHookApp);
-const { useKinLiveScope } = makeKinLiveHooks(kinHookApp);
+const hooks = makeKinEngineHooks(kinHookApp);
+export const {
+  kinEngineShownAtom,
+  useKinEngineDraft,
+  useKinEngineList,
+  useKinEnginePage,
+  useKinEngineSpaces,
+} = hooks;
 
-const pageRead = createKinRpcCommand(runtime, {
-  label: "kin:engine:choice-page",
+const recordRead = createKinRpcCommand(runtime, {
+  label: "kin:engine:moved",
   tag: "kin.engine.page",
 });
 const listRead = createKinRpcCommand(runtime, {
-  label: "kin:engine:choice-list",
+  label: "kin:engine:choice",
   tag: "kin.engine.list",
 });
 
@@ -54,7 +44,6 @@ export function useKinEngineSpaceOf(target: KinWorkTarget, space: string) {
 /** What a form's field can point at: this company's people, or the records of whichever Space has them. */
 export function useKinEngineChoices(target: KinWorkTarget, space: string): EngineChoices {
   const { environmentId, orgId } = target;
-  const spaceOf = useKinEngineSpaceOf(target, space);
   const { people } = useKinWorkDirectory(target, true);
   return async (field, text) => {
     if (field.type._tag === "person") {
@@ -67,26 +56,17 @@ export function useKinEngineChoices(target: KinWorkTarget, space: string): Engin
     }
     if (field.type._tag !== "link") return null;
     const { kind } = field.type;
-    const from = spaceOf(kind);
-    const online = () => kinHostConnected(environmentId);
-    const page = await kinListSend({
-      online,
-      send: () =>
-        runKinCommand(registry, pageRead, { environmentId, input: { orgId, space: from } }),
-    });
-    if (!page.ok) return null;
-    const list = page.value.blocks.find((block) => block._tag === "list" && block.kind === kind);
-    if (list?._tag !== "list") return null;
     const found = await kinListSend({
-      online,
+      online: () => kinHostConnected(environmentId),
       send: () =>
         runKinCommand(registry, listRead, {
           environmentId,
           input: {
             orgId,
-            space: from,
-            screen: page.value.screen.id,
-            block: list.id,
+            space,
+            screen: "home",
+            // Every record of a kind this person may open, whichever Space shows it.
+            block: `pick.${kind}`,
             ...(text === "" ? {} : { search: text }),
           },
         }),
@@ -95,109 +75,67 @@ export function useKinEngineChoices(target: KinWorkTarget, space: string): Engin
   };
 }
 
-interface Draft {
-  readonly orgId: KinOrgId;
-  readonly draftId: string;
-}
-type Seen<A> = A & { readonly viewer: string };
-const readDraft = kinGuardedRead(
-  createKinRpcCommand(runtime, { label: "kin:engine:draft:read", tag: "kin.engine.draft" }),
-);
-const readDraftPage = kinGuardedRead(
-  createKinRpcCommand(runtime, {
-    label: "kin:engine:draft-page:read",
-    tag: "kin.engine.draftPage",
-  }),
-);
-const draftAtom = createKinQueryAtomFamily(runtime, {
-  label: "kin:engine:draft",
-  execute: ({ viewer: _viewer, ...input }: Seen<Draft>) => readDraft(input),
-  staleTimeMs: 0,
-});
-const draftPageAtom = createKinQueryAtomFamily(runtime, {
-  label: "kin:engine:draft-page",
-  execute: ({
-    viewer: _viewer,
-    ...input
-  }: Seen<Draft & { readonly screen?: string; readonly record?: string }>) => readDraftPage(input),
-  staleTimeMs: 0,
-});
-/** Each run of the check is a new one, so pressing Check again starts it again. */
-const checkAtom = createEnvironmentSubscriptionAtomFamily(runtime, {
-  label: "kin:engine:check",
-  sensitiveInput: true,
-  idleTtlMs: 0,
-  completeWhen: (progress: KinEngineCheckProgress) => progress._tag === "finished",
-  subscribe: ({ orgId, draftId }: Seen<Draft> & { readonly run: number }) =>
-    retryWhileKinUnavailable(
-      subscribeKinDynamic("kin.engine.check", () => Effect.succeed({ orgId, draftId })),
-    ),
-});
-const noCheckAtom: ReturnType<typeof checkAtom> = Atom.make(AsyncResult.initial());
-const publishCommand = createKinRpcCommand(runtime, {
-  label: "kin:engine:publish",
-  tag: "kin.engine.publish",
-});
+/** The last change that can be taken back, for whichever page is in front once a form has closed. */
+export const kinEngineDoneAtom = Atom.make<
+  | (KinWorkTarget & {
+      readonly text: string;
+      /** Null once taking it back was refused; `text` then says why. */
+      readonly back: ReadonlyArray<KinEngineCommand> | null;
+      readonly at: number;
+    })
+  | null
+>(null).pipe(Atom.keepAlive);
+export const dismissKinEngineDone = () => registry.set(kinEngineDoneAtom, null);
 
-/** A draft's page over made-up records, its check, and the tap that makes it live. */
-export function useKinEngineDraft(
-  target: KinWorkTarget,
-  ask: { readonly draftId: string; readonly screen?: string; readonly record?: string },
-) {
+/** Sends what a person does, and keeps the way back for the page to offer. */
+export function useKinEngineSend(target: KinWorkTarget, space: string) {
   const { environmentId, orgId } = target;
-  const { draftId } = ask;
-  const scope = useKinLiveScope(target);
-  const { viewer } = scope;
-  const [run, setRun] = useState(0);
-  const [publishing, setPublishing] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const held: Atom.Atom<AsyncResult.AsyncResult<KinEngineDraftView, unknown>> =
-    viewer === null ? scope.atom : draftAtom({ environmentId, input: { orgId, draftId, viewer } });
-  const paged: Atom.Atom<AsyncResult.AsyncResult<KinEnginePageView, unknown>> =
-    viewer === null
-      ? scope.atom
-      : draftPageAtom({ environmentId, input: { ...ask, orgId, viewer } });
-  const checked = useAtomValue(
-    viewer === null || run === 0
-      ? noCheckAtom
-      : checkAtom({ environmentId, input: { orgId, draftId, viewer, run } }),
-  );
-  const refreshDraft = useAtomRefresh(held);
-  const refreshPage = useAtomRefresh(paged);
-  const check = AsyncResult.getOrElse(checked, () => null);
-  return {
-    draft: kinWorkReadState(useAtomValue(held)),
-    page: kinWorkReadState(useAtomValue(paged)),
-    refresh: () => {
-      refreshDraft();
-      refreshPage();
-    },
-    check,
-    checking: run > 0 && check?._tag !== "finished" && !AsyncResult.isFailure(checked),
-    checkFailure: AsyncResult.isFailure(checked) ? checked.cause : null,
-    startCheck: () => {
-      setProblem(null);
-      setRun((n) => n + 1);
-    },
-    problem,
-    publishing,
-    /** The Space it became, or null when it wasn't published. */
-    publish: async (checkId: string, answer: string | undefined) => {
-      if (publishing) return null;
-      setPublishing(true);
-      setProblem(null);
-      const result = await kinListSend({
-        online: () => kinHostConnected(environmentId),
-        send: () =>
-          runKinCommand(registry, publishCommand, {
-            environmentId,
-            input: { orgId, draftId, checkId, ...(answer === undefined ? {} : { answer }) },
-          }),
+  const { act } = hooks.useKinEngineAct(target);
+  const backOf = async (
+    command: KinEngineCommand,
+    before: EngineBefore,
+    done: Parameters<typeof engineEditBack>[2],
+  ): Promise<KinEngineCommand | null> => {
+    if (command.do === "edit") return engineEditBack(command, before, done);
+    if (command.do !== "move") return null;
+    const page = await kinListSend({
+      online: () => kinHostConnected(environmentId),
+      send: () =>
+        runKinCommand(registry, recordRead, {
+          environmentId,
+          input: { orgId, space, record: command.id },
+        }),
+    });
+    return page.ok ? engineMoveBack(before.stage, page.value) : null;
+  };
+  const send: EngineSend = async (commands, before) => {
+    const said = await act(commands);
+    const [command] = commands;
+    if (said._tag !== "done" || before === undefined || command === undefined) return said;
+    dismissKinEngineDone();
+    // The change is saved either way, so nothing waits for its way back to be worked out.
+    void backOf(command, before, said).then((back) => {
+      if (back === null) return;
+      registry.set(kinEngineDoneAtom, {
+        ...target,
+        text: `${before.title}: ${before.label}`,
+        back: [back],
+        at: Date.now(),
       });
-      setPublishing(false);
-      if (result.ok) return result.value;
-      setProblem(result.problem);
-      return null;
+    });
+    return said;
+  };
+  return {
+    send,
+    undo: async (back: ReadonlyArray<KinEngineCommand>) => {
+      const said = await act(back);
+      if (said._tag === "done") return dismissKinEngineDone();
+      registry.set(kinEngineDoneAtom, {
+        ...target,
+        text: said._tag === "same" ? "" : said.say,
+        back: null,
+        at: Date.now(),
+      });
     },
   };
 }

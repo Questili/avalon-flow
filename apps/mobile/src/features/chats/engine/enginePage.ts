@@ -42,7 +42,14 @@ export type EngineItem =
   | { readonly kind: "now"; readonly id: string }
   | { readonly kind: "free"; readonly id: string; readonly until: string }
   | { readonly kind: "board"; readonly id: string; readonly list: KinListLook }
-  | { readonly kind: "empty"; readonly id: string; readonly list: KinListLook }
+  | {
+      readonly kind: "empty";
+      readonly id: string;
+      readonly list: KinListLook;
+      /** The page is about nothing else, so it says so in the middle; otherwise it is one quiet row. */
+      readonly alone: boolean;
+      readonly add: KinEngineDoable | null;
+    }
   | {
       readonly kind: "add";
       readonly id: string;
@@ -156,13 +163,20 @@ export function enginePageItems(
   words: EngineWords,
   now: string,
 ): ReadonlyArray<EngineItem> {
+  const record = look.blocks.some((block) => block._tag === "record");
+  const alone = !record && look.blocks.filter((block) => block._tag === "list").length === 1;
   const head: ReadonlyArray<EngineItem> =
-    look.head === null ? [] : [{ kind: "headline", id: "headline" }];
+    record || look.head !== null ? [{ kind: "headline", id: "headline" }] : [];
   const blocks = look.blocks.flatMap((block, at): ReadonlyArray<EngineItem> => {
     if (block._tag !== "list") return [{ kind: "block", id: block.id, at }];
+    // The page's own buttons already hold most adds; one only this list offers sits under it.
+    const add =
+      block.add === null || engineActs(look.can).some((one) => sameAct(one, block.add!))
+        ? null
+        : block.add;
     const items: EngineItem[] = [{ kind: "head", id: `${block.id}/head`, list: block }];
     if (block.rows.length === 0)
-      items.push({ kind: "empty", id: `${block.id}/empty`, list: block });
+      items.push({ kind: "empty", id: `${block.id}/empty`, list: block, alone, add });
     else if (block.view === "board" && block.lanes.length > 0)
       items.push({ kind: "board", id: `${block.id}/board`, list: block });
     else if (block.view === "calendar") items.push(...agendaItems(block, words, now));
@@ -181,14 +195,15 @@ export function enginePageItems(
       }
     else items.push(...rowItems(block, block.rows, ""));
     if (block.next !== null) items.push({ kind: "foot", id: `${block.id}/foot`, list: block });
-    // The page's own buttons already hold most adds; one only this list offers sits under it.
-    const { add } = block;
-    if (add !== null && !engineActs(look.can).some((one) => sameAct(one, add)))
+    if (add !== null && block.rows.length > 0)
       items.push({ kind: "add", id: `${block.id}/add`, list: block, doable: add });
     return items;
   });
   return [...head, ...blocks];
 }
+
+/** The app writes its English days one way; another language keeps its own. */
+export const engineLocale = (locale: string) => (/^en\b/.test(locale) ? undefined : locale);
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -318,3 +333,18 @@ export const engineAsksOf = (
       need: false,
       start: row.cells[column.name] ?? null,
     }));
+
+/** With this many or fewer to fill in, all of them show. */
+const ALL_AT_ONCE = 8;
+const LEADING = 5;
+
+/** What a long form shows before "More details": what it needs, and for a change, what is filled. */
+export function engineFirstAsks(doable: KinEngineDoable): ReadonlyArray<KinEngineFormField> {
+  const { asks } = doable;
+  if (asks.length <= ALL_AT_ONCE) return asks;
+  const filled = (field: KinEngineFormField) => field.start !== undefined && field.start !== null;
+  const first = asks.filter(
+    (field, index) => field.need || (doable.id === "edit" ? filled(field) : index < LEADING),
+  );
+  return first.length === 0 ? asks.slice(0, LEADING) : first;
+}
