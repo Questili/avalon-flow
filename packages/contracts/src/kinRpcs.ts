@@ -6,6 +6,11 @@ import {
 } from "./kinCompanySettings.ts";
 import { KinShellRpcs, KIN_SHELL_RPC_SCOPES } from "./kinShell.ts";
 import { KinEngineRpcs, KIN_ENGINE_RPC_SCOPES } from "./kinEngine.ts";
+import {
+  KinEngineViewRpcs,
+  KIN_ENGINE_VIEW_RPC_ACCESS,
+  KIN_ENGINE_VIEW_RPC_SCOPES,
+} from "./kinEngineViews.ts";
 import { KinSpaceRpcs, KIN_SPACE_RPC_SCOPES } from "./kinSpace.ts";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
@@ -343,6 +348,7 @@ export const KinRpcs = [
   ...KinShellRpcs,
   ...KinSpaceRpcs,
   ...KinEngineRpcs,
+  ...KinEngineViewRpcs,
   ...KinTasksKeyRpcs,
   ...KinConnectionRpcs,
   ...KinMailRuleRpcs,
@@ -384,6 +390,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_SHELL_RPC_SCOPES,
   ...KIN_SPACE_RPC_SCOPES,
   ...KIN_ENGINE_RPC_SCOPES,
+  ...KIN_ENGINE_VIEW_RPC_SCOPES,
   ...KIN_TASKS_KEY_RPC_SCOPES,
   ...KIN_VISUAL_RPC_SCOPES,
   ...KIN_CONNECTION_RPC_SCOPES,
@@ -707,6 +714,7 @@ const KIN_RPC_ACCESS = {
   "kin.engine.archived": "owner_level",
   "kin.engine.archive": "owner_level",
   "kin.engine.bringBack": "owner_level",
+  ...KIN_ENGINE_VIEW_RPC_ACCESS,
   "kin.work.issue": "owner_level",
   "kin.work.nextNumber": "owner_level",
   "kin.work.void": "owner_level",

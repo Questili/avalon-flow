@@ -216,8 +216,10 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
       held !== null && held.key === key && held.saves === saves && newest !== null
         ? kinHoldList(held.rows, newest)
         : { block, fresh: 0, gone: NONE, moved: false };
+    const meta: { readonly place?: KinEngineListPlace; readonly seq?: number } = { place, seq };
     return {
       ...settled,
+      ...meta,
       query: asked,
       setQuery: (next: KinListQuery) => {
         setAsked(next);
