@@ -17,6 +17,7 @@ import {
  * record is its own item and only the ones on screen are mounted.
  */
 export type EngineItem =
+  | { readonly kind: "headline"; readonly id: string }
   | { readonly kind: "block"; readonly id: string; readonly at: number }
   | { readonly kind: "head"; readonly id: string; readonly list: KinListLook }
   | {
@@ -38,6 +39,12 @@ export type EngineItem =
   | { readonly kind: "free"; readonly id: string; readonly until: string }
   | { readonly kind: "board"; readonly id: string; readonly list: KinListLook }
   | { readonly kind: "empty"; readonly id: string; readonly list: KinListLook }
+  | {
+      readonly kind: "add";
+      readonly id: string;
+      readonly list: KinListLook;
+      readonly doable: KinEngineDoable;
+    }
   | { readonly kind: "foot"; readonly id: string; readonly list: KinListLook };
 
 const DAY = 10;
@@ -71,7 +78,7 @@ function rowItems(list: KinListLook, rows: ReadonlyArray<KinRowLook>, group: str
 /** Records by day and then by time, with the line for now and the stretches nobody is booked in. */
 function agendaItems(
   list: KinListLook,
-  words: { readonly day: (day: string) => string; readonly undated: string },
+  words: EngineWords,
   now: string,
 ): EngineItem[] {
   const { on, lasts } = list.block;
@@ -142,12 +149,16 @@ export interface EngineWords {
   readonly undated: string;
 }
 
+const sameAct = (a: KinEngineDoable, b: KinEngineDoable) => a.id === b.id && a.kind === b.kind;
+
 export function enginePageItems(
   look: KinPageLook,
   words: EngineWords,
   now: string,
 ): ReadonlyArray<EngineItem> {
-  return look.blocks.flatMap((block, at): ReadonlyArray<EngineItem> => {
+  const head: ReadonlyArray<EngineItem> =
+    look.head === null ? [] : [{ kind: "headline", id: "headline" }];
+  const blocks = look.blocks.flatMap((block, at): ReadonlyArray<EngineItem> => {
     if (block._tag !== "list") return [{ kind: "block", id: block.id, at }];
     const items: EngineItem[] = [{ kind: "head", id: `${block.id}/head`, list: block }];
     if (block.rows.length === 0)
@@ -170,8 +181,13 @@ export function enginePageItems(
       }
     else items.push(...rowItems(block, block.rows, ""));
     if (block.next !== null) items.push({ kind: "foot", id: `${block.id}/foot`, list: block });
+    // The page's own buttons already hold most adds; one only this list offers sits under it.
+    const add = engineActs(block.can).find((one) => one.id === "add");
+    if (add !== undefined && !engineActs(look.can).some((one) => sameAct(one, add)))
+      items.push({ kind: "add", id: `${block.id}/add`, list: block, doable: add });
     return items;
   });
+  return [...head, ...blocks];
 }
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;

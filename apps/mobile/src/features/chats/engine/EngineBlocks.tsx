@@ -3,13 +3,13 @@ import type {
   KinBarsLook,
   KinCellLook,
   KinFiguresLook,
+  KinPageLook,
   KinRecordLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import {
   kinChartProblem,
   type KinEngineBlockView,
   type KinEngineCell,
-  type KinEngineDoable,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -119,7 +119,7 @@ export interface EngineFieldActs {
   readonly onSet: ((name: string, value: string | boolean | null) => void) | null;
   /** Opens the form on one field. */
   readonly onEdit: ((name: string) => void) | null;
-  readonly onOpen: (id: string) => void;
+  readonly onOpen: (id: string, kind: string) => void;
 }
 
 function Field(props: { readonly cell: KinCellLook; readonly raw: KinEngineCell; readonly acts: EngineFieldActs }) {
@@ -156,7 +156,7 @@ function Field(props: { readonly cell: KinCellLook; readonly raw: KinEngineCell;
   const url = cell.text === null ? undefined : LINKS[cell.role]?.(cell.text);
   const edit = cell.column.editable ? acts.onEdit : null;
   const opens = cell.parts.flatMap((part) =>
-    cell.role === "link" && part.id !== null ? [{ id: part.id, text: part.text }] : [],
+    type._tag === "link" && part.id !== null ? [{ id: part.id, text: part.text, kind: type.kind }] : [],
   );
   return (
     <>
@@ -172,7 +172,7 @@ function Field(props: { readonly cell: KinCellLook; readonly raw: KinEngineCell;
               : one.text.length <= FITS_BESIDE
                 ? { detail: one.text }
                 : { description: one.text })}
-            onPress={() => acts.onOpen(one.id)}
+            onPress={() => acts.onOpen(one.id, one.kind)}
           />
         ))
       ) : edit !== null ? (
@@ -189,55 +189,54 @@ function Field(props: { readonly cell: KinCellLook; readonly raw: KinEngineCell;
   );
 }
 
-/** A record's own facts: what it is waiting on first, then its fields, each changed where it sits. */
+/** What a record is waiting on, before anything else about it: a level or a stage, and how late. */
+export function EngineHead(props: { readonly head: NonNullable<KinPageLook["head"]> }) {
+  const { lead, text, late } = props.head;
+  return (
+    <View className="gap-2 px-2">
+      {text === null ? null : (
+        <Text
+          textRole="title"
+          accessibilityRole="header"
+          className="font-t3-semibold tabular-nums text-foreground"
+        >
+          {text}
+        </Text>
+      )}
+      {lead._tag === "level" ? (
+        <LevelMark
+          label={lead.text}
+          tight={lead.tone === "near" || lead.tone === "late"}
+          filled={lead.dots?.on ?? lead.share * 100}
+          of={lead.dots?.of ?? 100}
+        />
+      ) : null}
+      {late === null ? null : (
+        <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
+          {late}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** A record's fields, each changed where it sits. */
 export function EngineRecord(props: {
   readonly record: KinRecordLook;
-  readonly edit: KinEngineDoable | null;
   readonly acts: EngineFieldActs;
 }) {
   const { record, acts } = props;
-  const { headline } = record;
-  const lead = headline?.lead;
+  if (record.fields.length === 0) return null;
   return (
-    <View className="gap-5">
-      {headline === null && record.late === null ? null : (
-        <View className="gap-2 px-2">
-          {headline === null ? null : (
-            <Text
-              textRole="title"
-              accessibilityRole="header"
-              className="font-t3-semibold tabular-nums text-foreground"
-            >
-              {headline.text}
-            </Text>
-          )}
-          {lead?._tag === "level" ? (
-            <LevelMark
-              label={lead.text}
-              tight={lead.tone === "near" || lead.tone === "late"}
-              filled={lead.dots?.on ?? lead.share * 100}
-              of={lead.dots?.of ?? 100}
-            />
-          ) : null}
-          {record.late === null ? null : (
-            <Text textRole="footnote" className="font-t3-medium text-danger-foreground">
-              {record.late}
-            </Text>
-          )}
-        </View>
-      )}
-      {record.fields.length === 0 ? null : (
-        <ListSection>
-          {record.fields.map((cell) => (
-            <Field
-              key={cell.name}
-              cell={cell}
-              raw={record.row.cells[cell.name] ?? null}
-              acts={acts}
-            />
-          ))}
-        </ListSection>
-      )}
-    </View>
+    <ListSection>
+      {record.fields.map((cell) => (
+        <Field
+          key={cell.name}
+          cell={cell}
+          raw={record.row.cells[cell.name] ?? null}
+          acts={acts}
+        />
+      ))}
+    </ListSection>
   );
 }

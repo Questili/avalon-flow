@@ -1,6 +1,7 @@
 import type { KinListLook, KinRowLook } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinEngineRow } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
+import type { ComponentProps } from "react";
 import { View } from "react-native";
 
 import { Button } from "../../../components/ui/Button";
@@ -15,72 +16,67 @@ import type { EngineAnswer } from "./useEngineActs";
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
-/** The records an answer names, each opening its own page. */
-export function EngineNamedRows(props: {
-  readonly title: string;
-  readonly rows: ReadonlyArray<KinEngineRow>;
-  readonly onOpen: (row: KinEngineRow) => void;
-}) {
-  if (props.rows.length === 0) return null;
-  return (
-    <ListSection title={props.title}>
-      {props.rows.map((row) => (
-        <ListRow key={row.id} label={row.title} onPress={() => props.onOpen(row)} />
-      ))}
-    </ListSection>
-  );
-}
-
 /**
  * What the host said instead of saving: why not, with the records that would put it right, or the
  * one already here that it looks like. The person decides; nothing was saved.
  */
-export function EngineAnswerSheet(props: {
+export function EngineAnswerBody(props: {
   readonly answer: EngineAnswer;
   readonly busy: boolean;
+  /** The most records named, where there is little room. */
+  readonly atMost?: number;
   readonly onClose: () => void;
   readonly onOpen: (row: KinEngineRow) => void;
   readonly onKeepBoth: () => void;
 }) {
   const gt = useGT();
   const { answer } = props;
-  const rows = answer._tag === "refused" ? answer.fix : answer.like;
+  const refused = answer._tag === "refused";
+  const rows = (refused ? answer.fix : answer.like).slice(0, props.atMost);
   return (
-    <Sheet title={answer.title} onClose={props.onClose} dismissDisabled={props.busy}>
+    <View className="gap-4">
+      <Notice
+        icon="exclamationmark.triangle"
+        message={
+          refused
+            ? answer.say
+            : gt`This looks like one that's already here. Nothing has been saved yet.`
+        }
+      />
+      {rows.length === 0 ? null : (
+        <ListSection title={refused ? gt`Change one of these first` : gt`Already here`}>
+          {rows.map((row) => (
+            <ListRow key={row.id} label={row.title} onPress={() => props.onOpen(row)} />
+          ))}
+        </ListSection>
+      )}
+      {refused ? null : (
+        <View className="gap-3">
+          <Button
+            fullWidth
+            tone="primary"
+            label={gt`It's the same one`}
+            disabled={props.busy}
+            onPress={props.onClose}
+          />
+          <Button
+            fullWidth
+            tone="secondary"
+            label={gt`Keep both`}
+            loading={props.busy}
+            onPress={props.onKeepBoth}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function EngineAnswerSheet(props: ComponentProps<typeof EngineAnswerBody>) {
+  return (
+    <Sheet title={props.answer.title} onClose={props.onClose} dismissDisabled={props.busy}>
       <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
-        <Notice
-          icon="exclamationmark.triangle"
-          message={
-            answer._tag === "refused"
-              ? answer.say
-              : gt`This looks like one that's already here. Nothing has been saved yet.`
-          }
-        />
-        <EngineNamedRows
-          title={
-            answer._tag === "refused" ? gt`Change one of these first` : gt`Already here`
-          }
-          rows={rows}
-          onOpen={props.onOpen}
-        />
-        {answer._tag === "same" ? (
-          <View className="gap-3">
-            <Button
-              fullWidth
-              tone="primary"
-              label={gt`It's the same one`}
-              disabled={props.busy}
-              onPress={props.onClose}
-            />
-            <Button
-              fullWidth
-              tone="secondary"
-              label={gt`Keep both`}
-              loading={props.busy}
-              onPress={props.onKeepBoth}
-            />
-          </View>
-        ) : null}
+        <EngineAnswerBody {...props} />
       </SheetScrollView>
     </Sheet>
   );
