@@ -403,6 +403,7 @@ export const makeMemoryStore = (options: {
             .map(([key, held]) => ({ key, value: held })),
         };
       }),
+    files: () => Effect.succeed(new Map()),
     titles: (org, who, ids) =>
       Effect.sync(() => {
         const room = roomOf(org);

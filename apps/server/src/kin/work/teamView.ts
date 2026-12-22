@@ -501,8 +501,8 @@ const docGateSeen = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement
 /**
  * File `s` and every folder above it (`kin_files.chain_json`, kept by the database) open to this
  * person: none marked owners-only (Money's own mark opens with Money), each client's, project's
- * or task's folder open to them (`gateRecordSeen`), nothing in Trash wider than when it went, the
- * chain whole. With `fileOpen` it is the one rule for who may see a file.
+ * or task's folder open to them (`gateRecordSeen`), no Space's folder (a file in one opens through
+ * its record, `filesThroughRecords`), nothing in Trash wider than when it went, the chain whole. With `fileOpen` it is the one rule for who may see a file.
  */
 export const fileChainOpen = (
   sql: SqlClient.SqlClient,
@@ -515,6 +515,7 @@ export const fileChainOpen = (
       AND n.file_id IN ${selfAndAbove(sql)}
       AND (n.audience = 'owners'
         OR (n.owners_only = 1 AND NOT ${moneyOpen(sql, personId)})
+        OR n.role LIKE 'space:%'
         OR (${recordFolder(sql, folderRole(sql))}
           AND NOT ${gateSeen(sql, personId, sql`substr(${folderRole(sql)}, instr(${folderRole(sql)}, ':') + 1)`)})
         OR (n.trashed_reach_json IS NOT NULL AND (NOT json_valid(n.trashed_reach_json)

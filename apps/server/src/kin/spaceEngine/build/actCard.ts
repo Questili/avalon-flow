@@ -5,6 +5,7 @@ import {
   type KinChoiceOutcome,
   type KinOrgId,
   type KinPersonId,
+  type KinEngineFile,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -21,6 +22,7 @@ import { kindOfId } from "../engine.ts";
 import type { C, CKind } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
+import { UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { labelOf as wordLabel, optionLabel, readable } from "../service/words.ts";
 import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
@@ -118,12 +120,13 @@ type FormatLookup = {
   readonly home: string;
   readonly people: ReadonlyMap<string, string>;
   readonly titles: ReadonlyMap<string, string>;
+  readonly files: ReadonlyMap<string, KinEngineFile>;
 };
 /** The part of a record its values are read with. */
 type Holder = Pick<RawRow, "kind" | "currency">;
 
 const formatValue = (
-  { c, home, people, titles }: FormatLookup,
+  { c, home, people, titles, files }: FormatLookup,
   { kind, currency }: Holder,
   name: string,
   value: Raw | undefined,
@@ -156,6 +159,9 @@ const formatValue = (
     case "person":
     case "people":
       return each((id) => people.get(id) ?? id);
+    case "file":
+    case "files":
+      return each((id) => files.get(id)?.name ?? UNNAMED_FILE);
     default:
       return Array.isArray(value) ? value.join(", ") : String(value);
   }
@@ -187,17 +193,20 @@ const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
 ) {
   const links: Array<string> = rows.map((row) => row.id);
   const persons: Array<string> = [];
+  const held: Array<string> = [];
   for (const row of rows)
     for (const [name, value] of Object.entries(row.cells)) {
       const ty = typeOf(c, row.kind, name)?.t;
       if (ty === "link" || ty === "links") links.push(...idsIn(value));
       if (ty === "person" || ty === "people") persons.push(...idsIn(value));
+      if (ty === "file" || ty === "files") held.push(...idsIn(value));
     }
   return {
     c,
     home: yield* homeCurrency(orgId),
     people: yield* peopleLookup(orgId, persons),
     titles: yield* store.titles(orgId, who, links),
+    files: yield* store.files(orgId, held),
   } satisfies FormatLookup;
 });
 

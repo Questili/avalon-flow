@@ -54,8 +54,9 @@ export const DAY = 24 * 60 * 60 * 1000;
 const temp = () => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "kin-files-test-"));
 let stored = 0;
 /** Claims a pending upload by moving it into the store under a fresh Kin id, as the real claim does. */
-const fakeStore = (attachmentsDir: string, pendingDir: string) =>
-  Layer.mock(KinAttachmentStore)({
+const fakeStore = (attachmentsDir: string, pendingDir: string) => {
+  const from = new Map<string, string>();
+  return Layer.mock(KinAttachmentStore)({
     claim: (attachments) =>
       Effect.sync(() => ({
         claimed: { attachments: [], claimedPaths: [], moved: [] },
@@ -67,16 +68,25 @@ const fakeStore = (attachmentsDir: string, pendingDir: string) =>
             NodePath.join(pendingDir, attachment.id),
             NodePath.join(attachmentsDir, `${id}.txt`),
           );
+          from.set(id, attachment.id);
           return { ...attachment, id };
         }),
       })),
-    release: () => Effect.void,
+    release: ({ attachments }) =>
+      Effect.sync(() => {
+        for (const { id } of attachments)
+          NodeFS.renameSync(
+            NodePath.join(attachmentsDir, `${id}.txt`),
+            NodePath.join(pendingDir, from.get(id)!),
+          );
+      }),
     remove: (ids) =>
       Effect.sync(() => {
         for (const id of ids)
           NodeFS.rmSync(NodePath.join(attachmentsDir, `${id}.txt`), { force: true });
       }),
   });
+};
 
 export const itemOf = (result: KinFilesChangeResult) => {
   if (result._tag !== "changed") throw new Error(`expected a change, got ${result._tag}`);
@@ -120,8 +130,11 @@ export const setup = Effect.gen(function* () {
       (${meera}, ${orgId}, 'meera', 'Meera', '2026-11-01T00:00:00Z', 'member', NULL),
       (${kai}, ${orgId}, 'kai', 'Kai', '2026-11-01T00:00:00Z', 'member', '2026-11-02T00:00:00Z')`;
   const blobs = BlobStore.layer(BlobStore.hostBlobsDir(stateDir));
+  const attachments = yield* KinAttachmentStore.pipe(
+    Effect.provide(fakeStore(attachmentsDir, pendingDir)),
+  );
   const files = yield* make({ stateDir, attachmentsDir }).pipe(
-    Effect.provide(Layer.merge(fakeStore(attachmentsDir, pendingDir), blobs)),
+    Effect.provide(Layer.merge(Layer.succeed(KinAttachmentStore, attachments), blobs)),
   );
   let n = 0;
   const pending = (name: string, text: string): KinAttachment => {
@@ -165,7 +178,7 @@ export const setup = Effect.gen(function* () {
       Effect.flatMap(({ item }) => textOf(item.id)),
       Effect.catchTags({ KinChatError: () => Effect.undefined }),
     );
-  return { sql, files, stateDir, blobs, upload, roleOf, textOf, textAt, widen };
+  return { sql, files, stateDir, attachments, pending, pendingDir, blobs, upload, roleOf, textOf, textAt, widen };
 });
 
 export const makeFilesTestLayer = () =>

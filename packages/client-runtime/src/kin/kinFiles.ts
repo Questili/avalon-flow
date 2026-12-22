@@ -485,12 +485,12 @@ export type KinFileAction = "open" | "rename" | "move" | "copy" | "trash" | "res
  * in Files like any file, but never copied: its versions and history belong to the one doc.
  */
 export function kinFileActions(
-  item: Pick<KinFileItem, "doc" | "trashed" | "parentId" | "canTrash">,
+  item: Pick<KinFileItem, "doc" | "trashed" | "parentId" | "canTrash" | "bySpace">,
 ): ReadonlyArray<{ readonly action: KinFileAction; readonly off: string | null }> {
   const can = item.doc?.can;
   if (item.trashed !== undefined)
     return can?.trash === false ? [] : [{ action: "restore", off: null }];
-  if (item.parentId === null) return [{ action: "open", off: null }];
+  if (item.parentId === null || item.bySpace === true) return [{ action: "open", off: null }];
   return [
     { action: "open", off: null },
     ...(can?.rename === false ? [] : [{ action: "rename" as const, off: null }]),

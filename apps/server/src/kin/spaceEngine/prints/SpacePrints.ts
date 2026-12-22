@@ -212,10 +212,15 @@ const make = Effect.gen(function* () {
       }
     }
 
-    const { records, people: personIds } = mentioned(company.c, allRows);
+    const { records, people: personIds, files: held } = mentioned(company.c, allRows);
     const titles = yield* asker.store.titles(asker.org, asker.who, [...records]);
     const peopleMap = yield* asker.people([...personIds]);
-    const lookup = { titles, people: peopleMap, home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY };
+    const lookup = {
+      titles,
+      people: peopleMap,
+      files: yield* asker.store.files(asker.org, [...held]),
+      home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY,
+    };
 
     const profile = yield* readProfile(input.orgId);
     const orgName = (yield* companyName(input.orgId)) ?? "Company";

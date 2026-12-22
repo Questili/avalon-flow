@@ -73,6 +73,8 @@ export const KinFileItem = Schema.Struct({
   role: Schema.optional(KinTrimmedText),
   /** This folder is or contains a filing home only an owner can move to Trash. */
   canTrash: Schema.optional(Schema.Literal(false)),
+  /** Open to this viewer through a Space's record, where it is changed; here it is only read. */
+  bySpace: Schema.optional(Schema.Literal(true)),
   /** A Kin document: it opens in the doc reader, with its history. */
   doc: Schema.optional(
     Schema.Struct({
@@ -102,7 +104,13 @@ export const KinFileItem = Schema.Struct({
    * before Files held it, kept until a person deletes it.
    */
   trashed: Schema.optional(
-    Schema.Struct({ at: IsoDateTime, by: KinFileBy, daysLeft: Schema.optional(NonNegativeInt) }),
+    Schema.Struct({
+      at: IsoDateTime,
+      by: KinFileBy,
+      daysLeft: Schema.optional(NonNegativeInt),
+      /** A record holds it, so it is kept until it is taken off there. Told to the owners alone. */
+      onRecord: Schema.optional(Schema.Literal(true)),
+    }),
   ),
 });
 export type KinFileItem = typeof KinFileItem.Type;
