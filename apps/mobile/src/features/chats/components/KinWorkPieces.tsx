@@ -1087,6 +1087,8 @@ export function KinWorkTextField(props: {
   readonly keyboard?: "email" | "phone" | "numbers" | "decimal" | "plain";
   /** Takes this field off, beside its label. */
   readonly remove?: { readonly label: string; readonly onPress: () => void };
+  /** Return, or leaving the field. */
+  readonly onDone?: () => void;
 }) {
   const keyboard = props.keyboard ?? "sentences";
   const { remove } = props;
@@ -1128,6 +1130,7 @@ export function KinWorkTextField(props: {
         value={props.value}
         editable={!props.disabled}
         autoFocus={props.autoFocus}
+        onEndEditing={props.onDone}
         multiline={props.multiline || props.wraps}
         scrollEnabled={props.wraps ? false : undefined}
         submitBehavior={props.wraps ? "blurAndSubmit" : undefined}

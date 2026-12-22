@@ -34,6 +34,9 @@ export interface KinAdjustKindEdits {
   readonly choices: Readonly<Record<string, ReadonlyArray<string>>>;
   /** What records with a removed choice say instead, by `kinAdjustChoiceKey`; null is blank. */
   readonly choiceMoves: Readonly<Record<string, string | null>>;
+  /** One more step, or one more choice by its field, typed and not added yet. */
+  readonly newStep: string;
+  readonly newChoices: Readonly<Record<string, string>>;
   readonly numbers: Readonly<
     Record<string, { readonly value: string; readonly say: string | undefined }>
   >;
@@ -78,6 +81,8 @@ export function kinAdjustEdits(view: KinEngineAdjustView): KinAdjustEdits {
             ),
           ),
           choiceMoves: {},
+          newStep: "",
+          newChoices: {},
           numbers: Object.fromEntries(
             kind.numbers.map((one) => [one.id, { value: String(one.value), say: one.say }]),
           ),
@@ -174,8 +179,13 @@ export function kinAdjustPatch(
   edits: KinAdjustEdits,
 ): KinEngineAdjustPatch | null {
   const kinds = view.kinds.flatMap((kind): ReadonlyArray<KinEngineAdjustKindPatch> => {
-    const mine = edits.kinds[kind.kind];
-    if (mine === undefined) return [];
+    const typed = edits.kinds[kind.kind];
+    if (typed === undefined) return [];
+    // Saving takes what was typed for one more, added by hand or not.
+    const mine = kinChoiceFields(kind).reduce(
+      (all, field) => kinAddChoice(field, all),
+      kinAddStep(kind, typed),
+    );
     const patch = only<Omit<KinEngineAdjustKindPatch, "kind">>({
       one: changed(mine.one, kind.one),
       many: changed(mine.many, kind.many),
@@ -228,9 +238,8 @@ export function kinMoved<A>(items: ReadonlyArray<A>, from: number, to: number): 
 export function kinAddStep(
   kind: KinEngineAdjustKind,
   edits: KinAdjustKindEdits,
-  words: string,
 ): KinAdjustKindEdits {
-  const label = words.trim();
+  const label = edits.newStep.trim();
   if (label === "" || edits.stages.length >= KIN_ADJUST_STEPS_MOST) return edits;
   const done = new Set(kind.stages.flatMap((one) => (one.done ? [one.id] : [])));
   const first = edits.stages.findIndex((one) => one.id !== undefined && done.has(one.id));
@@ -239,6 +248,7 @@ export function kinAddStep(
   while (edits.stages.some((one) => one.key === `new:${nth}`)) nth += 1;
   return {
     ...edits,
+    newStep: "",
     stages: [...edits.stages.slice(0, at), { key: `new:${nth}`, label }, ...edits.stages.slice(at)],
   };
 }
@@ -292,6 +302,20 @@ export const kinMayAddChoice = (options: ReadonlyArray<string>, words: string) =
   words.trim() !== "" &&
   options.length < KIN_ADJUST_CHOICES_MOST &&
   !options.includes(words.trim());
+
+export function kinAddChoice(
+  field: KinEngineAdjustField,
+  edits: KinAdjustKindEdits,
+): KinAdjustKindEdits {
+  const words = edits.newChoices[field.name] ?? "";
+  const options = edits.choices[field.name] ?? [];
+  if (!kinMayAddChoice(options, words)) return edits;
+  return {
+    ...edits,
+    choices: { ...edits.choices, [field.name]: [...options, words.trim()] },
+    newChoices: { ...edits.newChoices, [field.name]: "" },
+  };
+}
 
 /** Takes a choice out. Records that have it go blank, or to the first left where one is needed. */
 export function kinRemoveChoice(

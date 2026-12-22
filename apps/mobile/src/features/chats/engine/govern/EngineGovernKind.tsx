@@ -1,6 +1,7 @@
 import {
   KIN_ADJUST_CHOICES_MOST,
   KIN_ADJUST_STEPS_MOST,
+  kinAddChoice,
   kinAddStep,
   kinAdjustChoiceKey,
   kinChoiceFields,
@@ -23,7 +24,6 @@ import type {
   KinEngineAdjustNumber,
 } from "@t3tools/contracts";
 import { part, plural, useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
 import { View } from "react-native";
 
 import { IconButton } from "../../../../components/ui/IconButton";
@@ -250,9 +250,11 @@ function Steps({ kind, edits, disabled, onChange }: PartProps) {
             ? gt`${{ most: KIN_ADJUST_STEPS_MOST }} steps is the most there can be.`
             : null
         }
-        may={() => true}
+        words={edits.newStep}
+        may
         disabled={disabled}
-        onAdd={(words) => onChange((was) => kinAddStep(kind, was, words))}
+        onType={(newStep) => onChange((was) => ({ ...was, newStep }))}
+        onAdd={() => onChange((was) => kinAddStep(kind, was))}
       />
     </>
   );
@@ -263,6 +265,7 @@ function Choices(props: PartProps & { readonly field: KinEngineAdjustField }) {
   const gt = useGT();
   const held = useHeld(kind);
   const options = edits.choices[field.name] ?? [];
+  const typed = edits.newChoices[field.name] ?? "";
   const put = (next: (was: ReadonlyArray<string>) => ReadonlyArray<string>) =>
     onChange((was) => ({
       ...was,
@@ -337,9 +340,13 @@ function Choices(props: PartProps & { readonly field: KinEngineAdjustField }) {
             ? gt`${{ most: KIN_ADJUST_CHOICES_MOST }} choices is the most there can be.`
             : null
         }
-        may={(words) => kinMayAddChoice(options, words)}
+        words={typed}
+        may={kinMayAddChoice(options, typed)}
         disabled={disabled}
-        onAdd={(words) => put((was) => [...was, words.trim()])}
+        onType={(words) =>
+          onChange((was) => ({ ...was, newChoices: { ...was.newChoices, [field.name]: words } }))
+        }
+        onAdd={() => onChange((was) => kinAddChoice(field, was))}
       />
     </>
   );
@@ -350,15 +357,16 @@ function AddLine(props: {
   readonly label: string;
   /** Why there can't be one more. */
   readonly full: string | null;
-  readonly may: (words: string) => boolean;
+  readonly words: string;
+  readonly may: boolean;
   readonly disabled: boolean;
-  readonly onAdd: (words: string) => void;
+  readonly onType: (words: string) => void;
+  readonly onAdd: () => void;
 }) {
+  const { words, may } = props;
   const gt = useGT();
-  const [words, setWords] = useState("");
   if (props.full !== null) return <ListRowLayout label={props.full} disabled />;
   const written = words.trim() !== "";
-  const may = props.may(words);
   return (
     <>
       <KinWorkTextField
@@ -367,7 +375,8 @@ function AddLine(props: {
         maxLength={80}
         disabled={props.disabled}
         hint={written && !may ? gt`That one is already here.` : undefined}
-        onChangeText={setWords}
+        onChangeText={props.onType}
+        onDone={props.onAdd}
       />
       {written ? (
         <ListActionRow
@@ -375,10 +384,7 @@ function AddLine(props: {
           tone="accent"
           label={gt`Add “${{ name: words.trim() }}”`}
           disabled={props.disabled || !may}
-          onPress={() => {
-            props.onAdd(words);
-            setWords("");
-          }}
+          onPress={props.onAdd}
         />
       ) : null}
     </>

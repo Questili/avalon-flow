@@ -1,6 +1,7 @@
 import {
   KIN_ADJUST_CHOICES_MOST,
   KIN_ADJUST_STEPS_MOST,
+  kinAddChoice,
   kinAddStep,
   kinAdjustBlockKey,
   kinAdjustChoiceKey,
@@ -199,7 +200,7 @@ export function EngineAdjustEditor(props: {
       <section className="flex flex-col gap-2">
         <SpaceHeading title={gt`Name and icon`} />
         <SpaceSurface className="flex flex-col gap-2 px-4 py-3.5">
-          <span className="text-xs text-muted-foreground">{gt`Shown wherever people find this Space`}</span>
+          <span className="text-xs text-muted-foreground">{gt`Shown wherever people find this Space.`}</span>
           <div className="flex items-center gap-2">
             <EngineIconPick
               icon={draft.icon}
@@ -377,16 +378,11 @@ function KindSection(props: {
 }) {
   const { kind, draft, disabled, onChange } = props;
   const gt = useGT();
-  const [newStep, setNewStep] = useState("");
-  const [newChoices, setNewChoices] = useState<Readonly<Record<string, string>>>({});
   const [showLabels, setShowLabels] = useState(false);
 
   const { removed: removedStages, takes } = kinStepsLeft(kind, draft);
-  const addStep = () => {
-    if (!newStep.trim()) return;
-    onChange((c) => kinAddStep(kind, c, newStep));
-    setNewStep("");
-  };
+  const { newStep } = draft;
+  const addStep = () => onChange((c) => kinAddStep(kind, c));
 
   return (
     <section className="flex flex-col gap-3" data-engine-adjust-kind={kind.kind}>
@@ -570,7 +566,10 @@ function KindSection(props: {
               maxLength={80}
               placeholder={gt`Add a step`}
               aria-label={gt`New step name`}
-              onChange={(e) => setNewStep(e.target.value)}
+              onChange={(e) => {
+                const words = e.target.value;
+                onChange((c) => ({ ...c, newStep: words }));
+              }}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" || !newStep.trim()) return;
                 e.preventDefault();
@@ -635,7 +634,7 @@ function KindSection(props: {
         if (options === undefined) return null;
         const setOptions = (next: ReadonlyArray<string>) =>
           onChange((c) => ({ ...c, choices: { ...c.choices, [field.name]: next } }));
-        const typed = newChoices[field.name] ?? "";
+        const typed = draft.newChoices[field.name] ?? "";
         return (
           <SpaceSurface
             key={field.name}
@@ -711,18 +710,19 @@ function KindSection(props: {
                 maxLength={80}
                 placeholder={gt`Add a choice`}
                 aria-label={gt`New choice for ${field.label}`}
-                onChange={(e) =>
-                  setNewChoices((prev) => ({ ...prev, [field.name]: e.target.value }))
-                }
+                onChange={(e) => {
+                  const words = e.target.value;
+                  onChange((c) => ({
+                    ...c,
+                    newChoices: { ...c.newChoices, [field.name]: words },
+                  }));
+                }}
               />
               <Button
                 size="sm"
                 variant="outline"
                 disabled={disabled || !kinMayAddChoice(options, typed)}
-                onClick={() => {
-                  setOptions([...options, typed.trim()]);
-                  setNewChoices((prev) => ({ ...prev, [field.name]: "" }));
-                }}
+                onClick={() => onChange((c) => kinAddChoice(field, c))}
               >
                 <PlusIcon />
                 {gt`Add`}

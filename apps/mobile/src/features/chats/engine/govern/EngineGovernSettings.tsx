@@ -161,7 +161,7 @@ function Settings(props: {
           action={{ label: gt`Open the draft`, onPress: () => openDraft(view.space) }}
         />
       ) : null}
-      <ListSection title={gt`Name and icon`} footer={gt`Shown wherever people find this Space`}>
+      <ListSection title={gt`Name and icon`} footer={gt`Shown wherever people find this Space.`}>
         <KinWorkTextField
           label={gt`Space name`}
           value={edits.name}

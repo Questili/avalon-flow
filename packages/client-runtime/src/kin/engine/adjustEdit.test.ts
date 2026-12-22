@@ -69,9 +69,12 @@ it("takes a blank line as no change, never as a step to remove or a zero", () =>
 });
 
 it("adds a step before the ones that finish, and sends a removed step's records on", () => {
-  expect(
-    patched((was) => kinRemoveStep(kind!, kinAddStep(kind!, was, " Shelf "), "id:seed")),
-  ).toEqual({
+  const typed = (was: KinAdjustKindEdits) => ({ ...was, newStep: " Shelf " });
+  // One left in its box when the owner saves is added too.
+  expect(patched((was) => kinRemoveStep(kind!, typed(was), "id:seed"))).toEqual(
+    patched((was) => kinRemoveStep(kind!, kinAddStep(kind!, typed(was)), "id:seed")),
+  );
+  expect(patched((was) => kinRemoveStep(kind!, kinAddStep(kind!, typed(was)), "id:seed"))).toEqual({
     kinds: [
       {
         kind: "plants",
