@@ -9,7 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
  * so Money never reads its text as who funded what. Imported partner rows wait for the owner.
  */
 
-const ADDED = [
+export const ADDED = [
   { key: "fundedBy", label: "Funded by", type: "person", sensitive: false },
   {
     key: "reimbursement",
@@ -20,9 +20,9 @@ const ADDED = [
   },
   { key: "repaidOn", label: "Repaid on", type: "date", sensitive: false },
 ] as const;
-const MAX_FIELDS = 20;
+export const MAX_FIELDS = 20;
 /** A field already under one of Kin's keys that is Kin's own kind: kept, and read as Kin's. */
-const sameKind = (own: (typeof ADDED)[number], field: Record<string, unknown>) =>
+export const sameKind = (own: (typeof ADDED)[number], field: Record<string, unknown>) =>
   field.type === own.type &&
   (!("choices" in own) ||
     (Array.isArray(field.choices) &&
@@ -41,8 +41,8 @@ const Definition = Schema.fromJsonString(
     [Schema.Record(Schema.String, Schema.Unknown)],
   ),
 );
-const decodeDefinition = Schema.decodeUnknownOption(Definition);
-const encodeDefinition = Schema.encodeEffect(Definition);
+export const decodeDefinition = Schema.decodeUnknownOption(Definition);
+export const encodeDefinition = Schema.encodeEffect(Definition);
 
 export default Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

@@ -10800,6 +10800,53 @@ describe("money answers", () => {
       }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("keep Funded by only beside the fields that say it was paid back", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('meera', ${orgId}, 'meera', 'Meera', ${at})`;
+      yield* scopesNamed(orgId);
+      yield* defined(1, { template: "expenses" });
+      const records = yield* KinRecords.KinRecords;
+      const { row: domain } = yield* records.create(orgId, system, {
+        owner,
+        originKey: "domain",
+        list: "expenses",
+        title: "Invented domain",
+        state: "done",
+        amount: inr(3_000),
+        dateAt: on("2026-11-10"),
+        fields: { fundedBy: "person:meera" },
+      });
+      const change = (input: { retireFields?: string[]; restoreFields?: string[] }) =>
+        Effect.gen(function* () {
+          const def = (yield* listDef(orgId, "expenses"))!;
+          return yield* OwnerMoney.updateList(people, {
+            orgId,
+            list: "expenses",
+            rev: def.rev,
+            ...input,
+          });
+        });
+      const refused = (input: Parameters<typeof change>[0]) =>
+        Effect.map(Effect.flip(change(input)), (error) => error.message);
+
+      for (const field of ["reimbursement", "repaidOn"])
+        assert.match(yield* refused({ retireFields: [field] }), /Stop using Funded by first/);
+      // Without Funded by, what is already owed still needs them.
+      yield* change({ retireFields: ["fundedBy"] });
+      assert.match(yield* refused({ retireFields: ["repaidOn"] }), /Mark those paid back/);
+      yield* records.update(orgId, system, domain.key, {
+        fields: { reimbursement: "repaid", repaidOn: "2026-11-11" },
+      });
+      yield* change({ retireFields: ["reimbursement", "repaidOn"] });
+      assert.match(yield* refused({ restoreFields: ["fundedBy"] }), /keep all three/);
+      const back = yield* change({ restoreFields: ["fundedBy", "reimbursement", "repaidOn"] });
+      assert.isFalse(back.fields.some((field) => field.retired));
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect(
     "let an agent say who funded an expense only as the owner asked in person, before reading anything outside, and never over a person's word",
     () =>

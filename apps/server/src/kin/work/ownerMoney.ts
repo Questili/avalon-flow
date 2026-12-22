@@ -65,6 +65,13 @@ import {
 import { memberList } from "./listProjection.ts";
 import { lookaheadPage } from "./page.ts";
 import { chatLinksFor, iso, workFailure } from "./recordRows.ts";
+import {
+  FUNDING_NEEDS_REPAYMENT,
+  fundingStranded,
+  owedToPartner,
+  recordsRepayment,
+  REPAYMENTS_STILL_OWED,
+} from "./reimbursement.ts";
 import { findBankList } from "./statements/bankList.ts";
 import {
   allLists,
@@ -179,6 +186,10 @@ const ownerLevelListEntries = (
   list: string | Statement.Fragment,
 ) => sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} AND register_id = ${list} LIMIT 1`;
 
+const ownerLevelOwesPartners = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
+  sql`SELECT 1 FROM kin_records r WHERE r.org_id = ${orgId} AND r.register_id = 'expenses'
+    AND r.state <> 'dropped' AND ${owedToPartner(sql)} LIMIT 1`;
+
 const ownerLevelListHasPayments = (sql: SqlClient.SqlClient, orgId: KinOrgId, list: string) =>
   sql`SELECT 1 FROM kin_record_payments p
       JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
@@ -253,6 +264,15 @@ export const updateList = Effect.fn("KinMoney.updateList")(function* (
         input.numbering === undefined || kept.some((one) => one.key === "number")
           ? kept
           : [...kept, { key: "number", label: "Number", type: "text", sensitive: false }];
+      if (def.id === "expenses") {
+        if (fundingStranded(fields)) return yield* invalid(FUNDING_NEEDS_REPAYMENT);
+        if (
+          recordsRepayment(def.fields) &&
+          !recordsRepayment(fields) &&
+          (yield* ownerLevelOwesPartners(sql, input.orgId)).length > 0
+        )
+          return yield* invalid(REPAYMENTS_STILL_OWED);
+      }
       const numbering = input.numbering ?? def.numbering;
       const now = yield* Clock.currentTimeMillis;
       const archivedAt =

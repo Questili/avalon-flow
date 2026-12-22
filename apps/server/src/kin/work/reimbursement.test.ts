@@ -109,5 +109,10 @@ describe("partner reimbursements", () => {
       ]),
       "Expenses keeps reimbursement for who funded an expense; name Claim note differently.",
     );
+    // Funded by alone would be owed for good: nothing could say it was paid back.
+    assert.match(
+      fundingKeyRefusal(def.fields.filter((one) => one.key !== "repaidOn"))!,
+      /^Funded by needs Reimbursement .* and Repaid on/,
+    );
   });
 });
