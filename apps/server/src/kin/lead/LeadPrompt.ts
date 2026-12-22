@@ -59,7 +59,6 @@ import { sectionsOf } from "../docs/docBody.ts";
 import { choiceOutcomeText, withChoiceOutcome } from "../widgets/choiceCard.ts";
 import { countryChosenLine } from "../work/companyProfile.ts";
 import { outsideText } from "../pulse/prompt.ts";
-import { cardTapText, DRAFT_NOTHING_NOW, draftWakeText, isDraftWake } from "../pulse/draftWake.ts";
 import { inheritPrivacy, privateTo } from "../connections/privateTurn.ts";
 import { inheritCarried, readablePrivately } from "../connections/privateCarry.ts";
 import { isEveningCheckIn, isMorningCheckIn, wantsWeekly } from "../pulse/weekly.ts";
@@ -85,7 +84,6 @@ import { withRuns } from "../triggers/deferralRuns.ts";
 import { setInChat } from "./tracked.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { buildSeat } from "./seat.ts";
-import { HEAD_START_GONE, isPrepareWake, prepareWakeText } from "../pulse/prepareWake.ts";
 import {
   answeredTurnText,
   dueTurnText,
@@ -491,7 +489,6 @@ export class KinLeadPrompt extends Context.Service<
           let fromOwner = true;
           // A reminder always gets a reply; a brief, a scheduled run and other notices may stay silent.
           let replyDue = false;
-          const prepared = new Set<string>();
           // The one gate from memory into a turn anyone else may read: an item only through
           // `reaches`, and nothing at all when the labels can't be read. Unknown audience is shared.
           const ownerOnly = input.audience === "owner_only";
@@ -1091,62 +1088,6 @@ export class KinLeadPrompt extends Context.Service<
               else events.push(text);
               continue;
             }
-            // A wake Kin made for one person's own follow-up (`draftWake.ts`): theirs, in their chat.
-            if (event._tag === "pulse" && isDraftWake(event)) {
-              fromOwner = false;
-              const made = yield* draftWakeText(orgId, event).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.mapError(
-                  (cause) =>
-                    new KinLeadPromptError({
-                      orgId,
-                      reason: "Could not read the follow-up",
-                      cause,
-                    }),
-                ),
-              );
-              const eventQuote = quote(QUOTE_LABELS.eventData, { event: event.eventId });
-              if (made === undefined) {
-                skip(`${eventQuote}\n\n${DRAFT_NOTHING_NOW} End with kin_skip.`);
-                continue;
-              }
-              replyDue = true;
-              events.push(
-                `${eventQuote}\n\n${made.text}\n\n${quote(QUOTE_LABELS.followUp, made.data, true)}`,
-              );
-              continue;
-            }
-            // Facts Kin woke this agent to make a head start on, as true now, each once and in full.
-            if (ownerOnly && isPrepareWake(event)) {
-              fromOwner = false;
-              const live = yield* prepareWakeText(
-                orgId,
-                event.factKeys,
-                yield* Clock.currentTimeMillis,
-              ).pipe(
-                Effect.provideService(SqlClient.SqlClient, sql),
-                Effect.catch((cause) =>
-                  Effect.logWarning("Kin head start unreadable", cause).pipe(Effect.as(undefined)),
-                ),
-              );
-              const fresh = (live?.facts ?? []).filter((fact) => !prepared.has(fact.key));
-              if (live === undefined) {
-                skip(
-                  `${quote(QUOTE_LABELS.eventData, eventFacts(event), true)}\n\n${HEAD_START_GONE}`,
-                );
-                continue;
-              }
-              if (fresh.length === 0) continue;
-              replyDue = true;
-              events.push(
-                [
-                  quote(QUOTE_LABELS.eventData, { ...eventFacts(event), facts: fresh }, true),
-                  ...(prepared.size === 0 ? [live.text] : []),
-                ].join("\n\n"),
-              );
-              for (const fact of fresh) prepared.add(fact.key);
-              continue;
-            }
             if (event._tag !== "chat.message" && event._tag !== "widget.action") {
               fromOwner = false;
               // A started deferral runs what it was set up after, in any turn.
@@ -1277,19 +1218,8 @@ export class KinLeadPrompt extends Context.Service<
                 : undefined;
             const owner = said && kinOwnerLevel(authorAccess ?? undefined);
             fromOwner &&= owner;
-            const sealed =
-              message.kind === "widget_action"
-                ? yield* cardTapText(orgId, message).pipe(
-                    Effect.provideService(SqlClient.SqlClient, sql),
-                    Effect.catch((cause) =>
-                      Effect.logWarning("Kin card tap unreadable", cause).pipe(
-                        Effect.as(undefined),
-                      ),
-                    ),
-                  )
-                : undefined;
             events.push(
-              `${quote(
+              quote(
                 owner
                   ? QUOTE_LABELS.ownerMessage
                   : message.author._tag === "human"
@@ -1325,7 +1255,7 @@ export class KinLeadPrompt extends Context.Service<
                   ...attachedNames(message),
                 },
                 { whole: [], chat: message.chatId },
-              )}${sealed === undefined ? "" : `\n\n${sealed}`}`,
+              ),
             );
             if (said && authorAccess === null)
               events.push(

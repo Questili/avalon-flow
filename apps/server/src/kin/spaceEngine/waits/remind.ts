@@ -118,7 +118,7 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
         ({ fact }) =>
           !told.has(fact.key) &&
           !later.has(fact.key) &&
-          handledOf(stored.get(fact.key), at, fact) === null &&
+          handledOf(stored.get(fact.key), at) === null &&
           asideOf(fact, holds, { _tag: "people", people: [id] }) === undefined,
       )
       .toSorted((a, b) => (a.item.by! < b.item.by! ? -1 : a.item.by! > b.item.by! ? 1 : 0));

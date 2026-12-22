@@ -208,7 +208,7 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     const held =
       recordIds.length === 0
         ? new Set<string>()
-        : yield* asideRecords({ orgId, holds: input.holds, personId, recordIds });
+        : asideRecords({ holds: input.holds, personId, recordIds });
 
     const activeNeeds = brief.needsYou.filter(({ item }) => !held.has(item.id));
 

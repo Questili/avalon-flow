@@ -1,4 +1,3 @@
-import { capText } from "../text.ts";
 import { normalizeAddress } from "../connections/MailSignals.ts";
 import { senderCheckSummary } from "../connections/MailText.ts";
 import { shortHash } from "../shortHash.ts";
@@ -7,7 +6,7 @@ import {
   KinEventId,
   type KinAgentId,
   type KinChatId,
-  type KinPersonId,
+  KinPersonId,
   type KinOrgId,
   type KinPulseOutsideLine,
 } from "@t3tools/contracts";
@@ -24,7 +23,9 @@ import { quietBankSenderAddresses } from "../work/statements/bankSenderRows.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
-import { logTouch } from "../work/touches.ts";
+import { isRowDone, recordTitle, whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { columnOf, readCatalog, tableOf } from "../spaceEngine/store/catalog.ts";
 import { latestByThread } from "../arrivals/ArrivalStore.ts";
 import { checkInMailMark } from "../arrivals/classify.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
@@ -200,8 +201,6 @@ interface PlaybookMatch {
   /** Money threads go to Finance; client mail and meetings to the Chief of staff. */
   readonly domain: "finance" | "chief";
   readonly replyAgentId?: string;
-  /** The client whose contact wrote it: mail from a client is contact with that client. */
-  readonly clientId?: string;
   readonly arrivalId?: string;
   /** An hour's ordinary mail at one mailbox in one wake (`arrivals/mailDigest.ts`). */
   readonly digest?: {
@@ -209,10 +208,6 @@ interface PlaybookMatch {
     readonly text: string;
     readonly more: ReadonlyArray<KinPulseOutsideLine>;
     readonly notListed: number;
-    readonly clients: ReadonlyArray<{
-      readonly clientId: string;
-      readonly line: KinPulseOutsideLine;
-    }>;
     /** A person's own mailbox's digest: their direct chat with the agent, their turn alone. */
     readonly own?: { readonly personId: KinPersonId; readonly chatId: KinChatId };
   };
@@ -237,42 +232,56 @@ interface RuleMatch {
 
 export type Matched = PlaybookMatch | RuleMatch;
 
-/** Calendar matches for watches and check-ins. Mail is classified by the arrival feed. */
-export const matchLines = Effect.fn("KinPulseOutside.match")(function* (
+/** The open records whose titles these words carry, longest title first, as this person sees them. */
+const recordsNamed = Effect.fn("KinPulseOutside.recordsNamed")(function* (
   orgId: KinOrgId,
-  lines: ReadonlyArray<KinPulseOutsideLine>,
+  readerId: KinPersonId,
+  words: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  if (lines.length === 0) return [];
-  const meetings = yield* sql<{ key: string; title: string; registerId: string }>`SELECT key,
-      title, register_id AS "registerId" FROM kin_records
-    WHERE org_id = ${orgId} AND state IN ('open', 'doing', 'waiting')
-      AND ((register_id = 'work' AND category = 'meeting') OR register_id = 'clients')
-    ORDER BY key`;
+  const store = yield* spaceStore();
+  const { c } = yield* store.company(orgId);
+  const who = yield* whoFor(orgId, readerId);
+  const catalog = yield* readCatalog(orgId);
+  const named: Array<{ readonly id: string; readonly title: string }> = [];
+  for (const kind of Object.values(c.kinds)) {
+    const table = catalog.get(kind.name);
+    const titled = kind.d.title === undefined ? undefined : table?.live.get(kind.d.title);
+    if (table === undefined || titled?.holds !== "text") continue;
+    const title = `t.${columnOf(titled.field)}`;
+    for (const { id } of yield* sql.unsafe<{ id: string }>(
+      `SELECT i.id FROM ${tableOf(table.kind)} t JOIN kin_engine_ids i ON i.rid = t.rid
+        WHERE i.org_id = ? AND t.gone_at IS NULL AND length(${title}) >= 4
+          AND instr(?, lower(${title})) > 0 ORDER BY length(${title}) DESC, i.rid`,
+      [orgId, words],
+    )) {
+      const row = yield* store.record(orgId, who, id);
+      if (row !== undefined && !isRowDone(kind, row))
+        named.push({ id, title: recordTitle(kind, row) });
+    }
+  }
+  return named.toSorted((a, b) => b.title.length - a.title.length || (a.id < b.id ? -1 : 1));
+});
+
+/** Calendar changes that name an open record. Mail is classified by the arrival feed. */
+export const matchLines = Effect.fn("KinPulseOutside.match")(function* (
+  orgId: KinOrgId,
+  readerId: KinPersonId,
+  lines: ReadonlyArray<KinPulseOutsideLine>,
+) {
+  const calendar = lines.filter((line) => line.source === "calendar");
+  if (calendar.length === 0) return [];
+  const records = yield* recordsNamed(
+    orgId,
+    readerId,
+    calendar.map((line) => (line.subject ?? "").toLowerCase()).join("\n"),
+  );
   const matched: Array<Matched> = [];
-  for (const line of lines) {
-    if (line.source !== "calendar") continue;
+  for (const line of calendar) {
     const subject = (line.subject ?? "").toLowerCase();
-    const meeting =
-      meetings.find(
-        (row) =>
-          row.registerId === "work" &&
-          row.title.toLowerCase() === subject.replace(/ \(cancelled\)$/, ""),
-      ) ??
-      meetings.find(
-        (row) =>
-          row.registerId === "clients" &&
-          row.title.length >= 3 &&
-          subject.includes(row.title.toLowerCase()),
-      );
-    if (meeting !== undefined)
-      matched.push({
-        line: {
-          ...line,
-          matched: `${meeting.registerId === "work" ? "meeting" : "client"} ${meeting.key} ${meeting.title}`,
-        },
-        domain: "chief",
-      });
+    const record = records.find((one) => subject.includes(one.title.toLowerCase()));
+    if (record !== undefined)
+      matched.push({ line: { ...line, matched: `${record.id} ${record.title}` }, domain: "chief" });
   }
   return matched;
 });
@@ -329,10 +338,11 @@ export const poll = Effect.fn("KinPulseOutside.poll")(function* (
   source: OutsideSource,
 ) {
   const { lines } = yield* source.read(orgId);
-  const matched = yield* matchLines(
-    orgId,
-    lines.filter((line) => line.source === "calendar"),
-  );
+  const chief = yield* liveLead(yield* SqlClient.SqlClient, orgId, {
+    prefer: CHIEF_OF_STAFF_DOMAIN,
+  });
+  if (chief === undefined) return [];
+  const matched = yield* matchLines(orgId, KinPersonId.make(chief.ownerPersonId), lines);
   return (yield* wakeMatches(orgId, at, matched)).map((wake) => wake.lineId);
 });
 
@@ -387,26 +397,6 @@ export const wakeMatches = Effect.fn("KinPulseOutside.wakeMatches")(function* (
     if (agentId === undefined) continue;
     const digest = "digest" in match ? match.digest : undefined;
     const key = "rule" in match ? match.rule.key : (digest?.key ?? outsideKey(line));
-    const clients =
-      digest?.clients ??
-      ("clientId" in match && match.clientId !== undefined
-        ? [{ clientId: match.clientId, line }]
-        : []);
-    for (const client of clients) {
-      const sent = client.line.at === null ? Number.NaN : Date.parse(client.line.at);
-      yield* logTouch(orgId, {
-        partyId: client.clientId,
-        kind: "email",
-        at: Number.isFinite(sent) && sent >= 0 ? Math.min(sent, at) : at,
-        note: capText(client.line.subject ?? "", 300),
-        personId: null,
-        by: { kind: "agent", id: agentId },
-        originKey: `mail-in:${outsideKey(client.line)}`,
-        now: at,
-      }).pipe(
-        Effect.catch((cause) => Effect.logWarning("Kin couldn't note client mail", { cause })),
-      );
-    }
     const eventId = KinEventId.make(`pulse-${shortHash(`${orgId}\0${key}`, 32)}`);
     const own = digest?.own;
     const notBefore =

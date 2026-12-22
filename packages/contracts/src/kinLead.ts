@@ -788,7 +788,7 @@ export const KinPulseOutsideLine = Schema.Struct({
   subject: OutsideText(300),
   /** A repo, or a calendar event's start. */
   where: OutsideText(200),
-  /** What it matched that Kin knows, such as "contact CT-2 of client C-1 Lumen". */
+  /** What it matched that Kin knows, such as "tasks:4 Site visit". */
   matched: Schema.optional(Schema.String.check(Schema.isMaxLength(300))),
   /** Set when the mail server did not confirm the sender: "failed" or "not checked (<why>)". */
   senderCheck: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),

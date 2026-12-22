@@ -44,7 +44,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/lead/LeadAccess.ts": [0, 1, 0, SHOWN],
   // Grades key-sent words "external", below a copy's "member": both are not typed.
   "kin/lead/LeadMemory.ts": [0, 0, 1, OWN_WORD],
-  "kin/lead/LeadPrompt.ts": [8, 5, 0, SHOWN],
+  "kin/lead/LeadPrompt.ts": [8, 3, 0, SHOWN],
   "kin/lead/OwnerNotices.restart.ts": [0, 2, 0, ROUTINE],
   "kin/lead/OutsideContent.ts": [0, 1, 0, OWN_WORD],
   "kin/lead/Retirement.ts": [1, 0, 0, SHOWN],
@@ -59,7 +59,6 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/people/KinAccess.ts": [0, 7, 0, OWN_WORD],
   // A key's task change or comment has no message row: its event says it.
   "kin/pulse/holds.ts": [0, 2, 1, OWN_WORD],
-  "kin/pulse/plainFactCardTap.ts": [1, 0, 0, TAP],
   "kin/pulse/weekMeasure.ts": [2, 0, 0, SHOWN],
   "kin/push/turnAsks.ts": [1, 0, 0, SHOWN],
   "kin/questions/approval.ts": [0, 1, 0, ROUTINE],
@@ -90,7 +89,6 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/work/registers.ts": [0, 2, 0, OWN_WORD],
   // Stamps carried-over coding-agent comments with KEY_SENT_STORED so typedSql keeps excluding them.
   "kin/work/taskCommentCarryOver.ts": [0, 0, 2, OWN_WORD],
-  "kin/work/taskDiscuss.ts": [1, 0, 0, SHOWN],
 };
 
 const HUMAN = /author_kind\s*(?:=\s*'human'|IN\s*\('human')|author\._tag\s*[!=]==\s*"human"/g;

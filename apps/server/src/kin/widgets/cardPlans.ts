@@ -58,9 +58,6 @@ export const KIN_CARD_ACTIONS = {
   "people.leaver": "leaver",
   "people.handover": "handover",
   "relay.send": "relay_send",
-  "facts.waited": "waited_answer",
-  "facts.move_due": "move_due",
-  "facts.keep_due": "keep_due",
   "files.filing": "filing",
 } as const;
 
@@ -657,79 +654,6 @@ const RelayPlan = Schema.Struct({
   ),
 });
 export type RelayPlan = typeof RelayPlan.Type;
-/**
- * What every card Kin posts about one pulse fact names (`pulse/factCards.ts`): the fact it stands
- * on, the card's round on it, the one person who may answer, and the agent whose chat it is in.
- */
-const FactCardFields = {
-  factKey: Schema.String,
-  round: Schema.Number,
-  personId: Schema.String,
-  personName: Schema.String,
-  agentId: Schema.String,
-  recordId: Schema.String,
-  key: Schema.String,
-  title: Schema.String,
-  rev: Schema.Number,
-};
-/**
- * The person a task has waited on too long answers: what it waited on is done, it will be by a
- * day (`until`, the end of `day`), or it doesn't wait on them. Never drawn by an agent.
- */
-const WaitedPlan = Schema.Struct({
-  kind: Schema.Literal("waited_answer"),
-  answer: Schema.Literals(["done", "by", "not_mine"]),
-  ...FactCardFields,
-  /** The person who holds the task: told of each answer. */
-  holder: Schema.Struct({ personId: Schema.String, name: Schema.String }),
-  until: Schema.NullOr(Schema.Number),
-  day: Schema.NullOr(Schema.String),
-});
-export type WaitedPlan = typeof WaitedPlan.Type;
-/**
- * A task's holder answers that it has been in progress with no change: still on it, which holds
- * the fact until `until` (on `day`, in their words), or done. Never drawn by an agent.
- */
-const StallPlan = Schema.Struct({
-  kind: Schema.Literal("stall_answer"),
-  answer: Schema.Literals(["still", "done"]),
-  ...FactCardFields,
-  until: Schema.Number,
-  day: Schema.String,
-});
-export type StallPlan = typeof StallPlan.Type;
-/**
- * A milestone slipping behind its open tasks: move its due day from `from` to `to`, its last open
- * task's, or leave it. `factKey` names the milestone and its day, whether late or at risk.
- */
-const DuePlan = Schema.Struct({
-  kind: Schema.Literals(["move_due", "keep_due"]),
-  ...FactCardFields,
-  from: Schema.Number,
-  to: Schema.Number,
-  fromDay: Schema.String,
-  toDay: Schema.String,
-});
-export type DuePlan = typeof DuePlan.Type;
-/**
- * A contract's notice day (`recordId` its project): let it renew, as agreed. Giving notice is the
- * card's plain answer, which wakes its agent to draft the mail. Never drawn by an agent.
- */
-const NoticePlan = Schema.Struct({
-  kind: Schema.Literal("notice_renew"),
-  ...FactCardFields,
-  noticeBy: Schema.String,
-  renewsOn: Schema.String,
-});
-export type NoticePlan = typeof NoticePlan.Type;
-
-const InvoiceChoicePlan = Schema.Struct({
-  kind: Schema.Literal("invoice_choice"),
-  ...FactCardFields,
-  payment: Schema.NullOr(Schema.Struct({ ...PaymentTerms.fields, invoiceRev: Schema.Number })),
-});
-export type InvoiceChoicePlan = typeof InvoiceChoicePlan.Type;
-
 const QuietPlan = Schema.Struct({
   kind: Schema.Literals(["quiet_keep", "quiet_stop"]),
   wakeupId: Schema.String,
@@ -1013,11 +937,6 @@ export const CardPlan = Schema.Union([
   LeaverPlan,
   HandoverPlan,
   RelayPlan,
-  WaitedPlan,
-  StallPlan,
-  DuePlan,
-  NoticePlan,
-  InvoiceChoicePlan,
   BillPlan,
   BillPaidPlan,
   QuietPlan,
@@ -1033,18 +952,6 @@ export const CardPlan = Schema.Union([
   MailPlan,
 ]);
 export type CardPlan = typeof CardPlan.Type;
-export type FactCardPlan = WaitedPlan | StallPlan | DuePlan | NoticePlan | InvoiceChoicePlan;
-const FACT_CARD_KINDS: ReadonlySet<string> = new Set<FactCardPlan["kind"]>([
-  "waited_answer",
-  "stall_answer",
-  "move_due",
-  "keep_due",
-  "notice_renew",
-  "invoice_choice",
-]);
-/** Kin's own card about a pulse fact: it answers nothing else and no agent draws or redraws it. */
-export const isFactCard = (plan: CardPlan): plan is FactCardPlan => FACT_CARD_KINDS.has(plan.kind);
-export const FACT_CARD_KIND_LIST = [...FACT_CARD_KINDS];
 const PlanJson = Schema.fromJsonString(CardPlan);
 const encodePlan = Schema.encodeEffect(PlanJson);
 const decodePlan = Schema.decodeUnknownOption(PlanJson);

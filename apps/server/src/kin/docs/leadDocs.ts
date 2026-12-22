@@ -37,7 +37,6 @@ import {
 } from "../questions/askPerson.ts";
 import { effectiveAudience, turnAsker, turnChat, turnPeople } from "../lead/Audience.ts";
 import { directKey } from "../lead/LeadAccess.ts";
-import { docHeadStart } from "../pulse/draftWake.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import {
   markOutside,
@@ -695,17 +694,11 @@ const runCreate = Effect.fnUntraced(function* (lead: Lead, input: typeof CreateI
   if (input.whatWeSell === true) return yield* runStartOfferings(lead, input);
   if (input.draft !== undefined && input.body.trim() === "") return yield* invalid(DRAFT_BLANK);
   const context = yield* writeContext(lead, "doc_create", input);
-  // A doc head start's one doc is filed for its task's holder, linked to that task.
-  const headStart = yield* docHeadStart(lead.orgId, lead.agentId, lead.wakeupId);
   const writer = {
     ...context.writer,
-    ...(headStart === undefined ? {} : { headStartFor: headStart.personId }),
     ...(input.draft === undefined ? {} : { draftCard: true as const }),
   };
-  const links =
-    headStart === undefined
-      ? (input.links ?? [])
-      : [...new Set([KinRecordKey.make(headStart.key), ...(input.links ?? [])])];
+  const links = input.links ?? [];
   const owner = yield* resolveWho(lead, input.owner ?? "you");
   const partyId = yield* homeNamed(lead, input.client);
   const projectId = yield* homeNamed(lead, input.project);
@@ -787,8 +780,7 @@ const runCreate = Effect.fnUntraced(function* (lead: Lead, input: typeof CreateI
   }
   const filed = Docs.create(lead.orgId, writer, context.provenance, filing).pipe(
     Effect.catchIf(
-      (error): error is KinChatError =>
-        isChatError(error) && error.reason === "not_allowed" && headStart === undefined,
+      (error): error is KinChatError => isChatError(error) && error.reason === "not_allowed",
       (error) =>
         Effect.flatMap(
           draftUp(
@@ -825,7 +817,7 @@ const runCreate = Effect.fnUntraced(function* (lead: Lead, input: typeof CreateI
   const placed = yield* shown(
     lead,
     written,
-    draft !== undefined || headStart !== undefined ? true : (input.card ?? "answer"),
+    draft !== undefined ? true : (input.card ?? "answer"),
     draft,
   );
   const untied =

@@ -67,10 +67,6 @@ export const invoiceAsides = Effect.fn("KinInvoiceAsides.read")(function* (input
     const hold = asideOf(
       {
         subject: { kind: "record", key: "", title: "", recordId: KinRecordId.make(row.recordId) },
-        scope: {
-          ...(row.clientKey === null ? {} : { clientKey: row.clientKey }),
-          ...(row.projectKey === null ? {} : { projectKey: row.projectKey }),
-        },
       },
       holds,
       reader,

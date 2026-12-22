@@ -47,7 +47,6 @@ import {
   type FilingPlan,
   isCharacterPlan,
   isConnectionNotePlan,
-  isFactCard,
   isPrivateShare,
   isProfilePlan,
   isQuiet,
@@ -211,8 +210,8 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
     input.via !== "tap"
   )
     return yield* new KinChatError({ reason: "not_allowed", message: "Answer it on the card." });
-  // Kin's own route, suggestion, sender, leaver, quiet-run, character and fact cards: no decision
-  // to remember.
+  // Kin's own route, suggestion, sender, leaver, quiet-run and character cards: no
+  // decision to remember.
   if (
     input.plan?.kind === "let_talk" ||
     input.plan?.kind === "bill_sender" ||
@@ -225,8 +224,7 @@ export const answerChoice = Effect.fn("KinCardAnswers.answer")(function* (
         isCharacterPlan(input.plan) ||
         isProfilePlan(input.plan) ||
         isConnectionNotePlan(input.plan) ||
-        isPrivateShare(input.plan) ||
-        isFactCard(input.plan)))
+        isPrivateShare(input.plan)))
   )
     return yield* CardActions.run(input, input.plan, {
       records: yield* KinRecords,

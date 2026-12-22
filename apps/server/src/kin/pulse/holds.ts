@@ -11,13 +11,13 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 
 import { outsideRead } from "../lead/OutsideContent.ts";
 import { shortHash } from "../shortHash.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
+import { currentNames, currentRecordId } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { EVERYTHING } from "../spaceEngine/waits/query.ts";
 import { dayIn } from "../work/money.ts";
@@ -30,15 +30,11 @@ import { keyEventSql, typedSql } from "../chat/keySent.ts";
  * for their own view. `asideOf` is the one answer to "is this set aside now" every reader uses.
  */
 
-/** Holding one of these holds everything scoped to it too. */
-const COVERS_ALL = new Set(["clients", "projects"]);
-
 export interface Hold {
   readonly holdId: string;
   readonly recordId: string;
   readonly recordKey: string;
   readonly title: string;
-  readonly register: string;
   /** Null: the company's. */
   readonly forPersonId: string | null;
   readonly until: number | null;
@@ -61,24 +57,21 @@ type Reader =
 const holdRows = Effect.fn("KinHolds.rows")(function* (orgId: KinOrgId, where: Statement.Fragment) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<
-    Omit<Hold, "endedAt" | "title"> & { liftedAt: number | null; title: string | null }
-  >`SELECT h.hold_id AS "holdId", h.record_id AS "recordId",
-      COALESCE(r.key, i.id) AS "recordKey", r.title, COALESCE(r.register_id, '') AS register,
+    Omit<Hold, "endedAt" | "title"> & { liftedAt: number | null }
+  >`SELECT h.hold_id AS "holdId", h.record_id AS "recordId", h.record_id AS "recordKey",
       h.for_person_id AS "forPersonId", h.until_at AS until, h.set_by_kind AS "byKind",
       h.set_by_id AS "byId", h.on_word_of AS "onWordOf", h.note, h.set_at AS "setAt",
       h.lifted_at AS "liftedAt", h.lifted_by_kind AS "liftedByKind", h.lifted_by_id AS "liftedById"
     FROM kin_holds h
-      LEFT JOIN kin_records r ON r.org_id = h.org_id AND r.record_id = h.record_id
-      LEFT JOIN kin_engine_ids i ON i.org_id = h.org_id AND i.id = h.record_id
+      JOIN kin_engine_ids i ON i.org_id = h.org_id AND i.id = h.record_id
     WHERE h.org_id = ${orgId} AND h.decline_json IS NULL AND ${where}
-      AND (r.record_id IS NOT NULL OR i.id IS NOT NULL)
     ORDER BY h.set_at, h.hold_id`;
   const titles = yield* spaceTitles(
     orgId,
-    rows.flatMap((row) => (row.title === null ? [row.recordId] : [])),
+    rows.map((row) => row.recordId),
   );
   return rows.flatMap((row) => {
-    const title = row.title ?? titles.get(row.recordId);
+    const title = titles.get(row.recordId);
     return title === undefined ? [] : [{ ...row, title }];
   });
 });
@@ -164,17 +157,11 @@ export const endedHolds = Effect.fn("KinHolds.ended")(function* (
     .toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
 });
 
-/** What a hold is matched on: a fact's record, and the client or project it is scoped to. */
-type Covered = {
-  readonly subject: Partial<KinPulseFact["subject"]>;
-  readonly scope: Partial<KinPulseFact["scope"]>;
-};
+type Covered = { readonly subject: Partial<KinPulseFact["subject"]> };
 
-/** Whether `hold` covers a fact about `fact.subject`, scoped as `fact.scope` says. */
-export const covers = (hold: Pick<Hold, "recordId" | "recordKey" | "register">, fact: Covered) =>
-  fact.subject.recordId === hold.recordId ||
-  (COVERS_ALL.has(hold.register) &&
-    (fact.scope.clientKey === hold.recordKey || fact.scope.projectKey === hold.recordKey));
+/** Whether `hold` covers a fact about `fact.subject`. */
+export const covers = (hold: Pick<Hold, "recordId">, fact: Covered) =>
+  fact.subject.recordId === hold.recordId;
 
 /** Whether `hold` counts for this reader: the company's for everyone, a teammate's for them. */
 const counts = (hold: Hold, reader: Reader) =>
@@ -183,7 +170,7 @@ const counts = (hold: Hold, reader: Reader) =>
 
 /**
  * The hold that sets this fact aside for `reader` now, if any: the one function every reader
- * of the pulse goes through. Pass facts as sensed, before a teammate's view drops scope names.
+ * of the pulse goes through.
  */
 export const asideOf = (fact: Covered, holds: ReadonlyArray<Hold>, reader: Reader) => {
   // Undo acts on the personal hold first if a legacy company hold also covers the fact.
@@ -203,7 +190,6 @@ export const holdsFor = (holds: ReadonlyArray<Hold>, reader: Reader) =>
 /** A hold as a screen or an agent reads it; `liftable` for this reader. */
 export const asideView = (hold: Hold, reader: Reader, readerId?: string): KinPulseAside => ({
   record: { key: hold.recordKey, title: capText(hold.title, 280) },
-  covers: COVERS_ALL.has(hold.register) ? "all" : "only",
   until: hold.until === null ? null : iso(hold.until),
   by:
     hold.byKind === "agent"
@@ -227,12 +213,12 @@ export const asideView = (hold: Hold, reader: Reader, readerId?: string): KinPul
   yourWord: readerId !== undefined && hold.onWordOf === readerId,
 });
 
-/** "C-7 Lumen Foods and everything under it" or "INV-9 Site build only". */
-export const subjectText = (aside: Pick<KinPulseAside, "record" | "covers">) =>
-  `${aside.record.key} ${aside.record.title}${aside.covers === "all" ? " and everything under it" : " only"}`;
+/** "bills:9 Site build". */
+export const subjectText = (aside: Pick<KinPulseAside, "record">) =>
+  `${aside.record.key} ${aside.record.title}`;
 
 /**
- * One line on a hold for an agent: "INV-9 Site build only is set aside until 2026-12-17, by
+ * One line on a hold for an agent: "bills:9 Site build is set aside until 2026-12-17, by
  * Finance on Rhea's word (2026-11-20)". `names` maps agent and person ids to names.
  */
 export const asideLine = (aside: KinPulseAside, name: ToolNamer, zone: string) => {
@@ -247,17 +233,13 @@ export const asideLine = (aside: KinPulseAside, name: ToolNamer, zone: string) =
   return `${subjectText(aside)} is set aside ${until}, by ${name(aside.by)}${word} (${dayIn(DateTime.toEpochMillis(aside.at), zone)})${aside.note === null ? "" : `: ${aside.note}`}`;
 };
 
-/** The record a hold is on, by key, in this org. */
+/** The record a hold is on, by any name it has or had. */
 export const holdRecord = Effect.fn("KinHolds.record")(function* (orgId: KinOrgId, key: string) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ recordId: string; key: string; title: string; register: string }>`
-    SELECT record_id AS "recordId", key, title, register_id AS register FROM kin_records
-    WHERE org_id = ${orgId} AND key = ${key} ORDER BY record_id LIMIT 1`;
-  if (row !== undefined) return row;
-  const title = (yield* spaceTitles(orgId, [key])).get(key);
+  const recordId = (yield* currentRecordId(orgId, key)) ?? key;
+  const title = (yield* spaceTitles(orgId, [recordId])).get(recordId);
   if (title === undefined)
     return yield* new KinChatError({ reason: "not_found", message: `No record ${key} here.` });
-  return { recordId: key, key, title, register: "" };
+  return { recordId, key: recordId, title };
 });
 
 export type WordTurn = {
@@ -339,9 +321,7 @@ export const setHold = Effect.fn("KinHolds.set")(function* (input: {
   readonly by: KinWorkPrincipal;
   readonly onWordOf: string | null;
   readonly note: string | null;
-  readonly covered: (
-    hold: Pick<Hold, "recordId" | "recordKey" | "register">,
-  ) => ReadonlyArray<string>;
+  readonly covered: (hold: Pick<Hold, "recordId">) => ReadonlyArray<string>;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const { orgId, at } = input;
@@ -387,17 +367,9 @@ export const setHold = Effect.fn("KinHolds.set")(function* (input: {
             ${record.recordId}, ${input.forPersonId}, ${input.until}, ${byKind}, ${byId},
             ${input.onWordOf}, ${input.note}, ${at})`;
         const stored = yield* sql<{ key: string }>`SELECT fact_key AS key FROM kin_pulse_facts
-          WHERE org_id = ${orgId} AND (subject_record_id = ${record.recordId}
-            OR (${COVERS_ALL.has(record.register) ? 1 : 0} = 1
-              AND (json_extract(scope_json, '$.clientKey') = ${record.key}
-                OR json_extract(scope_json, '$.projectKey') = ${record.key})))
+          WHERE org_id = ${orgId} AND subject_record_id = ${record.recordId}
           ORDER BY fact_key`;
-        const keys = [
-          ...new Set([
-            ...stored.map((row) => row.key),
-            ...input.covered({ ...record, recordKey: record.key }),
-          ]),
-        ];
+        const keys = [...new Set([...stored.map((row) => row.key), ...input.covered(record)])];
         for (let start = 0; start < keys.length; start += 500)
           yield* sql`DELETE FROM kin_pulse_told WHERE org_id = ${orgId}
             AND fact_key IN ${sql.in(keys.slice(start, start + 500))}
@@ -437,66 +409,24 @@ export const liftHold = Effect.fn("KinHolds.lift")(function* (input: {
 export const refusalText = (hold: Hold, name: ToolNamer, zone: string) =>
   `${asideLine(asideView(hold, { _tag: "owner" }), name, zone)}. Avalon Flow won't ask about it before then.`;
 
-const encodeKeys = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
-
-export const recordHoldScopes = Effect.fn("KinHolds.recordScopes")(function* (
-  orgId: KinOrgId,
-  keys: ReadonlyArray<string>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{ recordId: string; projectId: string | null; clientId: string | null }>`
-    SELECT r.record_id AS "recordId", p.record_id AS "projectId", c.record_id AS "clientId"
-    FROM kin_records r
-      LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.project_id
-      LEFT JOIN kin_records c ON c.org_id = r.org_id
-        AND c.record_id = COALESCE(r.party_id, p.party_id)
-    WHERE r.org_id = ${orgId} AND r.key IN (SELECT value FROM json_each(${yield* encodeKeys(keys)}))
-    UNION ALL SELECT i.id, NULL, NULL FROM kin_engine_ids i
-    WHERE i.org_id = ${orgId} AND i.id IN (SELECT value FROM json_each(${yield* encodeKeys(keys)}))
-    ORDER BY 1`;
-});
-
-export const holdCoversRecord = (
-  hold: Hold,
-  row: Effect.Success<ReturnType<typeof recordHoldScopes>>[number],
-) =>
-  row.recordId === hold.recordId ||
-  (COVERS_ALL.has(hold.register) &&
-    (row.projectId === hold.recordId || row.clientId === hold.recordId));
-
 /**
- * Which of these records a live hold sets aside for `personId` now (the company's or their own), on
- * the record, its project or its client: what every server-written page and notice leaves out.
+ * Which of these records a live hold sets aside for `personId` now (the company's or their own):
+ * what every server-written page and notice leaves out.
  */
-export const asideRecords = Effect.fn("KinHolds.asideRecords")(function* (input: {
-  readonly orgId: KinOrgId;
+export const asideRecords = (input: {
   readonly holds: ReadonlyArray<Hold>;
   readonly personId: string;
   readonly recordIds: ReadonlyArray<string>;
-}) {
-  const holds = holdsFor(input.holds, { _tag: "people", people: [input.personId] });
-  if (holds.length === 0 || input.recordIds.length === 0) return new Set<string>();
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ recordId: string; projectId: string | null; clientId: string | null }>`
-    SELECT r.record_id AS "recordId", p.record_id AS "projectId", c.record_id AS "clientId"
-    FROM kin_records r
-      LEFT JOIN kin_records p ON p.org_id = r.org_id AND p.record_id = r.project_id
-      LEFT JOIN kin_records c ON c.org_id = r.org_id
-        AND c.record_id = COALESCE(r.party_id, p.party_id)
-    WHERE r.org_id = ${input.orgId} AND r.record_id IN (SELECT value FROM json_each(${yield* encodeKeys(input.recordIds)}))
-    ORDER BY r.record_id`;
-  const held = new Set(holds.map((hold) => hold.recordId));
-  return new Set([
-    ...input.recordIds.filter((id) => held.has(id)),
-    ...rows
-      .filter((row) => holds.some((hold) => holdCoversRecord(hold, row)))
-      .map((row) => row.recordId),
-  ]);
-});
+}): ReadonlySet<string> => {
+  const held = new Set(
+    holdsFor(input.holds, { _tag: "people", people: [input.personId] }).map((one) => one.recordId),
+  );
+  return new Set(input.recordIds.filter((id) => held.has(id)));
+};
 
 /**
- * The live hold on any of these records, or on its project or client, that counts for `personId`
- * (the company's, or that person's own): what a question about them may not be raised over.
+ * The live hold on any of these records that counts for `personId` (the company's, or that
+ * person's own): what a question about them may not be raised over.
  */
 export const holdOverAbout = Effect.fn("KinHolds.overAbout")(function* (input: {
   readonly orgId: KinOrgId;
@@ -505,10 +435,11 @@ export const holdOverAbout = Effect.fn("KinHolds.overAbout")(function* (input: {
   readonly personId: string;
 }) {
   if (input.keys.length === 0) return undefined;
-  const holds = (yield* liveHolds(input.orgId, input.at)).filter(
-    (hold) => hold.forPersonId === null || hold.forPersonId === input.personId,
-  );
+  const holds = holdsFor(yield* liveHolds(input.orgId, input.at), {
+    _tag: "people",
+    people: [input.personId],
+  });
   if (holds.length === 0) return undefined;
-  const rows = yield* recordHoldScopes(input.orgId, input.keys.slice(0, 50));
-  return holds.find((hold) => rows.some((row) => holdCoversRecord(hold, row)));
+  const about = new Set(yield* currentNames(input.orgId, input.keys));
+  return holds.find((hold) => about.has(hold.recordId));
 });

@@ -21,7 +21,7 @@ import { recordQualityEvent } from "../host/qualityDaily.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { itemSource, stampEvent } from "../lead/OutsideContent.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { hasSpaceBriefNews } from "../spaceEngine/brief/index.ts";
+import { hasMorningFigures } from "../spaceEngine/brief/index.ts";
 import {
   anchorZone,
   everyOf,
@@ -354,10 +354,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   const remaining = outside.filter(
     (line) => line.source !== "mail" || !handled.has(outsideKey(line)),
   );
-  const matched = yield* matchLines(
-    orgId,
-    remaining.filter((line) => line.source === "calendar"),
-  );
+  const matched = yield* matchLines(orgId, agent.owner, remaining);
   const byId = new Map(remaining.map((line) => [outsideKey(line), line]));
   for (const { line } of matched) byId.set(outsideKey(line), line);
   const marked = yield* markMailLines(orgId, byId.values(), given.mailThreads);
@@ -403,14 +400,8 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
           input.scheduleId === WEEKLY ||
           input.scheduleId === EVENING);
       if (!manualBrief) {
-        const spaceNews = yield* hasSpaceBriefNews({
-          orgId,
-          viewers: audience,
-          at: minute ?? at,
-          zone: company,
-          includeFigures,
-        });
-        if (!spaceNews && input.sumUp !== true) return { _tag: "nothing_new" } as const;
+        const figures = includeFigures && (yield* hasMorningFigures(orgId, minute ?? at, company));
+        if (!figures && input.sumUp !== true) return { _tag: "nothing_new" } as const;
       }
     }
     if (

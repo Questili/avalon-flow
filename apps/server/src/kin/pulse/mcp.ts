@@ -8,7 +8,7 @@ import {
   KinPulseHandleAction,
   KinPulseRead,
   KinPersonId,
-  KinRecordKey,
+  KinRecordName,
   KinWakeupId,
   OrchestratorMcpFailure,
   TrimmedNonEmptyString,
@@ -47,21 +47,17 @@ import { declineLine, liftDecline, recordDecline } from "./declines.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import { dayIn } from "../work/money.ts";
 import { leadNamer } from "../work/toolNames.ts";
+import { markShown } from "../spaceEngine/build/outside.ts";
+import { whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { asideLine, subjectText, wordOf } from "./holds.ts";
-import { markLabelledDocsShown } from "../lead/OutsideContent.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { nudge } from "./nudge.ts";
 
 export const PulseReadInput = Schema.Struct({
-  project: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
-    description: "Only facts on this project: its key (P-2) or exact name.",
-  }),
-  client: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))).annotate({
-    description: "Only facts on this client: its key (C-3) or exact name.",
-  }),
   family: Schema.optional(KinPulseFamily).annotate({
     description:
-      "work (tasks), money (invoices, quotes, renewals, budgets) or system (stuck tasks, held work).",
+      "work (what Spaces say waits on someone) or system (stuck tasks, held work, mail Avalon Flow missed).",
   }),
   includeHandled: Schema.optional(Schema.Boolean).annotate({
     description: "Also show facts someone already has in hand. Default false.",
@@ -71,14 +67,14 @@ export const PulseHandleInput = Schema.Struct({
   factKey: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(300))).annotate({
     description: "The fact's key, exactly as pulse_read or the Pulse section gave it.",
   }),
-  record: Schema.optional(KinRecordKey).annotate({
+  record: Schema.optional(KinRecordName).annotate({
     description:
-      "Instead of factKey: a record's key (C-7, P-2, INV-9), also when nothing about it is open yet.",
+      "Instead of factKey: a record's id (tasks:4), also when nothing about it is open yet.",
   }),
   action: Schema.optional(Schema.Literals([...KinPulseHandleAction.literals, "declined"])).annotate(
     {
       description:
-        "got_it (default): in hand; back after until, or 3 days. not_a_problem: dropped until it changes (an overdue invoice returns at its next chase). set_aside: a person said to leave it; until the day in until, or until lifted. undo: takes any back. declined: the person this turn answers turned down a nudge about it; no more nudges to them until it changes or they raise it.",
+        "got_it (default): in hand; back after until, or 3 days. not_a_problem: dropped until it changes. set_aside: a person said to leave it; until the day in until, or until lifted. undo: takes any back. declined: the person this turn answers turned down a nudge about it; no more nudges to them until it changes or they raise it.",
     },
   ),
   until: Schema.optional(
@@ -132,7 +128,7 @@ export const PulseNudgeInput = Schema.Struct({
   ).pipe(
     Schema.annotateEncoded({
       description:
-        'One line, with the concrete consequence: "W-12 was due Friday; the Lumen demo on Tuesday waits on it. Still on for Monday?"',
+        'One line, with the concrete consequence: "The Lumen deck was due Friday; the demo on Tuesday waits on it. Still on for Monday?"',
     }),
   ),
 });
@@ -218,25 +214,20 @@ const waitsForOwner = Effect.fnUntraced(function* (lead: Lead) {
 });
 
 const runRead = Effect.fnUntraced(function* (lead: Lead, input: typeof PulseReadInput.Type) {
+  const viewed = yield* viewerOf(lead);
   const { setAside, ...read } = yield* KinPulse.read({
     orgId: lead.orgId,
     at: yield* Clock.currentTimeMillis,
-    ...(yield* viewerOf(lead)),
-    scope: { project: input.project, client: input.client, family: input.family },
+    ...viewed,
+    scope: { family: input.family },
     includeHandled: input.includeHandled,
     withAside: true,
   });
-  if (read.facts.length > 0) {
-    yield* markLabelledDocsShown(lead, {
-      recordIds: read.facts.flatMap((fact) =>
-        fact.subject.recordId === undefined ? [] : [fact.subject.recordId],
-      ),
-      keys: read.facts.flatMap((fact) => [
-        ...(fact.scope.projectKey === undefined ? [] : [fact.scope.projectKey]),
-        ...(fact.measure?.from._tag === "playbook" ? [fact.measure.from.key] : []),
-      ]),
-    });
-  }
+  const store = yield* spaceStore();
+  const recordIds = read.facts.flatMap((fact) => fact.subject.recordId ?? []);
+  const readers = viewed.viewer._tag === "people" ? viewed.viewer.people : [viewed.personId];
+  for (const reader of readers)
+    if (reader != null) yield* markShown(lead, store, yield* whoFor(lead.orgId, reader), recordIds);
   const waits = yield* waitsForOwner(lead);
   const told = waits === undefined ? read : { ...read, waitsFor: waits };
   if (setAside === undefined || setAside.length === 0) return told;
@@ -492,21 +483,21 @@ export const KinPulseToolkit = Toolkit.make(
   Tool.make("pulse_read", {
     ...shared,
     description:
-      "What needs attention now, computed from Avalon Flow's records: late or stalled tasks, overdue invoices, unanswered quotes, renewals, budgets, stuck tasks; each fact with a key, its consequence and who should act. Use it, not memory, for what is late, overdue or due today. Read-only.",
+      "What needs attention now, computed from the company's Spaces and Avalon Flow's own work: what waits on someone and is late, due or open, stuck tasks, held work, mail it missed; each fact with a key, its consequence and who should act. Use it, not memory, for what is late, overdue or due today. Read-only.",
     parameters: PulseReadInput,
     success: PulseReadResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("pulse_handle", {
     ...shared,
     description:
-      "Once a pulse fact is dealt with, or a person said to leave it: got_it (optionally until a day) or not_a_problem stops it coming back; undo takes either back. When a person's own message or tap this turn says to leave something until a day or until they say (\"leave INV-9 for a month\", \"they'll pay in two weeks, don't remind me\"), set_aside its fact or record, with until for a day and without for until lifted. Do it yourself, in that turn, also for a record another agent looks after: never hand it off, as a hand-off can't carry their word. It covers only that person's reminders, including work under a client or project. Don't duplicate the reminder. Report only the result. If it is refused, tell them plainly it is not set aside and that they can do it from Needs attention. In any other turn it is refused.",
+      "Once a pulse fact is dealt with, or a person said to leave it: got_it (optionally until a day) or not_a_problem stops it coming back; undo takes either back. When a person's own message or tap this turn says to leave something until a day or until they say (\"leave that invoice for a month\", \"they'll pay in two weeks, don't remind me\"), set_aside its fact or record, with until for a day and without for until lifted. Do it yourself, in that turn, also for a record another agent looks after: never hand it off, as a hand-off can't carry their word. It covers only that person's reminders, and only that record. Don't duplicate the reminder. Report only the result. If it is refused, tell them plainly it is not set aside and that they can do it from Needs attention. In any other turn it is refused.",
     parameters: PulseHandleInput,
     success: Schema.Union([KinPulseFact, PulseAsideResult]),
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("pulse_nudge", {
     ...shared,
     description:
-      "Nudge a teammate about one of their open Work facts: Avalon Flow posts your one line in their chat with you. Only with a concrete consequence (a date missed, someone blocked, a client waiting). At most one nudge per person per day; refused if they turned down a nudge about this task.",
+      "Nudge a teammate about something that waits on them: Avalon Flow posts your one line in their chat with you. Only with a concrete consequence (a date missed, someone blocked, a client waiting). At most one nudge per person per day; refused if they turned down a nudge about this task.",
     parameters: PulseNudgeInput,
     success: PulseNudgeResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

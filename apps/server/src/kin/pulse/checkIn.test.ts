@@ -22,6 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
 import { classify, type ArrivalHeaders } from "../arrivals/classify.ts";
+import { addTask, writeAs, worksInTasks } from "../spaceEngine/tasks.testkit.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { clearStopRequest } from "../lead/KinStop.ts";
@@ -112,7 +113,8 @@ const companyClock = Effect.fn("test.companyClock")(function* (zone: string, qui
     WHERE org_id = ${orgId}`;
 });
 
-const record = Effect.fn("test.record")(function* (row: {
+/** A client, contact or number as mail is still matched to it. */
+const oldEntry = Effect.fn("test.oldEntry")(function* (row: {
   readonly key: string;
   readonly list: string;
   readonly title: string;
@@ -135,6 +137,9 @@ const record = Effect.fn("test.record")(function* (row: {
       ${row.origin ?? `origin-${row.key}`}, ${row.createdAt ?? MONDAY - 30 * DAY},
       ${row.createdAt ?? MONDAY - 30 * DAY})`;
 });
+
+/** A task, by default the owner's: `tasks:1` for a test's first, then `tasks:2`. */
+const task = (one: Parameters<typeof addTask>[2]) => addTask(orgId, owner, one);
 
 const mail = (id: string, who: string, subject: string): KinPulseOutsideLine => ({
   source: "mail",
@@ -264,7 +269,7 @@ const arjun = KinPersonId.make("arjun");
 const declineAt = MONDAY + 11 * HOUR;
 const tomorrow = MONDAY + DAY + 12 * HOUR;
 const declineTurn = { orgId, agentId: chief, wakeupId: "decline-turn" };
-const declineOptions = { action: "declined", record: "W-8" };
+const declineOptions = { action: "declined", record: "tasks:1" };
 const handleInput = Schema.decodeUnknownOption(PulseHandleInput);
 const decline = Effect.fn("test.decline")(function* (options: unknown = declineOptions) {
   const decoded = handleInput(options);
@@ -301,15 +306,6 @@ const seedDecline = Effect.fn("test.seedDecline")(function* (recipient = zoya) {
   yield* TestClock.setTime(declineAt);
   const sql = yield* SqlClient.SqlClient;
   yield* sql`UPDATE kin_people SET display_name = 'Rhea' WHERE org_id = ${orgId} AND person_id = ${owner}`;
-  yield* record({
-    key: "W-8",
-    list: "work",
-    title: "Freight mock-up",
-    ownerKind: "person",
-    ownerId: zoya,
-    dueAt: MONDAY - 4 * DAY,
-    fields: JSON.stringify({ alsoOn: [`person:${arjun}`] }),
-  });
   for (const [person, name] of [
     [zoya, "Zoya"],
     [arjun, "Arjun"],
@@ -324,6 +320,13 @@ const seedDecline = Effect.fn("test.seedDecline")(function* (recipient = zoya) {
       VALUES (${`member-${person}`}, ${orgId}, ${chat}, 'person', ${person}, NULL, 'member', ${stamp}),
         (${`lead-${person}`}, ${orgId}, ${chat}, 'agent', NULL, ${chief}, 'member', ${stamp})`;
   }
+  yield* task({
+    title: "Freight mock-up",
+    ownerId: zoya,
+    dueAt: MONDAY - 4 * DAY,
+    also: { with: [arjun] },
+  });
+  yield* worksInTasks(orgId, arjun, owner);
   const factKey = yield* freightFact(declineAt);
   const day = "2026-11-16";
   yield* sql`INSERT INTO kin_pulse_nudges (org_id, person_id, day, agent_id, chat_id, fact_key, sent_at)
@@ -355,7 +358,7 @@ const seedDecline = Effect.fn("test.seedDecline")(function* (recipient = zoya) {
 
 const freightFact = Effect.fn("test.freightFact")(function* (at: number) {
   const { facts } = yield* KinPulse.read({ orgId, at, viewer: { _tag: "people", people: [zoya] } });
-  const fact = facts.find((item) => item.subject.key === "W-8" && item.sense === "task_late");
+  const fact = facts.find((item) => item.subject.key === "tasks:1" && item.sense === "entry_late");
   assert.isDefined(fact);
   return fact!.key;
 });
@@ -373,7 +376,7 @@ const nudgeFreight = Effect.fn("test.nudgeFreight")(function* (
     person,
     ...(alsoSeenBy === undefined ? {} : { alsoSeenBy }),
     factKey,
-    text: "W-8 was due. The freight review depends on it.",
+    text: "tasks:1 was due. The freight review depends on it.",
     chatFor: (id) => Effect.succeed(KinChatId.make(`chat-${id}`)),
     post: () => Effect.undefined,
   }).pipe(
@@ -392,9 +395,10 @@ it.effect("a nudge the person declined is not repeated until the thing changes",
       AND person_id = ${zoya} AND day = '2026-11-17'`,
       0,
     );
-    yield* sql`UPDATE kin_records SET due_at = due_at + ${HOUR} WHERE org_id = ${orgId} AND key = 'W-8'`;
+    // Another record changing is not this one changing.
+    yield* task({ title: "Invented flyer", ownerId: zoya });
     assert.include(yield* nudgeFreight(tomorrow), "Zoya turned down a nudge about this.");
-    yield* sql`UPDATE kin_records SET due_at = due_at + ${DAY} WHERE org_id = ${orgId} AND key = 'W-8'`;
+    yield* writeAs(orgId, owner, [{ do: "edit", id: "tasks:1", with: { due: "2026-11-13" } }]);
     assert.strictEqual(yield* nudgeFreight(tomorrow), "sent");
   }).pipe(Effect.provide(layer)),
 );
@@ -411,8 +415,8 @@ it.effect("in a turn others read, a nudge goes only about a fact every one of th
       at: tomorrow,
       person: "Zoya",
       alsoSeenBy: [mate],
-      factKey: "task_late:W-999",
-      text: "W-999 was due.",
+      factKey: "space_wait:tasks:tasks:999:waits",
+      text: "tasks:999 was due.",
       chatFor: (id) => Effect.succeed(KinChatId.make(`chat-${id}`)),
       post: () => Effect.undefined,
     }).pipe(
@@ -444,13 +448,13 @@ it.effect.each(["comment", "reply", "undo"] as const)(
       yield* decline();
       assert.include(yield* nudgeFreight(tomorrow), "Zoya turned down a nudge about this.");
       if (raises === "comment")
-        yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
+        yield* sql`INSERT INTO kin_engine_record_notes (org_id, note_id, record_id, seq, author_kind,
           author_id, body, request_hash, created_at)
-          VALUES (${orgId}, 'comment', 'r-W-8', 1, 'person', ${zoya}, 'Invented note', 'test', ${declineAt + HOUR})`;
+          VALUES (${orgId}, 'comment', 'tasks:1', 1, 'person', ${zoya}, 'Invented note', 'test', ${declineAt + HOUR})`;
       else if (raises === "reply") {
         yield* chatLine({ id: "linked", seq: 3, at: declineAt + HOUR });
         yield* sql`INSERT INTO kin_message_names (org_id, message_id, names_json)
-          VALUES (${orgId}, 'linked', '[{"key":"W-8","text":"Freight mock-up"}]')`;
+          VALUES (${orgId}, 'linked', '[{"key":"tasks:1","text":"Freight mock-up"}]')`;
         yield* chatLine({
           id: "raised",
           person: zoya,
@@ -458,7 +462,7 @@ it.effect.each(["comment", "reply", "undo"] as const)(
           at: declineAt + 2 * HOUR,
           replyTo: "linked",
         });
-      } else yield* runHandle(declineTurn, { record: "W-8", action: "undo" });
+      } else yield* runHandle(declineTurn, { record: "tasks:1", action: "undo" });
       assert.strictEqual(yield* nudgeFreight(tomorrow), "sent");
     }).pipe(Effect.provide(layer)),
 );
@@ -485,16 +489,12 @@ it.effect("a check-in lists a standing decline once, with whose word it was", ()
     assert.include(yield* checkIn(SLOT), { _tag: "queued" });
     const first = yield* section(SLOT);
     assert.deepStrictEqual(first?.setAside, [
-      "W-8 Freight mock-up: Zoya turned down a nudge about it, so no more nudges to Zoya about it until it changes or Zoya brings it up.",
+      "tasks:1 Freight mock-up: Zoya turned down a nudge about it, so no more nudges to Zoya about it until it changes or Zoya brings it up.",
     ]);
-    assert.isTrue(
-      first?.byProject.some(({ facts }) =>
-        facts.some(({ about }) => about.includes("Freight mock-up")),
-      ),
-    );
+    assert.isTrue(first?.facts.some(({ about }) => about.includes("Freight mock-up")));
     yield* checkIn(SLOT + DAY);
     assert.isUndefined((yield* section(SLOT + DAY))?.setAside);
-    yield* sql`UPDATE kin_records SET state = 'done' WHERE org_id = ${orgId} AND key = 'W-8'`;
+    yield* writeAs(orgId, owner, [{ do: "move", id: "tasks:1", by: "finish" }]);
     assert.isUndefined((yield* section(SLOT))?.setAside);
   }).pipe(Effect.provide(layer)),
 );
@@ -503,7 +503,7 @@ it.effect("only the person who answered can decline", () =>
   Effect.gen(function* () {
     yield* seedDecline(arjun);
     assert.isFalse(
-      yield* toolAdmitted(declineTurn, "pulse_handle", { record: "W-8", action: "set_aside" }),
+      yield* toolAdmitted(declineTurn, "pulse_handle", { record: "tasks:1", action: "set_aside" }),
     );
     const error = yield* Effect.flip(decline());
     assert.include(error.message, "Only the person who answered the nudge can decline it.");
@@ -554,7 +554,7 @@ describe("pulse check-ins", () => {
       assert.deepStrictEqual(yield* checkIn(SLOT), { _tag: "nothing_new" });
       assert.lengthOf(yield* pulseEvents, 0);
 
-      yield* record({ key: "W-1", list: "work", title: "Invented site copy", dueAt: MONDAY - DAY });
+      yield* task({ title: "Invented site copy", dueAt: MONDAY - DAY });
       const first = yield* checkIn(SLOT);
       // The same slot fired again, as after a restart: the stored event and its minute stand.
       const again = yield* checkIn(SLOT);
@@ -569,7 +569,7 @@ describe("pulse check-ins", () => {
       );
       assert.strictEqual(first._tag === "queued" ? first.notBefore : 0, SLOT + offset);
       // W-1 was told Monday; Tuesday's check-in runs for a task late since.
-      yield* record({ key: "W-2", list: "work", title: "Invented flyer", dueAt: MONDAY + HOUR });
+      yield* task({ title: "Invented flyer", dueAt: MONDAY + HOUR });
       const tuesday = yield* checkIn(SLOT + DAY);
       const events = yield* pulseEvents;
       assert.deepStrictEqual(
@@ -592,9 +592,7 @@ describe("pulse check-ins", () => {
     () =>
       Effect.gen(function* () {
         yield* seed;
-        yield* record({
-          key: "W-1",
-          list: "work",
+        yield* task({
           title: "Invented site copy",
           dueAt: MONDAY - DAY,
         });
@@ -644,7 +642,7 @@ describe("pulse check-ins", () => {
       const personWrites = (seq: number, at: number) =>
         chatLine({ id: `owner-${seq}`, to: chief, person: owner, seq, at });
       yield* TestClock.setTime(opens);
-      yield* record({ key: "W-1", list: "work", title: "Invented site copy", dueAt: MONDAY - DAY });
+      yield* task({ title: "Invented site copy", dueAt: MONDAY - DAY });
       if (activity === "other") {
         yield* chatLine({ id: "agent", to: chief, seq: 1, at: due - 3 * MINUTE });
         yield* chatLine({ id: "card", to: chief, person: owner, seq: 2, at: due - 2 * MINUTE });
@@ -679,6 +677,9 @@ describe("pulse check-ins", () => {
         yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
             person_id, agent_id, role, joined_at)
           VALUES (${`member-${mate}`}, ${orgId}, ${chat}, 'person', ${mate}, NULL, 'member', ${stamp})`;
+        // She reads this chat too, so it is told only what she may see.
+        yield* worksInTasks(orgId, mate, owner);
+        yield* writeAs(orgId, owner, [{ do: "edit", id: "tasks:1", with: { with: [mate] } }]);
         yield* chatLine({ id: "co-owner", to: chief, person: mate, seq: 8, at: due - MINUTE });
         yield* sql`UPDATE kin_messages SET origin_json = '{"chatId":"elsewhere"}'
           WHERE message_id = 'forwarded'`;
@@ -761,9 +762,7 @@ describe("pulse check-ins", () => {
     () =>
       Effect.gen(function* () {
         yield* seed;
-        yield* record({
-          key: "W-1",
-          list: "work",
+        yield* task({
           title: "Invented site copy",
           dueAt: MONDAY - DAY,
         });
@@ -771,9 +770,7 @@ describe("pulse check-ins", () => {
         for (let day = 0; day < 7; day++) {
           const opens = SLOT + day * DAY;
           // Something untold each day, so each day's check-in runs.
-          yield* record({
-            key: `W-${day + 10}`,
-            list: "work",
+          yield* task({
             title: "Invented poster",
             dueAt: opens - HOUR,
           });
@@ -784,7 +781,7 @@ describe("pulse check-ins", () => {
           ends.push(late.notBefore - opens);
         }
         assert.isTrue(ends.every((minute) => minute <= 25 * MINUTE));
-        yield* record({ key: "W-20", list: "work", title: "Invented card", dueAt: SLOT + 6 * DAY });
+        yield* task({ title: "Invented card", dueAt: SLOT + 6 * DAY });
         // 17:25 on the owner's UTC clock: before his quiet hours, so nothing holds it.
         yield* companyClock("UTC", '{"from":"22:00","to":"08:00"}');
         // Noticed two hours late, after the window closed: at once, not a further offset.
@@ -951,13 +948,13 @@ describe("pulse check-ins", () => {
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
-      yield* record({ key: "W-2", list: "work", title: "Invented brochure", dueAt: MONDAY - DAY });
+      yield* task({ title: "Invented brochure", dueAt: MONDAY - DAY });
       yield* KinPulse.aside({
         orgId,
         at: SLOT - HOUR,
         viewer: { _tag: "owner" },
         by: { _tag: "person", personId: owner },
-        recordKey: "W-2",
+        recordKey: "tasks:1",
         action: "set",
         until: SLOT + 2 * DAY,
         note: null,
@@ -970,6 +967,8 @@ describe("pulse check-ins", () => {
       assert.isDefined(yield* brief());
       yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
         role, joined_at) VALUES ('other-reader', ${orgId}, ${`chat-${chief}`}, 'person', ${mate}, 'member', ${stamp})`;
+      yield* worksInTasks(orgId, mate, owner);
+      yield* writeAs(orgId, owner, [{ do: "edit", id: "tasks:1", with: { with: [mate] } }]);
       const shared = yield* checkIn(SLOT + DAY);
       assert.strictEqual(shared._tag === "queued" ? shared.facts : 0, 1);
     }).pipe(Effect.provide(layer)),
@@ -980,7 +979,7 @@ describe("pulse check-ins", () => {
       yield* seed;
       yield* TestClock.setTime(SLOT);
       const sql = yield* SqlClient.SqlClient;
-      yield* record({ key: "W-2", list: "work", title: "Invented brochure", dueAt: MONDAY - DAY });
+      yield* task({ title: "Invented brochure", dueAt: MONDAY - DAY });
       const viewer = { _tag: "owner" } as const;
       const read = () => KinPulse.read({ orgId, at: SLOT, viewer });
       const [fact] = (yield* read()).facts;
@@ -1020,11 +1019,8 @@ describe("pulse check-ins", () => {
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
-      yield* record({
-        key: "W-2",
-        list: "work",
+      yield* task({
         title: "Invented brochure",
-        ownerKind: "person",
         ownerId: mate,
         dueAt: MONDAY - DAY,
       });
@@ -1045,32 +1041,23 @@ describe("pulse check-ins", () => {
   );
 
   it.effect(
-    "a client set aside is told nothing while held, whatever moves, and once when it ends",
+    "a record set aside is told nothing while held, whatever moves, and once when it ends",
     () =>
       Effect.gen(function* () {
         yield* seed;
-        const sql = yield* SqlClient.SqlClient;
-        yield* record({ key: "C-1", list: "clients", title: "Invented Foods" });
-        // Due 12 days ago with a 10-day chase: overdue, and another interval passes on day 20.
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state,
-            owner_kind, owner_id, party_id, due_at, amount_minor, currency, fields_json,
-            created_by_kind, created_by_id, origin_key, created_at, updated_at)
-          VALUES (${orgId}, 'r-INV-9', 'invoices', 'INV-9', 'Invented site build', 'waiting',
-            'agent', ${finance}, 'r-C-1', ${MONDAY - 12 * DAY}, 90000, 'EUR', '{}', 'person',
-            ${owner}, 'origin-INV-9', ${MONDAY - 40 * DAY}, ${MONDAY - 40 * DAY})`;
+        yield* task({ title: "Invented site build", dueAt: MONDAY - 12 * DAY });
         const told = (day: number) =>
           checkIn(SLOT + day * DAY).pipe(
             Effect.map((result) => (result._tag === "queued" ? result.facts : 0)),
           );
-        // The invoice and the client's own quiet fact.
-        assert.strictEqual(yield* told(0), 2);
+        assert.strictEqual(yield* told(0), 1);
         const hold = (agentId: KinAgentId, until: number) =>
           KinPulse.aside({
             orgId,
             at: SLOT + HOUR,
             viewer: { _tag: "owner" },
             by: { _tag: "agent", agentId },
-            recordKey: "C-1",
+            recordKey: "tasks:1",
             action: "set",
             until,
             note: null,
@@ -1081,10 +1068,11 @@ describe("pulse check-ins", () => {
         // Another agent takes the hold over on the owner's word: nothing to tell.
         yield* hold(chief, SLOT + 30 * DAY);
         assert.strictEqual(yield* told(2), 0);
-        // Day 20 since due, another chase interval, and still held: nothing.
+        // Its date moves, a new fact, and still held: nothing.
+        yield* writeAs(orgId, owner, [{ do: "edit", id: "tasks:1", with: { due: "2026-11-06" } }]);
         assert.strictEqual(yield* told(9), 0);
-        // Its day comes: both told once, then not again.
-        assert.strictEqual(yield* told(30), 2);
+        // Its day comes: told once, then not again.
+        assert.strictEqual(yield* told(30), 1);
         assert.strictEqual(yield* told(31), 0);
         // Set aside again and lifted: told once more.
         yield* hold(finance, SLOT + 60 * DAY);
@@ -1094,13 +1082,13 @@ describe("pulse check-ins", () => {
           at: SLOT + 32 * DAY + HOUR,
           viewer: { _tag: "owner" },
           by: { _tag: "person", personId: owner },
-          recordKey: "C-1",
+          recordKey: "tasks:1",
           action: "lift",
           until: null,
           note: null,
           holding: { _tag: "may", forPersonId: null, onWordOf: null },
         });
-        assert.strictEqual(yield* told(33), 2);
+        assert.strictEqual(yield* told(33), 1);
       }).pipe(Effect.provide(layer)),
   );
 
@@ -1112,10 +1100,10 @@ describe("pulse check-ins", () => {
         sql<{ key: string }>`SELECT DISTINCT t.fact_key AS key FROM kin_pulse_told t
           JOIN kin_events e ON e.event_id = t.event_id WHERE e.dedupe_key = ${key}
           ORDER BY t.fact_key`.pipe(Effect.map((rows) => rows.map((row) => row.key)));
-      yield* record({ key: "W-1", list: "work", title: "Invented site copy", dueAt: MONDAY - DAY });
+      yield* task({ title: "Invented site copy", dueAt: MONDAY - DAY });
       assert.strictEqual((yield* checkIn(SLOT))._tag, "queued");
       const [w1] = yield* told("checkin:checkin-afternoon:2026-11-16");
-      assert.match(w1 ?? "", /W-1/);
+      assert.match(w1 ?? "", /tasks:1:/);
       // The next day W-1 is still open and unchanged: no turn, so no "still" message.
       assert.deepStrictEqual(yield* checkIn(SLOT + DAY), { _tag: "nothing_new" });
       // The first slot fired again after a restart is still that slot's own event.
@@ -1137,10 +1125,10 @@ describe("pulse check-ins", () => {
       assert.strictEqual(asked._tag, "queued");
       assert.deepStrictEqual(yield* told("checkin:checkin-afternoon:run-now-1"), [w1]);
       // W-3 is new and told; Finance takes W-1 in hand until Friday, so it is not.
-      yield* record({ key: "W-3", list: "work", title: "Invented menu", dueAt: MONDAY });
+      yield* task({ title: "Invented menu", dueAt: MONDAY });
       yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense, subject_record_id, scope_json,
           first_seen_at, last_seen_at, handled_by_kind, handled_by_id, handled_at, handled_until)
-        VALUES (${orgId}, ${w1!}, 'task_late', 'r-W-1', '{}', ${SLOT}, ${SLOT}, 'agent', ${finance},
+        VALUES (${orgId}, ${w1!}, 'entry_late', 'tasks:1', '{}', ${SLOT}, ${SLOT}, 'agent', ${finance},
           ${SLOT + DAY}, ${SLOT + 4 * DAY})`;
       yield* sql`DELETE FROM kin_pulse_told WHERE fact_key = ${w1!}`;
       assert.strictEqual((yield* checkIn(SLOT + 2 * DAY))._tag, "queued");
@@ -1167,17 +1155,12 @@ describe("pulse check-ins", () => {
         const chat = KinChatId.make("chat-meera");
         yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
           VALUES (${chat}, ${orgId}, 'direct', ${`${mate}:${chief}`}, 0, ${stamp})`;
-        yield* record({
-          key: "W-1",
-          list: "work",
+        yield* task({
           title: "Invented site copy",
           dueAt: MONDAY - DAY,
-          ownerKind: "person",
           ownerId: mate,
         });
-        yield* record({
-          key: "W-2",
-          list: "work",
+        yield* task({
           title: "Invented board pack",
           dueAt: MONDAY - DAY,
         });
@@ -1219,7 +1202,7 @@ describe("pulse check-ins", () => {
         assert.deepStrictEqual(yield* turnChat(turn), { chatId: chat, asked: true });
         const mine = yield* toldTo(mate);
         assert.lengthOf(mine, 1);
-        assert.match(mine[0]!, /W-1/);
+        assert.match(mine[0]!, /tasks:1:/);
         // Nothing was told to the owner: their own check-in still has both.
         assert.deepStrictEqual(yield* toldTo(owner), []);
         assert.include(yield* checkIn(SLOT), { _tag: "queued", facts: 2 });
@@ -1245,7 +1228,7 @@ describe("pulse check-ins", () => {
     Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
-      yield* record({ key: "W-1", list: "work", title: "Invented site copy", dueAt: MONDAY - DAY });
+      yield* task({ title: "Invented site copy", dueAt: MONDAY - DAY });
       yield* scheduleRow({ slug: "weekly", at: "09:00", days: [1] });
       const run = (scheduleId: string, at: number) =>
         queueCheckIn({
@@ -1267,7 +1250,7 @@ describe("pulse check-ins", () => {
       );
       // The weekly brief first: it carries the figures, and the morning brief is folded into it.
       assert.strictEqual((yield* run("checkin-weekly", MONDAY + 9 * HOUR))._tag, "queued");
-      yield* record({ key: "W-2", list: "work", title: "Invented flyer", dueAt: MONDAY + HOUR });
+      yield* task({ title: "Invented flyer", dueAt: MONDAY + HOUR });
       assert.deepStrictEqual(yield* run("checkin-morning", MONDAY + 9 * HOUR + 30 * MINUTE), {
         _tag: "folded",
         into: "checkin-weekly",
@@ -1393,30 +1376,18 @@ describe("pulse check-ins", () => {
           }),
           { _tag: "queued", facts: 0, outside: 1 },
         );
-        for (const [scheduleId, at] of [
-          ["checkin-morning", TUESDAY + 9 * HOUR],
-          ["checkin-morning", MONDAY + 6 * DAY + 9 * HOUR],
-          ["checkin-weekly", MONDAY + 7 * DAY + 9 * HOUR],
-        ] as const)
-          assert.include(yield* run(scheduleId, at), { _tag: "queued", facts: 0, outside: 0 });
-        assert.deepStrictEqual((yield* pulseEvents).map((event) => event.key).toSorted(), [
-          "checkin:checkin-evening:2026-11-18",
-          "checkin:checkin-morning:2026-11-17",
-          "checkin:checkin-morning:2026-11-22",
-          "checkin:checkin-weekly:2026-11-23",
-        ]);
+        // A working morning with nothing to say is quiet too.
+        assert.deepStrictEqual(yield* run("checkin-morning", TUESDAY + 9 * HOUR), {
+          _tag: "nothing_new",
+        });
         const thursday = MONDAY + 3 * DAY;
-        yield* record({
-          key: "W-1",
-          list: "work",
+        yield* task({
           title: "Invented launch",
-          state: "doing",
           dueAt: thursday + 20 * HOUR,
-          createdAt: thursday,
         });
         assert.include(yield* run("checkin-evening", thursday + 18 * HOUR), {
           _tag: "queued",
-          facts: 0,
+          facts: 1,
           outside: 0,
         });
         // Quiet hours mute alerts only; an evening summary at 22:30 Tokyo queues immediately.
@@ -1431,59 +1402,11 @@ describe("pulse check-ins", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("a deal imported today waits out the afternoon and evening for the next morning", () =>
-    Effect.gen(function* () {
-      yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES (${orgId}, 'deals', 'deals', 'DL', 1, 0)`;
-      yield* record({
-        key: "C-1",
-        list: "clients",
-        title: "Invented Tiles",
-        origin: "import:b1:entry:row-0",
-        createdAt: MONDAY + 10 * HOUR,
-      });
-      yield* record({
-        key: "DL-1",
-        list: "deals",
-        title: "Invented showroom",
-        partyId: "r-C-1",
-        fields: '{"stage":"new"}',
-        origin: "import:b1:entry:row-1",
-        createdAt: MONDAY + 10 * HOUR,
-      });
-      const run = (scheduleId: string, at: number) =>
-        queueCheckIn({
-          orgId,
-          agentId: chief,
-          scheduleId: KinMemoryItemId.make(scheduleId),
-          title: scheduleId,
-          what: "Check-in.",
-          dueAt: at,
-          looseAt: null,
-          zone: "UTC",
-          at,
-          outside: nothingOutside,
-        });
-      const read = yield* KinPulse.read({ orgId, at: SLOT, viewer: { _tag: "owner" } });
-      assert.deepStrictEqual(
-        read.facts.map((fact) => fact.sense),
-        ["deal_no_next_step"],
-      );
-      assert.deepStrictEqual(yield* run("checkin-afternoon", SLOT), { _tag: "nothing_new" });
-      assert.deepStrictEqual(yield* run("checkin-evening", MONDAY + 18 * HOUR), {
-        _tag: "nothing_new",
-      });
-      assert.include(yield* run("checkin-morning", MONDAY + DAY + 9 * HOUR), { facts: 1 });
-    }).pipe(Effect.provide(layer)),
-  );
-
   it.effect("a check-in in the owner's quiet hours waits for 08:00; Run now never does", () =>
     Effect.gen(function* () {
       yield* seed;
       yield* companyClock("UTC", '{"from":"22:00","to":"08:00"}');
-      yield* record({ key: "W-1", list: "work", title: "Invented site copy", dueAt: MONDAY - DAY });
+      yield* task({ title: "Invented site copy", dueAt: MONDAY - DAY });
       const night = MONDAY + 23 * HOUR + 30 * MINUTE;
       const at = (scheduleId: string, manualId?: string) =>
         queueCheckIn({
@@ -1509,7 +1432,7 @@ describe("pulse check-ins", () => {
       // Away no longer holds check-ins; each morning brief queues for its own day.
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE kin_people SET away_until = '2026-11-20' WHERE person_id = ${owner}`;
-      yield* record({ key: "W-2", list: "work", title: "Invented brochure", dueAt: MONDAY - DAY });
+      yield* task({ title: "Invented brochure", dueAt: MONDAY - DAY });
       const morning = (day: number, outside: OutsideRead = nothingOutside) =>
         ranBy(MONDAY + day * DAY + 9 * HOUR).pipe(
           Effect.andThen(
@@ -1734,8 +1657,8 @@ describe("pulse check-ins", () => {
   it.effect("a check-in carries new outside lines, matched ones first, as metadata", () =>
     Effect.gen(function* () {
       yield* seed;
-      yield* record({ key: "C-1", list: "clients", title: "Lumen" });
-      yield* record({
+      yield* oldEntry({ key: "C-1", list: "clients", title: "Lumen" });
+      yield* oldEntry({
         key: "CT-1",
         list: "contacts",
         title: "Priya",
@@ -1743,7 +1666,7 @@ describe("pulse check-ins", () => {
         fields: '{"email":"priya@lumen.example"}',
       });
       // A contact's second address matches too; a main one another contact has stays theirs.
-      yield* record({
+      yield* oldEntry({
         key: "CT-2",
         list: "contacts",
         title: "Ravi",
@@ -1839,8 +1762,8 @@ describe("pulse check-ins", () => {
   it.effect("a check-in past its cap counts the mail it leaves out, its held slots' too", () =>
     Effect.gen(function* () {
       yield* seed;
-      yield* record({ key: "C-1", list: "clients", title: "Tidewater Freight" });
-      yield* record({
+      yield* oldEntry({ key: "C-1", list: "clients", title: "Tidewater Freight" });
+      yield* oldEntry({
         key: "CT-1",
         list: "contacts",
         title: "Arjun",
@@ -1910,20 +1833,25 @@ describe("pulse check-ins", () => {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
           created_at) VALUES (${orgId}, 'quotes', 'quotes', 'Q', 1, 0)`;
-      yield* record({
+      yield* oldEntry({
         key: "INV-1",
         list: "invoices",
         title: "Retainer",
         state: "waiting",
         fields: '{"number":"INV/26-27/004"}',
       });
-      yield* record({
+      yield* oldEntry({
         key: "INV-2",
         list: "invoices",
         title: "Audit",
         fields: '{"number":"2026-17"}',
       });
-      yield* record({ key: "Q-1", list: "quotes", title: "Audit", fields: '{"number":"2026-17"}' });
+      yield* oldEntry({
+        key: "Q-1",
+        list: "quotes",
+        title: "Audit",
+        fields: '{"number":"2026-17"}',
+      });
       yield* addMailbox();
       const subjects = [
         ["Invoice INV/26-27/004", true],
@@ -1957,7 +1885,7 @@ describe("pulse check-ins", () => {
   it.effect("wakes once for a matching calendar change", () =>
     Effect.gen(function* () {
       yield* seed;
-      yield* record({ key: "C-1", list: "clients", title: "Tidewater Freight" });
+      yield* task({ title: "Tidewater Freight" });
       const calendar: KinPulseOutsideLine = {
         source: "calendar",
         connection: "Google",
@@ -1979,7 +1907,7 @@ describe("pulse check-ins", () => {
       const [event] = yield* pulseEvents;
       assert.strictEqual(event?.agent, chief);
       assert.deepStrictEqual(JSON.parse(event!.json).outside, [
-        { ...calendar, matched: "client C-1 Tidewater Freight" },
+        { ...calendar, matched: "tasks:1 Tidewater Freight" },
       ]);
     }).pipe(Effect.provide(layer)),
   );
@@ -2017,12 +1945,9 @@ describe("pulse check-ins", () => {
       yield* sql`UPDATE kin_people SET time_zone = 'Pacific/Kiritimati' WHERE person_id = ${mate}`;
       yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
         VALUES ('chat-meera', ${orgId}, 'direct', ${`${mate}:${chief}`}, 0, ${stamp})`;
-      yield* record({
-        key: "W-1",
-        list: "work",
+      yield* task({
         title: "Invented site copy",
         dueAt: MONDAY - DAY,
-        ownerKind: "person",
         ownerId: mate,
       });
       assert.include(
@@ -2083,11 +2008,8 @@ describe("pulse check-ins", () => {
       Effect.gen(function* () {
         yield* seed;
         const sql = yield* SqlClient.SqlClient;
-        yield* record({
-          key: "W-8",
-          list: "work",
+        yield* task({
           title: "Invented banner",
-          ownerKind: "person",
           ownerId: mate,
           dueAt: MONDAY - 2 * DAY,
         });
@@ -2102,7 +2024,7 @@ describe("pulse check-ins", () => {
             at,
             person,
             factKey,
-            text: "W-8 was due Saturday; the launch waits on it. Still on for today?",
+            text: "tasks:1 was due Saturday; the launch waits on it. Still on for today?",
             chatFor: () => Effect.succeed(KinChatId.make("chat-mate")),
             post: (_chatId, clientMessageId) =>
               Effect.sync(() => {
@@ -2118,13 +2040,13 @@ describe("pulse check-ins", () => {
           at: MONDAY + 10 * HOUR,
           viewer: { _tag: "people", people: [mate] },
         });
-        const factKey = facts.find((fact) => fact.subject.key === "W-8")!.key;
+        const factKey = facts.find((fact) => fact.subject.key === "tasks:1")!.key;
         // Monday morning nudge posts immediately and reserves Monday's slot.
         assert.strictEqual(yield* send(MONDAY + 10 * HOUR, factKey), "sent");
-        assert.include(yield* send(MONDAY + 10 * HOUR, "task_late:nope"), "can't see that fact");
+        assert.include(yield* send(MONDAY + 10 * HOUR, "space_wait:nope"), "can't see that fact");
         // Found as clients are: any case, a start of the name, a close spelling, the handle.
         for (const typed of ["meera", "Mee", "Meeru", "@mate"])
-          assert.include(yield* send(MONDAY + 10 * HOUR, "task_late:nope", typed), "can't see");
+          assert.include(yield* send(MONDAY + 10 * HOUR, "space_wait:nope", typed), "can't see");
         assert.include(
           yield* send(MONDAY + 10 * HOUR, factKey, "Meena Rao"),
           "No one called Meena Rao",
