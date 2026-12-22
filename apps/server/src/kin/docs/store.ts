@@ -1,0 +1,740 @@
+import {
+  EnvironmentId,
+  KIN_RECORD_LINKED_FROM_CAP,
+  KinChatError,
+  KinChatId,
+  KinMessageId,
+  KinPersonId,
+  KinRecordId,
+  KinRecordKey,
+  ThreadId,
+  type KinOrgId,
+  type KinRecord,
+  type KinRecordDetail,
+  type KinRecordLink,
+  type KinRecordRelation,
+  type KinRecordState,
+  type KinWorkPrincipal,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { liveScopes } from "../access/liveScopes.ts";
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { closeSubject } from "../open/closeSubject.ts";
+import { accessSql } from "../people/KinAccess.ts";
+import { recordIdFor, type Writer } from "../work/KinRecords.ts";
+import { markedKey } from "../work/keyCall.ts";
+import { parseFields, type FieldValue } from "../work/lists.ts";
+import {
+  actorOf,
+  iso,
+  principalId,
+  samePrincipal,
+  unavailable,
+  type RecordRow,
+} from "../work/recordRows.ts";
+import {
+  bumpTeamSeqs,
+  listNumberSeenBy,
+  seenBy,
+  stableBinding,
+  teamGuard,
+  teamVisible,
+  viewGuard,
+  type KinViewer,
+} from "../work/teamView.ts";
+import {
+  docFilesKeptToOwners,
+  docInheritedSensitive,
+  docSeenBy,
+  docTeammateReaders,
+} from "./access.ts";
+import { indexDoc } from "./search.ts";
+
+/**
+ * Docs' own storage over `kin_docs`, `kin_doc_sequences`, `kin_doc_links`, `kin_doc_changes`, and
+ * `kin_doc_search`. Zero reads or writes of `kin_records` for docs.
+ */
+
+type FieldChange = {
+  readonly field: string;
+  readonly from: string | null;
+  readonly to: string | null;
+};
+
+const FieldChanges = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      field: Schema.String,
+      from: Schema.NullOr(Schema.String),
+      to: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+const encodeFieldChanges = Schema.encodeEffect(FieldChanges);
+
+const JsonRecord = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
+const encodeJsonRecord = Schema.encodeEffect(JsonRecord);
+
+const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
+const conflict = (key: string, rev: number) =>
+  new KinChatError({
+    reason: "conflict",
+    message: `${key} changed since you read it; it is at revision ${rev} now. Read it again.`,
+  });
+
+const textBy = (writer: Writer) =>
+  writer.actor._tag === "person" ? writer.actor.personId : (writer.askedBy ?? null);
+const actorIdOf = (writer: Writer) =>
+  writer.actor._tag === "agent"
+    ? writer.actor.agentId
+    : writer.actor._tag === "person"
+      ? writer.actor.personId
+      : null;
+const shown = (value: string | number | boolean | null | undefined) =>
+  value === null || value === undefined ? null : String(value);
+const shownPrincipal = (who: KinWorkPrincipal | null | undefined) =>
+  who === null || who === undefined ? null : `${who._tag}:${principalId(who)}`;
+const issuedNumber = (value: unknown) =>
+  typeof value === "string" && value.trim() !== "" ? { number: value.trim() } : {};
+
+/** Selects `kin_docs r` in the `RecordRow` shape used by `toDocRow` and `Docs`. */
+export const selectDocs = (sql: SqlClient.SqlClient) => sql`SELECT
+    r.org_id AS "orgId", r.record_id AS "recordId", 'docs' AS "registerId", r.key, r.title,
+    r.state, NULL AS "waitingOnKind", NULL AS "waitingOnId",
+    r.owner_kind AS "ownerKind", r.owner_id AS "ownerId", 'ours' AS side, r.category,
+    NULL AS "dueAt", 0 AS "dueAllDay", r.sensitive, r.team_shared AS "teamShared", r.confirmed,
+    r.notes, r.title_by AS "titleBy", r.notes_by AS "notesBy", r.rev,
+    r.source_chat_id AS "sourceChatId", r.source_message_id AS "sourceMessageId",
+    r.created_by_kind AS "createdByKind", r.created_by_id AS "createdById",
+    r.assigned_by_person_id AS "assignedBy", r.assigned_by_agent_id AS "assignedByAgent",
+    r.assigned_at AS "assignedAt",
+    NULL AS "handedBackKind", NULL AS "handedBackId", NULL AS "handedBackAt",
+    r.marked_by_person_id AS "markedBy", r.origin_key AS "originKey",
+    r.created_at AS "createdAt", r.updated_at AS "updatedAt", r.closed_at AS "closedAt",
+    r.party_id AS "partyId", r.project_id AS "projectId", NULL AS repo,
+    r.fields_json AS "fieldsJson", NULL AS "amountMinor", NULL AS currency,
+    NULL AS "dateAt", 0 AS "dateAllDay", NULL AS "repeatJson",
+    NULL AS "stepsJson", NULL AS urgent,
+    0 AS paid, 0 AS withheld, 0 AS credited, 0 AS "takesPayments",
+    pa.key AS "partyKey", pa.title AS "partyTitle", pa.category AS "partyCategory",
+    pj.key AS "projectKey", pj.title AS "projectTitle",
+    (${docInheritedSensitive(sql)} OR ${docFilesKeptToOwners(sql)}) AS "inheritedSensitive",
+    0 AS working, NULL AS "pullUrl"
+  FROM kin_docs r
+  LEFT JOIN kin_records pa ON pa.org_id = r.org_id AND pa.record_id = r.party_id
+  LEFT JOIN kin_records pj ON pj.org_id = r.org_id AND pj.record_id = r.project_id`;
+
+export const getDocByKey = Effect.fn("KinDocsStore.byKey")(function* (
+  orgId: KinOrgId,
+  key: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<RecordRow>`${selectDocs(sql)}
+    WHERE r.org_id = ${orgId} AND r.key = ${key} ORDER BY r.record_id`;
+  return row;
+});
+
+export const getDocById = Effect.fn("KinDocsStore.byId")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<RecordRow>`${selectDocs(sql)}
+    WHERE r.org_id = ${orgId} AND r.record_id = ${recordId} ORDER BY r.record_id`;
+  return row;
+});
+
+const nextDocKey = Effect.fn("KinDocsStore.nextKey")(function* (orgId: KinOrgId) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ num: number }>`INSERT INTO kin_doc_sequences (org_id, next_number)
+    VALUES (${orgId}, 2)
+    ON CONFLICT (org_id) DO UPDATE SET next_number = next_number + 1
+    RETURNING next_number - 1 AS num`;
+  return KinRecordKey.make(`D-${row?.num ?? 1}`);
+});
+
+const ownerExists = Effect.fn("KinDocsStore.ownerExists")(function* (
+  orgId: KinOrgId,
+  owner: KinWorkPrincipal,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows =
+    owner._tag === "person"
+      ? yield* sql`SELECT 1 FROM kin_people WHERE org_id = ${orgId} AND person_id = ${owner.personId}`
+      : yield* sql`SELECT 1 FROM kin_agents WHERE org_id = ${orgId} AND agent_id = ${owner.agentId}`;
+  if (rows.length === 0)
+    return yield* new KinChatError({
+      reason: "not_found",
+      message: `No ${owner._tag} ${principalId(owner).slice(0, 40)} in this organisation.`,
+    });
+});
+
+const targetEntry = Effect.fn("KinDocsStore.targetEntry")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+  list: "clients" | "projects",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    key: string;
+    title: string;
+    partyId: string | null;
+    state: KinRecordState;
+  }>`SELECT key, title, party_id AS "partyId", state FROM kin_records
+    WHERE org_id = ${orgId} AND record_id = ${recordId} AND register_id = ${list}`;
+  if (row === undefined)
+    return yield* new KinChatError({
+      reason: "not_found",
+      message: `No ${list === "clients" ? "client" : "project"} ${recordId.slice(0, 40)} here.`,
+    });
+  return row;
+});
+
+const logDocChange = Effect.fn("KinDocsStore.logChange")(function* (
+  orgId: KinOrgId,
+  writer: Writer,
+  doc: { readonly recordId: string; readonly rev: number },
+  kind: "created" | "updated" | "linked",
+  fields: ReadonlyArray<FieldChange>,
+  now: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [inserted] = yield* sql<{ seq: number }>`INSERT INTO kin_doc_changes (
+      org_id, record_id, rev, at, actor_kind, actor_id, via, kind, fields_json,
+      wakeup_id, chat_id, asked_by_person_id, coding_agent_key
+    ) VALUES (
+      ${orgId}, ${doc.recordId}, ${doc.rev}, ${now}, ${writer.actor._tag}, ${actorIdOf(writer)},
+      ${writer.via}, ${kind}, ${yield* encodeFieldChanges(fields)},
+      ${writer.wakeupId ?? null}, ${writer.chatId ?? null},
+      ${writer.actor._tag === "agent" ? (writer.askedBy ?? null) : null},
+      ${(yield* markedKey(writer)) ?? null}
+    ) RETURNING seq`;
+  yield* liveScopes(sql).followRecordFacts(orgId, [doc.recordId]);
+  return inserted?.seq ?? 0;
+});
+
+export const createDoc = Effect.fn("KinDocsStore.create")(function* (
+  orgId: KinOrgId,
+  writer: Writer,
+  input: {
+    readonly originKey: string;
+    readonly title: string;
+    readonly owner: KinWorkPrincipal;
+    readonly partyId?: string | null;
+    readonly projectId?: string | null;
+    readonly category?: string;
+    readonly fields?: Readonly<Record<string, FieldValue>>;
+    readonly sensitive?: boolean;
+    readonly source?: { readonly chatId: KinChatId; readonly messageId: KinMessageId };
+    readonly requestHash?: string;
+  },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const recordId = recordIdFor(orgId, input.originKey);
+  const existing = yield* getDocById(orgId, recordId);
+  const guardInput = { list: "docs" as const, ...input };
+  if (writer.teammate === true && writer.actor._tag === "person")
+    yield* teamGuard(orgId, writer.actor.personId, {
+      row: existing,
+      changes: false,
+      input: guardInput,
+    });
+  const guarded =
+    writer.view === undefined
+      ? undefined
+      : yield* viewGuard(
+          orgId,
+          writer.view,
+          { row: existing, changes: false, input: guardInput },
+          writer.actor._tag === "agent" && writer.wakeupId !== undefined
+            ? {
+                agentId: writer.actor.agentId,
+                wakeupId: writer.wakeupId,
+                headStartFor: writer.headStartFor,
+                draftCard: writer.draftCard,
+              }
+            : undefined,
+        );
+  if (existing !== undefined) {
+    const [stored] = yield* sql<{ hash: string | null }>`SELECT request_hash AS hash
+      FROM kin_docs WHERE org_id = ${orgId} AND record_id = ${recordId}`;
+    if (
+      input.requestHash !== undefined &&
+      stored?.hash != null &&
+      stored.hash !== input.requestHash
+    )
+      return yield* new KinChatError({
+        reason: "not_allowed",
+        message: "That retry key already created a different entry.",
+      });
+    return { row: existing, created: false };
+  }
+  const title = input.title.trim();
+  if (title === "" || title.length > 200)
+    return yield* invalid("A doc title must be between 1 and 200 characters.");
+  yield* ownerExists(orgId, input.owner);
+  const projectId = input.projectId ?? null;
+  const project = projectId === null ? undefined : yield* targetEntry(orgId, projectId, "projects");
+  const inherited = project?.partyId ?? null;
+  const partyId =
+    input.partyId !== undefined
+      ? input.partyId
+      : guarded !== undefined &&
+          inherited !== null &&
+          !(yield* teamVisible(orgId, guarded.draftFor, [inherited])).has(inherited)
+        ? null
+        : inherited;
+  if (partyId !== null) yield* targetEntry(orgId, partyId, "clients");
+  const baseFields: Record<string, unknown> = { ...input.fields };
+  if (guarded !== undefined) baseFields.draftFor = guarded.draftFor;
+  const now = yield* Clock.currentTimeMillis;
+  const key = yield* nextDocKey(orgId);
+  const author = textBy(writer);
+  const assignedBy = writer.askedBy ?? null;
+  const givenAway =
+    !(writer.actor._tag === "agent" && samePrincipal(writer.actor, input.owner)) &&
+    !(writer.actor._tag === "person" && samePrincipal(writer.actor, input.owner));
+  yield* sql`INSERT INTO kin_docs (
+      org_id, record_id, key, title, state, owner_kind, owner_id, party_id, project_id,
+      category, sensitive, team_shared, confirmed, notes, fields_json, rev,
+      source_chat_id, source_message_id, created_by_kind, created_by_id,
+      assigned_by_person_id, assigned_by_agent_id, assigned_at,
+      marked_by_person_id, asked_by_person_id, title_by, notes_by, request_hash,
+      origin_key, created_at, updated_at, closed_at
+    ) VALUES (
+      ${orgId}, ${recordId}, ${key}, ${title}, 'open',
+      ${input.owner._tag}, ${principalId(input.owner)}, ${partyId}, ${projectId},
+      ${input.category ?? null}, ${input.sensitive === true ? 1 : 0},
+      ${writer.teamShared === true ? 1 : 0}, 1, '',
+      ${yield* encodeJsonRecord(baseFields)}, 1,
+      ${input.source?.chatId ?? null}, ${input.source?.messageId ?? null},
+      ${writer.actor._tag}, ${actorIdOf(writer)},
+      ${assignedBy},
+      ${givenAway && writer.actor._tag === "agent" && writer.askedBy == null ? writer.actor.agentId : null},
+      ${assignedBy === null ? null : now},
+      ${input.sensitive === true && guarded === undefined ? author : null},
+      ${author}, ${author}, NULL, ${input.requestHash ?? null},
+      ${input.originKey}, ${now}, ${now}, NULL
+    )`;
+  if (input.source !== undefined) {
+    yield* sql`INSERT INTO kin_doc_links (org_id, record_id, kind, target, relation, chat_id, label, created_at)
+      VALUES (${orgId}, ${recordId}, 'message', ${input.source.messageId}, 'source', ${input.source.chatId}, NULL, ${now})
+      ON CONFLICT DO NOTHING`;
+  }
+  const changes: Array<FieldChange> = [
+    { field: "title", from: null, to: title },
+    { field: "state", from: null, to: "open" },
+    { field: "owner", from: null, to: shownPrincipal(input.owner) },
+    ...(partyId === null ? [] : [{ field: "party", from: null, to: partyId }]),
+    ...(projectId === null ? [] : [{ field: "project", from: null, to: projectId }]),
+    ...(input.category === undefined
+      ? []
+      : [{ field: "category", from: null, to: input.category }]),
+    ...(input.sensitive === true ? [{ field: "sensitive", from: null, to: "true" }] : []),
+  ];
+  yield* logDocChange(orgId, writer, { recordId, rev: 1 }, "created", changes, now);
+  yield* indexDoc(orgId, recordId);
+  const readers = yield* docTeammateReaders(orgId, recordId);
+  yield* bumpTeamSeqs(orgId, readers);
+  const row = yield* getDocById(orgId, recordId);
+  if (row === undefined) return yield* unavailable;
+  return { row, created: true };
+});
+
+export const updateDoc = Effect.fn("KinDocsStore.update")(function* (
+  orgId: KinOrgId,
+  writer: Writer,
+  key: string,
+  patch: {
+    readonly title?: string;
+    readonly partyId?: string | null;
+    readonly projectId?: string | null;
+    readonly fields?: Readonly<Record<string, FieldValue | null>>;
+    readonly category?: string | null;
+    readonly owner?: KinWorkPrincipal;
+    readonly sensitive?: boolean;
+    readonly team?: boolean;
+    readonly state?: "open" | "dropped";
+  },
+  expectedRev?: number,
+  extraChanges: ReadonlyArray<FieldChange> = [],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const row = yield* getDocByKey(orgId, key);
+  if (row === undefined)
+    return yield* new KinChatError({
+      reason: "not_found",
+      message: `No doc ${key.slice(0, 40)}.`,
+    });
+  if (expectedRev !== undefined && row.rev !== expectedRev)
+    return yield* conflict(row.key, row.rev);
+  const write = { row, changes: true, input: patch };
+  if (writer.teammate === true && writer.actor._tag === "person")
+    yield* teamGuard(orgId, writer.actor.personId, write);
+  if (writer.view !== undefined) yield* viewGuard(orgId, writer.view, write);
+
+  const beforeReaders = yield* docTeammateReaders(orgId, row.recordId);
+  const now = yield* Clock.currentTimeMillis;
+  const sets: Record<string, unknown> = {};
+  const changes: Array<FieldChange> = [...extraChanges];
+
+  if (patch.title !== undefined) {
+    const title = patch.title.trim();
+    if (title === "" || title.length > 200)
+      return yield* invalid("A doc title must be between 1 and 200 characters.");
+    if (title !== row.title) {
+      changes.push({ field: "title", from: row.title, to: title });
+      sets.title = title;
+      sets.title_by = textBy(writer);
+    }
+  }
+  if (patch.projectId !== undefined && patch.projectId !== row.projectId) {
+    if (patch.projectId !== null) yield* targetEntry(orgId, patch.projectId, "projects");
+    changes.push({ field: "project", from: row.projectId, to: patch.projectId });
+    sets.project_id = patch.projectId;
+  }
+  if (patch.partyId !== undefined && patch.partyId !== row.partyId) {
+    if (patch.partyId !== null) yield* targetEntry(orgId, patch.partyId, "clients");
+    changes.push({ field: "party", from: row.partyId, to: patch.partyId });
+    sets.party_id = patch.partyId;
+  }
+  if (patch.fields !== undefined) {
+    const current: Record<string, unknown> = { ...parseFields(row.fieldsJson) };
+    let changed = false;
+    for (const [field, value] of Object.entries(patch.fields)) {
+      const prev = current[field] ?? null;
+      if (value === null) {
+        if (field in current) {
+          delete current[field];
+          changes.push({ field: `field:${field}`, from: shown(String(prev)), to: null });
+          changed = true;
+        }
+      } else if (prev !== value) {
+        current[field] = value;
+        changes.push({
+          field: `field:${field}`,
+          from: prev === null ? null : String(prev),
+          to: String(value),
+        });
+        changed = true;
+      }
+    }
+    if (changed) sets.fields_json = yield* encodeJsonRecord(current);
+  }
+  if (patch.category !== undefined && patch.category !== row.category) {
+    changes.push({ field: "category", from: row.category, to: patch.category });
+    sets.category = patch.category;
+  }
+  if (patch.owner !== undefined) {
+    const prev: KinWorkPrincipal =
+      row.ownerKind === "agent"
+        ? { _tag: "agent", agentId: row.ownerId as never }
+        : { _tag: "person", personId: KinPersonId.make(row.ownerId) };
+    if (!samePrincipal(prev, patch.owner)) {
+      yield* ownerExists(orgId, patch.owner);
+      changes.push({ field: "owner", from: shownPrincipal(prev), to: shownPrincipal(patch.owner) });
+      sets.owner_kind = patch.owner._tag;
+      sets.owner_id = principalId(patch.owner);
+      const assignedBy = writer.askedBy ?? null;
+      if (assignedBy !== null) {
+        sets.assigned_by_person_id = assignedBy;
+        sets.assigned_at = now;
+      }
+    }
+  }
+  const labelBy = Effect.gen(function* () {
+    const by = textBy(writer);
+    if (by !== null) return by;
+    if (writer.view !== undefined || writer.teammate === true) return by;
+    const [owner] = yield* sql<{ id: string }>`SELECT p.person_id AS id FROM kin_people p
+      WHERE p.org_id = ${orgId} AND ${sql.literal(accessSql("p"))} = 'owner'
+      ORDER BY p.access = 'owner' DESC, p.person_id LIMIT 1`;
+    return owner === undefined ? null : KinPersonId.make(owner.id);
+  });
+  if (patch.sensitive === true && row.sensitive === 0) {
+    changes.push({ field: "sensitive", from: "false", to: "true" });
+    sets.sensitive = 1;
+    sets.marked_by_person_id = yield* labelBy;
+  } else if (patch.sensitive === true && row.markedBy === null) {
+    sets.marked_by_person_id = yield* labelBy;
+  } else if (patch.sensitive === false && row.sensitive === 1 && writer.actor._tag === "person") {
+    changes.push({ field: "sensitive", from: "true", to: "false" });
+    sets.sensitive = 0;
+    sets.marked_by_person_id = null;
+  }
+  if (patch.team !== undefined && (patch.team ? 1 : 0) !== row.teamShared) {
+    changes.push({ field: "team", from: shown(row.teamShared === 1), to: shown(patch.team) });
+    sets.team_shared = patch.team ? 1 : 0;
+  }
+  if (patch.state !== undefined && patch.state !== row.state) {
+    changes.push({ field: "state", from: row.state, to: patch.state });
+    sets.state = patch.state;
+    sets.closed_at = patch.state === "dropped" ? now : null;
+  }
+
+  if (changes.length === 0 && Object.keys(sets).length === 0) return row;
+
+  const nextRev = row.rev + 1;
+  sets.rev = nextRev;
+  sets.updated_at = now;
+  yield* sql`UPDATE kin_docs SET ${sql.update(sets)}
+    WHERE org_id = ${orgId} AND record_id = ${row.recordId}`;
+  yield* logDocChange(
+    orgId,
+    writer,
+    { recordId: row.recordId, rev: nextRev },
+    "updated",
+    changes,
+    now,
+  );
+  yield* indexDoc(orgId, row.recordId);
+
+  if (patch.state === "dropped" && row.state !== "dropped") {
+    const chat = yield* Effect.serviceOption(KinChatService);
+    if (Option.isSome(chat)) {
+      yield* closeSubject(
+        {
+          orgId,
+          recordId: row.recordId,
+          key: row.key,
+          registerId: "docs",
+          state: "dropped",
+          sparing: writer.answering ?? [],
+          now,
+        },
+        chat.value,
+      );
+    }
+  }
+
+  const afterReaders = yield* docTeammateReaders(orgId, row.recordId);
+  yield* bumpTeamSeqs(orgId, [...new Set([...beforeReaders, ...afterReaders])]);
+  const updated = yield* getDocById(orgId, row.recordId);
+  if (updated === undefined) return yield* unavailable;
+  return updated;
+});
+
+/** Adds a link from doc `recordId` in `kin_doc_links`; returns true if newly inserted. */
+export const linkDoc = Effect.fn("KinDocsStore.link")(function* (
+  orgId: KinOrgId,
+  writer: Writer,
+  recordId: string,
+  link: {
+    readonly kind: KinRecordLink["kind"];
+    readonly target: string;
+    readonly relation: KinRecordRelation;
+    readonly chatId?: string;
+    readonly label?: string;
+  },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const now = yield* Clock.currentTimeMillis;
+  const inserted = yield* sql`INSERT INTO kin_doc_links (
+      org_id, record_id, kind, target, relation, chat_id, label, created_at
+    ) VALUES (
+      ${orgId}, ${recordId}, ${link.kind}, ${link.target}, ${link.relation},
+      ${link.chatId ?? null}, ${link.label ?? null}, ${now}
+    ) ON CONFLICT DO NOTHING RETURNING record_id`;
+  if (inserted.length === 0) return false;
+  const [doc] = yield* sql<{ rev: number }>`SELECT rev FROM kin_docs
+    WHERE org_id = ${orgId} AND record_id = ${recordId}`;
+  if (doc !== undefined) {
+    yield* logDocChange(
+      orgId,
+      writer,
+      { recordId, rev: doc.rev },
+      "linked",
+      [{ field: `link:${link.kind}`, from: null, to: link.target }],
+      now,
+    );
+    yield* bumpTeamSeqs(orgId, yield* docTeammateReaders(orgId, recordId));
+  }
+  return true;
+});
+
+type DocLinkRow = {
+  readonly kind: KinRecordLink["kind"];
+  readonly relation: KinRecordLink["relation"];
+  readonly target: string;
+  readonly chatId: string | null;
+  readonly label: string | null;
+  readonly createdAt: number;
+  readonly otherId: string | null;
+  readonly otherKey: KinRecordKey | null;
+  readonly otherTitle: string | null;
+  readonly otherNumber: unknown;
+  readonly otherDeleted: number | null;
+  readonly workerId: string | null;
+  readonly workerThreadId: string | null;
+  readonly workerEnvironmentId: string | null;
+  readonly workerEndedAt: number | null;
+  readonly workerPullUrl: string | null;
+  readonly workerPullNumber: number | null;
+};
+
+/** Links outgoing from doc `recordId` (resolving linked docs from `kin_docs` and entries from `kin_records`). */
+export const docLinksOf = Effect.fn("KinDocsStore.linksOf")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<DocLinkRow>`SELECT l.kind, l.relation, l.target, l.chat_id AS "chatId",
+      l.label, l.created_at AS "createdAt",
+      COALESCE(d.record_id, o.record_id) AS "otherId",
+      COALESCE(d.key, o.key) AS "otherKey",
+      COALESCE(d.title, o.title) AS "otherTitle",
+      CASE WHEN d.record_id IS NULL THEN json_extract(o.fields_json, '$.number') END AS "otherNumber",
+      CASE WHEN d.record_id IS NOT NULL THEN (d.state = 'dropped') ELSE 0 END AS "otherDeleted",
+      k.worker_id AS "workerId", k.thread_id AS "workerThreadId",
+      k.environment_id AS "workerEnvironmentId", k.ended_at AS "workerEndedAt",
+      k.pull_request_url AS "workerPullUrl", k.pull_request_number AS "workerPullNumber"
+    FROM kin_doc_links l
+    LEFT JOIN kin_docs d ON l.kind = 'record' AND d.org_id = l.org_id AND d.record_id = l.target
+    LEFT JOIN kin_records o ON l.kind = 'record' AND d.record_id IS NULL
+      AND o.org_id = l.org_id AND o.record_id = l.target
+    LEFT JOIN kin_workers k ON l.kind = 'worker' AND k.org_id = l.org_id AND k.worker_id = l.target
+    WHERE l.org_id = ${orgId} AND l.record_id = ${recordId}
+    ORDER BY l.created_at, l.kind, l.target`;
+  return rows.map((row): KinRecordLink => ({
+    kind: row.kind,
+    relation: row.relation,
+    target: row.target,
+    chatId: row.chatId === null ? null : KinChatId.make(row.chatId),
+    label: row.label,
+    createdAt: iso(row.createdAt),
+    ...(row.otherId === null || row.otherKey === null || row.otherTitle === null
+      ? {}
+      : {
+          record: {
+            recordId: KinRecordId.make(row.otherId),
+            key: row.otherKey,
+            title: row.otherTitle as KinRecord["title"],
+          },
+          ...issuedNumber(row.otherNumber),
+          ...(row.otherDeleted === 1 ? { deleted: true as const } : {}),
+        }),
+    ...(row.workerId === null
+      ? {}
+      : {
+          worker: {
+            threadId: row.workerThreadId === null ? null : ThreadId.make(row.workerThreadId),
+            remoteEnvironmentId:
+              row.workerEnvironmentId === null ? null : EnvironmentId.make(row.workerEnvironmentId),
+            running: row.workerEndedAt === null,
+            pullRequest:
+              row.workerPullUrl === null || row.workerPullNumber === null
+                ? null
+                : { url: row.workerPullUrl, number: row.workerPullNumber },
+          },
+        }),
+  }));
+});
+
+/** Docs and entries linking to doc `recordId` that `viewer` sees, excluding reciprocal links. */
+export const docLinkedFromOf = Effect.fn("KinDocsStore.linkedFromOf")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+  viewer: KinViewer,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const org = stableBinding(sql, orgId);
+  const target = stableBinding(sql, recordId);
+  const rows = yield* sql<{
+    relation: KinRecordLink["relation"];
+    createdAt: number;
+    recordId: KinRecordId;
+    key: KinRecordKey;
+    title: KinRecord["title"];
+    number: unknown;
+    total: number;
+  }>`SELECT relation, createdAt, recordId, key, title, number, COUNT(*) OVER () AS total FROM (
+      SELECT l.relation, l.created_at AS createdAt, r.record_id AS recordId, r.key, r.title,
+        NULL AS number
+      FROM kin_doc_links l
+      JOIN kin_docs r ON r.org_id = l.org_id AND r.record_id = l.record_id
+      WHERE l.org_id = ${org} AND l.kind = 'record' AND l.target = ${target}
+        AND NOT EXISTS (SELECT 1 FROM kin_doc_links b WHERE b.org_id = l.org_id
+          AND b.record_id = l.target AND b.kind = 'record' AND b.target = l.record_id)
+        AND ${docSeenBy(sql, viewer)}
+      UNION ALL
+      SELECT l.relation, l.created_at AS createdAt, r.record_id AS recordId, r.key, r.title,
+        CASE WHEN ${listNumberSeenBy(sql, viewer)} THEN json_extract(r.fields_json, '$.number') END AS number
+      FROM kin_record_links l
+      JOIN kin_records r ON r.org_id = l.org_id AND r.record_id = l.record_id
+      WHERE l.org_id = ${org} AND l.kind = 'record' AND l.target = ${target}
+        AND NOT EXISTS (SELECT 1 FROM kin_doc_links b WHERE b.org_id = l.org_id
+          AND b.record_id = l.target AND b.kind = 'record' AND b.target = l.record_id)
+        AND ${seenBy(sql, viewer)}
+    )
+    ORDER BY createdAt DESC, key
+    LIMIT ${stableBinding(sql, KIN_RECORD_LINKED_FROM_CAP)}`;
+  const more = (rows[0]?.total ?? 0) - rows.length;
+  return {
+    ...(rows.length === 0
+      ? {}
+      : {
+          linkedFrom: rows.map((row): KinRecordLink => ({
+            kind: "record",
+            relation: row.relation,
+            target: row.recordId,
+            chatId: null,
+            label: null,
+            createdAt: iso(row.createdAt),
+            record: { recordId: row.recordId, key: row.key, title: row.title },
+            ...issuedNumber(row.number),
+          })),
+        }),
+    ...(more > 0 ? { linkedFromMore: more } : {}),
+  } satisfies Pick<KinRecordDetail, "linkedFrom" | "linkedFromMore">;
+});
+
+/** Latest change sequence for doc `recordId`. */
+export const docSeq = Effect.fn("KinDocsStore.docSeq")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
+    FROM kin_doc_changes WHERE org_id = ${orgId} AND record_id = ${recordId}`;
+  return row?.seq ?? 0;
+});
+
+/** Latest change sequence across docs for `orgId`. */
+export const docsSeq = Effect.fn("KinDocsStore.docsSeq")(function* (orgId: KinOrgId) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
+    FROM kin_doc_changes WHERE org_id = ${orgId}`;
+  return row?.seq ?? 0;
+});
+
+/** Who deleted each of these docs and when: the latest change in `kin_doc_changes` to `dropped`. */
+export const docDeletedOf = Effect.fn("KinDocsStore.deletedOf")(function* (
+  orgId: KinOrgId,
+  recordIds: ReadonlyArray<string>,
+) {
+  const found = new Map<string, { readonly at: string; readonly by: ReturnType<typeof actorOf> }>();
+  if (recordIds.length === 0) return found;
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{
+    recordId: string;
+    at: number;
+    actorKind: string;
+    actorId: string | null;
+  }>`SELECT c.record_id AS "recordId", c.at, c.actor_kind AS "actorKind", c.actor_id AS "actorId"
+    FROM kin_doc_changes c JOIN kin_docs r ON r.org_id = c.org_id
+      AND r.record_id = c.record_id AND r.state = 'dropped'
+    WHERE c.org_id = ${orgId} AND c.record_id IN ${sql.in(recordIds)}
+      AND EXISTS (SELECT 1 FROM json_each(c.fields_json) f
+        WHERE json_extract(f.value, '$.field') = 'state'
+          AND json_extract(f.value, '$.to') = 'dropped')
+    ORDER BY c.seq DESC`;
+  for (const row of rows)
+    if (!found.has(row.recordId))
+      found.set(row.recordId, { at: iso(row.at), by: actorOf(row.actorKind, row.actorId) });
+  return found;
+});
