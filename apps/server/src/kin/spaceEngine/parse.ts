@@ -105,7 +105,7 @@ export function parse(src: string, place: string): Plain {
   const not = (): Plain => {
     if (is("not")) {
       i++;
-      return { op: "not", a: not() };
+      return { op: "not", a: deeper(not) };
     }
     return cmp();
   };
@@ -154,7 +154,16 @@ export function parse(src: string, place: string): Plain {
     }
     return a;
   };
-  const prim = (): Plain => {
+  let depth = 0;
+  const deeper = (inner: () => Plain): Plain => {
+    if (++depth > 40)
+      throw new Problem(place, "This formula is nested too deep. Split it into values.");
+    const x = inner();
+    depth--;
+    return x;
+  };
+  const prim = (): Plain => deeper(primary);
+  const primary = (): Plain => {
     const t = toks[i];
     if (!t) throw new Problem(place, `The formula ends too soon: ${src}`);
     if (is("(")) {
