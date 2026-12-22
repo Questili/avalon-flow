@@ -67,10 +67,10 @@ link for you. Send it yourself; it works once, for a week, and stops working if 
 device you made it on. They open it in a browser, tap **Join with link or QR** in the phone app, or paste it
 into the desktop app.
 
-| Who    | Sees                                                                                                                                                                                                                                                                                        |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owner  | Everything in the company (except another owner's private chats). Can add teammates and change settings.                                                                                                                                                                                    |
-| Member | Their own tasks, their projects' and the team's. Client names and contacts while **Can see Clients** is on (it starts on). No money, unless you turn on **Can see Money**, which shows read-only figures you share and their projects' quotes and invoices. Leading a project adds nothing. |
+| Who    | Sees                                                                                                                                                                                                                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Owner  | Everything in the company (except another owner's private chats). Can add teammates, build and publish Spaces, and change settings.                                                                                                                                                                                                  |
+| Member | Their own tasks, their projects' and the team's, plus any Space role an owner gives them. Client names and contacts while **Can see Clients** is on (it starts on). No money, unless you turn on **Can see Money**, which shows read-only figures you share and their projects' quotes and invoices. Leading a project adds nothing. |
 
 Everyone starts as a member. To change that, open them under **Settings → Team** and set **Access**.
 The full list is in [Who sees and does what](./kin.md#who-sees-and-does-what).
