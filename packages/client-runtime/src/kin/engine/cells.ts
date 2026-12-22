@@ -119,7 +119,9 @@ export function kinCellText(
   const texts =
     cell._tag === "money"
       ? kinAmountTexts(cell, context)
-      : partsOf(cell, context).map((one) => one.text);
+      : cell._tag === "texts"
+        ? cell.texts
+        : partsOf(cell, context).map((one) => one.text);
   if (texts.length === 0) return null;
   return texts.join(cell._tag === "money" ? " + " : ", ");
 }

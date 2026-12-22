@@ -252,9 +252,18 @@ export const KinEngineListInput = Schema.Struct({
 });
 export type KinEngineListInput = typeof KinEngineListInput.Type;
 
-/** What an app sends for a field: text, number, yes/no, ids, or an amount in minor units. */
+/**
+ * What an app sends for a field: text, number, yes/no, or several texts or ids. An amount goes with
+ * the currency the person saw, and is refused if the record keeps another.
+ */
 const Sent = Schema.NullOr(
-  Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Array(Schema.String)]),
+  Schema.Union([
+    Schema.String,
+    Schema.Number,
+    Schema.Boolean,
+    Schema.Array(Schema.String),
+    Schema.Struct({ minor: Schema.Int, currency: Schema.String }),
+  ]),
 );
 const SentFields = Schema.Record(Schema.String, Sent);
 export const KinEngineCommand = Schema.Union([

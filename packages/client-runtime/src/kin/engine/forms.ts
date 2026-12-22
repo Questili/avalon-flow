@@ -18,6 +18,7 @@ import type { KinCellPart, KinLaneLook, KinListLook, KinRowLook } from "./lookTy
 /**
  * What a person has put in a field: typed text for text, numbers, amounts, days ("2026-12-22"),
  * times ("2026-12-22T11:00") and a choice's id; the picked people, records or files; or yes and no.
+ * Several texts are typed as one, with commas between them.
  */
 export type KinDraftValue = string | boolean | ReadonlyArray<KinCellPart>;
 export type KinEngineDraft = Readonly<Record<string, KinDraftValue>>;
@@ -32,6 +33,8 @@ interface Field extends Pick<KinEngineFormField, "name" | "type"> {
 export interface KinFormContext {
   /** What a bare "2400" is in: the record's currency, else the company's. */
   readonly currency?: string | undefined;
+  /** The currency was chosen or stored, not guessed, so another one typed here is a mistake. */
+  readonly sure?: boolean | undefined;
   readonly m?: M | undefined;
 }
 
@@ -54,6 +57,20 @@ const pickedCurrency = (doable: KinEngineDoable, draft: KinEngineDraft) => {
   return asked && typeof picked === "string" && picked !== "" ? picked : undefined;
 };
 
+/** Several texts as one to type in. One that holds a comma puts semicolons between them all. */
+export const kinTextsDraft = (texts: ReadonlyArray<string>) =>
+  texts.some((one) => /[,;]/.test(one))
+    ? texts.map((one) => `${one};`).join(" ")
+    : texts.join(", ");
+export const kinTextsTyped = (draft: string) => [
+  ...new Set(
+    draft
+      .split(draft.includes(";") ? ";" : /[,\n]/)
+      .map((one) => one.trim())
+      .filter((one) => one !== ""),
+  ),
+];
+
 /** A stored value as the field shows it before anyone types. */
 export function kinDraftValue(cell: KinEngineCell | undefined): KinDraftValue {
   if (cell === null || cell === undefined) return "";
@@ -64,6 +81,8 @@ export function kinDraftValue(cell: KinEngineCell | undefined): KinDraftValue {
       const [only] = cell.amounts;
       return only === undefined ? "" : kinMoneyDraft(only, only.currency);
     }
+    case "texts":
+      return kinTextsDraft(cell.texts);
     case "people":
       return cell.who.map((one) => ({ id: one.id, text: one.name }));
     case "links":
@@ -129,13 +148,17 @@ export function kinFieldSent(
       return { ok: true, value: minus ? -Number(plain) : Number(plain) };
     }
     case "money": {
-      const currency = currencyOf(field.start) ?? context.currency;
+      const held = currencyOf(field.start);
+      const currency = held ?? context.currency;
       const read = parseKinMoney(size, currency ?? "");
       if ("error" in read) return problem(COPY.badAmount);
-      if (currency !== undefined && read.money.currency !== currency)
+      const { minor, currency: typed } = read.money;
+      // A guess may be wrong: then what the person typed goes, and the host says if it can't be.
+      const sure = held !== undefined || context.sure === true;
+      if (sure && currency !== undefined && typed !== currency)
         return { ok: false, problem: m(COPY.wrongCurrency(currency)) };
       if (minus && !field.signed) return problem(COPY.notNegative);
-      return { ok: true, value: minus ? -read.money.minor : read.money.minor };
+      return { ok: true, value: { minor: minus ? -minor : minor, currency: typed } };
     }
     case "date":
       if (field.type.time)
@@ -143,6 +166,12 @@ export function kinFieldSent(
           ? { ok: true, value: text }
           : problem(COPY.badTime);
       return isCalendarDay(text) ? { ok: true, value: text } : problem(COPY.badDate);
+    case "text": {
+      if (field.type.many !== true) return { ok: true, value: text };
+      const texts = kinTextsTyped(text);
+      if (texts.length > 0) return { ok: true, value: texts };
+      return field.need ? problem(COPY.required) : { ok: true, value: null };
+    }
     default:
       return { ok: true, value: text };
   }
@@ -183,7 +212,7 @@ export function kinFormCommand(
           ? field
           : { ...field, start: held },
       draft[field.name],
-      picked === undefined ? context : { ...context, currency: picked },
+      picked === undefined ? context : { ...context, currency: picked, sure: true },
     );
     if (!read.ok) problems[field.name] = read.problem;
     // A new record's blank field is left to the definition's own start.

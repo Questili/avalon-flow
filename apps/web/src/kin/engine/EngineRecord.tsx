@@ -1,4 +1,8 @@
-import { kinCellCommand, kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
+import {
+  kinCellCommand,
+  kinRowCurrency,
+  kinTextsDraft,
+} from "@t3tools/client-runtime/kin/engine/forms";
 import { kinMoneyDraft } from "@t3tools/client-runtime/kin/kinLists";
 import type { KinRecordLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import type { KinEngineCell, KinSpaceRow, KinSpaceValue } from "@t3tools/contracts";
@@ -33,6 +37,7 @@ const valueOf = (field: Field, raw: KinEngineCell | undefined): KinSpaceValue =>
     return typeof raw === "boolean" ? field.text : inPlace(field) ? String(raw) : raw;
   if (raw._tag === "money" && raw.amounts.length === 1 && raw.amounts[0] !== undefined)
     return raw.amounts[0];
+  if (raw._tag === "texts") return kinTextsDraft(raw.texts);
   if (raw._tag === "people" && raw.who.length === 1) return raw.who[0]?.id ?? null;
   if (raw._tag === "links" && raw.to.length === 1) {
     const one = raw.to[0];

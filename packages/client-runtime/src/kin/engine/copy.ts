@@ -34,5 +34,6 @@ export const KIN_ENGINE_COPY = {
   sameOne: msg("It's the same one"),
   keepBoth: msg("Keep both"),
   wrongCurrency: (currency: string) => msg`Enter this in ${{ currency }}.`,
+  several: msg("Separate them with commas."),
   notNegative: msg("This can't be less than zero."),
 };

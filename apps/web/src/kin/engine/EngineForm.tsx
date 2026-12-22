@@ -1,7 +1,8 @@
+import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
 import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import type { KinEngineFormField, KinEngineListBlock } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useId } from "react";
 
 import { Input } from "../../components/ui/input";
@@ -53,8 +54,10 @@ export function EngineField(props: {
   const { field, kit, problem: said, onChange } = props;
   const { type } = field;
   const gt = useGT();
+  const m = useMessages();
   const id = useId();
   const why = useId();
+  const several = type._tag === "text" && type.many === true;
   const text = typeof props.draft === "string" ? props.draft : "";
   const held =
     typeof props.draft === "object"
@@ -69,7 +72,7 @@ export function EngineField(props: {
     autoFocus: props.first,
     "aria-invalid": said !== null || undefined,
     "aria-required": field.need || undefined,
-    "aria-describedby": said === null ? undefined : why,
+    "aria-describedby": said === null && !several ? undefined : why,
   };
   const picks =
     type._tag === "link" || type._tag === "file" || (type._tag === "person" && type.many);
@@ -151,7 +154,7 @@ export function EngineField(props: {
             ? type.time
               ? "datetime-local"
               : "date"
-            : type._tag === "text" && type.as !== undefined
+            : type._tag === "text" && type.as !== undefined && !several
               ? INPUT_TYPE[type.as]
               : "text"
         }
@@ -173,11 +176,15 @@ export function EngineField(props: {
         {unit}
       </label>
       {type._tag === "yesno" ? input : <div className="w-full">{input}</div>}
-      {said === null ? null : (
+      {said !== null ? (
         <p id={why} className="text-xs text-destructive-foreground">
           {said}
         </p>
-      )}
+      ) : several ? (
+        <p id={why} className="text-xs text-muted-foreground">
+          {m(KIN_ENGINE_COPY.several)}
+        </p>
+      ) : null}
     </div>
   );
 }

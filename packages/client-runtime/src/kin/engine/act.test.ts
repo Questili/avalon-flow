@@ -5,7 +5,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";
 import { makeKinEngineTaps } from "./act.ts";
-import { kinFormCommand, kinFormMissing, kinFormStart, kinSameChoices } from "./forms.ts";
+import {
+  kinDraftValue,
+  kinFieldSent,
+  kinFormCommand,
+  kinFormMissing,
+  kinFormStart,
+  kinSameChoices,
+} from "./forms.ts";
 import { KIN_ENGINE_SAMPLES } from "./samples.ts";
 
 const pay: ReadonlyArray<KinEngineCommand> = [
@@ -53,13 +60,26 @@ describe("a form", () => {
       command: {
         do: "add",
         kind: "payments",
-        with: { invoice: "invoices:41", how: "cash", amount: 1_000_050, paid_on: "2026-12-22" },
+        with: {
+          invoice: "invoices:41",
+          how: "cash",
+          amount: { minor: 1_000_050, currency: "INR" },
+          paid_on: "2026-12-22",
+        },
       },
     });
     expect(kinFormCommand(payment, { ...start, amount: "ten" })).toMatchObject({
       ok: false,
       problems: { amount: "Enter an amount." },
     });
+  });
+
+  it("types several texts as one, even when a text holds a comma", () => {
+    const type = { _tag: "text", many: true } as const;
+    for (const texts of [["Retainer", "Pune"], ["Pune, west"], ["Pune, west", "Retainer"]]) {
+      const draft = kinDraftValue({ _tag: "texts", texts });
+      expect(kinFieldSent({ name: "tags", type }, draft)).toEqual({ ok: true, value: texts });
+    }
   });
 
   it("keeps both by naming the records it isn't", () => {
