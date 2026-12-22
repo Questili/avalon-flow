@@ -66,11 +66,7 @@ kinds:
           words: Recorded by mistake,
           from: [open, doing, waiting],
           to: mistake,
-          only_if:
-            {
-              promises_only:
-                { say: "Only a promise can be marked as a mistake.", is: "type = 'promise'" },
-            },
+          only_if: { say: "Only a promise can be marked as a mistake.", is: "type = 'promise'" },
         }
       reopen: { words: Reopen, from: [done, dropped, mistake], to: open }
     values:
@@ -282,11 +278,11 @@ examples:
           because: repeat_needs_date,
         }
       - { add: tasks, as: rent, with: { what: Pay rent, repeat_every: month, due: 2027-01-31 } }
-      - { refuse: { move: rent, by: made_by_mistake }, because: promises_only }
+      - { refuse: { move: rent, by: made_by_mistake }, because: only_if }
       - { add: tasks, as: bug, with: { what: Login crash, type: issue } }
-      - { refuse: { move: bug, by: made_by_mistake }, because: promises_only }
+      - { refuse: { move: bug, by: made_by_mistake }, because: only_if }
       - { add: tasks, as: call, with: { what: Kickoff, type: meeting } }
-      - { refuse: { move: call, by: made_by_mistake }, because: promises_only }
+      - { refuse: { move: call, by: made_by_mistake }, because: only_if }
       - { add: tasks, as: p, with: { what: Send the wireframes, type: promise } }
       - { move: p, by: made_by_mistake }
       - { refuse: { edit: p, with: { type: task } }, because: promises_only }
