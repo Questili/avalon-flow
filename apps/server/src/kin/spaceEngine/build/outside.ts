@@ -12,7 +12,7 @@ const idsJson = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.Stri
  * Where a record keeps the stamp of the turn that wrote it. An act writes a record once, so the
  * record's newest change up to `seq` is the one that turn made.
  */
-const keyOf = (id: string, seq: number) => `space-change:${id}:${seq}`;
+export const changeKey = (id: string, seq: number) => `space-change:${id}:${seq}`;
 
 /** Keeps with every record an act wrote what its turn had read from outside. In the act's transaction. */
 export const stampWritten = Effect.fn("SpaceOutside.stampWritten")(function* (
@@ -21,7 +21,7 @@ export const stampWritten = Effect.fn("SpaceOutside.stampWritten")(function* (
   done: Extract<Outcome, { readonly ok: true }>,
 ) {
   const stamp = yield* outsideStamp({ orgId, wakeupId });
-  for (const { id } of done.wrote) yield* stampEvent(orgId, keyOf(id, done.seq), stamp);
+  for (const { id } of done.wrote) yield* stampEvent(orgId, changeKey(id, done.seq), stamp);
 });
 
 /**
