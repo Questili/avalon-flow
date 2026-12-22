@@ -933,4 +933,38 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         }),
       ).pipe(Effect.provide(makeLayer())),
   );
+
+  it.effect(
+    "names eight things in one reminder, counts the rest, and names those the next day",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg();
+        const waits = yield* SpaceWaits.SpaceWaits;
+        const names = Array.from({ length: 11 }, (_, i) => `Job ${i + 10}`);
+        const ids: Array<string> = [];
+        for (const what of names) {
+          const out = yield* actAs(rhea, [
+            { do: "add", kind: "tasks", with: { what, owner: dev, due: "2026-12-21" } },
+          ]);
+          ids.push(out.wrote[0]!.id);
+        }
+        const namedIn = (body: string | undefined) => names.filter((name) => body?.includes(name));
+        yield* waits.sweep(orgId, BASE_MS);
+        yield* waits.sweep(orgId, BASE_MS + 3_600_000);
+        const [first, ...more] = yield* noticesFor(dev);
+        assert.lengthOf(more, 0);
+        assert.include(first!.body, "11 things are waiting on you:");
+        assert.include(first!.body, "and 3 more, in Waiting on you.");
+        assert.deepStrictEqual(namedIn(first!.body), names.slice(0, 8));
+        // One it only counted is done overnight: the next day names the other two, once.
+        yield* actAs(dev, [{ do: "move", id: ids[9]!, by: "finish" }]);
+        for (const at of [DAY_MS, DAY_MS + 3_600_000, 2 * DAY_MS])
+          yield* waits.sweep(orgId, BASE_MS + at);
+        const later = (yield* noticesFor(dev)).slice(1);
+        assert.deepStrictEqual(
+          later.map(({ body }) => namedIn(body)),
+          [["Job 18", "Job 20"]],
+        );
+      }).pipe(Effect.provide(makeLayer())),
+  );
 });

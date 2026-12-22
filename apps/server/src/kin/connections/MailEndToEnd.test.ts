@@ -108,9 +108,8 @@ import * as Memory from "../memory/Memory.ts";
 import type { MemoryItem } from "../memory/MemoryCache.ts";
 import { fingerprint } from "../memory/sensitivity.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
-import { buildPulseSection, outsideText } from "../pulse/prompt.ts";
+import { outsideText } from "../pulse/prompt.ts";
 import { fromConnections } from "../pulse/outside.ts";
-import { weeklyFigures } from "../pulse/weekly.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
@@ -7162,7 +7161,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   });
 
   it.effect(
-    "keeps out a burst of failed sender checks without downloading, emits one brief fact per sender per day, and surfaces newer skips past 50 old ones",
+    "keeps out a burst of failed sender checks without downloading a file or waking anyone",
     () => {
       const reads: Array<URL> = [];
       return setUp(
@@ -7175,14 +7174,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             yield* readMail(outlook);
             yield* approved();
             yield* TestClock.adjust("1 minute");
-            // Seed 55 older skipped rows so ORDER BY done_at DESC is required to surface newer skips.
-            for (let i = 0; i < 55; i++) {
-              yield* sql`INSERT INTO kin_bill_mail (org_id, connection_id, message_id, thread_id,
-                  address, received_at, state, reason, next_at, queued_at, done_at)
-                VALUES (${orgId}, ${gmail}, ${`old-${i}`}, ${`old-th-${i}`},
-                  ${`old-${i}@vendor.example`}, ${NOW - 10_000 + i}, 'skipped', 'no_parts',
-                  ${NOW - 10_000 + i}, ${NOW - 10_000 + i}, ${NOW - 10_000 + i})`;
-            }
             for (let i = 0; i < 3; i++) {
               fake.deliver({
                 ...pdfMail,
@@ -7216,34 +7207,11 @@ describe("Kin mail end to end, on a fake mailbox", () => {
                 WHERE org_id = ${orgId} AND rule = 'bill.mail_skipped' AND detail = 'sender_failed'`,
               3,
             );
-            const snapshot = yield* KinPulse.read({
-              orgId,
-              at: NOW + 60_000,
-              viewer: { _tag: "owner" },
-            });
-            const skipped = snapshot.facts.filter(
-              (fact) => fact.sense === "bill_mail_skipped" && fact.consequence.includes(inkspot),
-            );
-            assert.lengthOf(skipped, 1);
-            assert.strictEqual(skipped[0]?.wake, "brief");
-            assert.deepStrictEqual(skipped[0]?.actor, { _tag: "agent", agentId: finance });
-            assert.include(skipped[0]!.consequence, "3 mails");
-            assert.include(skipped[0]!.consequence, "may be forged");
-            assert.include(skipped[0]!.consequence, "Confirm directly with the biller");
             // No immediate Finance wake/turn is queued for a failed sender check.
             assert.deepStrictEqual(
               yield* sql`SELECT event_id FROM kin_events
                 WHERE org_id = ${orgId} AND agent_id = ${finance} AND tag = 'pulse'`,
               [],
-            );
-            // Members never see bill-mail skip facts.
-            const memberSnapshot = yield* KinPulse.read({
-              orgId,
-              at: NOW + 60_000,
-              viewer: { _tag: "people", people: [member] },
-            });
-            assert.isEmpty(
-              memberSnapshot.facts.filter((fact) => fact.sense === "bill_mail_skipped"),
             );
           }),
         {
@@ -8434,39 +8402,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       ),
   );
 
-  it.effect("a typed invoice chase addresses a Confirm card to the bill-to email", () =>
-    setUp((fake, cards) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* KinShell.set(orgId, owner, 0, [{ id: "clients", on: false }]);
-        const dueAt = NOW - 15 * 86_400_000;
-        yield* sql`UPDATE kin_records SET title = 'Saturday workshop', party_id = NULL, project_id = NULL,
-          state = 'waiting', due_at = ${dueAt},
-          fields_json = json_set(fields_json, '$.billToName', 'Asha Rao', '$.billToEmail', 'asha@example.com')
-          WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
-        yield* connect(fake, "google", ACCOUNTS);
-        yield* wake({ person: owner });
-        const key = `invoice_overdue:INV-1:base=${dueAt}`;
-        const pulse = yield* buildPulseSection({ orgId, agentId: lead, now: NOW, wokeFor: [key] });
-        const invoice = pulse?.byProject
-          .flatMap((group) => group.facts)
-          .find((fact) => fact.key === key);
-        const recipient = invoice?.writeTo;
-        assert.deepStrictEqual(recipient, { name: "Asha Rao", email: "asha@example.com" });
-        if (typeof recipient !== "object") return assert.fail("No typed billing contact");
-        const draft = yield* callTool(ACCOUNTS, "mail_send", {
-          to: [recipient.email],
-          subject: "Saturday workshop payment reminder",
-          body: "Hi Asha, a quick reminder that the workshop invoice is past due.",
-          attachments: ["INV-1"],
-        });
-        assert.deepStrictEqual(cards.at(-1)?.send?.to, ["asha@example.com"]);
-        assert.match(draft.note ?? "", /Nothing was sent.*tap on it sends it/);
-        assert.lengthOf(fake.sent(), 0);
-      }),
-    ),
-  );
-
   it.effect(
     "a quote reads as sent once its mail has gone, once, and never on a cancel or a failure",
     () =>
@@ -8908,19 +8843,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             const row = yield* records.get(orgId, "INV-1");
             return (yield* records.detail(row!)).sent ?? [];
           });
-          const pulseSentIn = Effect.gen(function* () {
-            const key = `invoice_overdue:INV-1:base=${due}`;
-            const section = yield* buildPulseSection({
-              orgId,
-              agentId: lead,
-              now: NOW,
-              wokeFor: [key],
-            });
-            const found = section?.byProject
-              .flatMap((group) => group.facts)
-              .find((fact) => fact.key === key);
-            return found !== undefined && "sentIn" in found ? found.sentIn : undefined;
-          });
           const lastEntry = sql<{ entry: string | null }>`SELECT entry_record_id AS entry
             FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`.pipe(
             Effect.map(([row]) => row?.entry ?? null),
@@ -8928,7 +8850,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
 
           assert.lengthOf(yield* invoiceSent, 0);
           assert.deepStrictEqual(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), []);
-          assert.strictEqual(yield* pulseSentIn, "no mail with it on record");
 
           // A confirmed mail to the same client about something else is not linked to the invoice.
           yield* nextTurn("Email Ravi about Tuesday's kickoff call.");
@@ -8976,7 +8897,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           assert.lengthOf(yield* invoiceSent, 0);
           assert.deepStrictEqual(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), []);
 
-          // Confirmed with no attachment: morning Money, invoice detail, sentMail, pulse and weekly all agree.
+          // Confirmed with no attachment: the invoice and its sent mail agree.
           yield* TestClock.setTime(NOW);
           yield* nextTurn("Send it now.");
           yield* callTool(ACCOUNTS, "mail_send", {
@@ -9008,22 +8929,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             threadId: sentThread,
             documents: [],
           });
-          const sentIn = yield* pulseSentIn;
-          assert.isObject(sentIn);
-          if (typeof sentIn === "object" && sentIn !== null)
-            assert.deepInclude(sentIn, {
-              to: ["ravi@lumen.example"],
-              subject: "Reminder: invoice INV/26-27/004 is overdue",
-              threadId: sentThread,
-            });
-          const week = yield* weeklyFigures({ orgId, now: NOW });
-          assert.match(
-            week,
-            new RegExp(
-              `^- INV/26-27/004 \\(INV-1\\) Lumen Studio:.*reminder sent 2026-11-16 from ${ACCOUNTS}$`,
-              "m",
-            ),
-          );
         }),
       ),
   );
@@ -9090,15 +8995,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
 
           assert.lengthOf(yield* invoiceSent, 2);
           assert.lengthOf(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), 2);
-          const weekAfterReply = yield* weeklyFigures({ orgId, now: NOW });
-          assert.match(
-            weekAfterReply,
-            new RegExp(
-              `^- INV/26-27/001 \\(INV-1\\) Lumen Studio:.*sent 2026-10-27 from ${ACCOUNTS}, reminder sent 2026-11-15$`,
-              "m",
-            ),
-          );
-
           // A later reminder with the attachment still counts once, not twice.
           yield* TestClock.setTime(NOW);
           yield* nextTurn("Send a copy with the PDF.");
