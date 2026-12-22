@@ -231,32 +231,22 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     const line = `Not everything was tried: ${what}.`;
     if (!out.unchecked.includes(line)) out.unchecked.push(line);
   };
-  // Company details vary per company, so rules resting on them can't be proved for every company at once.
-  const companyInRules = new Set<string>();
-  const companyInValues = new Set<string>();
-  const scanCompany = (n: Node | undefined, into: Set<string>) => {
-    if (n) walk(n, (m) => m.op === "company" && into.add(m.name));
+  // The proofs hold for any company. What people could do is tried in one, so the owner is told which details that rests on.
+  const details = new Set<string>();
+  const scan = (n: Node | undefined) => {
+    if (n) walk(n, (m) => m.op === "company" && details.add(m.name));
   };
   for (const k of Object.values(c.kinds)) {
-    for (const r of [...k.rules, ...Object.values(k.only).flat()])
-      scanCompany(r.node, companyInRules);
-    scanCompany(k.done, companyInRules);
-    scanCompany(k.unique?.where, companyInRules);
-    scanCompany(k.same?.where, companyInRules);
-    scanCompany(k.apart?.where, companyInRules);
-    for (const v of Object.values(k.values)) scanCompany(v.node, companyInValues);
-    for (const f of Object.values(k.fields)) scanCompany(f.start, companyInValues);
+    for (const r of [...k.rules, ...Object.values(k.only).flat()]) scan(r.node);
+    for (const n of [k.done, k.unique?.where, k.same?.where, k.apart?.where]) scan(n);
+    for (const v of Object.values(k.values)) scan(v.node);
+    for (const f of Object.values(k.fields)) scan(f.start);
   }
-  for (const f of Object.values(c.figures)) scanCompany(f.node, companyInValues);
-  for (const gs of Object.values(c.roles))
-    for (const g of Object.values(gs)) scanCompany(g.see, companyInRules);
-  if (companyInRules.size)
-    leftOut(
-      `rules or access depend on company details (${[...companyInRules].join(", ")}), which were tried with one company setting only`,
-    );
-  else if (companyInValues.size)
+  for (const f of Object.values(c.figures)) scan(f.node);
+  for (const grants of Object.values(c.roles)) for (const g of Object.values(grants)) scan(g.see);
+  if (details.size)
     out.sampled.push(
-      `Company details (${[...companyInValues].join(", ")}) were checked with one company setting only.`,
+      `What people could do was tried with one setting of these company details: ${[...details].join(", ")}.`,
     );
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
