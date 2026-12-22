@@ -94,8 +94,8 @@ export const KinEngineDoable = Schema.Struct({
   confirm: Schema.Boolean,
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
-  /** The stages a move starts from, so an app can find the move that takes one back. */
-  from: Schema.optional(Schema.Array(Name)),
+  /** By the stage it left, the move this person can take it back with at once. */
+  back: Schema.optional(Schema.Record(Schema.String, Name)),
 });
 export type KinEngineDoable = typeof KinEngineDoable.Type;
 
@@ -107,6 +107,8 @@ export const KinEngineRow = Schema.Struct({
   cells: Schema.Record(Schema.String, KinEngineCell),
   /** Ids from the block's `can` that fit this record now. */
   can: Schema.Array(Name),
+  /** Where it stands, when this person may know. */
+  stage: Schema.optional(Name),
   /** Nothing is left to do on it, as its kind's `done` says. */
   done: Schema.optional(Schema.Boolean),
   /** The day it was waited for has passed and it isn't done. */

@@ -21,6 +21,7 @@ export interface EngineListReadProps {
   readonly seq: number;
   /** What it opens narrowed to, such as the words typed in the tab beside it. */
   readonly start?: KinListQuery | undefined;
+  readonly saves: number;
   readonly children: (read: EngineListRead) => ReactNode;
 }
 
@@ -40,13 +41,15 @@ export interface EngineHost {
   readonly ListRead: (props: EngineListReadProps) => ReactNode;
   /** All of these are saved, or none. */
   readonly act: (commands: ReadonlyArray<KinEngineCommand>) => Promise<KinEngineAnswer>;
+  /** How often something was saved from here, so a list shows it at once. */
+  readonly saves: number;
   readonly open: (row: Pick<KinEngineRow, "id" | "kind"> | null) => void;
 }
 
 /** A list the host narrows, sorts, groups and pages. */
 export function LiveListRead(props: EngineListReadProps) {
   return props.children(
-    useKinEngineList(props.target, props.place, props.block, props.seq, props.start),
+    useKinEngineList(props.target, props.place, props.block, props.seq, props.start, props.saves),
   );
 }
 

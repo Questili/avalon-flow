@@ -29,6 +29,7 @@ const makeHost = (over: Partial<EngineHost> = {}): EngineHost => ({
   may: true,
   ListRead: StillListRead,
   act: async () => ({ _tag: "done", seq: 419, wrote: [] }),
+  saves: 0,
   open: () => undefined,
   ...over,
 });

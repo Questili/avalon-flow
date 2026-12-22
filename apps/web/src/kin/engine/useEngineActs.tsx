@@ -85,21 +85,20 @@ export function useEngineActs(input: {
       ...(page.about?.can ?? []),
       ...page.blocks.flatMap((one) => (one._tag === "list" ? one.can : [])),
     ];
-    const to =
+    const move =
       command.do === "move"
-        ? can.find((one) => one.kind === row.kind && one.id === command.by)?.to
+        ? can.find((one) => one.kind === row.kind && one.id === command.by)
         : undefined;
     const undo = kinUndo({
       command,
       row,
-      stage: page.about?.row.id === row.id ? page.about.stage : undefined,
       rev: answer.wrote.find((one) => one.id === row.id)?.rev,
-      can,
+      move,
       columns: input.columns(row.kind),
     });
     const stage = page.space.kinds
       .find((one) => one.kind === row.kind)
-      ?.stages.find((one) => one.id === to)?.label;
+      ?.stages.find((one) => one.id === move?.to)?.label;
     toastKinUndo({
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
       timeout: UNDO_FOR,
@@ -149,6 +148,7 @@ export function useEngineActs(input: {
           host={host}
           kit={input.kit}
           space={input.space}
+          about={input.about}
           currency={kinRowCurrency(asking.row ?? input.about) ?? host.currency}
           onDone={(answer, commands) => saved(answer, commands, asking.row)}
           onClose={() => setAsking(null)}
@@ -176,6 +176,8 @@ function EngineFormDialog(props: {
   readonly host: EngineHost;
   readonly kit: DrawnKit;
   readonly space: string;
+  /** The record whose page this was opened from. */
+  readonly about: KinEngineRow | undefined;
   readonly currency: string | undefined;
   readonly onDone: (answer: KinEngineAnswer, commands: ReadonlyArray<KinEngineCommand>) => void;
   readonly onClose: () => void;
@@ -185,7 +187,8 @@ function EngineFormDialog(props: {
   const gt = useGT();
   const m = useMessages();
   const start = kinFormStart(can, row);
-  const parts = kinFormParts(can, start);
+  const parts = kinFormParts(can, start, props.about);
+  const blank = parts.first.find((field) => start[field.name] === "");
   const [more, setMore] = useState(false);
   const [typed, setTyped] = useState<KinEngineDraft>({});
   const [tried, setTried] = useState(false);
@@ -249,7 +252,7 @@ function EngineFormDialog(props: {
       title={can.label}
       description={
         !can.confirm
-          ? row?.title
+          ? (row?.title ?? (parts.settled ? props.about?.title : undefined))
           : row === undefined
             ? gt`This can't be undone.`
             : gt`${row.title}. This can't be undone.`
@@ -271,7 +274,7 @@ function EngineFormDialog(props: {
             problem={problems[field.name] ?? null}
             currency={amountCurrency(field)}
             busy={busy}
-            first={at === 0}
+            first={can.id === "add" && blank !== undefined ? field === blank : at === 0}
             kit={kit}
             people={host.people}
             target={host.target}

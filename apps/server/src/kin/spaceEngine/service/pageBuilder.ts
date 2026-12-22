@@ -445,6 +445,7 @@ const rowView = (
       ]),
     ),
     can: paused(room, row.kind) ? [] : fitting(room.c, room.rights, row, can, locked),
+    ...(row.stage === null || !room.rights.reads(row.kind, "stage") ? {} : { stage: row.stage }),
     ...standing(room.c, row, room.who.id, room.now ?? `${room.today}T00:00`),
   };
 };
@@ -556,7 +557,7 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
   const facts = factsOf(c, rights, about.kind);
   return {
     row: rowView(room, about, factCells(facts), can, lookup),
-    ...(about.stage === null ? {} : { stage: about.stage }),
+    ...(about.stage === null || !rights.reads(about.kind, "stage") ? {} : { stage: about.stage }),
     can,
     ...(Object.keys(facts).length === 0 ? {} : { facts }),
   };

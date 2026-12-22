@@ -50,6 +50,7 @@ interface ListFailure {
 }
 interface HeldRows {
   readonly key: string;
+  readonly saves: number;
   readonly rows: ReadonlyArray<KinEngineRow>;
 }
 export interface KinEngineShown {
@@ -132,6 +133,8 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     seq: number,
     /** What it opens narrowed to, such as the words typed in the tab beside it. */
     start: KinListQuery = KIN_LIST_QUERY,
+    /** How often this reader has saved something here: their own change shows at once. */
+    saves = 0,
   ) {
     const { environmentId, orgId } = target;
     const { space, screen, record } = place;
@@ -210,7 +213,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     // The last rows stay while a new search is on its way.
     const block = newest ?? answer?.block ?? base;
     const settled =
-      held !== null && held.key === key && newest !== null
+      held !== null && held.key === key && held.saves === saves && newest !== null
         ? kinHoldList(held.rows, newest)
         : { block, fresh: 0, gone: NONE, moved: false };
     return {
@@ -238,7 +241,8 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
               setPages((answered?.pages ?? 1) + 1);
             },
       hold: () => {
-        if (held?.key !== key && newest !== null) setHeld({ key, rows: newest.rows });
+        if ((held?.key !== key || held.saves !== saves) && newest !== null)
+          setHeld({ key, saves, rows: newest.rows });
       },
       showNew: () => setHeld(null),
     };

@@ -299,11 +299,14 @@ export const addDoable = (
 const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | undefined => {
   const move = kind.d.moves?.[id];
   if (move === undefined || !asking.rights.may(kind.name, id)) return;
-  const back = Object.entries(kind.d.moves ?? {}).some(
+  const backs = Object.entries(kind.d.moves ?? {}).filter(
     ([other, one]) =>
       one.from.includes(move.to) &&
       move.from.includes(one.to) &&
       asking.rights.may(kind.name, other),
+  );
+  const atOnce = backs.filter(
+    ([, one]) => one.tap !== true && (one.asks ?? []).length === 0 && one.to !== move.to,
   );
   return {
     id,
@@ -319,9 +322,11 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
         null,
       ),
     ),
-    confirm: move.tap === true || !back,
+    confirm: move.tap === true || backs.length === 0,
     to: move.to,
-    from: move.from,
+    ...(move.tap === true || atOnce.length === 0
+      ? {}
+      : { back: Object.fromEntries(atOnce.map(([other, one]) => [one.to, other])) }),
   };
 };
 

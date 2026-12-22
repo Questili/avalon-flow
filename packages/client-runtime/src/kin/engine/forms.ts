@@ -126,14 +126,40 @@ export interface KinFormParts {
   readonly first: ReadonlyArray<KinEngineFormField>;
   /** Behind "More details". */
   readonly later: ReadonlyArray<KinEngineFormField>;
+  /** It is for the record whose page it was opened from. */
+  readonly settled: boolean;
 }
-/** What the host puts under More waits there, unless a change would hide what the record holds. */
-export function kinFormParts(doable: KinEngineDoable, start: KinEngineDraft): KinFormParts {
+const startsAt = (field: KinEngineFormField, id: string) => {
+  const start = field.start ?? null;
+  return (
+    start !== null &&
+    typeof start === "object" &&
+    start._tag === "links" &&
+    start.to.length === 1 &&
+    start.to[0]?.id === id
+  );
+};
+
+/**
+ * What the host puts under More waits there, unless a change would hide what the record holds. A
+ * new record's link to the one whose page it is added from is settled, so it isn't asked.
+ */
+export function kinFormParts(
+  doable: KinEngineDoable,
+  start: KinEngineDraft,
+  about?: KinEngineRow,
+): KinFormParts {
+  const settled =
+    doable.id === "add" && about !== undefined
+      ? doable.asks.find((field) => startsAt(field, about.id))
+      : undefined;
+  const asks = doable.asks.filter((field) => field !== settled);
   const waits = (field: KinEngineFormField) =>
     field.more === true && !(doable.id === "edit" && !blank(start[field.name]));
   return {
-    first: doable.asks.filter((field) => !waits(field)),
-    later: doable.asks.filter(waits),
+    first: asks.filter((field) => !waits(field)),
+    later: asks.filter(waits),
+    settled: settled !== undefined,
   };
 }
 
@@ -332,14 +358,13 @@ export function kinUndo(input: {
   readonly command: KinEngineCommand;
   /** The record as it was before. */
   readonly row: KinEngineRow;
-  /** Where it stood, when the row itself doesn't say. */
-  readonly stage?: string | undefined;
   /** What the save left it at. */
   readonly rev: number | undefined;
-  readonly can: ReadonlyArray<KinEngineDoable>;
+  /** The move that was made. */
+  readonly move: KinEngineDoable | undefined;
   readonly columns: ReadonlyArray<KinEngineColumn>;
 }): ReadonlyArray<KinEngineCommand> | null {
-  const { command, row, rev, can } = input;
+  const { command, row, rev } = input;
   if (command.do !== "move" && command.do !== "edit") return null;
   const was: Record<string, SentValue> = {};
   let whole = true;
@@ -356,22 +381,10 @@ export function kinUndo(input: {
   const revised = rev === undefined ? {} : { rev };
   if (command.do === "edit")
     return whole ? [{ do: "edit", id: row.id, ...revised, with: was }] : null;
-  const of = can.filter((one) => one.kind === row.kind);
-  const move = of.find((one) => one.id === command.by);
-  const said = row.cells.stage;
-  const stage =
-    typeof said === "string"
-      ? said
-      : (input.stage ?? (move?.from?.length === 1 ? move.from[0] : undefined));
-  const to = move?.to;
-  if (stage === undefined || to === undefined || to === stage) return null;
-  const back = of.find(
-    (one) =>
-      one.to === stage && one.from?.includes(to) === true && !one.confirm && one.asks.length === 0,
-  );
+  const back = row.stage === undefined ? undefined : input.move?.back?.[row.stage];
   if (back === undefined) return null;
   return [
-    { do: "move", id: row.id, ...revised, by: back.id },
+    { do: "move", id: row.id, ...revised, by: back },
     ...(Object.keys(was).length === 0 ? [] : [{ do: "edit" as const, id: row.id, with: was }]),
   ];
 }
