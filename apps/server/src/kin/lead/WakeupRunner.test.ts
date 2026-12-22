@@ -943,6 +943,34 @@ describe("WakeupRunner", () => {
       }),
     ).pipe(Effect.provide(harness()), provideDeterministicTestRuntime),
   );
+  it.effect("tells of a saved event it can't read, once, and runs the rest", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* seed;
+        const queue = yield* KinEventQueue.KinEventQueue;
+        const sql = yield* SqlClient.SqlClient;
+        const troubles = sql`SELECT cause, detail, closed_at FROM kin_troubles`;
+        const told = [
+          { cause: "unknown", detail: "Unreadable saved work: routine damaged", closed_at: null },
+        ];
+        yield* queue.enqueue(event("damaged"));
+        yield* sql`UPDATE kin_events SET json = json_remove(json, '$.receivedAt')`;
+        yield* (yield* WakeupRunner.WakeupRunner).start;
+        yield* TestClock.adjust("20 seconds");
+        assert.deepStrictEqual(yield* troubles, told);
+        yield* queue.enqueue(event("readable"));
+        yield* TestClock.adjust("3 minutes");
+        assert.deepStrictEqual(yield* troubles, told);
+        assert.deepStrictEqual(
+          yield* sql`SELECT event_id, state FROM kin_events ORDER BY event_id`,
+          [
+            { event_id: "damaged", state: "failed" },
+            { event_id: "readable", state: "done" },
+          ],
+        );
+      }),
+    ).pipe(Effect.provide(harnessWith({}, hostCare)), provideDeterministicTestRuntime),
+  );
   it.effect("moves a lead's thread off the shared project into its own checkout's", () =>
     Effect.gen(function* () {
       let projectId = ProjectId.make("kin:org");
