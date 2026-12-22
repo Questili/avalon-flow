@@ -38,6 +38,8 @@ export const reminderLine = (
   return `${place} is due ${item.state === "today" ? "today" : "tomorrow"}${time}.`;
 };
 
+const GROUPS = { late: "Past due", today: "Due today", soon: "Due tomorrow" } as const;
+
 const ended = (text: string) => (/[.!?…]["”’)]?$/.test(text) ? text : `${text}.`);
 
 /**
@@ -125,9 +127,16 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
     if (fresh.length === 0) continue;
     const say = fresh.length === 1 ? fresh[0]!.item.say : undefined;
     const body = oneOrSeveral(
-      fresh.map(({ line }) => line),
-      (count) => `${count} things are waiting on you:`,
-      (count) => `and ${count} more, in Waiting on you.`,
+      fresh.map(({ item, line }) => {
+        const group = item.state === "late" || item.state === "today" ? item.state : "soon";
+        return {
+          line,
+          group,
+          title: item.title,
+          as: (titles: string) => ended(`${GROUPS[group]}: ${titles}`),
+        };
+      }),
+      (count) => `${count} more in Waiting on you.`,
     );
     // Said and noted as said together, or neither.
     const sent = yield* sql.withTransaction(
