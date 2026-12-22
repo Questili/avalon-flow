@@ -5,6 +5,7 @@ import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_RULES_COPY } from "@t3tools/client-runtime/kin/kinRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
+import type { StaticScreenProps } from "@react-navigation/native";
 
 import { pageRoute, sheetRoute } from "../layout/route-options";
 import { KinEngineFormScreen } from "./engine/KinEngineFormScreen";
@@ -120,6 +121,23 @@ function GroupRoute(props: Parameters<typeof KinGroupScreen>[0]) {
   );
 }
 
+function EngineDraftRoute(
+  props: StaticScreenProps<{
+    readonly environmentId: string;
+    readonly orgId: string;
+    readonly draft: string;
+    readonly screen?: string;
+    readonly record?: string;
+  }>,
+) {
+  const { draft, ...rest } = props.route.params;
+  return (
+    <KinEngineScreen
+      route={{ ...props.route, params: { ...rest, space: draft, draft } } as never}
+    />
+  );
+}
+
 /** Kin's root-stack routes, added by `lib/kinOnlyStackNavigator`. Kin files must never import `Stack.tsx`. */
 export const KIN_SCREENS = {
   KinChats: createNativeStackScreen({
@@ -173,14 +191,28 @@ export const KIN_SCREENS = {
   }),
   KinEngine: createNativeStackScreen({
     screen: KinEngineScreen,
-    linking: "kin/:environmentId/:orgId/app/:space",
+    linking: {
+      path: "kin/:environmentId/:orgId/engine/:space",
+      alias: ["kin/:environmentId/:orgId/app/:space"],
+    },
     options: pageRoute(),
   }),
   // Its own route: a link followed from a record would turn that screen into the Space's page, and
   // iOS leaves the search field blank on a bar that opened without one.
   KinEngineRecord: createNativeStackScreen({
     screen: KinEngineScreen,
-    linking: "kin/:environmentId/:orgId/app/:space/records/:record",
+    linking: {
+      path: "kin/:environmentId/:orgId/engine/:space/records/:record",
+      alias: ["kin/:environmentId/:orgId/app/:space/records/:record"],
+    },
+    options: pageRoute(),
+  }),
+  KinEngineDraft: createNativeStackScreen({
+    screen: EngineDraftRoute,
+    linking: {
+      path: "kin/:environmentId/:orgId/engine/:draft/draft",
+      alias: ["kin/:environmentId/:orgId/app/:draft/draft"],
+    },
     options: pageRoute(),
   }),
   KinEngineForm: createNativeStackScreen({
@@ -194,7 +226,10 @@ export const KIN_SCREENS = {
   }),
   KinWaiting: createNativeStackScreen({
     screen: KinWaitingScreen,
-    linking: "kin/waiting",
+    linking: {
+      path: "kin/:environmentId/:orgId/waiting",
+      alias: ["kin/waiting"],
+    },
     options: pageRoute({ title: KIN_WAITING_TITLE }),
   }),
   KinMemory: createNativeStackScreen({

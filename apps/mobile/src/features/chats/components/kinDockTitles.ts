@@ -1,8 +1,10 @@
 import { KIN_DOCK_PLACES } from "@t3tools/client-runtime/kin/kinBar";
 import type { KinSpaceIcon } from "@t3tools/contracts";
-import { mSource, type M } from "gt-react-native";
+import { mSource, msg, type M } from "gt-react-native";
 
 import { kinDockSymbol } from "../kinBar";
+
+const KIN_WAITING_TAB = msg("Waiting");
 
 /**
  * Installed bars know Chats and Files by their workspace IDs. Android draws the list icon only
@@ -29,6 +31,7 @@ export const kinDockNativeTitles = (
       kinDockNativeTab(tab),
       resolve(title),
     ]),
+    ["waiting", resolve(KIN_WAITING_TAB)],
     ...Object.entries(titles ?? {}).map(([tab, title]) => [kinDockNativeTab(tab), title]),
   ]);
 

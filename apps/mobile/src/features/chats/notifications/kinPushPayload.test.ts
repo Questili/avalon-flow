@@ -247,6 +247,64 @@ describe("kinNotificationRoute", () => {
       { ...deferral, subject: { _tag: "tasks" } },
       [chatLink, "/kin/env-1/kin-default/work"],
     ],
+    [
+      "a Waiting on you push",
+      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/waiting" },
+      "/kin/env-1/kin-default/waiting",
+    ],
+    [
+      "a dynamic Space push",
+      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/engine/clinic" },
+      "/kin/env-1/kin-default/engine/clinic",
+    ],
+    [
+      "a dynamic Space record push, stacked over its Space so Back lands in the Space",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        deepLink: "/kin/env-1/kin-default/engine/clinic/records/rec-42",
+      },
+      [
+        "/kin/env-1/kin-default/engine/clinic",
+        "/kin/env-1/kin-default/engine/clinic/records/rec-42",
+      ],
+    ],
+    [
+      "an /app/ Space record push with a chat, stacked over that chat",
+      {
+        kin: 1,
+        orgId: "kin-default",
+        chatId: "chat-1",
+        deepLink: "/kin/env-1/kin-default/app/clinic/records/rec-42",
+      },
+      [chatLink, "/kin/env-1/kin-default/engine/clinic/records/rec-42"],
+    ],
+    [
+      "a Space draft push",
+      { kin: 1, orgId: "kin-default", deepLink: "/kin/env-1/kin-default/engine/draft-9/draft" },
+      "/kin/env-1/kin-default/engine/draft-9/draft",
+    ],
+    [
+      "a dynamic engineRecord landing over its fallback chat message",
+      {
+        ...deferral,
+        landing: {
+          _tag: "engineRecord",
+          space: "clinic",
+          record: "rec-7",
+          fallback: { chatId: "chat-1", messageId: "msg-8" },
+        },
+      },
+      [`${chatLink}?message=msg-8`, "/kin/env-1/kin-default/engine/clinic/records/rec-7"],
+    ],
+    [
+      "a dynamic engineRecord landing from a chat push without fallback",
+      {
+        ...deferral,
+        landing: { _tag: "engineRecord", space: "stock", record: "item-5" },
+      },
+      [chatLink, "/kin/env-1/kin-default/engine/stock/records/item-5"],
+    ],
     // A subject a later build sends, or one that isn't well formed, still opens the chat.
     [
       "a subject this build doesn't know, to the chat",

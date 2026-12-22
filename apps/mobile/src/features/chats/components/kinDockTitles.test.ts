@@ -19,6 +19,7 @@ describe("kinDockNativeTitles", () => {
       money: "«Money»",
       clients: "«Clients»",
       docs: "«Files»",
+      waiting: "«Waiting»",
       "list:builtin:deals": "«Deals»",
     });
   });
@@ -53,7 +54,19 @@ it("round-trips Deals and same-named spaces and lists without selecting a remove
   expect(kinDockTabFromNative(tabs, "list:space:removed")).toBeUndefined();
 });
 
-it("names an SF Symbol for every pinned place, so iOS's native bar draws a Space or Deals itself", () => {
+it("names an SF Symbol for every pinned place, so iOS's native bar draws Waiting and Spaces itself", () => {
+  expect(
+    kinDockNativeSymbols(
+      ["chats", "files", "waiting", "engine:clinic", "engine:orders"],
+      undefined,
+    ),
+  ).toEqual({
+    threads: "text.bubble",
+    docs: "folder",
+    waiting: "exclamationmark.shield",
+    "engine:clinic": "square.grid.2x2",
+    "engine:orders": "square.grid.2x2",
+  });
   expect(
     kinDockNativeSymbols(
       ["chats", "tasks", "space:proof-studio", "space:plain-desk", "deals", "list:L-1", "files"],
@@ -68,4 +81,19 @@ it("names an SF Symbol for every pinned place, so iOS's native bar draws a Space
     "list:L-1": "list.bullet",
     docs: "folder",
   });
+});
+
+it("round-trips Waiting and engine Space tabs with their display names", () => {
+  const tabs = ["chats", "files", "waiting", "engine:clinic", "engine:stock"] as const;
+  const titles = kinDockNativeTitles({ "engine:clinic": "Clinic", "engine:stock": "Stock" }, shown);
+  const native = tabs.map(kinDockNativeTab);
+  expect(native).toEqual(["threads", "docs", "waiting", "engine:clinic", "engine:stock"]);
+  expect(native.map((key) => titles[key])).toEqual([
+    "«Chats»",
+    "«Files»",
+    "«Waiting»",
+    "Clinic",
+    "Stock",
+  ]);
+  expect(native.map((key) => kinDockTabFromNative(tabs, key))).toEqual(tabs);
 });

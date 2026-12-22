@@ -1,25 +1,40 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
 import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
-import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import type { EnvironmentId, KinEngineCard, KinOrgId } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
-import { View } from "react-native";
+import { useState } from "react";
+import { Platform, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useResolveClassNames } from "uniwind";
 
 import { AppBar } from "../../components/ui/AppBar";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { EmptyState } from "../../components/ui/EmptyState";
+import { IconButton } from "../../components/ui/IconButton";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListRow } from "../../components/ui/ListRow";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
+import { Menu } from "../../components/ui/Menu";
+import { RowPressable } from "../../components/ui/RowPressable";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { KinGuideLink } from "./components/KinGuideLink";
+import { KinLoadFailed } from "./components/KinLoadFailed";
+import { KinPlainSheet } from "./components/KinPlainSheet";
 import { KinScrollView } from "./components/KinScrollView";
-import { kinAllSpacesModel, kinBarChoiceSymbol, kinSpaceIdOfTab } from "./kinBar";
+import { KinWorkLoading } from "./components/KinWorkPieces";
+import { useKinListPull } from "./components/useKinListPull";
+import {
+  KIN_PHONE_DOCK_MAX_SPACES,
+  kinPhoneDockActiveReplace,
+  kinPhoneSpaceTab,
+} from "./kinPhoneDock";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { EngineArchivedSpaces } from "./engine/govern/EngineArchived";
-import { kinEngineShownAtom } from "./engine/useKinEngine";
-import { useKinBar } from "./state/useKinBar";
+import { useKinPhoneDock } from "./state/useKinPhoneDock";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 export type KinAllSpacesParams = {
@@ -27,47 +42,48 @@ export type KinAllSpacesParams = {
   readonly orgId: KinOrgId;
 };
 
-/** Sheet listing every Space this viewer can open, pinned or unpinned, with Customize bar inside. */
+/**
+ * Native sheet listing every Space this viewer can open, with one-tap pinning and reordering
+ * for the phone's dock and drafts for owners.
+ */
 export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesParams>) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
+  const insets = useSafeAreaInsets();
+  const rippleStyle = useResolveClassNames("bg-subtle-strong");
   const target: KinWorkTarget = {
     environmentId: route.params.environmentId,
     orgId: route.params.orgId,
   };
-  const bar = useKinBar(target);
-  const { drafts, spaces: built } = useAtomValue(kinEngineShownAtom(target));
-  const pinnedSet = new Set<string>(bar.tabs);
+  const dock = useKinPhoneDock(target);
+  const pull = useKinListPull(false, dock.refresh);
+  const [replaceTarget, setReplaceTarget] = useState<KinEngineCard | null>(null);
 
-  const pinnedChoices = bar.choices.filter((choice) => pinnedSet.has(choice.id));
-  const moreChoices = bar.choices.filter((choice) => !pinnedSet.has(choice.id));
-  const archived = kinAllSpacesModel(bar).archived;
+  const byId = new Map(dock.spaces.map((card) => [card.space, card]));
+  const pinnedCards = dock.pinnedSpaces.flatMap((id) => {
+    const card = byId.get(id);
+    return card === undefined ? [] : [card];
+  });
+  const activeReplace = kinPhoneDockActiveReplace({
+    target: replaceTarget,
+    pinnedSpaces: dock.pinnedSpaces,
+    spaces: dock.spaces,
+  });
 
-  const openChoice = (choice: (typeof bar.choices)[number]) => {
-    if (pinnedSet.has(choice.id)) {
-      appAtomRegistry.set(kinHomeTabAtom, { tab: choice.id });
-      navigation.goBack();
-      return;
-    }
-    const spaceId = kinSpaceIdOfTab(choice.id);
-    if (spaceId !== null) {
-      navigation.goBack();
-      navigation.navigate("KinSpace", {
-        environmentId: target.environmentId,
-        orgId: target.orgId,
-        space: spaceId,
-      });
-      return;
-    }
-    if (choice.id === "deals") {
-      navigation.goBack();
-      navigation.navigate("KinSpace", {
-        environmentId: target.environmentId,
-        orgId: target.orgId,
-        space: "prospects",
-      });
-    }
+  const openPinned = (card: KinEngineCard) => {
+    appAtomRegistry.set(kinHomeTabAtom, { tab: kinPhoneSpaceTab(card.space) });
+    navigation.goBack();
+  };
+
+  const openSpace = (card: KinEngineCard) => {
+    navigation.goBack();
+    navigation.navigate("KinEngine", { ...target, space: card.space });
+  };
+
+  const togglePin = (card: KinEngineCard) => {
+    const outcome = dock.apply({ kind: "toggle", space: card.space });
+    if (outcome.kind === "full") setReplaceTarget(card);
   };
 
   return (
@@ -87,109 +103,174 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
           className="flex-1"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 18 }}
+          {...pull}
         >
-          <View className="gap-1 px-1">
-            <Text textRole="footnote" className="text-foreground-muted">
-              {m(KIN_GUIDE_COPY.allSpacesHint)}
-            </Text>
-            <KinGuideLink
-              context="spaces"
-              environmentId={target.environmentId}
-              orgId={target.orgId}
+          {dock.loading ? (
+            <KinWorkLoading label={gt`Loading spaces`} />
+          ) : dock.state._tag === "failed" ? (
+            <KinLoadFailed
+              title={m(KIN_SPACE_COPY.loadFailed)}
+              cause={dock.state.cause}
+              onRetry={dock.refresh}
             />
-          </View>
+          ) : dock.spaces.length === 0 && dock.drafts.length === 0 ? (
+            <EmptyState
+              variant="plain"
+              title={gt`No spaces yet`}
+              detail={gt`Ask your chief of staff in Chats to build a Space for whatever your team tracks.`}
+              actionLabel={gt`Open Chats`}
+              onAction={() => {
+                appAtomRegistry.set(kinHomeTabAtom, { tab: "chats" });
+                navigation.goBack();
+              }}
+            />
+          ) : (
+            <>
+              <Text textRole="footnote" className="px-1 text-foreground-muted">
+                {gt`Pin up to ${{ count: KIN_PHONE_DOCK_MAX_SPACES }} spaces to your bottom bar. Everything else stays one tap away here.`}
+              </Text>
 
-          {pinnedChoices.length > 0 ? (
-            <ListSection title={m(KIN_GUIDE_COPY.pinnedInBar)}>
-              {pinnedChoices.map((choice) => {
-                const space = bar.spaces.find((s) => s.id === kinSpaceIdOfTab(choice.id));
-                return (
-                  <ListRow
-                    key={choice.id}
-                    icon={kinBarChoiceSymbol(choice.id, space?.icon)}
-                    label={choice.title}
-                    onPress={() => openChoice(choice)}
+              {pinnedCards.length > 0 ? (
+                <ListSection title={m(KIN_GUIDE_COPY.pinnedInBar)}>
+                  {pinnedCards.map((card, index) => (
+                    <View key={card.space} className="flex-row items-center bg-grouped-card">
+                      <RowPressable
+                        accessibilityRole="button"
+                        accessibilityLabel={card.paused ? `${card.name}, ${gt`Paused`}` : card.name}
+                        accessibilityHint={gt`Switches to this tab`}
+                        onPress={() => openPinned(card)}
+                        android_ripple={{ color: rippleStyle.backgroundColor }}
+                        unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
+                        className="min-w-0 flex-1 bg-grouped-card"
+                      >
+                        <ListRowLayout
+                          icon="square.grid.2x2"
+                          label={card.name}
+                          {...(card.paused ? { description: gt`Paused` } : {})}
+                        />
+                      </RowPressable>
+                      <View className="pr-1">
+                        {pinnedCards.length > 1 ? (
+                          <Menu
+                            accessible
+                            accessibilityRole="button"
+                            accessibilityLabel={gt`Bar options for ${{ space: card.name }}`}
+                            title={card.name}
+                            actions={[
+                              ...(index > 0
+                                ? [{ id: "left", title: gt`Move first on bar` }]
+                                : [{ id: "right", title: gt`Move second on bar` }]),
+                              { id: "unpin", title: gt`Remove from bar` },
+                            ]}
+                            onPressAction={({ nativeEvent: { event } }) => {
+                              if (event === "left") {
+                                dock.apply({ kind: "move", space: card.space, delta: -1 });
+                              } else if (event === "right") {
+                                dock.apply({ kind: "move", space: card.space, delta: 1 });
+                              } else if (event === "unpin") {
+                                togglePin(card);
+                              }
+                            }}
+                          >
+                            <View className="size-[44px] items-center justify-center android:size-[48px]">
+                              <SymbolView
+                                name="ellipsis"
+                                size={18}
+                                tintColorClassName="accent-icon-muted"
+                                type="monochrome"
+                              />
+                            </View>
+                          </Menu>
+                        ) : (
+                          <IconButton
+                            icon="pin.slash"
+                            tintColorClassName="accent-icon-muted"
+                            accessibilityLabel={gt`Remove ${{ space: card.name }} from bar`}
+                            onPress={() => togglePin(card)}
+                          />
+                        )}
+                      </View>
+                    </View>
+                  ))}
+                </ListSection>
+              ) : null}
+
+              {dock.unpinnedSpaces.length > 0 ? (
+                <ListSection title={m(KIN_GUIDE_COPY.moreSpaces)}>
+                  {dock.unpinnedSpaces.map((card) => (
+                    <View key={card.space} className="flex-row items-center bg-grouped-card">
+                      <RowPressable
+                        accessibilityRole="button"
+                        accessibilityLabel={card.paused ? `${card.name}, ${gt`Paused`}` : card.name}
+                        accessibilityHint={gt`Opens this space`}
+                        onPress={() => openSpace(card)}
+                        android_ripple={{ color: rippleStyle.backgroundColor }}
+                        unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
+                        className="min-w-0 flex-1 bg-grouped-card"
+                      >
+                        <ListRowLayout
+                          icon="square.grid.2x2"
+                          label={card.name}
+                          {...(card.paused ? { description: gt`Paused` } : {})}
+                        />
+                      </RowPressable>
+                      <View className="pr-1">
+                        <IconButton
+                          icon="pin"
+                          tintColorClassName="accent-icon-muted"
+                          accessibilityLabel={gt`Pin ${{ space: card.name }} to bar`}
+                          onPress={() => togglePin(card)}
+                        />
+                      </View>
+                    </View>
+                  ))}
+                </ListSection>
+              ) : null}
+
+              {dock.drafts.length > 0 ? (
+                <ListSection title={gt`Being built`} footer={gt`Only owners see these.`}>
+                  {dock.drafts.map((draft) => (
+                    <ListRow
+                      key={draft.draftId}
+                      icon="pencil"
+                      label={draft.name}
+                      {...(draft.changes
+                        ? { description: gt`Changes one people already use` }
+                        : {})}
+                      onPress={() => {
+                        navigation.goBack();
+                        navigation.navigate("KinEngineDraft", {
+                          ...target,
+                          draft: draft.draftId,
+                        });
+                      }}
+                    />
+                  ))}
+                </ListSection>
+              ) : null}
+
+              {dock.customized ? (
+                <ListSection>
+                  <ListActionRow
+                    tone="accent"
+                    icon="arrow.uturn.backward"
+                    label={gt`Use default bar`}
+                    onPress={() => dock.apply({ kind: "reset" })}
                   />
-                );
-              })}
-            </ListSection>
-          ) : null}
-
-          <ListSection title={m(KIN_GUIDE_COPY.moreSpaces)}>
-            {moreChoices.length + built.length === 0 ? (
-              <View className="px-4 py-3">
-                <Text textRole="footnote" className="text-foreground-muted">
-                  {m(KIN_GUIDE_COPY.noMoreSpaces)}
-                </Text>
-              </View>
-            ) : (
-              moreChoices.map((choice) => {
-                const space = bar.spaces.find((s) => s.id === kinSpaceIdOfTab(choice.id));
-                return (
-                  <ListRow
-                    key={choice.id}
-                    icon={kinBarChoiceSymbol(choice.id, space?.icon)}
-                    label={choice.title}
-                    onPress={() => openChoice(choice)}
-                  />
-                );
-              })
-            )}
-            {built.map((space) => (
-              <ListRow
-                key={`built:${space.space}`}
-                icon="square.grid.2x2"
-                label={space.name}
-                onPress={() => {
-                  navigation.goBack();
-                  navigation.navigate("KinEngine", { ...target, space: space.space });
-                }}
-              />
-            ))}
-          </ListSection>
-
-          {drafts.length > 0 ? (
-            <ListSection title={gt`Being built`} footer={gt`Only owners see these.`}>
-              {drafts.map((draft) => (
-                <ListRow
-                  key={draft.draftId}
-                  icon="pencil"
-                  label={draft.name}
-                  {...(draft.changes ? { description: gt`Changes one people already use` } : {})}
-                  onPress={() => {
-                    navigation.goBack();
-                    navigation.navigate("KinEngine", {
-                      ...target,
-                      space: draft.draftId,
-                      draft: draft.draftId,
-                    });
-                  }}
-                />
-              ))}
-            </ListSection>
-          ) : null}
-
+                </ListSection>
+              ) : null}
+            </>
+          )}
           <EngineArchivedSpaces target={target}>
-            {(archivedEngine) =>
-              archived.length + archivedEngine.length > 0 ? (
+            {(archived) =>
+              archived.length > 0 ? (
                 <ListSection
                   title={m(KIN_NAV_ARCHIVED_LABEL)}
                   footer={gt`Open an archived space to restore it.`}
                 >
                   {archived.map((space) => (
                     <ListRow
-                      key={space.id}
-                      icon={space.symbol}
-                      label={space.name}
-                      onPress={() => {
-                        navigation.goBack();
-                        navigation.navigate("KinSpace", { ...target, space: space.id });
-                      }}
-                    />
-                  ))}
-                  {archivedEngine.map((space) => (
-                    <ListRow
-                      key={`engine:${space.space}`}
+                      key={space.space}
                       icon="square.grid.2x2"
                       label={space.name}
                       onPress={() => {
@@ -202,20 +283,46 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
               ) : null
             }
           </EngineArchivedSpaces>
-
-          <ListSection>
-            <ListActionRow
-              tone="accent"
-              icon="slider.horizontal.3"
-              label={m(KIN_GUIDE_COPY.customizeBar)}
-              onPress={() => {
-                navigation.goBack();
-                navigation.navigate("KinBarPlaces", target);
-              }}
-            />
-          </ListSection>
         </KinScrollView>
       </ScreenContent>
+
+      {activeReplace === null ? null : (
+        <KinPlainSheet
+          title={gt`Replace a space on your bar`}
+          onClose={() => setReplaceTarget(null)}
+        >
+          <View
+            className="gap-4 px-4 pt-5"
+            style={{ paddingBottom: Math.max(insets.bottom, 16) + 12 }}
+          >
+            <View className="gap-1 px-1">
+              <Text textRole="headline" className="font-t3-semibold text-foreground">
+                {gt`Choose which space to replace`}
+              </Text>
+              <Text textRole="footnote" className="text-foreground-muted">
+                {gt`Your bar holds up to ${{ count: KIN_PHONE_DOCK_MAX_SPACES }} spaces. Pick one to swap for ${{ space: activeReplace.name }}.`}
+              </Text>
+            </View>
+            <ListSection>
+              {pinnedCards.map((card) => (
+                <ListRow
+                  key={card.space}
+                  icon="square.grid.2x2"
+                  label={card.name}
+                  onPress={() => {
+                    dock.apply({
+                      kind: "replace",
+                      replace: card.space,
+                      add: activeReplace.space,
+                    });
+                    setReplaceTarget(null);
+                  }}
+                />
+              ))}
+            </ListSection>
+          </View>
+        </KinPlainSheet>
+      )}
     </View>
   );
 }

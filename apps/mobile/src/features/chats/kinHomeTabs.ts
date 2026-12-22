@@ -4,7 +4,34 @@ import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
 import { type EnvironmentId, KinSpaceId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { kinPhoneSpaceId } from "./kinPhoneDock";
+
 const isSpace = Schema.is(KinSpaceId);
+
+export type KinPhoneTabBody =
+  | { readonly _tag: "accessEnded" }
+  | { readonly _tag: "chats" }
+  | { readonly _tag: "files" }
+  | { readonly _tag: "waiting" }
+  | { readonly _tag: "engine"; readonly space: string };
+
+/**
+ * What a phone dock tab draws: Chats, Files, Waiting, or one of the company's own Spaces.
+ * Once access ends, every tab says so and nothing held on the phone is drawn.
+ */
+export function kinPhoneTabBody(input: {
+  readonly tab: string;
+  readonly accessEnded: boolean;
+  readonly company: boolean;
+}): KinPhoneTabBody {
+  if (input.accessEnded) return { _tag: "accessEnded" };
+  if (!input.company) return { _tag: "chats" };
+  if (input.tab === "files") return { _tag: "files" };
+  if (input.tab === "waiting") return { _tag: "waiting" };
+  const space = kinPhoneSpaceId(input.tab);
+  if (space !== null) return { _tag: "engine", space };
+  return { _tag: "chats" };
+}
 
 /**
  * The dock tabs to keep mounted: those visited that the host still offers, then the open one, in

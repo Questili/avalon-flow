@@ -1,10 +1,10 @@
-import type { KinDockTab } from "@t3tools/client-runtime/kin/kinJoin";
 import type { KinSpaceIcon } from "@t3tools/contracts";
 import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { kinDockShownBadges, kinDockSymbol } from "../kinBar";
+import type { KinAnyDockTab } from "./KinDock";
 import { kinDockNativeTab } from "./kinDockTitles";
 
 export interface KinDockBarColors {
@@ -18,15 +18,15 @@ export interface KinDockBarColors {
 
 /**
  * Android's dock drawn with the app's own symbols, for what its native bar can't draw: each
- * Space's chosen icon, and badges. iOS's native bar draws both itself.
+ * Space's icon, and badges. iOS's native bar draws both itself.
  */
-export function KinDockBar(props: {
-  readonly tabs: ReadonlyArray<KinDockTab>;
-  readonly selectedTab: KinDockTab;
-  readonly onSelect: (tab: KinDockTab) => void;
+export function KinDockBar<Tab extends string = KinAnyDockTab>(props: {
+  readonly tabs: ReadonlyArray<Tab>;
+  readonly selectedTab: Tab;
+  readonly onSelect: (tab: Tab) => void;
   /** Keyed by native tab, as `kinDockNativeTitles` gives them. */
   readonly titles: Readonly<Record<string, string>>;
-  readonly badges?: Partial<Readonly<Record<KinDockTab, string>>> | undefined;
+  readonly badges?: Partial<Readonly<Record<Tab, string>>> | undefined;
   readonly icons?: Readonly<Record<string, KinSpaceIcon>> | undefined;
   readonly colors: KinDockBarColors;
   readonly labelSize: number;

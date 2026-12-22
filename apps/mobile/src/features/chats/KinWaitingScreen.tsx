@@ -35,8 +35,8 @@ import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
-import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarMenu } from "../../components/ui/AppBar.types";
+import { AppBar } from "./components/KinAppBar";
+import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
@@ -53,9 +53,11 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinScreenState } from "./components/KinScreenState";
 import { KinStatusChip } from "./components/KinStatusChip";
+import { kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
 import { KinWaitingAsk } from "./components/KinWaitingAsk";
 import { KinWaitsForRow } from "./components/KinWaitsForRow";
 import { KinFoldSection } from "./components/KinWorkPieces";
+import { useKinListPull } from "./components/useKinListPull";
 import { kinClient } from "./state/kinClient";
 import { useKinInboxShown } from "./state/useKinAttention";
 import { useKinInbox } from "./state/useKinInbox";
@@ -68,10 +70,11 @@ const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
  * Waiting on you: cohesive single-tap cards for approvals, questions and decisions, followed by
  * Waiting on others when relevant. Count sits inline in the header; Dismiss all lives in `...`.
  */
-export function KinWaitingScreen() {
+export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppBarAction> }) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
+  const tab = useKinTab();
   const inbox = useKinInbox();
   const { host, retry, reread } = inbox;
   const orgId =
@@ -178,11 +181,15 @@ export function KinWaitingScreen() {
       ]
     : [];
 
+  const barActions = kinTabActions(tab, props?.actions ?? []);
+  const pull = useKinListPull(false, reread);
+
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
         title={headerTitle}
-        onBack={() => navigation.goBack()}
+        {...(tab === null ? { onBack: () => navigation.goBack() } : {})}
+        {...(barActions.length === 0 ? {} : { actions: barActions })}
         {...(headerMenus.length === 0 ? {} : { menus: headerMenus })}
       />
       <ScreenContent surface="screen">
@@ -192,9 +199,10 @@ export function KinWaitingScreen() {
           contentContainerStyle={{
             paddingHorizontal: 16,
             paddingTop: 8,
-            paddingBottom: 28,
+            paddingBottom: tab === null ? 28 : kinTabFoot(tab.bottomClearance),
             gap: 12,
           }}
+          {...pull}
         >
           <KinScreenState state={state} onRetry={retry}>
             {(ready) => {
@@ -345,7 +353,7 @@ export function KinWaitingScreen() {
                     <EmptyState
                       variant="plain"
                       title="Nothing is waiting on you."
-                      detail="Approvals and questions from your agents show up here."
+                      detail="Approvals, questions, and items waiting on you show up here."
                     />
                     {othersSection}
                   </>

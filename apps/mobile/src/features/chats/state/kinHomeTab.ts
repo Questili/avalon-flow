@@ -6,6 +6,7 @@ import type { KinWorkPlace } from "@t3tools/client-runtime/kin/kinWorkHome";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../../../state/atom-registry";
+import type { KinPhoneDockTab } from "../kinPhoneDock";
 import type { KinWorkTarget } from "./useKinWork";
 import { readKinIsHome } from "./kinHome";
 
@@ -19,9 +20,9 @@ export interface KinTasksNarrow {
 }
 
 /** The Kin home's open tab. */
-export const kinHomeTabAtom = Atom.make<{ readonly tab: KinDockTab }>({ tab: "chats" }).pipe(
-  Atom.keepAlive,
-);
+export const kinHomeTabAtom = Atom.make<{ readonly tab: KinPhoneDockTab | KinDockTab }>({
+  tab: "chats",
+}).pipe(Atom.keepAlive);
 
 /** Match a place or Space id to an already-pinned bottom-bar tab, including `space:*` and collapsed tabs. */
 function pinnedTabFor(
