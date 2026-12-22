@@ -10,6 +10,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -119,7 +120,7 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const files = yield* KinFiles;
   const records = yield* SpaceRecords;
-  const attachments = yield* KinAttachmentStore;
+  const store = yield* Effect.serviceOption(KinAttachmentStore);
   const sql = yield* SqlClient.SqlClient;
   const { own } = files;
 
@@ -234,6 +235,12 @@ const make = Effect.gen(function* () {
       .find((name) => typeof name !== "string");
     if (bad !== undefined && typeof bad !== "string")
       return yield* new KinChatError({ reason: "invalid_state", message: bad.refused });
+    if (Option.isNone(store))
+      return yield* new KinChatError({
+        reason: "unavailable",
+        message: "Uploads aren't available on this host.",
+      });
+    const attachments = store.value;
     const claimed = yield* attachments.claim(wanted, uploader);
     const fresh = claimed.attachments.map((file: KinAttachment, at): NewFile => ({
       key: wanted[at]!.id,

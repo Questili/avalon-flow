@@ -61,6 +61,12 @@ drawn is worked out from the live, unpaused holder and never stored on the part:
 archiving the holder gives its parts their own rows back, and nothing can strand them. Addresses
 stay those of the part, so every link keeps working wherever it sits. One level only.
 
+**A file on a record opens by its field.** Nobody sets access on it. Files asks the engine which
+records hold a file and whether this person may read that field on one of them, each time, in the one
+place Files, chats, search, export and agents already ask (`filesThroughRecords` in
+`store/held.ts`). Never copy that answer onto the file: it would outlive a role or a changed record.
+A person who reaches a file only this way can open it, and changes it on the record.
+
 ## Who acts
 
 One rule: **everything a Space does is done by a person, with that person's access.**
