@@ -1213,7 +1213,7 @@ export function kinViaCodingAgentBadge(
   return `${label} via ${person}`;
 }
 
-export function kinMessageLabel(row: MessageRow, time: string): string {
+export function kinMessageLabel(row: MessageRow, time: string, whole = false): string {
   const { message } = row;
   const deleted = message.status === "deleted";
   const withdrawn = kinWithdrawnLine(row);
@@ -1227,7 +1227,8 @@ export function kinMessageLabel(row: MessageRow, time: string): string {
   ];
   if (deleted) parts.push("Message deleted");
   else {
-    parts.push(kinFoldedWords(kinMessageText(message, (title) => title)));
+    const words = kinMessageText(message, (title) => title);
+    parts.push(whole ? kinPlainText(words) : kinFoldedWords(words));
     if (message.attachments !== undefined) parts.push(kinAttachmentSummary(message.attachments));
   }
   parts.push(time);
