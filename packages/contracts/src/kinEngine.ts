@@ -107,7 +107,7 @@ export const KinEngineRow = Schema.Struct({
   cells: Schema.Record(Schema.String, KinEngineCell),
   /** Ids from the block's `can` that fit this record now. */
   can: Schema.Array(Name),
-  /** Where it stands, when this person may know. */
+  /** Where it stands, when this person may know and `cells` doesn't already say. */
   stage: Schema.optional(Name),
   /** Nothing is left to do on it, as its kind's `done` says. */
   done: Schema.optional(Schema.Boolean),

@@ -336,7 +336,7 @@ const readList = Effect.fnUntraced(function* (
     const add = spec.withAdd ? addDoable(asking, spec.kind, about) : undefined;
     const can: ReadonlyArray<KinEngineDoable> = [
       ...(add === undefined ? [] : [add]),
-      ...recordDoables(asking, spec.kind, { edits: show }),
+      ...(answer.count === 0 ? [] : recordDoables(asking, spec.kind, { edits: show })),
     ];
     const totalCell = (value: Raw | undefined) =>
       total === undefined || value === undefined
@@ -445,7 +445,9 @@ const rowView = (
       ]),
     ),
     can: paused(room, row.kind) ? [] : fitting(room.c, room.rights, row, can, locked),
-    ...(row.stage === null || !room.rights.reads(row.kind, "stage") ? {} : { stage: row.stage }),
+    ...(row.stage === null || cells.includes("stage") || !room.rights.reads(row.kind, "stage")
+      ? {}
+      : { stage: row.stage }),
     ...standing(room.c, row, room.who.id, room.now ?? `${room.today}T00:00`),
   };
 };

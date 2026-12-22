@@ -381,7 +381,8 @@ export function kinUndo(input: {
   const revised = rev === undefined ? {} : { rev };
   if (command.do === "edit")
     return whole ? [{ do: "edit", id: row.id, ...revised, with: was }] : null;
-  const back = row.stage === undefined ? undefined : input.move?.back?.[row.stage];
+  const stage = row.stage ?? row.cells.stage;
+  const back = typeof stage === "string" ? input.move?.back?.[stage] : undefined;
   if (back === undefined) return null;
   return [
     { do: "move", id: row.id, ...revised, by: back },
