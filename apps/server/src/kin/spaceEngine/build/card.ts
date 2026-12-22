@@ -125,7 +125,8 @@ const rulesOf = (def: Def, kind: string): ReadonlyArray<readonly [string, string
       : [
           [
             `unique:${JSON.stringify(unique)}`,
-            (!Array.isArray(unique) && unique.say) || `Two ${manyOf(def, kind)} can't be the same.`,
+            (!Array.isArray(unique) && unique.say) ||
+              `Two ${manyOf(def, kind)} can't have the same ${listed((Array.isArray(unique) ? unique : unique.fields).map((name) => fieldWord(def, kind, name)))}.`,
           ] as const,
         ]),
   ];
@@ -304,48 +305,119 @@ const shuffled = (answers: ReadonlyArray<string>, seed: string) =>
     shortHash(`${seed}\0${a}`, 12).localeCompare(shortHash(`${seed}\0${b}`, 12)),
   );
 
-/** The last number an example ends in, asked without saying what this Space makes of it. */
-export function questionOf(def: Def, c: C): Question | undefined {
-  for (const example of [...(def.examples ?? [])].reverse()) {
-    const made = new Map<string, { kind: string; with: Record<string, unknown> }>();
-    const numbers = new Set<number>();
-    let found: { name: string; value: number; label: string; money: boolean } | undefined;
-    for (const step of example.steps) {
-      const given = treeOf(step.with);
-      for (const value of Object.values(given)) if (typeof value === "number") numbers.add(value);
-      if (typeof step.add === "string" && typeof step.as === "string")
-        made.set(step.as, { kind: step.add, with: { ...given } });
-      for (const [name, value] of Object.entries(treeOf(step.expect))) {
-        if (typeof value !== "number") continue;
+type Asking = {
+  readonly ask: string;
+  readonly value: number;
+  readonly money: boolean;
+  readonly numbers: ReadonlyArray<number>;
+  /** How many facts the owner has to hold in mind to work it out. */
+  readonly facts: number;
+  /** The story already says the answer. */
+  readonly told: boolean;
+};
+
+const written = (value: number, money: boolean) =>
+  money ? amountText(Math.round(value * 10 ** (DECIMALS[HOME] ?? 2)), HOME) : String(value);
+
+/** Every number an example expects, each with the facts that lead to it. */
+function askings(def: Def, c: C, example: NonNullable<Def["examples"]>[number]) {
+  const out: Asking[] = [];
+  const made = new Map<string, { kind: string; with: Record<string, unknown> }>();
+  const numbers = new Set<number>();
+  const facts: string[] = [];
+  const nameOf = (as: string) => {
+    const record = made.get(as);
+    if (record === undefined) return as;
+    const title = record.with[c.kinds[record.kind]?.d.title ?? ""];
+    return typeof title === "string" && !made.has(title)
+      ? title
+      : `the ${oneOf(c.def, record.kind)}`;
+  };
+  for (const step of example.steps) {
+    const given = treeOf(step.with);
+    const as = String(step.as ?? step.edit ?? step.move ?? step.reverse ?? "");
+    if (typeof step.add === "string") made.set(as, { kind: step.add, with: { ...given } });
+    const kind = made.get(as)?.kind;
+    if (kind !== undefined) {
+      const said = Object.entries(given).flatMap(([name, value]) => {
+        const type = typeOf(c, kind, name)?.t;
+        const word = fieldWord(c.def, kind, name);
+        if (typeof value !== "number")
+          return type === "date" || type === "choice" ? [`${word} ${String(value)}`] : [];
         numbers.add(value);
-        const [head = "", part] = name.split(".");
-        const record = made.get(head);
-        const type =
-          part === undefined
-            ? c.figures[`${def.space}__${head}`]?.node.ty
-            : record && typeOf(c, record.kind, part);
-        if (type?.t !== "money" && type?.t !== "num") continue;
-        // Money first: a wrong amount costs more than a wrong count.
-        if (found?.money && type.t !== "money") continue;
-        const title = record && record.with[def.kinds[record.kind]?.title ?? ""];
-        const label =
-          part === undefined
-            ? `“${figureWord(head)}”`
-            : `“${fieldWord(def, record!.kind, part)}” on ${typeof title === "string" ? title : `the ${oneOf(def, record!.kind)}`}`;
-        found = { name, value, label, money: type.t === "money" };
-      }
+        return type === "money" || type === "num"
+          ? [`${word} ${written(value, type === "money")}`]
+          : [];
+      });
+      if (step.move !== undefined)
+        facts.push(`${capital(nameOf(as))}: ${[moveWord(c.def, kind, String(step.by)), ...said].join(", ")}.`);
+      else if (step.reverse !== undefined) facts.push(`${capital(nameOf(as))}: reversed.`);
+      else if (step.add !== undefined) {
+        const title = nameOf(as);
+        const what = `New ${oneOf(c.def, kind)}${title.startsWith("the ") ? "" : ` “${title}”`}`;
+        facts.push(`${[what, ...said].join(", ")}.`);
+      } else if (said.length) facts.push(`${capital(nameOf(as))}: ${said.join(", ")}.`);
     }
-    if (found === undefined) continue;
-    const { value, money } = found;
-    const written = (one: number) =>
-      money ? amountText(Math.round(one * 10 ** (DECIMALS[HOME] ?? 2)), HOME) : String(one);
-    const others = [...numbers, value * 2, 0, value + 1].filter((one) => one !== value && one >= 0);
-    const near = [...new Set(others)].sort((a, b) => Math.abs(a - value) - Math.abs(b - value));
-    return {
-      ask: `${capital(example.say.trim())} What should ${found.label} say then?`,
-      answers: shuffled([value, ...near.slice(0, 2)].map(written), example.say),
-      right: written(value),
-    };
+    for (const [name, value] of Object.entries(treeOf(step.expect))) {
+      if (typeof value !== "number") continue;
+      const [head = "", part] = name.split(".");
+      const record = made.get(head);
+      const type =
+        part === undefined
+          ? c.figures[`${def.space}__${head}`]?.node.ty
+          : record && typeOf(c, record.kind, part);
+      if (type?.t !== "money" && type?.t !== "num") continue;
+      const label =
+        part === undefined
+          ? `“${figureWord(head)}”`
+          : `“${fieldWord(c.def, record!.kind, part)}” on ${nameOf(head)}`;
+      out.push({
+        ask: `${capital(example.say.trim())} ${facts.join(" ")} What should ${label} say then?`,
+        value,
+        money: type.t === "money",
+        numbers: [...numbers],
+        facts: facts.length,
+        told: example.say.includes(written(value, type.t === "money")),
+      });
+    }
   }
-  return undefined;
+  return out;
+}
+
+/**
+ * One example as a question that doesn't say what this Space answers. Money comes first, then a
+ * number that isn't simply one of those given, then the shortest story.
+ */
+export function questionOf(def: Def, c: C): Question | undefined {
+  const rank = (one: Asking) => [
+    one.facts > 0 ? 0 : 1,
+    one.told ? 1 : 0,
+    one.money ? 0 : 1,
+    one.value === 0 ? 1 : 0,
+    one.numbers.includes(one.value) ? 1 : 0,
+    one.facts,
+  ];
+  const [best] = (def.examples ?? [])
+    .flatMap((example) => askings(def, c, example))
+    .toSorted((a, b) => {
+      const mine = rank(a);
+      const theirs = rank(b);
+      const at = mine.findIndex((value, index) => value !== theirs[index]);
+      return at === -1 ? 0 : mine[at]! - theirs[at]!;
+    });
+  if (best === undefined) return undefined;
+  const { value, money } = best;
+  // Numbers from the story first: the mistakes people make are adding or missing one of them.
+  const story = best.numbers.toSorted((a, b) => Math.abs(a - value) - Math.abs(b - value));
+  const near = [...new Set([...story, value * 2, 0, value + 1])].filter(
+    (one) => one !== value && one >= 0,
+  );
+  return {
+    ask: best.ask,
+    answers: shuffled(
+      [value, ...near.slice(0, 2)].map((one) => written(one, money)),
+      best.ask,
+    ),
+    right: written(value, money),
+  };
 }
