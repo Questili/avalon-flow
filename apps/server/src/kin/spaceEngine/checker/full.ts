@@ -113,7 +113,7 @@ export function fullCheck(
   for (const why of looked.unchecked) stopped(why);
   unchecked.push(...looked.sampled);
   unchecked.push(
-    `Tried with up to ${looked.together} of a kind together. Amounts, days and words were tried only at the edges the formulas name.`,
+    `Tried with up to ${looked.together} of a kind together${looked.days ? `, with the day moving on ${looked.days === 1 ? "once" : `up to ${looked.days} times`}` : ""}. Amounts, days and words were tried only at the edges the formulas name.`,
   );
   const alike = looked.worlds.reduce((n, w) => n + w.statesLeft, 0);
   if (alike)

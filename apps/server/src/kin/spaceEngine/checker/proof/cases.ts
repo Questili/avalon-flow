@@ -572,9 +572,9 @@ kinds:
     bounds: { most: { guests: 1 }, days: 3 },
     faults: ["finish kinds.guests.stages.here"],
     gap: {
-      is: "unnamed",
+      is: "false alarm",
       because:
-        "It asks for an example of leaving too late, and an example has one day only, so none can be written. The stuck guest isn't mentioned.",
+        "The fault is named. The check also asks for one more example, which its author does owe.",
     },
   },
   {
@@ -772,10 +772,6 @@ kinds:
       values: { "guests.arrives": ["2026-12-22"], "guests.leaves": ["2026-12-23", "2026-12-24"] },
     },
     faults: ["finish kinds.guests.stages.booked", "finish kinds.guests.stages.here"],
-    gap: {
-      is: "missed",
-      because: "The day changes once in a world, never twice.",
-    },
   },
   {
     name: "torn_books",

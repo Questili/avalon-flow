@@ -37,6 +37,7 @@ import {
   blanks,
   closure,
   commands,
+  daysToPass,
   laterDay,
   likeness,
   outline,
@@ -116,6 +117,8 @@ export type Report = {
   idle: Law[];
   /** The most of one kind that stood together in a world. */
   together: number;
+  /** How often the day moved on in one world. */
+  days: number;
   exercised: Record<Law, number>;
   states: number;
   tries: number;
@@ -254,6 +257,7 @@ function checkIn(
     trusted: 0,
     idle: [],
     together: 0,
+    days: 0,
     exercised: Object.fromEntries(Object.keys(LAWS).map((k) => [k, 0])) as Record<Law, number>,
     states: 0,
     tries: 0,
@@ -511,6 +515,8 @@ function checkIn(
       paired = new Uint8Array(MOST_TRAITS * MOST_TRAITS),
       x0 = starts ?? [{ s: empty(c, TODAY), pre: [] }],
       pre = new Map<number, string[]>();
+    const days = sl.ticks ? Math.max(lim.ticks, daysToPass(c, sl)) : 0;
+    out.days = Math.max(out.days, days);
     const figs = Object.entries(bare ? {} : c.figures).filter(([, f]) =>
       allReads(c, f.node, "").every((r) => !r.kind || sl.kinds.includes(r.kind)),
     );
@@ -781,7 +787,7 @@ function checkIn(
         if (cmd.do === "reverse" && n!.undos >= lim.undos) continue;
         try1(cmd);
       }
-      if (sl.ticks && n!.ticks < lim.ticks) {
+      if (sl.ticks && n!.ticks < days) {
         const to = nextDay(n!.s, sl);
         if (to) {
           const s2 = { ...n!.s, today: to },

@@ -730,6 +730,18 @@ export function laterDay(c: C, s: State, sl: Slice): string | undefined {
       }
   return next ? (addDate(next, 1, "days") ?? undefined) : undefined;
 }
+const MOST_DAYS = 4;
+/** How often the day has to move on for every date a world asks about to pass, one after another. */
+export const daysToPass = (c: C, sl: Slice): number => {
+  let dates = 0;
+  for (const k of sl.kinds)
+    for (const f of sl.live[k]!) if (c.kinds[k]!.fields[f]?.ty.t === "date") dates++;
+  if (dates > MOST_DAYS)
+    sl.leftOut?.(
+      `${sl.kinds.join(", ").replaceAll("_", " ")} have ${dates} dates that matter, and the day moved on only ${MOST_DAYS} times`,
+    );
+  return Math.min(MOST_DAYS, Math.max(1, dates));
+};
 /** How long the definition waits for: "quiet for 14 days" only shows on the fourteenth and fifteenth. */
 const spansOf = new WeakMap<C, number[]>();
 export function spans(c: C): number[] {
