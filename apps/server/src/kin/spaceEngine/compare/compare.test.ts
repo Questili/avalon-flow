@@ -28,7 +28,7 @@ import { logTouch } from "../../work/touches.ts";
 import { compileSources } from "../company.ts";
 import { bringOver } from "./bringOver.ts";
 import { compareCompany, type Difference } from "./compare.ts";
-import { membersOf, rolesFor } from "./members.ts";
+import { membersOf, openedBy, rolesFor } from "./members.ts";
 
 // Invented company (Ambermill), people, clients and amounts only.
 const orgId = KinOrgId.make("kin-default");
@@ -590,8 +590,11 @@ describe("Space comparison", () => {
         return one.from.key;
       };
       const { leftOut } = brought;
-      const roles = (yield* membersOf(orgId)).flatMap((one) => rolesFor(c, one));
-      const honest = yield* compareCompany({ orgId, now: NOW, c, brought, leftOut, roles });
+      const members = yield* membersOf(orgId);
+      const roles = members.flatMap((one) => rolesFor(c, one));
+      const opened = yield* openedBy(orgId, members);
+      const asked = { orgId, now: NOW, c, leftOut, roles, opened };
+      const honest = yield* compareCompany({ ...asked, brought });
       assert.deepStrictEqual(honest.differences.map(lineOf), []);
       assert.deepStrictEqual(honest.lines.length, 60);
       assert.deepStrictEqual(brought.leftOut.map((one) => `${one.count} ${one.what}`).toSorted(), [
@@ -603,11 +606,7 @@ describe("Space comparison", () => {
 
       // One amount is off by a rupee. One hidden client opens as another closes: the count agrees.
       const planted = yield* compareCompany({
-        orgId,
-        now: NOW,
-        c,
-        leftOut,
-        roles,
+        ...asked,
         brought: {
           ...brought,
           records: brought.records.map((one) => {

@@ -283,7 +283,9 @@ export const planHistory = Effect.fn("SpaceMovein.planHistory")(function* (input
         const name = fieldNamed(rec, fields, diff.field);
         const field = fields[name];
         const column = table.live.get(name);
-        if (field === undefined || column === undefined) {
+        // A field made for another entry of this kind holds nothing of this one.
+        const its = rec.cells[name] !== undefined;
+        if (field === undefined || column === undefined || !its) {
           lose(diff.field);
           continue;
         }

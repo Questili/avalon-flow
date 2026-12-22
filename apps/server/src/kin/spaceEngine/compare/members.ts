@@ -1,7 +1,8 @@
-import type { KinOrgId } from "@t3tools/contracts";
+import { KinPersonId, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { listMoneySeenBy, seenBy, viewerOfPeople } from "../../work/teamView.ts";
 import type { C } from "../lang.ts";
 
 /** A role somebody holds in one Space. */
@@ -30,6 +31,26 @@ export const membersOf = Effect.fn("SpaceCompare.members")(function* (orgId: Kin
         AND s.person_id = p.person_id AND s.scope_id = 'dept:finance') AS finance
     FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND p.access = 'member'
     ORDER BY p.person_id`;
+});
+
+/** Each old record somebody could open, by its id, and whether they read its money. */
+export type Opened = ReadonlyMap<string, boolean>;
+
+/** What each of them could open before. Asked once: today's rule weighs every record for them. */
+export const openedBy = Effect.fn("SpaceCompare.openedBy")(function* (
+  orgId: KinOrgId,
+  members: ReadonlyArray<Member>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const all = new Map<string, Opened>();
+  for (const { id } of members) {
+    const viewer = viewerOfPeople([KinPersonId.make(id)]);
+    const rows = yield* sql<{ id: string; money: number }>`SELECT r.record_id AS id,
+        ${listMoneySeenBy(sql, viewer)} AS money
+      FROM kin_records r WHERE r.org_id = ${orgId} AND ${seenBy(sql, viewer)}`;
+    all.set(id, new Map(rows.map((one) => [one.id, one.money === 1])));
+  }
+  return all;
 });
 
 /**

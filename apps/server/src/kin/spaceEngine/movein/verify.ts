@@ -11,7 +11,7 @@ import { outsideIn } from "../build/outside.ts";
 import { type BroughtOver, momentIn } from "../compare/bringOver.ts";
 import { compareCompany, type Difference, stateOf } from "../compare/compare.ts";
 import type { LeftOut, Topic } from "../compare/left.ts";
-import type { RoleGiven } from "../compare/members.ts";
+import type { Member, Opened, RoleGiven } from "../compare/members.ts";
 import { checksOf, cx, run } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
@@ -29,6 +29,9 @@ import { compareSight } from "./sight.ts";
 import type { OldHistory } from "./history.ts";
 import { keptDiffers, type Repointed } from "./keep.ts";
 import type { OldTable } from "./ledger.ts";
+
+/** The check an owner can put right by hand, so the report says how. */
+export const SIGHT = "Who can read what, for every person and every value";
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
@@ -123,6 +126,8 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   readonly foreignKeysBefore: number;
   readonly leftOut: ReadonlyArray<LeftOut>;
   readonly old: OldWorld;
+  readonly members: ReadonlyArray<Member>;
+  readonly opened: ReadonlyMap<string, Opened>;
   /** What the app's own rows named before any was pointed elsewhere. */
   readonly names: Effect.Success<ReturnType<typeof readNames>>;
 }) {
@@ -147,7 +152,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     input.repointed.wrong,
   );
 
-  const { old } = input;
+  const { old, members, opened } = input;
   // Read now, after the last thing the move wrote, not when the roles were worked out.
   const back = yield* readBack({ orgId, c, catalog, old });
   const names = yield* namesNow(input.names, old, back);
@@ -242,8 +247,18 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   for (const one of there) if (!wanted.has(one)) roles.push(`${one} was never meant`);
   say("Roles", wanted.size, roles);
   // Asked again with the roles that are really there, whoever wrote them.
-  const sight = yield* compareSight({ orgId, c, catalog, old, back, moment, roles: given });
-  say("Who can read what, for every person and every value", sight.checked, sight.leaks);
+  const sight = yield* compareSight({
+    orgId,
+    c,
+    catalog,
+    old,
+    back,
+    moment,
+    members,
+    opened,
+    roles: given,
+  });
+  say(SIGHT, sight.checked, sight.leaks);
   const missed = new Set(
     input.leftOut.flatMap((one) => (one.topic === "sees_less" ? one.names : [])),
   );
@@ -335,6 +350,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
         brought,
         leftOut: input.leftOut,
         roles: input.roles,
+        opened,
       }).pipe(
         Effect.provide(
           Layer.mock(KinIdentity)({

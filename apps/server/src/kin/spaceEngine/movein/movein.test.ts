@@ -692,6 +692,18 @@ const seedForMistakes = Effect.gen(function* () {
       created_by_kind, created_by_id)
     VALUES (${orgId}, 'pay_usd', ${idOf("INV-70")}, 40000, 'USD', 3350000, 'INR', '83.75',
       '2026-12-01', 'wire', 'hand:usd', ${NOW - DAY}, 'person', 'dev')`;
+  yield* add("INV-73", "invoices", "Lowered after it was paid", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 3000,
+    currency: "INR",
+    date_at: NOW - 9 * DAY,
+    fields_json: json({ number: "INV/26-27/073" }),
+  });
+  yield* sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor, currency,
+      paid_on, note, origin_key, created_at, created_by_kind, created_by_id)
+    VALUES (${orgId}, 'pay_over', ${idOf("INV-73")}, 3500, 'INR', '2026-12-14', '', 'hand:over',
+      ${NOW - DAY}, 'person', 'dev')`;
   yield* add("INV-71", "invoices", "Sent and taken back", {
     state: "dropped",
     party_id: kaveri,
@@ -735,6 +747,39 @@ const seedForMistakes = Effect.gen(function* () {
     WHERE org_id = ${orgId} AND register_id = 'expenses'`;
   yield* sql`UPDATE kin_records SET notes = 'Fixed at 4,50,000. Do not go under 4 lakh.'
     WHERE org_id = ${orgId} AND record_id = ${site}`;
+  // A credit note for one invoice that is linked to another as well.
+  yield* add("CRE-70", "credit_notes", "Two boxes short", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 2000,
+    currency: "USD",
+    date_at: NOW - 12 * DAY,
+    fields_json: json({ number: "CN/26-27/070", invoice: "INV-70" }),
+  });
+  yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
+    VALUES (${orgId}, ${idOf("CRE-70")}, 'record', ${idOf("INV-71")}, 'relates', '', ${NOW})`;
+  yield* add("CRE-71", "credit_notes", "Never taken off", {
+    state: "waiting",
+    party_id: kaveri,
+    amount_minor: 100,
+    currency: "INR",
+    fields_json: json({ number: "CN/26-27/071", invoice: "INV-72" }),
+  });
+  yield* sql`INSERT INTO kin_record_payments (org_id, payment_id, record_id, amount_minor, currency,
+      paid_on, note, origin_key, created_at, created_by_kind, created_by_id, withheld)
+    VALUES (${orgId}, 'pay_credit', ${idOf("INV-70")}, 2000, 'USD', '2026-12-10', '',
+      ${`credit_note:${idOf("CRE-70")}`}, ${NOW - DAY}, 'person', 'dev', 1)`;
+  yield* add("G-70", "goals", "More walk-ins", {
+    due_at: NOW + 30 * DAY,
+    due_all_day: 1,
+    fields_json: json({ measure: "manual", target: "about ten", current: "3" }),
+  });
+  // A field no Space has, then a link: the first closes what the second is then added to.
+  yield* sql`UPDATE kin_records SET fields_json = ${json({ codeword: "Blue door" })}
+    WHERE org_id = ${orgId} AND key = 'M-1'`;
+  yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
+    SELECT org_id, record_id, 'url', 'https://ambermill.example/launch', 'relates', 'Launch page', ${NOW}
+    FROM kin_records WHERE org_id = ${orgId} AND key = 'M-1'`;
   yield* sql`INSERT INTO kin_number_series (org_id, register_id, series, last_seq)
     VALUES (${orgId}, 'invoices', '26-27', 72)`;
   yield* scopesNamed(orgId);
@@ -891,6 +936,14 @@ const MISTAKES: Readonly<Record<string, Mistake>> = {
   "step: on another task": cell("steps", "task", "tasks:2"),
   "step: its words": cell("steps", "what", "zzz"),
   "goal: how far": cell("goals", "so_far", 9),
+  "goal: a target in words": damage(
+    "goals",
+    ({ cells }) => {
+      for (const [name, value] of Object.entries(cells))
+        if (value === "about ten") cells[name] = null;
+    },
+    named("More walk-ins"),
+  ),
   "goal: due day": cell("goals", "due", "2027-02-02"),
   "number: a reading one off": cell("readings", "value", 2.126),
   "number: a reading lost": gone("readings"),

@@ -366,6 +366,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       .find((other) => goes(other) && other.register_id === register);
   const payments = yield* all("kin_record_payments", "created_at, payment_id");
   const paymentsOn = Map.groupBy(payments, (one) => String(one.record_id));
+  const origins = new Set(payments.map((one) => String(one.origin_key)));
   const paymentBy = new Map(payments.map((one) => [String(one.payment_id), one]));
   const numbers = new Map(
     (yield* all("kin_issued_numbers", "register_id, seq")).map((one) => {
@@ -541,6 +542,17 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       else cells[field.name] = [cellFor(field, value, cur), from];
     };
     const text = (key: string) => s(own[key]);
+    /** A number kept as text; in words of its own when it isn't one. */
+    const number = (field: string, words: string, key: string) => {
+      const said = text(key);
+      const fine =
+        said === null ||
+        (/^-?(0|[1-9]\d*)(\.\d{1,6})?$/.test(said) &&
+          !/^-0(\.0+)?$/.test(said) &&
+          Math.abs(Number(said)) * 1e6 <= Number.MAX_SAFE_INTEGER);
+      is(field, said === null || !fine ? null : Number(said), `fields.${key}`);
+      if (!fine) more(`${words}, as written`, `${field}_as_written`, said, `fields.${key}`);
+    };
     const list = (key: string) => {
       const value = own[key];
       return Array.isArray(value) ? value.map(String) : [];
@@ -742,6 +754,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       link,
       more,
       text,
+      number,
       list,
       money,
       when,
@@ -1013,10 +1026,8 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         one.money("hourly_rate", "hourlyRate", "Hourly rate");
         one.money("hourly_cap", "hourlyCap", "Hourly cap");
         one.money("agreed_total", "agreedTotal", "Agreed total");
-        const hours = one.text("billableHours");
-        const notice = one.text("noticeDays");
-        one.is("hours", hours === null ? null : Number(hours), "fields.billableHours");
-        one.is("notice_days", notice === null ? null : Number(notice), "fields.noticeDays");
+        one.number("hours", "Billable hours", "billableHours");
+        one.number("notice_days", "Notice", "noticeDays");
         one.is("starts", one.text("startsOn"), "fields.startsOn");
         one.is("renews", one.text("renewsOn"), "fields.renewsOn");
         one.is("campaign", yes(row.category === "campaign"), "category");
@@ -1179,7 +1190,10 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
             (sum, pay) => sum + (pay.voided_at === null ? Number(pay.amount_minor) : 0),
             0,
           );
-          if (row.state === "done" && stood !== row.amount_minor) tell("paid_short", id);
+          const total = Number(row.amount_minor ?? 0);
+          if (row.state === "done" && stood < total) tell("paid_short", id);
+          if (["waiting", "done"].includes(String(row.state)) && stood > total)
+            tell("paid_over", id);
         } else {
           one.is("dated", dayOf(row.date_at), "date");
           one.is("valid_until", dayOf(row.due_at), "due");
@@ -1195,6 +1209,13 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
           "fields.invoice",
         );
         follows(invoice);
+        if (
+          (row.state === "waiting" || row.state === "done") &&
+          goes(invoice) &&
+          invoice.register_id === "invoices" &&
+          !origins.has(`credit_note:${id}`)
+        )
+          tell("credit_differs", String(invoice.record_id));
         one.is("amount", row.amount_minor!, "amount");
         one.is("reason", one.text("reason"), "fields.reason");
         one.is("what", row.title!, "title");
@@ -1333,7 +1354,6 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       case "numbers": {
         const measure = one.text("measure");
         const target = own.target;
-        const numeric = (key: string) => (one.text(key) === null ? null : Number(one.text(key)));
         one.is("looks_after", owner(row), "owner");
         one.is("notes", notes(row), "notes");
         one.is("unit", one.text("unit"), "fields.unit");
@@ -1343,8 +1363,9 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
           if (measure !== null && MEASURES[measure] === undefined)
             one.more("Counts, as written", "counts_as_written", measure, "fields.measure");
           one.is("target_money", isMoney(target) ? target.minor : null, "fields.target");
-          one.is("target_number", isMoney(target) ? null : numeric("target"), "fields.target");
-          one.is("so_far", numeric("current"), "fields.current");
+          if (isMoney(target)) one.is("target_number", null, "fields.target");
+          else one.number("target_number", "Target", "target");
+          one.number("so_far", "So far", "current");
           one.is("starts", one.text("startsOn") ?? day(Number(row.created_at)), "fields.startsOn");
           one.is("due", dayOf(row.due_at), "due");
           dueTime();
@@ -1353,8 +1374,8 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         one.is("name", row.title!, "title");
         one.is("from_where", one.text("source"), "fields.source");
         one.is("better", one.text("direction"), "fields.direction");
-        one.is("above", numeric("above"), "fields.above");
-        one.is("below", numeric("below"), "fields.below");
+        one.number("above", "Tell me above", "above");
+        one.number("below", "Tell me below", "below");
         one.is("check_every", one.text("every"), "fields.every");
         if (one.text("spec") !== null) tell("numberless_goal", id);
         one.more("The app worked it out from", "worked_out", one.text("spec"), "fields.spec");

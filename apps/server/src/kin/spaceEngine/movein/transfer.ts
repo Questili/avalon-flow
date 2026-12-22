@@ -13,7 +13,7 @@ import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinRecords from "../../work/KinRecords.ts";
 import { bringOver, momentIn, type Brought, type BroughtOver } from "../compare/bringOver.ts";
 import type { LeftOut } from "../compare/left.ts";
-import type { RoleGiven } from "../compare/members.ts";
+import { membersOf, openedBy, type RoleGiven } from "../compare/members.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { columnOf, fitTables, tableOf, toColumn, type Catalog } from "../store/catalog.ts";
 import type { Source } from "../types.ts";
@@ -309,6 +309,8 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
 
   // Before anything is written: the move goes on to change ids in tables this reads.
   const old = yield* readOld(orgId, c);
+  const members = yield* membersOf(orgId);
+  const opened = yield* openedBy(orgId, members);
 
   const [company] = yield* sql<{ definition: number }>`INSERT INTO kin_engine_companies
       (org_id, definition) VALUES (${orgId}, 1)
@@ -388,7 +390,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   }
   const moment = momentIn(brought.zone)(now);
   const back = yield* readBack({ orgId, c, catalog, old });
-  const sight = yield* compareSight({ orgId, c, catalog, old, back, moment });
+  const sight = yield* compareSight({ orgId, c, catalog, old, back, moment, members, opened });
   const roles = [...sight.roles, ...(mistake?.roles ?? [])];
   yield* giveRoles({ orgId, by: input.by, now, definition, roles });
   const lateAlready = yield* startQuietly({
@@ -423,6 +425,8 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     leftOut,
     old,
     names,
+    members,
+    opened,
   });
   const result: Transferred = {
     status: "transferred",
@@ -454,13 +458,33 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
   return result;
 });
 
+/** What stopped the database, in words for whoever runs the move; the move itself is undone. */
+const stopped = (backupPath: string | undefined) => (error: SqlError) => {
+  const { cause } = error.reason;
+  const said = `${error.message} ${String(cause)}`;
+  const kept = backupPath === undefined ? "" : ` The backup is whole, at ${backupPath}.`;
+  if (/disk is full|ENOSPC/i.test(said))
+    return new MoveinError({
+      message: `The disk is full, so nothing was moved.${kept} Make room for about four times the database, then run this again.`,
+    });
+  if (/database is locked|busy/i.test(said))
+    return new MoveinError({
+      message: `Something else has this database open and is writing to it, so nothing was moved.${kept} Stop it, then run this again.`,
+    });
+  return error;
+};
+
 const runMove = Effect.fn("SpaceMovein.run")(function* (input: Move) {
   const sql = yield* SqlClient.SqlClient;
   // Has no effect once a transaction has begun.
   yield* sql`PRAGMA foreign_keys = ON`;
+  // The whole company is read many times over; the usual two megabytes send each read to the disk.
+  yield* sql`PRAGMA cache_size = -262144`;
+  yield* sql`PRAGMA temp_store = MEMORY`;
   return yield* sql.withTransaction(moveInOne(input)).pipe(
     Effect.catchTags({
       MoveinMismatch: (failed) => Effect.succeed(failed.result as Transferred),
+      SqlError: (error) => Effect.fail(stopped(input.backupPath)(error)),
     }),
   );
 });

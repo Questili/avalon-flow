@@ -48,6 +48,7 @@ import { type LeftOut, leftovers, type Topic } from "./left.ts";
 import { stageNow } from "./stages.ts";
 import {
   capital,
+  exact,
   type Given,
   givenBy,
   nameFrom,
@@ -310,10 +311,6 @@ const kindOfId = (id: string) => id.slice(0, id.lastIndexOf(":"));
 const snake = (text: string) => text.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 const moneyWords = (money: KinMoney) =>
   `${money.currency} ${formatKinMoney(BigInt(money.minor), money.currency, { cents: "always" })}`;
-const numberIn = (fields: FieldValues, key: string) => {
-  const value = fieldText(fields, key);
-  return value === null ? null : Number(value);
-};
 const yes = (value: boolean): Raw => (value ? "yes" : "no");
 /** A person by id, an agent as "agent:<id>", as the engine tells them apart. */
 const who = (kind: string | null, id: string | null): string | null =>
@@ -857,6 +854,17 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
   };
   const text = (value: string | null): Given | null =>
     value === null ? null : { is: "text", value };
+  /** A number the old field kept as text. One that isn't a number comes over in its own words. */
+  const numberIn = (row: RecordRow, field: string, words: string, key: string) => {
+    const said = fieldText(fieldsOf(row), key);
+    if (said === null) return null;
+    if (!exact(said)) {
+      extra(row, `${field}_as_written`, `${words}, as written`, text(said));
+      return null;
+    }
+    fit.places(kindOf(row)!, field, said);
+    return Number(said);
+  };
   const sameCurrency = (
     row: RecordRow,
     field: string,
@@ -995,6 +1003,18 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
   };
   const clientDays = (row: RecordRow) =>
     termsDays(fieldText(fieldsOf(byRecord.get(row.partyId ?? "")), "terms"));
+  // A credit note takes its amount off the invoice it names, whether or not today's app did.
+  const credited = new Set(
+    payments.flatMap((one) =>
+      one.originKey.startsWith(CREDIT_NOTE) ? [one.originKey.slice(CREDIT_NOTE.length)] : [],
+    ),
+  );
+  for (const row of rows) {
+    if (row.registerId !== "credit_notes" || credited.has(row.recordId)) continue;
+    const invoice = byKey.get(fieldText(fieldsOf(row), "invoice") ?? "");
+    if ((row.state === "waiting" || row.state === "done") && invoice?.registerId === "invoices")
+      leave("credit_differs", invoice);
+  }
   const paymentId = new Map<string, string>();
   for (const one of payments) {
     const row = byRecord.get(one.recordId);
@@ -1116,7 +1136,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     const project = byRecord.get(row.projectId ?? "");
     // A credit note, a receipt and a milestone take these from what they belong to.
     const above = advanceOf.has(row.recordId) ? row : parent;
-    if (!held.includes("party") && row.partyId !== (above?.partyId ?? project?.partyId ?? null))
+    const through = row.registerId === "milestones" ? project : undefined;
+    if (!held.includes("party") && row.partyId !== (above?.partyId ?? through?.partyId ?? null))
       extra(row, "client", "Client", linked(row.partyId));
     if (!held.includes("project") && row.projectId !== (above?.projectId ?? null))
       extra(row, "project", "Project", linked(row.projectId));
@@ -1213,9 +1234,6 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
         const [value, rate, cap, agreed] = amounts.map((one, at) =>
           sameCurrency(row, snake(terms[at]![0]), terms[at]![1], one, currency),
         );
-        const hours = fieldText(fields, "billableHours");
-        const notice = fieldText(fields, "noticeDays");
-        fit.places("projects", "hours", hours);
         const note = yield* projectNoteOf(orgId, row.recordId);
         const deal = linkTo(row.recordId, "deals");
         if (row.category !== "campaign") extra(row, "category", "Category", text(row.category));
@@ -1234,13 +1252,13 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
             repos: fieldList(fields, "repos"),
             billing: fieldText(fields, "billing"),
             value: value ?? null,
-            hours: hours === null ? null : Number(hours),
+            hours: numberIn(row, "hours", "Billable hours", "billableHours"),
             hourly_rate: rate ?? null,
             hourly_cap: cap ?? null,
             agreed_total: agreed ?? null,
             starts: fieldText(fields, "startsOn"),
             renews: fieldText(fields, "renewsOn"),
-            notice_days: notice === null ? null : Number(notice),
+            notice_days: numberIn(row, "notice_days", "Notice", "noticeDays"),
             campaign: yes(row.category === "campaign"),
             audience: fieldText(fields, "audience"),
             private: yes(row.sensitive === 1),
@@ -1358,8 +1376,10 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
         const quote = row.originKey.startsWith("quote:")
           ? row.originKey.slice("quote:".length)
           : linkTo(row.recordId, "quotes");
-        if (invoice && row.state === "done" && row.paid !== row.amountMinor)
-          leave("paid_short", row);
+        const paid = (row.paid ?? 0) - (row.amountMinor ?? 0);
+        if (invoice && row.state === "done" && paid < 0) leave("paid_short", row);
+        if (invoice && (row.state === "done" || row.state === "waiting") && paid > 0)
+          leave("paid_over", row);
         const every = repeats(row, false);
         if (every === undefined) everyFewDays(row);
         // With no due day, an issued invoice shows the day its client's terms give, to all who open it.
@@ -1614,8 +1634,6 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
             extra(row, "worked_out", "The app worked it out from", text(spec));
             leave("numberless_goal", row);
           }
-          for (const limit of ["above", "below"] as const)
-            fit.places("numbers", limit, fieldText(fields, limit));
           if (measure !== null && measure !== "manual")
             extra(row, "tracks", "Tracks", text(COUNTS[measure] ?? measure));
           extra(row, "current", "Typed last", text(fieldText(fields, "current")));
@@ -1627,8 +1645,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
             unit,
             from_where: fieldText(fields, "source"),
             better: fieldText(fields, "direction"),
-            above: numberIn(fields, "above"),
-            below: numberIn(fields, "below"),
+            above: numberIn(row, "above", "Tell me above", "above"),
+            below: numberIn(row, "below", "Tell me below", "below"),
             check_every: fieldText(fields, "every"),
             looks_after: owner,
             notes,
@@ -1637,8 +1655,6 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
         }
         const target = fields.target;
         const money = target !== undefined && isMoney(target) ? target : null;
-        if (money === null) fit.places("goals", "target_number", fieldText(fields, "target"));
-        fit.places("goals", "so_far", fieldText(fields, "current"));
         if (measure !== null && COUNTS[measure] === undefined)
           extra(row, "counts_as_written", "Counts, as written", text(measure));
         add(
@@ -1648,8 +1664,9 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
             what: row.title,
             counts: COUNTS[measure ?? "manual"] ?? null,
             target_money: money?.minor ?? null,
-            target_number: money === null ? numberIn(fields, "target") : null,
-            so_far: numberIn(fields, "current"),
+            target_number:
+              money === null ? numberIn(row, "target_number", "Target", "target") : null,
+            so_far: numberIn(row, "so_far", "So far", "current"),
             unit,
             starts: fieldText(fields, "startsOn") ?? day(row.createdAt),
             due: day(row.dueAt),

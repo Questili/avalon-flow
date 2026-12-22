@@ -3,6 +3,7 @@ import * as DateTime from "effect/DateTime";
 
 import type { LeftOut } from "../compare/left.ts";
 import type { TransferResult } from "./transfer.ts";
+import { SIGHT } from "./verify.ts";
 
 const KIND_LABELS: Readonly<Record<string, string>> = {
   touches: "Contacts logged with clients",
@@ -125,6 +126,11 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
     lines.push(`  ${check.ok ? "Same" : "DIFFERENT"}: ${check.name} (${check.checked})`);
   if (!verification.ok)
     lines.push("", "Differences:", ...some(verification.mismatches).map((one) => `  ${one}`));
+  if (verification.checks.some((one) => one.name === SIGHT && !one.ok))
+    lines.push(
+      "",
+      "Nobody may read more after the move than before. For each one above, mark it for owners only, or let that person open what it belongs to. Then rehearse again.",
+    );
   if (result.dryRun && verification.ok)
     lines.push(
       "",

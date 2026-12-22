@@ -133,6 +133,11 @@ export const LEFT = {
     "Invoices marked paid without all their payments",
     "They will show as still owed. Record the payment that is missing.",
   ),
+  paid_over: say(
+    "changed",
+    "Invoices paid or credited for more than their total",
+    "What is over now comes off what the client owes you. Put the payment or the credit note right.",
+  ),
   no_issued_day: say(
     "changed",
     "Sent invoices with no day on them",

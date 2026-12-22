@@ -6,6 +6,7 @@ import {
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Crm from "../../work/crm.ts";
@@ -36,7 +37,7 @@ import { heldIn, withHeldRoles } from "../roles.ts";
 import { fundingOf } from "../../work/reimbursement.ts";
 import { type Brought, type BroughtOver, momentIn } from "./bringOver.ts";
 import type { LeftOut, Topic } from "./left.ts";
-import type { RoleGiven } from "./members.ts";
+import type { Opened, RoleGiven } from "./members.ts";
 
 /**
  * The ledger lines whose records and figures a check reads in full from both sides, by the ledgers'
@@ -133,6 +134,7 @@ const DIFFERS: Partial<Record<Topic, ReadonlyArray<string>>> = {
   project_client: ["client"],
   paid_short: ["status", "owed", "overdue", "due"],
   credit_differs: ["status", "owed", "overdue", "due", "withheld"],
+  paid_over: ["status", "owed", "overdue", "due"],
   no_amount: ["state"],
 };
 /** Counts on a record that others stand on, and those others when they are meant to differ. */
@@ -140,6 +142,7 @@ const STANDS_ON: Partial<Record<Topic, ReadonlyArray<string>>> = {
   project_client: ["we_owe", "they_owe", "late", "they_late"],
   paid_short: ["money owed", "money received", "health"],
   credit_differs: ["money owed", "health"],
+  paid_over: ["money owed", "health"],
 };
 
 const NOTHING = "-";
@@ -253,21 +256,7 @@ const LISTS = {
 } as const;
 type Kind = (typeof LISTS)[keyof typeof LISTS] | "milestones";
 
-/** Every page of a list that answers with a cursor. */
-const every = Effect.fn("SpaceCompare.every")(function* <A, E, R>(
-  page: (
-    cursor: string | undefined,
-  ) => Effect.Effect<{ readonly rows: ReadonlyArray<A>; readonly nextCursor: string | null }, E, R>,
-) {
-  const all: Array<A> = [];
-  let cursor: string | undefined;
-  do {
-    const answer = yield* page(cursor);
-    all.push(...answer.rows);
-    cursor = answer.nextCursor ?? undefined;
-  } while (cursor !== undefined);
-  return all;
-});
+const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 /** One reader's records as today's own services answer them, by the record's id. */
 const todayFor = Effect.fn("SpaceCompare.today")(function* (
@@ -276,6 +265,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
   zone: string,
   home: string,
   reader: Reader,
+  opened: Opened | undefined,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { viewer } = reader;
@@ -296,8 +286,12 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
     answers.set(kind, held);
   };
 
+  const seen =
+    opened === undefined
+      ? seenBy(sql, viewer)
+      : sql`r.record_id IN (SELECT value FROM json_each(${encodeIds([...opened.keys()])}))`;
   const rows = yield* sql<RecordRow>`${selectRecords(sql)}
-    WHERE r.org_id = ${orgId} AND ${seenBy(sql, viewer)} ORDER BY r.created_at, r.record_id`;
+    WHERE r.org_id = ${orgId} AND ${seen} ORDER BY r.created_at, r.record_id`;
   const crmRows = yield* sql<RecordRow>`${selectRecords(sql)}
     WHERE r.org_id = ${orgId} AND r.register_id = 'contacts' AND ${crmSeenBy(sql, viewer)}
     ORDER BY r.created_at, r.record_id`;
@@ -452,9 +446,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
   }
   const rowOf = new Map(rows.map((row) => [row.recordId as string, row]));
   for (const active of [true, false])
-    for (const one of yield* every((cursor) =>
-      Crm.parties(orgId, now, { active, cursor }, viewer),
-    )) {
+    for (const one of (yield* Crm.parties(orgId, now, { active, whole: true }, viewer)).rows) {
       const row = owner ? rowOf.get(one.recordId) : undefined;
       const detail = row === undefined ? undefined : yield* Crm.partyDetail(row, now, viewer);
       put("clients", one.recordId, one.key, {
@@ -500,9 +492,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
     });
   }
   for (const state of ["open", "done", "dropped"] as const)
-    for (const one of yield* every((cursor) =>
-      Crm.projects(orgId, now, { state, cursor }, viewer),
-    )) {
+    for (const one of (yield* Crm.projects(orgId, now, { state, whole: true }, viewer)).rows) {
       const row = rowOf.get(one.recordId);
       const detail =
         owner && row !== undefined ? yield* Crm.projectDetail(row, now, viewer) : undefined;
@@ -600,10 +590,19 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
   };
 });
 
+/** Records by their id, and parts by the record they belong to. */
+const indexOf = (s: State) => {
+  const all = new Map(Object.values(s.by).flatMap((recs) => recs.map((rec) => [rec.id, rec])));
+  const parts = (kind: string, field: string) => Map.groupBy(s.by[kind]!, (rec) => rec.f[field]);
+  const under = { steps: parts("steps", "task"), concerns: parts("concerns", "deal") };
+  return { one: (id: unknown) => all.get(String(id)), under };
+};
+
 /** The same reader's records as the engine answers them, in the same words. */
 const engineFor = (
   c: C,
   s: State,
+  { one, under }: ReturnType<typeof indexOf>,
   reader: Reader,
   from: ReadonlyMap<string, Brought>,
   home: string,
@@ -614,6 +613,8 @@ const engineFor = (
   const keyOf = (id: unknown) => (typeof id === "string" ? (from.get(id)?.from.key ?? id) : null);
   const says = (rec: Rec): Said => {
     const value = (name: string): Cell => {
+      // Of a member's screen only the counts are held to today's; the rest is the owner's too.
+      if (!owner && !COUNTS.has(name)) return NOT_SHOWN;
       const shown = fieldFor(sight, rec, name);
       return shown === undefined ? NOT_SHOWN : shown;
     };
@@ -633,7 +634,7 @@ const engineFor = (
     const facts = (): Readonly<Record<string, unknown>> => {
       switch (rec.kind) {
         case "tasks": {
-          const steps = s.by.steps!.filter((step) => step.f.task === rec.id);
+          const steps = under.steps.get(rec.id) ?? [];
           const given = value("given_by");
           const every = value("repeat_every");
           return {
@@ -662,7 +663,7 @@ const engineFor = (
             ...plain("place_of_supply", "accounts_for_tax"),
           };
         case "contacts": {
-          const client = s.by.clients!.find((one) => one.id === rec.f.client);
+          const client = one(rec.f.client);
           return {
             ...plain("name", "job", "emails", "phones", "tags", "billing"),
             ...link("client"),
@@ -700,7 +701,7 @@ const engineFor = (
             value: cash("value"),
             ...link("client"),
             source: keyOf(rec.f.campaign) ?? value("source"),
-            concerns: s.by.concerns!.flatMap((one) => (one.f.deal === rec.id ? [one.f.about] : [])),
+            concerns: (under.concerns.get(rec.id) ?? []).map((concern) => concern.f.about),
             private: value("hidden"),
           };
         case "invoices": {
@@ -733,9 +734,7 @@ const engineFor = (
         case "credit_notes":
           return { stage: rec.stage, ...plain("number"), amount: cash("amount") };
         case "receipts": {
-          const of = [...s.by.advances!, ...s.by.payments!].find(
-            (one) => one.id === (rec.f.advance ?? rec.f.payment),
-          );
+          const of = one(rec.f.advance ?? rec.f.payment);
           return {
             stage: rec.stage,
             ...plain("number"),
@@ -797,7 +796,7 @@ const engineFor = (
   };
   /** An invoice's own part of what is owed, as this reader may have it. */
   const owes = (id: string) => {
-    const rec = s.by.invoices!.find((one) => one.id === id);
+    const rec = one(id);
     if (rec === undefined || (see !== undefined && !see(rec))) return undefined;
     const owed = Number(fieldFor(sight, rec, "owed") ?? 0);
     return {
@@ -857,11 +856,13 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
   /** Everything the owner is told doesn't come over whole; only that may differ. */
   readonly leftOut: ReadonlyArray<LeftOut>;
   readonly roles: ReadonlyArray<RoleGiven>;
+  readonly opened: ReadonlyMap<string, Opened>;
 }) {
   const { orgId, now, brought } = input;
   const c = withHeldRoles(input.c);
   const { home, zone } = brought;
   const state = stateOf(c, brought.records, home, zone, now);
+  const index = indexOf(state);
   const from = new Map(brought.records.map((one) => [one.id, one]));
   const under = (topic: Topic) =>
     new Set(input.leftOut.flatMap((one) => (one.topic === topic ? one.ids : [])));
@@ -891,7 +892,9 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
       for (const above of [client, project])
         if (typeof above === "string") mayDiffer(recordOf.get(above), STANDS_ON[topic] ?? []);
     }
-  const oddInvoices = [...under("paid_short"), ...under("credit_differs")];
+  const oddInvoices = [
+    ...new Set([...under("paid_short"), ...under("credit_differs"), ...under("paid_over")]),
+  ];
   const oddBills = under("spent_day");
   const odd = under("odd_fields");
   const differences: Array<Difference> = [];
@@ -912,8 +915,8 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
   for (const reader of readers) {
     const owner = reader.roles === null;
     const who = owner ? `${reader.name} (owner)` : reader.name;
-    const old = yield* todayFor(orgId, now, zone, home, reader);
-    const engine = engineFor(c, state, reader, from, home);
+    const old = yield* todayFor(orgId, now, zone, home, reader, input.opened.get(reader.name));
+    const engine = engineFor(c, state, index, reader, from, home);
     for (const kind of [...Object.values(LISTS), "milestones"] as ReadonlyArray<Kind>) {
       const was = old.answers.get(kind) ?? new Map<string, { key: string; says: Said }>();
       const opens = new Map(engine.open(kind).map((rec) => [rec.id, rec]));
@@ -1056,9 +1059,7 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
       const oddClients = new Set(oddInvoices.map((id) => mainOf.get(id)?.cells.client));
       for (const one of summary.owed.byClient) {
         if (one.party === null || oddClients.has(brought.idOf.get(one.party.recordId))) continue;
-        const rec = state.by.clients!.find(
-          (client) => client.id === brought.idOf.get(one.party!.recordId),
-        );
+        const rec = index.one(brought.idOf.get(one.party.recordId));
         const value = (name: string) =>
           rec === undefined
             ? NOTHING

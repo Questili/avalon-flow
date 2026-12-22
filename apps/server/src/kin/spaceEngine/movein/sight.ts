@@ -1,10 +1,15 @@
-import { KIN_LISTS_NEVER_TEAM, KinPersonId, type KinOrgId } from "@t3tools/contracts";
+import { KIN_LISTS_NEVER_TEAM, type KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { listMoneySeenBy, seenBy, viewerOfPeople } from "../../work/teamView.ts";
 import { type LeftOut, leftovers } from "../compare/left.ts";
-import { isTentative, membersOf, type RoleGiven, rolesFor } from "../compare/members.ts";
+import {
+  isTentative,
+  type Member,
+  type Opened,
+  type RoleGiven,
+  rolesFor,
+} from "../compare/members.ts";
 import type { C } from "../lang.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
 import { grantOf, shows } from "../sight.ts";
@@ -64,10 +69,12 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
   readonly old: OldWorld;
   readonly back: Back;
   readonly moment: string;
+  readonly members: ReadonlyArray<Member>;
+  readonly opened: ReadonlyMap<string, Opened>;
   readonly roles?: ReadonlyArray<RoleGiven>;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const { orgId, catalog, old, back } = input;
+  const { orgId, catalog, old, back, members } = input;
   const c = withHeldRoles(input.c);
   const registers = new Map(
     (yield* sql<{ id: string; list: string; owner: string | null }>`SELECT record_id AS id,
@@ -84,7 +91,6 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
   );
   const currencies = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
     WHERE org_id = ${orgId} ORDER BY code`).map((one) => one.code);
-  const members = yield* membersOf(orgId);
 
   const wantOf = new Map<string, Want>();
   const ridsOf = new Map<string, Array<number>>();
@@ -97,20 +103,14 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
     if (list.length === 0) ridsOf.set(want.kind, list);
     list.push(row.rid);
   }
+  const wordsOf = (kind: string, name: string) =>
+    String(input.c.kinds[kind]!.fields[name]?.d.words ?? name.replaceAll("_", " "));
   const leaks: Array<string> = [];
   const less = leftovers();
   const given: Array<RoleGiven> = [];
   let checked = 0;
   for (const member of members) {
-    const viewer = viewerOfPeople([KinPersonId.make(member.id)]);
-    const opened = new Map(
-      (yield* sql<{ id: string; money: number }>`SELECT r.record_id AS id,
-          ${listMoneySeenBy(sql, viewer)} AS money
-        FROM kin_records r WHERE r.org_id = ${orgId} AND ${seenBy(sql, viewer)}`).map((one) => [
-        one.id,
-        one.money === 1,
-      ]),
-    );
+    const opened = input.opened.get(member.id)!;
     const could = ({ row, at }: Fact): boolean => {
       const money = opened.get(row);
       const record = registers.get(row);
@@ -155,7 +155,8 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
             list.push(role);
           }
     }
-    const leaking = new Map<string, Array<string>>();
+    /** For each role, each record it would open too far, and what of it. */
+    const leaking = new Map<string, Map<string, ReadonlyArray<string>>>();
     const cellsOf = (id: string, want: Want, role: string) => {
       const grant = grantOf(c, role, want.kind)!;
       const names = [...want.cells].filter(([name, { value }]) => {
@@ -178,13 +179,13 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
       for (const role of roles) {
         const bad = cellsOf(id, want, role).flatMap(([name, { from }]) => {
           checked += 1;
-          return from.length > 0 && !from.every(could) ? [name] : [];
+          return from.length > 0 && !from.every(could) ? [wordsOf(want.kind, name)] : [];
         });
-        if (want.key !== null && !could({ row: want.row, at: "title" })) bad.unshift("itself");
+        if (want.key !== null && !could({ row: want.row, at: "title" }))
+          bad.unshift("that it is there");
         if (bad.length > 0) {
-          const list = leaking.get(role) ?? [];
-          if (list.length === 0) leaking.set(role, list);
-          list.push(`${member.name} could read ${want.name}: ${bad.join(", ")} (${id}, ${role})`);
+          const of = leaking.get(role) ?? new Map<string, ReadonlyArray<string>>();
+          leaking.set(role, of.set(want.name, bad));
         }
       }
     }
@@ -192,9 +193,16 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
     const tentative = new Set(
       asked.flatMap((one) => (isTentative(member, one) ? [heldIn(one.space, one.role)] : [])),
     );
-    for (const [role, list] of leaking)
+    const opensNew = new Map<string, Set<string>>();
+    for (const [role, of] of leaking)
       if (input.roles === undefined && tentative.has(role)) taken.add(role);
-      else leaks.push(...list);
+      else
+        for (const [name, bad] of of)
+          opensNew.set(name, new Set([...(opensNew.get(name) ?? []), ...bad]));
+    for (const [name, bad] of opensNew)
+      leaks.push(
+        `${member.name} can't read this today and would: ${name} (${[...bad].join(", ")})`,
+      );
     given.push(...asked.filter((one) => !taken.has(heldIn(one.space, one.role))));
 
     // What they could read and can't any more: a whole entry by name, else the field and how many.
@@ -240,7 +248,7 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
       less.leave(
         "sees_less",
         `${member.id}|${at}`,
-        `${member.name}: "${made.fields[name]?.d.words ?? name}" on ${rows.size} ${String(made.d.words?.many ?? kind).toLowerCase()}`,
+        `${member.name}: "${wordsOf(kind, name)}" on ${rows.size} ${String(made.d.words?.many ?? kind).toLowerCase()}`,
       );
     }
   }

@@ -140,11 +140,12 @@ export const openFit = (sources: ReadonlyArray<Source>) => {
       }
       if (sight === "readers") continue;
       const k = def.kinds![kind]!;
-      doc.setIn(path, [
+      const names = [
         ...Object.keys(k.fields),
         ...Object.keys(k.values ?? {}),
         ...(k.stages === undefined ? [] : ["stage"]),
-      ]);
+      ];
+      doc.setIn(path, doc.createNode(names, { flow: true }));
     }
   };
 
@@ -153,7 +154,12 @@ export const openFit = (sources: ReadonlyArray<Source>) => {
     for (const [kind, all] of extras) {
       const { doc, def } = home(kind);
       for (const [key, { words: said, sight, given }] of all) {
-        const { def: field, read } = fieldFor(said, [...given.values()]);
+        const { def: made, read } = fieldFor(said, [...given.values()]);
+        // Two links to one kind would leave the starter's own sums unsure which to go by.
+        const taken = Object.values(def.kinds![kind]!.fields).some(
+          (one) => one.type === "link" && one.to === made.to,
+        );
+        const field = made.type === "link" && taken ? { ...made, to: "any record" } : made;
         const name = nameFrom(key, takenOn(kind));
         takenOn(kind).add(name);
         doc.setIn(["kinds", kind, "fields", name], doc.createNode(field, { flow: true }));
