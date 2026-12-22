@@ -8,13 +8,15 @@ import { playExamples } from "../examples.ts";
 import { compile, type Def } from "../lang.ts";
 import { unnoticed } from "../mutate.ts";
 import { parity } from "../parity.ts";
+import { compileSources } from "../company.ts";
 import { load, PLANTS } from "../plants.ts";
+import { starterSources } from "../starters/starters.ts";
+import { waysOut } from "./wayOut.ts";
 import type { CheckAsk } from "../types.ts";
 import { changesBetween } from "./changes.ts";
 import { fullCheck } from "./full.ts";
 import { CASES } from "./proof/cases.ts";
 import { spacesOf } from "./proof/compare.ts";
-import { starterSources } from "../starters/starters.ts";
 import { CHECKER_LIMITS, checkSpaces, type CheckerLimits } from "./process.ts";
 
 const FIXTURES = ["tasks", "invoices", "clinic", "shop", "admissions", "rental", "coaching"];
@@ -95,7 +97,7 @@ const CAUGHT: Record<string, Catcher> = {
   R9: "example",
   K1: "posted",
   K2: "finish",
-  K3: "forward",
+  K3: "finish",
   K4: "alike",
   K5: "period",
   K6: "notice",
@@ -175,6 +177,21 @@ describe("a correct Space", () => {
     };
     const found = check(next, { limits: SMALL, before: fixture("tasks") }).found;
     expect(found.filter((f) => f.law === "version")).toEqual([]);
+  });
+
+  it("leaves every record in the eight starters a way to finish, also where deals now need a value", () => {
+    const live = starterSources();
+    const next = live.map((one) => ({
+      ...one,
+      body: one.body.replace(
+        "{ words: Value, type: money }",
+        "{ words: Value, type: money, need: true }",
+      ),
+    }));
+    expect(next).not.toEqual(live);
+    const { c } = compileSources(live);
+    for (const ways of [waysOut(c), waysOut(compileSources(next).c, c)])
+      expect(ways).toMatchObject({ traps: [], unknown: [] });
   });
 
   it("passes a full check", () => {

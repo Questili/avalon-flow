@@ -13,6 +13,8 @@ export type Write = {
   readonly obj: string;
   readonly kind: string;
   readonly born?: boolean;
+  /** Written to every record that names `obj` in this field, or to any of them and not the others. */
+  readonly each?: { readonly by: string; readonly isAll: boolean };
   readonly set: ReadonlyMap<string, Val>;
   readonly touch: ReadonlySet<string>;
 };
@@ -28,6 +30,8 @@ export type Given = {
   /** What was worked out once about a field or a sum, whatever the company. */
   readonly known: Map<string, { blank: boolean; below: boolean }>;
   readonly fuel: { left: number };
+  /** What is left for everything that is asked together. */
+  readonly work?: { left: number };
 };
 
 /** The answers so far on one way through. One of one is an answer that had to be so, kept so it isn't worked out again. */
@@ -60,14 +64,24 @@ const nameOf = (n: Node): string => {
 };
 const readsThis = (n: Node): boolean => n.op === "this" || inside(n).some(readsThis);
 const feet = new WeakMap<Node, { all: Set<string>; far: Set<string> }>();
-/** What a formula reads. For a sum, `far` is what its records don't say themselves. */
+/** What a formula reads, and "kind.*" for records it adds up. For a sum, `far` is what those don't say themselves. */
 export const footOf = (c: C, n: Node, kind: string) => {
   let had = feet.get(n);
   if (!had) {
     const all = allReads(c, n, kind);
     const isFar = (depth: number) => (n.op === "agg" ? depth !== 1 : depth > 0);
     const names = (of: typeof all) => new Set(of.map((r) => `${r.kind}.${r.name}`));
-    feet.set(n, (had = { all: names(all), far: names(all.filter((r) => isFar(r.steps.length))) }));
+    const summed = all.flatMap(({ kind: of, steps }) => {
+      const last = steps.at(-1);
+      return last && !("up" in last) ? [`${of}.*`] : [];
+    });
+    feet.set(
+      n,
+      (had = {
+        all: names(all).union(new Set(summed)),
+        far: names(all.filter((r) => isFar(r.steps.length))),
+      }),
+    );
   }
   return had;
 };
@@ -181,7 +195,10 @@ export class Company {
     const out: Array<{ p: Company; r: R }> = [];
     const script: Script = [];
     do {
-      if (--this.given.fuel.left < 0) throw TOO_MUCH;
+      const { fuel, work } = this.given;
+      // The more is known, the longer each way takes.
+      if (work) work.left -= 1 + (this.lins.length + this.places.size) / HEAVY;
+      if (--fuel.left < 0 || (work && work.left < 0)) throw TOO_MUCH;
       const p = this.copy(script);
       try {
         out.push({ p, r: run(p) });
@@ -302,7 +319,8 @@ export class Company {
   }
   learn(lin: Lin) {
     const line = tight(lin, this.places);
-    if (this.at === this.script.length && !feasible(this.lins, line)) this.impossible();
+    if (this.at === this.script.length && !feasible(this.lins, line, this.given.work))
+      this.impossible();
     if (line.t.size) this.lins = [...this.lins, line];
   }
   /** Whether this is nothing or more. */
@@ -316,7 +334,7 @@ export class Company {
     const no = negative(lin, this.places);
     let had = this.script[this.at];
     if (!had) {
-      const can = [yes, no].map((line) => feasible(this.lins, line));
+      const can = [yes, no].map((line) => feasible(this.lins, line, this.given.work));
       this.script.push((had = { i: can[0] ? 0 : 1, n: can[0] && can[1] ? 2 : 1 }));
     }
     this.at++;
@@ -367,11 +385,18 @@ export class Company {
   nextWrite() {
     return ++this.made;
   }
+  private isWritten(o: string, { obj, each, id }: Write, before: number): boolean {
+    if (!each) return this.isRecord(o, obj);
+    const to = this.read(o, each.by, before);
+    if (!isSym(to) || !this.isRecord(to.sym, obj)) return false;
+    return each.isAll || this.truth(`${this.rep(o)} by ${id}`);
+  }
   read(o: string, name: string, v: number): Val {
     const kind = this.records.get(this.rep(o))!;
     for (let i = v; i > 0; i--) {
       const w = this.writes[i - 1]!;
-      if (w.kind === kind && w.set.has(name) && this.isRecord(o, w.obj)) return w.set.get(name)!;
+      if (w.kind === kind && w.set.has(name) && this.isWritten(o, w, i - 1))
+        return w.set.get(name)!;
     }
     const id = this.rep(o);
     if (isNew(id)) return null;
@@ -440,12 +465,11 @@ export class Company {
     return j;
   }
   /** An answer nothing is known of, except that it is the same one until something it reads changes. */
-  private unknown(n: Node, o: string, v: number, env: string, isUnsigned = false): Val {
+  private unknown(n: Node, o: string, v: number, env: string, isThere = n.op === "fact"): Val {
     const j = this.lastOf(footOf(this.given.c, n, this.records.get(this.rep(o)) ?? "").all, v);
     const when = j ? `@${this.writes[j - 1]!.id}` : "";
     const key = `${nameOf(n)}[${this.rep(o)}|${env}]${when}`;
-    const isFact = n.op === "fact";
-    return !isFact && this.truth(`${key}?`) ? null : this.typed(key, n.ty, isUnsigned);
+    return !isThere && this.truth(`${key}?`) ? null : this.typed(key, n.ty, false);
   }
   ev(n: Node, o: string, v: number, env = ""): Val {
     switch (n.op) {
@@ -652,11 +676,19 @@ export class Company {
       .some(({ p, r }) => !(r && !r.t.size && !r.c) && !p.isRuledOut());
     return !out.below;
   }
+  /** Whether one of the records added since is among those the earliest or the latest is taken of. */
+  private isAnyNew(n: Agg, o: string, v: number): boolean {
+    if (n.by || (n.fn !== "earliest" && n.fn !== "latest")) return false;
+    return this.writes.slice(0, v).some((w) => {
+      const it = w.born && w.kind === n.kind ? this.brings(n, w.obj, o, v) : NOTHING;
+      return it !== null && it !== NOTHING;
+    });
+  }
   private sum(n: Agg, o: string, v: number, env: string): Val {
     const c = this.given.c;
     const isNested = !!n.from && (readsThis(n.from) || readsThis(n.to!));
     if (n.by || isNested || isBag(n.ty) || (n.fn !== "sum" && n.fn !== "count"))
-      return this.unknown(n, o, v, env);
+      return this.unknown(n, o, v, env, this.isAnyNew(n, o, v));
     const id = this.rep(o);
     const foot = footOf(c, n, this.records.get(id) ?? "");
     const j = this.lastOf(foot.all, v);
@@ -673,11 +705,11 @@ export class Company {
     };
     const before = this.sum(n, o, j - 1, env);
     if (!isNum(before)) return answer(this.unknown(n, o, v, env));
-    const isFar = meets(w.touch, foot.far);
+    const isFar = meets(w.touch, foot.far) || (!!w.each && w.kind === n.kind);
     let now = before.lin;
     let all = NOTHING;
     const known = [
-      ...(w.kind === n.kind ? [w.obj] : []),
+      ...(w.kind === n.kind && !w.each ? [w.obj] : []),
       ...(isFar
         ? this.writes.slice(0, j - 1).flatMap((x) => (x.born && x.kind === n.kind ? [x.obj] : []))
         : []),
@@ -705,8 +737,10 @@ export class Company {
   private others(n: Agg, id: string, w: Write, j: number) {
     let [isUp, isDown, isNone] = [true, true, true];
     for (const { p, r } of this.every((x) => {
+      // They may ask about this very sum, and so on without end.
+      x.doubts = [];
       const q = x.one(n, id);
-      if (w.kind === n.kind) x.assume(!x.isRecord(q, w.obj));
+      if (w.kind === n.kind && !w.each) x.assume(!x.isRecord(q, w.obj));
       const [was, is] = [x.brings(n, q, id, j - 1), x.brings(n, q, id, j)];
       if (was === null || is === null) return { up: false, down: false, none: false };
       const d = plus(is, was, -1);
@@ -820,8 +854,9 @@ export class Company {
       });
     for (const [key, { n, o }] of this.leaves) {
       if (this.nature(n, o).below) continue;
+      const isOf = (q: string) => !n.link || this.rep(`${q}.${n.link}`) === this.rep(o);
       for (const [q, kind] of this.records)
-        if (kind === n.kind && this.rep(q) === q && !isNew(q))
+        if (kind === n.kind && this.rep(q) === q && !isNew(q) && isOf(q))
           out.push({
             key: `${key} has ${q}`,
             holds: (p) => {
@@ -889,6 +924,7 @@ export class Company {
 /** A record still being filled in, which no rule has been asked about. */
 const DRAFT = "draft";
 const MOST_DOUBTS = 1_500;
+const HEAVY = 50;
 const told = (v: Val) => (isNum(v) ? keyOf(v.lin) : v);
 export const keyOf = (lin: Lin) =>
   [...lin.t]

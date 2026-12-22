@@ -966,6 +966,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     old && ways.traps.length ? new Set(waysOut(c).traps.map((x) => x.law + x.at)) : undefined;
   for (const x of ways.traps)
     report(ownTraps && !ownTraps.has(x.law + x.at) ? "version" : x.law, x.at, x.why, () => []);
+  for (const x of ways.unknown) if (!out.unchecked.includes(x.why)) out.unchecked.push(x.why);
   out.exercised.finish = out.exercised.forward = ways.tried;
   ms.finish = performance.now() - t;
   t = performance.now();

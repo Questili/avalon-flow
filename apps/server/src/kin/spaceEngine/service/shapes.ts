@@ -1,11 +1,12 @@
-import type {
-  KinEngineCell,
-  KinEngineColumn,
-  KinEngineDoable,
-  KinEngineFacts,
-  KinEngineFile,
-  KinEngineFormField,
-  KinEngineValueType,
+import {
+  kinDayName,
+  type KinEngineCell,
+  type KinEngineColumn,
+  type KinEngineDoable,
+  type KinEngineFacts,
+  type KinEngineFile,
+  type KinEngineFormField,
+  type KinEngineValueType,
 } from "@t3tools/contracts";
 
 import { allReads, cx, empty, run, type Rec } from "../engine.ts";
@@ -188,6 +189,7 @@ export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
   const type = name === undefined ? undefined : typeIn(kind, name);
   const plain = kindWords(kind.name, kind.d as never).one;
   if (type === undefined || value === null || value === undefined) return plain;
+  if (type.t === "date" && typeof value === "string") return `${plain}, ${kinDayName(value)}`;
   const cell = cellOf(type, value, row.currency, lookup);
   if (typeof cell === "string" || typeof cell === "number") return String(cell);
   if (cell !== null && typeof cell === "object" && cell._tag === "links")
