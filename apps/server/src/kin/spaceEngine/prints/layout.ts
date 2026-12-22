@@ -28,6 +28,7 @@ export interface PrintPartInput {
   readonly columns: ReadonlyArray<string>;
   readonly totalColumn?: string | undefined;
   readonly totalValue?: Raw | undefined;
+  readonly totalCount?: number | undefined;
   readonly rows: ReadonlyArray<RawRow>;
 }
 
@@ -66,6 +67,7 @@ export interface PrintTable {
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
   readonly totalLabel?: string | undefined;
   readonly totalValue?: string | undefined;
+  readonly truncatedNote?: string | undefined;
 }
 
 export interface PrintSummaryRow {
@@ -563,6 +565,10 @@ export const buildPrintDocument = (
             zone,
           )
         : null;
+    const truncatedNote =
+      part.totalCount !== undefined && part.totalCount > part.rows.length
+        ? `Showing first ${new Intl.NumberFormat(locale).format(part.rows.length)} of ${new Intl.NumberFormat(locale).format(part.totalCount)}`
+        : undefined;
     tables.push({
       label: part.label,
       columns,
@@ -573,6 +579,7 @@ export const buildPrintDocument = (
             totalLabel: labelOf(part.totalColumn!, wordsOf(partKind, part.totalColumn!)),
             totalValue,
           }),
+      ...(truncatedNote === undefined ? {} : { truncatedNote }),
     });
   }
 

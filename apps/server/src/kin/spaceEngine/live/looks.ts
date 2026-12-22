@@ -19,6 +19,7 @@ import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords, labelOf, readable } from "../service/words.ts";
+import { canHave } from "../sight.ts";
 import { Query } from "../sql.ts";
 import { toRow, type Row } from "../store/answers.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
@@ -311,7 +312,10 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
         if (!rec) continue;
         if (asker.who.owner || !at.see || at.see(rec)) {
           const titleField = c.kinds[rec.kind]?.d.title;
-          const rawTitle = titleField ? rec.f[titleField] : undefined;
+          const rawTitle =
+            titleField && canHave(c, asker.who, rec.kind, titleField)
+              ? rec.f[titleField]
+              : undefined;
           const title =
             typeof rawTitle === "string" || typeof rawTitle === "number" ? String(rawTitle) : "";
           visibleReversed.set(id, { title });
@@ -360,7 +364,7 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
       else changed += 1;
     }
     const rawTotal = added + changed;
-    const capped = rawTotal > CAP || rawRows.length >= SCAN_LIMIT;
+    const capped = rawTotal > CAP;
     const total = Math.min(CAP, rawTotal);
 
     const topEvents = visibleEvents.slice(0, ITEMS_SHOWN);

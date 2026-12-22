@@ -164,6 +164,8 @@ const make = Effect.gen(function* () {
     const outlines = outlinesFor(company);
     const row = yield* asker.store.record(asker.org, asker.who, input.record);
     if (row === undefined) return yield* notTheirs;
+    const outline = outlines.find((one) => one.space === input.space);
+    if (outline === undefined || !outline.kinds.includes(row.kind)) return yield* notTheirs;
     const kind = company.c.kinds[row.kind];
     if (kind === undefined) return yield* notTheirs;
     const options = printOptionsOf(kind);
@@ -192,6 +194,7 @@ const make = Effect.gen(function* () {
         columns: spec.columns,
         ...(spec.totalColumn === undefined ? {} : { totalColumn: spec.totalColumn }),
         ...(listed.total === undefined ? {} : { totalValue: listed.total }),
+        ...(listed.count > listed.rows.length ? { totalCount: listed.count } : {}),
         rows: listed.rows,
       });
     }
@@ -313,22 +316,28 @@ const make = Effect.gen(function* () {
 
   const mail: SpacePrints["Service"]["mail"] = Effect.fn("SpacePrints.mail")(
     function* (people, input) {
+      // Check owner access and basic mail inputs before rendering the PDF so non-owners cannot
+      // trigger renders or probe record existence through printMail.
+      const caller = yield* engine.asker(people, input.orgId);
+      if (!caller.who.owner) return yield* ownersOnly;
+      if (Option.isNone(files) || Option.isNone(asks) || Option.isNone(chats))
+        return yield* invalid("Email sending isn't set up on this host.");
+
+      const to = input.to.map((one) => one.trim()).filter((one) => one !== "");
+      const cc = (input.cc ?? []).map((one) => one.trim()).filter((one) => one !== "");
+      const subject = input.subject.trim();
+      if (to.length === 0 || to.some((addr) => !EMAIL_RE.test(addr)))
+        return yield* invalid("Enter a valid recipient email address.");
+      if (cc.some((addr) => !EMAIL_RE.test(addr)))
+        return yield* invalid("One of the Cc email addresses isn't valid.");
+      if (subject === "") return yield* invalid("Add a subject line.");
+
       const { asker, built, pdf, locale, zone, mailConnections } = yield* renderFor(people, {
         orgId: input.orgId,
         space: input.space,
         record: input.record,
         ...(input.variant === undefined ? {} : { variant: input.variant }),
       });
-      if (!asker.who.owner) return yield* ownersOnly;
-      if (Option.isNone(files) || Option.isNone(asks) || Option.isNone(chats))
-        return yield* invalid("Email sending isn't set up on this host.");
-
-      const to = input.to.map((one) => one.trim()).filter((one) => one !== "");
-      const cc = (input.cc ?? []).map((one) => one.trim()).filter((one) => one !== "");
-      if (to.length === 0 || to.some((addr) => !EMAIL_RE.test(addr)))
-        return yield* invalid("Enter a valid recipient email address.");
-      if (cc.some((addr) => !EMAIL_RE.test(addr)))
-        return yield* invalid("One of the Cc email addresses isn't valid.");
 
       const chosen = mailConnections[0];
       if (chosen === undefined)
@@ -423,7 +432,7 @@ const make = Effect.gen(function* () {
         from,
         to,
         cc,
-        subject: input.subject.trim(),
+        subject,
         body: input.body,
         threadId: null,
         inReplyTo: null,

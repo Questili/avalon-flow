@@ -77,11 +77,16 @@ import { sectionsOf } from "./docBody.ts";
 import { milestoneRisk } from "./projectSpine.ts";
 import { effectivelySensitive, iso } from "./recordRows.ts";
 import { presetDefinition } from "./registers.ts";
+import { spaceEngineHandlers } from "../spaceEngine/build/tools.ts";
+import { spaceTriggerHandlers } from "../spaceEngine/triggers/tools.ts";
 import { allSeeClients, clientsPlaceSeenBy, KIN_OWNER_LEVEL, viewerOfPeople } from "./teamView.ts";
 import * as Touches from "./touches.ts";
 import * as Comments from "./workComments.ts";
 import { readWatched, recordWatched } from "../numbers/mcp.ts";
 import { buildWorkSection } from "./workPrompt.ts";
+
+// A Space's own definition says who reads what, so its tools never mark a turn private.
+const SPACE_TOOLS = { ...spaceEngineHandlers, ...spaceTriggerHandlers };
 
 // Invented org, people, clients and work only; nothing here reads a real database.
 const orgId = KinOrgId.make("org");
@@ -3155,12 +3160,14 @@ it.effect("every Work tool whose result shows the lead a sensitive entry marks i
         false,
       ],
     } satisfies Record<
-      keyof typeof KinWorkToolkit.tools,
+      Exclude<keyof typeof KinWorkToolkit.tools, keyof typeof SPACE_TOOLS>,
       readonly [Effect.Effect<unknown, unknown, Services>, boolean]
     >;
     assert.deepStrictEqual(
       Object.keys(calls).toSorted(),
-      Object.keys(KinWorkToolkit.tools).toSorted(),
+      Object.keys(KinWorkToolkit.tools)
+        .filter((tool) => !(tool in SPACE_TOOLS))
+        .toSorted(),
     );
     for (const [tool, [call, marks]] of Object.entries(calls)) {
       yield* sql`DELETE FROM kin_wakeup_sensitive_reads`;

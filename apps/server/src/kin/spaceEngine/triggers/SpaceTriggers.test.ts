@@ -17,10 +17,13 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
+import * as Scheduler from "../../../scheduling/Scheduler.ts";
+import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import * as McpHttpServer from "../../../mcp/McpHttpServer.ts";
 import {
   McpInvocationContext,
@@ -43,6 +46,9 @@ import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { scopesNamed } from "../../access/KinScopes.testkit.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
+import { makeKinEngineHandlers } from "../service/rpcHandlers.ts";
+import * as SpaceEngine from "../service/SpaceEngine.ts";
+import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import * as SpaceTriggers from "./SpaceTriggers.ts";
 import { spaceTriggerHandlers, spaceTriggerTool, TRIGGER_OWNER_REFUSED } from "./tools.ts";
 
@@ -359,7 +365,11 @@ describe("SpaceTriggers", () => {
         const figRuns = yield* triggers.runs(as(rhea), { orgId, triggerId: onFigure.triggerId });
         assert.lengthOf(figRuns.runs, 2);
 
-        // Restart check: build a fresh SpaceTriggers over the same SQLite database and tick again.
+        // Restart + mid-crash check: reset `crossed = 0` and `episode = 1` as if a crash occurred
+        // right after delivering episode 2; a fresh SpaceTriggers must NOT double-deliver episode 2.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_engine_triggers SET crossed = 0, episode = 1
+          WHERE org_id = ${orgId} AND trigger_id = ${onFigure.triggerId}`;
         yield* Effect.scoped(
           Effect.gen(function* () {
             const ctx = yield* Layer.build(SpaceTriggers.layer);
@@ -738,5 +748,110 @@ describe("SpaceTriggers", () => {
         "Pulse turn must be refused from creating triggers",
       );
     }).pipe(Effect.provide(fullLayer)),
+  );
+
+  it.effect("registers with Scheduler and serves kin.engine.trigger* RPC handlers for owners", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const registered: Array<{
+        readonly name: string;
+        readonly effect: Effect.Effect<void>;
+      }> = [];
+      const schedulerLayer = Layer.succeed(Scheduler.Scheduler, {
+        register: <E, R>(name: string, effect: Effect.Effect<unknown, E, R>) =>
+          Effect.map(Effect.context<Exclude<R, Scope.Scope>>(), (context) => {
+            registered.push({
+              name,
+              effect: effect.pipe(Effect.scoped, Effect.ignore, Effect.provideContext(context)),
+            });
+          }),
+      });
+      const built = yield* Effect.scoped(
+        Layer.build(
+          Layer.fresh(SpaceTriggers.layer).pipe(
+            Layer.provide(schedulerLayer),
+            Layer.provideMerge(SpaceEngine.layer),
+          ),
+        ),
+      );
+      assert.isTrue(registered.some((entry) => entry.name === "kin-engine-triggers"));
+
+      const rpcTriggers = Context.get(built, SpaceTriggers.SpaceTriggers);
+      const rpcEngine = Context.get(built, SpaceEngine.SpaceEngine);
+      let currentPeople: ReadonlyArray<PersonIdentity> = as(rhea);
+      const rpcIdentity = {
+        owner: { _tag: "person" as const, orgId, personId: rhea },
+        resolve: () => Effect.succeed(currentPeople),
+        isLeadThread: () => false,
+      } as unknown as KinIdentity["Service"];
+      // The handlers read every Spaces service when made; these calls reach only the triggers.
+      const untouched = Context.empty().pipe(
+        Context.add(SpaceTransfer, {} as SpaceTransfer["Service"]),
+      );
+      const services = Context.make(KinIdentity, rpcIdentity).pipe(
+        Context.add(SpaceEngine.SpaceEngine, rpcEngine),
+        Context.add(SpaceTriggers.SpaceTriggers, rpcTriggers),
+        Context.merge(untouched),
+      ) as unknown as Context.Context<Services>;
+
+      const handlers = yield* makeKinEngineHandlers({} as AuthenticatedSession).pipe(
+        Effect.provideService(KinServer, {
+          services: Option.some(services),
+          subscribeForViewer: Option.none(),
+          taskCardUpdater: Layer.empty,
+        }),
+      );
+
+      // Add one active loan first so `active_count` starts at 1, then watch for dropping below 1.
+      const added = yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { item: "Audio recorder", private: "no" } },
+      ]);
+      const recId = added.wrote[0]!.id;
+
+      const created = yield* handlers["kin.engine.triggerCreate"]({
+        orgId,
+        space: "loans",
+        when: { _tag: "figure", figure: "active_count", side: "below", threshold: 1 },
+        action: { _tag: "tell_person", personId: rhea },
+      });
+      assert.strictEqual(created.state, "active");
+
+      const listed = yield* handlers["kin.engine.triggers"]({ orgId });
+      assert.lengthOf(listed.triggers, 1);
+
+      // Return the loan so active_count drops from 1 -> 0 (< 1), then run the registered Scheduler tick!
+      yield* writeLoan(rhea, true, [{ do: "move", id: recId, by: "hand_out" }]);
+      yield* writeLoan(rhea, true, [{ do: "move", id: recId, by: "give_back" }]);
+      for (const entry of registered) {
+        if (entry.name === "kin-engine-triggers") yield* entry.effect;
+      }
+
+      const runs = yield* handlers["kin.engine.triggerRuns"]({
+        orgId,
+        triggerId: created.triggerId,
+      });
+      assert.lengthOf(runs.runs, 1);
+      assert.strictEqual(runs.runs[0]!.status, "ran");
+      assert.include(runs.runs[0]!.summary, "dropped below");
+
+      const paused = yield* handlers["kin.engine.triggerPause"]({
+        orgId,
+        triggerId: created.triggerId,
+        paused: true,
+      });
+      assert.strictEqual(paused.state, "paused");
+
+      // Non-owner Zoya is refused by the RPC handler.
+      currentPeople = as(zoya);
+      const denied = yield* handlers["kin.engine.triggers"]({ orgId }).pipe(Effect.flip);
+      assert.strictEqual(denied._tag, "KinChatError");
+
+      currentPeople = as(rhea);
+      const removed = yield* handlers["kin.engine.triggerRemove"]({
+        orgId,
+        triggerId: created.triggerId,
+      });
+      assert.strictEqual(removed.state, "removed");
+    }).pipe(Effect.provide(baseLayer)),
   );
 });

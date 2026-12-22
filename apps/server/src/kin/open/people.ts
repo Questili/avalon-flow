@@ -241,15 +241,18 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
         ),
       );
       const spaceRecords = yield* Effect.serviceOption(SpaceRecords);
+      const spaceSeq = Option.isNone(spaceRecords)
+        ? 0
+        : yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
+            FROM kin_engine_changes WHERE org_id = ${input.orgId}`.pipe(
+            Effect.map(([row]) => row?.seq ?? 0),
+            Effect.orElseSucceed(() => 0),
+          );
       const spaces: Stream.Stream<number> = Option.isNone(spaceRecords)
         ? Stream.empty
-        : Stream.unwrap(
-            Effect.map(spaceRecords.value.company(input.orgId), (company) =>
-              spaceRecords.value.changes(input.orgId, company.seq ?? 0).pipe(
-                Stream.map(() => SPACE_MOVED),
-                Stream.catch(() => Stream.empty),
-              ),
-            ).pipe(Effect.orElseSucceed(() => Stream.empty)),
+        : spaceRecords.value.changes(input.orgId, spaceSeq).pipe(
+            Stream.map(() => SPACE_MOVED),
+            Stream.catch(() => Stream.empty),
           );
       const live = hashedLive({
         held,

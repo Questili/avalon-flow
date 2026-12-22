@@ -100,7 +100,12 @@ const make = Effect.gen(function* () {
         for (const { orgId, seq } of orgs) {
           const seen = last.get(orgId);
           const currentSeq = seq ?? 0;
-          if (seen !== undefined && seen.seq === currentSeq && now - seen.at < SWEEP_EVERY_MS)
+          if (
+            seen !== undefined &&
+            seen.seq === currentSeq &&
+            now >= seen.at &&
+            now - seen.at < SWEEP_EVERY_MS
+          )
             continue;
           const ok = yield* sweep(KinOrgId.make(orgId)).pipe(
             Effect.as(true),

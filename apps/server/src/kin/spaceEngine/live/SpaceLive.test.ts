@@ -625,4 +625,178 @@ describe("SpaceLive (E4, E13, E14)", () => {
         );
       }).pipe(Effect.provide(makeTestLayer())),
   );
+
+  it.effect(
+    "E4 record-page narrowing, indirect parent sight loss, reversals, and removed-person termination",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(1_797_919_200_000);
+        const { client, app, api } = yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const live = yield* SpaceLive.SpaceLive;
+
+        // Add a second project and a task on it.
+        const extra = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "projects",
+            as: "other_app",
+            with: { name: "Website redesign", client },
+          },
+          {
+            do: "add",
+            kind: "tasks",
+            as: "other_task",
+            with: { what: "Draw wireframes", project: "$other_app", owner: "rhea" },
+          },
+        ]);
+        const otherApp = idOf(extra, "other_app");
+        const otherTask = idOf(extra, "other_task");
+
+        // 1) Rhea opens record page for `app`. Edits to `otherApp` or `otherTask` must emit ZERO events!
+        const appEvents: Array<KinEngineLiveEvent> = [];
+        const appFiber = yield* live
+          .live(as("rhea"), { orgId, space: "projects", record: app })
+          .pipe(
+            Stream.runForEach((e) => Effect.sync(() => void appEvents.push(e))),
+            Effect.forkChild,
+          );
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 1);
+
+        yield* act("rhea", [
+          { do: "edit", id: otherApp, with: { name: "Website redesign v2" } },
+          { do: "edit", id: otherTask, with: { what: "Draw wireframes v2" } },
+        ]);
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 1);
+
+        // Moving `api` OUT of `app` to `otherApp` MUST notify `app` (because `was` pointed at `app`)!
+        yield* act("rhea", [{ do: "edit", id: api, with: { project: otherApp } }]);
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 2);
+        assert.strictEqual(appEvents[1]!._tag, "changed");
+        // Move `api` back to `app`.
+        yield* act("rhea", [{ do: "edit", id: api, with: { project: app } }]);
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 3);
+        yield* Fiber.interrupt(appFiber);
+
+        // 2) Indirect parent sight loss: Nita watches `tasks`; editing a secret parent (`otherApp`)
+        // she isn't on emits ZERO events, while removing Nita from `app.people` notifies her!
+        const nitaEvents: Array<KinEngineLiveEvent> = [];
+        const nitaFiber = yield* live.live(as("nita"), { orgId, space: "tasks" }).pipe(
+          Stream.runForEach((e) => Effect.sync(() => void nitaEvents.push(e))),
+          Effect.forkChild,
+        );
+        yield* flushBursts;
+        assert.lengthOf(nitaEvents, 1);
+        yield* act("rhea", [{ do: "edit", id: otherApp, with: { people: ["mira"] } }]);
+        yield* flushBursts;
+        assert.lengthOf(nitaEvents, 1);
+        yield* act("rhea", [{ do: "edit", id: app, with: { people: ["mira"] } }]);
+        yield* flushBursts;
+        assert.lengthOf(nitaEvents, 2);
+        assert.strictEqual(nitaEvents[1]!._tag, "changed");
+        yield* Fiber.interrupt(nitaFiber);
+
+        // 3) Reversing a posted record notifies viewers who saw it and shows in `sinceLooked`.
+        yield* live.look(as("rhea"), { orgId, space: "invoices" });
+        const inv = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { what: "Design sprint", client, typed_total: { minor: 10000, currency: "INR" } },
+          },
+        ]);
+        const invId = idOf(inv, "inv");
+        yield* act("rhea", [{ do: "move", id: invId, by: "issue", with: { issued: TODAY } }]);
+        const paid = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "payments",
+            as: "pay",
+            with: {
+              invoice: invId,
+              how: "cash",
+              amount: { minor: 5000, currency: "INR" },
+              paid_on: TODAY,
+            },
+          },
+        ]);
+        const payId = idOf(paid, "pay");
+        yield* live.look(as("rhea"), { orgId, space: "invoices" });
+        const invEvents: Array<KinEngineLiveEvent> = [];
+        const invFiber = yield* live.live(as("rhea"), { orgId, space: "invoices" }).pipe(
+          Stream.runForEach((e) => Effect.sync(() => void invEvents.push(e))),
+          Effect.forkChild,
+        );
+        yield* flushBursts;
+        yield* act("rhea", [{ do: "reverse", id: payId }], "chief");
+        yield* flushBursts;
+        assert.lengthOf(invEvents, 2);
+        const sinceInv = yield* live.sinceLooked(as("rhea"), { orgId, space: "invoices" });
+        assert.strictEqual(sinceInv.spaces[0]!.total, 1);
+        assert.include(sinceInv.spaces[0]!.items[0]!.summary, "reversed");
+        yield* Fiber.interrupt(invFiber);
+
+        // 4) Removing a person terminates their open live stream on the next burst instead of leaking.
+        const devFiber = yield* live
+          .live(as("dev"), { orgId, space: "tasks" })
+          .pipe(Stream.runDrain, Effect.exit, Effect.forkChild);
+        yield* flushBursts;
+        yield* sql`UPDATE kin_people SET removed_at = ${`${TODAY}T01:00:00.000Z`}
+          WHERE org_id = ${orgId} AND person_id = 'dev'`;
+        yield* act("rhea", [{ do: "edit", id: api, with: { what: "After removal" } }]);
+        yield* flushBursts;
+        const exit = yield* Fiber.join(devFiber);
+        assert.strictEqual(exit._tag, "Failure");
+      }).pipe(Effect.provide(makeTestLayer())),
+  );
+
+  it.effect(
+    "WAL reader pool: live, sinceLooked, sight, and sightChange run read-only on file SQLite",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(1_797_919_200_000);
+        const { api } = yield* seed;
+        const live = yield* SpaceLive.SpaceLive;
+
+        // Write on writer (`look`), then read on WAL reader pool (`live`, `sinceLooked`, `sight`, `sightChange`).
+        yield* live.look(as("dev"), { orgId, space: "tasks" });
+        yield* act("rhea", [{ do: "edit", id: api, with: { what: "WAL reader test" } }]);
+
+        const [first] = yield* live
+          .live(as("dev"), { orgId, space: "tasks" })
+          .pipe(Stream.take(1), Stream.runCollect);
+        assert.strictEqual(first?._tag, "ready");
+
+        const since = yield* live.sinceLooked(as("dev"), { orgId, space: "tasks" });
+        assert.strictEqual(since.spaces[0]!.total, 1);
+
+        const who = yield* live.sight(as("dev"), { orgId, space: "tasks", record: api });
+        assert.include(
+          who.people.map((p) => p.id),
+          "dev",
+        );
+
+        const preview = yield* live.sightChange(as("rhea"), {
+          orgId,
+          commands: [{ do: "edit", id: api, with: { private: "yes" } }],
+        });
+        assert.deepEqual(
+          preview.loses.map((one) => one.personId),
+          ["nita"],
+        );
+      }).pipe(
+        Effect.provide(
+          SpaceLive.layer.pipe(
+            Layer.provideMerge(SpaceEngine.layer),
+            Layer.provideMerge(SpaceRecords.layer),
+            Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
+          ),
+        ),
+      ),
+  );
 });

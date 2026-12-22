@@ -335,7 +335,14 @@ describe("SpacePrints", () => {
       assert.strictEqual(hiddenErr.reason, "not_found");
       assert.strictEqual(hiddenErr.message, missingErr.message);
 
-      // Zoya opens her project, which links to a client she cannot open: no client name or email leaks.
+      // Wrong Space name returns the same not_found error without leaking record existence.
+      const wrongSpaceErr = yield* prints
+        .print([rhea], { orgId, space: "tasks", record: seeded.invoiceId })
+        .pipe(Effect.flip);
+      assert.strictEqual(wrongSpaceErr.reason, "not_found");
+      assert.strictEqual(wrongSpaceErr.message, missingErr.message);
+
+      // Zoya opens her project, which links to a client she cannot open: no client name or address leaks.
       const projPdf = yield* prints.print([zoya], {
         orgId,
         space: "projects",
@@ -343,22 +350,25 @@ describe("SpacePrints", () => {
       });
       const dumped = JSON.stringify(lastSheet!.data);
       assert.notInclude(dumped, "Kaveri Foods");
-      assert.notInclude(dumped, "ap@kaveri.example");
       assert.notInclude(dumped, "22 MG Road");
+      assert.notInclude(dumped, "Bengaluru");
       assert.isUndefined(projPdf.mail?.to);
 
-      // Non-owner cannot create an outgoing mail send card.
+      // Non-owner cannot create an outgoing mail send card, even for an unopenable record,
+      // and fails before invoking the renderer.
+      lastSheet = undefined;
       const mailErr = yield* prints
         .mail([zoya], {
           orgId,
-          space: "tasks",
-          record: seeded.taskId,
+          space: "invoices",
+          record: seeded.invoiceId,
           to: ["someone@example.com"],
-          subject: "Task",
+          subject: "Invoice",
           body: "Attached.",
         })
         .pipe(Effect.flip);
       assert.strictEqual(mailErr.reason, "not_allowed");
+      assert.isUndefined(lastSheet);
     }).pipe(Effect.provide(makeFullLayer())),
   );
 

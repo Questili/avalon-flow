@@ -17,6 +17,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -105,7 +106,10 @@ export interface SpaceNotesDeps {
   readonly engine: SpaceEngine["Service"];
   readonly store: SpaceRecords["Service"];
   readonly sql: SqlClient.SqlClient;
-  readonly attachments: Pick<KinAttachmentStore["Service"], "claim" | "release" | "discardPending">;
+  /** Absent where files are off, as for the chats. */
+  readonly attachments: Option.Option<
+    Pick<KinAttachmentStore["Service"], "claim" | "release" | "discardPending">
+  >;
   readonly chatService: Pick<KinChatService["Service"], "createDirect" | "send">;
 }
 
@@ -303,7 +307,8 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
             message: "That request already saved a different comment.",
           });
         }
-        if (pendingFiles.length > 0) yield* attachments.discardPending(pendingFiles);
+        if (pendingFiles.length > 0 && Option.isSome(attachments))
+          yield* attachments.value.discardPending(pendingFiles);
         const [presented] = yield* presentNotes(one, [existing]);
         return presented!;
       }
@@ -322,7 +327,12 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
                 reason: "not_allowed",
                 message: "Sign in to attach files.",
               })
-            : yield* attachments.claim(pendingFiles, uploadOwner);
+            : Option.isNone(attachments)
+              ? yield* new KinChatError({
+                  reason: "unavailable",
+                  message: "Files can't be attached here.",
+                })
+              : yield* attachments.value.claim(pendingFiles, uploadOwner);
 
       const now = yield* Clock.currentTimeMillis;
       const saved = yield* sql
@@ -342,7 +352,9 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
         )
         .pipe(
           Effect.onError(() =>
-            claimed === undefined ? Effect.void : attachments.release(claimed),
+            claimed === undefined || Option.isNone(attachments)
+              ? Effect.void
+              : attachments.value.release(claimed),
           ),
         );
       const [presented] = yield* presentNotes(one, [saved]);
@@ -459,7 +471,7 @@ const make = Effect.gen(function* () {
     engine: yield* SpaceEngine,
     store: yield* SpaceRecords,
     sql: yield* SqlClient.SqlClient,
-    attachments: yield* KinAttachmentStore,
+    attachments: yield* Effect.serviceOption(KinAttachmentStore),
     chatService: yield* KinChatService,
   });
 });

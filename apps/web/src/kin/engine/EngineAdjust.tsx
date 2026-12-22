@@ -22,7 +22,7 @@ import {
   RotateCcwIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
@@ -39,13 +39,11 @@ import { toastManager } from "../../components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { KinConfirm } from "../KinConfirm";
 import { kinHookApp } from "../kinHookApp";
-import { useKinAskChief } from "../kinNavSpaces";
 import { SPACE_VARS, SpaceHeading, SpaceSurface } from "../space/surfaces";
-import { EngineDraftFrame } from "./EngineDraft";
 import type { EngineManagePartProps } from "./engineHost";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
 import { useOpenEngineDraft } from "./EngineManageVersions";
-import { kinEngineHooks, useKinEngineDraft } from "./kinEngineHooks";
+import { kinEngineHooks } from "./kinEngineHooks";
 
 const { useKinEngineAdjust } = makeKinEngineAdjustHooks(kinHookApp, kinEngineHooks);
 
@@ -313,7 +311,6 @@ export function EngineAdjust(props: EngineManagePartProps) {
   const gt = useGT();
   const adjust = useKinEngineAdjust(target, space.space);
   const openDraft = useOpenEngineDraft(target);
-  const [checkingDraft, setCheckingDraft] = useState(false);
   const [lastUndo, setLastUndo] = useState<{
     readonly version: number;
     readonly backTo: number;
@@ -324,21 +321,6 @@ export function EngineAdjust(props: EngineManagePartProps) {
     return (
       <ManageGap target={target} state={adjust.view} online={online} onRetry={adjust.refresh} />
     );
-
-  if (checkingDraft) {
-    return (
-      <AdjustDraftCheck
-        target={target}
-        space={space.space}
-        online={online}
-        onBack={() => {
-          setCheckingDraft(false);
-          adjust.refresh();
-        }}
-        onOpenFull={() => openDraft(space.space)}
-      />
-    );
-  }
 
   return (
     <EngineAdjustEditor
@@ -366,97 +348,10 @@ export function EngineAdjust(props: EngineManagePartProps) {
           return true;
         }
         setLastUndo(null);
-        setCheckingDraft(true);
+        openDraft(space.space);
         return true;
       }}
     />
-  );
-}
-
-/** Runs the exact same check and publish card for a meaning change saved from Settings. */
-function AdjustDraftCheck(props: {
-  readonly target: EngineManagePartProps["target"];
-  readonly space: string;
-  readonly online: boolean;
-  readonly onBack: () => void;
-  readonly onOpenFull: () => void;
-}) {
-  const gt = useGT();
-  const read = useKinEngineDraft(props.target, {
-    draftId: props.space,
-    screen: undefined,
-    record: null,
-  });
-  const askChief = useKinAskChief(props.target);
-  const startedKey = useRef<string | null>(null);
-  const [asking, setAsking] = useState(false);
-
-  const view = read.draft._tag === "ready" ? read.draft.value : null;
-  const autoKey = view === null ? null : `${view.draftId}@${view.rev}`;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- triggers the server check stream once when Settings hands off a freshly saved draft
-  useEffect(() => {
-    if (
-      view === null ||
-      autoKey === null ||
-      autoKey === startedKey.current ||
-      view.live === true ||
-      view.card !== null ||
-      view.report !== undefined ||
-      view.checking === true ||
-      read.checking
-    ) {
-      return;
-    }
-    startedKey.current = autoKey;
-    read.check();
-  }, [autoKey, read, view]);
-
-  if (read.draft._tag !== "ready") {
-    return (
-      <ManageGap
-        target={props.target}
-        state={read.draft}
-        online={props.online}
-        onRetry={read.refresh}
-      />
-    );
-  }
-
-  const draft = read.draft.value;
-  const fix = async () => {
-    if (askChief === null) return;
-    setAsking(true);
-    const problem = await askChief(
-      gt`Please fix the draft of ${draft.name ?? props.space}, then check it again.`,
-    );
-    setAsking(false);
-    if (problem !== null) toastManager.add({ type: "error", title: problem });
-  };
-
-  return (
-    <div className="flex flex-col gap-4" data-engine-adjust-draft>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button size="xs" variant="ghost" onClick={props.onBack}>
-          {gt`Back to settings`}
-        </Button>
-        <Button size="xs" variant="outline" onClick={props.onOpenFull}>
-          {gt`Preview draft`}
-        </Button>
-      </div>
-      <EngineDraftFrame
-        draft={draft}
-        progress={read.progress}
-        checking={read.checking}
-        busy={read.busy}
-        online={props.online}
-        problem={read.problem}
-        onCheck={read.check}
-        onFix={askChief === null || asking ? null : () => void fix()}
-        onOpenLive={props.onBack}
-        onPublish={(card, answer) => void read.publish(card, answer)}
-      />
-    </div>
   );
 }
 

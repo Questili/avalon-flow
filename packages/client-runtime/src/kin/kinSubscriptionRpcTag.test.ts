@@ -17,6 +17,7 @@ type ExpectedKinSubscriptionRpcTag =
   | "kin.engine.changes"
   | "kin.engine.live"
   | "kin.engine.check"
+  | "kin.engine.build.watch"
   | "kin.push.watch"
   | "kin.push.desktopNotices";
 

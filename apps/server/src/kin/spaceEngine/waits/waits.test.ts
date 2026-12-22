@@ -2,15 +2,26 @@
 import "../../chat/KinChatService.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { KinAgentId, KinOrgId, KinPersonId, type KinEngineCommand } from "@t3tools/contracts";
+import {
+  KinAgentId,
+  KinEngineWaitsResult,
+  KinOrgId,
+  KinPersonId,
+  type KinEngineCommand,
+  type KinOpenEvent,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as KinChat from "../../chat/layer.ts";
 import * as KinOpen from "../../open/KinOpen.ts";
+import * as OpenPeople from "../../open/people.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { personHoldNow } from "../../triggers/quietHold.ts";
@@ -34,6 +45,8 @@ const chief = KinAgentId.make("chief");
 const TODAY = "2026-12-22";
 const DAY_MS = 86_400_000;
 const BASE_MS = Date.UTC(2026, 11, 22, 10, 0); // 2026-12-22T10:00Z
+const encodeWaitsResult = Schema.encodeEffect(KinEngineWaitsResult);
+const decodeWaitsResult = Schema.decodeEffect(KinEngineWaitsResult);
 
 const CLINIC_YAML = `
 space: clinic
@@ -186,6 +199,61 @@ roles:
       );
     }
   });
+
+  it("evaluates aggregated `done` expressions inside viewer sight without leaking hidden child records", () => {
+    const ledgerYaml = `
+space: ledger
+name: Ledger
+kinds:
+  bills:
+    title: label
+    fields:
+      label: { type: text, need: true }
+      collector: { type: person, need: true }
+      total: { type: number, need: true }
+    values:
+      paid: "sum(receipts.amount)"
+      left: "total - paid"
+    done: "left <= 0"
+    waits: { on: collector, say: "Collect payment" }
+  receipts:
+    fields:
+      bill: { type: link, to: bills, need: true }
+      amount: { type: number, need: true }
+      hidden: { type: choice, of: ["yes", "no"], start: "'no'" }
+roles:
+  clerk:
+    bills: { see: all, show: [label, collector, total, paid, left] }
+    receipts: { see: "hidden = 'no'", show: [bill, amount] }
+`;
+    const compiled = compile(yaml(ledgerYaml) as unknown as Def);
+    assert.deepStrictEqual(compiled.problems, []);
+    const res = decide(compiled.c, empty(compiled.c, TODAY), owner, [
+      {
+        do: "add",
+        kind: "bills",
+        as: "b",
+        with: { label: "Rent", collector: "dev", total: 100 },
+      },
+      {
+        do: "add",
+        kind: "receipts",
+        with: { bill: "$b", amount: 100, hidden: "yes" },
+      },
+    ]);
+    assert.isTrue("ok" in res);
+    if (!("ok" in res)) return;
+    // Owner sees the hidden receipt -> bill is done -> no wait.
+    assert.deepStrictEqual(view(compiled.c, res.state, owner).waits, []);
+    // Clerk cannot see the hidden receipt -> within clerk's sight `left` is still 100, so wait stays visible (no hidden receipt leaked).
+    assert.deepStrictEqual(
+      view(compiled.c, res.state, { id: "dev", owner: false, roles: ["clerk"] }).waits.map((w) => [
+        w.id,
+        w.who,
+      ]),
+      [["bills:1", "dev"]],
+    );
+  });
 });
 
 const makeLayer = () => {
@@ -203,7 +271,7 @@ const makeLayer = () => {
 
 const as = (person: KinPersonId) => [{ _tag: "person" as const, orgId, personId: person }];
 
-const seedOrg = Effect.fn("test.seedOrg")(function* (extraYaml?: string) {
+const seedOrg = Effect.fn("test.seedOrg")(function* (extraYaml?: string, includeStarters = true) {
   const sql = yield* SqlClient.SqlClient;
   yield* TestClock.setTime(BASE_MS);
   const stamp = "2026-12-01T00:00:00.000Z";
@@ -229,7 +297,7 @@ const seedOrg = Effect.fn("test.seedOrg")(function* (extraYaml?: string) {
 
   const store = yield* SpaceRecords.SpaceRecords;
   const sources = [
-    ...starterSources(),
+    ...(includeStarters ? starterSources() : []),
     ...(extraYaml === undefined ? [] : [{ space: "clinic", version: 1, body: extraYaml }]),
   ];
   const published = yield* store.publish(orgId, {
@@ -240,18 +308,20 @@ const seedOrg = Effect.fn("test.seedOrg")(function* (extraYaml?: string) {
   });
   assert.isTrue(published.ok);
 
-  yield* store.setRoles(orgId, {
-    space: "tasks",
-    person: dev,
-    roles: ["team", "task_worker"],
-    by: rhea,
-  });
-  yield* store.setRoles(orgId, {
-    space: "tasks",
-    person: zoya,
-    roles: ["team", "task_worker"],
-    by: rhea,
-  });
+  if (includeStarters) {
+    yield* store.setRoles(orgId, {
+      space: "tasks",
+      person: dev,
+      roles: ["team", "task_worker"],
+      by: rhea,
+    });
+    yield* store.setRoles(orgId, {
+      space: "tasks",
+      person: zoya,
+      roles: ["team", "task_worker"],
+      by: rhea,
+    });
+  }
   if (extraYaml !== undefined) {
     yield* store.setRoles(orgId, {
       space: "clinic",
@@ -333,6 +403,9 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
 
         // Dev sees his late task + his visible clinic booking (NOT Hidden VIP, NOT Rhea's private task).
         const devWaits = yield* waits.waits(as(dev), orgId);
+        // Contract schema round-trip check.
+        const decoded = yield* decodeWaitsResult(yield* encodeWaitsResult(devWaits));
+        assert.deepStrictEqual(decoded, devWaits);
         assert.strictEqual(devWaits.total, 2);
         assert.strictEqual(devWaits.late, 1);
         assert.deepStrictEqual(devWaits.bySpace, { tasks: 1, clinic: 1 });
@@ -517,6 +590,31 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         const rheaNotes = yield* noticesFor(rhea);
         assert.lengthOf(rheaNotes, 1);
         assert.strictEqual(rheaNotes[0]!.body, "Dev finished Asha (Clinic).");
+
+        // Rescheduling due date on a new booking triggers reminders for the new due_key once each.
+        const rescheduled = yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "bookings",
+            as: "b3",
+            with: { patient: "Cira", doctor: dev, slot: "2026-12-26" },
+          },
+        ]);
+        const b3Id = rescheduled.wrote.find((w) => w.as === "b3")!.id;
+        assert.deepStrictEqual(yield* sweepOrg(orgId, Date.UTC(2026, 11, 25, 10, 0)), {
+          reminded: 1,
+          doneNotified: 0,
+        });
+        // Move slot out to Dec 29: Dec 28 sends "before" once for the new due date.
+        yield* actAs(rhea, [{ do: "edit", id: b3Id, with: { slot: "2026-12-29" } }]);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, Date.UTC(2026, 11, 28, 10, 0)), {
+          reminded: 1,
+          doneNotified: 0,
+        });
+        assert.deepStrictEqual(yield* sweepOrg(orgId, Date.UTC(2026, 11, 28, 11, 0)), {
+          reminded: 0,
+          doneNotified: 0,
+        });
       }).pipe(Effect.provide(makeLayer())),
   );
 
@@ -616,5 +714,50 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         assert.include(rheaAfterPay[1]!.body, "Dev finished INV/");
         assert.include(rheaAfterPay[1]!.body, "(Invoices).");
       }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "pushes live KinOpenPeople stream updates when Space waits are added and finished",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* seedOrg(CLINIC_YAML, false);
+          const events = yield* Queue.unbounded<KinOpenEvent>();
+          yield* OpenPeople.subscribe(as(dev), { orgId }).pipe(
+            Stream.runForEach((event) => Queue.offer(events, event)),
+            Effect.forkScoped,
+          );
+          const first = yield* Queue.take(events);
+          assert.strictEqual(first._tag, "snapshot");
+          if (first._tag !== "snapshot") return;
+          assert.strictEqual(first.read.counts.spaceWaits ?? 0, 0);
+
+          const made = yield* actAs(rhea, [
+            {
+              do: "add",
+              kind: "bookings",
+              as: "live",
+              with: { patient: "Diya", doctor: dev, slot: "2026-12-23" },
+            },
+          ]);
+          const liveId = made.wrote.find((w) => w.as === "live")!.id;
+          const added = yield* Queue.take(events);
+          assert.strictEqual(added._tag, "changed");
+          if (added._tag !== "changed") return;
+          assert.strictEqual(added.counts.spaceWaits, 1);
+          assert.deepStrictEqual(added.counts.spaces, { clinic: 1 });
+          assert.include(
+            added.updated.map((row) => row.id),
+            `space:${liveId}:waits`,
+          );
+
+          yield* actAs(dev, [{ do: "move", id: liveId, by: "finish" }]);
+          const done = yield* Queue.take(events);
+          assert.strictEqual(done._tag, "changed");
+          if (done._tag !== "changed") return;
+          assert.strictEqual(done.counts.spaceWaits ?? 0, 0);
+          assert.include(done.removed, `space:${liveId}:waits`);
+        }),
+      ).pipe(Effect.provide(makeLayer())),
   );
 });

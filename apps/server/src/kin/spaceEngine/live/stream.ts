@@ -207,18 +207,30 @@ const sawAnyBefore = Effect.fn("SpaceLive.sawAnyBefore")(function* (
 
 /**
  * Checks whether a parent kind change (where the viewer doesn't open the parent kind directly)
- * affected any child records of `childKinds` that the viewer opens on this page.
+ * actually changed visibility (`sawBefore !== seesNow`) of any child record in `childKinds`.
+ * Edits to secret parents that never affected this viewer's children emit zero events.
  */
 const affectsVisibleChildren = Effect.fn("SpaceLive.affectsVisibleChildren")(function* (
   org: string,
   c: C,
   catalog: Catalog,
+  names: ReturnType<typeof namesOf>,
   who: Who,
+  today: string,
+  now: string | undefined,
+  home: string | undefined,
+  moment: string,
+  codes: ReadonlyArray<string>,
   parentKind: string,
-  parentRids: ReadonlyArray<number>,
+  parentRows: ReadonlyArray<
+    LoggedChange & { readonly rid: number; readonly id: string; readonly kindName: string }
+  >,
   childKinds: ReadonlySet<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const parentRids = [...new Set(parentRows.map((row) => row.rid))];
+  const parentIds = [...new Set(parentRows.map((row) => row.id))];
+  const parentById = Map.groupBy(parentRows, (row) => row.id);
   const affected: Array<string> = [];
   for (const childKind of childKinds) {
     const k = c.kinds[childKind];
@@ -253,20 +265,141 @@ const affectsVisibleChildren = Effect.fn("SpaceLive.affectsVisibleChildren")(fun
         }
       }
     }
+    const childMap = new Map<number, string>();
     for (const fieldNum of new Set(linkFields)) {
-      const rows = yield* sql.unsafe<{ rid: number }>(
-        `SELECT rid FROM ${tableOf(table.kind)}
-         WHERE ${columnOf(fieldNum)} IN (SELECT value FROM json_each(?))
-         LIMIT 1`,
+      const rows = yield* sql.unsafe<{ rid: number; id: string }>(
+        `SELECT t.rid, i.id FROM ${tableOf(table.kind)} t
+         JOIN kin_engine_ids i ON i.rid = t.rid
+         WHERE t.${columnOf(fieldNum)} IN (SELECT value FROM json_each(?))
+           AND t.gone_at IS NULL
+         LIMIT 200`,
         [asJson(parentRids)],
       );
-      if (rows.length > 0) {
+      for (const row of rows) childMap.set(row.rid, row.id);
+    }
+    if (childMap.size === 0) continue;
+    const childRids = [...childMap.keys()];
+    const childIds = [...childMap.values()];
+    const asked = new Query(c, names, who, moment, codes).records(
+      childKind,
+      { rids: childRids },
+      [],
+    );
+    const nowVisible = new Set(
+      (yield* sql.unsafe<{ rid: number }>(asked.text, asked.values as ReadonlyArray<unknown>)).map(
+        (one) => one.rid,
+      ),
+    );
+    const loader = yield* loadSightRecords(org, c, catalog, [...childIds, ...parentIds]);
+    const beforeState: State = {
+      ...empty(c, today),
+      ...(now === undefined ? {} : { now }),
+      ...(home === undefined ? {} : { home }),
+    };
+    for (const { rec } of loader.recs.values()) {
+      const changes = parentById.get(rec.id);
+      let before = rec;
+      if (changes) {
+        for (const change of [...changes].toReversed()) {
+          before = applyWas(catalog, before, change.was, change.op);
+        }
+      }
+      beforeState.by[before.kind]?.push(before);
+    }
+    const beforeAt = eyes(c, beforeState, who);
+    for (const [childRid, childId] of childMap) {
+      const childRec = find(beforeState, childId);
+      const sawBefore =
+        childRec !== undefined && !childRec.undone && (!beforeAt.see || beforeAt.see(childRec));
+      const seesNow = nowVisible.has(childRid);
+      if (sawBefore !== seesNow) {
         affected.push(childKind);
         break;
       }
     }
   }
   return affected;
+});
+
+/**
+ * Narrows child-kind rows on a record page to those that actually point at `targetId` now or did
+ * before the change (`was`), so unrelated sibling records never trigger a refetch.
+ */
+const filterLinkedToRecord = Effect.fn("SpaceLive.filterLinkedToRecord")(function* (
+  org: string,
+  catalog: Catalog,
+  targetId: string,
+  linkedFields: ReadonlyMap<string, ReadonlyArray<string>>,
+  rows: ReadonlyArray<
+    LoggedChange & { readonly rid: number; readonly id: string; readonly kindName: string }
+  >,
+) {
+  if (linkedFields.size === 0 || rows.length === 0) return rows;
+  const sql = yield* SqlClient.SqlClient;
+  const [target] = yield* sql<{ rid: number }>`
+    SELECT rid FROM kin_engine_ids WHERE org_id = ${org} AND id = ${targetId}`;
+  if (!target) return rows;
+  const targetRid = target.rid;
+
+  const kept: Array<
+    LoggedChange & { readonly rid: number; readonly id: string; readonly kindName: string }
+  > = [];
+  for (const [kindName, group] of Map.groupBy(rows, (row) => row.kindName)) {
+    const fields = linkedFields.get(kindName);
+    if (!fields || fields.length === 0) {
+      kept.push(...group);
+      continue;
+    }
+    const table = catalog.get(kindName);
+    if (!table) {
+      kept.push(...group);
+      continue;
+    }
+    // Check `was` first so a child moved AWAY from `targetId` still notifies `targetId`.
+    const fromWas = new Set<number>();
+    const fieldNums = fields.flatMap((name) => {
+      const col = table.live.get(name);
+      return col ? [col] : [];
+    });
+    for (const row of group) {
+      const was = parseRecordJson(row.was);
+      for (const col of fieldNums) {
+        const prev = was[String(col.field)];
+        if (prev === targetId || (Array.isArray(prev) && prev.includes(targetId))) {
+          fromWas.add(row.rid);
+        }
+      }
+    }
+    const checkRids = [...new Set(group.filter((r) => !fromWas.has(r.rid)).map((r) => r.rid))];
+    const linkedNow = new Set<number>();
+    if (checkRids.length > 0 && fieldNums.length > 0) {
+      const clauses: Array<string> = [];
+      const values: Array<unknown> = [asJson(checkRids)];
+      for (const col of fieldNums) {
+        if (col.holds === "link") {
+          clauses.push(`t.${columnOf(col.field)} = ?`);
+          values.push(targetRid);
+        } else if (col.holds === "links") {
+          clauses.push(
+            `EXISTS (SELECT 1 FROM kin_engine_links l WHERE l.from_rid = t.rid AND l.field = ? AND l.to_rid = ?)`,
+          );
+          values.push(col.field, targetRid);
+        }
+      }
+      if (clauses.length > 0) {
+        const matched = yield* sql.unsafe<{ rid: number }>(
+          `SELECT t.rid FROM ${tableOf(table.kind)} t
+           WHERE t.rid IN (SELECT value FROM json_each(?)) AND (${clauses.join(" OR ")})`,
+          values,
+        );
+        for (const one of matched) linkedNow.add(one.rid);
+      }
+    }
+    for (const row of group) {
+      if (fromWas.has(row.rid) || linkedNow.has(row.rid)) kept.push(row);
+    }
+  }
+  return kept;
 });
 
 /** Evaluates a burst of logged changes for one viewer's open page; returns null if nothing visible changed. */
@@ -320,14 +453,14 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
   const visibleKinds = new Set<string>();
   const visibleRecords = new Set<string>();
 
-  // Record-page narrowing: ignore unrelated records of the same kind when the kind has no self-reference.
-  const narrowedRows =
+  // Record-page narrowing: ignore unrelated records of the same kind (unless self-linked)
+  // and ignore child records that link to a different parent record.
+  const sameKindFiltered =
     scope.record === undefined
       ? recordRows
       : recordRows.filter((row) => {
           if (row.id === scope.record!.id) return true;
           if (row.kindName !== scope.record!.kind) return true;
-          // Another record of the same kind only matters if the kind references itself.
           const k = c.kinds[row.kindName];
           if (!k) return false;
           return Object.values(k.fields).some(
@@ -337,6 +470,18 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
           );
         });
 
+  const catalog = yield* readCatalog(asker.org);
+  const narrowedRows =
+    scope.record === undefined
+      ? sameKindFiltered
+      : yield* filterLinkedToRecord(
+          asker.org,
+          catalog,
+          scope.record.id,
+          scope.record.linkedFields,
+          sameKindFiltered,
+        );
+
   if (asker.who.owner) {
     for (const row of narrowedRows) {
       visibleKinds.add(row.kindName);
@@ -344,7 +489,6 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
     }
   } else {
     const sql = yield* SqlClient.SqlClient;
-    const catalog = yield* readCatalog(asker.org);
     const names = namesOf(catalog);
     const codes = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
         WHERE org_id = ${asker.org} ORDER BY code`).map((one) => one.code);
@@ -407,21 +551,25 @@ export const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (par
         const childKinds = scope.sightParentKinds.get(kindName);
         if (childKinds && childKinds.size > 0) {
           const sightFields = sightAffectingFields(c, kindName);
-          const relevantParentRids = group
-            .filter(
-              (row) =>
-                row.op === "reverse" ||
-                changedFieldNames(catalog, kindName, row.became).some((f) => sightFields.has(f)),
-            )
-            .map((row) => row.rid);
-          if (relevantParentRids.length > 0) {
+          const relevantParentRows = group.filter(
+            (row) =>
+              row.op === "reverse" ||
+              changedFieldNames(catalog, kindName, row.became).some((f) => sightFields.has(f)),
+          );
+          if (relevantParentRows.length > 0) {
             const affected = yield* affectsVisibleChildren(
               asker.org,
               c,
               catalog,
+              names,
               asker.who,
+              asker.today,
+              asker.now,
+              asker.home,
+              moment,
+              codes,
               kindName,
-              [...new Set(relevantParentRids)],
+              relevantParentRows,
               childKinds,
             );
             for (const childKind of affected) visibleKinds.add(childKind);

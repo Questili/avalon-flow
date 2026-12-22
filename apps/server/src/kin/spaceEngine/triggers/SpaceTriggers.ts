@@ -30,6 +30,7 @@ import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinEventQueue } from "../../lead/KinEventQueue.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { personIn } from "../../spaces/KinSpaces.ts";
+import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
@@ -357,6 +358,7 @@ const make = Effect.gen(function* () {
 
   const resolveTargetLabel = Effect.fn("SpaceTriggers.resolveTargetLabel")(function* (
     orgId: KinOrgId,
+    makerId: KinPersonId,
     action: KinEngineTriggerAction,
   ) {
     if (action._tag === "tell_person") {
@@ -374,15 +376,31 @@ const make = Effect.gen(function* () {
       if (chat === undefined) return yield* invalid("That chat wasn't found or is archived.");
       return chat.title?.trim() || "that chat";
     }
-    const [agent] = yield* sql<{ name: string }>`SELECT l.name FROM kin_leads l
+    const [agent] = yield* sql<{ name: string; ownerChatId: string }>`
+      SELECT l.name, l.owner_chat_id AS "ownerChatId" FROM kin_leads l
       JOIN kin_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
       WHERE l.org_id = ${orgId} AND l.agent_id = ${action.agentId}
         AND a.role = 'lead' AND a.retired_at IS NULL`;
     if (agent === undefined) return yield* invalid("That agent isn't available.");
     if (action.chatId !== undefined) {
-      const [chat] = yield* sql`SELECT 1 FROM kin_chats
-        WHERE org_id = ${orgId} AND chat_id = ${action.chatId} AND archived_at IS NULL`;
-      if (chat === undefined) return yield* invalid("That chat wasn't found or is archived.");
+      const [member] = yield* sql`SELECT 1 FROM kin_chats c
+        JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
+          AND m.principal_kind = 'person' AND m.person_id = ${makerId} AND m.left_at IS NULL
+        WHERE c.org_id = ${orgId} AND c.chat_id = ${action.chatId} AND c.archived_at IS NULL`;
+      if (member === undefined) {
+        return yield* invalid("That chat wasn't found, is archived, or you aren't in it.");
+      }
+    } else {
+      const direct = yield* directChatWith(sql, orgId, makerId, action.agentId);
+      const [inOwnerChat] =
+        direct !== undefined
+          ? [{ ok: 1 }]
+          : yield* sql`SELECT 1 AS ok FROM kin_chat_members
+              WHERE org_id = ${orgId} AND chat_id = ${agent.ownerChatId}
+                AND principal_kind = 'person' AND person_id = ${makerId} AND left_at IS NULL`;
+      if (inOwnerChat === undefined) {
+        return yield* invalid(`Open a direct chat with ${agent.name} before setting this trigger.`);
+      }
     }
     return agent.name;
   });
@@ -414,7 +432,7 @@ const make = Effect.gen(function* () {
       const company = yield* store.company(input.orgId);
       const problem = validateWhen(company, input.space, input.when);
       if (problem !== undefined) return yield* problem;
-      const targetLabel = yield* resolveTargetLabel(input.orgId, input.action);
+      const targetLabel = yield* resolveTargetLabel(input.orgId, person.personId, input.action);
       const home = yield* homeCurrency(input.orgId);
       const name =
         input.name?.trim() ||
@@ -721,10 +739,8 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${orgId} AND seq > ${trigger.cursorSeq} AND rid IS NOT NULL
       ORDER BY seq DESC LIMIT 1`;
     const chain = yield* traceChain(orgId, latestChange?.via);
+    // Deliver first so a crash before updating `crossed` replays safely via `fireKey` dedupe.
     const nextEpisode = trigger.episode + 1;
-    yield* sql`UPDATE kin_engine_triggers
-      SET crossed = 1, episode = ${nextEpisode}, cursor_seq = MAX(cursor_seq, ${latestSeq})
-      WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId}`;
     yield* deliverFire(deps, orgId, company, trigger, makerWho, {
       fireKey: `figure:ep:${nextEpisode}`,
       kind: "figure",
@@ -737,6 +753,9 @@ const make = Effect.gen(function* () {
       home: reading.home,
       chain,
     });
+    yield* sql`UPDATE kin_engine_triggers
+      SET crossed = 1, episode = ${nextEpisode}, cursor_seq = MAX(cursor_seq, ${latestSeq})
+      WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId}`;
   });
 
   const tickOrg = Effect.fn("SpaceTriggers.tickOrg")(

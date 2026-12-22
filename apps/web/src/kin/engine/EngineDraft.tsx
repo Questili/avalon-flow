@@ -87,7 +87,11 @@ export function EngineDraftFrame(props: {
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
           <Badge size="sm" variant="info">
-            {draft.over === null ? gt`New Space draft` : gt`Draft · rev ${{ rev: draft.rev }}`}
+            {draft.backTo !== undefined
+              ? gt`Restoring version ${{ version: draft.backTo }}`
+              : draft.over === null
+                ? gt`New Space draft`
+                : gt`Draft · rev ${{ rev: draft.rev }}`}
           </Badge>
           {studio?.savedBy !== null && studio?.savedBy !== undefined ? (
             <span>

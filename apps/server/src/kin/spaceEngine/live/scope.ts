@@ -20,8 +20,12 @@ export interface PageScope {
   readonly fullKinds: ReadonlySet<string>;
   /** Kinds whose records are only relevant via `see:`/`follows:`/`part` of an open kind on this page. */
   readonly sightParentKinds: ReadonlyMap<string, ReadonlySet<string>>;
-  /** When on a record page, the record's own id and kind. */
-  readonly record?: { readonly id: string; readonly kind: string };
+  /** When on a record page, the record's own id and kind, plus child kinds narrowed by link fields. */
+  readonly record?: {
+    readonly id: string;
+    readonly kind: string;
+    readonly linkedFields: ReadonlyMap<string, ReadonlyArray<string>>;
+  };
 }
 
 const addFormulaKinds = (c: C, node: Node, kind: string, target: Set<string>) => {
@@ -139,6 +143,18 @@ export function pageScopeFor(
       pickScreen(askedOutline, target.screen, aboutKind) === undefined ? homeOutline : askedOutline;
     const screenName = pickScreen(outline, target.screen, aboutKind);
     addKindDependencies(c, who, aboutKind, kinds, fullKinds, sightParents, visited);
+    const figureKinds = new Set<string>();
+    const aboutUpKinds = new Set<string>();
+    for (const field of Object.values(c.kinds[aboutKind]!.fields)) {
+      if (field.ty.t === "link" || field.ty.t === "links") {
+        if (field.ty.to === ANY) {
+          for (const anyKind of Object.keys(c.kinds)) aboutUpKinds.add(anyKind);
+        } else {
+          aboutUpKinds.add(field.ty.to);
+        }
+      }
+    }
+    const candidateLinked = new Map<string, Array<string>>();
     // Reverse-linked kinds shown automatically by `linkedSpecs` on every record page.
     for (const [otherKind, k] of Object.entries(c.kinds)) {
       if (!rights.opens(otherKind)) continue;
@@ -149,18 +165,42 @@ export function pageScopeFor(
           rights.reads(otherKind, field.name)
         ) {
           addKindDependencies(c, who, otherKind, kinds, fullKinds, sightParents, visited);
+          const held = candidateLinked.get(otherKind) ?? [];
+          held.push(field.name);
+          candidateLinked.set(otherKind, held);
         }
       }
     }
     if (screenName !== undefined) {
-      collectScreenBlocks(c, who, outline, screenName, kinds, fullKinds, sightParents, visited);
+      collectScreenBlocks(
+        c,
+        who,
+        outline,
+        screenName,
+        kinds,
+        fullKinds,
+        sightParents,
+        visited,
+        figureKinds,
+      );
+    }
+    const linkedFields = new Map<string, ReadonlyArray<string>>();
+    for (const [otherKind, fields] of candidateLinked) {
+      if (
+        otherKind !== aboutKind &&
+        !aboutUpKinds.has(otherKind) &&
+        !figureKinds.has(otherKind) &&
+        !sightParents.has(otherKind)
+      ) {
+        linkedFields.set(otherKind, fields);
+      }
     }
     return {
       definitionsOnly: false,
       kinds,
       fullKinds,
       sightParentKinds: sightParents,
-      record: { id: target.record, kind: aboutKind },
+      record: { id: target.record, kind: aboutKind, linkedFields },
     };
   }
   const screenName = pickScreen(askedOutline, target.screen, undefined);
@@ -185,6 +225,7 @@ function collectScreenBlocks(
   fullKinds: Set<string>,
   sightParents: Map<string, Set<string>>,
   visited: Set<string>,
+  figureKinds?: Set<string>,
 ) {
   const rights = rightsOf(c, who);
   const screen = outline.screens[screenName] ?? {};
@@ -205,6 +246,7 @@ function collectScreenBlocks(
         const fig = c.figures[figName];
         if (!fig || !rights.figure(figName)) continue;
         addFormulaKinds(c, fig.node, "", kinds);
+        if (figureKinds) addFormulaKinds(c, fig.node, "", figureKinds);
         if (!who.owner && standsOnFull(c, who, fig.node, "")) {
           addFormulaKinds(c, fig.node, "", fullKinds);
         }

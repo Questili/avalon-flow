@@ -381,7 +381,10 @@ export const readRecordDoneState = Effect.fn("SpaceWaits.readRecordDoneState")(f
   };
 });
 
-/** Checks if `who` can open `recordId` of `kindName` and returns their visible title (never leaks hidden title). */
+/**
+ * Checks if `who` can open `recordId` of `kindName` and observe `done = true` within their own
+ * sight, returning their visible title (never leaks hidden records, titles, or completion state).
+ */
 export const readVisibleRecordTitle = Effect.fn("SpaceWaits.readVisibleRecordTitle")(
   function* (input: {
     readonly live: LiveSpaces;
@@ -392,8 +395,11 @@ export const readVisibleRecordTitle = Effect.fn("SpaceWaits.readVisibleRecordTit
   }) {
     const { live, who, kindName, recordId, moment } = input;
     const kind = live.c.kinds[kindName];
-    if (kind === undefined || !live.catalog.has(kindName)) return undefined;
+    if (kind === undefined || kind.done === undefined || !live.catalog.has(kindName))
+      return undefined;
     if (!who.owner && Sight.grantsOf(live.c, who, kindName).length === 0) return undefined;
+    const doneHave = lensFor(live.c, who, kind.done, kindName);
+    if (!doneHave) return undefined;
     const q = new Query(live.c, live.names, who, moment, live.currencies);
     const titleField = kind.d.title;
     const titleNode = titleField === undefined ? undefined : q.node(kindName, titleField);
@@ -403,9 +409,13 @@ export const readVisibleRecordTitle = Effect.fn("SpaceWaits.readVisibleRecordTit
       kindName,
       (a) => [
         q.live(kindName, a, mine),
+        doneHave.lens && doneHave.lens !== mine && q.live(kindName, a, doneHave.lens),
         `${a}.rid = (SELECT rid FROM kin_engine_ids WHERE kind = ${q.bind(live.names.kind(kindName))} AND id = ${q.bind(recordId)})`,
       ],
-      titleNode && titleHave ? [{ node: titleNode, lens: titleHave.lens }] : [],
+      [
+        { node: kind.done, lens: doneHave.lens },
+        ...(titleNode && titleHave ? [{ node: titleNode, lens: titleHave.lens }] : []),
+      ],
     );
     const at = src.place;
     const titleExpr =
@@ -414,7 +424,9 @@ export const readVisibleRecordTitle = Effect.fn("SpaceWaits.readVisibleRecordTit
         : titleHave.lens && titleHave.lens !== mine
           ? `(CASE WHEN ${q.live(kindName, at.a, titleHave.lens)} THEN ${q.output(titleNode, at, { lens: titleHave.lens })} END)`
           : q.output(titleNode, at, { lens: titleHave.lens });
-    const statement = q.done(`${src.with}SELECT ${titleExpr} AS title ${src.from}`);
+    const statement = q.done(
+      `${src.with}SELECT ${titleExpr} AS title ${src.from} AND COALESCE(${q.expr(kind.done, at, { lens: doneHave.lens })}, 0) = 1`,
+    );
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql.unsafe<{ title: string | number | null }>(
       statement.text,

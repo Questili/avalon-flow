@@ -11,7 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { accessSql, isOwnerLevelSql } from "../../people/KinAccess.ts";
 import { decide, empty, eyes, find, kindOfId, run, type Rec, type State } from "../engine.ts";
-import { ANY, type C, type CGrant, type Node } from "../lang.ts";
+import { ANY, type C, type Node } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { outlinesFor } from "../service/compose.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -199,9 +199,6 @@ function matchedSeeReason(
       if (node.o === "=" && node.a.op === "me") {
         return describeMeMatch(c, state, caller, rec, node.b, false);
       }
-      if (node.o === "=" && node.a.op === "via") {
-        return describeMeMatch(c, state, caller, rec, node.a, false);
-      }
       return undefined;
     }
     case "has": {
@@ -292,9 +289,10 @@ const whyPersonSees = (
   return `Role in ${spaceNameOf(company, k.space)}`;
 };
 
-const recordTitleIn = (c: C, rec: Rec): string => {
+const recordTitleIn = (c: C, caller: Who, rec: Rec): string => {
   const titleField = c.kinds[rec.kind]?.d.title;
-  const raw = titleField ? rec.f[titleField] : undefined;
+  if (!titleField || !canHave(c, caller, rec.kind, titleField)) return rec.id;
+  const raw = rec.f[titleField];
   return typeof raw === "string" || typeof raw === "number" ? String(raw) : rec.id;
 };
 
@@ -480,7 +478,7 @@ export const previewSightChange = Effect.fn("SpaceLive.sightChange")(function* (
     if (!beforeRec || beforeRec.undone) continue;
     // Never analyze a record the caller couldn't open.
     if (callerBefore.see && !callerBefore.see(beforeRec)) continue;
-    const title = recordTitleIn(c, beforeRec);
+    const title = recordTitleIn(c, asker.who, beforeRec);
     const deps = (dependentsByParent.get(afterRec.id) ?? []).filter((depId) => {
       const depBefore = find(beforeState, depId);
       return (
@@ -550,7 +548,7 @@ export const previewSightChange = Effect.fn("SpaceLive.sightChange")(function* (
               name: person.name,
               self: person.id === asker.person.personId,
               recordId: db.id,
-              recordTitle: recordTitleIn(c, db),
+              recordTitle: recordTitleIn(c, asker.who, db),
               kind: db.kind,
               why: whyPersonSees(company, beforeState, asker.who, person, db),
             });
@@ -561,5 +559,3 @@ export const previewSightChange = Effect.fn("SpaceLive.sightChange")(function* (
   }
   return { loses, gains };
 });
-
-export type GrantReasonHelper = CGrant;

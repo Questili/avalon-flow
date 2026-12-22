@@ -50,7 +50,7 @@ const makeTestLayer = () => {
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-notes-" })),
     Layer.provideMerge(NodeServices.layer),
   );
-  const attachments: SpaceNotes.SpaceNotesDeps["attachments"] = {
+  const attachments: SpaceNotes.SpaceNotesDeps["attachments"] = Option.some({
     claim: (files) =>
       Effect.succeed({
         attachments: files.map((file, index) => ({
@@ -61,7 +61,7 @@ const makeTestLayer = () => {
       }),
     release: () => Effect.void,
     discardPending: () => Effect.void,
-  };
+  });
   const chatService: SpaceNotes.SpaceNotesDeps["chatService"] = {
     createDirect: (
       _caller: Parameters<KinChatService["Service"]["createDirect"]>[0],
