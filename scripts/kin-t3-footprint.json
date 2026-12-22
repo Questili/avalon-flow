@@ -55,6 +55,7 @@
     "apps/mobile/modules/t3-native-controls/android/src/main/res/drawable/t3_money.xml",
     "apps/mobile/modules/t3-native-controls/android/src/main/res/drawable/t3_tasks.xml",
     "evals/mcp-tool-use/cases/kin*",
+    "evals/mcp-tool-use/cases/files/**",
     "evals/mcp-tool-use/cases/.gitattributes",
     "evals/mcp-tool-use/appServer.ts",
     "evals/mcp-tool-use/compare.ts",

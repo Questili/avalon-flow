@@ -19,8 +19,9 @@
       "vitest": { "entry": [".github/**/*.test.cjs"] },
     },
     "evals": {
-      // The grader loads these answers by path, as the server loads a definitions file.
-      "entry": ["workflow-authoring/fixtures/*.ts"],
+      // The grader loads these answers by path, as the server loads a definitions file, and
+      // kin-cases.ts starts the script it is given by path.
+      "entry": ["workflow-authoring/fixtures/*.ts", "mcp-tool-use/changed/{main,surface-main}.ts"],
     },
     "scripts": {
       // Knip loads its preprocessor through a CLI option; native verification and
