@@ -109,10 +109,6 @@ Only after the build passes does it stop `kin-server` and take a `sqlite3 .backu
 
 A host backup, this one or the nightly one, holds everything, every person's own mail cards and the connection keys included, and is for the operator only.
 
-## Pictures on the host
-
-Avalon Flow draws each picture in a browser held in a user systemd scope (1 GB of memory, 256 tasks) where the host has one. A host without a user scope, such as a container, draws without it and relies on the container's own memory limit.
-
 ## Agent work limits
 
 Discretionary caps on agent work (daily unit budgets, per-day/per-hour/per-turn quotas and cooldowns) are off by default. Spend recording, access checks, person-tapped approvals, and failure handling (retry ceilings, delivery fallbacks, and automatic pauses after repeated failures) stay on either way. To turn discretionary limits back on for a host, set `KIN_AGENT_WORK_LIMITS=true` in the server's environment (for example `~/.t3/service.env`) and restart `kin-server`.
