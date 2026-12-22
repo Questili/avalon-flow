@@ -21,8 +21,8 @@ import { cardLines, questionOf, type NeedsLook, type Side } from "./card.ts";
 import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
 import { playInto } from "./played.ts";
 import { secondKinds } from "./reuse.ts";
-import { defsOf, readWhole, withDraft } from "./whole.ts";
-import { capital } from "./words.ts";
+import { defsOf, neededDrafts, readWhole } from "./whole.ts";
+import { capital, listed } from "./words.ts";
 
 /** The person a draft is made for or a tap comes from; an agent passes on whoever asked it. */
 export type Asker = {
@@ -55,6 +55,8 @@ const kept = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 
+const revsOf = (beside: ReadonlyArray<SpaceDraft>) =>
+  beside.map(({ space, rev }) => `${space}@${rev}`);
 const NOT_YOURS = "Only an owner or co-owner can build or change a Space.";
 const NO_DRAFT = "There is no draft of that Space.";
 const MOVED =
@@ -63,6 +65,10 @@ const MOVED =
 export type DraftState = {
   readonly draft: SpaceDraft;
   readonly company: Company;
+  /** Other new drafts it can't work without, published in the same step. */
+  readonly beside: ReadonlyArray<SpaceDraft>;
+  /** The whole company as it would be. */
+  readonly sources: ReadonlyArray<Source>;
   readonly def?: Def;
   readonly c?: C;
   readonly problems: ReadonlyArray<ProblemLine>;
@@ -111,20 +117,26 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
 
   const stateOf = Effect.fn("SpaceBuild.state")(function* (draft: SpaceDraft) {
     const company = yield* store.company(draft.orgId);
-    const whole = readWhole(company.sources, draft);
-    const defs = defsOf(company.sources);
-    const second =
-      whole.def === undefined
+    const beside = neededDrafts(company.sources, draft, yield* drafts.all(draft.orgId));
+    const whole = readWhole(company.sources, draft, beside);
+    const live = defsOf(company.sources);
+    const defs = defsOf(whole.sources);
+    const second = [draft, ...beside].flatMap((one) => {
+      const def = defs.get(one.space);
+      return def === undefined
         ? []
         : secondKinds({
-            draft: whole.def,
-            was: defs.get(draft.space),
-            others: new Map([...defs].filter(([space]) => space !== draft.space)),
-            keepBoth: draft.keepBoth,
+            draft: def,
+            was: live.get(one.space),
+            others: new Map([...defs].filter(([space]) => space !== one.space)),
+            keepBoth: one.keepBoth,
           });
+    });
     return {
       draft,
       company,
+      beside,
+      sources: whole.sources,
       ...(whole.def === undefined ? {} : { def: whole.def }),
       ...(whole.c === undefined ? {} : { c: whole.c }),
       problems: [...second, ...whole.problems],
@@ -143,7 +155,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     check !== undefined &&
     check.rev === state.draft.rev &&
     check.definition === state.company.definition &&
-    check.engine === deps.engine;
+    check.engine === deps.engine &&
+    check.beside.join() === revsOf(state.beside).join();
   const askedNow = (state: DraftState) => {
     const { asked, check } = state.draft;
     return asked !== undefined && current(state, check) && asked.checkId === check.checkId
@@ -258,6 +271,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           rev: draft.rev,
           definition: state.company.definition,
           engine: report.engine,
+          beside: revsOf(state.beside),
           report,
         },
       },
@@ -275,7 +289,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           const state = yield* loaded(asker, space);
           if (state.def === undefined || state.c === undefined || state.problems.length)
             return Stream.make(failed(state, state.problems));
-          const unagreed = moneyNeedsExample(state.def, state.c, state.company.c);
+          const { c, company, beside } = state;
+          const defs = defsOf(state.sources);
+          const unagreed = [state.draft, ...beside].flatMap(({ space }) => {
+            const def = defs.get(space);
+            return def === undefined ? [] : moneyNeedsExample(def, c, company.c);
+          });
           if (unagreed.length) return Stream.make(failed(state, unagreed));
           const had = state.draft.check;
           if (current(state, had) && had.report.result === "passed")
@@ -286,7 +305,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
             });
           return deps
             .check({
-              sources: withDraft(state.company.sources, state.draft),
+              sources: state.sources,
               before: state.company.sources,
               depth: "full",
             })
@@ -358,7 +377,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       cards: groups.map((lines, at): KinEnginePublishCard => ({
         draftId: state.draft.space,
         checkId: groups.length === 1 ? checkId : `${checkId}:${at + 1}`,
-        name: sides.def.name,
+        name: listed([
+          sides.def.name,
+          ...state.beside.map(({ space }) => defsOf(state.sources).get(space)?.name ?? space),
+        ]),
         lines: [...lines],
         ...(question !== undefined && at === groups.length - 1
           ? { question: { ask: question.ask, answers: question.answers } }
@@ -440,7 +462,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       return yield* invalid(MOVED);
     if (asked.cards.some((one) => !tapped.includes(one.checkId))) {
       const pretend = makeMemoryStore({
-        sources: withDraft(company.sources, draft),
+        sources: state.sources,
         today: () => "2026-01-01",
       });
       const shown = yield* spaceCard(live === undefined ? pretend : store, asker, draft.space);
@@ -449,7 +471,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         : { ...shown, version: live?.version ?? 0 };
     }
     const done = yield* store.publish(asker.orgId, {
-      sources: withDraft(company.sources, draft),
+      sources: state.sources,
       over: company.definition,
       checkId: asked.checkId,
       by: asker.personId,
@@ -471,7 +493,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const state = yield* loaded(asker, input.draftId);
     if (state.problems.length || state.def === undefined)
       return yield* invalid("Fix the draft's problems to see its page.");
-    const sources: ReadonlyArray<Source> = withDraft(state.company.sources, state.draft);
+    const { sources } = state;
     const today = state.def.examples?.at(-1)?.today ?? "2026-01-01";
     const { orgId, home = KIN_DEFAULT_HOME_CURRENCY } = asker;
     const pretend = makeMemoryStore({ sources, today: () => today, home });

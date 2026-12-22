@@ -12,6 +12,8 @@ export type Whole = {
   readonly problems: ReadonlyArray<ProblemLine>;
 };
 
+type Written = { readonly space: string; readonly body: string };
+
 export const defsOf = (sources: ReadonlyArray<Source>): ReadonlyMap<string, Def> =>
   new Map(
     sources.flatMap((source) => {
@@ -20,16 +22,41 @@ export const defsOf = (sources: ReadonlyArray<Source>): ReadonlyMap<string, Def>
     }),
   );
 
-export const withDraft = (
-  live: ReadonlyArray<Source>,
-  draft: { readonly space: string; readonly body: string },
-): ReadonlyArray<Source> => {
+export const withDraft = (live: ReadonlyArray<Source>, draft: Written): ReadonlyArray<Source> => {
   const was = live.find((source) => source.space === draft.space);
   return [
     ...live.filter((source) => source.space !== draft.space),
     { space: draft.space, version: (was?.version ?? 0) + 1, body: draft.body },
   ];
 };
+
+/**
+ * The other new drafts this one can't work without, and theirs in turn: those with a kind it names
+ * under `uses` that nothing live has. They are checked and published with it, as one.
+ */
+export function neededDrafts<A extends Written>(
+  live: ReadonlyArray<Source>,
+  draft: Written,
+  all: ReadonlyArray<A>,
+): ReadonlyArray<A> {
+  const has = new Set([...defsOf(live).values()].flatMap((def) => Object.keys(def.kinds)));
+  const others = all.flatMap((one) => {
+    if (one.space === draft.space) return [];
+    const { def } = readBody(one.space, one.body);
+    return def === undefined ? [] : [{ one, def }];
+  });
+  const needed = new Map<string, A>();
+  const from: Array<Def | undefined> = [readBody(draft.space, draft.body).def];
+  for (const def of from)
+    for (const kind of Object.keys(def?.uses ?? {})) {
+      if (has.has(kind) || def?.kinds[kind] !== undefined) continue;
+      const found = others.find((other) => other.def.kinds[kind] !== undefined);
+      if (found === undefined || needed.has(found.one.space)) continue;
+      needed.set(found.one.space, found.one);
+      from.push(found.def);
+    }
+  return [...needed.values()].toSorted((a, b) => a.space.localeCompare(b.space));
+}
 
 /** Leaves out what is only wrong because something else is, so nobody fixes the wrong place. */
 const firstCauses = (found: ReadonlyArray<Problem>): ReadonlyArray<Problem> => {
@@ -43,9 +70,10 @@ const firstCauses = (found: ReadonlyArray<Problem>): ReadonlyArray<Problem> => {
 
 export function readWhole(
   live: ReadonlyArray<Source>,
-  draft: { readonly space: string; readonly body: string },
+  draft: Written,
+  beside: ReadonlyArray<Written> = [],
 ): Whole {
-  const sources = withDraft(live, draft);
+  const sources = withDraft(beside.reduce(withDraft, live), draft);
   const own = readBody(draft.space, draft.body);
   if (own.def === undefined) return { sources, problems: own.problems };
   const { def } = own;
@@ -69,7 +97,11 @@ export function readWhole(
       const { mine, place } = placed(one.place);
       return problem(
         place,
-        mine ? plain(one.message) : `This stops working in another Space: ${one.message}`,
+        mine
+          ? plain(one.message)
+          : beside.length
+            ? `In another Space: ${one.message}`
+            : `This stops working in another Space: ${one.message}`,
         one.fits.map(plain),
       );
     });

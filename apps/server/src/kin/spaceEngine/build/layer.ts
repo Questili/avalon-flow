@@ -7,7 +7,7 @@ import { checkSpaces } from "../checker/process.ts";
 import { SpaceBuilding, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { makeSpaceBuild, SpaceBuildHost, type Asker } from "./build.ts";
-import { memoryDrafts } from "./drafts.ts";
+import { sqlDrafts } from "./drafts.ts";
 
 const askerOf = (one: SpaceAsker): Asker => ({
   orgId: one.orgId,
@@ -23,7 +23,7 @@ export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const build = makeSpaceBuild({
       store: yield* SpaceRecords,
-      drafts: memoryDrafts(),
+      drafts: yield* sqlDrafts,
       check: checkSpaces,
       engine: ENGINE_ID,
     });

@@ -10,6 +10,8 @@ export type DraftCheck = {
   /** `Company.definition` underneath when it ran. */
   readonly definition: number;
   readonly engine: string;
+  /** The drafts checked with it, as they were: `space@rev`. */
+  readonly beside: ReadonlyArray<string>;
   readonly report: KinEngineCheckReport;
 };
 

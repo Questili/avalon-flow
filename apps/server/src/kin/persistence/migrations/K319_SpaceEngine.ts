@@ -39,6 +39,16 @@ export default Effect.gen(function* () {
     FOREIGN KEY (org_id, space, live) REFERENCES kin_engine_versions(org_id, space, version)
   ) STRICT, WITHOUT ROWID`;
 
+  // One working draft for each Space, live or not, with its last check and the cards asked for.
+  yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_drafts (
+    org_id TEXT NOT NULL,
+    space TEXT NOT NULL,
+    rev INTEGER NOT NULL,
+    json TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (org_id, space)
+  ) STRICT, WITHOUT ROWID`;
+
   // Names people type are data here. Tables and columns are named by these numbers, never by them.
   yield* sql`CREATE TABLE IF NOT EXISTS kin_engine_kinds (
     kind INTEGER PRIMARY KEY AUTOINCREMENT,
