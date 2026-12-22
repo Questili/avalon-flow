@@ -89,6 +89,8 @@ export type Report = {
   notices: string[];
   unchecked: string[];
   sampled: string[];
+  /** Searches for a way to finish that were skipped because twelve like them had one. */
+  trusted: number;
   idle: Law[];
   exercised: Record<Law, number>;
   states: number;
@@ -174,6 +176,7 @@ export function check(
     notices: [],
     unchecked: [],
     sampled: [],
+    trusted: 0,
     idle: [],
     exercised: Object.fromEntries(Object.keys(LAWS).map((k) => [k, 0])) as Record<Law, number>,
     states: 0,
@@ -265,6 +268,14 @@ export function check(
         if (c.kinds[a.kind].d.posted)
           terms.push({ at: `kinds.${k.name}.values.${v.name}`, node: a, kind: k.name });
 
+  /** Days that change nothing are passed over, or the search would stop at the first of them. */
+  const nextDay = (s: State, sl: Slice): string | undefined => {
+    const like = likeness(c, s, sl);
+    let day = laterDay(c, s, sl);
+    while (day && likeness(c, { ...s, today: day }, sl) === like)
+      day = laterDay(c, { ...s, today: day }, sl);
+    return day;
+  };
   const keepRefused = (name: string, s: State, cmd: Cmd, from: Omit<Seen, "s">) => {
     let kept = out.refused.get(name);
     if (!kept) out.refused.set(name, (kept = []));
@@ -365,7 +376,7 @@ export function check(
         ),
       ]);
       for (const month of new Set([...Object.keys(was), ...Object.keys(now)])) {
-        if (!month || its.has(month) || J(norm(was[month])) === J(norm(now[month]))) continue;
+        if (!month || its.has(month) || J(norm(was[month] ?? 0)) === J(norm(now[month] ?? 0))) continue;
         toldPast.add(key);
         notice(
           `${t.at.slice("figures.".length)}: "${cmd.by}" on one of the ${kind} also changes what an earlier month says. If a month must stay as it was, that is a mistake.`,
@@ -496,12 +507,16 @@ export function check(
     for (
       ;
       (fi < fresh.length || si < stale.length) &&
-      nodes.length < cap &&
+      // The cap is on look-alikes; every new combination is followed for longer.
+      nodes.length < (fi < fresh.length ? 4 * cap : cap) &&
       !(turns % 16 === 0 && late());
       turns++
     ) {
       at =
-        fi < fresh.length && (turns % 16 !== 15 || si >= stale.length) ? fresh[fi++] : stale[si++];
+        fi < fresh.length &&
+        (turns % 16 !== 15 || si >= stale.length || nodes.length >= cap)
+          ? fresh[fi++]
+          : stale[si++];
       const n = nodes[at],
         was = amounts(n.s),
         xb = cx(c, n.s, "owner"),
@@ -625,7 +640,7 @@ export function check(
         try1(cmd);
       }
       if (sl.ticks && n.ticks < lim.ticks) {
-        const to = laterDay(c, n.s, sl);
+        const to = nextDay(n.s, sl);
         if (to) {
           const s2 = { ...n.s, today: to },
             now = amounts(s2);
@@ -758,10 +773,7 @@ export function check(
         }
       }
     }
-    if (trusted)
-      out.sampled.push(
-        `${LAWS[law]}: 12 states of each combination were tried in ${sl.name}; ${trusted} that differ only in amounts or days were not`,
-      );
+    out.trusted += trusted;
     ms.deepSearches = (ms.deepSearches ?? 0) + searches;
   }
   const parts = (n: Node): Node[] => (n.op === "and" ? [...parts(n.a), ...parts(n.b)] : [n]);
@@ -846,6 +858,11 @@ export function check(
     }
     return out;
   };
+  /** This record, or one that links to it. */
+  const hangsOn = (cmd: Cmd, s: State, id: string): boolean =>
+    cmd.do === "add"
+      ? Object.values(cmd.with).includes(id)
+      : cmd.id === id || Object.values(find(s, cmd.id)!.f).includes(id);
   const touches = (cmd: Cmd, s: State, near: Set<string>): boolean => {
     if (cmd.do !== "add") return near.has(cmd.id);
     const links = Object.values(c.kinds[cmd.kind].fields)
@@ -868,9 +885,12 @@ export function check(
       ...sl,
       limit: Object.fromEntries(sl.kinds.map((k) => [k, Math.max(sl.limit[k], s.by[k].length)])),
     }; // room for two more, counted from what is already there
-    return seek(s, id, sl, m.near, true, () => false, onward) === "no"
-      ? "no"
-      : seek(s, id, sl, m.far, false, known, onward);
+    if (seek(s, id, sl, m.near, true, () => false, onward) === "no") return "no";
+    // First with this record and what hangs on it alone, then with everything else that could matter.
+    const alone = seek(s, id, sl, m.far, false, known, onward, true);
+    if (alone === "yes") return "yes";
+    const wide = seek(s, id, sl, m.far, false, known, onward);
+    return wide === "cut" && alone === "no" && !late() ? "no" : wide;
   }
   function seek(
     s: State,
@@ -880,6 +900,7 @@ export function check(
     loose: boolean,
     known: (like: string) => boolean,
     onward: boolean,
+    alone = false,
   ): "yes" | "no" | "cut" {
     const kind = c.kinds[kindOfId(id)],
       ps = parts(kind.done!),
@@ -896,6 +917,7 @@ export function check(
         nexts: State[] = commands(c, a, sl, 2, "x").flatMap((cmd) => {
           if (!matters(cmd, m, id) || !touches(cmd, a, near)) return [];
           if (onward && !goesOnward(a, cmd)) return [];
+          if (alone && !hangsOn(cmd, a, id)) return [];
           if (loose) {
             const r = draft(c, a, OWNER, cmd);
             return "now" in r ? [put(r.s1, r.now, !r.was)] : [];
@@ -903,7 +925,7 @@ export function check(
           const r = act(a, cmd);
           return "ok" in r && r.wrote.length ? [r.state] : [];
         });
-      const day = d < 6 && sl.ticks && laterDay(c, a, sl);
+      const day = d < 6 && sl.ticks && nextDay(a, sl);
       if (day) nexts.push({ ...a, today: day });
       for (const t of nexts) {
         const r = find(t, id)!,
@@ -923,7 +945,7 @@ export function check(
         stages.add(step);
         const at = 3 * ps.filter((p) => run(x, p, r) !== true).length + d + 1 + (fresh ? 0 : 2);
         (q[at] ??= []).push({ s: t, d: d + 1 });
-        if (++n > (loose ? 300 : lim.deep)) return "cut";
+        if (++n > (loose ? 300 : alone ? 2000 : lim.deep)) return "cut";
       }
       if (++turns % 8 === 0 && late()) return "cut";
     }
@@ -999,10 +1021,7 @@ export function check(
         out.unchecked.push(
           `The world ${sl.name} was cut: ${e.outlinesLeft} combinations of records, steps, choices and empty fields were never followed`,
         );
-      } else
-        out.sampled.push(
-          `In the world ${sl.name} all ${e.outlines} combinations of records, steps, choices and empty fields were followed, but ${e.left} states that differ only in amounts or days were not`,
-        );
+      }
     }
     out.worlds.push({
       name: sl.name,
