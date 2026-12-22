@@ -1,11 +1,12 @@
-import type {
-  KinEngineCell,
-  KinEngineColumn,
-  KinEngineDoable,
-  KinEngineFacts,
-  KinEngineFile,
-  KinEngineFormField,
-  KinEngineValueType,
+import {
+  kinDayName,
+  type KinEngineCell,
+  type KinEngineColumn,
+  type KinEngineDoable,
+  type KinEngineFacts,
+  type KinEngineFile,
+  type KinEngineFormField,
+  type KinEngineValueType,
 } from "@t3tools/contracts";
 
 import { allReads, cx, empty, run, type Rec } from "../engine.ts";
@@ -65,7 +66,9 @@ export const valueType = (type: T, kind?: CKind, name?: string): KinEngineValueT
         of:
           name === "stage" && kind
             ? stageLabels(kind)
-            : type.of.map((id) => ({ id, label: optionLabel(id, field as never) })),
+            : type.of
+                .filter((id) => id !== "")
+                .map((id) => ({ id, label: optionLabel(id, field as never) })),
       };
     case "person":
       return { _tag: "person", many: false };
@@ -172,6 +175,7 @@ export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
   const type = name === undefined ? undefined : typeIn(kind, name);
   const plain = kindWords(kind.name, kind.d as never).one;
   if (type === undefined || value === null || value === undefined) return plain;
+  if (type.t === "date" && typeof value === "string") return `${plain}, ${kinDayName(value)}`;
   const cell = cellOf(type, value, row.currency, lookup);
   if (typeof cell === "string" || typeof cell === "number") return String(cell);
   if (cell !== null && typeof cell === "object" && cell._tag === "links")
@@ -283,11 +287,17 @@ const askedFirst = (kind: CKind) => {
 export const addDoable = (
   asking: Asking,
   kindName: string,
-  about?: Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "cells" | "currency">>,
+  about?: Pick<RawRow, "id" | "kind"> & Partial<Pick<RawRow, "cells" | "currency" | "stage">>,
 ): KinEngineDoable | undefined => {
   const { c, rights } = asking;
   const kind = c.kinds[kindName];
   if (kind === undefined || !rights.may(kindName, "add")) return;
+  // Nothing can be added to a record whose step locks its parts.
+  if (
+    about?.kind === kind.part?.to &&
+    c.kinds[about?.kind ?? ""]?.d.stages?.[about?.stage ?? ""]?.locks
+  )
+    return;
   const first = askedFirst(kind);
   // What a later step needs is asked by the move that gets there.
   const fields = Object.values(kind.fields)

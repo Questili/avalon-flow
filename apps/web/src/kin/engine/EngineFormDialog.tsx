@@ -88,8 +88,10 @@ export function EngineFormDialog(props: {
   const problems = tried && !made.ok ? made.problems : {};
   const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
   const fileFields = shown.filter((one) => one.type._tag === "file");
-  const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m) : null;
+  const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m, props.about?.id) : null;
   const same = answer?._tag === "same" ? answer : null;
+  /** The field it is about says it, so nothing more has to. */
+  const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
   /** Opens "More details" first when that is where the field waits. */
   const focus = (name: string) => {
     if (parts.later.some((field) => field.name === name)) setMore(true);
@@ -197,7 +199,7 @@ export function EngineFormDialog(props: {
             key={field.name}
             field={field}
             draft={draft[field.name]}
-            problem={problems[field.name] ?? null}
+            problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
             currency={amountCurrency(field)}
             busy={busy}
             first={can.id === "add" && blank !== undefined ? field === blank : at === 0}
@@ -228,7 +230,7 @@ export function EngineFormDialog(props: {
           </Button>
         )}
       </div>
-      {refusal === null ? null : (
+      {refusal === null || named !== null ? null : (
         // Opening one from here would throw away the form underneath.
         <Refusal answer={refusal} onOpen={onChoose === undefined ? open : undefined} />
       )}

@@ -158,7 +158,7 @@ screens:
         list: bank_lines,
         where: "answer = 'unexplained' and kept = 'yes'",
         show: [day, what, direction, amount],
-        sort: day,
+        sort: -day,
       }
     all_lines:
       {
@@ -167,18 +167,22 @@ screens:
         list: bank_lines,
         where: "kept = 'yes'",
         show: [day, what, direction, amount, answer],
-        sort: day,
+        sort: -day,
       }
   statement:
     of: statements
-    top: { record: [account, starts, ends, opening, closing, moved, off_by, looks_after, file] }
+    top:
+      {
+        record: [account, starts, ends, opening, closing, moved, off_by, looks_after, file],
+        lead: [closing, off_by],
+      }
     do: { buttons: [confirm, undo, add bank_lines] }
     lines:
       {
         words: Bank lines,
         list: bank_lines,
         show: [day, what, direction, amount, answer],
-        sort: day,
+        sort: -day,
       }
 examples:
   - say: December's statement opens at ₹50,000 and closes at ₹86,580. It counts only when you confirm it, and only if every line adds up.
@@ -250,6 +254,14 @@ examples:
             {
               add: bank_lines,
               with: { statement: dec, day: 2026-12-19, what: LATE, direction: out, amount: 1 },
+            },
+          because: in_period,
+        }
+      - {
+          refuse:
+            {
+              add: bank_lines,
+              with: { statement: dec, day: 2026-11-30, what: EARLY, direction: out, amount: 1 },
             },
           because: in_period,
         }
@@ -409,3 +421,55 @@ examples:
       - { expect: { acc.last_confirmed: 2026-12-15, acc.stale: "no" } }
       - { day: 2026-12-23 }
       - { expect: { acc.stale: "yes" } }
+  - say: Kaveri's ₹40,000 on the statement is the payment you recorded. It can't be the rent you paid as well.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: kaveri, with: { name: Kaveri Foods } }
+      - { add: invoices, as: packs, with: { what: Packs, client: kaveri, typed_total: 40000 } }
+      - { move: packs, by: issue, with: { issued: 2026-12-01 } }
+      - {
+          add: payments,
+          as: paid,
+          with:
+            {
+              invoice: packs,
+              how: money received,
+              amount: 40000,
+              arrived: 40000,
+              paid_on: 2026-12-08,
+            },
+        }
+      - { add: expenses, as: rent, with: { what: Studio rent, amount: 25000, bought: 2026-12-05 } }
+      - {
+          add: money_out,
+          as: rent_paid,
+          with: { expense: rent, how: company paid, amount: 25000, paid_on: 2026-12-05 },
+        }
+      - { add: accounts, as: current, with: { name: Current, opened_on: 2026-12-01 } }
+      - {
+          add: statements,
+          as: dec,
+          with:
+            { account: current, starts: 2026-12-01, ends: 2026-12-18, opening: 0, closing: 15000 },
+        }
+      - {
+          add: bank_lines,
+          as: in_line,
+          with:
+            { statement: dec, day: 2026-12-08, what: KAVERI FOODS, direction: in, amount: 40000 },
+        }
+      - {
+          add: bank_lines,
+          as: out_line,
+          with:
+            { statement: dec, day: 2026-12-05, what: STUDIO RENT, direction: out, amount: 25000 },
+        }
+      - {
+          refuse:
+            { add: explanations, with: { line: in_line, money_in: paid, money_out: rent_paid } },
+          because: one_match,
+        }
+      - { add: explanations, with: { line: in_line, money_in: paid, sort: payment received } }
+      - { add: explanations, with: { line: out_line, money_out: rent_paid, sort: expense } }
+      - { expect: { in_line.answer: explained, out_line.answer: explained } }

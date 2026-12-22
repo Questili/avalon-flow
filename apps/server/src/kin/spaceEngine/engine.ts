@@ -2,7 +2,7 @@
 // definition and knows no business.
 import { companyYearOf } from "./companyDetails.ts";
 import { EMAIL } from "./email.ts";
-import { dayOfMonth, nextRepeatDate } from "./repeatDate.ts";
+import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
 import {
   ANY,
   type C,
@@ -704,6 +704,17 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       ) {
         const anchor = now.anchorDay ?? dayOfMonth(dateVal);
         const nextDate = nextRepeatDate(dateVal, everyVal, anchor);
+        if (nextDate === TOO_FAR)
+          return refusal(
+            step,
+            canHave(c, who, k.name, k.repeat.every)
+              ? {
+                  no: "The next one would come after the year 9999. Make it come sooner.",
+                  rule: "type",
+                  field: k.repeat.every,
+                }
+              : { no: PLAIN, rule: "hidden" },
+          );
         if (nextDate) {
           const marked: Rec = { ...now, repeated: true };
           s = put(s, marked, false);

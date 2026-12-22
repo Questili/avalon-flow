@@ -511,11 +511,15 @@ export const kinRefusal = (
   answer: Extract<KinEngineActResult, { readonly _tag: "refused" }>,
   doable?: KinEngineDoable,
   m: M = mSource,
+  /** The record whose page the form stands on: nobody needs to be sent there. */
+  about?: string,
 ): KinRefusal => ({
   say: answer.say,
   field:
     doable !== undefined && !doable.asks.some((one) => one.name === answer.field)
       ? null
       : (answer.field ?? null),
-  fix: answer.fix.map((row) => ({ id: row.id, title: row.title.trim() || m(COPY.untitled), row })),
+  fix: answer.fix
+    .filter((row) => row.id !== about)
+    .map((row) => ({ id: row.id, title: row.title.trim() || m(COPY.untitled), row })),
 });

@@ -247,7 +247,7 @@ describe("SpaceSearch", () => {
           as: "pay",
           with: {
             invoice: ids.invoice,
-            how: "cash",
+            how: "money received",
             amount: 1000,
             paid_on: TODAY,
             note: "WireRef9988",

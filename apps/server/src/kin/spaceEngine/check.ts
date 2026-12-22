@@ -1,6 +1,15 @@
 // check.ts: explores small worlds built from a definition and holds them to the platform's laws.
 // The laws speak of records, posting, periods, readers and finishing. No definition can write, weaken or skip one.
-import { compile, walk, type C, type CKind, type Def, type Node, type Problem } from "./lang.ts";
+import {
+  compile,
+  walk,
+  type C,
+  type CKind,
+  type Def,
+  type Node,
+  type Problem,
+  type Read,
+} from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -43,6 +52,7 @@ import {
   type Slice,
 } from "./world.ts";
 import { empty } from "./engine.ts";
+import { directReads } from "./sight.ts";
 import { hasItsDay, holdersOf, movedBy } from "./checker/always.ts";
 import { waysOut } from "./checker/wayOut.ts";
 import { playExamples } from "./examples.ts";
@@ -952,6 +962,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     old && ways.traps.length ? new Set(waysOut(c).traps.map((x) => x.law + x.at)) : undefined;
   for (const x of ways.traps)
     report(ownTraps && !ownTraps.has(x.law + x.at) ? "version" : x.law, x.at, x.why, () => []);
+  for (const x of ways.unknown) if (!out.unchecked.includes(x.why)) out.unchecked.push(x.why);
   out.exercised.finish = out.exercised.forward = ways.tried;
   ms.finish = performance.now() - t;
   t = performance.now();
@@ -1117,7 +1128,11 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     for (const [k, g] of own)
       for (const f of g.show ?? []) {
         const v = c.kinds[k]!.values[f];
-        const h = v && !g.full.has(f) && hiddenKinds(role, v.node, k);
+        if (!v || g.full.has(f)) continue;
+        const { whole, some } = readsOf(role, v.node, k);
+        const all = named(role, whole);
+        if (all) notice(`${role} will see ${k}.${f}, worked out from ${all} they can't open`);
+        const h = named(role, some);
         if (h)
           notice(
             `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ`,
@@ -1177,10 +1192,31 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   function notice(s: string) {
     if (!out.notices.includes(s)) out.notices.push(s);
   }
+  /** What a formula reads: `whole` through a value this role is shown worked out over everything. */
+  function readsOf(role: string, n: Node, k: string): { whole: Read[]; some: Read[] } {
+    const whole: Read[] = [];
+    const some: Read[] = [];
+    for (const r of directReads(c, n, k)) {
+      const value = c.kinds[r.kind]?.values[r.name];
+      if (!value) some.push(r);
+      else if (grantOf(c, role, r.kind)?.full.has(r.name))
+        whole.push(...allReads(c, value.node, r.kind));
+      else {
+        const under = readsOf(role, value.node, r.kind);
+        whole.push(...under.whole);
+        some.push(...under.some);
+      }
+    }
+    return { whole, some };
+  }
   function hiddenKinds(role: string, n: Node, k: string) {
+    return named(role, allReads(c, n, k));
+  }
+  /** The kinds among these that this role can't open, or not all of. */
+  function named(role: string, from: ReadonlyArray<Read>) {
     return [
       ...new Set(
-        allReads(c, n, k)
+        from
           .filter(
             (r) =>
               r.kind &&

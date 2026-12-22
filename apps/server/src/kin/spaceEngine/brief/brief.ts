@@ -42,7 +42,9 @@ const formatDay = (day: string) =>
     locale: KIN_TEXT_LOCALE,
   });
 
-export const formatWaitLine = (item: SpaceWaitItem) => {
+export const formatWaitLine = (
+  item: Pick<SpaceWaitItem, "title" | "spaceName" | "say" | "state" | "daysOverdue" | "by">,
+) => {
   const place = `${item.title} (${item.spaceName})`;
   const note = item.say ? `: ${item.say}` : "";
   if (item.state === "late") return `${place}, ${overdueText(item.daysOverdue ?? 0)}${note}.`;
@@ -393,13 +395,17 @@ export const visibleSpaceWaitFacts = Effect.fn("SpaceBrief.visibleFacts")(functi
   return facts;
 });
 
-/** Whether something is late or due today for all of these readers, or, for owners, a figure. */
+/**
+ * Whether something is late or due today for all of these readers, or, for owners, a figure.
+ * With `todayOnly`, only what is due today counts.
+ */
 export const hasSpaceBriefNews = Effect.fn("SpaceBrief.hasNews")(function* (input: {
   readonly orgId: KinOrgId;
   readonly viewers: ReadonlyArray<{ readonly personId: KinPersonId; readonly owner: boolean }>;
   readonly at: number;
   readonly zone: string;
   readonly includeFigures: boolean;
+  readonly todayOnly: boolean;
 }) {
   const [first] = input.viewers;
   if (first === undefined) return false;
@@ -413,14 +419,15 @@ export const hasSpaceBriefNews = Effect.fn("SpaceBrief.hasNews")(function* (inpu
     });
     if (figures.length > 0) return true;
   }
+  const today = dayIn(input.at, input.zone);
   const waits = yield* readSharedSpaceWaits({
     orgId: input.orgId,
     viewers: yield* viewersOf(input.orgId, input.viewers),
     moment: clockOf(input.at, input.zone),
-    dueBy: dayIn(input.at, input.zone),
+    dueBy: today,
     ...(input.viewers.length === 1 && !first.owner ? { on: first.personId } : {}),
   });
-  return waits.length > 0;
+  return waits.some((item) => !input.todayOnly || item.by?.slice(0, 10) === today);
 });
 
 /** Whether the company has a Space that is not paused. */

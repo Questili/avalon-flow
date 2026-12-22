@@ -8,7 +8,10 @@ import { playExamples } from "../examples.ts";
 import { compile, type Def } from "../lang.ts";
 import { unnoticed } from "../mutate.ts";
 import { parity } from "../parity.ts";
+import { compileSources } from "../company.ts";
 import { load, PLANTS } from "../plants.ts";
+import { starterSources } from "../starters/starters.ts";
+import { waysOut } from "./wayOut.ts";
 import type { CheckAsk } from "../types.ts";
 import { changesBetween } from "./changes.ts";
 import { fullCheck } from "./full.ts";
@@ -94,7 +97,7 @@ const CAUGHT: Record<string, Catcher> = {
   R9: "example",
   K1: "posted",
   K2: "finish",
-  K3: "forward",
+  K3: "finish",
   K4: "alike",
   K5: "period",
   K6: "notice",
@@ -176,11 +179,58 @@ describe("a correct Space", () => {
     expect(found.filter((f) => f.law === "version")).toEqual([]);
   });
 
+  it("leaves every record in the eight starters a way to finish, also where deals now need a value", () => {
+    const live = starterSources();
+    const next = live.map((one) => ({
+      ...one,
+      body: one.body.replace(
+        "{ words: Value, type: money }",
+        "{ words: Value, type: money, need: true }",
+      ),
+    }));
+    expect(next).not.toEqual(live);
+    const { c } = compileSources(live);
+    for (const ways of [waysOut(c), waysOut(compileSources(next).c, c)])
+      expect(ways).toMatchObject({ traps: [], unknown: [] });
+  });
+
   it("passes a full check", () => {
     const report = fullCheck(askAbout("kennel", kennel(), "full"));
     expect(report).toMatchObject({ result: "passed", problems: [] });
   });
 
+  it("says a value stands on every record when what it is worked out from does", () => {
+    const said = (inFull: string[]) =>
+      check({
+        space: "full",
+        name: "Full",
+        kinds: {
+          shelves: {
+            title: "name",
+            fields: { name: { type: "text", need: true } },
+            values: { held: "count(books)", used: "if(held > 0, 'yes', 'no')" },
+          },
+          books: {
+            title: "name",
+            fields: {
+              shelf: { type: "link", to: "shelves", need: true },
+              name: { type: "text", need: true },
+            },
+          },
+        },
+        roles: {
+          hand: {
+            shelves: { see: "all", show: ["name", "held", "used"], in_full: inFull, do: ["add"] },
+          },
+        },
+      } as unknown as Def).notices.filter((line) => line.includes("shelves.used"));
+    expect(said(["held"])).toEqual([
+      "hand will see shelves.used, worked out from books they can't open",
+    ]);
+    expect(said([])).toEqual([
+      "hand will see shelves.used counting only the books they can open, so an owner's may differ",
+    ]);
+  });
   it("does not pass while a rule never refused anything", () => {
     const def = kennel();
     def.kinds.payments!.fields = {
@@ -198,7 +248,7 @@ describe("a correct Space", () => {
     };
     def.examples = [];
     const report = fullCheck(askAbout("kennel", def, "full"));
-    expect(report.problems.map((one) => one.place)).toContain("kennel.kinds.payments.rules.odd");
+    expect(report.problems.map((one) => one.place)).toContain("kennel: kinds.payments.rules.odd");
     expect(report.result).toBe("failed");
   });
 });

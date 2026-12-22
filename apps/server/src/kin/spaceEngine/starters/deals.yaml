@@ -167,7 +167,7 @@ screens:
         list: deals,
         where: "result != 'open'",
         show: [name, client, value, stage, closed_on, lost_reason],
-        sort: closed_on,
+        sort: -closed_on,
       }
     months: { words: Won and lost by month, figures: ["won by month", "lost by month"], as: bars }
     concerns: { words: What we hear most, figures: ["heard by about"], as: bars }
@@ -192,7 +192,7 @@ screens:
         lead: [value, expected],
       }
     do: { buttons: [win, lose, reopen, add tasks, add projects] }
-    heard: { words: What we hear, list: concerns, show: [about, heard], sort: heard }
+    heard: { words: What we hear, list: concerns, show: [about, heard], sort: -heard }
     steps: { words: Next steps, list: tasks, show: [what, type, owner, due, stage], sort: due }
 examples:
   - say: Tidewell is a prospect worth 450,000. You win the deal and Tidewell becomes a client. The project you start for it keeps a link to the deal.
@@ -369,7 +369,7 @@ examples:
       - { edit: b, with: { closed_on: null } }
       - { move: b, by: lose, with: { closed_on: 2026-12-22, lost_reason: Too dear } }
       - { refuse: { edit: b, with: { lost_reason: null } }, because: needs }
-  - say: A call, a problem and a meeting are next steps on a deal, and a promise is counted on its own. A deal expected yesterday has slipped until it is over.
+  - say: A call, a problem and a meeting are next steps on a deal, and a promise is counted on its own. A deal expected yesterday has slipped until it is won or lost.
     today: 2026-12-22
     me: rhea
     steps:
@@ -390,6 +390,10 @@ examples:
       - { expect: { a.date_passed: "yes", b.date_passed: "no", c.date_passed: "no" } }
       - { move: a, by: win, with: { closed_on: 2026-12-22 } }
       - { expect: { a.date_passed: "no" } }
+      - { edit: c, with: { expected: 2026-12-21 } }
+      - { expect: { c.date_passed: "yes" } }
+      - { move: c, by: lose, with: { closed_on: 2026-12-22, lost_reason: Too dear } }
+      - { expect: { c.date_passed: "no" } }
       - { add: concerns, with: { deal: b, about: The price } }
       - { add: concerns, with: { deal: b, about: The colour, heard: 2026-12-01 } }
       - { expect: { heard: 2, "heard by about": { "The colour": 1, "The price": 1 } } }

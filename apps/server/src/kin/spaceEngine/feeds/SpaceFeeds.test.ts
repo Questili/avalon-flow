@@ -351,6 +351,58 @@ describe("SpaceFeeds", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it("answers a very long mail as fast as a short one", () => {
+    const mail = (text: string): FeedMail => ({
+      subject: "",
+      text,
+      sender: "",
+      address: "",
+      received: "",
+    });
+    const long = (words: string) => mail(words.repeat(200_000 / words.length));
+    for (const [text, read] of [
+      [long("was moved "), from(undefined, "was moved")],
+      [long("Code x "), from("Code")],
+      [long("Rs. 5 "), from("Rs.", "was moved")],
+      [long("Rs. 5\n"), from("Rs.", "was moved")],
+    ] as const)
+      // Read over again from every match, each of these takes longer than a test may.
+      assert.property(readField(text, read), "say");
+  });
+
+  it.effect("a forged copy that came first doesn't stop the bank's own mail", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const feeds = yield* SpaceFeeds.SpaceFeeds;
+      const feed = yield* turnedOn();
+      const same = { messageId: "<m-1@larkbank.example>" };
+      const forged = { ...same, authResults: [PASSED[0]!.replaceAll("=pass", "=fail")] };
+      yield* arrive("m-forged", { ...forged, subject: "Forged" });
+      yield* feeds.tick();
+      yield* arrive("m-1", same, {
+        box: "box-2",
+        key: null,
+        noticedAt: NOW + 2 * HOUR,
+      });
+      yield* feeds.tick();
+      // One forged after the real one is held for what it is, too.
+      yield* arrive("m-late", forged, { key: null, noticedAt: NOW + 3 * HOUR });
+      yield* feeds.tick();
+      assert.deepStrictEqual(
+        (yield* itemsOf(feed.feedId)).map((one) => [one.state, one.why]).toSorted(),
+        [
+          ["held", "The mail server says it isn't from this sender."],
+          ["held", "The mail server says it isn't from this sender."],
+          ["made", null],
+        ],
+      );
+      assert.deepStrictEqual(
+        (yield* moves).map((row) => row.cells.what),
+        ["Your parcel moved"],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect(
     "holds what it can't trust or read, says so once, and reads it again by a new plan",
     () =>

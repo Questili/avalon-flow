@@ -741,7 +741,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
             kind: "payments",
             with: {
               invoice: invId,
-              how: "cash",
+              how: "money received",
               amount: { minor: 50_000, currency: "INR" },
               paid_on: "2026-12-22",
             },
@@ -798,10 +798,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         assert.strictEqual((yield* sweepOrg(orgId, morning + 60_000)).reminded, 0);
         const [both, ...more] = yield* noticesFor(dev);
         assert.lengthOf(more, 0);
-        assert.strictEqual(
-          both!.body,
-          "2 things are waiting on you:\n- Send deck (Tasks) is due today.\n- Call Ira (Tasks) is due tomorrow.",
-        );
+        assert.strictEqual(both!.body, "Due today: Send deck. Due tomorrow: Call Ira.");
         // Zoya's page waits for her quiet hours to end, then says both, and no reminder does.
         assert.deepStrictEqual(yield* noticesFor(zoya), []);
         const after = Date.UTC(2026, 11, 22, 9, 11);
@@ -817,9 +814,8 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         // Dev's own date for the trip is the 24th: he hears of it on the 23rd, as due tomorrow.
         yield* sweepOrg(orgId, morning + DAY_MS);
         const bodies = (yield* noticesFor(dev)).map((note) => note.body).join("\n");
-        assert.include(bodies, "Goa (Trips) is due tomorrow.");
-        assert.notInclude(bodies, "Goa (Trips) is due today.");
-        assert.notInclude(bodies, "Goa (Trips) is past due");
+        assert.match(bodies, /Due tomorrow: [^.]*Goa/);
+        assert.notMatch(bodies, /(Due today|Past due): [^.]*Goa/);
       }).pipe(Effect.provide(makeLayer())),
   );
 
@@ -875,7 +871,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
             kind: "payments",
             with: {
               invoice,
-              how: "cash",
+              how: "money received",
               amount: { minor: 50_000, currency: "INR" },
               paid_on: "2026-12-22",
             },
@@ -906,6 +902,11 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           const events = yield* Stream.toQueue(OpenPeople.subscribe(as(dev), { orgId }), {
             capacity: "unbounded",
           });
+          // The change reaches the stream before its settle wait runs out.
+          const settle = Effect.forEach(
+            Array.from({ length: 16 }),
+            () => KinPulse.yieldToLoop,
+          ).pipe(Effect.andThen(TestClock.adjust(OpenPeople.KIN_OPEN_SETTLE)));
           const first = yield* Queue.take(events);
           assert.strictEqual(first._tag, "snapshot");
           if (first._tag !== "snapshot") return;
@@ -920,6 +921,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
             },
           ]);
           const liveId = made.wrote.find((w) => w.as === "live")!.id;
+          yield* settle;
           const added = yield* Queue.take(events);
           assert.strictEqual(added._tag, "changed");
           if (added._tag !== "changed") return;
@@ -931,6 +933,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           );
 
           yield* actAs(dev, [{ do: "move", id: liveId, by: "finish" }]);
+          yield* settle;
           const done = yield* Queue.take(events);
           assert.strictEqual(done._tag, "changed");
           if (done._tag !== "changed") return;
@@ -938,5 +941,40 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           assert.include(done.removed, `space:${liveId}:waits`);
         }),
       ).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "names five things in one reminder, counts the rest, and names those the next day",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg();
+        const waits = yield* SpaceWaits.SpaceWaits;
+        const names = Array.from({ length: 11 }, (_, i) => `Job ${i + 10}`);
+        const ids: Array<string> = [];
+        for (const what of names) {
+          const out = yield* actAs(rhea, [
+            { do: "add", kind: "tasks", with: { what, owner: dev, due: "2026-12-21" } },
+          ]);
+          ids.push(out.wrote[0]!.id);
+        }
+        const namedIn = (body: string | undefined) => names.filter((name) => body?.includes(name));
+        yield* waits.sweep(orgId, BASE_MS);
+        yield* waits.sweep(orgId, BASE_MS + 3_600_000);
+        const [first, ...more] = yield* noticesFor(dev);
+        assert.lengthOf(more, 0);
+        assert.strictEqual(
+          first!.body,
+          "Past due: Job 10, Job 11, Job 12, Job 13, and Job 14. 6 more in Waiting on you.",
+        );
+        // One it only counted is done overnight: the next day names the other five, once.
+        yield* actAs(dev, [{ do: "move", id: ids[9]!, by: "finish" }]);
+        for (const at of [DAY_MS, DAY_MS + 3_600_000, 2 * DAY_MS])
+          yield* waits.sweep(orgId, BASE_MS + at);
+        const later = (yield* noticesFor(dev)).slice(1);
+        assert.deepStrictEqual(
+          later.map(({ body }) => namedIn(body)),
+          [["Job 15", "Job 16", "Job 17", "Job 18", "Job 20"]],
+        );
+      }).pipe(Effect.provide(makeLayer())),
   );
 });

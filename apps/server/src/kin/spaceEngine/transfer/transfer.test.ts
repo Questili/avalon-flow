@@ -757,7 +757,7 @@ describe("SpaceTransfer", () => {
   it.effect("an amount that can be read two ways is asked about, never guessed", () =>
     Effect.gen(function* () {
       yield* seed;
-      const text = "Client\tFor\tAmount\tDue\nOrbit Dental\tDesign\t1.234\t2026-12-30";
+      const text = "Client\tFor\tTotal, tax included\tDue\nOrbit Dental\tDesign\t1.234\t2026-12-30";
       const asked = yield* checkPaste("rhea", "invoices", "invoices", text);
       assert.isFalse(asked.ready);
       assert.isTrue(asked.asks.decimalMark);
@@ -947,7 +947,7 @@ describe("SpaceTransfer", () => {
 
         const payCsv = [
           "Invoice,How,Amount,Reached the bank,Paid on",
-          `${invNumber},cash,500,41500,03/12/2026`,
+          `${invNumber},money received,500,41500,03/12/2026`,
         ].join("\n");
         const payCheck1 = yield* transfer.check(as("rhea"), {
           orgId,

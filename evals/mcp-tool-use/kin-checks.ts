@@ -3,6 +3,7 @@
  * really give, and that the prompt's headings and quote labels are ones Kin's prompt can carry.
  * Checks only, so not part of the grader hash.
  */
+import { KinPulseSense } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -178,12 +179,32 @@ export const kinCaseText = (testCase: {
       .map((turn) => turn.text ?? ""),
   ].join("\n\n");
 
-/** What `kin:dry` refuses in a Kin case beyond the case schema: its mocks, headings and labels. */
+/** The facts Kin still makes besides a Space's waits, whose keys start `space_wait:` (`pulse/senses/system.ts`). */
+const MADE_FACTS: ReadonlySet<string> = new Set([
+  "task_stuck",
+  "work_held",
+  "mail_gap",
+  "mail_sender_checks",
+]);
+const GONE_FACT = new RegExp(
+  `\\b(?:${KinPulseSense.literals.filter((sense) => !MADE_FACTS.has(sense)).join("|")}):[\\w-]+`,
+  "g",
+);
+/** Pulse facts a Kin case carries that nothing makes any more, so no agent is ever handed them. */
+export const kinFactProblems = (testCase: Pick<McpToolUseCase, "prompt" | "setup" | "expect">) =>
+  [
+    ...new Set(
+      JSON.stringify([testCase.prompt, testCase.setup, testCase.expect]).match(GONE_FACT) ?? [],
+    ),
+  ].map((key) => `a fact Avalon Flow no longer makes: ${key}`);
+
+/** What `kin:dry` refuses in a Kin case beyond the case schema: its mocks, headings, labels and facts. */
 export const kinCaseProblems = (testCase: McpToolUseCase, tools: ReadonlySet<string>) =>
   isKinCase(testCase)
     ? [
         ...kinMockProblems(testCase.setup.mocks, tools, testCase.setup.world),
         ...kinPromptProblems(kinCaseText(testCase)),
+        ...kinFactProblems(testCase),
       ]
     : [];
 
