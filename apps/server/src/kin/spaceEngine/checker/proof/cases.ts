@@ -877,11 +877,6 @@ kinds:
     - { refuse: { add: trips, with: { name: Far, hours: 10 } }, because: in_time }`,
     bounds: { most: { trips: 1, shifts: 1 } },
     faults: ["dead kinds.shifts.rules.in_time"],
-    gap: {
-      is: "missed",
-      because:
-        "An example that shows one rule refusing counts for every rule of that name in the company.",
-    },
   },
   {
     name: "empty_shelf",

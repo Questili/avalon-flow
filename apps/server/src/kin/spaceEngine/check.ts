@@ -67,6 +67,7 @@ import {
   type Cone,
   type Cut,
 } from "./checker/cone.ts";
+import { playExamples } from "./examples.ts";
 import { touchedBy, type Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
@@ -334,6 +335,7 @@ function checkIn(
     bit = new Set<string>(),
     moved = new Set<string>();
   let cut = false;
+  playExamples(c, c.def, (rule) => bit.add(rule));
   // What the examples show working need not be found again: a rule about thirty steps never fits a small world.
   for (const ex of c.def.examples ?? []) {
     const kindOf = new Map<string, string>();
@@ -341,11 +343,6 @@ function checkIn(
       for (const st of asked.together ?? [asked]) {
         if (st.add && st.as) kindOf.set(st.as, st.add);
         if (st.move && kindOf.has(st.move)) used.add(`${kindOf.get(st.move)}.${st.by}`);
-        const refused = st.refuse && (st.refuse.together?.at(-1) ?? st.refuse);
-        const on = refused?.add ?? kindOf.get(refused?.move ?? refused?.edit);
-        if (st.because === "unique" || st.because === "apart") bit.add(`${on}.${st.because}`);
-        else if (st.because)
-          for (const k of Object.values(c.kinds)) bit.add(`${k.name}.${st.because}`);
         for (const [name, value] of Object.entries(st.expect ?? {}))
           if (c.figures[name.split(" ")[0]!] && value) moved.add(name.split(" ")[0]!);
       }
