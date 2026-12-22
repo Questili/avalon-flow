@@ -1,0 +1,278 @@
+import type {
+  KinActionsLook,
+  KinListLook,
+  KinPageLook,
+  KinRowLook,
+} from "@t3tools/client-runtime/kin/engine/lookTypes";
+import {
+  isKinCurrency,
+  type KinChartSpec,
+  type KinEngineBlockView,
+  type KinEngineDoable,
+  type KinEngineRow,
+} from "@t3tools/contracts";
+
+/**
+ * A page as one flat list, so a list of thousands scrolls as smoothly as a list of ten: every
+ * record is its own item and only the ones on screen are mounted.
+ */
+export type EngineItem =
+  | { readonly kind: "block"; readonly id: string; readonly at: number }
+  | { readonly kind: "head"; readonly id: string; readonly list: KinListLook }
+  | {
+      readonly kind: "group";
+      readonly id: string;
+      readonly list: KinListLook;
+      readonly label: string;
+      readonly detail: string;
+    }
+  | {
+      readonly kind: "row";
+      readonly id: string;
+      readonly list: KinListLook;
+      readonly row: KinRowLook;
+      readonly first: boolean;
+      readonly last: boolean;
+    }
+  | { readonly kind: "now"; readonly id: string }
+  | { readonly kind: "free"; readonly id: string; readonly until: string }
+  | { readonly kind: "board"; readonly id: string; readonly list: KinListLook }
+  | { readonly kind: "empty"; readonly id: string; readonly list: KinListLook }
+  | { readonly kind: "foot"; readonly id: string; readonly list: KinListLook };
+
+const DAY = 10;
+/** A gap shorter than this between two entries isn't worth offering. */
+const FREE_MINUTES = 15;
+
+const minutesOf = (at: string) => {
+  const clock = /T(\d\d):(\d\d)/.exec(at);
+  return clock === null ? null : Number(clock[1]) * 60 + Number(clock[2]);
+};
+const cellText = (row: KinEngineRow, name: string | undefined) => {
+  const cell = name === undefined ? null : row.cells[name];
+  return typeof cell === "string" ? cell : null;
+};
+const cellNumber = (row: KinEngineRow, name: string | undefined) => {
+  const cell = name === undefined ? null : row.cells[name];
+  return typeof cell === "number" ? cell : null;
+};
+
+function rowItems(list: KinListLook, rows: ReadonlyArray<KinRowLook>, group: string): EngineItem[] {
+  return rows.map((row, index) => ({
+    kind: "row",
+    id: `${list.id}/${group}/${row.id}`,
+    list,
+    row,
+    first: index === 0,
+    last: index === rows.length - 1,
+  }));
+}
+
+/** Records by day and then by time, with the line for now and the stretches nobody is booked in. */
+function agendaItems(
+  list: KinListLook,
+  words: { readonly day: (day: string) => string; readonly undated: string },
+  now: string,
+): EngineItem[] {
+  const { on, lasts } = list.block;
+  const at = (row: KinRowLook) => cellText(row.row, on);
+  const dated = list.rows
+    .filter((row) => at(row) !== null)
+    .sort((a, b) => at(a)!.localeCompare(at(b)!));
+  const undated = list.rows.filter((row) => at(row) === null);
+  const today = now.slice(0, DAY);
+  const nowMinute = minutesOf(now) ?? 0;
+  const items: EngineItem[] = [];
+  for (const day of new Set(dated.map((row) => at(row)!.slice(0, DAY)))) {
+    const rows = dated.filter((row) => at(row)!.startsWith(day));
+    items.push({
+      kind: "group",
+      id: `${list.id}/${day}`,
+      list,
+      label: words.day(day),
+      detail: String(rows.length),
+    });
+    const marks = new Map<number, EngineItem>();
+    let ends: number | null = null;
+    let nowPlaced = day !== today;
+    rows.forEach((row, index) => {
+      const starts = minutesOf(at(row)!);
+      if (starts === null) return;
+      if (!nowPlaced && starts > nowMinute) {
+        nowPlaced = true;
+        marks.set(index, { kind: "now", id: `${list.id}/${day}/now` });
+      }
+      if (ends !== null && starts - ends >= FREE_MINUTES && !marks.has(index))
+        marks.set(index, {
+          kind: "free",
+          id: `${list.id}/${day}/free/${index}`,
+          until: at(row)!,
+        });
+      const minutes = cellNumber(row.row, lasts);
+      ends = minutes === null ? null : Math.max(ends ?? 0, starts + minutes);
+    });
+    rows.forEach((row, index) => {
+      const mark = marks.get(index);
+      if (mark !== undefined) items.push(mark);
+      items.push({
+        kind: "row",
+        id: `${list.id}/${day}/${row.id}`,
+        list,
+        row,
+        first: index === 0 || mark !== undefined,
+        last: index === rows.length - 1 || marks.has(index + 1),
+      });
+    });
+  }
+  if (undated.length > 0) {
+    items.push({
+      kind: "group",
+      id: `${list.id}/undated`,
+      list,
+      label: words.undated,
+      detail: String(undated.length),
+    });
+    items.push(...rowItems(list, undated, "undated"));
+  }
+  return items;
+}
+
+export interface EngineWords {
+  readonly day: (day: string) => string;
+  readonly undated: string;
+}
+
+export function enginePageItems(
+  look: KinPageLook,
+  words: EngineWords,
+  now: string,
+): ReadonlyArray<EngineItem> {
+  return look.blocks.flatMap((block, at): ReadonlyArray<EngineItem> => {
+    if (block._tag !== "list") return [{ kind: "block", id: block.id, at }];
+    const items: EngineItem[] = [{ kind: "head", id: `${block.id}/head`, list: block }];
+    if (block.rows.length === 0)
+      items.push({ kind: "empty", id: `${block.id}/empty`, list: block });
+    else if (block.view === "board" && block.lanes.length > 0)
+      items.push({ kind: "board", id: `${block.id}/board`, list: block });
+    else if (block.view === "calendar") items.push(...agendaItems(block, words, now));
+    else if (block.lanes.length > 0)
+      for (const lane of block.lanes) {
+        if (lane.rows.length === 0) continue;
+        const key = lane.value ?? "";
+        items.push({
+          kind: "group",
+          id: `${block.id}/group/${key}`,
+          list: block,
+          label: lane.label,
+          detail: lane.total === null ? String(lane.count) : `${lane.count} · ${lane.total}`,
+        });
+        items.push(...rowItems(block, lane.rows, key));
+      }
+    else items.push(...rowItems(block, block.rows, ""));
+    if (block.next !== null) items.push({ kind: "foot", id: `${block.id}/foot`, list: block });
+    return items;
+  });
+}
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** The app's own chart for a figure split into parts, one per currency because they can't share a scale. */
+export function engineCharts(
+  block: Extract<KinEngineBlockView, { readonly _tag: "bars" }>,
+  labelOf: (key: string) => string,
+): ReadonlyArray<KinChartSpec> {
+  return block.series.flatMap((figure): ReadonlyArray<KinChartSpec> => {
+    const parts = figure.parts ?? [];
+    if (parts.length === 0) return [];
+    const months = parts.every((part) => MONTH.test(part.key));
+    const shared = {
+      chart: "bar" as const,
+      caption: figure.period ?? null,
+      labelType: months ? ("month" as const) : ("category" as const),
+      labels: parts.map((part) => (months ? part.key : labelOf(part.key))),
+      comparison: null,
+      valueLabels: true,
+    };
+    const currencies = new Set(
+      parts.flatMap(({ value }) =>
+        typeof value === "object" && value?._tag === "money"
+          ? value.amounts.map((amount) => amount.currency)
+          : [],
+      ),
+    );
+    if (currencies.size === 0)
+      return [
+        {
+          ...shared,
+          title: figure.label,
+          unit: { kind: "count" },
+          series: [
+            {
+              name: figure.label,
+              values: parts.map(({ value }) => (typeof value === "number" ? value : null)),
+            },
+          ],
+        },
+      ];
+    return [...currencies].filter(isKinCurrency).map((currency) => ({
+      ...shared,
+      title: currencies.size > 1 ? `${figure.label} · ${currency}` : figure.label,
+      unit: { kind: "money", currency },
+      series: [
+        {
+          name: figure.label,
+          values: parts.map(({ value }) =>
+            typeof value === "object" && value?._tag === "money"
+              ? (value.amounts.find((amount) => amount.currency === currency)?.minor ?? 0)
+              : null,
+          ),
+        },
+      ],
+    }));
+  });
+}
+
+/** Every act on offer, the main one first. */
+export const engineActs = (can: KinActionsLook): ReadonlyArray<KinEngineDoable> =>
+  can.main === null ? can.more : [can.main, ...can.more];
+
+export interface EngineMove {
+  readonly id: string;
+  readonly label: string;
+  readonly doable: KinEngineDoable | null;
+  /** For a lane that is a field this person may set: the value it takes. */
+  readonly set: { readonly name: string; readonly value: string | null } | null;
+}
+
+/** What a row offers when it is held: its moves, then the lanes it can go to by setting a field. */
+export function engineRowMoves(
+  list: KinListLook,
+  row: KinRowLook,
+  moveTo: (label: string) => string,
+): ReadonlyArray<EngineMove> {
+  const moves: EngineMove[] = row.can.map((doable) => ({
+    id: `do:${doable.id}`,
+    label: doable.label,
+    doable,
+    set: null,
+  }));
+  const { by } = list.block;
+  const column = list.block.columns.find((one) => one.name === by);
+  if (
+    list.view !== "board" ||
+    by === undefined ||
+    column?.editable !== true ||
+    !row.can.some((doable) => doable.id === "edit")
+  )
+    return moves;
+  const here = list.lanes.find((lane) => lane.rows.some((one) => one.id === row.id));
+  for (const lane of list.lanes)
+    if (lane !== here && lane.value !== null)
+      moves.push({
+        id: `set:${lane.value}`,
+        label: moveTo(lane.label),
+        doable: null,
+        set: { name: by, value: lane.value },
+      });
+  return moves;
+}

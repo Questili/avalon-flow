@@ -73,7 +73,8 @@
     "apps/mobile/src/components/ui/BoardLanes*",
     "apps/mobile/src/components/ui/LevelMark.tsx",
     "apps/mobile/src/components/ui/RecordRow.tsx",
-    "apps/mobile/src/components/ui/TimeField.tsx"
+    "apps/mobile/src/components/ui/TimeField.tsx",
+    "apps/mobile/src/components/ui/TimeMark.tsx"
   ],
   "neutralReminders": {
     "neutralCodeExempt": [

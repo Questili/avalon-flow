@@ -7,6 +7,55 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { figureValues } from "./KinSpaceValues";
 import type { KinSpaceKit } from "./state/kinSpaceKit";
 
+/** One figure in a summary row: its value, then what it is. */
+export function KinFigureTile(props: {
+  readonly name: string;
+  readonly value: string;
+  readonly late?: boolean;
+  /** Replaces "name: value" for a screen reader. */
+  readonly spoken?: string;
+  readonly onPress?: () => void;
+}) {
+  const label = props.spoken ?? props.name + ": " + props.value;
+  const content = (
+    <>
+      <Text
+        textRole="body"
+        className={
+          props.late
+            ? "font-t3-semibold tabular-nums text-danger-foreground"
+            : "font-t3-semibold tabular-nums text-foreground"
+        }
+      >
+        {props.value}
+      </Text>
+      <Text textRole="caption" className="text-foreground-muted">
+        {props.name.replaceAll("-", "‑")}
+      </Text>
+    </>
+  );
+  if (props.onPress === undefined)
+    return (
+      <View
+        accessible
+        accessibilityLabel={label}
+        className="min-h-[44px] min-w-[44px] grow shrink gap-0.5"
+      >
+        {content}
+      </View>
+    );
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={props.onPress}
+      className="min-h-[44px] min-w-[44px] grow shrink gap-0.5 active:opacity-60"
+    >
+      {content}
+    </Pressable>
+  );
+}
+
 /** A single summary row; tapping a number narrows its list. */
 export function KinSpaceFigures({
   kit,
@@ -30,45 +79,14 @@ export function KinSpaceFigures({
           controls !== null && kinSpaceFigureCanFocus(kit.view.body, part, kit.param);
         const late =
           value !== "0" && part.source.where?.some((w) => w.op === "before" && w.value === "today");
-        const content = (
-          <>
-            <Text
-              textRole="body"
-              className={
-                late
-                  ? "font-t3-semibold tabular-nums text-danger-foreground"
-                  : "font-t3-semibold tabular-nums text-foreground"
-              }
-            >
-              {value}
-            </Text>
-            <Text textRole="caption" className="text-foreground-muted">
-              {name.replaceAll("-", "‑")}
-            </Text>
-          </>
-        );
-        if (!canFocus) {
-          return (
-            <View
-              key={part.id}
-              accessible
-              accessibilityLabel={name + ": " + value}
-              className="min-h-[44px] min-w-[44px] grow shrink gap-0.5"
-            >
-              {content}
-            </View>
-          );
-        }
         return (
-          <Pressable
+          <KinFigureTile
             key={part.id}
-            accessibilityRole="button"
-            accessibilityLabel={name + ": " + value}
-            onPress={() => controls.select(part.source)}
-            className="min-h-[44px] min-w-[44px] grow shrink gap-0.5 active:opacity-60"
-          >
-            {content}
-          </Pressable>
+            name={name}
+            value={value}
+            late={late === true}
+            {...(canFocus ? { onPress: () => controls.select(part.source) } : {})}
+          />
         );
       })}
     </View>
