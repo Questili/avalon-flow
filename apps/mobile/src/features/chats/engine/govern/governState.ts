@@ -47,13 +47,39 @@ export type GovernManageSurface =
 
 export function governManageSurface(input: {
   readonly owner: boolean;
+  readonly spacesReady: boolean;
   readonly liveCard: KinEngineCard | undefined;
   readonly archivedCard: KinEngineArchived | undefined;
 }): GovernManageSurface {
   if (!input.owner) return { _tag: "no_access" };
-  if (input.liveCard === undefined && input.archivedCard !== undefined)
+  if (input.spacesReady && input.liveCard === undefined && input.archivedCard !== undefined)
     return { _tag: "archived", away: input.archivedCard };
   return { _tag: "manage" };
+}
+
+/** What an owner sees on a gone/refused Space route once `archived` is checked. */
+export type GovernGoneView =
+  | { readonly _tag: "offline" }
+  | { readonly _tag: "loading" }
+  | { readonly _tag: "failed"; readonly cause: unknown }
+  | { readonly _tag: "archived"; readonly away: KinEngineArchived }
+  | { readonly _tag: "plain" };
+
+export function governGoneArchiveState(input: {
+  readonly archived: KinWorkReadState<{ readonly spaces: ReadonlyArray<KinEngineArchived> }>;
+  readonly space: string;
+  readonly online: boolean;
+}): GovernGoneView {
+  const { archived, space, online } = input;
+  if (!online && (archived._tag === "loading" || archived._tag === "failed"))
+    return { _tag: "offline" };
+  if (archived._tag === "loading") return { _tag: "loading" };
+  if (archived._tag === "failed") return { _tag: "failed", cause: archived.cause };
+  if (archived._tag === "ready") {
+    const away = archived.value.spaces.find((one) => one.space === space);
+    if (away !== undefined) return { _tag: "archived", away };
+  }
+  return { _tag: "plain" };
 }
 
 export interface GovernMenuEntry {

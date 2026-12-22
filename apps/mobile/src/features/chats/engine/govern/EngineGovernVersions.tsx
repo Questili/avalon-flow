@@ -60,6 +60,7 @@ export function EngineGovernVersions(props: {
   const blocked = governBlocked({ online, may, busy });
 
   const runGoBack = async (version: number, overDraft: boolean) => {
+    if (busy) return;
     setMisfits(null);
     setPendingVersion(version);
     setLastVersion(version);
@@ -141,21 +142,27 @@ export function EngineGovernVersions(props: {
           />
         </View>
       )}
-      {all.map((one) => (
-        <VersionCard
-          key={one.version}
-          version={one}
-          rowState={governVersionRowState(one, live)}
-          zone={props.zone}
-          locale={locale}
-          blocked={blocked}
-          loading={busy && pendingVersion === one.version}
-          onGoBack={() => {
-            clear();
-            askGoBack(one);
-          }}
-        />
-      ))}
+      {all.length === 0 ? (
+        <ListSection>
+          <ListRowLayout label={gt`No versions yet.`} disabled />
+        </ListSection>
+      ) : (
+        all.map((one) => (
+          <VersionCard
+            key={one.version}
+            version={one}
+            rowState={governVersionRowState(one, live)}
+            zone={props.zone}
+            locale={locale}
+            blocked={blocked}
+            loading={busy && pendingVersion === one.version}
+            onGoBack={() => {
+              clear();
+              askGoBack(one);
+            }}
+          />
+        ))
+      )}
       {all.length > 1 ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {gt`When this Space changes, you can come back here to undo it.`}

@@ -31,6 +31,7 @@ export type KinEngineManageParams = {
   readonly orgId: string;
   readonly space: string;
   readonly name?: string;
+  readonly paused?: boolean;
   readonly part?: GovernPart;
 };
 
@@ -54,6 +55,7 @@ export function KinEngineManageScreen({ route }: StaticScreenProps<KinEngineMana
       target={target}
       space={route.params.space}
       initialName={route.params.name}
+      initialPaused={route.params.paused === true}
       initialPart={parseGovernPart(route.params.part)}
       onNoAccess={() => navigation.goBack()}
     />
@@ -64,6 +66,7 @@ function OwnerGate(props: {
   readonly target: KinWorkTarget;
   readonly space: string;
   readonly initialName: string | undefined;
+  readonly initialPaused: boolean;
   readonly initialPart: GovernPart;
   readonly onNoAccess: () => void;
 }) {
@@ -85,6 +88,7 @@ function ManageBody(props: {
   readonly target: KinWorkTarget;
   readonly space: string;
   readonly initialName: string | undefined;
+  readonly initialPaused: boolean;
   readonly initialPart: GovernPart;
 }) {
   const { target, space } = props;
@@ -134,7 +138,12 @@ function ManageBody(props: {
   };
 
   // If another owner archived this Space while we had Manage open, surface Bring it back directly.
-  const surface = governManageSurface({ owner: true, liveCard, archivedCard });
+  const surface = governManageSurface({
+    owner: true,
+    spacesReady: spaces._tag === "ready",
+    liveCard,
+    archivedCard,
+  });
   if (surface._tag === "archived") {
     return (
       <KinWorkFrame
@@ -211,7 +220,7 @@ function ManageBody(props: {
           target={target}
           space={space}
           spaceName={spaceName}
-          paused={liveCard?.paused ?? false}
+          paused={liveCard?.paused ?? props.initialPaused}
           zone={zone}
           online={online}
           peopleState={peopleState}

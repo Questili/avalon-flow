@@ -47,6 +47,7 @@ export function EngineGovernStatus(props: {
   const blocked = governBlocked({ online, may, busy });
 
   const runPause = async (nextPaused: boolean) => {
+    if (busy) return;
     setPending("pause");
     const done = await pause(space, nextPaused);
     setPending(null);
@@ -60,6 +61,7 @@ export function EngineGovernStatus(props: {
   };
 
   const runArchive = async () => {
+    if (busy) return;
     setPending("archive");
     const done = await archive(space);
     setPending(null);

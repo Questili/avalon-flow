@@ -51,6 +51,7 @@ export function useEngineManageMenuItems(
         ...target,
         space: space.space,
         name: space.name,
+        paused: space.paused,
         part,
       }),
     );

@@ -10,6 +10,7 @@ import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
+import { Button } from "../../../../components/ui/Button";
 import * as Dialog from "../../../../components/ui/Dialog";
 import { IconButton } from "../../../../components/ui/IconButton";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
@@ -23,7 +24,7 @@ import { kinHaptics } from "../../kinHaptics";
 import type { KinWorkTarget } from "../../state/useKinWork";
 import { engineLocale } from "../enginePage";
 import { GovernBullets, GovernGap, GovernNotice } from "./EngineGovernParts";
-import { governBlocked, governBulletLines, governRoleCandidates } from "./governState";
+import { governBlocked, governRoleCandidates } from "./governState";
 import type { useKinEnginePeople } from "./useKinEngineGovern";
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
@@ -33,6 +34,8 @@ interface Picking {
   /** Snapshot the owner read; the host refuses if the Space's version changed meanwhile. */
   readonly read: KinEnginePeople;
   readonly role: KinEngineRole;
+  /** Chosen person awaiting confirmation inside the sheet (avoids Dialog-over-FormSheet races). */
+  readonly chosen: Someone | null;
 }
 
 const principal = (id: string) => ({ _tag: "person" as const, personId: KinPersonId.make(id) });
@@ -51,6 +54,7 @@ export function EngineGovernPeople(props: {
   const gt = useGT();
   const locale = useLocale();
   const [picking, setPicking] = useState<Picking | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(true);
   const [pendingRole, setPendingRole] = useState<string | null>(null);
 
   if (people._tag !== "ready")
@@ -62,6 +66,7 @@ export function EngineGovernPeople(props: {
     seen: KinEnginePeople,
     change: { readonly role: string; readonly person: string; readonly has: boolean },
   ) => {
+    if (busy) return false;
     setPendingRole(change.role);
     const ok = await setRole(seen, change);
     setPendingRole(null);
@@ -70,18 +75,12 @@ export function EngineGovernPeople(props: {
       kinHaptics.error();
       props.onProblem();
     }
+    return ok;
   };
 
-  const askGive = (seen: KinEnginePeople, role: KinEngineRole, who: Someone) => {
-    void Dialog.confirm({
-      title: gt`Give ${{ name: who.name }} the role ${{ role: role.name }}?`,
-      message: governBulletLines(gt`In ${{ space: spaceName }}, this role:`, role.says),
-      confirmText: gt({ context: "button, gives someone a role" })`Give role`,
-      onConfirm: () => {
-        setPicking(null);
-        void runChange(seen, { role: role.role, person: who.id, has: true });
-      },
-    });
+  const confirmGive = async (seen: KinEnginePeople, role: KinEngineRole, who: Someone) => {
+    await runChange(seen, { role: role.role, person: who.id, has: true });
+    setSheetOpen(false);
   };
 
   const askTake = (seen: KinEnginePeople, role: KinEngineRole, who: Someone) => {
@@ -168,7 +167,8 @@ export function EngineGovernPeople(props: {
                   loading={busy && pendingRole === role.role}
                   onPress={() => {
                     clear();
-                    setPicking({ read, role });
+                    setSheetOpen(true);
+                    setPicking({ read, role, chosen: null });
                   }}
                 />
               )}
@@ -178,34 +178,78 @@ export function EngineGovernPeople(props: {
       )}
       {picking === null ? null : (
         <Sheet
-          title={gt`Give ${{ role: picking.role.name }}`}
-          onClose={() => setPicking(null)}
+          title={
+            picking.chosen === null
+              ? gt`Give ${{ role: picking.role.name }}`
+              : gt`Give ${{ name: picking.chosen.name }} ${{ role: picking.role.name }}?`
+          }
+          open={sheetOpen}
+          onClose={() => {
+            setPicking(null);
+            setSheetOpen(true);
+          }}
           dismissDisabled={busy}
         >
           <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
-            <View className="gap-5">
-              {picking.role.says.length === 0 ? null : (
+            {picking.chosen === null ? (
+              <View className="gap-5">
+                {picking.role.says.length === 0 ? null : (
+                  <ListSection title={gt`In ${{ space: spaceName }}, this role:`}>
+                    <GovernBullets lines={picking.role.says} />
+                    <View className="pb-2" />
+                  </ListSection>
+                )}
+                <KinPeoplePicker
+                  choices={kinPeoplePickerChoices(
+                    pickLeft.map((one) => ({ who: principal(one.id), name: one.name })),
+                  )}
+                  me={null}
+                  agentLine={null}
+                  picked={[]}
+                  disabled={blocked}
+                  onPress={(row) => {
+                    const who = pickLeft.find(
+                      (one) => kinWorkPrincipalKey(principal(one.id)) === row.key,
+                    );
+                    if (who !== undefined) setPicking({ ...picking, chosen: who });
+                  }}
+                />
+              </View>
+            ) : (
+              <View className="gap-5">
                 <ListSection title={gt`In ${{ space: spaceName }}, this role:`}>
+                  <ListRowLayout
+                    leading={
+                      <KinAvatar
+                        avatar={kinWorkAvatar(principal(picking.chosen.id))}
+                        size="small"
+                      />
+                    }
+                    label={picking.chosen.name}
+                    description={picking.role.name}
+                  />
                   <GovernBullets lines={picking.role.says} />
                   <View className="pb-2" />
                 </ListSection>
-              )}
-              <KinPeoplePicker
-                choices={kinPeoplePickerChoices(
-                  pickLeft.map((one) => ({ who: principal(one.id), name: one.name })),
-                )}
-                me={null}
-                agentLine={null}
-                picked={[]}
-                disabled={blocked}
-                onPress={(row) => {
-                  const who = pickLeft.find(
-                    (one) => kinWorkPrincipalKey(principal(one.id)) === row.key,
-                  );
-                  if (who !== undefined) askGive(picking.read, picking.role, who);
-                }}
-              />
-            </View>
+                <View className="gap-3">
+                  <Button
+                    fullWidth
+                    tone="primary"
+                    label={gt({ context: "button, gives someone a role" })`Give role`}
+                    disabled={blocked}
+                    loading={busy}
+                    onPress={() => void confirmGive(picking.read, picking.role, picking.chosen!)}
+                  />
+                  <Button
+                    fullWidth
+                    tone="secondary"
+                    label={gt`Pick someone else`}
+                    disabled={busy}
+                    onPress={() => setPicking({ ...picking, chosen: null })}
+                  />
+                </View>
+              </View>
+            )}
           </SheetScrollView>
         </Sheet>
       )}

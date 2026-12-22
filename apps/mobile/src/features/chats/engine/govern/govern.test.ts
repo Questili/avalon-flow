@@ -18,6 +18,7 @@ import {
   governBulletLines,
   governGapKind,
   governGoBackOutcome,
+  governGoneArchiveState,
   governIsDraftClash,
   governManageSurface,
   governMenuEntries,
@@ -180,16 +181,62 @@ describe("phone govern state, permissions, offline and clash handling", () => {
       ["resume", "play"],
     ]);
 
-    expect(governManageSurface({ owner: false, liveCard, archivedCard: undefined })).toEqual({
+    expect(
+      governManageSurface({ owner: false, spacesReady: true, liveCard, archivedCard: undefined }),
+    ).toEqual({
       _tag: "no_access",
     });
-    expect(governManageSurface({ owner: true, liveCard: undefined, archivedCard })).toEqual({
+    expect(
+      governManageSurface({ owner: true, spacesReady: false, liveCard: undefined, archivedCard }),
+    ).toEqual({
+      _tag: "manage",
+    });
+    expect(
+      governManageSurface({ owner: true, spacesReady: true, liveCard: undefined, archivedCard }),
+    ).toEqual({
       _tag: "archived",
       away: archivedCard,
     });
-    expect(governManageSurface({ owner: true, liveCard, archivedCard: undefined })).toEqual({
+    expect(
+      governManageSurface({ owner: true, spacesReady: true, liveCard, archivedCard: undefined }),
+    ).toEqual({
       _tag: "manage",
     });
+
+    expect(
+      governGoneArchiveState({ archived: { _tag: "loading" }, space: "tasks", online: false }),
+    ).toEqual({ _tag: "offline" });
+    expect(
+      governGoneArchiveState({
+        archived: { _tag: "failed", cause: "net" },
+        space: "tasks",
+        online: false,
+      }),
+    ).toEqual({ _tag: "offline" });
+    expect(
+      governGoneArchiveState({ archived: { _tag: "loading" }, space: "tasks", online: true }),
+    ).toEqual({ _tag: "loading" });
+    expect(
+      governGoneArchiveState({
+        archived: { _tag: "failed", cause: "boom" },
+        space: "tasks",
+        online: true,
+      }),
+    ).toEqual({ _tag: "failed", cause: "boom" });
+    expect(
+      governGoneArchiveState({
+        archived: { _tag: "ready", value: { spaces: [archivedCard] }, stale: false },
+        space: "tasks",
+        online: true,
+      }),
+    ).toEqual({ _tag: "archived", away: archivedCard });
+    expect(
+      governGoneArchiveState({
+        archived: { _tag: "ready", value: { spaces: [archivedCard] }, stale: false },
+        space: "other",
+        online: true,
+      }),
+    ).toEqual({ _tag: "plain" });
   });
 
   it("classifies offline, read-only, device refusal, roles, versions, and draft clashes", () => {

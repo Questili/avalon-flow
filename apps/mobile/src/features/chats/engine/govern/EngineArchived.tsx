@@ -12,10 +12,12 @@ import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
+import { KinLoadFailed } from "../../components/KinLoadFailed";
 import { KinSkeletonStatus, KinWorkRowSkeletons } from "../../components/KinSkeletons";
 import { KinWorkFrame } from "../../components/KinWorkPieces";
 import { useKinListPull } from "../../components/useKinListPull";
 import { kinHaptics } from "../../kinHaptics";
+import { retryKinAccess } from "../../state/kinClient";
 import { useKinHostAt } from "../../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../../state/useKinWork";
 import { engineLocale } from "../enginePage";
@@ -24,6 +26,7 @@ import {
   governArchivedLines,
   governBlocked,
   governBringBackOutcome,
+  governGoneArchiveState,
   governIsDraftClash,
 } from "./governState";
 import {
@@ -76,6 +79,7 @@ export function EngineArchivedBody(props: {
   });
 
   const runBringBack = async (overDraft: boolean) => {
+    if (busy) return;
     const outcome = governBringBackOutcome(await bringBack(away.space, overDraft));
     if (outcome._tag === "failed") {
       kinHaptics.error();
@@ -203,37 +207,50 @@ function OwnersGone(props: {
   const online = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
   const pull = useKinListPull(false, refresh);
 
-  if (archived._tag === "loading") {
+  const view = governGoneArchiveState({ archived, space, online });
+
+  if (view._tag === "offline")
     return (
       <KinWorkFrame title="" onBack={() => navigation.goBack()}>
-        {online ? (
-          <KinSkeletonStatus label={gt`Loading`}>
-            <KinWorkRowSkeletons />
-          </KinSkeletonStatus>
-        ) : (
-          <Notice icon="wifi.slash" message={gt`You're offline. This opens when you're back.`} />
-        )}
+        <Notice icon="wifi.slash" message={gt`You're offline. This opens when you're back.`} />
       </KinWorkFrame>
     );
-  }
 
-  const away =
-    archived._tag === "ready"
-      ? archived.value.spaces.find((one) => one.space === space)
-      : undefined;
+  if (view._tag === "loading")
+    return (
+      <KinWorkFrame title="" onBack={() => navigation.goBack()}>
+        <KinSkeletonStatus label={gt`Loading`}>
+          <KinWorkRowSkeletons />
+        </KinSkeletonStatus>
+      </KinWorkFrame>
+    );
 
-  if (away === undefined) return <PlainGone state={props.state} />;
+  if (view._tag === "failed")
+    return (
+      <KinWorkFrame title="" onBack={() => navigation.goBack()}>
+        <KinLoadFailed
+          title={gt`Couldn't load this`}
+          cause={view.cause}
+          onRetry={() => {
+            retryKinAccess(target.environmentId);
+            refresh();
+          }}
+        />
+      </KinWorkFrame>
+    );
+
+  if (view._tag === "plain") return <PlainGone state={props.state} />;
 
   return (
     <KinWorkFrame
-      title={away.name}
+      title={view.away.name}
       onBack={() => navigation.goBack()}
       pull={pull}
       showTop={archiveState.problem}
     >
       <EngineArchivedBody
         target={target}
-        away={away}
+        away={view.away}
         zone={zone}
         online={online}
         archiveState={archiveState}
