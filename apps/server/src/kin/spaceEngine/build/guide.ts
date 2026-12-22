@@ -73,6 +73,7 @@ Fields (under kinds.<k>.fields)
   who: {type: person, many: true, start: "me"}          # many: true works on text, person, link, file (not choice)
   client: {type: link, to: clients, part: true}         # part: true = owned by parent (omit from roles); else use follows
   code: {type: serial, pattern: "INV-{year}-{0000}", at: issue} # {company_year} = the financial year, as 26-27, counted afresh each year
+  pdf: {type: file, print: invoice}                     # keeps the PDF each time that print (one of the kind's prints) is made
   ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms
   asks: [name, client, due]                             # on kind: 3-6 fields shown first on form; rest under More
   tick: finish                                          # on kind, only for to-dos: the circle a list shows beside each one. A move that asks nothing, or a choice of ["yes", "no"]. Never a move that cancels, voids or closes

@@ -48,6 +48,7 @@ const FIELD: Shape = {
     currency: "text",
     pattern: "text",
     at: "text",
+    print: "text",
   },
   need: ["type"],
 };
