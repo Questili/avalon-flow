@@ -50,6 +50,7 @@ kinds:
     title: what
     words: { one: Move, many: Moves }
     posted: true
+    currency: own
     same: [day, fee, code]
     fields:
       what: { words: What, type: text, need: true }
@@ -361,6 +362,7 @@ describe("SpaceFeeds", () => {
         yield* arrive("m-reply", { subject: "Re: Your parcel moved" });
         yield* arrive("m-new", { text: TEXT.replace("Rs.", "INR") });
         yield* arrive("m-near", { text: TEXT.replace("Lumen North", "Lumen") });
+        yield* arrive("m-mark", { text: TEXT.replace("1,250.00", "1.250") });
         yield* arrive("m-down");
         mails.set("m-down", "down");
         yield* feeds.tick();
@@ -373,6 +375,7 @@ describe("SpaceFeeds", () => {
           "held",
           "held",
           "held",
+          "held",
           "waiting",
         ]);
         const said = Object.keys(why).join("\n");
@@ -381,6 +384,7 @@ describe("SpaceFeeds", () => {
           "a reply or a forward",
           "Fee: Nothing stands after “Rs.”",
           "Depot:",
+          "Choose the decimal mark of the amounts.",
         ])
           assert.include(said, words);
         assert.lengthOf(notices, 1);

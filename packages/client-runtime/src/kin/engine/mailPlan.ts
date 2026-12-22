@@ -1,4 +1,5 @@
 import {
+  formatKinWhen,
   KIN_CURRENCY_CODES,
   type KinEngineFeed,
   type KinEngineFeedItem,
@@ -23,6 +24,12 @@ export const KIN_MAIL_PARTS = ["text", "subject", "sender", "address", "received
 export const KIN_MAIL_CURRENCIES: ReadonlyArray<string> = [...KIN_CURRENCY_CODES];
 /** What the contract takes. */
 export const KIN_MAIL_WORDS_MOST = 20;
+
+/** When a tried mail came. The server sends the company's own clock, so no zone moves it again. */
+export const kinMailCame = (received: string, locale: string | undefined) => {
+  const at = Date.parse(`${received}Z`);
+  return Number.isNaN(at) ? received : formatKinWhen(at, "dateTimeYear", { zone: "UTC", locale });
+};
 
 /** Only what is filled in: a half-written line reads nothing. */
 const finished = (read: KinEngineFeedRead): KinEngineFeedRead | null => {

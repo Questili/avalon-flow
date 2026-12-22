@@ -216,6 +216,7 @@ function Steps({ kind, edits, disabled, onChange }: PartProps) {
               {was?.pinned === true ? null : (
                 <IconButton
                   icon="xmark"
+                  tintColorClassName="accent-icon-muted"
                   accessibilityLabel={gt`Remove ${step.label}`}
                   disabled={disabled || stages.length < 2}
                   onPress={() => onChange((all) => kinRemoveStep(kind, all, step.key))}
@@ -231,7 +232,7 @@ function Steps({ kind, edits, disabled, onChange }: PartProps) {
           key={id}
           labelFirst
           needs={gt`Pick a step`}
-          label={gt`${{ count: records }} ${{ what: nounOf(kind, records) }} at “${{ step: label }}” go to`}
+          label={gt`Move ${{ count: records }} ${{ what: nounOf(kind, records) }} at “${{ step: label }}” to`}
           shown={takes.find((one) => one.id === edits.stageMoves[id])?.label ?? null}
           current={edits.stageMoves[id] ?? null}
           choices={takes.map((one) => ({ value: one.id, label: one.label }))}
@@ -289,6 +290,7 @@ function Choices(props: PartProps & { readonly field: KinEngineAdjustField }) {
               {was?.pinned === true ? null : (
                 <IconButton
                   icon="xmark"
+                  tintColorClassName="accent-icon-muted"
                   accessibilityLabel={gt`Remove ${option}`}
                   disabled={disabled || options.length < 2}
                   onPress={() => onChange((all) => kinRemoveChoice(field, all, option))}
@@ -307,7 +309,7 @@ function Choices(props: PartProps & { readonly field: KinEngineAdjustField }) {
             key={id}
             labelFirst
             needs={gt`Pick a choice`}
-            label={gt`${{ count: records }} ${{ what: nounOf(kind, records) }} with “${{ choice: id }}” change to`}
+            label={gt`Change ${{ count: records }} ${{ what: nounOf(kind, records) }} with “${{ choice: id }}” to`}
             shown={to === null ? gt`Leave blank` : (to ?? null)}
             current={to === null ? BLANK : to === undefined ? null : `to:${to}`}
             choices={[
@@ -464,6 +466,7 @@ export function EngineGovernBlock(props: {
             </View>
             <IconButton
               icon="xmark"
+              tintColorClassName="accent-icon-muted"
               accessibilityLabel={gt`Hide ${labelOf(name)}`}
               disabled={disabled || shown.length < 2}
               onPress={() => onChange({ shown: shown.filter((one) => one !== name) })}

@@ -1,4 +1,5 @@
 import { useNavigation } from "@react-navigation/native";
+import { kinCurrencyName } from "@t3tools/client-runtime/kin/kinCurrency";
 import {
   KIN_MAIL_CURRENCIES,
   KIN_MAIL_HOWS,
@@ -10,6 +11,7 @@ import {
   type KinMailField,
   type KinMailHow,
   type KinMailPlan,
+  kinMailCame,
 } from "@t3tools/client-runtime/kin/engine/mailPlan";
 import type {
   KinEngineCard,
@@ -18,7 +20,7 @@ import type {
   KinEngineFeedRead,
   KinEngineFeedSample,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -37,7 +39,9 @@ import {
   useKinAskBeforeDiscard,
 } from "../../components/KinWorkPieces";
 import { kinHaptics } from "../../kinHaptics";
+import { useKinHomeCurrency } from "../../state/useKinMoney";
 import type { KinWorkTarget } from "../../state/useKinWork";
+import { engineLocale } from "../enginePage";
 import { GovernGap, GovernNotice, GovernPage } from "./EngineGovernParts";
 import { governBlocked } from "./governState";
 import { useKinEngineFeeds } from "./useKinEngineGovern";
@@ -93,7 +97,7 @@ function Plan(
     readonly acts: KinMailActs;
   },
 ) {
-  const { kinds, online, acts, plan: feed } = props;
+  const { target, kinds, online, acts, plan: feed } = props;
   const gt = useGT();
   const navigation = useNavigation();
   const mail = useKinMailPlan({
@@ -173,7 +177,7 @@ function Plan(
         />
       ) : (
         <>
-          <Fields mail={mail} disabled={acts.busy} />
+          <Fields target={target} mail={mail} disabled={acts.busy} />
           <Button
             fullWidth
             tone={mail.current ? "secondary" : "primary"}
@@ -253,7 +257,12 @@ function Address(props: {
   );
 }
 
-function Fields({ mail, disabled }: { readonly mail: KinMailPlan; readonly disabled: boolean }) {
+function Fields(props: {
+  readonly target: KinWorkTarget;
+  readonly mail: KinMailPlan;
+  readonly disabled: boolean;
+}) {
+  const { mail, disabled } = props;
   const gt = useGT();
   const { asks, written, setWritten } = mail;
   const needs = gt`Choose`;
@@ -286,15 +295,12 @@ function Fields({ mail, disabled }: { readonly mail: KinMailPlan; readonly disab
         />
       ))}
       {asks.currency ? (
-        <KinListPickRow
-          labelFirst
+        <CurrencyRow
+          target={props.target}
           needs={needs}
-          label={gt`Currency of amounts written without one`}
-          shown={written.currency ?? null}
           current={written.currency ?? null}
-          choices={KIN_MAIL_CURRENCIES.map((code) => ({ value: code, label: code }))}
           disabled={disabled}
-          onPick={(code) => setWritten({ currency: code ?? undefined })}
+          onPick={(currency) => setWritten({ currency })}
         />
       ) : null}
       {asks.decimalMark ? (
@@ -328,6 +334,49 @@ function Fields({ mail, disabled }: { readonly mail: KinMailPlan; readonly disab
         />
       ) : null}
     </ListSection>
+  );
+}
+
+const OTHER = "other";
+
+/** The company's own currency first; any other by its code, since a menu can't hold them all. */
+function CurrencyRow(props: {
+  readonly target: KinWorkTarget;
+  readonly needs: string;
+  readonly current: string | null;
+  readonly disabled: boolean;
+  readonly onPick: (currency: string) => void;
+}) {
+  const { current } = props;
+  const gt = useGT();
+  const home = useKinHomeCurrency(props.target);
+  const other = () =>
+    Dialog.prompt({
+      title: gt`Another currency`,
+      message: gt`Its three-letter code, such as USD.`,
+      initialValue: "",
+      confirmText: gt`Choose`,
+      onConfirm: (typed) => {
+        const code = typed.trim().toUpperCase();
+        if (KIN_MAIL_CURRENCIES.includes(code)) return props.onPick(code);
+        Dialog.alert(gt`No currency has the code “${{ code }}”`);
+      },
+    });
+  const codes = new Set([home, current].flatMap((one) => (one == null ? [] : [one])));
+  return (
+    <KinListPickRow
+      labelFirst
+      needs={props.needs}
+      label={gt`Currency of amounts written without one`}
+      shown={current}
+      current={current}
+      choices={[
+        ...[...codes].map((code) => ({ value: code, label: kinCurrencyName(code) })),
+        { value: OTHER, label: gt`Another currency…` },
+      ]}
+      disabled={props.disabled}
+      onPick={(code) => (code === OTHER ? other() : code === null ? undefined : props.onPick(code))}
+    />
   );
 }
 
@@ -574,10 +623,14 @@ function Sample(props: {
 }) {
   const { sample, read } = props;
   const gt = useGT();
+  const locale = engineLocale(useLocale());
   const filled = props.fields.filter((field) => (sample.values[field.name] ?? "") !== "");
   return (
     <>
-      <KinFoldRow title={sample.subject || gt`(no subject)`} summary={sample.received}>
+      <KinFoldRow
+        title={sample.subject || gt`(no subject)`}
+        summary={kinMailCame(sample.received, locale)}
+      >
         <View className="px-4 pb-3">
           <Text textRole="footnote" selectable className="text-foreground">
             {sample.text}
@@ -587,11 +640,14 @@ function Sample(props: {
       {!read ? null : (
         <View className="pl-4">
           {filled.map((field) => (
-            <ListRowLayout
-              key={field.name}
-              label={sample.values[field.name] ?? ""}
-              description={field.label}
-            />
+            <View key={field.name} className="gap-1 px-4 py-2">
+              <Text textRole="footnote" className="text-foreground-muted">
+                {field.label}
+              </Text>
+              <Text textRole="body" selectable className="text-foreground">
+                {sample.values[field.name]}
+              </Text>
+            </View>
           ))}
           {sample.problems.map(({ field, label, say }) => (
             <ListRowLayout

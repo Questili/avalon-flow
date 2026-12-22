@@ -77,8 +77,8 @@ for that Space.
 ## Find a Space
 
 Each Space has its own icon wherever you find it. The Chief of staff picks one when it builds the
-Space, and an owner can change it: open **⋯** on the Space, then
-**Settings** on the web or **Change the icon** on a phone.
+Space, and an owner can change it: open **⋯** on the Space, then **Settings** (**Settings and icon**
+on a phone).
 
 Until you choose, the bottom bar starts with the two Spaces that have the most waiting on you. Your
 own choice always wins: pin Spaces from **All Spaces** on a phone, or arrange the sidebar on the web.
@@ -106,8 +106,22 @@ there. You can publish first: what needs it waits until then.
 
 Each one acts as the owner who published it, with that owner's access, and anything an agent would
 change or send still waits for a tap. To see what each has done, or switch one off without changing
-the Space, open **⋯ → What it does by itself**. What you switch off stays off when the Space
+the Space, open **What it does by itself**. What you switch off stays off when the Space
 changes.
+
+## Run a Space from any device
+
+An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Who can open it** and
+**Settings and icon** are right there, and **Manage this Space** lists every part: those two, what it
+does by itself, records from mail, versions, and pause or archive.
+
+- **Settings** changes its name, icon, words, steps, choices, numbers in rules and the fields shown.
+  What only changes how it looks is live at once, with **Undo**. A change to rules or steps becomes a
+  draft that is checked, and waits for you to publish it. If you take out a step that has records,
+  you pick where they go.
+- **Records from mail** turns mail from a sender you choose into records. You say where each field
+  comes from and try it on that sender's newest mail before you turn it on. A mail that doesn't read
+  cleanly waits for you to look.
 
 ## Who sees what
 
@@ -117,10 +131,9 @@ changes.
 - **Links never grant access**, and counts and totals cover only what you can open unless an owner
   approved a specific value in full on the publish card.
 
-To give or take a role: on the web or desktop, open **⋯ → Who can open it** (**People**), read what
-Avalon Flow says the role allows, and choose **Give to someone** or **×** beside a name. On any
-device (including a phone), ask your Chief of staff in your own chat ("give Zoya the team role in
-Equipment loans") and tap the confirmation card. Taking a role away is immediate (existing records
+To give or take a role, open **⋯ → Who can open it**, read what Avalon Flow says the role allows,
+and choose **Give to someone** or **×** beside a name. Or ask your Chief of staff in your own chat
+("give Zoya the team role in Equipment loans") and tap the confirmation card. Taking a role away is immediate (existing records
 stay); removing someone under **Settings → Team** removes their Space roles too.
 
 ## Change a Space or go back
@@ -130,8 +143,7 @@ keeps using the live version. Changes that would strand live records (dropping a
 choice, or changing a field's type) are refused; a new required field asks for a value at each
 record's next change.
 
-Every published version is kept. To go back, open **⋯ → Versions → Go back to version…** on the web
-or desktop, or ask your Chief of staff in chat to draft that earlier version. Going back checks that
+Every published version is kept. To go back, open **Versions → Go back to version…**, or ask your Chief of staff in chat to draft that earlier version. Going back checks that
 live records still fit (naming any that don't before anything changes), runs the check, asks for
 your tap, and publishes as a new version so you can always move forward again.
 
@@ -145,6 +157,6 @@ your tap, and publishes as a new version so you can always move forward again.
   and nothing in Avalon Flow changed since it was archived, it comes straight back live; otherwise
   it opens as a draft to check first.
 
-On the web or desktop, use **⋯ → Pause or archive** (**Status**, which also lists **What was done
-here**) and bring archived Spaces back from **Archived** in the sidebar. On any device (including a
-phone), ask your Chief of staff in your own chat and confirm on the card.
+Use **Pause or archive**, which also lists **What was done here**. Bring archived Spaces back from
+**Archived**, in the sidebar or in **All Spaces** on a phone. Or ask your Chief of staff in your own
+chat and confirm on the card.

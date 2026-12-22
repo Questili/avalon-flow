@@ -66,7 +66,11 @@ export function EngineGovernMail(props: {
                 onProblem={onProblem}
               />
             ))}
-            <ListSection>
+            <ListSection
+              {...(kinds.length > 0
+                ? {}
+                : { footer: gt`This Space keeps no records of its own for mail to become.` })}
+            >
               {feeds.value.feeds.length > 0 ? null : (
                 <ListRowLayout label={gt`No sender yet.`} disabled />
               )}

@@ -8,6 +8,7 @@ import {
   type KinMailActs,
   type KinMailField,
   type KinMailHow,
+  kinMailCame,
 } from "@t3tools/client-runtime/kin/engine/mailPlan";
 import type {
   KinEngineCard,
@@ -16,7 +17,7 @@ import type {
   KinEngineFeedRead,
   KinEngineFeedSample,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { ArrowLeftIcon, PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -523,6 +524,7 @@ function Sample(props: {
 }) {
   const { sample, fields } = props;
   const gt = useGT();
+  const locale = useLocale();
   const filled = fields.filter((field) => (sample.values[field.name] ?? "") !== "");
   return (
     <SpaceSurface className="flex flex-col gap-3 p-4" data-engine-mail-sample>
@@ -530,7 +532,9 @@ function Sample(props: {
         <span className="text-sm font-medium text-foreground wrap-anywhere">
           {sample.subject || gt`(no subject)`}
         </span>
-        <span className="text-xs text-muted-foreground">{sample.received}</span>
+        <span className="text-xs text-muted-foreground">
+          {kinMailCame(sample.received, locale)}
+        </span>
       </div>
       {props.read ? (
         <>
