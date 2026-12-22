@@ -939,9 +939,16 @@ describe("dynamic Spaces phone shell dock", () => {
       titles: {},
       known: false,
     });
-    expect(kinPhoneDockBadges({ unread: "5", waitingCount: 120 })).toEqual({
+    expect(
+      kinPhoneDockBadges({
+        unread: "5",
+        waitingCount: 120,
+        spaceCounts: { clinic: 4, stock: 0, Bad: 9 },
+      }),
+    ).toEqual({
       chats: "5",
       waiting: "99+",
+      "engine:clinic": "4",
     });
     expect(kinPhoneDockBadges({ unread: null, waitingCount: 0 })).toEqual({});
   });

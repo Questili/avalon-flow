@@ -155,15 +155,24 @@ export function kinPhoneDockActiveReplace<T extends { readonly space: string }>(
   return input.spaces.some((card) => card.space === input.target?.space) ? input.target : null;
 }
 
-/** Badges on the phone dock: unread messages on Chats and items waiting on you on Waiting. */
+/**
+ * Badges on the phone dock: unread messages on Chats, items waiting on you on Waiting, and any
+ * per-Space waiting counts supplied for pinned Space tabs.
+ */
 export function kinPhoneDockBadges(input: {
   readonly unread: string | null;
   readonly waitingCount: number;
+  readonly spaceCounts?: Readonly<Record<string, number>>;
 }): Partial<Readonly<Record<KinPhoneDockTab, string>>> {
   const next: Partial<Record<KinPhoneDockTab, string>> = {};
   if (input.unread !== null && input.unread !== "") next.chats = input.unread;
   const waiting = kinAttentionBadge(input.waitingCount);
   if (waiting !== null) next.waiting = waiting;
+  for (const [space, count] of Object.entries(input.spaceCounts ?? {})) {
+    if (!isKinPhoneSpaceId(space)) continue;
+    const badge = kinAttentionBadge(count);
+    if (badge !== null) next[kinPhoneSpaceTab(space)] = badge;
+  }
   return next;
 }
 
