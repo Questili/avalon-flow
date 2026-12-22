@@ -1,83 +1,185 @@
-// @ts-nocheck -- ported from the prototype; its owner removes this line before the engine merges.
-/* oxlint-disable */
-// Loads the four Spaces as one company, checks every name and type, runs their stories, then the access checks.
-// Run: node work-definitions/check/run.ts   (engine files here are a copy of ../../../spike-engine, with one change: see roles.ts)
-import { readFileSync } from "node:fs";
-import { compile, type Def } from "./lang.ts";
-import { playExamples } from "./examples.ts";
+// Several Spaces as one company: one map of kinds, each with one home, and what each Space adds to another's.
+import {
+  compile,
+  Problem,
+  type C,
+  type Def,
+  type FieldDef,
+  type KindDef,
+} from "./lang.ts";
+import type { Source } from "./types.ts";
 import { yaml } from "./yaml.ts";
-import { access } from "./access.ts";
-export const NAMES = ["clients", "projects", "tasks", "deals"];
-const read = (n: string) =>
-  yaml(readFileSync(`${import.meta.dirname}/../${n}.yaml`, "utf8")) as any;
-export function company(names = NAMES): Def {
-  const defs = names.map(read),
-    all: any = {
-      space: "company",
-      name: "Company",
-      kinds: {},
-      figures: {},
-      roles: {},
-      screens: {},
-      examples: [],
-    };
-  for (const d of defs) Object.assign(all.kinds, structuredClone(d.kinds));
-  for (const d of defs)
-    for (const [k, x] of Object.entries<any>(d.uses ?? {}))
-      for (const part of ["fields", "values"])
-        for (const [f, v] of Object.entries(x?.[part] ?? {})) {
-          if (!all.kinds[k]) throw new Error(`${d.space} uses ${k}, which no Space has.`);
-          if (all.kinds[k][part]?.[f] !== undefined)
-            throw new Error(`${d.space} adds ${k}.${f}, which is already there.`);
-          (all.kinds[k][part] ??= {})[f] = v;
-        }
-  for (const d of defs)
-    for (const [f, src] of Object.entries(d.figures ?? {})) all.figures[`${d.space}__${f}`] = src;
-  for (const d of defs)
-    for (const [r, g] of Object.entries(d.roles ?? {}))
-      all.roles[r] = { ...all.roles[r], ...(g as object) };
-  for (const d of defs)
-    for (const [s, x] of Object.entries<any>(d.screens ?? {}))
-      all.screens[`${d.space}__${s}`] = Object.fromEntries(
-        Object.entries<any>(x).map(([b, y]) => [
-          b,
-          y?.figures ? { ...y, figures: y.figures.map((f: string) => `${d.space}__${f}`) } : y,
-        ]),
-      );
-  for (const d of defs)
-    for (const e of d.examples ?? [])
-      all.examples.push({
-        ...e,
-        say: `${d.space}: ${e.say}`,
-        steps: e.steps.map((st: any) =>
-          st.expect
-            ? {
-                expect: Object.fromEntries(
-                  Object.entries(st.expect).map(([n, v]) => [
-                    n.includes(".") ? n : `${d.space}__${n}`,
-                    v,
-                  ]),
-                ),
-              }
-            : st,
-        ),
-      });
-  return all;
-}
-if (process.argv[1] === import.meta.filename) {
-  const def = company(),
-    { c, problems } = compile(def);
-  for (const p of problems)
-    console.log("PROBLEM", p.place, p.message, p.fits.slice(0, 4).join(" | "));
-  if (problems.length) process.exit(1);
-  const steps = def.examples!.reduce((n, e) => n + e.steps.length, 0),
-    wrong = playExamples(c, def);
-  for (const w of wrong) console.log("WRONG", w);
-  console.log(
-    `${Object.keys(def.kinds).length} kinds, ${def.examples!.length} stories, ${steps} steps, ${wrong.length} wrong`,
+
+export type Combined = {
+  def: Def;
+  /** Which Space each kind belongs to. */
+  homes: Map<string, string>;
+  /** Which Space added "kind.name" to another Space's kind; also which one owns a figure. */
+  added: Map<string, string>;
+  /** The kinds of other Spaces each Space says it uses. */
+  uses: Map<string, Set<string>>;
+  problems: Problem[];
+};
+type Step = Record<string, unknown>;
+const NAME = /^[a-z][a-z0-9_]{0,59}$/;
+const isMap = (x: unknown): x is Record<string, unknown> =>
+  !!x && typeof x === "object" && !Array.isArray(x);
+
+/** A figure keeps its Space's name in front, so two Spaces can both have one called "late". */
+const prefixed = (space: string, st: Step): Step => {
+  if (!isMap(st.expect)) return st;
+  const expect = Object.fromEntries(
+    Object.entries(st.expect).map(([n, v]) => [n.includes(".") ? n : `${space}__${n}`, v]),
   );
-  const bad = access(c);
-  console.log(`${bad.n} access checks, ${bad.wrong.length} wrong`);
-  for (const w of bad.wrong) console.log("ACCESS", w);
-  process.exit(wrong.length + bad.wrong.length ? 1 : 0);
+  return { ...st, expect };
+};
+
+export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
+  const problems: Problem[] = [];
+  const homes = new Map<string, string>();
+  const added = new Map<string, string>();
+  const uses = new Map<string, Set<string>>();
+  const report = (place: string, say: string, fits: string[] = []) =>
+    void problems.push(new Problem(place, say, fits));
+  const def: Required<Def> = {
+    space: alone ? (defs[0]?.space ?? "") : "company",
+    name: alone ? (defs[0]?.name ?? "") : "Company",
+    uses: {},
+    kinds: {},
+    figures: {},
+    roles: {},
+    screens: {},
+    examples: [],
+  };
+  const known: Def[] = [];
+  for (const d of defs) {
+    if (!isMap(d) || typeof d.space !== "string" || !NAME.test(d.space)) {
+      report("space", "A Space needs an id: small letters, digits and _, starting with a letter.");
+      continue;
+    }
+    if (uses.has(d.space)) {
+      report("space", `Two Spaces are called "${d.space}".`);
+      continue;
+    }
+    uses.set(d.space, new Set(Object.keys(d.uses ?? {})));
+    known.push(d);
+  }
+  for (const d of known)
+    for (const [k, kind] of Object.entries(d.kinds ?? {})) {
+      const home = homes.get(k);
+      const place = alone ? `kinds.${k}` : `${d.space}: kinds.${k}`;
+      if (home) report(place, `${home} already has a kind called "${k}". Use that one.`, [k]);
+      else if (!NAME.test(k)) report(place, `"${k}" can't be a name. Use small letters and _.`);
+      else if (!isMap(kind)) report(place, "A kind needs its fields.");
+      else {
+        const made = structuredClone(kind) as KindDef;
+        made.fields ??= {};
+        def.kinds[k] = made;
+        homes.set(k, d.space);
+        for (const name of [...Object.keys(made.fields), ...Object.keys(made.values ?? {})]) {
+          if (!NAME.test(name) || name === "stage" || name === "id" || name === "currency")
+            report(`${place}.${name}`, `"${name}" can't be the name of a field or value.`);
+          if (name in made.fields && made.values?.[name] !== undefined)
+            report(`${place}.${name}`, `"${name}" is both a field and a value.`);
+        }
+      }
+    }
+  for (const d of known)
+    for (const [k, more] of Object.entries(d.uses ?? {})) {
+      const place = `${d.space}: uses.${k}`;
+      const kind = def.kinds[k];
+      if (!kind || homes.get(k) === d.space) {
+        report(
+          place,
+          kind ? `${k} is this Space's own. Change it under kinds.` : `No Space has a kind "${k}".`,
+          kind ? [] : [...homes.keys()].filter((h) => homes.get(h) !== d.space),
+        );
+        continue;
+      }
+      for (const [part, given] of Object.entries(more ?? {})) {
+        if (part !== "fields" && part !== "values") {
+          report(
+            `${place}.${part}`,
+            `Only ${homes.get(k)} may set ${part} on ${k}. Another Space adds fields and values.`,
+            ["fields", "values"],
+          );
+          continue;
+        }
+        for (const [name, x] of Object.entries(given ?? {})) {
+          const at = `${place}.${part}.${name}`;
+          if (!NAME.test(name) || ["stage", "id", "currency"].includes(name))
+            report(at, `"${name}" can't be the name of a field or value.`);
+          else if (kind.fields[name] !== undefined || kind.values?.[name] !== undefined)
+            report(at, `${k} already has "${name}", from ${added.get(`${k}.${name}`) ?? homes.get(k)}.`);
+          else if (part === "values") {
+            (kind.values ??= {})[name] = String(x);
+            added.set(`${k}.${name}`, d.space);
+          } else if (!isMap(x) || typeof (x as FieldDef).type !== "string")
+            report(at, "A field needs its type.");
+          else if ((x as FieldDef).need || (x as FieldDef).part)
+            report(
+              at,
+              `A field added to another Space's kind can't be needed or make ${k} a part: ${homes.get(k)} would stop working as it does.`,
+            );
+          else {
+            kind.fields[name] = structuredClone(x) as FieldDef;
+            added.set(`${k}.${name}`, d.space);
+          }
+        }
+      }
+    }
+  for (const d of known) {
+    const own = (name: string) => (alone ? name : `${d.space}__${name}`);
+    for (const [f, src] of Object.entries(d.figures ?? {})) {
+      def.figures[own(f)] = src;
+      added.set(`figures.${own(f)}`, d.space);
+    }
+    for (const [r, grants] of Object.entries(d.roles ?? {})) {
+      const role = (def.roles[r] ??= {});
+      for (const [k, g] of Object.entries(grants ?? {})) {
+        const home = homes.get(k);
+        if (home && home !== d.space)
+          report(
+            `${d.space}: roles.${r}.${k}`,
+            `Only ${home} says who may see and change ${k}.`,
+          );
+        else role[k] = g;
+      }
+    }
+    for (const [s, blocks] of Object.entries(d.screens ?? {}))
+      def.screens[own(s)] = Object.fromEntries(
+        Object.entries(blocks ?? {}).map(([b, x]) =>
+          !alone && isMap(x) && Array.isArray(x.figures)
+            ? [b, { ...x, figures: x.figures.map((f) => own(String(f))) }]
+            : [b, x],
+        ),
+      );
+    for (const e of d.examples ?? [])
+      def.examples.push(
+        alone
+          ? e
+          : { ...e, say: `${d.space}: ${e.say}`, steps: e.steps.map((st) => prefixed(d.space, st)) },
+      );
+  }
+  return { def, homes, added, uses, problems };
+}
+/** Reads each Space's own words, then compiles them together. A Space that can't be read is a problem too. */
+export function compileSources(sources: ReadonlyArray<Pick<Source, "space" | "body">>): {
+  c: C;
+  problems: Problem[];
+} {
+  const unread: Problem[] = [];
+  const defs: Def[] = [];
+  for (const { space, body } of sources)
+    try {
+      const d = yaml(body);
+      if (!isMap(d)) throw new Error("It is empty.");
+      if (d.space !== space)
+        unread.push(new Problem(`${space}: space`, `This says it is "${String(d.space)}".`, [space]));
+      defs.push(d as unknown as Def);
+    } catch (e) {
+      unread.push(new Problem(space, (e as Error).message));
+    }
+  const { c, problems } = compile(defs);
+  return { c, problems: [...unread, ...problems] };
 }
