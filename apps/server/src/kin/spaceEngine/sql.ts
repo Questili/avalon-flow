@@ -1,6 +1,6 @@
 import { DECIMALS, placesOf } from "./reader.ts";
-import { topAggs } from "./engine.ts";
-import type { C, CGrant, CList, Node, T } from "./lang.ts";
+import { kindOfId, topAggs } from "./engine.ts";
+import { ANY, type C, type CGrant, type CList, type Node, type T } from "./lang.ts";
 import * as Sight from "./sight.ts";
 import type { ListAsk, Raw, Who } from "./types.ts";
 
@@ -702,13 +702,20 @@ export class Query {
     const linked = ask.linked && this.c.kinds[kind]!.fields[ask.linked.field]?.ty;
     const link = ask.linked && col(ask.linked.field);
     if (ask.linked && (linked?.t !== "link" || !link)) return undefined;
+    const from =
+      ask.linked && linked?.t === "link" && linked.to === ANY
+        ? kindOfId(ask.linked.to)
+        : linked?.t === "link"
+          ? linked.to
+          : undefined;
+    if (from !== undefined && !this.c.kinds[from]) return undefined;
     const src = this.from(
       kind,
       (a) => [
         this.live(kind, a, this.#mine),
         ask.linked &&
-          linked?.t === "link" &&
-          this.#linksTo(kind, ask.linked.field, a, `(SELECT rid FROM kin_engine_ids WHERE id = ${this.bind(ask.linked.to)} AND kind = ${this.bind(this.names.kind(linked.to))})`),
+          from !== undefined &&
+          this.#linksTo(kind, ask.linked.field, a, `(SELECT rid FROM kin_engine_ids WHERE id = ${this.bind(ask.linked.to)} AND kind = ${this.bind(this.names.kind(from))})`),
         link && this.#open(link, this.#plain(kind, a)),
         ...this.#search(kind, a, ask.search),
       ],
