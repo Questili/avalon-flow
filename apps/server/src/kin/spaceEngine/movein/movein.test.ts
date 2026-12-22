@@ -39,7 +39,10 @@ import { columnsOf, fieldsOf } from "../store/load.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import * as KinChat from "../../chat/layer.ts";
 import { heldFiles } from "../../chat/keptFiles.ts";
-import { sweepOrg } from "../waits/remind.ts";
+import * as KinPulse from "../../pulse/KinPulse.ts";
+import { liveHolds, setHold } from "../../pulse/holds.ts";
+import { untold } from "../../pulse/told.ts";
+import { sweepOrg } from "../waits/sweep.ts";
 import { backupDiffers, copyDatabase, withBackup } from "./backup.ts";
 import { movedRecord } from "./keep.ts";
 import { oldTables, unnamed } from "./ledger.ts";
@@ -295,6 +298,18 @@ const seedCompany = Effect.gen(function* () {
   });
   yield* records.update(orgId, writer, privTaskRow.key, { sensitive: true });
   yield* setAgainst(orgId, writer, advRow.key, invRow.key, false);
+  const heldRow = yield* rowOf("Quiet retainer");
+  yield* setHold({
+    orgId,
+    at: NOW - 86_400_000,
+    recordKey: heldRow.key,
+    forPersonId: ownerId,
+    until: null,
+    by: { _tag: "person", personId: ownerId },
+    onWordOf: null,
+    note: null,
+    covered: () => [],
+  });
 
   yield* logTouch(orgId, {
     partyId: clientRow.recordId,
@@ -739,6 +754,44 @@ describe("Space movein one-time transfer", () => {
         at_(dbPath),
       );
 
+      // Work that was finished or late before the move is told to nobody after it, and what comes
+      // due later is told once.
+      assert.isAbove(done.lateAlready, 0);
+      const DAY = 86_400_000;
+      const later = Date.UTC(2026, 11, 27, 6);
+      yield* Effect.gen(function* () {
+        const quiet = { reminded: 0, doneNotified: 0 };
+        for (const day of [0, 1, 2])
+          assert.deepStrictEqual(yield* sweepOrg(orgId, NOW + day * DAY), quiet);
+        const late = (yield* KinPulse.read({ orgId, at: NOW, viewer: { _tag: "owner" } })).facts;
+        assert.isNotEmpty(late);
+        const check = { orgId, personId: ownerId, facts: late, at: NOW, zone: "Asia/Kolkata" };
+        assert.deepStrictEqual(yield* untold(check), []);
+        yield* KinPulse.tick(orgId, NOW);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, later), { reminded: 1, doneNotified: 0 });
+        assert.deepStrictEqual(yield* sweepOrg(orgId, later + 60_000), quiet);
+        const sql = yield* SqlClient.SqlClient;
+        const said = yield* sql<{ body: string }>`SELECT body FROM kin_messages
+          WHERE org_id = ${orgId} AND author_kind = 'system'`;
+        assert.deepStrictEqual(
+          said.map((one) => one.body),
+          ["Private board note (Tasks) is due tomorrow. Finish task."],
+        );
+        // What someone put off stays put off, on the record it became.
+        const [held] = yield* liveHolds(orgId, NOW);
+        assert.include(held, { title: "Quiet retainer", forPersonId: ownerId });
+        assert.match(held!.recordId, /^invoices:\d+$/);
+      }).pipe(
+        Effect.provide(
+          KinChat.layerWithWork.pipe(
+            Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
+            Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-movein-" })),
+            Layer.provideMerge(NodeServices.layer),
+            withFixtureClock(NOW),
+          ),
+        ),
+      );
+
       const after = contentsOf(dbPath);
       const second = yield* applyTransfer(move).pipe(at_(dbPath));
       assert.strictEqual(second.status, "already_done");
@@ -749,20 +802,6 @@ describe("Space movein one-time transfer", () => {
       ).pipe(at_(dbPath));
       const third = yield* applyTransfer(move).pipe(at_(dbPath));
       assert.include(describeTransfer(third, dbPath), "Something wrote to the old tables");
-
-      // Work that was finished or late before the move is told to nobody after it.
-      assert.isAbove(done.lateAlready, 0);
-      const told = yield* sweepOrg(orgId, NOW).pipe(
-        Effect.provide(
-          KinChat.layerWithWork.pipe(
-            Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath })),
-            Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-movein-" })),
-            Layer.provideMerge(NodeServices.layer),
-            withFixtureClock(NOW),
-          ),
-        ),
-      );
-      assert.deepStrictEqual(told, { reminded: 0, doneNotified: 0 });
     }).pipe(Effect.scoped),
   );
 

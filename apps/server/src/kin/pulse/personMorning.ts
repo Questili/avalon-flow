@@ -244,12 +244,13 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
     const untoldNeeds = activeNeeds.filter((_, index) => freshKeys.has(waitFacts[index]!.key));
     const untoldFacts = waitFacts.filter((fact) => freshKeys.has(fact.key));
 
-    const body = morningBody({
-      needsYou: untoldNeeds.map((one) => one.line),
-      figureGroups: brief.figureGroups,
-      comingUp: activeComing.map((one) => one.line),
-    });
-    if (body === "") {
+    // What is only coming up fills a page out. It is no reason to send one, or the same page would
+    // come every morning until its day.
+    const news =
+      untoldNeeds.length > 0 ||
+      brief.figureGroups.length > 0 ||
+      activeComing.some(({ item }) => item.by?.slice(0, 10) === tomorrow);
+    if (!news) {
       yield* sql`INSERT INTO kin_pulse_told (org_id, person_id, fact_key, event_id, sig, told_at)
         VALUES (${orgId}, ${personId}, ${morningKey(day)}, 'none', ${day}, ${at})
         ON CONFLICT DO NOTHING`;
@@ -260,7 +261,11 @@ export const morningPages = Effect.fn("KinPulse.morningPages")(function* (input:
       orgId,
       personId,
       agentId: ctx.chief,
-      body,
+      body: morningBody({
+        needsYou: untoldNeeds.map((one) => one.line),
+        figureGroups: brief.figureGroups,
+        comingUp: activeComing.map((one) => one.line),
+      }),
       key: shortHash(`${orgId}\0${personId}\0morning\0${day}`, 32),
       form: "brief",
     });

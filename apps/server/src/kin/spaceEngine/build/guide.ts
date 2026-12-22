@@ -98,6 +98,9 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
   follows: client                                       # or [client, project]; hides record if viewer can't open linked one
 
+One place for several Spaces (top-level holds)
+  holds: [invoices, spending]                           # they become tabs beside this Space's own pages; each keeps its own records, rules and roles. One holder each, one level.
+
 Cross-Space links (top-level uses)
   uses:
     clients: {}                                         # declare before linking or reading

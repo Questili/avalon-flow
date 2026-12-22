@@ -7,6 +7,7 @@ import {
   EyeOffIcon,
   RotateCcwIcon,
 } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../components/ui/menu";
@@ -20,6 +21,8 @@ export function KinEngineSpaceMenu(props: {
   readonly onMoveUp: () => void;
   readonly onMoveDown: () => void;
   readonly onToggleHidden: () => void;
+  /** An owner's way to move it into another Space, or take one out. */
+  readonly place?: ReactNode;
 }) {
   const gt = useGT();
   const isHidden = props.hidden === true;
@@ -62,6 +65,7 @@ export function KinEngineSpaceMenu(props: {
             </MenuItem>
           </>
         )}
+        {props.place}
       </MenuPopup>
     </Menu>
   );

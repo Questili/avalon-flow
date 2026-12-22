@@ -28,6 +28,13 @@ function KinEngineRoute() {
       screen={screen}
       record={record ?? null}
       opensIn={opensIn}
+      onTab={(tab) =>
+        void navigate({
+          to: "/kin/$environmentId/$orgId/engine/$space",
+          params: { environmentId, orgId, space: tab.space },
+          search: tab.screen === undefined ? {} : { screen: tab.screen },
+        })
+      }
       onOpen={(next) => {
         // Closing a record this page opened is the browser's Back, so Back never reopens it.
         if (next === null && pushed) {
