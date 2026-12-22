@@ -16,6 +16,7 @@ import {
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import {
+  KIN_SET_UP_ON_COMPUTER,
   KIN_SETTINGS_PAGE_TITLES,
   kinPhoneSettingsRows,
   kinPhoneSettingsSections,
@@ -28,6 +29,7 @@ import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
+import { AppText as Text } from "../../components/ui/AppText";
 import { ListRow } from "../../components/ui/ListRow";
 import { kinScheduled } from "./state/kinScheduled";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -276,6 +278,13 @@ export function KinSettings(props: {
     if (section === "teamAgents" && here !== null) {
       return (
         <KinBriefsSection {...here} checkIns={!scheduled && checkIns} personalOnly={scheduled} />
+      );
+    }
+    if (section === "workspace" && company !== null) {
+      return (
+        <Text textRole="footnote" className="px-4 text-foreground-muted">
+          {m(KIN_SET_UP_ON_COMPUTER.line)}
+        </Text>
       );
     }
     return null;

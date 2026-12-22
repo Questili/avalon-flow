@@ -23,7 +23,6 @@
   "apps/mobile/src/features/chats/connections/KinMailRules.tsx": 2,
   "apps/mobile/src/features/chats/connections/KinMyMailboxScreen.tsx": 1,
   "apps/mobile/src/features/chats/KinAgentSections.tsx": 2,
-  "apps/mobile/src/features/chats/KinAgentsScreen.tsx": 10,
   "apps/mobile/src/features/chats/KinBills.tsx": 6,
   "apps/mobile/src/features/chats/KinChatsCatalog.tsx": 23,
   "apps/mobile/src/features/chats/KinChatScreen.tsx": 14,

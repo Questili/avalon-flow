@@ -641,9 +641,12 @@ export function kinPhoneSettingsSections(
 
 /** Where the phone says what moved off it, written once so web and phone can both show it. */
 export const KIN_SET_UP_ON_COMPUTER = {
-  line: "Connections, the daily limit, brand and templates, and an agent's character and model are set up in Avalon Flow on your computer.",
-  agents:
+  line: msg(
+    "Company details, brand and templates, the daily limit, and an agent's character and model are set up in Avalon Flow on your computer.",
+  ),
+  agents: msg(
     "The model new agents start on, and agents on other providers, are set up in Avalon Flow on your computer.",
+  ),
   checkInAdd:
     "New check-ins, what one is for, and removing one are set up in Avalon Flow on your computer.",
   githubApp: "The GitHub App is created in Avalon Flow on your computer.",
