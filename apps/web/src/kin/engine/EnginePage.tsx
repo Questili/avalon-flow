@@ -32,7 +32,7 @@ import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
 import { SpaceSkeleton } from "../space/SpaceSkeleton";
 import { SPACE_CANVAS, SPACE_VARS } from "../space/surfaces";
 import { EngineBars, EngineFigures, EngineHead, EngineMore } from "./EngineBlocks";
-import { useEngineKit } from "./engineDrawn";
+import { useEngineKit, withEngineTick } from "./engineDrawn";
 import type { EngineHost } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
 import { EngineRecordFields } from "./EngineRecord";
@@ -157,12 +157,16 @@ function EngineHeader(props: {
   readonly loading: boolean;
   readonly children?: React.ReactNode;
 }) {
+  const gt = useGT();
+  const label = props.name ?? gt`Space`;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
-      <WorkspaceBreadcrumb ariaLabel={props.name ?? ""}>
+      <WorkspaceBreadcrumb ariaLabel={label}>
         <WorkspaceBreadcrumbItem current>
           {props.loading ? (
             <Skeleton className="h-4 w-24" />
+          ) : props.name === null ? (
+            <span className="min-w-0 truncate text-muted-foreground">{label}</span>
           ) : (
             <h1 className="min-w-0 truncate">{props.name}</h1>
           )}
@@ -193,6 +197,22 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
       return own.find((one) => one.kind === kind)?.columns ?? [];
     },
   });
+  const listKit = withEngineTick(kit, {
+    busy: acts.busy,
+    disabled: !host.online || !host.may || host.made === true || page.space.paused,
+    toggle: (row, column, on) =>
+      void acts.send(
+        [
+          {
+            do: "edit",
+            id: row.id,
+            rev: row.row.rev,
+            with: { [column.name]: column.type._tag === "yesno" ? on : on ? "yes" : "no" },
+          },
+        ],
+        row.row,
+      ),
+  });
   // A record's first button stands in sight; its others wait in a menu, so lists keep their own.
   const buttons = (
     page.about === undefined ? [look.can.main, ...look.can.more] : [look.can.main]
@@ -220,7 +240,7 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
           state={read}
           host={host}
           context={context}
-          kit={kit}
+          kit={listKit}
           acts={acts}
           about={page.about?.row}
           narrow={narrow}
@@ -384,6 +404,8 @@ function PageNotes(props: {
   );
 }
 
+const focusOnMount = (node: HTMLDivElement | null) => node?.focus();
+
 /** One record: where it stands, what to do next, what belongs to it, then its own fields. */
 function EngineRecordPage(props: {
   readonly page: KinEnginePageView;
@@ -401,13 +423,35 @@ function EngineRecordPage(props: {
   const edit = host.made === true ? undefined : look.can.more.find((one) => one.id === "edit");
   const more = look.can.more.filter((one) => one.id !== "edit");
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
+  const close = () => {
+    const id = row?.id;
+    host.open(null);
+    if (id !== undefined)
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>(`[data-kin-row="${CSS.escape(id)}"]`)?.focus(),
+      );
+  };
   return (
     <div
+      ref={focusOnMount}
+      tabIndex={-1}
       className={cn(
-        "flex flex-col gap-8 px-5 pt-5 pb-8 sm:px-6",
+        "flex flex-col gap-8 px-5 pt-5 pb-8 outline-none sm:px-6",
         props.main && "mx-auto w-full max-w-3xl",
       )}
       data-engine-record={row?.id}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        if (
+          event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLTextAreaElement ||
+          event.target instanceof HTMLSelectElement
+        )
+          return;
+        event.preventDefault();
+        close();
+      }}
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-2">
@@ -426,7 +470,7 @@ function EngineRecordPage(props: {
               {gt`Edit`}
             </Button>
           )}
-          <CloseRecord onClose={() => host.open(null)} />
+          <CloseRecord onClose={close} />
         </div>
         {look.head === null ? null : <EngineHead head={look.head} stages={stages} />}
         {host.made === true || (main === null && more.length === 0) ? null : (

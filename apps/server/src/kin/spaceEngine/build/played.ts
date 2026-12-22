@@ -41,13 +41,19 @@ export const playInto = Effect.fn("SpaceBuild.play")(function* (
   orgId: string,
   def: Def,
   home: string,
+  onDay?: (day: string) => void,
 ) {
   const { c } = yield* store.company(orgId);
   for (const [story, example] of (def.examples ?? []).entries()) {
+    onDay?.(example.today);
     const ids = new Map<string, string>();
     const kinds = new Map<string, string>();
     const who: Who = { id: example.me ?? "owner", owner: true, roles: [] };
     for (const [at, whole] of example.steps.entries()) {
+      if (whole.day !== undefined) {
+        onDay?.(String(whole.day));
+        continue;
+      }
       const fresh: string[] = [];
       const idOf = (name: string) => (fresh.includes(name) ? `$${name}` : (ids.get(name) ?? name));
       const commands = stepsIn(whole).flatMap((step): Cmd[] => {

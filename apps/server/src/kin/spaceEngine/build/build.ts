@@ -632,16 +632,19 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     if (state.problems.length || state.def === undefined)
       return yield* invalid("Fix the draft's problems to see its page.");
     const { sources } = state;
-    const today = (state.def.examples?.at(-1)?.today ?? "2026-01-01").slice(0, 10);
+    let at = state.def.examples?.[0]?.today ?? "2026-01-01";
     const { orgId, home = KIN_DEFAULT_HOME_CURRENCY } = asker;
-    const pretend = makeMemoryStore({ sources, today: () => today, home });
-    yield* playInto(pretend, orgId, state.def, home);
+    const pretend = makeMemoryStore({ sources, today: () => at, home });
+    yield* playInto(pretend, orgId, state.def, home, (next) => {
+      at = next;
+    });
     const page = yield* drawPage(
       {
         store: pretend,
         org: orgId,
         who: { id: asker.personId, owner: true, roles: [] },
-        today,
+        today: at.slice(0, 10),
+        ...(at.length > 10 ? { now: at } : {}),
         home,
         // An example's people are made up; their ids are their names.
         people: (ids) => Effect.succeed(new Map(ids.map((id) => [id, capital(id)] as const))),
