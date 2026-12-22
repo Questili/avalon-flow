@@ -17,6 +17,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { heldIn } from "../roles.ts";
+import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawList, drawPage, drawRows, type Drawing } from "../service/pageBuilder.ts";
 import { starterSources } from "../starters/starters.ts";
@@ -427,6 +428,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       out.push({
         space: source.space,
         name: def.name,
+        ...iconPart(def),
         summary: starterSummary(def),
         kinds: Object.keys(def.kinds ?? {}).map((k) => manyOf(def, k)),
         roles: Object.keys(def.roles ?? {}).map(roleWord),

@@ -58,6 +58,7 @@ import {
   kinPhoneSpaceId,
   kinPhoneTabNow,
   type KinPhoneCachedDock,
+  type KinPhoneDockIcons,
   type KinPhoneDockTab,
 } from "./kinPhoneDock";
 import { KinWaitingScreen } from "./KinWaitingScreen";
@@ -131,6 +132,7 @@ export function KinHomeScreen(props: {
       <KinHomeTabs
         tabs={cold.tabs}
         titles={cold.titles}
+        icons={cold.icons}
         known={false}
         workTarget={null}
         hostOlder={hostOlder}
@@ -159,12 +161,11 @@ function KinHomeWithSpaces(props: {
 }) {
   const { environmentId } = props.workTarget;
   const phoneDock = useKinPhoneDock(props.workTarget);
-  const live = phoneDock.answered ? { tabs: phoneDock.tabs, titles: phoneDock.titles } : null;
+  const drawn = { tabs: phoneDock.tabs, titles: phoneDock.titles, icons: phoneDock.icons };
+  const live = phoneDock.answered ? drawn : null;
   const dock = kinPhoneColdOpenDock({ live, cached: props.cachedDock });
   const save = useAtomSet(saveKinPhoneCachedDockAtom);
-  const liveSnapshot: KinPhoneCachedDock | null = phoneDock.known
-    ? { tabs: phoneDock.tabs, titles: phoneDock.titles }
-    : null;
+  const liveSnapshot: KinPhoneCachedDock | null = phoneDock.known ? drawn : null;
   const liveKey = kinPhoneCachedDockKey(liveSnapshot);
   const cachedKey = kinPhoneCachedDockKey(props.cachedDock);
   const shouldSave = liveSnapshot !== null && props.cachedReady && liveKey !== cachedKey;
@@ -179,6 +180,7 @@ function KinHomeWithSpaces(props: {
     <KinHomeTabs
       tabs={dock.tabs}
       titles={dock.titles}
+      icons={dock.icons}
       places={phoneDock.places}
       known={dock.known && phoneDock.known}
       workTarget={props.workTarget}
@@ -190,6 +192,7 @@ function KinHomeWithSpaces(props: {
 function KinHomeTabs(props: {
   readonly tabs: ReadonlyArray<KinPhoneDockTab>;
   readonly titles?: Readonly<Record<string, string>>;
+  readonly icons?: KinPhoneDockIcons;
   readonly places?: ReadonlyArray<KinSpacePlace>;
   /** The host has said which Spaces this person may open; a cached dock moves nobody. */
   readonly known: boolean;
@@ -364,6 +367,7 @@ function KinHomeTabs(props: {
       {!docked ? null : (
         <KinDock<KinPhoneDockTab>
           {...(props.titles === undefined ? {} : { titles: props.titles })}
+          {...(props.icons === undefined ? {} : { icons: props.icons })}
           tabs={props.tabs}
           selectedTab={tab}
           onSelect={select}

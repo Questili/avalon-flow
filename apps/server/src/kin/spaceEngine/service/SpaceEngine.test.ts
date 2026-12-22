@@ -216,6 +216,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       });
       yield* sendList(picked);
       assert.strictEqual(picked.count, 0);
+      assert.strictEqual(picked.empty, "No projects match. Rhea can add one.");
       const projects = { orgId, space: "projects", screen: "home", block: "home.all" };
       for (const probe of [
         { sort: { name: "value", down: true } },
@@ -574,6 +575,17 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           "Money:spending",
           "Money:bank",
         ]);
+        // Each has its own icon, and someone who can open one part still sees the holder's.
+        assert.deepEqual(
+          [
+            ownerSpaces.find((one) => one.space === "overview"),
+            devSpaces.spaces.find((one) => one.space === "invoices"),
+          ].map((one) => [one?.icon, one?.inside?.icon]),
+          [
+            ["money", undefined],
+            ["document", "money"],
+          ],
+        );
         // Paused, it holds nothing: he keeps his one row, and gains none for the paused holder.
         yield* engine.pause(as("rhea"), { orgId, space: "overview", paused: true });
         const whilePaused = (yield* engine.spaces(as("dev"), orgId)).spaces;

@@ -38,12 +38,12 @@ import { cn } from "../lib/utils";
 import { EngineArchivedSpaces } from "./engine/EngineArchived";
 import { EnginePlaceItems } from "./engine/EnginePlace";
 import { NewSpaceDialog } from "./engine/build/NewSpaceDialog";
+import { engineIcon } from "./engine/engineIcon";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { KinEngineSpaceMenu, KinEngineSpacesArrangeMenu } from "./KinEngineNavMenu";
 import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
 import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
 import { useKinNewSpaceAsk } from "./kinNavSpaces";
-import { kinSpaceLucide } from "./kinSpaceIcon";
 import { useKinOpenSpaceWaits } from "./useKinSidebarAttention";
 import { useKinDestinations } from "./useKinDestinations";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
@@ -180,7 +180,7 @@ function KinNavList(props: KinWorkTarget) {
   };
 
   const makeLiveRow = (
-    space: Pick<KinSpacePlace, "space" | "name"> &
+    space: Pick<KinSpacePlace, "space" | "name" | "icon"> &
       Partial<Pick<KinSpacePlace, "paused" | "spaces" | "opens">>,
     options: { readonly index?: number; readonly hidden?: boolean } = {},
   ): KinNavRow => {
@@ -195,7 +195,7 @@ function KinNavList(props: KinWorkTarget) {
     const canMoveDown = !isHidden && index >= 0 && index < ordered.visible.length - 1;
     return {
       id: `engine:${space.space}`,
-      icon: kinSpaceLucide(space.space),
+      icon: engineIcon(space.icon),
       name: space.name,
       active:
         engineAt !== null &&
@@ -276,7 +276,7 @@ function KinNavList(props: KinWorkTarget) {
 
   const drafts = engine.drafts.map((draft): KinNavRow => ({
     id: `draft:${draft.draftId}`,
-    icon: kinSpaceLucide(draft.draftId),
+    icon: engineIcon(draft.icon),
     name: draft.name,
     active: engineAt?.[1] === draft.draftId && engineAt[2] !== undefined,
     link: (

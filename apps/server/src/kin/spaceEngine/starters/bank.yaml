@@ -4,6 +4,7 @@
 # An explanation points at the payment it matched, in or out. The language has no "link to any record" yet.
 space: bank
 name: Bank
+icon: bank
 uses:
   payments: {}
   money_out: {}

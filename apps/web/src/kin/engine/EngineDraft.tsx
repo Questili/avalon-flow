@@ -15,6 +15,7 @@ import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Radio, RadioGroup } from "../../components/ui/radio-group";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
+import { EngineIcon } from "./engineIcon";
 import { DraftCan } from "./build/DraftCan";
 import { DraftChangesCard } from "./build/DraftChangesCard";
 import { DraftCheckProgress } from "./build/DraftCheckProgress";
@@ -90,6 +91,7 @@ export function EngineDraftFrame(props: {
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
           <Badge size="sm" variant="info">
+            <EngineIcon icon={draft.icon} />
             {draft.backTo !== undefined
               ? gt`Restoring version ${{ version: draft.backTo }}`
               : draft.over === null

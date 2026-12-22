@@ -1,6 +1,7 @@
 # Deals: what a client or prospect might buy. Matches today's list "deals" and its concerns.
 space: deals
 name: Deals
+icon: target
 uses:
   clients: {}
   projects:

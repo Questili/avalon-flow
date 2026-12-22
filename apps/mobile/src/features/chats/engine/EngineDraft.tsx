@@ -14,6 +14,7 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Progress } from "../../../components/ui/Progress";
 import { EngineCan } from "./EngineCan";
+import { engineIcon } from "./engineIcon";
 
 export interface EngineDraftProps {
   readonly draft: KinEngineDraftView;
@@ -55,7 +56,7 @@ export function EngineDraft(props: EngineDraftProps) {
   return (
     <View className="gap-5">
       <Notice
-        icon="pencil"
+        icon={engineIcon(draft.icon)}
         message={
           draft.over === null
             ? gt`This is a draft. Nobody is using it yet, and its records are made up.`

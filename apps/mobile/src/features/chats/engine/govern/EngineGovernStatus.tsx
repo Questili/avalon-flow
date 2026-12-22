@@ -13,6 +13,7 @@ import { kinHaptics } from "../../kinHaptics";
 import type { KinWorkTarget } from "../../state/useKinWork";
 import { engineLocale } from "../enginePage";
 import { kinEngineShownAtom } from "../useKinEngine";
+import { EngineGovernIcon } from "./EngineGovernIcon";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
 import { governBlocked, governRoleHoldersCount } from "./governState";
 import type {
@@ -141,6 +142,7 @@ export function EngineGovernStatus(props: {
           onPress={askPause}
         />
       </ListSection>
+      <EngineGovernIcon target={target} space={space} spaceName={spaceName} online={online} />
       <ListSection title={gt({ context: "heading, putting a Space away" })`Archive`}>
         <ListRowLayout
           label={stays === undefined ? gt`Put this Space away` : gt`Can't be archived right now`}

@@ -5,6 +5,7 @@ import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
 import { KinEngineDraftView, KinEngineProblemLine, KinEngineValueType } from "./kinEngine.ts";
+import { KinEngineIcon } from "./kinEngineIcon.ts";
 
 /**
  * Hand-editing a Space's words, steps, choices, numbers in rules, and fields shown: looks take
@@ -100,6 +101,7 @@ export type KinEngineAdjustScreen = typeof KinEngineAdjustScreen.Type;
 export const KinEngineAdjustView = Schema.Struct({
   space: Name,
   name: Words,
+  icon: Schema.optional(KinEngineIcon),
   version: NonNegativeInt,
   draftWaits: Schema.Boolean,
   kinds: Schema.Array(KinEngineAdjustKind),
@@ -170,6 +172,7 @@ export type KinEngineAdjustBlockPatch = typeof KinEngineAdjustBlockPatch.Type;
 
 export const KinEngineAdjustPatch = Schema.Struct({
   name: Schema.optional(Words.check(Schema.isMaxLength(80))),
+  icon: Schema.optional(KinEngineIcon),
   kinds: Schema.optional(Schema.Array(KinEngineAdjustKindPatch)),
   blocks: Schema.optional(Schema.Array(KinEngineAdjustBlockPatch)),
 });

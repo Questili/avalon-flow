@@ -23,6 +23,7 @@ import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
 import { heldIn } from "../roles.ts";
+import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
 import type { CheckAsk, Company, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
@@ -255,6 +256,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     company.sources.some((one) => one.space === draft.space && one.body === draft.body);
   const nameOf = (draft: SpaceDraft) =>
     readBody(draft.space, draft.body).def?.name ?? capital(draft.space.replace(/_/g, " "));
+  const iconIn = (draft: SpaceDraft) =>
+    iconPart(readBody(draft.space, draft.body).def ?? { space: draft.space, name: draft.space });
   const checkKey = ({ draft, company, beside }: DraftState) =>
     JSON.stringify([
       draft.orgId,
@@ -268,6 +271,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const { back } = draft;
     return {
       name: listed([draft, ...state.beside].map(nameOf)),
+      ...iconIn(draft),
       ...(isLive(company, draft) ? { live: true } : {}),
       ...(deps.checks?.isRunning(checkKey(state)) ? { checking: true } : {}),
       ...(current(state, draft.check) ? { report: draft.check.report } : {}),
@@ -932,6 +936,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
             .map((draft): KinEngineDraftCard => ({
               draftId: draft.space,
               name: nameOf(draft),
+              ...iconIn(draft),
               changes: company.sources.some((one) => one.space === draft.space),
             }));
         }),

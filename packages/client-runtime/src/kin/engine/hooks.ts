@@ -27,6 +27,7 @@ import { kinWorkReadState } from "../kinWorkForms.ts";
 import { makeKinEngineTaps, type KinEngineAnswer } from "./act.ts";
 import { makeKinEngineClient } from "./engineClient.ts";
 import { makeKinEngineLiveHooks } from "./live.ts";
+import { useKinPicks } from "./pickHooks.ts";
 import {
   kinHoldList,
   kinListMore,
@@ -261,21 +262,12 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     };
   }
 
-  /** Records of one kind this person may link to, found by name. */
-  function useKinEngineOptions(target: KinScreenTarget, space: string, kind: string) {
+  /** Records of one kind this person may link to, found by name. `saves` reads them again. */
+  function useKinEngineOptions(target: KinScreenTarget, space: string, kind: string, saves = 0) {
     const { environmentId, orgId } = target;
-    const [text, setText] = useState("");
-    const [attempt, setAttempt] = useState(0);
-    const [found, setFound] = useState<{
-      readonly options: ReadonlyArray<{ readonly id: string; readonly name: string }> | null;
-      readonly more: boolean;
-    } | null>(null);
-    const search = text.trim();
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host as the person types, and drops an answer to older words
-    useEffect(() => {
-      let current = true;
-      const read = async () => {
-        const result = await kinListSend({
+    return useKinPicks(
+      (search) =>
+        kinListSend({
           online: () => app.kinHostConnected(environmentId),
           send: () =>
             runKinCommand(app.registry, client.engineList, {
@@ -288,33 +280,9 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
                 ...(search === "" ? {} : { search }),
               },
             }),
-        });
-        if (!current) return;
-        setFound(
-          result.ok
-            ? {
-                options: result.value.rows.map((row) => ({ id: row.id, name: row.title })),
-                more: result.value.next !== undefined,
-              }
-            : { options: null, more: false },
-        );
-      };
-      const cancel = kinSchedule(() => void read(), search === "" ? 0 : TYPING_MS);
-      return () => {
-        current = false;
-        cancel();
-      };
-    }, [environmentId, orgId, space, kind, search, attempt]);
-    return {
-      text,
-      setText,
-      options: found === null ? undefined : found.options,
-      more: found?.more ?? false,
-      retry: () => {
-        setFound(null);
-        setAttempt((n) => n + 1);
-      },
-    };
+        }),
+      JSON.stringify([environmentId, orgId, space, kind, saves]),
+    );
   }
 
   /** Sends what a person does. `busy` while one is on its way; a second tap then does nothing new. */
