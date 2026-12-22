@@ -521,7 +521,18 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
         );
       continue;
     }
-    if (one.originKey.startsWith(CREDIT_NOTE)) continue;
+    // The credit note itself takes this off, as long as it came over, stands and says the same.
+    if (one.originKey.startsWith(CREDIT_NOTE)) {
+      const note = byRecord.get(one.originKey.slice(CREDIT_NOTE.length));
+      const stands = note !== undefined && (note.state === "waiting" || note.state === "done");
+      if (one.voidedAt === null ? !stands || note.amountMinor !== one.minor : stands)
+        leave(
+          "Credits that don't match their credit note",
+          "The invoice will owe another amount than today until the note is put right.",
+          row.key,
+        );
+      continue;
+    }
     const receipt = one.originKey.startsWith(FROM_RECEIPT)
       ? one.originKey.slice(FROM_RECEIPT.length).split(":")[0]!
       : undefined;
