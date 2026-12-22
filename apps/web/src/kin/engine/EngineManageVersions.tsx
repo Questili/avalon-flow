@@ -10,7 +10,7 @@ import { KinConfirm } from "../KinConfirm";
 import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
 import type { KinWorkTarget } from "../useKinWork";
 import type { EngineManagePartProps } from "./engineHost";
-import { ManageGap, ManageNotice } from "./engineManageParts";
+import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
 import { useKinEngineVersions } from "./kinEngineGovernHooks";
 import { kinEngineShownAtom } from "./kinEngineHooks";
 
@@ -61,7 +61,7 @@ export function EngineManageVersions(props: EngineManagePartProps) {
     <>
       <ManageNotice online={online} may={may} problem={problem} />
       {misfits === null ? null : (
-        <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5" role="alert">
+        <SpaceSurface ref={intoView} className="flex flex-col gap-3 px-4 py-3.5" role="alert">
           <SpaceHeading
             title={gt`Version ${{ version: misfits.version }} doesn't fit today's records`}
           />

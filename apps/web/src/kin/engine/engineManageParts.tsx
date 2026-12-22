@@ -45,6 +45,9 @@ export function ManageGap(props: {
   );
 }
 
+/** An answer shows above what was tapped, which may have been scrolled past it. */
+export const intoView = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
+
 /** What stands in the way of a change: no connection, a device that may not, or the host's no. */
 export function ManageNotice(props: {
   readonly online: boolean;
@@ -65,7 +68,7 @@ export function ManageNotice(props: {
         </Alert>
       )}
       {props.problem === null ? null : (
-        <Alert variant="error" role="alert">
+        <Alert key={props.problem} ref={intoView} variant="error" role="alert">
           <AlertDescription>{props.problem}</AlertDescription>
         </Alert>
       )}

@@ -672,8 +672,13 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         Effect.gen(function* () {
           if (!asker.owner) return [];
           const company = yield* store.company(asker.orgId);
+          const away = (yield* store.kept(asker.orgId)).filter((one) => !one.live);
           return (yield* drafts.all(asker.orgId))
-            .filter((draft) => !isLive(company, draft))
+            .filter(
+              (draft) =>
+                !isLive(company, draft) &&
+                !away.some((one) => one.space === draft.space && one.body === draft.body),
+            )
             .map((draft): KinEngineDraftCard => ({
               draftId: draft.space,
               name: nameOf(draft),
