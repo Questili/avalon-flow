@@ -79,6 +79,7 @@ export type RawRow = {
   readonly rev: number;
   readonly stage: string | null;
   readonly currency: string | null;
+  /** Every field and value the asker may read, shown on a list or not. One they may not read is absent. */
   readonly cells: Readonly<Record<string, Raw>>;
   /** The asker's roles that show them this record, so the page offers only what those roles may do. Absent for an owner. */
   readonly through?: ReadonlyArray<string>;
