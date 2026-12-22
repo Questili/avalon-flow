@@ -1,9 +1,14 @@
+import {
+  kinListControls,
+  type KinListQuery,
+} from "@t3tools/client-runtime/kin/engine/lists";
 import type { KinListLook, KinListView } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinEngineColumn } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Menu } from "../../../components/ui/Menu";
@@ -15,13 +20,11 @@ import { useKinTextGrows } from "../components/kinTextGrows";
 import {
   engineFilterChoices,
   engineFilterOf,
-  engineQueryIsPlain,
   engineSorted,
   engineToggled,
   engineWithFilter,
-  type EngineListQuery,
 } from "./engineQuery";
-import type { EngineLists } from "./useEngineLists";
+import type { EngineListState } from "./EngineLists";
 
 /** With fewer records than this, looking is quicker than narrowing. */
 const WORTH_NARROWING = 6;
@@ -70,9 +73,9 @@ function MenuChip(props: {
 function FilterChip(props: {
   readonly column: KinEngineColumn;
   readonly list: KinListLook;
-  readonly query: EngineListQuery;
+  readonly query: KinListQuery;
   readonly today: string;
-  readonly onChange: (query: EngineListQuery) => void;
+  readonly onChange: (query: KinListQuery) => void;
 }) {
   const gt = useGT();
   const { column, query, today } = props;
@@ -140,7 +143,8 @@ function FilterChip(props: {
 /** A list's name and total, and below them the ways to look at it: its views, filters and order. */
 export function EngineListHead(props: {
   readonly list: KinListLook;
-  readonly lists: EngineLists;
+  readonly state: EngineListState;
+  readonly onView: (view: KinListView) => void;
   readonly now: Date;
   readonly zone: string | null;
   readonly today: string;
@@ -148,13 +152,12 @@ export function EngineListHead(props: {
   readonly fixed?: boolean;
 }) {
   const gt = useGT();
-  const { list, lists, today } = props;
+  const { list, state, today } = props;
   const { block } = list;
-  const held = lists.of(list.id);
-  const { query } = held;
-  const change = (next: EngineListQuery) => lists.ask(list.id, next);
-  const plain = engineQueryIsPlain(query);
-  const narrows = props.fixed !== true && (!plain || list.count >= WORTH_NARROWING);
+  const { query, setQuery: change } = state;
+  const controls = kinListControls(block);
+  const changed = Boolean(query.filters?.length) || query.sort !== undefined;
+  const narrows = props.fixed !== true && (changed || list.count >= WORTH_NARROWING);
   const names: Record<KinListView, string> = {
     rows: gt`List`,
     board: gt`Board`,
@@ -178,7 +181,7 @@ export function EngineListHead(props: {
         <KinSegmentedControl
           options={list.views.map((view) => ({ value: view, label: names[view] }))}
           selected={list.view}
-          onSelect={(view) => lists.view(list.id, view)}
+          onSelect={props.onView}
         />
       ) : null}
       {list.view === "calendar" && on !== undefined && props.fixed !== true ? (
@@ -198,7 +201,7 @@ export function EngineListHead(props: {
       ) : null}
       {narrows ? (
         <View className="flex-row flex-wrap items-center gap-x-2">
-          {block.columns.map((column) => (
+          {controls.filter.map((column) => (
             <FilterChip
               key={column.name}
               column={column}
@@ -218,14 +221,14 @@ export function EngineListHead(props: {
                   : gt`Sorted by ${{ field: sorted.label }}`
             }
             selected={sorted !== undefined}
-            options={block.columns.map((column) => ({
+            options={controls.sort.map((column) => ({
               id: column.name,
               title: column.label,
               on: column.name === query.sort?.name,
             }))}
             onPick={(name) => change(engineSorted(query, name))}
           />
-          {query.filters?.length || query.sort ? (
+          {changed ? (
             <Chip
               label={gt`Clear`}
               icon="xmark"
@@ -234,14 +237,21 @@ export function EngineListHead(props: {
           ) : null}
         </View>
       ) : null}
-      {held.problem === null ? null : (
+      {state.fresh > 0 ? (
+        <Button
+          tone="secondary"
+          size="compact"
+          icon="arrow.up"
+          label={gt`Show ${{ count: state.fresh }} new`}
+          onPress={state.showNew}
+        />
+      ) : null}
+      {state.failed === null ? null : (
         <Notice
-          message={held.problem}
-          action={{
-            label: gt`Try again`,
-            pending: held.reading !== null,
-            onPress: () => change(query),
-          }}
+          message={state.failed.problem}
+          {...(state.failed.retry
+            ? { action: { label: gt`Try again`, onPress: state.retry } }
+            : {})}
         />
       )}
     </View>

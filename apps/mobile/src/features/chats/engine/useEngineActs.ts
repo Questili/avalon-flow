@@ -1,4 +1,4 @@
-import type { KinEngineAnswer, KinEngineTap } from "@t3tools/client-runtime/kin/engine/act";
+import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import { kinSameChoices } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinEngineActResult, KinEngineCommand, KinEngineDoable } from "@t3tools/contracts";
 import { useRef, useState } from "react";
@@ -6,10 +6,8 @@ import { useRef, useState } from "react";
 import * as Dialog from "../../../components/ui/Dialog";
 import { kinHaptics } from "../kinHaptics";
 
-/** One tap, ready to send: sent again after no answer, it is still the same tap to the host. */
-export type EngineSend = (
-  commands: ReadonlyArray<KinEngineCommand>,
-) => Pick<KinEngineTap, "commands" | "run">;
+/** Saves all of these or none. Sent again after no answer, it is still the same tap to the host. */
+export type EngineSend = (commands: ReadonlyArray<KinEngineCommand>) => Promise<KinEngineAnswer>;
 
 export type EngineAnswer = Extract<
   KinEngineActResult,
@@ -22,9 +20,6 @@ export function useEngineActs(send: EngineSend) {
   const [problem, setProblem] = useState<string | null>(null);
   const [answer, setAnswer] = useState<EngineAnswer | null>(null);
   const sending = useRef(false);
-  const unsent = useRef<{ readonly key: string; readonly tap: ReturnType<EngineSend> } | null>(
-    null,
-  );
 
   /** Whether it was saved. `on` is the record that shows it is being saved. */
   const run = async (
@@ -37,11 +32,7 @@ export function useEngineActs(send: EngineSend) {
     setBusy(on);
     setProblem(null);
     setAnswer(null);
-    // The same act tapped again after no answer is that tap, so a payment is never saved twice.
-    const key = JSON.stringify(commands);
-    const tap = unsent.current?.key === key ? unsent.current.tap : send(commands);
-    unsent.current = { key, tap };
-    const out: KinEngineAnswer = await tap.run();
+    const out = await send(commands);
     sending.current = false;
     setBusy(null);
     if (out._tag === "unsent") {
@@ -49,7 +40,6 @@ export function useEngineActs(send: EngineSend) {
       setProblem(out.say);
       return false;
     }
-    unsent.current = null;
     if (out._tag === "done") {
       kinHaptics.success();
       return true;

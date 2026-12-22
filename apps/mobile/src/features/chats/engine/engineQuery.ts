@@ -1,41 +1,33 @@
-import type {
-  KinEngineColumn,
-  KinEngineListBlock,
-  KinEngineListInput,
-  KinEngineRow,
-} from "@t3tools/contracts";
+import type { KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
+import type { KinEngineColumn, KinEngineRow } from "@t3tools/contracts";
 
-export type EngineListQuery = Pick<KinEngineListInput, "search" | "filters" | "sort">;
-export type EngineFilter = NonNullable<KinEngineListInput["filters"]>[number];
+export type EngineFilter = NonNullable<KinListQuery["filters"]>[number];
 
-export const engineQueryIsPlain = (query: EngineListQuery) =>
-  !query.search && !query.filters?.length && query.sort === undefined;
-
-export const engineFilterOf = (query: EngineListQuery, name: string): EngineFilter | undefined =>
+export const engineFilterOf = (query: KinListQuery, name: string): EngineFilter | undefined =>
   query.filters?.find((filter) => filter.name === name);
 
 export function engineWithFilter(
-  query: EngineListQuery,
+  query: KinListQuery,
   name: string,
   filter: Omit<EngineFilter, "name"> | null,
-): EngineListQuery {
+): KinListQuery {
   const rest = (query.filters ?? []).filter((one) => one.name !== name);
   return { ...query, filters: filter === null ? rest : [...rest, { name, ...filter }] };
 }
 
 /** Ticks a value on or off; with none left the filter goes. */
 export function engineToggled(
-  query: EngineListQuery,
+  query: KinListQuery,
   name: string,
   value: string,
-): EngineListQuery {
+): KinListQuery {
   const held = engineFilterOf(query, name)?.is ?? [];
   const next = held.includes(value) ? held.filter((one) => one !== value) : [...held, value];
   return engineWithFilter(query, name, next.length === 0 ? null : { is: next });
 }
 
 /** Sorting by the same field again turns it round. */
-export function engineSorted(query: EngineListQuery, name: string): EngineListQuery {
+export function engineSorted(query: KinListQuery, name: string): KinListQuery {
   const { sort } = query;
   return { ...query, sort: { name, down: sort?.name === name ? !sort.down : false } };
 }
@@ -78,31 +70,4 @@ export function engineFilterChoices(
     default:
       return null;
   }
-}
-
-/** A fresh first page over the rows already read, so a list someone scrolled doesn't jump back. */
-export function engineMerged(
-  held: KinEngineListBlock,
-  fresh: KinEngineListBlock,
-): KinEngineListBlock {
-  if (fresh.next === undefined || held.rows.length <= fresh.rows.length) return fresh;
-  const seen = new Set(fresh.rows.map((row) => row.id));
-  return {
-    ...fresh,
-    rows: [...fresh.rows, ...held.rows.filter((row) => !seen.has(row.id))],
-    ...(held.next === undefined ? {} : { next: held.next }),
-  };
-}
-
-export function engineAppended(
-  held: KinEngineListBlock,
-  more: KinEngineListBlock,
-): KinEngineListBlock {
-  const seen = new Set(held.rows.map((row) => row.id));
-  const { next: _spent, ...rest } = held;
-  return {
-    ...rest,
-    rows: [...held.rows, ...more.rows.filter((row) => !seen.has(row.id))],
-    ...(more.next === undefined ? {} : { next: more.next }),
-  };
 }

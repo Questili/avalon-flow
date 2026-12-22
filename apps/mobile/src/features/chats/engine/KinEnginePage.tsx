@@ -2,6 +2,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
 import type {
+  KinListView,
   KinLookContext,
   KinPageLook,
   KinRowLook,
@@ -14,7 +15,7 @@ import {
   type KinEngineRow,
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import type { AppBarMenu } from "../../../components/ui/AppBar.types";
@@ -30,17 +31,16 @@ import { TimeMark } from "../../../components/ui/TimeMark";
 import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
-import { useDebouncedValue } from "../../../state/queries";
 import { AppBar } from "../components/KinAppBar";
 import { useKinBottomInset } from "../components/KinScrollView";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
 import { EngineListHead } from "./EngineListHead";
+import { EngineListStates, type EngineLists, type UseEngineList } from "./EngineLists";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
 import { engineActs, enginePageItems, type EngineItem, type EngineMove } from "./enginePage";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
-import { useEngineLists, type EngineListRead } from "./useEngineLists";
 
 const FAB_ROOM = 88;
 
@@ -48,7 +48,8 @@ export interface KinEnginePageProps {
   readonly page: KinEnginePageView;
   readonly zone: string | null;
   readonly onBack?: (() => void) | undefined;
-  readonly read: EngineListRead;
+  /** One of its lists, narrowed and read on. A hook, the same one for the page's whole life. */
+  readonly useList: UseEngineList;
   readonly send: EngineSend;
   readonly onOpen: (row: Pick<KinEngineRow, "id" | "kind">) => void;
   /** Opens the form for what an act asks. `only` narrows a change to one field. */
@@ -62,34 +63,42 @@ export interface KinEnginePageProps {
 
 /** One person's page of a Space, whatever the Space is for. */
 export function KinEnginePage(props: KinEnginePageProps) {
+  return (
+    <EngineListStates page={props.page} useList={props.useList}>
+      {(lists) => <Page {...props} lists={lists} />}
+    </EngineListStates>
+  );
+}
+
+function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const now = useNowMinuteMs();
-  const { draft, onForm, onOpen, zone } = props;
-  const lists = useEngineLists(props.page, props.read);
+  const { draft, lists, onForm, onOpen, zone } = props;
   const acts = useEngineActs(props.send);
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
-  const [typed, setTyped] = useState("");
-  const search = useDebouncedValue(typed, 250);
-  const ask = useEffectEvent((text: string) => lists.search(text));
-  const asked = useRef("");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host once typing pauses, not on every letter
-  useEffect(() => {
-    if (search === asked.current) return;
-    asked.current = search;
-    ask(search.trim());
-  }, [search]);
-
+  const [views, setViews] = useState<Readonly<Record<string, KinListView>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
-  const { page } = lists;
+  const page: KinEnginePageView = {
+    ...props.page,
+    blocks: props.page.blocks.map((block) =>
+      block._tag === "list" ? (lists.get(block.id)?.block ?? block) : block,
+    ),
+  };
+  const states = [...lists.values()];
+  // One field narrows every list on the page, as it does on every other page.
+  const typed = states[0]?.query.search ?? "";
+  const search = (text: string) => {
+    for (const state of states) state.setQuery({ ...state.query, search: text });
+  };
   const fixed = draft !== undefined || page.space.paused;
   const context: KinLookContext = { now, zone: zone ?? undefined, locale, m };
   const base = spaceLook(page, context);
   const look: KinPageLook = {
     ...base,
     blocks: base.blocks.map((block) => {
-      const view = block._tag === "list" ? lists.views[block.id] : undefined;
+      const view = block._tag === "list" ? views[block.id] : undefined;
       return block._tag !== "list" || view === undefined || view === block.view
         ? block
         : kinListLook(block.block, context, { about: page.about?.row, view });
@@ -186,17 +195,21 @@ export function KinEnginePage(props: KinEnginePageProps) {
           />
         );
       }
-      case "head":
+      case "head": {
+        const state = lists.get(item.list.id);
+        if (state === undefined) return null;
         return (
           <EngineListHead
             list={item.list}
-            lists={lists}
+            state={state}
+            onView={(view) => setViews((all) => ({ ...all, [item.list.id]: view }))}
             now={new Date(now)}
             zone={zone}
             today={clock.isoDay}
             fixed={draft !== undefined}
           />
         );
+      }
       case "group":
         return <GroupHeading title={item.label} detail={item.detail} />;
       case "row":
@@ -224,7 +237,9 @@ export function KinEnginePage(props: KinEnginePageProps) {
       case "board":
         return <EngineBoard list={item.list} acts={rowActs} />;
       case "empty": {
-        const { query } = lists.of(item.list.id);
+        const state = lists.get(item.list.id);
+        if (state === undefined || state.loading) return null;
+        const { query } = state;
         const narrowed = Boolean(query.search) || Boolean(query.filters?.length);
         return narrowed ? (
           <EmptyState
@@ -240,8 +255,8 @@ export function KinEnginePage(props: KinEnginePageProps) {
                 tone="secondary"
                 label={gt`Clear`}
                 onPress={() => {
-                  setTyped("");
-                  lists.ask(item.list.id, {});
+                  search("");
+                  state.setQuery({});
                 }}
               />
             }
@@ -280,14 +295,14 @@ export function KinEnginePage(props: KinEnginePageProps) {
           </ListSection>
         );
       case "foot": {
-        const held = lists.of(item.list.id);
-        return (
+        const state = lists.get(item.list.id);
+        return state === undefined || state.more === null ? null : (
           <ListSection>
             <ListActionRow
               tone="accent"
               label={gt`Show more ${{ list: item.list.label }}`}
-              loading={held.reading === "more"}
-              onPress={() => lists.more(item.list.id)}
+              loading={state.loading}
+              onPress={state.more}
             />
           </ListSection>
         );
@@ -306,7 +321,7 @@ export function KinEnginePage(props: KinEnginePageProps) {
           ? {
               search: {
                 value: typed,
-                onChangeText: setTyped,
+                onChangeText: search,
                 placement: "top" as const,
                 compactToolbar: false,
                 placeholder: gt`Search ${{ space: page.space.name }}`,
@@ -328,12 +343,17 @@ export function KinEnginePage(props: KinEnginePageProps) {
           data={items}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
-          extraData={{ page, busy: acts.busy, views: lists.views, locale }}
+          extraData={{ page, busy: acts.busy, views, locale }}
           estimatedItemSize={64}
           onEndReached={() => {
-            if (last?.kind === "foot") lists.more(last.list.id);
+            if (last?.kind !== "foot") return;
+            const state = lists.get(last.list.id);
+            if (state !== undefined && !state.loading && state.failed === null) state.more?.();
           }}
           onEndReachedThreshold={0.5}
+          onScrollBeginDrag={() => {
+            for (const state of states) state.hold();
+          }}
           ListHeaderComponent={
             <View className="gap-3 px-4 pb-1">
               {draft}
