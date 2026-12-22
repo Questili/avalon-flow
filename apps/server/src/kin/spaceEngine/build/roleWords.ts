@@ -1,5 +1,5 @@
-import type { C, CGrant, Def, Node } from "../lang.ts";
-import { capital, fieldWord, listed, manyOf, moveWord, wordCount } from "./words.ts";
+import type { C, CGrant, Def, Node, T } from "../lang.ts";
+import { fieldWord, listed, manyOf, moveWord, typeOf, wordCount } from "./words.ts";
 
 const LONGEST_TEST = 24;
 const plain = (text: string) => text.replaceAll("_", " ");
@@ -66,62 +66,89 @@ const testWords = (def: Def, node: Node): string | undefined => {
   }
 };
 
-/** What someone sees of a kind: all, some by a test, and what they must open first. */
-const seesWords = (
-  c: C,
-  kind: string,
-  grant: CGrant,
-): { readonly which?: string; readonly behind: string } => {
-  const many = manyOf(c.def, kind);
-  const test = grant.see === undefined ? undefined : testWords(c.def, grant.see);
-  const which =
-    test !== undefined && wordCount(test) <= LONGEST_TEST
-      ? `only ${many} where ${test}`
-      : `some ${many}, picked by a rule in this Space`;
+const isYesNo = (ty: T | undefined) =>
+  ty?.t === "choice" && ty.of.length === 2 && ty.of.includes("yes") && ty.of.includes("no");
+
+/** Which records a test picks, a clause for each thing it asks; undefined when it isn't simple. */
+const clauses = (def: Def, node: Node): ReadonlyArray<string> | undefined => {
+  if (node.op === "and") {
+    const [a, b] = [clauses(def, node.a), clauses(def, node.b)];
+    return a && b && [...a, ...b];
+  }
+  if (node.op === "cmp" && node.b.op === "lit" && isYesNo(node.a.ty)) {
+    const is = (node.b.v === "yes") === (node.o === "=");
+    const [what, of] =
+      node.a.op === "via" ? [looksAt(def, node.a.x), node.a.link] : [looksAt(def, node.a), null];
+    if (what === undefined) return undefined;
+    return [
+      of === null
+        ? `that ${is ? "are" : "aren't"} ${what}`
+        : `whose ${plain(of)} ${is ? "is" : "isn't"} ${what}`,
+    ];
+  }
+  const test = testWords(def, node);
+  return test === undefined ? undefined : [`where ${test}`];
+};
+
+/** What someone sees of a kind: which ones, and what they must open first. */
+const seesWords = (c: C, kind: string, { see }: CGrant) => {
+  const test = see && clauses(c.def, see)?.join(" and ").replaceAll(" and that ", " and ");
+  const short = test !== undefined && wordCount(test) <= LONGEST_TEST;
   const behind = c.kinds[kind]!.follows.map((link) => quoted(fieldWord(c.def, kind, link)));
   return {
-    ...(grant.see === undefined ? {} : { which }),
-    behind: behind.length ? `, only if they can open its ${listed(behind)}` : "",
+    before: see === undefined ? "all" : short ? "only" : "some",
+    after: [
+      see === undefined ? "" : short ? ` ${test}` : ", picked by a rule in this Space",
+      behind.length ? `, only if they can open its ${listed(behind)}` : "",
+    ].join(""),
   };
 };
 
 /** What a role of one Space sees and may do, a line for each kind. No agent writes any of it. */
 export function roleSays(c: C, space: string, role: string): ReadonlyArray<string> {
   const { def } = c;
-  const lines: Array<{ readonly many: string[]; readonly which?: string; readonly rest: string }> =
+  const lines: Array<{ readonly many: string[]; readonly before: string; readonly rest: string }> =
     [];
   for (const [kind, grant] of Object.entries(c.roles[role] ?? {})) {
     const held = c.kinds[kind];
     if (held?.space !== space) continue;
     const many = manyOf(def, kind);
-    const { which, behind } = seesWords(c, kind, grant);
+    const { before, after } = seesWords(c, kind, grant);
     const own = ["add", "edit", "reverse"].filter((act) => grant.do.has(act));
     const steps = [...grant.do]
       .filter((act) => !own.includes(act))
       .map((act) => quoted(moveWord(def, kind, act)));
     const can = [
-      ...(own.length ? [`can ${listed(own)} them`] : []),
-      ...(steps.length ? [`can use ${listed(steps)}`] : []),
+      ...(own.length ? [`${listed(own)} them`] : []),
+      ...(steps.length ? [`use ${listed(steps)}`] : []),
     ];
     const { show } = grant;
-    const hidden = show
-      ? [...Object.keys(held.fields), ...Object.keys(held.values)].filter((name) => !show.has(name))
-      : [];
+    const details = [
+      ...Object.keys(held.fields),
+      // A yes or no the Space works out for its own rules is no record's detail.
+      ...Object.keys(held.values).filter((name) => !isYesNo(typeOf(c, kind, name))),
+    ];
+    const hidden = show ? details.filter((name) => !show.has(name)) : [];
+    const shown = details.filter((name) => !hidden.includes(name));
     const said = (names: Iterable<string>) =>
       listed([...names].map((name) => fieldWord(def, kind, name)));
     const rest = [
-      `${behind}${can.length ? `, and ${listed(can)}` : ", but can't change them"}.`,
-      ...(hidden.length ? [`Can't see ${said(hidden)}.`] : []),
+      `${after}${can.length ? `, and can ${listed(can)}` : ", but can't change them"}.`,
+      ...(hidden.length === 0
+        ? []
+        : hidden.length > shown.length
+          ? [`Of each, sees only ${said(shown) || "that it is there"}.`]
+          : [`Can't see ${said(hidden)}.`]),
       ...(grant.full.size
         ? [`Sees ${said(grant.full)} in full, counting what they can't open.`]
         : []),
     ].join(" ");
-    // Kinds seen whole are named together when the rest of what is said of them is the same.
-    const same = lines.find((line) => line.which === which && line.rest === rest);
-    if (same && which === undefined) same.many.push(many);
-    else lines.push(which === undefined ? { many: [many], rest } : { many: [], which, rest });
+    // Kinds with the same rights are named together.
+    const same = lines.find((line) => line.before === before && line.rest === rest);
+    if (same) same.many.push(many);
+    else lines.push({ many: [many], before, rest });
   }
   return lines.length
-    ? lines.map(({ many, which, rest }) => capital(`sees ${which ?? `all ${listed(many)}`}${rest}`))
+    ? lines.map(({ many, before, rest }) => `Sees ${before} ${listed(many)}${rest}`)
     : ["Opens nothing yet."];
 }
