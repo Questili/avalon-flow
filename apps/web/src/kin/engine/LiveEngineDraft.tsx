@@ -1,3 +1,4 @@
+import { useKinCheckOnArrival } from "@t3tools/client-runtime/kin/engine/adjustForm";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinEngineDraftView, KinEnginePageView } from "@t3tools/contracts";
@@ -36,7 +37,6 @@ import {
 import { EngineDraftFrame } from "./EngineDraft";
 import { StillListRead, type EngineHost, type EngineListReadProps } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
-import { useCheckOnArrival } from "./engineSettingsDraft";
 import { useKinEngineDraft } from "./kinEngineHooks";
 
 /** A Space being built: interactive sample preview as any role, live diff, check progress and publish card. */
@@ -147,7 +147,7 @@ export function LiveEngineDraft(
     publish.clear();
     read.check();
   };
-  useCheckOnArrival({
+  useKinCheckOnArrival({
     made: owner ? props.made : null,
     draft: view,
     online,
