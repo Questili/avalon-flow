@@ -8,7 +8,13 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Chat from "../chat/layer.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import { addJob, editJob, finishJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
+import {
+  addAsk,
+  addJob,
+  editJob,
+  finishJob,
+  publishJobs,
+} from "../spaceEngine/waits/jobs.testkit.ts";
 import { sweepOrg } from "../spaceEngine/waits/sweep.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import * as CheckIns from "./checkIns.ts";
@@ -60,9 +66,11 @@ const seed = Effect.gen(function* () {
   yield* publishJobs(orgId, rhea, { [zoya]: "hand", [arjun]: "hand" });
 });
 
-/** A job of Zoya's; with no day it waits on her now. */
+/** Something of Zoya's to do by `due`; with no day it is an ask, which waits on her now. */
 const job = (what: string, due?: string) =>
-  addJob(orgId, rhea, { what, holder: zoya, ...(due === undefined ? {} : { due }) });
+  due === undefined
+    ? addAsk(orgId, rhea, { what, holder: zoya })
+    : addJob(orgId, rhea, { what, holder: zoya, due });
 const samples = (count: number) => Array.from({ length: count }, (_, i) => `Sample ${i + 10}`);
 
 /** The pages Kin posted in someone's direct chat with the Chief of staff, oldest first. */
@@ -124,6 +132,8 @@ describe("a teammate's morning page", () => {
         yield* job("Fennick quote");
         yield* job("Intro call", "2026-11-05");
         yield* job("Showroom plan", "2026-11-08");
+        // It could have a day and has none yet: it stays in its Space, never on her page.
+        yield* addJob(orgId, rhea, { what: "Someday shelf", holder: zoya });
         yield* tickAt(MONDAY - MINUTE);
         assert.lengthOf(yield* pagesTo(zoya), 0);
         yield* tickAt(MONDAY);

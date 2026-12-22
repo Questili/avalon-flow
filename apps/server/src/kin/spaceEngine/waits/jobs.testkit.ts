@@ -4,7 +4,10 @@ import * as Effect from "effect/Effect";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import type { Cmd } from "../engine.ts";
 
-/** An invented Space where jobs wait on people. A hidden job is seen by owners only. */
+/**
+ * An invented Space where jobs wait on people by their day, and asks wait at once with no day.
+ * A hidden job is seen by owners only.
+ */
 const JOBS = `
 space: jobs
 name: Jobs
@@ -25,9 +28,23 @@ kinds:
       reopen: { from: [done], to: open }
     done: "stage = 'done'"
     waits: { on: holder, by: due }
+  asks:
+    title: what
+    words: { one: Ask, many: Asks }
+    fields:
+      what: { type: text, need: true }
+      holder: { type: person, need: true }
+    stages:
+      open: {}
+      done: {}
+    moves:
+      finish: { from: [open], to: done }
+    done: "stage = 'done'"
+    waits: { on: holder }
 roles:
   hand:
     jobs: { see: "holder = me and hidden = 'no'", show: [what, holder, due, stage], do: [finish] }
+    asks: { see: "holder = me", show: [what, holder, stage], do: [finish] }
   crew:
     jobs: { see: "hidden = 'no'", show: [what, holder, due, stage], do: [finish] }
 screens:
@@ -81,6 +98,12 @@ const add = (job: Job): Cmd => ({ do: "add", kind: "jobs", with: { ...job } });
 /** Adds one job as an owner; answers its id, such as `jobs:1`. */
 export const addJob = (orgId: KinOrgId, by: string, job: Job) =>
   act(orgId, by, [add(job)]).pipe(Effect.map((out) => out.wrote[0]!.id));
+
+/** Adds something that waits on `holder` from now, with no day of its own. */
+export const addAsk = (orgId: KinOrgId, by: string, ask: Pick<Job, "what" | "holder">) =>
+  act(orgId, by, [{ do: "add", kind: "asks", with: { ...ask } }]).pipe(
+    Effect.map((out) => out.wrote[0]!.id),
+  );
 
 export const addJobs = Effect.fn("test.addJobs")(function* (
   orgId: KinOrgId,
