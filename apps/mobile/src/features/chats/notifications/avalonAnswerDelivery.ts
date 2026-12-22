@@ -80,7 +80,7 @@ export function createAvalonAnswerDelivery(options: {
     return next;
   };
   const persistOrWarn = () =>
-    persist().catch((cause: unknown) => console.warn("Saving a Avalon answer failed", cause));
+    persist().catch((cause: unknown) => console.warn("Saving an Avalon answer failed", cause));
 
   const load = (): Promise<void> =>
     (loaded ??= options.storage
