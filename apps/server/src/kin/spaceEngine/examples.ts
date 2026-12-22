@@ -153,7 +153,14 @@ function playOne(c: C, ex: Example, story: number): string[] {
       if (st.expect) {
         for (const [name, want] of Object.entries(st.expect)) {
           const got = read(name, want);
-          if (JSON.stringify(got) !== JSON.stringify(want))
+          const said = name.replace(/^\w+?__/, "");
+          if (got === undefined)
+            wrong.push(
+              / in (this|last|next)_/.test(name)
+                ? `${at}: a story names the period itself, such as "${said.split(" in ")[0]} in ${ex.today.slice(0, 7)}", not "${said}".`
+                : `${at}: a story can't read "${said}". It reads a figure, or a field, value, stage or done of a record it named with as.`,
+            );
+          else if (JSON.stringify(got) !== JSON.stringify(want))
             wrong.push(
               `${at}: ${name} is ${JSON.stringify(got)}, the story says ${JSON.stringify(want)}`,
             );

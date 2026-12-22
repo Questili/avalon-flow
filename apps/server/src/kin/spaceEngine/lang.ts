@@ -1,7 +1,7 @@
 // lang.ts: formulas become ONE typed tree. The in-memory reader (engine.ts) and the SQL writer (sql.ts) both walk it.
 // It knows records, links, stages, posting, dates and currencies as types. It knows no business.
 import { combine } from "./company.ts";
-import { near, parse, Problem, type Plain } from "./parse.ts";
+import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
 import { shapeProblems } from "./shape.ts";
 
 export { Problem } from "./parse.ts";
@@ -601,7 +601,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       case "call": {
         const n = { if: 3, round: 1, blank: 1, days: 2 }[r.fn as "if"];
         if (!n)
-          throw new Problem(s.place, `There is no function "${r.fn}".`, [
+          throw new Problem(s.place, `There is no function "${r.fn}".${blankHint(r.fn)}`, [
             "if",
             "round",
             "blank",
@@ -1069,7 +1069,11 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               `${k} has no worked-out value "${x}".`,
               near(x, Object.keys(ck.values)),
             );
-        if (ck.part) throw new Problem(p, `${k} are part of ${ck.part.to} and follow them.`);
+        if (ck.part)
+          throw new Problem(
+            p,
+            `${k} are part of ${ck.part.to}, so leave them out here: a role that opens ${ck.part.to} opens them, and one that may edit ${ck.part.to} may add and change them. For a role that may only add them, use follows instead of part.`,
+          );
         roles[r]![k] = {
           see:
             g.see === "all"

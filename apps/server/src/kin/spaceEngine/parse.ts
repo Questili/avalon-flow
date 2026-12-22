@@ -30,6 +30,11 @@ export const near = (want: string, names: string[]) =>
     .sort((a, b) => a.far - b.far)
     .slice(0, 6)
     .map((x) => x.name);
+/** People reach for these words when they mean "filled in". */
+export const blankHint = (src: string) =>
+  /\b(has|exists|is|null|empty|isblank|isnull)\b|\bblank\(\s*\)/i.test(src)
+    ? " To ask if something is filled in, write not blank(price)."
+    : "";
 const AGGREGATES = ["sum", "count", "earliest", "latest"] as const;
 export type Plain =
   | { op: "num"; v: number }
@@ -83,7 +88,8 @@ export function parse(src: string, place: string): Plain {
     i++;
   };
   const id = () => {
-    if (toks[i]?.k !== "id") throw new Problem(place, `Expected a name in: ${src}`);
+    if (toks[i]?.k !== "id")
+      throw new Problem(place, `Expected a name in: ${src}${blankHint(src)}`);
     return toks[i++]!.v;
   };
   const or = (): Plain => {
@@ -228,7 +234,7 @@ export function parse(src: string, place: string): Plain {
       `Left over: "${toks
         .slice(i)
         .map((t) => t.v)
-        .join(" ")}" in: ${src}`,
+        .join(" ")}" in: ${src}${blankHint(src)}`,
     );
   return x;
 }
