@@ -339,7 +339,15 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     checkId: string,
     report: KinEngineCheckReport,
   ) {
-    const { asked: _old, ...draft } = state.draft;
+    const live = yield* store.company(state.draft.orgId);
+    if (live.definition !== state.company.definition) return;
+    const now = yield* drafts.get(state.draft.orgId, state.draft.space);
+    if (now === undefined || now.rev !== state.draft.rev) return;
+    const beside = neededDrafts(live.sources, now, yield* drafts.all(state.draft.orgId));
+    if (revsOf(beside).join() !== revsOf(state.beside).join()) return;
+    if (now.check !== undefined && now.check.definition > state.company.definition) return;
+    if (now.asked !== undefined && now.asked.checkId === checkId) return;
+    const { asked: _old, ...draft } = now;
     yield* drafts.save(
       {
         ...draft,
@@ -373,15 +381,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
             return def === undefined ? [] : moneyNeedsExample(def, c, company.c);
           });
           if (unagreed.length) return Stream.make(failed(state, unagreed));
-          const had = state.draft.check;
-          // The same draft gets the same answer, so whoever stopped waiting for it reads it here.
-          if (current(state, had))
-            return Stream.make<[KinEngineCheckProgress]>({
-              _tag: "finished",
-              checkId: had.checkId,
-              report: had.report,
-            });
-          if (state.returning) {
+          if (state.returning || company.sources.length > 0) {
             const misfits = yield* store.misfits(asker.orgId, state.sources);
             if (misfits.length)
               return Stream.make(
@@ -391,6 +391,14 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
                 ),
               );
           }
+          const had = state.draft.check;
+          // The same draft gets the same answer, so whoever stopped waiting for it reads it here.
+          if (current(state, had))
+            return Stream.make<[KinEngineCheckProgress]>({
+              _tag: "finished",
+              checkId: had.checkId,
+              report: had.report,
+            });
           const asking = deps
             .check({
               sources: state.sources,
@@ -585,9 +593,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         input.answer === undefined ? "Answer the question on the card first." : DIFFERENT_ANSWER,
       );
     const tapped = [...new Set([...asked.tapped, card.checkId])];
-    if (!(yield* drafts.save({ ...draft, asked: { ...asked, tapped } }, draft.rev)))
-      return yield* invalid(MOVED);
     if (asked.cards.some((one) => !tapped.includes(one.checkId))) {
+      if (!(yield* drafts.save({ ...draft, asked: { ...asked, tapped } }, draft.rev)))
+        return yield* invalid(MOVED);
       const pretend = makeMemoryStore({
         sources: state.sources,
         today: () => "2026-01-01",
@@ -612,9 +620,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           ...(draft.back === undefined ? {} : { backTo: draft.back }),
         },
       ],
-      holds: state.returning,
+      holds: state.returning || company.sources.length > 0,
     });
     if (!done.ok) return yield* invalid(done.say);
+    yield* drafts.save({ ...draft, asked: { ...asked, tapped } }, draft.rev);
     const published = yield* spaceCard(store, asker, draft.space);
     return published ?? (yield* invalid("It was published, but can't be shown yet. Open Spaces."));
   });

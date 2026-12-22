@@ -12,6 +12,7 @@ import {
   find,
   grantsOf,
   homeOf,
+  kindOfId,
   listOpen,
   run,
   topKind,
@@ -372,7 +373,22 @@ export const makeMemoryStore = (options: {
         const room = roomOf(org);
         const key = `${who.id}/${ask.requestId}`;
         const held = room.answered.get(key);
-        if (held && "ok" in held) return Effect.succeed({ ...held, repeat: true });
+        if (held && "ok" in held) {
+          const repeat: Outcome = { ...held, repeat: true };
+          return Effect.succeed(repeat);
+        }
+        for (const [step, cmd] of ask.commands.entries()) {
+          const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
+          const k = room.company.c.kinds[kind];
+          if (k && room.paused.has(k.space)) {
+            const paused: Outcome = {
+              no: "This Space is paused.",
+              rule: "paused",
+              step,
+            };
+            return Effect.succeed(paused);
+          }
+        }
         const answer = decide(room.company.c, room.state, who, ask.commands);
         if (!("ok" in answer)) {
           const { at: _, ...said } = { at: undefined, ...answer };

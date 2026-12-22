@@ -139,6 +139,19 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/server/src/kin/widgets/cardPlans.ts",
     "apps/server/src/kin/widgets/cardActions.ts",
   ],
+  "space-version": [
+    "apps/server/src/kin/spaceEngine/build/build.ts",
+    "apps/server/src/kin/spaceEngine/build/govern.ts",
+    "apps/server/src/kin/spaceEngine/build/drafts.ts",
+    "apps/server/src/kin/spaceEngine/build/joinedChecks.ts",
+    "apps/server/src/kin/spaceEngine/build/chatCard.ts",
+    "apps/server/src/kin/spaceEngine/store/SqlSpaceStore.ts",
+    "apps/server/src/kin/spaceEngine/store/fits.ts",
+    "apps/server/src/kin/spaceEngine/service/SpaceEngine.ts",
+    "apps/server/src/kin/spaceEngine/service/memoryStore.ts",
+    "apps/server/src/kin/spaceEngine/engine.ts",
+    "packages/client-runtime/src/kin/engine/act.ts",
+  ],
 };
 /**
  * The models a change can break: its own folder or this runner. TLC reads only the spec, so a
