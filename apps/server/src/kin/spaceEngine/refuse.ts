@@ -132,8 +132,12 @@ export function explain(
   }
   const out: Blame = new Map();
   if (check.node) blame(view, check.node, rec, out);
+  const clashing = new Set<string>();
   for (const o of check.clash?.(view, rec) ?? [])
-    if (!e.see || e.see(o)) out.set(o.id, { rec: o, fields: new Set() });
+    if (!e.see || e.see(o)) {
+      out.set(o.id, { rec: o, fields: new Set() });
+      clashing.add(o.id);
+    }
   if (check.fields) out.set(rec.id, { rec, fields: new Set(check.fields) });
   const editable = (r: Rec, f: string) => {
     const d = c.kinds[r.kind]!.fields[f]?.d;
@@ -162,7 +166,10 @@ export function explain(
   const own = out.get(rec.id);
   if (!field && own && sent.has(rec.id))
     field = [...own.fields].find((f) => editable(rec, f) && rec.f[f] == null);
-  const fix = [...out.keys()].filter((id) => !sent.has(id) && (!e.see || e.see(find(s, id)!)));
+  // When what they typed is the slip, the others it was added up with are fine as they are.
+  const fix = [...out.keys()].filter(
+    (id) => !sent.has(id) && (!plain || clashing.has(id)) && (!e.see || e.see(find(s, id)!)),
+  );
   // The record the rule sits on is the last thing to point at: its parts or its neighbours are closer.
   fix.sort((a, b) => Number(a === rec.id) - Number(b === rec.id));
   if (!fix.length && !field && !sent.has(rec.id)) fix.push(rec.id);

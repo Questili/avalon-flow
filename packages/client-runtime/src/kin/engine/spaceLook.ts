@@ -1,12 +1,13 @@
-import type {
-  KinEngineBlockView,
-  KinEngineColumn,
-  KinEngineDoable,
-  KinEngineFacts,
-  KinEngineFigure,
-  KinEngineListBlock,
-  KinEnginePageView,
-  KinEngineRow,
+import {
+  kinDayName,
+  type KinEngineBlockView,
+  type KinEngineColumn,
+  type KinEngineDoable,
+  type KinEngineFacts,
+  type KinEngineFigure,
+  type KinEngineListBlock,
+  type KinEnginePageView,
+  type KinEngineRow,
 } from "@t3tools/contracts";
 import { mSource } from "gt-i18n";
 
@@ -405,6 +406,8 @@ function titleColumnOf(block: KinEngineListBlock, context: KinLookContext) {
   const says = (column: KinEngineColumn, row: KinEngineRow) => {
     const cell = row.cells[column.name];
     if (cell === null || cell === undefined) return null;
+    if (column.type._tag === "date" && typeof cell === "string")
+      return row.title.endsWith(kinDayName(cell));
     return cell === row.title || kinCellText(column.type, cell, context) === row.title;
   };
   return (

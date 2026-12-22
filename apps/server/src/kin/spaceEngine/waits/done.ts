@@ -16,7 +16,14 @@ import {
   readOpenRecords,
   type OpenRecord,
 } from "./query.ts";
-import { mayTellNow, oneOrSeveral, waitAboutKey, type carrier, type Reachable } from "./tell.ts";
+import {
+  mayTellNow,
+  oneOrSeveral,
+  waitAboutKey,
+  type carrier,
+  type Reachable,
+  type Told,
+} from "./tell.ts";
 
 const encodeRows = Schema.encodeSync(
   Schema.fromJsonString(
@@ -192,7 +199,7 @@ const tellAskers = Effect.fn("SpaceWaits.tellAskers")(function* (input: {
   for (const [id, all] of Map.groupBy(waiting, (one) => one.addedBy)) {
     const person = input.people.get(id);
     if (person !== undefined && !(yield* mayTellNow(orgId, person, input.at))) continue;
-    const lines: Array<string> = [];
+    const lines: Array<Told> = [];
     if (person !== undefined) {
       const who = yield* store.who(orgId, { id, owner: person.owner });
       const names = yield* peopleNames(orgId, [...new Set(all.flatMap((one) => one.doneBy ?? []))]);
@@ -210,7 +217,10 @@ const tellAskers = Effect.fn("SpaceWaits.tellAskers")(function* (input: {
           if (record === undefined) continue;
           const by = one.doneBy === null ? undefined : names.get(one.doneBy);
           const place = `${record.title} (${record.spaceName})`;
-          lines.push(by === undefined ? `${place} is done.` : `${by} finished ${place}.`);
+          const as = (what: string) =>
+            by === undefined ? `Done: ${what}.` : `${by} finished ${what}.`;
+          const line = by === undefined ? `${place} is done.` : as(place);
+          lines.push({ line, as, title: record.title, group: one.doneBy ?? "" });
         }
       }
     }
@@ -224,8 +234,7 @@ const tellAskers = Effect.fn("SpaceWaits.tellAskers")(function* (input: {
             agentId: input.by.agentId,
             body: oneOrSeveral(
               lines,
-              (count) => `${count} things you asked for are done:`,
-              (count) => `and ${count} more.`,
+              (count) => `${count} more you asked for ${count === 1 ? "is" : "are"} done.`,
             ),
             key: shortHash(
               ["engine-done", orgId, id, ...all.map((one) => `${one.id}@${one.doneSeq}`)].join(
