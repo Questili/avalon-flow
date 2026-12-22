@@ -36,7 +36,7 @@ import { useKinBottomInset } from "../components/KinScrollView";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
 import { EngineListHead } from "./EngineListHead";
-import { EngineListStates, type EngineLists, type UseEngineList } from "./EngineLists";
+import { EngineListStates, type EngineLists, type EnginePlace } from "./EngineLists";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
 import { engineActs, enginePageItems, type EngineItem, type EngineMove } from "./enginePage";
@@ -48,8 +48,8 @@ export interface KinEnginePageProps {
   readonly page: KinEnginePageView;
   readonly zone: string | null;
   readonly onBack?: (() => void) | undefined;
-  /** One of its lists, narrowed and read on. A hook, the same one for the page's whole life. */
-  readonly useList: UseEngineList;
+  /** Where its lists are narrowed and read on; null for a draft. */
+  readonly place: EnginePlace | null;
   readonly send: EngineSend;
   readonly onOpen: (row: Pick<KinEngineRow, "id" | "kind">) => void;
   /** Opens the form for what an act asks. `only` narrows a change to one field. */
@@ -64,7 +64,7 @@ export interface KinEnginePageProps {
 /** One person's page of a Space, whatever the Space is for. */
 export function KinEnginePage(props: KinEnginePageProps) {
   return (
-    <EngineListStates page={props.page} useList={props.useList}>
+    <EngineListStates page={props.page} place={props.place}>
       {(lists) => <Page {...props} lists={lists} />}
     </EngineListStates>
   );
@@ -89,6 +89,9 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const states = [...lists.values()];
   // One field narrows every list on the page, as it does on every other page.
   const typed = states[0]?.query.search ?? "";
+  const hold = () => {
+    for (const state of states) state.hold();
+  };
   const search = (text: string) => {
     for (const state of states) state.setQuery({ ...state.query, search: text });
   };
@@ -351,9 +354,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             if (state !== undefined && !state.loading && state.failed === null) state.more?.();
           }}
           onEndReachedThreshold={0.5}
-          onScrollBeginDrag={() => {
-            for (const state of states) state.hold();
-          }}
+          onScrollBeginDrag={hold}
           ListHeaderComponent={
             <View className="gap-3 px-4 pb-1">
               {draft}
@@ -367,7 +368,13 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             </View>
           }
           renderItem={({ item }) => (
-            <View className={SPACING[item.kind]}>{draw(item)}</View>
+            <View
+              className={SPACING[item.kind]}
+              // Rows stay where they are from the moment a finger reaches for one.
+              {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
+            >
+              {draw(item)}
+            </View>
           )}
         />
         {acts.problem === null && (main === null || fixed) ? null : (

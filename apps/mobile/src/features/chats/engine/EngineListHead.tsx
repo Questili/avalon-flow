@@ -188,7 +188,7 @@ export function EngineListHead(props: {
         <ListSection>
           <KinDayField
             label={gt`Go to a day`}
-            icon="calendar"
+            icon="calendar.badge.clock"
             day={from ?? null}
             zone={props.zone}
             now={props.now}

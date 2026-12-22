@@ -191,7 +191,7 @@ export function EngineFormField(props: {
           <>
             <KinDayField
               label={label}
-              icon="calendar"
+              icon="calendar.badge.clock"
               day={day === "" ? null : day}
               zone={context.zone ?? null}
               now={new Date(context.now)}
