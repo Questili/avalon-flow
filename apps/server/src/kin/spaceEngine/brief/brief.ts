@@ -20,12 +20,12 @@ import type { Who } from "../types.ts";
 import { waitFact, waitKey } from "../waits/facts.ts";
 import {
   EVERYTHING,
-  peopleNames,
   readSharedSpaceWaits,
   readSpaceWaits,
   type SpaceWaitItem,
 } from "../waits/query.ts";
 import { readSpaceBriefFigures, type SpaceBriefFigureGroup } from "./figures.ts";
+import { peopleNames } from "../store/titles.ts";
 
 const SHOWN = 8;
 const WEEKLY_CAP = 20;

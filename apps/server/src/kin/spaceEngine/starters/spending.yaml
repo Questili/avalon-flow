@@ -17,7 +17,7 @@ kinds:
     title: what
     words: { one: Expense, many: Expenses, add: New expense }
     currency: own
-    asks: [what, amount, bought, vendor, category, paid_with, funded_by, payback]
+    asks: [what, amount, bought, category, vendor]
     fields:
       what: { words: What for, type: text, need: true }
       vendor: { words: Vendor, type: text }
@@ -72,7 +72,8 @@ kinds:
       counted: "if(blank(funded_by), paid, by_partner)"
       pay_on: "if(blank(due), bought, due)"
       status: "if(stage = 'void', 'void', if(to_pay != 0, 'to pay', if(owed_back != 0, 'owed back', 'paid')))"
-      late: "if(to_pay != 0 and not blank(pay_on) and pay_on < today, 'yes', 'no')"
+      late:
+        { is: "if(to_pay != 0 and not blank(pay_on) and pay_on < today, 'yes', 'no')", late: true }
     rules:
       not_nothing: { say: "Set an amount.", is: "amount != 0" }
       pay_fits:
@@ -198,7 +199,7 @@ figures:
   counted_on_budgets: "sum(money_out.amount on paid_on where how = 'company paid') + sum(expenses.by_partner on bought)"
   to_pay: "sum(expenses.to_pay)"
   bills_to_pay: "count(expenses where to_pay != 0)"
-  bills_late: "count(expenses where late = 'yes')"
+  bills_late: { is: "count(expenses where late = 'yes')", late: true }
   due_soon: "sum(expenses.to_pay where pay_on <= today + 6)"
   owed_to_partners: "sum(expenses.owed_back)"
   subscriptions_a_month: "sum(subscriptions.a_month)"

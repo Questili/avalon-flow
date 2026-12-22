@@ -33,6 +33,7 @@ export function KinSpaceIconSheet(props: {
                 accessibilityLabel={icon}
                 accessibilityState={{ checked: icon === props.icon }}
                 onPress={() => props.onPick(icon)}
+                // An exact sixth rounds up on some widths and leaves room for only five.
                 className="h-14 w-[16.6%] items-center justify-center active:opacity-60"
               >
                 <View

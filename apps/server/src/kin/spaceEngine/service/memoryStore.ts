@@ -15,6 +15,7 @@ import {
   homeOf,
   kindOfId,
   listOpen,
+  usualSort,
   run,
   topKind,
   type Eyes,
@@ -27,6 +28,7 @@ import type { C } from "../lang.ts";
 import { keepPrint } from "../keepPrint.ts";
 import { takeBack } from "../takeBack.ts";
 import { requestKey } from "../store/requestKey.ts";
+import { titlesOf } from "../store/titles.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
 import type {
   Change,
@@ -186,8 +188,8 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
       ),
     );
   for (const filter of ask.filters ?? []) rows = rows.filter((row) => fitsFilter(row, filter));
-  const sort =
-    ask.sort ?? (list?.sort === undefined ? undefined : { name: list.sort, down: list.down });
+  const usual = list && usualSort(c, who, list);
+  const sort = ask.sort ?? (usual === undefined ? undefined : { name: usual, down: list?.down });
   if (sort) {
     const way = sort.down ? -1 : 1;
     rows = rows.toSorted((a, b) => compared(a.cells[sort.name], b.cells[sort.name], way));
@@ -407,19 +409,26 @@ export const makeMemoryStore = (options: {
       }),
     files: () => Effect.succeed(new Map()),
     titles: (org, who, ids) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         const room = roomOf(org);
         const { c } = room.company;
         const at = eyes(c, room.state, who);
-        const titles = new Map<string, string>();
-        for (const id of new Set(ids)) {
-          const record = find(room.state, id);
-          if (!record || !opens(at, record)) continue;
-          const title = c.kinds[record.kind]!.d.title;
-          const words = title === undefined ? undefined : cellIn(at, room.state, record, title);
-          titles.set(id, typeof words === "string" ? words : "");
-        }
-        return titles;
+        return titlesOf(
+          {
+            c,
+            home: homeOf(room.state),
+            people: () => Effect.succeed(new Map()),
+            files: () => Effect.succeed(new Map()),
+            rows: (_kind, some) =>
+              Effect.succeed(
+                some.flatMap((id) => {
+                  const record = find(room.state, id);
+                  return record && opens(at, record) ? [rowOf(room, at, record)] : [];
+                }),
+              ),
+          },
+          ids,
+        );
       }),
     act: (org, who, ask) =>
       Effect.suspend(() => {

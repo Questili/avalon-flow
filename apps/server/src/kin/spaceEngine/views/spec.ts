@@ -475,7 +475,16 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
           cellOf(typeIn(kind, name)!, row.cells[name], row.currency, lookup),
         ]),
       ),
-      can: pausedFor(room, row.kind) ? [] : fitting(c, rights, row, can, parentLocked),
+      can: pausedFor(room, row.kind)
+        ? []
+        : fitting(
+            c,
+            rights,
+            row,
+            can,
+            { me: asker.who.id, now: asker.now ?? `${asker.today}T00:00` },
+            parentLocked,
+          ),
       ...(row.stage === null || rowCells.includes("stage") || !rights.reads(row.kind, "stage")
         ? {}
         : { stage: row.stage }),

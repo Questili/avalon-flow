@@ -4,6 +4,7 @@ import * as DateTime from "effect/DateTime";
 
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import { fieldNode, largest, placesOf, type C, type Node, type T } from "./lang.ts";
+import { holding, recIn } from "./recList.ts";
 import type { Raw } from "./types.ts";
 
 export { largest, placesOf } from "./lang.ts";
@@ -57,8 +58,7 @@ export const find = (s: State, id: Cell | undefined): Rec | undefined => {
   const all: unknown = s.by[kindOfId(id)];
   // A made-up kind can be a name every object has, such as "constructor".
   if (!Array.isArray(all)) return undefined;
-  for (const r of all as Rec[]) if (r.id === id) return r;
-  return undefined;
+  return recIn(all as Rec[], id);
 };
 
 export type Cx = {
@@ -465,8 +465,9 @@ export function* counted(x: Cx, n: Extract<Node, { op: "agg" }>, r: Rec): Genera
   const spanTo = n.to ? (fn(n.to)(x, r) as string | null)?.slice(0, 10) : undefined;
   if (n.from && (!spanFrom || !spanTo)) return;
   const sub = within(x, r);
-  for (const c of x.s.by[n.kind]!) {
-    if (c.undone || (n.link && c.f[n.link] !== r.id) || (x.see && !x.see(c))) continue;
+  const list = x.s.by[n.kind]!;
+  for (const c of n.link ? holding(list, n.link, r.id) : list) {
+    if (c.undone || (x.see && !x.see(c))) continue;
     if (where && where(sub, c) !== true) continue;
     if (on) {
       if (n.from) {

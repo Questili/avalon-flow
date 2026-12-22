@@ -279,3 +279,13 @@ export function splitLens(c: C, who: Asker, node: Node, field: string): Lens | u
   }
   return merged;
 }
+
+/**
+ * The order a list was written with. By a link it would show who isn't an owner which records
+ * share one they can't open; amounts in several currencies have no order.
+ */
+export const usualSort = (c: C, who: Asker, { kind, sort }: CList): string | undefined => {
+  const ty = sort === undefined ? undefined : fieldNode(c, kind, sort)?.ty;
+  if (ty?.t === "money" && ty.cur === "each") return undefined;
+  return !who.owner && (ty?.t === "link" || ty?.t === "links") ? undefined : sort;
+};

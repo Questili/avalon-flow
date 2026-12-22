@@ -13,8 +13,10 @@ import { load, PLANTS } from "../plants.ts";
 import { starterSources } from "../starters/starters.ts";
 import { waysOut } from "./wayOut.ts";
 import type { CheckAsk } from "../types.ts";
+import { yaml } from "../yaml.ts";
 import { changesBetween } from "./changes.ts";
 import { fullCheck } from "./full.ts";
+import { undrawn } from "./pages.ts";
 import { CASES } from "./proof/cases.ts";
 import { spacesOf } from "./proof/compare.ts";
 import { CHECKER_LIMITS, checkSpaces, type CheckerLimits } from "./process.ts";
@@ -199,6 +201,24 @@ describe("a correct Space", () => {
     expect(report).toMatchObject({ result: "passed", problems: [] });
   });
 
+  it("draws every page the examples lead to, also where a formula answers with no words", () => {
+    const body = `space: kit
+name: Kit
+kinds:
+  things:
+    title: name
+    fields: { name: { type: text, need: true }, n: { type: number, places: 0 } }
+    values: { state: "if(n > 5, 'much', '')" }
+roles: { hand: { things: { see: all, show: all, do: [add] } } }
+examples:
+  - say: One thing.
+    today: 2026-12-22
+    steps: [{ add: things, with: { name: Rope, n: 4 } }]
+`;
+    const def = yaml(body) as unknown as Def;
+    expect(undrawn([{ space: "kit", version: 1, body }], [def])).toEqual([]);
+  });
+
   it("says a value stands on every record when what it is worked out from does", () => {
     const said = (inFull: string[]) =>
       check({
@@ -300,7 +320,7 @@ describe("the checker's own process", () => {
   );
 
   const stops: ReadonlyArray<{ how: string; limits: Partial<CheckerLimits> }> = [
-    { how: "killed for time", limits: { timeoutMs: 1_500 } },
+    { how: "killed for time", limits: { timeoutMs: 300 } },
     { how: "killed for memory", limits: { residentMb: 1 } },
     { how: "crashed", limits: { heapMb: 24 } },
   ];
@@ -309,6 +329,21 @@ describe("the checker's own process", () => {
       const report = last(yield* run(askAbout("invoices", fixture("invoices"), "full"), limits));
       expect(report?.result).toBe("unfinished");
       expect(report?.unchecked).toHaveLength(1);
+    }),
+  );
+  it.live("keeps the problems it had found when it is stopped", () =>
+    Effect.gen(function* () {
+      // All of them together take minutes, so the time runs out long after the first problem.
+      const sources = starterSources().map((one) => ({
+        ...one,
+        body: one.body.replace(/^examples:[\s\S]*$/m, ""),
+      }));
+      const items = yield* run({ sources, before: [], depth: "full" }, { timeoutMs: 20_000 });
+      expect(last(items)).toMatchObject({
+        result: "failed",
+        unchecked: ["The check ran out of time and was stopped."],
+      });
+      expect(last(items)?.problems[0]?.say).toContain("There are no examples.");
     }),
   );
 });

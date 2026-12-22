@@ -37,6 +37,7 @@ export function KinTabChips(props: {
                 ? {}
                 : { accessibilityLabel: gt`${{ tab: tab.label }}, ${{ count }} waiting on you` })}
               selected={tab.selected}
+              whole
               {...(tab.onPress === undefined ? {} : { onPress: tab.onPress })}
             />
           );

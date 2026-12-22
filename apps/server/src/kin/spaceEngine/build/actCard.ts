@@ -29,6 +29,7 @@ import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { UNNAMED_FILE } from "../service/shapes.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
+import { peopleNames } from "../store/titles.ts";
 import { labelOf as wordLabel, optionLabel, readable } from "../service/words.ts";
 import type { Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
@@ -172,22 +173,6 @@ const formatValue = (
   }
 };
 
-const peopleLookup = Effect.fn("SpaceActCard.people")(function* (
-  orgId: KinOrgId,
-  ids: ReadonlyArray<string>,
-) {
-  const unique = [...new Set(ids.filter((id) => id !== ""))];
-  if (unique.length === 0) return new Map<string, string>();
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ id: string; name: string }>`
-    SELECT person_id AS id, display_name AS name FROM kin_people
-      WHERE org_id = ${orgId} AND ${sql.in("person_id", unique)}
-    UNION ALL
-    SELECT agent_id AS id, display_name AS name FROM kin_agents
-      WHERE org_id = ${orgId} AND ${sql.in("agent_id", unique)}`;
-  return new Map(rows.map((row) => [row.id, row.name] as const));
-});
-
 /** The names of every person and record these cells point to, as `who` may read them. */
 const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
   store: SpaceStore,
@@ -209,7 +194,7 @@ const lookupFor = Effect.fn("SpaceActCard.lookup")(function* (
   return {
     c,
     home: yield* homeCurrency(orgId),
-    people: yield* peopleLookup(orgId, persons),
+    people: yield* peopleNames(orgId, persons),
     titles: yield* store.titles(orgId, who, links),
     files: yield* store.files(orgId, held),
   } satisfies FormatLookup;
@@ -630,9 +615,13 @@ const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
 ) {
   const held = c.kinds[sealed.kind];
   if (held === undefined) return ["it changed"];
-  // Only what both the person it was made for and whoever taps may read.
+  // Only what both the person it was made for and whoever taps may read. When it last changed
+  // would tell them of a change to something hidden.
   const changed = Object.keys(live.cells).filter(
-    (name) => Object.hasOwn(sealed.cells, name) && !sameRaw(sealed.cells[name], live.cells[name]),
+    (name) =>
+      !Object.hasOwn(held.facts, name) &&
+      Object.hasOwn(sealed.cells, name) &&
+      !sameRaw(sealed.cells[name], live.cells[name]),
   );
   if (changed.length === 0) return [];
   const lookup = yield* lookupFor(store, orgId, who, c, [sealed, live]);

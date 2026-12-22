@@ -15,14 +15,18 @@ import {
   cx,
   view,
   type Answer,
+  type Rec,
   type State,
   type Who,
 } from "./engine.ts";
 import { playExamples } from "./examples.ts";
+import { rightsOf } from "./service/rights.ts";
+import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
 import { parity } from "./parity.ts";
-import type { Cmd } from "./types.ts";
+import { holding, recIn, withRec } from "./recList.ts";
+import type { Cmd, Raw } from "./types.ts";
 import { yaml } from "./yaml.ts";
 
 const HERE = import.meta.dirname;
@@ -178,7 +182,7 @@ kinds:
     values:
       net: "sum(items.amount)"
       total: "net + round(net * tax / 100)"
-      share: "net / 3"
+      share: "round(net / 3)"
       last_paid: "latest(payments.at)"
       first_paid: "earliest(payments.at)"
       quiet: "days(changed_at, today)"
@@ -226,7 +230,7 @@ describe("the language", () => {
     const s = world(c, [order, item, add("items", { order: "$o", qty: 0.5, each: 1 })]);
     expect(value(c, s, "orders:1", "net")).toBe(1151);
     expect(value(c, s, "orders:1", "total")).toBe(1151 + 29);
-    expect(value(c, s, "orders:1", "share")).toBe(383.6667);
+    expect(value(c, s, "orders:1", "share")).toBe(384);
     // 1.005 * 100 is 100.49999999999999 in floats.
     const { c: exact } = compile({
       space: "n",
@@ -945,4 +949,204 @@ ${values.map((v, i) => `      v${i}: "${v}"`).join("\n")}
     expect(said(stacked(90))).toBe("");
     expect(said(stacked(400))).toContain("too many times");
   });
+});
+
+describe("what a page works out from the cells it was given", () => {
+  const c = company(`space: stays
+name: Stays
+kinds:
+  stays:
+    title: name
+    currency: own
+    fields:
+      name: { type: text, need: true }
+  notes:
+    title: name
+    currency: stay
+    fields:
+      name: { type: text, need: true }
+      stay: { type: link, to: stays }
+      amount: { type: money }
+      who: { type: person }
+      day: { type: date }
+      stage_note: { type: text }
+    stages: { open: {}, paid: {} }
+    done: "stage = 'paid'"
+    moves:
+      pay: { from: [open], to: paid, only_if: { say: Give it an amount., is: "amount > 0" } }
+      mine: { from: [open], to: paid, only_if: { say: Only theirs., is: "who = me" } }
+      past: { from: [open], to: paid, only_if: { say: Not yet., is: "day <= today" } }
+`);
+  const row = (kind: string, cells: Record<string, Raw>, stage: string | null = null) => ({
+    id: `${kind}:1`,
+    kind,
+    rev: 1,
+    stage,
+    currency: null,
+    cells,
+  });
+  const now = `${TODAY}T10:00`;
+  it("offers a step by its amount, its person and today, and holds back the others", () => {
+    const can = ["pay", "mine", "past"].map((id) => ({
+      id,
+      kind: "notes",
+      label: id,
+      asks: [],
+      confirm: false,
+    }));
+    const offered = (cells: Record<string, Raw>) =>
+      fitting(c, rightsOf(c, owner), row("notes", { stage: "open", ...cells }, "open"), can, {
+        me: "rhea",
+        now,
+      });
+    expect(offered({ amount: { USD: 500 }, who: "rhea", day: TODAY })).toEqual([
+      "pay",
+      "mine",
+      "past",
+    ]);
+    expect(offered({ amount: { USD: 0 }, who: "zoya", day: "2026-12-23" })).toEqual([]);
+  });
+});
+
+describe("what a definition says about how it looks", () => {
+  const body = `space: desk
+name: Desk
+kinds:
+  jobs:
+    title: name
+    fields: { name: { type: text, need: true }, due: { type: date } }
+    stages: { open: {}, shut: {} }
+    moves: { shut: { from: [open], to: shut } }
+    values: { state: { is: "if(due < today, 'late', 'fine')", late: [late] } }
+figures:
+  rate: { is: "100 * count(jobs where stage = 'shut') / count(jobs)", unit: "%" }
+  late: { is: "count(jobs where state = 'late')", late: true }
+`;
+  it("reads a unit and what means late", () => {
+    const c = company(body);
+    expect(c.figures.desk__rate!.node.ty).toMatchObject({ t: "num", unit: "%" });
+    expect(c.figures.desk__late!.late).toBe(true);
+    expect(c.kinds.jobs!.values.state!.late).toEqual(["late"]);
+  });
+  it.each([
+    ["late: [late]", "late: [lte]", 'This never answers "lte".'],
+    ["late: [late]", "unit: days", "Only a number has a unit."],
+    ["late: [late]", "late: true", "Name the choices that mean late"],
+  ])("refuses %s written as %s", (was, now, say) => {
+    expect(said(body.replace(was, now))).toContain(say);
+  });
+});
+
+describe("a long list of records", () => {
+  it("finds what looking through it finds, in every list made from it", () => {
+    let seed = 11;
+    const upTo = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
+    const rec = (n: number): Rec => ({
+      id: `jobs:${n}`,
+      kind: "jobs",
+      rev: 1,
+      stage: "",
+      cur: "INR",
+      f: { client: upTo(5) === 0 ? null : `clients:${upTo(9)}` },
+      by: "",
+      at: "",
+      changed: "",
+      since: "",
+    });
+    const lists: Rec[][] = [Array.from({ length: 20 }, (_, i) => rec(i))];
+    for (let turn = 0; turn < 600; turn++) {
+      const list = lists[upTo(lists.length)]!;
+      const fresh = upTo(3) > 0;
+      const one = rec(fresh ? list.length : upTo(list.length));
+      const next = withRec(list, one, fresh);
+      expect(next).toEqual(fresh ? [...list, one] : list.map((o) => (o.id === one.id ? one : o)));
+      // Two lists can go on from the same one, so an earlier list is asked again after each change.
+      for (const some of [next, list]) {
+        const client = `clients:${upTo(9)}`;
+        expect(holding(some, "client", client)).toEqual(some.filter((o) => o.f.client === client));
+        const id = `jobs:${upTo(some.length + 2)}`;
+        expect(recIn(some, id)).toBe(some.find((o) => o.id === id));
+      }
+      if (lists.length < 12) lists.push(next);
+      else lists[upTo(12)] = next;
+    }
+  });
+});
+
+it("says so when a definition is nested too deep to read", () => {
+  expect(() => yaml(`a: ${"[".repeat(5000)}${"]".repeat(5000)}`)).toThrow(
+    "This definition has too many lists inside each other.",
+  );
+});
+
+it("refuses money worked out to less than its smallest coin", () => {
+  const priced = (each: string, start = "round(paid / qty)", mean = "round(sum(jobs.paid) / 3)") =>
+    said(`space: jobs
+name: Jobs
+kinds:
+  jobs:
+    fields:
+      paid: { type: money, need: true }
+      qty: { type: number, need: true }
+      kept: { type: money, start: "${start}" }
+    values:
+      each: "${each}"
+      dear: "if(paid / qty < paid, 'yes', 'no')"
+figures:
+  mean: "${mean}"
+`);
+  const told = "This can come to a part of the smallest coin. Put it in round(...).";
+  expect(priced("round(paid / qty)")).toBe("");
+  expect(priced("paid / qty")).toBe(`kinds.jobs.values.each: ${told}`);
+  expect(priced("paid * 1.5")).toBe(`kinds.jobs.values.each: ${told}`);
+  expect(priced("round(paid / qty)", "paid / qty")).toBe(`kinds.jobs.fields.kept.start: ${told}`);
+  expect(priced("round(paid / qty)", undefined, "sum(jobs.paid) / 3")).toBe(
+    `figures.jobs__mean: ${told}`,
+  );
+});
+
+it("counts a booking with no hour as the whole day when two may not overlap", () => {
+  const rooms = (fields: string, rule: string) =>
+    company(`space: rooms
+name: Rooms
+kinds:
+  stays:
+    fields:
+      room: { type: text, need: true }
+      ${fields}
+    ${rule}
+`);
+  const apart = rooms(
+    "from: { type: date, time: true, need: true }\n      to: { type: date, time: true, need: true }",
+    'apart: { by: [room], from: from, to: to, say: "That room is taken." }',
+  );
+  const both = (c: C, a: Record<string, string>, b: Record<string, string>) =>
+    "no" in
+    decide(c, empty(c, TODAY), owner, [
+      add("stays", { room: "Blue", ...a }),
+      add("stays", { room: "Blue", ...b }),
+    ]);
+  const day = { from: "2026-12-22", to: "2026-12-22" };
+  const next = { from: "2026-12-23", to: "2026-12-23" };
+  expect(both(apart, day, day)).toBe(true);
+  expect(both(apart, day, { from: "2026-12-22T10:00", to: "2026-12-22T11:00" })).toBe(true);
+  expect(both(apart, { from: "2026-12-20", to: "2026-12-22" }, day)).toBe(true);
+  expect(both(apart, day, next)).toBe(false);
+  expect(both(apart, next, { from: "2026-12-22T10:00", to: "2026-12-23T00:00" })).toBe(false);
+
+  for (const [unit, long, taken] of [
+    ["min", 60, false],
+    ["days", 1, false],
+    ["days", 2, true],
+  ] as const) {
+    const c = rooms(
+      `at: { type: date, time: true, need: true, lasts: long }
+      long: { type: number, unit: ${unit}, start: "${long}" }`,
+      "unique: [room, at]",
+    );
+    const on = `${long} ${unit}`;
+    expect(both(c, { at: "2026-12-22" }, { at: "2026-12-22" }), on).toBe(true);
+    expect(both(c, { at: "2026-12-22" }, { at: "2026-12-22T18:00" }), on).toBe(true);
+    expect(both(c, { at: "2026-12-22" }, { at: "2026-12-23" }), on).toBe(taken);
+  }
 });

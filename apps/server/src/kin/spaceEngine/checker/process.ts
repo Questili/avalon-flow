@@ -13,7 +13,7 @@ import * as Stream from "effect/Stream";
 import { runCapped } from "../../runCapped.ts";
 import type { CheckAsk, CheckReport } from "../types.ts";
 import { ENGINE_ID } from "./engineId.ts";
-import { readWorkerLine, type WorkerInput } from "./protocol.ts";
+import { MOST_LINES, readWorkerLine, type WorkerInput } from "./protocol.ts";
 
 export type CheckerLimits = {
   /** Against a hang only: how much is looked at is counted in situations. Stopped here, there is no answer at all. */
@@ -34,11 +34,20 @@ const entry = NodeURL.fileURLToPath(
   new URL(import.meta.url.endsWith(".ts") ? "../../../bin.ts" : "./bin.mjs", import.meta.url),
 );
 
-const unfinished = (why: string, ms: number): CheckReport => ({
-  result: "unfinished",
-  problems: [],
+const unfinished = (
+  why: string,
+  ms: number,
+  problems: CheckReport["problems"] = [],
+): CheckReport => ({
+  result: problems.length > 0 ? "failed" : "unfinished",
+  problems: problems.slice(0, MOST_LINES),
   notices: [],
-  unchecked: [why],
+  unchecked: [
+    why,
+    ...(problems.length > MOST_LINES
+      ? [`${problems.length - MOST_LINES} more problems are not listed.`]
+      : []),
+  ],
   states: 0,
   ms: Math.max(0, Math.round(ms)),
   engine: ENGINE_ID,
@@ -64,6 +73,7 @@ const askProcess = Effect.fn("KinSpaceEngine.askChecker")(function* (
   const input: WorkerInput = { ask };
   let pending = "";
   let report: CheckReport | undefined;
+  const known = new Map<string, CheckReport["problems"][number]>();
   const read = (chunk: Uint8Array) => {
     pending += decoder.decode(chunk, { stream: true });
     const lines = pending.split("\n");
@@ -72,7 +82,10 @@ const askProcess = Effect.fn("KinSpaceEngine.askChecker")(function* (
       const read = readWorkerLine(line);
       if (Option.isNone(read)) continue;
       if ("report" in read.value) report = read.value.report;
-      else onStep({ _tag: "working", ...read.value.step });
+      else if ("problem" in read.value) {
+        const { problem } = read.value;
+        known.set(`${problem.place}\0${problem.say}`, problem);
+      } else onStep({ _tag: "working", ...read.value.step });
     }
   };
   const ended = yield* runCapped({
@@ -94,10 +107,15 @@ const askProcess = Effect.fn("KinSpaceEngine.askChecker")(function* (
     onStdout: read,
   });
   const ms = performance.now() - started;
+  const problems = [...known.values()];
   if (ended._tag === "timedOut")
-    return unfinished("The check ran out of time and was stopped.", ms);
+    return unfinished("The check ran out of time and was stopped.", ms, problems);
   if (ended._tag === "tooLarge")
-    return unfinished("The check needed more memory than it may use and was stopped.", ms);
+    return unfinished(
+      "The check needed more memory than it may use and was stopped.",
+      ms,
+      problems,
+    );
   if (ended._tag === "processError") return unfinished("The check could not be started.", ms);
   if (ended.code !== 0 || ended.signal !== null || report === undefined) {
     yield* Effect.logWarning("The Space checker ended without a report", {
@@ -105,7 +123,7 @@ const askProcess = Effect.fn("KinSpaceEngine.askChecker")(function* (
       signal: ended.signal,
       stderr: ended.stderr.slice(-2_000),
     });
-    return unfinished("The check stopped before it finished.", ms);
+    return unfinished("The check stopped before it finished.", ms, problems);
   }
   if (report.engine !== ENGINE_ID)
     return unfinished("The engine changed while the check ran. Check again.", ms);

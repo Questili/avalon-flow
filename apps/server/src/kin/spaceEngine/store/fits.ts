@@ -97,6 +97,24 @@ export function strayPlaces(was: C, now: C, records: ReadonlyArray<Rec>): Readon
   });
 }
 
+/** Records with a number of more decimals than its field keeps now: it would be read cut short. */
+export function strayValues(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
+  const live = records.filter((rec) => was.kinds[rec.kind] !== undefined && !rec.undone);
+  return [...Map.groupBy(live, (rec) => rec.kind)].flatMap(([kind, all]) =>
+    Object.values(now.kinds[kind]!.fields).flatMap(({ name, ty }) => {
+      const places = placesOf(ty);
+      const stray = all.filter((rec) => {
+        const value = rec.f[name];
+        return typeof value === "number" && Number(value.toFixed(places)) !== value;
+      });
+      if (stray.length === 0) return [];
+      const what = (one: boolean) =>
+        `${one ? "has" : "have"} ${fieldWord(now.def, kind, name)} with more decimals than that version keeps`;
+      return [{ place: `kinds.${kind}.fields.${name}`, say: said(now, kind, stray, what) }];
+    }),
+  );
+}
+
 /** Records, reversed ones too, with a number that no longer fits once its field keeps more decimals. */
 export function outgrown(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
   return [...Map.groupBy(records, (rec) => rec.kind)].flatMap(([kind, all]) =>

@@ -74,18 +74,18 @@ kinds:
         {
           on: "if(blank(looks_after), added_by, looks_after)",
           while: "gone_quiet = 'yes'",
-          say: "Client gone quiet — check in",
+          say: "Client gone quiet, time to check in",
         }
       cold:
         {
           on: "if(blank(looks_after), added_by, looks_after)",
           while: "gone_cold = 'yes'",
-          say: "Prospect gone cold — follow up",
+          say: "Prospect gone cold, time to follow up",
         }
   contacts:
     title: name
     words: { one: Contact, many: Contacts, add: Add contact }
-    asks: [client, name, job, emails, phones, billing, notes]
+    asks: [client, name, phones, emails]
     fields:
       name: { words: Name, type: text, need: true }
       client: { words: Client, type: link, to: clients, need: true }
@@ -120,6 +120,10 @@ kinds:
       note: { words: Note, type: text }
       by: { words: Logged by, type: person, auto: true, start: "me" }
     same: [client, contact, how, at]
+    takes:
+      {
+        sent_mail: { about: client, contact: contact, how: how, how_is: email, at: at, what: note },
+      }
     only_if:
       not_ahead: { say: "Log contact after it happens.", is: "at <= now" }
     rules:

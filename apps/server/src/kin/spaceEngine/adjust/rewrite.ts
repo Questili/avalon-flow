@@ -8,7 +8,7 @@ import { isMap, isSeq, Pair, parseDocument } from "yaml";
 import { problem, readBody, type ProblemLine } from "../build/body.ts";
 import { manyOf } from "../build/words.ts";
 import { compileSources } from "../company.ts";
-import type { C, Def, OnlyIf } from "../lang.ts";
+import { formulaOf, type C, type Def, type OnlyIf } from "../lang.ts";
 import { iconOf } from "../service/icons.ts";
 import { kindWords, labelOf } from "../service/words.ts";
 import type { Source } from "../types.ts";
@@ -445,80 +445,88 @@ export function rewriteSpaceBody(input: {
                   blkPair.value.set("buttons", flowList(doc, keptBtns));
                 }
               }
-              // Update examples that called a removed move, tracking each alias's stage to avoid duplicate moves.
-              const examplesSeq = doc.getIn(["examples"], true);
-              if (isSeq(examplesSeq)) {
-                const moveInfo = new Map(movesIn(movesMap).map((move) => [move.id, move]));
-                const initialStage = desired[0]?.id;
-                for (const ex of examplesSeq.items) {
-                  if (!isMap(ex)) continue;
-                  const stepsSeq = ex.get("steps", true);
-                  if (!isSeq(stepsSeq)) continue;
-                  const aliasStage = new Map<string, string>();
-                  const rewritten: Array<unknown> = [];
-                  // A story may count its moves, so the next one is told where this one fell out.
-                  const nextMoveNow = (at: number, alias: string) => {
-                    const after = stepsSeq.items.slice(at + 1);
-                    const next = after.find((one) => !(isMap(one) && one.has("expect")));
-                    if (!isMap(next) || String(next.get("move") ?? "") !== alias) return;
-                    const info = moveInfo.get(String(next.get("by") ?? ""));
-                    const namesStep = after
-                      .slice(0, after.indexOf(next))
-                      .some((one) => isMap(one) && one.hasIn(["expect", `${alias}.stage`]));
-                    if (
-                      info === undefined ||
-                      namesStep ||
-                      !info.from.includes(aliasStage.get(alias) ?? "") ||
-                      stageIsDone(companyC, cKind, info.to)
-                    ) {
-                      return;
-                    }
-                    rewritten.push(next.clone());
-                    aliasStage.set(alias, info.to);
-                  };
-                  for (const [at, step] of stepsSeq.items.entries()) {
-                    if (isMap(step) && String(step.get("add") ?? "") === kindName) {
-                      const alias = String(step.get("as") ?? "");
-                      if (alias && initialStage) aliasStage.set(alias, initialStage);
-                      rewritten.push(step);
+            }
+            // Stories follow: a removed move is redirected or left out, and a removed step isn't named.
+            const examplesSeq = doc.getIn(["examples"], true);
+            if (isSeq(examplesSeq)) {
+              const moveInfo = new Map(movesIn(movesMap).map((move) => [move.id, move]));
+              const initialStage = desired[0]?.id;
+              for (const ex of examplesSeq.items) {
+                if (!isMap(ex)) continue;
+                const stepsSeq = ex.get("steps", true);
+                if (!isSeq(stepsSeq)) continue;
+                const aliasStage = new Map<string, string>();
+                const stageBefore = new Map<string, string>();
+                const goes = (alias: string, to: string) => {
+                  const was = aliasStage.get(alias);
+                  const now = to === "previous" ? (stageBefore.get(alias) ?? initialStage) : to;
+                  if (was !== undefined && was !== now) stageBefore.set(alias, was);
+                  if (now !== undefined) aliasStage.set(alias, now);
+                };
+                const rewritten: Array<unknown> = [];
+                // A story may count its moves, so the next one is told where this one fell out.
+                const nextMoveNow = (at: number, alias: string) => {
+                  const after = stepsSeq.items.slice(at + 1);
+                  const next = after.find((one) => !(isMap(one) && one.has("expect")));
+                  if (!isMap(next) || String(next.get("move") ?? "") !== alias) return;
+                  const info = moveInfo.get(String(next.get("by") ?? ""));
+                  const namesStep = after
+                    .slice(0, after.indexOf(next))
+                    .some((one) => isMap(one) && one.hasIn(["expect", `${alias}.stage`]));
+                  if (
+                    info === undefined ||
+                    namesStep ||
+                    !info.from.includes(aliasStage.get(alias) ?? "") ||
+                    stageIsDone(companyC, cKind, info.to)
+                  ) {
+                    return;
+                  }
+                  rewritten.push(next.clone());
+                  goes(alias, info.to);
+                };
+                for (const [at, step] of stepsSeq.items.entries()) {
+                  const expected = isMap(step) ? step.get("expect", true) : undefined;
+                  if (isMap(expected))
+                    for (const [alias, stage] of aliasStage)
+                      if (removed.includes(String(expected.get(`${alias}.stage`) ?? "")))
+                        expected.set(`${alias}.stage`, stage);
+                  if (isMap(step) && String(step.get("add") ?? "") === kindName) {
+                    const alias = String(step.get("as") ?? "");
+                    if (alias && initialStage) aliasStage.set(alias, initialStage);
+                    rewritten.push(step);
+                    continue;
+                  }
+                  if (isMap(step) && step.has("move")) {
+                    const alias = String(step.get("move") ?? "");
+                    const by = String(step.get("by") ?? "");
+                    const cur = aliasStage.get(alias);
+                    if (removedMoveIds.has(by)) {
+                      const targetStage = redirectMoveBy.get(by);
+                      if (targetStage && cur !== targetStage) {
+                        const replacement = findMoveTo(targetStage);
+                        const info = replacement ? moveInfo.get(replacement) : undefined;
+                        if (replacement && info && (cur === undefined || info.from.includes(cur))) {
+                          step.set("by", replacement);
+                          goes(alias, targetStage);
+                          rewritten.push(step);
+                        }
+                      } else {
+                        nextMoveNow(at, alias);
+                      }
                       continue;
                     }
-                    if (isMap(step) && step.has("move")) {
-                      const alias = String(step.get("move") ?? "");
-                      const by = String(step.get("by") ?? "");
-                      const cur = aliasStage.get(alias);
-                      if (removedMoveIds.has(by)) {
-                        const targetStage = redirectMoveBy.get(by);
-                        if (targetStage && cur !== targetStage) {
-                          const replacement = findMoveTo(targetStage);
-                          const info = replacement ? moveInfo.get(replacement) : undefined;
-                          if (
-                            replacement &&
-                            info &&
-                            (cur === undefined || info.from.includes(cur))
-                          ) {
-                            step.set("by", replacement);
-                            aliasStage.set(alias, targetStage);
-                            rewritten.push(step);
-                          }
-                        } else {
-                          nextMoveNow(at, alias);
-                        }
+                    const info = moveInfo.get(by);
+                    if (info !== undefined) {
+                      if (cur !== undefined && cur === info.to && !info.from.includes(cur)) {
+                        nextMoveNow(at, alias);
                         continue;
                       }
-                      const info = moveInfo.get(by);
-                      if (info !== undefined) {
-                        if (cur !== undefined && cur === info.to && !info.from.includes(cur)) {
-                          nextMoveNow(at, alias);
-                          continue;
-                        }
-                        aliasStage.set(alias, info.to);
-                      }
+                      goes(alias, info.to);
                     }
-                    rewritten.push(step);
                   }
-                  stepsSeq.items = rewritten;
+                  rewritten.push(step);
                 }
+                stepsSeq.items = rewritten;
               }
             }
           }
@@ -723,10 +731,12 @@ export function rewriteSpaceBody(input: {
           if (next.changed) doc.setIn([...path, "is"], next.formula);
           if (bucket.say !== undefined) doc.setIn([...path, "say"], bucket.say);
         } else {
-          const formula = kindDef.values?.[bucket.name];
-          if (formula === undefined) continue;
-          const next = replaceNumbers(formula, bucket.edits);
-          if (next.changed) doc.setIn(["kinds", kindName, "values", bucket.name], next.formula);
+          const worked = kindDef.values?.[bucket.name];
+          if (worked === undefined) continue;
+          const next = replaceNumbers(formulaOf(worked), bucket.edits);
+          const at = ["kinds", kindName, "values", bucket.name];
+          if (next.changed)
+            doc.setIn(typeof worked === "object" ? [...at, "is"] : at, next.formula);
         }
       }
     }

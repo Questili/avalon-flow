@@ -1,0 +1,84 @@
+import type { KinEngineFile } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+
+import { kindOfId } from "../engine.ts";
+import type { C } from "../lang.ts";
+import { mentioned, titleOf } from "../service/shapes.ts";
+import type { RawRow } from "../types.ts";
+
+const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+
+export type PeopleNames = (
+  ids: ReadonlyArray<string>,
+) => Effect.Effect<ReadonlyMap<string, string>, SqlError>;
+
+/** What the people and agents with these ids are called. */
+export const peopleNames = Effect.fn("SpaceStore.peopleNames")(function* (
+  org: string,
+  ids: ReadonlyArray<string>,
+): Effect.fn.Return<ReadonlyMap<string, string>, SqlError, SqlClient.SqlClient> {
+  if (ids.length === 0) return new Map();
+  const sql = yield* SqlClient.SqlClient;
+  const asked = encodeIds(ids);
+  const rows = yield* sql<{ id: string; name: string }>`
+    SELECT person_id AS id, display_name AS name FROM kin_people
+      WHERE org_id = ${org} AND person_id IN (SELECT value FROM json_each(${asked}))
+    UNION ALL
+    SELECT agent_id AS id, display_name AS name FROM kin_agents
+      WHERE org_id = ${org} AND agent_id IN (SELECT value FROM json_each(${asked}))`;
+  return new Map(rows.map(({ id, name }) => [id, name]));
+});
+
+/** What these records are called, for those that can be opened. A record named by its link has that one's name. */
+export const titlesOf = Effect.fnUntraced(function* (
+  one: {
+    readonly c: C;
+    readonly home: string;
+    readonly people: PeopleNames;
+    readonly files: (
+      ids: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyMap<string, KinEngineFile>, SqlError>;
+    /** The records among these the reader may open, holding at least the field asked for. */
+    readonly rows: (
+      kind: string,
+      ids: ReadonlyArray<string>,
+      only: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<RawRow>, SqlError>;
+  },
+  ids: Iterable<string>,
+): Effect.fn.Return<ReadonlyMap<string, string>, SqlError> {
+  const { c } = one;
+  const found: Array<RawRow> = [];
+  const asked = new Set<string>();
+  const people = new Set<string>();
+  const files = new Set<string>();
+  const these = new Set(ids);
+  let wanted = these;
+  while (wanted.size > 0) {
+    const next = new Set<string>();
+    for (const id of wanted) asked.add(id);
+    for (const [kind, some] of Map.groupBy(wanted, kindOfId)) {
+      const title = c.kinds[kind]?.d.title;
+      const held = yield* one.rows(kind, some, title === undefined ? [] : [title]);
+      const named = mentioned(c, held);
+      for (const row of held) found.push(row);
+      for (const id of named.records) if (!asked.has(id)) next.add(id);
+      for (const id of named.people) people.add(id);
+      for (const id of named.files) files.add(id);
+    }
+    wanted = next;
+  }
+  const out = new Map<string, string>();
+  const lookup = {
+    titles: out,
+    people: yield* one.people([...people]),
+    files: yield* one.files([...files]),
+    home: one.home,
+  };
+  // What a name leans on was found after it, so the last found is named first.
+  for (const row of found.toReversed()) out.set(row.id, titleOf(c, row, lookup));
+  return new Map([...out].filter(([id]) => these.has(id)));
+});

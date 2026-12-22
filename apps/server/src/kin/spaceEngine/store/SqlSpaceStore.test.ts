@@ -579,7 +579,16 @@ it.effect(
       });
       assert.isTrue((yield* go(1, body({}))).ok);
       yield* act(store, "org", "r1", [{ do: "add", kind: "jobs", with: { name: "One", qty: 7 } }]);
-      const cells = Effect.map(store.record("org", owner, "jobs:1"), (row) => row?.cells);
+      const cells = Effect.map(store.record("org", owner, "jobs:1"), (row) => {
+        const {
+          added_by: _,
+          added_at: _at,
+          changed_at: _changed,
+          stage_since: _since,
+          ...rest
+        } = row!.cells;
+        return rest;
+      });
       assert.isTrue((yield* go(2, body({ qty: false }))).ok);
       assert.deepStrictEqual(yield* cells, { name: "One" });
       const stages = `, stages: { open: {}, shut: {} }, moves: { shut: { from: [open], to: shut } }, unique: [name]`;
@@ -899,6 +908,228 @@ kinds:
       ]);
       assert.strictEqual("no" in badId && badId.rule, "not found");
     }).pipe(Effect.provide(memory)),
+);
+
+/** One Space for what a page needs beyond its own fields: who added it, and links that hold several. */
+const TEAM_WORK = `space: work
+name: Work
+kinds:
+  people_groups:
+    title: name
+    fields: { name: { type: text, need: true } }
+  jobs:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      groups: { type: link, to: people_groups, many: true }
+      hours: { type: number, places: 2 }
+      worth: { type: money, signed: true }
+      kindred: { type: link, to: people_groups }
+    values:
+      twice: "hours * 2"
+figures:
+  worth: "sum(jobs.worth)"
+  by_day: "sum(jobs.worth on added_at)"
+roles:
+  hand:
+    jobs: { see: "all", show: [name, added_by, kindred] }
+screens:
+  home:
+    all: { list: jobs, show: [name, added_by, added_at], total: worth, sort: kindred }
+`;
+const workBody = (change: (body: string) => string = (body) => body): ReadonlyArray<Source> => [
+  { space: "work", version: 1, body: change(TEAM_WORK) },
+];
+
+it.effect("gives a page who added a record and when, and only to a role that is shown it", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", workBody());
+    yield* act(store, "org", "r1", [{ do: "add", kind: "jobs", with: { name: "One" } }]);
+    const listed = yield* store.list("org", owner, { kind: "jobs", list: "work__home.all" });
+    assert.deepInclude(listed?.rows[0]?.cells, { added_by: "rhea", added_at: NOW });
+    const hand: Who = { id: "ana", owner: false, roles: ["work/hand"] };
+    const theirs = yield* store.record("org", hand, "jobs:1");
+    assert.deepStrictEqual(theirs?.cells, { name: "One", added_by: "rhea", kindred: null });
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("lists what holds a record among several links", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", workBody());
+    yield* act(store, "org", "r1", [
+      { do: "add", kind: "people_groups", as: "a", with: { name: "A" } },
+      { do: "add", kind: "people_groups", as: "b", with: { name: "B" } },
+      { do: "add", kind: "jobs", with: { name: "Both", groups: ["$a", "$b"] } },
+      { do: "add", kind: "jobs", with: { name: "Second", groups: ["$b"] } },
+    ]);
+    const holding = (to: string) =>
+      Effect.map(
+        store.list("org", owner, { kind: "jobs", linked: { field: "groups", to } }),
+        (found) => found?.rows.map((row) => row.cells.name),
+      );
+    assert.deepStrictEqual(yield* holding("people_groups:1"), ["Both"]);
+    assert.deepStrictEqual(yield* holding("people_groups:2"), ["Both", "Second"]);
+    const hand: Who = { id: "ana", owner: false, roles: ["work/hand"] };
+    assert.isUndefined(
+      yield* store.list("org", hand, {
+        kind: "jobs",
+        linked: { field: "groups", to: "people_groups:1" },
+      }),
+    );
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("keeps a list in its own order when a hidden link would group it", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", workBody());
+    yield* act(store, "org", "r1", [
+      { do: "add", kind: "people_groups", as: "a", with: { name: "A" } },
+      { do: "add", kind: "people_groups", as: "b", with: { name: "B" } },
+      { do: "add", kind: "jobs", with: { name: "1", kindred: "$b" } },
+      { do: "add", kind: "jobs", with: { name: "2", kindred: "$a" } },
+      { do: "add", kind: "jobs", with: { name: "3", kindred: "$b" } },
+    ]);
+    const order = (who: Who) =>
+      Effect.map(store.list("org", who, { kind: "jobs", list: "work__home.all" }), (found) =>
+        found?.rows.map((row) => row.cells.name).join(""),
+      );
+    assert.strictEqual(yield* order(owner), "213");
+    assert.strictEqual(yield* order({ id: "ana", owner: false, roles: ["work/hand"] }), "123");
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect(
+  "never reads a number cut short when its field keeps fewer decimals or returns with fewer",
+  () =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      yield* published(store, "org", workBody());
+      yield* act(store, "org", "r1", [
+        { do: "add", kind: "jobs", with: { name: "Quarter", hours: 1.25 } },
+        { do: "add", kind: "jobs", with: { name: "Whole", hours: 2 } },
+      ]);
+      const next = (version: number, change: (body: string) => string) =>
+        Effect.gen(function* () {
+          const { definition } = yield* store.company("org");
+          return yield* store.publish("org", {
+            sources: workBody(change).map((one) => ({ ...one, version })),
+            over: definition,
+            checkId: "c",
+            by: "rhea",
+            holds: true,
+          });
+        });
+      const coarser = (body: string) => body.replace("places: 2", "places: 1");
+      const without = (body: string) =>
+        body.replace(/ {6}hours:.*\n/, "").replace(/ {4}values:\n.*\n/, "");
+      const refused = yield* next(2, coarser);
+      assert.isFalse(refused.ok);
+      assert.include("say" in refused ? refused.say : "", "has hours with more decimals");
+      assert.include("say" in refused ? refused.say : "", "“Quarter”");
+      assert.deepStrictEqual(yield* next(2, without), { ok: true, definition: 2 });
+      assert.isTrue((yield* next(3, coarser)).ok);
+      const back = (yield* store.record("org", owner, "jobs:1"))?.cells;
+      assert.strictEqual(back?.hours ?? null, null);
+    }).pipe(Effect.provide(memory)),
+);
+
+it.effect("adds up more amounts near the largest than one number can count on the way", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* published(store, "org", workBody());
+    const most = 999_999_999_999_999;
+    yield* act(store, "org", "r1", [
+      { do: "add", kind: "jobs", with: { name: "Up", worth: most } },
+      { do: "add", kind: "jobs", with: { name: "Down", worth: -most } },
+    ]);
+    const [table] = yield* sql<{ kind: number; field: number }>`SELECT k.kind, f.field
+      FROM kin_engine_kinds k JOIN kin_engine_fields f ON f.kind = k.kind
+      WHERE k.name = 'jobs' AND f.name = 'worth'`;
+    // Ten thousand of each: past 64 bits on the way up, and nothing at the end but the last one.
+    yield* sql.unsafe(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+      INSERT INTO kin_engine_ids (rid, org_id, kind, id, made_at, made_by)
+      SELECT 100000 + i, 'org', ${table!.kind}, 'jobs:' || (100 + i), 0, 'rhea' FROM n`);
+    yield* sql.unsafe(`INSERT INTO kin_k_${table!.kind}
+        (rid, cur, added_by, added_at, changed_at, stage_since, f_${table!.field})
+      SELECT rid, 'INR', 'rhea', '${NOW}', '${NOW}', '${NOW}',
+        CASE WHEN rid <= 110000 THEN ${most} ELSE -${most} END
+      FROM kin_engine_ids WHERE rid > 100000`);
+    yield* act(store, "org", "r2", [{ do: "add", kind: "jobs", with: { name: "Last", worth: 7 } }]);
+    const value = (yield* store.figure("org", owner, { name: "work__worth" }))?.value;
+    assert.strictEqual(value, 7);
+    const month = yield* store.figure("org", owner, { name: "work__by_day", by: "month" });
+    assert.deepStrictEqual(month?.parts, [{ key: "2026-12", value: 7 }]);
+    const list = yield* store.list("org", owner, { kind: "jobs", list: "work__home.all", size: 1 });
+    assert.strictEqual(list?.total, 7);
+    yield* sql.unsafe(
+      `UPDATE kin_k_${table!.kind} SET f_${table!.field} = ${most} WHERE rid > 100000`,
+    );
+    // Too large to be one exact number, so there is no answer rather than an error or a guess.
+    assert.isNull((yield* store.figure("org", owner, { name: "work__worth" }))?.value);
+    const over = yield* store.list("org", owner, { kind: "jobs", list: "work__home.all", size: 1 });
+    assert.isNull(over?.total);
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("refuses a Space whose text would grow when read, and one that is too long", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const publish = (body: string) =>
+      store.publish("org", {
+        sources: [{ space: "s", version: 1, body }],
+        over: 0,
+        checkId: "c",
+        by: "rhea",
+      });
+    const shared = `space: s
+name: S
+kinds:
+  a: &a { title: name, fields: { name: { type: text } } }
+  b: *a
+`;
+    assert.isFalse((yield* publish(shared)).ok);
+    assert.isFalse((yield* publish(`${TEAM_WORK}# ${"x".repeat(300_000)}`)).ok);
+  }).pipe(Effect.provide(memory)),
+);
+
+const NOTED = `space: noted
+name: Noted
+kinds:
+  clients: { title: name, fields: { name: { type: text, need: true } } }
+  visits: { title: client, fields: { client: { type: link, to: clients }, day: { type: date } } }
+  replies: { title: visit, fields: { visit: { type: link, to: visits } } }
+roles:
+  guest: { visits: { see: all, do: [] } }
+`;
+it.effect("names a record that is called after another one, and says nothing it may not", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", [{ space: "noted", version: 1, body: NOTED }]);
+    yield* act(store, "org", "r1", [
+      { do: "add", kind: "clients", with: { name: "Lumen" } },
+      { do: "add", kind: "visits", with: { client: "clients:1" } },
+      { do: "add", kind: "visits", with: {} },
+      { do: "add", kind: "replies", with: { visit: "visits:1" } },
+    ]);
+    const asked = ["replies:1", "visits:1", "visits:2"];
+    assert.deepStrictEqual([...(yield* store.titles("org", owner, asked))].toSorted(), [
+      ["replies:1", "Lumen"],
+      ["visits:1", "Lumen"],
+      ["visits:2", "Visits"],
+    ]);
+    const guest: Who = { id: "ana", owner: false, roles: ["guest"] };
+    assert.deepStrictEqual(
+      [...(yield* store.titles("org", guest, asked))],
+      [
+        ["visits:2", "Visits"],
+        ["visits:1", "Private"],
+      ],
+    );
+  }).pipe(Effect.provide(memory)),
 );
 
 /** A Space of one kind, "jobs", with these fields and whatever else it says. */

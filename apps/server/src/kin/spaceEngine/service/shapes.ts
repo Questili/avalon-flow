@@ -10,7 +10,16 @@ import {
 } from "@t3tools/contracts";
 
 import { allReads, cx, empty, run, type Rec } from "../engine.ts";
-import { ANY, walk, type C, type CKind, type CList, type Node, type T } from "../lang.ts";
+import {
+  ANY,
+  walk,
+  type C,
+  type CKind,
+  type CList,
+  type Late,
+  type Node,
+  type T,
+} from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import type { Rights } from "./rights.ts";
 import { kindWords, labelOf, optionLabel } from "./words.ts";
@@ -43,10 +52,15 @@ const wordsFor = (kind: CKind, name: string) => {
 };
 const stageWords = (kind: CKind, stage: string) =>
   kind.d.stages?.[stage] as { words?: unknown } | undefined;
-export const stageLabels = (kind: CKind) =>
-  kind.stages.map((id) => ({ id, label: labelOf(id, stageWords(kind, id)) }));
+/** Its steps by name; given the company, also which of them finish a record. */
+export const stageLabels = (kind: CKind, c?: C) =>
+  kind.stages.map((id) => ({
+    id,
+    label: labelOf(id, stageWords(kind, id)),
+    ...(c && finishes(c, kind, id) ? { done: true } : {}),
+  }));
 
-export const valueType = (type: T, kind?: CKind, name?: string): KinEngineValueType => {
+export const valueType = (type: T, kind?: CKind, name?: string, c?: C): KinEngineValueType => {
   const field = name === undefined ? undefined : kind?.d.fields[name];
   const more = field as { long?: boolean; as?: never } | undefined;
   switch (type.t) {
@@ -65,7 +79,7 @@ export const valueType = (type: T, kind?: CKind, name?: string): KinEngineValueT
         _tag: "choice",
         of:
           name === "stage" && kind
-            ? stageLabels(kind)
+            ? stageLabels(kind, c)
             : type.of
                 .filter((id) => id !== "")
                 .map((id) => ({ id, label: optionLabel(id, field as never) })),
@@ -196,13 +210,21 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
   return {
     name,
     label: labelOf(name, wordsFor(kind, name)),
-    type: valueType(typeIn(kind, name)!, kind, name),
+    type: valueType(typeIn(kind, name)!, kind, name, c),
     worked: kind.values[name] !== undefined,
     editable:
       changeable(kind, name) &&
       rights.fills(kindName, "edit", name) &&
       answerable(rights, kind.fields[name]!),
+    ...(kind.values[name]?.late === undefined ? {} : { late: kind.values[name].late }),
   };
+};
+/** Whether an answer marked late says so now. */
+export const saysLate = (late: Late | undefined, value: Raw): boolean => {
+  if (late === undefined || value === null) return false;
+  if (late !== true) return late.includes(String(value));
+  if (typeof value === "object") return Object.values(value).some((amount) => Number(amount) > 0);
+  return value === true || value === "yes" || (typeof value === "number" && value > 0);
 };
 
 const startsWith = (node: Node | undefined, { me, today, now }: Asking): Raw => {
@@ -256,7 +278,7 @@ const formField = (
 };
 /** A link to records this person can't open would name them and offer nothing to pick. */
 const answerable = (rights: Rights, field: CKind["fields"][string]) =>
-  field.ty.t !== "link" || rights.opens(field.ty.to);
+  (field.ty.t !== "link" && field.ty.t !== "links") || rights.opens(field.ty.to);
 
 /** What an add form asks, in its order: what the kind says to ask first, then what it needs. */
 const askedFirst = (kind: CKind) => {
@@ -313,7 +335,9 @@ export const addDoable = (
   // Someone who can't fill what it needs can't add one, so the button isn't offered.
   const needed = Object.values(kind.fields).filter((field) => field.d.need && !field.start);
   if (needed.some((field) => !fields.includes(field))) return;
-  const link = fields.find((field) => field.ty.t === "link" && field.ty.to === about?.kind);
+  const link = fields.find(
+    ({ ty }) => (ty.t === "link" || ty.t === "links") && ty.to === about?.kind,
+  );
   /** What the record it is added to already says, such as the amount still owed. */
   const told = (node: Node | undefined): Raw => {
     if (node?.op !== "via" || node.link !== link?.name) return null;
@@ -323,7 +347,11 @@ export const addDoable = (
   };
   const asks = fields.map((field) => {
     const here = field === link;
-    const begins = here ? about!.id : (startsWith(begin(field), asking) ?? told(begin(field)));
+    const begins = here
+      ? field.ty.t === "links"
+        ? [about!.id]
+        : about!.id
+      : (startsWith(begin(field), asking) ?? told(begin(field)));
     const asked = formField(
       asking,
       kindName,
@@ -345,6 +373,7 @@ export const addDoable = (
       },
       need: true,
       start: asking.lookup.home,
+      more: true,
     });
   const label = kindWords(kindName, kind.d as never).add;
   return { id: "add", kind: kindName, label, asks, confirm: false };
@@ -492,6 +521,7 @@ export const fitting = (
   rights: Rights,
   row: RawRow,
   can: ReadonlyArray<KinEngineDoable>,
+  asker: { readonly me: string; readonly now: string },
   locked = false,
 ): ReadonlyArray<string> => {
   const kind = c.kinds[row.kind]!;
@@ -502,30 +532,43 @@ export const fitting = (
       return locked || (row.stage !== null && kind.d.stages?.[row.stage]?.locks) ? [] : [id];
     return row.stage !== null &&
       kind.d.moves?.[id]?.from.includes(row.stage) &&
-      !refusedNow(c, kind, id, row)
+      !refusedNow(c, kind, id, row, asker)
       ? [id]
       : [];
   });
 };
 /** Whether a move's own `only_if` or the kind's rules already say no, from visible fields alone. */
-const refusedNow = (c: C, kind: CKind, move: string, row: RawRow): boolean => {
+const refusedNow = (
+  c: C,
+  kind: CKind,
+  move: string,
+  row: RawRow,
+  { me, now }: { readonly me: string; readonly now: string },
+): boolean => {
   const { to, asks = [], clears = [] } = kind.d.moves![move]!;
   const sets = new Set((kind.sets[move] ?? []).map((one) => one.name));
   const told = (name: string, after: boolean) =>
-    name === "stage"
+    name === "today" ||
+    (name === "stage"
       ? to !== "previous"
       : name in row.cells &&
         name in kind.fields &&
         !asks.includes(name) &&
         !clears.includes(name) &&
-        (!after || !sets.has(name));
-  const rec = { ...plainRecord(row.id, kind.name, to), f: row.cells };
+        (!after || !sets.has(name)));
+  const rec = {
+    ...plainRecord(row.id, kind.name, to),
+    cur: row.currency ?? "",
+    f: amountsIn(kind, row.cells),
+  };
+  const at = cx(c, { ...empty(c, now.slice(0, 10)), now }, me);
   const blocked = (node: Node, after: boolean) => {
     const reads = allReads(c, node, kind.name);
     if (after && !reads.some((read) => read.name === "stage" && !read.steps.length)) return false;
     return (
       reads.every((read) => !read.steps.length && told(read.name, after)) &&
-      run(cx(c, empty(c, "2000-01-01")), node, rec) === false
+      !asksCompany(node) &&
+      run(at, node, rec) === false
     );
   };
   return (
@@ -534,6 +577,25 @@ const refusedNow = (c: C, kind: CKind, move: string, row: RawRow): boolean => {
   );
 };
 
+/** The books' own currency and the company's details aren't on a row, so nothing is guessed from them. */
+const asksCompany = (node: Node) => {
+  let found = false;
+  walk(node, (one) => {
+    found ||= one.op === "company" || (one.op === "currency" && one.cur !== "@");
+  });
+  return found;
+};
+/** Cells as formulas read them: an amount kept beside its one currency is a number again. */
+const amountsIn = (kind: CKind, cells: RawRow["cells"]): Record<string, Raw> =>
+  Object.fromEntries(
+    Object.entries(cells).map(([name, value]) => {
+      const ty = typeIn(kind, name);
+      const beside = typeof value === "object" && value !== null && !Array.isArray(value);
+      return ty?.t === "money" && ty.cur !== "each" && beside
+        ? [name, Object.values(value)[0] ?? 0]
+        : [name, value];
+    }),
+  );
 const plainRecord = (id: string, kind: string, stage: string): Rec => ({
   id,
   kind,
@@ -622,9 +684,11 @@ export const factCells = (facts: KinEngineFacts) => [
 const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
   let known = true;
   walk(node, (one) => {
-    if (one.op === "agg" || one.op === "via" || one.op === "fact") known = false;
+    if (one.op === "agg" || one.op === "via" || one.op === "company") known = false;
+    if (one.op === "currency" && one.cur !== "@") known = false;
     if (one.op === "stage" && row.stage === null) known = false;
-    if (one.op === "field" && row.cells[one.name] === undefined) known = false;
+    if ((one.op === "field" || one.op === "fact") && row.cells[one.name] === undefined)
+      known = false;
     if (one.op === "value" && row.cells[one.name] === undefined)
       known &&= knownFrom(c, row, c.kinds[one.kind]!.values[one.name]!.node);
   });
@@ -632,17 +696,15 @@ const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
 };
 /** Works formulas out over only the cells this person was given; undefined when those aren't enough. */
 const answering = (c: C, row: RawRow, me: string, now: string) => {
-  const plain = (value: Raw | undefined) =>
-    typeof value === "object" && value !== null && !Array.isArray(value)
-      ? Object.values(value).reduce((sum, minor) => sum + minor, 0)
-      : value;
-  const cells = Object.fromEntries(
-    Object.entries(row.cells).map(([name, value]) => [name, plain(value)]),
-  );
+  const cells = amountsIn(c.kinds[row.kind]!, row.cells);
   const record: Rec = {
     ...plainRecord(row.id, row.kind, row.stage ?? ""),
     cur: row.currency ?? "",
     f: cells,
+    by: String(cells.added_by ?? ""),
+    at: String(cells.added_at ?? ""),
+    changed: String(cells.changed_at ?? ""),
+    since: String(cells.stage_since ?? ""),
   };
   const at = cx(c, { ...empty(c, now.slice(0, 10)), now }, me);
   const worked: Array<Raw> = [];

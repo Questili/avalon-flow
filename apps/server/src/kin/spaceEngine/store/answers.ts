@@ -61,7 +61,8 @@ export const tallied = (rows: ReadonlyArray<Row>, ty: T | undefined) => {
     if (path === "each" && k === null) continue;
     if (path !== "home" && typeof k !== "string") return { count, total: null };
     const code = path === "home" ? "" : (k as string);
-    totals.set(code, (totals.get(code) ?? 0n) + BigInt(v as string | number));
+    const [up, low] = (v as string).split(" ") as [string, string];
+    totals.set(code, (totals.get(code) ?? 0n) + BigInt(up) * 2n ** 32n + BigInt(low));
   }
   const out: Record<string, number> = {};
   for (const [code, whole] of totals) {
