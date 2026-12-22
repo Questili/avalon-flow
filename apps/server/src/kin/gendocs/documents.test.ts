@@ -12,6 +12,7 @@ import {
   EnvironmentId,
   KIN_CHOICE_DISMISS_ACTION,
   KinAgentId,
+  type KinAttachment,
   KinDocCardState,
   KinChatError,
   type KinChatId,
@@ -31,6 +32,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as References from "effect/References";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Clock from "effect/Clock";
@@ -73,7 +75,7 @@ import { computeData } from "./compute.ts";
 import * as AgentFiles from "./agentFiles.ts";
 import { gatherFacts, jobSensitive } from "./facts.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
-import { codingAgentSource } from "../lead/OutsideContent.ts";
+import { codingAgentSource, markChatAttachments } from "../lead/OutsideContent.ts";
 import * as LeadDocuments from "./leadDocuments.ts";
 import { answerReceiptCard } from "./receiptProposals.ts";
 import { remakeAfterIssueTap } from "./make.ts";
@@ -4926,6 +4928,90 @@ describe("files the agent makes", () => {
       }
       assert.isUndefined((yield* workspace.recipes(orgId)).find((one) => one.name === "memo"));
     }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "start a recipe from the file an ask came with, and keep it only on their next word",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const fs = yield* FileSystem.FileSystem;
+        const sql = yield* SqlClient.SqlClient;
+        const config = yield* ServerConfig;
+        const workspace = yield* Workspace.KinWorkspace;
+        yield* fs.makeDirectory(config.attachmentsDir, { recursive: true });
+        const attach = Effect.fnUntraced(function* (n: number, name: string) {
+          const id = `kin-chat-00000000-0000-4000-8000-0000000000b${n}-pdf`;
+          yield* fs.writeFileString(
+            `${config.attachmentsDir}/${id}.pdf`,
+            `%PDF-1.7\n% ${n}\n%%EOF\n`,
+          );
+          const file = {
+            type: "file",
+            id,
+            name,
+            mimeType: "application/pdf",
+            sizeBytes: 20,
+          } as const;
+          yield* sql`UPDATE kin_messages SET attachments_json = ${JSON.stringify([file])}
+          WHERE message_id = ${`msg-${n}`}`;
+          yield* sql`INSERT INTO kin_message_attachments (attachment_id, org_id, chat_id, message_id)
+          VALUES (${id}, ${orgId}, 'lead-chat', ${`msg-${n}`})`;
+          return file;
+        });
+        const letterhead = (sourceEventId: string, references?: ReadonlyArray<string>) =>
+          writeRecipe("letterhead", {
+            sourceEventId,
+            ...(references === undefined ? {} : { references }),
+          });
+        const kept = Effect.map(workspace.recipes(orgId), (all) =>
+          all.some((one) => one.name === "letterhead"),
+        );
+        yield* turn(4, "Our old format");
+        yield* attach(4, "Older.pdf");
+        const asked = yield* turn(5, "Make our letterhead look like this");
+        const file = yield* attach(5, "New look.pdf");
+        yield* markChatAttachments({ orgId, wakeupId: "wake-5" }, [file as KinAttachment]);
+
+        const older = yield* letterhead(asked, ["Older.pdf"]).pipe(Effect.flip);
+        assert.match(older.message, /came with this message/);
+        const started = yield* letterhead(asked, ["New look.pdf"]);
+        assert.match(started.next!, /ask them in one line to send .*without a file/);
+        const folder = `${started.folder!}/recipes/letterhead`;
+        yield* fs.makeDirectory(folder, { recursive: true });
+        yield* fs.writeFileString(
+          `${folder}/RECIPE.md`,
+          STARTER_FILES["recipes/report/RECIPE.md"]!.replace(
+            "name: report",
+            "name: letterhead",
+          ).replace("[report.pdf]", "[letterhead.pdf]"),
+        );
+        yield* fs.writeFileString(`${folder}/template.typ`, '#let d = json("/inputs.json")\n');
+        yield* fs.writeFileString(
+          `${folder}/sample.json`,
+          STARTER_FILES["recipes/report/sample.json"]!,
+        );
+        // However often this turn asks, with the folder already changed, it keeps nothing.
+        for (const references of [undefined, ["New look.pdf"], ["New look.pdf"]]) {
+          const again = yield* letterhead(asked, references).pipe(Effect.result);
+          const said = Result.isSuccess(again) ? again.success.next! : again.failure.message;
+          assert.match(said, /without a file/);
+          if (Result.isSuccess(again)) assert.strictEqual(again.success.folder, started.folder);
+        }
+        assert.isFalse(yield* kept);
+
+        // A turn no person's words woke doesn't keep it either.
+        yield* turn(6, "Invented");
+        yield* sql`UPDATE kin_events SET tag = 'pulse' WHERE wakeup_id = 'wake-6'`;
+        const alone = yield* letterhead("event-6").pipe(Effect.flip);
+        assert.match(alone.message, /their next message/);
+        assert.isFalse(yield* kept);
+
+        const next = yield* turn(7, "Go on");
+        assert.match((yield* letterhead(next)).next!, /page-1\.png/);
+        assert.match((yield* letterhead(next)).next!, /committed it/);
+        assert.isTrue(yield* kept);
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect(

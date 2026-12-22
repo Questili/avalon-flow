@@ -17,6 +17,7 @@ import * as Memory from "../memory/Memory.ts";
 import * as Docs from "../work/docs.ts";
 import { KinRecords } from "../work/KinRecords.ts";
 import { shown } from "../work/leadDocs.ts";
+import { filesSentHere, outsideRead, turnAllTypedByPerson } from "../lead/OutsideContent.ts";
 import { admitted, type Lead, leadTool } from "../work/leadWork.ts";
 import type { RecordRow } from "../work/recordRows.ts";
 import { listDef } from "../work/registers.ts";
@@ -387,6 +388,11 @@ type Draft = {
 const kept = (name: string, folder: string) =>
   `Edit recipes/${name}/ in ${folder} with your own tools, then call kin_document again with writeRecipe and recipe ${name} to keep it: Avalon Flow checks RECIPE.md, renders the sample and commits only that folder. Read recipes/ there for working examples: recipes/invoice/ shows computed fields, the logo and brand colours, and a template.`;
 
+const WITHOUT_A_FILE = 'ask them in one line to send a message without a file, such as "go on"';
+/** What a turn its file marked is told once the folder is ready: its next message does the work. */
+const nextTurn = (name: string, folder: string) =>
+  `The folder for the ${name} recipe is ready with their file in it, and nothing has changed yet. This turn can't edit or keep it, since a file can hold someone else's words: ${WITHOUT_A_FILE}. In that turn: ${kept(name, folder)}`;
+
 /**
  * `kin_document` with `writeRecipe`: the first call prepares a folder holding the workspace's
  * recipes for the agent to edit; a later one checks the recipe there and keeps it once its sample
@@ -414,9 +420,35 @@ export const writeRecipe = leadTool("KinAgentFiles.writeRecipe", (lead, input: D
         AND mode = 'recipe' AND recipe = ${name} AND collected_at IS NULL AND removed_at IS NULL
       ORDER BY created_at DESC, worker_id LIMIT 1`;
     const folder = open === undefined ? undefined : jobWorktree(config.worktreesDir, open.jobId);
+    const prepared = (at: string) => ({
+      recipe: name,
+      number: null,
+      draft: false,
+      documents: [],
+      folder: at,
+    });
+    // This turn read outside text: it may start a recipe from files sent with the ask, never keep one.
+    const outside = yield* outsideRead(lead);
     const start = Effect.fn("KinAgentFiles.startDraft")(function* () {
       const chat = yield* turnChat(lead);
       const references = yield* checkReferences(lead.orgId, chat?.chatId, input.references ?? []);
+      if (outside) {
+        const sent = yield* filesSentHere(lead);
+        if (references.length === 0 || references.some((one) => !sent.has(one.attachmentId)))
+          return yield* invalid(
+            `Only a file that came with this message can be a reference in this turn, so nothing started. Otherwise ${WITHOUT_A_FILE}: that turn can use any file in this chat.`,
+          );
+        const waiting = Option.getOrUndefined(decodeReferences(open?.referencesJson ?? "[]"));
+        const same = (one: Reference, i: number) =>
+          one.attachmentId === references[i]?.attachmentId;
+        if (
+          folder !== undefined &&
+          waiting?.length === references.length &&
+          waiting.every(same) &&
+          (yield* fs.exists(folder))
+        )
+          return answer({ ...prepared(folder), next: nextTurn(name, folder) });
+      }
       const now = yield* Clock.currentTimeMillis;
       const [{ drafts }] = (yield* sql<{ drafts: number }>`SELECT COUNT(*) AS drafts
           FROM kin_doc_jobs WHERE org_id = ${lead.orgId} AND agent_id = ${lead.agentId}
@@ -424,8 +456,8 @@ export const writeRecipe = leadTool("KinAgentFiles.writeRecipe", (lead, input: D
       const jobId = KinWorkerId.make(
         `rw-${sha256(`${lead.orgId}:${lead.agentId}:${name}:${drafts}`).slice(0, 32)}`,
       );
-      const prepared = yield* workspace.prepare(lead.orgId, jobId, {});
-      yield* copyReferences(prepared.worktree, references);
+      const made = yield* workspace.prepare(lead.orgId, jobId, {});
+      yield* copyReferences(made.worktree, references);
       if (open !== undefined)
         yield* sql`UPDATE kin_doc_jobs SET removed_at = ${now}
             WHERE org_id = ${lead.orgId} AND worker_id = ${open.jobId}`;
@@ -433,24 +465,20 @@ export const writeRecipe = leadTool("KinAgentFiles.writeRecipe", (lead, input: D
             recipe_commit, entry_record_id, inputs_sha256, number, sensitive, doc_origin,
             worktree_path, branch, chat_id, audience, created_at, references_json)
           VALUES (${lead.orgId}, ${jobId}, ${lead.agentId}, ${lead.wakeupId}, 'recipe', ${name},
-            ${prepared.base}, NULL, '', NULL,
+            ${made.base}, NULL, '', NULL,
             ${references.length > 0 || MONEY_RECIPE.test(name) ? 1 : 0}, ${`recipe:${name}`},
-            ${prepared.worktree}, ${prepared.branch}, ${chat?.chatId ?? null}, 'owner_only', ${now},
+            ${made.worktree}, ${made.branch}, ${chat?.chatId ?? null}, 'owner_only', ${now},
             ${references.length === 0 ? null : yield* encodeReferences(references)})`;
       return answer({
-        recipe: name,
-        number: null,
-        draft: false,
-        documents: [],
-        folder: prepared.worktree,
+        ...prepared(made.worktree),
         next: [
-          kept(name, prepared.worktree),
+          outside ? nextTurn(name, made.worktree) : kept(name, made.worktree),
           ...(references.length === 0 ? [] : [referencesGuide(references)]),
           RECIPE_GUIDE,
         ].join("\n\n"),
       });
     });
-    if (open === undefined || folder === undefined || !(yield* fs.exists(folder)))
+    if (outside || open === undefined || folder === undefined || !(yield* fs.exists(folder)))
       return yield* start();
 
     const jobId = open.jobId;
@@ -458,6 +486,11 @@ export const writeRecipe = leadTool("KinAgentFiles.writeRecipe", (lead, input: D
       decodeReferences(open.referencesJson ?? "[]"),
       (): ReadonlyArray<Reference> => [],
     );
+    // Its files can hold someone else's words, so only a person's own next word keeps what it made.
+    if (references.length > 0 && !(yield* turnAllTypedByPerson(lead, undefined, true)))
+      return yield* invalid(
+        `The ${name} recipe was written from files they sent, so it is kept only in a turn their next message starts. Nothing was kept; ask them in one line to say go on.`,
+      );
     const logo: SampleLogo = yield* sampleLogo(lead.orgId);
     /** Why a change can't be kept for what it holds, before it is rendered. */
     const holds = Effect.fn("KinAgentFiles.holds")(
