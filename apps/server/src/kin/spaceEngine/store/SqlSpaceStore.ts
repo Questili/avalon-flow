@@ -9,6 +9,7 @@ import * as Stream from "effect/Stream";
 import { parse } from "yaml";
 
 import { sha256Hex } from "../../shortHash.ts";
+import type { CompanyDetails } from "../companyDetails.ts";
 import {
   decide,
   empty,
@@ -113,6 +114,8 @@ export type StoreOptions = {
   readonly moment: (org: string) => Effect.Effect<string>;
   /** The currency it keeps its books in. */
   readonly home?: (org: string) => Effect.Effect<string>;
+  /** Company details read by `company.<detail>` formulas and `{company_year}` serials. */
+  readonly company?: (org: string) => Effect.Effect<CompanyDetails>;
 };
 
 export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options: StoreOptions) {
@@ -172,21 +175,29 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const session = yield* CurrentReadSession;
     const key = `asking:${org}`;
     let env = session?.cache.get(key) as
-      | { readonly moment: string; readonly codes: ReadonlyArray<string>; readonly home?: string }
+      | {
+          readonly moment: string;
+          readonly codes: ReadonlyArray<string>;
+          readonly company?: CompanyDetails;
+        }
       | undefined;
     if (env === undefined) {
       const moment = yield* options.moment(org);
       const used = yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
         WHERE org_id = ${org} ORDER BY code`;
+      const home = options.home ? yield* options.home(org) : undefined;
+      const given = options.company ? yield* options.company(org) : undefined;
       env = {
         moment,
         codes: used.map((one) => one.code),
-        ...(options.home ? { home: yield* options.home(org) } : {}),
+        ...(home || given
+          ? { company: { ...given, ...(home ? { home_currency: home } : {}) } }
+          : {}),
       };
       session?.cache.set(key, env);
     }
     return () =>
-      new Query(live.c, live.names, who, env.moment, env.codes, env.home, session?.passes);
+      new Query(live.c, live.names, who, env.moment, env.codes, env.company, session?.passes);
   });
   const preparePass = Effect.fnUntraced(function* (
     session: ActiveReadSession | undefined,
@@ -321,8 +332,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         if (!whole) return undefined;
         const { ty } = asked.node;
         const [answer] = yield* run(whole);
-        const months = ask.by === "month" ? query().months(asked.node, period) : undefined;
-        const parts = months ? yield* run(months) : undefined;
+        const splitQuery =
+          ask.by === undefined
+            ? undefined
+            : ask.by === "month"
+              ? query().months(asked.node, period)
+              : query().byField(asked.node, ask.by, period);
+        if (ask.by !== undefined && !splitQuery) return undefined;
+        const parts = splitQuery ? yield* run(splitQuery) : undefined;
         return {
           value: fromSql(ty, answer?.v),
           ...(parts
@@ -419,6 +436,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ["stage", now.stage || null],
       ["changed_at", now.changed],
       ["stage_since", now.since],
+      ["prev_stage", now.prevStage ?? null],
+      ["anchor_day", now.anchorDay ?? null],
+      ["repeated", now.repeated ? 1 : null],
       ["gone_at", now.undone ?? null],
       ...changed.map(
         (column) => [columnOf(column.field), toColumn(column, now.f[column.name], rids)] as const,
@@ -522,12 +542,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const loader = new Loader(sql, org, c, catalog, who);
         yield* Effect.gen(() => loader.load(ask.commands));
         const moment = yield* options.moment(org);
+        const company = options.company ? yield* options.company(org) : undefined;
         const counters = yield* sql<{ name: string; n: number }>`SELECT name, n
           FROM kin_engine_counters WHERE org_id = ${org}`;
         const state: State = {
           ...empty(c, moment.slice(0, 10)),
           now: moment,
           ...(options.home ? { home: yield* options.home(org) } : {}),
+          ...(company ? { company } : {}),
           n: Object.fromEntries(counters.map((one) => [one.name, one.n])),
         };
         for (const { rec } of [...loader.recs.values()].toSorted((a, b) => a.rid - b.rid))
@@ -607,10 +629,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const loader = new Loader(sql, org, c, catalog, ANYONE);
     yield* Effect.gen(() => loader.everything());
     const moment = yield* options.moment(org);
+    const company = options.company ? yield* options.company(org) : undefined;
     const state: State = {
       ...empty(c, moment.slice(0, 10)),
       now: moment,
       ...(options.home ? { home: yield* options.home(org) } : {}),
+      ...(company ? { company } : {}),
     };
     for (const { rec } of loader.recs.values()) state.by[rec.kind]?.push(rec);
     return state;

@@ -33,6 +33,7 @@ export type Cmd =
       readonly id: string;
       readonly rev?: number;
       readonly by: string;
+      readonly as?: string;
       readonly with?: Readonly<Record<string, unknown>>;
     }
   | { readonly do: "reverse"; readonly id: string };
@@ -116,7 +117,7 @@ export type FigureAsk = {
   readonly name: string;
   readonly from?: string;
   readonly before?: string;
-  readonly by?: "month";
+  readonly by?: string;
 };
 export type FigureAnswer = {
   readonly value: Raw;

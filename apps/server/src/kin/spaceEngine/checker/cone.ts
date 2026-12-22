@@ -144,14 +144,35 @@ function askedAt(
       watch(name, (ch, steps) => ch.kind === kind && !steps.length);
   } else {
     const move = k.d.moves![step]!;
-    const at = { stage: move.to, isNew: false };
+    const at = move.to === "previous" ? undefined : { stage: move.to, isNew: false };
     const filled = (k.sets[step] ?? []).map((one) => one.name);
-    for (const name of ["stage", ...facts, ...(move.asks ?? []), ...filled])
-      watch(name, (ch, steps) => ch.kind === kind && !steps.length && holdsAnyway(c, ch, at));
+    for (const name of ["stage", ...facts, ...(move.asks ?? []), ...(move.clears ?? []), ...filled])
+      watch(
+        name,
+        (ch, steps) => ch.kind === kind && !steps.length && !!at && holdsAnyway(c, ch, at),
+      );
     more.push(`${kind}.stage`);
     for (const f of Object.values(k.fields))
-      if (f.d.need_at?.includes(move.to) && !move.asks?.includes(f.name))
+      if (
+        (move.to === "previous" ? !!f.d.need_at?.length : f.d.need_at?.includes(move.to)) &&
+        !move.asks?.includes(f.name)
+      )
         more.push(`${kind}.${f.name}`);
+    const mk = k.makes[step];
+    if (mk) {
+      for (const { node } of mk.with) more.push(...varsOf(c, node, kind));
+      if (mk.link) more.push(`${mk.kind}.${mk.link}`, `${mk.kind}.#`);
+      const sub = askedAt(c, `${mk.kind}.add`, vars);
+      for (const ch of sub.checks) hit.add(ch);
+      more.push(...sub.vars);
+      if (mk.parts) {
+        more.push(`${mk.parts.from}.${mk.parts.fromField}`, `${mk.parts.from}.#`);
+        for (const { node } of mk.parts.with) more.push(...varsOf(c, node, mk.parts.from));
+        const psub = askedAt(c, `${mk.parts.to}.add`, vars);
+        for (const ch of psub.checks) hit.add(ch);
+        more.push(...psub.vars);
+      }
+    }
   }
   const only = k.only[step]?.length ? [onlyName(kind, step)] : [];
   return { checks: [...hit], vars: more, only };
@@ -468,12 +489,17 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
     }
     const unique = k.unique && isIn("unique", k.unique.reads) ? k.unique : undefined;
     const apart = k.apart && isIn("apart", k.apart.reads) ? k.apart : undefined;
+    const sameKeep =
+      k.same && (wanted.alike?.has(name) || isIn("same", k.same.reads)) && within(k.same.reads)
+        ? k.same
+        : undefined;
     const done = cone.done.has(name) ? k.done : undefined;
     const waits = wanted.waits?.has(name) ? k.waits : [];
     for (const r of [...rules, ...Object.values(only).flat()])
       roots.push({ kind: name, node: r.node });
     if (done) roots.push({ kind: name, node: done });
     if (unique?.where) roots.push({ kind: name, node: unique.where });
+    if (sameKeep?.where) roots.push({ kind: name, node: sameKeep.where });
     if (apart) {
       for (const n of [apart.from, apart.to, apart.where])
         if (n) roots.push({ kind: name, node: n });
@@ -505,19 +531,36 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
       sets[step] = kept;
       for (const one of kept) roots.push({ kind: name, node: one.node });
     }
+    const makes: CKind["makes"] = {};
+    for (const [step, mk] of Object.entries(steps ? k.makes : {})) {
+      if (!kinds.includes(mk.kind)) continue;
+      if (mk.parts && (!kinds.includes(mk.parts.from) || !kinds.includes(mk.parts.to))) continue;
+      if (!mk.with.every((one) => within(reads(c, one.node, name)))) continue;
+      makes[step] = mk;
+      for (const one of mk.with) roots.push({ kind: name, node: one.node });
+    }
     const moves = Object.fromEntries(
       Object.entries(k.d.moves ?? {}).map(([step, { asks, ...move }]) => {
         const kept = asks?.filter((f) => fields[f]);
         return [step, kept?.length ? { ...move, asks: kept } : move];
       }),
     );
-    const { unique: _u, apart: _a, same: _s, done: _d, ...rest } = k;
+    const { unique: _u, apart: _a, same: _s, repeat: _r, done: _d, ...rest } = k;
+    const repeat =
+      k.repeat?.every &&
+      has.has(k.repeat.on) &&
+      has.has(k.repeat.every) &&
+      (!k.repeat.when || within(reads(c, k.repeat.when, name)))
+        ? k.repeat
+        : undefined;
+    if (repeat?.when) roots.push({ kind: name, node: repeat.when });
     cut[name] = {
       ...rest,
       // Without its stage, a kind keeps its first one and nothing about it is ever locked.
       d: steps ? { ...k.d, moves } : { ...k.d, stages: {}, moves: {} },
       fields,
       sets,
+      makes,
       // A value that reads something cut away can't be worked out here.
       values: Object.fromEntries(
         Object.entries(k.values).filter(([, v]) => within(reads(c, v.node, name))),
@@ -528,7 +571,8 @@ export function cutTo(c: C, cone: Cone, wanted: Wanted): Cut {
       facts: Object.fromEntries(Object.entries(k.facts).filter(([f]) => has.has(f))),
       ...(unique ? { unique } : {}),
       ...(apart ? { apart } : {}),
-      ...(k.same && wanted.alike?.has(name) ? { same: k.same } : {}),
+      ...(sameKeep ? { same: sameKeep } : {}),
+      ...(repeat ? { repeat } : {}),
       ...(done ? { done } : {}),
     };
   }
@@ -584,7 +628,11 @@ function sameOnes(
     for (const name of names) {
       const f = k.fields[name];
       if (f?.ty.t !== "choice" || apart.has(`${kind}.${name}`)) continue;
-      if (k.unique?.fields.includes(name) || k.same?.includes(name) || k.apart?.by.includes(name))
+      if (
+        k.unique?.fields.includes(name) ||
+        k.same?.fields.includes(name) ||
+        k.apart?.by.includes(name)
+      )
         continue;
       const first = f.start?.op === "lit" ? String(f.start.v) : undefined;
       const of = [...f.ty.of].sort((a, b) => Number(b === first) - Number(a === first));
@@ -595,6 +643,7 @@ function sameOnes(
     }
     if (!names.has("stage") || apart.has(`${kind}.stage`) || names.has("stage_since")) continue;
     const { stages = {}, moves = {} } = k.d;
+    if (Object.values(moves).some((m) => m.to === "previous") || k.repeat?.every) continue;
     let by = grouped(
       k.stages,
       (s) =>
@@ -611,10 +660,10 @@ function sameOnes(
           .filter(([, m]) => m.from.includes(s))
           .map(([name, m]) => {
             const asks = (m.asks ?? []).filter((f) => names.has(f)).join();
-            const stays = was.get(m.to) === was.get(s) && !asks;
+            const stays = was.get(m.to) === was.get(s) && !asks && !k.makes[name];
             return stays
               ? ""
-              : `${was.get(m.to)}/${asks}/${k.only[name] ? name : ""}/${cone.acts.has(`${kind}.${name}`)}`;
+              : `${was.get(m.to)}/${asks}/${k.only[name] ? name : ""}/${k.makes[name] ? name : ""}/${cone.acts.has(`${kind}.${name}`)}`;
           });
         return `${was.get(s)}:${[...new Set(ways)].filter(Boolean).toSorted().join(";")}`;
       });

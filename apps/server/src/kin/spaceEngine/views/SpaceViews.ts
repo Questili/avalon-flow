@@ -22,6 +22,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { sha256Hex } from "../../shortHash.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { fromSql, Query, type After, type Statement } from "../sql.ts";
 import { pageAndSums, tallied, toRow, type Row } from "../store/answers.ts";
@@ -165,6 +166,7 @@ const make = Effect.gen(function* () {
             WHERE org_id = ${asker.org} ORDER BY code`;
           const currencies = used.map((one) => one.code);
           const moment = asker.now ?? `${asker.today}T00:00`;
+          const company = yield* companyFacts(asker.org);
           const ask = {
             org: asker.org,
             kind: spec.kind,
@@ -175,6 +177,7 @@ const make = Effect.gen(function* () {
             sort: input.sort,
             group: group ?? null,
             homeCurrency: room.home,
+            company,
           };
           const askedKey = fingerprint([ask, room.company.definition]).slice(0, 12);
           const after =
@@ -193,14 +196,10 @@ const make = Effect.gen(function* () {
           const [page, sums] = pageAndSums(yield* run(plan.asked));
           const shown = page.slice(0, size);
           const rids = shown.map((row) => row.rid as number);
-          const hydrated = new Query(
-            room.c,
-            names,
-            asker.who,
-            moment,
-            currencies,
-            room.home,
-          ).records(spec.kind, { rids });
+          const hydrated = new Query(room.c, names, asker.who, moment, currencies, {
+            ...company,
+            home_currency: room.home,
+          }).records(spec.kind, { rids });
           const rawRows = rids.length === 0 ? [] : yield* run(hydrated);
           const found = new Map(
             rawRows

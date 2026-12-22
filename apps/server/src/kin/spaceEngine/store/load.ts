@@ -72,7 +72,7 @@ export class Loader {
   ): Reads<ReadonlyArray<string>> {
     const table = this.#table(kind);
     const rows = yield* this.sql.unsafe<Record<string, unknown>>(
-      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.gone_at, (SELECT id FROM kin_engine_ids WHERE rid = t.rid) AS id${columnsOf(
+      `SELECT t.rid, t.rev, t.stage, t.cur, t.added_by, t.added_at, t.changed_at, t.stage_since, t.prev_stage, t.anchor_day, t.repeated, t.gone_at, (SELECT id FROM kin_engine_ids WHERE rid = t.rid) AS id${columnsOf(
         table,
       )
         .map((column) => `, ${column}`)
@@ -95,6 +95,9 @@ export class Loader {
             at: row.added_at as string,
             changed: row.changed_at as string,
             since: row.stage_since as string,
+            ...(row.prev_stage ? { prevStage: String(row.prev_stage) } : {}),
+            ...(row.anchor_day != null ? { anchorDay: Number(row.anchor_day) } : {}),
+            ...(row.repeated ? { repeated: true } : {}),
             ...(row.gone_at === null ? {} : { undone: String(row.gone_at) }),
           },
         });
@@ -362,7 +365,14 @@ export class Loader {
         cmd.do === "add" || cmd.do === "reverse"
           ? ["stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
           : [
-              ...(cmd.do === "move" ? ["stage", "stage_since"] : []),
+              ...(cmd.do === "move"
+                ? [
+                    "stage",
+                    "stage_since",
+                    ...(k.d.moves?.[cmd.by]?.clears ?? []),
+                    ...(k.sets[cmd.by] ?? []).map((s) => s.name),
+                  ]
+                : []),
               "changed_at",
               ...Object.keys(cmd.with ?? {}),
               ...Object.values(k.fields).flatMap((f) => (f.d.type === "serial" ? [f.name] : [])),
@@ -376,8 +386,65 @@ export class Loader {
         }
       const step = cmd.do === "move" ? cmd.by : cmd.do;
       for (const rule of k.only[step] ?? []) yield* this.#follow(self, rule.reads);
+      if (cmd.do === "move" && k.makes[cmd.by]) {
+        const mk = k.makes[cmd.by]!;
+        const target = c.kinds[mk.kind]!;
+        for (const { node } of mk.with) yield* this.#formula(self, node, k.name);
+        if (mk.link) {
+          yield* this.#childrenOf(mk.kind, mk.link, self);
+          yield* this.#sight(this.#linking(mk.kind, mk.link, self));
+        }
+        const madeId = `${mk.kind}:made ${at}`;
+        const madeValues: Values = new Map();
+        this.#fresh.set(madeId, { kind: mk.kind, values: madeValues });
+        if (cmd.as !== undefined) as.set(`$${cmd.as}`, madeId);
+        const madeSelf = new Set([madeId]);
+        for (const [n, check] of all.entries()) if (check.kind === mk.kind) judge(n, madeSelf);
+        for (const field of Object.values(target.fields))
+          if (field.start) yield* this.#formula(madeSelf, field.start, mk.kind);
+        for (const rule of target.only.add ?? []) yield* this.#follow(madeSelf, rule.reads);
+        for (const name of [
+          "#",
+          "stage",
+          ...Object.keys(target.fields),
+          ...Object.keys(target.facts),
+        ])
+          for (const { check, steps, from } of when.get(`${mk.kind}.${name}`) ?? []) {
+            if (c.kinds[check.kind]!.d.posted && check.kind !== mk.kind) continue;
+            judge(all.indexOf(check), yield* this.#back(madeSelf, steps, from));
+          }
+        if (target.unique || target.apart) yield* this.#all(mk.kind);
+        if (mk.parts) {
+          const partKind = c.kinds[mk.parts.to]!;
+          yield* this.#childrenOf(mk.parts.from, mk.parts.fromField, self);
+          const srcParts = this.#linking(mk.parts.from, mk.parts.fromField, self);
+          for (const { node } of mk.parts.with) yield* this.#formula(srcParts, node, mk.parts.from);
+          const partId = `${mk.parts.to}:made ${at}`;
+          this.#fresh.set(partId, { kind: mk.parts.to, values: new Map() });
+          const partSelf = new Set([partId]);
+          for (const [n, check] of all.entries())
+            if (check.kind === mk.parts!.to) judge(n, partSelf);
+          for (const rule of partKind.only.add ?? []) yield* this.#follow(partSelf, rule.reads);
+          if (partKind.unique || partKind.apart) yield* this.#all(mk.parts.to);
+        }
+      }
+      if (k.repeat?.every && (cmd.do === "move" || cmd.do === "edit")) {
+        if (k.repeat.when) yield* this.#formula(self, k.repeat.when, k.name);
+        const repId = `${k.name}:rep ${at}`;
+        this.#fresh.set(repId, { kind: k.name, values: new Map() });
+        if (cmd.do === "move" && cmd.as !== undefined && !k.makes[cmd.by])
+          as.set(`$${cmd.as}`, repId);
+        const repSelf = new Set([repId]);
+        for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, repSelf);
+        for (const rule of k.only.add ?? []) yield* this.#follow(repSelf, rule.reads);
+        if (k.unique || k.apart) yield* this.#all(k.name);
+      }
       if (cmd.do === "add" && k.same) {
-        yield* this.#alike(self, k.name, k.same);
+        yield* this.#alike(self, k.name, k.same.fields);
+        if (k.same.where) {
+          yield* this.#follow(self, k.same.reads);
+          yield* this.#follow(this.#of(k.name), k.same.reads);
+        }
         yield* this.#sight(this.#of(k.name));
       }
     }

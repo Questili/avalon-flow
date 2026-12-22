@@ -1,6 +1,6 @@
 // check.ts: explores small worlds built from a definition and holds them to the platform's laws.
 // The laws speak of records, posting, periods, readers and finishing. No definition can write, weaken or skip one.
-import { compile, type C, type Def, type Node, type Problem } from "./lang.ts";
+import { compile, walk, type C, type Def, type Node, type Problem } from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -177,6 +177,7 @@ type Nd = {
 const J = JSON.stringify;
 const filledBy = (k: C["kinds"][string], move: string) => [
   ...(k.d.moves?.[move]?.asks ?? []),
+  ...(k.d.moves?.[move]?.clears ?? []),
   ...(k.sets[move] ?? []).map((one) => one.name),
 ];
 const MOST_TRAITS = 1024;
@@ -286,6 +287,33 @@ function checkIn(
     const line = `Not everything was tried: ${what}.`;
     if (!out.unchecked.includes(line)) out.unchecked.push(line);
   };
+  // Company details vary per company, so rules resting on them can't be proved for every company at once.
+  const companyInRules = new Set<string>();
+  const companyInValues = new Set<string>();
+  const scanCompany = (n: Node | undefined, into: Set<string>) => {
+    if (n) walk(n, (m) => m.op === "company" && into.add(m.name));
+  };
+  for (const k of Object.values(c.kinds)) {
+    for (const r of [...k.rules, ...Object.values(k.only).flat()])
+      scanCompany(r.node, companyInRules);
+    scanCompany(k.done, companyInRules);
+    scanCompany(k.unique?.where, companyInRules);
+    scanCompany(k.same?.where, companyInRules);
+    scanCompany(k.apart?.where, companyInRules);
+    for (const v of Object.values(k.values)) scanCompany(v.node, companyInValues);
+    for (const f of Object.values(k.fields)) scanCompany(f.start, companyInValues);
+  }
+  for (const f of Object.values(c.figures)) scanCompany(f.node, companyInValues);
+  for (const gs of Object.values(c.roles))
+    for (const g of Object.values(gs)) scanCompany(g.see, companyInRules);
+  if (companyInRules.size)
+    leftOut(
+      `rules or access depend on company details (${[...companyInRules].join(", ")}), which were tried with one company setting only`,
+    );
+  else if (companyInValues.size)
+    out.sampled.push(
+      `Company details (${[...companyInValues].join(", ")}) were checked with one company setting only.`,
+    );
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
   const decide = (s: State, who: Who, cmd: Cmd): Answer => {
@@ -354,7 +382,11 @@ function checkIn(
     for (const asked of ex.steps as Array<Record<string, any>>)
       for (const st of asked.together ?? [asked]) {
         if (st.add && st.as) kindOf.set(st.as, st.add);
-        if (st.move && kindOf.has(st.move)) used.add(`${kindOf.get(st.move)}.${st.by}`);
+        if (st.move && kindOf.has(st.move)) {
+          const mk = c.kinds[kindOf.get(st.move)!]?.makes[st.by];
+          if (st.as && mk) kindOf.set(st.as, mk.kind);
+          used.add(`${kindOf.get(st.move)}.${st.by}`);
+        }
         for (const [name, value] of Object.entries(st.expect ?? {}))
           if (c.figures[name.split(" ")[0]!] && value) moved.add(name.split(" ")[0]!);
       }
@@ -461,7 +493,7 @@ function checkIn(
     return ends;
   };
   const reopens = (kind: string, from: string, to: string) =>
-    canEnd(kind).has(from) && !canEnd(kind).has(to);
+    canEnd(kind).has(from) && (to === "previous" || !canEnd(kind).has(to));
   /** Nothing agreed is overwritten, nothing is dated back, and nothing finished is opened again. */
   const goesOnward = (s: State, cmd: Cmd): boolean => {
     if (cmd.do === "reverse") return false;
@@ -709,6 +741,9 @@ function checkIn(
         if (bare) return link(visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone));
         const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
         used.add(cmd.do === "move" ? `${kind}.${cmd.by}` : `${kind}.${cmd.do}`);
+        if (cmd.do === "move" && c.kinds[kind]!.makes[cmd.by]) {
+          for (const w of a.wrote.slice(1)) used.add(`${w.kind}.add`);
+        }
         if (cmd.do === "add")
           for (const f of Object.values(c.kinds[kind]!.fields))
             if (f.ty.t === "choice" && sl.live[kind]!.has(f.name))
@@ -717,7 +752,10 @@ function checkIn(
         const now = amounts(a.state),
           posting = c.kinds[kind]!.d.posted;
         tms.forEach((t, i) => {
-          if (posting && t.node.kind === kind) {
+          if (
+            (posting && t.node.kind === kind) ||
+            a.wrote.some((w) => c.kinds[w.kind]!.d.posted && w.kind === t.node.kind)
+          ) {
             out.exercised.posted++;
             return;
           }
@@ -743,14 +781,20 @@ function checkIn(
             .filter((f) => f.ty.t === "choice")
             .map((f) => a.wrote[0]!.f[f.name])
             .join()}`;
-          if (posting && !alikeTried.has(probe)) {
+          const sameRule = c.kinds[kind]!.same;
+          const asksSame =
+            posting ||
+            (!!sameRule && (!sameRule.where || run(xa, sameRule.where, a.wrote[0]!) === true));
+          if (asksSame && !alikeTried.has(probe)) {
             const twin: Cmd = cmd,
               b = decide(a.state, OWNER, twin);
             if ("ok" in b)
               report(
                 "alike",
                 `kinds.${kind}.same`,
-                "A second one just like it is taken without a question, so one real event entered by two people counts twice.",
+                posting
+                  ? "A second one just like it is taken without a question, so one real event entered by two people counts twice."
+                  : "A second one just like it is taken without a question.",
                 label,
               );
             else if ("no" in b && b.rule === "unique" && onePerThing(kind)) {
@@ -788,6 +832,14 @@ function checkIn(
             const b = decide(a.state, OWNER, cmd);
             if ("no" in b) bit.add(`${b.at ?? kind}.${b.rule}`);
           }
+        }
+        if (
+          c.kinds[kind]!.repeat?.every &&
+          a.wrote.length > 1 &&
+          a.state.by[kind]!.length > sl.limit[kind]! + 1
+        ) {
+          leftOut(`repeats on ${kind} were followed only one step past the world limit`);
+          return;
         }
         link(visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone));
       };

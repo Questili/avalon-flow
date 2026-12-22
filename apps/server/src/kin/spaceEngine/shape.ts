@@ -51,12 +51,27 @@ const FIELD: Shape = {
   },
   need: ["type"],
 };
+const MAKES: Shape = {
+  keys: {
+    kind: "text",
+    link: "text",
+    once: "flag",
+    with: { map: "formula" },
+    parts: {
+      keys: { from: "text", to: "text", with: { map: "formula" } },
+      need: ["from", "to", "with"],
+    },
+  },
+  need: ["kind"],
+};
 const MOVE: Shape = {
   keys: {
     from: "names",
     to: "text",
     asks: "names",
+    clears: "names",
     sets: { map: "formula" },
+    makes: MAKES,
     tap: "flag",
     on: "text",
     words: WORDS,
@@ -89,10 +104,25 @@ const KIND: Shape = {
       keys: { by: "names", from: "formula", to: "formula", where: "formula", say: "text" },
       need: ["by", "from", "to"],
     },
-    same: "names",
+    same: {
+      either: [
+        "names",
+        { keys: { fields: "names", where: "formula", say: "text" }, need: ["fields"] },
+      ],
+      say: "a list of fields, or `fields`, `where` and `say`",
+    },
     done: "formula",
     waits: { either: [WAIT, { map: WAIT }], say: "`on` and `by`, or named ones" },
-    repeats: "text",
+    repeats: {
+      either: [
+        "text",
+        {
+          keys: { on: "text", every: "text", when: "formula" },
+          need: ["on", "every"],
+        },
+      ],
+      say: "a date field, or `on`, `every`, and optional `when`",
+    },
     prints: "names",
   },
 };
@@ -121,6 +151,7 @@ const STEP_KEYS: Record<string, Shape> = {
   as: "text",
   by: "text",
   with: { keys: {} },
+  notSameAs: "names",
   expect: { keys: {} },
   because: "text",
 };
@@ -132,6 +163,7 @@ const STEP: Shape = {
     day: "text",
     together: TOGETHER,
     refuse: { keys: { ...STEP_KEYS, together: TOGETHER } },
+    ask: { keys: { ...STEP_KEYS, together: TOGETHER } },
   },
 };
 const DEF: Shape = {
@@ -157,7 +189,13 @@ const DEF: Shape = {
     screens: { map: { map: { either: ["text", BLOCK], say: "a block" } } },
     examples: {
       list: {
-        keys: { say: "text", today: "text", me: "text", steps: { list: STEP } },
+        keys: {
+          say: "text",
+          today: "text",
+          me: "text",
+          company: { keys: {} },
+          steps: { list: STEP },
+        },
         need: ["say", "today", "steps"],
       },
     },

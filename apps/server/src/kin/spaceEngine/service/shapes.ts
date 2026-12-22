@@ -317,18 +317,26 @@ const backPaths = (
     ([id, one]) =>
       asking.rights.may(kind.name, id) &&
       one.tap !== true &&
+      one.makes === undefined &&
       (one.asks ?? []).length === 0 &&
       one.to !== start,
   );
   const found: Record<string, ReadonlyArray<string>> = {};
   const seen = new Set<string>([start]);
+  // Right after a move, `previous` is the stage it came from, whichever that was.
+  const previous = allowed.find(([, one]) => one.to === "previous" && one.from.includes(start));
+  if (previous)
+    for (const stage of wanted) {
+      found[stage] = [previous[0]];
+      seen.add(stage);
+    }
   const queue: Array<{ readonly at: string; readonly path: ReadonlyArray<string> }> = [
     { at: start, path: [] },
   ];
   for (const current of queue) {
     if (current.path.length >= 4) continue;
     for (const [id, one] of allowed) {
-      if (!one.from.includes(current.at) || seen.has(one.to)) continue;
+      if (one.to === "previous" || !one.from.includes(current.at) || seen.has(one.to)) continue;
       // Never route an undo path through a finished stage such as void or dropped.
       if (!wanted.has(one.to) && finishes(asking.c, kind, one.to)) continue;
       const path = [...current.path, id];
@@ -345,11 +353,15 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
   if (move === undefined || !asking.rights.may(kind.name, id)) return;
   const backs = Object.entries(kind.d.moves ?? {}).filter(
     ([other, one]) =>
+      move.to !== "previous" &&
       one.from.includes(move.to) &&
-      move.from.includes(one.to) &&
+      (one.to === "previous" || move.from.includes(one.to)) &&
       asking.rights.may(kind.name, other),
   );
-  const paths = move.tap === true ? {} : backPaths(asking, kind, move.to, move.from);
+  const paths =
+    move.tap === true || move.makes !== undefined || move.to === "previous"
+      ? {}
+      : backPaths(asking, kind, move.to, move.from);
   const direct = Object.entries(paths).flatMap(([stage, path]) =>
     path.length === 1 && path[0] !== undefined ? ([[stage, path[0]]] as const) : [],
   );
@@ -368,8 +380,10 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
         null,
       ),
     ),
-    confirm: move.tap === true || (backs.length === 0 && multi.length === 0),
-    to: move.to,
+    // A move that makes a record can't be taken back by moving this one, so it asks first.
+    confirm:
+      move.tap === true || move.makes !== undefined || (backs.length === 0 && multi.length === 0),
+    ...(move.to === "previous" ? {} : { to: move.to }),
     ...(direct.length === 0 ? {} : { back: Object.fromEntries(direct) }),
     ...(multi.length === 0 ? {} : { backSteps: Object.fromEntries(multi) }),
   };
@@ -390,7 +404,8 @@ export const recordDoables = (
   const one = kindWords(kindName, kind.d as never).one.toLowerCase();
   const stages = Object.keys(kind.d.stages ?? {});
   const at = stages.indexOf(options.row?.stage ?? "");
-  const goesBack = (move: string) => stages.indexOf(kind.d.moves![move]!.to) < at;
+  const goesBack = (move: string) =>
+    kind.d.moves![move]!.to === "previous" || stages.indexOf(kind.d.moves![move]!.to) < at;
   const written = Object.keys(kind.d.moves ?? {});
   const moves = [
     ...new Set([
@@ -454,15 +469,17 @@ export const fitting = (
 };
 /** Whether a move's own `only_if` or the kind's rules already say no, from visible fields alone. */
 const refusedNow = (c: C, kind: CKind, move: string, row: RawRow): boolean => {
-  const asks = kind.d.moves![move]!.asks ?? [];
+  const { to, asks = [], clears = [] } = kind.d.moves![move]!;
   const sets = new Set((kind.sets[move] ?? []).map((one) => one.name));
   const told = (name: string, after: boolean) =>
-    name === "stage" ||
-    (name in row.cells &&
-      name in kind.fields &&
-      !asks.includes(name) &&
-      (!after || !sets.has(name)));
-  const rec = { ...plainRecord(row.id, kind.name, kind.d.moves![move]!.to), f: row.cells };
+    name === "stage"
+      ? to !== "previous"
+      : name in row.cells &&
+        name in kind.fields &&
+        !asks.includes(name) &&
+        !clears.includes(name) &&
+        (!after || !sets.has(name));
+  const rec = { ...plainRecord(row.id, kind.name, to), f: row.cells };
   const blocked = (node: Node, after: boolean) => {
     const reads = allReads(c, node, kind.name);
     if (after && !reads.some((read) => read.name === "stage" && !read.steps.length)) return false;

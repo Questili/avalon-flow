@@ -79,12 +79,17 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
         def.kinds[k] = made;
         homes.set(k, d.space);
         for (const name of [...Object.keys(made.fields), ...Object.keys(made.values ?? {})]) {
-          if (!NAME.test(name) || name === "stage" || name === "id" || name === "currency")
+          if (!NAME.test(name) || ["stage", "id", "currency", "this"].includes(name))
             report(`${place}.${name}`, `"${name}" can't be the name of a field or value.`);
           if (name in made.fields && made.values?.[name] !== undefined)
             report(`${place}.${name}`, `"${name}" is both a field and a value.`);
         }
         named(`${place}.stages`, made.stages);
+        if (made.stages && "previous" in made.stages)
+          report(
+            `${place}.stages.previous`,
+            `"previous" is reserved for a move back to the stage a record had.`,
+          );
         named(`${place}.moves`, made.moves);
       }
     }

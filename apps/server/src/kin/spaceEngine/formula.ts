@@ -15,6 +15,8 @@ export function print(n: Node): string {
     case "stage":
     case "currency":
       return n.op;
+    case "company":
+      return `company.${n.name}`;
     case "fact":
     case "field":
     case "value":
