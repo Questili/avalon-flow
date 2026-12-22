@@ -812,6 +812,27 @@ describe("statement matching", () => {
       if (by === undefined) assert.notInclude(why ?? "", "repayment already marked");
       else assert.include(why, `${by}'s repayment already marked`);
     }
+    // Half a name in a vendor's line is no partner's: it stays the new expense it reads as.
+    const ravi = { name: "Ravi Kumar", id: "ravi" };
+    for (const description of [
+      "UPI/RAJKUMAR STORES/OFFICE SUPPLIES",
+      "POS RAVI ENTERPRISES HARDWARE",
+    ]) {
+      const line = debit(0, "2026-10-08", description, 120_000);
+      const plain = suggest(line, { ownAccounts: [], known: [], bank: null });
+      assert.strictEqual(plain.action, "expense");
+      for (const [owing, payees] of [
+        [[{ ...ravi, currency: "INR", owed: [owed("EXP-6", 50_000)] }], []],
+        [[], [{ ...ravi, repaid: [] }]],
+      ] as const)
+        assert.deepStrictEqual(placed(line, owing, payees), ["unmatched", [], plain]);
+      // Equal to what he was marked paid back: his repayment is only offered, never ticked.
+      assert.deepStrictEqual(placed(line, [], [{ ...ravi, repaid: [repaid] }]), [
+        "choose",
+        [["EXP-4"]],
+        plain,
+      ]);
+    }
     // A line can't pay back what was spent after it.
     assert.deepStrictEqual(
       placed(debit(0, "2026-10-08", "NEFT DR-MEERA RAO", 10_000), [

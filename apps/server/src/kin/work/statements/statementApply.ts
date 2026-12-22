@@ -556,11 +556,13 @@ export const applyStatement = Effect.fn("KinStatements.apply")(function* (
             const signed = BigInt(row.direction === "debit" ? row.amountMinor : -row.amountMinor);
             if (repaid !== signed) return yield* changed;
             if (alreadyRepaid) {
-              const current = currentRepayments?.matches.get(index)?.candidates[0];
+              const current = currentRepayments?.matches
+                .get(index)
+                ?.candidates.find((one) => one.alreadyRepaid);
               const filed =
                 review.known.get(index) ?? saved.get(origins[index]!) ?? twins.get(index);
               if (
-                current?.alreadyRepaid !== true ||
+                current === undefined ||
                 currentRepayments?.known.get(index)?.recordId !== filed?.recordId ||
                 current.repays?.length !== repayments.length ||
                 !current.repays.every((one, at) => one.recordId === repayments[at]!.recordId)
