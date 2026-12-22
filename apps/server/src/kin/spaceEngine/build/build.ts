@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { migrationNeedsLook, runMigration, type AdjustPlan } from "../adjust/migrate.ts";
+import { migrationNeedsLook, movingFor, onceMoved, type AdjustPlan } from "../adjust/migrate.ts";
 import { makeSpaceAdjust } from "../adjust/service.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
@@ -375,6 +375,17 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     );
   });
 
+  const plannedFor = (asker: Asker, { draft, company }: DraftState) =>
+    draft.adjust === undefined
+      ? Effect.undefined
+      : movingFor({
+          store,
+          orgId: asker.orgId,
+          who: { id: asker.personId, owner: true, roles: [] },
+          company,
+          plan: draft.adjust,
+        });
+
   const check = (
     asker: Asker,
     space: string,
@@ -392,8 +403,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
             return def === undefined ? [] : moneyNeedsExample(def, c, company.c);
           });
           if (unagreed.length) return Stream.make(failed(state, unagreed));
+          const planned = yield* plannedFor(asker, state);
+          if (planned?.ok === false)
+            return Stream.make(failed(state, [problem(`space.${state.draft.space}`, planned.say)]));
           if (state.returning || company.sources.length > 0) {
-            const misfits = yield* store.misfits(asker.orgId, state.sources);
+            const misfits = yield* store.misfits(asker.orgId, state.sources, planned?.moving);
             if (misfits.length)
               return Stream.make(
                 failed(
@@ -410,32 +424,19 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               checkId: had.checkId,
               report: had.report,
             });
-          if (state.draft.adjust !== undefined) {
-            const dry = yield* runMigration({
-              store,
-              orgId: asker.orgId,
-              who: { id: asker.personId, owner: true, roles: [] },
-              company: state.company,
-              plan: state.draft.adjust,
-              requestId: `adjust-check:${state.draft.space}:${state.draft.rev}`,
-              dry: true,
-            });
-            if (!dry.ok)
-              return Stream.make(failed(state, [problem(`space.${state.draft.space}`, dry.say)]));
-          }
-          const hasRemovals =
-            state.draft.adjust !== undefined &&
-            (state.draft.adjust.removedStages.length > 0 ||
-              state.draft.adjust.removedChoices.length > 0);
+          const before =
+            state.draft.adjust === undefined
+              ? { sources: company.sources, problems: [] }
+              : onceMoved(company, state.draft.space, state.draft.adjust);
+          if (before.problems.length) return Stream.make(failed(state, before.problems));
           const asking = deps
             .check({
               sources: state.sources,
-              // An earlier version, or a Settings migration with chosen destinations, moves or
-              // validates today's records directly rather than failing for removed steps/choices.
+              // An earlier version is held to today's records directly, looked at above.
               before:
-                state.draft.back !== undefined || hasRemovals
-                  ? withoutSpace(state.company.sources, state.draft.space)
-                  : state.company.sources,
+                state.draft.back === undefined
+                  ? before.sources
+                  : withoutSpace(company.sources, state.draft.space),
               depth: "full",
             })
             .pipe(
@@ -643,8 +644,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const live = company.sources.find((one) => one.space === draft.space);
     const asked = askedNow(state);
     if (asked === undefined) {
+      // Told by the body alone, since the tap is written down only after the new version is live.
       const repeated =
-        draft.asked?.tapped.includes(input.checkId) === true && live?.body === draft.body;
+        draft.asked?.cards.some((one) => one.checkId === input.checkId) === true &&
+        live?.body === draft.body;
       const liveCard = repeated ? yield* spaceCard(store, asker, draft.space) : undefined;
       if (liveCard !== undefined) return liveCard;
       return yield* invalid(MOVED);
@@ -712,18 +715,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         if (checked.problems.length > 0) return yield* invalid(checked.problems[0]!.message);
       }
     }
-    if (draft.adjust !== undefined) {
-      const migrated = yield* runMigration({
-        store,
-        orgId: asker.orgId,
-        who: { id: asker.personId, owner: true, roles: [] },
-        company,
-        plan: draft.adjust,
-        requestId: `adjust-publish:${draft.space}:${asked.checkId}`,
-        dry: false,
-      });
-      if (!migrated.ok) return yield* invalid(migrated.say);
-    }
+    const planned = yield* plannedFor(asker, state);
+    if (planned?.ok === false) return yield* invalid(planned.say);
     const done = yield* store.publish(asker.orgId, {
       sources: finalSources,
       over: company.definition,
@@ -732,6 +725,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ...(input.why === undefined ? {} : { why: input.why }),
       notes,
       holds: state.returning || company.sources.length > 0,
+      ...(planned === undefined ? {} : { moving: planned.moving }),
     });
     if (!done.ok) return yield* invalid(done.say);
     yield* drafts.save(answered, draft.rev);
