@@ -26,12 +26,6 @@ export type Slice = {
   ticks: boolean;
   people: string[];
   room: number;
-  /** Holds several of everything at once; the worlds after it, with the same kinds, hold several of one. */
-  whole?: boolean;
-  /** The version coming next, which these records will have to live under: what it asks about them varies too. */
-  next?: C | undefined;
-  /** Answers worth telling apart, by `kind.field`. Without it every answer is tried. */
-  answers?: ReadonlyMap<string, ReadonlyArray<string>>;
   /** Told of everything a limit here left out. What is left out can hide a mistake, so the check is then unfinished. */
   leftOut?: ((what: string) => void) | undefined;
 };
@@ -287,28 +281,6 @@ export const plainValue = (
   }
 };
 const isNum = (f: Field) => f.ty.t === "num" || f.ty.t === "money";
-/** Every comparison there is to stand on, each with what works it out: of this version, and of the one coming next. */
-const askedOf = (c: C, s: State, sl: Slice): [ReturnType<typeof cx>, Record<string, Atom[]>][] => [
-  [cx(c, s, "owner"), atomsOf(c)],
-  ...(sl.next
-    ? [
-        [
-          cx(
-            sl.next,
-            {
-              ...s,
-              by: {
-                ...Object.fromEntries(Object.keys(sl.next.kinds).map((k) => [k, []])),
-                ...s.by,
-              },
-            },
-            "owner",
-          ),
-          atomsOf(sl.next),
-        ] as [ReturnType<typeof cx>, Record<string, Atom[]>],
-      ]
-    : []),
-];
 /** Tries two amounts, sees how far each comparison is from tipping, and returns the amounts that sit on the edge and just past it. */
 function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): number[] {
   const [x1, x2] = f.ty.t === "money" ? [10000, 20000] : [10, 20],
@@ -317,11 +289,11 @@ function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): n
       if (!("now" in d)) return;
       const next = put(d.s1, d.now, !d.was),
         out: (number | null)[] = [];
-      for (const [v, atoms] of askedOf(c, next, sl))
+      const v = cx(c, next, "owner");
         for (const k of sl.kinds)
           for (const r of next.by[k]!)
             if (!r.undone)
-              for (const { node, numeric } of atoms[k] ?? [])
+              for (const { node, numeric } of atomsOf(c)[k] ?? [])
                 if (numeric) {
                   const p = run(v, node.a, r),
                     q = run(v, node.b, r);
@@ -421,7 +393,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
     const choices = (f: Field, alsoBlank: boolean): any[] => {
       const v: any[] =
         f.ty.t === "choice"
-          ? [...(sl.answers?.get(`${kind}.${f.name}`) ?? f.ty.of)]
+          ? [...f.ty.of]
           : f.ty.t === "person"
             ? [...sl.people]
             : f.ty.t === "people"
@@ -675,7 +647,7 @@ export function spans(c: C): number[] {
 }
 /** Two states are treated alike when every record stands the same way to every comparison. This is what keeps worlds small, and what can miss a mistake. */
 export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string {
-  const asked = askedOf(c, s, sl);
+  const x = cx(c, s, "owner");
   let out = "";
   for (const k of sl.kinds) {
     const ck = c.kinds[k],
@@ -702,8 +674,7 @@ export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string 
                   ? "," + Math.round(2 * Math.log2(Math.abs(Number(v)) + 1))
                   : ","; /* a size, not the exact amount: another record may read it later */
       }
-      for (const [x, atoms] of asked)
-        for (const { node, numeric } of atoms[k] ?? []) {
+        for (const { node, numeric } of atomsOf(c)[k] ?? []) {
           if (numeric) {
             const p = run(x, node.a, r),
               q = run(x, node.b, r);
