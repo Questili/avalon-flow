@@ -51,6 +51,16 @@ export const kinPlaceCount = (
   counts: Readonly<Record<string, number>>,
 ) => place.spaces.reduce((sum, card) => sum + (counts[card.space] ?? 0), 0);
 
+/** The Spaces to be found inside it, as people read them. Null for a Space by itself. */
+export function kinPlaceParts(
+  place: Pick<KinSpacePlace<Card>, "spaces">,
+  locale: string,
+  m: M,
+): string | null {
+  const parts = place.spaces.flatMap((card) => (card.inside === undefined ? [] : [card.name]));
+  return parts.length === 0 ? null : formatConjunctionList(parts, locale, m);
+}
+
 export interface KinPlaceTab {
   readonly id: string;
   readonly space: string;

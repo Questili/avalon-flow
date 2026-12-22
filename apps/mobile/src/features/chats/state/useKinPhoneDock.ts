@@ -109,7 +109,7 @@ export function useKinPhoneDock(target: KinWorkTarget) {
 
   const apply = (action: KinPhoneDockAction): KinPhoneDockMutation => {
     const result = kinPhoneDockMutate({
-      spaces,
+      spaces: layout.places,
       currentPinned: layout.pinnedSpaces,
       action,
     });
@@ -125,7 +125,6 @@ export function useKinPhoneDock(target: KinWorkTarget) {
 
   return {
     ...layout,
-    spaces,
     drafts: shown.drafts,
     state,
     loading: state._tag === "loading",

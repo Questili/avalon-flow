@@ -1,5 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
+import { kinPartsStay } from "@t3tools/client-runtime/kin/engine/places";
 import { formatKinWhen } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import * as Dialog from "../../../../components/ui/Dialog";
@@ -10,6 +12,7 @@ import { KinSkeletonStatus, KinWorkRowSkeletons } from "../../components/KinSkel
 import { kinHaptics } from "../../kinHaptics";
 import type { KinWorkTarget } from "../../state/useKinWork";
 import { engineLocale } from "../enginePage";
+import { kinEngineShownAtom } from "../useKinEngine";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
 import { governBlocked, governRoleHoldersCount } from "./governState";
 import type {
@@ -17,6 +20,8 @@ import type {
   useKinEngineNotes,
   useKinEnginePeople,
 } from "./useKinEngineGovern";
+
+const withParts = (say: string, stay: string | null) => (stay === null ? say : `${say} ${stay}`);
 
 /** Whether a Space is on: pausing it, putting it away, and everything done to it so far. */
 export function EngineGovernStatus(props: {
@@ -37,6 +42,8 @@ export function EngineGovernStatus(props: {
   const { may, busy, problem, clear, archive, pause } = archiveState;
   const gt = useGT();
   const locale = useLocale();
+  const m = useMessages();
+  const stay = kinPartsStay(useAtomValue(kinEngineShownAtom(target)).spaces, space, locale, m);
   const [pending, setPending] = useState<"pause" | "archive" | null>(null);
 
   if (people._tag !== "ready")
@@ -87,7 +94,10 @@ export function EngineGovernStatus(props: {
           }
         : {
             title: gt`Pause ${{ name: spaceName }}?`,
-            message: gt`People can still read it. Nothing in it can be changed, by a person or an agent, until an owner turns it back on.`,
+            message: withParts(
+              gt`People can still read it. Nothing in it can be changed, by a person or an agent, until an owner turns it back on.`,
+              stay,
+            ),
             confirmText: gt({ context: "button, pauses a Space" })`Pause`,
             onConfirm: () => void runPause(true),
           },
@@ -98,10 +108,12 @@ export function EngineGovernStatus(props: {
     clear();
     void Dialog.confirm({
       title: gt`Archive ${{ name: spaceName }}?`,
-      message:
+      message: withParts(
         holders === 0
           ? gt`It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.`
           : gt`It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.`,
+        stay,
+      ),
       confirmText: gt({ context: "button, archives a Space" })`Archive`,
       destructive: true,
       onConfirm: () => void runArchive(),
