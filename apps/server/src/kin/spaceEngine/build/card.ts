@@ -25,12 +25,15 @@ import {
 
 const LINES = 5;
 const WORDS = 40;
+/** Who sees what is the one thing nobody should have to guess, so its own card gets more room. */
+const ACCESS_WORDS = 70;
 
 /** One thing to say, with a shorter way to say it when the card is full. */
 export type Say = { readonly long: string; readonly short: string };
+type Access = Say & { readonly who?: string };
 /** In the order an owner should read them. */
 type Said = {
-  readonly access: ReadonlyArray<Say>;
+  readonly access: ReadonlyArray<Access>;
   readonly adds: ReadonlyArray<Say>;
   readonly people: ReadonlyArray<Say>;
   readonly stops: ReadonlyArray<Say>;
@@ -87,9 +90,21 @@ const opensMore = (before: Side, after: Side, role: string, kind: string): boole
   );
 };
 
+const either = (words: ReadonlyArray<string>) =>
+  words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
+
+/** The amounts a role isn't shown on records it opens: what an owner most wants to be sure of. */
+const withheld = (side: Side, role: string, kind: string): ReadonlyArray<string> => {
+  const shown = visible(side, role, kind);
+  const { fields, values } = side.c.kinds[kind]!;
+  return [...Object.keys(fields), ...Object.keys(values)]
+    .filter((name) => !shown.has(name) && typeOf(side.c, kind, name)?.t === "money")
+    .map((name) => fieldWord(side.def, kind, name));
+};
+
 /** Who sees or does more than today, one entry for each role. */
-function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
-  const out: Say[] = [];
+function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> {
+  const out: Access[] = [];
   for (const [role, grants] of Object.entries(after.c.roles)) {
     const all: string[] = [];
     const some: string[] = [];
@@ -105,7 +120,8 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
           `${listed(whole.map((name) => fieldWord(after.def, kind, name)))} on ${many}, counting what they can't open`,
         );
       if (was === undefined) {
-        (every ? all : some).push(many);
+        const kept = withheld(after, role, kind);
+        (every ? all : some).push(kept.length ? `${many} (but not ${either(kept)})` : many);
         continue;
       }
       if (opensMore(before!, after, role, kind))
@@ -113,7 +129,9 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
         else some.push(`other ${many}`);
       const saw = visible(before!, role, kind);
       const more = [...visible(after, role, kind)].filter(
-        (name) => !saw.has(name) && exists(before!, kind, name),
+        (name) =>
+          !saw.has(name) &&
+          (exists(before!, kind, name) || typeOf(after.c, kind, name)?.t === "money"),
       );
       if (more.length)
         fields.push(`${listed(more.map((name) => fieldWord(after.def, kind, name)))} on ${many}`);
@@ -126,12 +144,19 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
     ];
     if (!sees.length && !acts.length) continue;
     const who = roleWord(role);
+    const kinds = [
+      ...(all.length ? [`all ${listed(all)}`] : []),
+      ...(some.length ? [`some ${listed(some)}`] : []),
+    ];
     out.push({
+      who,
       long: `${[
         ...(sees.length ? [`${who} will see ${listed(sees)}`] : []),
         ...(acts.length ? [`${sees.length ? "and " : `${who} `}can ${listed(acts)}`] : []),
       ].join(" ")}.`,
-      short: `${who} will ${sees.length ? "see" : "do"} more here.`,
+      short: kinds.length
+        ? `${who} will see ${listed([...kinds, ...(fields.length ? ["more details"] : [])])}.`
+        : `${who} will ${sees.length ? "see" : "do"} more here.`,
     });
   }
   const fresh = Object.keys(after.c.kinds).filter((kind) => before?.c.kinds[kind] === undefined);
@@ -353,19 +378,26 @@ const oneLine = (says: ReadonlyArray<Say>, which: keyof Say) =>
   says.map((say) => say[which]).join(" ");
 
 /** The groups as lines in order, the least important shortened first until the card fits. */
-function fitted(groups: ReadonlyArray<ReadonlyArray<Say>>): ReadonlyArray<string> {
+function fitted(groups: ReadonlyArray<ReadonlyArray<Say>>, words = WORDS): ReadonlyArray<string> {
   const lines = groups.map((says) => oneLine(says, "long"));
-  for (let at = lines.length - 1; at >= 0 && total(lines) > WORDS; at -= 1)
+  for (let at = lines.length - 1; at >= 0 && total(lines) > words; at -= 1)
     lines[at] = oneLine(groups[at]!, "short");
   return lines;
 }
-const fits = (lines: ReadonlyArray<string>) => lines.length <= LINES && total(lines) <= WORDS;
+const fits = (lines: ReadonlyArray<string>, words = WORDS) =>
+  lines.length <= LINES && total(lines) <= words;
 
 /** Every role on its own line; past the limit, the rest are named and the draft shows the detail. */
-function accessCard(access: ReadonlyArray<Say>, people: ReadonlyArray<Say>): ReadonlyArray<string> {
-  const lines = fitted([...access, ...people].map((say) => [say]));
-  if (fits(lines)) return lines;
-  const who = access.map((say) => say.short.replace(/ will (?:see|do) more here\.$/, ""));
+function accessCard(
+  access: ReadonlyArray<Access>,
+  people: ReadonlyArray<Say>,
+): ReadonlyArray<string> {
+  const lines = fitted(
+    [...access, ...people].map((say) => [say]),
+    ACCESS_WORDS,
+  );
+  if (fits(lines, ACCESS_WORDS)) return lines;
+  const who = access.map((say) => say.who ?? say.short);
   return [
     `${who.length} roles will see or do more: ${listed(who.slice(0, 8))}.`,
     ...(people.length ? [oneLine(people, "short")] : []),
