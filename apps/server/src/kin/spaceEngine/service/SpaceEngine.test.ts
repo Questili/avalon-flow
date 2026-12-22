@@ -553,6 +553,15 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           "Money:spending",
           "Money:bank",
         ]);
+        // Paused, it holds nothing: he keeps his one row, and gains none for the paused holder.
+        yield* engine.pause(as("rhea"), { orgId, space: "overview", paused: true });
+        const whilePaused = (yield* engine.spaces(as("dev"), orgId)).spaces;
+        assert.deepEqual(places(whilePaused), []);
+        assert.include(
+          whilePaused.map((one) => one.space),
+          "invoices",
+        );
+        yield* engine.pause(as("rhea"), { orgId, space: "overview", paused: false });
         // The holder keeps `kinds: []` in the list so record links still route to home Spaces.
         assert.deepEqual(ownerSpaces.find((one) => one.space === "overview")?.kinds, []);
         const devOverview = yield* page("dev", "overview");

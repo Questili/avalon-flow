@@ -787,11 +787,13 @@ export const drawSpaces = Effect.fn("SpacePages.drawSpaces")(function* (drawing:
     .filter((outline) => !room.holders.has(outline.space))
     .flatMap((outline) => {
       const card = cardOf(room, outline);
-      const parts = room.outlines
-        .filter((one) => room.holders.get(one.space) === outline)
-        .toSorted((a, b) => outline.holds.indexOf(a.space) - outline.holds.indexOf(b.space))
-        .flatMap((one) => cardOf(room, one) ?? []);
-      return card === undefined || saysNoMore(room, outline, parts) ? parts : [card, ...parts];
+      const parts = outline.holds.flatMap((space) => {
+        const part = room.outlines.find((one) => one.space === space);
+        return part === undefined ? [] : (cardOf(room, part) ?? []);
+      });
+      // A paused holder's parts are rows of their own, where the list itself comes to them.
+      const inside = parts.filter((part) => part.inside !== undefined);
+      return card === undefined || saysNoMore(room, outline, parts) ? inside : [card, ...inside];
     });
 });
 

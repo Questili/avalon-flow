@@ -22,6 +22,7 @@ import {
 import { toastManager } from "../../components/ui/toast";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { cn } from "../../lib/utils";
+import { toastKinUndo } from "../kinUndoToast";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import type { KinWorkTarget } from "../useKinWork";
 import { useKinEnginePlace } from "./kinEngineGovernHooks";
@@ -42,14 +43,19 @@ export function EnginePlaceTabs(props: {
   const gt = useGT();
   const { place } = props;
   const current = place?.tabs.find((tab) => tab.current)?.id;
+  // A badge that arrives later widens the line, and can push the open tab out of sight again.
+  const laidOut =
+    place === undefined || current === undefined
+      ? null
+      : [current, ...place.tabs.map((tab) => tab.count)].join();
   const line = useRef<HTMLElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the DOM so the open tab is in sight on a narrow screen
   useEffect(() => {
-    if (current === undefined) return;
+    if (laidOut === null) return;
     line.current
       ?.querySelector("[data-pressed]")
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [current]);
+  }, [laidOut]);
   if (place === undefined || place.tabs.length === 0) return null;
   return (
     <nav
@@ -106,19 +112,16 @@ function usePlacing(target: KinWorkTarget) {
       return;
     }
     const { was } = done.value;
-    toastManager.add({
-      type: "success",
-      timeout: KIN_UNDO_MS,
+    toastKinUndo({
       title:
         into === null
           ? gt`${{ name: part.name }} has its own row now`
           : gt`${{ name: part.name }} is in ${{ place: into.name }} now`,
-      actionProps: {
-        children: gt`Undo`,
-        onClick: () =>
-          void place(part.space, was?.space ?? null, was?.at).then((back) => {
-            if (!back.ok) toastManager.add({ type: "error", title: back.problem });
-          }),
+      timeout: KIN_UNDO_MS,
+      undone: gt`${{ name: part.name }} is back where it was`,
+      undo: async () => {
+        const back = await place(part.space, was?.space ?? null, was?.at);
+        return back.ok ? null : back.problem;
       },
     });
   };
