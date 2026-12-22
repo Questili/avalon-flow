@@ -15,7 +15,13 @@ import { dayIn } from "../../work/money.ts";
 import { moneySummary } from "../../work/moneyViews.ts";
 import { partnersOwed } from "../../work/partnersOwed.ts";
 import * as ProjectSpine from "../../work/projectSpine.ts";
-import { owedInvoices, type RecordRow, selectRecords, toRecord } from "../../work/recordRows.ts";
+import {
+  owedInvoices,
+  type RecordRow,
+  repeatOf,
+  selectRecords,
+  toRecord,
+} from "../../work/recordRows.ts";
 import {
   crmSeenBy,
   KIN_OWNER_LEVEL,
@@ -28,42 +34,66 @@ import { type Cell, cx, empty, type Rec, run, type State } from "../reader.ts";
 import { allReads, eyes, fieldFor } from "../sight.ts";
 import { type Brought, type BroughtOver, momentIn } from "./bringOver.ts";
 
-/** What each check proves, by the ledgers' own line numbers: W for WORK.md, M for MONEY.md. */
+/**
+ * The ledger lines whose records and figures a check reads in full from both sides, by the ledgers'
+ * own numbers: W for WORK.md, M for MONEY.md. Screens, actions and refusals are proven elsewhere.
+ */
 export const COVERS = {
   "tasks: what each one says": [
-    ...["W.T13", "W.T14", "W.T16", "W.T17", "W.T18", "W.T19", "W.T20", "W.T21", "W.T22"],
-    ...["W.T23", "W.T34", "W.T40"],
+    ...["W.T14", "W.T16", "W.T17", "W.T18", "W.T19", "W.T21", "W.T22", "W.T23", "W.T34", "W.T40"],
   ],
-  "tasks: who can open them": ["W.T2", "W.T37", "W.T38"],
-  "clients: what each one says": ["W.C1", "W.C5", "W.C6", "W.C7", "W.C8"],
+  "tasks: who can open them": ["W.T37", "W.T38"],
+  "clients: what each one says": [],
   "clients: who can open them": ["W.C15"],
-  "contacts: what each one says": ["W.C9", "W.C10"],
-  "contacts: who can open them": ["W.C15"],
-  "projects: what each one says": ["W.P1", "W.P3", "W.P5", "W.P6", "W.P7", "W.P8"],
-  "projects: who can open them": ["W.P1"],
+  "contacts: what each one says": ["W.C9"],
+  "contacts: who can open them": [],
+  "projects: what each one says": ["W.P7", "W.P8", "M.I18"],
+  "projects: who can open them": [],
   "milestones: what each one says": ["W.P9", "W.P10"],
-  "deals: what each one says": ["W.D2", "W.D4", "W.D5", "W.D7", "W.D13", "W.D14"],
+  "milestones: who can open them": [],
+  "deals: what each one says": ["W.D5", "W.D7"],
   "deals: who can open them": ["W.D13"],
-  "deals: figures": ["W.D1", "W.D15"],
+  "deals: figures": ["W.D1"],
   "invoices: what each one says": [
-    ...["M.I1", "M.I4", "M.I9", "M.I10", "M.I13", "M.P1", "M.P3", "M.P6", "M.P10", "M.C2"],
-    "M.C3",
+    ...["M.I1", "M.I4", "M.I9", "M.I10", "M.I13", "M.P1", "M.P3", "M.P6", "M.P10"],
   ],
-  "invoices: who can open them": ["M.I1", "M.I6"],
+  "invoices: who can open them": ["M.I6"],
   "quotes: what each one says": ["M.Q1", "M.Q3", "M.Q4", "M.Q8"],
-  "quotes: who can open them": ["M.Q1"],
+  "quotes: who can open them": [],
   "credit_notes: what each one says": ["M.C1", "M.C2", "M.C3"],
-  "credit_notes: who can open them": ["M.C1"],
-  "receipts: what each one says": ["M.R3", "M.R5"],
-  "receipts: who can open them": ["M.R3"],
-  "expenses: what each one says": ["M.E1", "M.E5", "M.E6", "M.E8", "M.E9", "M.E10"],
+  "credit_notes: who can open them": [],
+  "receipts: what each one says": [],
+  "receipts: who can open them": [],
+  "expenses: what each one says": ["M.E6", "M.E8", "M.E9"],
   "expenses: who can open them": ["M.E1"],
   "subscriptions: what each one says": [],
   "subscriptions: who can open them": [],
-  "money: figures": ["M.M4", "M.M5", "M.M9", "M.M11", "M.I17", "M.P5", "M.P9"],
+  "money: figures": ["M.M4", "M.M5", "M.M11", "M.I17", "M.P9"],
   "money: partners": ["M.M7"],
-  "projects: money": ["M.I18"],
 } as const satisfies Record<string, ReadonlyArray<string>>;
+/** Lines read only in part, with what is still unread: none of these is proven yet. */
+export const PARTLY: Readonly<Record<string, string>> = {
+  "W.T13": "the brief",
+  "W.T20": "the deal a task is filed under",
+  "W.C1": "what is next, and the last contact",
+  "W.C5": "notes and tags",
+  "W.C6": "terms, address and tax details",
+  "W.C7": "a client's own tags",
+  "W.C8": "a campaign as the source",
+  "W.C10": "who gets the invoices",
+  "W.P1": "the next day",
+  "W.P3": "the reasons given",
+  "W.P5": "notes",
+  "W.P6": "hourly terms",
+  "W.D2": "promises, quote and activity",
+  "W.D4": "notes and quote",
+  "W.D14": "concerns, which no seeded deal has",
+  "W.D15": "months, win rate and the week",
+  "M.M9": "spending by category",
+  "M.P5": "what reached the bank",
+  "M.R3": "which receipts are unused",
+  "M.E5": "how it was paid, by whom, and tax",
+};
 export type CheckName = keyof typeof COVERS;
 
 export type Difference = {
@@ -268,6 +298,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
   for (const row of rows) {
     const record = toRecord(row, now, true);
     const fields = parseFields(row.fieldsJson);
+    const rule = repeatOf(row.repeatJson)?.rule;
     const filed = { client: record.party?.key, project: record.project?.key };
     switch (row.registerId) {
       case "work":
@@ -291,7 +322,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
             record.givenBy?._tag === "person" ? record.givenBy.personId : null,
           with: record.alsoOn?.flatMap((one) => nameOf(one) ?? []).toSorted(),
           steps: `${record.steps?.done ?? 0} of ${record.steps?.of ?? 0}`,
-          repeats: record.repeat !== undefined || row.repeatJson !== null ? "yes" : "no",
+          repeats: rule === undefined ? null : rule.every === "days" ? `${rule.days} days` : rule.every,
           repo: record.repo,
           project: filed.project,
           client: filed.client,
@@ -526,6 +557,7 @@ const engineFor = (
         case "tasks": {
           const steps = s.by.steps!.filter((step) => step.f.task === rec.id);
           const given = value("given_by");
+          const every = value("repeat_every");
           return {
             title: value("what"),
             stage: rec.stage,
@@ -535,7 +567,7 @@ const engineFor = (
             given_by: given === value("owner") ? null : given,
             with: people("with"),
             steps: `${steps.filter((step) => step.f.ticked === "yes").length} of ${steps.length}`,
-            repeats: value("repeat_every") === null ? "no" : "yes",
+            repeats: every === "week" ? "7 days" : every === "2 weeks" ? "14 days" : every,
             ...link("project"),
             ...link("client"),
           };
@@ -722,8 +754,7 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
     for (const kind of [...Object.values(LISTS), "milestones"] as ReadonlyArray<Kind>) {
       const was = old.answers.get(kind) ?? new Map<string, { key: string; says: Said }>();
       const opens = new Map(engine.open(kind).map((rec) => [rec.id, rec]));
-      const sight: CheckName =
-        kind === "milestones" ? "projects: who can open them" : `${kind}: who can open them`;
+      const sight: CheckName = `${kind}: who can open them`;
       for (const [recordId, one] of was) {
         const id = brought.idOf.get(recordId);
         const rec = id === undefined ? undefined : opens.get(id);
@@ -812,11 +843,9 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
       deal("Lost deals", String(pipeline.lost.count), "deals__lost", true);
     }
   }
-  const lines = new Set(
+  const lines = new Set<string>(
     (Object.keys(compared) as Array<CheckName>).flatMap((check) => COVERS[check]),
   );
-  if ((compared["projects: what each one says"] ?? 0) > 0)
-    for (const line of COVERS["projects: money"]) lines.add(line);
   return {
     differences,
     compared,
