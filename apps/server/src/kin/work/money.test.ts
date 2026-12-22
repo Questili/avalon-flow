@@ -11321,6 +11321,22 @@ describe("money answers", () => {
         paidOn: "2026-11-12",
         originKey: "part",
       });
+      // Billed in dollars, and it reached the bank in rupees: the week counts what arrived.
+      const abroad = yield* records.create(orgId, system, {
+        list: "invoices",
+        title: "Invented work abroad",
+        owner,
+        amount: usd(1_000),
+        state: "waiting",
+        originKey: "abroad",
+      });
+      yield* records.pay(orgId, system, abroad.row.key, {
+        amount: usd(1_000),
+        received: inr(83_000),
+        rate: "83.000000",
+        paidOn: "2026-11-12",
+        originKey: "wire",
+      });
       yield* records.create(orgId, system, {
         list: "expenses",
         title: "Invented rent",
@@ -11338,7 +11354,7 @@ describe("money answers", () => {
       assert.match(thisWeek, /^- and 5 more$/m);
       assert.include(thisWeek, "2026-11-05 to 2026-11-11");
       // Both were on the report's own day, which isn't over when it is written.
-      for (const line of ["In this week: ₹400.00", "Out this week: ₹300.00"]) {
+      for (const line of ["In this week: ₹83,400.00", "Out this week: ₹300.00"]) {
         assert.notInclude(thisWeek, line);
         assert.include(nextWeek, line);
       }

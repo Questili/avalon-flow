@@ -833,6 +833,13 @@ describe("statement matching", () => {
         plain,
       ]);
     }
+    // The same half name for less than he is owed may be a part repayment, so it isn't a new expense.
+    assert.include(
+      placed(debit(0, "2026-10-08", "UPI/RAVI/REIMB", 30_000), [
+        { ...ravi, currency: "INR", owed: [owed("EXP-6", 50_000)] },
+      ])[2].why,
+      "part of what Ravi Kumar is owed",
+    );
     // A line can't pay back what was spent after it.
     assert.deepStrictEqual(
       placed(debit(0, "2026-10-08", "NEFT DR-MEERA RAO", 10_000), [
