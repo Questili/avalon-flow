@@ -9,6 +9,7 @@ import {
 } from "./companyDetails.ts";
 import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
 import { shapeProblems } from "./shape.ts";
+import { takesProblems } from "./takes.ts";
 
 export { Problem } from "./parse.ts";
 
@@ -1885,6 +1886,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             ),
           );
     }
+  if (!problems.length) problems.push(...takesProblems(c, defs));
   return { c, problems };
 }
 

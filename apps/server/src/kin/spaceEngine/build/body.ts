@@ -39,11 +39,14 @@ const starred = (doc: Document, lines: LineCounter): ReadonlyArray<ProblemLine> 
   return found.slice(0, 10);
 };
 
+const TOO_DEEP = "This has too many parts inside one another. A Space is only a few levels deep.";
+
 /** What is wrong with a draft's text is always an answer, never a throw: its owner has to open it. */
 export function readBody(space: string, body: string): ReadBody {
   try {
     return readText(space, body);
   } catch (error) {
+    if (error instanceof RangeError) return { problems: [problem("the text", TOO_DEEP)] };
     const why = error instanceof Error ? error.message : "unknown";
     return { problems: [problem("the text", `This can't be read as a Space: ${why}`)] };
   }
@@ -52,6 +55,11 @@ export function readBody(space: string, body: string): ReadBody {
 function readText(space: string, body: string): ReadBody {
   const lineCounter = new LineCounter();
   const doc = parseDocument(body, { prettyErrors: true, lineCounter });
+  const deep = doc.errors.find((error) => error.code === "RESOURCE_EXHAUSTION");
+  if (deep !== undefined)
+    return {
+      problems: [problem(deep.linePos ? `line ${deep.linePos[0].line}` : "the text", TOO_DEEP)],
+    };
   if (doc.errors.length)
     return {
       problems: doc.errors

@@ -99,6 +99,61 @@ it.each(NodeFS.readdirSync(`${HERE}/fixtures`).filter((f) => f.endsWith(".json")
   },
 );
 
+describe("what the app files by itself", () => {
+  const costs = (space: string, name: string, takes: string) => `space: ${space}
+name: ${name}
+kinds:
+  ${space}_bills:
+    title: heading
+    fields:
+      heading: { type: text, need: true }
+      total: { type: money }
+      on: { type: date }
+      bucket: { type: choice, of: [lab, rent] }
+    stages: { open: {}, cancelled: {} }
+    moves: { cancel: { from: [open], to: cancelled } }
+    done: "stage = 'cancelled'"
+    takes: { ${takes} }
+`;
+  const saysOf = (...bodies: ReadonlyArray<string>) =>
+    compileSources(
+      bodies.map((body) => ({ space: /^space: (.*)$/m.exec(body)![1]!, version: 1, body })),
+    ).problems.map((one) => `${one.place}: ${one.message}`);
+  const good =
+    "bills: { amount: total, day: on, from: heading, category: bucket, void_move: cancel }";
+
+  it("goes to one place, and only into fields that can hold it", () => {
+    expect(saysOf(costs("clinic", "Clinic", good))).toEqual([]);
+    expect(saysOf(costs("clinic", "Clinic", good), costs("annex", "Annex", good))).toEqual([
+      "kinds.annex_bills.takes.bills: Only one place can take new bills. Clinic (clinic_bills) and Annex (annex_bills) both do, so take it out of one.",
+    ]);
+    expect(
+      saysOf(
+        costs(
+          "clinic",
+          "Clinic",
+          "bills: { amount: heading, day: nowhere, shade: total, void_move: burn }",
+        ),
+      ),
+    ).toEqual([
+      "kinds.clinic_bills.takes.bills: Say which field holds from.",
+      `kinds.clinic_bills.takes.bills.amount: "heading" can't hold this. It needs an amount.`,
+      `kinds.clinic_bills.takes.bills.day: clinic_bills has no field "nowhere".`,
+      `kinds.clinic_bills.takes.bills.shade: "shade" isn't part of new bills.`,
+      `kinds.clinic_bills.takes.bills.void_move: clinic_bills has no move "burn".`,
+    ]);
+    expect(saysOf(costs("clinic", "Clinic", "faxes: { to: heading }"))).toEqual([
+      `kinds.clinic_bills.takes.faxes: The app has nothing called "faxes" to put here.`,
+    ]);
+    expect(
+      saysOf(costs("clinic", "Clinic", "sent_mail: { about: heading, how: bucket, how_is: fax }")),
+    ).toEqual([
+      `kinds.clinic_bills.takes.sent_mail.about: "heading" can't hold this. It needs a link.`,
+      `kinds.clinic_bills.takes.sent_mail.how_is: bucket has no choice "fax".`,
+    ]);
+  });
+});
+
 const SHOP = `
 space: shop
 name: Shop

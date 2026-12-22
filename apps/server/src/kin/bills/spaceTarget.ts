@@ -142,22 +142,13 @@ const targetFromKind = (kind: CKind, company: Company): BillTarget | undefined =
 export const findBillTarget = Effect.fn("KinBills.findBillTarget")(function* (orgId: KinOrgId) {
   const store = yield* spaceStore();
   const company = yield* store.company(orgId);
-  const kinds = Object.values(company.c.kinds).toSorted(
-    (a, b) => a.space.localeCompare(b.space) || a.name.localeCompare(b.name),
-  );
-  let pausedName: string | undefined;
-  for (const kind of kinds) {
-    const target = targetFromKind(kind, company);
-    if (target === undefined) continue;
-    if (company.paused.has(kind.space)) {
-      pausedName ??= target.spaceName;
-      continue;
-    }
-    return { _tag: "ready", target } satisfies BillTargetState;
-  }
-  if (pausedName !== undefined)
-    return { _tag: "paused", spaceName: pausedName } satisfies BillTargetState;
-  return { _tag: "none" } satisfies BillTargetState;
+  // The check lets one kind in a company take bills (`takes.ts`).
+  const kind = Object.values(company.c.kinds).find((one) => one.d.takes?.bills !== undefined);
+  const target = kind && targetFromKind(kind, company);
+  if (target === undefined) return { _tag: "none" } satisfies BillTargetState;
+  if (company.paused.has(target.space))
+    return { _tag: "paused", spaceName: target.spaceName } satisfies BillTargetState;
+  return { _tag: "ready", target } satisfies BillTargetState;
 });
 
 export const requireBillTarget = Effect.fn("KinBills.requireBillTarget")(function* (
