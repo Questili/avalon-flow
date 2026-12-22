@@ -1,0 +1,101 @@
+# Spaces
+
+A Space is a place Avalon Flow builds for anything your company tracks: equipment loans, bookings,
+stock, maintenance or orders. Each Space has its own records, steps, rules, totals, views and
+access. **Chats** and **Files** stay built in; Spaces built for your company sit beside Tasks,
+Clients, Prospects and Money.
+
+## Ask for a Space
+
+Only an owner or co-owner can ask for or change a Space, in their own direct chat with their
+**Chief of staff** (never in a group chat). Choose **+** beside **Spaces** in the web sidebar, or
+message your Chief of staff on your phone:
+
+> Make a Space for equipment loans. Track what we own and who has it out, stop anyone borrowing
+> more than we have, and let teammates see only their own loans.
+
+The Chief of staff checks what your company already keeps so it links to existing records instead of
+making duplicates, asks a few short questions, confirms one example with real numbers, and saves a
+draft. Nothing changes for your team while it is being built.
+
+## Try a draft and publish it
+
+Only owners see drafts: under **Drafts** in the web sidebar, in the command palette, under **All
+Spaces → Being built** on a phone, or from **Look at it first** on the chat card. A draft opens its
+real screens with made-up records from its examples; nothing you do in it is saved.
+
+Before going live, Avalon Flow runs a full check (started by your Chief of staff or with **Check
+it** on the draft). It can take a few minutes and carries on if you leave:
+
+- **Problems found:** each lists the steps that caused it. Choose **Ask to have these fixed** on the
+  web, or ask your Chief of staff in chat.
+- **Didn't finish:** if limits left something untried, the draft can't go live yet.
+
+Once it passes, Avalon Flow writes a publish card itself—never the agent—in your chat and on the
+draft. It says who will see or do more (on its own first card if there is a lot to say), what
+changes or stops, which totals change, and any live records that need a look. For numbers and
+amounts, it asks one example question without showing the draft's answer; if the Space got a
+different answer, nothing is published so you can tell your Chief of staff what it should be.
+
+Only an owner's tap publishes a Space (typing "yes" in chat doesn't count), and only that exact
+draft over the live version it was checked against. If a draft depends on another unpublished draft,
+both are checked and published together.
+
+## Use a Space
+
+Live Spaces appear under **Spaces** (or **More spaces**) in the web sidebar and command palette, and
+under **All Spaces → More Spaces** on a phone (the grid at the top of Chats).
+
+Each Space shows its figures, charts and lists—as rows, a table on wide screens, a board or a
+calendar. Search, filter, sort, group (on the web) or switch views, and open any record for its
+details, linked records and next steps. Drag cards on a web board (or press `Shift` and an arrow
+key); press and hold a row on a phone for quick moves.
+
+- **Rules and look-alikes:** every save checks the Space's rules at once. A refusal says why and
+  lists records you can open to fix it—or gives only a plain refusal if hidden records caused it. A
+  look-alike entry lets you open the existing record or choose **Keep both**.
+- **Undo:** a short banner offers **Undo** after edits and reversible moves; irreversible changes
+  ask you to confirm first.
+- **Through an agent:** ask any agent in your own direct chat to find records, read a figure, or
+  add, edit or move records in Spaces you can open, using your access only. Uneditable entries (such
+  as payments or stock counts) and tap-only steps still wait for you in the Space. Agents don't read
+  or change these Spaces in group chats, because each person sees different records.
+
+## Who sees what
+
+- **Owners** see and do everything in every Space.
+- **Teammates** see nothing until an owner gives them a role (new Spaces start owners-only; someone
+  can hold more than one role).
+- **Links never grant access**, and counts and totals cover only what you can open unless an owner
+  approved a specific value in full on the publish card.
+
+To give or take a role: on the web or desktop, open **⋯ → Who can open it** (**People**), read what
+Avalon Flow says the role allows, and choose **Give to someone** or **×** beside a name. On any
+device (including a phone), ask your Chief of staff in your own chat ("give Zoya the team role in
+Equipment loans") and tap the confirmation card. Taking a role away is immediate (existing records
+stay); removing someone under **Settings → Team** removes their Space roles too.
+
+## Change a Space or go back
+
+Ask your Chief of staff in your own chat to change a live Space. It edits a draft while everyone
+keeps using the live version. Changes that would strand live records (dropping a kind, step or
+choice, or changing a field's type) are refused; a new required field asks for a value at each
+record's next change.
+
+Every published version is kept. To go back, open **⋯ → Versions → Go back to version…** on the web
+or desktop, or ask your Chief of staff in chat to draft that earlier version. Going back checks that
+live records still fit (naming any that don't before anything changes), runs the check, asks for
+your tap, and publishes as a new version so you can always move forward again.
+
+## Pause, archive and bring back
+
+- **Pause** makes a Space read-only for people and agents until an owner turns it back on.
+- **Archive** hides it from everyone while keeping its records, versions and roles. A Space can't be
+  archived while another live Space uses its kinds—archive that one first, or pause this one.
+- **Bring back** restores records and roles (naming who gets which role back). If nothing beside it
+  and nothing in Avalon Flow changed since it was archived, it comes straight back live; otherwise
+  it opens as a draft to check first.
+
+On the web or desktop, use **⋯ → Pause or archive** (**Status**, which also lists **What was done
+here**) and bring archived Spaces back from **Archived** in the sidebar. On any device (including a
+phone), ask your Chief of staff in your own chat and confirm on the card.
