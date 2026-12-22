@@ -1,5 +1,5 @@
 // Several Spaces as one company: one map of kinds, each with one home, and what each Space adds to another's.
-import { compile, Problem, type C, type Def, type FieldDef, type KindDef } from "./lang.ts";
+import { compile, named, Problem, type C, type Def, type FieldDef, type KindDef } from "./lang.ts";
 import type { Source } from "./types.ts";
 import { yaml } from "./yaml.ts";
 
@@ -15,6 +15,15 @@ export type Combined = {
 };
 type Step = Record<string, unknown>;
 const NAME = /^[a-z][a-z0-9_]{0,59}$/;
+/** Every object already has something called "constructor", so nothing of ours is. */
+const isName = (name: string) => NAME.test(name) && !(name in Object.prototype);
+/** A copy whose maps hold only what was written in them. */
+const bare = (x: unknown): unknown =>
+  Array.isArray(x)
+    ? x.map(bare)
+    : isMap(x)
+      ? named(Object.entries(x).map(([name, one]) => [name, bare(one)]))
+      : x;
 const isMap = (x: unknown): x is Record<string, unknown> =>
   !!x && typeof x === "object" && !Array.isArray(x);
 
@@ -35,9 +44,9 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
   const report = (place: string, say: string, fits: string[] = []) =>
     void problems.push(new Problem(place, say, fits));
   /** Apps, tables and addresses carry these names, so each has to be plain; `words` says the rest. */
-  const named = (place: string, group: unknown) => {
+  const checkNames = (place: string, group: unknown) => {
     for (const name of Object.keys(isMap(group) ? group : {}))
-      if (!NAME.test(name))
+      if (!isName(name))
         report(
           `${place}.${name}`,
           `"${name}" can't be a name. Use small letters and _, and put what people read under words.`,
@@ -47,15 +56,15 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
     space: alone ? (defs[0]?.space ?? "") : "company",
     name: alone ? (defs[0]?.name ?? "") : "Company",
     uses: {},
-    kinds: {},
-    figures: {},
-    roles: {},
-    screens: {},
+    kinds: named(),
+    figures: named(),
+    roles: named(),
+    screens: named(),
     examples: [],
   };
   const known: Def[] = [];
   for (const d of defs) {
-    if (!isMap(d) || typeof d.space !== "string" || !NAME.test(d.space)) {
+    if (!isMap(d) || typeof d.space !== "string" || !isName(d.space)) {
       report("space", "A Space needs an id: small letters, digits and _, starting with a letter.");
       continue;
     }
@@ -71,26 +80,26 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
       const home = homes.get(k);
       const place = alone ? `kinds.${k}` : `${d.space}: kinds.${k}`;
       if (home) report(place, `${home} already has a kind called "${k}". Use that one.`, [k]);
-      else if (!NAME.test(k)) report(place, `"${k}" can't be a name. Use small letters and _.`);
+      else if (!isName(k)) report(place, `"${k}" can't be a name. Use small letters and _.`);
       else if (!isMap(kind)) report(place, "A kind needs its fields.");
       else {
-        const made = structuredClone(kind) as KindDef;
-        made.fields ??= {};
+        const made = bare(kind) as KindDef;
+        made.fields ??= named();
         def.kinds[k] = made;
         homes.set(k, d.space);
         for (const name of [...Object.keys(made.fields), ...Object.keys(made.values ?? {})]) {
-          if (!NAME.test(name) || ["stage", "id", "currency", "this"].includes(name))
+          if (!isName(name) || ["stage", "id", "currency", "this"].includes(name))
             report(`${place}.${name}`, `"${name}" can't be the name of a field or value.`);
           if (name in made.fields && made.values?.[name] !== undefined)
             report(`${place}.${name}`, `"${name}" is both a field and a value.`);
         }
-        named(`${place}.stages`, made.stages);
+        checkNames(`${place}.stages`, made.stages);
         if (made.stages && "previous" in made.stages)
           report(
             `${place}.stages.previous`,
             `"previous" is reserved for a move back to the stage a record had.`,
           );
-        named(`${place}.moves`, made.moves);
+        checkNames(`${place}.moves`, made.moves);
       }
     }
   for (const d of known)
@@ -116,7 +125,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
         }
         for (const [name, x] of Object.entries(given ?? {})) {
           const at = `${place}.${part}.${name}`;
-          if (!NAME.test(name) || ["stage", "id", "currency"].includes(name))
+          if (!isName(name) || ["stage", "id", "currency"].includes(name))
             report(at, `"${name}" can't be the name of a field or value.`);
           else if (kind.fields[name] !== undefined || kind.values?.[name] !== undefined)
             report(
@@ -124,7 +133,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
               `${k} already has "${name}", from ${added.get(`${k}.${name}`) ?? homes.get(k)}.`,
             );
           else if (part === "values") {
-            (kind.values ??= {})[name] = String(x);
+            (kind.values ??= named())[name] = String(x);
             added.set(`${k}.${name}`, d.space);
           } else if (!isMap(x) || typeof (x as FieldDef).type !== "string")
             report(at, "A field needs its type.");
@@ -134,7 +143,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
               `A field added to another Space's kind can't be needed or make ${k} a part: ${homes.get(k)} would stop working as it does.`,
             );
           else {
-            kind.fields[name] = structuredClone(x) as FieldDef;
+            kind.fields[name] = bare(x) as FieldDef;
             added.set(`${k}.${name}`, d.space);
           }
         }
@@ -143,15 +152,15 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
   for (const d of known) {
     const own = (name: string) => (alone ? name : `${d.space}__${name}`);
     const within = alone ? "" : `${d.space}: `;
-    named(`${within}figures`, d.figures);
-    named(`${within}roles`, d.roles);
-    named(`${within}screens`, d.screens);
+    checkNames(`${within}figures`, d.figures);
+    checkNames(`${within}roles`, d.roles);
+    checkNames(`${within}screens`, d.screens);
     for (const [f, src] of Object.entries(d.figures ?? {})) {
       def.figures[own(f)] = src;
       added.set(`figures.${own(f)}`, d.space);
     }
     for (const [r, grants] of Object.entries(d.roles ?? {})) {
-      const role = (def.roles[r] ??= {});
+      const role = (def.roles[r] ??= named());
       for (const [k, g] of Object.entries(grants ?? {})) {
         const home = homes.get(k);
         if (home && home !== d.space)
@@ -160,7 +169,7 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
       }
     }
     for (const [s, blocks] of Object.entries(d.screens ?? {}))
-      def.screens[own(s)] = Object.fromEntries(
+      def.screens[own(s)] = named(
         Object.entries(blocks ?? {}).map(([b, x]) =>
           !alone && isMap(x) && Array.isArray(x.figures)
             ? [b, { ...x, figures: x.figures.map((f) => own(String(f))) }]

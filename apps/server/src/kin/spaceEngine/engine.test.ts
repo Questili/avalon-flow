@@ -657,3 +657,101 @@ describe("the database and the checker's reader", () => {
     expect(some.some(({ seed, c }) => parity(c, [], { seed, twist }).differ)).toBe(true);
   });
 });
+
+describe("text and names nobody expected", () => {
+  const OPEN = `space: open
+name: Open
+kinds:
+  people:
+    title: name
+    currency: own
+    fields:
+      name: { type: text, need: true }
+      mail: { type: text, as: email }
+      tags: { type: text, many: true }
+      owed: { type: money }
+  calls:
+    title: about
+    fields: { about: { type: text }, whom: { type: link, to: people } }
+figures: { owed: "sum(people.owed)" }
+`;
+  const c = company(OPEN);
+  const said1 = (cmd: Cmd) => {
+    const answer = decide(c, empty(c, TODAY), owner, [cmd]);
+    return "no" in answer ? answer.no : "ok" in answer ? "ok" : "ask";
+  };
+  const addOne = (fields: Record<string, unknown>) =>
+    said1({ do: "add", kind: "people", with: { name: "Ana", ...fields } });
+
+  it("reads a long address as fast as a short one", () => {
+    // With a pattern that goes back over the text, this takes hours.
+    expect(addOne({ mail: "@.".repeat(20_000) })).toBe("This needs an email address.");
+    expect(addOne({ mail: "ana@mail.orbit.co" })).toBe("ok");
+    expect(addOne({ mail: "ana@orbit" })).toBe("This needs an email address.");
+    expect(addOne({ mail: "ana@orbit.co, bo@orbit.co" })).toBe("This needs an email address.");
+  });
+  it("takes no currency there isn't", () => {
+    for (const currency of ["constructor", "__proto__", "toString", "XXX"])
+      expect(addOne({ currency })).toContain("three letters");
+  });
+  it("refuses names every object has, like any other unknown name", () => {
+    for (const name of ["constructor", "toString", "valueOf", "__proto__"]) {
+      const odd = Object.fromEntries([[name, "x"]]);
+      expect(said1({ do: "add", kind: name, with: { name: "x" } })).toBe("Not found.");
+      expect(said1({ do: "edit", id: `${name}:1`, with: { name: "x" } })).toBe("Not found.");
+      expect(said1({ do: "move", id: `${name}:1`, by: name })).toBe("Not found.");
+      expect(said1({ do: "add", kind: "people", with: { name: "x", ...odd } })).not.toBe("ok");
+      expect(said1({ do: "add", kind: "calls", with: { whom: `${name}:1` } })).toBe("Not found.");
+      for (const text of [`sum(${name}.owed)`, `sum(people.${name})`, `count(${name})`])
+        expect(said(OPEN.replace("sum(people.owed)", text))).toMatch(/no|not/i);
+      expect(said(OPEN.replace("to: people", `to: ${name}`))).toContain("does not exist");
+    }
+  });
+  it("says how much text fits, and takes that much", () => {
+    expect(addOne({ name: "x".repeat(50_000) })).toBe("ok");
+    expect(addOne({ name: "x".repeat(50_001) })).toBe(
+      "This is too long. Up to 50,000 characters fit here.",
+    );
+    expect(addOne({ tags: ["x".repeat(50_001)] })).toContain("Up to 50,000 characters");
+    expect(addOne({ tags: Array.from({ length: 501 }, String) })).toBe(
+      "This is too many. Up to 500 fit here.",
+    );
+  });
+  it("refuses a formula that doubles with every step before it runs out of memory", () => {
+    const grown = (steps: number, end: string) => `space: grown
+name: Grown
+kinds:
+  things:
+    posted: true
+    title: name
+    fields: { name: { type: text }, n: { type: number }, up: { type: link, to: things }, by: { type: link, to: things } }
+    values:
+      v0: "n + n"
+${Array.from({ length: steps }, (_, i) => `      v${i + 1}: "${end === "links" ? `up.v${i} + by.v${i}` : `v${i} + v${i}`}"`).join("\n")}
+${end === "rule" || end === "links" ? `    rules: { small: { say: Too big., is: "v${steps} < 5" } }` : ""}
+${end === "figure" ? `figures: { all_of: "sum(things.v${steps})" }` : ""}
+${end === "role" ? `roles: { staff: { things: { see: "v${steps} < 5" } } }` : ""}
+`;
+    for (const end of ["rule", "links", "figure", "role"]) {
+      expect(said(grown(40, end))).toContain("works through too much");
+      expect(company(grown(8, end)).kinds.things).toBeDefined();
+    }
+  });
+  it("reads a formula of divisions inside divisions once, and refuses values stacked too high", () => {
+    const things = (values: string[]) => `space: grown
+name: Grown
+kinds:
+  things:
+    title: name
+    fields: { name: { type: text }, n: { type: number } }
+    values:
+${values.map((v, i) => `      v${i}: "${v}"`).join("\n")}
+`;
+    // Typed twice at each level, this takes hours.
+    expect(said(things(["(".repeat(38) + "n" + " / 2 * 3)".repeat(38)]))).toBe("");
+    const stacked = (high: number) =>
+      things(Array.from({ length: high }, (_, i) => (i ? `v${i - 1} + 1` : "n + 1")));
+    expect(said(stacked(90))).toBe("");
+    expect(said(stacked(400))).toContain("too many times");
+  });
+});

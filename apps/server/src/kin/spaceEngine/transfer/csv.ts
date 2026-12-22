@@ -55,7 +55,7 @@ export const decimalToMinor = (amountText: string, currency: string): number | u
   if (match === null) return undefined;
   const neg = match[1] === "-";
   const whole = match[2]!;
-  const frac = (match[3] ?? "").replace(/0+$/, "");
+  const frac = (match[3] ?? "").replace(/(?<!0)0+$/, "");
   const decimals = kinCurrency(currency).decimals;
   if (frac.length > decimals) return undefined;
   const scaled = Number(whole + frac.padEnd(decimals, "0"));
@@ -120,7 +120,7 @@ export const parseNumberCell = (
 
   if (normalized === undefined) return { ok: false, say: "This needs a number." };
   const places = options.places ?? 0;
-  const fracPart = (normalized.split(".")[1] ?? "").replace(/0+$/, "");
+  const fracPart = (normalized.split(".")[1] ?? "").replace(/(?<!0)0+$/, "");
   if (fracPart.length > places) {
     return {
       ok: false,

@@ -50,7 +50,7 @@ const MAX_SCAN_PAGES = 50;
 const MAX_DRY_PASSES = 12;
 
 const AS_PATTERNS: Readonly<Record<string, readonly [RegExp, string]>> = {
-  email: [/^\S+@\S+\.\S+$/, "This needs an email address."],
+  email: [/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/, "This needs an email address."],
   phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
   web: [/^https?:\/\/\S+$/, "This needs a web address that starts with http."],
 };

@@ -335,9 +335,20 @@ const FACTS: Record<FactName, T> = {
   changed_at: { t: "date", time: true },
   stage_since: { t: "date", time: true },
 };
+/** A map that holds only what is put in it: "constructor" is as unknown here as any other word. */
+export const named = <X>(entries: Iterable<readonly [string, X]> = []): Record<string, X> => {
+  const out: Record<string, X> = Object.create(null);
+  for (const [name, one] of entries) out[name] = one;
+  return out;
+};
+
 const PLACES = 2; // a number field that doesn't say
 const RATIO = 4; // a division that isn't rounded at once
 const MOST_PLACES = 10;
+/** The most steps one formula takes, with every value it names worked through again each time. */
+const MOST_STEPS = 20_000;
+/** The most steps waiting inside one another. The database refuses at 1,000 of its own. */
+const MOST_DEEP = 200;
 /** What `to` says when a link may point at anything. */
 export const ANY = "any record";
 const AS = ["phone", "email", "address", "web"];
@@ -371,7 +382,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       return undefined;
     }
   };
-  const kinds: Record<string, CKind> = {};
+  const kinds: Record<string, CKind> = named();
   const kindOf = (k: string, place: string) =>
     kinds[k] ??
     (() => {
@@ -520,6 +531,28 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     ...Object.keys(def.kinds[k]!.values ?? {}),
     ...Object.keys(kinds[k]!.facts),
   ];
+  const sizes = new Map<Val, { steps: number; deep: number }>();
+  /** How many steps a formula takes, and how many wait inside one another. */
+  const counted = (node: Node, place: string) => {
+    let steps = 0;
+    const count = (n: Node): number => {
+      const named = n.op === "value" ? sizes.get(kinds[n.kind]!.values[n.name]!)! : undefined;
+      steps += named?.steps ?? 1;
+      if (steps > MOST_STEPS)
+        throw new Problem(
+          place,
+          "This works through too much: the values it names each name others more than once. Name each one once, or work it out in fewer values.",
+        );
+      return 1 + Math.max(named?.deep ?? 0, ...inside(n).map(count));
+    };
+    const deep = count(node);
+    if (deep > MOST_DEEP)
+      throw new Problem(
+        place,
+        "This works through too much: it names a value that names another, and so on, too many times. Work it out in fewer values.",
+      );
+    return { steps, deep };
+  };
   const valueNode = (k: string, v: string, stack: string[], place: string): Val => {
     const ck = kinds[k]!,
       have = ck.values[v];
@@ -536,7 +569,9 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       stack: [...stack, me],
       space: added.get(`${k}.${v}`) ?? homes.get(k),
     });
-    return (ck.values[v] = { name: v, node, i: Object.keys(def.kinds[k]!.values!).indexOf(v) });
+    const made = { name: v, node, i: Object.keys(def.kinds[k]!.values!).indexOf(v) };
+    sizes.set(made, counted(node, `kinds.${k}.values.${v}`));
+    return (ck.values[v] = made);
   };
   const lookup = (k: string, n: string, s: Scope): Node => {
     if (n === "stage" && kinds[k]!.stages.length)
@@ -587,7 +622,16 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       );
     return n;
   };
+  // A division inside a product is read again as part of the product, so each step is typed once.
+  const typed = new WeakMap<Plain, { s: Scope; node: Node }>();
   const type = (r: Plain, s: Scope): Node => {
+    const before = typed.get(r);
+    if (before?.s === s) return before.node;
+    const node = typeAfresh(r, s);
+    typed.set(r, { s, node });
+    return node;
+  };
+  const typeAfresh = (r: Plain, s: Scope): Node => {
     switch (r.op) {
       case "num": {
         const written = String(r.v);
@@ -1056,14 +1100,17 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       }
     }
   };
-  const formula = (src: unknown, place: string, kind?: string, dates = false) =>
-    type(parse(String(src), place), {
+  const formula = (src: unknown, place: string, kind?: string, dates = false) => {
+    const node = type(parse(String(src), place), {
       kind,
       place,
       stack: [],
       dates,
       space: added.get(place) ?? (kind ? homes.get(kind) : undefined),
     });
+    counted(node, place);
+    return node;
+  };
   const checkWords = (w: unknown, place: string) => {
     const ok = (x: unknown) => typeof x === "string" && !!x.trim() && x.length <= 80;
     if (w === undefined || ok(w)) return;
@@ -1080,22 +1127,22 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     kinds[k] = {
       name: k,
       d,
-      fields: {},
-      values: {},
+      fields: named(),
+      values: named(),
       rules: [],
       stages: Object.keys(d.stages ?? {}),
       cur: "home",
       waits: [],
-      only: {},
-      sets: {},
-      makes: {},
+      only: named(),
+      sets: named(),
+      makes: named(),
       follows: [],
       space: homes.get(k)!,
-      facts: Object.fromEntries(
+      facts: named(
         (Object.keys(FACTS) as FactName[])
           .filter((n) => !d.fields?.[n] && d.values?.[n] === undefined)
           .filter((n) => n !== "stage_since" || d.stages)
-          .map((n) => [n, { op: "fact", kind: k, name: n, ty: FACTS[n] } as Node]),
+          .map((n) => [n, { op: "fact", kind: k, name: n, ty: FACTS[n] } as Node] as const),
       ),
     };
   for (const [k, d] of Object.entries(def.kinds)) {
@@ -1518,7 +1565,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           ),
         );
   }
-  const figures: C["figures"] = {};
+  const figures: C["figures"] = named();
   for (const [f, src] of Object.entries(def.figures ?? {}))
     guard(() => {
       const place = `figures.${f}`,
@@ -1535,9 +1582,9 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       });
       figures[f] = { node, dated: days.length > 0 && days.every(Boolean), splits: [] };
     });
-  const roles: C["roles"] = {};
+  const roles: C["roles"] = named();
   for (const [r, grants] of Object.entries(def.roles ?? {})) {
-    roles[r] = {};
+    roles[r] = named();
     for (const [k, g] of Object.entries(grants))
       guard(() => {
         const p = `roles.${r}.${k}`,

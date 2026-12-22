@@ -208,17 +208,21 @@ const serials = (k: CKind, s: State, r: Rec, at: string | undefined): [State, Re
 };
 
 const BIGGEST = 10 ** 15;
+/** What one field holds: about twenty pages of text, or this many of anything. */
+const LONGEST = 50_000;
+const MOST = 500;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/;
 const real = (d: string) => addDate(d, 0, "days") === d;
 const AS: Record<string, [RegExp, string]> = {
-  email: [/^\S+@\S+\.\S+$/, "This needs an email address."],
+  email: [/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/, "This needs an email address."],
   phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
   web: [/^https?:\/\/\S+$/, "This needs a web address that starts with http."],
 };
 type Openable = (r: Rec) => boolean;
 const listOf = (v: Cell, one: (x: string) => string | undefined, none: string) => {
   if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) return none;
+  if (v.length > MOST) return `This is too many. Up to ${MOST} fit here.`;
   for (const x of v as string[]) {
     const bad = one(x);
     if (bad) return bad;
@@ -232,6 +236,8 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   const { ty, d } = f;
   const text = (x: Cell) => {
     if (typeof x !== "string") return "This needs words.";
+    if (x.length > LONGEST)
+      return `This is too long. Up to ${LONGEST / 1000},000 characters fit here.`;
     const shape = d.as && AS[d.as];
     return shape && !shape[0].test(x) ? shape[1] : undefined;
   };
@@ -377,7 +383,7 @@ export function draft(
   if (cmd.do === "add") {
     if (currency !== undefined && k.cur !== "@")
       return no("This takes its currency from elsewhere.", "type", "currency");
-    if (currency !== undefined && !(String(currency) in DECIMALS))
+    if (currency !== undefined && !Object.hasOwn(DECIMALS, String(currency)))
       return no("This needs a currency's three letters, such as INR.", "type", "currency");
     now = {
       id: `${kind}:${(s.n[kind] ?? 0) + 1}`,

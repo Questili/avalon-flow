@@ -54,7 +54,10 @@ export const empty = (c: C, today: string): State => ({
 export const kindOfId = (id: string) => id.slice(0, id.lastIndexOf(":"));
 export const find = (s: State, id: Cell | undefined): Rec | undefined => {
   if (typeof id !== "string" || !id) return undefined;
-  for (const r of s.by[kindOfId(id)] ?? []) if (r.id === id) return r;
+  const all: unknown = s.by[kindOfId(id)];
+  // A made-up kind can be a name every object has, such as "constructor".
+  if (!Array.isArray(all)) return undefined;
+  for (const r of all as Rec[]) if (r.id === id) return r;
   return undefined;
 };
 
