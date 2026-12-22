@@ -52,7 +52,7 @@ export const AVALON_PHONE_SESSION_ADAPTERS: ReadonlyArray<AvalonSessionAdapter> 
   // Opened and exported files and the picture cache are not kept per company: all of it goes.
   onDeparture("files", async () => {
     const { Directory, Paths } = await import("expo-file-system");
-    for (const folder of ["avalon-files", "avalon-exports"]) {
+    for (const folder of ["kin-files", "kin-exports"]) {
       const directory = new Directory(Paths.cache, folder);
       if (directory.exists) directory.delete();
     }

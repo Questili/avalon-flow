@@ -504,7 +504,7 @@ scripts/avalon-release-check/fakeHost.ts	"\nset -euo pipefail\nmkdir -p \"$HOME/
 scripts/avalon-t3-footprint.json	"oxlint-plugin-t3code/index.ts"
 scripts/avalon-t3-footprint.json	"oxlint-plugin-t3code/rules/avalon-*"
 scripts/avalon-verify.ts	"t3code-dev://connections/new?"
-scripts/avalon-verify.ts	"t3code-dev://avalon/join?"
+scripts/avalon-verify.ts	"t3code-dev://kin/join?"
 scripts/avalon-verify.ts	"…:\\/\\/expo-development-client\\/\\?url=\\S+|t3code-dev:\\/\\/expo-development-client\\/\\?url=\\S+)"
 scripts/avalon-verify.ts	"…ls (device_open), run its command: open com.t3tools.t3code.dev '<link above>'. One use, 15…"
 scripts/avalon-verify/instance.ts	".t3"

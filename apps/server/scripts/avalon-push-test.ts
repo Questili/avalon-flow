@@ -43,7 +43,7 @@ const program = Effect.gen(function* () {
     return yield* new AvalonPushTestError({ message: "APNs isn't configured; see the log above." });
   const orgId = AvalonOrgId.make(STORED_ID.defaultOrg);
   const body = yield* decodeData({
-    avalon: 1,
+    kin: 1,
     orgId,
     deepLink: avalonPushChatLink(environmentId, orgId, AvalonChatId.make("test")),
   });
@@ -53,7 +53,7 @@ const program = Effect.gen(function* () {
     payload: {
       aps: {
         alert: { title: "Avalon Flow", body: "Test push from the Avalon Flow host" },
-        category: "avalon.message",
+        category: "kin.message",
         sound: "default",
       },
       body,

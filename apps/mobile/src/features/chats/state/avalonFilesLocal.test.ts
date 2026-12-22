@@ -181,16 +181,16 @@ describe("avalonFilesDownload", () => {
   });
 
   it("clears an earlier run's copies once, then keeps this run's", async () => {
-    fs.dirs.add("file:///cache/avalon-files");
-    fs.dirs.add("file:///cache/avalon-files/left-over");
+    fs.dirs.add("file:///cache/kin-files");
+    fs.dirs.add("file:///cache/kin-files/left-over");
 
     const first = await avalonFilesDownload("https://host/a", new AbortController().signal);
-    expect(fs.dirs.has("file:///cache/avalon-files/left-over")).toBe(false);
-    expect(first?.uri).toBe("file:///cache/avalon-files/one/file");
+    expect(fs.dirs.has("file:///cache/kin-files/left-over")).toBe(false);
+    expect(first?.uri).toBe("file:///cache/kin-files/one/file");
 
-    fs.dirs.add("file:///cache/avalon-files/other");
+    fs.dirs.add("file:///cache/kin-files/other");
     await avalonFilesDownload("https://host/b", new AbortController().signal);
-    expect(fs.dirs.has("file:///cache/avalon-files/other")).toBe(true);
+    expect(fs.dirs.has("file:///cache/kin-files/other")).toBe(true);
   });
 
   it("cancels on leaving and drops a copy that lands afterwards", async () => {
@@ -205,6 +205,6 @@ describe("avalonFilesDownload", () => {
 
     expect(seen).toBe(leaving.signal);
     expect(local).toBeNull();
-    expect(fs.dirs.has("file:///cache/avalon-files/one")).toBe(false);
+    expect(fs.dirs.has("file:///cache/kin-files/one")).toBe(false);
   });
 });

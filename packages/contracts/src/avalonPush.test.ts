@@ -11,15 +11,15 @@ import {
   AvalonPushSubject,
 } from "./avalonPush.ts";
 
-// The schemas as phones already in use decode them, from before `avalon.choice`.
+// The schemas as phones already in use decode them, from before `kin.choice`.
 const OldAvalonPushCategory = Schema.Literals([
-  "avalon.approval",
-  "avalon.deferral.confirmed",
-  "avalon.deferral.heads_up",
-  "avalon.message",
+  "kin.approval",
+  "kin.deferral.confirmed",
+  "kin.deferral.heads_up",
+  "kin.message",
 ]);
 const OldAvalonPushData = Schema.Struct({
-  avalon: Schema.Literal(1),
+  kin: Schema.Literal(1),
   orgId: AvalonOrgId,
   chatId: Schema.optional(AvalonChatId),
   widgetId: Schema.optional(AvalonWidgetId),
@@ -28,8 +28,8 @@ const OldAvalonPushData = Schema.Struct({
   cleared: Schema.optional(Schema.Literal(true)),
   subject: Schema.optional(AvalonPushSubject),
   deepLink: Schema.String.check(
-    Schema.makeFilter((value: string) => /^\/avalon\/[A-Za-z0-9._~%/-]+$/.test(value), {
-      expected: "a /avalon/ app path",
+    Schema.makeFilter((value: string) => /^\/kin\/[A-Za-z0-9._~%/-]+$/.test(value), {
+      expected: "a /kin/ app path",
     }),
   ),
 });
@@ -41,25 +41,25 @@ const decode = Schema.decodeUnknownSync(AvalonPushData);
 
 describe("a two-answer question's push", () => {
   const data = {
-    avalon: 1,
+    kin: 1,
     orgId: "org_01",
     chatId: "chat_dm",
     widgetId: "w_ask",
     revision: 1,
     choices: ["option-1", "option-2"],
-    deepLink: "/avalon/env/org_01/chats/chat_dm",
+    deepLink: "/kin/env/org_01/chats/chat_dm",
   };
 
   it("is a plain banner, opening its chat, on a build that doesn't know it", () => {
-    expect(isCategory("avalon.choice")).toBe(true);
-    expect(wasCategory("avalon.choice")).toBe(false);
+    expect(isCategory("kin.choice")).toBe(true);
+    expect(wasCategory("kin.choice")).toBe(false);
     expect(decodeOld(data)).toEqual({
-      avalon: 1,
+      kin: 1,
       orgId: "org_01",
       chatId: "chat_dm",
       widgetId: "w_ask",
       revision: 1,
-      deepLink: "/avalon/env/org_01/chats/chat_dm",
+      deepLink: "/kin/env/org_01/chats/chat_dm",
     });
     expect(decode(data).choices).toEqual(["option-1", "option-2"]);
   });
@@ -67,9 +67,9 @@ describe("a two-answer question's push", () => {
 
 describe("notification landings", () => {
   const oldData = {
-    avalon: 1,
+    kin: 1,
     orgId: "org_01",
-    deepLink: "/avalon/env/org_01/work",
+    deepLink: "/kin/env/org_01/work",
   };
   const roundTrip = Schema.encodeSync(AvalonPushData);
 

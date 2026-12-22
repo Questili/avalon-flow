@@ -311,41 +311,45 @@ text:
     from: "This t3 runs from a Node script, so it was installed by npm or built from source. Remove it the same way (`npm uninstall -g t3`, or delete the checkout)."
     to: "Avalon Flow runs from source. Ask the server owner to retire the host without removing its data."
 
+  # Every `kin` below (bundle and desktop ids, URL schemes, data folders, service and package
+  # names) is what app stores, phones, computers and installed apps know us by. A new value is a
+  # new app that starts empty, so they stay until the owner changes them at the public launch.
+
   # Mobile: app name, URL schemes, bundle ids. Widgets, sharing and the keychain derive from these.
   - files: [apps/mobile/app.config.ts]
     from: com.t3tools.t3code
-    to: com.questili.avalon
+    to: com.gldroger.kin
     exact: true
-  # TestFlight uploads go to Avalon HQ (App Store Connect app for com.questili.avalon), not T3 Code.
+  # TestFlight uploads go to Kin HQ (App Store Connect app for com.gldroger.kin), not T3 Code.
   - files: [apps/mobile/eas.json]
     from: "6787819824"
     to: "6832554486"
     exact: true
   - files: [apps/mobile/app.config.ts]
     from: com.t3tools.t3code.dev
-    to: com.questili.avalon.dev
+    to: com.gldroger.kin.dev
     exact: true
   - files: [apps/mobile/app.config.ts]
     from: com.t3tools.t3code.preview
-    to: com.questili.avalon.preview
+    to: com.gldroger.kin.preview
     exact: true
   - files:
       - apps/mobile/app.config.ts
       - apps/desktop/src/electron/ElectronProtocol.ts
       - apps/desktop/src/avalon/appPage.ts
     from: t3code
-    to: avalon
+    to: kin
     exact: true
   - files:
       - apps/mobile/app.config.ts
       - apps/desktop/src/electron/ElectronProtocol.ts
       - apps/desktop/src/avalon/appPage.ts
     from: t3code-dev
-    to: avalon-dev
+    to: kin-dev
     exact: true
   - files: [apps/mobile/app.config.ts]
     from: t3code-preview
-    to: avalon-preview
+    to: kin-preview
     exact: true
   # Avalon's mobile app is Avalon and nothing else: no coding threads, tabs or settings. Coding lives in
   # the T3 Code app. See AVALON_ONLY in apps/mobile/src/lib/avalonOnly.ts.
@@ -392,30 +396,30 @@ text:
   # Longer schemes first: the last rule only sees the plain one.
   - files: [apps/mobile/package.json]
     from: "--scheme t3code-dev"
-    to: "--scheme avalon-dev"
+    to: "--scheme kin-dev"
   - files: [apps/mobile/package.json]
     from: "--scheme t3code-preview"
-    to: "--scheme avalon-preview"
+    to: "--scheme kin-preview"
   - files: [apps/mobile/package.json]
     from: "--scheme t3code"
-    to: "--scheme avalon"
+    to: "--scheme kin"
 
   # Mobile: links the app opens and builds, and the names it shows.
   - files:
       [apps/mobile/src/widgets/AgentActivity.tsx, apps/mobile/src/widgets/AgentActivityWidget.tsx]
     from: "t3code://"
-    to: "avalon://"
+    to: "kin://"
   - files: [apps/mobile/src/App.tsx]
     from: "t3code://"
-    to: "avalon://"
+    to: "kin://"
     exact: true
   - files: [apps/mobile/src/App.tsx]
     from: "t3code-dev://"
-    to: "avalon-dev://"
+    to: "kin-dev://"
     exact: true
   - files: [apps/mobile/src/App.tsx]
     from: "t3code-preview://"
-    to: "avalon-preview://"
+    to: "kin-preview://"
     exact: true
   - files:
       - apps/mobile/src/lib/appLinking.ts
@@ -423,14 +427,14 @@ text:
       - packages/shared/src/promptLinks.ts
     fullBrandOnly: true
     from: "^t3code("
-    to: "^avalon("
+    to: "^kin("
   - files: [apps/mobile/src/features/connection/pairing.ts]
     from: "t3code:"
-    to: "avalon:"
+    to: "kin:"
     exact: true
   - files: [apps/mobile/src/features/agent-awareness/androidNotifications.ts]
     from: t3code
-    to: avalon
+    to: kin
     exact: true
   # Mobile brand marks, workspace titles and labels, and settings for this app.
   - files:
@@ -475,16 +479,16 @@ text:
   - files: [packages/shared/src/remote.ts]
     fullBrandOnly: true
     from: "t3code://pair"
-    to: "avalon://pair"
+    to: "kin://pair"
   - files: [packages/shared/src/providerAuthReturnUrl.ts, packages/shared/src/codexAuthHandoff.ts]
     fullBrandOnly: true
     from: "t3code:"
-    to: "avalon:"
+    to: "kin:"
     exact: true
   - files: [packages/shared/src/providerAuthReturnUrl.ts, packages/shared/src/codexAuthHandoff.ts]
     fullBrandOnly: true
     from: "t3code-dev:"
-    to: "avalon-dev:"
+    to: "kin-dev:"
     exact: true
   # One Avalon Flow hosted app for both release lines.
   - files: [packages/shared/src/connectAuth.ts]
@@ -514,24 +518,24 @@ text:
   - files: [packages/shared/src/codexAuthHandoff.ts, packages/shared/src/promptLinks.ts]
     fullBrandOnly: true
     from: t3code
-    to: avalon
+    to: kin
     exact: true
   - files: [packages/shared/src/codexAuthHandoff.ts]
     fullBrandOnly: true
     from: t3code-dev
-    to: avalon-dev
+    to: kin-dev
     exact: true
 
   # Server: the desktop renderer origins it trusts, its data home, and its boot service.
   - files: [apps/server/src/httpCors.ts]
     fullBrandOnly: true
     from: "t3code://app"
-    to: "avalon://app"
+    to: "kin://app"
     exact: true
   - files: [apps/server/src/httpCors.ts]
     fullBrandOnly: true
     from: "t3code-dev://app"
-    to: "avalon-dev://app"
+    to: "kin-dev://app"
     exact: true
   - files: [apps/desktop/src/window/DesktopFrontendPages.ts]
     from: "https://t3.codes/docs/custom-frontends"
@@ -565,7 +569,7 @@ text:
       - apps/server/scripts/t3-sqlite-state.ts
     fullBrandOnly: true
     from: .t3
-    to: .avalon
+    to: .kin
     exact: true
   - files:
       [
@@ -575,27 +579,27 @@ text:
       ]
     fullBrandOnly: true
     from: "~/.t3"
-    to: "~/.avalon"
+    to: "~/.kin"
   - files: [apps/server/src/cloud/bootService.ts]
     fullBrandOnly: true
     from: com.t3tools.t3code.service
-    to: com.questili.avalon.service
+    to: com.gldroger.kin.service
     exact: true
   - files: [apps/server/src/cloud/bootService.ts]
     fullBrandOnly: true
     from: t3code
-    to: avalon
+    to: kin
     exact: true
   - files: [apps/server/src/cloud/bootService.ts, apps/server/src/cli/update.ts]
     fullBrandOnly: true
     from: t3code.service
-    to: avalon.service
+    to: kin.service
   # The service launcher reads the Windows task file where bootService writes Avalon's (above), and
   # names the task Avalon's own, so it never ends or re-registers T3 Code's task.
   - files: [apps/server/src/serviceLauncher.ts]
     fullBrandOnly: true
     from: t3code
-    to: avalon
+    to: kin
   # The integrated terminal tells the tools inside it they run in Avalon.
   - files: [apps/server/src/terminal/Manager.ts]
     fullBrandOnly: true
@@ -606,21 +610,21 @@ text:
   - files:
       - apps/mobile/modules/t3-agent-notifications/android/src/main/java/expo/modules/t3agentnotifications/AgentNotifications.kt
     from: t3code
-    to: avalon
+    to: kin
     exact: true
   # Its own V8 compile cache, so the two apps never read each other's.
   - files: [apps/server/src/cliCompileCache.ts, apps/desktop/src/compileCache.ts]
     fullBrandOnly: true
     from: t3code
-    to: avalon
+    to: kin
     exact: true
   # SSH remote launch: T3's published `t3` may run on the remote, but always on Avalon's own home,
-  # state, runtime folder and install lock, and always with --base-dir ~/.avalon. So it never finds
+  # state, runtime folder and install lock, and always with --base-dir ~/.kin. So it never finds
   # T3 Code's server-runtime.json, adopts its server, or kills it over a runner version change.
   - files: [packages/ssh/src/tunnel.ts]
     fullBrandOnly: true
     from: "$HOME/.t3"
-    to: "$HOME/.avalon"
+    to: "$HOME/.kin"
   # The remote `t3` is T3's published release, whose telemetry defaults on and reports to T3's
   # PostHog project; both remote invocations turn it off.
   - files: [packages/ssh/src/tunnel.ts]
@@ -662,12 +666,12 @@ text:
   - files: [apps/server/src/process/agentScope.ts]
     fullBrandOnly: true
     from: app-t3code.slice
-    to: app-avalon.slice
+    to: app-kin.slice
     exact: true
   - files: [apps/server/src/process/agentScope.ts]
     fullBrandOnly: true
     from: app-t3code-agents
-    to: app-avalon-agents
+    to: app-kin-agents
   # Its own backup ref when refreshing a checked-out branch, so it never overwrites T3 Code's.
   - files: [apps/server/src/vcs/GitVcsDriverCore.ts]
     fullBrandOnly: true
@@ -683,11 +687,11 @@ text:
   - files: [apps/server/src/device/SshDeviceHost.ts]
     fullBrandOnly: true
     from: "$HOME/.t3/device"
-    to: "$HOME/.avalon/device"
+    to: "$HOME/.kin/device"
   - files: [apps/server/src/device/sshDeviceScript.ts]
     fullBrandOnly: true
     from: "'.t3', 'device'"
-    to: "'.avalon', 'device'"
+    to: "'.kin', 'device'"
 
   # Server status, local diagnostics and client-visible errors.
   - files: [apps/server/src/cli/connect.ts]
@@ -842,24 +846,24 @@ text:
     exact: true
   - files: [apps/desktop/src/app/DesktopEnvironment.ts, scripts/build-desktop-artifact.ts]
     from: com.t3tools.t3code
-    to: com.questili.avalon
+    to: com.gldroger.kin
     exact: true
   - files: [apps/desktop/src/app/DesktopEnvironment.ts]
     from: com.t3tools.t3code.dev
-    to: com.questili.avalon.dev
+    to: com.gldroger.kin.dev
     exact: true
   # Legacy folder names become ones that never existed, so Avalon Flow never adopts T3 Code's data.
   - files: [apps/desktop/src/app/DesktopUserData.ts]
     from: t3code-v2
-    to: avalon
+    to: kin
     exact: true
   - files: [apps/desktop/src/app/DesktopUserData.ts]
     from: t3code-dev
-    to: avalon-dev
+    to: kin-dev
     exact: true
   - files: [apps/desktop/src/app/DesktopUserData.ts]
     from: t3code
-    to: avalon
+    to: kin
     exact: true
   - files: [apps/desktop/src/app/DesktopUserData.ts]
     from: T3 Code
@@ -870,11 +874,11 @@ text:
     exact: true
   - files: [apps/desktop/src/app/DesktopLegacyLocalStorage.ts]
     from: t3code
-    to: avalon-v1
+    to: kin-v1
     exact: true
   - files: [apps/desktop/src/wsl/DesktopWslEnvironment.ts]
     from: "$HOME/.t3/wsl-runtime"
-    to: "$HOME/.avalon/wsl-runtime"
+    to: "$HOME/.kin/wsl-runtime"
   # The terminal command is `avalon`, with Avalon's marker, so neither app treats the other's link on
   # PATH as its own and removes or replaces it.
   - files: [apps/desktop/src/app/DesktopCliShim.ts]
@@ -957,17 +961,17 @@ text:
   # Linux: the desktop entry and capture helpers it writes into the user's data folders.
   - files: [apps/desktop/src/app/DesktopEarlyElectronStartup.ts]
     from: com.t3tools.T3Code
-    to: com.questili.Avalon
+    to: com.gldroger.Kin
   - files: [apps/desktop/src/snapShot/KdeSnapShot.ts]
     from: com.t3tools.T3Code.KdeCapture.desktop
-    to: com.questili.Avalon.KdeCapture.desktop
+    to: com.gldroger.Kin.KdeCapture.desktop
     exact: true
   - files: [apps/desktop/src/snapShot/KdeSnapShot.ts]
     from: T3 Code SnapShots
     to: Avalon Flow SnapShots
   - files: [apps/desktop/src/snapShot/KdeSnapShot.ts, apps/desktop/src/snapShot/HyprlandSnapShot.ts]
     from: t3code
-    to: avalon
+    to: kin
     exact: true
   - files: [scripts/build-desktop-artifact.ts]
     from: >-
@@ -990,10 +994,10 @@ text:
     to: Avalon Flow
     exact: true
   # The launcher's StartupWMClass, read from the running Linux app's window (WM_CLASS
-  # "com.questili.avalon", "com.questili.Avalon"), so docks match the window to Avalon's launcher.
+  # "com.gldroger.kin", "com.gldroger.Kin"), so docks match the window to Avalon's launcher.
   - files: [scripts/build-desktop-artifact.ts]
     from: com.t3tools.T3Code
-    to: com.questili.Avalon
+    to: com.gldroger.Kin
     exact: true
   # Windows' uninstall entry shows this as its support and "more info" links; Avalon's source.
   - files: [scripts/build-desktop-artifact.ts]
@@ -1005,22 +1009,22 @@ text:
     to: Avalon-Flow-
   - files: [scripts/build-desktop-artifact.ts]
     from: /usr/share/metainfo/com.t3tools.t3code.metainfo.xml
-    to: /usr/share/metainfo/com.questili.avalon.metainfo.xml
+    to: /usr/share/metainfo/com.gldroger.kin.metainfo.xml
   - files: [scripts/build-desktop-artifact.ts]
     from: /usr/share/doc/t3code/
-    to: /usr/share/doc/avalon/
+    to: /usr/share/doc/kin/
   - files: [scripts/build-desktop-artifact.ts, apps/desktop/scripts/electron-launcher.mjs]
     from: t3code
-    to: avalon
+    to: kin
     exact: true
   - files: [scripts/build-desktop-artifact.ts, apps/desktop/scripts/electron-launcher.mjs]
     from: t3code-dev
-    to: avalon-dev
+    to: kin-dev
     exact: true
   # The dev launcher's own macOS bundle, so a dev Avalon and a dev T3 Code don't share one.
   - files: [apps/desktop/scripts/electron-launcher.mjs]
     from: com.t3tools.t3code
-    to: com.questili.avalon
+    to: com.gldroger.kin
   - files: [apps/desktop/scripts/electron-launcher.mjs]
     from: T3 Code
     to: Avalon Flow
@@ -1762,7 +1766,7 @@ leaks:
       files: [.env.example]
     - reason: >-
         The metainfo source file keeps its upstream name in the copy; branding/assets replaces its
-        content, and the .deb installs it as com.questili.avalon.metainfo.xml.
+        content, and the .deb installs it as com.gldroger.kin.metainfo.xml.
       leak: bundle-id
       text: apps/desktop/resources/linux/com\.t3tools\.t3code\.metainfo\.xml
       files: [scripts/build-desktop-artifact.ts]

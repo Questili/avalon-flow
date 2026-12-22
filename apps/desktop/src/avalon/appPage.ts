@@ -9,7 +9,7 @@ const APP_ORIGINS = new Set([
   `${DESKTOP_DEVELOPMENT_SCHEME}://${APP_HOST}`,
 ]);
 
-/** The schemes of the app's own links, `avalon://avalon/join?…` and `avalon://pair?…` once branded. */
+/** The schemes of the app's own links, `kin://kin/join?…` and `kin://pair?…` once branded. */
 export function isAppScheme(protocol: string): boolean {
   return (
     protocol === `${DESKTOP_PRODUCTION_SCHEME}:` || protocol === `${DESKTOP_DEVELOPMENT_SCHEME}:`

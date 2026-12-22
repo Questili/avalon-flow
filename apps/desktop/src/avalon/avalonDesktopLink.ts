@@ -48,7 +48,7 @@ function readTarget(raw: string): AvalonDesktopLink {
   return { _tag: "Link", url: target.toString(), origin: target.origin };
 }
 
-/** The one device link inside the app's own `avalon://pair?pairingUrl=…`. */
+/** The one device link inside the app's own `kin://pair?pairingUrl=…`. */
 function readWrapped(url: URL): AvalonDesktopLink {
   if (
     url.host !== "pair" ||
@@ -73,7 +73,7 @@ export function isAvalonOsLink(value: string): boolean {
 }
 
 /**
- * A link the operating system handed over (`avalon://avalon/join?link=…`, `avalon://pair?…`): exactly one
+ * A link the operating system handed over (`kin://kin/join?link=…`, `kin://pair?…`): exactly one
  * wrapper holding exactly one target, with nothing to hide which host it names.
  */
 export function readAvalonOsLink(value: string): AvalonDesktopLink {

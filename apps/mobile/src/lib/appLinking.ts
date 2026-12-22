@@ -15,8 +15,8 @@ export function shouldHandleAppLink(
   // Only the route: a thread link's ?prompt= may mention either lifecycle URL.
   const route = url.split(/[?#]/)[0] ?? "";
   if (
-    /^[a-z][\w+.-]*:\/\/+avalon\/join\/*$/i.test(route) ||
-    /^(?:https?:\/\/[^/]+|exps?:\/\/[^/]+\/--)\/avalon\/join\/*$/i.test(route)
+    /^[a-z][\w+.-]*:\/\/+kin\/join\/*$/i.test(route) ||
+    /^(?:https?:\/\/[^/]+|exps?:\/\/[^/]+\/--)\/kin\/join\/*$/i.test(route)
   ) {
     const read = inspectAvalonJoinLink(url, { exact: true });
     if (read._tag === "Link") return true;
@@ -27,8 +27,8 @@ export function shouldHandleAppLink(
     !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
     // A service's sign-in hands its result back here; the open sign-in sheet takes it.
-    !route.includes("://avalon-oauth") &&
-    !/\/avalon-oauth\/*$/.test(route) &&
+    !route.includes("://kin-oauth") &&
+    !/\/kin-oauth\/*$/.test(route) &&
     !/^t3code(-dev|-preview)?:\/*$/.test(url) &&
     (cloudConfigured || !CLOUD_ONLY_LINK_PATH.test(route))
   );

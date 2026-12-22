@@ -72,7 +72,7 @@
       </div>
     </main>
     <script>
-      // Where app.avalonflow.app/avalon/join and /avalon-oauth land when the phone app didn't take them:
+      // Where app.avalonflow.app/kin/join and /kin-oauth land when the phone app didn't take them:
       // it isn't installed, or it is a build from before these links. They never reach a server
       // with their secret: an invite rides in the fragment, and a sign-in's code is useless
       // without the verifier its Avalon Flow host holds.
@@ -97,7 +97,7 @@
             invite = null;
           }
         }
-        if (/^\/avalon-oauth\/?$/.test(location.pathname)) {
+        if (/^\/kin-oauth\/?$/.test(location.pathname)) {
           show(
             "Finish in the Avalon Flow app",
             "This sign-in goes back to the Avalon Flow app on your phone. If the app didn't open, update it and start the sign-in again, or sign in from Avalon Flow on the web.",

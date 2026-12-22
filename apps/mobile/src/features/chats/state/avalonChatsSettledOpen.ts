@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import * as MobileSecureStorage from "../../../persistence/mobile-secure-storage";
 
-const STORAGE_KEY = "avalon.chatsSettledOpen";
+const STORAGE_KEY = "kin.chatsSettledOpen";
 
 const read = MobileSecureStorage.MobileSecureStorage.pipe(
   Effect.flatMap((storage) => storage.getItem(STORAGE_KEY)),

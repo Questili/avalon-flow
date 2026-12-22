@@ -28,10 +28,10 @@ const note = (identifier: string, data: unknown) => ({
   request: { identifier, content: { data } },
 });
 const chat = (host: string) => ({
-  avalon: 1,
+  kin: 1,
   orgId: STORED_ID.defaultOrg,
   chatId: "chat-1",
-  deepLink: `/avalon/${host}/${STORED_ID.defaultOrg}/chats/chat-1`,
+  deepLink: `/kin/${host}/${STORED_ID.defaultOrg}/chats/chat-1`,
 });
 let tray: Array<ReturnType<typeof note>>;
 let lastResponse: { notification: ReturnType<typeof note> } | null;
@@ -181,9 +181,9 @@ describe("avalonEndSessions", () => {
     "on %s clears all of the departing host's previews, but reads and lapses keep open topics",
     async (reason) => {
       const device = note("device", {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-a/${STORED_ID.defaultOrg}/people/person-1/devices`,
+        deepLink: `/kin/env-a/${STORED_ID.defaultOrg}/people/person-1/devices`,
       });
       const other = note("other", { ...chat(b), topic: "c:chat-1", version: 2 });
       const coding = note("coding", { deepLink: "/threads/env-a/123" });
@@ -194,9 +194,9 @@ describe("avalonEndSessions", () => {
         note(
           "bundle",
           JSON.stringify({
-            avalon: 1,
+            kin: 1,
             orgId: STORED_ID.defaultOrg,
-            deepLink: `/avalon/env-a/${STORED_ID.defaultOrg}/work`,
+            deepLink: `/kin/env-a/${STORED_ID.defaultOrg}/work`,
             topic: "b:held",
           }),
         ),

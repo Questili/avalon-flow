@@ -44,12 +44,12 @@ export type AvalonApsEnvironment = typeof AvalonApsEnvironment.Type;
  * phone's settings. The phone creates each with its name; the server picks one per push.
  */
 export const AvalonPushChannel = Schema.Literals([
-  "avalon.messages",
-  "avalon.questions",
-  "avalon.briefs",
-  "avalon.account",
+  "kin.messages",
+  "kin.questions",
+  "kin.briefs",
+  "kin.account",
   // Low importance: what arrives in quiet hours waits in the list, with no sound or banner.
-  "avalon.quiet",
+  "kin.quiet",
 ]);
 export type AvalonPushChannel = typeof AvalonPushChannel.Type;
 
@@ -58,12 +58,12 @@ export type AvalonPushChannel = typeof AvalonPushChannel.Type;
  * that doesn't know one shows a plain banner whose tap opens it.
  */
 export const AvalonPushCategory = Schema.Literals([
-  "avalon.approval",
+  "kin.approval",
   // An open question with two plain answers: "answer_1" and "answer_2" pick `choices`' options.
-  "avalon.choice",
-  "avalon.deferral.confirmed",
-  "avalon.deferral.heads_up",
-  "avalon.message",
+  "kin.choice",
+  "kin.deferral.confirmed",
+  "kin.deferral.heads_up",
+  "kin.message",
 ]);
 export type AvalonPushCategory = typeof AvalonPushCategory.Type;
 
@@ -180,13 +180,13 @@ export type AvalonPushWithdrawn = typeof AvalonPushWithdrawn.Type;
  * expo-notifications exposes as `content.data` for a remote push.
  */
 export const AvalonPushData = Schema.Struct({
-  avalon: Schema.Literal(1),
+  kin: Schema.Literal(1),
   orgId: AvalonOrgId,
   // Approvals that no chat asked for, such as adding a key, have none.
   chatId: Schema.optional(AvalonChatId),
   widgetId: Schema.optional(AvalonWidgetId),
   revision: Schema.optional(NonNegativeInt),
-  /** On an `avalon.choice` push: the card's two option ids, in the order its buttons show them. */
+  /** On a `kin.choice` push: the card's two option ids, in the order its buttons show them. */
   choices: Schema.optional(
     Schema.Tuple([AvalonChoiceOption.fields.optionId, AvalonChoiceOption.fields.optionId]),
   ),
@@ -207,8 +207,8 @@ export const AvalonPushData = Schema.Struct({
     Schema.Array(AvalonPushWithdrawn).check(Schema.isMaxLength(AVALON_PUSH_TOPICS_MAX)),
   ),
   deepLink: Schema.String.check(
-    Schema.makeFilter((value: string) => /^\/avalon\/[A-Za-z0-9._~%/-]+$/.test(value), {
-      expected: "a /avalon/ app path",
+    Schema.makeFilter((value: string) => /^\/kin\/[A-Za-z0-9._~%/-]+$/.test(value), {
+      expected: "a /kin/ app path",
     }),
   ),
 });
@@ -235,7 +235,7 @@ export const AvalonPushRegisterDeviceInput = Schema.Struct({
   platform: AvalonPushPlatform,
   apsEnvironment: AvalonApsEnvironment,
   deviceLabel: Schema.optional(AvalonTrimmedText.check(Schema.isMaxLength(80))),
-  /** An Android build that made the `avalon.quiet` channel; without it, quiet pushes set no banner. */
+  /** An Android build that made the `kin.quiet` channel; without it, quiet pushes set no banner. */
   quietChannel: Schema.optional(Schema.Boolean),
   /**
    * A build that matches its notifications by `topic`: its pushes replace one another by topic,

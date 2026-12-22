@@ -492,7 +492,7 @@ function AvalonDocBody(
     navigation.navigate("AvalonChat", { environmentId, orgId, chatId });
   };
   const copyLink = async (section: string | null) => {
-    const url = Linking.createURL(`avalon/${environmentId}/${orgId}/docs/${doc.key}`, {
+    const url = Linking.createURL(`kin/${environmentId}/${orgId}/docs/${doc.key}`, {
       queryParams: section === null ? {} : { section },
     });
     if (await tryCopyTextWithHaptic(url, { target: "link" })) setCopied(AVALON_DOCS.copied);

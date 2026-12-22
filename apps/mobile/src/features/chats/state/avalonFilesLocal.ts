@@ -121,7 +121,7 @@ async function pickLibrary(m: M): Promise<ReadonlyArray<Picked>> {
   });
 }
 
-const CACHE_FOLDER = "avalon-files";
+const CACHE_FOLDER = "kin-files";
 let cacheSwept = false;
 
 /**

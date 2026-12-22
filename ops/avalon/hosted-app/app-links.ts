@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-const packageName = "com.questili.avalon";
+const packageName = "com.gldroger.kin";
 
 export function appLinks(env: {
   readonly AVALON_APPLE_TEAM_ID?: string | undefined;
@@ -31,12 +31,12 @@ export function appLinks(env: {
           ? [
               {
                 appIDs: [appID],
-                components: [{ "/": "/threads/*" }, { "/": "/avalon/join" }],
+                components: [{ "/": "/threads/*" }, { "/": "/kin/join" }],
               },
             ]
           : [],
       },
-      // Lets the app's sign-in sheet end at /avalon-oauth on this host; no other app can.
+      // Lets the app's sign-in sheet end at /kin-oauth on this host; no other app can.
       webcredentials: { apps: appID ? [appID] : [] },
     },
     "assetlinks.json":

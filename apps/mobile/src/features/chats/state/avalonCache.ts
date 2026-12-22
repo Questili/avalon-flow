@@ -9,7 +9,7 @@ import * as Stream from "effect/Stream";
 
 import { MobileDatabase } from "../../../persistence/mobile-database";
 
-const KIND = "avalon";
+const KIND = "kin";
 const VERSION = 1;
 const INDEX_KEY = "index";
 /** The inbox plus the most recently saved chats; older entries are evicted. */
@@ -87,13 +87,13 @@ function makeStore(database: Database): NonNullable<typeof EnvironmentQueryStore
   };
 }
 
-/** Runs Avalon's `persistQuery` loads and saves against the `avalon` cache kind. */
+/** Runs Avalon's `persistQuery` loads and saves against the `kin` cache kind. */
 export const withAvalonCache = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   MobileDatabase.use((database) =>
     effect.pipe(Effect.provideService(EnvironmentQueryStore, makeStore(database))),
   );
 
-/** Runs an Avalon stream against the `avalon` cache kind: its loads, saves and evictions. */
+/** Runs an Avalon stream against the `kin` cache kind: its loads, saves and evictions. */
 export const withAvalonCacheStream = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
   Stream.unwrap(
     MobileDatabase.use((database) =>

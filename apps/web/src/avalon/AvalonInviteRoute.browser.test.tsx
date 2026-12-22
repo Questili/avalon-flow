@@ -75,7 +75,7 @@ describe("the invite page", () => {
     // The test mounts its own router to exercise the real invite route.
     await using screen = await render(<RouterProvider router={router} />, { router: false });
 
-    host.app.resolve(Response.json({ appScheme: "avalon", companyName: "North Mill" }));
+    host.app.resolve(Response.json({ appScheme: "kin", companyName: "North Mill" }));
     await expect.element(screen.getByText("North Mill")).toBeVisible();
     await expect.element(screen.getByText("Joining your team…")).toBeVisible();
 
@@ -217,7 +217,7 @@ describe("the invite page", () => {
     using host = inviteHost();
     const router = inviteRouter();
     await using screen = await render(<RouterProvider router={router} />, { router: false });
-    host.app.resolve(Response.json({ appScheme: "avalon", companyName: "North Mill" }));
+    host.app.resolve(Response.json({ appScheme: "kin", companyName: "North Mill" }));
     await expect.element(screen.getByText("Join your team")).toBeVisible();
     await expect.element(screen.getByText("North Mill")).toBeVisible();
     // Before anyone signs in: Avalon Flow's own privacy policy and terms, never T3 Code's.

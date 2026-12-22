@@ -37,8 +37,8 @@ describe("Avalon cache", () => {
   it.effect("drops the cache when the host maps this session to another person", () =>
     Effect.gen(function* () {
       const rows = new Map([
-        ["avalon|index", JSON.stringify({ identity: "p1", keys: ["inbox"] })],
-        ["avalon|v1:inbox", "p1's inbox"],
+        ["kin|index", JSON.stringify({ identity: "p1", keys: ["inbox"] })],
+        ["kin|v1:inbox", "p1's inbox"],
       ]);
       const sweeps: Array<boolean> = [];
       const sync = (identity: string, swept = true) =>
@@ -49,8 +49,8 @@ describe("Avalon cache", () => {
           }),
         ).pipe(Effect.provideService(MobileDatabase, fakeDatabase(rows)));
       yield* sync("p2");
-      expect([...rows.keys()]).toEqual(["avalon|index"]);
-      expect(JSON.parse(rows.get("avalon|index") ?? "")).toEqual({ identity: "p2", keys: [] });
+      expect([...rows.keys()]).toEqual(["kin|index"]);
+      expect(JSON.parse(rows.get("kin|index") ?? "")).toEqual({ identity: "p2", keys: [] });
       yield* sync("p2");
       expect(sweeps).toEqual([true, false]);
     }),
@@ -59,8 +59,8 @@ describe("Avalon cache", () => {
   it.effect("keeps the previous person until their outbox is gone, so the sweep runs again", () =>
     Effect.gen(function* () {
       const rows = new Map([
-        ["avalon|index", JSON.stringify({ identity: "p1", keys: ["inbox"] })],
-        ["avalon|v1:inbox", "p1's inbox"],
+        ["kin|index", JSON.stringify({ identity: "p1", keys: ["inbox"] })],
+        ["kin|v1:inbox", "p1's inbox"],
       ]);
       const sweeps: Array<boolean> = [];
       const sync = (swept: boolean) =>
@@ -72,20 +72,20 @@ describe("Avalon cache", () => {
         ).pipe(Effect.provideService(MobileDatabase, fakeDatabase(rows)));
       // The outbox could not be written: p1's cache goes, but p2 is not recorded yet.
       yield* sync(false);
-      expect([...rows.keys()]).toEqual(["avalon|index"]);
-      expect(JSON.parse(rows.get("avalon|index") ?? "")).toEqual({ identity: "p1", keys: [] });
+      expect([...rows.keys()]).toEqual(["kin|index"]);
+      expect(JSON.parse(rows.get("kin|index") ?? "")).toEqual({ identity: "p1", keys: [] });
       // The next answer, as on the next launch, still sees a change and sweeps again.
       yield* sync(true);
       expect(sweeps).toEqual([true, true]);
-      expect(JSON.parse(rows.get("avalon|index") ?? "")).toEqual({ identity: "p2", keys: [] });
+      expect(JSON.parse(rows.get("kin|index") ?? "")).toEqual({ identity: "p2", keys: [] });
     }),
   );
 
   it.effect("serializes concurrent identity switches across sweep and index commit", () =>
     Effect.gen(function* () {
       const rows = new Map([
-        ["avalon|index", JSON.stringify({ identity: "p1", keys: ["inbox"] })],
-        ["avalon|v1:inbox", "p1's inbox"],
+        ["kin|index", JSON.stringify({ identity: "p1", keys: ["inbox"] })],
+        ["kin|v1:inbox", "p1's inbox"],
       ]);
       const base = fakeDatabase(rows);
       const writingNewIdentity = yield* Deferred.make<void>();
@@ -121,7 +121,7 @@ describe("Avalon cache", () => {
       yield* Fiber.join(second);
 
       expect(sweeps).toEqual([true, false]);
-      expect(JSON.parse(rows.get("avalon|index") ?? "")).toEqual({ identity: "p2", keys: [] });
+      expect(JSON.parse(rows.get("kin|index") ?? "")).toEqual({ identity: "p2", keys: [] });
     }),
   );
 

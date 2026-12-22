@@ -758,7 +758,7 @@ export function avalonSignInScheme(
 ): keyof typeof AVALON_SIGN_IN_RETURN_BY_SCHEME | undefined {
   if (scheme === undefined || !Object.hasOwn(AVALON_SIGN_IN_RETURN_BY_SCHEME, scheme))
     return undefined;
-  if (scheme === "avalon" && build.ios && build.personalTeam) return undefined;
+  if (scheme === "kin" && build.ios && build.personalTeam) return undefined;
   return scheme as keyof typeof AVALON_SIGN_IN_RETURN_BY_SCHEME;
 }
 

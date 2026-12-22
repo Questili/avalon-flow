@@ -23,7 +23,7 @@ import {
   type AvalonRouteHost,
 } from "@t3tools/client-runtime/avalon/avalonHost";
 
-const AVALON_HOST_STORAGE_KEY = "avalon.hostEnvironmentId";
+const AVALON_HOST_STORAGE_KEY = "kin.hostEnvironmentId";
 
 export const savedAvalonHostAtom = connectionAtomRuntime.atom(
   Effect.gen(function* () {

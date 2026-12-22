@@ -2920,7 +2920,7 @@ describe("AvalonConnections sign-in", () => {
     assert.deepStrictEqual(web.posted, [
       {
         message: {
-          type: "avalon-sign-in",
+          type: "kin-sign-in",
           response: "https://signin.avalonflow.app/oauth/callback/?code=abc&state=w.tok",
         },
         targetOrigin: "https://app.avalonflow.app",
@@ -2979,7 +2979,7 @@ describe("AvalonConnections sign-in", () => {
   it("hands a phone sign-in only to the store app, never by a bare scheme", () => {
     const sentTo = (prefix: string, userAgent: string) =>
       landOnReturnPage(`?state=${prefix}.tok&code=abc`, false, userAgent).replaced;
-    const intent = `intent://avalon-oauth?code=abc&state=a.tok#Intent;scheme=avalon;package=com.questili.avalon;S.browser_fallback_url=${encodeURIComponent(AVALON_SIGN_IN_APP_RETURN_URL)};end`;
+    const intent = `intent://kin-oauth?code=abc&state=a.tok#Intent;scheme=kin;package=com.gldroger.kin;S.browser_fallback_url=${encodeURIComponent(AVALON_SIGN_IN_APP_RETURN_URL)};end`;
     // Every return the host can ask for, with where the page sends it on each phone. A new
     // return value fails here until someone decides where it goes. Dev and preview package names
     // could be taken by an app installed beside the store app, so they copy and paste.
@@ -3007,13 +3007,13 @@ describe("AvalonConnections sign-in", () => {
       Object.keys(Connections.RETURN_PREFIX).sort(),
     );
     // Only Avalon Flow's store build asks for the store return.
-    assert.strictEqual(AVALON_SIGN_IN_RETURN_BY_SCHEME.avalon, "app");
+    assert.strictEqual(AVALON_SIGN_IN_RETURN_BY_SCHEME.kin, "app");
     for (const prefix of ["A", "aa", "a ", "toString", "__proto__"])
       assert.deepStrictEqual([sentTo(prefix, IPHONE), sentTo(prefix, ANDROID)], [[], []], prefix);
     // No other way out: the page names no scheme link but the store app's package intent.
     assert.notMatch(
-      returnPage().replaceAll("intent://avalon-oauth", ""),
-      /:\/\/avalon-oauth|t3code|avalon-dev|avalon-preview/,
+      returnPage().replaceAll("intent://kin-oauth", ""),
+      /:\/\/kin-oauth|t3code|kin-dev|kin-preview/,
     );
   });
 

@@ -131,8 +131,8 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
     );
     const after = yield* makeInvite;
     assert.deepEqual([before.companyName, after.companyName], ["Avalon", "Mill"]);
-    assert.deepEqual(firstPage, { appScheme: "avalon", companyName: "Avalon" });
-    assert.deepEqual(yield* page, { appScheme: "avalon", companyName: "Mill" });
+    assert.deepEqual(firstPage, { appScheme: "kin", companyName: "Avalon" });
+    assert.deepEqual(yield* page, { appScheme: "kin", companyName: "Mill" });
 
     const forged = yield* invite();
     const crossSite = yield* accept(forged, { ...json, origin: "https://elsewhere.example" });

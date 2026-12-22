@@ -64,7 +64,7 @@ it("lists passive notifications without interrupting and hides settled ones enti
         data: {},
         sound: null,
         interruptionLevel: "passive" as const,
-        categoryIdentifier: "avalon.message",
+        categoryIdentifier: "kin.message",
         launchImageName: null,
         badge: 2,
         attachments: [],

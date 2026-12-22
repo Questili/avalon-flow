@@ -6,7 +6,7 @@
 source "$(dirname "$0")/lib.sh"
 VERIFY="$ROOT/.t3/avalon-verify/${AVALON_VERIFY_INSTANCE:-default}/verify"
 FAKE="$VERIFY/github"
-# Company clones never land in Avalon Flow's own folders (its home, ~/.t3, ~/.avalon), so the repo
+# Company clones never land in Avalon Flow's own folders (its home, ~/.t3, ~/.kin), so the repo
 # and its clones live in a temporary folder of their own.
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/avalon-verify-github-$RUN.XXXXXX")"
 mkdir -p "$VERIFY/turns"

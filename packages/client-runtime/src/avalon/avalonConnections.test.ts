@@ -324,15 +324,15 @@ describe("avalonConnectionAddCheck", () => {
 
 describe("avalonSignInAnswer", () => {
   it("passes on only the answer to the sign-in this phone started", () => {
-    const back = "https://app.avalonflow.app/avalon-oauth?code=c&state=a.mine";
+    const back = "https://app.avalonflow.app/kin-oauth?code=c&state=a.mine";
     expect(avalonSignInAnswer("a.mine", back)).toBe(back);
-    expect(avalonSignInAnswer("a.mine", "avalon://avalon-oauth?code=c&state=a.mine")).toBe(
-      "avalon://avalon-oauth?code=c&state=a.mine",
+    expect(avalonSignInAnswer("a.mine", "kin://kin-oauth?code=c&state=a.mine")).toBe(
+      "kin://kin-oauth?code=c&state=a.mine",
     );
     for (const other of [
-      "https://app.avalonflow.app/avalon-oauth?code=c&state=a.other",
-      "https://app.avalonflow.app/avalon-oauth?code=c&state=a.mine&state=a.other",
-      "https://app.avalonflow.app/avalon-oauth?code=c",
+      "https://app.avalonflow.app/kin-oauth?code=c&state=a.other",
+      "https://app.avalonflow.app/kin-oauth?code=c&state=a.mine&state=a.other",
+      "https://app.avalonflow.app/kin-oauth?code=c",
       "not an address",
       null,
     ])
@@ -340,14 +340,14 @@ describe("avalonSignInAnswer", () => {
   });
 });
 
-describe("avalonSignInScheme", () => {
+describe("kinSignInScheme", () => {
   it("is the build's own scheme, except where the build can't take the store app's return", () => {
     const store = { ios: true, personalTeam: false };
     const personal = { ios: true, personalTeam: true };
-    expect(avalonSignInScheme("avalon", store)).toBe("avalon");
-    expect(avalonSignInScheme("avalon", { ios: false, personalTeam: false })).toBe("avalon");
-    expect(avalonSignInScheme("avalon", personal)).toBeUndefined();
-    expect(avalonSignInScheme("avalon-dev", personal)).toBe("avalon-dev");
+    expect(avalonSignInScheme("kin", store)).toBe("kin");
+    expect(avalonSignInScheme("kin", { ios: false, personalTeam: false })).toBe("kin");
+    expect(avalonSignInScheme("kin", personal)).toBeUndefined();
+    expect(avalonSignInScheme("kin-dev", personal)).toBe("kin-dev");
     for (const unknown of [undefined, "", "other", "toString", "__proto__"])
       expect(avalonSignInScheme(unknown, store)).toBeUndefined();
   });

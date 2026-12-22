@@ -131,18 +131,15 @@ export const AVALON_SCREENS = {
     screen: AvalonChatsScreen,
     // Numbers left the app: its old links, a number's too, open Chats.
     linking: {
-      path: "avalon",
-      alias: [
-        "avalon/:environmentId/:orgId/numbers",
-        "avalon/:environmentId/:orgId/numbers/:number",
-      ],
+      path: "kin",
+      alias: ["kin/:environmentId/:orgId/numbers", "kin/:environmentId/:orgId/numbers/:number"],
     },
     options: pageRoute({ title: "Avalon Flow" }),
   }),
   // A Settings page: the name puts it in the Settings tab, beside the list on wide layouts.
   SettingsAvalon: createNativeStackScreen({
     screen: AvalonSettingsScreen,
-    linking: "settings/avalon",
+    linking: "settings/kin",
     options: pageRoute({ title: "Avalon Flow", itemStyle: "standard" }),
   }),
   AvalonThisPhone: createNativeStackScreen({
@@ -167,7 +164,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonBar: createNativeStackScreen({
     screen: AvalonBarScreen,
-    linking: "avalon/:environmentId/:orgId/settings/bar",
+    linking: "kin/:environmentId/:orgId/settings/bar",
     options: pageRoute({ itemStyle: "standard" }),
   }),
   AvalonBarPlaces: createNativeStackScreen({
@@ -176,42 +173,42 @@ export const AVALON_SCREENS = {
   }),
   AvalonSpace: createNativeStackScreen({
     screen: AvalonSpacesScreen,
-    linking: "avalon/:environmentId/:orgId/space/:space",
+    linking: "kin/:environmentId/:orgId/space/:space",
     options: pageRoute(),
   }),
   AvalonWaiting: createNativeStackScreen({
     screen: AvalonWaitingScreen,
-    linking: "avalon/waiting",
+    linking: "kin/waiting",
     options: pageRoute({ title: AVALON_WAITING_TITLE }),
   }),
   AvalonMemory: createNativeStackScreen({
     screen: AvalonMemoryScreen,
-    linking: "avalon/:environmentId/:orgId/memory",
+    linking: "kin/:environmentId/:orgId/memory",
     options: pageRoute({ title: "Memory" }),
   }),
   AvalonRules: createNativeStackScreen({
     screen: AvalonRulesScreen,
-    linking: "avalon/:environmentId/:orgId/rules",
+    linking: "kin/:environmentId/:orgId/rules",
     options: pageRoute({ title: AVALON_RULES_COPY.title }),
   }),
   AvalonWork: createNativeStackScreen({
     screen: AvalonWorkScreen,
-    linking: "avalon/:environmentId/:orgId/work",
+    linking: "kin/:environmentId/:orgId/work",
     options: pageRoute({ title: "Tasks" }),
   }),
   AvalonWorkItem: createNativeStackScreen({
     screen: AvalonWorkItemScreen,
-    linking: "avalon/:environmentId/:orgId/work/:task",
+    linking: "kin/:environmentId/:orgId/work/:task",
     options: pageRoute({ title: "Task" }),
   }),
   AvalonLists: createNativeStackScreen({
     screen: AvalonListsScreen,
-    linking: "avalon/:environmentId/:orgId/lists",
+    linking: "kin/:environmentId/:orgId/lists",
     options: pageRoute({ title: AVALON_LISTS.title }),
   }),
   AvalonList: createNativeStackScreen({
     screen: AvalonListScreen,
-    linking: "avalon/:environmentId/:orgId/lists/:list",
+    linking: "kin/:environmentId/:orgId/lists/:list",
     options: pageRoute({ title: "List" }),
   }),
   // In the bank, the month, the next 30 days, To look at and set-up: Money's home opens each.
@@ -221,7 +218,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonDates: createNativeStackScreen({
     screen: AvalonDatesScreen,
-    linking: "avalon/:environmentId/:orgId/dates",
+    linking: "kin/:environmentId/:orgId/dates",
     options: pageRoute({ title: "All dates" }),
   }),
   // Full sheets, so the keyboard never covers what is being typed.
@@ -263,7 +260,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonBills: createNativeStackScreen({
     screen: AvalonBillsScreen,
-    linking: "avalon/:environmentId/:orgId/bills",
+    linking: "kin/:environmentId/:orgId/bills",
     options: pageRoute({ title: "Bills added" }),
   }),
   AvalonReceiptApply: createNativeStackScreen({
@@ -280,7 +277,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonSubscriptions: createNativeStackScreen({
     screen: AvalonSubscriptionsScreen,
-    linking: "avalon/:environmentId/:orgId/subscriptions",
+    linking: "kin/:environmentId/:orgId/subscriptions",
     options: pageRoute({ title: "Subscriptions" }),
   }),
   // A full sheet, so the keyboard never covers the rate being typed.
@@ -290,7 +287,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonCompany: createNativeStackScreen({
     screen: AvalonCompanyScreen,
-    linking: "avalon/:environmentId/:orgId/company",
+    linking: "kin/:environmentId/:orgId/company",
     options: pageRoute({ title: "Company details" }),
   }),
   AvalonBankSenderAdd: createNativeStackScreen({
@@ -303,22 +300,22 @@ export const AVALON_SCREENS = {
   }),
   AvalonHost: createNativeStackScreen({
     screen: AvalonHostScreen,
-    linking: "avalon/:environmentId/:orgId/host",
+    linking: "kin/:environmentId/:orgId/host",
     options: pageRoute({ title: "Avalon Flow's computer" }),
   }),
   AvalonConnections: createNativeStackScreen({
     screen: AvalonConnectionsScreen,
-    linking: "avalon/:environmentId/:orgId/connections",
+    linking: "kin/:environmentId/:orgId/connections",
     options: pageRoute({ title: "Connections" }),
   }),
   AvalonMyMailbox: createNativeStackScreen({
     screen: AvalonMyMailboxScreen,
-    linking: "avalon/:environmentId/:orgId/mailbox",
+    linking: "kin/:environmentId/:orgId/mailbox",
     options: pageRoute({ title: AVALON_MY_MAILBOX_COPY.title }),
   }),
   AvalonConnection: createNativeStackScreen({
     screen: AvalonConnectionScreen,
-    linking: "avalon/:environmentId/:orgId/connections/:connectionId",
+    linking: "kin/:environmentId/:orgId/connections/:connectionId",
     options: pageRoute({ title: "Connection" }),
   }),
   AvalonConnectionService: createNativeStackScreen({
@@ -327,12 +324,12 @@ export const AVALON_SCREENS = {
   }),
   AvalonMailRules: createNativeStackScreen({
     screen: AvalonMailRulesScreen,
-    linking: "avalon/:environmentId/:orgId/mail-rules",
+    linking: "kin/:environmentId/:orgId/mail-rules",
     options: pageRoute({ title: "Mail rules" }),
   }),
   AvalonMailRule: createNativeStackScreen({
     screen: AvalonMailRuleScreen,
-    linking: "avalon/:environmentId/:orgId/connections/:connectionId/rules/:ruleId",
+    linking: "kin/:environmentId/:orgId/connections/:connectionId/rules/:ruleId",
     options: pageRoute({ title: "Mail rule" }),
   }),
   // Full sheets, so the keyboard never covers the key being pasted.
@@ -370,22 +367,22 @@ export const AVALON_SCREENS = {
   }),
   AvalonClient: createNativeStackScreen({
     screen: AvalonClientScreen,
-    linking: "avalon/:environmentId/:orgId/clients/:party",
+    linking: "kin/:environmentId/:orgId/clients/:party",
     options: pageRoute({ title: "Client" }),
   }),
   AvalonProject: createNativeStackScreen({
     screen: AvalonProjectScreen,
-    linking: "avalon/:environmentId/:orgId/projects/:project",
+    linking: "kin/:environmentId/:orgId/projects/:project",
     options: pageRoute({ title: "Project" }),
   }),
   AvalonRecordLanding: createNativeStackScreen({
     screen: AvalonRecordLandingScreen,
-    linking: "avalon/:environmentId/:orgId/records/:kind/:key",
+    linking: "kin/:environmentId/:orgId/records/:kind/:key",
     options: pageRoute(),
   }),
   AvalonDeal: createNativeStackScreen({
     screen: AvalonDealScreen,
-    linking: "avalon/:environmentId/:orgId/deals/:deal",
+    linking: "kin/:environmentId/:orgId/deals/:deal",
     options: pageRoute({ title: "Deal" }),
   }),
   AvalonDealNew: createNativeStackScreen({
@@ -402,12 +399,12 @@ export const AVALON_SCREENS = {
   }),
   AvalonDealStages: createNativeStackScreen({
     screen: AvalonDealStagesScreen,
-    linking: "avalon/:environmentId/:orgId/settings/deals",
+    linking: "kin/:environmentId/:orgId/settings/deals",
     options: pageRoute({ title: "Deals" }),
   }),
   AvalonSections: createNativeStackScreen({
     screen: AvalonSectionsScreen,
-    linking: "avalon/:environmentId/:orgId/settings/sections",
+    linking: "kin/:environmentId/:orgId/settings/sections",
     options: pageRoute({ title: "Sections" }),
   }),
   AvalonImport: createNativeStackScreen({
@@ -416,13 +413,13 @@ export const AVALON_SCREENS = {
   }),
   AvalonDoc: createNativeStackScreen({
     screen: AvalonDocScreen,
-    linking: "avalon/:environmentId/:orgId/docs/:doc",
+    linking: "kin/:environmentId/:orgId/docs/:doc",
     options: pageRoute({ title: "Doc" }),
   }),
   // A sheet on the doc, so the changes close back to it.
   AvalonDocChanges: createNativeStackScreen({
     screen: AvalonDocChangesScreen,
-    linking: "avalon/:environmentId/:orgId/docs/:doc/changes",
+    linking: "kin/:environmentId/:orgId/docs/:doc/changes",
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   // One folder per page, so Back walks up the tree.
@@ -430,20 +427,20 @@ export const AVALON_SCREENS = {
     screen: AvalonFilesScreen,
     // Docs became Files: its old address opens Files, and `?doc=` the doc.
     linking: {
-      path: "avalon/:environmentId/:orgId/files",
-      alias: ["avalon/:environmentId/:orgId/docs"],
+      path: "kin/:environmentId/:orgId/files",
+      alias: ["kin/:environmentId/:orgId/docs"],
     },
     options: pageRoute({ title: "Files" }),
   }),
   // A plain file, opened over its folder, so Back returns to it as it was left.
   AvalonFile: createNativeStackScreen({
     screen: AvalonFileScreen,
-    linking: "avalon/:environmentId/:orgId/files/:file",
+    linking: "kin/:environmentId/:orgId/files/:file",
     options: pageRoute(),
   }),
   AvalonScheduled: createNativeStackScreen({
     screen: AvalonScheduledScreen,
-    linking: "avalon/:environmentId/:orgId/scheduled",
+    linking: "kin/:environmentId/:orgId/scheduled",
     options: pageRoute({ title: "Scheduled" }),
   }),
   AvalonScheduledItem: createNativeStackScreen({
@@ -465,7 +462,7 @@ export const AVALON_SCREENS = {
   // A page: a form sheet would make every result above it a modal without native Back.
   AvalonSearch: createNativeStackScreen({
     screen: AvalonSearchScreen,
-    linking: "avalon/:environmentId/:orgId/search",
+    linking: "kin/:environmentId/:orgId/search",
     options: pageRoute(),
   }),
   AvalonGoalForm: createNativeStackScreen({
@@ -502,7 +499,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonTeam: createNativeStackScreen({
     screen: AvalonTeamScreen,
-    linking: "avalon/:environmentId/:orgId/team",
+    linking: "kin/:environmentId/:orgId/team",
     options: pageRoute({ title: "Team" }),
   }),
   AvalonProjectLead: createNativeStackScreen({
@@ -519,12 +516,12 @@ export const AVALON_SCREENS = {
   }),
   AvalonProfile: createNativeStackScreen({
     screen: AvalonProfileScreen,
-    linking: "avalon/:environmentId/:orgId/people/:personId",
+    linking: "kin/:environmentId/:orgId/people/:personId",
     options: pageRoute(),
   }),
   AvalonDevices: createNativeStackScreen({
     screen: AvalonDevicesScreen,
-    linking: "avalon/:environmentId/:orgId/people/:personId/devices",
+    linking: "kin/:environmentId/:orgId/people/:personId/devices",
     options: pageRoute({ title: "Your devices" }),
   }),
   // A full sheet, so the keyboard never covers the field being typed in.
@@ -537,10 +534,10 @@ export const AVALON_SCREENS = {
     screen: AvalonInviteScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
-  // A teammate's way in; the link arrives pasted, scanned, or in `avalon/join?link=`.
+  // A teammate's way in; the link arrives pasted, scanned, or in `kin/join?link=`.
   AvalonJoin: createNativeStackScreen({
     screen: AvalonJoinScreen,
-    linking: "avalon/join",
+    linking: "kin/join",
     options: pageRoute(),
   }),
   // Signing in with a recovery code; the credential it gets goes on to AvalonJoin or pairing.
@@ -551,17 +548,17 @@ export const AVALON_SCREENS = {
   AvalonChat: createNativeStackScreen({
     screen: ChatRoute,
     // Every Avalon host uses the same org id, so the environment names the chat's host.
-    linking: "avalon/:environmentId/:orgId/chats/:chatId",
+    linking: "kin/:environmentId/:orgId/chats/:chatId",
     options: pageRoute({ duoMinimize: "onScrollUp" }),
   }),
   AvalonLead: createNativeStackScreen({
     screen: AvalonLeadScreen,
-    linking: "avalon/:environmentId/:orgId/leads/:agentId",
+    linking: "kin/:environmentId/:orgId/leads/:agentId",
     options: sheetRoute({ detent: 0.75 }),
   }),
   AvalonAgents: createNativeStackScreen({
     screen: AvalonAgentsScreen,
-    linking: "avalon/:environmentId/:orgId/agents",
+    linking: "kin/:environmentId/:orgId/agents",
     options: pageRoute({ title: "Agents" }),
   }),
   // A full sheet, so the keyboard never covers the field being typed in.
@@ -571,7 +568,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonGroup: createNativeStackScreen({
     screen: GroupRoute,
-    linking: "avalon/:environmentId/:orgId/groups/:chatId",
+    linking: "kin/:environmentId/:orgId/groups/:chatId",
     options: sheetRoute({ detent: 0.75 }),
   }),
   AvalonPeoplePick: createNativeStackScreen({
@@ -588,7 +585,7 @@ export const AVALON_SCREENS = {
   }),
   AvalonCompanyChats: createNativeStackScreen({
     screen: AvalonCompanyChatsScreen,
-    linking: "avalon/:environmentId/:orgId/chats",
+    linking: "kin/:environmentId/:orgId/chats",
     options: pageRoute({ title: "Chats" }),
   }),
 };

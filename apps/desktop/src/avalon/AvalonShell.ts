@@ -97,7 +97,7 @@ export class AvalonShell extends Context.Service<
   {
     /** Serves the app's own pages and their controls, in place of the bundled server. */
     readonly start: Effect.Effect<boolean, DesktopIpc.DesktopIpcRegistrationError, Scope.Scope>;
-    /** A join link the operating system handed over: `avalon://avalon/join?link=…` or `avalon://pair?…`. */
+    /** A join link the operating system handed over: `kin://kin/join?link=…` or `kin://pair?…`. */
     readonly receiveLink: (url: string) => Effect.Effect<void>;
     readonly useDifferentLink: Effect.Effect<void>;
     /** Asks first, then leaves the team on this computer: the way out that needs no new link. */

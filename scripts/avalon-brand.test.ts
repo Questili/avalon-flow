@@ -883,7 +883,7 @@ describe("avalon-brand", () => {
         // A host rule that forgets fullBrandOnly would move the live server's home or service.
         for (const file of files.filter(inScope)) {
           const text = yield* read(file);
-          for (const moved of ["~/.avalon", "$HOME/.avalon", "avalon.service", "avalon://"])
+          for (const moved of ["~/.kin", "$HOME/.kin", "kin.service", "kin://"])
             assert.notInclude(text, moved, file);
         }
         // Pairing links and the server's hosted links name Avalon Flow's hosted app.

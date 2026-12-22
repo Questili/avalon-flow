@@ -46,14 +46,10 @@ export async function avalonSignInInApp(
   signInId: string,
 ): Promise<string | null> {
   const scheme = appScheme();
-  const https = Platform.OS === "ios" && scheme === "avalon";
+  const https = Platform.OS === "ios" && scheme === "kin";
   const result = await WebBrowser.openAuthSessionAsync(
     authorizationUrl,
-    https
-      ? AVALON_SIGN_IN_APP_RETURN_URL
-      : scheme === undefined
-        ? null
-        : `${scheme}://avalon-oauth`,
+    https ? AVALON_SIGN_IN_APP_RETURN_URL : scheme === undefined ? null : `${scheme}://kin-oauth`,
     https ? { preferUniversalLinks: true } : undefined,
   );
   return avalonSignInAnswer(signInId, result.type === "success" ? result.url : null);

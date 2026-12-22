@@ -33,14 +33,14 @@ it("finds a teammate's join link however it arrives, and nothing else", () => {
   expect(readAvalonJoinLink(`  Hi Maya, join here: ${link}. See you there!\n`)).toBe(link);
   expect(readAvalonJoinLink(`<${link}>`)).toBe(link);
   // What the invite page hands the phone app, on the scheme the host names.
-  expect(buildAvalonJoinAppLink("avalon", link)).toBe(
-    `avalon://avalon/join?link=${encodeURIComponent(link)}`,
+  expect(buildAvalonJoinAppLink("kin", link)).toBe(
+    `kin://kin/join?link=${encodeURIComponent(link)}`,
   );
-  expect(buildAvalonJoinAppLink("avalon-dev", link)).toMatch(/^avalon-dev:\/\/avalon\/join\?link=/);
+  expect(buildAvalonJoinAppLink("kin-dev", link)).toMatch(/^kin-dev:\/\/kin\/join\?link=/);
   // This build reads its own app channels' schemes; a branded build reads its own instead.
   expect(readAvalonJoinLink(buildAvalonJoinAppLink("t3code", link))).toBe(link);
   expect(readAvalonJoinLink(buildAvalonJoinAppLink("t3code-dev", link))).toBe(link);
-  expect(readAvalonJoinLink(buildAvalonJoinAppLink("avalon", link))).toBeNull();
+  expect(readAvalonJoinLink(buildAvalonJoinAppLink("kin", link))).toBeNull();
 
   expect(readAvalonJoinLink("")).toBeNull();
   expect(readAvalonJoinLink("avalon.example.com")).toBeNull();
@@ -140,8 +140,8 @@ it.each([
 
 it("opens Avalon Flow's app by its hosted address, with the invite only in the fragment", () => {
   const link = "https://avalon.example.com/avalon/invite#org.invite.secret";
-  const opened = avalonJoinOpenInAppLink("avalon", link);
-  expect(opened).toBe(`https://app.avalonflow.app/avalon/join#link=${encodeURIComponent(link)}`);
+  const opened = avalonJoinOpenInAppLink("kin", link);
+  expect(opened).toBe(`https://app.avalonflow.app/kin/join#link=${encodeURIComponent(link)}`);
   expect(new URL(opened).search).toBe("");
   expect(inspectAvalonJoinLink(opened, { exact: true })).toEqual({
     _tag: "Link",
@@ -151,20 +151,20 @@ it("opens Avalon Flow's app by its hosted address, with the invite only in the f
   expect(readAvalonJoinLink(`Join: ${opened}`)).toBe(link);
   // A fork that brands its own app keeps its scheme.
   expect(avalonJoinOpenInAppLink("acme", link)).toBe(buildAvalonJoinAppLink("acme", link));
-  expect(avalonJoinFragmentAsQuery(`/avalon/join${new URL(opened).hash}`)).toBe(
-    `avalon/join?link=${encodeURIComponent(link)}`,
+  expect(avalonJoinFragmentAsQuery(`/kin/join${new URL(opened).hash}`)).toBe(
+    `kin/join?link=${encodeURIComponent(link)}`,
   );
-  expect(avalonJoinFragmentAsQuery("/avalon/join?link=x")).toBe("/avalon/join?link=x");
+  expect(avalonJoinFragmentAsQuery("/kin/join?link=x")).toBe("/kin/join?link=x");
 });
 
 it.each([
   // The secret must never be in the query, where it reaches the web host.
-  `https://app.avalonflow.app/avalon/join?link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}`,
-  `https://evil.example/avalon/join#link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}`,
-  `http://app.avalonflow.app/avalon/join#link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}`,
-  `https://app.avalonflow.app/avalon/join#link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}&next=x`,
-  `https://app.avalonflow.app/avalon/join#link=${encodeURIComponent("https://avalon.example.com/pair#token=t")}`,
-  `https://user@app.avalonflow.app/avalon/join#link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}`,
+  `https://app.avalonflow.app/kin/join?link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}`,
+  `https://evil.example/kin/join#link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}`,
+  `http://app.avalonflow.app/kin/join#link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}`,
+  `https://app.avalonflow.app/kin/join#link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}&next=x`,
+  `https://app.avalonflow.app/kin/join#link=${encodeURIComponent("https://avalon.example.com/pair#token=t")}`,
+  `https://user@app.avalonflow.app/kin/join#link=${encodeURIComponent("https://avalon.example.com/avalon/invite#s1")}`,
 ])("does not read %s as an invite", (opened) => {
   expect(inspectAvalonJoinLink(opened, { exact: true })._tag).not.toBe("Link");
 });

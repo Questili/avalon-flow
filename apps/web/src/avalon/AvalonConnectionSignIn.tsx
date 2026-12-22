@@ -169,7 +169,7 @@ export function SignInWaiting(props: {
       if (event.origin !== origin || event.source !== popup) return;
       if (typeof data !== "object" || data === null) return;
       if (!("type" in data)) return;
-      if (data.type !== "avalon-sign-in") return;
+      if (data.type !== "kin-sign-in") return;
       if (!("response" in data) || typeof data.response !== "string") return;
       if (parseUrl(data.response)?.searchParams.get("state") !== signInId) return;
       popup.close();

@@ -365,8 +365,8 @@ const avalonCardKind = (
 /** A card's Android channel: what waits on the reader's answer, else their messages. */
 const avalonCardChannel = (kind: string): AvalonPushChannel =>
   kind === "Task" || kind === "Reminder" || kind === "Scheduled task"
-    ? "avalon.messages"
-    : "avalon.questions";
+    ? "kin.messages"
+    : "kin.questions";
 
 const decodeChoiceCard = Schema.decodeUnknownOption(AvalonChoiceCardState);
 
@@ -436,7 +436,7 @@ export const avalonPushChatLink = (
   environmentId: EnvironmentId,
   orgId: AvalonOrgId,
   chatId: AvalonChatId,
-) => `/avalon/${segment(environmentId)}/${segment(orgId)}/chats/${segment(chatId)}`;
+) => `/kin/${segment(environmentId)}/${segment(orgId)}/chats/${segment(chatId)}`;
 /** A notice about the reader's tasks opens the one it names, or their Tasks when it names more. */
 export const avalonTasksSubject = (
   keys: ReadonlyArray<AvalonRecordKey>,
@@ -1054,8 +1054,8 @@ const make = Effect.gen(function* () {
             ? noticeTopic(messageId)
             : chatTopic(row.chat_id);
     const push: Push = {
-      category: "avalon.message",
-      channel: brief ? "avalon.briefs" : "avalon.messages",
+      category: "kin.message",
+      channel: brief ? "kin.briefs" : "kin.messages",
       title: avalonBannerTitle(chat, author, kind(answersAnyone)),
       body: avalonBodyAfterKind(chat, body, kind(answersAnyone)) || "New message",
       chatId: row.chat_id,
@@ -1066,7 +1066,7 @@ const make = Effect.gen(function* () {
         ? { countTitle: chat.direct ? (author ?? chat.name) : chat.name, seq: row.seq }
         : {}),
       data: {
-        avalon: 1,
+        kin: 1,
         orgId,
         chatId: row.chat_id,
         deepLink: chatLink(orgId, row.chat_id),
@@ -1131,7 +1131,7 @@ const make = Effect.gen(function* () {
     const kind =
       choices !== undefined
         ? ({
-            category: "avalon.choice",
+            category: "kin.choice",
             body: [
               `${greeting === undefined ? "" : `${greeting} · `}${avalonPushBody(choices.question)}`,
               ...choices.options.map(
@@ -1141,17 +1141,17 @@ const make = Effect.gen(function* () {
           } as const)
         : row.type !== "deferral"
           ? ({
-              category: "avalon.message",
+              category: "kin.message",
               body:
                 greeting !== undefined && words !== undefined
                   ? `${greeting} · ${words}`
                   : (words ?? "A card is waiting on you"),
             } as const)
           : row.phase === "confirmed" || row.phase === null
-            ? ({ category: "avalon.deferral.confirmed", body: "A deferral needs a look" } as const)
+            ? ({ category: "kin.deferral.confirmed", body: "A deferral needs a look" } as const)
             : row.phase === "heads_up"
               ? ({
-                  category: "avalon.deferral.heads_up",
+                  category: "kin.deferral.heads_up",
                   body: "A deferred task is due soon.",
                 } as const)
               : undefined;
@@ -1249,18 +1249,18 @@ const make = Effect.gen(function* () {
       ORDER BY asked_at DESC, question_id LIMIT 1`;
     return {
       ...kind,
-      channel: greeting !== undefined ? "avalon.briefs" : avalonCardChannel(cardKind),
+      channel: greeting !== undefined ? "kin.briefs" : avalonCardChannel(cardKind),
       title: avalonBannerTitle(chat, row.author_name, cardKind),
       body: avalonBodyAfterKind(chat, kind.body, cardKind),
       chatId: row.chat_id,
       source: row.message_id,
       // A notice with buttons keeps its own banner.
-      ...(kind.category === "avalon.message"
+      ...(kind.category === "kin.message"
         ? { collapseId: avalonPushCollapseId(orgId, row.chat_id, row.message_id) }
         : {}),
       topic: question === undefined ? cardTopic(widgetId) : questionTopic(question.questionId),
       data: {
-        avalon: 1,
+        kin: 1,
         orgId,
         chatId: row.chat_id,
         widgetId,
@@ -1490,7 +1490,7 @@ const make = Effect.gen(function* () {
           // expo-notifications reads a remote push's `content.data` from `body`, as on iOS.
           body: encoded,
           categoryId: push.category,
-          channelId: delivery === "quiet" ? "avalon.quiet" : push.channel,
+          channelId: delivery === "quiet" ? "kin.quiet" : push.channel,
           badge: String(recipient.badge),
           ...(push.chatId === undefined
             ? {}
@@ -1778,9 +1778,9 @@ const make = Effect.gen(function* () {
     orgId: AvalonOrgId,
     withdraw: ReadonlyArray<AvalonPushWithdrawn>,
   ): AvalonPushData => ({
-    avalon: 1,
+    kin: 1,
     orgId,
-    deepLink: `/avalon/${host}/${segment(orgId)}/work`,
+    deepLink: `/kin/${host}/${segment(orgId)}/work`,
     ...(withdraw.length === 0 ? {} : { withdraw }),
   });
 
@@ -1994,7 +1994,7 @@ const make = Effect.gen(function* () {
       (device) => !device.withdraws,
     );
     const data: AvalonPushData = {
-      avalon: 1,
+      kin: 1,
       orgId,
       chatId,
       deepLink: chatLink(orgId, chatId),
@@ -2088,7 +2088,7 @@ const make = Effect.gen(function* () {
       news.opens === undefined
         ? { _tag: "tasks" }
         : { _tag: "record", key: news.opens.key, kind: news.opens.project ? "project" : "task" };
-    const base = `/avalon/${host}/${segment(orgId)}`;
+    const base = `/kin/${host}/${segment(orgId)}`;
     const fallback =
       news.notice !== undefined &&
       (yield* sql.withTransaction(
@@ -2109,8 +2109,8 @@ const make = Effect.gen(function* () {
         : ((news.records.length === news.count ? setLanding(news.records, news.body) : undefined) ??
           (fallback === undefined ? undefined : { _tag: "notice", ...fallback }));
     return {
-      category: "avalon.message",
-      channel: "avalon.messages",
+      category: "kin.message",
+      channel: "kin.messages",
       title: "Tasks",
       body: news.body,
       chatId: undefined,
@@ -2122,7 +2122,7 @@ const make = Effect.gen(function* () {
         ? { setOverflowNotice: { _tag: "notice", ...fallback } }
         : {}),
       data: {
-        avalon: 1,
+        kin: 1,
         orgId,
         ...(landing === undefined ? {} : { landing }),
         deepLink:
@@ -2183,8 +2183,8 @@ const make = Effect.gen(function* () {
     const name = oldest.name ?? "Someone";
     const one = avalonPushBody(avalonPlainBody(oldest.body));
     return {
-      category: "avalon.message",
-      channel: "avalon.messages",
+      category: "kin.message",
+      channel: "kin.messages",
       title: name,
       body: unread.length === 1 && one !== "" ? one : `${name} sent ${unread.length} messages`,
       chatId: first.chatId,
@@ -2193,7 +2193,7 @@ const make = Effect.gen(function* () {
       topic: chatTopic(first.chatId),
       countTitle: name,
       seq: unread.at(-1)!.seq,
-      data: { avalon: 1, orgId, chatId: first.chatId, deepLink: chatLink(orgId, first.chatId) },
+      data: { kin: 1, orgId, chatId: first.chatId, deepLink: chatLink(orgId, first.chatId) },
       recipients: [
         {
           personId: first.personId,
@@ -2270,18 +2270,18 @@ const make = Effect.gen(function* () {
     const personId = yield* linkedDevicePerson(orgId, sessionId);
     if (personId === undefined) return undefined;
     const push: Push = {
-      category: "avalon.message",
-      channel: "avalon.account",
+      category: "kin.message",
+      channel: "kin.account",
       title: "New device linked",
       body: AVALON_DEVICE_LINKED_NOTICE,
       chatId: undefined,
       source: undefined,
       topic: uniqueTopic(`device-${avalonPushDeviceId(sessionId)}`),
       data: {
-        avalon: 1,
+        kin: 1,
         orgId,
         landing: { _tag: "device", personId, deviceId: AuthSessionId.make(sessionId) },
-        deepLink: `/avalon/${host}/${segment(orgId)}/people/${segment(personId)}/devices`,
+        deepLink: `/kin/${host}/${segment(orgId)}/people/${segment(personId)}/devices`,
       },
       // Someone else signing in as them rings through quiet hours.
       recipients: [{ personId, delivery: "ring", quietReCheck: false }],

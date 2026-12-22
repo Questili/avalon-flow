@@ -45,7 +45,7 @@ import { environmentSession } from "../../../state/session";
 import { avalonNewlyEnded } from "../avalonHomeTabs";
 import { avalonClient, refreshAvalonAccessMe } from "./avalonClient";
 
-const AVALON_CHAT_ONLY_STORAGE_KEY = "avalon.chatOnlyEnvironmentIds";
+const AVALON_CHAT_ONLY_STORAGE_KEY = "kin.chatOnlyEnvironmentIds";
 const RememberedIds = Schema.fromJsonString(Schema.Array(EnvironmentId));
 const decodeRemembered = Schema.decodeUnknownOption(RememberedIds);
 const encodeRemembered = Schema.encodeSync(RememberedIds);

@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import * as MobileSecureStorage from "../../../persistence/mobile-secure-storage";
 
-const STORAGE_KEY = "avalon.calendarHidden";
+const STORAGE_KEY = "kin.calendarHidden";
 const Hidden = Schema.fromJsonString(Schema.Array(Schema.String));
 const decode = Schema.decodeUnknownOption(Hidden);
 const encode = Schema.encodeSync(Hidden);

@@ -85,7 +85,6 @@ import * as DesktopWslBackend from "./wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "./wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
 import { AVALON_DESKTOP_ONLY } from "./avalon/AvalonDesktopOnly.ts";
-import { adoptKinFolders } from "./avalon/avalonFromKin.ts";
 import * as AvalonShell from "./avalon/AvalonShell.ts";
 import * as AvalonShellMenu from "./avalon/AvalonShellMenu.ts";
 
@@ -273,7 +272,5 @@ const layerDesktopRuntime = layerDesktopClerk.pipe(
   ),
   Layer.provideMerge(DesktopPreReadyPlatform.layer),
 );
-
-if (AVALON_DESKTOP_ONLY) adoptKinFolders(Electron.app.getPath("appData"), NodeOS.homedir());
 
 DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);

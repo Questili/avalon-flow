@@ -5,7 +5,7 @@ const AVALON_DESKTOP_ONLY = AVALON_DESKTOP_BUILD === "avalon-desktop:on";
 const WEB_SCHEMES = new Set(["http", "https"]);
 
 /**
- * Avalon's desktop window opens only its team's links (`avalon://`), so the Avalon build never registers
+ * Avalon's desktop window opens only its team's links (`kin://`), so the Avalon build never registers
  * as a web browser: no http/https handler and no HTML document type. T3 Code's build is unchanged.
  */
 export function avalonDesktopMac<

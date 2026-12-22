@@ -29,14 +29,14 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
     const auth = yield* EnvironmentAuth;
-    // A fork that brands its app differently sets its own scheme; Avalon's app registers `avalon://`.
+    // A fork that brands its app differently sets its own scheme; Avalon's app registers `kin://`.
     const appScheme = yield* Config.schema(AvalonAppScheme, "AVALON_APP_SCHEME").pipe(
-      Config.withDefault("avalon"),
+      Config.withDefault("kin"),
       Effect.catch((error) =>
         Effect.logError(
-          "Invalid AVALON_APP_SCHEME; invite pages offer avalon://.",
+          "Invalid AVALON_APP_SCHEME; invite pages offer kin://.",
           error.message,
-        ).pipe(Effect.as("avalon")),
+        ).pipe(Effect.as("kin")),
       ),
     );
     yield* router.add(

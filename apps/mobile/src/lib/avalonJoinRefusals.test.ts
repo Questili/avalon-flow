@@ -7,8 +7,8 @@ vi.mock("react-native", () => ({ AppState: { addEventListener: vi.fn() } }));
 vi.mock("../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("./rootNavigation", () => ({ whenRootNavigationReady: vi.fn() }));
 
-const BAD = "t3code://avalon/join?link=https%3A%2F%2Fteam.example%2Fpair%23s1";
-const OTHER = "t3code://avalon/join?link=http%3A%2F%2Fteam.example%2Favalon%2Finvite%23s1";
+const BAD = "t3code://kin/join?link=https%3A%2F%2Fteam.example%2Fpair%23s1";
+const OTHER = "t3code://kin/join?link=http%3A%2F%2Fteam.example%2Favalon%2Finvite%23s1";
 
 describe("avalonJoinRefusalAlerts", () => {
   it("alerts once per delivered link: the launch link's one replay is not a new open", () => {

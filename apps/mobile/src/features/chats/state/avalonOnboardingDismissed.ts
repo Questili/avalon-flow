@@ -6,7 +6,7 @@ import { Atom } from "effect/reactivity";
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import * as MobileSecureStorage from "../../../persistence/mobile-secure-storage";
 
-const STORAGE_KEY = "avalon.onboardingDismissed";
+const STORAGE_KEY = "kin.onboardingDismissed";
 const Dismissed = Schema.fromJsonString(Schema.Array(Schema.String));
 const decode = Schema.decodeUnknownOption(Dismissed);
 const encode = Schema.encodeSync(Dismissed);

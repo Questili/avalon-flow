@@ -378,10 +378,10 @@ describe("brandMobileConfig", () => {
     );
     assert.include(
       output,
-      'intentFilters: [{ autoVerify: true, data: [{ scheme: "https", pathPrefix: "/threads/" }, { scheme: "https", host: HOSTED_APP_HOST, path: "/avalon/join" }] }]',
+      'intentFilters: [{ autoVerify: true, data: [{ scheme: "https", pathPrefix: "/threads/" }, { scheme: "https", host: HOSTED_APP_HOST, path: "/kin/join" }] }]',
     );
     assert.include(output, 'plugins: [\n    "./plugins/withAvalonUrlSchemes.cjs","expo-router"]');
-    assert.include(output, 'slug: "avalon"');
+    assert.include(output, 'slug: "kin"');
     assert.include(output, "owner: process.env.AVALON_EXPO_OWNER");
     assert.include(output, "appleTeamId: process.env.AVALON_APPLE_TEAM_ID");
     assert.include(output, "projectId: process.env.AVALON_EAS_PROJECT_ID");

@@ -7,7 +7,7 @@ import { avalonDeviceFile } from "./avalonDeviceFile";
 /** Messages waiting for an agent's reply, in this phone's app files only. */
 export const avalonWaiting = createAvalonWaiting({
   registry: appAtomRegistry,
-  storage: avalonDeviceFile("avalon-waiting.json"),
+  storage: avalonDeviceFile("kin-waiting.json"),
   // A relaunch is a new session: what waited reads as held.
   session: uuidv4(),
   makeId: uuidv4,

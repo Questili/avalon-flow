@@ -67,7 +67,7 @@ describe("avalonSharedFileLanding", () => {
   });
 
   it("leaves links that aren't files to the app's own linking", () => {
-    expect(avalonSharedFileLanding({ uri: "t3code://avalon/env/org/chats/c1" })).toBeNull();
+    expect(avalonSharedFileLanding({ uri: "t3code://kin/env/org/chats/c1" })).toBeNull();
     expect(avalonSharedFileLanding({ uri: "https://app.t3.codes/threads/a/b" })).toBeNull();
   });
 });

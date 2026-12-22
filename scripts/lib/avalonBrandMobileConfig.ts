@@ -41,7 +41,7 @@ const refuseTelemetry =
   `return { tracesUrl: null, tracesDataset: null, tracesToken: null }; })()`;
 /** Drops every URL scheme but the build's own; first in `plugins`, so it runs last. */
 export const AVALON_URL_SCHEMES_PLUGIN = "./plugins/withAvalonUrlSchemes.cjs";
-const AVALON_JOIN_PATH = "/avalon/join";
+const AVALON_JOIN_PATH = "/kin/join";
 
 const pairsNamed = (scope: SgNode, key: string) =>
   scope.findAll({
@@ -90,7 +90,7 @@ export function brandMobileConfig(source: string): {
   const set = (scope: SgNode, key: string, count: number, value: (c: SgNode) => string) =>
     setValue(scope, edits, problems, key, count, value);
 
-  set(root, "slug", 1, () => `"avalon"`);
+  set(root, "slug", 1, () => `"kin"`);
   set(root, "owner", 1, () => env("AVALON_EXPO_OWNER"));
   set(root, "appleTeamId", 1, () => env("AVALON_APPLE_TEAM_ID"));
   set(root, "relyingParty", 3, () => "undefined");

@@ -754,7 +754,7 @@ async function phone(instance: Instance, args: Args) {
       link = `t3code-dev://connections/new?${new URLSearchParams({ pairingUrl: url, autoConnect: "1" })}`;
     } else {
       const secret = await deviceInvite(instance, person);
-      link = `t3code-dev://avalon/join?${new URLSearchParams({ link: `${origin}/avalon/invite#${secret}` })}`;
+      link = `t3code-dev://kin/join?${new URLSearchParams({ link: `${origin}/avalon/invite#${secret}` })}`;
     }
     console.log(link);
     console.log(

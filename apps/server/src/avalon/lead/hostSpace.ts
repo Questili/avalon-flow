@@ -49,7 +49,7 @@ export const inHostSpace = Effect.fn("AvalonHostSpace.inHostSpace")(
       config?.stateDir,
       config?.baseDir,
       path.join(home, ".t3"),
-      path.join(home, ".avalon"),
+      path.join(home, ".kin"),
       environment.AVALON_HOME?.trim() || undefined,
       environment.T3CODE_HOME?.trim() || undefined,
       // Where a person moved their agents' sign-ins and settings.

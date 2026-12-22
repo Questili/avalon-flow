@@ -42,7 +42,7 @@ import { avalonLocalAttachment } from "./avalonLocalAttachment";
 
 export { avalonFilesPick } from "./avalonFilesLocal";
 
-const DISPLAY_KEY = "avalon.filesDisplay";
+const DISPLAY_KEY = "kin.filesDisplay";
 const savedDisplay = connectionAtomRuntime.atom(
   MobileSecureStorage.pipe(
     Effect.flatMap((storage) => storage.getItem(DISPLAY_KEY)),

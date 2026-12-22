@@ -4,30 +4,30 @@ import { isAppLinkProtocol, resolveRemotePairingTarget } from "./remote.ts";
 export const AVALON_INVITE_LINK_PATH = "/avalon/invite";
 
 export const buildAvalonJoinAppLink = (scheme: string, joinLink: string): string =>
-  `${scheme}://avalon/join?${new URLSearchParams({ link: joinLink })}`;
+  `${scheme}://kin/join?${new URLSearchParams({ link: joinLink })}`;
 
 /**
  * Where Avalon Flow's phone app takes an invite: an https address only that app can claim (any
  * app can claim a scheme). The invite rides in the fragment, so it never reaches the web host.
  */
-const AVALON_APP_JOIN_LINK = "https://app.avalonflow.app/avalon/join";
-const HOSTED_WRAPPER = /^https:\/\/app\.avalonflow\.app\/avalon\/join#link=[^&#]+$/i;
+const AVALON_APP_JOIN_LINK = "https://app.avalonflow.app/kin/join";
+const HOSTED_WRAPPER = /^https:\/\/app\.avalonflow\.app\/kin\/join#link=[^&#]+$/i;
 
 /** The invite page's "Open in the app": Avalon Flow's app by its hosted address, a fork's by scheme. */
 export const avalonJoinOpenInAppLink = (appScheme: string, joinLink: string): string =>
-  appScheme === "avalon"
+  appScheme === "kin"
     ? `${AVALON_APP_JOIN_LINK}#${new URLSearchParams({ link: joinLink })}`
     : buildAvalonJoinAppLink(appScheme, joinLink);
 
 /** The app's route for a hosted join link: navigation reads the query, not the fragment. */
 export const avalonJoinFragmentAsQuery = (path: string): string =>
-  path.replace(/^\/?avalon\/join#(link=[^&#]+)$/, "avalon/join?$1");
+  path.replace(/^\/?kin\/join#(link=[^&#]+)$/, "kin/join?$1");
 
 export const avalonLinkCandidates = (text: string): Iterable<string> =>
   text.split(/\s+/).map((word) => word.replace(/^[<("']+|[>)"',.;]+$/g, ""));
 
 export const avalonJoinWrapperParam = (url: URL): "link" | null =>
-  url.host === "avalon" && url.pathname === "/join" ? "link" : null;
+  url.host === "kin" && url.pathname === "/join" ? "link" : null;
 
 export type AvalonJoinLinkRead =
   | { readonly _tag: "Link"; readonly url: string; readonly origin: string }
@@ -63,7 +63,7 @@ function readWrapper(raw: string, url: URL): AvalonJoinLinkRead {
   const hosted = url.protocol === "https:";
   const link = (hosted ? new URLSearchParams(url.hash.slice(1)) : url.searchParams).get("link");
   if (
-    !(hosted ? HOSTED_WRAPPER : /^[\w-]+:\/\/avalon\/join\?link=[^&#]+$/i).test(raw) ||
+    !(hosted ? HOSTED_WRAPPER : /^[\w-]+:\/\/kin\/join\?link=[^&#]+$/i).test(raw) ||
     SPACE_OR_CONTROL.test(raw) ||
     link === null ||
     !URL.canParse(link)

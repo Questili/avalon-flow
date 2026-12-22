@@ -450,14 +450,14 @@ export const GUARDS: ReadonlyArray<Guard> = [
   {
     file: "apps/web/src/components/settings/MobileAppSettingsRow.tsx",
     reason:
-      "Its store links install T3 Code's mobile app, which can't open Avalon's avalon:// pairing links.",
+      "Its store links install T3 Code's mobile app, which can't open Avalon's kin:// pairing links.",
     function: "MobileAppSettingsRow",
   },
   {
     file: "apps/web/src/components/onboarding/WelcomePage.tsx",
     reason:
       "The Welcome page's Phone section shows a QR code for T3 Code's mobile app, which can't " +
-      "open Avalon's avalon:// pairing links.",
+      "open Avalon's kin:// pairing links.",
     function: "PhoneSection",
   },
   {

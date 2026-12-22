@@ -24,8 +24,7 @@ const INVITE = `${HOST}/avalon/invite#org-1.invite-1.s3cret`;
 const PAIR = `${HOST}/pair#token=PAIRCODE`;
 const APP_SCHEME = new URL(buildPairingAppLink(PAIR)).protocol.slice(0, -1);
 const OTHER = "https://avalon.other.example/avalon/invite#org-2.invite-2.s3cret";
-const joinWrapper = (inner: string) =>
-  `${APP_SCHEME}://avalon/join?link=${encodeURIComponent(inner)}`;
+const joinWrapper = (inner: string) => `${APP_SCHEME}://kin/join?link=${encodeURIComponent(inner)}`;
 
 const tagOrUrl = (result: ReturnType<typeof readAvalonDesktopLink>) =>
   result._tag === "Link" ? result.url : result._tag;
@@ -150,7 +149,7 @@ describe("readAvalonDesktopLink", () => {
       ["a thread", `${APP_SCHEME}://threads/thread-1`, false],
       ["the app's own page", `${APP_SCHEME}://app/`, false],
       ["a web page", INVITE, false],
-      ["another app's link", "vscode://avalon/join?link=x", false],
+      ["another app's link", "vscode://kin/join?link=x", false],
     ];
     for (const [name, value, expected] of cases) {
       assert.strictEqual(isAvalonOsLink(value), expected, name);
@@ -223,11 +222,11 @@ describe("the launch check", () => {
 
 describe("avalonShellNavigation", () => {
   it("keeps the window on the team's host and refuses pages asking for the app's own", () => {
-    const isAppPage = (url: string) => url.startsWith("avalon://app/");
+    const isAppPage = (url: string) => url.startsWith("kin://app/");
     const cases: ReadonlyArray<readonly [string, string | null, string]> = [
       [`${HOST}/avalon/chats`, HOST, "stay"],
-      ["avalon://app/", HOST, "refuse"],
-      ["avalon://app/", null, "refuse"],
+      ["kin://app/", HOST, "refuse"],
+      ["kin://app/", null, "refuse"],
       [`${HOST}/avalon`, null, "outside"],
       ["https://avalon.ambermill.example:8443/avalon", HOST, "outside"],
       ["http://avalon.ambermill.example/avalon", HOST, "outside"],

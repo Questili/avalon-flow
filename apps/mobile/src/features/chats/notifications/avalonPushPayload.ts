@@ -82,7 +82,7 @@ const decodeSegment = (segment: string): string | null => {
 };
 
 const avalonPath = (environmentId: string, orgId: string, ...rest: ReadonlyArray<string>) =>
-  `/avalon/${[environmentId, orgId, ...rest].map(encodeURIComponent).join("/")}`;
+  `/kin/${[environmentId, orgId, ...rest].map(encodeURIComponent).join("/")}`;
 type RecordKind = Extract<AvalonPushLanding, { readonly _tag: "record" }>["recordKind"];
 /** A doc opens its page; any other record its own screen, with its Space under it when it has one. */
 const recordPath = (environmentId: string, orgId: string, kind: RecordKind, key: string) =>
@@ -101,7 +101,7 @@ type LinkTarget = {
 /** The host and company always come from a checked, supported deep link. */
 function linkTarget(data: AvalonPushData): LinkTarget | null {
   const parts = data.deepLink.split("/");
-  if (parts[0] !== "" || parts[1] !== "avalon") return null;
+  if (parts[0] !== "" || parts[1] !== "kin") return null;
   const [environmentId, orgId, kind, id] = parts.slice(2).map(decodeSegment);
   if (!environmentId || orgId !== data.orgId) return null;
   const path = (...rest: string[]) => avalonPath(environmentId, orgId, ...rest);

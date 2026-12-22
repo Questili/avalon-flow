@@ -494,7 +494,7 @@ describe("AvalonPushSender", () => {
     return Effect.gen(function* () {
       const { notify, sql } = yield* seed;
       const cases = [
-        ["deferral", { phase: "confirmed" }, [member], ["avalon.deferral.confirmed"]],
+        ["deferral", { phase: "confirmed" }, [member], ["kin.deferral.confirmed"]],
         // Lane A's card (#64) carries no phase until TRIG-8; a fresh one is a confirmed deferral.
         [
           "deferral",
@@ -506,16 +506,16 @@ describe("AvalonPushSender", () => {
             text: "Deferred",
           },
           [member],
-          ["avalon.deferral.confirmed"],
+          ["kin.deferral.confirmed"],
         ],
         [
           "deferral",
           { phase: "heads_up" },
           [owner],
-          ["avalon.deferral.heads_up", "avalon.deferral.heads_up"],
+          ["kin.deferral.heads_up", "kin.deferral.heads_up"],
         ],
         ["deferral", { phase: "done" }, [owner], []],
-        ["task", { status: "needs_decision" }, [member], ["avalon.message"]],
+        ["task", { status: "needs_decision" }, [member], ["kin.message"]],
         // Approval cards announce nothing themselves; the pending action does, to approvers.
         ["approval", { pendingActionId: "act_1" }, [member], []],
       ] as const;
@@ -537,19 +537,19 @@ describe("AvalonPushSender", () => {
           alert: { title: "Payments team", body: "A deferral needs a look" },
           // Seven unread card messages in the group, nothing in Waiting on you.
           badge: 7,
-          category: "avalon.deferral.confirmed",
+          category: "kin.deferral.confirmed",
           sound: "default",
           "thread-id": `${STORED_ID.prefix}org_01:chat_team`,
         },
         body: {
-          avalon: 1,
+          kin: 1,
           orgId,
           chatId: "chat_team",
           widgetId,
           revision: 3,
           // A tap opens the card itself, in its chat.
           subject: { _tag: "message", messageId: `msg_${widgetId.slice("w_msg_".length)}` },
-          deepLink: "/avalon/env_avalon/org_01/chats/chat_team",
+          deepLink: "/kin/env_avalon/org_01/chats/chat_team",
         },
       });
       // An id for this send alone, so a gateway retry replaces its banner; a later send of the
@@ -609,7 +609,7 @@ describe("AvalonPushSender", () => {
           return widgetId;
         });
       const choice = yield* ask(question(["Signed", "Not yet"]), true);
-      assert.deepStrictEqual(categories(apns.sent), ["avalon.choice"]);
+      assert.deepStrictEqual(categories(apns.sent), ["kin.choice"]);
       assert.deepStrictEqual(alerts(apns.sent), [
         {
           title: "Payments team",
@@ -643,7 +643,7 @@ describe("AvalonPushSender", () => {
       ] as const) {
         assert.isTrue(isChoiceCard(state));
         yield* ask(state, open);
-        assert.deepStrictEqual(categories(apns.sent), ["avalon.message"], JSON.stringify(state));
+        assert.deepStrictEqual(categories(apns.sent), ["kin.message"], JSON.stringify(state));
         assert.deepStrictEqual(alerts(apns.sent), [{ title: "Payments team", body: expectedBody }]);
       }
       // Company mail Confirm and priced retainer draft cards are owner-level: verify category on a co-owner.
@@ -677,7 +677,7 @@ describe("AvalonPushSender", () => {
       ] as const) {
         assert.isTrue(isChoiceCard(state));
         yield* ask(state, open, draft);
-        assert.deepStrictEqual(categories(apns.sent), ["avalon.message"], JSON.stringify(state));
+        assert.deepStrictEqual(categories(apns.sent), ["kin.message"], JSON.stringify(state));
         assert.deepStrictEqual(alerts(apns.sent), [{ title: "Payments team", body: expectedBody }]);
       }
       yield* sql`UPDATE avalon_people SET access = 'member' WHERE org_id = 'org_01' AND person_id = ${member}`;
@@ -1001,13 +1001,13 @@ describe("AvalonPushSender", () => {
 
         assert.deepStrictEqual(yield* card(reply, options), {
           alert: { title: "Finance · Question", body: question },
-          category: "avalon.message",
+          category: "kin.message",
         });
         assert.deepStrictEqual(
           yield* card("## Needs you\n- The Orbit Dental renewal is due.", options, { brief: true }),
           {
             alert: { title: "Finance · Morning brief", body: `Good morning · ${question}` },
-            category: "avalon.message",
+            category: "kin.message",
           },
         );
         assert.deepStrictEqual(yield* card(reply, options.slice(0, 2)), {
@@ -1015,7 +1015,7 @@ describe("AvalonPushSender", () => {
             title: "Finance · Question",
             body: `${question}\n1 · Reimbursements\n2 · Advances`,
           },
-          category: "avalon.choice",
+          category: "kin.choice",
         });
         const confirm = "Confirm the expense record for Orbit Dental.";
         assert.deepStrictEqual(
@@ -1027,7 +1027,7 @@ describe("AvalonPushSender", () => {
             ],
             { asked: false, prompt: "Record the Orbit Dental expense?" },
           ),
-          { alert: { title: "Finance · Question", body: confirm }, category: "avalon.message" },
+          { alert: { title: "Finance · Question", body: confirm }, category: "kin.message" },
         );
       }).pipe(Effect.provide(build(apns)));
     },
@@ -1333,7 +1333,7 @@ describe("AvalonPushSender", () => {
       );
       assert.include(
         JSON.stringify(apns.sent[0]?.payload),
-        '"deepLink":"/avalon/env_avalon/org_01/chats/chat_team"',
+        '"deepLink":"/kin/env_avalon/org_01/chats/chat_team"',
       );
       // Each message is its own notification: a phone tells taps apart by this id.
       assert.isFalse(earlier.has(apns.sent[0]?.collapseId));
@@ -1858,7 +1858,7 @@ describe("AvalonPushSender", () => {
       });
       assert.equal(
         (push!.payload as { body: { deepLink: string } }).body.deepLink,
-        "/avalon/env_avalon/org_01/people/h_member/devices",
+        "/kin/env_avalon/org_01/people/h_member/devices",
       );
       const landing = {
         _tag: "device",
@@ -1937,10 +1937,10 @@ describe("AvalonPushSender", () => {
               // It wakes the app, which takes the DM's banners off the pane: nothing there is unread.
               aps: { badge: 1, "content-available": 1 },
               body: {
-                avalon: 1,
+                kin: 1,
                 orgId,
                 chatId: dm,
-                deepLink: "/avalon/env_avalon/org_01/chats/chat_dm",
+                deepLink: "/kin/env_avalon/org_01/chats/chat_dm",
                 cleared: true,
               },
             },
@@ -1976,16 +1976,16 @@ describe("AvalonPushSender", () => {
         aps: {
           alert: { title: "Finance · Update", body: "Your reminder: call the bank" },
           badge: 1,
-          category: "avalon.message",
+          category: "kin.message",
           "interruption-level": "passive",
           "thread-id": `${STORED_ID.prefix}org_01:chat_dm`,
         },
         body: {
-          avalon: 1,
+          kin: 1,
           orgId,
           chatId: "chat_dm",
           landing: { _tag: "chat", chatId: "chat_dm", messageId: quietMessage },
-          deepLink: "/avalon/env_avalon/org_01/chats/chat_dm",
+          deepLink: "/kin/env_avalon/org_01/chats/chat_dm",
         },
       });
       // A question with answer buttons arrives quietly as a plain one does, its buttons kept.
@@ -2011,7 +2011,7 @@ describe("AvalonPushSender", () => {
       yield* notify({ _tag: "widget", orgId, widgetId: asked });
       const quietly = {
         badge: 2,
-        category: "avalon.choice",
+        category: "kin.choice",
         "interruption-level": "passive",
         "thread-id": `${STORED_ID.prefix}org_01:chat_team`,
       };
@@ -2863,23 +2863,23 @@ describe("AvalonPushSender", () => {
         {
           alert: { title: "Tasks", body: "priya handed back 7 tasks" },
           badge: unread,
-          link: "/avalon/env_avalon/org_01/work",
+          link: "/kin/env_avalon/org_01/work",
         },
         {
           alert: { title: "Tasks", body: "priya handed back 7 tasks" },
           badge: unread,
-          link: "/avalon/env_avalon/org_01/work",
+          link: "/kin/env_avalon/org_01/work",
         },
         // Work handed back is his again: it rings though the half hour's one ring is spent.
         {
           alert: { title: "Tasks", body: "Dev handed back Invented task 38" },
           badge: unread,
-          link: "/avalon/env_avalon/org_01/work/W-38",
+          link: "/kin/env_avalon/org_01/work/W-38",
         },
         {
           alert: { title: "Tasks", body: "Dev handed back Invented task 38" },
           badge: unread,
-          link: "/avalon/env_avalon/org_01/work/W-38",
+          link: "/kin/env_avalon/org_01/work/W-38",
         },
       ]);
       // A non-urgent task update is not: the first rings, the next in the half hour sets the badge.
@@ -3287,7 +3287,7 @@ describe("AvalonPushSender", () => {
             body: "The Tidewater Freight draft is ready.",
             ring: true,
             data: {
-              avalon: 1,
+              kin: 1,
               orgId,
               chatId: AvalonChatId.make("chat_dm"),
               landing: {
@@ -3295,7 +3295,7 @@ describe("AvalonPushSender", () => {
                 chatId: AvalonChatId.make("chat_dm"),
                 messageId: AvalonMessageId.make("desktop-message"),
               },
-              deepLink: "/avalon/env_avalon/org_01/chats/chat_dm",
+              deepLink: "/kin/env_avalon/org_01/chats/chat_dm",
             },
           },
         ]);
@@ -3981,7 +3981,7 @@ describe("AvalonPushSender to Android phones", () => {
         mentions: ["m_owner"],
         body: "Can you look at the **Orbit** invoice?",
       });
-      const message = yield* told({ _tag: "message", orgId, messageId: said }, "avalon.messages");
+      const message = yield* told({ _tag: "message", orgId, messageId: said }, "kin.messages");
       assert.deepStrictEqual(
         [message.title, message.message],
         ["Payments team · priya", "Can you look at the Orbit invoice?"],
@@ -3993,7 +3993,7 @@ describe("AvalonPushSender to Android phones", () => {
         body: "## Needs you\n- The Orbit Dental renewal waits on you.",
       });
       yield* sql`UPDATE avalon_messages SET form = 'brief' WHERE message_id = ${brief}`;
-      const morning = yield* told({ _tag: "message", orgId, messageId: brief }, "avalon.briefs");
+      const morning = yield* told({ _tag: "message", orgId, messageId: brief }, "kin.briefs");
       assert.strictEqual(morning.title, "Finance · Morning brief");
 
       // An open question with two answers keeps its own banner and carries its buttons' answers.
@@ -4016,19 +4016,16 @@ describe("AvalonPushSender to Android phones", () => {
           widget_id, question, safe, asked_at, due_at, act_at, state)
         VALUES ('q_nda', 'org_01', 'lead_fin', ${owner}, 'chat_team', 'card', ${widgetId},
           'Is it signed?', 0, ${NOW}, ${NOW}, ${NOW}, 'open')`;
-      const question = yield* told({ _tag: "widget", orgId, widgetId }, "avalon.questions");
-      assert.strictEqual(question.categoryId, "avalon.choice");
+      const question = yield* told({ _tag: "widget", orgId, widgetId }, "kin.questions");
+      assert.strictEqual(question.categoryId, "kin.choice");
       assert.match(question.tag ?? "", new RegExp(String.raw`^${STORED_ID.prefix}d:`));
       assert.deepInclude(JSON.parse(question.body ?? "{}"), { choices: ["option-1", "option-2"] });
 
       const deferral = yield* postWidget(sql, "deferral", { phase: "confirmed" }, [owner]);
-      const deferred = yield* told(
-        { _tag: "widget", orgId, widgetId: deferral },
-        "avalon.questions",
-      );
-      assert.strictEqual(deferred.categoryId, "avalon.deferral.confirmed");
+      const deferred = yield* told({ _tag: "widget", orgId, widgetId: deferral }, "kin.questions");
+      assert.strictEqual(deferred.categoryId, "kin.deferral.confirmed");
       const task = yield* postWidget(sql, "task", { status: "needs_decision" }, [owner]);
-      yield* told({ _tag: "widget", orgId, widgetId: task }, "avalon.messages");
+      yield* told({ _tag: "widget", orgId, widgetId: task }, "kin.messages");
     }).pipe(Effect.provide(build(apns, fcm)));
   });
 
@@ -4077,7 +4074,7 @@ describe("AvalonPushSender to Android phones", () => {
         assert.deepInclude(listed.android?.data, {
           title: "Payments team · priya",
           message: "Is the Orbit invoice out?",
-          channelId: "avalon.quiet",
+          channelId: "kin.quiet",
           tag: listed.iphone?.collapseId,
         });
         // A chat she muted sets only the badge, on her iPhone; Android shows nothing.
@@ -4102,10 +4099,10 @@ describe("AvalonPushSender to Android phones", () => {
         yield* notify(read);
         const ios = apns.sent.find((push) => push.token === ownerPhone)?.payload as Banner;
         assert.deepStrictEqual(ios.body, {
-          avalon: 1,
+          kin: 1,
           orgId,
           chatId: "chat_team",
-          deepLink: "/avalon/env_avalon/org_01/chats/chat_team",
+          deepLink: "/kin/env_avalon/org_01/chats/chat_team",
           cleared: true,
         });
         assert.deepStrictEqual(fcm.sent, [
@@ -4190,7 +4187,7 @@ describe("AvalonPushSender withdrawals", () => {
   const payloadOf = (push: AvalonApnsPush) => push.payload as Silent;
   const titleOf = (push: AvalonApnsPush) =>
     (payloadOf(push).aps.alert as { title: string } | undefined)?.title;
-  const work = "/avalon/env_avalon/org_01/work";
+  const work = "/kin/env_avalon/org_01/work";
 
   /** The seed, with the owner's phone on a build that matches notifications by topic. */
   const seedTopical = Effect.gen(function* () {
@@ -4252,7 +4249,7 @@ describe("AvalonPushSender withdrawals", () => {
       yield* TestClock.adjust("1 minute");
       yield* sender.drainWithdrawals;
       const clear = {
-        avalon: 1,
+        kin: 1,
         orgId,
         deepLink: work,
         withdraw: [{ topic: "c:chat_pair", version: 1 }],
@@ -4415,7 +4412,7 @@ describe("AvalonPushSender withdrawals", () => {
             {
               aps: { "content-available": 1 },
               body: {
-                avalon: 1,
+                kin: 1,
                 orgId,
                 deepLink: work,
                 withdraw: [{ topic: "c:chat_pair", version: 2 }],
@@ -4746,7 +4743,7 @@ describe("AvalonPushSender withdrawals", () => {
             [
               memberAndroid,
               "NORMAL",
-              { avalon: 1, orgId, deepLink: work, withdraw: [{ topic: `w:${both}`, version: 1 }] },
+              { kin: 1, orgId, deepLink: work, withdraw: [{ topic: `w:${both}`, version: 1 }] },
             ],
           ],
         );

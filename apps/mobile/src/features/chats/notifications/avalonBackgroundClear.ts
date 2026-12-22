@@ -9,7 +9,7 @@ import {
   avalonWithdrawnIds,
 } from "./avalonPushPayload";
 
-const AVALON_CLEAR_TASK = "avalon-clear-read-chat";
+const AVALON_CLEAR_TASK = "kin-clear-read-chat";
 
 /**
  * A host withdrawing what is settled, or (from an older host) a chat read elsewhere, arrives as a

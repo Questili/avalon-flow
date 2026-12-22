@@ -46,7 +46,7 @@ const answerOutcome = (failure: unknown): AvalonAnswerOutcome => {
 /** Answers tapped on a notification that the host doesn't have yet. */
 export const avalonAnswers = createAvalonAnswerDelivery({
   registry: appAtomRegistry,
-  storage: avalonDeviceFile("avalon-answers.json"),
+  storage: avalonDeviceFile("kin-answers.json"),
   host: avalonHostEnvironment,
   // A connected socket alone doesn't tell us who rejoined. The live directory does, after the
   // identity sweep has discarded the former person's answers.

@@ -119,11 +119,11 @@ const rogue: ConfigPlugin = (config) =>
 
 describe("the Avalon Flow phone app's URL schemes", () => {
   it.effect(
-    "registers only avalon in the release build, and opens invites by the hosted address",
+    "registers only kin in the release build, and opens invites by the hosted address",
     () =>
       Effect.gen(function* () {
         const config = yield* brandedConfig("production");
-        expect(config.scheme).toBe("avalon");
+        expect(config.scheme).toBe("kin");
         expect(config.ios?.associatedDomains).toEqual([
           "applinks:app.avalonflow.app",
           "webcredentials:app.avalonflow.app",
@@ -133,28 +133,26 @@ describe("the Avalon Flow phone app's URL schemes", () => {
             autoVerify: true,
             data: [
               { scheme: "https", host: "app.avalonflow.app", pathPrefix: "/threads/" },
-              { scheme: "https", host: "app.avalonflow.app", path: "/avalon/join" },
+              { scheme: "https", host: "app.avalonflow.app", path: "/kin/join" },
             ],
           }),
         ]);
         const plugins = (config.plugins ?? []) as ReadonlyArray<Plugin>;
         // Without the scheme plugin, prebuild registers the bundle id, the dev client and Clerk too.
         const without = yield* registeredSchemes(config, plugins.slice(1));
-        expect(without.ios).toEqual(
-          expect.arrayContaining(["avalon", "com.questili.avalon", "exp+avalon"]),
-        );
-        expect(without.android).toEqual(expect.arrayContaining(["avalon", "exp+avalon", "clerk"]));
+        expect(without.ios).toEqual(expect.arrayContaining(["kin", "com.gldroger.kin", "exp+kin"]));
+        expect(without.android).toEqual(expect.arrayContaining(["kin", "exp+kin", "clerk"]));
         expect(yield* registeredSchemes(config, plugins)).toEqual({
-          ios: ["avalon"],
-          android: ["avalon"],
+          ios: ["kin"],
+          android: ["kin"],
         });
       }),
   );
 
   it.effect.each([
-    ["production", "avalon"],
-    ["development", "avalon-dev"],
-    ["preview", "avalon-preview"],
+    ["production", "kin"],
+    ["development", "kin-dev"],
+    ["preview", "kin-preview"],
   ] as const)(
     "runs the scheme plugin last in the %s build, so it keeps only %s",
     ([variant, scheme]) =>

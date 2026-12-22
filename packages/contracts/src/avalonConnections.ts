@@ -424,9 +424,9 @@ export type AvalonConnectionSignInReturn = typeof AvalonConnectionSignInReturn.T
  * unbranded values existed send `app` whatever their scheme, so `app` stays Avalon's.
  */
 export const AVALON_SIGN_IN_RETURN_BY_SCHEME = {
-  avalon: "app",
-  "avalon-dev": "app-dev",
-  "avalon-preview": "app-preview",
+  kin: "app",
+  "kin-dev": "app-dev",
+  "kin-preview": "app-preview",
   t3code: "t3-app",
   "t3code-dev": "t3-app-dev",
   "t3code-preview": "t3-app-preview",
@@ -436,7 +436,7 @@ export const AVALON_SIGN_IN_RETURN_BY_SCHEME = {
  * Where the return page hands the store app's sign-in back on iOS: an https address the app
  * claims by its associated domain, so no other app can take the code as it could a scheme.
  */
-export const AVALON_SIGN_IN_APP_RETURN_URL = "https://app.avalonflow.app/avalon-oauth";
+export const AVALON_SIGN_IN_APP_RETURN_URL = "https://app.avalonflow.app/kin-oauth";
 
 /** Starts a sign-in: for a new connection (`service`), or again for one (`connectionId`). */
 export const AvalonConnectionSignInStartInput = Schema.Struct({

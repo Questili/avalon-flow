@@ -88,12 +88,12 @@
         var target = !store
           ? undefined
           : /Android/i.test(navigator.userAgent)
-            ? "intent://avalon-oauth?" +
+            ? "intent://kin-oauth?" +
               kept.toString() +
-              "#Intent;scheme=avalon;package=com.questili.avalon;S.browser_fallback_url=" +
-              encodeURIComponent("https://app.avalonflow.app/avalon-oauth") +
+              "#Intent;scheme=kin;package=com.gldroger.kin;S.browser_fallback_url=" +
+              encodeURIComponent("https://app.avalonflow.app/kin-oauth") +
               ";end"
-            : "https://app.avalonflow.app/avalon-oauth?" + kept.toString();
+            : "https://app.avalonflow.app/kin-oauth?" + kept.toString();
         var show = function (title, detail, copy) {
           document.getElementById("title").textContent = title;
           document.getElementById("detail").textContent = detail;
@@ -121,7 +121,7 @@
           location.replace(target);
         } else if (window.opener) {
           window.opener.postMessage(
-            { type: "avalon-sign-in", response: response },
+            { type: "kin-sign-in", response: response },
             "https://app.avalonflow.app",
           );
           show(

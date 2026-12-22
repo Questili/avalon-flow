@@ -15,7 +15,7 @@ const delivery = createAvalonOutboxDelivery({
   registry: appAtomRegistry,
   avalonClient,
   presentationsAtom: environmentPresentations.presentationsAtom,
-  storage: avalonDeviceFile("avalon-outbox.json"),
+  storage: avalonDeviceFile("kin-outbox.json"),
   makeId: uuidv4,
   isForeground: () => AppState.currentState === "active",
 });

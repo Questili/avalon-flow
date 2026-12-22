@@ -9,7 +9,7 @@ From 64px up the mark is the trace as it is. His lines are under a pixel wide be
 Besides images, this folder replaces a few files that carry T3 Code's identity:
 
 - `apps/web/src/components/T3Wordmark.tsx` and `apps/mobile/src/components/T3Wordmark.tsx`: the mark in one colour, with the same props. Upstream sizes it to the cap height of the text beside it, so it is drawn taller than its box; text rules put the name after it. `sourceAssets` in `rules.yaml` holds each upstream file's sha256; when upstream changes one, the run fails until you review the change, update the asset, and set the new hash.
-- `apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml`: the Linux app metadata. The .deb installs it as `com.questili.avalon.metainfo.xml`.
+- `apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml`: the Linux app metadata. The .deb installs it as `com.gldroger.kin.metainfo.xml`.
 
 The copy has no `.well-known` app-link files (`remove` in `rules.yaml`), so a server running Avalon Flow claims no app. Add its own here once it has an Apple team and signing key, and drop them from `remove`.
 

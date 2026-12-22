@@ -56,7 +56,7 @@ config
           {
             data: [
               { scheme: "https", host: "app.example.test" },
-              { scheme: "https", host: "app.example.test", path: "/avalon/join" },
+              { scheme: "https", host: "app.example.test", path: "/kin/join" },
             ],
           },
         ],

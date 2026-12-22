@@ -147,7 +147,7 @@ describe("Your mailbox", () => {
           origin: "https://avalon.invented",
           source,
           data: {
-            type: "avalon-sign-in",
+            type: "kin-sign-in",
             response: `https://avalon.invented/oauth/return?state=${state}&code=${code}`,
           },
         }),

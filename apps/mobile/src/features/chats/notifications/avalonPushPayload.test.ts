@@ -29,9 +29,9 @@ import {
   avalonWithdrawnIds,
 } from "./avalonPushPayload";
 
-const chatLink = `/avalon/env-1/${STORED_ID.defaultOrg}/chats/chat-1`;
+const chatLink = `/kin/env-1/${STORED_ID.defaultOrg}/chats/chat-1`;
 const deferral = {
-  avalon: 1,
+  kin: 1,
   orgId: STORED_ID.defaultOrg,
   chatId: "chat-1",
   widgetId: `deferral:${STORED_ID.defaultOrg}:item-7`,
@@ -62,77 +62,77 @@ describe("avalonNotificationRoute", () => {
   it.each([
     [
       "a message",
-      { avalon: 1, orgId: STORED_ID.defaultOrg, chatId: "chat-1", deepLink: chatLink },
+      { kin: 1, orgId: STORED_ID.defaultOrg, chatId: "chat-1", deepLink: chatLink },
       chatLink,
     ],
     [
       "an encoded host id",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env%201/${STORED_ID.defaultOrg}/chats/c%2F1`,
+        deepLink: `/kin/env%201/${STORED_ID.defaultOrg}/chats/c%2F1`,
       },
-      `/avalon/env%201/${STORED_ID.defaultOrg}/chats/c%2F1`,
+      `/kin/env%201/${STORED_ID.defaultOrg}/chats/c%2F1`,
     ],
     [
       "an old host’s approval push naming a chat, to the company’s Chats",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
         chatId: "chat-1",
         pendingActionId: "act-1",
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/actions/act-1`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/actions/act-1`,
       },
-      `/avalon/env-1/${STORED_ID.defaultOrg}/chats`,
+      `/kin/env-1/${STORED_ID.defaultOrg}/chats`,
     ],
     [
       "an old host’s approval push without a chat, to the company’s Chats",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/actions/act-1`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/actions/act-1`,
       },
-      `/avalon/env-1/${STORED_ID.defaultOrg}/chats`,
+      `/kin/env-1/${STORED_ID.defaultOrg}/chats`,
     ],
     [
       "an already-delivered approval-settings push, to the company’s Chats",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/approvals`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/approvals`,
       },
-      `/avalon/env-1/${STORED_ID.defaultOrg}/chats`,
+      `/kin/env-1/${STORED_ID.defaultOrg}/chats`,
     ],
     [
       "a device linked to the person",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
       },
-      `/avalon/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
+      `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
     ],
     ["JSON-encoded data", JSON.stringify(deferral), chatLink],
     // Each lead's DM and each group is its own chat, so each push opens its own chat.
     [
       "a lead's DM",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
         chatId: "7ae13b6f-1a49-4bb5-ac5c-6ac6b4300978",
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/chats/7ae13b6f-1a49-4bb5-ac5c-6ac6b4300978`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/chats/7ae13b6f-1a49-4bb5-ac5c-6ac6b4300978`,
       },
-      `/avalon/env-1/${STORED_ID.defaultOrg}/chats/7ae13b6f-1a49-4bb5-ac5c-6ac6b4300978`,
+      `/kin/env-1/${STORED_ID.defaultOrg}/chats/7ae13b6f-1a49-4bb5-ac5c-6ac6b4300978`,
     ],
     [
       "a group",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
         chatId: "c1f0e2d4-group",
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/chats/c1f0e2d4-group`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/chats/c1f0e2d4-group`,
       },
-      `/avalon/env-1/${STORED_ID.defaultOrg}/chats/c1f0e2d4-group`,
+      `/kin/env-1/${STORED_ID.defaultOrg}/chats/c1f0e2d4-group`,
     ],
     // What it is about opens over its chat, so Back from it, or a gone entry, lands in the chat.
     [
@@ -143,7 +143,7 @@ describe("avalonNotificationRoute", () => {
     [
       "a task's chat, to the message its landing names",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
         chatId: "chat-1",
         deepLink: chatLink,
@@ -181,14 +181,14 @@ describe("avalonNotificationRoute", () => {
           fallback: { chatId: "chat-1", messageId: "msg 4" },
         },
       },
-      [`${chatLink}?message=msg%204`, `/avalon/env-1/${STORED_ID.defaultOrg}/records/deal/DL-4`],
+      [`${chatLink}?message=msg%204`, `/kin/env-1/${STORED_ID.defaultOrg}/records/deal/DL-4`],
     ],
     [
       "a task move, to the task over its source notice even without a chat link",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/work/W-4`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work/W-4`,
         landing: {
           _tag: "record",
           recordKind: "task",
@@ -196,14 +196,14 @@ describe("avalonNotificationRoute", () => {
           fallback: { chatId: "chat-1", messageId: "msg-4" },
         },
       },
-      [`${chatLink}?message=msg-4`, `/avalon/env-1/${STORED_ID.defaultOrg}/records/task/W-4`],
+      [`${chatLink}?message=msg-4`, `/kin/env-1/${STORED_ID.defaultOrg}/records/task/W-4`],
     ],
     [
       "a task taken back, to the notice instead of Tasks",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/work`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work`,
         subject: { _tag: "tasks" },
         landing: { _tag: "notice", chatId: "chat-1", messageId: "msg-4" },
       },
@@ -215,17 +215,17 @@ describe("avalonNotificationRoute", () => {
         ...deferral,
         landing: { _tag: "device", personId: "zoya", deviceId: "d-1" },
       },
-      [chatLink, `/avalon/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`],
+      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`],
     ],
     [
       "a mismatched device landing only to the person named on the link",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
         landing: { _tag: "device", personId: "someone-else", deviceId: "d-1" },
       },
-      `/avalon/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
+      `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/devices`,
     ],
     [
       "a grouped update to Tasks instead of a single legacy record",
@@ -241,32 +241,32 @@ describe("avalonNotificationRoute", () => {
           ],
         },
       },
-      [chatLink, `/avalon/env-1/${STORED_ID.defaultOrg}/work`],
+      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/work`],
     ],
     [
       "a task, to its sheet over the chat",
       { ...deferral, subject: { _tag: "record", key: "W-4", kind: "task" } },
-      [chatLink, `/avalon/env-1/${STORED_ID.defaultOrg}/records/task/W-4`],
+      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/records/task/W-4`],
     ],
     [
       "an invoice, to its entry over the chat",
       { ...deferral, subject: { _tag: "record", key: "INV-12", kind: "entry" } },
-      [chatLink, `/avalon/env-1/${STORED_ID.defaultOrg}/records/entry/INV-12`],
+      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/records/entry/INV-12`],
     ],
     [
       "a client, to its page over the chat",
       { ...deferral, subject: { _tag: "record", key: "C-1", kind: "client" } },
-      [chatLink, `/avalon/env-1/${STORED_ID.defaultOrg}/records/client/C-1`],
+      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/records/client/C-1`],
     ],
     [
       "a doc, to its page over the chat",
       { ...deferral, subject: { _tag: "record", key: "D-3", kind: "doc" } },
-      [chatLink, `/avalon/env-1/${STORED_ID.defaultOrg}/docs/D-3`],
+      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/docs/D-3`],
     ],
     [
       "several tasks, to Tasks over the chat",
       { ...deferral, subject: { _tag: "tasks" } },
-      [chatLink, `/avalon/env-1/${STORED_ID.defaultOrg}/work`],
+      [chatLink, `/kin/env-1/${STORED_ID.defaultOrg}/work`],
     ],
     // A subject a later build sends, or one that isn't well formed, still opens the chat.
     [
@@ -282,43 +282,43 @@ describe("avalonNotificationRoute", () => {
     [
       "a retired approval ignores its subject and opens the company’s Chats",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/approvals`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/approvals`,
         subject: { _tag: "record", key: "W-4", kind: "task" },
       },
-      `/avalon/env-1/${STORED_ID.defaultOrg}/chats`,
+      `/kin/env-1/${STORED_ID.defaultOrg}/chats`,
     ],
     // Someone's moves on the reader's tasks come in no chat.
     [
       "someone's moves on several of your tasks, to Tasks",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/work`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work`,
       },
-      `/avalon/env-1/${STORED_ID.defaultOrg}/work`,
+      `/kin/env-1/${STORED_ID.defaultOrg}/work`,
     ],
     [
       "someone's move on one task, to it over Tasks",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/work/W-31`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work/W-31`,
       },
       [
-        `/avalon/env-1/${STORED_ID.defaultOrg}/work`,
-        `/avalon/env-1/${STORED_ID.defaultOrg}/records/task/W-31`,
+        `/kin/env-1/${STORED_ID.defaultOrg}/work`,
+        `/kin/env-1/${STORED_ID.defaultOrg}/records/task/W-31`,
       ],
     ],
     [
       "being put on a project, to the project",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/projects/P-2`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/projects/P-2`,
       },
-      `/avalon/env-1/${STORED_ID.defaultOrg}/records/project/P-2`,
+      `/kin/env-1/${STORED_ID.defaultOrg}/records/project/P-2`,
     ],
   ])("routes %s", (_name, data, path) => {
     const route = avalonNotificationRoute(response({ data }));
@@ -329,49 +329,43 @@ describe("avalonNotificationRoute", () => {
   it.each([
     ["a thread link", { ...deferral, deepLink: "/threads/env-1/thread-1" }],
     ["a protocol-relative link", { ...deferral, deepLink: "//evil.example/avalon/x" }],
-    [
-      "an empty segment",
-      { ...deferral, deepLink: `/avalon//${STORED_ID.defaultOrg}/chats/chat-1` },
-    ],
-    ["a blank host", { ...deferral, deepLink: `/avalon/%20/${STORED_ID.defaultOrg}/chats/chat-1` }],
+    ["an empty segment", { ...deferral, deepLink: `/kin//${STORED_ID.defaultOrg}/chats/chat-1` }],
+    ["a blank host", { ...deferral, deepLink: `/kin/%20/${STORED_ID.defaultOrg}/chats/chat-1` }],
     ["a silent withdrawal", { ...deferral, withdraw: [{ topic: "q:card", version: 1 }] }],
     ["a query string", { ...deferral, deepLink: `${chatLink}?next=/settings` }],
-    [
-      "an unknown kind",
-      { ...deferral, deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/settings/x` },
-    ],
-    ["another org's link", { ...deferral, deepLink: "/avalon/env-1/other-org/chats/chat-1" }],
+    ["an unknown kind", { ...deferral, deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/settings/x` }],
+    ["another org's link", { ...deferral, deepLink: "/kin/env-1/other-org/chats/chat-1" }],
     [
       "a link to another chat",
-      { ...deferral, deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/chats/chat-2` },
+      { ...deferral, deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/chats/chat-2` },
     ],
-    ["a dot segment", { ...deferral, deepLink: `/avalon/../${STORED_ID.defaultOrg}/chats/chat-1` }],
+    ["a dot segment", { ...deferral, deepLink: `/kin/../${STORED_ID.defaultOrg}/chats/chat-1` }],
     [
       "an encoded dot segment",
-      { ...deferral, deepLink: `/avalon/%2E%2E/${STORED_ID.defaultOrg}/chats/chat-1` },
+      { ...deferral, deepLink: `/kin/%2E%2E/${STORED_ID.defaultOrg}/chats/chat-1` },
     ],
     ["a trailing segment", { ...deferral, deepLink: `${chatLink}/extra` }],
-    ["another org's approvals", { ...deferral, deepLink: "/avalon/env-1/other-org/approvals" }],
-    ["another org's Tasks", { ...deferral, deepLink: "/avalon/env-1/other-org/work" }],
+    ["another org's approvals", { ...deferral, deepLink: "/kin/env-1/other-org/approvals" }],
+    ["another org's Tasks", { ...deferral, deepLink: "/kin/env-1/other-org/work" }],
     [
       "another org's devices",
-      { ...deferral, deepLink: "/avalon/env-1/other-org/people/zoya/devices" },
+      { ...deferral, deepLink: "/kin/env-1/other-org/people/zoya/devices" },
     ],
     [
       "a person's other page",
-      { ...deferral, deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/people/zoya/notes` },
+      { ...deferral, deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/people/zoya/notes` },
     ],
     [
       "a link to another approval",
       {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
         pendingActionId: "act-1",
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/actions/act-2`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/actions/act-2`,
       },
     ],
-    ["a missing version", { ...deferral, avalon: undefined }],
-    ["malformed JSON", '{"avalon":1,'],
+    ["a missing version", { ...deferral, kin: undefined }],
+    ["malformed JSON", '{"kin":1,'],
     ["an upstream agent push", { environmentId: "env-1", threadId: "thread-1" }],
     ["no data", undefined],
   ])("drops %s", (_name, data) => {
@@ -380,7 +374,7 @@ describe("avalonNotificationRoute", () => {
 
   it("turns a deferral button into the card's own widget action", () => {
     const route = avalonNotificationRoute(
-      response({ data: deferral, action: "monday", category: "avalon.deferral.heads_up" }),
+      response({ data: deferral, action: "monday", category: "kin.deferral.heads_up" }),
     );
     expect(route).toEqual({
       responseKey: "note-1\u0000monday",
@@ -399,7 +393,7 @@ describe("avalonNotificationRoute", () => {
 
   it("answers a two-answer question as a tap on its card would", () => {
     const question = {
-      avalon: 1,
+      kin: 1,
       orgId: STORED_ID.defaultOrg,
       chatId: "chat-1",
       widgetId: "w-ask",
@@ -409,7 +403,7 @@ describe("avalonNotificationRoute", () => {
       deepLink: chatLink,
     };
     const answer = (action: string, data: object = question) =>
-      avalonNotificationRoute(response({ data, action, category: "avalon.choice" }));
+      avalonNotificationRoute(response({ data, action, category: "kin.choice" }));
     for (const [action, optionId] of [
       ["answer_1", "option-1"],
       ["answer_2", "option-2"],
@@ -432,7 +426,7 @@ describe("avalonNotificationRoute", () => {
         response({
           data: question,
           action: "answer_2",
-          category: "avalon.choice",
+          category: "kin.choice",
           identifier: "0:1794096000%fcm",
         }),
       )?.act,
@@ -466,7 +460,7 @@ describe("avalonNotificationRoute", () => {
     // A build that doesn't know the category opens the card from either button.
     expect(
       avalonNotificationRoute(
-        response({ data: question, action: "answer_1", category: "avalon.later" }),
+        response({ data: question, action: "answer_1", category: "kin.later" }),
       ),
     ).toMatchObject({ paths: [`${chatLink}?message=msg-ask`], act: null });
   });
@@ -477,7 +471,7 @@ describe("avalonNotificationRoute", () => {
         response({
           data: deferral,
           action: "monday",
-          category: "avalon.deferral.heads_up",
+          category: "kin.deferral.heads_up",
           identifier,
           ...(date === undefined ? {} : { date }),
         }),
@@ -485,7 +479,7 @@ describe("avalonNotificationRoute", () => {
     expect(monday("note-1")?.act?.clientActionId).toBe(monday("note-1")?.act?.clientActionId);
     expect(monday("note-1")?.act?.clientActionId).not.toBe(monday("note-2")?.act?.clientActionId);
     const banner = avalonNotificationRoute(
-      response({ data: deferral, category: "avalon.deferral.heads_up" }),
+      response({ data: deferral, category: "kin.deferral.heads_up" }),
     );
     expect(banner?.responseKey).not.toBe(monday("note-1")?.responseKey);
     // A chat's pushes share its collapse id as their identifier; only the date tells them apart.
@@ -503,8 +497,8 @@ describe("avalonNotificationRoute", () => {
   it("shows a deferral's buttons only where its card takes them, on iOS and Android alike", () => {
     const ids = (category: keyof typeof AVALON_NOTIFICATION_CATEGORIES) =>
       AVALON_NOTIFICATION_CATEGORIES[category].map((action) => action.identifier);
-    expect(ids("avalon.deferral.confirmed")).toEqual([]);
-    expect(ids("avalon.deferral.heads_up")).toEqual(["start_now", "monday", "cancel"]);
+    expect(ids("kin.deferral.confirmed")).toEqual([]);
+    expect(ids("kin.deferral.heads_up")).toEqual(["start_now", "monday", "cancel"]);
     // Android's banner comes from FCM's data under FCM's id: the same button, the same tap.
     for (const identifier of ["note-1", "0:1794096000%fcm"])
       expect(
@@ -512,7 +506,7 @@ describe("avalonNotificationRoute", () => {
           response({
             data: deferral,
             action: "start_now",
-            category: "avalon.deferral.heads_up",
+            category: "kin.deferral.heads_up",
             identifier,
           }),
         )?.act?.actionId,
@@ -523,42 +517,42 @@ describe("avalonNotificationRoute", () => {
     [
       "an anchor in another chat",
       "monday",
-      "avalon.deferral.heads_up",
+      "kin.deferral.heads_up",
       { ...deferral, landing: { _tag: "chat", chatId: "chat-2", messageId: "msg-2" } },
     ],
     [
       "a malformed device destination",
       "monday",
-      "avalon.deferral.heads_up",
+      "kin.deferral.heads_up",
       { ...deferral, landing: { _tag: "device", personId: "..", deviceId: "d-1" } },
     ],
-    ["a button the category doesn't show", "monday", "avalon.deferral.confirmed", deferral],
+    ["a button the category doesn't show", "monday", "kin.deferral.confirmed", deferral],
     // An older build registered these; the card no longer takes them, so the card just opens.
-    ["an older build's Change", "change", "avalon.deferral.confirmed", deferral],
-    ["an older build's Just remind me", "remind", "avalon.deferral.confirmed", deferral],
-    ["Review, which only opens", "review", "avalon.approval", deferral],
+    ["an older build's Change", "change", "kin.deferral.confirmed", deferral],
+    ["an older build's Just remind me", "remind", "kin.deferral.confirmed", deferral],
+    ["Review, which only opens", "review", "kin.approval", deferral],
     [
       "a widget that isn't a deferral",
       "monday",
-      "avalon.deferral.heads_up",
+      "kin.deferral.heads_up",
       { ...deferral, widgetId: "task:1" },
     ],
     [
       "a deferral widget with no item",
       "monday",
-      "avalon.deferral.heads_up",
+      "kin.deferral.heads_up",
       { ...deferral, widgetId: `deferral:${STORED_ID.defaultOrg}:` },
     ],
     [
       "a push without a revision",
       "monday",
-      "avalon.deferral.heads_up",
+      "kin.deferral.heads_up",
       { ...deferral, revision: undefined },
     ],
     [
       "a revision the host can't accept",
       "monday",
-      "avalon.deferral.heads_up",
+      "kin.deferral.heads_up",
       { ...deferral, revision: 0 },
     ],
   ])("opens the chat without acting for %s", (_name, action, category, data) => {
@@ -635,10 +629,10 @@ describe("avalonActionDelivery", () => {
 
 describe("avalonClearedChat", () => {
   const read = {
-    avalon: 1,
+    kin: 1,
     orgId: STORED_ID.defaultOrg,
     chatId: "chat-1",
-    deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/chats/chat-1`,
+    deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/chats/chat-1`,
   };
   it.each([
     ["a read that left the chat with nothing unread", { ...read, cleared: true }, "chat-1"],
@@ -664,10 +658,10 @@ describe("avalonSettledNotificationIds", () => {
       request: { identifier, content: { data } },
     });
     const message = (chatId: string, environmentId = "env-1") => ({
-      avalon: 1,
+      kin: 1,
       orgId: STORED_ID.defaultOrg,
       chatId,
-      deepLink: `/avalon/${environmentId}/${STORED_ID.defaultOrg}/chats/${chatId}`,
+      deepLink: `/kin/${environmentId}/${STORED_ID.defaultOrg}/chats/${chatId}`,
     });
     const presented = [
       note("read", message("chat-1")),
@@ -677,9 +671,9 @@ describe("avalonSettledNotificationIds", () => {
       // Upstream's thread notifications, and an approval no chat asked for.
       note("t3", { deepLink: "/threads/1" }),
       note("approval", {
-        avalon: 1,
+        kin: 1,
         orgId: STORED_ID.defaultOrg,
-        deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/approvals`,
+        deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/approvals`,
       }),
       // A remote push's data arrives as a JSON string.
       note("read-json", JSON.stringify(message("chat-1"))),
@@ -695,9 +689,9 @@ describe("avalonSettledNotificationIds", () => {
 
 describe("avalonWithdrawal", () => {
   const silent = {
-    avalon: 1,
+    kin: 1,
     orgId: STORED_ID.defaultOrg,
-    deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/work`,
+    deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work`,
     withdraw: [
       { topic: "c:chat-1", version: 3 },
       { topic: "w:card-7", version: 1 },
@@ -741,10 +735,10 @@ describe("avalonWithdrawnIds", () => {
       orgId: string = STORED_ID.defaultOrg,
       version = 1,
     ) => ({
-      avalon: 1,
+      kin: 1,
       orgId,
       chatId: "chat-1",
-      deepLink: `/avalon/${environmentId}/${orgId}/chats/chat-1`,
+      deepLink: `/kin/${environmentId}/${orgId}/chats/chat-1`,
       ...(topic === undefined ? {} : { topic, version }),
     });
     const presented = [
@@ -793,9 +787,9 @@ describe("avalonWithdrawnIds", () => {
 describe("avalonIsSilentPush", () => {
   const delivered = (content: object) => ({ request: { identifier: "n", content } });
   const data = {
-    avalon: 1,
+    kin: 1,
     orgId: STORED_ID.defaultOrg,
-    deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/work`,
+    deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work`,
   };
   it.each([
     [
@@ -830,9 +824,9 @@ describe("avalonReconcileRemovals", () => {
         identifier,
         content: {
           data: {
-            avalon: 1,
+            kin: 1,
             orgId: STORED_ID.defaultOrg,
-            deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/work`,
+            deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work`,
             topic,
             version: 1,
           },
@@ -873,9 +867,9 @@ describe("avalonIncomingSettled", () => {
       identifier: "avalon:t:abc",
       content: {
         data: {
-          avalon: 1,
+          kin: 1,
           orgId: STORED_ID.defaultOrg,
-          deepLink: `/avalon/env-1/${STORED_ID.defaultOrg}/work`,
+          deepLink: `/kin/env-1/${STORED_ID.defaultOrg}/work`,
           ...(topic === undefined ? {} : { topic, version }),
         },
       },

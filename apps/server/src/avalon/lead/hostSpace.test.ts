@@ -37,7 +37,7 @@ describe("Avalon Flow's own space", () => {
     Effect.gen(function* () {
       for (const folder of [
         "~/.t3/planted",
-        "~/.avalon/x",
+        "~/.kin/x",
         "/opt/avalon-agent/tools",
         "~/.ssh/repo",
         "~/.claude/x",
@@ -66,7 +66,7 @@ describe("Avalon Flow's own space", () => {
 
   it.effect("ignores case where the disk does", () =>
     Effect.gen(function* () {
-      for (const folder of ["~/.T3/planted", "~/.AVALON/planted", "~/.SSH/x"])
+      for (const folder of ["~/.T3/planted", "~/.KIN/planted", "~/.SSH/x"])
         assert.isTrue(yield* place(folder, { platform: "darwin" }), folder);
       assert.isFalse(yield* place("~/.T3/planted", { platform: "linux" }));
     }),

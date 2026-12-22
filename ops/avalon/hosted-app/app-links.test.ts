@@ -22,19 +22,19 @@ describe("Avalon Flow hosted app links", () => {
         applinks: {
           details: [
             {
-              appIDs: ["ABCDEF1234.com.questili.avalon"],
-              components: [{ "/": "/threads/*" }, { "/": "/avalon/join" }],
+              appIDs: ["ABCDEF1234.com.gldroger.kin"],
+              components: [{ "/": "/threads/*" }, { "/": "/kin/join" }],
             },
           ],
         },
-        webcredentials: { apps: ["ABCDEF1234.com.questili.avalon"] },
+        webcredentials: { apps: ["ABCDEF1234.com.gldroger.kin"] },
       },
       "assetlinks.json": [
         {
           relation: ["delegate_permission/common.handle_all_urls"],
           target: {
             namespace: "android_app",
-            package_name: "com.questili.avalon",
+            package_name: "com.gldroger.kin",
             sha256_cert_fingerprints: [firstFingerprint.toUpperCase(), secondFingerprint],
           },
         },
@@ -79,7 +79,7 @@ const read = (name: string) => NodeFS.readFileSync(new URL(name, import.meta.url
 const phonePage = () => read("./phone-link.html");
 
 describe("the hosted phone link page", () => {
-  it("is served at /avalon/join, /avalon-oauth and its own file with the sign-in page's headers", () => {
+  it("is served at /kin/join, /kin-oauth and its own file with the sign-in page's headers", () => {
     const page = phonePage();
     const hash = (text: string) =>
       `'sha256-${NodeCrypto.createHash("sha256").update(text).digest("base64")}'`;
@@ -100,13 +100,7 @@ describe("the hosted phone link page", () => {
           routes.findIndex((route) => route.handle === "filesystem"),
         )
         .find((route) => route.src !== undefined && new RegExp(`^${route.src}$`).test(path));
-    for (const path of [
-      "/avalon/join",
-      "/avalon/join/",
-      "/avalon-oauth",
-      "/avalon-oauth/",
-      "/phone-link.html",
-    ])
+    for (const path of ["/kin/join", "/kin/join/", "/kin-oauth", "/kin-oauth/", "/phone-link.html"])
       expect(served(path), path).toEqual({
         src: expect.any(String),
         dest: "/phone-link.html",
@@ -119,11 +113,11 @@ describe("the hosted phone link page", () => {
           "Content-Security-Policy": `default-src 'none'; script-src ${hash(scripts[0]![1]!)}; style-src ${hash(styles[0]![1]!)}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
         },
       });
-    for (const path of ["/avalon/joined", "/avalon", "/threads/x", "/avalon-oauthx"])
+    for (const path of ["/kin/joined", "/kin", "/threads/x", "/kin-oauthx"])
       expect(served(path), path).toBeUndefined();
   });
 
-  /** Runs the page's script at `/avalon/join#link=<link>`; what it shows and where its button goes. */
+  /** Runs the page's script at `/kin/join#link=<link>`; what it shows and where its button goes. */
   const openInvite = (link: string) => {
     const script = /<script>([\s\S]*?)<\/script>/.exec(phonePage())?.[1] ?? "";
     const elements: Record<string, { textContent: string; hidden: boolean; href: string }> = {};
@@ -132,7 +126,7 @@ describe("the hosted phone link page", () => {
     NodeVM.runInNewContext(script, {
       URL,
       URLSearchParams,
-      location: { pathname: "/avalon/join", hash: `#${new URLSearchParams({ link })}` },
+      location: { pathname: "/kin/join", hash: `#${new URLSearchParams({ link })}` },
       history: { replaceState: () => undefined },
       document: { getElementById: (id: string) => elements[id] },
       navigator: {},
