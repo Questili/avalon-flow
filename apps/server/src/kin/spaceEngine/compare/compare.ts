@@ -523,7 +523,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
         put("milestones", step.recordId, step.key, {
           name: step.title,
           stage: step.state,
-          due: at(step.dueAt, step.dueAllDay),
+          due: at(step.dueAt, true),
           total: step.total,
           ready: step.done,
           late: yes(step.late),

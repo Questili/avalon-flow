@@ -558,6 +558,8 @@ export const applyTransfer = Effect.fn("SpaceMovein.apply")(function* (
   const { dbPath, ...move } = input;
   const existing = yield* readMoveinRecord(input.orgId);
   if (existing !== undefined) return yield* alreadyDone(input.orgId, existing);
+  // A rehearsal stopped partway left the whole company beside the database.
+  yield* Effect.sync(() => removeDatabase(rehearsalPath(dbPath)));
   const now = yield* Clock.currentTimeMillis;
   const backupPath = yield* copyDatabase(
     dbPath,

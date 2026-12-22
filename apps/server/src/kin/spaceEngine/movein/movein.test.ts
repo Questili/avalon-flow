@@ -441,6 +441,15 @@ const seedWhatIsEasyToLose = Effect.fnUntraced(function* (rows: {
     VALUES ('agent-chief', ${orgId}, 'Chief', 'lead', ${ownerId}, ${at})`;
   yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
       created_at) VALUES (${orgId}, 'goals', 'Goals', 'G', 1, ${NOW})`;
+  yield* sql`INSERT OR IGNORE INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
+      created_at) VALUES (${orgId}, 'milestones', 'Milestones', 'M', 1, ${NOW})`;
+  // Due at an hour, which a milestone's due day has no place for.
+  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
+      owner_id, side, project_id, due_at, due_all_day, sensitive, confirmed, notes, fields_json, rev,
+      created_by_kind, created_by_id, origin_key, created_at, updated_at)
+    VALUES (${orgId}, 'rec_mile00000000000000000001', 'milestones', 'M-1', 'Launch', 'open', 'person',
+      ${ownerId}, 'ours', ${projRow.recordId}, ${NOW + 14 * DAY}, 0, 0, 1, '', '{}', 1, 'person',
+      ${ownerId}, 'hand:mile', ${NOW - 20 * DAY}, ${NOW - 20 * DAY})`;
   const goal = "rec_goal00000000000000000001";
   yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
       owner_id, side, due_at, due_all_day, sensitive, confirmed, notes, fields_json, rev,
@@ -546,6 +555,7 @@ const asItWas = ({ wanted }: There): Omit<There, "wanted"> => ({
   links: [["https://github.com/ambermill/site/pull/7"], [wanted.secret!]],
   notes: [
     ["expenses:1", ["trip: Pune, March", "Paid on 2026-12-05: Paid twice"], 0],
+    ["milestones:1", ["Due at: 2027-01-05T11:30"], 0],
     ["projects:1", ["Link: Plan, https://ambermill.example/plan"], 0],
     ["receipts:1", ["Invoice: INV-1", "Title: Advance for signs", "Link: INV-1"], 0],
     ["tasks:1", ["Client liked the second one"], 0],
