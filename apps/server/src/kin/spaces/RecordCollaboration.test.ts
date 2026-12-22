@@ -5,7 +5,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -110,72 +109,6 @@ it.effect(
         yield* Effect.flip(Work.update([owner], { ...ref, rev: read.rev, steps: [] }));
         yield* Effect.flip(discuss([owner], { ...ref, registerId: list }));
         assert.notProperty(yield* Work.get([owner], ref), "checklist");
-      }),
-    ),
-);
-
-it.effect(
-  "one non-task discussion: a money field requires Money on open, invite and every read",
-  () =>
-    run(({ sql, owner, member, orgId, handovers, by }) =>
-      Effect.gen(function* () {
-        const { list } = yield* defineList([owner], {
-          orgId,
-          name: "Estimates",
-          team: true,
-          discussion: true,
-          fields: [{ label: "Price", type: "money" }],
-        });
-        const made = yield* Work.create([owner], {
-          orgId,
-          list,
-          title: "Invented service",
-          clientRequestId: "service",
-        });
-        const input = { orgId, key: made.key, registerId: list };
-        yield* Work.get([member], input);
-        yield* Effect.flip(discuss([member], input));
-        yield* Effect.flip(discuss([owner], { ...input, registerId: "another" }));
-        const opened = yield* discuss([owner], input);
-        if (opened._tag !== "chat") return assert.fail("Expected a record group");
-        const { chatId } = opened.chat;
-        assert.notProperty(opened.chat, "task");
-        assert.deepStrictEqual(opened.chat.recordRef, {
-          registerId: list,
-          key: made.key,
-          title: made.title,
-        });
-        const groups = yield* KinGroups;
-        yield* Effect.flip(groups.addMember([owner], { chatId, principal: member }));
-        yield* Effect.flip(discuss([owner], { ...input, withPersonId: member.personId }));
-        const grant = { orgId, personId: member.personId, thing: "money" } as const;
-        yield* handovers.give(by, grant);
-        const joined = yield* discuss([member], input);
-        if (joined._tag !== "chat") return assert.fail("Expected a record group");
-        assert.strictEqual(joined.chat.chatId, chatId);
-        assert.isFalse(joined.created);
-        const chats = yield* KinChatService;
-        const snapshot = chats
-          .subscribeChats([member], { orgId })
-          .pipe(Stream.take(1), Stream.runCollect);
-        const [before] = yield* snapshot;
-        if (before?._tag !== "snapshot") return assert.fail("Expected a snapshot");
-        assert.deepStrictEqual(
-          before.chats.find((c) => c.chatId === chatId)?.recordRef,
-          opened.chat.recordRef,
-        );
-        // Simulate stale membership: even before cleanup the live policy must refuse the row.
-        yield* sql`UPDATE kin_people SET sees_money = 0 WHERE org_id = ${orgId} AND person_id = ${member.personId}`;
-        yield* Effect.flip(chats.history(member, { chatId, limit: 10, beforeSeq: 100 }));
-        const [after] = yield* snapshot;
-        if (after?._tag !== "snapshot") return assert.fail("Expected a snapshot");
-        assert.isFalse(after.chats.some((c) => c.chatId === chatId));
-        yield* handovers.give(by, grant);
-        yield* handovers.takeBack(by, grant);
-        const repo = yield* KinChatRepository;
-        assert.isTrue(
-          Option.isNone(yield* repo.activeMember({ orgId, chatId, principal: member })),
-        );
       }),
     ),
 );

@@ -127,7 +127,8 @@ const isSessionId = Schema.is(AuthSessionId);
 
 /**
  * What a message is about for the reader its `links` were worked out for: its card, else the one
- * entry it names. Null when it names none or several. The push and the web's notice both use it.
+ * doc it names. Null when it names none or several, or a record of a Space: the chat opens then,
+ * with the record a tap away. The push and the web's notice both use it.
  */
 export function kinMessageSubject(message: {
   readonly messageId: KinMessageId;
@@ -135,11 +136,13 @@ export function kinMessageSubject(message: {
   readonly links?: ReadonlyArray<KinMessageLink> | undefined;
 }): KinPushSubject | null {
   if (message.widgetId !== null) return { _tag: "message", messageId: message.messageId };
-  const records = new Map<string, KinPushSubject>();
-  for (const { to } of message.links ?? [])
-    if (to._tag === "record") records.set(to.key, { _tag: "record", key: to.key, kind: to.kind });
-  const [only, ...more] = records.values();
-  return only !== undefined && more.length === 0 ? only : null;
+  const named = new Map(
+    (message.links ?? []).flatMap(({ to }) => (to._tag === "record" ? [[to.key, to.kind]] : [])),
+  );
+  const [only, ...more] = named;
+  return only?.[1] === "doc" && more.length === 0
+    ? { _tag: "record", key: only[0]!, kind: "doc" }
+    : null;
 }
 
 /**

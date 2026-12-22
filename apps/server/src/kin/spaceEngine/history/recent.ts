@@ -26,6 +26,7 @@ const encodeEntry = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 export type RecentChange = {
   readonly entry: KinEngineHistoryEntry;
+  readonly space: string;
   readonly spaceName: string;
   /** The agent turn that made it. */
   readonly wakeupId: string | null;
@@ -190,6 +191,7 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
       if (items.length === limit) return { items, more: true };
       items.push({
         entry,
+        space: kind.space,
         spaceName: spaces.get(kind.space) ?? kind.space,
         wakeupId: via.kind === "turn" ? via.wakeupId : null,
         outside: outside.has(row.id),

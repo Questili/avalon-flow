@@ -23,7 +23,7 @@ import { KinOpenHereProvider, openKinDoc, type KinPreviewFile } from "./KinFileP
 import { KinChatCovered } from "./kinChatCovered";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { focusAfterPageLine } from "./KinPageLine";
-import { KIN_PLACE_PATH, kinRecordPlace } from "./kinPlaces";
+import { KIN_PLACE_PATH, kinChatRecordPlace, kinRecordPlace } from "./kinPlaces";
 import { KinWorkItemSheet } from "./KinWorkItemSheet";
 import {
   kinSideActive,
@@ -144,8 +144,8 @@ export function KinChatWithPanel(props: Here & { readonly children: ReactNode })
 /**
  * How a chat opens a record it names from its words: a task, money entry, doc or made file opens
  * in the main view in the chat's place where the person chose that, else beside the chat on a wide
- * window; otherwise a made file opens over the page and the rest go where they live. A modified
- * click keeps the browser's own.
+ * window; otherwise a made file opens over the page and the rest go where they live, as a record
+ * of a Space always does. A modified click keeps the browser's own.
  */
 export function useKinChatOpen(here: Here) {
   const wide = useKinSideRoom();
@@ -153,13 +153,14 @@ export function useKinChatOpen(here: Here) {
   const side = useKinSide(here);
   const router = useRouter();
   return (
-    to: Pick<Extract<KinMessageLinkTarget, { readonly _tag: "record" }>, "kind" | "key">,
+    to: Omit<Extract<KinMessageLinkTarget, { readonly _tag: "record" }>, "_tag">,
     title: string,
     event: MouseEvent,
   ) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     const key = KinRecordKey.make(to.key);
-    const place = kinRecordPlace({ kind: to.kind, key });
+    const place = kinChatRecordPlace(to);
+    if (place === null || to.space !== undefined) return;
     const params = { environmentId: here.environmentId, orgId: here.orgId };
     const beside = place.to === KIN_PLACE_PATH.tasks || place.to === KIN_PLACE_PATH.money;
     if (room && beside) {

@@ -60,8 +60,8 @@ const isPlainLine = Schema.makeFilter((value: string) => !/\p{Cc}/u.test(value),
 /** A name or label shown to clients and in agents' prompts: one line, no control characters. */
 export const KinLabelText = KinTrimmedText.check(isPlainLine);
 
-/** The sheet an entry opens in. */
-const KinRecordLinkKind = Schema.Literals(["task", "client", "project", "doc", "entry"]);
+/** What opens it: `record` in its Space, a doc in Files; the others were kept before Spaces. */
+const KinRecordLinkKind = Schema.Literals(["record", "doc", "task", "client", "project", "entry"]);
 /** A doc section's id: its heading as a slug, unique in the doc; `top` is the text before any. */
 export const KinDocSectionId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/));
 export type KinDocSectionId = typeof KinDocSectionId.Type;
@@ -77,7 +77,7 @@ export const KinDocMessageRefInput = Schema.TaggedStruct("doc", {
   section: Schema.NullOr(KinDocSectionId),
 });
 export const KinRecordMessageRefInput = Schema.TaggedStruct("record", {
-  key: KinRefKey,
+  key: KinRecordName,
 });
 export const KinSpaceMessageRefInput = Schema.TaggedStruct("space", {
   space: KinSpaceRefId,
@@ -96,9 +96,11 @@ export const KinDocMessageRef = Schema.TaggedStruct("doc", {
   sectionTitle: Schema.NullOr(KinText),
 });
 export const KinRecordMessageRef = Schema.TaggedStruct("record", {
-  key: KinRefKey,
+  key: KinRecordName,
   title: KinTrimmedText,
   kind: KinRecordLinkKind,
+  /** The Space it opens in, for a `record`. */
+  space: Schema.optional(KinSpaceRefId),
   number: Schema.optional(TrimmedNonEmptyString),
 });
 export const KinSpaceMessageRef = Schema.TaggedStruct("space", {
@@ -145,13 +147,15 @@ export const KinMessageFileChip = Schema.Union([
 ]);
 export type KinMessageFileChip = typeof KinMessageFileChip.Type;
 
-/** Where a name in a message goes: a chat, a teammate's profile, an entry by its key, or Settings. */
+/** Where a name in a message goes: a chat, a teammate's profile, a record, or Settings. */
 export const KinMessageLinkTarget = Schema.Union([
   Schema.TaggedStruct("chat", { chatId: TrimmedNonEmptyString }),
   Schema.TaggedStruct("person", { personId: TrimmedNonEmptyString }),
   Schema.TaggedStruct("record", {
-    key: KinRefKey,
+    key: KinRecordName,
     kind: KinRecordLinkKind,
+    /** The Space it opens in, for a `record`. */
+    space: Schema.optional(KinSpaceRefId),
   }),
   Schema.TaggedStruct("settings", {}),
 ]);
@@ -164,7 +168,7 @@ export const KinMessageLink = Schema.Struct({
   text: KinTrimmedText,
   to: KinMessageLinkTarget,
   note: Schema.NullOr(KinText),
-  /** Where `text` is an entry's key: what this reader calls it (its number, else its title). */
+  /** Where `text` is a record's id or key: what this reader calls it (its number, else its title). */
   name: Schema.optional(KinTrimmedText),
 });
 export type KinMessageLink = typeof KinMessageLink.Type;
@@ -194,9 +198,10 @@ export const KinPrincipal = Schema.Union([
 ]);
 export type KinPrincipal = typeof KinPrincipal.Type;
 
-/** Live reference to the task a task-discussion chat belongs to, for pinning on top and settling. */
+/** Live reference to the record a chat is about, for pinning on top and settling. */
 export const KinChatTaskRef = Schema.Struct({
   key: KinRecordName,
+  space: KinSpaceRefId,
   title: Schema.String,
   state: KinChatTaskState,
   dueAt: Schema.NullOr(IsoDateTime),
@@ -214,8 +219,8 @@ export const KinChatTaskRef = Schema.Struct({
 export type KinChatTaskRef = typeof KinChatTaskRef.Type;
 
 export const KinChatRecordRef = Schema.Struct({
-  registerId: KinTrimmedText,
-  key: KinRefKey,
+  key: KinRecordName,
+  space: KinSpaceRefId,
   title: Schema.String,
 });
 export type KinChatRecordRef = typeof KinChatRecordRef.Type;
@@ -401,10 +406,9 @@ export const KIN_TURN_CHANGES_SHOWN = 5;
  */
 export const KinTurnChange = Schema.Struct({
   key: KinRecordName,
-  // Absent from an older host.
-  kind: Schema.optional(KinRecordLinkKind),
-  /** A contact's client, whose page lists it, when this reader sees it; absent from an older host. */
-  party: Schema.optional(KinRefKey),
+  kind: KinRecordLinkKind,
+  /** The Space it opens in, for a `record`. */
+  space: Schema.optional(KinSpaceRefId),
   title: Schema.String,
   what: Schema.String,
   change: Schema.Struct({ agentId: KinAgentId, seq: PositiveInt }),

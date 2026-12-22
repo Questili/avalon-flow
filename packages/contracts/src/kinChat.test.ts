@@ -225,7 +225,9 @@ type SchemaName = {
 }[keyof typeof Kin];
 
 const turnChange = {
-  key: "W-25",
+  key: "tasks:25",
+  kind: "record" as const,
+  space: "tasks",
   title: "Invented pricing page",
   what: "given to Finance",
   change: { agentId: "agent-1", seq: 12 },
@@ -767,7 +769,8 @@ const samples = {
   KinChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
   KinChatTaskRef: [
     {
-      key: "W-12",
+      key: "tasks:12",
+      space: "tasks",
       title: "Fix deploy",
       state: "open",
       dueAt: at,
@@ -777,7 +780,8 @@ const samples = {
       steps: { done: 1, total: 3 },
     },
     {
-      key: "W-12",
+      key: "tasks:12",
+      space: "tasks",
       title: "Fix deploy",
       state: "open",
       dueAt: at,
@@ -789,7 +793,7 @@ const samples = {
       nextStep: "Roll back the cache",
     },
   ],
-  KinChatRecordRef: [{ registerId: "purchase_orders", key: "PO-1", title: "Spring order" }],
+  KinChatRecordRef: [{ space: "stock", key: "orders:1", title: "Spring order" }],
   KinDocMessageRefInput: [
     { _tag: "doc", key: "D-12", version: 1, section: null },
     { _tag: "doc", key: "D-12", version: 2, section: "terms" },

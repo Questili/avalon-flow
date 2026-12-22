@@ -26,7 +26,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { streamBehind } from "../streamBehind.ts";
 import { AssetSigner } from "../../assets/AssetSigner.ts";
 import { kinViewerSession } from "../media/tokens.ts";
-import { titlesIn, withLinks } from "./messageLinks.ts";
+import { type LinkTitles, titlesIn, withLinks } from "./messageLinks.ts";
 import { isDismissedSystemLine, messageForViewer } from "./messageView.ts";
 import { isAgentHandoff, memberReads } from "./sharing.ts";
 import { readableMemberForPerson } from "./memberAccess.ts";
@@ -175,7 +175,7 @@ const make = Effect.gen(function* () {
     yield* Queue.fail(queue, streamBehind);
   });
   // One message reaches every open screen at once: its titles are matched for the first of them.
-  const matched = new WeakMap<KinMessage, ReadonlyArray<string>>();
+  const matched = new WeakMap<KinMessage, LinkTitles>();
   const matching = yield* Semaphore.make(1);
   const titlesOf = (message: KinMessage) =>
     matching.withPermit(

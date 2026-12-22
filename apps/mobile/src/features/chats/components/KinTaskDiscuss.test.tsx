@@ -123,17 +123,6 @@ vi.mock("../../../components/ui/Sheet", () => ({
 }));
 vi.mock("./KinAvatar", () => ({ KinAvatar: () => <i data-avatar="true" /> }));
 vi.mock("../state/useKinPins", () => ({ useKinPinZones: () => ({ zone: "UTC" }) }));
-vi.mock("../state/useKinWork", () => ({
-  useKinTaskPinToggle: () => ({
-    allowed: false,
-    busy: false,
-    label: "Mark done",
-    notice: null,
-    toggle: () => {},
-    dismiss: () => {},
-  }),
-}));
-vi.mock("./KinTasksUndoToast", () => ({ KinTasksUndoToast: () => null }));
 vi.mock("../state/useKinOpenChat", () => ({
   useKinOpenChat: () => (_env: unknown, _org: unknown, chatId: string, draft?: string) =>
     nav.dispatched.push({ type: "navigate", name: "KinChat", params: { chatId, draft } }),
@@ -529,6 +518,7 @@ describe("opening a task's chat", () => {
 describe("the task pinned on top of its chat", () => {
   const task = {
     key: itemKey,
+    space: "tasks",
     title: "Finalize the picker screens",
     state: "doing" as const,
     dueAt: "2026-12-09T00:00:00.000Z",
@@ -609,6 +599,7 @@ describe("the task pinned on top of its chat", () => {
 describe("task chats in search", () => {
   const ref = {
     key: itemKey,
+    space: "tasks",
     title: "Print the old brochure run",
     state: "dropped" as const,
     dueAt: null,

@@ -25,10 +25,11 @@ export function KinChatRecordPin(props: {
         accessibilityRole="link"
         accessibilityLabel={m(KIN_SPACE_COPY.openRecord) + ": " + recordRef.title}
         onPress={() =>
-          navigation.navigate("KinWorkItem", {
+          navigation.navigate("KinEngineRecord", {
             environmentId: props.environmentId,
             orgId: props.orgId,
-            task: recordRef.key,
+            space: recordRef.space,
+            record: recordRef.key,
           })
         }
         className="min-h-11 flex-row items-center gap-2 rounded-xl bg-grouped-card px-3 active:opacity-70"
@@ -41,9 +42,6 @@ export function KinChatRecordPin(props: {
           className="min-w-0 flex-1 font-t3-medium text-foreground"
         >
           {recordRef.title}
-        </Text>
-        <Text textRole="footnote" className="text-foreground-muted">
-          {recordRef.key}
         </Text>
         <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-muted" />
       </Pressable>
