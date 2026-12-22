@@ -130,11 +130,12 @@ const broken = (def: Def, b: Break): C => {
   return c;
 };
 
-const same = (a: unknown, b: unknown) => {
-  const none = (v: unknown) =>
-    v === 0 || v === null || (typeof v === "object" && Object.values(v!).every((x) => x === 0));
-  return JSON.stringify(a) === JSON.stringify(b) || (none(a) && none(b) && (a === null) === (b === null));
-};
+/** Nothing of a currency is the same as not having it. */
+const told = (v: unknown): string =>
+  v !== null && typeof v === "object" && !Array.isArray(v)
+    ? JSON.stringify(Object.entries(v).filter(([, x]) => x !== 0).toSorted())
+    : JSON.stringify(v === 0 ? [] : v);
+const same = (a: unknown, b: unknown) => told(a) === told(b);
 /** The record, or the figure, that the break gives another answer for in this state. */
 function differs(c: C, d: C, b: Break, s: State): Rec | "figure" | undefined {
   const x = cx(c, s, "owner");
