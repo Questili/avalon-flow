@@ -643,7 +643,7 @@ export function waysOut(c: C, before?: C): { traps: Trap[]; tried: number } {
         exact.set(key, { lin: at, from });
         under.push({ lin: { ...at, c: at.c - Math.sign(by) * step }, from });
       }
-      return [...[...exact.values()].slice(0, 5), ...under.slice(0, 2)];
+      return [...[...exact.values()].slice(0, 9), ...under.slice(0, 2)];
     };
     /** What refuses it whatever the company is like, or else the companies where it doesn't work. */
     function run(p: Company, plan: Plan): Outcome {
