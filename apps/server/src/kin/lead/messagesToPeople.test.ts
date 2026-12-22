@@ -1,3 +1,5 @@
+import { spaceRecordsHere } from "../spaceEngine/service/SpaceRecords.ts";
+import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { kinSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
@@ -210,6 +212,20 @@ const call = Effect.fn("test.call")(function* (name: string, args: Record<string
     );
   const text = result.content.find((item) => item.type === "text")?.text ?? "{}";
   return { ok: result.isError !== true, value: JSON.parse(text) as Record<string, unknown> };
+});
+
+/** Zoya's late copy, in a Space: what a check-in or a teammate may nudge her about. */
+const lateCopy = Effect.fn("test.lateCopy")(function* (
+  orgId: KinOrgId,
+  by: string,
+  roles: Parameters<typeof publishJobs>[2] = { zoya: "hand" },
+) {
+  yield* publishJobs(orgId, by, roles);
+  return yield* addJob(orgId, by, {
+    what: "Invented late copy",
+    holder: "zoya",
+    due: "2026-11-10",
+  });
 });
 
 it.effect.each(["kin_skip", "kin_send"] as const)(
@@ -656,6 +672,7 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
         ],
       });
       assert.isTrue(created.ok, JSON.stringify(created.value));
+      yield* lateCopy(orgId, owner.personId);
       const task = (created.value.records as ReadonlyArray<{ key: string }>)[1]!.key;
       const [made] = yield* sql<{ origin: string }>`SELECT origin_key AS origin
         FROM kin_records WHERE org_id = ${orgId} AND key = ${task}`;
@@ -817,7 +834,7 @@ const routes = (phase: Phase, checkPush?: PushCase) =>
       const pulse = yield* call("pulse_read", {});
       yield* later;
       const late = (pulse.value.facts as ReadonlyArray<{ key: string }>).find((fact) =>
-        fact.key.startsWith("task_late"),
+        fact.key.startsWith("space_wait"),
       );
       assert.isDefined(late, JSON.stringify(pulse.value));
       yield* arrived(
@@ -1327,23 +1344,24 @@ it.effect(
           records: [{ title: "Invented brochure copy", owner: "Zoya Sheikh", due: "2026-11-10" }],
         });
         assert.isTrue(created.ok, JSON.stringify(created.value));
-        // Dev is on it too, so the late task is a fact both of them see.
-        yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.alsoOn',
-            json('["person:dev"]'))
-          WHERE org_id = ${orgId} AND title = 'Invented brochure copy'`;
-        yield* says(owner, ownerChat, "Don’t remind me about W-1 until Friday.");
+        // Dev opens every job, so the late one is a fact both of them see.
+        const job = yield* lateCopy(orgId, owner.personId, { dev: "crew", zoya: "hand" });
+        yield* says(owner, ownerChat, "Don’t remind me about the brochure copy until Friday.");
+        const [open] = (yield* call("pulse_read", {})).value.facts as ReadonlyArray<{
+          key: string;
+        }>;
         const hold = yield* call("pulse_handle", {
-          record: "W-1",
+          factKey: open!.key,
           action: "set_aside",
           until: "2026-11-20",
         });
         assert.isTrue(hold.ok, JSON.stringify(hold.value));
         const mine = yield* call("pulse_read", {});
-        assert.include(JSON.stringify(mine.value.held), "W-1");
-        assert.notInclude(JSON.stringify(mine.value.facts), "Invented brochure copy");
+        assert.include(JSON.stringify(mine.value.held), job);
+        assert.notInclude(JSON.stringify(mine.value.facts), "Invented late copy");
         yield* says(dev, devsChat, "Nudge Zoya about the brochure copy, the printer is waiting.");
         const facts = (yield* call("pulse_read", {})).value.facts as ReadonlyArray<{ key: string }>;
-        const late = facts.find((fact) => fact.key.startsWith("task_late"));
+        const late = facts.find((fact) => fact.key.startsWith("space_wait"));
         assert.isDefined(late, JSON.stringify(facts));
         const nudge = call("pulse_nudge", {
           person: "Zoya Sheikh",
@@ -1492,9 +1510,12 @@ it.effect(
         yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at,
             access, time_zone)
           VALUES ('priya', ${orgId}, 'priya', 'Priya Rao', ${at}, 'member', 'UTC')`;
-        yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.alsoOn',
-            json('["person:dev","person:priya"]'))
-          WHERE org_id = ${orgId} AND title = 'Invented brochure copy'`;
+        yield* (yield* spaceRecordsHere()).setRoles(orgId, {
+          space: "jobs",
+          person: "priya",
+          roles: ["crew"],
+          by: owner.personId,
+        });
         yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, title, last_seq, created_at)
           VALUES ('brochure-crew', ${orgId}, 'team_group', 'Brochure crew', 0, ${at})`;
         for (const [member, kind, who] of [
@@ -1945,6 +1966,7 @@ it.effect(
           sourceEventId: signed,
         });
         assert.isTrue(relayed.ok, JSON.stringify(relayed.value));
+        yield* lateCopy(orgId, owner.personId);
         yield* startAgentWakeup({
           orgId,
           agentId: chief,
@@ -1963,7 +1985,7 @@ it.effect(
           }),
         });
         const facts = (yield* call("pulse_read", {})).value.facts as ReadonlyArray<{ key: string }>;
-        const late = facts.find((fact) => fact.key.startsWith("task_late"));
+        const late = facts.find((fact) => fact.key.startsWith("space_wait"));
         assert.isDefined(late, JSON.stringify(facts));
         const nudged = yield* call("pulse_nudge", {
           person: "Zoya Sheikh",

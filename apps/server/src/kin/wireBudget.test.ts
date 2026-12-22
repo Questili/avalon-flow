@@ -29,6 +29,7 @@ import {
   kinPulseApply,
   type KinWorkEvent,
   ThreadId,
+  KIN_PULSE_LATER_SENSES,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -69,6 +70,7 @@ import * as KinPersistence from "./persistence/KinPersistence.ts";
 import * as Presence from "./reply/KinPresence.ts";
 import { subscribeRefreshes } from "./chat/refreshes.ts";
 import * as KinPulse from "./pulse/KinPulse.ts";
+import { addJob, finishJob } from "./spaceEngine/waits/jobs.testkit.ts";
 import * as Pulse from "./pulse/people.ts";
 import budget from "./kinWireBudget.json" with { type: "json" };
 import * as Docs from "./work/docs.ts";
@@ -240,27 +242,29 @@ const reconnect = Effect.fn("KinWireBudget.reconnect")(function* () {
 });
 
 /**
- * One fact in Needs attention moves (a task due soon is done): what each viewer's home is sent
+ * One fact in Needs attention moves (a late job is done): what each viewer's home is sent
  * for it over `kin.pulse.subscribe`, and that the page folded from it is a fresh read's.
  */
 const attentionMove = Effect.fn("KinWireBudget.attentionMove")(function* () {
-  const sql = yield* SqlClient.SqlClient;
   const measured: Record<string, number> = {};
+  // A late job the member holds, so every viewer's page moves.
+  const job = yield* addJob(orgId, ownerId, {
+    what: "Invented: print the signs",
+    holder: memberId,
+    due: day(-3),
+  });
   yield* KinPulse.tick(orgId, NOW);
-  const page = { orgId, includeHandled: true, limit: 8 } as const;
+  const page = {
+    orgId,
+    includeHandled: true,
+    limit: 8,
+    acceptSenses: KIN_PULSE_LATER_SENSES,
+  } as const;
   const about = (people: ReadonlyArray<PersonIdentity>) =>
     Pulse.read(people, page).pipe(
       Effect.map((read) => ("outline" in read ? (read.outline?.records ?? []) : [])),
     );
-  // A task the member holds that needs attention, so every viewer's page moves.
-  const named = new Set(yield* about(as(memberId)));
-  const tasks = yield* sql<{ key: string; rev: number }>`SELECT key, rev FROM kin_records
-    WHERE org_id = ${orgId} AND register_id = 'work' AND state = 'open'
-      AND owner_id = ${memberId} ORDER BY key`;
-  const soon = tasks.find((task) => named.has(task.key));
-  if (soon === undefined)
-    return yield* Effect.die(new Error("No task of the member's needs attention."));
-  expect(yield* about(as(ownerId))).toContain(soon.key);
+  for (const [name, personId] of VIEWERS) expect(yield* about(as(personId)), name).toContain(job);
   const watching = yield* Effect.forEach(VIEWERS, ([name, personId]) =>
     Effect.gen(function* () {
       const events = yield* Queue.unbounded<KinPulseEvent>();
@@ -273,10 +277,10 @@ const attentionMove = Effect.fn("KinWireBudget.attentionMove")(function* () {
       return { name, personId, events, held: first.read };
     }),
   );
-  yield* Work.update(as(ownerId), { orgId, key: soon.key, rev: soon.rev, state: "done" });
+  yield* finishJob(orgId, ownerId, job);
   yield* KinPulse.tick(orgId, NOW + 60_000);
   yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
-  expect(yield* about(as(ownerId))).not.toContain(soon.key);
+  expect(yield* about(as(ownerId))).not.toContain(job);
   for (const { name, personId, events, held } of watching) {
     const change = yield* Queue.take(events);
     if (change._tag !== "changed") return yield* Effect.die(new Error(`${name}: no change`));
