@@ -140,6 +140,7 @@ describe("EnginePage", () => {
           label: "Steps",
           kind: "steps",
           views: ["rows"],
+          facts: { check: "ticked" },
           columns: [
             {
               name: "what",
@@ -273,7 +274,7 @@ describe("EnginePage", () => {
     );
     await expect.element(screen.getByText("Name", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("Shelf", { exact: true })).not.toBeInTheDocument();
-    await screen.getByRole("button", { name: "Show 3 empty" }).click();
+    await screen.getByRole("button", { name: "More details" }).click();
     await expect.element(screen.getByText("Shelf", { exact: true })).toBeVisible();
 
     await screen.getByRole("button", { name: "More for Blue thread" }).click();

@@ -208,6 +208,8 @@ type CheckOpts = {
   limits?: Partial<Limits>;
   faults?: Fault[];
   onStep?: (say: string) => void;
+  /** Told each fault as it is found, so what is known isn't lost with a check that is stopped. */
+  onFound?: (found: Found) => void;
 };
 export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Report {
   const { c, problems } = compile(def);
@@ -304,7 +306,9 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     const k = law + at;
     if (seenFault.has(k)) return;
     seenFault.add(k);
-    out.found.push({ law, at, why, steps: steps() });
+    const found = { law, at, why, steps: steps() };
+    out.found.push(found);
+    opts.onFound?.(found);
   };
   const used = new Set<string>(),
     bit = new Set<string>(),

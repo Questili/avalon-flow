@@ -18,7 +18,7 @@ kinds:
     title: name
     words: { one: Deal, many: Deals, add: New deal }
     currency: own
-    asks: [client, name, value, expected, notes, keeper, source]
+    asks: [client, name, value, expected]
     fields:
       name: { words: Deal, type: text, need: true }
       client: { words: Client, type: link, to: clients, need: true }
@@ -91,8 +91,12 @@ figures:
   won: "count(deals on closed_on where stage = 'won')"
   won_value: "sum(deals.value on closed_on where stage = 'won' and not blank(value))"
   lost: "count(deals on closed_on where stage = 'lost')"
-  win_rate: "100 * count(deals on closed_on where stage = 'won') / count(deals on closed_on where result != 'open')"
-  late_steps: "sum(deals.late_steps)"
+  win_rate:
+    {
+      is: "100 * count(deals on closed_on where stage = 'won') / count(deals on closed_on where result != 'open')",
+      unit: "%",
+    }
+  late_steps: { is: "sum(deals.late_steps)", late: true }
   heard: "count(concerns on heard)"
 roles:
   sales:

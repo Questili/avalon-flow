@@ -6,8 +6,9 @@ import { parity } from "../parity.ts";
 import { touchedBy } from "./touched.ts";
 import type { CheckAsk, CheckReport } from "../types.ts";
 import { changesBetween } from "./changes.ts";
+import { undrawn } from "./pages.ts";
 import { ENGINE_ID } from "./engineId.ts";
-import type { Step } from "./protocol.ts";
+import { MOST_LINES, type Step } from "./protocol.ts";
 import { readCompany } from "./read.ts";
 
 type Line = CheckReport["problems"][number];
@@ -20,7 +21,6 @@ const DEPTH = {
     screens: 40,
   },
 } as const;
-const MOST_LINES = 60;
 
 /** What no check can settle. An owner reads these before the tap. */
 const CANNOT_KNOW =
@@ -28,7 +28,11 @@ const CANNOT_KNOW =
 
 export function fullCheck(
   ask: CheckAsk,
-  opts: { readonly onStep?: (step: Step) => void } = {},
+  opts: {
+    readonly onStep?: (step: Step) => void;
+    /** Told each problem as soon as it is known, some of them again in the report. */
+    readonly onProblem?: (problem: Line) => void;
+  } = {},
 ): CheckReport {
   const started = performance.now();
   const depth = DEPTH[ask.depth];
@@ -72,10 +76,14 @@ export function fullCheck(
     say: string,
     steps: ReadonlyArray<string> = [],
     fits: ReadonlyArray<string> = [],
-  ) => problems.push({ place: now.place(at), say, fits, ...(steps.length ? { steps } : {}) });
+  ) => {
+    const line = { place: now.place(at), say, fits, ...(steps.length ? { steps } : {}) };
+    problems.push(line);
+    opts.onProblem?.(line);
+  };
   const { c, defs } = now;
   const live = ask.before.length ? readCompany(ask.before, []) : undefined;
-  of = 7 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
+  of = 8 + Object.keys(c.kinds).length + Object.keys(c.roles).length;
 
   step("Playing the examples");
   const wrong = playExamples(c);
@@ -100,12 +108,14 @@ export function fullCheck(
     notices.push(
       `${asLive.join(", ").replaceAll("_", " ")}: unchanged since they went live, so they were tried only together with what changed.`,
     );
-  if (touched) of = 7 + touched.kinds.size + Object.keys(c.roles).length;
+  if (touched) of = 8 + touched.kinds.size + Object.keys(c.roles).length;
   const looked: Report = check(defs, {
     ...(touched ? { touched } : {}),
     limits: depth.limits,
     ...(live ? { before: live.defs } : {}),
     onStep: step,
+    onFound: (f) =>
+      opts.onProblem?.({ place: now.place(f.at), say: f.why, fits: [], steps: f.steps }),
   });
   states = looked.states;
   const told = new Set(problems.map((p) => p.place));
@@ -118,7 +128,7 @@ export function fullCheck(
   for (const why of looked.unchecked) stopped(why);
   unchecked.push(...looked.sampled);
   unchecked.push(
-    `Tried with up to ${looked.together} of a kind together${looked.days ? `, with the day moving on ${looked.days === 1 ? "once" : `up to ${looked.days} times`}` : ""}. Amounts, days and words were tried only at the edges the formulas name.`,
+    `Tried with up to ${looked.together} of a kind together${looked.days ? `, with the day moving on ${looked.days === 1 ? "once" : `up to ${looked.days} times`}` : ""}. For amounts, days and words, only the ones where an answer changes were tried: a rule for amounts over 500 is tried at 500 and just above it.`,
   );
   if (!wrong.length) {
     step("Breaking the definition on purpose to see if the examples notice");
@@ -149,6 +159,8 @@ export function fullCheck(
       "engine",
       `The database answers differently from the checker. This is a fault in the app, not in the Space. ${compared.differ}`,
     );
+  step("Drawing the pages the examples lead to");
+  for (const { at, say } of undrawn(ask.sources, [defs].flat())) add(at, say);
   notices.push(CANNOT_KNOW);
   done = of;
   return report();

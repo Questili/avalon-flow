@@ -47,6 +47,7 @@ export function EngineFigures(props: { readonly look: KinFiguresLook }) {
               numbers={one.each.length === 0 ? null : one.each}
               note={one.period ?? undefined}
               framed={false}
+              late={one.late}
               compact={chips}
             />
           ),

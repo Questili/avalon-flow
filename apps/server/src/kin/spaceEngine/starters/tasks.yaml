@@ -137,7 +137,7 @@ kinds:
       record: { words: Record, type: link, to: any record }
 figures:
   open: "count(tasks where finished = 'no' and suggested = 'no')"
-  late: "count(tasks where late = 'yes')"
+  late: { is: "count(tasks where late = 'yes')", late: true }
   to_confirm: "count(tasks where finished = 'no' and suggested = 'yes')"
 automations:
   late: { when: { late: tasks, wait: due }, tell: asked_by }

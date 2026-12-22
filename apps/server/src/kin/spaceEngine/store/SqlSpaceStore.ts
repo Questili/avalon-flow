@@ -1,4 +1,4 @@
-import { KinOrgId } from "@t3tools/contracts";
+import { KIN_DEFAULT_HOME_CURRENCY, KinOrgId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -8,15 +8,15 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
-import { parse } from "yaml";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { sealWords } from "../build/outside.ts";
+import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
 import { filesIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
-import { compile, type C, type Def } from "../lang.ts";
+import type { C } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
@@ -52,11 +52,12 @@ import {
   tooLarge,
   type Catalog,
 } from "./catalog.ts";
-import { brokenRules, lostPlaces, outgrown, strayPlaces } from "./fits.ts";
+import { brokenRules, lostPlaces, outgrown, strayPlaces, strayValues } from "./fits.ts";
 import { filesNamed, rolesOf } from "./held.ts";
 import { linkingTo } from "./linking.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
+import { peopleNames, titlesOf } from "./titles.ts";
 import { CurrentReadSession, sharedPassPlans, type ActiveReadSession } from "./readSession.ts";
 
 const PAGE = 50;
@@ -79,8 +80,6 @@ class Undone extends Schema.TaggedError<Undone>()("SpaceStore.Undone", {
 }) {}
 
 const kindOf = (id: string) => (id.includes(":") ? kindOfId(id) : "");
-const compiled = (sources: ReadonlyArray<Source>) =>
-  compile(sources.map((source) => parse(source.body) as Def));
 
 /** A clock set back never makes a record change before it was last changed. */
 const inOrder = (was: Rec | undefined, now: Rec): Rec => {
@@ -176,7 +175,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const sources = spaces.map(({ space, version, body }) => ({ space, version, body }));
     const catalog = yield* provide(readCatalog(org));
     const live: Live = {
-      c: withHeldRoles(compiled(sources).c),
+      c: withHeldRoles(compileSources(sources).c),
       sources,
       definition,
       paused: new Set(spaces.filter((one) => one.paused === 1).map((one) => one.space)),
@@ -272,18 +271,23 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       Effect.gen(function* () {
         const live = yield* committed(org);
         const query = yield* asking(org, live, who);
-        const out = new Map<string, string>();
-        for (const [kind, some] of Map.groupBy(new Set(ids), kindOf)) {
-          if (!opens(live, who, kind)) continue;
-          const title = live.c.kinds[kind]!.d.title;
-          const asked = query().records(kind, { ids: some }, title === undefined ? [] : [title]);
-          for (const { row } of yield* rowsOf(kind, asked, live.c, who)) {
-            const words = title === undefined ? undefined : row.cells[title];
-            const plain = typeof words === "string" || typeof words === "number";
-            out.set(row.id, plain ? String(words) : "");
-          }
-        }
-        return out;
+        const home = options.home ? yield* options.home(org) : KIN_DEFAULT_HOME_CURRENCY;
+        return yield* titlesOf(
+          {
+            c: live.c,
+            home,
+            people: (some) => provide(peopleNames(org, some)),
+            files: (some) => provide(filesNamed(org, some)),
+            rows: (kind, some, only) =>
+              opens(live, who, kind)
+                ? Effect.map(
+                    rowsOf(kind, query().records(kind, { ids: some }, only), live.c, who),
+                    (held) => held.map(({ row }) => row),
+                  )
+                : Effect.succeed([]),
+          },
+          ids,
+        );
       }),
     );
 
@@ -837,7 +841,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const away = (yield* newest(org)).filter(
       (one) => one.live === 0 && sources.some((source) => source.space === one.space),
     );
-    const before = away.length ? compiled([...live.sources, ...away]) : undefined;
+    const before = away.length ? compileSources([...live.sources, ...away]) : undefined;
     const wasC = before?.problems.length === 0 ? before.c : live.c;
     const was = { c: wasC, state: yield* everything(org, wasC, live.catalog, moved) };
     const liveBefore = away.length
@@ -855,7 +859,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     if (lost.length > 0) return lost;
     const through = yield* provide(readThrough(c, live.catalog));
     const now = { c, state: yield* everything(org, c, through, moved) };
-    const strays = strayPlaces(was.c, now.c, Object.values(now.state.by).flat());
+    const held = Object.values(now.state.by).flat();
+    const strays = [...strayPlaces(was.c, c, held), ...strayValues(was.c, c, held)];
     return strays.length > 0 ? strays : brokenRules(liveBefore, now);
   });
   /** Why a record that has to change with a new version can't. */
@@ -895,7 +900,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     reading(
       Effect.gen(function* () {
         const live = yield* committed(org);
-        const { c } = compiled(sources);
+        const { c } = compileSources(sources);
         if (!moving?.commands.length) return yield* unfit(org, live, sources, c);
         const decided = yield* deciding(org, live, moving.who, moving.commands);
         if (!("answer" in decided)) return [yield* stuck(org, live, moving.commands, decided)];
@@ -911,7 +916,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           const live = yield* liveOf(org);
           if (live.definition !== ask.over)
             return no("Something else was published first. Check this again.");
-          const { c, problems } = compiled(ask.sources);
+          const { c, problems } = compileSources(ask.sources);
           if (problems.length > 0) return no(problems[0]!.message);
           const versions = yield* sql<Source>`SELECT space, version, body FROM kin_engine_versions
             WHERE org_id = ${org}`;

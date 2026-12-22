@@ -17,7 +17,7 @@ kinds:
     title: name
     words: { one: Project, many: Projects, add: New project }
     currency: own
-    asks: [name, client, lead, target, people, billing, notes]
+    asks: [name, client, lead, target]
     fields:
       name: { words: Name, type: text, need: true }
       client: { words: Client, type: link, to: clients }
@@ -60,7 +60,11 @@ kinds:
       passed: "if(stage != 'open' or blank(target), 'no', if(target < today, 'yes', 'no'))"
       stuck_tasks: "count(tasks where stage = 'waiting' and stage_since < today - 7)"
       client_quiet: "if(blank(client.gone_quiet), 'no', client.gone_quiet)"
-      health: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or client_quiet = 'yes', 'at risk', 'on track'))"
+      health:
+        {
+          is: "if(passed = 'yes', 'late', if(late_tasks > 0 or stuck_tasks > 0 or overdue_invoices > 0 or client_quiet = 'yes', 'at risk', 'on track'))",
+          late: [late],
+        }
       reason: "if(passed = 'yes', 'Past target day', if(late_tasks > 0, 'Late tasks', if(stuck_tasks > 0, 'Task waiting over a week', if(overdue_invoices > 0, 'Overdue invoice', if(client_quiet = 'yes', 'Client gone quiet', '')))))"
       give_notice_by: "renews - notice_days"
       brought_in: "count(clients where prospect = 'no')"
@@ -134,7 +138,8 @@ kinds:
       total: "count(tasks where stage not in ('dropped', 'mistake'))"
       ready: "count(tasks where stage = 'done')"
       late_work: "count(tasks where late = 'yes' or (finished = 'no' and due > milestone.due))"
-      late: "if(stage != 'open' or blank(due), 'no', if(due < today, 'yes', 'no'))"
+      late:
+        { is: "if(stage != 'open' or blank(due), 'no', if(due < today, 'yes', 'no'))", late: true }
       at_risk: "if(stage != 'open' or blank(due), 'no', if(due <= today + 2 and late_work > 0, 'yes', 'no'))"
     rules:
       same_project:
@@ -153,7 +158,7 @@ kinds:
         }
 figures:
   open: "count(projects where stage = 'open')"
-  late: "count(projects where health = 'late' and stage = 'open')"
+  late: { is: "count(projects where health = 'late' and stage = 'open')", late: true }
   at_risk: "count(projects where health = 'at risk' and stage = 'open')"
 automations:
   notice:
