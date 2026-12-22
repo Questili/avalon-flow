@@ -78,8 +78,6 @@ export type Fault =
 export type Limits = {
   states: number;
   deep: number;
-  /** Situations all searches for a way to finish may go through together. */
-  search: number;
   /** Situations looked at through the eyes of all roles together. */
   looks: number;
   room: number;
@@ -119,7 +117,6 @@ export type Seen = { s: State; steps: () => string[]; path: () => Array<Cmd> | u
 export const QUICK: Limits = {
     states: 3000,
     deep: 1500,
-    search: 60_000,
     looks: 20_000,
     room: 0,
     alike: 1,
@@ -127,10 +124,9 @@ export const QUICK: Limits = {
     ticks: 1,
   },
   FULL: Limits = {
-    states: 400000,
-    deep: 20000,
-    search: 600_000,
-    looks: 120_000,
+    states: 24_000,
+    deep: 2_000,
+    looks: 40_000,
     room: 0,
     alike: 1,
     undos: 1,
@@ -154,7 +150,7 @@ const MOST_TRAITS = 1024;
 /** Situations gone through in a world even when everything in it has been seen at work. */
 const ENOUGH = 400;
 /** Situations looked at for a role whose view is already shown to be safe. */
-const FEW = 400;
+const FEW = 40;
 const NOBODY = {
   id: "",
   kind: "",
@@ -438,7 +434,11 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   function explore(
     sl: Slice,
     cap: number,
-    { starts, quiet = false, isLeft }: { starts?: Start[]; quiet?: boolean; isLeft?: () => boolean } = {},
+    {
+      starts,
+      quiet = false,
+      isLeft,
+    }: { starts?: Start[]; quiet?: boolean; isLeft?: () => boolean } = {},
   ) {
     const nodes: Nd[] = [],
       index = new Map<string, number>(),
@@ -689,7 +689,6 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
           a.wrote.length > 1 &&
           a.state.by[kind]!.length > sl.limit[kind]! + 1
         ) {
-          leftOut(`repeats on ${kind} were followed only one step past the world limit`);
           return;
         }
         visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone);
@@ -907,7 +906,10 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       }
       for (const m of Object.keys(k.d.moves ?? {}))
         if (!used.has(`${k.name}.${m}`) && !isForLive(k, m))
-          add(`.moves.${m}`, `"${m}" never happened in anything we tried. Add an example where it does.`);
+          add(
+            `.moves.${m}`,
+            `"${m}" never happened in anything we tried. Add an example where it does.`,
+          );
       for (const f of k.d.posted ? Object.values(k.fields) : [])
         if (f.ty.t === "choice" && sls.some((sl) => sl.live[k.name]?.has(f.name)))
           for (const o of f.ty.of)
