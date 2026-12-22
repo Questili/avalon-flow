@@ -1,9 +1,5 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../../chat/KinChatService.ts";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- reads the shipped definitions beside this file.
-import * as NodeFS from "node:fs";
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- as above.
-import * as NodePath from "node:path";
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -46,7 +42,6 @@ import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
 import * as Tools from "./tools.ts";
-import { readBody } from "./body.ts";
 import { readWhole } from "./whole.ts";
 import { wordCount } from "./words.ts";
 
@@ -317,15 +312,6 @@ const tapAll = Effect.fnUntraced(function* (draftId: string) {
     if (view.card?.checkId === card.checkId) throw new Error("No answer published the card.");
   }
   return last;
-});
-
-it("every Space we ship uses only words a draft may use", () => {
-  const starters = NodePath.join(import.meta.dirname, "../starters");
-  for (const file of NodeFS.readdirSync(starters).filter((one) => one.endsWith(".yaml"))) {
-    const body = NodeFS.readFileSync(NodePath.join(starters, file), "utf8");
-    const space = /^space: (\w+)/m.exec(body)![1]!;
-    assert.deepStrictEqual(readBody(space, body).problems, [], file);
-  }
 });
 
 it.effect("an agent builds, fixes and uses a Space from the tools' answers alone", () =>

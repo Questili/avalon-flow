@@ -90,7 +90,7 @@ export const SpaceDraftInput = Schema.Struct({
   }),
   set: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
     description:
-      'Small changes by place: {"kinds.loans.fields.note": {"type": "text"}, "figures.late": "count(loans where late = \'yes\')"}. The place is what a problem names.',
+      'Small changes by place: {"kinds.loans.fields.note": {"type": "text"}, "figures.late": "count(loans where late = \'yes\')"}. The place is what a problem names; lists count from 1.',
   }),
   clear: Schema.optional(Schema.Array(Schema.String)).annotate({
     description: 'Places to take away: ["kinds.loans.rules.enough"].',
@@ -512,13 +512,14 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
 const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInput.Type) {
   const { build, orgId, asker } = yield* turnOf(lead, "space_do", input);
   const { store } = build;
-  const { c } = yield* store.company(orgId);
+  const company = yield* store.company(orgId);
+  const { c } = company;
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
   const { commands, taps } = yield* commandsOf(
     store,
     orgId,
     who,
-    c,
+    company,
     input.commands as ReadonlyArray<Cmd>,
   );
   if (taps.length) return { ok: false as const, say: `Nothing was saved. ${taps.join(" ")}` };
