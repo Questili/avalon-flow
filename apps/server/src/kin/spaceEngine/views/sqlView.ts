@@ -155,7 +155,14 @@ export function buildViewListSql(
   const listed = def && listedOf(def);
   if (def && !listed) return undefined;
 
-  const sortName = ask.sort?.name ?? def?.sort;
+  // A list's own order by a link would keep records with the same hidden link together, and one
+  // by amounts in several currencies has no order: such a list comes in the order it was added.
+  const usual = def?.sort === undefined ? undefined : q.node(kind, def.sort).ty;
+  const ordered =
+    usual !== undefined &&
+    !isBag(usual) &&
+    (who.owner || (usual.t !== "link" && usual.t !== "links"));
+  const sortName = ask.sort?.name ?? (ordered ? def?.sort : undefined);
   const sort = sortName === undefined ? undefined : column(sortName);
   const groupName = typeof ask.group === "string" ? ask.group : undefined;
   const group = groupName === undefined ? undefined : column(groupName);
@@ -364,9 +371,6 @@ export function buildViewListSql(
     if (sort.node.ty.t === "person") {
       const org = q.bind(ask.org);
       return `(CASE WHEN ${raw} IS NULL THEN NULL ELSE COALESCE((SELECT display_name FROM kin_people WHERE org_id = ${org} AND person_id = ${raw} UNION ALL SELECT display_name FROM kin_agents WHERE org_id = ${org} AND agent_id = ${raw} LIMIT 1), ${raw}) END)`;
-    }
-    if (isBag(sort.node.ty)) {
-      return `(CASE WHEN ${raw} IS NULL OR ${raw} = '{}' THEN NULL ELSE (SELECT SUM(value) FROM json_each(${raw})) END)`;
     }
     return raw;
   };

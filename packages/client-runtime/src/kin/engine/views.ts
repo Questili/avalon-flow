@@ -29,6 +29,7 @@ import {
   kinHoldList,
   kinListCapabilities,
   kinListMore,
+  kinPagesHeld,
   kinViewNarrowed,
   kinViewQuery,
   type KinViewQuery,
@@ -70,6 +71,8 @@ export function makeKinEngineViewsClient<R, ER>(
 interface QueryAnswer {
   readonly key: string;
   readonly pages: number;
+  /** What it was read for and as of: a page read later belongs under it only while this holds. */
+  readonly read: string;
   readonly block: KinEngineListBlock;
   readonly views: ReadonlyArray<KinEngineViewMode>;
   readonly boardBy: string | undefined;
@@ -157,6 +160,7 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
     const [pages, setPages] = useState(1);
     const [attempt, setAttempt] = useState(0);
     const [answer, setAnswer] = useState<QueryAnswer | null>(null);
+    const answerRef = useRef<QueryAnswer | null>(null);
     const [failure, setFailure] = useState<QueryFailure | null>(null);
     const [held, setHeld] = useState<HeldRows | null>(null);
     const [saving, setSaving] = useState(false);
@@ -325,12 +329,14 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
             }),
         });
       const runQuery = async () => {
-        let acc: KinEngineListBlock | null = null;
+        const read = JSON.stringify([fullKey, seq]);
+        const already = kinPagesHeld(answerRef.current, { read, pages });
+        let acc = already.block;
         let lastViews: ReadonlyArray<KinEngineViewMode> = fallbackCaps.views;
         let lastBoardBy = fallbackCaps.boardBy;
         let lastCalendarOn = fallbackCaps.calendarOn;
         let lastMany = base.label.toLowerCase();
-        for (let page = 0; page < pages; page += 1) {
+        for (let page = already.pages; page < pages; page += 1) {
           if (acc !== null && acc.next === undefined) break;
           const res = await fetchPage(acc?.next);
           if (!current) return;
@@ -346,15 +352,18 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
         }
         if (acc === null) return;
         setFailure(null);
-        setAnswer({
+        const next: QueryAnswer = {
           key: fullKey,
           pages,
+          read,
           block: acc,
           views: lastViews,
           boardBy: lastBoardBy,
           calendarOn: lastCalendarOn,
           many: lastMany,
-        });
+        };
+        answerRef.current = next;
+        setAnswer(next);
       };
       const cancel = kinSchedule(
         () => void runQuery(),

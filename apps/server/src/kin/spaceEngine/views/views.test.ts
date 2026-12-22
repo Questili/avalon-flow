@@ -488,6 +488,35 @@ describe("SpaceViews", () => {
           "not_allowed",
         );
 
+        // Another owner keeps a shared view to herself: it is hers now, not gone for her.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_people SET access = 'co_owner' WHERE person_id = 'zoya'`;
+        const coOwner = yield* engine.asker(as("zoya"), orgId);
+        const edited = yield* views.save(coOwner, {
+          ...place,
+          id: secretShared.id,
+          name: "High value",
+          shared: true,
+          spec: secretShared.spec,
+        });
+        assert.strictEqual(edited.ownerId, "rhea");
+        const taken = yield* views.save(coOwner, {
+          ...place,
+          id: secretShared.id,
+          name: "Mine now",
+          shared: false,
+          spec: secretShared.spec,
+        });
+        assert.strictEqual(taken.ownerId, "zoya");
+        assert.include(
+          (yield* views.list(coOwner, place)).saved.map((v) => v.name),
+          "Mine now",
+        );
+        assert.notInclude(
+          (yield* views.list(rhea, place)).saved.map((v) => v.name),
+          "Mine now",
+        );
+
         // Kept choice persists per person and is sanitized
         yield* views.keep(dev, {
           ...place,
@@ -619,6 +648,88 @@ describe("SpaceViews", () => {
           usdOwed.block.rows.map((r) => r.id),
           [ids.c_open],
         );
+        // Rupees and dollars are never added up to put clients in order.
+        yield* Effect.flip(
+          views.query(rhea, {
+            orgId,
+            space: "clients",
+            screen: "home",
+            block: "home.all",
+            sort: { name: "owed", down: true },
+          }),
+        );
+
+        // A list ordered by a link never shows which records share a link that is hidden.
+        const { definition } = yield* store.company(orgId);
+        const checks = {
+          space: "vault",
+          version: 1,
+          body: `
+space: vault
+name: Vault
+kinds:
+  boxes:
+    title: label
+    fields:
+      label: { type: text, need: true }
+  checks:
+    title: note
+    fields:
+      note: { type: text, need: true }
+      box: { type: link, to: boxes, need: true }
+      weight: { type: number, need: true }
+roles:
+  staff:
+    checks: { see: all, show: [note, box, weight] }
+screens:
+  home:
+    all: { list: checks, show: [note, box, weight], sort: box, total: weight }
+examples: []
+`,
+        };
+        const published = yield* store.publish(orgId, {
+          sources: [...sources, checks],
+          over: definition,
+          checkId: "vault",
+          by: "rhea",
+        });
+        assert.isTrue(published.ok, JSON.stringify(published));
+        yield* store.setRoles(orgId, {
+          space: "vault",
+          person: "dev",
+          roles: ["staff"],
+          by: "rhea",
+        });
+        yield* act("rhea", [
+          { do: "add", kind: "boxes", as: "one", with: { label: "HIDDEN one" } },
+          { do: "add", kind: "boxes", as: "two", with: { label: "HIDDEN two" } },
+          { do: "add", kind: "checks", with: { note: "First", box: "$two", weight: 1 } },
+          { do: "add", kind: "checks", with: { note: "Second", box: "$one", weight: 2 } },
+          { do: "add", kind: "checks", with: { note: "Third", box: "$two", weight: 4 } },
+        ]);
+        const inOrder = Effect.fnUntraced(function* (name: string) {
+          const asker = yield* engine.asker(as(name), orgId);
+          const read = yield* views.query(asker, {
+            orgId,
+            space: "vault",
+            screen: "home",
+            block: "home.all",
+          });
+          return read.block.rows.map((row) => row.title);
+        });
+        assert.deepEqual(yield* inOrder("rhea"), ["Second", "First", "Third"]);
+        assert.deepEqual(yield* inOrder("dev"), ["First", "Second", "Third"]);
+        // Both hidden boxes are one group, and it keeps the sum of both.
+        const byBox = yield* views.query(yield* engine.asker(as("dev"), orgId), {
+          orgId,
+          space: "vault",
+          screen: "home",
+          block: "home.all",
+          group: "box",
+        });
+        assert.deepEqual(byBox.block.groups, [
+          { value: "private", label: "Private", count: 3, total: 7 },
+        ]);
 
         // Read-only role on deals (only `sales` — can add, no moves, no edit) gets NO board view
         yield* store.setRoles(orgId, {

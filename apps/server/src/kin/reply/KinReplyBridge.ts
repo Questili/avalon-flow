@@ -18,7 +18,6 @@ import {
   kinIsPage,
   KIN_SPACES_SECTION,
   kinPageWithLines,
-  kinPageSections,
   kinPageShape,
   kinReplyBubbles,
   KIN_FIGURE_SCHEME,
@@ -1174,10 +1173,7 @@ const make = Effect.gen(function* () {
           orgId: wake.orgId,
           chatId: wake.lane.chatId,
           now: yield* Clock.currentTimeMillis,
-          said: kinPageSections(slot.body)
-            .filter(({ title }) => title !== null && KIN_SPACES_SECTION.match.test(title.trim()))
-            .map(({ markdown }) => markdown)
-            .join("\n"),
+          said: slot.body,
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         if (lines.length === 0) return;
         const page = kinPageWithLines(slot.body, KIN_SPACES_SECTION, lines);

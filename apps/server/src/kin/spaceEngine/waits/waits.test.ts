@@ -488,7 +488,8 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         });
         assert.strictEqual(devOpen.counts.spaceWaits, 2);
         assert.deepStrictEqual(devOpen.counts.spaces, { tasks: 1, clinic: 1 });
-        assert.isAtLeast(devOpen.counts.needsYou, 2);
+        // The pulse holds the late one as a fact too: it is still one row, counted once.
+        assert.strictEqual(devOpen.counts.needsYou, 2);
         assert.deepStrictEqual(
           devOpen.rows.flatMap((row) =>
             row.item._tag === "spaceWait" ? [row.item.wait.title] : [],

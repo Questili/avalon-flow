@@ -34,7 +34,10 @@ export const KinEngineValueType = Schema.Union([
     unit: Schema.optional(Words),
     places: Schema.optional(NonNegativeInt),
   }),
-  Schema.TaggedStruct("money", {}),
+  Schema.TaggedStruct("money", {
+    /** One value can hold several currencies, so there is no order to sort by. */
+    mixed: Schema.optional(Schema.Boolean),
+  }),
   Schema.TaggedStruct("date", { time: Schema.Boolean }),
   Schema.TaggedStruct("choice", {
     of: Schema.Array(Schema.Struct({ id: Schema.String, label: Words })),

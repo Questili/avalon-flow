@@ -25,8 +25,8 @@ it("removes top-level figures but leaves an example inside a longer fence", () =
 it.each([
   [
     "into its own section, however it is headed",
-    "## Needs you\n- A card waits.\n\nFigures:\n- Nothing new.\n\n## Coming up\n- A call.",
-    "## Needs you\n- A card waits.\n\nFigures:\n- Nothing new.\n- Avalon Flow's line.\n\n## Coming up\n- A call.",
+    "## Needs you\n- A card waits.\n\n## Figures\n- Nothing new.\n\n## Coming up\n- A call.",
+    "## Needs you\n- A card waits.\n\n## Figures\n- Nothing new.\n- Avalon Flow's line.\n\n## Coming up\n- A call.",
   ],
   [
     "as a section after Needs you when it has none",
@@ -127,7 +127,7 @@ it.each<{
   {
     name: "a check-in's inline labels",
     body: "Money: Orbit owes €1,200.\n\nWork: Two reviews wait.",
-    page: "## From your Spaces\nOrbit owes €1,200.\n\n## Work\nTwo reviews wait.",
+    page: "## Money\nOrbit owes €1,200.\n\n## Work\nTwo reviews wait.",
     underToday: false,
   },
   {
