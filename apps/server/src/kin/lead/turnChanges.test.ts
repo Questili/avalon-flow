@@ -36,12 +36,10 @@ it.effect("uses the same visible changes for reserving a reply and reading its l
           'text', 'First part', '[]', 'posted', ${at}, ${wakeupId}, 'send:reply:answer', 0),
         (${orgId}, 'chat', 'last', 2, 'agent', 'member', ${agentId}, 'owner', 'member', 'thread',
           'text', 'Last part', '[]', 'posted', ${at}, ${wakeupId}, 'send:reply:answer~b2', 1)`;
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'docs', 'Docs', 'D', 0)`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, key, register_id, title, owner_kind,
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind,
         owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
-      VALUES (${orgId}, 'doc', 'D-11', 'docs', 'Launch checklist', 'person', 'owner', 'agent', 'doc', 1, 0, 0)`;
-    yield* sql`INSERT INTO kin_record_changes (org_id, record_id, rev, at, actor_kind, actor_id,
+      VALUES (${orgId}, 'doc', 'D-11', 'Launch checklist', 'person', 'owner', 'agent', 'doc', 1, 0, 0)`;
+    yield* sql`INSERT INTO kin_doc_changes (org_id, record_id, rev, at, actor_kind, actor_id,
         via, kind, fields_json, wakeup_id)
       VALUES (${orgId}, 'doc', 1, 0, 'agent', ${agentId}, 'lead', 'created', '[]', ${wakeupId})`;
     for (const [viewer, keys] of [

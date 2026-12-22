@@ -8,6 +8,7 @@ import { oneLine } from "../text.ts";
 import { sentMail } from "../connections/Sending.ts";
 import { formatMoney } from "../work/money.ts";
 import { countedPayment, dueText, ownerZone, recordName } from "../work/recordRows.ts";
+import { everyChange, recordOrDocSeen } from "../docs/history.ts";
 import { listMoneySeenBy, seenBy, type KinViewer } from "../work/teamView.ts";
 import { leadNamer, toolNameOfText } from "../work/toolNames.ts";
 
@@ -121,12 +122,16 @@ export const dayRecord = Effect.fn("KinDayRecord.read")(function* (input: {
     actorKind: string;
     actorId: string | null;
     fieldsJson: string;
-  }>`SELECT c.record_id AS "recordId", r.key, r.title, r.register_id AS list, r.state,
-      r.confirmed, r.due_all_day AS "dueAllDay", c.kind, c.actor_kind AS "actorKind",
+  }>`SELECT c.record_id AS "recordId", COALESCE(r.key, d.key) AS key,
+      COALESCE(r.title, d.title) AS title, COALESCE(r.register_id, 'docs') AS list,
+      COALESCE(r.state, d.state) AS state, COALESCE(r.confirmed, d.confirmed) AS confirmed,
+      COALESCE(r.due_all_day, 0) AS "dueAllDay", c.kind, c.actor_kind AS "actorKind",
       c.actor_id AS "actorId", c.fields_json AS "fieldsJson",
       c.coding_agent_key IS NOT NULL AS "codingAgent"
-    FROM kin_record_changes c JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-    WHERE c.org_id = ${orgId} AND c.at >= ${from} AND c.at < ${until} AND ${seenBy(sql, viewer)}
+    FROM ${everyChange(sql, sql`org_id = ${orgId} AND at >= ${from} AND at < ${until}`)} c
+    LEFT JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+    LEFT JOIN kin_docs d ON d.org_id = c.org_id AND d.record_id = c.record_id
+    WHERE ${recordOrDocSeen(sql, viewer, { org: sql`c.org_id`, record: sql`c.record_id` })}
     ORDER BY c.seq`;
   const finished: Array<string> = [];
   const changed: Array<string> = [];

@@ -1129,6 +1129,8 @@ export const listWaiting = Effect.fn("KinTasksKeyActs.listWaiting")(function* (
     keys.length === 0
       ? []
       : yield* sql<{ key: string; id: string }>`SELECT key, record_id AS id FROM kin_records
+          WHERE org_id = ${holder.orgId} AND key IN ${sql.in(keys)}
+          UNION ALL SELECT key, record_id AS id FROM kin_docs
           WHERE org_id = ${holder.orgId} AND key IN ${sql.in(keys)} ORDER BY key`.pipe(workFailure);
   const hidden = yield* keyHidden(
     holder.orgId,

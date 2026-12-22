@@ -20,7 +20,8 @@ import type * as Statement from "effect/sql/Statement";
 
 import type { Patch } from "../work/KinRecords.ts";
 import { isClosed, parseChanges } from "../work/recordRows.ts";
-import { type KinViewer, listMoneySeenBy, privateListField, seenBy } from "../work/teamView.ts";
+import { everyChange, recordOrDocSeen } from "../docs/history.ts";
+import { type KinViewer, listMoneySeenBy, privateListField } from "../work/teamView.ts";
 
 /** How many of an agent's changes its page lists. */
 const AGENT_CHANGES_SHOWN = 20;
@@ -207,13 +208,19 @@ const creationBlocked = (
         AND field.type = 'text' AND field.value = r.record_id)
     ELSE 0 END`;
 
-/** What every listed change reads, `c` with its entry `r`, as this viewer may see it. */
+/** Whether this viewer sees the entry or doc change `c` is on. */
+export const changeSeen = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
+  recordOrDocSeen(sql, viewer, { org: sql`c.org_id`, record: sql`c.record_id` });
+
+/** What every listed change reads, `c` (`everyChange`) with its entry `r` or doc `d`, as this viewer may see it. */
 export const changeSql = (sql: SqlClient.SqlClient, viewer: KinViewer) => {
   // What stands in the way of undoing `c`: for an add, any later change; for an update, a later
   // one to the same field. A link is its own thing: it goes back while it is there.
-  const later = (only: Statement.Fragment) => sql`FROM kin_record_changes l
-    WHERE l.org_id = c.org_id AND l.record_id = c.record_id AND l.seq > c.seq
-      AND l.actor_kind <> 'system' AND ${only}`;
+  const later = (only: Statement.Fragment) =>
+    sql`FROM ${everyChange(
+      sql,
+      sql`org_id = c.org_id AND record_id = c.record_id AND seq > c.seq AND actor_kind <> 'system'`,
+    )} l WHERE ${only}`;
   const inTheWay = sql`(c.kind = 'created' OR (c.kind = 'updated' AND l.kind <> 'linked'
     AND EXISTS (SELECT 1 FROM json_each(l.fields_json) lf, json_each(c.fields_json) cf
       WHERE json_extract(lf.value, '$.field') = json_extract(cf.value, '$.field')
@@ -228,32 +235,41 @@ export const changeSql = (sql: SqlClient.SqlClient, viewer: KinViewer) => {
         AND NOT ${privateListField(sql, sql`json_extract(f.value, '$.field')`)}
     ) END`;
   return {
-    columns: sql`c.seq, c.record_id AS "recordId", c.at, r.key, r.title, r.register_id AS "registerId",
-        r.state, c.kind, ${fields} AS "fieldsJson", c.wakeup_id AS "wakeupId",
+    columns: sql`c.seq, c.record_id AS "recordId", c.at, COALESCE(r.key, d.key) AS key,
+        COALESCE(r.title, d.title) AS title, COALESCE(r.register_id, 'docs') AS "registerId",
+        COALESCE(r.state, d.state) AS state, c.kind,
+        CASE WHEN c.doc = 1 THEN c.fields_json ELSE ${fields} END AS "fieldsJson",
+        c.wakeup_id AS "wakeupId",
         c.kind <> 'linked' AND (EXISTS (SELECT 1 ${later(inTheWay)}) OR ${creationBlocked(sql)}) AS since,
         EXISTS (SELECT 1 ${later(sql`l.kind <> 'linked'`)}) AS "sinceOther",
         (SELECT l.fields_json ${later(inTheWay)} ORDER BY l.seq LIMIT 1) AS "nextJson",
-        c.kind = 'linked' AND EXISTS (SELECT 1 FROM kin_record_links k WHERE k.org_id = c.org_id
-          AND k.record_id = c.record_id AND k.kind = json_extract(c.fields_json, '$[0].field')
+        c.kind = 'linked' AND EXISTS (SELECT 1 FROM (
+            SELECT * FROM kin_record_links UNION ALL SELECT * FROM kin_doc_links) k
+          WHERE k.org_id = c.org_id AND k.record_id = c.record_id AND k.kind = json_extract(c.fields_json, '$[0].field')
           AND k.created_at = c.at AND COALESCE(k.label, k.target) = ${linked}) AS "linkLive",
-        o.key AS "otherKey", o.title AS "otherTitle",
-        EXISTS (SELECT 1 FROM kin_records r WHERE r.org_id = o.org_id
-          AND r.record_id = o.record_id AND ${seenBy(sql, viewer)}) AS "otherSeen"`,
+        COALESCE(o.key, od.key) AS "otherKey", COALESCE(o.title, od.title) AS "otherTitle",
+        ${recordOrDocSeen(sql, viewer, {
+          org: sql`c.org_id`,
+          record: sql`COALESCE(o.record_id, od.record_id)`,
+        })} AS "otherSeen"`,
     // A link both ways is one change: the half back to the entry linked first isn't listed.
-    listed: sql`NOT (c.kind = 'linked' AND EXISTS (SELECT 1 FROM kin_record_changes p
-          WHERE p.org_id = c.org_id AND p.kind = 'linked' AND p.actor_kind = c.actor_kind
-            AND p.actor_id = c.actor_id AND p.seq < c.seq AND p.at BETWEEN c.at - 5000 AND c.at
-            AND p.record_id = ${linked}
-            AND json_extract(p.fields_json, '$[0].to') = c.record_id))`,
+    listed: sql`NOT (c.kind = 'linked' AND EXISTS (SELECT 1 FROM ${everyChange(
+      sql,
+      sql`org_id = c.org_id AND kind = 'linked' AND actor_kind = c.actor_kind
+        AND actor_id = c.actor_id AND seq < c.seq AND at BETWEEN c.at - 5000 AND c.at
+        AND record_id = ${linked} AND json_extract(fields_json, '$[0].to') = c.record_id`,
+    )} p))`,
   };
 };
 
 /** A record link names the other end by id, or by key when it was given a label. */
 export const otherEnd = (sql: SqlClient.SqlClient) => {
   const linked = sql`json_extract(c.fields_json, '$[0].to')`;
-  return sql`LEFT JOIN kin_records o ON c.kind = 'linked'
-    AND json_extract(c.fields_json, '$[0].field') = 'record' AND o.org_id = c.org_id
-    AND (o.record_id = ${linked} OR o.key = ${linked})`;
+  const other = (o: Statement.Fragment) => sql`c.kind = 'linked'
+    AND json_extract(c.fields_json, '$[0].field') = 'record' AND ${o}.org_id = c.org_id
+    AND (${o}.record_id = ${linked} OR ${o}.key = ${linked})`;
+  return sql`LEFT JOIN kin_records o ON ${other(sql`o`)}
+    LEFT JOIN kin_docs od ON ${other(sql`od`)}`;
 };
 
 export const rowsOf = Effect.fn("KinAgentChanges.rows")(function* (
@@ -265,13 +281,15 @@ export const rowsOf = Effect.fn("KinAgentChanges.rows")(function* (
   const sql = yield* SqlClient.SqlClient;
   const change = changeSql(sql, viewer);
   return yield* sql<Row>`SELECT ${change.columns}
-      FROM kin_record_changes c
-      JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+      FROM ${everyChange(
+        sql,
+        sql`org_id = ${orgId} AND actor_kind = 'agent' AND actor_id = ${agentId}
+          ${seq === undefined ? sql`` : sql`AND seq = ${seq}`}`,
+      )} c
+      LEFT JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
+      LEFT JOIN kin_docs d ON d.org_id = c.org_id AND d.record_id = c.record_id
       ${otherEnd(sql)}
-      WHERE c.org_id = ${orgId} AND c.actor_kind = 'agent' AND c.actor_id = ${agentId}
-        AND ${seenBy(sql, viewer)}
-        ${seq === undefined ? sql`` : sql`AND c.seq = ${seq}`}
-        AND ${change.listed}
+      WHERE ${changeSeen(sql, viewer)} AND ${change.listed}
       ORDER BY c.seq DESC LIMIT ${AGENT_CHANGES_SHOWN}`;
 });
 

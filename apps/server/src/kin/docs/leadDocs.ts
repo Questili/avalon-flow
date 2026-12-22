@@ -51,7 +51,7 @@ import { privateTo } from "../connections/privateTurn.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { DOC_BODY_MAX, outlineOf, sectionsOf, WHOLE_DOC } from "./docBody.ts";
 import * as Docs from "./docs.ts";
-import { docOpenBelowOwner } from "./access.ts";
+import { docOpenBelowOwner, docViewSees } from "./access.ts";
 import { startOfferings } from "../work/offerings.ts";
 import {
   admitted,
@@ -562,6 +562,10 @@ const projectFor = Effect.fn("KinDocTools.projectFor")(function* (
         CASE WHEN r.register_id = 'projects' THEN r.record_id ELSE r.project_id END AS "projectId"
       FROM kin_records r WHERE r.org_id = ${lead.orgId} AND r.key IN ${sql.in(input.links)}
         AND ${team === undefined ? sql`1 = 1` : viewSees(sql, team.people)}
+      UNION
+      SELECT r.project_id FROM kin_docs r
+      WHERE r.org_id = ${lead.orgId} AND r.key IN ${sql.in(input.links)}
+        AND ${team === undefined ? sql`1 = 1` : docViewSees(sql, team.people)}
       ORDER BY 1`;
     const ids = new Set(linked.map((row) => row.projectId));
     const found = only(projects.filter((row) => ids.has(row.recordId)));

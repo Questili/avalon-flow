@@ -346,17 +346,8 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
       message: `${row.key} has no version ${version}; it is at ${latest.version}.`,
     });
   const now = yield* Clock.currentTimeMillis;
-  const rawLinks = yield* docLinksOf(orgId, row.recordId);
+  const rawLinks = yield* docLinksOf(orgId, row.recordId, viewer);
   const detail = yield* chatLinksFor(orgId, readerId, { links: rawLinks });
-  const ids = detail.links.flatMap((link) =>
-    link.kind === "record" && link.record !== undefined ? [link.record.recordId] : [],
-  );
-  let linked: ReadonlySet<string> | undefined;
-  if (viewer._tag === "people")
-    for (const person of viewer.people) {
-      const seen = yield* teamVisible(orgId, person, ids);
-      linked = new Set([...(linked ?? seen)].filter((id) => seen.has(id)));
-    }
   const mark = withLooks === true ? yield* docLookedAt(orgId, readerId, row.recordId) : undefined;
   const sinceLooked =
     mark == null
@@ -385,14 +376,7 @@ const detailOf = Effect.fn("KinDocs.detail")(function* (
     ...(sinceLooked === undefined ? {} : { sinceLooked }),
     body: shown.body,
     outline: [...outlineOf(shown.body)],
-    links:
-      linked === undefined
-        ? detail.links
-        : detail.links.filter(
-            (link) =>
-              link.kind !== "record" ||
-              (link.record !== undefined && linked.has(link.record.recordId)),
-          ),
+    links: detail.links,
     ...(yield* docLinkedFromOf(orgId, row.recordId, viewer)),
     seq: yield* docSeq(orgId, row.recordId),
     embeds: yield* docEmbeds(orgId, row.recordId, shown.body),

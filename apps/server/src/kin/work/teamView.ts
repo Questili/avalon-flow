@@ -25,14 +25,8 @@ import type * as Statement from "effect/sql/Statement";
 
 import { inPersonScopeSql } from "../access/scopeSight.ts";
 import { personReads } from "../chat/sharing.ts";
-import {
-  docInheritedSensitive,
-  docKeyWithheld,
-  docMoneyDocsOf,
-  docOwnOpen as kinDocOwnOpen,
-  docPictureOrigin,
-  docPictureVersionSeen,
-} from "../docs/docRules.ts";
+import { docMoneyDocsOf, docOwnOpen as kinDocOwnOpen } from "../docs/docRules.ts";
+import { docOpen as kinDocOpen, docSeenBy as kinDocSeenBy } from "../docs/access.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { holds } from "../people/handoverRows.ts";
 import { directKey } from "../lead/LeadAccess.ts";
@@ -668,72 +662,6 @@ const docOpen = (
   keptImages?: ReadonlyArray<string>,
 ) => sql`(${docOwnOpen(sql, personId, keptImages)} AND ${placeOpen(sql, personId)})`;
 
-/** Doc `r` in `kin_docs`: its place in Files open to this person. */
-const docPlaceOpenHere = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.Fragment) => {
-  const folderOpen = (start: Statement.Fragment) =>
-    sql`COALESCE((SELECT ${fileChainOpen(sql, personId)} FROM kin_files s
-      WHERE s.org_id = r.org_id AND s.file_id = ${start}), 1)`;
-  return sql`COALESCE(
-    (SELECT ${fileChainOpen(sql, personId)} FROM kin_files s
-      WHERE s.org_id = r.org_id AND s.record_id = r.record_id),
-    CASE WHEN EXISTS (SELECT 1 FROM kin_file_changes fh WHERE fh.org_id = r.org_id
-        AND fh.source_key = 'doc:' || r.record_id) THEN 0
-      WHEN EXISTS (SELECT 1 FROM kin_doc_versions hv WHERE hv.org_id = r.org_id
-        AND hv.record_id = r.record_id AND hv.body_kind = 'file'
-        AND hv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
-          WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-        AND (NOT json_valid(hv.file_json)
-          OR (json_extract(hv.file_json, '$.source.kind') = 'mail'
-            AND json_extract(hv.file_json, '$.source.privateTo') IS NULL
-            AND json_extract(hv.file_json, '$.source.heldBy') IS NULL))) THEN 0
-      WHEN EXISTS (SELECT 1 FROM kin_doc_versions hv WHERE hv.org_id = r.org_id
-        AND hv.record_id = r.record_id AND hv.body_kind = 'file'
-        AND hv.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
-          WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-        AND (r.category = 'quote' OR json_extract(hv.file_json, '$.number') IS NOT NULL))
-        THEN ${placeOn(sql, personId, "sees_money")}
-      WHEN ${docInheritedSensitive(sql)} THEN 0
-      WHEN r.project_id IS NOT NULL THEN COALESCE((SELECT ${folderOpen(sql`COALESCE(${roleFolder(sql, sql`'project:' || hp.record_id`)},
-            ${roleFolder(sql, sql`'client:' || hp.party_id`)}, ${roleFolder(sql, sql`'clients'`)})`)}
-        FROM kin_records hp WHERE hp.org_id = r.org_id AND hp.record_id = r.project_id), 0)
-      WHEN r.party_id IS NOT NULL THEN EXISTS (SELECT 1 FROM kin_records hc
-          WHERE hc.org_id = r.org_id AND hc.record_id = r.party_id)
-        AND ${folderOpen(sql`COALESCE(${roleFolder(sql, sql`'client:' || r.party_id`)}, ${roleFolder(sql, sql`'clients'`)})`)}
-      ELSE ${folderOpen(roleFolder(sql, sql`CASE WHEN json_extract(r.fields_json, '$.home') = 'company' THEN 'company' ELSE 'unfiled' END`))}
-    END)`;
-};
-
-const docOpenHere = (
-  sql: SqlClient.SqlClient,
-  personId: KinPersonId | Statement.Fragment,
-  keptImages?: ReadonlyArray<string>,
-) =>
-  sql`COALESCE(${kinDocOwnOpen(sql, personId, keptImages)} AND ${docPlaceOpenHere(sql, personId)}, 0)`;
-
-const docSeenByHere = (sql: SqlClient.SqlClient, viewer: KinViewer) =>
-  sql`(${viewer._tag === "ownerLevel" ? sql`1 = 1` : viewer.people.length === 0 ? sql`0 = 1` : sql.and(viewer.people.map((person) => docOpenHere(sql, person)))} AND ${viewer.keyed !== true ? sql`1 = 1` : sql`NOT ${docKeyWithheld(sql)}`})`;
-
-/**
- * Whether doc `recordId` is open below owner level under the one doc rule (`docOpenHere`): either to a
- * plain member by its place and flags (even before teammates join) or to any current non-owner
- * person in the company (such as a Money teammate or a draft's own writer).
- */
-export const docOpenBelowOwner = Effect.fn("KinTeamView.docOpenBelowOwner")(function* (
-  orgId: KinOrgId,
-  recordId: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ ok: number }>`SELECT 1 AS ok FROM kin_docs r
-    WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
-      AND (${docOpenHere(sql, sql`''`)}
-        OR EXISTS (SELECT 1 FROM kin_people p
-          WHERE p.org_id = r.org_id AND p.removed_at IS NULL
-            AND NOT ${sql.literal(isOwnerLevelSql("p"))}
-            AND ${docOpenHere(sql, sql`p.person_id`)}))
-    LIMIT 1`;
-  return rows.length > 0;
-});
-
 /**
  * A team list adds its unlabelled entries from its opening on; it takes nothing the older rule
  * gives. A doc is seen by the one rule for docs (`docOpen`).
@@ -1200,33 +1128,8 @@ export const viewVisible = Effect.fn("KinTeamView.viewVisible")(function* (
     UNION ALL
     SELECT 1 FROM kin_docs r
     WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
-      AND ${people.length === 0 ? sql`0 = 1` : sql.and(people.map((person) => docOpenHere(sql, person)))}
+      AND ${people.length === 0 ? sql`0 = 1` : sql.and(people.map((person) => kinDocOpen(sql, person)))}
     LIMIT 1`;
-  return rows.length > 0;
-});
-
-/**
- * Whether every one of these people may read this version of the doc now: the doc, and for a
- * picture that version by its own rule (`docPictureVersionSeen`).
- */
-export const viewVersionVisible = Effect.fn("KinTeamView.viewVersionVisible")(function* (
-  orgId: KinOrgId,
-  people: ReadonlyArray<KinPersonId>,
-  recordId: string,
-  version: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  if (people.length === 0) return false;
-  const rows = yield* sql`SELECT 1 FROM kin_docs r JOIN kin_doc_versions pv
-      ON pv.org_id = r.org_id AND pv.record_id = r.record_id AND pv.version = ${version}
-    WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
-      AND ${sql.and(
-        people.map(
-          (person) =>
-            sql`(${docOpenHere(sql, person)} AND (NOT ${docPictureOrigin(sql)}
-              OR ${docPictureVersionSeen(sql, person)}))`,
-        ),
-      )} LIMIT 1`;
   return rows.length > 0;
 });
 
@@ -1549,7 +1452,7 @@ export const teamVisible = Effect.fn("KinTeamView.visible")(function* (
     UNION
     SELECT r.record_id AS "recordId" FROM kin_docs r
     WHERE r.org_id = ${stableBinding(sql, orgId)} AND r.record_id IN ${sql.in(ids)}
-      AND ${docOpenHere(sql, personId)}
+      AND ${kinDocOpen(sql, personId)}
     ORDER BY 1`;
   return new Set(rows.map((row) => row.recordId));
 });
@@ -1596,7 +1499,7 @@ export const linkedFromOf = Effect.fn("KinTeamView.linkedFrom")(function* (
           AND b.record_id = l.target AND b.kind = 'record' AND b.target = l.record_id)
         AND NOT EXISTS (SELECT 1 FROM kin_doc_links b WHERE b.org_id = l.org_id
           AND b.record_id = l.target AND b.kind = 'record' AND b.target = l.record_id)
-        AND ${docSeenByHere(sql, viewer)}
+        AND ${kinDocSeenBy(sql, viewer)}
     )
     ORDER BY createdAt DESC, key
     LIMIT ${stableBinding(sql, KIN_RECORD_LINKED_FROM_CAP)}`;
@@ -1751,7 +1654,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
         UNION ALL
         SELECT
           r.record_id AS "recordId",
-          (${docOpenHere(sql, personId)} AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
+          (${kinDocOpen(sql, personId)} AND ((r.owner_kind = 'person' AND r.owner_id = ${personId})
             OR (r.sensitive = 0 AND r.project_id IS NOT NULL AND ${projectPerson(sql, personId)}))) AS writes,
           0 AS "teamList",
           r.created_by_kind = 'person' AND r.created_by_id = ${personId} AS "madeByViewer",
@@ -1765,7 +1668,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
           (r.sensitive = 0 AND r.project_id IS NOT NULL AND ${projectPerson(sql, personId)}) AS inProject,
           COALESCE(r.marked_by_person_id = ${personId}, 0) AS marked, 'docs' AS "registerId"
         FROM kin_docs r WHERE r.org_id = ${stableBinding(sql, orgId)}
-          AND r.record_id IN ${sql.in([...new Set(recordIds)])} AND ${docOpenHere(sql, personId)}
+          AND r.record_id IN ${sql.in([...new Set(recordIds)])} AND ${kinDocOpen(sql, personId)}
         ORDER BY 1`;
   const byId = new Map(seen.map((row) => [row.recordId, row]));
   const clients = {
@@ -2293,7 +2196,7 @@ export const teamSeesKey = Effect.fn("KinTeamView.seesKey")(function* (
     WHERE r.org_id = ${orgId} AND r.key = ${key} AND ${personSees(sql, personId)}
     UNION ALL
     SELECT 1 FROM kin_docs r
-    WHERE r.org_id = ${orgId} AND r.key = ${key} AND ${docOpenHere(sql, personId)}
+    WHERE r.org_id = ${orgId} AND r.key = ${key} AND ${kinDocOpen(sql, personId)}
     LIMIT 1`;
   return rows.length > 0;
 });
@@ -2309,7 +2212,7 @@ export const teamKeyLists = Effect.fn("KinTeamView.keyLists")(function* (
     WHERE r.org_id = ${stableBinding(sql, orgId)} AND ${personSees(sql, personId)}
     UNION ALL
     SELECT r.key, 'docs' AS "registerId" FROM kin_docs r
-    WHERE r.org_id = ${stableBinding(sql, orgId)} AND ${docOpenHere(sql, personId)}
+    WHERE r.org_id = ${stableBinding(sql, orgId)} AND ${kinDocOpen(sql, personId)}
     ORDER BY 1`;
   return new Map(rows.map((row) => [row.key, row.registerId]));
 });

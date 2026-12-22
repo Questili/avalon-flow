@@ -10,6 +10,7 @@ import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
 import { KinBillToolkit } from "../work/mcp/billTools.ts";
+import { nextChangeSeq } from "../docs/history.ts";
 import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
@@ -73,6 +74,11 @@ const record = Effect.fn("Test.record")(function* (
   sensitive = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  if (list === "docs")
+    return yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind,
+        owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
+      VALUES (${orgId}, ${key}, ${key}, ${title}, 'person', 'rhea', 'person',
+        ${key}, ${Number(sensitive)}, ${from.at}, ${now})`;
   yield* sql`INSERT INTO kin_records (org_id, record_id, key, register_id, title, owner_kind,
       owner_id, created_by_kind, origin_key, sensitive, created_at, updated_at)
     VALUES (${orgId}, ${key}, ${key}, ${list}, ${title}, 'person', 'rhea', 'person',
@@ -93,9 +99,12 @@ const change = Effect.fn("Test.change")(function* (
   } = {},
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ seq: number }>`INSERT INTO kin_record_changes (org_id, record_id,
+  const seq = yield* nextChangeSeq();
+  const [row] = yield* sql<{ seq: number }>`INSERT INTO ${sql.literal(
+    key.startsWith("DOC-") ? "kin_doc_changes" : "kin_record_changes",
+  )} (seq, org_id, record_id,
       rev, at, actor_kind, actor_id, via, kind, fields_json, wakeup_id, chat_id, coding_agent_key)
-    VALUES (${orgId}, ${key}, 2, ${options.at ?? now}, ${options.actorKind ?? "person"},
+    VALUES (${seq}, ${orgId}, ${key}, 2, ${options.at ?? now}, ${options.actorKind ?? "person"},
       ${options.actorId ?? "meera"}, ${options.via ?? "owner"}, 'updated',
       ${JSON.stringify(fields)}, ${options.wake ?? null}, ${options.chat ?? null},
       ${options.codingKey ?? null})
@@ -150,9 +159,9 @@ it.effect("lists a client edit, a doc version and a comment without their text",
     );
     yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
         author_id, body, request_hash, created_at, removed_at, removed_by_kind, removed_by_id)
-      VALUES (${orgId}, 'comment', 'DOC-5', 1, 'agent', ${agentId}, 'comment-secret',
+      VALUES (${orgId}, 'comment', 'CL-7', 1, 'agent', ${agentId}, 'comment-secret',
         'fake', ${now - 1}, ${now}, 'person', 'zoya'),
-        (${orgId}, 'added', 'DOC-5', 2, 'person', 'arjun', 'comment-secret',
+        (${orgId}, 'added', 'CL-7', 2, 'person', 'arjun', 'comment-secret',
         'other', ${now}, NULL, NULL, NULL)`;
     yield* sql`INSERT INTO kin_number_values (org_id, record_id, as_of, seq, value, person_id, recorder_name, created_at)
       VALUES (${orgId}, 'NUM-3', '2026-11-26', 1, '14', 'zoya', 'Zoya', ${now})`;
@@ -170,8 +179,8 @@ it.effect("lists a client edit, a doc version and a comment without their text",
       expect.arrayContaining([
         'CL-7 "Harborview Cold Storage" (Clients): terms → "Net 15", billing email → "ap@harborview.example" by Meera (co-owner), 14:05',
         'DOC-5 "Pier 4 handling notes" (Docs): edited, version 3 → 4, body edited by Zoya, 14:05',
-        'DOC-5 "Pier 4 handling notes" (Docs): comment removed by Zoya, 14:05',
-        'DOC-5 "Pier 4 handling notes" (Docs): comment added by Arjun, 14:05',
+        'CL-7 "Harborview Cold Storage" (Clients): comment removed by Zoya, 14:05',
+        'CL-7 "Harborview Cold Storage" (Clients): comment added by Arjun, 14:05',
         'NUM-3 "Trucks out" (Numbers): 14 recorded by Zoya, 14:05',
         "Team room: 1 new message from Avalon Flow",
         "Pulse: 1 new signal, 1 handled by Meera (co-owner)",
@@ -397,15 +406,15 @@ it.effect("lists a memory item another commit edited and skips the session's own
 it.effect("lists Zoya's comment stamped just before the cursor and committed after it", () =>
   Effect.gen(function* () {
     const sql = yield* setup;
-    yield* record("DOC-5", "docs", "Pier 4 handling notes");
+    yield* record("W-5", "work", "Pier 4 handling notes");
     const cursor = yield* readCursor(orgId, chatId, null, agentId);
     yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
         author_id, body, request_hash, created_at)
-      VALUES (${orgId}, 'late', 'DOC-5', 1, 'person', 'zoya', 'comment-secret', 'late', ${now - 100})`;
+      VALUES (${orgId}, 'late', 'W-5', 1, 'person', 'zoya', 'comment-secret', 'late', ${now - 100})`;
     const { lines } = yield* sessionChanges({ ...input, from: cursor, to: cursor }).pipe(
       Effect.provide(unchangedMemory),
     );
-    expect(lines).toEqual(['DOC-5 "Pier 4 handling notes" (Docs): comment added by Zoya, 14:04']);
+    expect(lines).toEqual(['W-5 "Pier 4 handling notes" (Work): comment added by Zoya, 14:04']);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -520,18 +529,18 @@ it.effect("lists Harborview contact activity and withholds sensitive and outside
 it.effect("lists the Finance agent's own comment from the Team room", () =>
   Effect.gen(function* () {
     const sql = yield* setup;
-    yield* record("DOC-5", "docs", "Pier 4 handling notes");
+    yield* record("W-5", "work", "Pier 4 handling notes");
     yield* sql`INSERT INTO kin_wakeups (org_id, agent_id, wakeup_id, model, started_at, ended_at, status, event_ids)
       VALUES (${orgId}, ${agentId}, 'team-turn', 'test', ${now - 1}, ${now}, 'completed', '["team-ask"]')`;
     yield* sql`INSERT INTO kin_events (org_id, agent_id, event_id, tag, priority, json, received_at, queued_at, state, wakeup_id)
       VALUES (${orgId}, ${agentId}, 'team-ask', 'chat.message', 'P0',
         '{"chatId":"team"}', ${now - 1}, ${now - 1}, 'done', 'team-turn')`;
-    const id = `cmt_${sha256Hex([orgId, "DOC-5", "agent", agentId, "team-turn:note"].join("\n")).slice(0, 24)}`;
+    const id = `cmt_${sha256Hex([orgId, "W-5", "agent", agentId, "team-turn:note"].join("\n")).slice(0, 24)}`;
     yield* sql`INSERT INTO kin_record_comments (org_id, comment_id, record_id, seq, author_kind,
         author_id, body, request_hash, created_at)
-      VALUES (${orgId}, ${id}, 'DOC-5', 1, 'agent', ${agentId}, 'comment-secret', 'note', ${now})`;
+      VALUES (${orgId}, ${id}, 'W-5', 1, 'agent', ${agentId}, 'comment-secret', 'note', ${now})`;
     expect((yield* changes()).lines).toEqual([
-      'DOC-5 "Pier 4 handling notes" (Docs): comment added by you, in Team room, 14:05',
+      'W-5 "Pier 4 handling notes" (Work): comment added by you, in Team room, 14:05',
     ]);
   }).pipe(Effect.provide(layer)),
 );

@@ -43,6 +43,7 @@ import * as MemoryChanges from "../memory/MemoryChanges.ts";
 import * as Sensitivity from "../memory/sensitivity.ts";
 import * as People from "../people/KinPeople.ts";
 import { KinApnsTransport, type KinApnsPush } from "../push/Apns.ts";
+import { docVersionVisible } from "../docs/access.ts";
 import { KinFcmTransport } from "../push/Fcm.ts";
 import * as DesktopNotices from "../push/KinDesktopNotices.ts";
 import * as PushDevices from "../push/KinPushDevices.ts";
@@ -51,12 +52,7 @@ import * as PushSender from "../push/KinPushSender.ts";
 import * as Presence from "../reply/KinPresence.ts";
 import * as Records from "../work/KinRecords.ts";
 import * as Search from "../work/search.ts";
-import {
-  KIN_OWNER_LEVEL,
-  viewerOfPeople,
-  viewVersionVisible,
-  viewVisible,
-} from "../work/teamView.ts";
+import { KIN_OWNER_LEVEL, viewerOfPeople, viewVisible } from "../work/teamView.ts";
 import * as Hub from "./KinChatHub.ts";
 import * as Repository from "./KinChatRepository.ts";
 import * as Service from "./KinChatService.ts";
@@ -902,7 +898,7 @@ it.effect(
 
       assert.isFalse(yield* viewVisible(orgId, [priya.personId], task.recordId));
       assert.isFalse(yield* viewVisible(orgId, [priya.personId], doc.recordId));
-      assert.isFalse(yield* viewVersionVisible(orgId, [priya.personId], doc.recordId, 1));
+      assert.isFalse(yield* docVersionVisible(orgId, [priya.personId], doc.recordId, 1));
       const hits = yield* Search.search(orgId, {
         text: "ConfidentialAcquisitionTask",
         limit: 10,

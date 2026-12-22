@@ -67,6 +67,9 @@ import { characters, parseCharacter, seedCharacters, setCharacter } from "../lea
 import { defineList, presetList } from "../work/registers.ts";
 import { search } from "../work/search.ts";
 import { indexDoc } from "./search.ts";
+import { docLinksOf, getDocByKey, linkDoc, updateDoc } from "./store.ts";
+import { agentChanges, ownerLevelUndoAgentChange } from "../lead/agentChanges.ts";
+import { heldFiles } from "../chat/keptFiles.ts";
 import { indexRecord, indexStoredSteps } from "../work/searchIndex.ts";
 import { ensureBankList } from "../work/statements/bankList.ts";
 import { KIN_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
@@ -202,6 +205,11 @@ const agentWriter = (agentId: KinAgentId): KinRecords.Writer => ({
   actor: { _tag: "agent", agentId },
   via: "lead",
   askedBy: ownerId,
+});
+const personWriter = (personId: KinPersonId): KinRecords.Writer => ({
+  actor: { _tag: "person", personId },
+  via: "owner",
+  askedBy: personId,
 });
 const plan = [
   "# Invented launch plan",
@@ -4652,9 +4660,12 @@ it.effect("a teammate's priced draft is hers to read until a version or a label 
     for (const patch of [{ title: "Unwanted title" }, { state: "dropped" }] as const) {
       expect
         .soft(
-          yield* Work.update([zoya], { orgId, key: fresh.key, ...patch }).pipe(
-            Effect.match(outcome),
-          ),
+          yield* updateDoc(
+            orgId,
+            { ...personWriter(zoya.personId), teammate: true },
+            fresh.key,
+            patch,
+          ).pipe(Effect.match(outcome)),
           JSON.stringify(patch),
         )
         .toBe("not_allowed");
@@ -4983,7 +4994,7 @@ it.effect(
         title: "Invented launch brief",
         body: "# Plan\n\nShip on Tuesday.\n\n## Budget\n\nKeep within ₹50,000.",
       });
-      yield* Work.share([owner], { orgId, keys: [made.key], shared: true });
+      yield* updateDoc(orgId, personWriter(ownerId), made.key, { team: true });
       // Owner and co-owner see full detail; member sees kind only.
       const ownerDoc = yield* OwnerDocs.get([owner], { orgId, key: made.key });
       const coOwnerDoc = yield* OwnerDocs.get([coOwner], { orgId, key: made.key });
@@ -5576,4 +5587,118 @@ it.effect(
       });
       assert.isUndefined(cleared.version.afterReading, "the person took every address out");
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a doc's change is refused over a newer one, and never says a hidden doc's revision",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const { row } = yield* newDoc();
+      const [first, second] = yield* Effect.forEach(
+        ["First title", "Second title"],
+        (title) =>
+          updateDoc(orgId, personWriter(ownerId), row.key, { title }, row.rev).pipe(
+            Effect.match({ onFailure: reasonOf, onSuccess: () => "saved" }),
+          ),
+        { concurrency: "unbounded" },
+      );
+      assert.deepStrictEqual([first, second].toSorted(), ["conflict", "saved"]);
+      const refused = yield* Effect.flip(
+        updateDoc(
+          orgId,
+          { ...personWriter(mateId), teammate: true },
+          row.key,
+          { title: "Mate's title" },
+          row.rev,
+        ),
+      );
+      assert.notStrictEqual(reasonOf(refused), "conflict");
+      assert.notInclude(refused.message, String((yield* getDocByKey(orgId, row.key))!.rev));
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a doc an agent moves out of a sensitive project keeps the label", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const records = yield* KinRecords.KinRecords;
+    const project = (title: string, sensitive: boolean) =>
+      records.create(orgId, personWriter(ownerId), {
+        list: "projects",
+        title,
+        owner: owner,
+        originKey: title,
+        sensitive,
+      });
+    const quiet = yield* project("Quiet project", true);
+    const open = yield* project("Open project", false);
+    const { row } = yield* newDoc(plan, { projectId: quiet.row.recordId });
+    const moved = yield* updateDoc(orgId, agentWriter(lead), row.key, {
+      projectId: open.row.recordId,
+    });
+    assert.strictEqual(moved.sensitive, 1);
+    const byHand = yield* newDoc(plan, { title: "By hand", projectId: quiet.row.recordId });
+    const freed = yield* updateDoc(orgId, personWriter(ownerId), byHand.row.key, {
+      projectId: open.row.recordId,
+    });
+    assert.strictEqual(freed.sensitive, 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an agent's doc changes are on its page in order with entries, and Undo puts one back",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const records = yield* KinRecords.KinRecords;
+      const { row } = yield* newDoc(plan, { sensitive: true });
+      const task = yield* records.create(orgId, agentWriter(lead), {
+        list: "work",
+        title: "Book the hall",
+        owner: owner,
+        originKey: "hall",
+      });
+      yield* updateDoc(orgId, agentWriter(lead), row.key, { title: "Renamed plan" });
+      yield* linkDoc(orgId, agentWriter(lead), row.recordId, {
+        kind: "record",
+        target: task.row.recordId,
+        relation: "relates",
+      });
+      const listed = yield* agentChanges(KIN_OWNER_LEVEL, orgId, lead);
+      assert.deepStrictEqual(
+        listed.map((one) => [one.key as string, one.kind]),
+        [
+          [row.key, "linked"],
+          [row.key, "updated"],
+          [task.row.key, "created"],
+          [row.key, "created"],
+        ],
+      );
+      const seqs = listed.map((one) => one.seq);
+      assert.strictEqual(new Set(seqs).size, 4);
+      assert.deepStrictEqual(yield* agentChanges(viewerOfPeople([mateId]), orgId, lead), []);
+      const undo = (seq: number) =>
+        ownerLevelUndoAgentChange({ orgId, agentId: lead, seq, by: ownerId });
+      yield* undo(seqs[0]!);
+      yield* undo(seqs[1]!);
+      assert.strictEqual((yield* getDocByKey(orgId, row.key))!.title, "Invented launch plan");
+      assert.deepStrictEqual(yield* docLinksOf(orgId, row.recordId, KIN_OWNER_LEVEL), []);
+    }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a file on a doc's kept comment is held when its chat is cleared", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const { row } = yield* newDoc();
+    yield* sql`INSERT INTO kin_doc_comments (org_id, comment_id, record_id, seq, author_kind,
+        author_id, body, request_hash, created_at)
+      VALUES (${orgId}, 'note', ${row.recordId}, 1, 'person', ${ownerId}, 'See this', 'hash', 0)`;
+    yield* sql`INSERT INTO kin_doc_comment_files (org_id, attachment_id, comment_id)
+      VALUES (${orgId}, 'kept-file', 'note')`;
+    assert.deepStrictEqual(
+      [...(yield* heldFiles(orgId, ["kept-file", "loose-file"]))],
+      ["kept-file"],
+    );
+  }).pipe(Effect.provide(layer)),
 );

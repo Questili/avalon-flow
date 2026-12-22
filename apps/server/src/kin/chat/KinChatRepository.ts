@@ -71,7 +71,7 @@ import { viewportRefs, viewportSubject } from "./privateDocs.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import { docSensitiveNow } from "../docs/docRules.ts";
 import { sectionsOf } from "../docs/docBody.ts";
-import { viewVersionVisible } from "../work/teamView.ts";
+import { docVersionVisible } from "../docs/access.ts";
 import { encodeNames, linkAccessStamp, nameKeys, nameThreads, withLinks } from "./messageLinks.ts";
 import {
   type OutsideMediaComposer,
@@ -1252,7 +1252,7 @@ const make = Effect.gen(function* () {
         doc !== undefined &&
         (owner ||
           (doc.sensitive === 0 &&
-            (yield* viewVersionVisible(
+            (yield* docVersionVisible(
               input.orgId,
               readers.map((reader) => reader.personId),
               doc.recordId,
