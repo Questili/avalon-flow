@@ -1,4 +1,5 @@
 import {
+  KIN_DEFAULT_HOME_CURRENCY,
   KinChatError,
   type KinEngineCheckProgress,
   type KinEngineCheckReport,
@@ -24,7 +25,13 @@ import { defsOf, readWhole, withDraft } from "./whole.ts";
 import { capital } from "./words.ts";
 
 /** The person a draft is made for or a tap comes from; an agent passes on whoever asked it. */
-export type Asker = { readonly orgId: string; readonly personId: string; readonly owner: boolean };
+export type Asker = {
+  readonly orgId: string;
+  readonly personId: string;
+  readonly owner: boolean;
+  /** The currency the company keeps its books in. */
+  readonly home?: string;
+};
 
 export type BuildDeps = {
   readonly store: SpaceStore;
@@ -360,12 +367,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     };
   };
 
-  const askToPublish = Effect.fn("SpaceBuild.ask")(function* (
-    asker: Asker,
-    space: string,
-    /** The currency the company keeps its books in. */
-    home: string,
-  ) {
+  const askToPublish = Effect.fn("SpaceBuild.ask")(function* (asker: Asker, space: string) {
     const state = yield* loaded(asker, space);
     const had = state.draft.check;
     if (state.problems.length || state.def === undefined || state.c === undefined)
@@ -383,6 +385,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const who: Who = { id: asker.personId, owner: true, roles: [] };
     const look = yield* needsLook(state, state.c, who);
     const sides = { def: state.def, c: state.c };
+    const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
     const { cards, right } = cardsOf(state, sides, had.checkId, look, home);
     const draft: SpaceDraft = {
       ...state.draft,
@@ -404,7 +407,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
    */
   const publish = Effect.fn("SpaceBuild.publish")(function* (
     asker: Asker,
-    input: { readonly draftId: string; readonly checkId: string; readonly answer?: string },
+    input: {
+      readonly draftId: string;
+      readonly checkId: string;
+      readonly answer?: string | undefined;
+    },
   ) {
     const state = yield* loaded(asker, input.draftId);
     const { draft, company } = state;
@@ -455,22 +462,27 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   /** The draft's own page over its examples' records, so nothing real is read or written. */
   const draftPage = Effect.fn("SpaceBuild.draftPage")(function* (
     asker: Asker,
-    input: { readonly draftId: string; readonly screen?: string; readonly record?: string },
+    input: {
+      readonly draftId: string;
+      readonly screen?: string | undefined;
+      readonly record?: string | undefined;
+    },
   ) {
     const state = yield* loaded(asker, input.draftId);
     if (state.problems.length || state.def === undefined)
       return yield* invalid("Fix the draft's problems to see its page.");
     const sources: ReadonlyArray<Source> = withDraft(state.company.sources, state.draft);
     const today = state.def.examples?.at(-1)?.today ?? "2026-01-01";
-    const pretend = makeMemoryStore({ sources, today: () => today });
-    const { orgId } = asker;
-    yield* playInto(pretend, orgId, state.def);
+    const { orgId, home = KIN_DEFAULT_HOME_CURRENCY } = asker;
+    const pretend = makeMemoryStore({ sources, today: () => today, home });
+    yield* playInto(pretend, orgId, state.def, home);
     const page = yield* drawPage(
       {
         store: pretend,
         org: orgId,
         who: { id: asker.personId, owner: true, roles: [] },
         today,
+        home,
         // An example's people are made up; their ids are their names.
         people: (ids) => Effect.succeed(new Map(ids.map((id) => [id, capital(id)] as const))),
       },

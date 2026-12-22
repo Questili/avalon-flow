@@ -1,4 +1,4 @@
-import { KIN_DEFAULT_HOME_CURRENCY, kinCurrency } from "@t3tools/contracts";
+import { kinCurrency } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import type { C, Def } from "../lang.ts";
@@ -6,10 +6,15 @@ import type { Cmd, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 
 /** An example writes amounts as people do and names records by their `as`. */
-const givenOf = (c: C, kind: string, given: unknown, idOf: (name: string) => string) => {
+const givenOf = (
+  c: C,
+  kind: string,
+  given: unknown,
+  home: string,
+  idOf: (name: string) => string,
+) => {
   const own = treeOf(given);
-  const currency: string =
-    typeof own.currency === "string" ? own.currency : KIN_DEFAULT_HOME_CURRENCY;
+  const currency = typeof own.currency === "string" ? own.currency : home;
   return Object.fromEntries(
     Object.entries(own).map(([name, value]) => {
       const type = c.kinds[kind]?.fields[name]?.ty;
@@ -18,7 +23,7 @@ const givenOf = (c: C, kind: string, given: unknown, idOf: (name: string) => str
       if (type?.t === "links" && Array.isArray(value))
         return [name, value.map((one) => idOf(String(one)))];
       if (type?.t === "money") {
-        const unit = kinCurrency(type.cur === "home" ? KIN_DEFAULT_HOME_CURRENCY : currency);
+        const unit = kinCurrency(type.cur === "home" ? home : currency);
         return [name, Math.round(Number(value) * 10 ** unit.decimals)];
       }
       return [name, type?.t === "text" || type?.t === "file" ? String(value) : value];
@@ -35,6 +40,7 @@ export const playInto = Effect.fn("SpaceBuild.play")(function* (
   store: SpaceStore,
   orgId: string,
   def: Def,
+  home: string,
 ) {
   const { c } = yield* store.company(orgId);
   for (const [story, example] of (def.examples ?? []).entries()) {
@@ -47,7 +53,7 @@ export const playInto = Effect.fn("SpaceBuild.play")(function* (
       const commands = stepsIn(whole).flatMap((step): Cmd[] => {
         const named = String(step.edit ?? step.move ?? step.reverse ?? "");
         const kind = String(step.add ?? kinds.get(named) ?? "");
-        const given = givenOf(c, kind, step.with, idOf);
+        const given = givenOf(c, kind, step.with, home, idOf);
         const id = idOf(named);
         if (step.add !== undefined) {
           const as = String(step.as ?? `unnamed_${fresh.length}`);

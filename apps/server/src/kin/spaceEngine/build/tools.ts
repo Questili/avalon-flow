@@ -238,7 +238,7 @@ const hostOf = Effect.gen(function* () {
 type Turn = {
   readonly build: SpaceBuild;
   readonly orgId: KinOrgId;
-  readonly asker: Asker;
+  readonly asker: Asker & { readonly home: string };
   readonly chief: boolean;
 };
 
@@ -262,7 +262,7 @@ const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   return {
     build,
     orgId,
-    asker: { orgId, personId, owner },
+    asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
     chief: yield* chiefRequest(lead, personId),
   } satisfies Turn;
 });
@@ -441,7 +441,7 @@ const runPublishAsk = Effect.fnUntraced(function* (
   input: typeof SpacePublishAskInput.Type,
 ) {
   const { build, orgId, asker } = yield* builderOf(lead, "space_publish_ask", input);
-  const { cards } = yield* build.askToPublish(asker, input.space, yield* homeCurrency(orgId));
+  const { cards } = yield* build.askToPublish(asker, input.space);
   yield* postCards(lead, orgId, cards);
   return {
     asked: true as const,
@@ -473,7 +473,7 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
       return yield* invalid(
         `There is no figure "${input.figure}" you can open. There are ${open.map((one) => one.replace("__", ".")).join(", ") || "none"}.`,
       );
-    const value = figureText(c, name, answer.value, yield* homeCurrency(orgId));
+    const value = figureText(c, name, answer.value, asker.home);
     return { figure: input.figure, value };
   }
   if (input.id !== undefined) {
