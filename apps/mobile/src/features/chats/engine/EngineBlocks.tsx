@@ -50,13 +50,11 @@ export function EngineFigures(props: { readonly figures: KinFiguresLook }) {
             <View key={figure.name} className="min-w-0 flex-1">
               <KinFigureTile
                 name={[
-                  figure.from === null || figure.from === figure.label
-                    ? figure.label
-                    : `${figure.from}: ${figure.label}`,
-                  figure.period,
+                  figure.from === null ? figure.label : `${figure.from}: ${figure.label}`,
+                  figure.period?.toLocaleLowerCase(),
                 ]
                   .filter(Boolean)
-                  .join(", ")}
+                  .join(" ")}
                 value={figure.each.length > 1 ? figure.each.join("\n") : (figure.text ?? "–")}
                 spoken={figure.spoken}
               />

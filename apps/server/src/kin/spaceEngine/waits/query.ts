@@ -434,7 +434,7 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
   const mine = (yield* readSpaceWaits({ ...input, on: input.who.id })).filter(
     (one) => NEEDS_THEM_NOW.has(one.state) && !held.has(one.id),
   );
-  const items = mine
+  const every = mine
     .map((one): KinEngineWaitItem => ({
       space: one.space,
       spaceName: one.spaceName,
@@ -449,14 +449,17 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       dueToday: one.state === "today",
     }))
     .toSorted(orderItems);
+  // One record is one row however many things it waits for: the most pressing, then what else.
+  const items = [...Map.groupBy(every, (item) => item.recordId).values()].map((some) => {
+    const says = [...new Set(some.flatMap((one) => one.say ?? []))];
+    return says.length < 2 ? some[0]! : { ...some[0]!, say: says.join(" · ") };
+  });
   const bySpace = Map.groupBy(items, (item) => item.space);
   return {
     asOf: input.moment,
     total: items.length,
     late: items.filter((item) => item.late).length,
-    bySpace: Object.fromEntries(
-      [...bySpace].map(([space, some]) => [space, new Set(some.map((one) => one.recordId)).size]),
-    ),
+    bySpace: Object.fromEntries([...bySpace].map(([space, some]) => [space, some.length])),
     items,
   } satisfies KinEngineWaitsResult;
 });

@@ -188,7 +188,9 @@ export function enginePageItems(
     !record && places.filter((one) => one._tag === "list" || one._tag === "tabs").length === 1;
   const head: ReadonlyArray<EngineItem> =
     record || look.head !== null ? [{ kind: "headline", id: "headline" }] : [];
-  const isNarrowed = (list: KinListLook) => reader.narrowed?.(list.id) === true;
+  const isEmpty = (list: KinListLook) =>
+    list.rows.length === 0 && !searching && reader.narrowed?.(list.id) !== true;
+  const holds = look.blocks.some((one) => one._tag === "list" && one.rows.length > 0);
   const begins: KinEngineDoable[] = [];
   const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
     const tabs = place._tag === "tabs" ? place : null;
@@ -206,8 +208,10 @@ export function enginePageItems(
       block.add === null || engineActs(look.can).some((one) => sameAct(one, block.add!))
         ? null
         : block.add;
+    // Nothing in it: it steps aside while another list has something.
+    if (!record && !alone && tabs === null && holds && isEmpty(block)) return [];
     // On a record's page an empty list is only its button, among the others nothing is in yet.
-    if (record && tabs === null && !searching && block.rows.length === 0 && !isNarrowed(block)) {
+    if (record && tabs === null && isEmpty(block)) {
       if (block.add !== null && block.add !== look.can.main) begins.push(block.add);
       return [];
     }

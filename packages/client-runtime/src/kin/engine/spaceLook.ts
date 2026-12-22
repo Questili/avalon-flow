@@ -306,6 +306,14 @@ function rowTitle(plan: ListPlan, row: KinEngineRow, cells: ReadonlyArray<KinCel
   return own ?? other?.text ?? (leadColumn === undefined ? m(COPY.untitled) : "");
 }
 
+const dayColumn = (name: string): KinEngineColumn => ({
+  name,
+  label: "",
+  type: { _tag: "date", time: false },
+  worked: true,
+  editable: false,
+});
+
 function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const { block, context } = plan;
   const m = resolver(context);
@@ -318,7 +326,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
       column,
       row.cells[column.name],
       context,
-      late && (dueShown ? column.name === due : column.type._tag === "choice") ? "late" : "plain",
+      late && column.name === due ? "late" : "plain",
     );
     return isYesNo(cell) && saysNothing(cell, row.cells[column.name])
       ? { ...cell, text: null, tone: "quiet" as const }
@@ -329,7 +337,13 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: KinCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
-  const second = cells
+  // A list that shows no day still says since when a late one is late.
+  const since =
+    late && !dueShown && due !== undefined && row.cells[due] != null
+      ? [kinCellLook(dayColumn(due), row.cells[due], context, "late")]
+      : [];
+  const isLateWord = (one: KinCellLook) => late && isYesNo(one) && one.label === m(COPY.late);
+  const second = [...since, ...cells]
     .filter(
       (one) =>
         !(saysNothing(one, row.cells[one.name]) && one.name !== level) &&
@@ -337,6 +351,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
         one !== trailing &&
         one.name !== led &&
         one.name !== plan.group &&
+        !isLateWord(one) &&
         SECOND[one.role] !== undefined,
     )
     .sort((a, b) => rank(a) - rank(b))
@@ -703,9 +718,11 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
   const { row, facts } = about;
   const columns = page.blocks.flatMap((one) => (one._tag === "record" ? one.columns : []));
   const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
-  const key = page.blocks.flatMap((block) =>
-    block._tag === "record" ? cellsOf(page, block, context).filter((one) => leads(block, one)) : [],
-  );
+  const key = page.blocks.flatMap((block) => {
+    if (block._tag !== "record" || block.lead === undefined) return [];
+    const cells = cellsOf(page, block, context).filter((one) => leads(block, one));
+    return block.lead.flatMap((name) => cells.find((one) => one.name === name) ?? []);
+  });
   // "Overdue" says more than the step it was worked out from, so it takes that step's place.
   const status = key.find((one) => one.column.type._tag === "choice");
   const levelled =

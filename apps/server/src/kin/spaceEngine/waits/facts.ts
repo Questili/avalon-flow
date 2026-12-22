@@ -11,6 +11,9 @@ const PREFIX = "space_wait:";
 export const waitKey = (item: Pick<SpaceWaitItem, "space" | "id" | "wait">) =>
   `${PREFIX}${item.space}:${item.id}:${item.wait}`;
 export const isWaitFact = (key: string) => key.startsWith(PREFIX);
+/** Whose wait it is: one record's waits all share this. Any other fact's key is its own. */
+export const recordOfWait = (key: string) =>
+  isWaitFact(key) ? key.split(":").slice(0, 4).join(":") : key;
 /** A wait fact's key without the date it was made for. */
 export const waitOfFact = (key: string) => key.replace(/:(?:before|soon|due)=.*$/, "");
 
