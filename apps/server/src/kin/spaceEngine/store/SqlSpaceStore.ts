@@ -641,7 +641,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
 });
 
 /** Counts and totals over every match, put together from one row for each group and currency. */
-const tallied = (rows: ReadonlyArray<Row>, ty: T | undefined) => {
+export const tallied = (rows: ReadonlyArray<Row>, ty: T | undefined) => {
   const sum = (name: string) => rows.reduce((all, row) => all + (row[name] as number), 0);
   const count = sum("n");
   // Some of these records don't show the asker the amount, so there is no total to give.

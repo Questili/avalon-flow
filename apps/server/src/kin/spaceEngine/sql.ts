@@ -107,12 +107,17 @@ export class Query {
   readonly #bound = new Map<Bound, string>();
   #aliases = 0;
 
-  constructor(
-    readonly c: C,
-    readonly names: Names,
-    readonly who: Who,
-    readonly today: string,
-  ) {}
+  readonly c: C;
+  readonly names: Names;
+  readonly who: Who;
+  readonly today: string;
+
+  constructor(c: C, names: Names, who: Who, today: string) {
+    this.c = c;
+    this.names = names;
+    this.who = who;
+    this.today = today;
+  }
 
   bind(value: string | number | null): string {
     // A plain number is bound as a fraction, which would turn whole-number sums into fractions.
