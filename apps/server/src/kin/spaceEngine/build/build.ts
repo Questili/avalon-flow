@@ -289,6 +289,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     function* (asker, input) {
       yield* owners(asker);
       const was = yield* drafts.get(asker.orgId, input.space);
+      // Sent again because its answer was lost.
+      if (was?.by === asker.personId && was.body === input.body && input.rev === was.rev - 1)
+        return yield* stateOf(was);
       if (input.rev !== undefined && input.rev !== (was?.rev ?? 0))
         return yield* invalid(
           `Someone changed this draft; it is at rev ${was?.rev ?? 0}. Read it again first.`,

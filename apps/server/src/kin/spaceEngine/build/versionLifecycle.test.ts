@@ -729,6 +729,11 @@ it.effect("what two people save on one draft at the same moment is all kept, or 
     assert.include(blind.message, "Someone else");
     assert.include((yield* build.draft(rhea, "orders")).body, "Meera's orders");
 
+    // Sent again because the answer never came, a save is the one already made.
+    const mine = { space: "orders", body: ORDERS_V1, rev: 2 };
+    const first = yield* build.draftSave(rhea, mine);
+    assert.strictEqual((yield* build.draftSave(rhea, mine)).rev, first.rev);
+
     // Two owners tap the last card together: one version, and both are told it is live.
     yield* runCheck("orders");
     const last = (yield* build.askToPublish(rhea, "orders")).cards.at(-1)!;
