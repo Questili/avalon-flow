@@ -1838,13 +1838,21 @@ function KinSendLines(props: {
   readonly fromAction?: ReactNode;
 }) {
   if (props.lines.length === 0) return null;
+  const picked = (label: string) => label === "From" && props.fromAction != null;
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-lg border border-border px-3.5 py-3 text-xs">
       {props.lines.map((line) => (
         <div key={line.label} className="contents">
-          <dt className="text-muted-foreground">{line.label}</dt>
-          <dd className="flex min-w-0 flex-wrap items-center gap-x-2">
-            {line.label === "From" && props.fromAction != null ? (
+          <dt className={cn("text-muted-foreground", picked(line.label) && "max-sm:col-span-2")}>
+            {line.label}
+          </dt>
+          <dd
+            className={cn(
+              "flex min-w-0 flex-wrap items-center gap-x-2",
+              picked(line.label) && "max-sm:col-span-2",
+            )}
+          >
+            {picked(line.label) ? (
               props.fromAction
             ) : (
               <span className="min-w-0 break-words text-foreground">
@@ -2073,6 +2081,7 @@ function KinSendDetail(props: {
                   <Button
                     size="sm-multiline"
                     variant="outline"
+                    className="min-w-0 shrink text-start"
                     title="Change"
                     aria-busy={pickFrom.busy}
                     disabled={pickFrom.busy}
