@@ -5,7 +5,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -22,6 +21,7 @@ import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { readMySpaceWaits } from "./query.ts";
 import { liveHolds } from "../../pulse/holds.ts";
 import { sweepOrg, type SweepSummary } from "./sweep.ts";
+import { settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -29,20 +29,7 @@ type Answer<A> = Effect.Effect<A, KinChatError>;
 const SWEEP_EVERY_MS = 60_000;
 /** While records keep changing, how long one sweep covers them. */
 const SWEEP_REST_MS = 10_000;
-const isChatError = Schema.is(KinChatError);
-const unavailable = new KinChatError({
-  reason: "unavailable",
-  message: "This didn't load. Try again.",
-});
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space waits failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space waits failed");
 
 export class SpaceWaits extends Context.Service<
   SpaceWaits,

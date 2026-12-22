@@ -6,6 +6,7 @@ import type {
   KinListView,
   KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import { kinCheckColumn } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import type {
   KinEngineCell,
   KinEngineColumn,
@@ -148,19 +149,9 @@ const laneOf = (row: KinRowLook, by: KinEngineColumn): string | null => {
 
 export type EngineShape = KinListView | "table";
 
-const isYesNoColumn = (column: KinEngineColumn) =>
-  column.type._tag === "yesno" ||
-  (column.type._tag === "choice" &&
-    column.type.of.length === 2 &&
-    column.type.of.every((one) => one.id === "yes" || one.id === "no"));
-
-/** A stageless checklist kind with one editable yes/no field can be ticked right on the row. */
 const tickColumnOf = (look: KinListLook, shape: EngineShape) => {
-  if (shape !== "rows" || look.lead !== "name") return undefined;
-  if (look.block.columns.some((one) => one.name === "stage")) return undefined;
-  const flags = look.block.columns.filter((one) => one !== look.titleColumn && isYesNoColumn(one));
-  const [only] = flags;
-  return flags.length === 1 && only !== undefined && only.editable ? only : undefined;
+  const column = shape === "rows" ? kinCheckColumn(look) : null;
+  return column?.editable === true ? column : undefined;
 };
 
 const isTicked = (row: KinRowLook, column: KinEngineColumn) => {
@@ -195,24 +186,16 @@ export function engineDrawn(input: {
   const grouped = !calendar && by !== undefined && look.lanes.length > 0;
   const byName = !grouped ? undefined : board ? LANE_FIELD : by.name;
   const byId = new Map(look.rows.map((row) => [row.id, row] as const));
-  // Someone's face before a record's name reads as the record's own, so they are named under it.
-  const personOf = (row: KinRowLook) =>
-    row.lead._tag === "picture"
-      ? row.cells.filter((cell) => cell.role === "person" && cell.text !== null).slice(0, 1)
-      : [];
   const cellsOf = (row: KinRowLook) =>
     shape === "table"
       ? row.cells
-      : [
-          ...personOf(row).filter((cell) => !row.second.includes(cell)),
-          ...row.second.filter(
-            (cell) =>
-              cell.name !== tickCol?.name &&
-              !loudCell(row, cell) &&
-              !repeats(row, cell) &&
-              !(row.lead._tag === "level" && row.lead.text === cell.text),
-          ),
-        ];
+      : row.second.filter(
+          (cell) =>
+            cell.name !== tickCol?.name &&
+            !loudCell(row, cell) &&
+            !repeats(row, cell) &&
+            !(row.lead._tag === "level" && row.lead.text === cell.text),
+        );
   // An amount equal to the one the row ends with is said there.
   function repeats(row: KinRowLook, cell: KinCellLook) {
     const whole = row.cells.find((one) => one.name === cell.name)?.text;

@@ -6,6 +6,7 @@
 # A refund from a shop is an expense below zero, exactly as today.
 space: spending
 name: Spending
+icon: cart
 uses:
   clients: {}
   projects:
@@ -43,10 +44,10 @@ kinds:
       project: { words: Project, type: link, to: projects }
       amount: { words: Amount, type: money, need: true, signed: true }
       tax: { words: Tax paid, type: money, signed: true }
-      bought: { words: Bought on, type: date }
+      bought: { words: Bought on, type: date, suggest: "today" }
       due: { words: Due, type: date }
       paid_with:
-        { words: Paid with, type: choice, of: [bank transfer, upi, card, cash, cheque, other] }
+        { words: Paid with, type: choice, of: [bank transfer, UPI, card, cash, cheque, other] }
       paid_by: { words: Paid by, type: person }
       funded_by: { words: Funded by, type: person }
       payback: { words: Reimbursement, type: choice, of: [owed, not reimbursable] }
@@ -61,9 +62,11 @@ kinds:
       restore: { words: Undo void, from: [void], to: open }
     values:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(supplier), 'no', supplier.private)))"
-      on_it: "project.on_it"
+      theirs: "project.theirs"
       paid: "sum(money_out.amount)"
       to_pay: "if(stage = 'open' and blank(funded_by) and not blank(amount), amount - paid, 0)"
+      to_settle: "to_pay + owed_back"
+      settled_by: "if(blank(funded_by), 'company paid', 'paid back')"
       owed_back: "if(stage = 'open' and not blank(funded_by) and not blank(amount) and payback = 'owed', amount - paid, 0)"
       by_partner: "if(stage = 'open' and not blank(funded_by) and not blank(amount), amount, 0)"
       counted: "if(blank(funded_by), paid, by_partner)"
@@ -131,15 +134,22 @@ kinds:
     asks: [expense, how, amount, paid_on, left_bank]
     fields:
       expense: { words: Expense, type: link, to: expenses, need: true }
-      how: { words: Paid to, type: choice, of: [company paid, paid back], need: true }
-      amount: { words: Amount, type: money, need: true, signed: true }
+      how:
+        {
+          words: Paid to,
+          type: choice,
+          of: [company paid, paid back],
+          need: true,
+          suggest: "expense.settled_by",
+        }
+      amount: { words: Amount, type: money, need: true, signed: true, suggest: "expense.to_settle" }
       left_bank: { words: Left the bank, type: money, currency: home, signed: true }
-      paid_on: { words: Paid on, type: date, need: true }
+      paid_on: { words: Paid on, type: date, need: true, suggest: "today" }
       proof: { words: Proof, type: file }
     same: [expense, how, amount, paid_on]
     values:
       hidden: "expense.hidden"
-      on_it: "expense.on_it"
+      theirs: "expense.theirs"
       category: "expense.category"
       project: "expense.project"
     rules:
@@ -166,7 +176,7 @@ kinds:
         { words: Billed, type: choice, of: [weekly, monthly, quarterly, every 6 months, yearly] }
       renews: { words: Renews, type: date }
       paid_with:
-        { words: Paid with, type: choice, of: [bank transfer, upi, card, cash, cheque, other] }
+        { words: Paid with, type: choice, of: [bank transfer, UPI, card, cash, cheque, other] }
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
     stages: { active: { words: Active }, cancelled: { words: Cancelled } }
@@ -226,7 +236,7 @@ roles:
   money_reader:
     expenses:
       {
-        see: "hidden = 'no' and on_it = 'yes'",
+        see: "hidden = 'no' and theirs = 'yes'",
         show:
           [
             what,
@@ -246,7 +256,7 @@ roles:
             late,
           ],
       }
-    money_out: { see: "hidden = 'no' and on_it = 'yes'", do: [] }
+    money_out: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
 screens:
   home:
     now: { figures: [to_pay, due_soon, "spent in this_month", owed_to_partners] }
@@ -316,17 +326,17 @@ screens:
       {
         record:
           [
+            status,
+            to_pay,
+            owed_back,
+            due,
+            amount,
+            tax,
             vendor,
             supplier,
             project,
             category,
-            status,
             bought,
-            due,
-            amount,
-            tax,
-            to_pay,
-            owed_back,
             paid_with,
             funded_by,
             payback,
@@ -334,6 +344,7 @@ screens:
             receipt,
             notes,
           ],
+        lead: [amount, status],
       }
     do: { buttons: [add money_out, void, restore] }
     paid:
@@ -385,6 +396,8 @@ examples:
               spent: 0,
               owed_to_partners: 8200,
               fly.status: owed back,
+              fly.to_settle: 8200,
+              fly.settled_by: paid back,
               to_pay: 0,
               counted_on_budgets: 8200,
               fly.done: false,
@@ -410,6 +423,7 @@ examples:
               spent: 8200,
               owed_to_partners: 0,
               fly.status: paid,
+              fly.to_settle: 0,
               counted_on_budgets: 8200,
               fly.done: true,
             },
@@ -469,6 +483,7 @@ examples:
               due_soon: 96350,
               spent: 0,
               laptop.late: "no",
+              laptop.done: false,
               paper.late: "yes",
             },
         }
@@ -500,6 +515,8 @@ examples:
               bills_to_pay: 2,
               spent: 50000,
               laptop.status: to pay,
+              laptop.to_settle: 44000,
+              laptop.settled_by: company paid,
               laptop.counted: 50000,
               desk.status: void,
               desk.done: true,
@@ -512,6 +529,22 @@ examples:
               with: { expense: laptop, how: company paid, amount: 44000.01, paid_on: 2026-12-22 },
             },
           because: pay_fits,
+        }
+      - {
+          refuse:
+            {
+              add: money_out,
+              with: { expense: paper, how: company paid, amount: -100, paid_on: 2026-12-22 },
+            },
+          because: pay_fits,
+        }
+      - {
+          refuse:
+            {
+              add: money_out,
+              with: { expense: laptop, how: paid back, amount: 1000, paid_on: 2026-12-22 },
+            },
+          because: right_way,
         }
       - { refuse: { move: laptop, by: void }, because: void_keeps_cash }
       - { reverse: p }
@@ -563,6 +596,14 @@ examples:
             {
               add: money_out,
               with: { expense: seat, how: company paid, amount: -900.01, paid_on: 2026-12-14 },
+            },
+          because: pay_fits,
+        }
+      - {
+          refuse:
+            {
+              add: money_out,
+              with: { expense: seat, how: company paid, amount: 100, paid_on: 2026-12-14 },
             },
           because: pay_fits,
         }

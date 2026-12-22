@@ -1,5 +1,6 @@
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
+import type { KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
 import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import type { KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
@@ -15,11 +16,10 @@ import {
 } from "../../components/ui/select";
 import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
-import type { DrawnKit } from "../space/listParts";
-import { SpacePicker } from "../space/SpacePicker";
 import { PersonValue } from "../space/values";
 import type { KinWorkTarget } from "../useKinWork";
 import { EngineDayField } from "./EngineDayField";
+import { EngineFiles, type EngineFileStray } from "./EngineFiles";
 import { PeoplePicker, RecordPicker } from "./EnginePicker";
 
 const INPUT_TYPE = { phone: "tel", email: "email", web: "url", address: "text" } as const;
@@ -33,14 +33,20 @@ export function EngineField(props: {
   readonly currency: string | undefined;
   readonly busy: boolean;
   readonly first: boolean;
-  readonly kit: DrawnKit;
+  /** Where a file pasted or dropped beside the fields goes. */
+  readonly stray: EngineFileStray;
+  /** A file is on its way to this field, so the form waits. */
+  readonly onUploading: (name: string, uploading: boolean) => void;
   readonly people: ReadonlyArray<SpaceOption>;
   readonly target: KinWorkTarget;
   /** The Space the form belongs to. */
   readonly space: string;
+  readonly saves: number;
+  /** Adds a record to point at, for a field that links to a kind this person may add. */
+  readonly onAdd: (add: KinPickAdd, typed: string) => void;
   readonly onChange: (draft: KinDraftValue) => void;
 }) {
-  const { field, kit, problem: said, onChange } = props;
+  const { field, problem: said, onChange } = props;
   const { type } = field;
   const gt = useGT();
   const m = useMessages();
@@ -70,18 +76,17 @@ export function EngineField(props: {
     );
   else if (type._tag === "file")
     input = (
-      <SpacePicker
-        kit={kit}
-        field={{
-          name: field.name,
-          label: field.label,
-          kind: "link",
-          writes: true,
-          attachment: true,
-        }}
-        held={held}
+      <EngineFiles
+        target={props.target}
+        label={field.label}
+        labelledBy={`${id}-label`}
+        describedBy={said === null ? undefined : why}
+        held={typeof props.draft === "object" ? props.draft : []}
+        many={type.many}
         disabled={props.busy}
-        onChange={(next) => hold(type.many ? next : next.slice(-1))}
+        stray={props.stray}
+        onUploading={(uploading) => props.onUploading(field.name, uploading)}
+        onChange={onChange}
       />
     );
   else if (type._tag === "link")
@@ -93,6 +98,8 @@ export function EngineField(props: {
         held={held}
         many={type.many}
         control={control}
+        saves={props.saves}
+        onAdd={props.onAdd}
         onChange={hold}
       />
     );
@@ -191,6 +198,7 @@ export function EngineField(props: {
   return (
     <div className="flex flex-col items-start gap-1.5" data-engine-field={field.name}>
       <label
+        id={`${id}-label`}
         htmlFor={type._tag === "file" ? undefined : id}
         className="text-xs font-medium text-muted-foreground"
       >

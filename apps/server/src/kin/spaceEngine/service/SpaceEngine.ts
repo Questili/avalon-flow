@@ -34,12 +34,11 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
-import { ownerLevel } from "../../people/KinAccess.ts";
+import { isOwnerLevelSql, ownerLevel } from "../../people/KinAccess.ts";
 import { personIn } from "../../spaces/KinSpaces.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
@@ -56,6 +55,7 @@ import {
   type Drawing,
 } from "./pageBuilder.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
+import { settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -211,6 +211,8 @@ export class SpaceEngine extends Context.Service<
       people: People,
       input: KinEngineActInput,
       via?: string,
+      /** Files made for this request, on their way onto its records (`files/SpaceFiles.ts`). */
+      newFiles?: ReadonlySet<string>,
     ) => Answer<KinEngineActResult>;
     readonly history: (
       people: People,
@@ -224,26 +226,13 @@ export class SpaceEngine extends Context.Service<
   }
 >()("t3/kin/spaceEngine/service/SpaceEngine") {}
 
-const isChatError = Schema.is(KinChatError);
 /** The same words whether it isn't there or isn't theirs, so a refusal says nothing about which. */
 const notTheirs = new KinChatError({ reason: "not_found", message: "You can't open this." });
 const ownersOnly = new KinChatError({
   reason: "not_allowed",
   message: "Only an owner can pause a Space.",
 });
-const unavailable = new KinChatError({
-  reason: "unavailable",
-  message: "This didn't load. Try again.",
-});
-const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space engine read or write failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
-  );
+const settled = settledAs("Space engine read or write failed");
 
 const make = Effect.gen(function* () {
   const store = yield* SpaceRecords;
@@ -263,6 +252,15 @@ const make = Effect.gen(function* () {
       return new Map(rows.map(({ id, name }) => [id, name]));
     });
 
+  const staffIn = (orgId: KinOrgId): NonNullable<Drawing["staff"]> =>
+    sql<{ id: string; name: string; owner: number }>`
+      SELECT p.person_id AS id, p.display_name AS name,
+        ${sql.literal(isOwnerLevelSql("p"))} AS owner
+      FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+      ORDER BY p.display_name, p.person_id`.pipe(
+      Effect.map((rows) => rows.map((row) => ({ ...row, owner: row.owner === 1 }))),
+    );
+
   const asker = Effect.fn("SpaceEngine.asker")(
     function* (people: People, orgId: KinOrgId) {
       const person = yield* personIn(people, orgId);
@@ -271,7 +269,18 @@ const make = Effect.gen(function* () {
       const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
       const today = now.slice(0, 10);
       const home = yield* homeCurrency(orgId);
-      return { orgId, person, store, org: orgId, who, today, now, home, people: namesIn(orgId) };
+      return {
+        orgId,
+        person,
+        store,
+        org: orgId,
+        who,
+        today,
+        now,
+        home,
+        people: namesIn(orgId),
+        staff: staffIn(orgId),
+      };
     },
     settled,
     withSql,
@@ -321,6 +330,7 @@ const make = Effect.gen(function* () {
       people: People,
       input: KinEngineActInput,
       via = "rpc",
+      newFiles?: ReadonlySet<string>,
     ): Effect.fn.Return<KinEngineActResult, unknown, SqlClient.SqlClient> {
       const one = yield* asker(people, input.orgId);
       const commands = input.commands as ReadonlyArray<Cmd>;
@@ -328,6 +338,7 @@ const make = Effect.gen(function* () {
         requestId: input.requestId,
         via,
         commands,
+        ...(newFiles === undefined ? {} : { newFiles }),
       });
       if ("ok" in outcome) return { _tag: "done", seq: outcome.seq, wrote: outcome.wrote };
       if ("ask" in outcome)

@@ -3,26 +3,160 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { markOutside, outsideStamp, stampEvent } from "../../lead/OutsideContent.ts";
-import type { Outcome, SpaceStore, Who } from "../types.ts";
+import {
+  codingAgentSource,
+  codingAgentTextShown,
+  markOutside,
+  outsideSource,
+  outsideStamp,
+  stampEvent,
+  stampReads,
+} from "../../lead/OutsideContent.ts";
+import type { C } from "../lang.ts";
+import type { Rec } from "../reader.ts";
+import type { Catalog } from "../store/catalog.ts";
+import type { SpaceStore, Who } from "../types.ts";
 
 const idsJson = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const readValues = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
+/** Where a change keeps the stamp of the words it wrote: all of it, or only the field numbered. */
+export const changeKey = (id: string, seq: number, field?: string) =>
+  `space-change:${id}:${seq}${field === undefined ? "" : `:${field}`}`;
+
+type Mark = {
+  readonly id: string;
+  /** The field's number, as the log has it. */
+  readonly field: string;
+  readonly value: unknown;
+  readonly stamp: string;
+  /** Nothing has been written over it since. */
+  readonly standing: boolean;
+};
+
+/** What was written with a mark on it, in these records and before change `before`. */
+const marksOn = Effect.fn("SpaceOutside.marksOn")(function* (
+  orgId: KinOrgId,
+  ids: Iterable<string>,
+  before = Number.MAX_SAFE_INTEGER,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const found = yield* sql<{ id: string; key: string; stamp: string }>`
+    SELECT one.value AS id, o.event_id AS "key", o.outside_from AS stamp
+    FROM json_each(${idsJson([...new Set(ids)])}) one
+    JOIN kin_event_outside o ON o.org_id = ${orgId}
+      AND o.event_id >= 'space-change:' || one.value || ':'
+      AND o.event_id < 'space-change:' || one.value || ';'
+    ORDER BY one.key, o.event_id`;
+  const marks: Array<Mark> = [];
+  for (const [id, some] of Map.groupBy(found, (one) => one.id)) {
+    const rows = yield* sql<{ seq: number; became: string }>`SELECT c.seq, c.became
+      FROM kin_engine_changes c JOIN kin_engine_ids i ON i.org_id = c.org_id AND i.rid = c.rid
+      WHERE i.org_id = ${orgId} AND i.id = ${id} AND c.seq < ${before} ORDER BY c.seq`;
+    const changes = rows.map((row) => ({ seq: row.seq, became: readValues(row.became) }));
+    for (const { key, stamp } of some) {
+      const [seq, only] = key.slice(changeKey(id, 0).length - 1).split(":");
+      const at = changes.findIndex((change) => change.seq === Number(seq));
+      for (const [field, value] of Object.entries(changes[at]?.became ?? {}))
+        if (
+          field !== "stage" &&
+          value !== null &&
+          value !== "" &&
+          (only === undefined || only === field)
+        )
+          marks.push({
+            id,
+            field,
+            value,
+            stamp,
+            standing: !changes.slice(at + 1).some((change) => field in change.became),
+          });
+    }
+  }
+  return marks;
+});
+
+/** The stamp a write takes from the road it came by, as its `via` names it. */
+const roadStamp = Effect.fn("SpaceOutside.roadStamp")(function* (orgId: KinOrgId, via: string) {
+  const [, road, name] = /^(turn|card|key|import):([^:]+)/.exec(via) ?? [];
+  if (name === undefined) return undefined;
+  if (road === "import") return outsideSource("import", [{ k: "attachment" }]);
+  if (road !== "key") return yield* outsideStamp({ orgId, wakeupId: name });
+  const sql = yield* SqlClient.SqlClient;
+  const [key] = yield* sql<{ label: string }>`SELECT label FROM kin_tasks_keys
+    WHERE org_id = ${orgId} AND session_id = ${name}`;
+  return codingAgentSource(key?.label.trim() || "Coding agent");
+});
+
+const WORDS = new Set(["text", "texts", "file", "files"]);
+const wordsIn = (value: unknown) =>
+  [value].flat().filter((one): one is string => typeof one === "string" && one !== "");
 
 /**
- * Where a record keeps the stamp of the turn that wrote it. An act writes a record once, so the
- * record's newest change up to `seq` is the one that turn made.
+ * The one place words from outside get their mark, in the transaction that saves them. A write is
+ * marked by the road it came by. Whatever the road, words already marked in a record it read keep
+ * their mark where they were copied, and so does what an undo brings back.
  */
-export const changeKey = (id: string, seq: number) => `space-change:${id}:${seq}`;
+export const sealWords = Effect.fn("SpaceOutside.seal")(function* (act: {
+  readonly orgId: KinOrgId;
+  readonly via: string;
+  /** Where its words came from, when `via` can't say. */
+  readonly outside?: string | undefined;
+  readonly c: C;
+  readonly catalog: Catalog;
+  /** Every record the write read, as it was before. */
+  readonly read: ReadonlyMap<string, { readonly rec: Rec }>;
+  readonly wrote: ReadonlyArray<{
+    readonly rec: Rec;
+    readonly seq: number;
+    readonly became: string;
+  }>;
+}) {
+  const { orgId, read, wrote } = act;
+  const [first] = wrote;
+  if (first === undefined) return;
+  const road = act.outside ?? (yield* roadStamp(orgId, act.via));
+  if (road !== undefined)
+    for (const { rec, seq } of wrote) yield* stampEvent(orgId, changeKey(rec.id, seq), road);
 
-/** Keeps with every record an act wrote what its turn had read from outside. In the act's transaction. */
-export const stampWritten = Effect.fn("SpaceOutside.stampWritten")(function* (
-  orgId: KinOrgId,
-  wakeupId: string,
-  done: Extract<Outcome, { readonly ok: true }>,
-) {
-  const stamp = yield* outsideStamp({ orgId, wakeupId });
-  for (const { id } of done.wrote) yield* stampEvent(orgId, changeKey(id, done.seq), stamp);
+  const back = act.via.startsWith("undo");
+  const said = wrote.flatMap(({ rec, seq, became }) => {
+    const { ever } = act.catalog.get(rec.kind)!;
+    const { fields } = act.c.kinds[rec.kind]!;
+    return Object.entries(readValues(became)).flatMap(([field, value]) => {
+      const type = fields[ever.get(Number(field))?.name ?? ""]?.ty.t;
+      const words = type !== undefined && WORDS.has(type) ? wordsIn(value) : [];
+      return words.length > 0 || back ? [{ id: rec.id, seq, field, value, words }] : [];
+    });
+  });
+  const sought = new Set(said.flatMap((one) => one.words));
+  const from = [...read.values()].filter(({ rec }) =>
+    Object.values(rec.f).some((value) => wordsIn(value).some((one) => sought.has(one))),
+  );
+  const marks = yield* marksOn(
+    orgId,
+    [...from.map(({ rec }) => rec.id), ...said.flatMap(({ id }) => (read.has(id) ? [id] : []))],
+    first.seq,
+  );
+  for (const { id, seq, field, value, words } of said) {
+    const kept = marks.filter((mark) => {
+      if (mark.id === id && mark.field === field && same(mark.value, value)) return true;
+      return mark.standing && wordsIn(mark.value).some((one) => words.includes(one));
+    });
+    if (kept.length > 0)
+      yield* stampEvent(
+        orgId,
+        changeKey(id, seq, field),
+        outsideSource(
+          kept[0]!.stamp,
+          kept.flatMap((mark) => stampReads(mark.stamp)),
+        ),
+      );
+  }
 });
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * The stamps behind what these records say now, as this person reads them: a value written over
@@ -36,26 +170,17 @@ export const outsideIn = Effect.fn("SpaceOutside.in")(function* (
   past = false,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const found = yield* sql<{ id: string; key: string; stamp: string }>`
-    SELECT one.value AS id, o.event_id AS "key", o.outside_from AS stamp
-    FROM json_each(${idsJson([...new Set(ids)])}) one
-    JOIN kin_event_outside o ON o.org_id = ${orgId}
-      AND o.event_id >= 'space-change:' || one.value || ':'
-      AND o.event_id < 'space-change:' || one.value || ';'
-    ORDER BY one.key, o.event_id`;
+  const marks = (yield* marksOn(orgId, ids)).filter((mark) => past || mark.standing);
   const stamps = new Set<string>();
-  for (const [id, marks] of Map.groupBy(found, (one) => one.id)) {
-    const changes = (yield* store.history(orgId, who, id)) ?? [];
-    for (const { key, stamp } of marks) {
-      const seq = Number(key.slice(key.lastIndexOf(":") + 1));
-      const at = changes.findLastIndex((change) => change.seq <= seq);
-      const wrote = Object.entries(changes[at]?.became ?? {}).filter(
-        ([name, value]) => name !== "stage" && value !== null && value !== "",
-      );
-      const later = changes.slice(at + 1);
-      if (wrote.some(([name]) => past || !later.some((change) => name in change.became)))
-        stamps.add(stamp);
-    }
+  for (const [id, some] of Map.groupBy(marks, (mark) => mark.id)) {
+    const row = yield* store.record(orgId, who, id);
+    if (row === undefined) continue;
+    const named = yield* sql<{ field: number; name: string }>`SELECT f.field, f.name
+      FROM kin_engine_fields f JOIN kin_engine_ids i ON i.org_id = f.org_id AND i.kind = f.kind
+      WHERE i.org_id = ${orgId} AND i.id = ${id}`;
+    const names = new Map(named.map((one) => [String(one.field), one.name]));
+    for (const { field, stamp } of some)
+      if (who.owner || (names.get(field) ?? "") in row.cells) stamps.add(stamp);
   }
   return [...stamps];
 });
@@ -69,5 +194,7 @@ export const markShown = Effect.fn("SpaceOutside.markShown")(function* (
   past = false,
 ) {
   for (const stamp of yield* outsideIn(store, turn.orgId, who, ids, past))
-    yield* markOutside(turn, stamp, undefined, "wakeup");
+    yield* stampReads(stamp).some((read) => read.k === "coding-agent")
+      ? codingAgentTextShown(turn, stamp)
+      : markOutside(turn, stamp, undefined, "wakeup");
 });

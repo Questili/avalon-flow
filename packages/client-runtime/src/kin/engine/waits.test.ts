@@ -1,4 +1,6 @@
 import {
+  EnvironmentId,
+  KinOrgId,
   KinPersonId,
   kinOpenApply,
   kinOpenDiff,
@@ -6,9 +8,13 @@ import {
   type KinOpenRead,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import { kinOpenNeeds } from "../kinOpenList.ts";
+import { makeKinBarOrder } from "./barOrder.ts";
+import type { KinEngineShown } from "./hooks.ts";
+import { kinBarOrder, kinSpacePlaces } from "./places.ts";
 import {
   kinOpenSpaceCounts,
   kinOpenSpaceWaitCount,
@@ -101,9 +107,8 @@ describe("client-runtime engine waits helpers", () => {
     });
     const undated = item({ by: undefined, late: false, dueToday: false });
 
-    expect(kinSpaceWaitDetail(late, NOW)).toContain("Clinic · Late · Due ");
-    expect(kinSpaceWaitDetail(late, NOW)).toContain("See patient");
-    expect(kinSpaceWaitDetail(todayTimed, NOW)).toBe("Clinic · Due today at 14:30");
+    expect(kinSpaceWaitDetail(late, NOW)).toBe("Was due Dec 20 · Clinic · See patient");
+    expect(kinSpaceWaitDetail(todayTimed, NOW)).toBe("Due today at 14:30 · Clinic");
     expect(kinSpaceWaitDetail(undated, NOW)).toBe("Clinic");
 
     const listed = kinOpenNeeds(readWith([late]), {
@@ -145,4 +150,54 @@ describe("client-runtime engine waits helpers", () => {
       accessibilityLabel: "Waiting on you, 1 item: 1 question. 2 in Spaces",
     });
   });
+});
+
+it("starts the bar with what waits most, a place counting what it holds, and never moves a held one", () => {
+  const card = (space: string, inside?: string, paused = false) => ({
+    space,
+    name: space,
+    paused,
+    ...(inside === undefined ? {} : { inside: { space: inside, name: inside } }),
+  });
+  const places = kinSpacePlaces([
+    card("contacts"),
+    card("offers"),
+    card("books"),
+    card("bills", "books"),
+    card("costs", "books"),
+    card("old", undefined, true),
+    card("todo"),
+  ]);
+  const waits = { contacts: 4, offers: 1, bills: 7, costs: 5, old: 40, todo: 13 };
+  const order = kinBarOrder(places, waits);
+  expect(order).toEqual(["todo", "books", "contacts", "offers", "old"]);
+  // Finishing most of it leaves the tabs where they are; a Space that is gone makes room.
+  expect(kinBarOrder(places, { contacts: 4 }, order)).toEqual(order);
+  expect(kinBarOrder(places.slice(0, 3), { contacts: 4 }, ["todo", "books"])).toEqual([
+    "books",
+    "contacts",
+    "offers",
+  ]);
+  // Nothing waits: the place that holds others, then the list's own order.
+  expect(kinBarOrder(places, {})).toEqual(["books", "contacts", "offers", "todo", "old"]);
+});
+
+it("decides the bar once what waits is known, and keeps to it while the bar is shown", () => {
+  const target = { environmentId: EnvironmentId.make("env"), orgId: KinOrgId.make("org") };
+  const spaces = ["contacts", "todo"].map((space) => ({ space, name: space, paused: false }));
+  const streamed = Atom.make<boolean | null>(null);
+  const live = Atom.make<AsyncResult.AsyncResult<KinOpenRead, unknown>>(AsyncResult.initial());
+  const open = (counts: Record<string, number>) =>
+    AsyncResult.success({ rows: [], counts: { spaces: counts } } as unknown as KinOpenRead);
+  const at = makeKinBarOrder({ openStreamed: () => streamed, openLive: () => live } as never, () =>
+    Atom.make({ spaces, drafts: [] } as unknown as KinEngineShown),
+  )(target);
+  const registry = AtomRegistry.make();
+  const seen: Array<ReadonlyArray<string> | null> = [];
+  registry.subscribe(at, (order) => seen.push(order), { immediate: true });
+  registry.set(streamed, true);
+  registry.set(live, open({ todo: 2 }));
+  registry.set(live, open({ contacts: 9 }));
+  expect(seen).toEqual([null, ["todo", "contacts"]]);
+  expect(registry.get(at)).toEqual(["todo", "contacts"]);
 });

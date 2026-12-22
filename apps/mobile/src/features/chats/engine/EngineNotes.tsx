@@ -202,6 +202,13 @@ export function EngineNotes(props: {
   };
 
   const canTalk = notes.canTalk && agents.length > 0 && online;
+  // With none yet, the box to write one in says what it is for.
+  const isBare =
+    notes.state._tag === "ready" &&
+    notes.notes.length === 0 &&
+    notes.canPost &&
+    online &&
+    !space.paused;
   const heading =
     notes.count > 0
       ? `${m(KIN_ENGINE_NOTES_COPY.heading)} (${notes.count})`
@@ -221,56 +228,58 @@ export function EngineNotes(props: {
         </ListSection>
       ) : null}
 
-      <ListSection title={heading}>
-        {notes.state._tag === "loading" ? (
-          <View
-            className="items-center py-4"
-            accessible
-            accessibilityRole="progressbar"
-            accessibilityLabel={gt`Loading`}
-          >
-            <AppActivityIndicator />
-          </View>
-        ) : notes.state._tag === "failed" ? (
-          <KinLoadFailed
-            title={m(KIN_ENGINE_NOTES_COPY.loadFailed)}
-            cause={notes.state.cause}
-            onRetry={notes.refresh}
-          />
-        ) : notes.state._tag === "gone" || notes.state._tag === "refused" ? null : (
-          <>
-            {notes.hasEarlier ? (
-              <ListActionRow
-                tone="accent"
-                label={m(KIN_ENGINE_NOTES_COPY.loadEarlier)}
-                loading={notes.loadingEarlier}
-                onPress={() => void notes.loadEarlier()}
-              />
-            ) : null}
-            {notes.notes.length === 0 ? (
-              <ListRowLayout label={m(KIN_ENGINE_NOTES_COPY.empty)} disabled />
-            ) : (
-              notes.notes.map((note) => (
-                <PhoneNoteRow
-                  key={note.noteId}
-                  note={note}
-                  zone={zone}
-                  locale={locale}
-                  canRemove={
-                    note.canRemove &&
-                    notes.canRemove &&
-                    online &&
-                    !space.paused &&
-                    notes.removingId === null
-                  }
-                  onRemove={() => confirmRemove(note)}
-                  onOpenFile={(file) => setPreview(previewSourceFor(target.environmentId, file))}
+      {isBare ? null : (
+        <ListSection title={heading}>
+          {notes.state._tag === "loading" ? (
+            <View
+              className="items-center py-4"
+              accessible
+              accessibilityRole="progressbar"
+              accessibilityLabel={gt`Loading`}
+            >
+              <AppActivityIndicator />
+            </View>
+          ) : notes.state._tag === "failed" ? (
+            <KinLoadFailed
+              title={m(KIN_ENGINE_NOTES_COPY.loadFailed)}
+              cause={notes.state.cause}
+              onRetry={notes.refresh}
+            />
+          ) : notes.state._tag === "gone" || notes.state._tag === "refused" ? null : (
+            <>
+              {notes.hasEarlier ? (
+                <ListActionRow
+                  tone="accent"
+                  label={m(KIN_ENGINE_NOTES_COPY.loadEarlier)}
+                  loading={notes.loadingEarlier}
+                  onPress={() => void notes.loadEarlier()}
                 />
-              ))
-            )}
-          </>
-        )}
-      </ListSection>
+              ) : null}
+              {notes.notes.length === 0 ? (
+                <ListRowLayout label={m(KIN_ENGINE_NOTES_COPY.empty)} disabled />
+              ) : (
+                notes.notes.map((note) => (
+                  <PhoneNoteRow
+                    key={note.noteId}
+                    note={note}
+                    zone={zone}
+                    locale={locale}
+                    canRemove={
+                      note.canRemove &&
+                      notes.canRemove &&
+                      online &&
+                      !space.paused &&
+                      notes.removingId === null
+                    }
+                    onRemove={() => confirmRemove(note)}
+                    onOpenFile={(file) => setPreview(previewSourceFor(target.environmentId, file))}
+                  />
+                ))
+              )}
+            </>
+          )}
+        </ListSection>
+      )}
 
       {errorLine === null ? null : <Notice tone="danger" message={errorLine} />}
 

@@ -23,8 +23,13 @@ const belongsTo = (kind: KindDef) =>
     .map((field) => field.to)
     .sort()
     .join(",");
+/** What sets a kind apart: nearly everything has notes and someone looking after it. */
 const fieldsOf = (kind: KindDef) =>
-  new Set(Object.entries(kind.fields).map(([name, field]) => `${plain(name)}:${field.type}`));
+  new Set(
+    Object.entries(kind.fields)
+      .filter(([, field]) => field.type !== "person" && !field.long)
+      .map(([name, field]) => `${plain(name)}:${field.type}`),
+  );
 
 const alike = (a: KindDef, b: KindDef) => {
   const mine = fieldsOf(a);

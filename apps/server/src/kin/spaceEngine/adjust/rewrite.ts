@@ -9,6 +9,7 @@ import { problem, readBody, type ProblemLine } from "../build/body.ts";
 import { manyOf } from "../build/words.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def, OnlyIf } from "../lang.ts";
+import { iconOf } from "../service/icons.ts";
 import { kindWords, labelOf } from "../service/words.ts";
 import type { Source } from "../types.ts";
 import { joinSteps } from "./addSteps.ts";
@@ -195,6 +196,11 @@ export function rewriteSpaceBody(input: {
   if (patch.name !== undefined && patch.name !== beforeDef.name) {
     doc.setIn(["name"], patch.name);
     summary.push(`Renames the Space to “${patch.name}”.`);
+  }
+
+  if (patch.icon !== undefined && patch.icon !== iconOf(beforeDef)) {
+    doc.setIn(["icon"], patch.icon);
+    summary.push("Changes the Space's icon.");
   }
 
   for (const kindPatch of patch.kinds ?? []) {

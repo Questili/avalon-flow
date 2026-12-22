@@ -22,7 +22,7 @@ import { validZone } from "../triggers/quietHold.ts";
 import { dayIn, timeIn } from "../work/money.ts";
 import { endOfDay, fieldDateAt, ownerZone } from "../work/recordRows.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { waitKey, waitOfFact } from "../spaceEngine/waits/facts.ts";
+import { recordOfWait, waitKey } from "../spaceEngine/waits/facts.ts";
 import { readMySpaceWaits } from "../spaceEngine/waits/query.ts";
 
 /**
@@ -185,10 +185,10 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
   });
   // What waits on them has a row of its own, so the pulse's fact about it is not a second one.
   const listed = new Set(
-    spaceWaits.items.map((one) => waitKey({ space: one.space, id: one.recordId, wait: one.wait })),
+    spaceWaits.items.map((one) => recordOfWait(waitKey({ ...one, id: one.recordId }))),
   );
   return {
-    facts: facts.filter((fact) => fact.handled === null && !listed.has(waitOfFact(fact.key))),
+    facts: facts.filter((fact) => fact.handled === null && !listed.has(recordOfWait(fact.key))),
     ...waiting,
     spaceWaits,
     zone,

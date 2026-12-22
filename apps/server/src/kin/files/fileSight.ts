@@ -49,8 +49,8 @@ const recordGate = (sql: SqlClient.SqlClient, personId: KinPersonId | Statement.
     AND NOT ${recordOpen(sql, sql`s.org_id`, sql`substr(${folderRole(sql, "n")}, instr(${folderRole(sql, "n")}, ':') + 1)`, personId)})`;
 /**
  * File `s` and every folder above it open to this person: none kept from them by a mark, the
- * nearest record's folder open to them in its Space, nothing in Trash wider than when it went, the
- * chain whole. `marks` leaves the record out, for a caller that asked its Space already.
+ * nearest record's folder open to them in its Space, no Space's own folder (a file there opens
+ * through its record, `filesThroughRecords`), nothing in Trash wider than when it went, the chain whole. `marks` leaves the record out, for a caller that asked its Space already.
  */
 export const fileChainOpen = (
   sql: SqlClient.SqlClient,
@@ -64,6 +64,7 @@ export const fileChainOpen = (
       AND n.file_id IN ${selfAndAbove(sql)}
       AND (n.audience = 'owners'
         OR (n.owners_only = 1 AND NOT ${moneyOpen(sql, personId)})
+        OR n.role LIKE 'space:%'
         ${only === "marks" ? sql`` : sql`OR ${recordGate(sql, personId)}`}
         OR (n.trashed_reach_json IS NOT NULL AND (NOT json_valid(n.trashed_reach_json)
           OR json_extract(n.trashed_reach_json, '$.owners') IS NOT 0

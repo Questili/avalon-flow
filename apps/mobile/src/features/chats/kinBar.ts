@@ -12,6 +12,8 @@ import {
 import { kinSpaceIcon, type KinSpaceIcon } from "@t3tools/contracts";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
+import { engineIcon } from "./engine/engineIcon";
+import { kinPhoneSpaceId, type KinPhoneDockIcons } from "./kinPhoneDock";
 
 export type KinBarSpace = KinNavigationSpace & {
   readonly icon?: KinSpaceIcon;
@@ -73,7 +75,10 @@ export function kinBarInsertTab(tabs: readonly string[], id: string): readonly s
   return tabs.at(-1) === "files" ? [...tabs.slice(0, -1), id, "files"] : [...tabs, id];
 }
 
-/** A dock tab's symbol: Chats, Files, and Waiting keep theirs; every Space uses the Space symbol. */
+/** A dock tab's symbol: Chats, Files, and Waiting keep theirs, and each Space has its own. */
+export const kinPhoneDockSymbol = (tab: string, icons?: KinPhoneDockIcons): AppSymbolName =>
+  kinPhoneSpaceId(tab) === null ? kinDockSymbol(tab) : engineIcon(icons?.[tab]);
+
 export function kinDockSymbol(
   tab: string,
   icons?: Readonly<Record<string, KinSpaceIcon>>,
@@ -81,7 +86,6 @@ export function kinDockSymbol(
   if (tab === "chats") return "text.bubble";
   if (tab === "files") return "folder";
   if (tab === "waiting") return "exclamationmark.shield";
-  if (tab.startsWith("engine:")) return "square.grid.2x2";
   return kinBarChoiceSymbol(tab, icons?.[tab]);
 }
 

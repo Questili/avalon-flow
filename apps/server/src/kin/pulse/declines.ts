@@ -10,6 +10,9 @@ import { NUDGE_PREFIX } from "../reply/promises.ts";
 import { ensureNotesSchema } from "../spaceEngine/notes/store.ts";
 import { canPersonSeeRecord, currentRecordId, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { EVERYTHING, readSpaceWaits } from "../spaceEngine/waits/query.ts";
+import { timeIn } from "../work/money.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { holdId, wordMessages, type WordTurn } from "./holds.ts";
 
 const PREFIX = "declined:";
@@ -41,6 +44,25 @@ const postedNudges = (sql: SqlClient.SqlClient, orgId: KinOrgId) => sql`
     AND json_extract(plan.plan_json, '$.factKey') IS NOT NULL
     AND json_extract(plan.plan_json, '$.personId') IS NOT NULL`;
 
+/** What waits on whom about this record, and until which day: once it differs, the thing changed. */
+const standingOf = Effect.fn("KinDeclines.standing")(function* (
+  orgId: KinOrgId,
+  recordId: string,
+  at: number,
+) {
+  const store = yield* spaceStore();
+  const waits = yield* readSpaceWaits({
+    orgId,
+    who: EVERYTHING,
+    moment: timeIn(at, yield* ownerZone(orgId)).slice(0, 16),
+    ids: [recordId],
+  });
+  return [
+    (yield* store.record(orgId, EVERYTHING, recordId))?.stage ?? "",
+    ...waits.map((one) => `${one.wait} ${one.holder} ${one.by?.slice(0, 10) ?? ""}`).toSorted(),
+  ].join("\n");
+});
+
 const liveRows = Effect.fn("KinDeclines.live")(function* (
   orgId: KinOrgId,
   at: number,
@@ -50,12 +72,11 @@ const liveRows = Effect.fn("KinDeclines.live")(function* (
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* ensureNotesSchema();
-      const rows = yield* sql<Standing & { changed: number }>`
+      const rows = yield* sql<Standing & { was: string | null; raised: number }>`
       WITH nudges AS (${postedNudges(sql, orgId)})
       SELECT h.hold_id AS "holdId", h.record_id AS "recordKey", p.display_name AS name,
-        (EXISTS (SELECT 1 FROM kin_engine_changes ch WHERE ch.org_id = h.org_id
-            AND ch.rid = i.rid AND ch.seq > json_extract(h.decline_json, '$.seq'))
-          OR EXISTS (SELECT 1 FROM kin_engine_record_notes c
+          json_extract(h.decline_json, '$.was') AS was,
+          (EXISTS (SELECT 1 FROM kin_engine_record_notes c
             WHERE c.org_id = h.org_id AND c.record_id = h.record_id AND c.removed_at IS NULL
               AND c.author_kind = 'person' AND c.author_id = h.for_person_id
               AND c.created_at > h.set_at AND c.created_at <= ${at})
@@ -80,7 +101,7 @@ const liveRows = Effect.fn("KinDeclines.live")(function* (
                     AND json_extract(named.value, '$.key') = h.record_id)
                 OR EXISTS (SELECT 1 FROM nudges n JOIN kin_pulse_facts f
                   ON f.org_id = h.org_id AND f.fact_key = n.fact_key
-                  WHERE n.message_id = parent.message_id AND f.subject_record_id = h.record_id)))) AS changed
+                  WHERE n.message_id = parent.message_id AND f.subject_record_id = h.record_id)))) AS raised
         FROM kin_holds h
         JOIN kin_engine_ids i ON i.org_id = h.org_id AND i.id = h.record_id
         JOIN kin_people p ON p.org_id = h.org_id AND p.person_id = h.for_person_id
@@ -88,8 +109,8 @@ const liveRows = Effect.fn("KinDeclines.live")(function* (
         WHERE h.org_id = ${orgId} AND h.decline_json IS NOT NULL AND h.lifted_at IS NULL AND ${where}
         ORDER BY h.set_at, h.hold_id`;
       const live: Array<Standing> = [];
-      for (const { changed, ...row } of rows)
-        if (changed)
+      for (const { was, raised, ...row } of rows)
+        if (raised || (yield* standingOf(orgId, row.recordKey, at)) !== was)
           yield* sql`UPDATE kin_holds SET lifted_at = ${at} WHERE org_id = ${orgId}
           AND hold_id = ${row.holdId} AND lifted_at IS NULL`;
         else live.push(row);
@@ -218,13 +239,12 @@ export const recordDecline = Effect.fn("KinDeclines.recordDecline")(function* (i
       );
       const live = yield* standing;
       if (live !== undefined) return live;
+      const was = yield* standingOf(orgId, recordId, at);
       const created = yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, for_person_id,
         set_by_kind, set_by_id, on_word_of, set_at, decline_json)
       VALUES (${id}, ${orgId}, ${recordId}, ${word.personId}, 'agent',
         ${input.agentId}, ${word.personId}, ${answer.at}, json_object(
-          'seq', (SELECT COALESCE(MAX(ch.seq), 0) FROM kin_engine_changes ch
-            JOIN kin_engine_ids i ON i.org_id = ch.org_id AND i.rid = ch.rid
-            WHERE ch.org_id = ${orgId} AND i.id = ${recordId}),
+          'was', ${was},
           'messageId', ${answer.messageId}, 'nudgeMessageId', ${answer.nudgeMessageId}))
       ON CONFLICT DO NOTHING RETURNING hold_id`;
       return created.length === 0 ? null : ((yield* standing) ?? null);

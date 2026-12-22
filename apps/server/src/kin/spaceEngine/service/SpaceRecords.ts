@@ -3,21 +3,33 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import { KinOrgId } from "@t3tools/contracts";
+import { KinOrgId, KinPersonId } from "@t3tools/contracts";
 
 import { liveScopes } from "../../access/liveScopes.ts";
 import { linksFrom } from "../../access/recordLinks.ts";
+import { readable, viewerOf } from "../../files/visibility.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
-import type { SpaceStore } from "../types.ts";
+import type { SpaceStore, Who } from "../types.ts";
 import { companyFacts } from "./companyFacts.ts";
 
 /** Where every company's Space records live on this host. */
 export class SpaceRecords extends Context.Service<SpaceRecords, SpaceStore>()(
   "t3/kin/spaceEngine/service/SpaceRecords",
 ) {}
+
+/** Which of these files this person can open now, however they come to. */
+export const filesOpenTo = Effect.fn("SpaceRecords.filesOpenTo")(function* (
+  orgId: KinOrgId,
+  person: string,
+  ids: ReadonlyArray<string>,
+) {
+  const actor = { _tag: "person", personId: KinPersonId.make(person), ownTap: true } as const;
+  const shown = yield* readable(orgId, yield* viewerOf(orgId, actor), ids);
+  return new Set([...shown].flatMap(([id, chain]) => (chain.at(-1)!.kind === "file" ? [id] : [])));
+});
 
 const stores = new WeakMap<SqlClient.SqlClient, SpaceStore>();
 
@@ -48,7 +60,11 @@ const make = Effect.gen(function* () {
     homeCurrency(KinOrgId.make(org)).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   const company = (org: string) =>
     companyFacts(org).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-  const store = yield* makeSqlSpaceStore({ moment, home, company });
+  const filesOpen = (org: string, who: Who, ids: ReadonlyArray<string>) =>
+    filesOpenTo(KinOrgId.make(org), who.id, ids).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
+  const store = yield* makeSqlSpaceStore({ moment, home, company, filesOpen });
   // Docs, folders and task chats open to whoever opens the record they are filed under, so who
   // that is changes in the record's own transaction. `followSpaces` keeps the rest: a new
   // definition, and rules that read further than one link.

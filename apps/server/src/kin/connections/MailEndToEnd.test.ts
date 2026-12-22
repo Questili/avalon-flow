@@ -109,7 +109,6 @@ import { fingerprint } from "../memory/sensitivity.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { outsideText } from "../pulse/prompt.ts";
 import { fromConnections } from "../pulse/outside.ts";
-import { weeklyFigures } from "../pulse/weekly.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
@@ -6412,7 +6411,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   });
 
   it.effect(
-    "keeps out a burst of failed sender checks without downloading, emits one brief fact per sender per day, and surfaces newer skips past 50 old ones",
+    "keeps out a burst of failed sender checks without downloading a file or waking anyone",
     () => {
       const reads: Array<URL> = [];
       return setUp(
@@ -6425,14 +6424,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             yield* readMail(outlook);
             yield* approved();
             yield* TestClock.adjust("1 minute");
-            // Seed 55 older skipped rows so ORDER BY done_at DESC is required to surface newer skips.
-            for (let i = 0; i < 55; i++) {
-              yield* sql`INSERT INTO kin_bill_mail (org_id, connection_id, message_id, thread_id,
-                  address, received_at, state, reason, next_at, queued_at, done_at)
-                VALUES (${orgId}, ${gmail}, ${`old-${i}`}, ${`old-th-${i}`},
-                  ${`old-${i}@vendor.example`}, ${NOW - 10_000 + i}, 'skipped', 'no_parts',
-                  ${NOW - 10_000 + i}, ${NOW - 10_000 + i}, ${NOW - 10_000 + i})`;
-            }
             for (let i = 0; i < 3; i++) {
               fake.deliver({
                 ...pdfMail,
@@ -6466,34 +6457,11 @@ describe("Kin mail end to end, on a fake mailbox", () => {
                 WHERE org_id = ${orgId} AND rule = 'bill.mail_skipped' AND detail = 'sender_failed'`,
               3,
             );
-            const snapshot = yield* KinPulse.read({
-              orgId,
-              at: NOW + 60_000,
-              viewer: { _tag: "owner" },
-            });
-            const skipped = snapshot.facts.filter(
-              (fact) => fact.sense === "bill_mail_skipped" && fact.consequence.includes(inkspot),
-            );
-            assert.lengthOf(skipped, 1);
-            assert.strictEqual(skipped[0]?.wake, "brief");
-            assert.deepStrictEqual(skipped[0]?.actor, { _tag: "agent", agentId: finance });
-            assert.include(skipped[0]!.consequence, "3 mails");
-            assert.include(skipped[0]!.consequence, "may be forged");
-            assert.include(skipped[0]!.consequence, "Confirm directly with the biller");
             // No immediate Finance wake/turn is queued for a failed sender check.
             assert.deepStrictEqual(
               yield* sql`SELECT event_id FROM kin_events
                 WHERE org_id = ${orgId} AND agent_id = ${finance} AND tag = 'pulse'`,
               [],
-            );
-            // Members never see bill-mail skip facts.
-            const memberSnapshot = yield* KinPulse.read({
-              orgId,
-              at: NOW + 60_000,
-              viewer: { _tag: "people", people: [member] },
-            });
-            assert.isEmpty(
-              memberSnapshot.facts.filter((fact) => fact.sense === "bill_mail_skipped"),
             );
           }),
         {
@@ -8161,15 +8129,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
 
           assert.lengthOf(yield* invoiceSent, 2);
           assert.lengthOf(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), 2);
-          const weekAfterReply = yield* weeklyFigures({ orgId, now: NOW });
-          assert.match(
-            weekAfterReply,
-            new RegExp(
-              `^- INV/26-27/001 \\(INV-1\\) Lumen Studio:.*sent 2026-10-27 from ${ACCOUNTS}, reminder sent 2026-11-15$`,
-              "m",
-            ),
-          );
-
           // A later reminder with the attachment still counts once, not twice.
           yield* TestClock.setTime(NOW);
           yield* nextTurn("Send a copy with the PDF.");

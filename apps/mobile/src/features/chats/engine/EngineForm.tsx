@@ -19,7 +19,9 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
-import { EngineFormField, type EngineChoices, type EngineFileUpload } from "./EngineFormFields";
+import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
+import { EngineFormField, type EngineChoices } from "./EngineFormFields";
+import type { EngineAdd } from "./engineAdds";
 import { EngineAnswerBody } from "./EngineSheets";
 import { engineCurrencyOf } from "./enginePage";
 import type { EngineBefore } from "./engineUndo";
@@ -43,7 +45,8 @@ export interface EngineFormProps {
   readonly currency: string | null;
   readonly context: KinLookContext;
   readonly choices: EngineChoices;
-  readonly uploadFile?: EngineFileUpload | undefined;
+  readonly files: EngineFileChoices;
+  readonly uploadFile: EngineFileUpload;
   readonly send: EngineSend;
   readonly onTyped: (typed: boolean) => void;
   readonly onBusy?: (busy: boolean) => void;
@@ -51,6 +54,10 @@ export interface EngineFormProps {
   /** Saved: the sheet closes without asking about what was typed. */
   readonly onSaved: () => void;
   readonly onOpen: (row: KinEngineRow) => void;
+  /** Adds a record for a field to point at, in a form over this one. */
+  readonly onAdd: EngineAdd;
+  /** It was opened to choose a record, so one that is already here is chosen, not opened. */
+  readonly onChoose?: ((row: KinEngineRow) => void) | undefined;
 }
 
 /** What an act asks for, in a sheet that saves from its bar as every other form here does. */
@@ -61,6 +68,8 @@ export function EngineForm(props: EngineFormProps) {
   const row = props.row ?? undefined;
   const [draft, setDraft] = useState<KinEngineDraft>(() => kinFormStart(doable, row));
   const [checked, setChecked] = useState(false);
+  /** Files on their way: a save now would leave them behind. */
+  const [uploading, setUploading] = useState(0);
   const acts = useEngineActs(props.send);
   const busy = acts.busy !== null;
   const reportBusy = useEffectEvent((next: boolean) => props.onBusy?.(next));
@@ -76,7 +85,10 @@ export function EngineForm(props: EngineFormProps) {
   };
   const sent = kinFormCommand(doable, draft, row, typing);
   const { answer } = acts;
-  const refusal = answer?._tag === "refused" ? kinRefusal(answer, doable, m) : null;
+  const refusal =
+    answer?._tag === "refused" ? kinRefusal(answer, doable, m, props.about?.id) : null;
+  /** The field it is about says it, so nothing more has to. */
+  const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
   const problemOf = (name: string) =>
     refusal?.field === name ? refusal.say : checked && !sent.ok ? sent.problems[name] : undefined;
   const [all, setAll] = useState(false);
@@ -123,10 +135,11 @@ export function EngineForm(props: EngineFormProps) {
   const boxes = useRef(new Map<string, ComponentRef<typeof View>>());
   /** What to bring into view: a field to put right, or the top, where an answer is drawn. */
   const [show, setShow] = useState<{ readonly field: string | null } | null>(null);
+  const boxOf = useEffectEvent((field: string | null) => boxes.current.get(field ?? named ?? ""));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the native scroll view once what a save found is drawn, so a problem is never left out of sight
   useEffect(() => {
     if (show === null) return;
-    const box = show.field === null ? undefined : boxes.current.get(show.field);
+    const box = boxOf(show.field);
     if (box === undefined || content.current === null)
       return scroll.current?.scrollTo({ y: -overlap, animated: true });
     box.measureLayout(content.current, (_x, y) =>
@@ -137,7 +150,7 @@ export function EngineForm(props: EngineFormProps) {
     );
   }, [show, overlap]);
   const save = () => {
-    if (busy) return;
+    if (busy || uploading > 0) return;
     setChecked(true);
     if (!sent.ok) {
       const { problems } = sent;
@@ -145,19 +158,20 @@ export function EngineForm(props: EngineFormProps) {
         field: [...first, ...rest].find((one) => problems[one.name] !== undefined)?.name ?? null,
       });
     }
-    const { command } = sent;
+    const { command, uploads } = sent;
     if (command === null) return props.onSaved();
     engineConfirmed(
       doable,
       { title: saves, message: gt`You can't undo this yourself.` },
       () =>
-        void acts.run(doable.label, [command], before).then((done) => {
+        void acts.run(doable.label, [command], before, { uploads }).then((done) => {
           if (done) props.onSaved();
           else setShow({ field: null });
         }),
     );
   };
   const lead = first[0]?.type._tag;
+  const alone = doable.asks.length === 1;
   const fields = (asks: ReadonlyArray<KinEngineFormField>, leads: boolean) =>
     asks.map((field, index) => (
       <EngineFormField
@@ -177,7 +191,11 @@ export function EngineForm(props: EngineFormProps) {
         }
         context={context}
         choices={props.choices}
+        files={props.files}
         uploadFile={props.uploadFile}
+        alone={alone}
+        onUploading={(on) => setUploading((count) => count + (on ? 1 : -1))}
+        onAdd={props.onAdd}
         onChange={(value) => {
           setDraft((held) => ({ ...held, [field.name]: value }));
           if (answer?._tag === "same") acts.clear();
@@ -202,20 +220,32 @@ export function EngineForm(props: EngineFormProps) {
           onCancel={props.onClose}
           {...(answer?._tag === "same"
             ? {}
-            : { confirm: { label: saves, onPress: save, loading: busy, disabled: busy } })}
+            : {
+                confirm: {
+                  label: saves,
+                  onPress: save,
+                  loading: busy,
+                  disabled: busy || uploading > 0,
+                },
+              })}
         />
       }
     >
       {acts.problem === null ? null : (
         <Notice tone="danger" message={acts.problem} onDismiss={acts.clear} />
       )}
-      {answer === null ? null : (
+      {answer === null || named !== null ? null : (
         <EngineAnswerBody
-          answer={answer}
+          answer={
+            refusal === null || answer._tag !== "refused"
+              ? answer
+              : { ...answer, fix: refusal.fix.map((one) => one.row) }
+          }
           busy={busy}
           atMost={NAMED_AT_MOST}
           onClose={answer._tag === "same" ? props.onSaved : acts.clear}
           onOpen={props.onOpen}
+          onChoose={props.onChoose}
           onKeepBoth={() => {
             if (answer._tag !== "same") return;
             void acts.keepBoth().then((done) => {
@@ -226,7 +256,7 @@ export function EngineForm(props: EngineFormProps) {
         />
       )}
       {checked && !sent.ok ? <Notice message={gt`Some of this still needs filling in.`} /> : null}
-      <ListSection>
+      <ListSection {...(lead === "file" && alone ? { title: first[0]?.label } : {})}>
         {fields(first, true)}
         {rest.length === 0 || open ? null : (
           <ListActionRow

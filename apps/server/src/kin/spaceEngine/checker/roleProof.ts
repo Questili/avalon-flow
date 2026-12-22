@@ -33,6 +33,7 @@ const KIND_WORDS = {
   stages: "refuses",
   moves: "fills in, refuses",
   asks: "orders a form",
+  tick: "names a move or a field",
   values: "shows",
   rules: "refuses",
   unique: "refuses, fills in",

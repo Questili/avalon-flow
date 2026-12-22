@@ -1,6 +1,15 @@
 // check.ts: explores small worlds built from a definition and holds them to the platform's laws.
 // The laws speak of records, posting, periods, readers and finishing. No definition can write, weaken or skip one.
-import { compile, walk, type C, type CKind, type Def, type Node, type Problem } from "./lang.ts";
+import {
+  compile,
+  walk,
+  type C,
+  type CKind,
+  type Def,
+  type Node,
+  type Problem,
+  type Read,
+} from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -43,6 +52,7 @@ import {
   type Slice,
 } from "./world.ts";
 import { empty } from "./engine.ts";
+import { directReads } from "./sight.ts";
 import { hasItsDay, holdersOf, movedBy } from "./checker/always.ts";
 import { waysOut } from "./checker/wayOut.ts";
 import { playExamples } from "./examples.ts";
@@ -231,32 +241,22 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     const line = `Not everything was tried: ${what}.`;
     if (!out.unchecked.includes(line)) out.unchecked.push(line);
   };
-  // Company details vary per company, so rules resting on them can't be proved for every company at once.
-  const companyInRules = new Set<string>();
-  const companyInValues = new Set<string>();
-  const scanCompany = (n: Node | undefined, into: Set<string>) => {
-    if (n) walk(n, (m) => m.op === "company" && into.add(m.name));
+  // The proofs hold for any company. What people could do is tried in one, so the owner is told which details that rests on.
+  const details = new Set<string>();
+  const scan = (n: Node | undefined) => {
+    if (n) walk(n, (m) => m.op === "company" && details.add(m.name));
   };
   for (const k of Object.values(c.kinds)) {
-    for (const r of [...k.rules, ...Object.values(k.only).flat()])
-      scanCompany(r.node, companyInRules);
-    scanCompany(k.done, companyInRules);
-    scanCompany(k.unique?.where, companyInRules);
-    scanCompany(k.same?.where, companyInRules);
-    scanCompany(k.apart?.where, companyInRules);
-    for (const v of Object.values(k.values)) scanCompany(v.node, companyInValues);
-    for (const f of Object.values(k.fields)) scanCompany(f.start, companyInValues);
+    for (const r of [...k.rules, ...Object.values(k.only).flat()]) scan(r.node);
+    for (const n of [k.done, k.unique?.where, k.same?.where, k.apart?.where]) scan(n);
+    for (const v of Object.values(k.values)) scan(v.node);
+    for (const f of Object.values(k.fields)) scan(f.start);
   }
-  for (const f of Object.values(c.figures)) scanCompany(f.node, companyInValues);
-  for (const gs of Object.values(c.roles))
-    for (const g of Object.values(gs)) scanCompany(g.see, companyInRules);
-  if (companyInRules.size)
-    leftOut(
-      `rules or access depend on company details (${[...companyInRules].join(", ")}), which were tried with one company setting only`,
-    );
-  else if (companyInValues.size)
+  for (const f of Object.values(c.figures)) scan(f.node);
+  for (const grants of Object.values(c.roles)) for (const g of Object.values(grants)) scan(g.see);
+  if (details.size)
     out.sampled.push(
-      `Company details (${[...companyInValues].join(", ")}) were checked with one company setting only.`,
+      `What people could do was tried with one setting of these company details: ${[...details].join(", ")}.`,
     );
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
@@ -1127,7 +1127,11 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     for (const [k, g] of own)
       for (const f of g.show ?? []) {
         const v = c.kinds[k]!.values[f];
-        const h = v && !g.full.has(f) && hiddenKinds(role, v.node, k);
+        if (!v || g.full.has(f)) continue;
+        const { whole, some } = readsOf(role, v.node, k);
+        const all = named(role, whole);
+        if (all) notice(`${role} will see ${k}.${f}, worked out from ${all} they can't open`);
+        const h = named(role, some);
         if (h)
           notice(
             `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ`,
@@ -1187,10 +1191,31 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   function notice(s: string) {
     if (!out.notices.includes(s)) out.notices.push(s);
   }
+  /** What a formula reads: `whole` through a value this role is shown worked out over everything. */
+  function readsOf(role: string, n: Node, k: string): { whole: Read[]; some: Read[] } {
+    const whole: Read[] = [];
+    const some: Read[] = [];
+    for (const r of directReads(c, n, k)) {
+      const value = c.kinds[r.kind]?.values[r.name];
+      if (!value) some.push(r);
+      else if (grantOf(c, role, r.kind)?.full.has(r.name))
+        whole.push(...allReads(c, value.node, r.kind));
+      else {
+        const under = readsOf(role, value.node, r.kind);
+        whole.push(...under.whole);
+        some.push(...under.some);
+      }
+    }
+    return { whole, some };
+  }
   function hiddenKinds(role: string, n: Node, k: string) {
+    return named(role, allReads(c, n, k));
+  }
+  /** The kinds among these that this role can't open, or not all of. */
+  function named(role: string, from: ReadonlyArray<Read>) {
     return [
       ...new Set(
-        allReads(c, n, k)
+        from
           .filter(
             (r) =>
               r.kind &&

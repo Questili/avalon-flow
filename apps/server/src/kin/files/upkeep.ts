@@ -29,6 +29,7 @@ import {
 import { linksFrom } from "../access/recordLinks.ts";
 import { recordsOpen } from "../docs/homes.ts";
 import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
+import { adoptFiles } from "../spaceEngine/files/adopt.ts";
 import { checkName, fileNameOf } from "./names.ts";
 
 /**
@@ -526,7 +527,11 @@ export const withUpkeep = (core: FilesCore) => {
     }
     for (const recordId of yield* docsMisplaced(orgId))
       if (!(yield* synced(orgId, recordId))) failed += 1;
-    return failed + (yield* syncBills(orgId));
+    failed += yield* syncBills(orgId);
+    return (
+      failed +
+      (yield* adoptFiles(core.own, orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)))
+    );
   });
   /**
    * The sweep, every ten minutes: Trash past its 30 days, docs and bills not yet filed, blobs no

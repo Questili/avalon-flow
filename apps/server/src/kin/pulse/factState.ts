@@ -89,10 +89,9 @@ export const personHandledRecords = Effect.fn("KinPulse.personHandledRecords")(f
   const handled = new Set<string>();
   if (recordIds.size === 0) return handled;
   const sql = yield* SqlClient.SqlClient;
-  const facts = yield* sql<{ key: string; recordId: string }>`
-    SELECT fact_key AS key, subject_record_id AS "recordId" FROM kin_pulse_facts
+  const facts = yield* sql<{ key: string; recordId: string }>`SELECT fact_key AS key,
+      subject_record_id AS "recordId" FROM kin_pulse_facts
     WHERE org_id = ${orgId} AND cleared_at IS NULL AND handled_by_kind = 'person'
-      AND (handled_until IS NULL OR handled_until > ${at})
       AND subject_record_id IN (SELECT value FROM json_each(${yield* encodeRecordIds([...recordIds])}))
     ORDER BY fact_key`;
   if (facts.length === 0) return handled;
@@ -102,8 +101,7 @@ export const personHandledRecords = Effect.fn("KinPulse.personHandledRecords")(f
   );
   const reader = { viewer: { _tag: "owner" } as const, level: yield* ownerLevelPeople(orgId) };
   for (const fact of facts)
-    if (handledOf(stored.get(fact.key), at, reader)?.by._tag === "person")
-      handled.add(fact.recordId);
+    if (handledOf(stored.get(fact.key), at, reader) !== null) handled.add(fact.recordId);
   return handled;
 });
 

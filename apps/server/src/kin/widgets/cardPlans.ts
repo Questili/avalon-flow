@@ -857,6 +857,14 @@ const SpaceActSealedRecord = Schema.Struct({
   target: Schema.Boolean,
   cells: Schema.Record(Schema.String, SpaceActRaw),
 });
+/** A file from the agent's chat: the commands name it by `key`, and the tap files it. */
+export const SpaceActFile = Schema.Struct({
+  key: Schema.String,
+  attachment: Schema.String,
+  name: Schema.String,
+  mimeType: Schema.String,
+});
+export type SpaceActFile = typeof SpaceActFile.Type;
 /**
  * One general sealed proposal for any act or batch of acts in any Space: covers the exact commands,
  * every touched or referenced record's version and visible snapshot, and every touched Space's version.
@@ -867,6 +875,7 @@ export const SpaceActPlan = Schema.Struct({
   spaces: Schema.Array(SpaceActSealedSpace),
   definition: Schema.Number,
   revs: Schema.Array(SpaceActSealedRecord),
+  files: Schema.optionalKey(Schema.Array(SpaceActFile)),
   button: Schema.String,
   line: Schema.String,
   agentName: Schema.String,

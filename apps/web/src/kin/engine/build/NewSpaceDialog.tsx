@@ -24,7 +24,7 @@ import { toastManager } from "../../../components/ui/toast";
 import { cn } from "../../../lib/utils";
 import { retryKinAccess } from "../../kinClient";
 import { useKinAskChief } from "../../kinNavSpaces";
-import { kinSpaceLucide } from "../../kinSpaceIcon";
+import { engineIcon } from "../engineIcon";
 import { KinLoadFailed } from "../../KinWorkParts";
 import { SPACE_RAISED, SPACE_ROW_STATES, SpaceHeading, SpaceNote } from "../../space/surfaces";
 import { useKinHostAt } from "../../useKinHost";
@@ -254,7 +254,7 @@ export function NewSpaceDialog(props: {
                       ) : (
                         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                           {starters.value.starters.map((one) => {
-                            const Icon = kinSpaceLucide(one.space);
+                            const Icon = engineIcon(one.icon);
                             return (
                               <button
                                 key={one.space}

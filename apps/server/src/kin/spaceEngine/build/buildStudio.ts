@@ -17,6 +17,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { heldIn } from "../roles.ts";
+import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawList, drawPage, drawRows, type Drawing } from "../service/pageBuilder.ts";
 import { starterSources } from "../starters/starters.ts";
@@ -31,6 +32,7 @@ import { playInto, stepsIn } from "./played.ts";
 import { roleSays } from "./roleWords.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
 import { capital, fieldWord, listed, manyOf, roleWord } from "./words.ts";
+import { NO_SPACES, settledAs } from "../settled.ts";
 
 const checkKeyOf = (
   orgId: string,
@@ -52,22 +54,8 @@ const WATCH_POLL = "1500 millis";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
-const isChatError = (error: unknown): error is KinChatError =>
-  typeof error === "object" && error !== null && "_tag" in error && error._tag === "KinChatError";
 
-const kept = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.tapError((error) =>
-      isChatError(error)
-        ? Effect.void
-        : Effect.logWarning("Space studio operation failed", { error: String(error) }),
-    ),
-    Effect.mapError((error) =>
-      isChatError(error)
-        ? error
-        : new KinChatError({ reason: "unavailable", message: "Spaces are unavailable right now." }),
-    ),
-  );
+const kept = settledAs("Space studio operation failed", NO_SPACES);
 
 type SandboxEntry = {
   readonly store: SpaceStore;
@@ -440,6 +428,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       out.push({
         space: source.space,
         name: def.name,
+        ...iconPart(def),
         summary: starterSummary(def),
         kinds: Object.keys(def.kinds ?? {}).map((k) => manyOf(def, k)),
         roles: Object.keys(def.roles ?? {}).map(roleWord),

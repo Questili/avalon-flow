@@ -1308,6 +1308,10 @@ const HOLDS_SOMEONE: Record<string, string> = {
     "asked_by_person_id assigned_by_agent_id assigned_by_person_id created_by_id marked_by_person_id notes_by owner_id title_by",
   kin_engine_ids: "made_by",
   kin_engine_roles: "person",
+  // A person's own way of seeing a screen: read only for them, kept for a rejoin.
+  kin_engine_view_choices: "person_id",
+  // Who asked and who finished it; the asker is told only while they are still on the team.
+  kin_engine_wait_open: "added_by done_by",
   kin_events: "agent_id held_by",
   // Who made a change to a file stays its record, so Activity and Undo stay true after they leave.
   kin_file_changes: "actor_id for_person_id",

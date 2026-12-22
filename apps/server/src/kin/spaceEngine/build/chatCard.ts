@@ -16,7 +16,7 @@ import { turnChat } from "../../lead/Audience.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
-import { sealPlans } from "../../widgets/cardPlans.ts";
+import { sealPlans, type SpaceActFile } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
 import type { Cmd } from "../types.ts";
 import { prepareActCard } from "./actCard.ts";
@@ -230,9 +230,13 @@ const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 export const postActCard = Effect.fn("SpaceActCard.post")(function* (
   lead: Lead,
   orgId: KinOrgId,
-  input: { readonly askerId: KinPersonId; readonly commands: ReadonlyArray<Cmd> },
+  input: {
+    readonly askerId: KinPersonId;
+    readonly commands: ReadonlyArray<Cmd>;
+    readonly files?: ReadonlyArray<SpaceActFile>;
+  },
 ) {
-  const { askerId, commands } = input;
+  const { askerId, commands, files = [] } = input;
   const chat = yield* turnChat(lead);
   if (chat === undefined)
     return yield* new KinChatError({
@@ -252,6 +256,7 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
       askers: [askerId],
     },
     commands,
+    files,
   });
   const { plan, question, detail, button, line } = prepared;
   const sql = yield* SqlClient.SqlClient;

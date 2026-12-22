@@ -1,4 +1,4 @@
-import type { KinEngineActResult, KinEngineCommand } from "@t3tools/contracts";
+import type { KinAttachment, KinEngineActResult, KinEngineCommand } from "@t3tools/contracts";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";
 import { kinListSend } from "../kinLists.ts";
@@ -21,20 +21,23 @@ export interface KinEngineTap {
 /** One tap: what it does and the id the host knows it by. Different commands are a new tap. */
 export function makeKinEngineTap(input: {
   readonly commands: ReadonlyArray<KinEngineCommand>;
+  /** New files the commands name. */
+  readonly uploads?: ReadonlyArray<KinAttachment> | undefined;
   readonly newId: () => string;
   readonly online: () => boolean;
   readonly send: (ask: {
     readonly requestId: string;
     readonly commands: ReadonlyArray<KinEngineCommand>;
+    readonly uploads?: ReadonlyArray<KinAttachment>;
   }) => Promise<AtomCommandResult<KinEngineActResult, unknown>>;
 }): KinEngineTap {
-  const { commands } = input;
+  const { commands, uploads = [] } = input;
   const requestId = input.newId();
   let running: Promise<KinEngineAnswer> | null = null;
   const send = async (): Promise<KinEngineAnswer> => {
     const result = await kinListSend({
       online: input.online,
-      send: () => input.send({ requestId, commands }),
+      send: () => input.send({ requestId, commands, ...(uploads.length === 0 ? {} : { uploads }) }),
     });
     if (result.ok) return result.value;
     return { _tag: "unsent", say: result.problem, retry: result.retry === true };
@@ -62,12 +65,17 @@ export function makeKinEngineTap(input: {
  * Taps from one form or row. Pressing Save again on the same thing after no answer came is the same
  * tap, so a payment whose answer was lost can't be recorded twice.
  */
-export function makeKinEngineTaps(input: Omit<Parameters<typeof makeKinEngineTap>[0], "commands">) {
+export function makeKinEngineTaps(
+  input: Omit<Parameters<typeof makeKinEngineTap>[0], "commands" | "uploads">,
+) {
   let last: { readonly key: string; readonly tap: KinEngineTap } | null = null;
-  return (commands: ReadonlyArray<KinEngineCommand>): KinEngineTap => {
+  return (
+    commands: ReadonlyArray<KinEngineCommand>,
+    uploads?: ReadonlyArray<KinAttachment>,
+  ): KinEngineTap => {
     const key = JSON.stringify(commands);
     if (last?.key === key) return last.tap;
-    const tap = makeKinEngineTap({ ...input, commands });
+    const tap = makeKinEngineTap({ ...input, commands, uploads });
     const held = {
       key,
       tap: {

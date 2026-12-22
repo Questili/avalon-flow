@@ -1,6 +1,6 @@
 // Loaded first: the chat and trigger modules import each other.
 import "../chat/KinChatService.ts";
-import { assert, it } from "@effect/vitest";
+import { assert, it, vi } from "@effect/vitest";
 import {
   KinChatError,
   KinChatId,
@@ -11,6 +11,9 @@ import {
   type KinOpenEvent,
   type KinOpenRead,
   kinOpenApply,
+  KIN_PULSE_LATER_SENSES,
+  type KinPulseEvent,
+  kinPulseApply,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -33,6 +36,7 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
+import * as Pulse from "../pulse/people.ts";
 import * as Open from "./people.ts";
 
 // Invented company, people and tasks only: Ambermill.
@@ -106,6 +110,15 @@ const changeOf = Effect.fn("test.change")(function* (events: Queue.Queue<KinOpen
   const change = yield* Queue.take(events);
   if (change._tag !== "changed") return yield* Effect.die(new Error("No change."));
   return change;
+});
+/** Lets a burst of Space changes reach the streams and gather into one read. */
+const settled = Effect.gen(function* () {
+  const turn = Effect.callback<void>((resume) => {
+    setImmediate(() => resume(Effect.void));
+  });
+  for (let i = 0; i < 40; i++) yield* turn;
+  yield* TestClock.adjust(Open.KIN_OPEN_SETTLE);
+  for (let i = 0; i < 40; i++) yield* turn;
 });
 const mentions = (read: KinOpenRead, key: string) => JSON.stringify(read.rows).includes(key);
 
@@ -350,10 +363,68 @@ it.effect("four quick edits of a record are one change, with its last title", ()
         yield* writeAs(orgId, rhea, [
           { do: "edit", id: "tasks:2", with: { what: `Call the venue v${no}` } },
         ]);
+      yield* settled;
       const changed = kinOpenApply(held, yield* changeOf(events));
       assert.isTrue(mentions(changed, "Call the venue v4"));
-      yield* TestClock.adjust(RefreshHub.KIN_REFRESH_SETTLE);
+      yield* settled;
       assert.strictEqual(yield* Queue.size(events), 0);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("someone losing a role in a Space stops seeing its record on both open screens", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* seed;
+      const events = yield* follow(as(meera));
+      const open = yield* snapshotOf(events);
+      const page = { orgId, includeHandled: true, acceptSenses: KIN_PULSE_LATER_SENSES };
+      const pulses = yield* Queue.unbounded<KinPulseEvent>();
+      yield* Pulse.subscribe(as(meera), page).pipe(
+        Stream.runForEach((event) => Queue.offer(pulses, event)),
+        Effect.forkScoped,
+      );
+      const first = yield* Queue.take(pulses);
+      if (first._tag !== "snapshot") return yield* Effect.die(new Error("No first page."));
+      assert.include(JSON.stringify(first.read), "Call the venue");
+      yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
+        space: "tasks",
+        person: meera,
+        roles: [],
+        by: rhea,
+      });
+      yield* settled;
+      const moved = yield* Queue.take(pulses);
+      if (moved._tag !== "changed") return yield* Effect.die(new Error("No change."));
+      assert.notInclude(JSON.stringify(kinPulseApply(first.read, moved)), "Call the venue");
+      assert.isFalse(mentions(kinOpenApply(open, yield* changeOf(events)), "Call the venue"));
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("one edit is sensed once for every open screen, and the next one anew", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      yield* seed;
+      const page = { orgId, includeHandled: true, acceptSenses: KIN_PULSE_LATER_SENSES };
+      for (const who of [rhea, meera]) {
+        const pulses = yield* Queue.unbounded<KinPulseEvent>();
+        yield* Pulse.subscribe(as(who), page).pipe(
+          Stream.runForEach((event) => Queue.offer(pulses, event)),
+          Effect.forkScoped,
+        );
+        yield* Queue.take(pulses);
+        yield* snapshotOf(yield* follow(as(who)));
+      }
+      const sense = vi.spyOn(KinPulse, "sense");
+      yield* Effect.addFinalizer(() => Effect.sync(() => sense.mockRestore()));
+      for (const no of [1, 2]) {
+        yield* writeAs(orgId, rhea, [
+          { do: "edit", id: "tasks:2", with: { what: `Call the venue v${no}` } },
+        ]);
+        yield* settled;
+        assert.strictEqual(sense.mock.calls.length, no);
+      }
     }),
   ).pipe(Effect.provide(layer)),
 );

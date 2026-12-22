@@ -12,12 +12,9 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
-
-import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
 
 import { KinChatHub, type KinChatHubEvent } from "../chat/KinChatHub.ts";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
@@ -26,12 +23,20 @@ import { coalesced, hashedLive, viewHash } from "../hashedLive.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
 import { viewerIn } from "../pulse/people.ts";
 import type { SensedFact } from "../pulse/senses/shared.ts";
-import { basisKeyOf, getSharedPulseBasis, type SharedPulseBasis } from "../pulse/sharedBasis.ts";
+import {
+  basisKeyOf,
+  getSharedPulseBasis,
+  spaceMoves,
+  type SharedPulseBasis,
+} from "../pulse/sharedBasis.ts";
 import { accessSql } from "../people/KinAccess.ts";
 import * as KinOpen from "./KinOpen.ts";
 import { HOUR_MS } from "../durations.ts";
 
 /** The open list on people's screens: `KinOpen.compute` as the session's person, each time. */
+
+/** How long a burst of Space changes on `kin.open.subscribe` gathers into one read. */
+export const KIN_OPEN_SETTLE = Duration.millis(50);
 
 /** Chat events that can move what waits on someone; their data is never forwarded. */
 const WAITING_EVENTS = new Set([
@@ -203,20 +208,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
               ),
         ),
       );
-      const spaceRecords = yield* Effect.serviceOption(SpaceRecords);
-      const spaceSeq = Option.isNone(spaceRecords)
-        ? 0
-        : yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
-            FROM kin_engine_changes WHERE org_id = ${input.orgId}`.pipe(
-            Effect.map(([row]) => row?.seq ?? 0),
-            Effect.orElseSucceed(() => 0),
-          );
-      const spaces: Stream.Stream<number> = Option.isNone(spaceRecords)
-        ? Stream.empty
-        : spaceRecords.value.changes(input.orgId, spaceSeq).pipe(
-            Stream.map(() => SPACE_MOVED),
-            Stream.catch(() => Stream.empty),
-          );
+      const spaces = (yield* spaceMoves(input.orgId)).pipe(Stream.map(() => SPACE_MOVED));
       const live = hashedLive({
         held,
         hash: openHash,
@@ -224,7 +216,8 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
         diff: kinOpenDiff,
         apply: kinOpenApply,
       });
-      // Owner level, it shows what the last tick sensed if no older than what it shows.
+      // Owner level, it shows what the last tick sensed if no older than what it shows;
+      // Space changes share one org-wide sensed basis across every subscriber they wake.
       let started = false;
       let shownAt: number | undefined;
       return coalesced(
@@ -237,13 +230,11 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
             const at = yield* Clock.currentTimeMillis;
             const tick = KinPulse.lastTick(input.orgId);
             const personalWake =
-              asked.includes(WAITING_MOVED) ||
-              asked.includes(DAY_TURNED) ||
-              asked.includes(LAPSED) ||
-              asked.includes(SPACE_MOVED);
+              asked.includes(WAITING_MOVED) || asked.includes(DAY_TURNED) || asked.includes(LAPSED);
             const reuse =
               !member &&
               !asked.includes(PEOPLE_MOVED) &&
+              !asked.includes(SPACE_MOVED) &&
               !personalWake &&
               shownAt !== undefined &&
               tick !== undefined &&
@@ -275,6 +266,8 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinOpenS
             );
             return live.next(list);
           }),
+        (asked) =>
+          started && asked.every((one) => one === SPACE_MOVED) ? KIN_OPEN_SETTLE : undefined,
       );
     }),
   );

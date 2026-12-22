@@ -14,6 +14,7 @@ import {
   kinPulsePage,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
@@ -26,11 +27,18 @@ import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import * as KinPulse from "./KinPulse.ts";
 import { liveHolds } from "./holds.ts";
 import type { SensedFact } from "./senses/shared.ts";
-import { basisKeyOf, getSharedPulseBasis, type SharedPulseBasis } from "./sharedBasis.ts";
+import {
+  basisKeyOf,
+  getSharedPulseBasis,
+  spaceMoves,
+  type SharedPulseBasis,
+} from "./sharedBasis.ts";
 
 /** "Needs attention" on people's screens: the same read and handling agents use, as that person. */
 
 const SCREEN_CAP = 200;
+/** How long a burst of Space changes on `kin.pulse.subscribe` gathers into one read. */
+export const KIN_PULSE_SETTLE = Duration.millis(50);
 
 /** A failed read of Kin's rows reaches a client as Kin being unavailable, logged here. */
 const unavailableOn = (cause: unknown) =>
@@ -155,8 +163,9 @@ export const read = (
 const pulseHash = (read: KinPulseScreenRead) =>
   viewHash(JSON.stringify([read.total, read.facts, read.outline ?? null, read.setAside ?? []]));
 
-/** What a change asks of a pulse stream beyond the pulse's own: people or their level moved. */
+/** What a change asks of a pulse stream beyond the pulse's own: people or their level moved, or a Space did. */
 const PEOPLE_MOVED = -1;
+const SPACE_MOVED = -2;
 
 /**
  * `kin.pulse.subscribe`: `read`'s page, then what moved in it, as the pulse ticks (seconds after a
@@ -187,6 +196,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
         Stream.drop(1),
         Stream.map(() => PEOPLE_MOVED),
       );
+      const spaces = (yield* spaceMoves(input.orgId)).pipe(Stream.map(() => SPACE_MOVED));
       const live = hashedLive({
         held,
         hash: pulseHash,
@@ -197,26 +207,33 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: KinPulse
       });
       // Moved by the pulse, it shows what the last tick sensed, if no older than what it shows.
       let shownAt: number | undefined;
-      return coalesced(Stream.merge(pulse, access), (asked) =>
-        Effect.gen(function* () {
-          if (shownAt !== undefined) yield* KinPulse.yieldToLoop;
-          const tick = KinPulse.lastTick(input.orgId);
-          const reusedTick =
-            !asked.includes(PEOPLE_MOVED) &&
-            shownAt !== undefined &&
-            tick !== undefined &&
-            tick.at >= shownAt
-              ? tick
-              : undefined;
-          const basis = yield* getSharedPulseBasis({
-            orgId: input.orgId,
-            key: basisKeyOf(topics),
-            at: yield* Clock.currentTimeMillis,
-          }).pipe(Effect.catch(unavailableOn));
-          const { page } = yield* readFor(people, listInput, undefined, basis, reusedTick);
-          shownAt = reusedTick?.at ?? basis.at;
-          return live.next(page);
-        }),
+      return coalesced(
+        Stream.mergeAll([pulse, access, spaces], { concurrency: 3 }),
+        (asked) =>
+          Effect.gen(function* () {
+            if (shownAt !== undefined) yield* KinPulse.yieldToLoop;
+            const tick = KinPulse.lastTick(input.orgId);
+            const reusedTick =
+              !asked.includes(PEOPLE_MOVED) &&
+              !asked.includes(SPACE_MOVED) &&
+              shownAt !== undefined &&
+              tick !== undefined &&
+              tick.at >= shownAt
+                ? tick
+                : undefined;
+            const basis = yield* getSharedPulseBasis({
+              orgId: input.orgId,
+              key: basisKeyOf(topics),
+              at: yield* Clock.currentTimeMillis,
+            }).pipe(Effect.catch(unavailableOn));
+            const { page } = yield* readFor(people, listInput, undefined, basis, reusedTick);
+            shownAt = reusedTick?.at ?? basis.at;
+            return live.next(page);
+          }),
+        (asked) =>
+          shownAt !== undefined && asked.every((one) => one === SPACE_MOVED)
+            ? KIN_PULSE_SETTLE
+            : undefined,
       );
     }),
   );

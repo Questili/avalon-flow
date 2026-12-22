@@ -393,20 +393,39 @@ export const visibleSpaceWaitFacts = Effect.fn("SpaceBrief.visibleFacts")(functi
   return facts;
 });
 
-/** Whether a Space has a figure for the owners' morning. What waits is the pulse's to tell, once. */
-export const hasMorningFigures = Effect.fn("SpaceBrief.hasMorningFigures")(function* (
-  orgId: KinOrgId,
-  at: number,
-  zone: string,
-) {
-  const figures = yield* readSpaceBriefFigures({
-    orgId,
-    who: EVERYTHING,
-    at,
-    zone,
-    mode: "morning",
+/**
+ * Whether something is late or due today for all of these readers, or, for owners, a figure.
+ * With `todayOnly`, only what is due today counts.
+ */
+export const hasSpaceBriefNews = Effect.fn("SpaceBrief.hasNews")(function* (input: {
+  readonly orgId: KinOrgId;
+  readonly viewers: ReadonlyArray<{ readonly personId: KinPersonId; readonly owner: boolean }>;
+  readonly at: number;
+  readonly zone: string;
+  readonly includeFigures: boolean;
+  readonly todayOnly: boolean;
+}) {
+  const [first] = input.viewers;
+  if (first === undefined) return false;
+  if (input.includeFigures && input.viewers.every((viewer) => viewer.owner)) {
+    const figures = yield* readSpaceBriefFigures({
+      orgId: input.orgId,
+      who: EVERYTHING,
+      at: input.at,
+      zone: input.zone,
+      mode: "morning",
+    });
+    if (figures.length > 0) return true;
+  }
+  const today = dayIn(input.at, input.zone);
+  const waits = yield* readSharedSpaceWaits({
+    orgId: input.orgId,
+    viewers: yield* viewersOf(input.orgId, input.viewers),
+    moment: clockOf(input.at, input.zone),
+    dueBy: today,
+    ...(input.viewers.length === 1 && !first.owner ? { on: first.personId } : {}),
   });
-  return figures.length > 0;
+  return waits.some((item) => !input.todayOnly || item.by?.slice(0, 10) === today);
 });
 
 /** Whether the company has a Space that is not paused. */
