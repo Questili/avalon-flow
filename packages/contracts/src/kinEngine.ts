@@ -4,7 +4,10 @@ import * as Schema from "effect/Schema";
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinOrgId } from "./kinChat.ts";
+import { KIN_ENGINE_HISTORY_RPC_SCOPES, KinEngineHistoryRpcs } from "./kinEngineHistory.ts";
 import { KinRequestId } from "./kinSchemas.ts";
+
+export * from "./kinEngineHistory.ts";
 
 /**
  * Spaces that a definition describes: the host works out a page for one person, and every app
@@ -584,9 +587,11 @@ export const KinEngineRpcs = [
     ]),
     error,
   }),
+  ...KinEngineHistoryRpcs,
 ] as const;
 
 export const KIN_ENGINE_RPC_SCOPES = {
+  ...KIN_ENGINE_HISTORY_RPC_SCOPES,
   "kin.engine.spaces": AuthKinChatScope,
   "kin.engine.page": AuthKinChatScope,
   "kin.engine.list": AuthKinChatScope,
