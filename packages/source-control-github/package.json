@@ -3,18 +3,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./shared/definition": {
-      "types": "./src/shared/definition.ts",
-      "import": "./src/shared/definition.ts"
-    },
-    "./server/driver": {
-      "types": "./src/server/driver.ts",
-      "import": "./src/server/driver.ts"
-    },
-    "./server/GitHubRequestPolicy": {
-      "types": "./src/server/GitHubRequestPolicy.ts",
-      "import": "./src/server/GitHubRequestPolicy.ts"
-    }
+    "./shared/definition": "./src/shared/definition.ts",
+    "./server/driver": "./src/server/driver.ts",
+    "./server/GitHubRequestPolicy": "./src/server/GitHubRequestPolicy.ts"
   },
   "scripts": {
     "test": "vp test run --config ../../vite.config.ts --dir .",

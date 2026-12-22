@@ -1765,7 +1765,7 @@ const gatewayStatus = Effect.fn("test.gatewayStatus")(function* (token: string) 
         Layer.mergeAll(
           registry,
           Layer.mock(ServerSettingsService)({ streamChanges: Stream.never }),
-          Layer.mock(McpGateway.McpGateway)({ policyChanged: Effect.void }),
+          Layer.mock(McpGateway.McpGateway)({ policyChanged: () => Effect.void }),
           Layer.mock(McpClientOAuth.McpClientOAuth)({}),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
           Layer.mock(McpSignInNotices.McpSignInNotices)({}),

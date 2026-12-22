@@ -58,6 +58,7 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import { ProjectService } from "../../project/ProjectService.ts";
 import { PullRequestReviewGuideService } from "../../pullRequest/PullRequestReviewGuideService.ts";
 import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { PullRequestWatchService } from "../../pullRequest/PullRequestWatchService.ts";
 import { SecretRequests } from "../../secrets/SecretRequests.ts";
 import { layerTest as settings } from "../../serverSettings.ts";
@@ -606,7 +607,9 @@ export const makeAdversarialCompany = Effect.fn("test.adversarialCompany")(funct
     }),
     Layer.mock(PullRequestService)({
       addressedProject: () => Effect.succeed(projectShell),
+      pollsChecks: () => false,
     }),
+    Layer.mock(PullRequestSyncReactor)({}),
     Layer.mock(PullRequestReviewGuideService)({
       generate: (ref) =>
         Effect.sync(() => {

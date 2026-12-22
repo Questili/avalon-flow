@@ -6,7 +6,6 @@ export const upstreamCache = {
   project: "t3code",
   workersDev: "pinglabs",
   stateStore: undefined,
-  registry: "t3-task-cache",
   adopt: true,
   pullRequestsWrite: true,
   tracing: true,
@@ -20,7 +19,6 @@ export const avalonCache = {
   project: "avalon-flow",
   workersDev: "avalonflow",
   stateStore: "avalon-flow-cache-state",
-  registry: "avalon-flow-task-cache",
   adopt: false,
   // Matches the scope row: only pushes to main may write.
   pullRequestsWrite: false,

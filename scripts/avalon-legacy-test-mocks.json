@@ -324,14 +324,12 @@
     "apps/server/src/avalon/files/agentSave.test.ts"
   ],
   "13": ["apps/server/src/avalon/lead/TaskWake.test.ts"],
-  "14": [
-    "apps/server/src/avalon/fence/adversarial.testkit.ts",
-    "apps/web/src/avalon/AvalonWorkMoney.browser.test.tsx"
-  ],
+  "14": ["apps/web/src/avalon/AvalonWorkMoney.browser.test.tsx"],
   "15": [
     "apps/mobile/src/features/chats/components/AvalonAskSheet.test.tsx",
     "apps/mobile/src/features/chats/contract/mcpAppWebView.avalon-contract.test.ts",
     "apps/mobile/src/features/chats/state/useAvalonRetry.test.tsx",
+    "apps/server/src/avalon/fence/adversarial.testkit.ts",
     "apps/server/src/avalon/lead/WakeupRunner.testkit.ts",
     "apps/server/src/avalon/mcp/ScheduledTaskFence.test.ts",
     "apps/web/src/avalon/AvalonTeamView.browser.test.tsx",
@@ -373,11 +371,11 @@
   "30": ["apps/mobile/src/features/chats/AvalonGroupScreen.test.tsx"],
   "33": ["apps/mobile/src/features/chats/avalonFormDiscardGuards.test.tsx"],
   "43": ["apps/mobile/src/features/chats/AvalonFilesPhone.test.tsx"],
-  "61": ["apps/server/src/avalon/mcp/layer.test.ts"],
+  "62": ["apps/server/src/avalon/mcp/layer.test.ts"],
   "68": [
     "apps/mobile/src/features/chats/widgets/AvalonChoiceCard.test.tsx",
     "apps/server/src/avalon/lead/WakeupRunner.test.ts"
   ],
   "93": ["apps/mobile/src/features/chats/AvalonChatScreen.test.tsx"],
-  "105": ["apps/server/src/ws.avalon.test.ts"]
+  "106": ["apps/server/src/ws.avalon.test.ts"]
 }

@@ -93,6 +93,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
     dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
   const composerHandleRef = useRef<ChatComposerHandle | null>(null);
+  const submenuEscapeRef = useRef<(() => boolean) | null>(null);
 
   return (
     <ComposerHandleContext value={composerHandleRef}>
@@ -108,6 +109,15 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           if (!open && eventDetails.reason === "escape-key" && state.mode !== "command") {
             eventDetails.cancel();
             dispatchCommandPalette({ _tag: "BackToCommand" });
+            return;
+          }
+          if (
+            !open &&
+            eventDetails.reason === "escape-key" &&
+            state.mode === "command" &&
+            submenuEscapeRef.current?.()
+          ) {
+            eventDetails.cancel();
             return;
           }
           setOpen(open);
@@ -142,6 +152,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
               setOpen={setOpen}
               openChildSearch={openChildSearch}
               initialContext={state.restoredSearch ?? typedEarly}
+              submenuEscapeRef={submenuEscapeRef}
             />
           </AvalonLazy>
         ) : null}

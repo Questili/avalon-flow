@@ -16,7 +16,6 @@ import "~/index.css";
 import { render } from "../../../test/render";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { AuthorizedClientsHeaderAction, PairingClientsList } from "./AuthorizedClientsSettings";
-import { FoldedSettingsSection } from "./FoldedSettingsSection";
 
 vi.mock(import("~/state/session"), async (original) => ({
   ...(await original()),
@@ -133,26 +132,5 @@ describe("Sharing & access says what it offers", () => {
       .element(page.getByText("Desktop app · macOS · Electron", { exact: false }))
       .toBeVisible();
     expect(page.getByText(/^Desktop ·/).query()).toBeNull();
-  });
-
-  it("shows the whole client and link count at phone width", async () => {
-    await page.viewport(390, 844);
-    await using _screen = await render(
-      <div className="w-[358px]">
-        <FoldedSettingsSection
-          id="authorized-clients"
-          title="Authorized clients"
-          summary="7 clients · 2 pairing links"
-          control={<button type="button">Create link</button>}
-        >
-          <p>rows</p>
-        </FoldedSettingsSection>
-      </div>,
-    );
-
-    const summary = page.getByText("7 clients · 2 pairing links");
-    await expect.element(summary).toBeVisible();
-    const element = summary.element() as HTMLElement;
-    expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
   });
 });

@@ -210,7 +210,17 @@ class T3WorkspaceNavigationView(
                     selected = selectedTab == tab,
                     onClick = { onTabSelected(mapOf("tab" to tab)) },
                     icon = { Icon(tabIconPainter(tab), contentDescription = null) },
-                    label = { tabLabel(tab) },
+                    label = {
+                      Text(
+                        tabTitle(tab),
+                        autoSize = TextAutoSize.StepBased(
+                          minFontSize = 9.sp,
+                          maxFontSize = (12 * textScale).sp,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    },
                     colors = NavigationBarItemDefaults.colors(
                       selectedIconColor = Color(selectedColor),
                       selectedTextColor = Color(selectedColor),
@@ -425,23 +435,6 @@ class T3WorkspaceNavigationView(
         )
       }
     }
-  }
-
-  // One line: a long label shrinks toward the standard 12dp before it is cut short.
-  @Composable
-  private fun tabLabel(tab: String) {
-    val largest = 12 * textScale
-    val smallest = (12 / LocalDensity.current.fontScale).coerceAtMost(largest)
-    Text(
-      tabTitle(tab),
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      autoSize = TextAutoSize.StepBased(
-        minFontSize = smallest.sp,
-        maxFontSize = largest.sp,
-        stepSize = 0.5.sp,
-      ),
-    )
   }
 
   private fun tabTitle(tab: String) = titles[tab] ?: tabTitles[tab] ?: when (tab) {

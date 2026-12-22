@@ -1473,7 +1473,7 @@ function ApplyReceipt(
 
 /** A row that opens what it names when there is something to open, and is plain text otherwise. */
 function AvalonReceiptRow(
-  props: Omit<ComponentProps<typeof ListRowLayout>, "accessory"> & {
+  props: Omit<ComponentProps<typeof ListRow>, "onPress"> & {
     readonly onOpen: (() => void) | null;
   },
 ) {

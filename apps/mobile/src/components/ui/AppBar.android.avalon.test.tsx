@@ -15,6 +15,7 @@ const buttons: Array<{ readonly label: string; readonly icon: unknown }> = [];
 vi.mock("react-native", () => ({
   View: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
   Keyboard: { dismiss: () => {} },
+  Platform: { OS: "android", select: (by: Record<string, unknown>) => by.android ?? by.default },
   BackHandler: { addEventListener: () => ({ remove: () => {} }) },
 }));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));

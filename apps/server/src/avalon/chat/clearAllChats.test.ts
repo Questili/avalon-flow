@@ -1022,6 +1022,7 @@ const T3_TABLES_THAT_NAME_FILES: ReadonlyArray<string> = [
   "projection_thread_pull_requests",
   "projection_thread_sessions",
   "projection_threads",
+  "provider_auto_update_releases",
   "provider_session_runtime",
   "pull_request_files_viewed",
   "pull_request_review_guides",

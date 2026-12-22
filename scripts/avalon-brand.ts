@@ -741,7 +741,15 @@ export const avalonBrand = Effect.fn("avalonBrand")(function* (options: {
   yield* Console.log(`avalon-brand: typechecking ${directories.join(", ")}`);
   // Typecheck the generated copy, not its source lint rules: release guards deliberately disable whole actions.
   yield* run(
-    ...vitePlusCommand(["exec", "effect-tsgo", "tsrs", "--build", "--noEmit", ...directories]),
+    ...vitePlusCommand([
+      "exec",
+      "effect-tsgo",
+      "vp",
+      "check",
+      "--no-fmt",
+      "--no-lint",
+      ...directories,
+    ]),
     target,
   );
   if (packages.has(path.join("apps", "marketing"))) {

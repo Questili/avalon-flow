@@ -228,6 +228,7 @@ import { ProjectService } from "../../project/ProjectService.ts";
 import { ProjectSetupScriptRunner } from "../../project/ProjectSetupScriptRunner.ts";
 import { PullRequestReviewGuideService } from "../../pullRequest/PullRequestReviewGuideService.ts";
 import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
 import { projection } from "../triggers/threadProjection.testkit.ts";
 import { SecretRequests } from "../../secrets/SecretRequests.ts";
@@ -437,7 +438,8 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ProviderInstanceRegistry)({}),
   Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([]) }),
   Layer.mock(PullRequestReviewGuideService)({}),
-  Layer.mock(PullRequestService)({}),
+  Layer.mock(PullRequestService)({ pollsChecks: () => false }),
+  Layer.mock(PullRequestSyncReactor)({}),
   Layer.mock(RemoteDelegation)({ delegate: () => forwardedTo("delegate") }),
   Layer.mock(RepositoryIdentityResolver)({}),
   Layer.mock(SecretRequests)({}),
@@ -596,10 +598,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const http = yield* HttpRouter.toHttpEffect(routes);
         // The wake-up runner, the chat wake bridge, the worker tracker, the finished-task watch
         // and its five-minute look again, the Work import, the issued amounts check, archiving earlier projects, offline notices,
-        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent.
+        // the document toolchain warm-up, the research helpers' sweep, and the scheduler's tick with its look in Sent, and the orchestrator's projection recovery.
         // T3's replay harness builds the real pull request cache, which parks its hourly prune.
         if (mode !== "run-now")
-          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 13 : 0) + 1);
+          assert.strictEqual(yield* Queue.size(runnerStarts), (enabled ? 14 : 0) + 1);
         const services = yield* Deferred.await(ready);
         const avalon = Context.get(services, Avalon.AvalonServer);
         const registry = Context.get(services, McpSessions.McpSessionRegistry);
@@ -1306,6 +1308,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             DEFAULT_SERVER_SETTINGS,
             {
               offer: () => Effect.void,
+              hasListeningServer: Effect.succeed(false),
               messages: Stream.make({
                 type: "stream_event",
                 parent_tool_use_id: null,

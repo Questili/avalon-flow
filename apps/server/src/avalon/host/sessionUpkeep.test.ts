@@ -635,6 +635,7 @@ it.effect("the registered job gates ticks, orders work and rechecks settings aft
       before,
       {
         offer: () => Effect.void,
+        hasListeningServer: Effect.succeed(false),
         messages: Stream.make(startFrame),
         setModel: () => unused,
         applyFlagSettings: () => unused,
@@ -1001,6 +1002,7 @@ it.effect.each(["today's wake on the parent", "a copy that sent its request"] as
         DEFAULT_SERVER_SETTINGS,
         {
           offer: () => Effect.void,
+          hasListeningServer: Effect.succeed(false),
           messages: Stream.make(startFrame),
           setModel: () => unused,
           applyFlagSettings: () => unused,
@@ -1216,6 +1218,7 @@ it.effect.each([
         DEFAULT_SERVER_SETTINGS,
         {
           offer: () => Effect.void,
+          hasListeningServer: Effect.succeed(false),
           messages: Stream.make(startFrame),
           setModel: () => unused,
           applyFlagSettings: () => unused,
@@ -1404,6 +1407,7 @@ it.effect.each(["today's wake on the parent", "a copy that sent its request"] as
           {
             offer: () => Effect.void,
             // Refused before streaming: no message_start ever arrives.
+            hasListeningServer: Effect.succeed(false),
             messages: answered ? Stream.make(startFrame) : Stream.empty,
             setModel: () => unused,
             applyFlagSettings: () => unused,

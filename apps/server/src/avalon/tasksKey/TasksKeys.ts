@@ -258,7 +258,7 @@ export const revoke = Effect.fn("AvalonTasksKeys.revoke")(function* (
     yield* auth.revokeSession(input.sessionId).pipe(Effect.mapError(() => unavailable));
     yield* refresh.touch(input.orgId, "people");
     return { revoked: true };
-  }).pipe(sql.withTransaction, workFailure);
+  }).pipe(sql.withTransaction, auth.withConnectTrustLock, workFailure);
 });
 
 /** In the caller's transaction: who a key still acts as, or none once it is revoked or expired. */

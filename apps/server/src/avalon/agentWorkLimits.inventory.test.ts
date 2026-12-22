@@ -42,6 +42,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "files/agentReads.ts": "LIMIT",
   "files/core.ts": "SAVE_MAX_BYTES",
   "files/names.ts": "MAX_DEPTH MAX_CHAIN",
+  "files/otherDocuments.ts": "CAPS",
   // How much one turn's sandbox copies out: a host disk and memory bound, not agent work.
   "files/sandboxEntries.ts": "SANDBOX_MAX_FILES SANDBOX_MAX_BYTES",
   "files/zipParts.ts": "ZIP_CAPS",
@@ -54,6 +55,7 @@ const exceptions: Readonly<Record<string, string>> = {
   "gendocs/returnPath.ts": "RETURN_CAPS",
   "gendocs/svgCheck.ts": "MAX_ELEMENTS MAX_DEPTH",
   "gendocs/tables.ts": "TABLE_BUDGET",
+  "handoffEntry.ts": "MAX_NAME_LENGTH",
   "gendocs/toolchain.ts": "MAX_FONT_BYTES MAX_DOWNLOAD_BYTES MAX_UNPACKED_BYTES MAX_MEMBERS",
   "gendocs/workspace.ts": "MAX_RECIPE_BYTES MAX_RECIPE_MD_BYTES MAX_RECIPES MAX_RECIPE_FILES",
   // REPOS_*, EVENTS_*, CHECKS_*, and COMMENTS_*: REST page caps and page sizes to stay under AvalonGitHubLogin's 512 KB output cap.

@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Electron from "electron";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -16,7 +17,9 @@ import { isAvalonOsLink } from "./avalonDesktopLink.ts";
  */
 export const make = Effect.fn("AvalonOsLinks.make")(function* (isDevelopment: boolean) {
   const electronApp = yield* ElectronApp.ElectronApp;
-  yield* electronApp.setAsDefaultProtocolClient(getDesktopScheme(isDevelopment));
+  yield* Effect.sync(() =>
+    Electron.app.setAsDefaultProtocolClient(getDesktopScheme(isDevelopment)),
+  );
 
   // The operating system can hand over a link before the window and shell exist.
   const pendingLinks: Array<string> = [];

@@ -81,6 +81,7 @@ export const captureClaudeOptions = (
                 offered.push(map === undefined ? message : map(message));
                 queued?.();
               }),
+            hasListeningServer: Effect.succeed(false),
             messages: Stream.empty,
             setModel: () => dead,
             applyFlagSettings: () => dead,

@@ -306,7 +306,6 @@ it.layer(layer)("Antigravity company seats", (it) => {
             "links": {
               "GEMINI.md": "<home>/.gemini/GEMINI.md",
               "config/mcp_config.json": "<home>/.gemini/config/mcp_config.json",
-              "config/skills": "<home>/.gemini/config/skills",
             },
           }
         `);
@@ -321,6 +320,8 @@ it.layer(layer)("Antigravity company seats", (it) => {
               "<seat>",
               "--app-data-dir",
               "antigravity-acp",
+              "--log-file",
+              "<seat>/antigravity-acp/log/acp-server-t3-<uuid>.log",
             ],
             "environment": {
               "AGY_ACP_FORCE_FILE_STORAGE": "1",
@@ -334,9 +335,10 @@ it.layer(layer)("Antigravity company seats", (it) => {
             "links": {},
           }
         `);
-        expect(yield* h.exists(h.path.join(h.seatProfile, "config", "mcp_config.json"))).toBe(
-          false,
-        );
+        for (const file of ["mcp_config.json", "skills.json"]) {
+          expect(yield* h.exists(h.path.join(h.profile, "config", file))).toBe(true);
+          expect(yield* h.exists(h.path.join(h.seatProfile, "config", file))).toBe(false);
+        }
         expect(yield* h.fs.readFileString(h.path.join(h.seatProfile, SIGN_IN))).toBe(
           "synthetic-sign-in",
         );

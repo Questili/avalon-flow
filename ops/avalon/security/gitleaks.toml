@@ -110,3 +110,24 @@ condition = "AND"
 targetRules = ["generic-api-key"]
 paths = ['''^apps/web/src/avalon/AvalonConnections\.browser\.test\.tsx$''']
 regexes = ['''^sntr-invented-0d9c2b7e41$''']
+
+[[allowlists]]
+description = "T3 Code's invented GitLab upload id and host key thumbprint in unit tests"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^packages/source-control-gitlab/src/server/gitLabMediaFetch\.test\.ts$''',
+  '''^packages/source-control-gitlab/src/shared/definition\.test\.ts$''',
+  '''^packages/client-runtime/src/relay/managedRelayState\.test\.ts$''',
+]
+regexes = [
+  '''66dbcd21ec5d24ed6ea225176098d52b''',
+  '''ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0''',
+]
+
+[[allowlists]]
+description = "T3 Code's readable stand-in for a Stripe test key, in the test that spots pasted keys"
+condition = "AND"
+targetRules = ["stripe-access-token"]
+paths = ['''^packages/client-runtime/src/secretRequest\.test\.ts$''']
+regexes = ['''sk_test_RunIntegrationSuiteV2Final''']

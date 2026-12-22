@@ -105,6 +105,8 @@ export function useAvalonComposerAttachments(input: {
     attachmentUploadsCapabilityKnown: config !== null,
     supportsAttachmentUploads: config !== null,
     maxFileAttachmentBytes: maxFileBytes,
+    // Avalon's limit is the same on every route, so no route is named as the reason for it.
+    indirectRoute: null,
   };
   const stagingLimit = fileAttachmentStagingLimit(capability);
   const uploads = useAttachmentUploadStore((state) => state.uploadsByImageId);
@@ -264,6 +266,7 @@ export function useAvalonComposerAttachments(input: {
     attachmentTargetKey: target,
     attachmentDraftTarget: target,
     fileStagingLimit: stagingLimit,
+    indirectUploadRoute: null,
     ...(photoMaxEdge === undefined ? {} : { imageMaxEdge: photoMaxEdge }),
     promptRef: NO_PROMPT,
     // Read at use: the intake looks again after it has awaited a file.

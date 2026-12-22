@@ -49,6 +49,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     didSet { if tabs != oldValue { updateItems() } }
   }
   var selectedTab = "threads" { didSet { updateSelection() } }
+  var tabLabels: [String: String] = [:] { didSet { if tabLabels != oldValue { updateItems() } } }
   /// A small count on a tab, such as what needs attention on Tasks; absent tabs show none.
   var badges: [String: String] = [:] { didSet { if badges != oldValue { updateBadges() } } }
   /// Titles that name a tab, such as a company list shown as a section or a renamed Clients.
@@ -136,10 +137,9 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       "usage": "chart.bar.xaxis", "settings": "gearshape",
       "tasks": "checkmark.circle", "money": "banknote", "clients": "person.2", "docs": "doc.text",
     ]
-    for (tab, label) in labels {
+    for tab in labels.keys {
       let icon = tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : UIImage(systemName: symbols[tab] ?? "circle")
       let item = UITabBarItem(title: nil, image: tabIcon(icon), tag: 0)
-      item.accessibilityLabel = label
       item.accessibilityIdentifier = "workspace-tab-\(tab)"
       if tab == "threads" { item.selectedImage = tabIcon(UIImage(systemName: "text.bubble.fill")) }
       itemsByTab[tab] = item
@@ -149,7 +149,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   private func updateItems() {
     tabBar.items = tabs.enumerated().compactMap { index, tab in
       guard let item = itemsByTab[tab] ?? titledItem(tab) else { return nil }
-      let title = titles[tab] ?? labels[tab]
+      let title = titles[tab] ?? tabLabels[tab] ?? labels[tab]
       item.tag = index
       item.accessibilityLabel = title
       item.title = showsLabels ? title : nil

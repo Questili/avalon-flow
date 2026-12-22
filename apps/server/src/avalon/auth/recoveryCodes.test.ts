@@ -11,7 +11,9 @@ import {
   type AvalonOrgId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -292,6 +294,31 @@ describe("recovery codes", () => {
       );
       assert.lengthOf(yield* alerts(sql, orgId), 1);
     }).pipe(Effect.provide(layer)),
+  );
+
+  // regression: a redeem that waited for the sign-in lock inside its transaction froze the host.
+  it.live("a redeem behind another sign-in waits for it without holding the database", () =>
+    Effect.gen(function* () {
+      const { recovery, sql, orgId } = yield* setup;
+      const auth = yield* EnvironmentAuth;
+      const made = yield* recovery.make(ownerSession, orgId);
+      const holding = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const other = yield* auth
+        .withConnectTrustLock(
+          Deferred.succeed(holding, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(sql`SELECT 1 FROM auth_sessions`),
+          ),
+        )
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(holding);
+      const redeem = yield* recovery.redeem(made.code).pipe(Effect.forkChild);
+      yield* Effect.yieldNow.pipe(Effect.repeat({ times: 50 }));
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(other);
+      assert.strictEqual((yield* Fiber.join(redeem))._tag, "signIn");
+    }).pipe(Effect.timeout("10 seconds"), Effect.provide(layer)),
   );
 
   it.effect("a sign-in that can't be made leaves the code unused and tells no one", () =>

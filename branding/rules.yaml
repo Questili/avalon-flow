@@ -130,10 +130,6 @@ text:
   - files: [packages/client-runtime/src/connection/diagnosis.ts]
     from: "Update T3 Code on "
     to: "Ask the server owner to update Avalon Flow on "
-  - files: [apps/server/src/startupAccess.ts]
-    from: "Run `t3 pair` on this machine to connect a device."
-    to: "Create a pairing code in Settings → Sharing & access to connect a device."
-    exact: true
   - files: [apps/server/src/binCli.ts]
     from: "Run T3 Code in this terminal and open it in your browser. To use it from your other devices, run `t3 up`."
     to: "Run Avalon Flow in this terminal and open it in your browser. For other devices, use the host's remote-access setup."
@@ -172,29 +168,15 @@ text:
     from: "Run T3 Code in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `t3 pair`. To set up access from your other devices, run `t3 up`."
     to: "Run Avalon Flow in this terminal without opening a browser, and print pairing details. If the server is already running, create a code in Settings → Sharing & access."
     exact: true
-  - files: [apps/server/src/cli/pair.ts]
-    from: "This URL is only reachable from this machine. To reach it from your other devices, run `t3 up`, or re-run with --tailscale."
-    to: "This URL is only reachable from this machine. Use the host’s remote-access setup, or rerun this pairing command with --tailscale."
-    exact: true
   - files: [apps/server/src/cli/connect.ts]
     from: "Fix: run `t3 service status`, then `t3 connect status`."
     to: "Fix: ask the server owner to check that Avalon Flow is running on the host."
-  - files: [apps/server/src/cli/connect.ts]
-    from: "Run `t3 connect unlink` again when the relay is reachable, or deregister it from the T3 Connect page of your T3 account."
-    to: "Try unlinking from Sharing & access again when the relay is reachable."
-  - files: [apps/server/src/cli/connect.ts]
-    from: "Deregister it from the T3 Connect page of your T3 account, or run `t3 connect login` and retry."
-    to: "Ask the server owner to authorize remote access again, then retry unlinking."
   - files: [apps/server/src/cli/connect.ts]
     from: "The background service is managed separately with `t3 service`."
     to: "The Avalon Flow host service is managed separately by the server owner."
   - files: [apps/server/src/cli/app.ts]
     from: "Could not reach the T3 Code desktop app. Start or update the desktop app on this machine, then run `t3 app` again. A running T3 Code server is not enough."
     to: "Could not reach the Avalon Flow desktop app. Start the app on this machine, then retry. A running server is not enough."
-  - files: [apps/server/src/cli/theme.ts]
-    from: "Provide a theme id or file, or run `t3 theme clear` to remove the theme."
-    to: "Provide a theme ID or file, or choose the default theme in Settings."
-    exact: true
   - files: [apps/server/src/cli/environment.ts]
     from: "A pairing code from the other environment (`t3 pair` there)."
     to: "A pairing code from Sharing & access on the other environment."
@@ -229,9 +211,6 @@ text:
     from: "Run `t3 service protect` as the user that runs T3 Code, without sudo. It asks for sudo when it needs root."
     to: "Manage memory protection from the account that runs the service. Ask the server owner if you do not have access."
     exact: true
-  - files: [apps/server/src/cli/service.ts]
-    from: "after `t3 service restart`"
-    to: "after the server owner restarts the service"
   - files: [apps/server/src/cli/service.ts]
     from: "Undo with `t3 service protect --undo`."
     to: "Ask the server owner to undo this change."
@@ -429,6 +408,14 @@ text:
   - files: [apps/mobile/src/features/connection/pairing.ts]
     from: "t3code:"
     to: "kin:"
+    exact: true
+  - files: [apps/mobile/src/features/connection/pairing.ts]
+    from: "t3code-dev:"
+    to: "kin-dev:"
+    exact: true
+  - files: [apps/mobile/src/features/connection/pairing.ts]
+    from: "t3code-preview:"
+    to: "kin-preview:"
     exact: true
   - files: [apps/mobile/src/features/agent-awareness/androidNotifications.ts]
     from: t3code
@@ -631,12 +618,8 @@ text:
   - files: [packages/ssh/src/tunnel.ts]
     from: '"$RUNNER_FILE" auth pairing create'
     to: 'T3CODE_TELEMETRY_ENABLED=false "$RUNNER_FILE" auth pairing create'
-  # Telemetry is off by default (avalonBrandGuards.ts); with no default key or host, turning it on
-  # needs Avalon Flow's own T3CODE_TELEMETRY_KEY and T3CODE_TELEMETRY_HOST, so nothing reaches T3's project.
-  - files: [apps/server/src/telemetry/AnalyticsService.ts]
-    from: phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m
-    to: ""
-    exact: true
+  # Telemetry is off by default (avalonBrandGuards.ts); with no default host, turning it on needs
+  # Avalon Flow's own T3CODE_TELEMETRY_HOST, so nothing reaches T3's project.
   - files: [apps/server/src/telemetry/AnalyticsService.ts]
     from: "https://ingest.t3.codes"
     to: ""
@@ -686,10 +669,11 @@ text:
     fullBrandOnly: true
     from: "$HOME/.t3/device"
     to: "$HOME/.kin/device"
-  - files: [apps/server/src/device/sshDeviceScript.ts]
+  - files: [apps/server/src/device/sshDevice.raw.cjs]
     fullBrandOnly: true
-    from: "'.t3', 'device'"
-    to: "'.kin', 'device'"
+    from: ".t3"
+    to: ".kin"
+    exact: true
 
   # Server status, local diagnostics and client-visible errors.
   - files: [apps/server/src/cli/connect.ts]
@@ -816,6 +800,16 @@ text:
       - apps/server/src/preview/ServerBrowserPage.ts
       - apps/server/src/serviceLauncher.ts
       - apps/server/src/startupAccess.ts
+      - apps/server/src/startup.raw.html
+      - apps/server/src/auth/McpOAuth.ts
+      - apps/server/src/cli/thread.ts
+      - apps/server/src/cli/usage.ts
+      - apps/server/src/cloud/servicePreflight.ts
+      - apps/server/src/provider/acp/AntigravityPromptFailure.ts
+      - apps/server/src/provider/codexAuthCallback.raw.html
+      - apps/server/src/speech/signIn.raw.html
+      - apps/desktop/src/permissions/macPermissionHelper.html
+      - apps/desktop/src/wsl/wslCliCommand.ts
       - packages/source-control-github/src/server/GitHubCredentials.ts
     from: T3 Code
     to: Avalon Flow
@@ -1114,9 +1108,6 @@ text:
     from: a T3 Code
     to: an Avalon Flow
   - files: [apps/web/src/components/settings/LabsSettingsPanel.tsx]
-    from: Agents also report T3 Code problems
-    to: Agents also report Avalon Flow problems
-  - files: [apps/web/src/components/settings/LabsSettingsPanel.tsx]
     from: T3 Code never installs Simlock.
     to: Avalon Flow never installs Simlock.
   - files:
@@ -1222,9 +1213,14 @@ text:
     from: T3 Chat
     to: Rose
     exact: true
-  - files: [apps/server/src/provider/CodexAuthCallbackPage.ts]
-    from: <strong>T3</strong> Code
-    to: <strong>Avalon</strong> Flow
+  - files: [apps/server/src/provider/codexAuthCallback.raw.html]
+    from: T3
+    to: Avalon
+    exact: true
+  - files: [apps/server/src/provider/codexAuthCallback.raw.html]
+    from: Code
+    to: Flow
+    exact: true
   # Avalon Flow's palette finds commands, places and chats; it has no coding projects or threads.
   - files: [apps/web/src/components/CommandPalette.logic.ts]
     from: Search commands, projects, and threads...
@@ -1680,7 +1676,7 @@ leaks:
     - reason: The git identity of a benchmark's throwaway scratch repository; never shown or sent.
       leak: t3-domain
       text: "bench@t3\\.codes"
-      files: [scripts/metrics/**]
+      files: [scripts/metrics/**, scripts/dev-fake-github.ts]
     - reason: >-
         Demo rows for upstream's thread-row layout preview in Settings, named after the T3 Code
         repository; the page is hidden on an Avalon host and the rows link nowhere.
@@ -1813,7 +1809,7 @@ leaks:
         Upstream's repository name, for the GitHub star prompt.
       leak: expo-owner
       text: "^pingdotgg/t3code$"
-      files: [apps/web/src/components/GitHubStarPrompt.tsx]
+      files: [packages/client-runtime/src/githubStarPrompt.ts]
     - reason: Blume's header and footer link to the upstream documentation site, which Avalon Flow does not publish.
       leak: t3-domain
       text: "^https://t3[.]codes(/(download|terms-of-service|privacy-policy|security-policy))?$"

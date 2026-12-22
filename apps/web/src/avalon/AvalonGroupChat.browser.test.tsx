@@ -58,7 +58,9 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
 vi.mock(import("../state/presentation"), async (importOriginal) => {
   const real = await importOriginal();
   const { Atom } = await import("effect/reactivity");
-  const connected = Atom.make(new Map([["env-1", { connection: { phase: "connected" } }]]));
+  const connected = Atom.make(
+    new Map([["env-1", { entry: {}, connection: { phase: "connected" } }]]),
+  );
   return {
     ...real,
     environmentPresentations: { ...real.environmentPresentations, presentationsAtom: connected },
