@@ -60,6 +60,7 @@ export * from "./kinEngineBuild.ts";
 export * from "./kinEngineViews.ts";
 export * from "./kinEngineSearch.ts";
 export * from "./kinEngineNotes.ts";
+export * from "./kinEngineAdjust.ts";
 export * from "./kinTasksKey.ts";
 
 export * from "./kinEmbed.ts";

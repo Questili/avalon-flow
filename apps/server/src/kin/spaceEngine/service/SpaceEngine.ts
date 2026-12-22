@@ -2,6 +2,11 @@ import {
   KinChatError,
   type KinEngineActInput,
   type KinEngineActResult,
+  type KinEngineAdjustApplyResult,
+  type KinEngineAdjustPatch,
+  type KinEngineAdjustPreview,
+  type KinEngineAdjustUndoResult,
+  type KinEngineAdjustView,
   type KinEngineArchived,
   type KinEngineCard,
   type KinEngineCheckProgress,
@@ -171,6 +176,20 @@ export class SpaceBuilding extends Context.Service<
       asker: SpaceAsker,
       input: Draft,
     ) => Stream.Stream<KinEngineDraftPulse, KinChatError>;
+    readonly adjustRead: (asker: SpaceAsker, input: OneSpace) => Answer<KinEngineAdjustView>;
+    readonly adjustPreview: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly version: number; readonly patch: KinEngineAdjustPatch },
+    ) => Answer<KinEngineAdjustPreview>;
+    readonly adjustApply: (
+      asker: SpaceAsker,
+      input: OneSpace &
+        OverDraft & { readonly version: number; readonly patch: KinEngineAdjustPatch },
+    ) => Answer<KinEngineAdjustApplyResult>;
+    readonly adjustUndo: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly version: number; readonly backTo: number },
+    ) => Answer<KinEngineAdjustUndoResult>;
   }
 >()("t3/kin/spaceEngine/service/SpaceEngine/SpaceBuilding") {}
 

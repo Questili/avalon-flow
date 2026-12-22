@@ -4,6 +4,7 @@ import {
   KinEngineRpcs,
   KinEngineViewRpcs,
   KinEngineSearchRpcs,
+  KinEngineAdjustRpcs,
   type KinOrgId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -26,6 +27,7 @@ const group = RpcGroup.make(
   ...KinEngineBuildRpcs,
   ...KinEngineViewRpcs,
   ...KinEngineSearchRpcs,
+  ...KinEngineAdjustRpcs,
 );
 const disabled = new KinChatError({
   reason: "disabled",
@@ -247,6 +249,22 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
     "kin.engine.notes.talk": Effect.fn("SpaceEngine.rpc.notesTalk")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceNotes).talk(people, input);
+    }),
+    "kin.engine.adjustRead": Effect.fn("SpaceEngine.rpc.adjustRead")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustRead(asker, input);
+    }),
+    "kin.engine.adjustPreview": Effect.fn("SpaceEngine.rpc.adjustPreview")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustPreview(asker, input);
+    }),
+    "kin.engine.adjustApply": Effect.fn("SpaceEngine.rpc.adjustApply")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustApply(asker, input);
+    }),
+    "kin.engine.adjustUndo": Effect.fn("SpaceEngine.rpc.adjustUndo")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.adjustUndo(asker, input);
     }),
   });
 });

@@ -14,6 +14,8 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { migrationNeedsLook, runMigration, type AdjustPlan } from "../adjust/migrate.ts";
+import { makeSpaceAdjust } from "../adjust/service.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { heldIn } from "../roles.ts";
@@ -243,6 +245,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       readonly keepBoth?: ReadonlyArray<string>;
       /** Set only by going back, which sends that version's own body. */
       readonly back?: number;
+      /** Set only by Settings when records need to move out of removed steps or choices. */
+      readonly adjust?: AdjustPlan;
     },
   ) {
     yield* owners(asker);
@@ -260,6 +264,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       at: yield* Clock.currentTimeMillis,
       keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
       ...(input.back === undefined ? {} : { back: input.back }),
+      ...(input.adjust === undefined ? {} : { adjust: input.adjust }),
     };
     if (!(yield* drafts.save(draft, was?.rev ?? 0)))
       return yield* invalid("Someone changed this draft just now. Read it again first.");
@@ -399,13 +404,30 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               checkId: had.checkId,
               report: had.report,
             });
+          if (state.draft.adjust !== undefined) {
+            const dry = yield* runMigration({
+              store,
+              orgId: asker.orgId,
+              who: { id: asker.personId, owner: true, roles: [] },
+              company: state.company,
+              plan: state.draft.adjust,
+              requestId: `adjust-check:${state.draft.space}:${state.draft.rev}`,
+              dry: true,
+            });
+            if (!dry.ok)
+              return Stream.make(failed(state, [problem(`space.${state.draft.space}`, dry.say)]));
+          }
+          const hasRemovals =
+            state.draft.adjust !== undefined &&
+            (state.draft.adjust.removedStages.length > 0 ||
+              state.draft.adjust.removedChoices.length > 0);
           const asking = deps
             .check({
               sources: state.sources,
-              // An earlier version may have fewer steps than the live one. Today's records were just
-              // held against it, so it is checked as new, not refused for what they could have been.
+              // An earlier version, or a Settings migration with chosen destinations, moves or
+              // validates today's records directly rather than failing for removed steps/choices.
               before:
-                state.draft.back !== undefined
+                state.draft.back !== undefined || hasRemovals
                   ? withoutSpace(state.company.sources, state.draft.space)
                   : state.company.sources,
               depth: "full",
@@ -431,6 +453,20 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   ) {
     const { c } = state.company;
     const out: NeedsLook[] = [];
+    const plannedStages = new Set(
+      (state.draft.adjust?.stageMoves ?? []).map((one) => `${one.kind}:${one.from}`),
+    );
+    if (state.draft.adjust !== undefined) {
+      out.push(
+        ...(yield* migrationNeedsLook({
+          store,
+          orgId: state.draft.orgId,
+          who,
+          company: state.company,
+          plan: state.draft.adjust,
+        })),
+      );
+    }
     const count = (
       kind: string,
       filters?: ReadonlyArray<{ name: string; is: ReadonlyArray<string | null> }>,
@@ -442,7 +478,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     for (const [kind, now] of Object.entries(after.kinds)) {
       const was = c.kinds[kind];
       if (was === undefined) continue;
-      const gone = was.stages.filter((stage) => !now.stages.includes(stage));
+      const gone = was.stages.filter(
+        (stage) => !now.stages.includes(stage) && !plannedStages.has(`${kind}:${stage}`),
+      );
       if (gone.length) {
         const held = yield* count(kind, [{ name: "stage", is: gone }]);
         if (held) out.push({ kind, count: held, why: `${capital(gone.join(", "))} is going away` });
@@ -605,6 +643,18 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ? yield* invalid(MOVED)
         : { ...shown, version: live?.version ?? 0 };
     }
+    if (draft.adjust !== undefined) {
+      const migrated = yield* runMigration({
+        store,
+        orgId: asker.orgId,
+        who: { id: asker.personId, owner: true, roles: [] },
+        company,
+        plan: draft.adjust,
+        requestId: `adjust-publish:${draft.space}:${asked.checkId}`,
+        dry: false,
+      });
+      if (!migrated.ok) return yield* invalid(migrated.say);
+    }
     const done = yield* store.publish(asker.orgId, {
       sources: state.sources,
       over: company.definition,
@@ -677,6 +727,12 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     saveBack: save,
     view,
   });
+  const adjust = makeSpaceAdjust({
+    store,
+    drafts,
+    saveDraft: save,
+    viewDraft: view,
+  });
 
   return {
     store,
@@ -747,6 +803,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     check,
     /** `kin.engine.publish` */
     publish: (...args: Parameters<typeof publish>) => kept(publish(...args)),
+    /** `kin.engine.adjust*` */
+    adjustRead: adjust.read,
+    adjustPreview: adjust.preview,
+    adjustApply: adjust.apply,
+    adjustUndo: adjust.undoLooks,
   };
 };
 export type SpaceBuild = ReturnType<typeof makeSpaceBuild>;
