@@ -86,6 +86,11 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
       const was = before?.c.roles[role]?.[kind];
       const many = manyOf(after.def, kind);
       const every = grant.see === undefined && !after.c.kinds[kind]?.follows.length;
+      const whole = [...grant.full].filter((name) => !was?.full.has(name));
+      if (whole.length)
+        fields.push(
+          `${listed(whole.map((name) => fieldWord(after.def, kind, name)))} on ${many}, counting what they can't open`,
+        );
       if (was === undefined) {
         (every ? all : some).push(many);
         continue;
