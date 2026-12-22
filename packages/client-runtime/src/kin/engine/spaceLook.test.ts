@@ -111,7 +111,8 @@ describe("spaceLook", () => {
     };
     const look = kinListLook(marked, context);
     expect(look.rows.map((row) => row.tone)).toEqual(["late", "plain"]);
-    expect(look.rows[1]!.spoken).not.toContain("Late");
+    expect(look.rows.map((row) => row.late)).toEqual(["Overdue", null]);
+    expect(look.rows.map((row) => row.spoken).join()).not.toContain("Late");
     expect(look.rows[0]!.cells.find((one) => one.name === "status")?.tone).toBe("late");
   });
 

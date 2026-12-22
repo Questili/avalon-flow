@@ -205,7 +205,6 @@ export function EngineList(props: {
     kit: props.kit,
     group,
     unfolded,
-    late: gt`Late`,
     opener: (row) => () => host.open(row.row),
     move: async (row, to) => {
       const drop = kinBoardDrop(effectiveBlock, boardBy, row, to === "" ? null : to);

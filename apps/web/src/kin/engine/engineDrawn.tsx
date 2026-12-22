@@ -182,7 +182,6 @@ export function engineDrawn(input: {
     readonly end: (row: KinRowLook) => React.ReactNode;
   };
   readonly move: (row: KinRowLook, to: string) => Promise<boolean>;
-  readonly late: string;
 }): Drawn {
   const { look, shape } = input;
   const tickCol = tickColumnOf(look, shape);
@@ -218,14 +217,13 @@ export function engineDrawn(input: {
     const whole = row.cells.find((one) => one.name === cell.name)?.text;
     return cell.role === "amount" && row.trailing !== null && whole === row.trailing.text;
   }
-  // The word that stands out is said once, before the line, never again inside it. A choice that
-  // says it stays, as the row's own red pill.
+  // The word that stands out is said once, before the line, never again inside it.
   function loudCell(row: KinRowLook, cell: KinCellLook) {
-    return shape !== "table" && cell.role !== "choice" && loud(row)?.text === cell.text;
+    return shape !== "table" && loud(row)?.text === cell.text;
   }
   function loud(row: KinRowLook) {
     // A red day alone says nothing to someone who can't see the red.
-    if (row.tone === "late") return { text: input.late, tone: "late" as const };
+    if (row.late !== null) return { text: row.late, tone: "late" as const };
     const near = row.second.find((one) => one.tone === "near" && one.text !== null);
     return near === undefined ? null : { text: near.text ?? "", tone: "soon" as const };
   }
@@ -254,7 +252,8 @@ export function engineDrawn(input: {
     for (const cell of cells)
       if (cell.name !== "title") values[cell.name] = drawnValue(cell, row.row.cells[cell.name]);
     // A row that ends with no amount says nothing there, not a dash.
-    if (total !== undefined && shape === "rows") values[total] ??= "";
+    // One whose amount is in another column ends with that one, in the same place.
+    if (total !== undefined && shape === "rows") values[total] ??= row.trailing?.text ?? "";
     if (on !== undefined) {
       const raw = row.row.cells[on];
       values[on] = typeof raw === "string" ? raw : null;

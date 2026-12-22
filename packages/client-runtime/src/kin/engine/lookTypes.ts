@@ -107,6 +107,8 @@ export interface KinRowLook {
   /** At the end of the row, never cut. */
   readonly trailing: KinCellLook | null;
   readonly tone: KinLookTone;
+  /** What a late row says about it: the definition's own word where it has one. */
+  readonly late: string | null;
   /** The list's `columns` in order, for a table. */
   readonly cells: ReadonlyArray<KinCellLook>;
   /** What this person may do to this record now. */

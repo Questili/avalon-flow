@@ -310,13 +310,13 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const saysSo = new Set(
     marks.filter((one) => kinCellLate(one, row.cells[one.name])).map((one) => one.name),
   );
-  const late = row.done !== true && (marks.length > 0 ? saysSo.size > 0 : row.late === true);
+  const isLate = row.done !== true && (marks.length > 0 ? saysSo.size > 0 : row.late === true);
   const cells = plan.columns.map((column) => {
     const cell = kinCellLook(
       column,
       row.cells[column.name],
       context,
-      late &&
+      isLate &&
         (marks.length > 0
           ? saysSo.has(column.name) || column.name === due
           : dueShown
@@ -329,6 +329,11 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
       ? { ...cell, text: null, tone: "quiet" as const }
       : cell;
   });
+  // A choice such as "Overdue" is the word for it; "Yes" and a number are not.
+  const word = cells.find(
+    (one) => saysSo.has(one.name) && one.column.type._tag === "choice" && !isYesNo(one),
+  )?.text;
+  const late = isLate ? (word ?? m(COPY.late)) : null;
   const title = rowTitle(plan, row, cells);
   // A row with nothing in the list's own amount still says the amount it does have.
   const trailing =
@@ -368,7 +373,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     title,
     ...second.filter((one) => one.name !== level).map((one) => one.text),
     trailing === undefined || trailing.name === level ? null : labelled(trailing),
-    late ? m(COPY.late) : null,
+    word === undefined ? late : null,
   ].filter((one) => one !== null);
   return {
     id: row.id,
@@ -377,7 +382,8 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     title,
     second,
     trailing: trailing ?? null,
-    tone: row.done ? "done" : late ? "late" : "plain",
+    tone: row.done ? "done" : late !== null ? "late" : "plain",
+    late,
     cells,
     can: doablesOf(row, block.can),
     spoken: spoken.join(", "),
