@@ -1,0 +1,408 @@
+import * as Rpc from "effect/rpc/Rpc";
+import * as Schema from "effect/Schema";
+
+import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
+import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
+import { KinChatError, KinOrgId } from "./kinChat.ts";
+import { KinRequestId } from "./kinSchemas.ts";
+
+/**
+ * Spaces that a definition describes: the host works out a page for one person, and every app
+ * draws the same page with its own components. Nothing here knows what an invoice is.
+ */
+const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
+const Words = KinTrimmedText;
+const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d\d-\d\d$/));
+
+export const KinEngineValueType = Schema.Union([
+  Schema.TaggedStruct("number", {
+    unit: Schema.optional(Words),
+    places: Schema.optional(NonNegativeInt),
+  }),
+  Schema.TaggedStruct("money", {}),
+  Schema.TaggedStruct("date", { time: Schema.Boolean }),
+  Schema.TaggedStruct("choice", {
+    of: Schema.Array(Schema.Struct({ id: Schema.String, label: Words })),
+  }),
+  Schema.TaggedStruct("text", {
+    long: Schema.optional(Schema.Boolean),
+    as: Schema.optional(Schema.Literals(["phone", "email", "address", "web"])),
+  }),
+  Schema.TaggedStruct("person", { many: Schema.Boolean }),
+  Schema.TaggedStruct("link", { kind: Name, many: Schema.Boolean }),
+  Schema.TaggedStruct("file", { many: Schema.Boolean }),
+  Schema.TaggedStruct("yesno", {}),
+]);
+export type KinEngineValueType = typeof KinEngineValueType.Type;
+
+/** `null` is blank. A link the reader can't open has no id. Amounts are whole minor units. */
+export const KinEngineCell = Schema.NullOr(
+  Schema.Union([
+    Schema.String,
+    Schema.Number,
+    Schema.Boolean,
+    Schema.TaggedStruct("money", {
+      amounts: Schema.Array(Schema.Struct({ minor: Schema.Int, currency: Schema.String })),
+    }),
+    Schema.TaggedStruct("links", {
+      to: Schema.Array(Schema.Struct({ id: Schema.NullOr(RecordId), title: Schema.String })),
+    }),
+    Schema.TaggedStruct("people", {
+      who: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+    }),
+    Schema.TaggedStruct("files", {
+      files: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+    }),
+  ]),
+);
+export type KinEngineCell = typeof KinEngineCell.Type;
+
+export const KinEngineColumn = Schema.Struct({
+  name: Name,
+  label: Words,
+  type: KinEngineValueType,
+  /** Worked out by a formula, so nobody types it. */
+  worked: Schema.Boolean,
+  /** This person may change it from a row or a record. */
+  editable: Schema.Boolean,
+});
+export type KinEngineColumn = typeof KinEngineColumn.Type;
+
+export const KinEngineFormField = Schema.Struct({
+  name: Name,
+  label: Words,
+  type: KinEngineValueType,
+  need: Schema.Boolean,
+  start: Schema.optional(KinEngineCell),
+  signed: Schema.optional(Schema.Boolean),
+});
+export type KinEngineFormField = typeof KinEngineFormField.Type;
+
+/** Something this person may do here. Never sent for something they may not. */
+export const KinEngineDoable = Schema.Struct({
+  /** "add", "edit", "reverse", or the name of a move. */
+  id: Name,
+  kind: Name,
+  label: Words,
+  asks: Schema.Array(KinEngineFormField),
+  /** Can't be undone by the same person, so the app asks first. */
+  confirm: Schema.Boolean,
+  /** Where a move leaves the record. */
+  to: Schema.optional(Name),
+});
+export type KinEngineDoable = typeof KinEngineDoable.Type;
+
+export const KinEngineRow = Schema.Struct({
+  id: RecordId,
+  kind: Name,
+  rev: NonNegativeInt,
+  title: Schema.String,
+  cells: Schema.Record(Schema.String, KinEngineCell),
+  /** Ids from the block's `can` that fit this record now. */
+  can: Schema.Array(Name),
+});
+export type KinEngineRow = typeof KinEngineRow.Type;
+
+export const KinEngineFigure = Schema.Struct({
+  name: Schema.String,
+  label: Words,
+  /** Which Space it comes from, when shown outside it. */
+  from: Schema.optional(Words),
+  type: KinEngineValueType,
+  value: KinEngineCell,
+  period: Schema.optional(Words),
+  parts: Schema.optional(Schema.Array(Schema.Struct({ key: Schema.String, value: KinEngineCell }))),
+});
+export type KinEngineFigure = typeof KinEngineFigure.Type;
+
+const BlockId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+export const KinEngineListBlock = Schema.TaggedStruct("list", {
+  id: BlockId,
+  label: Words,
+  kind: Name,
+  /** The first is how it opens. */
+  views: Schema.Array(Schema.Literals(["rows", "board", "calendar"])),
+  columns: Schema.Array(KinEngineColumn),
+  /** What a board groups by; only a stage or a field this person may set. */
+  by: Schema.optional(Name),
+  /** What a calendar places records on, and what sizes them. */
+  on: Schema.optional(Name),
+  lasts: Schema.optional(Name),
+  can: Schema.Array(KinEngineDoable),
+  rows: Schema.Array(KinEngineRow),
+  count: NonNegativeInt,
+  total: Schema.optional(KinEngineCell),
+  groups: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        value: Schema.String,
+        label: Words,
+        count: NonNegativeInt,
+        total: Schema.optional(KinEngineCell),
+      }),
+    ),
+  ),
+  next: Schema.optional(Schema.String),
+  empty: Words,
+  /** Set when the engine added this list because something links here. */
+  from: Schema.optional(Words),
+});
+export type KinEngineListBlock = typeof KinEngineListBlock.Type;
+export const KinEngineBlockView = Schema.Union([
+  Schema.TaggedStruct("figures", { id: BlockId, items: Schema.Array(KinEngineFigure) }),
+  Schema.TaggedStruct("bars", { id: BlockId, label: Words, series: Schema.Array(KinEngineFigure) }),
+  Schema.TaggedStruct("buttons", { id: BlockId, can: Schema.Array(KinEngineDoable) }),
+  Schema.TaggedStruct("record", {
+    id: BlockId,
+    columns: Schema.Array(KinEngineColumn),
+    row: KinEngineRow,
+  }),
+  KinEngineListBlock,
+]);
+export type KinEngineBlockView = typeof KinEngineBlockView.Type;
+
+export const KinEngineCard = Schema.Struct({
+  space: Name,
+  name: Words,
+  version: NonNegativeInt,
+  screens: Schema.Array(Schema.Struct({ id: Name, label: Words })),
+  kinds: Schema.Array(
+    Schema.Struct({
+      kind: Name,
+      one: Words,
+      many: Words,
+      stages: Schema.Array(Schema.Struct({ id: Name, label: Words })),
+    }),
+  ),
+  paused: Schema.Boolean,
+});
+export type KinEngineCard = typeof KinEngineCard.Type;
+
+export const KinEnginePageView = Schema.Struct({
+  space: KinEngineCard,
+  screen: Schema.Struct({ id: Name, title: Schema.String }),
+  /** The newest change this page has seen. */
+  seq: NonNegativeInt,
+  /** The record this page is about, with everything this person may do to it. */
+  about: Schema.optional(
+    Schema.Struct({
+      row: KinEngineRow,
+      stage: Schema.optional(Name),
+      can: Schema.Array(KinEngineDoable),
+    }),
+  ),
+  blocks: Schema.Array(KinEngineBlockView),
+});
+export type KinEnginePageView = typeof KinEnginePageView.Type;
+
+export const KinEnginePageInput = Schema.Struct({
+  orgId: KinOrgId,
+  space: Name,
+  screen: Schema.optional(Name),
+  record: Schema.optional(RecordId),
+});
+export type KinEnginePageInput = typeof KinEnginePageInput.Type;
+
+export const KinEngineListInput = Schema.Struct({
+  orgId: KinOrgId,
+  space: Name,
+  screen: Name,
+  record: Schema.optional(RecordId),
+  block: BlockId,
+  search: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+  filters: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        name: Name,
+        is: Schema.optional(Schema.Array(Schema.NullOr(Schema.String))),
+        from: Schema.optional(Day),
+        before: Schema.optional(Day),
+      }),
+    ).check(Schema.isMaxLength(12)),
+  ),
+  sort: Schema.optional(Schema.Struct({ name: Name, down: Schema.Boolean })),
+  group: Schema.optional(Name),
+  cursor: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
+});
+export type KinEngineListInput = typeof KinEngineListInput.Type;
+
+/** What an app sends for a field: text, number, yes/no, ids, or an amount in minor units. */
+const Sent = Schema.NullOr(
+  Schema.Union([Schema.String, Schema.Number, Schema.Boolean, Schema.Array(Schema.String)]),
+);
+const SentFields = Schema.Record(Schema.String, Sent);
+export const KinEngineCommand = Schema.Union([
+  Schema.Struct({
+    do: Schema.Literal("add"),
+    kind: Name,
+    as: Schema.optional(Name),
+    with: SentFields,
+    notSameAs: Schema.optional(Schema.Array(RecordId)),
+  }),
+  Schema.Struct({
+    do: Schema.Literal("edit"),
+    id: RecordId,
+    rev: Schema.optional(NonNegativeInt),
+    with: SentFields,
+  }),
+  Schema.Struct({
+    do: Schema.Literal("move"),
+    id: RecordId,
+    rev: Schema.optional(NonNegativeInt),
+    by: Name,
+    with: Schema.optional(SentFields),
+  }),
+  Schema.Struct({ do: Schema.Literal("reverse"), id: RecordId }),
+]);
+export type KinEngineCommand = typeof KinEngineCommand.Type;
+/** All of these are saved, or none. Sending the same `requestId` again changes nothing. */
+export const KinEngineActInput = Schema.Struct({
+  orgId: KinOrgId,
+  requestId: KinRequestId,
+  commands: Schema.Array(KinEngineCommand).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+});
+export type KinEngineActInput = typeof KinEngineActInput.Type;
+export const KinEngineActResult = Schema.Union([
+  Schema.TaggedStruct("done", {
+    seq: NonNegativeInt,
+    wrote: Schema.Array(
+      Schema.Struct({ id: RecordId, kind: Name, rev: NonNegativeInt, as: Schema.optional(Name) }),
+    ),
+  }),
+  /** It looks like one that is already here. Send again with `notSameAs` to keep both. */
+  Schema.TaggedStruct("same", { step: NonNegativeInt, like: Schema.Array(KinEngineRow) }),
+  Schema.TaggedStruct("refused", {
+    say: Words,
+    step: NonNegativeInt,
+    field: Schema.optional(Name),
+    fix: Schema.Array(KinEngineRow),
+  }),
+]);
+export type KinEngineActResult = typeof KinEngineActResult.Type;
+
+export const KinEngineProblemLine = Schema.Struct({
+  place: Schema.String,
+  say: Schema.String,
+  /** What would fit there, best first. */
+  fits: Schema.Array(Schema.String),
+  /** The shortest way to make it go wrong, one step a line. */
+  steps: Schema.optional(Schema.Array(Schema.String)),
+});
+export const KinEngineCheckReport = Schema.Struct({
+  /** "passed" only when every part finished. Out of time is "unfinished", never "passed". */
+  result: Schema.Literals(["passed", "failed", "unfinished"]),
+  problems: Schema.Array(KinEngineProblemLine),
+  notices: Schema.Array(Schema.String),
+  unchecked: Schema.Array(Schema.String),
+  states: NonNegativeInt,
+  ms: NonNegativeInt,
+  engine: Schema.String,
+});
+export type KinEngineCheckReport = typeof KinEngineCheckReport.Type;
+export const KinEngineCheckProgress = Schema.Union([
+  Schema.TaggedStruct("working", { say: Words, done: NonNegativeInt, of: NonNegativeInt }),
+  Schema.TaggedStruct("finished", { checkId: Schema.String, report: KinEngineCheckReport }),
+]);
+export type KinEngineCheckProgress = typeof KinEngineCheckProgress.Type;
+
+/** What an owner reads before the tap. Written by the host from the definition, never by an agent. */
+export const KinEnginePublishCard = Schema.Struct({
+  draftId: Schema.String,
+  checkId: Schema.String,
+  name: Words,
+  /** Access first, at most five lines. */
+  lines: Schema.Array(Words).check(Schema.isMaxLength(5)),
+  question: Schema.optional(Schema.Struct({ ask: Words, answers: Schema.Array(Words) })),
+});
+export type KinEnginePublishCard = typeof KinEnginePublishCard.Type;
+export const KinEngineDraftView = Schema.Struct({
+  draftId: Schema.String,
+  space: Name,
+  body: Schema.String,
+  rev: NonNegativeInt,
+  /** The live version this draft would replace; null for a new Space. */
+  over: Schema.NullOr(NonNegativeInt),
+  problems: Schema.Array(KinEngineProblemLine),
+  card: Schema.NullOr(KinEnginePublishCard),
+});
+export type KinEngineDraftView = typeof KinEngineDraftView.Type;
+
+const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
+const Draft = Schema.Struct({ orgId: KinOrgId, draftId: Schema.String });
+export const KinEngineRpcs = [
+  Rpc.make("kin.engine.spaces", {
+    payload: Schema.Struct({ orgId: KinOrgId }),
+    success: Schema.Struct({ spaces: Schema.Array(KinEngineCard) }),
+    error,
+  }),
+  Rpc.make("kin.engine.page", { payload: KinEnginePageInput, success: KinEnginePageView, error }),
+  Rpc.make("kin.engine.list", { payload: KinEngineListInput, success: KinEngineListBlock, error }),
+  Rpc.make("kin.engine.act", { payload: KinEngineActInput, success: KinEngineActResult, error }),
+  /** Says that something this person can open changed, never what. The app then reads its page again. */
+  Rpc.make("kin.engine.changes", {
+    payload: Schema.Struct({ orgId: KinOrgId, after: NonNegativeInt }),
+    success: Schema.Struct({
+      seq: NonNegativeInt,
+      kinds: Schema.Array(Name),
+      definition: Schema.Boolean,
+    }),
+    error,
+    stream: true,
+  }),
+  Rpc.make("kin.engine.draftSave", {
+    payload: Schema.Struct({
+      orgId: KinOrgId,
+      space: Name,
+      body: Schema.String.check(Schema.isMaxLength(200_000)),
+      rev: Schema.optional(NonNegativeInt),
+    }),
+    success: KinEngineDraftView,
+    error,
+  }),
+  Rpc.make("kin.engine.draft", { payload: Draft, success: KinEngineDraftView, error }),
+  /** The draft's own page over made-up records. Nothing real is read or written. */
+  Rpc.make("kin.engine.draftPage", {
+    payload: Schema.Struct({
+      ...Draft.fields,
+      screen: Schema.optional(Name),
+      record: Schema.optional(RecordId),
+    }),
+    success: KinEnginePageView,
+    error,
+  }),
+  Rpc.make("kin.engine.check", {
+    payload: Draft,
+    success: KinEngineCheckProgress,
+    error,
+    stream: true,
+  }),
+  Rpc.make("kin.engine.publish", {
+    payload: Schema.Struct({
+      ...Draft.fields,
+      checkId: Schema.String,
+      answer: Schema.optional(Words),
+    }),
+    success: KinEngineCard,
+    error,
+  }),
+  Rpc.make("kin.engine.pause", {
+    payload: Schema.Struct({ orgId: KinOrgId, space: Name, paused: Schema.Boolean }),
+    success: KinEngineCard,
+    error,
+  }),
+] as const;
+
+export const KIN_ENGINE_RPC_SCOPES = {
+  "kin.engine.spaces": AuthKinChatScope,
+  "kin.engine.page": AuthKinChatScope,
+  "kin.engine.list": AuthKinChatScope,
+  "kin.engine.act": AuthKinChatScope,
+  "kin.engine.changes": AuthKinChatScope,
+  "kin.engine.draftSave": AuthKinChatScope,
+  "kin.engine.draft": AuthKinChatScope,
+  "kin.engine.draftPage": AuthKinChatScope,
+  "kin.engine.check": AuthKinChatScope,
+  "kin.engine.publish": AuthKinChatScope,
+  "kin.engine.pause": AuthKinChatScope,
+} as const;

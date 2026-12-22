@@ -1,0 +1,239 @@
+# Clients: who we work for, who we might work for, who we buy from, and the people there.
+# Matches today's lists "clients" and "contacts" and the client touches.
+# Anything today that this file can't say is listed in ../WORK.md, never quietly left out.
+space: clients
+name: Clients
+uses:
+  deals: {}
+  projects: {}
+  tasks:
+    fields:
+      client: { type: link, to: clients, start: "project.client" }
+kinds:
+  clients:
+    title: name
+    words: { one: Client, many: Clients, add: New client }
+    fields:
+      name: { type: text, need: true }
+      nickname: { type: text }
+      type: { type: choice, of: [client, vendor], need: true, start: "'client'" }
+      prospect: { type: choice, of: ["yes", "no"], start: "'no'" }
+      looks_after: { type: person, start: "me" }
+      source: { type: text }
+      tags: { type: text, many: true }
+      terms: { type: text, long: true }
+      address: { type: text, long: true, as: address }
+      gstin: { type: text }
+      tax_number: { type: text }
+      accounts_for_tax: { type: choice, of: ["yes", "no"], start: "'no'" }
+      place_of_supply: { type: text }
+      notes: { type: text, long: true }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+      check_in_days: { type: number, unit: days }
+    stages: { active: {}, closed: {} }
+    moves:
+      close: { from: [active], to: closed }
+      reopen: { from: [closed], to: active }
+    unique:
+      {
+        fields: [name],
+        where: "stage = 'active'",
+        say: "There is already a client with this name.",
+      }
+    values:
+      standing: "if(type = 'vendor', 'vendor', if(prospect = 'yes' and count(deals where stage = 'won') = 0, 'prospect', 'client'))"
+      we_owe: "count(tasks where finished = 'no' and side = 'ours')"
+      they_owe: "count(tasks where finished = 'no' and side = 'theirs')"
+      late: "count(tasks where late = 'yes')"
+      open_projects: "count(projects where stage = 'open')"
+      my_client: "if(looks_after = me or count(deals where result = 'open' and keeper = me) > 0, 'yes', 'no')"
+      open_deals: "count(deals where result = 'open')"
+    rules:
+      nothing_open:
+        {
+          say: "Close or move its open tasks and projects first.",
+          is: "stage = 'active' or we_owe + they_owe + open_projects = 0",
+        }
+      vendor_no_prospect:
+        {
+          say: "Someone you buy from can't be a prospect.",
+          is: "type = 'client' or prospect = 'no'",
+        }
+    done: "stage = 'closed'"
+  contacts:
+    title: name
+    words: { one: Contact, many: Contacts }
+    fields:
+      name: { type: text, need: true }
+      client: { type: link, to: clients, need: true }
+      job: { type: text }
+      emails: { type: text, many: true, as: email }
+      phones: { type: text, many: true, as: phone }
+      tags: { type: text, many: true }
+      billing: { type: choice, of: ["yes", "no"], start: "'no'" }
+      notes: { type: text, long: true }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+    stages: { active: {}, left: {} }
+    moves:
+      leave: { from: [active], to: left }
+      reopen: { from: [left], to: active }
+    unique:
+      {
+        fields: [client],
+        where: "billing = 'yes' and stage = 'active'",
+        say: "This client already has a billing contact.",
+      }
+  touches:
+    posted: true
+    title: note
+    words: { one: Contact made, add: Log contact }
+    fields:
+      client: { type: link, to: clients, need: true }
+      contact: { type: link, to: contacts }
+      how: { type: choice, of: [call, meeting, email, message, other], need: true }
+      at: { type: date, time: true, need: true }
+      note: { type: text }
+      by: { type: person, start: "me" }
+    same: [client, contact, how, at]
+    rules:
+      not_ahead: { say: "Log contact after it happens.", is: "at <= today" }
+      own_contact:
+        {
+          say: "That person works somewhere else.",
+          is: "blank(contact) or contact.client = client",
+        }
+figures:
+  prospects: "count(clients where standing = 'prospect' and stage = 'active')"
+  active_clients: "count(clients where standing = 'client' and stage = 'active')"
+  contacts_made: "count(touches on at)"
+roles:
+  sales:
+    clients:
+      {
+        see: "private = 'no'",
+        show:
+          [
+            name,
+            nickname,
+            type,
+            prospect,
+            standing,
+            looks_after,
+            source,
+            tags,
+            notes,
+            check_in_days,
+            private,
+            stage,
+            we_owe,
+            they_owe,
+            late,
+            open_projects,
+            open_deals,
+          ],
+        do: [add],
+      }
+    contacts:
+      {
+        see: "private = 'no' and client.private = 'no'",
+        show: [name, client, job, emails, phones, tags, billing, notes, stage],
+      }
+    touches: { see: "client.private = 'no'", show: all, do: [add] }
+  client_keeper:
+    clients:
+      {
+        see: "private = 'no' and looks_after = me",
+        show: [name, nickname, source, tags, notes],
+        do: [edit],
+      }
+  touch_logger:
+    touches: { see: "client.private = 'no' and by = me", show: all, do: [reverse] }
+  contact_editor:
+    contacts:
+      {
+        see: "private = 'no' and client.private = 'no' and client.my_client = 'yes'",
+        show: [name, client, job, emails, phones, tags, notes, stage],
+        do: [add, edit, leave, reopen],
+      }
+screens:
+  home:
+    do: { buttons: [add clients, add contacts, read clients] }
+    all:
+      {
+        list: clients,
+        where: "stage = 'active' and type = 'client'",
+        show: [name, standing, looks_after, we_owe, late],
+        sort: name,
+      }
+    vendors:
+      { list: clients, where: "stage = 'active' and type = 'vendor'", show: [name, looks_after] }
+    closed: { list: clients, where: "stage = 'closed'", show: [name] }
+  client:
+    of: clients
+    top: { record: [standing, looks_after, source, tags, address, notes] }
+    do: { buttons: [add touches, add contacts, close, reopen] }
+    people: { list: contacts, show: [name, job, billing] }
+    history: { list: touches, show: [at, how, contact, note, by], sort: at }
+examples:
+  - say: You add Orbit Dental, log a call, and ask Zoya for a quote. Orbit can't be closed until that task is finished.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: contacts, as: ana, with: { name: Ana, client: orbit, billing: "yes" } }
+      - {
+          add: touches,
+          as: t,
+          with: { client: orbit, contact: ana, how: call, at: "2026-12-21T10:00" },
+        }
+      - { add: tasks, as: quote, with: { what: Send the quote, owner: zoya, client: orbit } }
+      - { expect: { orbit.we_owe: 1, orbit.standing: client, active_clients: 1, contacts_made: 1 } }
+      - { refuse: { move: orbit, by: close }, because: nothing_open }
+      - { move: quote, by: finish }
+      - { move: orbit, by: close }
+      - { refuse: { add: tasks, with: { what: Call them, client: orbit } }, because: nothing_open }
+  - say: Orbit owes you their logo files, two days late, and has one deal open. You owe Orbit nothing.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - {
+          add: tasks,
+          with: { what: Send us the logo files, side: theirs, client: orbit, due: 2026-12-20 },
+        }
+      - { add: tasks, with: { what: Agree the plan, side: theirs, client: orbit, due: 2026-12-30 } }
+      - { add: tasks, with: { what: Name a contact, side: theirs, client: orbit } }
+      - { add: deals, with: { name: Refresh, client: orbit } }
+      - { add: deals, as: old, with: { name: Old site, client: orbit } }
+      - { add: deals, as: old2, with: { name: Older site, client: orbit } }
+      - { move: old, by: lose, with: { closed_on: 2026-12-01, lost_reason: No budget } }
+      - { move: old2, by: lose, with: { closed_on: 2026-12-01, lost_reason: No budget } }
+      - { expect: { orbit.they_owe: 3, orbit.we_owe: 0, orbit.late: 1, orbit.open_deals: 1 } }
+  - say: A second Orbit Dental, a second billing contact and a call logged for tomorrow are all refused.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: clients, as: lumen, with: { name: Lumen Grove } }
+      - { refuse: { add: clients, with: { name: Orbit Dental } }, because: unique }
+      - { add: contacts, as: ana, with: { name: Ana, client: orbit, billing: "yes" } }
+      - {
+          refuse: { add: contacts, with: { name: Ben, client: orbit, billing: "yes" } },
+          because: unique,
+        }
+      - {
+          refuse: { add: touches, with: { client: orbit, how: call, at: "2026-12-23T10:00" } },
+          because: not_ahead,
+        }
+      - {
+          refuse:
+            {
+              add: touches,
+              with: { client: lumen, contact: ana, how: call, at: "2026-12-21T10:00" },
+            },
+          because: own_contact,
+        }
+      - {
+          refuse: { add: clients, with: { name: Paper Co, type: vendor, prospect: "yes" } },
+          because: vendor_no_prospect,
+        }

@@ -1,0 +1,439 @@
+{
+  "space": "shop",
+  "name": "Shop",
+  "kinds": {
+    "suppliers": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "phone": {
+          "type": "text"
+        }
+      }
+    },
+    "products": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "code": {
+          "type": "text",
+          "need": true
+        },
+        "unit": {
+          "type": "choice",
+          "of": ["piece", "kg", "box"],
+          "need": true
+        },
+        "price": {
+          "type": "money",
+          "need": true
+        },
+        "reorder_at": {
+          "type": "number",
+          "start": "0"
+        }
+      },
+      "unique": ["code"],
+      "values": {
+        "on_hand": "sum(purchase_lines.qty where purchase.stage = 'received') - sum(sale_lines.qty where sale.stage = 'sold') + sum(counts.change)"
+      },
+      "rules": {
+        "in_stock": {
+          "say": "There isn't that much in stock.",
+          "is": "on_hand >= 0"
+        }
+      }
+    },
+    "purchases": {
+      "title": "number",
+      "fields": {
+        "number": {
+          "type": "serial",
+          "pattern": "PO-{0000}",
+          "at": "order"
+        },
+        "supplier": {
+          "type": "link",
+          "to": "suppliers",
+          "need": true
+        },
+        "ordered_on": {
+          "type": "date",
+          "start": "today"
+        },
+        "received_on": {
+          "type": "date"
+        }
+      },
+      "stages": {
+        "draft": {},
+        "ordered": {
+          "locks": true
+        },
+        "received": {
+          "locks": true
+        },
+        "cancelled": {
+          "locks": true
+        }
+      },
+      "moves": {
+        "order": {
+          "from": ["draft"],
+          "to": "ordered"
+        },
+        "receive": {
+          "from": ["ordered"],
+          "to": "received",
+          "asks": ["received_on"]
+        },
+        "not_received": {
+          "from": ["received"],
+          "to": "ordered",
+          "tap": true
+        },
+        "cancel": {
+          "from": ["draft", "ordered"],
+          "to": "cancelled",
+          "tap": true
+        }
+      },
+      "values": {
+        "total": "sum(purchase_lines.amount)"
+      },
+      "done": "stage in ('received', 'cancelled')"
+    },
+    "purchase_lines": {
+      "title": "product",
+      "fields": {
+        "purchase": {
+          "type": "link",
+          "to": "purchases",
+          "need": true,
+          "part": true
+        },
+        "product": {
+          "type": "link",
+          "to": "products",
+          "need": true
+        },
+        "qty": {
+          "type": "number",
+          "need": true
+        },
+        "cost": {
+          "type": "money",
+          "need": true
+        }
+      },
+      "values": {
+        "amount": "round(qty * cost)"
+      }
+    },
+    "sales": {
+      "title": "number",
+      "fields": {
+        "number": {
+          "type": "serial",
+          "pattern": "S-{00000}",
+          "at": "sell"
+        },
+        "sold_on": {
+          "type": "date",
+          "start": "today"
+        },
+        "returned_on": {
+          "type": "date"
+        },
+        "paid_by": {
+          "type": "choice",
+          "of": ["cash", "card", "transfer"]
+        }
+      },
+      "stages": {
+        "open": {},
+        "sold": {
+          "locks": true
+        },
+        "returned": {
+          "locks": true
+        }
+      },
+      "moves": {
+        "sell": {
+          "from": ["open"],
+          "to": "sold",
+          "asks": ["sold_on", "paid_by"]
+        },
+        "take_back": {
+          "from": ["sold"],
+          "to": "returned",
+          "asks": ["returned_on"],
+          "tap": true
+        }
+      },
+      "values": {
+        "total": "sum(sale_lines.amount)"
+      },
+      "rules": {
+        "has_items": {
+          "say": "Add something to sell first.",
+          "is": "stage = 'open' or total > 0"
+        }
+      },
+      "done": "stage != 'open'"
+    },
+    "sale_lines": {
+      "title": "product",
+      "fields": {
+        "sale": {
+          "type": "link",
+          "to": "sales",
+          "need": true,
+          "part": true
+        },
+        "product": {
+          "type": "link",
+          "to": "products",
+          "need": true
+        },
+        "qty": {
+          "type": "number",
+          "need": true,
+          "start": "1"
+        },
+        "price": {
+          "type": "money",
+          "need": true,
+          "start": "product.price"
+        }
+      },
+      "values": {
+        "amount": "round(qty * price)"
+      }
+    },
+    "counts": {
+      "posted": true,
+      "title": "why",
+      "fields": {
+        "product": {
+          "type": "link",
+          "to": "products",
+          "need": true
+        },
+        "change": {
+          "type": "number",
+          "need": true,
+          "signed": true
+        },
+        "why": {
+          "type": "choice",
+          "of": ["opening stock", "stock count", "damaged", "own use"],
+          "need": true
+        },
+        "counted_on": {
+          "type": "date",
+          "need": true,
+          "start": "today"
+        }
+      },
+      "same": ["product", "change", "why", "counted_on"]
+    }
+  },
+  "figures": {
+    "takings": "sum(sales.total on sold_on where stage in ('sold', 'returned')) - sum(sales.total on returned_on where stage = 'returned')",
+    "bought": "sum(purchases.total on received_on where stage = 'received')",
+    "running_low": "count(products where on_hand <= reorder_at)"
+  },
+  "roles": {
+    "till": {
+      "products": {
+        "see": "all",
+        "show": ["name", "code", "unit", "price", "on_hand"]
+      },
+      "sales": {
+        "see": "all",
+        "do": ["add", "edit", "sell"]
+      }
+    },
+    "stockroom": {
+      "products": {
+        "see": "all",
+        "do": ["add", "edit"]
+      },
+      "suppliers": {
+        "see": "all",
+        "do": ["add", "edit"]
+      },
+      "purchases": {
+        "see": "all",
+        "do": ["add", "edit", "order", "receive"]
+      },
+      "counts": {
+        "see": "all",
+        "do": ["add"]
+      }
+    }
+  },
+  "screens": {
+    "home": {
+      "now": {
+        "figures": ["takings in today", "running_low", "bought in this_month"]
+      },
+      "do": {
+        "buttons": ["add sales", "add purchases", "add counts", "read purchases"]
+      },
+      "low": {
+        "list": "products",
+        "where": "on_hand <= reorder_at",
+        "show": ["name", "on_hand", "reorder_at", "unit"],
+        "sort": "on_hand"
+      },
+      "weeks": {
+        "figures": ["takings by week"],
+        "as": "bars"
+      }
+    },
+    "stock": {
+      "all": {
+        "list": "products",
+        "show": ["name", "code", "on_hand", "price"],
+        "as": ["rows", "table"],
+        "sort": "name"
+      }
+    }
+  },
+  "examples": [
+    {
+      "say": "Stock follows what was received, sold and taken back. You can't sell what isn't there.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "suppliers",
+          "as": "sup",
+          "with": {
+            "name": "Bright Mills"
+          }
+        },
+        {
+          "add": "products",
+          "as": "rice",
+          "with": {
+            "name": "Rice",
+            "code": "R1",
+            "unit": "kg",
+            "price": 80,
+            "reorder_at": 5
+          }
+        },
+        {
+          "add": "purchases",
+          "as": "po",
+          "with": {
+            "supplier": "sup"
+          }
+        },
+        {
+          "add": "purchase_lines",
+          "with": {
+            "purchase": "po",
+            "product": "rice",
+            "qty": 20,
+            "cost": 50
+          }
+        },
+        {
+          "move": "po",
+          "by": "order"
+        },
+        {
+          "expect": {
+            "rice.on_hand": 0
+          }
+        },
+        {
+          "move": "po",
+          "by": "receive",
+          "with": {
+            "received_on": "2026-12-21"
+          }
+        },
+        {
+          "add": "sales",
+          "as": "s1"
+        },
+        {
+          "add": "sale_lines",
+          "with": {
+            "sale": "s1",
+            "product": "rice",
+            "qty": 16
+          }
+        },
+        {
+          "move": "s1",
+          "by": "sell",
+          "with": {
+            "paid_by": "cash"
+          }
+        },
+        {
+          "expect": {
+            "rice.on_hand": 4,
+            "takings": 1280,
+            "running_low": 1,
+            "bought": 1000
+          }
+        },
+        {
+          "add": "sales",
+          "as": "s2"
+        },
+        {
+          "add": "sale_lines",
+          "with": {
+            "sale": "s2",
+            "product": "rice",
+            "qty": 5
+          }
+        },
+        {
+          "refuse": {
+            "move": "s2",
+            "by": "sell",
+            "with": {
+              "paid_by": "cash"
+            }
+          },
+          "because": "in_stock"
+        },
+        {
+          "refuse": {
+            "move": "po",
+            "by": "not_received"
+          },
+          "because": "in_stock"
+        },
+        {
+          "move": "s1",
+          "by": "take_back",
+          "with": {
+            "returned_on": "2026-12-22"
+          }
+        },
+        {
+          "expect": {
+            "rice.on_hand": 20,
+            "takings": 0
+          }
+        }
+      ]
+    }
+  ]
+}

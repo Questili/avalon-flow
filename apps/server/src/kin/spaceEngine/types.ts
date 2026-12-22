@@ -1,0 +1,211 @@
+import type { KinEngineCheckReport } from "@t3tools/contracts";
+import type * as Effect from "effect/Effect";
+import type * as Stream from "effect/Stream";
+import type { SqlError } from "effect/sql/SqlError";
+
+import type { C } from "./lang.ts";
+
+/** Who asks. An owner sees and does everything; anyone else has what their roles give them. */
+export type Who = {
+  readonly id: string;
+  readonly owner: boolean;
+  readonly roles: ReadonlyArray<string>;
+};
+
+/** What a person or an agent asks the engine to do. One request may hold several, across Spaces. */
+export type Cmd =
+  | {
+      readonly do: "add";
+      readonly kind: string;
+      /** A name for this record inside the same request, so a later command can link to it as "$name". */
+      readonly as?: string;
+      readonly with: Readonly<Record<string, unknown>>;
+      readonly notSameAs?: ReadonlyArray<string>;
+    }
+  | {
+      readonly do: "edit";
+      readonly id: string;
+      readonly rev?: number;
+      readonly with: Readonly<Record<string, unknown>>;
+    }
+  | {
+      readonly do: "move";
+      readonly id: string;
+      readonly rev?: number;
+      readonly by: string;
+      readonly with?: Readonly<Record<string, unknown>>;
+    }
+  | { readonly do: "reverse"; readonly id: string };
+
+export type Refusal = {
+  readonly no: string;
+  readonly rule: string;
+  /** Which command, counted from 0. */
+  readonly step: number;
+  readonly field?: string;
+  /** Records that would have to change first, only those the asker can open. */
+  readonly fix?: ReadonlyArray<string>;
+};
+export type Written = {
+  readonly id: string;
+  readonly kind: string;
+  readonly rev: number;
+  readonly as?: string;
+};
+export type Outcome =
+  | {
+      readonly ok: true;
+      readonly seq: number;
+      readonly wrote: ReadonlyArray<Written>;
+      readonly repeat: boolean;
+    }
+  | { readonly ask: ReadonlyArray<string>; readonly step: number }
+  | Refusal;
+
+/** One Space as its author wrote it. Several of these make a company. */
+export type Source = { readonly space: string; readonly version: number; readonly body: string };
+
+/** A value as the engine holds it: amounts in minor units, dates as text, several currencies as a bag. */
+export type Raw =
+  | string
+  | number
+  | boolean
+  | null
+  | ReadonlyArray<string>
+  | Readonly<Record<string, number>>;
+export type RawRow = {
+  readonly id: string;
+  readonly kind: string;
+  readonly rev: number;
+  readonly stage: string | null;
+  readonly currency: string | null;
+  readonly cells: Readonly<Record<string, Raw>>;
+};
+export type ListAsk = {
+  readonly kind: string;
+  /** A list on a screen, as "screen.block"; or absent for every record of the kind. */
+  readonly list?: string;
+  /** Only records linking here through this field. */
+  readonly linked?: { readonly field: string; readonly to: string };
+  readonly search?: string;
+  readonly filters?: ReadonlyArray<
+    | { readonly name: string; readonly is: ReadonlyArray<Raw> }
+    | { readonly name: string; readonly from?: string; readonly before?: string }
+  >;
+  readonly sort?: { readonly name: string; readonly down?: boolean };
+  readonly group?: string;
+  readonly cursor?: string;
+  readonly size?: number;
+};
+export type ListAnswer = {
+  readonly rows: ReadonlyArray<RawRow>;
+  readonly count: number;
+  readonly total?: Raw;
+  readonly groups?: ReadonlyArray<{
+    readonly value: Raw;
+    readonly count: number;
+    readonly total?: Raw;
+  }>;
+  readonly next?: string;
+};
+export type FigureAsk = {
+  /** "space__figure". */
+  readonly name: string;
+  readonly from?: string;
+  readonly before?: string;
+  readonly by?: "month";
+};
+export type FigureAnswer = {
+  readonly value: Raw;
+  readonly parts?: ReadonlyArray<{ readonly key: string; readonly value: Raw }>;
+};
+export type Change = {
+  readonly seq: number;
+  readonly id: string;
+  readonly at: number;
+  readonly by: string;
+  readonly via: string;
+  readonly op: "add" | "edit" | "move" | "reverse";
+  readonly was: Readonly<Record<string, Raw>>;
+  readonly became: Readonly<Record<string, Raw>>;
+};
+
+/** What the checker is given and gives back. It runs in its own process; its answer is the only way to a publish card. */
+export type CheckAsk = {
+  readonly sources: ReadonlyArray<Source>;
+  readonly before: ReadonlyArray<Source>;
+  readonly depth: "quick" | "full";
+};
+export type CheckReport = KinEngineCheckReport;
+
+export type Company = {
+  /** Every live Space compiled together. */
+  readonly c: C;
+  readonly sources: ReadonlyArray<Source>;
+  /** Goes up by one at each publish, pause or archive. */
+  readonly definition: number;
+  readonly paused: ReadonlySet<string>;
+};
+type Io<A> = Effect.Effect<A, SqlError>;
+
+/**
+ * Where records live. Two of these exist: the database, which is what the product uses, and one in
+ * memory over `decide`, which draws drafts and lets the rest be built and tested without tables.
+ * Every read takes who is asking and leaves out what they can't open; `undefined` means not theirs.
+ */
+export interface SpaceStore {
+  readonly company: (org: string) => Io<Company>;
+  readonly who: (org: string, person: { readonly id: string; readonly owner: boolean }) => Io<Who>;
+  readonly setRoles: (
+    org: string,
+    input: {
+      readonly space: string;
+      readonly person: string;
+      readonly roles: ReadonlyArray<string>;
+      readonly by: string;
+    },
+  ) => Io<void>;
+  readonly record: (org: string, who: Who, id: string) => Io<RawRow | undefined>;
+  readonly list: (org: string, who: Who, ask: ListAsk) => Io<ListAnswer | undefined>;
+  readonly figure: (org: string, who: Who, ask: FigureAsk) => Io<FigureAnswer | undefined>;
+  /** Titles of the records among these that the asker can open. */
+  readonly titles: (
+    org: string,
+    who: Who,
+    ids: ReadonlyArray<string>,
+  ) => Io<ReadonlyMap<string, string>>;
+  /** All of the commands or none. `dry` answers the same way and saves nothing. */
+  readonly act: (
+    org: string,
+    who: Who,
+    ask: {
+      readonly requestId: string;
+      readonly via: string;
+      readonly commands: ReadonlyArray<Cmd>;
+      readonly dry?: boolean;
+    },
+  ) => Io<Outcome>;
+  readonly history: (org: string, who: Who, id: string) => Io<ReadonlyArray<Change> | undefined>;
+  /** Puts checked sources live in one transaction, or says what moved underneath. */
+  readonly publish: (
+    org: string,
+    ask: {
+      readonly sources: ReadonlyArray<Source>;
+      readonly over: number;
+      readonly checkId: string;
+      readonly by: string;
+      readonly why?: string;
+    },
+  ) => Io<
+    | { readonly ok: true; readonly definition: number }
+    | { readonly ok: false; readonly say: string }
+  >;
+  readonly pause: (org: string, space: string, paused: boolean, by: string) => Io<void>;
+  readonly changes: (
+    org: string,
+    after: number,
+  ) => Stream.Stream<
+    { readonly seq: number; readonly kinds: ReadonlyArray<string>; readonly definition: boolean },
+    SqlError
+  >;
+}

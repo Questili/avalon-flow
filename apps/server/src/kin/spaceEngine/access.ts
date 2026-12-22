@@ -1,0 +1,244 @@
+// @ts-nocheck -- ported from the prototype; its owner removes this line before the engine merges.
+/* oxlint-disable */
+// Who can see and do what, checked against today's table (docs/user/kin.md, "Who sees what") and today's app.
+import type { C } from "./lang.ts";
+import { decide, empty, find, seer, type Cmd, type Person, type State } from "./engine.ts";
+const TEAM = "team+task_worker",
+  SALES = `${TEAM}+sales+client_keeper+touch_logger+contact_editor+deal_keeper`;
+export function access(c: C) {
+  const wrong: string[] = [];
+  let n = 0,
+    req = 0,
+    s: State = empty(c, "2026-12-22");
+  const P = (name: string, role: string): Person => ({ name, role });
+  const rhea = P("rhea", "owner"),
+    dev = P("dev", TEAM),
+    zoya = P("zoya", SALES),
+    arjun = P("arjun", TEAM),
+    nobody = P("nita", TEAM);
+  const add = (kind: string, w: Record<string, any>, who = rhea) => {
+    const a = decide(c, s, who, { do: "add", kind, with: w, req: `q${++req}` });
+    if (!("ok" in a)) throw new Error(`${kind}: ${JSON.stringify(a)}`);
+    s = a.state;
+    return a.wrote[0].id;
+  };
+  const sees = (say: string, who: Person, id: string, want: boolean) => {
+    n++;
+    const f = seer(c, s, who);
+    const got = !f || f(find(s, id)!);
+    if (got !== want) wrong.push(`${say}: ${got ? "seen" : "hidden"}`);
+  };
+  const can = (
+    say: string,
+    who: Person,
+    cmd: Omit<Cmd, "req"> & { req?: string },
+    want: boolean,
+  ) => {
+    n++;
+    const a = decide(c, s, who, { ...cmd, req: `q${++req}` } as Cmd);
+    const got = "ok" in a;
+    if (got !== want) wrong.push(`${say}: ${JSON.stringify("ok" in a ? "allowed" : a)}`);
+  };
+  const lumen = add("clients", { name: "Lumen", looks_after: "zoya" }),
+    quiet = add("clients", { name: "Quiet", private: "yes" });
+  const app = add("projects", { name: "App", client: lumen, lead: "dev", people: ["zoya"] }),
+    trust = add("projects", { name: "Trust", client: quiet, lead: "dev", people: ["zoya"] });
+  const api = add("tasks", { what: "API", owner: "dev", project: app }),
+    sms = add("tasks", { what: "SMS", owner: "arjun", project: app }),
+    deed = add("tasks", { what: "Deed", owner: "arjun", client: quiet });
+  const loose = add("tasks", { what: "Loose" }),
+    team = add("tasks", { what: "Team lunch", shared: "yes" }),
+    secret = add("tasks", { what: "Pay review", owner: "dev", project: app, private: "yes" });
+  const asked = add("tasks", {
+      what: "Asked by Zoya, now private",
+      owner: "dev",
+      asked_by: "zoya",
+      private: "yes",
+    }),
+    helped = add("tasks", { what: "Helped", with: ["arjun"] });
+  const ana = add("contacts", { name: "Ana", client: lumen }),
+    hush = add("contacts", { name: "Hush", client: quiet });
+  const mine = add("deals", { name: "Mine", client: lumen, keeper: "zoya" }),
+    hers = add("deals", { name: "Hers", client: lumen }),
+    dark = add("deals", { name: "Dark", client: lumen, private: "yes", keeper: "zoya" });
+  const vow = add("tasks", { what: "Vow", type: "promise", deal: dark, project: app });
+  const call = add("touches", { client: lumen, how: "call", at: "2026-12-21T10:00", by: "zoya" }),
+    mail = add("touches", { client: lumen, how: "email", at: "2026-12-21T11:00" });
+  const step = add("steps", { task: sms, what: "One" });
+  sees("Someone sees a task they hold", arjun, sms, true);
+  sees("Someone on the project sees its tasks", zoya, sms, true);
+  sees("Holding one task opens the project's other tasks", arjun, api, true); // today: yes (projectPerson)
+  sees("Holding one task opens the project", arjun, app, true);
+  sees("A stranger to the project sees neither", nobody, app, false);
+  sees("...nor its tasks", nobody, api, false);
+  sees("The holder keeps a task on a private client", arjun, deed, true);
+  sees("...and doesn't see that client", arjun, quiet, false);
+  sees("A task with no project is the owners'", arjun, loose, false);
+  sees("A task shared with the team is everyone's", nobody, team, true);
+  sees("A private task hides from others on the project", zoya, secret, false);
+  sees("...not from its holder", dev, secret, true);
+  sees("...or the owner", rhea, secret, true);
+  sees("Making a task that is now private doesn't show it", zoya, asked, false);
+  sees("Being With shows it", arjun, helped, true);
+  sees("A project of a private client is the owners', even for its lead", dev, trust, false);
+  sees("Without Clients nobody opens a client", arjun, lumen, false);
+  sees("...a contact", arjun, ana, false);
+  sees("...or a deal", arjun, hers, false);
+  sees("With Clients you open clients", zoya, lumen, true);
+  sees("...and contacts", zoya, ana, true);
+  sees("...but no private one", zoya, quiet, false);
+  sees("...nor its contacts", zoya, hush, false);
+  sees("With Clients you see every deal", zoya, hers, true);
+  sees("...but no private one, even your own", zoya, dark, false);
+  sees("A promise on a private deal is as hidden", zoya, vow, false);
+  can("With only: can't finish it", arjun, { do: "move", id: helped, by: "finish" }, false);
+  can("The holder finishes it", arjun, { do: "move", id: sms, by: "finish" }, true);
+  can(
+    "Someone on the project starts a colleague's task",
+    zoya,
+    { do: "move", id: sms, by: "start" },
+    true,
+  );
+  can("The holder ticks a step", arjun, { do: "edit", id: step, with: { ticked: "yes" } }, true);
+  can(
+    "Teammates don't share a task with everyone",
+    arjun,
+    { do: "edit", id: sms, with: { shared: "yes" } },
+    false,
+  );
+  can("...or make it repeat", zoya, { do: "edit", id: sms, with: { repeat_every: "week" } }, false);
+  can(
+    "The keeper edits a client's notes",
+    zoya,
+    { do: "edit", id: lumen, with: { notes: "Hi" } },
+    true,
+  );
+  can("...not its terms", zoya, { do: "edit", id: lumen, with: { terms: "30 days" } }, false);
+  can("...and can't close it", zoya, { do: "move", id: lumen, by: "close" }, false);
+  can(
+    "With Clients you add a client",
+    zoya,
+    { do: "add", kind: "clients", with: { name: "New one" } },
+    true,
+  );
+  can(
+    "Without it you can't",
+    arjun,
+    { do: "add", kind: "clients", with: { name: "New two" } },
+    false,
+  );
+  can("A deal's keeper moves it", zoya, { do: "move", id: mine, by: "to_proposal" }, true);
+  can("Others only read it", zoya, { do: "move", id: hers, by: "to_proposal" }, false);
+  can(
+    "A keeper can't mark it private",
+    zoya,
+    { do: "edit", id: mine, with: { private: "yes" } },
+    false,
+  );
+  can("You remove contact you logged", zoya, { do: "reverse", id: call }, true);
+  can("...not someone else's", zoya, { do: "reverse", id: mail }, false);
+  can("A project's people edit it", dev, { do: "edit", id: app, with: { notes: "Go" } }, true);
+  can("...not its value", dev, { do: "edit", id: app, with: { value: 100 } }, false);
+  can(
+    "...and add milestones",
+    dev,
+    { do: "add", kind: "milestones", with: { name: "Beta", project: app } },
+    true,
+  );
+  can(
+    "A stranger can't add a milestone",
+    nobody,
+    { do: "add", kind: "milestones", with: { name: "Beta", project: app } },
+    false,
+  );
+  can(
+    "Nobody adds a task to a project they can't open",
+    nobody,
+    { do: "add", kind: "tasks", with: { what: "X", project: app } },
+    false,
+  );
+  const hers2 = add("clients", { name: "Rhea's client", looks_after: "rhea" });
+  const own = add("clients", { name: "Zoya's private one", private: "yes", looks_after: "zoya" }),
+    led = add("projects", { name: "Led", client: own, lead: "zoya" });
+  const m = add("milestones", { name: "Hidden", project: led }),
+    note = add("touches", { client: own, how: "call", at: "2026-12-21T10:00", by: "zoya" });
+  sees("Looking after a private client doesn't open it", zoya, own, false);
+  sees("...nor contact with it", zoya, note, false);
+  can("...nor removing that contact", zoya, { do: "reverse", id: note }, false);
+  sees("Leading a project of a private client doesn't open it", zoya, led, false);
+  sees("...nor its milestones", zoya, m, false);
+  const vip = add("contacts", { name: "Vip", client: lumen, private: "yes" }),
+    h2 = add("contacts", { name: "Own", client: own });
+  sees("A contact marked private is hidden with Clients on", zoya, vip, false);
+  sees("...and so is one at a private client you look after", zoya, h2, false);
+  can("...so it can't be edited", zoya, { do: "edit", id: vip, with: { job: "Boss" } }, false);
+  can(
+    "You edit a contact at your client",
+    zoya,
+    { do: "edit", id: ana, with: { job: "Boss" } },
+    true,
+  );
+  can(
+    "...but don't make them the billing contact",
+    zoya,
+    { do: "edit", id: ana, with: { billing: "yes" } },
+    false,
+  );
+  can(
+    "You don't add contacts at someone else's client",
+    zoya,
+    { do: "add", kind: "contacts", with: { name: "New", client: hers2 } },
+    false,
+  );
+  add("deals", { name: "At theirs", client: hers2, keeper: "zoya" });
+  can(
+    "...until you keep an open deal there",
+    zoya,
+    { do: "add", kind: "contacts", with: { name: "New", client: hers2 } },
+    true,
+  );
+  can(
+    "With Clients you start a project you lead",
+    zoya,
+    { do: "add", kind: "projects", with: { name: "Zoya's", client: lumen } },
+    true,
+  );
+  can(
+    "...not one for someone else to lead",
+    zoya,
+    { do: "add", kind: "projects", with: { name: "Dev's", client: lumen, lead: "dev" } },
+    false,
+  );
+  can(
+    "A task can't lose its client while its project has one",
+    rhea,
+    { do: "edit", id: api, with: { client: null } },
+    false,
+  );
+  can(
+    "Finishing a project over a task you can't open is refused",
+    dev,
+    { do: "move", id: app, by: "finish" },
+    false,
+  );
+  {
+    n++;
+    const a = decide(c, s, dev, { do: "move", id: app, by: "finish" }) as any;
+    if (/task/i.test(a.no)) wrong.push(`The refusal names what is hidden: ${a.no}`);
+  }
+  {
+    n++;
+    const v = find(s, api)!;
+    if (v.f.client !== lumen)
+      wrong.push("A task on a client's project isn't filed under the client");
+  }
+  const long = add("tasks", { what: "Long" });
+  for (let i = 0; i < 30; i++) add("steps", { task: long, what: `Step ${i}` });
+  can(
+    "A task takes 30 steps and no more",
+    rhea,
+    { do: "add", kind: "steps", with: { task: long, what: "Step 31" } },
+    false,
+  );
+  return { n, wrong };
+}

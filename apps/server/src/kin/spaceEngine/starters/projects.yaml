@@ -1,0 +1,266 @@
+# Projects: the work we do for a client or for ourselves, its milestones, its people, and campaigns.
+# Matches today's lists "projects" and "milestones". What a project is owed belongs to Invoices.
+space: projects
+name: Projects
+uses:
+  clients:
+    fields:
+      campaign: { type: link, to: projects }
+  tasks:
+    fields:
+      project: { type: link, to: projects }
+      milestone: { type: link, to: milestones }
+kinds:
+  projects:
+    title: name
+    words: { one: Project, many: Projects, add: New project }
+    currency: own
+    fields:
+      name: { type: text, need: true }
+      client: { type: link, to: clients }
+      lead: { type: person, agents: true, start: "me" }
+      people: { type: person, many: true, agents: true }
+      target: { type: date }
+      notes: { type: text, long: true }
+      note_for_tasks: { type: text, long: true }
+      repos: { type: text, many: true }
+      billing: { type: choice, of: [fixed, hourly, retainer] }
+      value: { type: money }
+      hours: { type: number, unit: hours }
+      hourly_rate: { type: money }
+      hourly_cap: { type: money }
+      agreed_total: { type: money }
+      starts: { type: date }
+      renews: { type: date }
+      notice_days: { type: number, unit: days }
+      campaign: { type: choice, of: ["yes", "no"], start: "'no'" }
+      audience: { type: text }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+    stages: { open: {}, done: {}, dropped: {} }
+    moves:
+      finish: { from: [open], to: done }
+      drop: { from: [open], to: dropped }
+      reopen: { from: [done, dropped], to: open }
+    unique:
+      {
+        fields: [name],
+        where: "stage = 'open'",
+        say: "There is already an open project with this name.",
+      }
+    values:
+      hidden: "if(private = 'yes', 'yes', if(blank(client), 'no', client.private))"
+      on_it: "if(lead = me or people has me or count(tasks where owner = me) > 0, 'yes', 'no')"
+      open_tasks: "count(tasks where finished = 'no')"
+      late_tasks: "count(tasks where late = 'yes')"
+      done_tasks: "count(tasks where stage = 'done')"
+      passed: "if(stage != 'open' or blank(target), 'no', if(target < today, 'yes', 'no'))"
+      health: "if(passed = 'yes', 'late', if(late_tasks > 0, 'at risk', 'on track'))"
+      give_notice_by: "renews - notice_days"
+      brought_in: "count(clients where prospect = 'no')"
+      brought_prospects: "count(clients where prospect = 'yes')"
+    rules:
+      nothing_open:
+        { say: "Finish or drop its open tasks first.", is: "stage = 'open' or open_tasks = 0" }
+      same_client:
+        {
+          say: "Its tasks belong to the same client. Move them together.",
+          is: "count(tasks where (blank(client) and not blank(project.client)) or client != project.client) = 0",
+        }
+      notice_fits:
+        {
+          say: "Give notice between 1 and 730 days ahead.",
+          is: "blank(notice_days) or (notice_days >= 1 and notice_days <= 730)",
+        }
+      renewal_day:
+        {
+          say: "Say when it renews before setting the notice.",
+          is: "blank(notice_days) or not blank(renews)",
+        }
+    done: "stage != 'open'"
+    waits: { on: lead, by: target }
+  milestones:
+    title: name
+    words: { one: Milestone, many: Milestones }
+    fields:
+      name: { type: text, need: true }
+      project: { type: link, to: projects, need: true }
+      due: { type: date }
+    stages: { open: {}, done: {}, dropped: {} }
+    moves:
+      finish: { from: [open], to: done }
+      drop: { from: [open], to: dropped }
+      reopen: { from: [done, dropped], to: open }
+    values:
+      total: "count(tasks where stage not in ('dropped', 'mistake'))"
+      ready: "count(tasks where stage = 'done')"
+      late_work: "count(tasks where finished = 'no' and due > milestone.due)"
+      late: "if(stage != 'open' or blank(due), 'no', if(due < today, 'yes', 'no'))"
+      at_risk: "if(stage != 'open' or blank(due), 'no', if(due < today + 7 and late_work > 0, 'yes', 'no'))"
+    rules:
+      same_project:
+        {
+          say: "A task's milestone must be in the task's project.",
+          is: "count(tasks where blank(project) or project != milestone.project) = 0",
+        }
+    done: "stage != 'open'"
+figures:
+  open: "count(projects where stage = 'open')"
+  late: "count(projects where health = 'late' and stage = 'open')"
+  at_risk: "count(projects where health = 'at risk' and stage = 'open')"
+roles:
+  team:
+    projects:
+      {
+        see: "hidden = 'no' and on_it = 'yes'",
+        show:
+          [
+            name,
+            client,
+            lead,
+            people,
+            target,
+            notes,
+            note_for_tasks,
+            repos,
+            private,
+            stage,
+            health,
+            open_tasks,
+            late_tasks,
+            done_tasks,
+            starts,
+          ],
+        do: [edit, finish, drop, reopen],
+      }
+    milestones:
+      {
+        see: "project.hidden = 'no' and project.on_it = 'yes'",
+        show: all,
+        do: [add, edit, finish, drop, reopen],
+      }
+  sales:
+    projects:
+      {
+        see: "lead = me and hidden = 'no'",
+        show: [name, client, target, repos, notes, people],
+        do: [add],
+      }
+screens:
+  home:
+    now: { figures: [open, late, at_risk] }
+    do: { buttons: [add projects] }
+    all:
+      {
+        list: projects,
+        where: "stage = 'open'",
+        show: [name, client, lead, health, target, open_tasks],
+        as: [rows, board, table],
+        by: stage,
+        sort: target,
+      }
+    past: { list: projects, where: "stage != 'open'", show: [name, client, stage] }
+  project:
+    of: projects
+    top: { record: [client, lead, people, health, target, notes, note_for_tasks, repos] }
+    do: { buttons: [add tasks, add milestones, finish] }
+    milestones: { list: milestones, show: [name, due, ready, total, at_risk], sort: due }
+    tasks: { list: tasks, show: [what, owner, stage, due, milestone], as: [rows, board], by: stage }
+examples:
+  - say: The booking app has two tasks. One is late, so the project is at risk. You can't finish the project until both are done.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove } }
+      - {
+          add: projects,
+          as: app,
+          with: { name: Booking app, client: lumen, lead: dev, people: [zoya], target: 2027-03-01 },
+        }
+      - { add: milestones, as: beta, with: { name: Beta, project: app, due: 2026-12-27 } }
+      - {
+          add: tasks,
+          as: api,
+          with: { what: Build the API, owner: dev, project: app, milestone: beta, due: 2026-12-20 },
+        }
+      - {
+          add: tasks,
+          as: sms,
+          with:
+            { what: Text reminders, owner: zoya, project: app, milestone: beta, due: 2026-12-30 },
+        }
+      - {
+          expect:
+            {
+              app.health: at risk,
+              app.open_tasks: 2,
+              app.late_tasks: 1,
+              beta.total: 2,
+              beta.ready: 0,
+              beta.at_risk: "yes",
+              at_risk: 1,
+            },
+        }
+      - { refuse: { move: app, by: finish }, because: nothing_open }
+      - { move: api, by: finish }
+      - { move: sms, by: finish }
+      - { expect: { beta.ready: 2, beta.at_risk: "no", app.health: on track } }
+      - { move: app, by: finish }
+      - { refuse: { move: api, by: reopen }, because: nothing_open }
+      - { move: lumen, by: close }
+      - { refuse: { move: app, by: reopen }, because: nothing_open }
+  - say: You add a task to Lumen's booking app without naming a client. It counts for Lumen too, and you can't move it to Orbit while it stays in that project.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: lumen, with: { name: Lumen Grove } }
+      - { add: clients, as: orbit, with: { name: Orbit } }
+      - { add: projects, as: app, with: { name: Booking app, client: lumen } }
+      - { add: tasks, as: t, with: { what: Draw the screens, project: app } }
+      - { expect: { lumen.we_owe: 1, orbit.we_owe: 0 } }
+      - { refuse: { edit: t, with: { client: orbit } }, because: same_client }
+      - { refuse: { edit: app, with: { client: orbit } }, because: same_client }
+  - say: A milestone from another project, and a second open project with the same name, are refused.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: projects, as: a, with: { name: Spring fair } }
+      - { add: projects, as: b, with: { name: Website } }
+      - { add: milestones, as: ma, with: { name: Stalls booked, project: a, due: 2027-01-10 } }
+      - {
+          refuse: { add: tasks, with: { what: Pick fonts, project: b, milestone: ma } },
+          because: same_project,
+        }
+      - { refuse: { add: projects, with: { name: Website } }, because: unique }
+      - { refuse: { edit: a, with: { notice_days: 30 } }, because: renewal_day }
+      - { edit: a, with: { notice_days: 30, renews: 2027-03-31 } }
+      - { expect: { a.give_notice_by: 2027-03-01 } }
+      - { refuse: { edit: a, with: { notice_days: 731 } }, because: notice_fits }
+  - say: The spring campaign brought in one client and two prospects. Its target day has passed, and so has its milestone, so it shows as late.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          add: projects,
+          as: spring,
+          with: { name: Spring campaign, campaign: "yes", target: 2026-12-20 },
+        }
+      - { add: milestones, as: ads, with: { name: Ads live, project: spring, due: 2026-12-18 } }
+      - { add: tasks, as: t1, with: { what: Book the ads, project: spring } }
+      - { move: t1, by: finish }
+      - { add: clients, as: c1, with: { name: Orbit, campaign: spring } }
+      - { add: clients, as: c2, with: { name: Tidewell, prospect: "yes", campaign: spring } }
+      - { add: clients, as: c3, with: { name: Lumen, prospect: "yes", campaign: spring } }
+      - {
+          expect:
+            {
+              spring.brought_in: 1,
+              spring.brought_prospects: 2,
+              spring.health: late,
+              spring.done_tasks: 1,
+              spring.open_tasks: 0,
+              ads.late: "yes",
+              late: 1,
+            },
+        }
+      - { move: ads, by: finish }
+      - { expect: { ads.late: "no" } }

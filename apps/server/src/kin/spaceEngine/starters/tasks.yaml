@@ -1,0 +1,191 @@
+# Tasks: what someone has to do, promised, or has to be at. Works alone; the links to a client,
+# project, milestone and deal are added by those Spaces.
+# Matches today's list "work" and its steps.
+space: tasks
+name: Tasks
+uses:
+  projects: {}
+  deals: {}
+kinds:
+  tasks:
+    title: what
+    words: { one: Task, many: Tasks, add: New task }
+    fields:
+      what: { type: text, need: true }
+      type: { type: choice, of: [task, issue, promise, meeting], start: "'task'" }
+      side: { type: choice, of: [ours, theirs], start: "'ours'" }
+      owner: { type: person, agents: true, need: true, start: "me" }
+      asked_by: { type: person, start: "me" }
+      with: { type: person, many: true, agents: true }
+      due: { type: date, time: true }
+      urgent: { type: choice, of: ["yes", "no"], start: "'no'" }
+      notes: { type: text, long: true }
+      why: { type: text }
+      promised_in: { type: text }
+      waiting_on: { type: person, agents: true }
+      repo: { type: text }
+      place: { type: text }
+      attending: { type: person, many: true }
+      repeat_every: { type: choice, of: [week, 2 weeks, month, quarter, year] }
+      suggested: { type: choice, of: ["yes", "no"], start: "'no'" }
+      shared: { type: choice, of: ["yes", "no"], start: "'no'" }
+      private: { type: choice, of: ["yes", "no"], start: "'no'" }
+      marked_by: { type: person }
+    stages: { open: {}, doing: {}, waiting: {}, done: {}, dropped: {}, mistake: {} }
+    moves:
+      not_started: { from: [doing, waiting], to: open }
+      start: { from: [open, waiting], to: doing }
+      wait: { from: [open, doing], to: waiting }
+      finish: { from: [open, doing, waiting], to: done, on: merged }
+      drop: { from: [open, doing, waiting], to: dropped }
+      made_by_mistake: { from: [open, doing, waiting], to: mistake }
+      reopen: { from: [done, dropped, mistake], to: open }
+    values:
+      finished: "if(stage in ('done', 'dropped', 'mistake'), 'yes', 'no')"
+      late: "if(finished = 'yes' or blank(due), 'no', if(due < today, 'yes', 'no'))"
+      steps_left: "count(steps where ticked = 'no')"
+      steps_total: "count(steps)"
+      hidden: "if(private = 'yes', 'yes', if(type = 'promise' and not blank(deal), deal.hidden, 'no'))"
+    rules:
+      repeat_needs_date:
+        {
+          say: "Set a due date before making it repeat.",
+          is: "blank(repeat_every) or not blank(due)",
+        }
+      promises_only:
+        {
+          say: "Only a promise can be marked as a mistake.",
+          is: "stage != 'mistake' or type = 'promise'",
+        }
+      thirty_steps: { say: "A task holds up to 30 steps.", is: "steps_total <= 30" }
+    done: "finished = 'yes'"
+    waits: { on: owner, by: due, while: "suggested = 'no'" }
+    repeats: due
+  steps:
+    title: what
+    fields:
+      task: { type: link, to: tasks, need: true, part: true }
+      what: { type: text, need: true }
+      ticked: { type: choice, of: ["yes", "no"], start: "'no'" }
+figures:
+  open: "count(tasks where finished = 'no' and suggested = 'no')"
+  late: "count(tasks where late = 'yes')"
+  to_confirm: "count(tasks where finished = 'no' and suggested = 'yes')"
+roles:
+  team:
+    tasks:
+      {
+        see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or shared = 'yes' or project.on_it = 'yes'))",
+        show: all,
+        do: [add],
+      }
+  task_worker:
+    tasks:
+      {
+        see: "owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or project.on_it = 'yes'))",
+        show:
+          [
+            what,
+            type,
+            side,
+            owner,
+            due,
+            urgent,
+            notes,
+            why,
+            waiting_on,
+            place,
+            attending,
+            with,
+            milestone,
+            private,
+            stage,
+          ],
+        do: [edit, not_started, start, wait, finish, drop, reopen],
+      }
+screens:
+  home:
+    now: { figures: [late, open, to_confirm] }
+    do: { buttons: [add tasks] }
+    mine:
+      {
+        list: tasks,
+        where: "owner = me and finished = 'no'",
+        show: [what, due, project, steps_left, urgent],
+        as: [rows, board, calendar],
+        by: stage,
+        on: due,
+        sort: due,
+      }
+    waiting: { list: tasks, where: "stage = 'waiting'", show: [what, waiting_on, due] }
+    team:
+      {
+        list: tasks,
+        where: "finished = 'no'",
+        show: [what, owner, stage, due, project],
+        as: [rows, board, table, calendar],
+        by: stage,
+        on: due,
+      }
+    done: { list: tasks, where: "finished = 'yes'", show: [what, owner, stage] }
+  task:
+    of: tasks
+    top:
+      {
+        record:
+          [
+            owner,
+            asked_by,
+            with,
+            due,
+            stage,
+            waiting_on,
+            urgent,
+            client,
+            project,
+            milestone,
+            deal,
+            notes,
+            why,
+          ],
+      }
+    do: { buttons: [finish, start, wait, drop, reopen] }
+    steps: { list: steps, show: [what, ticked] }
+examples:
+  - say: Rhea asks Zoya for the banner, due two days ago. It shows as late with one step left. Once Zoya finishes it, nothing is late.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: tasks, as: banner, with: { what: Print the banner, owner: zoya, due: 2026-12-20 } }
+      - { add: steps, as: st, with: { task: banner, what: Get a quote } }
+      - {
+          expect:
+            { banner.asked_by: rhea, banner.late: "yes", banner.steps_left: 1, late: 1, open: 1 },
+        }
+      - { edit: st, with: { ticked: "yes" } }
+      - { move: banner, by: start }
+      - { move: banner, by: wait, with: {} }
+      - { move: banner, by: finish }
+      - { refuse: { move: banner, by: drop }, because: from }
+      - { expect: { banner.steps_left: 0, late: 0, open: 0 } }
+  - say: An agent suggests a task. It doesn't count as yours until someone keeps it.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: tasks, as: idea, with: { what: Renew the domain, suggested: "yes" } }
+      - { expect: { open: 0, to_confirm: 1 } }
+      - { edit: idea, with: { suggested: "no" } }
+      - { expect: { open: 1, to_confirm: 0 } }
+  - say: A task can't repeat without a due date, and only a promise can be a mistake.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - {
+          refuse: { add: tasks, with: { what: Pay rent, repeat_every: month } },
+          because: repeat_needs_date,
+        }
+      - { add: tasks, as: rent, with: { what: Pay rent, repeat_every: month, due: 2027-01-31 } }
+      - { refuse: { move: rent, by: made_by_mistake }, because: promises_only }
+      - { add: tasks, as: p, with: { what: Send the wireframes, type: promise } }
+      - { move: p, by: made_by_mistake }
+      - { expect: { open: 1, p.finished: "yes" } }

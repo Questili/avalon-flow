@@ -1,0 +1,343 @@
+{
+  "space": "rental",
+  "name": "Hire yard",
+  "kinds": {
+    "machines": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "tag": {
+          "type": "text",
+          "need": true
+        },
+        "day_rate": {
+          "type": "money",
+          "need": true
+        }
+      },
+      "unique": ["tag"],
+      "values": {
+        "out_now": "count(hires where stage = 'out')"
+      }
+    },
+    "customers": {
+      "title": "name",
+      "fields": {
+        "name": {
+          "type": "text",
+          "need": true
+        },
+        "phone": {
+          "type": "text",
+          "need": true
+        }
+      }
+    },
+    "hires": {
+      "title": "machine",
+      "fields": {
+        "machine": {
+          "type": "link",
+          "to": "machines",
+          "need": true
+        },
+        "customer": {
+          "type": "link",
+          "to": "customers",
+          "need": true
+        },
+        "clerk": {
+          "type": "person",
+          "need": true,
+          "start": "me"
+        },
+        "from": {
+          "type": "date",
+          "need": true,
+          "start": "today",
+          "lasts": "days"
+        },
+        "days": {
+          "type": "number",
+          "unit": "days",
+          "need": true,
+          "start": "1"
+        },
+        "rate": {
+          "type": "money",
+          "need": true,
+          "start": "machine.day_rate"
+        },
+        "back_on": {
+          "type": "date"
+        }
+      },
+      "stages": {
+        "reserved": {},
+        "out": {},
+        "returned": {
+          "locks": true
+        },
+        "cancelled": {
+          "locks": true
+        }
+      },
+      "moves": {
+        "hand_over": {
+          "from": ["reserved"],
+          "to": "out"
+        },
+        "take_in": {
+          "from": ["out"],
+          "to": "returned",
+          "asks": ["back_on"]
+        },
+        "cancel": {
+          "from": ["reserved"],
+          "to": "cancelled",
+          "tap": true
+        }
+      },
+      "unique": {
+        "fields": ["machine", "from"],
+        "where": "stage in ('reserved', 'out')",
+        "say": "That machine is already hired then."
+      },
+      "values": {
+        "late_days": "count(money where how = 'late day')",
+        "price": "round(days * rate) + round(late_days * rate)",
+        "rent_paid": "sum(money.amount where how in ('rent', 'late day')) - sum(money.amount where how = 'refund')",
+        "held": "sum(money.amount where how = 'deposit') - sum(money.amount where how = 'deposit back')",
+        "owed": "if(stage = 'cancelled', 0 - rent_paid, price - rent_paid)"
+      },
+      "rules": {
+        "some_days": {
+          "say": "A hire lasts at least a day.",
+          "is": "days >= 1"
+        },
+        "deposit_first": {
+          "say": "Take a deposit before it leaves the yard.",
+          "is": "stage != 'out' or held > 0"
+        },
+        "deposit_fits": {
+          "say": "You can't give back more deposit than you hold.",
+          "is": "held >= 0"
+        },
+        "not_overpaid": {
+          "say": "That is more than the hire costs.",
+          "is": "stage = 'cancelled' or rent_paid <= price"
+        }
+      },
+      "done": "stage in ('returned', 'cancelled') and owed = 0 and held = 0",
+      "waits": {
+        "on": "clerk",
+        "by": "from"
+      }
+    },
+    "money": {
+      "posted": true,
+      "title": "day",
+      "fields": {
+        "hire": {
+          "type": "link",
+          "to": "hires",
+          "need": true
+        },
+        "how": {
+          "type": "choice",
+          "of": ["rent", "late day", "deposit", "deposit back", "refund"],
+          "need": true
+        },
+        "amount": {
+          "type": "money",
+          "need": true
+        },
+        "day": {
+          "type": "date",
+          "need": true,
+          "start": "today"
+        }
+      },
+      "same": ["hire", "how", "amount", "day"],
+      "rules": {
+        "something": {
+          "say": "Say how much.",
+          "is": "amount > 0"
+        }
+      }
+    }
+  },
+  "figures": {
+    "earned": "sum(money.amount on day where how in ('rent', 'late day')) - sum(money.amount on day where how = 'refund')",
+    "deposits_held": "sum(money.amount on day where how = 'deposit') - sum(money.amount on day where how = 'deposit back')",
+    "out_now": "count(hires where stage = 'out')",
+    "owed": "sum(hires.owed)"
+  },
+  "roles": {
+    "desk": {
+      "machines": {
+        "see": "all"
+      },
+      "customers": {
+        "see": "all",
+        "do": ["add", "edit"]
+      },
+      "hires": {
+        "see": "all",
+        "do": ["add", "edit", "hand_over", "take_in"]
+      },
+      "money": {
+        "see": "all",
+        "do": ["add"]
+      }
+    },
+    "yard": {
+      "machines": {
+        "see": "all",
+        "show": ["name", "tag"]
+      },
+      "hires": {
+        "see": "stage in ('reserved', 'out')",
+        "show": ["machine", "from", "days", "stage"],
+        "do": ["take_in"]
+      }
+    }
+  },
+  "screens": {
+    "home": {
+      "now": {
+        "figures": ["out_now", "earned in this_month", "deposits_held"]
+      },
+      "open": {
+        "list": "hires",
+        "where": "stage in ('reserved', 'out')",
+        "show": ["machine", "customer", "from", "days", "owed"],
+        "sort": "from",
+        "total": "owed"
+      }
+    }
+  },
+  "examples": [
+    {
+      "say": "A digger goes out for three days with a deposit, comes back, and everything is settled.",
+      "today": "2026-12-22",
+      "steps": [
+        {
+          "add": "machines",
+          "as": "dig",
+          "with": {
+            "name": "Digger",
+            "tag": "D1",
+            "day_rate": 4000
+          }
+        },
+        {
+          "add": "customers",
+          "as": "ravi",
+          "with": {
+            "name": "Ravi",
+            "phone": "555"
+          }
+        },
+        {
+          "add": "hires",
+          "as": "h1",
+          "with": {
+            "machine": "dig",
+            "customer": "ravi",
+            "from": "2026-12-22",
+            "days": 3
+          }
+        },
+        {
+          "refuse": {
+            "add": "hires",
+            "with": {
+              "machine": "dig",
+              "customer": "ravi",
+              "from": "2026-12-24",
+              "days": 1
+            }
+          },
+          "because": "apart"
+        },
+        {
+          "add": "hires",
+          "as": "h2",
+          "with": {
+            "machine": "dig",
+            "customer": "ravi",
+            "from": "2026-12-25",
+            "days": 1
+          }
+        },
+        {
+          "refuse": {
+            "move": "h1",
+            "by": "hand_over"
+          },
+          "because": "deposit_first"
+        },
+        {
+          "add": "money",
+          "with": {
+            "hire": "h1",
+            "how": "deposit",
+            "amount": 5000
+          }
+        },
+        {
+          "move": "h1",
+          "by": "hand_over"
+        },
+        {
+          "add": "money",
+          "with": {
+            "hire": "h1",
+            "how": "rent",
+            "amount": 12000
+          }
+        },
+        {
+          "expect": {
+            "h1.owed": 0,
+            "h1.held": 5000,
+            "earned": 12000,
+            "deposits_held": 5000,
+            "out_now": 1
+          }
+        },
+        {
+          "move": "h1",
+          "by": "take_in",
+          "with": {
+            "back_on": "2026-12-25"
+          }
+        },
+        {
+          "expect": {
+            "h1.done": false
+          }
+        },
+        {
+          "add": "money",
+          "with": {
+            "hire": "h1",
+            "how": "deposit back",
+            "amount": 5000
+          }
+        },
+        {
+          "expect": {
+            "h1.done": true,
+            "deposits_held": 0,
+            "earned": 12000
+          }
+        }
+      ]
+    }
+  ]
+}

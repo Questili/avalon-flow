@@ -1,0 +1,478 @@
+// @ts-nocheck -- ported from the prototype; its owner removes this line before the engine merges.
+/* oxlint-disable */
+// world.ts: builds small worlds from any definition: which records, values, people, days and edges to try.
+import { reads, walk, type C, type CKind, type Field, type Node } from "./lang.ts";
+import {
+  addDate,
+  allReads,
+  cx,
+  draft,
+  find,
+  isDone,
+  month,
+  nextMonth,
+  put,
+  run,
+  type Cmd,
+  type Person,
+  type Rec,
+  type State,
+} from "./engine.ts";
+export const TODAY = "2026-12-22",
+  OWNER: Person = { name: "owner", role: "owner" };
+export type Slice = {
+  name: string;
+  kinds: string[];
+  limit: Record<string, number>;
+  live: Record<string, Set<string>>;
+  ticks: boolean;
+  people: string[];
+  room: number;
+};
+type Atom = { node: Extract<Node, { op: "cmp" }>; numeric: boolean };
+const atomCache = new WeakMap<C, Record<string, Atom[]>>();
+/** Every comparison in the definition, filed under the kind of record it is asked about. These are the edges worth standing on. */
+export function atomsOf(c: C): Record<string, Atom[]> {
+  let out = atomCache.get(c);
+  if (out) return out;
+  out = Object.fromEntries(Object.keys(c.kinds).map((k) => [k, []]));
+  const seen = new Set<string>();
+  const go = (n: Node, kind: string) => {
+    if (n.op === "cmp" && kind) {
+      const key = kind + JSON.stringify(n);
+      if (!seen.has(key)) {
+        seen.add(key);
+        const t = n.a.ty.t === "num" ? n.b.ty.t : n.a.ty.t;
+        out![kind].push({ node: n, numeric: t === "num" || t === "money" });
+      }
+    }
+    if (n.op === "agg") {
+      for (const x of [n.item, n.on, n.where]) if (x) go(x, n.kind);
+      return;
+    }
+    if (n.op === "via") return go(n.x, n.to);
+    for (const k of ["a", "b", "c"] as const) {
+      const m = (n as any)[k];
+      if (m && typeof m === "object") go(m, kind);
+    }
+  };
+  for (const k of Object.values(c.kinds)) {
+    for (const v of Object.values(k.values)) go(v.node, k.name);
+    for (const r of k.rules) go(r.node, k.name);
+    if (k.done) go(k.done, k.name);
+    if (k.waits?.while) go(k.waits.while, k.name);
+    if (k.unique?.where) go(k.unique.where, k.name);
+  }
+  for (const f of Object.values(c.figures)) go(f.node, "");
+  atomCache.set(c, out);
+  return out;
+}
+const formulasOf = (k: CKind): Node[] => [
+  ...Object.values(k.values).map((v) => v.node),
+  ...k.rules.map((r) => r.node),
+  ...(k.done ? [k.done] : []),
+  ...(k.waits?.while ? [k.waits.while] : []),
+  ...(k.unique?.where ? [k.unique.where] : []),
+  ...(k.apart ? [k.apart.from, k.apart.to] : []),
+  ...Object.values(k.fields).flatMap((f) => (f.start ? [f.start] : [])),
+];
+/** The records a kind can't be judged without: what its formulas read, and what it must link to. */
+export function closure(c: C, from: string[]): string[] {
+  const out = new Set(from);
+  for (const k of out) {
+    const ck = c.kinds[k];
+    for (const f of Object.values(ck.fields))
+      if (f.ty.t === "link" && (f.d.need || f.d.part)) out.add(f.ty.to);
+    for (const n of formulasOf(ck)) for (const r of allReads(c, n, k)) if (r.kind) out.add(r.kind);
+  }
+  return Object.keys(c.kinds).filter((k) => out.has(k));
+}
+export function slice(
+  c: C,
+  name: string,
+  kinds: string[],
+  extra: { node: Node; kind: string }[] = [],
+  people = ["ana"],
+  room = 0,
+): Slice {
+  const live: Slice["live"] = Object.fromEntries(kinds.map((k) => [k, new Set<string>()])),
+    limit: Slice["limit"] = {};
+  let ticks = false;
+  const touch = (n: Node, k: string) => {
+    for (const r of k ? allReads(c, n, k) : reads(c, n, k)) {
+      if (r.name === "today") ticks = true;
+      live[r.kind]?.add(r.name);
+    }
+  };
+  for (const k of kinds) {
+    const ck = c.kinds[k];
+    for (const n of formulasOf(ck)) touch(n, k);
+    if (ck.waits) live[k].add(ck.waits.on);
+    // Two of a kind that another kind's rules add up; more of what is posted, so there can be a first, an opposite and a last.
+    limit[k] = ck.d.posted
+      ? 3
+      : !ck.part &&
+          kinds.some((o) =>
+            c.kinds[o].rules.some((r) =>
+              r.reads.some((x) => x.kind === k && x.steps.some((s) => "down" in s)),
+            ),
+          )
+        ? 2
+        : 1;
+  }
+  // A rule that compares two links needs two records to tell apart.
+  for (const k of kinds)
+    for (const n of formulasOf(c.kinds[k]))
+      walk(n, (m) => {
+        if (m.op === "cmp" && m.a.ty.t === "link" && limit[m.a.ty.to])
+          limit[m.a.ty.to] = Math.max(2, limit[m.a.ty.to]);
+      });
+  for (const f of Object.values(c.figures)) touch(f.node, "");
+  for (const x of extra) touch(x.node, x.kind);
+  for (const k of kinds) limit[k] += room;
+  return { name, kinds, limit, live, ticks, people, room };
+}
+/** Judge each kind in the smallest world that holds what it reads. A world inside another is dropped. */
+export function slices(c: C, room = 0): Slice[] {
+  const sets = Object.values(c.kinds)
+    .filter(
+      (k) =>
+        k.done ||
+        k.d.posted ||
+        k.rules.length ||
+        k.unique ||
+        k.apart ||
+        k.stages.length ||
+        Object.values(c.figures).some((f) =>
+          allReads(c, f.node, "").some((r) => r.kind === k.name),
+        ),
+    )
+    .map((k) => closure(c, [k.name]));
+  return sets
+    .filter(
+      (s, i) =>
+        !sets.some(
+          (t, j) => j !== i && s.every((k) => t.includes(k)) && (t.length > s.length || j < i),
+        ),
+    )
+    .flatMap((ks) => {
+      // Several of one kind at a time, one of every other. Mistakes that need several of two kinds at once are not looked for here.
+      const all = slice(c, ks.join("+"), ks, [], undefined, room);
+      // A page can only lie about a list that has more than one row.
+      for (const l of c.lists) if (l.total && all.limit[l.kind] === 1 + room) all.limit[l.kind]++;
+      const more = ks.filter((k) => all.limit[k] > 1 + room);
+      return more.length < 2
+        ? [all]
+        : more.map((k) => ({
+            ...all,
+            name: `${all.name} (several ${k})`,
+            limit: Object.fromEntries(ks.map((o) => [o, o === k ? all.limit[o] : 1 + room])),
+          }));
+    });
+}
+
+const EDGE = nextMonth(month(TODAY)) + "-01"; // the first day of a period: the day that is counted twice or never
+const plainValue = (f: Field, kind: string, n: number, people: string[]): any => {
+  switch (f.ty.t) {
+    case "num":
+      return 1;
+    case "money":
+      return 10000;
+    case "choice":
+      return f.ty.of[0];
+    case "date":
+      return f.ty.time ? TODAY + "T10:00" : TODAY;
+    case "text":
+      return `${kind} ${f.name} ${n}`;
+    case "file":
+      return "file";
+    case "person":
+      return people[0];
+    case "people":
+      return [people[0]];
+    default:
+      return null;
+  }
+};
+const isNum = (f: Field) => f.ty.t === "num" || f.ty.t === "money";
+/** Tries two amounts, sees how far each comparison is from tipping, and returns the amounts that sit on the edge and just past it. */
+function edges(c: C, s: State, sl: Slice, make: (x: number) => Cmd, f: Field): number[] {
+  const [x1, x2] = f.ty.t === "money" ? [10000, 20000] : [10, 20],
+    gaps = (x: number) => {
+      const d = draft(c, s, OWNER, make(x));
+      if (!("now" in d)) return;
+      const next = put(d.s1, d.now, !d.was),
+        v = cx(c, next, "owner"),
+        out: (number | null)[] = [];
+      for (const k of sl.kinds)
+        for (const r of next.by[k])
+          if (!r.undone)
+            for (const { node, numeric } of atomsOf(c)[k])
+              if (numeric) {
+                const p = run(v, node.a, r),
+                  q = run(v, node.b, r);
+                out.push(p === null || q === null ? null : p - q);
+              }
+      return out;
+    };
+  const a = gaps(x1),
+    b = gaps(x2);
+  if (!a || !b) return [];
+  const got = new Set<number>();
+  a.forEach((d, i) => {
+    const e = b[i];
+    if (d === null || e === null || d === e) return;
+    const at = x1 - (d * (x2 - x1)) / (e - d);
+    if (!Number.isFinite(at) || at <= 0 || at > 1e12) return;
+    const w = f.ty.t === "money" ? Math.round(at) : Math.round(at * 1000) / 1000;
+    got.add(w);
+    got.add(w + 1);
+  });
+  const near = [...got].sort((p, q) => p - q).slice(0, 4);
+  // What fits may also come in parts.
+  const part = near.length && f.ty.t === "money" ? Math.floor(near[0] / 2) : 0;
+  return part > 0 ? [part, ...near] : near;
+}
+const product = <X>(xs: X[][]): X[][] =>
+  xs.reduce<X[][]>((a, x) => a.flatMap((p) => x.map((y) => [...p, y])), [[]]);
+/** Every command worth trying next in this state. */
+export function commands(c: C, s: State, sl: Slice, more = 0, tag = ""): Cmd[] {
+  const out: Cmd[] = [];
+  for (const kind of sl.kinds) {
+    const k = c.kinds[kind],
+      live = sl.live[kind],
+      recs = s.by[kind],
+      n = (s.n[kind] ?? 0) + 1,
+      on = (f: Field) => live.has(f.name);
+    const choices = (f: Field, alsoBlank: boolean): any[] => {
+      const v: any[] =
+        f.ty.t === "choice"
+          ? [...f.ty.of]
+          : f.ty.t === "person"
+            ? [...sl.people]
+            : f.ty.t === "people"
+              ? sl.people.map((p) => [p])
+              : [plainValue(f, kind, n, sl.people)];
+      return alsoBlank && !f.d.need ? [...v, null] : v;
+    };
+    const three = (f: Field): any[] =>
+      isNum(f) && f.d.need && on(f) && !k.d.posted
+        ? [plainValue(f, kind, n, sl.people), 3 * plainValue(f, kind, n, sl.people)]
+        : choices(f, true);
+    if (
+      recs.filter((r) => !r.undone).length < sl.limit[kind] + more &&
+      recs.length < sl.limit[kind] + more + 1
+    ) {
+      const fs = Object.values(k.fields).filter((f) => f.d.type !== "serial"),
+        links = fs.filter((f) => f.ty.t === "link" && (f.d.need || on(f)));
+      const dims: [string, any[]][] = [];
+      for (const f of links) {
+        const to = (f.ty as { to: string }).to;
+        dims.push([
+          f.name,
+          [
+            ...(s.by[to] ?? []).filter((r) => !r.undone).map((r) => r.id),
+            ...(f.d.need ? [] : [null]),
+          ],
+        ]);
+      }
+      for (const f of fs)
+        if (f.ty.t !== "link") {
+          if (on(f) && !(f.start && !["choice", "person"].includes(f.ty.t)))
+            dims.push([f.name, three(f)]);
+          else if (f.d.need && !f.start) dims.push([f.name, [plainValue(f, kind, n, sl.people)]]);
+        }
+      const req = `${tag}${kind}${n}`;
+      for (const combo of product(dims.map(([, v]) => v))) {
+        const base = Object.fromEntries(dims.map(([f], i) => [f, combo[i]])),
+          add = (w: object): Cmd => ({ do: "add", kind, with: { ...base, ...w }, req });
+        out.push(add({}));
+        for (const f of fs)
+          if (on(f) && base[f.name] !== null) {
+            if (isNum(f))
+              for (const x of edges(c, s, sl, (v) => add({ [f.name]: v }), f))
+                out.push(add({ [f.name]: x }));
+            else if (f.ty.t === "date")
+              out.push(add({ [f.name]: f.ty.time ? EDGE + "T10:00" : EDGE }));
+          }
+      }
+      if (k.cur === "@" && recs.length === 0) {
+        const w = Object.fromEntries(dims.map(([f, v]) => [f, v[0]]));
+        if (dims.every(([, v]) => v.length))
+          out.push({ do: "add", kind, with: { ...w, currency: "JPY" }, req });
+      }
+    }
+    for (const r of recs) {
+      if (r.undone) continue;
+      if (k.d.posted) {
+        out.push({ do: "reverse", id: r.id, req: `${tag}undo ${r.id}` });
+        continue;
+      }
+      for (const f of Object.values(k.fields))
+        if (on(f) && f.ty.t !== "link" && f.d.type !== "serial") {
+          const set = (v: any): Cmd => ({ do: "edit", id: r.id, with: { [f.name]: v } }),
+            vs = isNum(f)
+              ? [
+                  ...edges(c, s, sl, set, f),
+                  plainValue(f, kind, n, sl.people),
+                  ...(f.d.need ? [] : [null]),
+                ]
+              : f.ty.t === "date"
+                ? [TODAY, EDGE]
+                    .map((d) => ((f.ty as { time: boolean }).time ? d + "T10:00" : d))
+                    .concat(f.d.need ? [] : [null as any])
+                : choices(f, true);
+          for (const v of vs)
+            if (JSON.stringify(v) !== JSON.stringify(r.f[f.name] ?? null)) out.push(set(v));
+        }
+      for (const f of Object.values(k.fields))
+        if (f.ty.t === "link" && on(f) && !f.d.part)
+          for (const v of [
+            ...(s.by[f.ty.to] ?? []).filter((o) => !o.undone).map((o) => o.id),
+            ...(f.d.need ? [] : [null]),
+          ])
+            if (v !== (r.f[f.name] ?? null))
+              out.push({ do: "edit", id: r.id, with: { [f.name]: v } });
+      for (const [m, d] of Object.entries(k.d.moves ?? {}))
+        if (d.from.includes(r.stage)) {
+          const asks = (d.asks ?? []).map((a) => k.fields[a]).filter((f) => f.ty.t !== "link"),
+            w = Object.fromEntries(
+              asks.map((f) => [
+                f.name,
+                on(f) || r.f[f.name] == null ? plainValue(f, kind, n, sl.people) : r.f[f.name],
+              ]),
+            );
+          out.push({ do: "move", id: r.id, by: m, with: w });
+          if (d.asks?.length) out.push({ do: "move", id: r.id, by: m });
+          for (const f of asks)
+            if (on(f))
+              for (const v of f.ty.t === "date"
+                ? [f.ty.time ? EDGE + "T10:00" : EDGE]
+                : isNum(f)
+                  ? edges(
+                      c,
+                      s,
+                      sl,
+                      (x) => ({ do: "move", id: r.id, by: m, with: { ...w, [f.name]: x } }),
+                      f,
+                    )
+                  : choices(f, false).slice(1))
+                out.push({ do: "move", id: r.id, by: m, with: { ...w, [f.name]: v } });
+        }
+    }
+  }
+  return out;
+}
+/** Days pass: on to the day after the next date anybody wrote down. */
+export function laterDay(c: C, s: State, sl: Slice): string | undefined {
+  let next: string | undefined;
+  for (const k of sl.kinds)
+    for (const r of s.by[k])
+      for (const f of sl.live[k]) {
+        const v = r.f[f];
+        if (
+          c.kinds[k].fields[f]?.ty.t === "date" &&
+          v &&
+          v.slice(0, 10) >= s.today &&
+          (!next || v.slice(0, 10) < next)
+        )
+          next = v.slice(0, 10);
+      }
+  return next && addDate(next, 1, "days");
+}
+/** Two states are treated alike when every record stands the same way to every comparison. This is what keeps worlds small, and what can miss a mistake. */
+export function likeness(c: C, s: State, sl: Slice, only?: Set<string>): string {
+  const x = cx(c, s, "owner"),
+    atoms = atomsOf(c);
+  let out = "";
+  for (const k of sl.kinds) {
+    const ck = c.kinds[k],
+      live = sl.live[k];
+    for (const r of s.by[k]) {
+      if (only && !only.has(r.id)) continue;
+      out += `|${r.id}${r.stage}${r.undone ? "~" : ""}${r.cur}`;
+      if (r.undone) continue;
+      for (const f in ck.fields) {
+        const t = ck.fields[f].ty.t,
+          v = r.f[f];
+        if (t === "link") out += "," + v;
+        else if (live.has(f))
+          out +=
+            t === "choice" || t === "person" || t === "people" || t === "date"
+              ? "," + v
+              : v == null
+                ? ",_"
+                : t === "num" || t === "money"
+                  ? "," + Math.round(2 * Math.log2(Math.abs(v) + 1))
+                  : ","; /* a size, not the exact amount: another record may read it later */
+      }
+      for (const { node, numeric } of atoms[k]) {
+        if (numeric) {
+          const p = run(x, node.a, r),
+            q = run(x, node.b, r);
+          out += p === null || q === null ? "?" : p < q ? "<" : p > q ? ">" : "=";
+        } else {
+          const v = run(x, node, r);
+          out += v === null ? "?" : v ? "1" : "0";
+        }
+      }
+    }
+  }
+  return out;
+}
+/** A rougher likeness: which records exist, at which step, of which choice, with what left empty. The search goes to new ones of these first. */
+export const outline = (c: C, s: State, sl: Slice): string =>
+  sl.kinds
+    .map((k) =>
+      s.by[k]
+        .map(
+          (r) =>
+            r.stage +
+            (r.undone ? "~" : "") +
+            (c.kinds[k].d.posted
+              ? Object.values(c.kinds[k].fields)
+                  .filter((f) => f.ty.t === "choice" && sl.live[k].has(f.name))
+                  .map((f) => r.f[f.name])
+                  .join()
+              : "") +
+            Object.values(c.kinds[k].fields)
+              .filter((f) => !f.d.need && f.d.type !== "serial" && sl.live[k].has(f.name))
+              .map((f) => (r.f[f.name] == null ? "_" : "."))
+              .join("") +
+            (sl.people.length > 1
+              ? Object.values(c.kinds[k].fields)
+                  .filter(
+                    (f) => (f.ty.t === "person" || f.ty.t === "people") && sl.live[k].has(f.name),
+                  )
+                  .map((f) => r.f[f.name])
+                  .join()
+              : ""),
+        )
+        .join(),
+    )
+    .join("|");
+export const unfinished = (c: C, s: State, kinds: string[]): Rec[] => {
+  const x = cx(c, s, "owner"),
+    out: Rec[] = [];
+  for (const k of kinds)
+    if (c.kinds[k].done) for (const r of s.by[k]) if (!isDone(x, c.kinds[k], r)) out.push(r);
+  return out;
+};
+export const say = (c: C, s: State, cmd: Cmd | { do: "day"; to: string }): string => {
+  if (cmd.do === "day") return `The day is now ${cmd.to}`;
+  const kind = cmd.do === "add" ? cmd.kind : find(s, cmd.id)!.kind,
+    w = Object.entries(("with" in cmd && cmd.with) || {})
+      .filter(([, v]) => v !== undefined)
+      .map(
+        ([f, v]) =>
+          `${f} ${v === null ? "left empty" : c.kinds[kind].fields[f]?.ty.t === "money" ? (v / 100).toFixed(2) : v}`,
+      )
+      .join(", ");
+  return cmd.do === "add"
+    ? `Add ${kind} (${w})`
+    : cmd.do === "edit"
+      ? `Change ${cmd.id}: ${w}`
+      : cmd.do === "move"
+        ? `${cmd.by} ${cmd.id}${w ? ` (${w})` : ""}`
+        : `Reverse ${cmd.id}`;
+};
