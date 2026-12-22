@@ -96,7 +96,14 @@ export function EngineForm(props: EngineFormProps) {
       : {
           title: row.title,
           label: doable.id === "edit" ? gt`Changed` : (props.became ?? doable.label),
-          row,
+          // A record's own page may send what a change starts from with the fields, not the record.
+          row: {
+            ...row,
+            cells: {
+              ...Object.fromEntries(doable.asks.map((field) => [field.name, field.start ?? null])),
+              ...row.cells,
+            },
+          },
           stage: props.stage,
           typeOf: (name) => doable.asks.find((field) => field.name === name)?.type,
         };

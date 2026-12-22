@@ -341,23 +341,28 @@ export function engineCurrencyOf(
   return kinRowCurrency(row);
 }
 
+/** A change asks for the fields this person may set, each holding what is there now. */
+export const engineAsksOf = (
+  columns: ReadonlyArray<KinEngineColumn>,
+  row: Pick<KinEngineRow, "cells">,
+): ReadonlyArray<KinEngineFormField> =>
+  columns
+    .filter((column) => column.editable && !column.worked && column.type._tag !== "file")
+    .map((column) => ({
+      name: column.name,
+      label: column.label,
+      type: column.type,
+      need: false,
+      start: row.cells[column.name] ?? null,
+    }));
+
 /** With this many or fewer to change, the blank ones show too. */
 const ALL_AT_ONCE = 8;
 
-/** A change asks for the fields this person may set, each holding what is there now. */
-export function engineAsksOf(
-  columns: ReadonlyArray<KinEngineColumn>,
-  row: Pick<KinEngineRow, "cells">,
-): ReadonlyArray<KinEngineFormField> {
-  const asked = columns.filter(
-    (column) => column.editable && !column.worked && column.type._tag !== "file",
-  );
-  return asked.map((column) => ({
-    name: column.name,
-    label: column.label,
-    type: column.type,
-    need: false,
-    start: row.cells[column.name] ?? null,
-    ...(asked.length > ALL_AT_ONCE ? { more: true } : {}),
-  }));
-}
+/** A long change keeps what is blank under More: the host says that only of a new record's form. */
+export const engineFolded = (
+  asks: ReadonlyArray<KinEngineFormField>,
+): ReadonlyArray<KinEngineFormField> =>
+  asks.length <= ALL_AT_ONCE || asks.some((field) => field.more === true)
+    ? asks
+    : asks.map((field) => (field.need ? field : { ...field, more: true }));

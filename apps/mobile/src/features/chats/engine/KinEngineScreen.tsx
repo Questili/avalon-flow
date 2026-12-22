@@ -25,7 +25,7 @@ import { useKinListPull } from "../components/useKinListPull";
 import { targetOf } from "../KinWorkFormScreens";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { EngineDraft } from "./EngineDraft";
-import { engineAsksOf } from "./enginePage";
+import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
 import { KinEnginePage } from "./KinEnginePage";
 import {
@@ -120,7 +120,10 @@ function formOf(page: KinEnginePageView, doable: KinEngineDoable, only: string |
     doable.asks.length > 0 || record === undefined
       ? doable.asks
       : engineAsksOf(record.columns, record.row);
-  return { ...doable, asks: only === undefined ? asks : asks.filter((one) => one.name === only) };
+  return {
+    ...doable,
+    asks: only === undefined ? engineFolded(asks) : asks.filter((one) => one.name === only),
+  };
 }
 
 function LivePage({ target, params }: PageProps) {
