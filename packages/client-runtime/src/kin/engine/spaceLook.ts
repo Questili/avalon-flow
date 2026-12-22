@@ -36,6 +36,7 @@ import type {
   KinPageLook,
   KinRowLead,
   KinRowLook,
+  KinTabsLook,
 } from "./lookTypes.ts";
 
 export type * from "./lookTypes.ts";
@@ -43,6 +44,8 @@ export type * from "./lookTypes.ts";
 const STAGE = "stage";
 const TABLE_COLUMNS = 4;
 const SECOND_LINE = 3;
+/** Fewer rows than this say what they share themselves. */
+const SAID_ONCE = 4;
 const MOST_DOTS = 12;
 const NO_LEAD: KinRowLead = { _tag: "none" };
 
@@ -264,6 +267,11 @@ const isYesNo = (cell: KinCellLook) =>
   (cell.column.type._tag === "choice" &&
     cell.column.type.of.length === 2 &&
     cell.column.type.of.every((one) => one.id === "yes" || one.id === "no"));
+/** "Urgent" says it; "No" says nothing, nor does a count of none. */
+const saysNothing = (cell: KinCellLook, value: KinEngineRow["cells"][string] | undefined) =>
+  cell.text === null ||
+  (isYesNo(cell) && (value === "no" || value === false)) ||
+  (value === 0 && cell.column.worked);
 const labelled = (cell: KinCellLook) =>
   bare(cell) ? `${cell.label} ${cell.text}` : (cell.text ?? "");
 
@@ -291,29 +299,26 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
   const due = block.facts?.due;
   const dueShown = plan.columns.some((one) => one.name === due) || plan.leadColumn?.name === due;
   const late = row.late === true && row.done !== true;
-  const cells = plan.columns.map((column) =>
-    kinCellLook(
+  const cells = plan.columns.map((column) => {
+    const cell = kinCellLook(
       column,
       row.cells[column.name],
       context,
       late && (dueShown ? column.name === due : column.type._tag === "choice") ? "late" : "plain",
-    ),
-  );
+    );
+    return isYesNo(cell) && saysNothing(cell, row.cells[column.name])
+      ? { ...cell, text: null, tone: "quiet" as const }
+      : cell;
+  });
   const title = rowTitle(plan, row, cells);
   const trailing = cells.find((one) => one.name === plan.trailing?.name && one.text !== null);
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: KinCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
-  // "Urgent" says it; "No" says nothing.
-  const saysNo = (one: KinCellLook) => {
-    const value = row.cells[one.name];
-    return isYesNo(one) && (value === "no" || value === false);
-  };
   const second = cells
     .filter(
       (one) =>
-        one.text !== null &&
-        !saysNo(one) &&
+        !(saysNothing(one, row.cells[one.name]) && one.name !== level) &&
         one.text !== title &&
         one !== trailing &&
         one.name !== led &&
@@ -421,9 +426,18 @@ function lanesOf(
     readonly label: string;
     readonly count?: number;
     readonly total?: KinEngineRow["cells"][string] | undefined;
-  }> =
-    block.groups ??
-    (choices.length > 0 ? choices.map((one) => ({ value: one.id, label: one.label })) : []);
+  }> = [
+    // A board keeps a lane for every step, so a card can be dropped on an empty one.
+    ...choices.map(
+      (one) =>
+        block.groups?.find((other) => other.value === one.id) ?? {
+          value: one.id,
+          label: one.label,
+          ...(block.groups === undefined ? {} : { count: 0 }),
+        },
+    ),
+    ...(block.groups ?? []).filter((one) => !choices.some((other) => other.id === one.value)),
+  ];
   const others = [...held]
     .filter(([value]) => !known.some((one) => one.value === value))
     .map(([value, rows]) => ({ value, label: labelOf(rows[0]!), count: rows.length }));
@@ -471,19 +485,24 @@ export function kinListLook(
 
   const whole = rows.length === block.count;
   const spare = block.columns.filter((one) => one !== titleColumn && !(repeats && one === written));
-  const shared = spare.flatMap((column) => {
-    const [first, ...rest] = rows;
-    if (first === undefined || column === leadColumn || column === trailing) return [];
-    if (about !== undefined && rows.every((row) => linksTo(row, column.name, about.id)))
-      return [{ column, say: null }];
-    if (!whole || rest.length === 0 || column.name === group) return [];
-    if (column.name === block.facts?.due && rows.some((row) => row.late)) return [];
-    const look = kinCellLook(column, first.cells[column.name], context);
-    const alike = rest.every(
-      (row) => kinCellText(column.type, row.cells[column.name], context) === look.text,
-    );
-    return alike ? [{ column, say: look.tone === "quiet" ? null : look }] : [];
-  });
+  const shared = spare.flatMap(
+    (column): Array<{ column: KinEngineColumn; say: KinCellLook | null }> => {
+      const [first, ...rest] = rows;
+      if (first === undefined || column === leadColumn || column === trailing) return [];
+      if (about !== undefined && rows.every((row) => linksTo(row, column.name, about.id)))
+        return [{ column, say: null }];
+      if (!whole || rest.length === 0 || column.name === group) return [];
+      if (column.name === block.facts?.due && rows.some((row) => row.late)) return [];
+      const look = kinCellLook(column, first.cells[column.name], context);
+      const alike = rest.every(
+        (row) => kinCellText(column.type, row.cells[column.name], context) === look.text,
+      );
+      if (!alike) return [];
+      if (look.tone === "quiet" || saysNothing(look, first.cells[column.name]))
+        return [{ column, say: null }];
+      return rows.length < SAID_ONCE ? [] : [{ column, say: look }];
+    },
+  );
   const columns = spare.filter((one) => !shared.some((other) => other.column === one));
 
   const plan: ListPlan = {
@@ -662,6 +681,54 @@ function place(block: KinBlockLook, record: boolean): number {
     return record && block.lead === "entry" ? 1 : 2;
   }
   return block._tag === "record" ? 4 : 5;
+}
+
+/**
+ * A Space nobody has used yet says so, and leads to the first record. Null when it holds any.
+ * What its first list shows comes first: other records often need one of those.
+ */
+export function kinUnused(
+  page: KinEnginePageView,
+  context: KinLookContext,
+): {
+  readonly title: string;
+  readonly detail: string;
+  readonly add: KinEngineDoable | null;
+} | null {
+  if (page.unused !== true) return null;
+  const m = resolver(context);
+  const { main, more } = pageActions(page);
+  const adds = [main, ...more].filter((one) => one !== null && one.id === "add");
+  const kinds = page.blocks.flatMap((one) => (one._tag === "list" ? [one.kind] : []));
+  const kind =
+    kinds.find((one) => adds.some((add) => add?.kind === one)) ??
+    adds[0]?.kind ??
+    kinds[0] ??
+    page.space.kinds[0]?.kind;
+  const many = page.space.kinds.find((one) => one.kind === kind)?.many;
+  if (many === undefined) return null;
+  const add = adds.find((one) => one?.kind === kind) ?? null;
+  return {
+    title: m(COPY.nothingYet(many.toLocaleLowerCase())),
+    detail: m(add === null ? COPY.noneAdded : COPY.addFirst),
+    add,
+  };
+}
+
+/** Lists that are ways in to one place share it as tabs, where the first of them stood. */
+export function kinPageTabs(look: KinPageLook): ReadonlyArray<KinBlockLook | KinTabsLook> {
+  const placeOf = (block: KinBlockLook) =>
+    block._tag === "list" ? (block.block.insteadOf ?? block.id) : block.id;
+  const lists = look.blocks.filter((one) => one._tag === "list");
+  return look.blocks.flatMap((block): ReadonlyArray<KinBlockLook | KinTabsLook> => {
+    if (block._tag !== "list") return [block];
+    const id = placeOf(block);
+    const beside = lists.filter((one) => placeOf(one) === id);
+    if (beside.length < 2) return [block];
+    if (beside[0] !== block) return [];
+    const open = beside.find((one) => one.id === id) ?? block;
+    return [{ _tag: "tabs", id, open: open.id, lists: beside }];
+  });
 }
 
 /** From a page to how it is drawn. One function for every app; it never names a colour or a size. */

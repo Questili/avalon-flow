@@ -1,0 +1,150 @@
+import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
+import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
+import { KIN_PICKER_COPY } from "@t3tools/client-runtime/kin/kinWorkList";
+import { useGT, useMessages } from "gt-react";
+import { XIcon } from "lucide-react";
+import { useState } from "react";
+
+import { Button } from "../../components/ui/button";
+import {
+  Combobox,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+  ComboboxPopup,
+  ComboboxStatus,
+} from "../../components/ui/combobox";
+import type { KinWorkTarget } from "../useKinWork";
+import { PersonValue } from "../space/values";
+import { useKinEngineOptions } from "./kinEngineHooks";
+
+interface Picks {
+  readonly held: ReadonlyArray<SpaceOption>;
+  readonly many: boolean;
+  readonly onChange: (next: ReadonlyArray<SpaceOption>) => void;
+  readonly control: React.ComponentProps<typeof ComboboxInput>;
+}
+
+/** Records a link may point at, found on the host by name. */
+export function RecordPicker(
+  props: Picks & { readonly target: KinWorkTarget; readonly space: string; readonly kind: string },
+) {
+  const { target, space, kind, ...picks } = props;
+  return <Picker {...picks} {...useKinEngineOptions(target, space, kind)} />;
+}
+
+export function PeoplePicker(props: Picks & { readonly people: ReadonlyArray<SpaceOption> }) {
+  const { people, ...picks } = props;
+  const [text, setText] = useState("");
+  const words = text.trim().toLocaleLowerCase();
+  return (
+    <Picker
+      {...picks}
+      text={text}
+      setText={setText}
+      options={people.filter((one) => one.name.toLocaleLowerCase().includes(words))}
+      more={false}
+      faces
+    />
+  );
+}
+
+/** One field that shows its choice, as today's client and project fields do. */
+function Picker(
+  props: Picks & {
+    readonly text: string;
+    readonly setText: (text: string) => void;
+    /** Undefined while they are read, null when that failed. */
+    readonly options: ReadonlyArray<SpaceOption> | null | undefined;
+    readonly more: boolean;
+    readonly retry?: () => void;
+    readonly faces?: boolean;
+  },
+) {
+  const { held, many, onChange, setText, options, control } = props;
+  const gt = useGT();
+  const m = useMessages();
+  const items = many
+    ? (options ?? []).filter((one) => !held.some((other) => other.id === one.id))
+    : (options ?? []);
+  const value = many ? null : (held[0] ?? null);
+  const face = (one: SpaceOption) =>
+    props.faces === true ? (
+      <PersonValue id={one.id} name={one.name} />
+    ) : (
+      <span className="min-w-0 flex-1 truncate">{one.name}</span>
+    );
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <Combobox
+        items={items}
+        filteredItems={items}
+        filter={null}
+        value={value}
+        autoHighlight
+        itemToStringLabel={(one: SpaceOption) => one.name}
+        isItemEqualToValue={(a: SpaceOption, b: SpaceOption) => a.id === b.id}
+        {...(many ? { inputValue: props.text } : {})}
+        onInputValueChange={(text, details) => {
+          if (details.reason === "input-change" || details.reason === "input-clear") setText(text);
+        }}
+        onOpenChange={(open) => {
+          if (!open) setText("");
+        }}
+        onValueChange={(one: SpaceOption | null) => {
+          setText("");
+          if (many) return one !== null && onChange([...held, one]);
+          onChange(one === null ? [] : [one]);
+        }}
+      >
+        <ComboboxInput {...control} placeholder={gt`Choose`} showClear={value !== null} />
+        <ComboboxPopup>
+          <ComboboxEmpty>
+            {options === null
+              ? null
+              : options === undefined
+                ? KIN_PICKER_COPY.searching
+                : m(KIN_SPACE_COPY.noMatches)}
+          </ComboboxEmpty>
+          <ComboboxList>
+            {(one: SpaceOption) => (
+              <ComboboxItem key={one.id} value={one} title={one.name}>
+                {face(one)}
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+          {options === null && props.retry !== undefined ? (
+            <div className="px-3 py-2">
+              <Button size="xs" variant="outline" onClick={props.retry}>
+                {m(KIN_RETRY)}
+              </Button>
+            </div>
+          ) : (
+            <ComboboxStatus>{props.more ? KIN_PICKER_COPY.narrow : null}</ComboboxStatus>
+          )}
+        </ComboboxPopup>
+      </Combobox>
+      {!many || held.length === 0 ? null : (
+        <ul className="flex flex-col">
+          {held.map((one) => (
+            <li key={one.id} className="flex min-w-0 items-center gap-2 text-sm">
+              <span className="min-w-0 flex-1 truncate">{face(one)}</span>
+              <Button
+                type="button"
+                variant="ghost-muted"
+                size="icon-sm"
+                disabled={control.disabled}
+                aria-label={`${m(KIN_SPACE_COPY.remove)}: ${one.name}`}
+                onClick={() => onChange(held.filter((other) => other.id !== one.id))}
+              >
+                <XIcon />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

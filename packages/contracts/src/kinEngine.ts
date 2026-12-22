@@ -149,7 +149,7 @@ export const KinEngineListBlock = Schema.TaggedStruct("list", {
   /** The first is how it opens. */
   views: Schema.Array(Schema.Literals(["rows", "board", "calendar"])),
   columns: Schema.Array(KinEngineColumn),
-  /** What a board groups by; only a stage or a field this person may set. */
+  /** What a board groups by; only a stage or a field this person may set. Always a column too. */
   by: Schema.optional(Name),
   /** What a calendar places records on, and what sizes them. */
   on: Schema.optional(Name),
@@ -225,6 +225,8 @@ export const KinEnginePageView = Schema.Struct({
     }),
   ),
   blocks: Schema.Array(KinEngineBlockView),
+  /** This Space's own page, while it holds no record this person may see. */
+  unused: Schema.optional(Schema.Boolean),
 });
 export type KinEnginePageView = typeof KinEnginePageView.Type;
 

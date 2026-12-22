@@ -68,7 +68,7 @@ describe("EnginePage", () => {
     );
     await screen.getByRole("button", { name: "Add item" }).first().click();
     const dialog = page.getByRole("dialog", { name: "Add item" });
-    await dialog.getByRole("button", { name: "Add item" }).click();
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
     await expect.element(dialog.getByText("Fill this in.")).toBeVisible();
     const name = dialog.getByRole("textbox", { name: "Name" });
     await expect.element(name).toHaveFocus();

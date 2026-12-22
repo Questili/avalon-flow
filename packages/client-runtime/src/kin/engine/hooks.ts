@@ -130,10 +130,12 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     place: KinEngineListPlace,
     base: KinEngineListBlock,
     seq: number,
+    /** What it opens narrowed to, such as the words typed in the tab beside it. */
+    start: KinListQuery = KIN_LIST_QUERY,
   ) {
     const { environmentId, orgId } = target;
     const { space, screen, record } = place;
-    const [asked, setAsked] = useState<KinListQuery>(KIN_LIST_QUERY);
+    const [asked, setAsked] = useState<KinListQuery>(start);
     const [pages, setPages] = useState(1);
     const [attempt, setAttempt] = useState(0);
     const [answer, setAnswer] = useState<ListAnswer | null>(null);
@@ -239,6 +241,62 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
         if (held?.key !== key && newest !== null) setHeld({ key, rows: newest.rows });
       },
       showNew: () => setHeld(null),
+    };
+  }
+
+  /** Records of one kind this person may link to, found by name. */
+  function useKinEngineOptions(target: KinScreenTarget, space: string, kind: string) {
+    const { environmentId, orgId } = target;
+    const [text, setText] = useState("");
+    const [attempt, setAttempt] = useState(0);
+    const [found, setFound] = useState<{
+      readonly options: ReadonlyArray<{ readonly id: string; readonly name: string }> | null;
+      readonly more: boolean;
+    } | null>(null);
+    const search = text.trim();
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host as the person types, and drops an answer to older words
+    useEffect(() => {
+      let current = true;
+      const read = async () => {
+        const result = await kinListSend({
+          online: () => app.kinHostConnected(environmentId),
+          send: () =>
+            runKinCommand(app.registry, client.engineList, {
+              environmentId,
+              input: {
+                orgId,
+                space,
+                screen: "home",
+                block: `pick.${kind}`,
+                ...(search === "" ? {} : { search }),
+              },
+            }),
+        });
+        if (!current) return;
+        setFound(
+          result.ok
+            ? {
+                options: result.value.rows.map((row) => ({ id: row.id, name: row.title })),
+                more: result.value.next !== undefined,
+              }
+            : { options: null, more: false },
+        );
+      };
+      const cancel = kinSchedule(() => void read(), search === "" ? 0 : TYPING_MS);
+      return () => {
+        current = false;
+        cancel();
+      };
+    }, [environmentId, orgId, space, kind, search, attempt]);
+    return {
+      text,
+      setText,
+      options: found === null ? undefined : found.options,
+      more: found?.more ?? false,
+      retry: () => {
+        setFound(null);
+        setAttempt((n) => n + 1);
+      },
     };
   }
 
@@ -375,6 +433,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     useKinEngineSpaces,
     useKinEnginePage,
     useKinEngineList,
+    useKinEngineOptions,
     useKinEngineAct,
   };
 }
