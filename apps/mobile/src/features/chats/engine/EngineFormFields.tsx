@@ -1,5 +1,6 @@
 import { kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
-import type { KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
+import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
+import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinEngineFormField } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -19,31 +20,30 @@ import { useDebouncedValue } from "../../../state/queries";
 import { KinDayField } from "../components/KinDayField";
 import { KinListPickRow } from "../components/KinListPickRow";
 import { KinWorkTextField } from "../components/KinWorkPieces";
-import { engineIsMany, type EngineDraft, type EngineOption } from "./engineFields";
 
 /** Records or people whose name matches; null when they couldn't be read. */
 export type EngineChoices = (
   field: KinEngineFormField,
   text: string,
-) => Promise<ReadonlyArray<EngineOption> | null>;
+) => Promise<ReadonlyArray<KinCellPart> | null>;
 
 /** A person or a record, or several: the row says who, and a tap unfolds a search under it. */
 function PickField(props: {
   readonly field: KinEngineFormField;
-  readonly draft: EngineDraft;
+  readonly held: ReadonlyArray<KinCellPart>;
   readonly disabled: boolean;
   readonly choices: EngineChoices;
-  readonly onChange: (draft: EngineDraft) => void;
+  readonly onChange: (held: ReadonlyArray<KinCellPart>) => void;
 }) {
   const gt = useGT();
-  const { field, draft } = props;
-  const many = engineIsMany(field.type);
+  const { field, held } = props;
+  const many = "many" in field.type && field.type.many === true;
   const input = useRef<TextInputInstance>(null);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [attempt, setAttempt] = useState(0);
   const asked = useDebouncedValue(text, 250);
-  const [found, setFound] = useState<ReadonlyArray<EngineOption> | "reading" | "failed">("reading");
+  const [found, setFound] = useState<ReadonlyArray<KinCellPart> | "reading" | "failed">("reading");
   const read = useEffectEvent((words: string) => props.choices(field, words));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host for matches while the picker is open, once typing pauses
   useEffect(() => {
@@ -56,21 +56,20 @@ function PickField(props: {
       current = false;
     };
   }, [open, asked, attempt]);
-  const picked = new Set(draft.picked.map((one) => one.id));
-  const pick = (option: EngineOption) => {
+  const picked = new Set(held.map((one) => one.id));
+  const pick = (option: KinCellPart) => {
     if (many) {
-      props.onChange({
-        ...draft,
-        picked: picked.has(option.id)
-          ? draft.picked.filter((one) => one.id !== option.id)
-          : [...draft.picked, option],
-      });
+      props.onChange(
+        picked.has(option.id)
+          ? held.filter((one) => one.id !== option.id)
+          : [...held, option],
+      );
       return;
     }
-    props.onChange({ ...draft, picked: picked.has(option.id) && !field.need ? [] : [option] });
+    props.onChange(picked.has(option.id) && !field.need ? [] : [option]);
     setOpen(false);
   };
-  const names = draft.picked.map((one) => one.name).join(", ");
+  const names = held.map((one) => one.text).join(", ");
   return (
     <>
       <ListRow
@@ -116,7 +115,7 @@ function PickField(props: {
             found.map((option) => (
               <ListChoiceRow
                 key={option.id}
-                label={option.name}
+                label={option.text}
                 selected={picked.has(option.id)}
                 disabled={props.disabled}
                 onPress={() => pick(option)}
@@ -134,20 +133,20 @@ const KEYBOARDS = { phone: "phone", email: "email", web: "plain", address: undef
 /** One thing a form asks for, in the app's own field for that kind of value. */
 export function EngineFormField(props: {
   readonly field: KinEngineFormField;
-  readonly draft: EngineDraft;
+  readonly value: KinDraftValue;
   readonly problem: string | undefined;
-  readonly currency: string | null;
+  readonly currency: string | undefined;
   readonly disabled: boolean;
   readonly autoFocus: boolean;
   readonly context: KinLookContext;
   readonly choices: EngineChoices;
-  readonly onChange: (draft: EngineDraft) => void;
+  readonly onChange: (value: KinDraftValue) => void;
 }) {
   const gt = useGT();
-  const { field, draft, context, disabled } = props;
+  const { field, value, context, disabled, onChange } = props;
   const { type } = field;
-  const type_ = (text: string) => props.onChange({ ...draft, text });
-  const [day = "", time = null] = draft.text.split("T");
+  const text = typeof value === "string" ? value : "";
+  const [day = "", time = null] = text.split("T");
   const label = field.need ? field.label : gt`${{ field: field.label }} (optional)`;
   const body = () => {
     switch (type._tag) {
@@ -156,8 +155,8 @@ export function EngineFormField(props: {
         return (
           <KinWorkTextField
             label={label}
-            value={draft.text}
-            onChangeText={type_}
+            value={text}
+            onChangeText={onChange}
             disabled={disabled}
             autoFocus={props.autoFocus}
             multiline={type.long === true || type.as === "address"}
@@ -169,8 +168,8 @@ export function EngineFormField(props: {
         return (
           <KinWorkTextField
             label={type.unit === undefined ? label : `${label}, ${type.unit}`}
-            value={draft.text}
-            onChangeText={type_}
+            value={text}
+            onChangeText={onChange}
             disabled={disabled}
             autoFocus={props.autoFocus}
             keyboard={field.signed ? "numbers" : "decimal"}
@@ -179,9 +178,9 @@ export function EngineFormField(props: {
       case "money":
         return (
           <KinWorkTextField
-            label={props.currency === null ? label : `${label}, ${props.currency}`}
-            value={draft.text}
-            onChangeText={type_}
+            label={props.currency === undefined ? label : `${label}, ${props.currency}`}
+            value={text}
+            onChangeText={onChange}
             disabled={disabled}
             autoFocus={props.autoFocus}
             keyboard="numbers"
@@ -199,7 +198,7 @@ export function EngineFormField(props: {
               none={field.need ? null : gt`No date`}
               disabled={disabled}
               onPick={(next) =>
-                type_(next === null ? "" : time === null ? next : `${next}T${time}`)
+                onChange(next === null ? "" : time === null ? next : `${next}T${time}`)
               }
             />
             {type.time && day !== "" ? (
@@ -212,7 +211,7 @@ export function EngineFormField(props: {
                     : (kinEngineTime(`${day}T${time}`, context) ?? undefined)
                 }
                 disabled={disabled}
-                onPick={(next) => type_(`${day}T${next}`)}
+                onPick={(next) => onChange(`${day}T${next}`)}
               />
             ) : null}
           </>
@@ -221,20 +220,20 @@ export function EngineFormField(props: {
         return (
           <KinListPickRow
             label={label}
-            shown={type.of.find((one) => one.id === draft.text)?.label ?? null}
-            current={draft.text === "" ? null : draft.text}
+            shown={type.of.find((one) => one.id === text)?.label ?? null}
+            current={text === "" ? null : text}
             choices={type.of.map((one) => ({ value: one.id, label: one.label }))}
             disabled={disabled}
-            onPick={(next) => type_(next ?? "")}
+            onPick={(next) => onChange(next ?? "")}
           />
         );
       case "yesno":
         return (
           <ListToggleRow
             label={field.label}
-            value={draft.text === "true"}
+            value={value === true}
             disabled={disabled}
-            onValueChange={(next) => type_(String(next))}
+            onValueChange={onChange}
           />
         );
       case "person":
@@ -242,10 +241,10 @@ export function EngineFormField(props: {
         return (
           <PickField
             field={{ ...field, label }}
-            draft={draft}
+            held={typeof value === "object" ? value : []}
             disabled={disabled}
             choices={props.choices}
-            onChange={props.onChange}
+            onChange={onChange}
           />
         );
       case "file":

@@ -1,3 +1,4 @@
+import { kinLaneDrop } from "@t3tools/client-runtime/kin/engine/forms";
 import type {
   KinActionsLook,
   KinListLook,
@@ -8,7 +9,10 @@ import {
   isKinCurrency,
   type KinChartSpec,
   type KinEngineBlockView,
+  type KinEngineColumn,
+  type KinEngineCommand,
   type KinEngineDoable,
+  type KinEngineFormField,
   type KinEngineRow,
 } from "@t3tools/contracts";
 
@@ -256,11 +260,10 @@ export interface EngineMove {
   readonly id: string;
   readonly label: string;
   readonly doable: KinEngineDoable | null;
-  /** For a lane that is a field this person may set: the value it takes. */
-  readonly set: { readonly name: string; readonly value: string | null } | null;
+  readonly command: KinEngineCommand | null;
 }
 
-/** What a row offers when it is held: its moves, then the lanes it can go to by setting a field. */
+/** What a held row offers: its moves, then each lane a drag could have put it in. */
 export function engineRowMoves(
   list: KinListLook,
   row: KinRowLook,
@@ -270,25 +273,49 @@ export function engineRowMoves(
     id: `do:${doable.id}`,
     label: doable.label,
     doable,
-    set: null,
+    command: null,
   }));
-  const { by } = list.block;
-  const column = list.block.columns.find((one) => one.name === by);
-  if (
-    list.view !== "board" ||
-    by === undefined ||
-    column?.editable !== true ||
-    !row.can.some((doable) => doable.id === "edit")
-  )
-    return moves;
-  const here = list.lanes.find((lane) => lane.rows.some((one) => one.id === row.id));
-  for (const lane of list.lanes)
-    if (lane !== here && lane.value !== null)
+  if (list.view !== "board") return moves;
+  for (const lane of list.lanes) {
+    if (lane.value === null) continue;
+    const drop = kinLaneDrop(list, row, lane);
+    // A lane that one of the moves above already leads to isn't said twice.
+    if (drop._tag === "send" && drop.command.do === "edit")
       moves.push({
-        id: `set:${lane.value}`,
+        id: `lane:${lane.value}`,
         label: moveTo(lane.label),
         doable: null,
-        set: { name: by, value: lane.value },
+        command: drop.command,
       });
+  }
   return moves;
 }
+
+/** A record is in one currency: the one any amount on it is in. */
+export function engineCurrencyOf(
+  doable: KinEngineDoable,
+  row: Pick<KinEngineRow, "cells"> | undefined,
+): string | undefined {
+  for (const cell of [
+    ...doable.asks.map((field) => field.start),
+    ...Object.values(row?.cells ?? {}),
+  ])
+    if (typeof cell === "object" && cell?._tag === "money" && cell.amounts[0] !== undefined)
+      return cell.amounts[0].currency;
+  return undefined;
+}
+
+/** A change asks for the fields this person may set, each holding what is there now. */
+export const engineAsksOf = (
+  columns: ReadonlyArray<KinEngineColumn>,
+  row: Pick<KinEngineRow, "cells">,
+): ReadonlyArray<KinEngineFormField> =>
+  columns
+    .filter((column) => column.editable && !column.worked && column.type._tag !== "file")
+    .map((column) => ({
+      name: column.name,
+      label: column.label,
+      type: column.type,
+      need: false,
+      start: row.cells[column.name] ?? null,
+    }));

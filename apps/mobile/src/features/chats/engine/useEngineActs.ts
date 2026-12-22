@@ -1,114 +1,79 @@
-import type {
-  KinEngineActResult,
-  KinEngineCommand,
-  KinEngineDoable,
-  KinEngineRow,
-} from "@t3tools/contracts";
+import type { KinEngineAnswer, KinEngineTap } from "@t3tools/client-runtime/kin/engine/act";
+import { kinSameChoices } from "@t3tools/client-runtime/kin/engine/forms";
+import type { KinEngineActResult, KinEngineCommand, KinEngineDoable } from "@t3tools/contracts";
 import { useRef, useState } from "react";
 
 import * as Dialog from "../../../components/ui/Dialog";
-import { uuidv4 } from "../../../lib/uuid";
 import { kinHaptics } from "../kinHaptics";
 
+/** One tap, ready to send: sent again after no answer, it is still the same tap to the host. */
 export type EngineSend = (
-  requestId: string,
   commands: ReadonlyArray<KinEngineCommand>,
-) => Promise<
-  | { readonly ok: true; readonly value: KinEngineActResult }
-  | { readonly ok: false; readonly problem: string }
->;
+) => Pick<KinEngineTap, "commands" | "run">;
 
-export type EngineAnswer =
-  | (Extract<KinEngineActResult, { readonly _tag: "refused" }> & { readonly title: string })
-  | (Extract<KinEngineActResult, { readonly _tag: "same" }> & {
-      readonly title: string;
-      readonly commands: ReadonlyArray<KinEngineCommand>;
-    });
+export type EngineAnswer = Extract<
+  KinEngineActResult,
+  { readonly _tag: "refused" } | { readonly _tag: "same" }
+> & { readonly title: string; readonly commands: ReadonlyArray<KinEngineCommand> };
 
-/** The command a plain tap sends, once everything it asks for is filled in. */
-export function engineCommand(
-  doable: KinEngineDoable,
-  row: Pick<KinEngineRow, "id" | "rev"> | null,
-  fields: Extract<KinEngineCommand, { readonly do: "add" }>["with"],
-): KinEngineCommand | null {
-  if (doable.id === "add") return { do: "add", kind: doable.kind, with: fields };
-  if (row === null) return null;
-  if (doable.id === "edit") return { do: "edit", id: row.id, rev: row.rev, with: fields };
-  if (doable.id === "reverse") return { do: "reverse", id: row.id };
-  return {
-    do: "move",
-    id: row.id,
-    rev: row.rev,
-    by: doable.id,
-    ...(Object.keys(fields).length === 0 ? {} : { with: fields }),
-  };
-}
-
-/** Keeps both: the same request again, saying which records it was told it looks like. */
-export const engineKeepingBoth = (answer: Extract<EngineAnswer, { readonly _tag: "same" }>) =>
-  answer.commands.map((command, step) =>
-    step === answer.step && command.do === "add"
-      ? {
-          ...command,
-          notSameAs: [...(command.notSameAs ?? []), ...answer.like.map((row) => row.id)],
-        }
-      : command,
-  );
-
-/**
- * Sends one act at a time and holds what the host said back. A request that got no answer is sent
- * again under the same id, so a payment tapped twice in a lift is still one payment.
- */
+/** Sends one act at a time and holds what the host said back. */
 export function useEngineActs(send: EngineSend) {
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [answer, setAnswer] = useState<EngineAnswer | null>(null);
   const sending = useRef(false);
-  const unanswered = useRef<{ readonly key: string; readonly id: string } | null>(null);
+  const unsent = useRef<{ readonly key: string; readonly tap: ReturnType<EngineSend> } | null>(
+    null,
+  );
 
+  /** Whether it was saved. `on` is the record that shows it is being saved. */
   const run = async (
     title: string,
     commands: ReadonlyArray<KinEngineCommand>,
     on = "",
-  ): Promise<Extract<KinEngineActResult, { readonly _tag: "done" }> | null> => {
-    if (sending.current) return null;
+  ): Promise<boolean> => {
+    if (sending.current) return false;
     sending.current = true;
     setBusy(on);
     setProblem(null);
     setAnswer(null);
+    // The same act tapped again after no answer is that tap, so a payment is never saved twice.
     const key = JSON.stringify(commands);
-    const requestId = unanswered.current?.key === key ? unanswered.current.id : uuidv4();
-    unanswered.current = { key, id: requestId };
-    const out = await send(requestId, commands);
+    const tap = unsent.current?.key === key ? unsent.current.tap : send(commands);
+    unsent.current = { key, tap };
+    const out: KinEngineAnswer = await tap.run();
     sending.current = false;
     setBusy(null);
-    if (!out.ok) {
+    if (out._tag === "unsent") {
       kinHaptics.error();
-      setProblem(out.problem);
-      return null;
+      setProblem(out.say);
+      return false;
     }
-    unanswered.current = null;
-    const { value } = out;
-    if (value._tag === "done") {
+    unsent.current = null;
+    if (out._tag === "done") {
       kinHaptics.success();
-      return value;
+      return true;
     }
     kinHaptics.warning();
-    setAnswer(value._tag === "same" ? { ...value, title, commands } : { ...value, title });
-    return null;
+    setAnswer({ ...out, title, commands });
+    return false;
   };
   return {
     busy,
     problem,
     answer,
     run,
+    /** Sends what looked like a record already here again, saying the two are different. */
+    keepBoth: () =>
+      answer?._tag === "same"
+        ? run(answer.title, kinSameChoices(answer, answer.commands).both)
+        : Promise.resolve(false),
     clear: () => {
       setProblem(null);
       setAnswer(null);
     },
   };
 }
-export type EngineActs = ReturnType<typeof useEngineActs>;
 
 /** Asks once before what the same person can't undo. */
 export function engineConfirmed(

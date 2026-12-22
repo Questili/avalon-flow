@@ -1,5 +1,6 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
+import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
 import type {
   KinLookContext,
   KinPageLook,
@@ -38,13 +39,7 @@ import { EngineListHead } from "./EngineListHead";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
 import { engineActs, enginePageItems, type EngineItem, type EngineMove } from "./enginePage";
-import {
-  engineCommand,
-  engineConfirmed,
-  engineKeepingBoth,
-  useEngineActs,
-  type EngineSend,
-} from "./useEngineActs";
+import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
 import { useEngineLists, type EngineListRead } from "./useEngineLists";
 
 const FAB_ROOM = 88;
@@ -111,8 +106,9 @@ export function KinEnginePage(props: KinEnginePageProps) {
   const act = (doable: KinEngineDoable, row: KinEngineRow | null) => {
     if (fixed) return;
     if (doable.asks.length > 0 || doable.id === "edit") return onForm(doable, row);
-    const command = engineCommand(doable, row, {});
-    if (command === null) return;
+    const made = kinFormCommand(doable, {}, row ?? undefined);
+    if (!made.ok || made.command === null) return;
+    const { command } = made;
     engineConfirmed(
       doable,
       { title: row?.title ?? doable.label, message: gt`You can't undo this yourself.` },
@@ -123,7 +119,7 @@ export function KinEnginePage(props: KinEnginePageProps) {
     void acts.run(label, [{ do: "edit", id: row.id, rev: row.rev, with: { [name]: value } }], row.id);
   const pick = (row: KinRowLook, move: EngineMove) => {
     if (move.doable !== null) return act(move.doable, row.row);
-    if (move.set !== null) set(row.row, move.label, move.set.name, move.set.value);
+    if (move.command !== null) void acts.run(move.label, [move.command], row.id);
   };
   const rowActs: EngineRowActs = {
     busy: acts.busy,
@@ -391,10 +387,7 @@ export function KinEnginePage(props: KinEnginePageProps) {
             acts.clear();
             onOpen(row);
           }}
-          onKeepBoth={() => {
-            if (answer._tag === "same")
-              void acts.run(answer.title, engineKeepingBoth(answer));
-          }}
+          onKeepBoth={() => void acts.keepBoth()}
         />
       )}
       {holding === null ? null : (
