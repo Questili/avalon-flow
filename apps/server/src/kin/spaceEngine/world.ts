@@ -83,6 +83,7 @@ const governing = (k: CKind): Node[] => [
   ...(k.unique?.where ? [k.unique.where] : []),
   ...(k.apart ? [k.apart.from, k.apart.to] : []),
   ...Object.values(k.fields).flatMap((f) => (f.start ? [f.start] : [])),
+  ...Object.values(k.makes).flatMap((m) => m.with.map((w) => w.node)),
 ];
 const formulasOf = (k: CKind): Node[] => [
   ...Object.values(k.values).map((v) => v.node),
@@ -95,6 +96,13 @@ export function closure(c: C, from: string[]): string[] {
     const ck = c.kinds[k];
     for (const f of Object.values(ck!.fields))
       if (f.ty.t === "link" && (f.d.need || f.d.part)) out.add(f.ty.to);
+    for (const mk of Object.values(ck!.makes)) {
+      out.add(mk.kind);
+      if (mk.parts) {
+        out.add(mk.parts.from);
+        out.add(mk.parts.to);
+      }
+    }
     for (const n of governing(ck!)) for (const r of allReads(c, n, k)) if (r.kind) out.add(r.kind);
   }
   return Object.keys(c.kinds).filter((k) => out.has(k));
@@ -120,6 +128,13 @@ export function slice(
   for (const k of kinds) {
     const ck = c.kinds[k];
     for (const n of formulasOf(ck!)) touch(n, k);
+    for (const mk of Object.values(ck!.makes)) {
+      if (mk.link) live[mk.kind]?.add(mk.link);
+      if (mk.parts) {
+        live[mk.parts.from]?.add(mk.parts.fromField);
+        for (const { node } of mk.parts.with) touch(node, mk.parts.from);
+      }
+    }
     // Two of a kind that another kind's rules add up; more of what is posted, so there can be a first, an opposite and a last.
     limit[k] = ck!.d.posted
       ? 3

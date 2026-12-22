@@ -330,7 +330,7 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
         null,
       ),
     ),
-    confirm: move.tap === true || backs.length === 0,
+    confirm: move.tap === true || backs.length === 0 || move.makes !== undefined,
     to: move.to,
     ...(move.tap === true || atOnce.length === 0
       ? {}

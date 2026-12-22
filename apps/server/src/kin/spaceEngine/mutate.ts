@@ -226,8 +226,14 @@ function unshownStages(c: C): Unnoticed[] {
         stageOf.set(st.as, c.kinds[st.add]?.stages[0] ?? "");
       }
       if (st.move) {
-        const to = c.kinds[kindOf.get(st.move) ?? ""]?.d.moves?.[st.by]?.to;
+        const k = c.kinds[kindOf.get(st.move) ?? ""];
+        const to = k?.d.moves?.[st.by]?.to;
         if (to) stageOf.set(st.move, to);
+        const mk = k?.makes[st.by];
+        if (st.as && mk) {
+          kindOf.set(st.as, mk.kind);
+          stageOf.set(st.as, c.kinds[mk.kind]?.stages[0] ?? "");
+        }
       }
       for (const name of Object.keys(st.expect ?? {})) {
         const [who, what] = name.split(".");

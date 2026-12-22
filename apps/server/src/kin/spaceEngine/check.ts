@@ -354,7 +354,11 @@ function checkIn(
     for (const asked of ex.steps as Array<Record<string, any>>)
       for (const st of asked.together ?? [asked]) {
         if (st.add && st.as) kindOf.set(st.as, st.add);
-        if (st.move && kindOf.has(st.move)) used.add(`${kindOf.get(st.move)}.${st.by}`);
+        if (st.move && kindOf.has(st.move)) {
+          const mk = c.kinds[kindOf.get(st.move)!]?.makes[st.by];
+          if (st.as && mk) kindOf.set(st.as, mk.kind);
+          used.add(`${kindOf.get(st.move)}.${st.by}`);
+        }
         for (const [name, value] of Object.entries(st.expect ?? {}))
           if (c.figures[name.split(" ")[0]!] && value) moved.add(name.split(" ")[0]!);
       }
@@ -709,6 +713,9 @@ function checkIn(
         if (bare) return link(visit(a.state, at, cmd, n!.depth + 1, n!.ticks, undone));
         const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
         used.add(cmd.do === "move" ? `${kind}.${cmd.by}` : `${kind}.${cmd.do}`);
+        if (cmd.do === "move" && c.kinds[kind]!.makes[cmd.by]) {
+          for (const w of a.wrote.slice(1)) used.add(`${w.kind}.add`);
+        }
         if (cmd.do === "add")
           for (const f of Object.values(c.kinds[kind]!.fields))
             if (f.ty.t === "choice" && sl.live[kind]!.has(f.name))
@@ -717,7 +724,10 @@ function checkIn(
         const now = amounts(a.state),
           posting = c.kinds[kind]!.d.posted;
         tms.forEach((t, i) => {
-          if (posting && t.node.kind === kind) {
+          if (
+            (posting && t.node.kind === kind) ||
+            a.wrote.some((w) => c.kinds[w.kind]!.d.posted && w.kind === t.node.kind)
+          ) {
             out.exercised.posted++;
             return;
           }

@@ -322,6 +322,39 @@ kinds:
       not_accepted: { words: Not accepted after all, from: [accepted], to: sent }
       void: { words: Void, from: [draft, sent, accepted], to: void }
       restore: { words: Undo void, from: [void], to: draft }
+      make_invoice:
+        words: Make invoice
+        from: [draft, sent, accepted]
+        to: accepted
+        tap: true
+        makes:
+          kind: invoices
+          link: quote
+          once: true
+          with:
+            what: what
+            client: client
+            project: project
+            bill_to_name: bill_to_name
+            bill_to_address: bill_to_address
+            bill_to_tax_number: bill_to_tax_number
+            bill_to_place: bill_to_place
+            bill_to_email: bill_to_email
+            typed_total: typed_total
+            typed_tax: typed_tax
+            tax_percent: tax_percent
+            looks_after: looks_after
+            notes: notes
+            private: private
+          parts:
+            from: quote_lines
+            to: lines
+            with:
+              what: what
+              code: code
+              qty: qty
+              unit: unit
+              rate: rate
     values:
       hidden: "if(private = 'yes', 'yes', if(not blank(project) and project.hidden = 'yes', 'yes', if(blank(client), 'no', client.private)))"
       on_it: "project.on_it"
@@ -531,7 +564,7 @@ screens:
   quote:
     of: quotes
     top: { record: [client, project, stage, dated, valid_until, total, file, notes] }
-    do: { buttons: [send, accept, not_accepted, add invoices, print quotation, void] }
+    do: { buttons: [send, accept, not_accepted, make_invoice, add invoices, print quotation, void] }
     lines: { list: quote_lines, show: [what, code, qty, unit, rate, amount], total: amount }
 examples:
   - say: Kaveri pays ₹40,000 of a ₹1,18,000 invoice and holds back ₹10,000 tax. It still owes ₹68,000, six days late. Only ₹40,000 counts as received.
@@ -1297,3 +1330,25 @@ examples:
       - { expect: { q.left_to_invoice: "yes" } }
       - { move: q, by: void }
       - { expect: { q.left_to_invoice: "no" } }
+  - say: Turning an accepted quote into an invoice copies its lines and currency once, and refuses a second time.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: nw, with: { name: Northwind Robotics } }
+      - { add: quotes, as: q, with: { currency: USD, what: Robot UI, client: nw, tax_percent: 10 } }
+      - { add: quote_lines, with: { quote: q, what: Design, qty: 2, rate: 500 } }
+      - { add: quote_lines, with: { quote: q, what: Build, qty: 1, rate: 1000 } }
+      - { move: q, by: send, with: { dated: 2026-12-20, valid_until: 2027-01-20 } }
+      - { move: q, by: accept }
+      - { move: q, by: make_invoice, as: inv }
+      - {
+          expect:
+            {
+              inv.stage: draft,
+              inv.net: 2000,
+              inv.total: 2200,
+              q.invoiced: 1,
+              q.left_to_invoice: "no",
+            },
+        }
+      - { refuse: { move: q, by: make_invoice }, because: once }

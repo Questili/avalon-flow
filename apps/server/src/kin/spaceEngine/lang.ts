@@ -86,6 +86,13 @@ export type FieldDef = {
   pattern?: string;
   at?: string;
 };
+export type MakesDef = {
+  kind: string;
+  link?: string;
+  once?: boolean;
+  with?: Record<string, string>;
+  parts?: { from: string; to: string; with: Record<string, string> };
+};
 export type KindDef = {
   title?: string;
   words?: Record<string, Words>;
@@ -105,6 +112,8 @@ export type KindDef = {
       asks?: string[];
       /** What the move fills in by itself. */
       sets?: Record<string, string>;
+      /** A record this move creates from the current one, optionally copying its parts. */
+      makes?: MakesDef;
       tap?: boolean;
       on?: string;
       words?: Words;
@@ -183,6 +192,19 @@ export type Apart = {
   say: string;
   reads: Read[];
 };
+export type Makes = {
+  readonly kind: string;
+  readonly link?: string | undefined;
+  readonly once: boolean;
+  readonly with: ReadonlyArray<{ readonly name: string; readonly node: Node }>;
+  readonly parts?: {
+    readonly from: string;
+    readonly to: string;
+    readonly fromField: string;
+    readonly toField: string;
+    readonly with: ReadonlyArray<{ readonly name: string; readonly node: Node }>;
+  };
+};
 export type CKind = {
   name: string;
   d: KindDef;
@@ -198,6 +220,8 @@ export type CKind = {
   only: Record<string, Rule[]>;
   /** What each move fills in by itself. */
   sets: Record<string, Array<{ readonly name: string; readonly node: Node }>>;
+  /** What each move creates from this record. */
+  makes: Record<string, Makes>;
   follows: string[];
   facts: Record<string, Node>;
   /** The Space it belongs to. */
@@ -790,6 +814,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       waits: [],
       only: {},
       sets: {},
+      makes: {},
       follows: [],
       space: homes.get(k)!,
       facts: Object.fromEntries(
@@ -996,6 +1021,112 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         });
         checkWords(x.words, p + ".words");
         once(x.only_if, m, p + ".only_if");
+        if (x.makes) {
+          const mp = `${p}.makes`;
+          const target = kindOf(x.makes.kind, `${mp}.kind`);
+          declared(homes.get(k), target.name, `${mp}.kind`);
+          if (target.part)
+            throw new Problem(
+              `${mp}.kind`,
+              `${target.name} is a part of ${target.part.to}. Make ${target.part.to} and copy parts under \`parts\`.`,
+            );
+          const link = x.makes.link;
+          if (link !== undefined) {
+            const lf = target.fields[link];
+            if (!lf || lf.ty.t !== "link" || (lf.ty.to !== k && lf.ty.to !== ANY))
+              throw new Problem(
+                `${mp}.link`,
+                `${target.name} has no link "${link}" to ${k}.`,
+                Object.values(target.fields)
+                  .filter((f) => f.ty.t === "link" && (f.ty.to === k || f.ty.to === ANY))
+                  .map((f) => f.name),
+              );
+          }
+          if (x.makes.once && !link)
+            throw new Problem(
+              `${mp}.once`,
+              "`once` needs `link` so the app can tell if one was already made.",
+            );
+          const fitCopy = (
+            srcKind: string,
+            dst: CKind,
+            field: string,
+            expr: string,
+            fp: string,
+            srcPartField?: string,
+            dstPartField?: string,
+          ) => {
+            const tf = dst.fields[field];
+            if (!tf)
+              throw new Problem(
+                fp,
+                `${dst.name} has no field "${field}".`,
+                near(field, Object.keys(dst.fields)),
+              );
+            if (tf.d.type === "serial" || tf.d.part)
+              throw new Problem(fp, `"${field}" is filled by the app, so \`makes\` can't set it.`);
+            const node = formula(expr, fp, srcKind);
+            if (
+              node.ty.t === "choice" &&
+              tf.ty.t === "choice" &&
+              node.ty.of.some((v) => !(tf.ty as { of: string[] }).of.includes(v))
+            )
+              throw new Problem(fp, "Copies a choice that isn't one of its options.", tf.ty.of);
+            const normCur = (t: T, pf?: string): T =>
+              t.t === "money" && pf && t.cur === `@${pf}` ? { ...t, cur: "@" } : t;
+            const srcTy = normCur(node.ty, srcPartField);
+            const dstTy = normCur(tf.ty, dstPartField);
+            same(dstTy, srcTy, { place: fp, stack: [] }, "copy into");
+            return { name: field, node };
+          };
+          const withList = Object.entries(x.makes.with ?? {}).map(([field, expr]) => {
+            if (field === link)
+              throw new Problem(`${mp}.with.${field}`, `"${field}" is already filled by \`link\`.`);
+            return fitCopy(k, target, field, expr, `${mp}.with.${field}`);
+          });
+          let parts: Makes["parts"];
+          if (x.makes.parts) {
+            const pp = `${mp}.parts`;
+            const srcPart = kindOf(x.makes.parts.from, `${pp}.from`);
+            const dstPart = kindOf(x.makes.parts.to, `${pp}.to`);
+            if (srcPart.part?.to !== k)
+              throw new Problem(`${pp}.from`, `${srcPart.name} is not a part of ${k}.`);
+            if (dstPart.part?.to !== target.name)
+              throw new Problem(`${pp}.to`, `${dstPart.name} is not a part of ${target.name}.`);
+            if (
+              ck.cur !== target.cur &&
+              Object.values(dstPart.fields).some((f) => f.ty.t === "money")
+            )
+              throw new Problem(
+                pp,
+                `${k} and ${target.name} don't share the same currency rule, so money parts can't be copied across.`,
+              );
+            parts = {
+              from: srcPart.name,
+              to: dstPart.name,
+              fromField: srcPart.part.field,
+              toField: dstPart.part.field,
+              with: Object.entries(x.makes.parts.with).map(([field, expr]) =>
+                fitCopy(
+                  srcPart.name,
+                  dstPart,
+                  field,
+                  expr,
+                  `${pp}.with.${field}`,
+                  srcPart.part!.field,
+                  dstPart.part!.field,
+                ),
+              ),
+            };
+          }
+          ck.makes[m] = {
+            kind: target.name,
+            link,
+            once: x.makes.once === true,
+            with: withList,
+            ...(parts ? { parts } : {}),
+          };
+        }
       });
     for (const f of Object.values(ck.fields))
       for (const stage of f.d.need_at ?? [])

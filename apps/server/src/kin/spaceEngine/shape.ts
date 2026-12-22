@@ -50,12 +50,26 @@ const FIELD: Shape = {
   },
   need: ["type"],
 };
+const MAKES: Shape = {
+  keys: {
+    kind: "text",
+    link: "text",
+    once: "flag",
+    with: { map: "formula" },
+    parts: {
+      keys: { from: "text", to: "text", with: { map: "formula" } },
+      need: ["from", "to", "with"],
+    },
+  },
+  need: ["kind"],
+};
 const MOVE: Shape = {
   keys: {
     from: "names",
     to: "text",
     asks: "names",
     sets: { map: "formula" },
+    makes: MAKES,
     tap: "flag",
     on: "text",
     words: WORDS,

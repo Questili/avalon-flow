@@ -376,6 +376,48 @@ export class Loader {
         }
       const step = cmd.do === "move" ? cmd.by : cmd.do;
       for (const rule of k.only[step] ?? []) yield* this.#follow(self, rule.reads);
+      if (cmd.do === "move" && k.makes[cmd.by]) {
+        const mk = k.makes[cmd.by]!;
+        const target = c.kinds[mk.kind]!;
+        for (const { node } of mk.with) yield* this.#formula(self, node, k.name);
+        if (mk.link) {
+          yield* this.#childrenOf(mk.kind, mk.link, self);
+          yield* this.#sight(this.#linking(mk.kind, mk.link, self));
+        }
+        const madeId = `${mk.kind}:made ${at}`;
+        const madeValues: Values = new Map();
+        this.#fresh.set(madeId, { kind: mk.kind, values: madeValues });
+        if (cmd.as !== undefined) as.set(`$${cmd.as}`, madeId);
+        const madeSelf = new Set([madeId]);
+        for (const [n, check] of all.entries()) if (check.kind === mk.kind) judge(n, madeSelf);
+        for (const field of Object.values(target.fields))
+          if (field.start) yield* this.#formula(madeSelf, field.start, mk.kind);
+        for (const rule of target.only.add ?? []) yield* this.#follow(madeSelf, rule.reads);
+        for (const name of [
+          "#",
+          "stage",
+          ...Object.keys(target.fields),
+          ...Object.keys(target.facts),
+        ])
+          for (const { check, steps, from } of when.get(`${mk.kind}.${name}`) ?? []) {
+            if (c.kinds[check.kind]!.d.posted && check.kind !== mk.kind) continue;
+            judge(all.indexOf(check), yield* this.#back(madeSelf, steps, from));
+          }
+        if (target.unique || target.apart) yield* this.#all(mk.kind);
+        if (mk.parts) {
+          const partKind = c.kinds[mk.parts.to]!;
+          yield* this.#childrenOf(mk.parts.from, mk.parts.fromField, self);
+          const srcParts = this.#linking(mk.parts.from, mk.parts.fromField, self);
+          for (const { node } of mk.parts.with) yield* this.#formula(srcParts, node, mk.parts.from);
+          const partId = `${mk.parts.to}:made ${at}`;
+          this.#fresh.set(partId, { kind: mk.parts.to, values: new Map() });
+          const partSelf = new Set([partId]);
+          for (const [n, check] of all.entries())
+            if (check.kind === mk.parts!.to) judge(n, partSelf);
+          for (const rule of partKind.only.add ?? []) yield* this.#follow(partSelf, rule.reads);
+          if (partKind.unique || partKind.apart) yield* this.#all(mk.parts.to);
+        }
+      }
       if (cmd.do === "add" && k.same) {
         yield* this.#alike(self, k.name, k.same);
         yield* this.#sight(this.#of(k.name));

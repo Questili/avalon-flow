@@ -138,8 +138,22 @@ export function proveRole(
         if (f.start) fills(f.name, f.start, "adding one fills in", sent);
     }
     for (const move of Object.keys(k.d.moves ?? {}))
-      if (grant.do.has(move))
+      if (grant.do.has(move)) {
         for (const { name, node } of k.sets[move] ?? []) fills(name, node, `"${move}" fills in`);
+        const mk = k.makes[move];
+        if (mk) {
+          const targetGrant = grantOf(c, role, mk.kind);
+          for (const { name, node } of mk.with) {
+            const unseen = allReads(c, node, k.name).some(
+              (r) => r.kind === k.name && !r.steps.length && !shows(c, grant, k.name, r.name),
+            );
+            if ((isShaky(node) || unseen) && targetGrant && shows(c, targetGrant, mk.kind, name))
+              holes.add(`"${move}" copies into ${mk.kind}.${name} from what they can't open`);
+          }
+          if (mk.once && !isOpen(mk.kind)) rests.add(`${mk.kind}.once`);
+          if (!isOpen(mk.kind)) rests.add(`${mk.kind}.add`);
+        }
+      }
     const asked = [
       ...Object.entries(k.only).flatMap(([step, rules]) =>
         grant.do.has(step) || (step === "add" && mayAdd) ? rules : [],

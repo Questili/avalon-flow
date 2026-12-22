@@ -33,6 +33,7 @@ export type Cmd =
       readonly id: string;
       readonly rev?: number;
       readonly by: string;
+      readonly as?: string;
       readonly with?: Readonly<Record<string, unknown>>;
     }
   | { readonly do: "reverse"; readonly id: string };

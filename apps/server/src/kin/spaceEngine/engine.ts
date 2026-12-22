@@ -16,7 +16,7 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
-import { explain, type Check, type Sent } from "./refuse.ts";
+import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
 import { eyes, maySet, topKind, type Eyes } from "./sight.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
@@ -531,6 +531,68 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
     for (const r of k.only[d.act] ?? []) {
       const check = ruleCheck(r);
       if (check.bad(x, asIs)) return refusal(step, explain(c, before, who, check, asIs, sent));
+    }
+    if (cmd.do === "move" && k.makes[cmd.by]) {
+      const mk = k.makes[cmd.by]!;
+      const targetKind = c.kinds[mk.kind]!;
+      if (mk.once && mk.link) {
+        const clashes = s.by[mk.kind]!.filter((r) => !r.undone && r.f[mk.link!] === now.id);
+        if (clashes.length) {
+          const ev = eyes(c, s, who);
+          const visible = clashes.filter((r) => !ev.see || ev.see(r));
+          if (!visible.length) return refusal(step, { no: PLAIN, rule: "hidden" });
+          return refusal(step, {
+            no: "This was already made.",
+            rule: "once",
+            at: mk.kind,
+            fix: visible.map((r) => r.id),
+          });
+        }
+      }
+      const mx = cx(c, s, who.id);
+      const targetWith: Record<string, unknown> = {};
+      for (const { name, node } of mk.with) {
+        const v = run(mx, node, now);
+        if (v !== null) targetWith[name] = v;
+      }
+      if (mk.link) targetWith[mk.link] = now.id;
+      if (targetKind.cur === "@") targetWith.currency = k.cur === "@" ? now.cur : homeOf(s);
+      const td = draft(c, s, who, { do: "add", kind: mk.kind, with: targetWith }, made);
+      if ("no" in td) return refusal(step, td);
+      s = put(td.s1, td.now, true);
+      made.add(td.now.id);
+      if (cmd.as) names[cmd.as] = td.now.id;
+      sent.set(td.now.id, { step, fields: new Set(Object.keys(targetWith)), rec: td.now });
+      const tx = cx(c, s, who.id);
+      for (const r of targetKind.only.add ?? []) {
+        const check = ruleCheck(r);
+        if (check.bad(tx, td.now)) return refusal(step, explain(c, s, who, check, td.now, sent));
+      }
+      if (mk.parts) {
+        const partKind = c.kinds[mk.parts.to]!;
+        const srcParts = s.by[mk.parts.from]!.filter(
+          (p) => !p.undone && p.f[mk.parts!.fromField] === now.id,
+        );
+        for (const p of srcParts) {
+          const px = cx(c, s, who.id);
+          const partWith: Record<string, unknown> = { [mk.parts.toField]: td.now.id };
+          for (const { name, node } of mk.parts.with) {
+            const v = run(px, node, p);
+            if (v !== null) partWith[name] = v;
+          }
+          const pd = draft(c, s, who, { do: "add", kind: mk.parts.to, with: partWith }, made);
+          if ("no" in pd) return refusal(step, pd);
+          s = put(pd.s1, pd.now, true);
+          made.add(pd.now.id);
+          sent.set(pd.now.id, { step, fields: new Set(Object.keys(partWith)), rec: pd.now });
+          const ptx = cx(c, s, who.id);
+          for (const r of partKind.only.add ?? []) {
+            const check = ruleCheck(r);
+            if (check.bad(ptx, pd.now))
+              return refusal(step, explain(c, s, who, check, pd.now, sent));
+          }
+        }
+      }
     }
   }
   const e = eyes(c, s, who);

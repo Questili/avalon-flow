@@ -117,7 +117,17 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
       }
       const { id, kind, rec } = known(st.edit ?? st.move ?? st.reverse ?? "");
       if (st.edit) return { do: "edit", id, with: values(kind, st.with, rec) };
-      if (st.move) return { do: "move", id, by: st.by ?? "", with: values(kind, st.with, rec) };
+      if (st.move) {
+        const mk = c.kinds[kind]?.makes[st.by ?? ""];
+        if (st.as && mk) now.set(st.as, { kind: mk.kind, given: {} });
+        return {
+          do: "move",
+          id,
+          by: st.by ?? "",
+          ...(st.as ? { as: st.as } : {}),
+          with: values(kind, st.with, rec),
+        };
+      }
       return { do: "reverse", id };
     });
   };
