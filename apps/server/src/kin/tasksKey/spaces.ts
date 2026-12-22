@@ -82,6 +82,8 @@ const turnOf = Effect.fn("KinTasksKeySpaces.turn")(function* (live: LiveTasksKey
     orgId,
     asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
     chief: owner && live.reach === "everything",
+    wakeupId: null,
+    woken: false,
   } satisfies SpaceTurn;
 }, kept);
 
@@ -125,10 +127,10 @@ export const spaceDo = Effect.fn("KinTasksKeySpaces.do")(function* (
                 ? `key-${live.sessionId}-${SecureRandom.uuidV4Unsafe()}`
                 : `key-${live.sessionId}-${payloadHash([requestId, ready]).slice(0, 32)}`,
             via: `key:${live.sessionId}`,
-            onTap: (tap) =>
+            onTap: (why) =>
               Effect.succeed({
                 ok: false as const,
-                say: `Nothing was saved. ${tap.reasons.join(" ")} Ask them to do it in Avalon Flow; a key can't tap for them.`,
+                say: `Nothing was saved. ${why.join(" ")} Ask them to do it in Avalon Flow; a key can't tap for them.`,
               }),
           },
         ),

@@ -58,9 +58,19 @@ export type Outcome =
       readonly seq: number;
       readonly wrote: ReadonlyArray<Written>;
       readonly repeat: boolean;
+      /** Only on a dry run: each of `wrote`, in its order, as it would be saved (`wouldSave.ts`). */
+      readonly would?: ReadonlyArray<RawRow>;
     }
   | { readonly ask: ReadonlyArray<string>; readonly step: number }
   | Refusal;
+
+/** A record as some request left it when it added it. */
+export type AddedRecord = { readonly id: string; readonly rev: number };
+/** A record that stays when others are taken back, and why. */
+export type Stayed = {
+  readonly id: string;
+  readonly why: "locked" | "changed" | "linked" | "rule" | "not allowed";
+};
 
 /** One Space as its author wrote it. Several of these make a company. */
 export type Source = { readonly space: string; readonly version: number; readonly body: string };
@@ -254,6 +264,20 @@ export interface SpaceStore {
       readonly dry?: boolean;
     },
   ) => Io<Outcome>;
+  /** Takes back records just as they were added, each one that can go, and says why the others stay. */
+  readonly takeBack: (
+    org: string,
+    who: Who,
+    ask: { readonly via: string; readonly records: ReadonlyArray<AddedRecord> },
+  ) => Io<
+    | {
+        readonly gone: ReadonlyArray<string>;
+        readonly stayed: ReadonlyArray<Stayed>;
+        /** How many stay that the asker can't open. */
+        readonly hidden: number;
+      }
+    | { readonly no: string }
+  >;
   readonly history: (org: string, who: Who, id: string) => Io<ReadonlyArray<Change> | undefined>;
   /** Puts checked sources live in one transaction, or says what moved underneath. */
   readonly publish: (

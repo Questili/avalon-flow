@@ -13,9 +13,6 @@ import {
 } from "./kinEnginePrints.ts";
 import { KIN_ENGINE_WAITS_RPC_SCOPES, KinEngineWaitsRpcs } from "./kinEngineWaits.ts";
 import { KinRequestId } from "./kinSchemas.ts";
-import { KIN_ENGINE_TRANSFER_RPC_SCOPES, KinEngineTransferRpcs } from "./kinEngineTransfer.ts";
-
-export * from "./kinEngineTransfer.ts";
 
 export * from "./kinEngineHistory.ts";
 import { KIN_ENGINE_TRIGGER_RPC_SCOPES, KinEngineTriggerRpcs } from "./kinEngineTriggers.ts";
@@ -224,6 +221,8 @@ export const KinEngineCard = Schema.Struct({
       one: Words,
       many: Words,
       stages: Schema.Array(Schema.Struct({ id: Name, label: Words })),
+      /** This person may add records of it. */
+      add: Schema.optional(Schema.Boolean),
     }),
   ),
   paused: Schema.Boolean,
@@ -493,17 +492,6 @@ export const KinEngineRpcs = [
   Rpc.make("kin.engine.page", { payload: KinEnginePageInput, success: KinEnginePageView, error }),
   Rpc.make("kin.engine.list", { payload: KinEngineListInput, success: KinEngineListBlock, error }),
   Rpc.make("kin.engine.act", { payload: KinEngineActInput, success: KinEngineActResult, error }),
-  /** Says that something this person can open changed, never what. The app then reads its page again. */
-  Rpc.make("kin.engine.changes", {
-    payload: Schema.Struct({ orgId: KinOrgId, after: NonNegativeInt }),
-    success: Schema.Struct({
-      seq: NonNegativeInt,
-      kinds: Schema.Array(Name),
-      definition: Schema.Boolean,
-    }),
-    error,
-    stream: true,
-  }),
   Rpc.make("kin.engine.draftSave", {
     payload: Schema.Struct({
       orgId: KinOrgId,
@@ -603,7 +591,6 @@ export const KinEngineRpcs = [
   }),
   ...KinEngineNotesRpcs,
   ...KinEngineHistoryRpcs,
-  ...KinEngineTransferRpcs,
   ...KinEnginePrintRpcs,
   ...KinEngineTriggerRpcs,
   ...KinEngineWaitsRpcs,
@@ -617,7 +604,6 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.page": AuthKinChatScope,
   "kin.engine.list": AuthKinChatScope,
   "kin.engine.act": AuthKinChatScope,
-  "kin.engine.changes": AuthKinChatScope,
   "kin.engine.draftSave": AuthKinChatScope,
   "kin.engine.draft": AuthKinChatScope,
   "kin.engine.draftPage": AuthKinChatScope,
@@ -632,7 +618,6 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.archived": AuthKinChatScope,
   "kin.engine.archive": AuthKinChatScope,
   "kin.engine.bringBack": AuthKinChatScope,
-  ...KIN_ENGINE_TRANSFER_RPC_SCOPES,
   ...KIN_ENGINE_TRIGGER_RPC_SCOPES,
   ...KIN_ENGINE_WAITS_RPC_SCOPES,
 } as const;

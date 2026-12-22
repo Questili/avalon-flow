@@ -13,8 +13,17 @@ import { kindOfId } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
 import type { Drawing } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
-import { addDoable, cellOf, standing, titleOf, typeIn, type Lookup } from "../service/shapes.ts";
+import {
+  addDoable,
+  cellOf,
+  mentioned,
+  standing,
+  titleOf,
+  typeIn,
+  type Lookup,
+} from "../service/shapes.ts";
 import { kindWords } from "../service/words.ts";
+import { openViewer } from "../store/viewer.ts";
 import type { RawRow } from "../types.ts";
 
 /**
@@ -54,11 +63,11 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
     }
   }
 
+  const viewer = yield* openViewer(drawing, company);
+  const { records, people: named } = mentioned(c, about === undefined ? [] : [about]);
   const [openTitles, people] = yield* Effect.all([
-    lookupIds.size === 0
-      ? Effect.succeed(new Map<string, string>() as ReadonlyMap<string, string>)
-      : drawing.store.titles(drawing.org, drawing.who, [...lookupIds]),
-    drawing.people([drawing.who.id]),
+    viewer.titles([...lookupIds, ...records]),
+    drawing.people([...named, drawing.who.id]),
   ]);
 
   const home = drawing.home ?? KIN_DEFAULT_HOME_CURRENCY;
@@ -80,7 +89,9 @@ export const drawQuickAdd = Effect.fn("SpaceSearch.drawQuickAdd")(function* (
       const kind = c.kinds[kindName];
       if (kind === undefined) continue;
       // Part kinds belong inside their parent record; offer them only when on that parent.
-      if (kind.part !== undefined && about?.kind !== kind.part.to) continue;
+      if (kind.part !== undefined) {
+        if (about?.kind !== kind.part.to || !rights.mayWith(about, "edit")) continue;
+      }
       const base = addDoable(asking, kindName, about);
       if (base === undefined) continue;
 

@@ -6,6 +6,8 @@ import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, CKind, Field, Node } from "../lang.ts";
+import { movedRecord } from "../movein/keep.ts";
+import { hasKeysTable, normalizeKey } from "../search/keys.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import type { Company, ListAsk, Raw, RawRow, Who } from "../types.ts";
 import { spaceStore } from "./SpaceRecords.ts";
@@ -29,13 +31,18 @@ export type ViewedRecord = ResolvedRecord & {
 /** Canonical Space record id: `<kind>:<number>`, such as `tasks:1` or `bookings:42`. */
 export const SPACE_RECORD_ID_RE = /^[a-z][a-z0-9_]*:[1-9]\d*$/;
 const SPACE_RECORD_ID_IN_TEXT_RE = /(?<![a-z0-9_:])([a-z][a-z0-9_]*:[1-9]\d*)(?![a-z0-9_:])/g;
+const OLD_RECORD_ID_IN_TEXT_RE = /(?<!\w)rec_[0-9a-z]+(?!\w)/g;
 const SERIAL_IN_TEXT_RE =
   /(?<![\w/-])(?:[A-Z][A-Z0-9]{0,7}-[1-9]\d{0,8}|[A-Z0-9-]+(?:\/[A-Z0-9-]+)+)(?![\w/-])/gi;
 
 export const isSpaceRecordId = (value: string): boolean => SPACE_RECORD_ID_RE.test(value.trim());
 
+/** Record ids in text, with those written before the company moved to Spaces. */
 export const extractSpaceRecordIds = (text: string): ReadonlyArray<string> => [
-  ...new Set(Array.from(text.matchAll(SPACE_RECORD_ID_IN_TEXT_RE), (m) => m[1]!)),
+  ...new Set([
+    ...Array.from(text.matchAll(SPACE_RECORD_ID_IN_TEXT_RE), (m) => m[1]!),
+    ...Array.from(text.matchAll(OLD_RECORD_ID_IN_TEXT_RE), (m) => m[0]),
+  ]),
 ];
 
 export const extractSerialTokens = (text: string): ReadonlyArray<string> => [
@@ -77,7 +84,37 @@ export const activePersonIn = Effect.fn("SpaceChatRefs.activePersonIn")(function
   return person;
 });
 
-/** Resolves a `{space, kind, id}` ref, a canonical `<kind>:<n>` id, or a serial field value. */
+/**
+ * The id a record has now, for one said in any form that names it for good: its own id, or the id
+ * or short key it had before the company moved to Spaces. It gives no access.
+ */
+export const currentRecordId = Effect.fn("SpaceChatRefs.currentRecordId")(function* (
+  orgId: KinOrgId,
+  said: string,
+) {
+  const name = said.trim();
+  if (isSpaceRecordId(name)) return name;
+  const moved = yield* movedRecord(orgId, name);
+  if (moved !== undefined || !(yield* hasKeysTable())) return moved;
+  const sql = yield* SqlClient.SqlClient;
+  const [kept] = yield* sql<{ id: string }>`SELECT i.id FROM kin_engine_keys k
+    JOIN kin_engine_ids i ON i.org_id = k.org_id AND i.rid = k.rid
+    WHERE k.org_id = ${orgId} AND k.key = ${normalizeKey(name)}`;
+  return kept?.id;
+});
+
+/** The same names with every record under the id it has now, so two lists can be compared. */
+export const currentNames = Effect.fn("SpaceChatRefs.currentNames")(function* (
+  orgId: KinOrgId,
+  names: ReadonlyArray<string>,
+) {
+  const now = yield* Effect.forEach(names, (name) =>
+    Effect.map(currentRecordId(orgId, name), (id) => id ?? name),
+  );
+  return [...new Set(now)];
+});
+
+/** Resolves a `{space, kind, id}` ref, any id or key a record has or had, or a serial field value. */
 export const resolveRecordRef = Effect.fn("SpaceChatRefs.resolveRef")(function* (
   orgId: KinOrgId,
   input: string | SpaceRecordRef,
@@ -85,8 +122,9 @@ export const resolveRecordRef = Effect.fn("SpaceChatRefs.resolveRef")(function* 
 ) {
   const store = yield* spaceStore();
   const company = givenCompany ?? (yield* store.company(orgId));
-  const raw = typeof input === "string" ? input.trim() : input.id.trim();
-  if (raw === "") return undefined;
+  const said = typeof input === "string" ? input.trim() : input.id.trim();
+  if (said === "") return undefined;
+  const raw = (yield* currentRecordId(orgId, said)) ?? said;
 
   if (isSpaceRecordId(raw)) {
     const kind = typeof input === "string" ? kindOfId(raw) : input.kind;

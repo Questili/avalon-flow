@@ -46,6 +46,8 @@ import {
   unreadableRecordInText,
   whoFor,
 } from "./chatRefs.ts";
+import { ensureKeptTables, rememberMoved } from "../movein/keep.ts";
+import { registerRecordKey } from "../search/keys.ts";
 import type { Who } from "../types.ts";
 import * as SpaceRecords from "./SpaceRecords.ts";
 
@@ -920,6 +922,92 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         [moved, left].map((list) => list.map((one) => one.label)),
         [["1 repair"], ["1 loan"]],
       );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("old ids and keys in text still find their record, and still hide a private one", () =>
+    Effect.gen(function* () {
+      yield* seedCompany;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const sql = yield* SqlClient.SqlClient;
+      const added = yield* store.act(orgId, systemWho("rhea"), {
+        requestId: "seed-moved",
+        via: "test",
+        commands: [
+          { do: "add", kind: "accounts", as: "acc", with: { name: "Orbit" } },
+          { do: "add", kind: "people_there", as: "open", with: { name: "Asha", account: "$acc" } },
+          {
+            do: "add",
+            kind: "people_there",
+            as: "hidden",
+            with: { name: "Hidden", account: "$acc", private: "yes" },
+          },
+        ],
+      });
+      if (!("ok" in added)) throw new Error(JSON.stringify(added));
+      const open = added.wrote.find((one) => one.as === "open")!.id;
+      const hidden = added.wrote.find((one) => one.as === "hidden")!.id;
+      yield* ensureKeptTables();
+      const rids = yield* sql<{ id: string; rid: number }>`SELECT id, rid FROM kin_engine_ids
+        WHERE org_id = ${orgId}`;
+      const ridOf = (id: string) => rids.find((one) => one.id === id)!.rid;
+      yield* rememberMoved(
+        orgId,
+        new Map([
+          ["rec_0a1b2c", ridOf(open)],
+          ["rec_9f8e7d", ridOf(hidden)],
+        ]),
+      );
+      yield* registerRecordKey(orgId, open, "P-1");
+      yield* registerRecordKey(orgId, hidden, "P-2");
+
+      const dev = yield* whoFor(orgId, "dev");
+      for (const said of ["rec_0a1b2c", "P-1", "p-1"])
+        assert.strictEqual((yield* resolveRecordForViewer(orgId, dev, said))?.id, open);
+      for (const said of ["rec_9f8e7d", "P-2"]) {
+        assert.isUndefined(yield* resolveRecordForViewer(orgId, dev, said));
+        assert.strictEqual(
+          yield* unreadableRecordInText(orgId, "dev", `Did ${said} sign the terms?`),
+          said,
+        );
+      }
+
+      // A question asked about the old key is the same question under the new id.
+      const repo = yield* KinChatRepository.KinChatRepository;
+      const chatId = KinChatId.make("direct-rhea-bot1");
+      yield* repo.createChat({
+        orgId,
+        chatId,
+        kind: "direct",
+        title: "Shop Lead",
+        teamId: null,
+        directKey: "rhea:bot1",
+        lastMessageAt: null,
+        createdAt: AT_ISO,
+        archivedAt: null,
+        leadAgentId: KinAgentId.make("bot1"),
+        defaultAnswerer: true,
+      });
+      yield* sql`INSERT INTO kin_chat_members (org_id, chat_id, member_id, role, joined_at, left_at, principal_kind, person_id, agent_id, joined_seq)
+        VALUES (${orgId}, ${chatId}, 'm-rhea', 'owner', ${AT_ISO}, NULL, 'person', 'rhea', NULL, 0),
+               (${orgId}, ${chatId}, 'm-bot1', 'member', ${AT_ISO}, NULL, 'agent', NULL, 'bot1', 0)`;
+      yield* sql`INSERT INTO kin_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
+          question, options_json, safe, about, intent, asked_at, due_at, act_at, state)
+        VALUES ('q-old', ${orgId}, 'bot1', 'rhea', ${chatId}, 'text', 'Did they sign?', '[]', 0,
+          'P-1', 'sign term', ${NOW_MS}, ${NOW_MS}, ${NOW_MS}, 'open')`;
+      const again = yield* planAsk({
+        orgId,
+        agentId: KinAgentId.make("bot1"),
+        chatId,
+        key: "wake-2:again",
+        question: "Have they signed?",
+        labels: ["Yes", "No"],
+        default: "none",
+        about: [open],
+        intent: "sign terms",
+        now: NOW_MS,
+      }).pipe(Effect.flip);
+      assert.include(again.message, "Already asked by");
     }).pipe(Effect.provide(testLayer)),
   );
 

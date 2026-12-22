@@ -11,23 +11,26 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { accessSql, isOwnerLevelSql } from "../../people/KinAccess.ts";
 import { decide, empty, eyes, find, kindOfId, run, type Rec, type State } from "../engine.ts";
-import { ANY, type C, type Node } from "../lang.ts";
+import type { C, Node } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { outlinesFor } from "../service/compose.ts";
+import { isPausedFor } from "../service/pageBuilder.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords, labelOf, readable } from "../service/words.ts";
-import { allReads, canHave, topKind } from "../sight.ts";
+import { fieldFor, topKind, type Eyes } from "../sight.ts";
 import { Query } from "../sql.ts";
-import { columnOf, namesOf, readCatalog, tableOf, type Catalog } from "../store/catalog.ts";
+import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
 import { Loader } from "../store/load.ts";
+import { openViewer } from "../store/viewer.ts";
 import type { Cmd, Who } from "../types.ts";
+import { climbsFrom, linksToLoad, reaches, recordsBelow } from "./climbs.ts";
 
-const MAX_DEPENDENTS = 200;
 const notTheirs = new KinChatError({ reason: "not_found", message: "You can't open this." });
 
 interface ActivePerson {
   readonly id: string;
   readonly name: string;
+  readonly handle: string;
   readonly owner: boolean;
   readonly access: string;
   readonly roles: ReadonlyArray<string>;
@@ -37,8 +40,8 @@ interface ActivePerson {
 const knownPeople = Effect.fn("SpaceLive.knownPeople")(function* (asker: SpaceAsker) {
   const sql = yield* SqlClient.SqlClient;
   const orgId = asker.orgId;
-  const rows = yield* sql<{ id: string; name: string; access: string }>`
-    SELECT person_id AS id, display_name AS name, ${sql.literal(accessSql("kin_people"))} AS access
+  const rows = yield* sql<{ id: string; name: string; handle: string | null; access: string }>`
+    SELECT person_id AS id, display_name AS name, handle, ${sql.literal(accessSql("kin_people"))} AS access
     FROM kin_people
     WHERE org_id = ${orgId} AND removed_at IS NULL
     ORDER BY display_name, person_id`;
@@ -77,10 +80,41 @@ const knownPeople = Effect.fn("SpaceLive.knownPeople")(function* (asker: SpaceAs
     .map((row): ActivePerson => ({
       id: row.id,
       name: row.name,
+      handle: row.handle?.trim() ?? "",
       owner: row.access === "owner" || row.access === "co_owner",
       access: row.access,
       roles: byPerson.get(row.id) ?? [],
     }));
+});
+
+/** Everyone the caller may know of who can open this record, asked of the store as each of them. */
+export const peopleWhoSee = Effect.fn("SpaceLive.peopleWhoSee")(function* (
+  asker: SpaceAsker,
+  c: C,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const names = namesOf(yield* readCatalog(asker.org));
+  const codes = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
+    WHERE org_id = ${asker.org} ORDER BY code`).map((one) => one.code);
+  const moment = asker.now ?? `${asker.today}T00:00`;
+  const kind = kindOfId(recordId);
+  const top = topKind(c, kind);
+  const seen: Array<ActivePerson> = [];
+  for (const person of yield* knownPeople(asker)) {
+    if (!person.owner) {
+      if (!person.roles.some((role) => c.roles[role]?.[top] !== undefined)) continue;
+      const who: Who = { id: person.id, owner: false, roles: person.roles };
+      const asked = new Query(c, names, who, moment, codes).records(kind, { ids: [recordId] }, []);
+      const found = yield* sql.unsafe<{ rid: number }>(
+        asked.text,
+        asked.values as ReadonlyArray<unknown>,
+      );
+      if (found.length === 0) continue;
+    }
+    seen.push(person);
+  }
+  return seen;
 });
 
 /** Loads the exact records needed to evaluate every role's sight of `seedIds`. */
@@ -93,46 +127,28 @@ export const loadSightRecords = Effect.fn("SpaceLive.loadSightRecords")(function
 ) {
   const sql = yield* SqlClient.SqlClient;
   const active = loader ?? new Loader(sql, org, c, catalog, { id: "", owner: true, roles: [] });
-  yield* Effect.gen(() => active.ensure(seedIds));
-  const queue = [...seedIds];
+  const links = linksToLoad(c);
   const seen = new Set<string>();
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const loaded = active.recs.get(id);
-    if (!loaded) continue;
-    const { rec } = loaded;
-    const k = c.kinds[rec.kind];
-    if (!k) continue;
-    const nextIds: Array<string> = [];
-    const addLinkValue = (value: unknown) => {
-      if (typeof value === "string") nextIds.push(value);
-      else if (Array.isArray(value)) {
-        for (const item of value) if (typeof item === "string") nextIds.push(item);
+  let next = new Set(seedIds);
+  while (next.size > 0) {
+    const ids = [...next];
+    next = new Set();
+    yield* Effect.gen(() => active.ensure(ids));
+    for (const id of ids) {
+      seen.add(id);
+      const rec = active.recs.get(id)?.rec;
+      if (rec === undefined) continue;
+      for (const link of links.get(rec.kind) ?? []) {
+        const to = rec.f[link];
+        for (const one of Array.isArray(to) ? to : [to])
+          if (typeof one === "string" && one !== "" && !seen.has(one)) next.add(one);
       }
-    };
-    for (const link of k.follows) addLinkValue(rec.f[link]);
-    if (k.part) addLinkValue(rec.f[k.part.field]);
-    // Also follow every `up` link read by ANY role's `see:` on this kind.
-    const top = topKind(c, rec.kind);
-    for (const grants of Object.values(c.roles)) {
-      const grant = grants[top];
-      if (!grant?.see) continue;
-      for (const read of allReads(c, grant.see, top)) {
-        const first = read.steps[0];
-        if (first && "up" in first) addLinkValue(rec.f[first.up]);
-      }
-    }
-    if (nextIds.length > 0) {
-      yield* Effect.gen(() => active.ensure(nextIds));
-      for (const next of nextIds) if (!seen.has(next)) queue.push(next);
     }
   }
   return active;
 });
 
-const stateFromLoader = (
+export const stateFromLoader = (
   c: C,
   loader: Loader,
   today: string,
@@ -221,12 +237,12 @@ function describeMeMatch(
   plural: boolean,
 ): string | undefined {
   if (target.op === "field") {
-    if (!canHave(c, caller, target.kind, target.name)) return undefined;
+    if (fieldFor(eyes(c, state, caller), rec, target.name) === undefined) return undefined;
     const label = fieldLabel(c, target.kind, target.name);
     return plural ? `In ${label}` : label;
   }
   if (target.op === "via") {
-    if (!canHave(c, caller, rec.kind, target.link)) return undefined;
+    if (fieldFor(eyes(c, state, caller), rec, target.link) === undefined) return undefined;
     // Only name the linked record's relationship if the caller can open that linked record too.
     const linkedId = rec.f[target.link];
     if (typeof linkedId === "string") {
@@ -289,13 +305,6 @@ const whyPersonSees = (
   return `Role in ${spaceNameOf(company, k.space)}`;
 };
 
-const recordTitleIn = (c: C, caller: Who, rec: Rec): string => {
-  const titleField = c.kinds[rec.kind]?.d.title;
-  if (!titleField || !canHave(c, caller, rec.kind, titleField)) return rec.id;
-  const raw = rec.f[titleField];
-  return typeof raw === "string" || typeof raw === "number" ? String(raw) : rec.id;
-};
-
 /** E14: "Who can see this" on a record, with plain-English reasons, only for people the caller knows. */
 export const readRecordSight = Effect.fn("SpaceLive.recordSight")(function* (
   asker: SpaceAsker,
@@ -313,42 +322,17 @@ export const readRecordSight = Effect.fn("SpaceLive.recordSight")(function* (
   const visible = yield* asker.store.record(asker.org, asker.who, recordId);
   if (!visible) return yield* notTheirs;
   const catalog = yield* readCatalog(asker.org);
-  const names = namesOf(catalog);
-  const sql = yield* SqlClient.SqlClient;
-  const codes = (yield* sql<{ code: string }>`SELECT code FROM kin_engine_currencies
-      WHERE org_id = ${asker.org} ORDER BY code`).map((one) => one.code);
-  const moment = asker.now ?? `${asker.today}T00:00`;
   const loader = yield* loadSightRecords(asker.org, c, catalog, [recordId]);
   const state = stateFromLoader(c, loader, asker.today, asker.now, asker.home);
   const rec = find(state, recordId);
   if (!rec || rec.undone) return yield* notTheirs;
-  const people = yield* knownPeople(asker);
-  const seen: Array<KinEngineSightPerson> = [];
-  for (const person of people) {
-    const candidateWho: Who = { id: person.id, owner: person.owner, roles: person.roles };
-    if (!person.owner) {
-      // Verify sight through the store's own viewer SQL so down-step `see:` formulas match 100%.
-      const opens = person.roles.some((role) => c.roles[role]?.[topKind(c, kind)] !== undefined);
-      if (!opens) continue;
-      const asked = new Query(c, names, candidateWho, moment, codes).records(
-        kind,
-        { ids: [recordId] },
-        [],
-      );
-      const found = yield* sql.unsafe<{ rid: number }>(
-        asked.text,
-        asked.values as ReadonlyArray<unknown>,
-      );
-      if (found.length === 0) continue;
-    }
-    seen.push({
-      id: person.id,
-      name: person.name,
-      self: person.id === asker.person.personId,
-      owner: person.owner,
-      why: whyPersonSees(company, state, asker.who, person, rec),
-    });
-  }
+  const seen = (yield* peopleWhoSee(asker, c, recordId)).map((person): KinEngineSightPerson => ({
+    id: person.id,
+    name: person.name,
+    self: person.id === asker.person.personId,
+    owner: person.owner,
+    why: whyPersonSees(company, state, asker.who, person, rec),
+  }));
   // Owners first, then self, then alphabetical by name.
   seen.sort(
     (a, b) =>
@@ -359,60 +343,22 @@ export const readRecordSight = Effect.fn("SpaceLive.recordSight")(function* (
   return { record: recordId, people: seen };
 });
 
-/** Finds child records whose visibility (`follows`, `part`, or role `see:`) depends on `parentRec`. */
-const loadDirectDependents = Effect.fn("SpaceLive.loadDirectDependents")(function* (
+/** The standing records whose sight hangs on this one. */
+const loadDependents = Effect.fn("SpaceLive.loadDependents")(function* (
   org: string,
   c: C,
   catalog: Catalog,
-  parentId: string,
-  parentRid: number,
-  parentKind: string,
+  parent: { readonly rid: number; readonly rec: Rec },
   loader: Loader,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const childIds: Array<string> = [];
-  for (const [childKind, k] of Object.entries(c.kinds)) {
-    const depFields = new Set<string>();
-    for (const f of k.follows) {
-      const ty = k.fields[f]?.ty;
-      if (ty && (ty.t === "link" || ty.t === "links") && (ty.to === parentKind || ty.to === ANY)) {
-        depFields.add(f);
-      }
-    }
-    if (k.part && k.part.to === parentKind) depFields.add(k.part.field);
-    const top = topKind(c, childKind);
-    for (const grants of Object.values(c.roles)) {
-      const grant = grants[top];
-      if (!grant?.see) continue;
-      for (const read of allReads(c, grant.see, top)) {
-        const first = read.steps[0];
-        if (first && "up" in first && (first.to === parentKind || first.to === ANY)) {
-          depFields.add(first.up);
-        }
-      }
-    }
-    if (depFields.size === 0) continue;
-    const table = catalog.get(childKind);
-    if (!table) continue;
-    for (const fieldName of depFields) {
-      const col = table.live.get(fieldName);
-      if (!col || col.holds !== "link") continue;
-      const rows = yield* sql.unsafe<{ id: string }>(
-        `SELECT i.id FROM ${tableOf(table.kind)} t
-         JOIN kin_engine_ids i ON i.rid = t.rid
-         WHERE t.${columnOf(col.field)} = ? AND t.gone_at IS NULL
-         LIMIT ?`,
-        [parentRid, MAX_DEPENDENTS],
-      );
-      for (const row of rows) {
-        if (row.id !== parentId) childIds.push(row.id);
-      }
-    }
+  const ids: Array<string> = [];
+  for (const kind of Object.keys(c.kinds)) {
+    const climbs = reaches(climbsFrom(c, kind), parent.rec.kind);
+    for (const { id } of yield* recordsBelow(catalog, kind, climbs, [parent.rid]))
+      if (id !== parent.rec.id) ids.push(id);
   }
-  if (childIds.length > 0) {
-    yield* loadSightRecords(org, c, catalog, childIds, loader);
-  }
-  return childIds;
+  if (ids.length > 0) yield* loadSightRecords(org, c, catalog, ids, loader);
+  return ids;
 });
 
 /**
@@ -443,15 +389,7 @@ export const previewSightChange = Effect.fn("SpaceLive.sightChange")(function* (
   for (const targetId of existingTargets) {
     const loaded = loader.recs.get(targetId);
     if (!loaded) continue;
-    const children = yield* loadDirectDependents(
-      asker.org,
-      c,
-      catalog,
-      targetId,
-      loaded.rid,
-      loaded.rec.kind,
-      loader,
-    );
+    const children = yield* loadDependents(asker.org, c, catalog, loaded, loader);
     if (children.length > 0) dependentsByParent.set(targetId, children);
   }
   const counters = yield* sql<{ name: string; n: number }>`
@@ -465,7 +403,16 @@ export const previewSightChange = Effect.fn("SpaceLive.sightChange")(function* (
     return { loses: [], gains: [], refused: answer.no };
   }
   if ("ask" in answer) {
-    return { loses: [], gains: [] };
+    return { loses: [], gains: [], refused: "This looks the same as one that is already there." };
+  }
+  for (const { kind } of answer.wrote) {
+    const paused = isPausedFor(company, kind);
+    if (paused !== undefined)
+      return {
+        loses: [],
+        gains: [],
+        refused: `${paused} is paused, so nothing in it changes until an owner turns it back on.`,
+      };
   }
   const afterState = answer.state;
   const callerBefore = eyes(c, beforeState, asker.who);
@@ -473,89 +420,54 @@ export const previewSightChange = Effect.fn("SpaceLive.sightChange")(function* (
   const loses: Array<KinEngineSightMove> = [];
   const gains: Array<KinEngineSightMove> = [];
 
+  const byId = (state: State) =>
+    new Map(Object.values(state.by).flatMap((recs) => recs.map((rec) => [rec.id, rec] as const)));
+  const was = byId(beforeState);
+  const willBe = byId(afterState);
+  const wrote = new Set(answer.wrote.map((rec) => rec.id));
+  const sees = (at: Eyes, rec: Rec) => !rec.undone && (!at.see || at.see(rec));
+  const viewers = people.map((person) => {
+    const who: Who = { id: person.id, owner: person.owner, roles: person.roles };
+    return { person, before: eyes(c, beforeState, who), after: eyes(c, afterState, who) };
+  });
+
   for (const afterRec of answer.wrote) {
-    const beforeRec = find(beforeState, afterRec.id);
-    if (!beforeRec || beforeRec.undone) continue;
-    // Never analyze a record the caller couldn't open.
-    if (callerBefore.see && !callerBefore.see(beforeRec)) continue;
-    const title = recordTitleIn(c, asker.who, beforeRec);
-    const deps = (dependentsByParent.get(afterRec.id) ?? []).filter((depId) => {
-      const depBefore = find(beforeState, depId);
-      return (
-        depBefore !== undefined &&
-        !depBefore.undone &&
-        (!callerBefore.see || callerBefore.see(depBefore))
-      );
+    const beforeRec = was.get(afterRec.id);
+    // Never say anything of a record the caller couldn't open.
+    if (!beforeRec || !sees(callerBefore, beforeRec)) continue;
+    const below = (dependentsByParent.get(afterRec.id) ?? []).flatMap((id) => {
+      const before = was.get(id);
+      const after = willBe.get(id);
+      return before && after && !wrote.has(id) && sees(callerBefore, before)
+        ? [{ before, after }]
+        : [];
     });
-    for (const person of people) {
-      const who: Who = { id: person.id, owner: person.owner, roles: person.roles };
-      const beforeAt = eyes(c, beforeState, who);
-      const afterAt = eyes(c, afterState, who);
-      const sawBefore =
-        !beforeRec.undone && (person.owner || !beforeAt.see || beforeAt.see(beforeRec));
-      const seesAfter = !afterRec.undone && (person.owner || !afterAt.see || afterAt.see(afterRec));
-      if (sawBefore && !seesAfter) {
-        let alsoLost = 0;
-        for (const depId of deps) {
-          const db = find(beforeState, depId);
-          const da = find(afterState, depId);
-          if (
-            db &&
-            da &&
-            (person.owner || !beforeAt.see || beforeAt.see(db)) &&
-            !person.owner &&
-            afterAt.see &&
-            !afterAt.see(da)
-          ) {
-            alsoLost += 1;
-          }
-        }
-        loses.push({
-          personId: person.id,
-          name: person.name,
-          self: person.id === asker.person.personId,
-          recordId: afterRec.id,
-          recordTitle: title,
-          kind: afterRec.kind,
-          why: whyPersonSees(company, beforeState, asker.who, person, beforeRec),
-          ...(alsoLost > 0 ? { alsoCount: alsoLost } : {}),
-        });
-      } else if (!sawBefore && seesAfter) {
-        gains.push({
-          personId: person.id,
-          name: person.name,
-          self: person.id === asker.person.personId,
-          recordId: afterRec.id,
-          recordTitle: title,
-          kind: afterRec.kind,
-          why: whyPersonSees(company, afterState, asker.who, person, afterRec),
-        });
-      } else if (!sawBefore && !seesAfter) {
-        // Even if the person never saw the parent record, hiding the parent can hide linked records they did see.
-        for (const depId of deps) {
-          const db = find(beforeState, depId);
-          const da = find(afterState, depId);
-          if (
-            db &&
-            da &&
-            (person.owner || !beforeAt.see || beforeAt.see(db)) &&
-            !person.owner &&
-            afterAt.see &&
-            !afterAt.see(da)
-          ) {
-            loses.push({
-              personId: person.id,
-              name: person.name,
-              self: person.id === asker.person.personId,
-              recordId: db.id,
-              recordTitle: recordTitleIn(c, asker.who, db),
-              kind: db.kind,
-              why: whyPersonSees(company, beforeState, asker.who, person, db),
-            });
-          }
-        }
+    for (const { person, before, after } of viewers) {
+      const move = (rec: Rec, state: State, also: number): KinEngineSightMove => ({
+        personId: person.id,
+        name: person.name,
+        self: person.id === asker.person.personId,
+        recordId: rec.id,
+        recordTitle: "",
+        kind: rec.kind,
+        why: whyPersonSees(company, state, asker.who, person, rec),
+        ...(also > 0 ? { alsoCount: also } : {}),
+      });
+      const lost = below.filter((one) => sees(before, one.before) && !sees(after, one.after));
+      const sawIt = sees(before, beforeRec);
+      const seesIt = sees(after, afterRec);
+      if (sawIt && !seesIt) {
+        loses.push(move(beforeRec, beforeState, lost.length));
+        continue;
       }
+      if (!sawIt && seesIt) gains.push(move(afterRec, afterState, 0));
+      // They keep this one, or never had it, and still lose what hangs on it.
+      if (lost[0]) loses.push(move(lost[0].before, beforeState, lost.length - 1));
     }
   }
-  return { loses, gains };
+  const viewer = yield* openViewer(asker, company);
+  const titles = yield* viewer.titles([...loses, ...gains].map((one) => one.recordId));
+  const titled = (moves: ReadonlyArray<KinEngineSightMove>) =>
+    moves.map((one) => ({ ...one, recordTitle: titles.get(one.recordId) ?? one.recordId }));
+  return { loses: titled(loses), gains: titled(gains) };
 });

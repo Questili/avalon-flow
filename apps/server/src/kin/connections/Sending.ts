@@ -29,6 +29,7 @@ import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import {
   emailsForRecord,
   everyRow,
+  currentNames,
   extractSerialTokens,
   extractSpaceRecordIds,
   isRowDone,
@@ -1905,22 +1906,21 @@ export const sentMail = Effect.fn("KinSending.sentMail")(function* (input: {
       Option.map(decodeSentPayload(row.payload), (one) => confirmedOf(one, row.payload)),
     );
     if (prepared?._tag !== "email") continue;
-    if (omitted.size > 0) {
-      const recordIds = [
-        ...(row.entryRecordId === null ? [] : [row.entryRecordId]),
-        ...prepared.attachments.flatMap((one) =>
-          one.entryRecordId === null ? [one.recordId] : [one.recordId, one.entryRecordId],
-        ),
-      ];
-      if (recordIds.some((id) => isSpaceRecordId(id) && omitted.has(kindOfId(id)))) continue;
-    }
+    // What the mail was about, under the ids those records have now.
+    const about =
+      omitted.size === 0 && ids.size === 0
+        ? []
+        : yield* currentNames(
+            input.orgId,
+            [
+              row.entryRecordId,
+              ...prepared.attachments.flatMap((one) => [one.recordId, one.entryRecordId]),
+            ].filter((id) => id !== null),
+          );
+    if (about.some((id) => isSpaceRecordId(id) && omitted.has(kindOfId(id)))) continue;
     const matches =
       !filtered ||
-      (row.entryRecordId !== null && ids.has(row.entryRecordId)) ||
-      prepared.attachments.some(
-        (one) =>
-          ids.has(one.recordId) || (one.entryRecordId !== null && ids.has(one.entryRecordId)),
-      ) ||
+      about.some((id) => ids.has(id)) ||
       [...prepared.to, ...prepared.cc].some((address) => addresses.has(address.toLowerCase()));
     if (!matches) continue;
     const result =

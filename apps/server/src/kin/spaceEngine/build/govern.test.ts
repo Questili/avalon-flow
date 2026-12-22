@@ -7,12 +7,14 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { ENGINE_ID } from "../checker/engineId.ts";
 import { fullCheck } from "../checker/full.ts";
+import * as SpaceLive from "../live/SpaceLive.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import type { Cmd } from "../types.ts";
@@ -107,7 +109,8 @@ const PACKED = ORDERS.replace("{open: {}, closed", "{open: {}, packed: {}, close
     "      - {move: signs, by: pack}\n      - {expect: {signs.done: false}}\n      - {move: signs, by: close}\n",
   );
 
-const layer = SpaceEngine.layer.pipe(
+const layer = SpaceLive.layer.pipe(
+  Layer.provideMerge(SpaceEngine.layer),
   Layer.provideMerge(SpaceRecords.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -181,7 +184,7 @@ const started = Effect.gen(function* () {
 
 it.effect("a role opens one Space, on an open page, until it is taken or they leave", () =>
   Effect.gen(function* () {
-    const { sql, engine, store, build, publishBody, done, act, opens } = yield* started;
+    const { sql, store, build, publishBody, done, act, opens } = yield* started;
     yield* store.publish(orgId, {
       sources: [{ space: "clients", version: 1, body: CLIENTS }],
       over: 0,
@@ -193,11 +196,20 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
       "Only owners can open it yet.",
     );
     const heard = yield* Queue.unbounded<boolean>();
-    const { seq } = yield* store.company(orgId);
-    const listening = yield* engine.changes(as("dev"), { orgId, after: seq ?? 0 }).pipe(
-      Stream.runForEach((change) => Queue.offer(heard, change.definition)),
+    const live = yield* SpaceLive.SpaceLive;
+    const listening = yield* live.live(as("dev"), { orgId }).pipe(
+      Stream.runForEach((event) =>
+        Queue.offer(heard, event._tag === "changed" && event.definition),
+      ),
       Effect.forkChild,
     );
+    assert.isFalse(yield* Queue.take(heard));
+    /** What they hear next, once the host's short wait for more has passed. */
+    const hears = Effect.gen(function* () {
+      for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+      yield* TestClock.adjust("200 millis");
+      return yield* Queue.take(heard);
+    });
 
     const shown = yield* build.people(rhea, "orders");
     assert.deepEqual(
@@ -216,7 +228,7 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
       ],
       { concurrency: "unbounded" },
     );
-    assert.isTrue(yield* Queue.take(heard));
+    assert.isTrue(yield* hears);
     assert.strictEqual(yield* opens("dev", "orders"), "Success");
     assert.strictEqual(yield* opens("dev", "clients"), "Failure", "sales in Orders isn't Clients'");
     assert.sameMembers(
@@ -260,7 +272,7 @@ it.effect("a role opens one Space, on an open page, until it is taken or they le
 
     yield* Queue.clear(heard);
     yield* build.setRole(rhea, { ...sales, has: false });
-    assert.isTrue(yield* Queue.take(heard));
+    assert.isTrue(yield* hears);
     assert.strictEqual(yield* opens("dev", "orders"), "Failure");
     const refused = yield* act("dev", { do: "edit", id: order!, with: { name: "Mine" } });
     assert.strictEqual(refused._tag, "refused");

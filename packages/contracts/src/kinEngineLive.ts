@@ -23,6 +23,8 @@ export const KinEngineLiveSubscribeInput = Schema.Struct({
   screen: Schema.optional(Name),
   record: Schema.optional(RecordId),
   after: Schema.optional(Cursor),
+  /** Before there is a cursor: the `seq` of the page already held, so nothing since it is missed. */
+  seq: Schema.optional(NonNegativeInt),
 });
 export type KinEngineLiveSubscribeInput = typeof KinEngineLiveSubscribeInput.Type;
 

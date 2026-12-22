@@ -6,7 +6,7 @@ import type { SpaceOption } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import { kinSpaceLinkBlock, kinSpaceRowOpen } from "@t3tools/client-runtime/kin/kinSpaceRowOpen";
 import { KIN_PICKER_COPY } from "@t3tools/client-runtime/kin/kinWorkList";
 import type { KinSpaceField, KinSpaceValue } from "@t3tools/contracts";
-import { ExternalLinkIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, ExternalLinkIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -38,7 +38,8 @@ export function SpaceLink({
           openLink(value.key);
         }}
       >
-        <span className="text-start whitespace-normal wrap-anywhere">{value.title}</span>
+        <span className="text-start text-sm whitespace-normal wrap-anywhere">{value.title}</span>
+        <ChevronRightIcon className="rtl:rotate-180" />
       </Button>
     );
   if (!value || typeof value !== "object" || !("key" in value) || !field.to)

@@ -57,6 +57,8 @@ interface HeldRows {
 export interface KinEngineShown {
   readonly spaces: ReadonlyArray<KinEngineCard>;
   readonly drafts: ReadonlyArray<KinEngineDraftCard>;
+  /** The host has not said yet, so none here doesn't mean none. */
+  readonly waiting?: true;
 }
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 const KIN_CHECK_STOPPED = "The check stopped before it finished. Try it again.";
@@ -80,7 +82,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
   } = makeKinEngineLiveHooks(app);
   const { useKinLiveScope } = makeKinLiveHooks(app);
 
-  const nothing: KinEngineShown = { spaces: [], drafts: [] };
+  const nothing: KinEngineShown = { spaces: [], drafts: [], waiting: true };
   const shownAtom = Atom.family((key: string) => {
     const [environmentId, orgId] = JSON.parse(key) as [
       KinScreenTarget["environmentId"],

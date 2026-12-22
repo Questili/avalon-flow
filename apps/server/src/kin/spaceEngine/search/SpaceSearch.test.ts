@@ -20,7 +20,6 @@ import { ServerConfig } from "../../../config.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { starterSources } from "../starters/starters.ts";
-import { makeMemoryStore } from "../service/memoryStore.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import * as SpaceSearch from "./SpaceSearch.ts";
@@ -38,22 +37,11 @@ const database = KinPersistence.layer.pipe(
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "kin-space-search-" })),
   Layer.provideMerge(NodeServices.layer),
 );
-const inMemory = Layer.sync(SpaceRecords.SpaceRecords, () =>
-  makeMemoryStore({ sources, today: () => TODAY }),
+const kept = SpaceSearch.layer.pipe(
+  Layer.provideMerge(SpaceEngine.layer),
+  Layer.provideMerge(SpaceRecords.layer),
+  Layer.provideMerge(database),
 );
-
-const STORES = {
-  memory: SpaceSearch.layer.pipe(
-    Layer.provideMerge(SpaceEngine.layer),
-    Layer.provideMerge(inMemory),
-    Layer.provideMerge(database),
-  ),
-  database: SpaceSearch.layer.pipe(
-    Layer.provideMerge(SpaceEngine.layer),
-    Layer.provideMerge(SpaceRecords.layer),
-    Layer.provideMerge(database),
-  ),
-};
 
 const as = (name: string, org = orgId) => [
   { _tag: "person" as const, orgId: org, personId: KinPersonId.make(name) },
@@ -172,7 +160,7 @@ const seed = Effect.gen(function* () {
   };
 });
 
-describe.each(["memory", "database"] as const)("SpaceSearch over %s store", (kept) => {
+describe("SpaceSearch", () => {
   it.effect("searches across Spaces by words, short key and person with strict viewer sight", () =>
     Effect.gen(function* () {
       const ids = yield* seed;
@@ -286,7 +274,7 @@ describe.each(["memory", "database"] as const)("SpaceSearch over %s store", (kep
         .resolveKey(as("gone"), { orgId, key: ids.banner })
         .pipe(Effect.flip);
       assert.strictEqual(goneKey._tag, "KinChatError");
-    }).pipe(Effect.provide(STORES[kept])),
+    }).pipe(Effect.provide(kept)),
   );
 
   it.effect(
@@ -345,7 +333,7 @@ describe.each(["memory", "database"] as const)("SpaceSearch over %s store", (kep
         yield* engine.pause(as("rhea"), { orgId, space: "tasks", paused: true });
         const afterPause = yield* search.quickAdd(as("rhea"), { orgId });
         assert.isUndefined(afterPause.options.find((o) => o.kind === "tasks"));
-      }).pipe(Effect.provide(STORES[kept])),
+      }).pipe(Effect.provide(kept)),
   );
 });
 
@@ -372,7 +360,7 @@ describe("SpaceSearch database-specific guarantees (aliases, cross-role field si
         // Private record's alias returns nothing to dev.
         assert.lengthOf((yield* search.search(as("dev"), { orgId, text: "W-99" })).hits, 0);
         assert.isNull((yield* search.resolveKey(as("dev"), { orgId, key: "W-99" })).found);
-      }).pipe(Effect.provide(STORES.database)),
+      }).pipe(Effect.provide(kept)),
   );
 
   it.effect("never matches a hidden text field on a record open through a narrower role", () =>
@@ -436,7 +424,7 @@ screens:
       assert.strictEqual(devHits.hits.length, 1);
       assert.strictEqual(devHits.hits[0]?.title, "Dev case");
       assert.lengthOf((yield* search.search(as("dev"), { orgId, text: "omega" })).hits, 0);
-    }).pipe(Effect.provide(STORES.database)),
+    }).pipe(Effect.provide(kept)),
   );
 
   it.effect("stays fast at 50,000 records using FTS5, short-key index and person search", () =>
@@ -540,6 +528,204 @@ screens:
       const personRes = yield* search.search(as("rhea"), { orgId, text: "Zoya" });
       assert.isAbove(personRes.hits.length, 0);
       assert.isTrue(personRes.hits.every((h) => h.matchBy === "person"));
-    }).pipe(Effect.provide(STORES.database)),
+    }).pipe(Effect.provide(kept)),
+  );
+});
+
+const desk = `space: desk
+name: Desk
+kinds:
+  clients:
+    title: name
+    fields:
+      name: { type: text, need: true }
+  cases:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      owner: { type: person, need: true, start: "me" }
+      ref: { type: serial, pattern: "C-{0}" }
+      note: { type: text }
+      side: { type: text }
+    stages: { open: { words: Open }, closed: { words: Closed } }
+    moves:
+      close: { from: [open], to: closed }
+    done: "stage = 'closed'"
+  lines:
+    title: what
+    fields:
+      case: { type: link, to: cases, need: true, part: true }
+      what: { type: text, need: true }
+  crates:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      ref: { type: serial, pattern: "CR-{0}" }
+  visits:
+    title: client
+    fields:
+      client: { type: link, to: clients, need: true }
+  shifts:
+    title: who
+    fields:
+      who: { type: person, need: true }
+roles:
+  narrow:
+    clients: { see: all, do: [] }
+    cases: { see: "owner = me", do: [] }
+    visits: { see: all, do: [add] }
+    shifts: { see: all, do: [] }
+screens:
+  home:
+    all: { list: cases, show: [name] }
+`;
+
+describe("SpaceSearch over a made-up Space", () => {
+  const deskSeed = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const at = `${TODAY}T00:00:00.000Z`;
+    yield* TestClock.setTime(1_797_919_200_000);
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Desk', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+        ('dev', ${orgId}, 'dev', 'Dev Patel', ${at}, NULL)`;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const published = yield* store.publish(orgId, {
+      sources: [{ space: "desk", version: 1, body: desk }],
+      over: 0,
+      checkId: "c1",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok, JSON.stringify(published));
+    yield* store.setRoles(orgId, { space: "desk", person: "dev", roles: ["narrow"], by: "rhea" });
+  });
+  /** Cases only Rhea can open, `count` of them. */
+  const hiddenCases = Effect.fnUntraced(function* (count: number, cells: Record<string, string>) {
+    for (let at = 0; at < count; at += 50)
+      yield* act(
+        "rhea",
+        Array.from({ length: Math.min(50, count - at) }, () => ({
+          do: "add" as const,
+          kind: "cases",
+          with: { owner: "rhea", ...cells },
+        })),
+      );
+  });
+  const mine = (cells: Record<string, string>) =>
+    act("rhea", [{ do: "add", kind: "cases", as: "mine", with: { owner: "dev", ...cells } }]).pipe(
+      Effect.map((made) => idOf(made, "mine")),
+    );
+
+  it.effect("finds the one record they can open under hundreds of better matches they can't", () =>
+    Effect.gen(function* () {
+      yield* deskSeed;
+      const id = yield* mine({ name: "Long talk about the harbor" });
+      yield* hiddenCases(450, { name: "Harbor" });
+      const search = yield* SpaceSearch.SpaceSearch;
+
+      const words = yield* search.search(as("dev"), { orgId, text: "harbor", limit: 5 });
+      assert.deepStrictEqual(
+        words.hits.map((hit) => hit.id),
+        [id],
+      );
+      assert.isFalse(words.more);
+      const serial = yield* search.search(as("dev"), { orgId, text: "C-1" });
+      assert.deepStrictEqual(
+        serial.hits.map((hit) => hit.id),
+        [id],
+      );
+
+      const owner = yield* search.search(as("rhea"), { orgId, text: "harbor", limit: 5 });
+      assert.lengthOf(owner.hits, 5);
+      assert.isTrue(owner.more);
+    }).pipe(Effect.provide(kept)),
+  );
+
+  it.effect("opens a serial number that begins many others", () =>
+    Effect.gen(function* () {
+      yield* deskSeed;
+      yield* act(
+        "rhea",
+        Array.from({ length: 29 }, () => ({
+          do: "add" as const,
+          kind: "crates",
+          with: { name: "Crate" },
+        })),
+      );
+      yield* hiddenCases(29, { name: "Pier" });
+      const search = yield* SpaceSearch.SpaceSearch;
+      for (const ref of ["C-1", "c-2"]) {
+        const { found } = yield* search.resolveKey(as("rhea"), { orgId, key: ref });
+        assert.strictEqual(found?.key, ref.toUpperCase());
+        assert.isNull((yield* search.resolveKey(as("dev"), { orgId, key: ref })).found);
+      }
+      const { hits } = yield* search.search(as("rhea"), { orgId, text: "C-1", limit: 1 });
+      assert.strictEqual(hits[0]?.key, "C-1");
+    }).pipe(Effect.provide(kept)),
+  );
+
+  it.effect("finds words spread over two fields when others hold them in one", () =>
+    Effect.gen(function* () {
+      yield* deskSeed;
+      const id = yield* mine({ name: "Spread", note: "copper", side: "lathe" });
+      yield* hiddenCases(100, { name: "Together", note: "copper lathe" });
+      const search = yield* SpaceSearch.SpaceSearch;
+      const found = yield* search.search(as("dev"), { orgId, text: "copper lathe" });
+      assert.deepStrictEqual(
+        found.hits.map((hit) => hit.id),
+        [id],
+      );
+    }).pipe(Effect.provide(kept)),
+  );
+
+  it.effect("scores a match the same however many hidden records hold the word", () =>
+    Effect.gen(function* () {
+      yield* deskSeed;
+      yield* mine({ name: "One", note: "walrus" });
+      yield* hiddenCases(5, { name: "Other", note: "plain" });
+      const search = yield* SpaceSearch.SpaceSearch;
+      const before = yield* search.search(as("dev"), { orgId, text: "walrus" });
+      yield* hiddenCases(50, { name: "Other", note: "walrus" });
+      assert.lengthOf(before.hits, 1);
+      assert.deepStrictEqual(yield* search.search(as("dev"), { orgId, text: "walrus" }), before);
+    }).pipe(Effect.provide(kept)),
+  );
+
+  it.effect("asks for every word of a long search", () =>
+    Effect.gen(function* () {
+      yield* deskSeed;
+      yield* mine({ name: "Long", note: "one two three four five six seven eight nine" });
+      const search = yield* SpaceSearch.SpaceSearch;
+      const ask = (text: string) => search.search(as("dev"), { orgId, text });
+      assert.lengthOf((yield* ask("one two three four five six seven eight nine")).hits, 1);
+      assert.lengthOf((yield* ask("one two three four five six seven eight ten")).hits, 0);
+    }).pipe(Effect.provide(kept)),
+  );
+
+  it.effect("names a record by what its title points at, and offers a part only to an editor", () =>
+    Effect.gen(function* () {
+      yield* deskSeed;
+      const made = yield* act("rhea", [
+        { do: "add", kind: "clients", as: "client", with: { name: "Orbit Dental" } },
+        { do: "add", kind: "visits", as: "visit", with: { client: "$client" } },
+        { do: "add", kind: "shifts", as: "shift", with: { who: "dev" } },
+      ]);
+      const id = yield* mine({ name: "Read only" });
+      const search = yield* SpaceSearch.SpaceSearch;
+
+      const key = yield* search.resolveKey(as("dev"), { orgId, key: idOf(made, "visit") });
+      assert.strictEqual(key.found?.title, "Orbit Dental");
+      const onShift = yield* search.quickAdd(as("dev"), { orgId, record: idOf(made, "shift") });
+      assert.strictEqual(onShift.about?.title, "Dev Patel");
+
+      const kindsFor = (name: string) =>
+        Effect.map(search.quickAdd(as(name), { orgId, record: id }), ({ options }) =>
+          options.map((option) => option.kind),
+        );
+      assert.include(yield* kindsFor("rhea"), "lines");
+      const devs = yield* kindsFor("dev");
+      assert.include(devs, "visits");
+      assert.notInclude(devs, "lines");
+    }).pipe(Effect.provide(kept)),
   );
 });

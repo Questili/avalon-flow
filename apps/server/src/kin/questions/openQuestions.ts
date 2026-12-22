@@ -60,7 +60,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { leadNamer } from "../work/toolNames.ts";
 import {
-  isSpaceRecordId,
+  currentNames,
   kindCarriesMoney,
   recordTitle,
   resolveRecordForViewer,
@@ -229,13 +229,6 @@ export const readQuestion = Effect.fn("KinQuestions.read")(function* (
   return raw === undefined ? undefined : toRow(raw);
 });
 
-/** Normalises `about` entries: accepts Space record ids (`kind:n`), PR URLs and legacy keys. */
-const normaliseAboutRefs = (about: ReadonlyArray<string> | undefined): ReadonlyArray<string> => {
-  const legacy = normaliseAbout(about);
-  const spaceIds = (about ?? []).map((one) => one.trim()).filter((one) => isSpaceRecordId(one));
-  return [...new Set([...legacy, ...spaceIds])].toSorted().slice(0, 8);
-};
-
 /** Whether any of `about` is a Space record whose kind carries a money field or value. */
 const aboutMoney = Effect.fn("KinQuestions.aboutMoney")(function* (
   orgId: KinOrgId,
@@ -334,9 +327,15 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
     input.by === undefined ? undefined : namedDue(input.by, input.now, clock.zone, clock.work);
   if (named !== undefined && "refused" in named) return yield* refuse(named.refused);
   const dueAt = named?.at ?? defaultDue(input.now, clock.zone, clock.work);
-  const about = normaliseAboutRefs(input.about);
+  const said = normaliseAbout(input.about);
+  const about = yield* currentNames(input.orgId, said);
   if (input.ownerLevelAsked !== true) {
-    const hold = yield* holdOverAbout({ orgId: input.orgId, at: input.now, keys: about, personId });
+    const hold = yield* holdOverAbout({
+      orgId: input.orgId,
+      at: input.now,
+      keys: [...new Set([...said, ...about])],
+      personId,
+    });
     if (hold !== undefined)
       return yield* refuse(
         refusalText(hold, yield* leadNamer(input.orgId, input.agentId), clock.zone),
@@ -353,7 +352,12 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
   const intent = normaliseIntent(input.intent);
   if (seen === undefined) {
     for (const open of yield* openFor(input.orgId, personId))
-      if (repeats({ intent, about }, open)) {
+      if (
+        repeats(
+          { intent, about },
+          { intent: open.intent, about: yield* currentNames(input.orgId, open.about) },
+        )
+      ) {
         const outside = yield* openQuestionOutsideStamp(input.orgId, open);
         return yield* refuse(alreadyAsked(open, input.now, clock.zone, outside));
       }
@@ -1140,7 +1144,7 @@ const dismissedRepeat = Effect.fn("KinQuestions.dismissedRepeat")(function* (
   // The kin_ask handler keys each call by its wake-up followed by the input hash.
   const wakeupId = input.key.slice(0, input.key.lastIndexOf(":"));
   for (const row of rows) {
-    const about = row.about.split(" ");
+    const about = yield* currentNames(input.orgId, row.about === "" ? [] : row.about.split(" "));
     if (
       !repeats(input, { intent: row.intent, about }) &&
       !(

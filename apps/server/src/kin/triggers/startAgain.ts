@@ -31,7 +31,6 @@ import {
   extractSerialTokens,
   extractSpaceRecordIds,
   isRecordDone,
-  isSpaceRecordId,
   resolveRecordRef,
   unreadableRecordInText,
 } from "../spaceEngine/service/chatRefs.ts";
@@ -63,7 +62,7 @@ export const recordReferences = (
 ): ReadonlySet<string> => {
   const fromLinks = head.links
     .map((value) => value.trim())
-    .filter((value) => isSpaceRecordId(value) || extractSerialTokens(value).length > 0);
+    .filter((value) => [...extractSpaceRecordIds(value), ...extractSerialTokens(value)].length > 0);
   return new Set([
     ...fromLinks,
     ...extractSpaceRecordIds(head.title),

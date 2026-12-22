@@ -1,41 +1,19 @@
-import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
-import { kinFailure } from "@t3tools/client-runtime/kin/kinAnswers";
+import { kinImportKinds } from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinImportBase64, kinImportTooBig } from "@t3tools/client-runtime/kin/kinImport";
 import {
-  squashAtomCommandFailure,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
-import {
-  formatKinWhen,
-  KIN_CURRENCY_CODES,
+  KIN_ENGINE_TRANSFER_MAX_ROWS,
   type KinEngineCard,
   type KinEngineTransferApplied,
-  type KinEngineTransferApplyInput,
   type KinEngineTransferCheck,
-  type KinEngineTransferCheckInput,
-  type KinEngineTransferMapping,
-  type KinEngineTransferRowProblem,
-  type KinEngineTransferRun,
-  type KinEngineTransferRunsInput,
   type KinEngineTransferSource,
-  type KinEngineTransferUndoInput,
   type KinEngineTransferUndone,
-  type KinImportDateFormat,
 } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
-import {
-  CheckIcon,
-  ClipboardPasteIcon,
-  RotateCcwIcon,
-  TriangleAlertIcon,
-  UploadIcon,
-} from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { CheckIcon, ClipboardPasteIcon, RotateCcwIcon, UploadIcon } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
-import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import {
   Select,
   SelectItem,
@@ -43,439 +21,141 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import {
-  Sheet,
-  SheetDescription,
-  SheetHeader,
-  SheetPopup,
-  SheetTitle,
-} from "../../components/ui/sheet";
 import { Spinner } from "../../components/ui/spinner";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "../../components/ui/table";
 import { Textarea } from "../../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
-import { connectionAtomRuntime } from "../../connection/runtime";
 import { cn, randomUUID } from "../../lib/utils";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { KinConfirm } from "../KinConfirm";
-import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
+import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { KinWorkTarget } from "../useKinWork";
+import { EngineImportReview, NO_ANSWERS, type ImportAnswers } from "./EngineImportReview";
+import { EngineImportRuns, EngineImportUndone } from "./EngineImportRuns";
+import { useEngineImportCalls, type EngineImportCalls } from "./engineTransferCalls";
 
-const checkRpc = createKinRpcCommand(connectionAtomRuntime, {
-  label: "kin:engine:transfer:check",
-  tag: "kin.engine.transfer.check",
-});
-const applyRpc = createKinRpcCommand(connectionAtomRuntime, {
-  label: "kin:engine:transfer:apply",
-  tag: "kin.engine.transfer.apply",
-});
-const runsRpc = createKinRpcCommand(connectionAtomRuntime, {
-  label: "kin:engine:transfer:runs",
-  tag: "kin.engine.transfer.runs",
-});
-const undoRpc = createKinRpcCommand(connectionAtomRuntime, {
-  label: "kin:engine:transfer:undo",
-  tag: "kin.engine.transfer.undo",
-});
-
-const CURRENCIES = [...KIN_CURRENCY_CODES];
-
-type CallResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly problem: string };
-
-export interface EngineImportRunner {
-  readonly check: (
-    input: KinEngineTransferCheckInput,
-  ) => Promise<CallResult<KinEngineTransferCheck>>;
-  readonly apply: (
-    input: KinEngineTransferApplyInput,
-  ) => Promise<CallResult<KinEngineTransferApplied>>;
-  readonly runs: (
-    input: KinEngineTransferRunsInput,
-  ) => Promise<CallResult<{ readonly runs: ReadonlyArray<KinEngineTransferRun> }>>;
-  readonly undo: (
-    input: KinEngineTransferUndoInput,
-  ) => Promise<CallResult<KinEngineTransferUndone>>;
+/** A checked file, with the answers it was checked with. */
+interface Review {
+  readonly check: KinEngineTransferCheck;
+  readonly source: KinEngineTransferSource;
+  readonly label: string;
+  readonly answers: ImportAnswers;
+  /** One for each check, so sending an import again after a lost reply never adds it twice. */
+  readonly requestId: string;
 }
 
-const settleCall = async <T,>(
-  promise: Promise<AtomCommandResult<T, unknown>>,
-  what: string,
-): Promise<CallResult<T>> => {
-  const result = await promise;
-  if (result._tag === "Success") return { ok: true, value: result.value };
-  return { ok: false, problem: kinFailure(squashAtomCommandFailure(result), what).text };
-};
-
-export function useEngineImportRunner(target: KinWorkTarget): EngineImportRunner {
-  const runCheck = useAtomCommand(checkRpc, {
-    label: "kin:engine:transfer:check",
-    reportFailure: false,
-  });
-  const runApply = useAtomCommand(applyRpc, {
-    label: "kin:engine:transfer:apply",
-    reportFailure: false,
-  });
-  const runRuns = useAtomCommand(runsRpc, {
-    label: "kin:engine:transfer:runs",
-    reportFailure: false,
-  });
-  const runUndo = useAtomCommand(undoRpc, {
-    label: "kin:engine:transfer:undo",
-    reportFailure: false,
-  });
-
-  return {
-    check: (input) =>
-      settleCall(
-        runCheck({ environmentId: target.environmentId, input }),
-        "Couldn't check this file.",
-      ),
-    apply: (input) =>
-      settleCall(
-        runApply({ environmentId: target.environmentId, input }),
-        "Couldn't finish the import.",
-      ),
-    runs: (input) =>
-      settleCall(
-        runRuns({ environmentId: target.environmentId, input }),
-        "Couldn't load earlier imports.",
-      ),
-    undo: (input) =>
-      settleCall(
-        runUndo({ environmentId: target.environmentId, input }),
-        "Couldn't undo this import.",
-      ),
-  };
-}
-
-type InputMode = "file" | "paste";
+/** What is asked for along with a file: only what was settled. */
+const settledIn = ({ mapping, edits, links, skipRows, keepBoth }: ImportAnswers) => ({
+  ...(mapping === undefined ? {} : { mapping }),
+  ...(Object.keys(edits).length === 0 ? {} : { edits }),
+  ...(Object.keys(links).length === 0 ? {} : { links }),
+  ...(skipRows.length === 0 ? {} : { skipRows }),
+  ...(keepBoth.length === 0 ? {} : { keepBoth }),
+});
 
 /**
- * Interactive CSV and spreadsheet-paste importer for any Space kind: guesses columns, flags
- * row-by-row problems with inline editing, resolves ambiguous links and look-alikes, commits
- * all-or-nothing, and supports undoing any batch.
+ * Brings a spreadsheet's rows into one kind of record: checked whole, settled row by row, added all
+ * or none, and taken back again from the list of earlier imports.
  */
 export function EngineImportPanel(props: {
   readonly target: KinWorkTarget;
   readonly space: KinEngineCard;
+  /** The one kind to bring in, when a list already says which. */
   readonly kind?: string | undefined;
   readonly online: boolean;
   readonly zone?: string | undefined;
-  readonly runner?: EngineImportRunner | undefined;
-  readonly onChanged?: (() => void) | undefined;
+  readonly calls?: EngineImportCalls | undefined;
 }) {
   const gt = useGT();
-  const locale = useLocale();
-  const liveRunner = useEngineImportRunner(props.target);
-  const runner = props.runner ?? liveRunner;
+  const live = useEngineImportCalls(props.target);
+  const calls = props.calls ?? live;
+  const { online, space, target } = props;
+  const { orgId } = target;
+  const kinds = kinImportKinds(space);
 
-  const [kind, setKind] = useState(props.kind ?? props.space.kinds[0]?.kind ?? "");
-  const [inputMode, setInputMode] = useState<InputMode>("file");
-  const [pasteText, setPasteText] = useState("");
-  const [source, setSource] = useState<KinEngineTransferSource | null>(null);
-  const [sourceLabel, setSourceLabel] = useState<string>("");
-  const [checked, setChecked] = useState<KinEngineTransferCheck | null>(null);
-  const [mapping, setMapping] = useState<KinEngineTransferMapping | null>(null);
-  const [edits, setEdits] = useState<Record<string, Record<string, string>>>({});
-  const [skipRows, setSkipRows] = useState<ReadonlyArray<number>>([]);
-  const [links, setLinks] = useState<Record<string, Record<string, string>>>({});
-  const [lookAlikes, setLookAlikes] = useState<Record<string, "add" | "skip">>({});
-  const [busy, setBusy] = useState<"checking" | "applying" | "undoing" | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [picked, setPicked] = useState(props.kind ?? kinds[0]?.kind ?? "");
+  const [review, setReview] = useState<Review | null>(null);
   const [applied, setApplied] = useState<KinEngineTransferApplied | null>(null);
   const [undone, setUndone] = useState<KinEngineTransferUndone | null>(null);
-  const [runs, setRuns] = useState<ReadonlyArray<KinEngineTransferRun>>([]);
-  const [undoAsk, setUndoAsk] = useState<{ readonly batch: string; readonly label: string } | null>(
+  const [busy, setBusy] = useState<"checking" | "importing" | "undoing" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ readonly batch: string; readonly label: string } | null>(
     null,
   );
-  const [dragOver, setDragOver] = useState(false);
+  /** How often what was imported changed from here, so the earlier imports are read again. */
+  const [changes, setChanges] = useState(0);
+  const sending = useRef(false);
 
-  const fileInput = useRef<HTMLInputElement>(null);
-  const writing = useRef(false);
+  const { paused } = space;
+  const blocked = !online || paused || busy !== null;
+  const kindName = kinds.find((one) => one.kind === picked)?.many ?? "";
 
-  const kindInfo = props.space.kinds.find((one) => one.kind === kind);
-
-  const fetchRuns = useEffectEvent(
-    (
-      online: boolean,
-      orgId: KinWorkTarget["orgId"],
-      spaceName: string,
-      targetKind: string,
-      isCancelled: () => boolean = () => false,
-    ) => {
-      if (!online || targetKind === "") return;
-      void runner.runs({ orgId, space: spaceName, kind: targetKind }).then((outcome) => {
-        if (!isCancelled() && outcome.ok) setRuns(outcome.value.runs);
+  /** One thing at a time, however quickly a button is pressed twice. */
+  const once = async (what: NonNullable<typeof busy>, run: () => Promise<string | null>) => {
+    if (sending.current || !online) return;
+    sending.current = true;
+    setBusy(what);
+    setProblem(null);
+    const said = await run();
+    sending.current = false;
+    setBusy(null);
+    setProblem(said);
+  };
+  const check = (source: KinEngineTransferSource, label: string, answers: ImportAnswers) =>
+    once("checking", async () => {
+      const answer = await calls.check({
+        orgId,
+        space: space.space,
+        kind: picked,
+        source,
+        ...settledIn(answers),
       });
-    },
-  );
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads recent import runs from the host for the selected kind.
-  useEffect(() => {
-    let cancelled = false;
-    fetchRuns(props.online, props.target.orgId, props.space.space, kind, () => cancelled);
-    return () => {
-      cancelled = true;
-    };
-  }, [kind, props.online, props.space.space, props.target.orgId]);
-
-  const resetSession = () => {
-    setSource(null);
-    setSourceLabel("");
-    setChecked(null);
-    setMapping(null);
-    setEdits({});
-    setSkipRows([]);
-    setLinks({});
-    setLookAlikes({});
-    setApplied(null);
-    setProblem(null);
-  };
-
-  const runCheck = async (params: {
-    readonly targetKind?: string;
-    readonly nextSource: KinEngineTransferSource;
-    readonly nextMapping?: KinEngineTransferMapping | undefined;
-    readonly nextEdits: Record<string, Record<string, string>>;
-    readonly nextSkipRows: ReadonlyArray<number>;
-    readonly nextLinks: Record<string, Record<string, string>>;
-    readonly nextLookAlikes: Record<string, "add" | "skip">;
-  }) => {
-    const activeKind = params.targetKind ?? kind;
-    if (!props.online || activeKind === "") return;
-    setBusy("checking");
-    setProblem(null);
-    const outcome = await runner.check({
-      orgId: props.target.orgId,
-      space: props.space.space,
-      kind: activeKind,
-      source: params.nextSource,
-      ...(params.nextMapping === undefined ? {} : { mapping: params.nextMapping }),
-      ...(Object.keys(params.nextEdits).length === 0 ? {} : { edits: params.nextEdits }),
-      ...(params.nextSkipRows.length === 0 ? {} : { skipRows: params.nextSkipRows }),
-      ...(Object.keys(params.nextLinks).length === 0 ? {} : { links: params.nextLinks }),
-      ...(Object.keys(params.nextLookAlikes).length === 0
-        ? {}
-        : { lookAlikes: params.nextLookAlikes }),
+      if (!answer.ok) return answer.problem;
+      const { upload, mapping } = answer.value;
+      setReview({
+        check: answer.value,
+        // The host keeps the file for now, so it is sent once.
+        source:
+          upload !== undefined && source._tag === "file"
+            ? { _tag: "upload", name: source.name, upload }
+            : source,
+        label,
+        answers: { ...answers, mapping },
+        requestId: randomUUID(),
+      });
+      setApplied(null);
+      setUndone(null);
+      return null;
     });
-    setBusy(null);
-    if (!outcome.ok) {
-      setProblem(outcome.problem);
-      return;
-    }
-    const nextCheck = outcome.value;
-    setChecked(nextCheck);
-    setMapping(nextCheck.mapping);
-    if (nextCheck.upload !== undefined && params.nextSource._tag === "file") {
-      setSource({ _tag: "upload", name: params.nextSource.name, upload: nextCheck.upload });
-    }
-  };
-
-  const handleFile = async (file: File) => {
-    const tooBig = kinImportTooBig(file.size);
-    if (tooBig !== null) {
-      setProblem(tooBig);
-      return;
-    }
-    const data = kinImportBase64(new Uint8Array(await file.arrayBuffer()));
-    const nextSource: KinEngineTransferSource = {
-      _tag: "file",
-      name: file.name.slice(0, 200),
-      data,
-    };
-    setSource(nextSource);
-    setSourceLabel(file.name);
-    setEdits({});
-    setSkipRows([]);
-    setLinks({});
-    setLookAlikes({});
-    setApplied(null);
-    setUndone(null);
-    await runCheck({
-      nextSource,
-      nextMapping: undefined,
-      nextEdits: {},
-      nextSkipRows: [],
-      nextLinks: {},
-      nextLookAlikes: {},
+  const apply = ({ source, answers, check: checked, requestId }: Review) =>
+    once("importing", async () => {
+      const answer = await calls.apply({
+        orgId,
+        space: space.space,
+        kind: picked,
+        fingerprint: checked.fingerprint,
+        requestId,
+        source,
+        ...settledIn(answers),
+        mapping: checked.mapping,
+      });
+      if (!answer.ok) return answer.problem;
+      setApplied(answer.value);
+      setReview(null);
+      setChanges((count) => count + 1);
+      return null;
     });
-  };
-
-  const handlePasteCheck = async () => {
-    if (pasteText.trim() === "") {
-      setProblem(gt`Paste spreadsheet rows with a header line first.`);
-      return;
-    }
-    const nextSource: KinEngineTransferSource = { _tag: "paste", text: pasteText };
-    setSource(nextSource);
-    setSourceLabel(gt`Pasted rows`);
-    setEdits({});
-    setSkipRows([]);
-    setLinks({});
-    setLookAlikes({});
-    setApplied(null);
-    setUndone(null);
-    await runCheck({
-      nextSource,
-      nextMapping: undefined,
-      nextEdits: {},
-      nextSkipRows: [],
-      nextLinks: {},
-      nextLookAlikes: {},
+  const undo = (batch: string) =>
+    once("undoing", async () => {
+      const answer = await calls.undo({ orgId, batch });
+      if (!answer.ok) return answer.problem;
+      setUndone(answer.value);
+      setApplied(null);
+      setChanges((count) => count + 1);
+      return null;
     });
-  };
-
-  const updateMapping = (nextMapping: KinEngineTransferMapping) => {
-    if (source === null || busy !== null) return;
-    setMapping(nextMapping);
-    void runCheck({
-      nextSource: source,
-      nextMapping,
-      nextEdits: edits,
-      nextSkipRows: skipRows,
-      nextLinks: links,
-      nextLookAlikes: lookAlikes,
-    });
-  };
-
-  const applyRowEdit = (row: number, field: string, value: string) => {
-    if (source === null || mapping === null || busy !== null) return;
-    const key = String(row);
-    const nextEdits = {
-      ...edits,
-      [key]: { ...edits[key], [field]: value },
-    };
-    setEdits(nextEdits);
-    void runCheck({
-      nextSource: source,
-      nextMapping: mapping,
-      nextEdits,
-      nextSkipRows: skipRows,
-      nextLinks: links,
-      nextLookAlikes: lookAlikes,
-    });
-  };
-
-  const toggleSkipRow = (row: number) => {
-    if (source === null || mapping === null || busy !== null) return;
-    const nextSkipRows = skipRows.includes(row)
-      ? skipRows.filter((one) => one !== row)
-      : [...skipRows, row];
-    setSkipRows(nextSkipRows);
-    void runCheck({
-      nextSource: source,
-      nextMapping: mapping,
-      nextEdits: edits,
-      nextSkipRows,
-      nextLinks: links,
-      nextLookAlikes: lookAlikes,
-    });
-  };
-
-  const pickLink = (row: number, field: string, recordId: string) => {
-    if (source === null || mapping === null || busy !== null) return;
-    const key = String(row);
-    const nextLinks = {
-      ...links,
-      [key]: { ...links[key], [field]: recordId },
-    };
-    setLinks(nextLinks);
-    void runCheck({
-      nextSource: source,
-      nextMapping: mapping,
-      nextEdits: edits,
-      nextSkipRows: skipRows,
-      nextLinks,
-      nextLookAlikes: lookAlikes,
-    });
-  };
-
-  const decideLookAlike = (row: number, decision: "add" | "skip") => {
-    if (source === null || mapping === null || busy !== null) return;
-    const nextLookAlikes = { ...lookAlikes, [String(row)]: decision };
-    setLookAlikes(nextLookAlikes);
-    void runCheck({
-      nextSource: source,
-      nextMapping: mapping,
-      nextEdits: edits,
-      nextSkipRows: skipRows,
-      nextLinks: links,
-      nextLookAlikes,
-    });
-  };
-
-  const handleApply = async () => {
-    if (
-      writing.current ||
-      busy !== null ||
-      !props.online ||
-      source === null ||
-      checked === null ||
-      mapping === null ||
-      !checked.ready
-    ) {
-      return;
-    }
-    writing.current = true;
-    setBusy("applying");
-    setProblem(null);
-    const outcome = await runner.apply({
-      orgId: props.target.orgId,
-      space: props.space.space,
-      kind,
-      batch: checked.batch,
-      fingerprint: checked.fingerprint,
-      requestId: randomUUID(),
-      source,
-      mapping,
-      ...(Object.keys(edits).length === 0 ? {} : { edits }),
-      ...(skipRows.length === 0 ? {} : { skipRows }),
-      ...(Object.keys(links).length === 0 ? {} : { links }),
-      ...(Object.keys(lookAlikes).length === 0 ? {} : { lookAlikes }),
-    });
-    writing.current = false;
-    setBusy(null);
-    if (!outcome.ok) {
-      setProblem(outcome.problem);
-      return;
-    }
-    setApplied(outcome.value);
-    setChecked(null);
-    setSource(null);
-    props.onChanged?.();
-    fetchRuns(props.online, props.target.orgId, props.space.space, kind);
-  };
-
-  const handleUndo = async (batch: string) => {
-    if (busy !== null || !props.online) return;
-    setBusy("undoing");
-    setProblem(null);
-    const outcome = await runner.undo({ orgId: props.target.orgId, batch });
-    setBusy(null);
-    if (!outcome.ok) {
-      setProblem(outcome.problem);
-      return;
-    }
-    setUndone(outcome.value);
-    if (applied?.batch === batch) setApplied(null);
-    props.onChanged?.();
-    fetchRuns(props.online, props.target.orgId, props.space.space, kind);
-  };
-
-  const paused = props.space.paused;
 
   return (
-    <div className="flex flex-col gap-6" data-engine-import>
-      {props.online ? null : (
+    <div className="flex flex-col gap-6" data-engine-import aria-busy={busy !== null || undefined}>
+      {online ? null : (
         <Alert variant="info">
           <AlertDescription>{gt`You're offline. Importing needs a connection.`}</AlertDescription>
         </Alert>
@@ -483,7 +163,7 @@ export function EngineImportPanel(props: {
       {paused ? (
         <Alert variant="warning">
           <AlertDescription>
-            {gt`This Space is paused. Turn it back on before importing.`}
+            {gt`This Space is paused. An owner can turn it back on.`}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -492,75 +172,11 @@ export function EngineImportPanel(props: {
           <AlertDescription>{problem}</AlertDescription>
         </Alert>
       )}
-      {undone === null ? null : (
-        <Alert variant={undone.kept.length > 0 ? "warning" : "info"} data-engine-import-undone>
-          <AlertDescription>
-            <div className="flex flex-col gap-1.5">
-              <span>
-                {undone.alreadyUndone
-                  ? gt`That import was already undone.`
-                  : gt`Removed ${{ removed: undone.removed }} imported records.${
-                      undone.kept.length > 0
-                        ? ` ${gt`Kept ${{ kept: undone.kept.length }} that changed or are linked.`}`
-                        : ""
-                    }`}
-              </span>
-              {undone.kept.length === 0 ? null : (
-                <ul className="list-disc ps-4 text-xs">
-                  {undone.kept.slice(0, 10).map((item) => (
-                    <li key={item.id} className="wrap-anywhere">
-                      <span className="font-medium">{item.title}</span>: {item.reason}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {props.kind === undefined &&
-      props.space.kinds.length > 1 &&
-      checked === null &&
-      applied === null ? (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="engine-import-kind" className="text-xs font-medium text-muted-foreground">
-            {gt`Import into`}
-          </label>
-          <Select
-            value={kind}
-            onValueChange={(next) => {
-              if (typeof next === "string") {
-                setKind(next);
-                resetSession();
-              }
-            }}
-          >
-            <SelectTrigger id="engine-import-kind" size="sm" className="w-full sm:w-64">
-              <SelectValue>{kindInfo?.many ?? ""}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup alignItemWithTrigger={false}>
-              {props.space.kinds.map((one) => (
-                <SelectItem key={one.kind} value={one.kind}>
-                  {one.many}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
-      ) : null}
+      {undone === null ? null : <EngineImportUndone undone={undone} />}
 
       {applied !== null ? (
         <SpaceSurface className="flex flex-col gap-4 p-4" data-engine-import-done>
-          <SpaceHeading
-            title={gt`Import finished`}
-            aside={
-              <Badge variant="success">
-                <CheckIcon />
-                {gt`${{ count: applied.added }} added`}
-              </Badge>
-            }
-          />
+          <SpaceHeading title={gt`Import finished`} />
           <p className="text-sm text-muted-foreground">
             {applied.skipped > 0
               ? gt`Added ${{ added: applied.added }} to ${{ kind: applied.kindLabel }} and skipped ${{ skipped: applied.skipped }}.`
@@ -570,710 +186,265 @@ export function EngineImportPanel(props: {
             <Button
               size="sm"
               variant="outline"
-              disabled={busy !== null || !props.online || paused}
-              onClick={() => setUndoAsk({ batch: applied.batch, label: applied.kindLabel })}
+              disabled={blocked}
+              onClick={() => setAsking({ batch: applied.batch, label: applied.kindLabel })}
             >
               <RotateCcwIcon />
               {gt`Undo this import`}
             </Button>
-            <Button size="sm" variant="ghost" onClick={resetSession}>
+            <Button size="sm" variant="ghost" onClick={() => setApplied(null)}>
               {gt`Import another`}
             </Button>
           </div>
         </SpaceSurface>
-      ) : checked === null ? (
-        <SpaceSurface className="flex flex-col gap-4 p-4">
-          <ToggleGroup
-            variant="segmented"
-            aria-label={gt`How to bring rows in`}
-            value={[inputMode]}
-            onValueChange={(values) => {
-              if (values[0] === "file" || values[0] === "paste") {
-                setInputMode(values[0]);
-                setProblem(null);
-              }
-            }}
-          >
-            <Toggle value="file">
-              <UploadIcon />
-              {gt`Upload CSV`}
-            </Toggle>
-            <Toggle value="paste">
-              <ClipboardPasteIcon />
-              {gt`Paste rows`}
-            </Toggle>
-          </ToggleGroup>
-
-          {inputMode === "file" ? (
-            <div
-              className={cn(
-                "flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-8 text-center transition-colors",
-                dragOver ? "border-primary bg-primary/5" : "border-border",
-              )}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(event) => {
-                event.preventDefault();
-                setDragOver(false);
-                const file = event.dataTransfer.files[0];
-                if (file !== undefined) void handleFile(file);
-              }}
-            >
-              <UploadIcon className="size-5 text-muted-foreground" />
-              <div className="flex flex-col gap-1">
-                <p className="text-sm font-medium text-foreground">
-                  {gt`Drop a CSV file here, or choose one`}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {gt`First row must be column headers. Nothing is saved until every row checks out.`}
-                </p>
-              </div>
-              <input
-                ref={fileInput}
-                type="file"
-                accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
-                className="sr-only"
-                aria-label={gt`Choose a CSV file`}
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (file !== undefined) void handleFile(file);
-                }}
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!props.online || paused || busy !== null}
-                onClick={() => fileInput.current?.click()}
-              >
-                {busy === "checking" ? <Spinner /> : <UploadIcon />}
-                {busy === "checking" ? gt`Checking…` : gt`Choose file`}
-              </Button>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3">
+      ) : review === null ? (
+        <>
+          {props.kind !== undefined || kinds.length < 2 ? null : (
+            <div className="flex flex-col gap-1.5">
               <label
-                htmlFor="engine-import-paste"
+                htmlFor="engine-import-kind"
                 className="text-xs font-medium text-muted-foreground"
               >
-                {gt`Paste from Excel, Google Sheets, or CSV`}
+                {gt`Import into`}
               </label>
-              <Textarea
-                id="engine-import-paste"
-                rows={6}
-                disabled={!props.online || paused || busy !== null}
-                placeholder={gt`Copy cells including the header row and paste them here…`}
-                value={pasteText}
-                onChange={(event) => setPasteText(event.target.value)}
-              />
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  disabled={!props.online || paused || busy !== null || pasteText.trim() === ""}
-                  aria-busy={busy === "checking"}
-                  onClick={() => void handlePasteCheck()}
-                >
-                  {busy === "checking" ? <Spinner /> : <ClipboardPasteIcon />}
-                  {busy === "checking" ? gt`Checking…` : gt`Check rows`}
-                </Button>
-              </div>
-            </div>
-          )}
-        </SpaceSurface>
-      ) : (
-        <div className="flex flex-col gap-5" data-engine-import-review>
-          <SpaceSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-foreground">
-                {sourceLabel} · {checked.kindLabel}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {gt`${{ rows: checked.rows }} rows · Will add ${{ add: checked.willAdd }}${
-                  checked.skippedCount > 0
-                    ? ` · ${gt`Skipped ${{ skipped: checked.skippedCount }}`}`
-                    : ""
-                }`}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Badge variant={checked.ready ? "success" : "warning"}>
-                {checked.ready ? gt`Ready to import` : gt`Needs a look`}
-              </Badge>
-              <Button size="xs" variant="ghost" onClick={resetSession}>
-                {gt`Start over`}
-              </Button>
-            </div>
-          </SpaceSurface>
-
-          <SpaceSurface className="flex flex-col gap-3 p-4">
-            <SpaceHeading title={gt`Match columns`} count={checked.columns.length} />
-            <p className="text-xs text-muted-foreground">
-              {gt`Columns were matched from their headers. Change any that don't line up.`}
-            </p>
-            <ul className="flex flex-col divide-y divide-border/70">
-              {checked.columns.map((col) => {
-                const targetField = checked.fields.find((one) => one.name === col.target);
-                return (
-                  <li
-                    key={col.index}
-                    className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {col.header || gt`(no header)`}
-                        </span>
-                        {col.guessed && col.target !== "skip" ? (
-                          <Badge size="sm" variant="secondary">
-                            {gt`Guessed`}
-                          </Badge>
-                        ) : null}
-                      </div>
-                      {col.sample === "" ? null : (
-                        <p className="truncate text-xs text-muted-foreground">{col.sample}</p>
-                      )}
-                    </div>
-                    <Select
-                      disabled={busy !== null}
-                      value={col.target}
-                      onValueChange={(next) => {
-                        if (typeof next !== "string" || mapping === null) return;
-                        const cols = [...mapping.columns];
-                        cols[col.index] = next;
-                        updateMapping({ ...mapping, columns: cols });
-                      }}
-                    >
-                      <SelectTrigger
-                        aria-label={gt`Column ${{ header: col.header || String(col.index + 1) }}`}
-                        size="sm"
-                        className="w-full sm:w-52"
-                      >
-                        <SelectValue>
-                          {col.target === "skip"
-                            ? gt`Skip column`
-                            : `${targetField?.label ?? col.target}${targetField?.need ? " *" : ""}`}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectPopup alignItemWithTrigger={false}>
-                        <SelectItem value="skip">{gt`Skip column`}</SelectItem>
-                        {checked.fields.map((field) => (
-                          <SelectItem key={field.name} value={field.name}>
-                            {field.label}
-                            {field.need && !field.hasStart ? " *" : ""}
-                          </SelectItem>
-                        ))}
-                      </SelectPopup>
-                    </Select>
-                  </li>
-                );
-              })}
-            </ul>
-          </SpaceSurface>
-
-          {checked.asks.dateFormat === true && mapping !== null ? (
-            <SpaceSurface className="flex flex-col gap-3 p-4">
-              <SpaceHeading title={gt`Date order`} />
-              <p className="text-sm text-muted-foreground">
-                {gt`Dates like ${{ examples: (checked.asks.dateExamples ?? []).join(", ") }} can be read two ways. Which comes first?`}
-              </p>
-              <ToggleGroup
-                variant="segmented"
-                aria-label={gt`Date format`}
-                value={mapping.dateFormat === undefined ? [] : [mapping.dateFormat]}
-                onValueChange={(values) => {
-                  const next = values[0] as KinImportDateFormat | undefined;
-                  if (next === "dmy" || next === "mdy") {
-                    updateMapping({ ...mapping, dateFormat: next });
-                  }
-                }}
-              >
-                <Toggle value="dmy">{gt`Day first (DD/MM)`}</Toggle>
-                <Toggle value="mdy">{gt`Month first (MM/DD)`}</Toggle>
-              </ToggleGroup>
-            </SpaceSurface>
-          ) : null}
-
-          {checked.asks.currency === true && mapping !== null ? (
-            <SpaceSurface className="flex flex-col gap-3 p-4">
-              <SpaceHeading title={gt`Currency`} />
-              <p className="text-sm text-muted-foreground">
-                {gt`Choose the currency for amounts written without one.`}
-              </p>
               <Select
-                value={mapping.currency ?? ""}
+                disabled={busy !== null}
+                value={picked}
                 onValueChange={(next) => {
-                  if (typeof next === "string" && next !== "") {
-                    updateMapping({ ...mapping, currency: next });
-                  }
+                  if (typeof next === "string") setPicked(next);
                 }}
               >
-                <SelectTrigger aria-label={gt`Currency`} size="sm" className="w-full sm:w-48">
-                  <SelectValue>{mapping.currency ?? gt`Pick currency`}</SelectValue>
+                <SelectTrigger id="engine-import-kind" size="sm" className="w-full sm:w-64">
+                  <SelectValue>{kindName}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup alignItemWithTrigger={false}>
-                  {CURRENCIES.map((code) => (
-                    <SelectItem key={code} value={code}>
-                      {code}
+                  {kinds.map((one) => (
+                    <SelectItem key={one.kind} value={one.kind}>
+                      {one.many}
                     </SelectItem>
                   ))}
                 </SelectPopup>
               </Select>
-            </SpaceSurface>
-          ) : null}
-
-          {checked.asks.decimalMark === true && mapping !== null ? (
-            <SpaceSurface className="flex flex-col gap-3 p-4">
-              <SpaceHeading title={gt`Decimal separator`} />
-              <p className="text-sm text-muted-foreground">
-                {gt`Choose how numbers in this file mark decimals.`}
-              </p>
-              <ToggleGroup
-                variant="segmented"
-                aria-label={gt`Decimal mark`}
-                value={mapping.decimalMark === undefined ? [] : [mapping.decimalMark]}
-                onValueChange={(values) => {
-                  const next = values[0];
-                  if (next === "." || next === ",") {
-                    updateMapping({ ...mapping, decimalMark: next });
-                  }
-                }}
-              >
-                <Toggle value=".">{gt`Dot (1,234.50)`}</Toggle>
-                <Toggle value=",">{gt`Comma (1.234,50)`}</Toggle>
-              </ToggleGroup>
-            </SpaceSurface>
-          ) : null}
-
-          {checked.asks.links.length === 0 ? null : (
-            <SpaceSurface className="flex flex-col gap-3 p-4" data-engine-import-links>
-              <SpaceHeading
-                title={gt`Choose which record each link means`}
-                count={checked.asks.links.length}
-              />
-              <ul className="flex flex-col divide-y divide-border/70">
-                {checked.asks.links.map((ask) => (
-                  <li
-                    key={`${ask.row}:${ask.field}`}
-                    className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0"
-                  >
-                    <p className="text-sm text-foreground">
-                      <span className="font-medium">{gt`Row ${{ row: ask.row }}`}</span> ·{" "}
-                      {ask.fieldLabel}: <span className="text-muted-foreground">"{ask.typed}"</span>
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Select
-                        disabled={busy !== null}
-                        value={links[String(ask.row)]?.[ask.field] ?? ""}
-                        onValueChange={(next) => {
-                          if (typeof next === "string" && next !== "") {
-                            pickLink(ask.row, ask.field, next);
-                          }
-                        }}
-                      >
-                        <SelectTrigger
-                          aria-label={gt`Row ${{ row: ask.row }} ${{ field: ask.fieldLabel }}`}
-                          size="sm"
-                          className="w-full sm:w-60"
-                        >
-                          <SelectValue>{gt`Choose match`}</SelectValue>
-                        </SelectTrigger>
-                        <SelectPopup alignItemWithTrigger={false}>
-                          {ask.candidates.map((cand) => (
-                            <SelectItem key={cand.id} value={cand.id}>
-                              {cand.title}
-                            </SelectItem>
-                          ))}
-                        </SelectPopup>
-                      </Select>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        disabled={busy !== null}
-                        onClick={() => toggleSkipRow(ask.row)}
-                      >
-                        {gt`Skip row`}
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </SpaceSurface>
-          )}
-
-          {checked.asks.lookAlikes.length === 0 ? null : (
-            <SpaceSurface className="flex flex-col gap-3 p-4" data-engine-import-lookalikes>
-              <SpaceHeading
-                title={gt`Looks like existing records`}
-                count={checked.asks.lookAlikes.length}
-              />
-              <ul className="flex flex-col divide-y divide-border/70">
-                {checked.asks.lookAlikes.map((item) => (
-                  <li key={item.row} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-                    <div className="flex flex-col gap-0.5">
-                      <p className="text-sm font-medium text-foreground wrap-anywhere">
-                        {gt`Row ${{ row: item.row }}`}: {item.incoming}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {item.reason}
-                        {item.existing.length > 0
-                          ? ` (${item.existing.map((e) => e.title).join(", ")})`
-                          : ""}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {item.uniqueBlock ? null : (
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          disabled={busy !== null}
-                          onClick={() => decideLookAlike(item.row, "add")}
-                        >
-                          {gt`Keep both`}
-                        </Button>
-                      )}
-                      <Button
-                        size="xs"
-                        variant={item.uniqueBlock ? "outline" : "ghost"}
-                        disabled={busy !== null}
-                        onClick={() => decideLookAlike(item.row, "skip")}
-                      >
-                        {gt`Skip row`}
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </SpaceSurface>
-          )}
-
-          {checked.problems.length === 0 ? null : (
-            <SpaceSurface className="flex flex-col gap-3 p-4" data-engine-import-problems>
-              <SpaceHeading
-                title={gt`Fix rows that don't fit`}
-                count={checked.problems.length + checked.moreProblems}
-              />
-              <ul className="flex flex-col divide-y divide-border/70">
-                {checked.problems.map((item) => (
-                  <ProblemRowFix
-                    key={`${item.row}:${item.field ?? "row"}:${item.say}`}
-                    item={item}
-                    busy={busy !== null}
-                    onFix={(field, value) => applyRowEdit(item.row, field, value)}
-                    onSkip={() => toggleSkipRow(item.row)}
-                  />
-                ))}
-              </ul>
-              {checked.moreProblems > 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  {gt`And ${{ count: checked.moreProblems }} more rows with issues.`}
-                </p>
-              ) : null}
-            </SpaceSurface>
-          )}
-
-          {skipRows.length === 0 ? null : (
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>{gt`${{ count: skipRows.length }} rows skipped.`}</span>
-              <Button
-                size="xs"
-                variant="ghost"
-                disabled={busy !== null}
-                onClick={() => {
-                  if (source === null || mapping === null) return;
-                  setSkipRows([]);
-                  void runCheck({
-                    nextSource: source,
-                    nextMapping: mapping,
-                    nextEdits: edits,
-                    nextSkipRows: [],
-                    nextLinks: links,
-                    nextLookAlikes: lookAlikes,
-                  });
-                }}
-              >
-                {gt`Restore skipped rows`}
-              </Button>
             </div>
           )}
-
-          {checked.preview.length === 0 ? null : (
-            <SpaceSurface className="flex flex-col gap-3 p-4">
-              <SpaceHeading title={gt`Preview`} count={checked.rows} />
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{gt`Row`}</TableHead>
-                    <TableHead>{gt`Status`}</TableHead>
-                    {Object.keys(checked.preview[0]!.values).map((fieldName) => {
-                      const label =
-                        checked.fields.find((one) => one.name === fieldName)?.label ?? fieldName;
-                      return <TableHead key={fieldName}>{label}</TableHead>;
-                    })}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {checked.preview.map((row) => (
-                    <TableRow key={row.row}>
-                      <TableCell>
-                        <span className="tabular-nums text-muted-foreground">{row.row}</span>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          size="sm"
-                          variant={
-                            row.status === "ok"
-                              ? "success"
-                              : row.status === "skipped"
-                                ? "secondary"
-                                : row.status === "ask"
-                                  ? "warning"
-                                  : "error"
-                          }
-                        >
-                          {row.status === "ok"
-                            ? gt`Ready`
-                            : row.status === "skipped"
-                              ? gt`Skipped`
-                              : row.status === "ask"
-                                ? gt`Choose`
-                                : gt`Fix`}
-                        </Badge>
-                      </TableCell>
-                      {Object.entries(row.values).map(([fieldName, val]) => (
-                        <TableCell key={fieldName}>
-                          <span className="block max-w-44 truncate">{val || "-"}</span>
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </SpaceSurface>
-          )}
-
+          <Choose
+            disabled={blocked}
+            checking={busy === "checking"}
+            onProblem={setProblem}
+            onChoose={(source, label) => void check(source, label, NO_ANSWERS)}
+          />
+        </>
+      ) : (
+        <div className="flex flex-col gap-5" data-engine-import-review>
+          <SpaceSurface className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-foreground">{review.label}</p>
+              <p className="text-xs text-muted-foreground">
+                {review.check.rows === 1
+                  ? gt`1 row for ${{ kind: review.check.kindLabel }}`
+                  : gt`${{ rows: review.check.rows }} rows for ${{ kind: review.check.kindLabel }}`}
+              </p>
+            </div>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => {
+                setReview(null);
+                setProblem(null);
+              }}
+            >
+              {gt`Start over`}
+            </Button>
+          </SpaceSurface>
+          <EngineImportReview
+            check={review.check}
+            answers={review.answers}
+            busy={blocked}
+            onAnswer={(change) =>
+              void check(review.source, review.label, { ...review.answers, ...change })
+            }
+          />
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <p className="text-xs text-muted-foreground">
-              {gt`All or none: nothing is saved unless every row passes all rules.`}
+              {review.check.ready
+                ? gt`They are added together, or not at all.`
+                : gt`Nothing is added until every row fits or is skipped.`}
             </p>
             <Button
-              disabled={!checked.ready || !props.online || paused || busy !== null}
-              aria-busy={busy === "applying"}
-              onClick={() => void handleApply()}
+              disabled={!review.check.ready || blocked}
+              aria-busy={busy === "importing"}
+              onClick={() => void apply(review)}
               data-engine-import-submit
             >
-              {busy === "applying" ? <Spinner /> : <CheckIcon />}
-              {busy === "applying"
+              {busy === null ? <CheckIcon /> : <Spinner />}
+              {busy === "importing"
                 ? gt`Importing…`
-                : checked.willAdd === 1
-                  ? gt`Import 1 record`
-                  : gt`Import ${{ count: checked.willAdd }} records`}
+                : busy === "checking"
+                  ? gt`Checking…`
+                  : !review.check.ready
+                    ? gt`Import`
+                    : review.check.willAdd === 1
+                      ? gt`Import 1 record`
+                      : gt`Import ${{ count: review.check.willAdd }} records`}
             </Button>
           </div>
         </div>
       )}
 
-      <div className="flex flex-col gap-3">
-        <SpaceHeading title={gt`Recent imports`} count={runs.length} />
-        {runs.length === 0 ? (
-          <SpaceNote>{gt`Nothing imported here yet.`}</SpaceNote>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {runs.map((run) => {
-              const when = formatKinWhen(run.at, "dateTimeYear", { zone: props.zone, locale });
-              return (
-                <li key={run.batch}>
-                  <SpaceSurface className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-foreground">
-                        {run.file ?? run.kindLabel}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {gt`${{ added: run.added }} added by ${{ by: run.byName }} · ${{ when }}`}
-                      </p>
-                    </div>
-                    {run.undone !== null ? (
-                      <Badge variant="secondary">
-                        {gt`Undone (${{ removed: run.undone.removed }} removed)`}
-                      </Badge>
-                    ) : (
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        disabled={busy !== null || !props.online || paused}
-                        onClick={() =>
-                          setUndoAsk({ batch: run.batch, label: run.file ?? run.kindLabel })
-                        }
-                      >
-                        <RotateCcwIcon />
-                        {gt`Undo`}
-                      </Button>
-                    )}
-                  </SpaceSurface>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+      {picked === "" ? null : (
+        <EngineImportRuns
+          key={`${picked}:${changes}`}
+          target={target}
+          space={space.space}
+          kind={picked}
+          calls={calls}
+          online={online}
+          zone={props.zone}
+          disabled={blocked}
+          onUndo={(run) => setAsking({ batch: run.batch, label: run.file ?? run.kindLabel })}
+        />
+      )}
 
       <KinConfirm
         ask={
-          undoAsk === null
+          asking === null
             ? null
             : {
-                title: gt`Undo import "${{ label: undoAsk.label }}"?`,
-                detail: gt`Removes untouched records from this batch. Records someone edited or linked to since the import are kept.`,
+                title: gt`Undo the import of ${{ label: asking.label }}?`,
+                detail: gt`This removes the records it added. Any that someone changed since, or that another record links to, stay.`,
                 action: gt`Undo import`,
                 destructive: true,
               }
         }
         onConfirm={() => {
-          if (undoAsk !== null) void handleUndo(undoAsk.batch);
+          if (asking !== null) void undo(asking.batch);
         }}
-        onClose={() => setUndoAsk(null)}
+        onClose={() => setAsking(null)}
       />
     </div>
   );
 }
 
-function ProblemRowFix(props: {
-  readonly item: KinEngineTransferRowProblem;
-  readonly busy: boolean;
-  readonly onFix: (field: string, value: string) => void;
-  readonly onSkip: () => void;
+/** A file or pasted rows to bring in. */
+function Choose(props: {
+  readonly disabled: boolean;
+  readonly checking: boolean;
+  readonly onChoose: (source: KinEngineTransferSource, label: string) => void;
+  readonly onProblem: (problem: string | null) => void;
 }) {
   const gt = useGT();
-  const { item } = props;
-  const [draft, setDraft] = useState(item.value);
-  const canEdit = item.field !== undefined && item.field !== "skip";
+  const most = new Intl.NumberFormat(useLocale()).format(KIN_ENGINE_TRANSFER_MAX_ROWS);
+  const { disabled, checking } = props;
+  const [paste, setPaste] = useState(false);
+  const [text, setText] = useState("");
+  const [over, setOver] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  const take = async (file: File | undefined) => {
+    if (file === undefined || disabled) return;
+    const tooBig = kinImportTooBig(file.size);
+    if (tooBig !== null) return props.onProblem(tooBig);
+    const data = kinImportBase64(new Uint8Array(await file.arrayBuffer()));
+    props.onChoose({ _tag: "file", name: file.name.slice(0, 200), data }, file.name);
+  };
 
   return (
-    <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-      <div className="flex items-start gap-2">
-        <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-foreground">
-            {gt`Row ${{ row: item.row }}`}
-            {item.fieldLabel === undefined ? "" : ` · ${item.fieldLabel}`}
-          </p>
-          <p className="text-xs text-muted-foreground wrap-anywhere">{item.say}</p>
-        </div>
-      </div>
-
-      {canEdit ? (
+    <SpaceSurface className="flex flex-col gap-4 p-4">
+      <ToggleGroup
+        variant="segmented"
+        aria-label={gt`How to bring rows in`}
+        value={[paste ? "paste" : "file"]}
+        onValueChange={([next]) => {
+          if (next === undefined) return;
+          setPaste(next === "paste");
+          props.onProblem(null);
+        }}
+      >
+        <Toggle value="file">{gt`CSV file`}</Toggle>
+        <Toggle value="paste">{gt`Paste rows`}</Toggle>
+      </ToggleGroup>
+      {paste ? (
         <form
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-col items-start gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            props.onFix(item.field!, draft);
+            props.onChoose({ _tag: "paste", text }, gt`Pasted rows`);
           }}
         >
-          <Input
-            size="sm"
-            className="min-w-0 flex-1 sm:max-w-64"
-            aria-label={gt`Fix row ${{ row: item.row }} ${{ field: item.fieldLabel ?? item.field! }}`}
-            disabled={props.busy}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <Button size="xs" variant="outline" type="submit" disabled={props.busy}>
-            {gt`Apply fix`}
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            type="button"
-            disabled={props.busy}
-            onClick={props.onSkip}
+          <label
+            htmlFor="engine-import-paste"
+            className="text-xs font-medium text-muted-foreground"
           >
-            {gt`Skip row`}
+            {gt`Paste cells from a spreadsheet, with the header row first`}
+          </label>
+          <Textarea
+            id="engine-import-paste"
+            rows={6}
+            disabled={disabled}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <Button
+            size="sm"
+            type="submit"
+            disabled={disabled || text.trim() === ""}
+            aria-busy={checking}
+          >
+            {checking ? <Spinner /> : <ClipboardPasteIcon />}
+            {checking ? gt`Checking…` : gt`Check rows`}
           </Button>
         </form>
       ) : (
-        <div className="flex items-center gap-2">
-          <Button size="xs" variant="ghost" disabled={props.busy} onClick={props.onSkip}>
-            {gt`Skip row`}
+        <div
+          className={cn(
+            "flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-4 py-8 text-center transition-colors",
+            over ? "border-primary bg-primary/5" : "border-border",
+          )}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setOver(false);
+            void take(event.dataTransfer.files[0]);
+          }}
+        >
+          <div className="flex flex-col gap-1">
+            <p className="text-sm font-medium text-foreground">
+              {gt`Drop a CSV file here, or choose one`}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {gt`Its first row names the columns. Up to ${{ count: most }} rows at a time. Nothing is added until you say so.`}
+            </p>
+          </div>
+          <input
+            ref={input}
+            type="file"
+            accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"
+            className="sr-only"
+            tabIndex={-1}
+            aria-label={gt`Choose a CSV file`}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              void take(file);
+            }}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            aria-busy={checking}
+            onClick={() => input.current?.click()}
+          >
+            {checking ? <Spinner /> : <UploadIcon />}
+            {checking ? gt`Checking…` : gt`Choose file`}
           </Button>
         </div>
       )}
-
-      {item.fits !== undefined && item.fits.length > 0 && canEdit ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-muted-foreground">{gt`Try:`}</span>
-          {item.fits.slice(0, 5).map((suggestion) => (
-            <Button
-              key={suggestion}
-              size="xs"
-              variant="secondary"
-              type="button"
-              disabled={props.busy}
-              onClick={() => {
-                setDraft(suggestion);
-                props.onFix(item.field!, suggestion);
-              }}
-            >
-              {suggestion}
-            </Button>
-          ))}
-        </div>
-      ) : null}
-    </li>
-  );
-}
-
-/** Button + slide-over sheet to import CSV or pasted rows into a Space kind. */
-export function EngineImportSheet(props: {
-  readonly target: KinWorkTarget;
-  readonly space: KinEngineCard;
-  readonly kind?: string | undefined;
-  readonly online: boolean;
-  readonly zone?: string | undefined;
-  readonly label?: string | undefined;
-  readonly runner?: EngineImportRunner | undefined;
-  readonly onChanged?: (() => void) | undefined;
-}) {
-  const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  return (
-    <>
-      <Button
-        ref={trigger}
-        size="sm"
-        variant="outline"
-        disabled={!props.online || props.space.paused}
-        onClick={() => setOpen(true)}
-        data-engine-import-trigger
-      >
-        <UploadIcon />
-        {props.label ?? gt`Import CSV`}
-      </Button>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetPopup side="right" className="sm:max-w-2xl" finalFocus={trigger}>
-          <SheetHeader>
-            <SheetTitle className="me-8 wrap-anywhere">
-              {gt`Import into ${{ name: props.space.name }}`}
-            </SheetTitle>
-            <SheetDescription>
-              {gt`Upload a CSV file or paste rows from a spreadsheet.`}
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-8">
-            <EngineImportPanel
-              target={props.target}
-              space={props.space}
-              kind={props.kind}
-              online={props.online}
-              zone={props.zone}
-              runner={props.runner}
-              onChanged={props.onChanged}
-            />
-          </div>
-        </SheetPopup>
-      </Sheet>
-    </>
+    </SpaceSurface>
   );
 }

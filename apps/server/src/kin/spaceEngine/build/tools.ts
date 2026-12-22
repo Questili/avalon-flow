@@ -26,31 +26,43 @@ import { ownerLevel } from "../../people/KinAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { shortHash } from "../../shortHash.ts";
 import { chiefRequest } from "../../spaces/chief.ts";
-import { SpaceActCmd } from "../../widgets/cardPlans.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
 import { playExamples } from "../examples.ts";
-import type { Def, FieldDef } from "../lang.ts";
+import { kindOfId } from "../engine.ts";
+import type { C, Def, FieldDef } from "../lang.ts";
 import { near } from "../parse.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
-import type { Cmd, Company, FigureAsk, ListAsk, Outcome } from "../types.ts";
+import { triggerMaker } from "../triggers/wake.ts";
+import type {
+  Cmd,
+  Company,
+  FigureAsk,
+  ListAsk,
+  Outcome,
+  RawRow,
+  SpaceStore,
+  Who,
+} from "../types.ts";
 import { problem, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { postActCard, postCards, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
+import { markShown, stampWritten } from "./outside.ts";
 import {
   commandsOf,
   figureText,
   filterValuesOf,
   formatHistory,
+  HISTORY_SHOWN,
+  isIdHere,
+  namedIn,
   shownRows,
-  type TapPrompt,
 } from "./records.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
 import { capital, listed as listedNames, manyOf } from "./words.ts";
 
-const sealable = Schema.decodeUnknownEffect(Schema.Array(SpaceActCmd));
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -226,6 +238,8 @@ export const SpaceFindResult = Schema.Union([
     next: Schema.optional(Schema.String),
     parts: Schema.optional(Schema.Array(FoundRow)),
     history: Schema.optional(Schema.Array(HistoryRow)),
+    /** What this answer leaves out, and how to read it. */
+    leftOut: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.Struct({
     figure: Schema.String,
@@ -309,9 +323,16 @@ export type SpaceTurn = {
   readonly asker: Asker & { readonly home: string };
   /** May see drafts and definitions, when an owner. */
   readonly chief: boolean;
+  /** The agent turn to mark with outside words it reads and writes; null for a coding key. */
+  readonly wakeupId: string | null;
+  /** Nobody asked: this owner's own Space trigger woke the agent. */
+  readonly woken: boolean;
 };
 
-/** Who asked, and what they may do. The agent has their access and nothing of its own. */
+/**
+ * Who asked, and what they may do. The agent has their access and nothing of its own. A turn an
+ * owner's Space trigger started counts as theirs, for reading and for offering a change.
+ */
 const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   lead: Lead,
   tool: string,
@@ -320,7 +341,8 @@ const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   yield* admitted(lead, tool, input);
   const build = yield* hostOf;
   if (build === undefined) return yield* refuse(ENGINE_OFF);
-  const personId = yield* chatAsker(lead);
+  const asked = yield* chatAsker(lead);
+  const personId = asked ?? (yield* triggerMaker(lead));
   const orgId = KinOrgId.make(lead.orgId);
   if (personId === null)
     return yield* refuse("I read and change Spaces for one person at a time. Ask me yourself.");
@@ -332,7 +354,9 @@ const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
     build,
     orgId,
     asker: { orgId, personId, owner, home: yield* homeCurrency(orgId) },
-    chief: yield* chiefRequest(lead, personId),
+    chief: asked !== null && (yield* chiefRequest(lead, personId)),
+    wakeupId: lead.wakeupId,
+    woken: asked === null,
   } satisfies SpaceTurn;
 });
 /** Building changes what everyone may see and do, so it takes an owner's own fresh ask. */
@@ -771,11 +795,24 @@ const runManageAsk = Effect.fnUntraced(function* (
   };
 });
 
+/** Rows as the asker reads them, the turn marked first when their words came from outside. */
+const showRows = Effect.fnUntraced(function* (
+  { orgId, wakeupId }: Pick<SpaceTurn, "orgId" | "wakeupId">,
+  store: SpaceStore,
+  who: Who,
+  c: C,
+  rows: ReadonlyArray<RawRow>,
+) {
+  if (wakeupId !== null) yield* markShown({ orgId, wakeupId }, store, who, namedIn(c, rows));
+  return yield* shownRows(store, orgId, who, c, rows);
+});
+
 export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
-  { build, orgId, asker }: SpaceTurn,
+  turn: SpaceTurn,
   input: typeof SpaceFindInput.Type,
   size = 20,
 ) {
+  const { build, orgId, asker, wakeupId } = turn;
   const { store } = build;
   const { c } = yield* store.company(orgId);
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
@@ -788,10 +825,9 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
       ...(input.before === undefined ? {} : { before: input.before }),
       ...(input.by === undefined ? {} : { by: input.by }),
     };
-    const answer = yield* store.figure(orgId, who, ask);
-    const open = Object.keys(c.figures)
-      .filter(rights.figure)
-      .map((one) => one.replace("__", "."));
+    const figures = Object.keys(c.figures).filter(rights.figure);
+    const open = figures.map((one) => one.replace("__", "."));
+    const answer = figures.includes(name) ? yield* store.figure(orgId, who, ask) : undefined;
     if (answer === undefined)
       return yield* invalid(
         `There is no figure "${input.figure}" you can open. Available: ${open.join(", ") || "none"}.${
@@ -814,17 +850,18 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
   }
   const kinds = Object.keys(c.kinds).filter(rights.opens);
   if (input.id !== undefined) {
-    const row = yield* store.record(orgId, who, input.id);
+    const row = isIdHere(c, input.id) ? yield* store.record(orgId, who, input.id) : undefined;
     if (row === undefined)
       return yield* invalid(
         `There is no record "${input.id}" you can open.${
           kinds[0] ? ` Search first: space_find({"kind": "${kinds[0]}", "search": "..."}).` : ""
         }`,
       );
-    const rows = yield* shownRows(store, orgId, who, c, [row]);
+    const rows = yield* showRows(turn, store, who, c, [row]);
     const partKinds = Object.values(c.kinds).filter(
       (one) => one.part?.to === row.kind && rights.opens(one.name),
     );
+    const leftOut: string[] = [];
     const partRows = (yield* Effect.forEach(partKinds, (child) =>
       Effect.gen(function* () {
         const found = yield* store.list(orgId, who, {
@@ -832,25 +869,28 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
           linked: { field: child.part!.field, to: row.id },
           size: 50,
         });
-        return found?.rows.length ? yield* shownRows(store, orgId, who, c, found.rows) : [];
+        if (!found?.rows.length) return [];
+        if (found.count > found.rows.length)
+          leftOut.push(
+            `${found.count - found.rows.length} more ${manyOf(c.def, child.name)}. Read them all with space_find({"kind": "${child.name}", "is": {"${child.part!.field}": "${row.id}"}}).`,
+          );
+        return yield* showRows(turn, store, who, c, found.rows);
       }),
     )).flat();
+    const changes =
+      input.history === true ? ((yield* store.history(orgId, who, row.id)) ?? []) : undefined;
+    if (changes !== undefined && wakeupId !== null)
+      yield* markShown({ orgId, wakeupId }, store, who, [row.id], true);
+    if (changes !== undefined && changes.length > HISTORY_SHOWN)
+      leftOut.push(`${changes.length - HISTORY_SHOWN} older changes aren't here.`);
     const history =
-      input.history === true
-        ? yield* formatHistory(
-            store,
-            orgId,
-            who,
-            c,
-            row,
-            (yield* store.history(orgId, who, row.id)) ?? [],
-          )
-        : undefined;
+      changes === undefined ? undefined : yield* formatHistory(store, orgId, who, c, row, changes);
     return {
       rows,
       count: 1,
       ...(partRows.length ? { parts: partRows } : {}),
       ...(history !== undefined ? { history } : {}),
+      ...(leftOut.length ? { leftOut } : {}),
     };
   }
   const { kind } = input;
@@ -930,7 +970,7 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
   const found = yield* store.list(orgId, who, ask);
   if (found === undefined) return { rows: [], count: 0 };
   return {
-    rows: yield* shownRows(store, orgId, who, c, found.rows),
+    rows: yield* showRows(turn, store, who, c, found.rows),
     count: found.count,
     ...(found.next === undefined ? {} : { next: found.next }),
   };
@@ -941,34 +981,40 @@ export const findRecords = Effect.fn("SpaceEngineTools.findRecords")(function* (
  * then left to `onTap`: only the caller knows whether there is a chat to put a card in.
  */
 export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E, R>(
-  { build, orgId, asker }: SpaceTurn,
+  turn: SpaceTurn,
   input: typeof SpaceDoInput.Type,
   call: {
     /** The same call sent twice is one act. */
     readonly requestId: (commands: ReadonlyArray<Cmd>) => string;
     readonly via: string;
     readonly onTap: (
-      tap: TapPrompt,
+      why: ReadonlyArray<string>,
       commands: ReadonlyArray<Cmd>,
     ) => Effect.Effect<Extract<typeof SpaceDoResult.Type, { readonly ok: false }>, E, R>;
   },
 ) {
+  const { build, orgId, asker, wakeupId, woken } = turn;
   const { store } = build;
   const company = yield* store.company(orgId);
   const { c } = company;
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
-  const { commands, tap } = yield* commandsOf(
+  const rights = rightsOf(c, who);
+  const { commands, tap: marked } = yield* commandsOf(
     store,
     orgId,
     who,
     company,
     input.commands as ReadonlyArray<Cmd>,
   );
+  // Anyone who may write in the Space chose the words that woke it, so nothing is saved on those alone.
+  const tap = woken
+    ? [...marked, "Nobody asked for this in the chat, so it waits for a person's tap."]
+    : marked;
   const rows = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
     const found = yield* Effect.forEach([...new Set(ids)], (id) => store.record(orgId, who, id));
-    return yield* shownRows(
+    return yield* showRows(
+      turn,
       store,
-      orgId,
       who,
       c,
       found.flatMap((row) => (row === undefined ? [] : [row])),
@@ -986,50 +1032,64 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
         like: yield* rows(done.ask),
       };
     const failed = commands[done.step];
+    const kind = failed?.do === "add" ? failed.kind : failed && kindOfId(failed.id);
+    const field =
+      done.field !== undefined && kind !== undefined && rights.reads(kind, done.field)
+        ? done.field
+        : undefined;
+    const movesFrom = Effect.fnUntraced(function* (id: string) {
+      const now = yield* store.record(orgId, who, id);
+      const moves =
+        now?.stage == null
+          ? []
+          : Object.entries(c.kinds[now.kind]?.d.moves ?? {})
+              .filter(
+                ([name, move]) => move.from.includes(now.stage!) && rights.may(now.kind, name),
+              )
+              .map(([name]) => name);
+      return { stage: now?.stage, moves };
+    });
     let hint = "";
     if (done.rule === "rev" && failed && failed.do !== "add")
       hint = ` Read the latest rev with space_find({"id": "${failed.id}"}) and retry.`;
-    else if (done.rule === "needs" && done.field) hint = ` Include "${done.field}" in \`with\`.`;
+    else if (done.rule === "needs" && field) hint = ` Include "${field}" in \`with\`.`;
     else if (done.rule === "locked" && failed && failed.do !== "add") {
-      const current = yield* store.record(orgId, who, failed.id);
-      const valid =
-        current?.stage != null
-          ? Object.entries(c.kinds[current.kind]?.d.moves ?? {})
-              .filter(([, move]) => move.from.includes(current.stage!))
-              .map(([name]) => name)
-          : [];
-      hint = valid.length
-        ? ` This stage is locked to edits; use a move instead: ${valid.join(", ")}.`
+      const { moves } = yield* movesFrom(failed.id);
+      hint = moves.length
+        ? ` This stage is locked to edits; use a move instead: ${moves.join(", ")}.`
         : " This stage is locked and cannot be edited.";
     } else if (done.rule === "type" && done.no === "This needs a date.")
       hint = " Use YYYY-MM-DD (or YYYY-MM-DDTHH:MM for time fields).";
-    else if (done.rule === "type" && done.no === "Not found." && done.field)
-      hint = ` Pass an existing record id from space_find for "${done.field}", or "$name" of an earlier add in this call.`;
+    else if (done.rule === "type" && done.no === "Not found." && field)
+      hint = ` Pass an existing record id from space_find for "${field}", or "$name" of an earlier add in this call.`;
     else if (done.rule === "from" && failed?.do === "move") {
-      const current = yield* store.record(orgId, who, failed.id);
-      const valid =
-        current?.stage != null
-          ? Object.entries(c.kinds[current.kind]?.d.moves ?? {})
-              .filter(([, move]) => move.from.includes(current.stage!))
-              .map(([name]) => name)
-          : [];
-      if (valid.length) hint = ` From "${current!.stage}", valid moves are: ${valid.join(", ")}.`;
+      const { stage, moves } = yield* movesFrom(failed.id);
+      if (moves.length) hint = ` From "${stage}", valid moves are: ${moves.join(", ")}.`;
     }
     return {
       ok: false as const,
       command: done.step + 1,
-      say: `Nothing was saved. ${done.no}${done.field === undefined ? "" : ` (${done.field})`}${hint}`,
+      say: `Nothing was saved. ${done.no}${field === undefined ? "" : ` (${field})`}${hint}`,
       ...(done.fix?.length ? { fix: yield* rows(done.fix) } : {}),
     };
   });
 
-  if (tap !== undefined) {
+  if (tap.length > 0) {
     const check = yield* store.act(orgId, who, { requestId, via: call.via, commands, dry: true });
     if (!("ok" in check)) return yield* explainFailure(check);
     return yield* call.onTap(tap, commands);
   }
 
-  const done = yield* store.act(orgId, who, { requestId, via: call.via, commands });
+  const sql = yield* SqlClient.SqlClient;
+  const done = yield* sql.withTransaction(
+    store
+      .act(orgId, who, { requestId, via: call.via, commands })
+      .pipe(
+        Effect.tap((saved) =>
+          "ok" in saved && wakeupId !== null ? stampWritten(orgId, wakeupId, saved) : Effect.void,
+        ),
+      ),
+  );
   if ("ok" in done)
     return {
       ok: true as const,
@@ -1053,21 +1113,32 @@ const runFind = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceFind
 });
 const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInput.Type) {
   const turn = yield* turnOf(lead, "space_do", input);
+  const { orgId, asker } = turn;
+  const { store } = turn.build;
   return yield* doCommands(turn, input, {
     requestId: (commands) => `agent-${shortHash(toJson([lead.wakeupId, commands]), 32)}`,
     via: `turn:${lead.wakeupId}`,
-    onTap: Effect.fnUntraced(function* (tap, commands) {
+    onTap: Effect.fnUntraced(function* (why, commands) {
       if ((yield* turnChat(lead)) === undefined)
         return {
           ok: false as const,
-          say: `Nothing was saved. ${tap.reasons.join(" ")} Ask the person to open the Space and confirm.`,
+          say: `Nothing was saved. ${why.join(" ")} Ask the person to open the Space and confirm.`,
         };
-      const sealed = yield* sealable(commands).pipe(
-        Effect.mapError(() => invalid("One of these values can't go on a card. Write it as text.")),
-      );
-      const { prepared } = yield* postActCard(lead, turn.orgId, {
-        askerId: turn.asker.personId,
-        commands: sealed,
+      const { c } = yield* store.company(orgId);
+      const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
+      // The card says what each record is called and what it said before.
+      const named = commands
+        .flatMap((one) => [
+          ...("id" in one ? [one.id] : []),
+          ...("with" in one ? Object.values(one.with ?? {}).flat() : []),
+        ])
+        .filter((id): id is string => typeof id === "string" && isIdHere(c, id));
+      const known = yield* Effect.forEach(named, (id) => store.record(orgId, who, id));
+      const shown = known.flatMap((row) => (row === undefined ? [] : [row]));
+      yield* markShown(lead, store, who, namedIn(c, shown));
+      const { prepared } = yield* postActCard(lead, orgId, {
+        askerId: asker.personId,
+        commands,
       });
       return {
         ok: false as const,

@@ -141,7 +141,8 @@ describe("Space live client (E4, E13, E14)", () => {
 
           yield* shows(10);
           expect(host.reads).toBe(1);
-          expect(host.subscribed[0]).toEqual({ orgId, space: "tasks", screen: "home" });
+          // It listens from the change its page was drawn at, so nothing slips in between.
+          expect(host.subscribed[0]).toEqual({ orgId, space: "tasks", screen: "home", seq: 10 });
 
           // `ready` updates the opaque cursor without triggering a redundant refetch.
           yield* push({ _tag: "ready", cursor: "v1.opaque-a" });

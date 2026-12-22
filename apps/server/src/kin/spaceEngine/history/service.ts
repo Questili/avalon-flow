@@ -1,22 +1,27 @@
 import {
   KinChatError,
-  KIN_DEFAULT_HOME_CURRENCY,
+  type KinEngineHistoryEntry,
   type KinEngineHistoryInput,
   type KinEngineHistoryPage,
   type KinEngineUndoInput,
   type KinEngineUndoOffer,
   type KinEngineUndoResult,
 } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { ANY } from "../lang.ts";
+import { eyes, find, kindOfId } from "../engine.ts";
+import { loadSightRecords, stateFromLoader } from "../live/sight.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import type { Change, RawRow } from "../types.ts";
+import { readCatalog } from "../store/catalog.ts";
+import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
+import { seenChanges, type SeenChange } from "./changes.ts";
+import { requestKey } from "../store/requestKey.ts";
 import { buildHistoryEntry, collectHistoryRefs, planUndo, type HistoryLookup } from "./describe.ts";
 
 const WrittenJson = Schema.fromJsonString(
@@ -32,8 +37,6 @@ const decodeWritten = Schema.decodeUnknownEffect(WrittenJson);
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
-const CHILD_LIST_CAP = 200;
-const RECENT_UNDOS_CAP = 200;
 
 const notTheirs = new KinChatError({ reason: "not_found", message: "You can't open this." });
 
@@ -55,22 +58,13 @@ const refusalReasonOf = (rule: string): UndoRefusalReason => {
   }
 };
 
+type Line = SeenChange & { readonly entry: KinEngineHistoryEntry };
+
 /**
- * Record history ("What happened") and server-side Undo for one company's SpaceEngine.
- * Every read goes through `SpaceStore` (`record`, `list`, `history`, `titles`), so hidden records
- * and hidden fields never appear or get counted.
+ * Record history ("What happened") and server-side Undo for one company's Spaces. Everything is
+ * read through `openViewer`, so hidden records and fields never appear, get counted or hold up an Undo.
  */
 export const makeSpaceHistory = () => {
-  const recentUndos = new Map<string, KinEngineUndoResult>();
-
-  const rememberUndo = (key: string, result: KinEngineUndoResult) => {
-    recentUndos.set(key, result);
-    if (recentUndos.size > RECENT_UNDOS_CAP) {
-      const oldest = recentUndos.keys().next().value;
-      if (oldest !== undefined) recentUndos.delete(oldest);
-    }
-  };
-
   const resolveWakeups = Effect.fn("SpaceHistory.wakeups")(function* (
     orgId: string,
     ids: ReadonlyArray<string>,
@@ -99,136 +93,86 @@ export const makeSpaceHistory = () => {
     return new Map(rows.map((row) => [row.id, row.label.trim() || "Coding agent"]));
   });
 
-  /** Finds records sitting under `about` (direct linked records and parts under them) in viewer sight. */
-  const recordsUnder = Effect.fn("SpaceHistory.recordsUnder")(function* (
+  /** The newest lines this person can read, and how many earlier ones there are. */
+  const linesOf = Effect.fn("SpaceHistory.lines")(function* (
+    viewer: Viewer,
     one: SpaceAsker,
-    about: RawRow,
-    company: Effect.Success<ReturnType<SpaceAsker["store"]["company"]>>,
+    about: Held,
+    ask: { readonly under: boolean; readonly before?: number | undefined; readonly limit: number },
   ) {
-    const rights = rightsOf(company.c, one.who);
-    const seen = new Set<string>([about.id]);
-    const level1: Array<RawRow> = [];
-
-    for (const kind of Object.values(company.c.kinds)) {
-      if (!rights.opens(kind.name)) continue;
-      const fields = Object.values(kind.fields).filter(
-        (field) =>
-          (field.ty.t === "link" || field.ty.t === "links") &&
-          (field.ty.to === about.kind || field.ty.to === ANY) &&
-          rights.reads(kind.name, field.name),
-      );
-      for (const field of fields) {
-        const answer = yield* one.store.list(one.org, one.who, {
-          kind: kind.name,
-          linked: { field: field.name, to: about.id },
-          size: CHILD_LIST_CAP,
-        });
-        for (const row of answer?.rows ?? []) {
-          if (seen.has(row.id)) continue;
-          seen.add(row.id);
-          level1.push(row);
-        }
+    const lines: Array<Line> = [];
+    let before = ask.before;
+    let left = 0;
+    let some = false;
+    do {
+      const wanted = ask.limit - lines.length;
+      const found = yield* seenChanges(viewer, about, { under: ask.under, before, limit: wanted });
+      const refs = collectHistoryRefs(viewer.c, found.items);
+      const [titles, people, wakeups, keys] = yield* Effect.all([
+        viewer.titles(refs.records),
+        one.people([...refs.people]),
+        resolveWakeups(one.org, [...refs.wakeups]),
+        resolveKeys(one.org, [...refs.keys]),
+      ]);
+      const lookup: HistoryLookup = { titles, people, wakeups, keys, home: viewer.home };
+      for (const item of found.items) {
+        const entry = buildHistoryEntry({ c: viewer.c, who: one.who, ...item, lookup });
+        // A blank that became another kind of blank reads as no change, so the next one takes its place.
+        if (entry !== undefined) lines.push({ ...item, entry });
       }
-    }
+      left = found.left - found.items.length;
+      some = found.items.length > 0;
+      if (some) before = found.items.at(-1)!.change.seq;
+    } while (some && lines.length < ask.limit && left > 0);
+    return { lines, left, before };
+  });
 
-    const level2: Array<RawRow> = [];
-    const partKinds = Object.values(company.c.kinds).filter((kind) => kind.part !== undefined);
-    for (const child of level1) {
-      for (const partKind of partKinds) {
-        if (partKind.part!.to !== child.kind) continue;
-        if (!rights.opens(partKind.name) || !rights.reads(partKind.name, partKind.part!.field))
-          continue;
-        const answer = yield* one.store.list(one.org, one.who, {
-          kind: partKind.name,
-          linked: { field: partKind.part!.field, to: child.id },
-          size: CHILD_LIST_CAP,
-        });
-        for (const row of answer?.rows ?? []) {
-          if (seen.has(row.id)) continue;
-          seen.add(row.id);
-          level2.push(row);
-        }
-      }
-    }
-
-    return [...level1, ...level2];
+  /** A record as this person sees it with what they can read of its past, in one picture of the tables. */
+  const reading = Effect.fn("SpaceHistory.reading")(function* (
+    one: SpaceAsker,
+    ask: {
+      readonly record: string;
+      readonly under: boolean;
+      readonly before?: number | undefined;
+      readonly limit: number;
+    },
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const company = yield* one.store.company(one.org);
+    return yield* NodeSqliteClient.readOnly(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const viewer = yield* openViewer(one, company);
+          const [about] = yield* viewer.rows(kindOfId(ask.record), { ids: [ask.record] });
+          if (about === undefined) return undefined;
+          const page = yield* linesOf(viewer, one, about, ask);
+          const latest =
+            ask.before === undefined
+              ? (yield* linesOf(viewer, one, about, { under: false, limit: 1 })).lines[0]?.change
+              : undefined;
+          return { company, about: about.row, latest, ...page };
+        }),
+      ),
+    );
   });
 
   const history = Effect.fn("SpaceHistory.history")(function* (
     one: SpaceAsker,
     input: KinEngineHistoryInput,
   ) {
-    const about = yield* one.store.record(one.org, one.who, input.record);
-    if (about === undefined) return yield* notTheirs;
-
-    const company = yield* one.store.company(one.org);
-    const targets: Array<{ readonly row: RawRow; readonly own: boolean }> = [
-      { row: about, own: true },
-    ];
-    if (input.under !== false) {
-      const children = yield* recordsUnder(one, about, company);
-      for (const child of children) targets.push({ row: child, own: false });
-    }
-
-    let ownRaw: ReadonlyArray<Change> = [];
-    const rawItems: Array<{
-      readonly row: RawRow;
-      readonly own: boolean;
-      readonly change: Change;
-    }> = [];
-    for (const target of targets) {
-      const changes = yield* one.store.history(one.org, one.who, target.row.id);
-      if (changes === undefined) continue;
-      if (target.own) ownRaw = changes;
-      for (const change of changes) rawItems.push({ ...target, change });
-    }
-
-    rawItems.sort((a, b) => b.change.seq - a.change.seq);
-
-    const refs = collectHistoryRefs(company.c, rawItems);
-    const [titles, people, wakeups, keys] = yield* Effect.all([
-      one.store.titles(one.org, one.who, [...refs.records]),
-      one.people([...refs.people]),
-      resolveWakeups(one.org, [...refs.wakeups]),
-      resolveKeys(one.org, [...refs.keys]),
-    ]);
-    const lookup: HistoryLookup = {
-      titles,
-      people,
-      wakeups,
-      keys,
-      home: one.home ?? KIN_DEFAULT_HOME_CURRENCY,
-    };
-
-    const visible = rawItems.flatMap((item) => {
-      const entry = buildHistoryEntry({
-        c: company.c,
-        who: one.who,
-        row: item.row,
-        own: item.own,
-        change: item.change,
-        lookup,
-      });
-      return entry === undefined ? [] : [entry];
+    const found = yield* reading(one, {
+      record: input.record,
+      under: input.under !== false,
+      before: input.before,
+      limit: Math.min(MAX_LIMIT, Math.max(1, Math.trunc(input.limit ?? DEFAULT_LIMIT))),
     });
-
-    const before = input.before;
-    const filtered = before === undefined ? visible : visible.filter((one) => one.seq < before);
-    const limit = Math.min(MAX_LIMIT, Math.max(1, Math.trunc(input.limit ?? DEFAULT_LIMIT)));
-    const entries = filtered.slice(0, limit);
-    const older = filtered.length - entries.length;
-    const next = older > 0 ? entries.at(-1)?.seq : undefined;
+    if (found === undefined) return yield* notTheirs;
+    const { company, about, latest, lines, left, before } = found;
 
     let undo: KinEngineUndoOffer | undefined;
-    if (before === undefined) {
+    if (input.before === undefined) {
       const nowMs = yield* Clock.currentTimeMillis;
-      const plan = planUndo({
-        c: company.c,
-        who: one.who,
-        row: about,
-        latest: ownRaw.at(-1),
-        nowMs,
-      });
+      const plan = planUndo({ c: company.c, who: one.who, row: about, latest, nowMs });
       const paused = isPausedFor(company, about.kind);
       if (plan.ok) {
         if (paused !== undefined) {
@@ -262,44 +206,59 @@ export const makeSpaceHistory = () => {
 
     return {
       record: about.id,
-      entries,
-      ...(next === undefined ? {} : { next }),
-      ...(older > 0 ? { older } : {}),
+      entries: lines.map((line) => line.entry),
+      ...(left > 0 && before !== undefined ? { next: before, older: left } : {}),
       ...(undo === undefined ? {} : { undo }),
     } satisfies KinEngineHistoryPage;
+  });
+
+  /** What this person's own Undo already answered under this request, if it was about this record. */
+  const answered = Effect.fn("SpaceHistory.answered")(function* (
+    one: SpaceAsker,
+    input: KinEngineUndoInput,
+  ) {
+    const sql = yield* SqlClient.SqlClient;
+    const [prior] = yield* sql<{ seq: number; wrote: string }>`
+      SELECT r.seq, r.wrote FROM kin_engine_requests r
+      JOIN kin_engine_changes c ON c.org_id = r.org_id AND c.seq = r.seq
+      WHERE r.org_id = ${one.org} AND r.request_id = ${requestKey(one.who.id, "undo", input.requestId)}
+        AND c.by_id = ${one.who.id} AND c.via LIKE 'undo:%'`;
+    if (prior === undefined) return undefined;
+    const wrote = yield* decodeWritten(prior.wrote);
+    if (!wrote.some((item) => item.id === input.record)) return undefined;
+    return {
+      _tag: "undone",
+      seq: prior.seq,
+      wrote,
+      say: "Undid last change.",
+    } satisfies KinEngineUndoResult;
+  });
+
+  /** Whether a reversed record, which nobody can open any more, would still be this person's to reverse. */
+  const wouldOpen = Effect.fn("SpaceHistory.wouldOpen")(function* (one: SpaceAsker, id: string) {
+    const { c } = yield* one.store.company(one.org);
+    const kind = kindOfId(id);
+    if (c.kinds[kind] === undefined || !rightsOf(c, one.who).may(kind, "reverse")) return false;
+    const loader = yield* loadSightRecords(one.org, c, yield* readCatalog(one.org), [id]);
+    const state = stateFromLoader(c, loader, one.today, one.now, one.home);
+    const rec = find(state, id);
+    const { see } = eyes(c, state, one.who);
+    return rec?.undone !== undefined && (see === undefined || see(rec));
   });
 
   const undo = Effect.fn("SpaceHistory.undo")(function* (
     one: SpaceAsker,
     input: KinEngineUndoInput,
   ) {
-    const memoKey = `${one.org}/${one.who.id}/${input.requestId}/${input.record}`;
-    const held = recentUndos.get(memoKey);
-    if (held !== undefined) return held;
+    const found = yield* reading(one, { record: input.record, under: false, limit: 1 });
+    const before = yield* answered(one, input);
+    if (found === undefined)
+      return before !== undefined && (yield* wouldOpen(one, input.record))
+        ? before
+        : yield* notTheirs;
+    if (before !== undefined) return before;
 
-    const sql = yield* SqlClient.SqlClient;
-    // A retry after reversing a posted record won't find the row open, so check idempotency first
-    // scoped strictly to this viewer's own recorded request.
-    const [prior] = yield* sql<{ seq: number; wrote: string }>`
-      SELECT r.seq, r.wrote FROM kin_engine_requests r
-      JOIN kin_engine_changes c ON c.org_id = r.org_id AND c.seq = r.seq
-      WHERE r.org_id = ${one.org} AND r.request_id = ${input.requestId}
-        AND c.by_id = ${one.who.id} AND c.via LIKE 'undo:%'`;
-    if (prior !== undefined) {
-      const wrote = yield* decodeWritten(prior.wrote);
-      if (wrote.some((item) => item.id === input.record))
-        return {
-          _tag: "undone",
-          seq: prior.seq,
-          wrote,
-          say: "Undid last change.",
-        } satisfies KinEngineUndoResult;
-    }
-
-    const about = yield* one.store.record(one.org, one.who, input.record);
-    if (about === undefined) return yield* notTheirs;
-
-    const company = yield* one.store.company(one.org);
+    const { company, about, latest } = found;
     const paused = isPausedFor(company, about.kind);
     if (paused !== undefined) {
       return {
@@ -309,15 +268,12 @@ export const makeSpaceHistory = () => {
       } satisfies KinEngineUndoResult;
     }
 
-    const rawChanges = yield* one.store.history(one.org, one.who, about.id);
-    if (rawChanges === undefined) return yield* notTheirs;
-
     const nowMs = yield* Clock.currentTimeMillis;
     const plan = planUndo({
       c: company.c,
       who: one.who,
       row: about,
-      latest: rawChanges.at(-1),
+      latest,
       nowMs,
       requestedSeq: input.seq,
     });
@@ -329,16 +285,13 @@ export const makeSpaceHistory = () => {
       via: `undo:${plan.seq}`,
       commands: plan.commands,
     });
-    if ("ok" in outcome) {
-      const result: KinEngineUndoResult = {
+    if ("ok" in outcome)
+      return {
         _tag: "undone",
         seq: outcome.seq,
         wrote: outcome.wrote.map(({ id, kind, rev }) => ({ id, kind, rev })),
         say: plan.say,
-      };
-      rememberUndo(memoKey, result);
-      return result;
-    }
+      } satisfies KinEngineUndoResult;
     if ("ask" in outcome)
       return {
         _tag: "refused",

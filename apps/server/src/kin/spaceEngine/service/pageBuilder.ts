@@ -175,7 +175,7 @@ const cardOf = (
       const held = room.c.kinds[kind]!;
       const { one, many } = kindWords(kind, held.d as never);
       const stages = room.rights.reads(kind, "stage") ? stageLabels(held) : [];
-      return { kind, one, many, stages };
+      return { kind, one, many, stages, ...(room.rights.may(kind, "add") ? { add: true } : {}) };
     }),
     paused: room.company.paused.has(outline.space),
   };
@@ -837,16 +837,6 @@ export const drawRows = Effect.fn("SpacePages.drawRows")(function* (
     const names = plainColumns(room, row.kind).filter((name) => room.rights.reads(row.kind, name));
     return rowView(room, row, names, [], lookup);
   });
-});
-
-/** Which of these kinds this person can open anything of. */
-export const openKinds = Effect.fn("SpacePages.openKinds")(function* (
-  drawing: Pick<Drawing, "store" | "org" | "who">,
-  kinds: ReadonlyArray<string>,
-) {
-  const { c } = yield* drawing.store.company(drawing.org);
-  const rights = rightsOf(c, drawing.who);
-  return kinds.filter((kind) => Object.hasOwn(c.kinds, kind) && rights.opens(kind));
 });
 
 export const isPausedFor = (company: Company, kind: string) => {

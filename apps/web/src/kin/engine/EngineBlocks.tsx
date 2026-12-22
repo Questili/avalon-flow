@@ -140,15 +140,14 @@ export function EngineHead(props: {
       : null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-      {lead._tag === "stage" ? (
-        <Badge
-          variant="label"
-          style={tone === null ? undefined : ({ "--label": tone.light } as React.CSSProperties)}
-        >
+      {lead._tag !== "stage" ? null : tone === null || lead.tone === "done" ? (
+        <Badge variant="secondary">{lead.text}</Badge>
+      ) : (
+        <Badge variant="label" style={{ "--label": tone.light } as React.CSSProperties}>
           <ToneDot tone={tone} />
           {lead.text}
         </Badge>
-      ) : null}
+      )}
       <Level row={{ lead }} />
       {late === null ? null : (
         <span className={`text-sm font-medium ${KIN_TASK_LEAD_TONE.late}`}>{late}</span>
@@ -167,12 +166,19 @@ export function EngineMore(props: {
   readonly onRun: (can: KinEngineDoable) => void;
   readonly prints?: ReadonlyArray<KinEnginePrintOption>;
   readonly kindLabel?: string;
+  /** The last step its kind has. */
+  readonly lastStage?: string | undefined;
   readonly onPrint?: (option: KinEnginePrintOption) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const prints = props.prints ?? [];
   if (props.can.length === 0 && prints.length === 0) return null;
+  // What takes the record away or ends it for good stands apart, last and in red.
+  const ends = (one: KinEngineDoable) =>
+    one.id === "reverse" || (one.confirm && one.to !== undefined && one.to === props.lastStage);
+  const calm = props.can.filter((one) => !ends(one));
+  const grave = props.can.filter(ends);
   return (
     <Menu>
       <MenuTrigger
@@ -188,7 +194,7 @@ export function EngineMore(props: {
         }
       />
       <MenuPopup align="end">
-        {props.can.map((one) => (
+        {calm.map((one) => (
           <MenuItem
             key={`${one.kind}:${one.id}`}
             disabled={props.disabled}
@@ -197,11 +203,22 @@ export function EngineMore(props: {
             {one.label}
           </MenuItem>
         ))}
-        {props.can.length > 0 && prints.length > 0 ? <MenuSeparator /> : null}
+        {calm.length > 0 && prints.length > 0 ? <MenuSeparator /> : null}
         {prints.map((option) => (
           <MenuItem key={`print:${option.id}`} onClick={() => props.onPrint?.(option)}>
             <PrinterIcon />
             {kinPrintLabel(option, prints.length === 1, props.kindLabel, m)}
+          </MenuItem>
+        ))}
+        {grave.length > 0 && calm.length + prints.length > 0 ? <MenuSeparator /> : null}
+        {grave.map((one) => (
+          <MenuItem
+            key={`${one.kind}:${one.id}`}
+            variant="destructive"
+            disabled={props.disabled}
+            onClick={() => props.onRun(one)}
+          >
+            {one.label}
           </MenuItem>
         ))}
       </MenuPopup>
