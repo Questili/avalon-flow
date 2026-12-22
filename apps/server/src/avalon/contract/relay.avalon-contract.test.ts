@@ -7,6 +7,7 @@ import { signRelayJwt, RELAY_HOOK_DELIVERY_TYP } from "@t3tools/shared/relayJwt"
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { CLOUD_MINT_PUBLIC_KEY, RELAY_ISSUER_SECRET } from "../../cloud/config.ts";
@@ -51,16 +52,17 @@ it.effect(
         "x-t3-relay-delivery-id": "relay-contract",
         "x-t3-relay-received-at": receivedAt,
       };
-      assert.deepEqual(
-        yield* verifier.verify({ hookId: "avalon-github", headers }),
-        Option.some({ deliveryId: "relay-contract", receivedAt }),
-      );
+      assert.deepEqual(yield* verifier.verify({ hookId: "avalon-github", headers }), {
+        _tag: "Relay",
+        deliveryId: "relay-contract",
+        receivedAt,
+      });
       assert.deepEqual(
         yield* verifier.verify({
           hookId: "avalon-github",
           headers: { ...headers, "x-t3-relay-received-at": "1970-01-01T00:01:00.000Z" },
         }),
-        Option.none(),
+        { _tag: "Direct" },
       );
     }).pipe(
       Effect.provide(
@@ -78,7 +80,8 @@ it.effect(
               Layer.mock(ServerEnvironment.ServerEnvironment)({
                 getEnvironmentId: Effect.succeed(environmentId),
               }),
-              PlatformCrypto.layerSignature,
+              PlatformCrypto.layer,
+              FetchHttpClient.layer,
             ),
           ),
         ),

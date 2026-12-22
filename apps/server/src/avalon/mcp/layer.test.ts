@@ -228,6 +228,7 @@ import { ProjectService } from "../../project/ProjectService.ts";
 import { ProjectSetupScriptRunner } from "../../project/ProjectSetupScriptRunner.ts";
 import { PullRequestReviewGuideService } from "../../pullRequest/PullRequestReviewGuideService.ts";
 import { PullRequestService } from "../../pullRequest/PullRequestService.ts";
+import { PullRequestSyncReactor } from "../../orchestration-v2/PullRequestSyncReactor.ts";
 import { ScheduledTaskService } from "../../scheduledTasks/ScheduledTaskService.ts";
 import { projection } from "../triggers/threadProjection.testkit.ts";
 import { SecretRequests } from "../../secrets/SecretRequests.ts";
@@ -437,7 +438,8 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ProviderInstanceRegistry)({}),
   Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([]) }),
   Layer.mock(PullRequestReviewGuideService)({}),
-  Layer.mock(PullRequestService)({}),
+  Layer.mock(PullRequestService)({ pollsChecks: () => false }),
+  Layer.mock(PullRequestSyncReactor)({}),
   Layer.mock(RemoteDelegation)({ delegate: () => forwardedTo("delegate") }),
   Layer.mock(RepositoryIdentityResolver)({}),
   Layer.mock(SecretRequests)({}),
@@ -1306,6 +1308,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             DEFAULT_SERVER_SETTINGS,
             {
               offer: () => Effect.void,
+              hasListeningServer: Effect.succeed(false),
               messages: Stream.make({
                 type: "stream_event",
                 parent_tool_use_id: null,

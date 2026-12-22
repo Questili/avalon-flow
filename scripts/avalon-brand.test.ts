@@ -526,7 +526,7 @@ describe("avalon-brand", () => {
             true,
           ],
           [
-            "apps/server/src/provider/CodexAuthCallbackPage.ts",
+            "apps/server/src/provider/codexAuthCallback.raw.html",
             "<strong>Avalon</strong> Flow",
             true,
           ],
@@ -587,15 +587,24 @@ describe("avalon-brand", () => {
       const rules = yield* parseBrandRules(
         yield* fs.readFileString(path.join(checkout, "branding/rules.yaml")),
       );
-      const file = "apps/server/src/telemetry/AnalyticsService.ts";
-      const source = yield* fs.readFileString(path.join(checkout, file));
-      const { output, problems } = applyGuards(file, brandSource(rules, file, source).output);
-      assert.deepStrictEqual(problems, []);
+      const branded = Effect.fnUntraced(function* (file: string) {
+        const source = yield* fs.readFileString(path.join(checkout, file));
+        const { output, problems } = applyGuards(file, brandSource(rules, file, source).output);
+        assert.deepStrictEqual(problems, []);
+        return output;
+      });
       assert.include(
-        output,
-        "const enabledByDefault = !isCiEnvironment(hostEnvironment) && false;",
+        yield* branded("packages/contracts/src/settings.ts"),
+        'DEFAULT_TELEMETRY_TIER: TelemetryTier = "off";',
       );
-      assert.lengthOf([...output.matchAll(/Config\.withDefault\(""\)/g)], 2);
+      assert.lengthOf(
+        [
+          ...(yield* branded("apps/server/src/telemetry/AnalyticsService.ts")).matchAll(
+            /Config\.withDefault\(""\)/g,
+          ),
+        ],
+        1,
+      );
     }).pipe(Effect.provide(TestLayer)),
   );
 
@@ -825,10 +834,10 @@ describe("avalon-brand", () => {
         const read = (file: string) => fs.readFileString(path.join(repo, file));
         const analytics = yield* read("apps/server/src/telemetry/AnalyticsService.ts");
         assert.include(
-          analytics,
-          "const enabledByDefault = !isCiEnvironment(hostEnvironment) && false;",
+          yield* read("packages/contracts/src/settings.ts"),
+          'DEFAULT_TELEMETRY_TIER: TelemetryTier = "off";',
         );
-        assert.lengthOf([...analytics.matchAll(/Config\.withDefault\(""\)/g)], 2);
+        assert.lengthOf([...analytics.matchAll(/Config\.withDefault\(""\)/g)], 1);
         const reachability = yield* read("apps/server/src/cloud/ConnectReachability.ts");
         assert.include(reachability, "yield* changedConnectReachabilityLog(result)");
         assert.notInclude(reachability, "run `t3 connect`");

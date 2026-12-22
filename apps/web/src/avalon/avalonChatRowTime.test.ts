@@ -5,7 +5,7 @@ import {
   formatRelativeElapsed,
   msUntilRelativeTimeChange,
   relativeTimeElapsedMs,
-} from "../timestampFormat";
+} from "@t3tools/client-runtime/relative-time";
 import { avalonChatRowWords } from "./avalonChatRowTime";
 
 // Off the minute, so a clock floored to the minute reads a step behind.
@@ -17,7 +17,6 @@ const rowWords = (nowMs: number) =>
   avalonChatRowWords(formatRelativeElapsed(relativeTimeElapsedMs(sentAt, nowMs) ?? 0, m), m);
 
 describe("web chat row time", () => {
-  // The phone row's words for the same instants (apps/mobile/src/lib/time.test.ts), "<1m" read as "now".
   it.each([
     [59_999, "now", "1m"],
     [3_599_999, "59m", "1h"],

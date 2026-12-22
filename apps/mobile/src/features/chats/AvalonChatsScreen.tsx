@@ -6,6 +6,10 @@ import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { LegendList } from "@legendapp/list/react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { avalonAgentAvatar } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import {
+  formatCompactRelativeTime,
+  msUntilRelativeTimeChange,
+} from "@t3tools/client-runtime/relative-time";
 import type { AvalonNewChatAgent } from "@t3tools/client-runtime/avalon/avalonPeopleChat";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -98,7 +102,6 @@ import {
   type AvalonInboxScreenState,
 } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { useNowMinuteMs } from "../../lib/clock";
-import { msUntilRelativeTimeChange, relativeTime } from "../../lib/time";
 import { avalonClient } from "./state/avalonClient";
 import { avalonWaiting } from "./state/avalonWaiting";
 import { useAvalonWaitingCount } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
@@ -1026,7 +1029,7 @@ function useAvalonRowTime(sentAt: string | null): string | null {
     schedule();
     return () => cancel?.();
   };
-  const read = () => (sentAt === null ? null : relativeTime(sentAt, Date.now(), messages));
+  const read = () => (sentAt === null ? null : formatCompactRelativeTime(sentAt, messages));
   return useSyncExternalStore(subscribe, read, read);
 }
 

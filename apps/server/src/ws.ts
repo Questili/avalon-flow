@@ -42,6 +42,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -74,6 +75,7 @@ import {
   ClientConnectionMethod,
   ClientDeviceType,
   ClientOs,
+  CLIENT_LABS_SETTING_KEYS,
   ClientSurface,
   ClientWebDeployment,
   type DiscoveredLocalServerList,
@@ -132,12 +134,15 @@ import {
   type ServerConfig as ClientServerConfig,
   type ServerConfigStreamEvent,
   type ServerDirectEndpoint,
+  type ServerTelemetryStatus,
   type ServerLifecycleStreamEvent,
   type ServerProvider,
   type ServerSettings as ContractServerSettings,
   compactProviderModelCapabilities,
   diffServerSettingsWire,
   encodeSparseServerSettings,
+  serverConfigSnapshotDigest,
+  serverConfigSnapshotUnchangedEvent,
   serverProviderCheckStamps,
   serverProviderDeltas,
   type UsageLimitSourceSnapshot,
@@ -166,6 +171,7 @@ import {
 import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
+import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
@@ -561,7 +567,12 @@ const withLateConfigDiscovery = <E, R>(
           case "providerStatuses":
             return [{ ...current, providers: event.payload.providers }, [event]];
           case "settingsUpdatedWithLabel": {
-            const updated = { ...current, settings: event.event.payload.settings };
+            const { settings, ...telemetryStatus } = event.event.payload;
+            const updated = {
+              ...current,
+              settings,
+              observability: { ...current.observability, ...telemetryStatus },
+            };
             if (event.label === current.environment.label) return [updated, [event.event]];
             // Clients read the environment's label from snapshots, so a rename resends one.
             const next = {
@@ -813,9 +824,10 @@ const withCompactServerConfigStream = (options: {
   readonly keybindingsOverridesOnly: boolean;
   readonly modelCapabilityProfiles: boolean;
   readonly sparseSettings: boolean;
+  readonly initialSettings?: ContractServerSettings;
 }) =>
   Stream.mapAccum(
-    (): ContractServerSettings | undefined => undefined,
+    (): ContractServerSettings | undefined => options.initialSettings,
     (
       lastSentSettings,
       event: ServerConfigStreamEvent,
@@ -913,7 +925,7 @@ const withCompactServerConfigStream = (options: {
           ];
         }
         case "settingsUpdated": {
-          const nextSettings = event.payload.settings;
+          const { settings: nextSettings, ...telemetryStatus } = event.payload;
           if (!options.sparseSettings || lastSentSettings === undefined) {
             return [nextSettings, [event]];
           }
@@ -923,7 +935,10 @@ const withCompactServerConfigStream = (options: {
               {
                 version: 1,
                 type: "settingsPatched",
-                payload: diffServerSettingsWire(lastSentSettings, nextSettings),
+                payload: {
+                  ...diffServerSettingsWire(lastSentSettings, nextSettings),
+                  ...telemetryStatus,
+                },
               },
             ],
           ];
@@ -1187,6 +1202,7 @@ function filesystemBrowseFailureContext(error: WorkspaceEntries.WorkspaceEntries
 function projectFileFailureContext(
   error:
     | WorkspaceFileSystem.WorkspaceFileSystemError
+    | WorkspaceFileSystem.WorkspaceFileChangedError
     | WorkspacePaths.WorkspacePathOutsideRootError
     | KnownWorkspaces.UnknownWorkspaceError,
 ): {
@@ -1217,6 +1233,8 @@ function projectFileFailureContext(
       return { failure: "path_not_file", resolvedPath: error.resolvedPath };
     case "WorkspaceBinaryFileError":
       return { failure: "binary_file", resolvedPath: error.resolvedPath };
+    case "WorkspaceFileChangedError":
+      return { failure: "changed_on_disk", resolvedPath: error.resolvedPath };
     default:
       return unexpectedCompatibilityError(error);
   }
@@ -1248,6 +1266,7 @@ const SERVER_CONFIG_WS_RPC_TAGS = [
   WS_METHODS.subscribeServerConfig,
   WS_METHODS.serverGetSettings,
   WS_METHODS.serverUpdateSettings,
+  WS_METHODS.serverSetTelemetryTier,
   WS_METHODS.serverUpsertKeybinding,
   WS_METHODS.serverRemoveKeybinding,
   WS_METHODS.serverRefreshProviders,
@@ -1257,6 +1276,7 @@ export const ServerConfigWsRpcGroup = pickServerWsRpcGroup(SERVER_CONFIG_WS_RPC_
 const SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS = [
   WS_METHODS.serverProbe,
   WS_METHODS.serverReportClientActivity,
+  WS_METHODS.serverReportClientError,
   WS_METHODS.subscribeServerLifecycle,
   WS_METHODS.serverGetResourceTelemetryHistory,
   WS_METHODS.serverRetryResourceTelemetry,
@@ -1393,6 +1413,7 @@ function toAuthAccessStreamEvent(
 }
 
 const isClientSurface = Schema.is(ClientSurface);
+const isClientLabsSettingKey = Schema.is(Schema.Literals(CLIENT_LABS_SETTING_KEYS));
 const isClientConnectionMethod = Schema.is(ClientConnectionMethod);
 const isClientDeviceType = Schema.is(ClientDeviceType);
 const isClientOs = Schema.is(ClientOs);
@@ -1437,6 +1458,10 @@ function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) 
   const webDeployment = url.value.searchParams.get("clientWebDeployment");
   const browser = url.value.searchParams.get("clientBrowser")?.trim() ?? "";
   const connectionMethod = url.value.searchParams.get("connectionMethod");
+  // Sent by a client at Full only. Names from the closed list, never a value.
+  const clientLabs = (url.value.searchParams.get("clientLabs") ?? "")
+    .split(",")
+    .filter(isClientLabsSettingKey);
   const rawOsMajorVersion = url.value.searchParams.get("clientOsMajorVersion") ?? "";
   const osMajorVersion = Number(rawOsMajorVersion);
   const deviceModel = url.value.searchParams.get("clientDeviceModel")?.trim() ?? "";
@@ -1465,6 +1490,7 @@ function readClientAnalyticsProps(request: HttpServerRequest.HttpServerRequest) 
     ...(hasOsMajorVersion ? { osMajorVersion, clientOsMajorVersion: osMajorVersion } : {}),
     ...(hasDeviceModel ? { deviceModel, clientDeviceModel: deviceModel } : {}),
     ...(isClientConnectionMethod(connectionMethod) ? { connectionMethod } : {}),
+    ...(clientLabs.length > 0 ? { clientLabs } : {}),
   };
 }
 
@@ -2224,6 +2250,11 @@ export const refreshGitStatus = (
     .refreshStatus(cwd)
     .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
+const captureBeforeCheckout = (operation: string, cwd: string) =>
+  Effect.context<Effect.Services<ReturnType<typeof assertCheckoutIdle>>>().pipe(
+    Effect.map((services) => assertCheckoutIdle(operation, cwd).pipe(Effect.provide(services))),
+  );
+
 export const runGitStackedActionStream = (
   input: GitRunStackedActionInput,
   deps: {
@@ -2247,30 +2278,24 @@ export const runGitStackedActionStream = (
         beforeCheckout: deps.beforeCheckout,
       })
       .pipe(
-        Effect.matchCauseEffect({
-          // Earlier steps (branch, commit) may have landed before the failing one.
-          onFailure: (cause) =>
-            deps.refreshStatus(input.cwd).pipe(Effect.andThen(Queue.failCause(queue, cause))),
-          onSuccess: (result) =>
-            deps
-              .onSuccess(result)
-              .pipe(
-                Effect.andThen(deps.refreshStatus(input.cwd)),
-                Effect.andThen(Queue.end(queue).pipe(Effect.asVoid)),
-              ),
-        }),
+        Effect.tap(deps.onSuccess),
+        // A branch or commit can land before a later step fails or the client stops the stream.
+        Effect.ensuring(deps.refreshStatus(input.cwd)),
+        Effect.andThen(Queue.end(queue)),
       ),
   );
 
 export const layerServerConfigWsRpc = (options: {
   readonly currentSession: EnvironmentAuth.AuthenticatedSession;
   readonly settingsClient: ServerSettings.SettingsClient;
-  /** Set for a socket from this machine or over Tailscale: its uploads may pass the usual cap. */
+  /** A direct connection can upload files above the usual limit. */
   readonly directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"] | undefined;
 }) =>
   ServerConfigWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const { currentSession, settingsClient, directFileAttachments } = options;
+      const checkpointStore = yield* CheckpointStore.CheckpointStore;
+      const connectionScope = yield* Effect.scope;
       const keybindings = yield* Keybindings.Keybindings;
       const featureFlags = yield* FeatureFlags.FeatureFlags;
       const environmentTheme = yield* EnvironmentTheme.EnvironmentThemeService;
@@ -2284,6 +2309,16 @@ export const layerServerConfigWsRpc = (options: {
       const config = yield* ServerConfig.ServerConfig;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const hostEnvironment = yield* HostProcess.Environment;
+      const analytics = yield* AnalyticsService.AnalyticsService;
+      // Relay tracing has additional OTel switches that the client cannot read.
+      const telemetryObservability = (telemetry: ServerTelemetryStatus) => ({
+        telemetry,
+        relayTracingAllowed: RelayTracing.allowedFor(
+          hostEnvironment,
+          serverSettings.managedPolicy,
+          telemetry.configuredTier,
+        ),
+      });
       const secretResolver = yield* SecretResolver.SecretResolver;
       const projectService = yield* ProjectService.ProjectService;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -2427,10 +2462,7 @@ export const layerServerConfigWsRpc = (options: {
                 }
               : {}),
             otlpLogsEnabled: config.otlpLogsUrl !== undefined,
-            relayTracingAllowed: RelayTracing.allowedFor(
-              hostEnvironment,
-              serverSettings.managedPolicy,
-            ),
+            ...telemetryObservability(yield* analytics.status),
           },
           settings,
           ...(serverSettings.managedPolicy === undefined
@@ -2448,6 +2480,8 @@ export const layerServerConfigWsRpc = (options: {
           secretProviderSettings: true,
           secretReferences: true,
           secretRequestReferences: true,
+          pastedSecretFiles: true,
+          pastedSecretReferences: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
           },
@@ -2472,6 +2506,7 @@ export const layerServerConfigWsRpc = (options: {
           Effect.map(serverSettings.getSettings, (settings) =>
             ServerSettings.redactServerSettingsForClient(settings, settingsClient),
           ),
+        [WS_METHODS.serverSetTelemetryTier]: (input) => analytics.setTier(input),
         [WS_METHODS.serverUpdateSettings]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* ({
@@ -2533,6 +2568,20 @@ export const layerServerConfigWsRpc = (options: {
             }
             if (input.reloadSecrets === true && input.instanceId === undefined) {
               yield* invalidateSettingsSecrets(secretResolver, serverSettings.getSettings);
+            }
+            // Composers refresh the workspace on open and while typing. Never block skill
+            // discovery or accept a read-only session as intent to start a turn.
+            if (
+              input.workspaceSnapshotsOnDemand &&
+              input.cwd &&
+              input.instanceId &&
+              !input.fresh &&
+              currentSession.scopes.includes(AuthOrchestrationOperateScope)
+            ) {
+              yield* Effect.forkIn(
+                checkpointStore.prepareProjectCheckpoint(input.cwd),
+                connectionScope,
+              );
             }
             // Await refresh; RPC scope closure would interrupt a fork before the hub answered.
             if (input.instanceId === undefined) {
@@ -2626,13 +2675,17 @@ export const layerServerConfigWsRpc = (options: {
               const sparseSettings =
                 input.sparseSettings === true &&
                 input.settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST;
-              const encodeConfig = (events: Stream.Stream<ServerConfigStreamEvent>) =>
+              const encodeConfig = (
+                events: Stream.Stream<ServerConfigStreamEvent>,
+                initialSettings?: ContractServerSettings,
+              ) =>
                 keybindingsOverridesOnly || modelCapabilityProfiles || sparseSettings
                   ? events.pipe(
                       withCompactServerConfigStream({
                         keybindingsOverridesOnly,
                         modelCapabilityProfiles,
                         sparseSettings,
+                        ...(initialSettings === undefined ? {} : { initialSettings }),
                       }),
                     )
                   : events;
@@ -2778,14 +2831,44 @@ export const layerServerConfigWsRpc = (options: {
                       })),
                     )
                   : Stream.empty;
-              const settingsUpdates = settingsChanges.pipe(
-                Stream.map((settings) =>
-                  ServerSettings.redactServerSettingsForClient(settings, settingsClient),
+              // A telemetry status change rides on a settings push, so every client version
+              // reads it. The stream starts with the current status, compared with the snapshot
+              // above: a change between the two, such as a shell that answered, is not lost.
+              const snapshotObservability = telemetryObservability(
+                serverConfig.observability.telemetry,
+              );
+              // Seeded from the snapshot this subscription sent first, so it always has a value.
+              const lastSettings = yield* Ref.make(serverConfig.settings);
+              const telemetryUpdates = analytics.statusChanges.pipe(
+                Stream.map(telemetryObservability),
+                Stream.dropWhile((extra) => Equal.equals(extra, snapshotObservability)),
+                // A status change still reaches the client when the settings read fails: it goes
+                // out with the last settings this subscription saw.
+                Stream.mapEffect((extra) =>
+                  serverSettings.getSettings.pipe(
+                    Effect.tap((settings) => Ref.set(lastSettings, settings)),
+                    Effect.catch(() => Ref.get(lastSettings)),
+                    Effect.map((settings) => ({ settings, extra })),
+                  ),
                 ),
-                Stream.map((settings) => ({
+              );
+              const settingsUpdates = Stream.merge(
+                settingsChanges.pipe(
+                  Stream.tap((settings) => Ref.set(lastSettings, settings)),
+                  Stream.map((settings) => ({ settings, extra: {} })),
+                ),
+                telemetryUpdates,
+              ).pipe(
+                Stream.map(({ settings, extra }) => ({
                   version: 1 as const,
                   type: "settingsUpdated" as const,
-                  payload: { settings },
+                  payload: {
+                    settings: ServerSettings.redactServerSettingsForClient(
+                      settings,
+                      settingsClient,
+                    ),
+                    ...extra,
+                  },
                 })),
               );
 
@@ -2827,10 +2910,14 @@ export const layerServerConfigWsRpc = (options: {
                 managedFolders.settledScratchRoot,
                 { discoveryDeltas: input.discoveryDeltas === true },
               );
+              const knownConfigMatched =
+                input.knownConfigDigest !== undefined &&
+                input.knownConfigDigest === serverConfigSnapshotDigest(initialConfig);
+              const initialEvent: ServerConfigStreamEvent = knownConfigMatched
+                ? serverConfigSnapshotUnchangedEvent(initialConfig)
+                : { version: 1 as const, type: "snapshot" as const, config: initialConfig };
               const events = Stream.concat(
-                rpcInitialItems([
-                  { version: 1 as const, type: "snapshot" as const, config: initialConfig },
-                ]),
+                rpcInitialItems([initialEvent]),
                 input.providerStatusDeltas === true || input.checkStampDeltas === true
                   ? updates.pipe(
                       withConfigDeltas(initialConfig.providers, {
@@ -2840,7 +2927,7 @@ export const layerServerConfigWsRpc = (options: {
                     )
                   : updates,
               );
-              return encodeConfig(events);
+              return encodeConfig(events, knownConfigMatched ? initialConfig.settings : undefined);
             }),
           ),
       });
@@ -2853,6 +2940,7 @@ export const layerServerLifecycleAndTelemetryWsRpc = (
 ) =>
   ServerLifecycleAndTelemetryWsRpcGroup.toLayer(
     Effect.gen(function* () {
+      const analytics = yield* AnalyticsService.AnalyticsService;
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
@@ -2870,6 +2958,7 @@ export const layerServerLifecycleAndTelemetryWsRpc = (
         ),
       );
       return ServerLifecycleAndTelemetryWsRpcGroup.of({
+        [WS_METHODS.serverReportClientError]: (input) => analytics.recordError(input),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
         [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
@@ -3356,7 +3445,7 @@ export const layerWsRpc = (
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
   avalonApp?: AvalonAppConnection,
-  /** Set for a socket from this machine or over Tailscale: its uploads may pass the usual cap. */
+  /** A direct connection can upload files above the usual limit. */
   directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
 ) =>
   Layer.mergeAll(
@@ -4032,6 +4121,21 @@ export const layerWsRpc = (
               Effect.andThen(admitSecretAnswer(currentSession, input)),
               Effect.andThen(secretRequests.answer(input)),
             ),
+          [WS_METHODS.secretsStorePasted]: (input) =>
+            Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(random.uuidV4().pipe(Effect.orDie)),
+              Effect.flatMap((requestKey) =>
+                secretRequests.savePasted({
+                  threadId: input.threadId,
+                  requestNamespace: "composer",
+                  requestKey,
+                  ...("reference" in input
+                    ? { reference: input.reference }
+                    : { value: input.value }),
+                }),
+              ),
+              Effect.map((file) => ({ file })),
+            ),
           [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
           [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
@@ -4362,7 +4466,6 @@ export const layerWsRpc = (
           [WS_METHODS.threadHandoffOptions]: ({ threadId }) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": threadId }).pipe(
               Effect.andThen(threadHandoff.options(threadId)),
-              Effect.map((options) => ({ options })),
             ),
           [WS_METHODS.threadHandoffStart]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
@@ -4449,6 +4552,32 @@ export const layerWsRpc = (
             withPullRequestViewer(input, pullRequests.checks(input)),
           [WS_METHODS.pullRequestsActivity]: (input) =>
             withPullRequestViewer(input, openedPullRequestRead(pullRequests.activity(input))),
+          [WS_METHODS.pullRequestsArtifacts]: (input) =>
+            withPullRequestViewer(input, pullRequests.artifacts(input)).pipe(
+              Effect.map(({ items, hasNextPage }) => {
+                const requested = input.html;
+                if (requested) {
+                  const report = items.find(
+                    (item) =>
+                      item.number === requested.number && item.updatedAt === requested.updatedAt,
+                  );
+                  return { items: [], hasNextPage, html: report?.html };
+                }
+                return {
+                  items: items.map(
+                    ({ number, name, author, commitSha, markdown, html, updatedAt }) => ({
+                      number,
+                      name,
+                      author,
+                      commitSha,
+                      markdown,
+                      htmlUpdatedAt: html === undefined ? undefined : updatedAt,
+                    }),
+                  ),
+                  hasNextPage,
+                };
+              }),
+            ),
           [WS_METHODS.pullRequestsReviewGuide]: (input) =>
             withPullRequestViewer(input, reviewGuides.get(input)),
           [WS_METHODS.pullRequestsGenerateReviewGuide]: (input) =>
@@ -4886,12 +5015,16 @@ export const layerWsRpc = (
           [WS_METHODS.gitResolvePullRequest]: (input) => gitWorkflow.resolvePullRequest(input),
           [WS_METHODS.gitPreparePullRequestThread]: (input) =>
             (input.mode === "local"
-              ? assertCheckoutIdle("GitWorkflowService.preparePullRequestThread", input.cwd)
-              : Effect.void
-            ).pipe(
-              Effect.andThen(gitWorkflow.preparePullRequestThread(input)),
-              Effect.tap(() => refreshStatusForCwd(input.cwd)),
-            ),
+              ? captureBeforeCheckout(
+                  "GitWorkflowService.preparePullRequestThread",
+                  input.cwd,
+                ).pipe(
+                  Effect.flatMap((beforeCheckout) =>
+                    gitWorkflow.preparePullRequestThread(input, { beforeCheckout }),
+                  ),
+                )
+              : gitWorkflow.preparePullRequestThread(input)
+            ).pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
           [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
           [WS_METHODS.vcsCreateWorktree]: (input) =>
             // A project that tracks repositories gets a task folder, as its new worktree threads do.
@@ -4941,10 +5074,13 @@ export const layerWsRpc = (
               ),
           [WS_METHODS.vcsCreateRef]: (input) =>
             (input.switchRef
-              ? assertCheckoutIdle("GitWorkflowService.createRef", input.cwd)
-              : Effect.void
+              ? captureBeforeCheckout("GitWorkflowService.createRef", input.cwd).pipe(
+                  Effect.flatMap((beforeCheckout) =>
+                    gitWorkflow.createRef(input, { beforeCheckout }),
+                  ),
+                )
+              : gitWorkflow.createRef(input)
             ).pipe(
-              Effect.andThen(gitWorkflow.createRef(input)),
               Effect.tap(() =>
                 input.switchRef
                   ? vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)
@@ -4952,8 +5088,8 @@ export const layerWsRpc = (
               ),
             ),
           [WS_METHODS.vcsSwitchRef]: (input) =>
-            assertCheckoutIdle("GitWorkflowService.switchRef", input.cwd).pipe(
-              Effect.andThen(gitWorkflow.switchRef(input)),
+            captureBeforeCheckout("GitWorkflowService.switchRef", input.cwd).pipe(
+              Effect.flatMap((beforeCheckout) => gitWorkflow.switchRef(input, { beforeCheckout })),
               Effect.tap(() => vcsStatusBroadcaster.refreshAfterCheckout(input.cwd)),
             ),
           [WS_METHODS.vcsInit]: (input) =>
@@ -5100,13 +5236,13 @@ export const makeWsRoute = <E, R>(
       const clientAnalyticsProps = readClientAnalyticsProps(request);
       const avalonApp =
         connectAvalonApp && (yield* connectAvalonApp(session, url.value, clientAnalyticsProps));
-      yield* analytics.recordOwners(readClientOwners(request), "client");
+      yield* analytics.watchOwners(readClientOwners(request), "client");
       const ackWindow = parseSocketAckWindow(
         url.value.searchParams.get(SOCKET_ACK_WINDOW_QUERY_PARAM),
       );
       const middleware = Layer.merge(
         RpcAuthorization.layer(session.scopes, (method, payload) => {
-          // Anonymous product signal: the feature and its enum variant,
+          // Usage event with the feature and its enum variant,
           // credited to the connecting client's surface only.
           const usage = featureUsage(method, payload);
           return usage === undefined

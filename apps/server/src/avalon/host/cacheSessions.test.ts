@@ -86,6 +86,7 @@ it.effect.each([
       DEFAULT_SERVER_SETTINGS,
       {
         offer: (_message, queued) => Effect.sync(() => queued?.()),
+        hasListeningServer: Effect.succeed(false),
         messages: Stream.make(
           { ...message, event: { type: "message_start" } } as SDKMessage,
           message,

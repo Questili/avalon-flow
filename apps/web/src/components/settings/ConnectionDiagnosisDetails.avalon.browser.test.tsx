@@ -28,6 +28,7 @@ const diagnosis: ConnectionDiagnosis = {
     ["Error", ERROR],
   ],
   moreInfoUrl: null,
+  retryAttempt: null,
 };
 
 /** The characters that start a new line inside `element`'s text. */

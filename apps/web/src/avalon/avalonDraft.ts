@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDraft";
 import { avalonChatDraftLine } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { useAtomValue } from "@effect/atom-react";
+import { ensureInlineContextReferences } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { Atom } from "effect/reactivity";
@@ -17,7 +18,6 @@ import {
   DraftId,
   useComposerDraftStore,
 } from "../composerDraftStore";
-import { ensureInlineContextReferences } from "../lib/composerContextReferences";
 import { fileContextReference } from "../lib/composerContextRecords";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 

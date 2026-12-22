@@ -290,13 +290,48 @@ export const GUARDS: ReadonlyArray<Guard> = [
     error: `new PinnedRuntimeInstallError({ step: ${JSON.stringify(`installing a published runtime (${NO_RELEASES.replace(/\.$/, "")})`)} })`,
   },
   {
-    file: "apps/server/src/telemetry/AnalyticsService.ts",
+    file: "packages/contracts/src/settings.ts",
     reason:
-      "Its default key and host are T3 Code's PostHog project, so an Avalon server would report " +
-      "usage, including install owners, to T3's account. Off unless T3CODE_TELEMETRY_ENABLED=true.",
-    pattern: "const enabledByDefault = !isCiEnvironment(hostEnvironment);",
-    // Keeps the import in use so the copy still lints.
-    replace: "const enabledByDefault = !isCiEnvironment(hostEnvironment) && false;",
+      "T3 Code's servers and clients report usage, including install owners, unless someone turns " +
+      "it off. Avalon Flow's report nothing unless someone turns it on.",
+    pattern: 'export const DEFAULT_TELEMETRY_TIER: TelemetryTier = "minimal";',
+    replace: 'export const DEFAULT_TELEMETRY_TIER: TelemetryTier = "off";',
+  },
+  {
+    file: "apps/server/src/startupAccess.ts",
+    reason: "Pairing codes are created in Sharing & access, not with an unshipped command.",
+    pattern: "`Run \\`${pairCommand}\\` on this machine to connect a device.`",
+    replace: '"Create a pairing code in Settings → Sharing & access to connect a device."',
+  },
+  {
+    file: "apps/server/src/cli/pair.ts",
+    reason: "`t3 up` installs T3 Code's boot service.",
+    pattern:
+      "`This URL is only reachable from this machine. To reach it from your other devices, run \\`${upCommand}\\`, or re-run with --tailscale.`",
+    replace:
+      '"This URL is only reachable from this machine. Use the host’s remote-access setup, or rerun this pairing command with --tailscale."',
+  },
+  {
+    file: "apps/server/src/cli/connect.ts",
+    reason: "Avalon Flow has no T3 Connect account page to deregister a server from.",
+    pattern:
+      '`Could not revoke the relay-side environment record yet.\\nRun \\`${yield* resolveHostCliHint("connect unlink", input.baseDir)}\\` again when the relay is reachable, or deregister it from the T3 Connect page of your T3 account.`',
+    replace:
+      '"Could not revoke the relay-side environment record yet.\\nTry unlinking from Sharing & access again when the relay is reachable."',
+  },
+  {
+    file: "apps/server/src/cli/connect.ts",
+    reason: "Avalon Flow has no T3 Connect account page to deregister a server from.",
+    pattern:
+      '`The relay-side environment record was not revoked.\\nDeregister it from the T3 Connect page of your T3 account, or run \\`${yield* resolveHostCliHint("connect login", input.baseDir)}\\` and retry.`',
+    replace:
+      '"The relay-side environment record was not revoked.\\nAsk the server owner to authorize remote access again, then retry unlinking."',
+  },
+  {
+    file: "apps/server/src/cli/theme.ts",
+    reason: "The theme is chosen in Settings, not with an unshipped command.",
+    pattern: "`Provide a theme id or file, or run \\`${this.clearCommand}\\` to remove the theme.`",
+    replace: '"Provide a theme ID or file, or choose the default theme in Settings."',
   },
   {
     file: "apps/server/src/cli/triage.ts",

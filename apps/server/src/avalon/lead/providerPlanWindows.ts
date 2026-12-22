@@ -6,8 +6,7 @@ import {
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
 } from "@t3tools/contracts";
-import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
-import { windowLimitsModel } from "../../provider/claudeUsageLimits.ts";
+import { exhaustedUsageWindow, windowLimitsModel } from "@t3tools/shared/usageLimits";
 import { DAY_MS, MINUTE_MS } from "../durations.ts";
 import { shortHash } from "../shortHash.ts";
 

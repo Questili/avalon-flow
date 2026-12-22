@@ -11,11 +11,12 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import {
   isTimelineMinimapTurnVisible,
   resolveTimelineMinimapCurrentIndex,
+  resolveTimelineMinimapHasPersistentGutter,
+  resolveTimelineMinimapHitStrip,
   resolveTimelineMinimapVisibleRange,
   TIMELINE_MINIMAP_TARGET_OFFSET,
 } from "../components/chat/MessagesTimeline.logic";
 import { TimelineMinimap } from "../components/chat/TimelineMinimap";
-import { forwardWheelToTimeline } from "../components/chat/timelineMinimapWheel";
 import { observeResize } from "../lib/observeResize";
 
 // The chat's rows sit in a centred column this wide (`max-w-4xl`); the rail lives in the gutter.
@@ -35,6 +36,7 @@ export function useAvalonChatRail(
   const items = avalonRailItems(rows);
   const [strips] = useState(() => new Map<string, HTMLSpanElement>());
   const [gutter, setGutter] = useState(0);
+  const [scrollNode, setScrollNode] = useState<HTMLElement | null>(null);
   // The rail holds its own place and end, so a scroll re-renders only the rail.
   const minimap = useRef<ComponentRef<typeof TimelineMinimap>>(null);
   const frame = useRef<number | null>(null);
@@ -100,6 +102,7 @@ export function useAvalonChatRail(
     if (!node) return;
     const set = (width: number) => setGutter(Math.max(0, (width - COLUMN) / 2));
     set(node.getBoundingClientRect().width);
+    setScrollNode(listRef.current?.getScrollableNode() ?? null);
     // Rows laid out (a new message, Load earlier) move the marks in view as a scroll does.
     const stopSize = listRef.current?.getState?.().listen("totalSize", onScroll);
     onScroll();
@@ -118,20 +121,18 @@ export function useAvalonChatRail(
   // The measuring layer stays so a pane that widens brings the rail back.
   const rail = (
     <div ref={measure} className="pointer-events-none absolute inset-0">
-      {!shown ? null : (
+      {!shown || scrollNode === null ? null : (
         <TimelineMinimap
           // A rail that just came back reads its place again.
           ref={(handle) => {
             minimap.current = handle;
             if (handle) onScroll();
           }}
+          scrollNode={scrollNode}
           items={items}
-          gutter={gutter}
+          hasPersistentGutter={resolveTimelineMinimapHasPersistentGutter(gutter)}
+          hitStrip={resolveTimelineMinimapHitStrip(gutter)}
           stripMap={strips}
-          onWheel={(event) => {
-            const node = listRef.current?.getScrollableNode();
-            if (node) forwardWheelToTimeline(event, node);
-          }}
           onSelect={(item) => {
             onNavigate();
             void listRef.current?.scrollToIndex({

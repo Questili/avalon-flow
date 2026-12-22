@@ -1,8 +1,10 @@
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import {
   AuthProvidersManageScope,
   type ChatAttachment,
+  type CommandId,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -244,7 +246,10 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   )
     return yield* threads.dispatch(command);
   // An accepted edit's retry replays its receipt even if a later cleanup removed its files.
-  if (command.type === "queued-run.edit" && !(yield* threads.hasReceipt(command.commandId))) {
+  if (command.type === "queued-run.edit") {
+    if (yield* threads.hasReceipt(command.commandId)) {
+      return yield* threads.dispatch(command);
+    }
     const config = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     // A stale view can keep a file that another client's edit dropped and deleted.
@@ -261,11 +266,22 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       }
     }
   }
-  const claimed = yield* AttachmentClaims.claimPendingAttachments({
+  const claim = yield* AttachmentClaims.claimPendingAttachments({
     threadId: command.threadId,
     attachments: command.attachments ?? [],
     owner,
-  });
+  }).pipe(Effect.result);
+  if (claim._tag === "Failure") {
+    // A retry can lose access to the upload after the first send or edit committed its own copy.
+    if (
+      (command.type === "message.dispatch" || command.type === "queued-run.edit") &&
+      (yield* threads.hasReceipt(command.commandId))
+    ) {
+      return yield* threads.dispatch(command);
+    }
+    return yield* claim.failure;
+  }
+  const claimed = claim.success;
   return yield* threads
     .dispatch({
       ...command,
@@ -297,16 +313,31 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
     );
 });
 
-export const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(function* (
+class AttachmentSendConflictError extends Schema.TaggedError<AttachmentSendConflictError>()(
+  "AttachmentSendConflictError",
+  {},
+) {
+  override get message(): string {
+    return "This clientRequestId was already used for another send. Use a new key for a new message.";
+  }
+}
+
+const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(function* (
   input: ThreadManagement.ThreadManagementSendInput,
   owner: PendingUploadOwner,
 ) {
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const claimed = yield* AttachmentClaims.claimPendingAttachments({
+  const claim = yield* AttachmentClaims.claimPendingAttachments({
     threadId: input.threadId,
     attachments: input.attachments,
     owner,
-  });
+  }).pipe(Effect.result);
+  if (claim._tag === "Failure") {
+    // A rejected send's retry replays its rejection even after the upload is gone.
+    if (yield* threads.hasReceipt(input.commandId)) return yield* threads.sendToThread(input);
+    return yield* claim.failure;
+  }
+  const claimed = claim.success;
   return yield* threads.sendToThread({ ...input, attachments: claimed.attachments }).pipe(
     Effect.tap((result) => releaseUnusedClaims(claimed.claimedPaths, result.message.attachments)),
     Effect.tapError((error) =>
@@ -315,6 +346,35 @@ export const sendToThread = Effect.fn("ThreadMessageIntake.sendToThread")(functi
         : Effect.void,
     ),
   );
+});
+
+export const makeAttachmentSender = Effect.gen(function* () {
+  const sends = yield* KeyedLock.make<CommandId>();
+  return Effect.fn("ThreadMessageIntake.sendAttachments")(function* ({
+    retryable,
+    owner,
+    ...input
+  }: ThreadManagement.ThreadManagementSendInput & {
+    readonly retryable: boolean;
+    readonly owner: PendingUploadOwner;
+  }) {
+    if (!retryable) return yield* sendToThread(input, owner);
+    // Claims happen before dispatch takes the thread lock. Only the first call needs the pending files.
+    return yield* sends.withLock(
+      input.commandId,
+      Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        if (!(yield* threads.hasAcceptedReceipt(input.commandId)))
+          return yield* sendToThread(input, owner);
+        const { runs } = yield* threads.getProjectThreadRecords(input, ["runs"], {
+          runForMessageId: input.messageId,
+        });
+        const run = runs[0];
+        if (run === undefined) return yield* new AttachmentSendConflictError();
+        return { run };
+      }),
+    );
+  });
 });
 
 export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(function* (

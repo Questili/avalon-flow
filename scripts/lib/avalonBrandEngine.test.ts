@@ -537,14 +537,11 @@ describe("applyGuards", () => {
   });
 
   it("replaces a pattern found once and refuses a second match", () => {
-    const file = "apps/server/src/telemetry/AnalyticsService.ts";
-    const config = "const enabledByDefault = !isCiEnvironment(hostEnvironment);";
+    const file = "packages/contracts/src/settings.ts";
+    const config = 'export const DEFAULT_TELEMETRY_TIER: TelemetryTier = "minimal";';
     const once = applyGuards(file, config);
     assert.deepStrictEqual(once.problems, []);
-    assert.strictEqual(
-      once.output,
-      "const enabledByDefault = !isCiEnvironment(hostEnvironment) && false;",
-    );
+    assert.strictEqual(once.output, 'export const DEFAULT_TELEMETRY_TIER: TelemetryTier = "off";');
     const twice = applyGuards(file, `${config}\n${config}`);
     assert.strictEqual(twice.problems.length, 1);
     assert.strictEqual(twice.applied, 0);

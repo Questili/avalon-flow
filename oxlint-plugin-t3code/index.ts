@@ -3,6 +3,7 @@ import { definePlugin } from "@oxlint/plugins";
 import avalonFailureWords from "./rules/avalon-failure-words.ts";
 import avalonFileReads from "./rules/avalon-file-reads.ts";
 import avalonMessagesToPeople from "./rules/avalon-messages-to-people.ts";
+import avalonMockCeiling from "./rules/avalon-mock-ceiling.ts";
 import avalonNoRawAlert from "./rules/avalon-no-raw-alert.ts";
 import avalonOneFormat from "./rules/avalon-one-format.ts";
 import avalonOwnerLevel from "./rules/avalon-owner-level.ts";
@@ -56,6 +57,7 @@ export default definePlugin({
   },
   rules: {
     "avalon-messages-to-people": avalonMessagesToPeople,
+    "avalon-mock-ceiling": avalonMockCeiling,
     "avalon-no-raw-alert": avalonNoRawAlert,
     "avalon-failure-words": avalonFailureWords,
     "avalon-file-reads": avalonFileReads,

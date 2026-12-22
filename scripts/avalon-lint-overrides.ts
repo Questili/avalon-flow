@@ -26,7 +26,8 @@ export const avalonLintOverrides = [
     ([count, files]) => ({
       files,
       rules: {
-        "t3code/no-mock-soup-in-tests": ["error", { maxOccurrences: Number(count) }],
+        "t3code/no-mock-soup-in-tests": "off",
+        "t3code/avalon-mock-ceiling": ["error", { maxOccurrences: Number(count) }],
       },
     }),
   ),

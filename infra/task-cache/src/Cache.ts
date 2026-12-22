@@ -8,7 +8,7 @@ import { Summary, recordSummary } from "./Summary.ts";
 import * as Savings from "./Savings.ts";
 import type { ProtocolBindings } from "./protocolTypes.ts";
 import * as Admission from "./Admission.ts";
-import { developerIdentity } from "./developerAuth.ts";
+import { type CredentialStore, developerIdentity } from "./developerAuth.ts";
 import { projectPath, upstreamCache } from "./cacheDeployment.ts";
 
 const decodeSummary = Schema.decodeEffect(Schema.fromJsonString(Summary));
@@ -25,8 +25,7 @@ export class Bindings extends Context.Service<
   Bindings,
   ProtocolBindings & {
     readonly project?: string;
-    readonly developerKeys: string;
-    readonly readerKeys: string;
+    readonly credentials: CredentialStore;
     readonly readLimit: Cloudflare.RateLimit;
     readonly storeLimit: Cloudflare.RateLimit;
   }
@@ -108,12 +107,13 @@ const make = Effect.gen(function* () {
       }
       if (!request.headers.has("authorization"))
         return yield* new CacheError({ status: 401, reason: "missing_identity" });
-      const developer = yield* developerIdentity(request, bindings.developerKeys);
+      const developer = yield* developerIdentity(request, bindings.credentials, "writer");
       if (writing || operation === "telemetry") {
         if (developer === null)
           return yield* new CacheError({ status: 403, reason: "invalid_identity" });
       } else {
-        const reader = developer ?? (yield* developerIdentity(request, bindings.readerKeys));
+        const reader =
+          developer ?? (yield* developerIdentity(request, bindings.credentials, "reader"));
         if (typeof reader !== "string")
           return yield* new CacheError({ status: 403, reason: "read_denied" });
       }

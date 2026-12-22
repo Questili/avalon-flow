@@ -50,6 +50,7 @@ it.layer(
         ],
         unreadInstanceIds: [ProviderInstanceId.make("antigravity-off")],
         windowStartMs: 0,
+        retentionCutoffMs: 0,
       });
       const read = (profile: string) =>
         scanned.some((scan) => scan.dir.startsWith(`${profile}${path.sep}`));

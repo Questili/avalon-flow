@@ -32,7 +32,7 @@ export function inferComposerImageMimeType(file: {
   const mimeType = file.type.split(";", 1)[0]?.trim().toLowerCase() ?? "";
   // A JPEG under the legacy label is sent as image/jpeg.
   if (mimeType === "image/jpg") return image.imageMimeType({ name: file.name, mimeType });
-  if (mimeType !== "" && mimeType !== "application/octet-stream") return null;
+  if (mimeType !== "" && !image.GENERIC_MIME_TYPES.has(mimeType)) return null;
   // The composer rejects whitespace in the extension, which imageMimeType trims.
   const dotIndex = file.name.lastIndexOf(".");
   const extension = file.name.slice(dotIndex + 1);
