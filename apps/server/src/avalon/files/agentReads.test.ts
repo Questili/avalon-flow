@@ -371,13 +371,14 @@ test("refuses a small Office archive that expands past the reader's limit", () =
     assert.strictEqual((yield* failure(readOffice(data))).reason, "invalid_state");
   }));
 
-const rtf = String.raw`{\rtf1\ansi\ansicpg1252{\fonttbl{\f0 Arial;}}{\*\generator Word}Caf\'e9 \u8364?90\tab due{\v unseen}\par Second \{line\}}`;
+const rtf = String.raw`{\rtf1\ansi\ansicpg1252{\fonttbl{\f0 Arial;}}{\*\generator Word}Caf\'e9 \u8364?90\tab due{\v unseen}\par Second \{line\}\
+}`;
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 const content = (body: string) =>
   zip([
     [
       "content.xml",
-      `<office:document-content><office:body>${body}</office:body></office:document-content>`,
+      `<?xml version="1.0"?><office:document-content><office:body>${body}</office:body></office:document-content>`,
     ],
   ]);
 const others = [
@@ -391,11 +392,11 @@ const others = [
   [
     "Stock.ods",
     content(
-      '<table:table table:name="Stock"><table:table-row><table:table-cell><text:p>Pallets</text:p></table:table-cell><table:table-cell/><table:table-cell><text:p>10</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>Crates</text:p></table:table-cell></table:table-row></table:table>',
+      '<table:table table:name="Stock"><table:table-row><table:table-cell>\n<text:p>Pallets</text:p></table:table-cell><table:table-cell/><table:table-cell><text:p>10</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>Crates</text:p></table:table-cell></table:table-row></table:table>',
     ),
     "Pallets 10\nCrates",
   ],
-  ["Letter.rtf", bytesOf(rtf), "Café €90\tdue\nSecond {line}"],
+  ["Letter.rtf", bytesOf(rtf), "Café €90\tdue\nSecond {line}\n"],
   [
     "Sums.ipynb",
     bytesOf(

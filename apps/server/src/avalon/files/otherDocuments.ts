@@ -44,9 +44,11 @@ const openParts = (bytes: Uint8Array) => {
   };
 };
 
-/** XML closes an empty element in its own tag, which HTML reads as left open. */
+/** XML as HTML reads it: no header, and an element empty in its own tag closed after it. */
 const closeEmpty = (xml: string) =>
-  xml.replace(/<([a-z][\w:.-]*)((?:[^"'<>]|"[^"]*"|'[^']*')*)\/>/gi, "<$1$2></$1>");
+  xml
+    .replaceAll(/<\?[^<>]*>/g, "")
+    .replace(/<([a-z][\w:.-]*)((?:[^"'<>]|"[^"]*"|'[^']*')*)\/>/gi, "<$1$2></$1>");
 
 // OpenDocument's names for what HTML already says; deleted text goes the way of hidden text.
 const ODF_TAGS: Record<string, string> = {
@@ -64,6 +66,8 @@ const ODF_TAGS: Record<string, string> = {
 const openDocumentText = async (bytes: Uint8Array) => {
   const parts = openParts(bytes);
   const xml = (await parts.read("content.xml"))
+    // Line ends in the markup are only spaces; the document's own are elements.
+    .replaceAll(/\s+/g, " ")
     // A sheet's cell is a paragraph inside a cell: its line ends with the row, not with it.
     .replaceAll(/<\/text:p>\s*(?=<\/table:table-cell>)/g, "")
     .replaceAll(/<text:(?:s|tab)\b[^<>]*>/g, " ");
@@ -157,9 +161,11 @@ const rtfText = (bytes: Uint8Array) => {
       if (RTF_BREAKS.has(word)) write("\n");
       else if (word === "cell" || RTF_TAB.test(word)) write("\t");
       else write(RTF_CHARACTERS.get(word) ?? "");
-    } else if (symbol !== undefined)
-      write(/[\\{}]/.test(symbol) ? symbol : (RTF_CHARACTERS.get(symbol) ?? ""));
-    else if (plain !== undefined) {
+    } else if (symbol !== undefined) {
+      // A backslash before a line end is a paragraph, as Apple's apps write it.
+      if (symbol === "\r" || symbol === "\n") write("\n");
+      else write(/[\\{}]/.test(symbol) ? symbol : (RTF_CHARACTERS.get(symbol) ?? ""));
+    } else if (plain !== undefined) {
       write(plain.slice(skip));
       skip = Math.max(0, skip - plain.length);
     }
