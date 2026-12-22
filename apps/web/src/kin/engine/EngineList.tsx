@@ -1,6 +1,7 @@
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinWorkDueLabel } from "@t3tools/client-runtime/kin/kinWork";
+import { kinCellText } from "@t3tools/client-runtime/kin/engine/cells";
 import {
   kinListLook,
   type KinLaneLook,
@@ -67,6 +68,7 @@ export function EngineList(props: {
   const m = useMessages();
   const [unfolded, setUnfolded] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [linkLabels, setLinkLabels] = useState<Readonly<Record<string, string>>>({});
 
   const livePlace = state.still === true ? undefined : state.place;
   const views = useKinEngineViews({
@@ -129,7 +131,15 @@ export function EngineList(props: {
     group !== undefined && groupColumn?.type._tag === "date"
       ? {
           ...rawLook,
-          lanes: dateLanesOf(rawLook.rows, effectiveBlock, group, host.now, host.zone, gt`No date`),
+          lanes: dateLanesOf(
+            rawLook.rows,
+            effectiveBlock,
+            group,
+            props.context,
+            host.now,
+            host.zone,
+            gt`No date`,
+          ),
         }
       : ask.group === null && shape !== "board"
         ? { ...rawLook, lanes: [] }
@@ -198,7 +208,7 @@ export function EngineList(props: {
     },
   });
 
-  // Refine board droppable states with kinBoardDrop (supports stage moves + editable choice/person/link).
+  // Refine board lane values (including links) and droppable states via kinBoardDrop.
   const byId = new Map(look.rows.map((row) => [row.id, row] as const));
   const drawn =
     shape === "board" && boardBy !== undefined
@@ -209,8 +219,10 @@ export function EngineList(props: {
             rows: grp.rows.map((row) => {
               const rowLook = byId.get(row.key);
               if (rowLook === undefined) return row;
+              const laneVal = boardLaneValue(rowLook, boardBy);
               return {
                 ...row,
+                values: { ...row.values, state: laneVal },
                 can: {
                   ...row.can,
                   states: look.lanes.flatMap((lane) =>
@@ -278,6 +290,9 @@ export function EngineList(props: {
           space={livePlace?.space}
           query={ask}
           onChange={views.setQuery}
+          onLinkLabel={(id, title) =>
+            setLinkLabels((prev) => (prev[id] === title ? prev : { ...prev, [id]: title }))
+          }
           host={host}
           showControls={state.still !== true}
         />
@@ -376,7 +391,13 @@ export function EngineList(props: {
           </div>
         </div>
       )}
-      <EngineFilterChips block={effectiveBlock} query={ask} host={host} onChange={views.setQuery} />
+      <EngineFilterChips
+        block={effectiveBlock}
+        query={ask}
+        host={host}
+        linkLabels={linkLabels}
+        onChange={views.setQuery}
+      />
       {look.same.length === 0 ? null : (
         <p className="flex min-w-0 flex-wrap gap-x-4 text-xs text-muted-foreground">
           {look.same.map((cell) => (
@@ -465,10 +486,22 @@ function isSettableLane(block: KinEngineListBlock, name: string): boolean {
   return type._tag === "choice" || ((type._tag === "person" || type._tag === "link") && !type.many);
 }
 
+function boardLaneValue(row: KinRowLook, by: string): string | null {
+  const raw = row.row.cells[by];
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "string") return raw;
+  if (typeof raw === "object") {
+    if (raw._tag === "people") return raw.who[0]?.id ?? null;
+    if (raw._tag === "links") return raw.to[0]?.id ?? null;
+  }
+  return null;
+}
+
 function dateLanesOf(
   rows: ReadonlyArray<KinRowLook>,
   block: KinEngineListBlock,
   field: string,
+  context: KinLookContext,
   now: number,
   zone: string | undefined,
   noDateLabel: string,
@@ -488,15 +521,15 @@ function dateLanesOf(
   const serverGroups = block.groups ?? [];
   const keys =
     serverGroups.length > 0
-      ? serverGroups.map((g) => ({ value: g.value, count: g.count }))
+      ? serverGroups.map((g) => ({ value: g.value, count: g.count, total: g.total }))
       : [...byDay.keys()]
           .toSorted((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
-          .map((value) => ({ value, count: byDay.get(value)?.length ?? 0 }));
-  return keys.map(({ value, count }) => ({
+          .map((value) => ({ value, count: byDay.get(value)?.length ?? 0, total: undefined }));
+  return keys.map(({ value, count, total }) => ({
     value: value === "" ? null : value,
     label: format(value),
     count,
-    total: null,
+    total: total === undefined ? null : kinCellText({ _tag: "money" }, total, context),
     rows: byDay.get(value) ?? [],
     folded: false,
   }));

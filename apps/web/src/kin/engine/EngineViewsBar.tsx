@@ -171,6 +171,14 @@ export function EngineViewsMenu(props: {
           {props.active !== null && props.active.canEdit ? (
             <MenuItem
               disabled={props.disabled || props.saving}
+              onClick={() => props.active !== null && openSaveDialog(props.active)}
+            >
+              {gt`Edit "${props.active.name}"…`}
+            </MenuItem>
+          ) : null}
+          {props.active !== null && props.active.canEdit ? (
+            <MenuItem
+              disabled={props.disabled || props.saving}
               variant="destructive"
               onClick={() => {
                 if (props.active !== null) void props.onDelete(props.active.id);

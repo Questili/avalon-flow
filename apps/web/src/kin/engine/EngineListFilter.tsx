@@ -65,6 +65,7 @@ export function EngineListFilter(props: {
   readonly space: string | undefined;
   readonly query: KinViewQuery;
   readonly onChange: (next: KinViewQuery) => void;
+  readonly onLinkLabel?: ((id: string, title: string) => void) | undefined;
   readonly host: EngineHost;
   readonly showControls: boolean;
 }) {
@@ -166,6 +167,7 @@ export function EngineListFilter(props: {
                     host={host}
                     currency={currency}
                     filter={filters.find((one) => one.name === activeField.name)}
+                    onLinkLabel={props.onLinkLabel}
                     onChange={(next) => setFilter(activeField.name, next)}
                   />
                 )}
@@ -305,6 +307,7 @@ export function EngineFilterChips(props: {
   readonly block: KinEngineListBlock;
   readonly query: KinViewQuery;
   readonly host: EngineHost;
+  readonly linkLabels?: Readonly<Record<string, string>> | undefined;
   readonly onChange: (next: KinViewQuery) => void;
 }) {
   const gt = useGT();
@@ -312,8 +315,13 @@ export function EngineFilterChips(props: {
   const filters = query.filters ?? [];
   if (filters.length === 0) return null;
   const currency = host.currency ?? KIN_DEFAULT_HOME_CURRENCY;
+  const todayMs = kinSpaceDayIn(host.zone)(host.now) * DAY_MS;
+  const today = iso(todayMs);
+  const tomorrow = iso(todayMs + DAY_MS);
+  const nextWeek = iso(todayMs + 7 * DAY_MS);
+  const last14 = iso(todayMs - 14 * DAY_MS);
   const people = new Map(host.people.map((one) => [one.id, one.name]));
-  const linkTitles = new Map<string, string>();
+  const linkTitles = new Map<string, string>(Object.entries(props.linkLabels ?? {}));
   for (const row of block.rows) {
     for (const cell of Object.values(row.cells)) {
       if (cell !== null && typeof cell === "object") {
@@ -330,6 +338,10 @@ export function EngineFilterChips(props: {
     if (filter.blank === false) return gt`${label}: Filled`;
     if (filter.contains !== undefined) return gt`${label}: "${filter.contains}"`;
     if (filter.from !== undefined || filter.before !== undefined) {
+      if (filter.from === undefined && filter.before === today) return gt`${label}: Before today`;
+      if (filter.from === today && filter.before === tomorrow) return gt`${label}: Today`;
+      if (filter.from === today && filter.before === nextWeek) return gt`${label}: Next 7 days`;
+      if (filter.from === last14 && filter.before === tomorrow) return gt`${label}: Last 14 days`;
       if (filter.from !== undefined && filter.before !== undefined)
         return gt`${label}: ${filter.from} to ${filter.before}`;
       if (filter.from !== undefined) return gt`${label}: from ${filter.from}`;
@@ -441,6 +453,7 @@ function FieldFilterEditor(props: {
   readonly host: EngineHost;
   readonly currency: string;
   readonly filter: KinEngineViewFilter | undefined;
+  readonly onLinkLabel?: ((id: string, title: string) => void) | undefined;
   readonly onChange: (next: KinEngineViewFilter | null) => void;
 }) {
   const gt = useGT();
@@ -530,6 +543,7 @@ function FieldFilterEditor(props: {
         space={space}
         host={host}
         filter={filter}
+        onLinkLabel={props.onLinkLabel}
         onChange={onChange}
       />
     );
@@ -685,9 +699,10 @@ function LinkFilterEditor(props: {
   readonly space: string | undefined;
   readonly host: EngineHost;
   readonly filter: KinEngineViewFilter | undefined;
+  readonly onLinkLabel?: ((id: string, title: string) => void) | undefined;
   readonly onChange: (next: KinEngineViewFilter | null) => void;
 }) {
-  const { column, kind, block, space, host, filter, onChange } = props;
+  const { column, kind, block, space, host, filter, onLinkLabel, onChange } = props;
   const canQueryOptions = space !== undefined && host.made !== true && kind !== "any";
   const remote = canQueryOptions ? (
     <LiveLinkPicker
@@ -696,10 +711,17 @@ function LinkFilterEditor(props: {
       space={space}
       host={host}
       filter={filter}
+      onLinkLabel={onLinkLabel}
       onChange={onChange}
     />
   ) : (
-    <RowLinkPicker column={column} block={block} filter={filter} onChange={onChange} />
+    <RowLinkPicker
+      column={column}
+      block={block}
+      filter={filter}
+      onLinkLabel={onLinkLabel}
+      onChange={onChange}
+    />
   );
   return (
     <>
@@ -716,13 +738,15 @@ function LiveLinkPicker(props: {
   readonly space: string;
   readonly host: EngineHost;
   readonly filter: KinEngineViewFilter | undefined;
+  readonly onLinkLabel?: ((id: string, title: string) => void) | undefined;
   readonly onChange: (next: KinEngineViewFilter | null) => void;
 }) {
   const gt = useGT();
-  const { column, kind, space, host, filter, onChange } = props;
+  const { column, kind, space, host, filter, onLinkLabel, onChange } = props;
   const { text, setText, options } = useKinEngineOptions(host.target, space, kind);
   const picked = new Set((filter?.is ?? []).filter((v): v is string => v !== null));
-  const toggle = (id: string) => {
+  const toggle = (id: string, name: string) => {
+    onLinkLabel?.(id, name);
     const next = new Set(picked);
     if (next.has(id)) next.delete(id);
     else next.add(id);
@@ -755,7 +779,7 @@ function LiveLinkPicker(props: {
                 variant={on ? "secondary" : "ghost"}
                 className="justify-between"
                 aria-pressed={on}
-                onClick={() => toggle(option.id)}
+                onClick={() => toggle(option.id, option.name)}
               >
                 <span className="truncate">{option.name}</span>
                 {on ? <CheckIcon aria-hidden className="size-3.5 shrink-0" /> : null}
@@ -772,10 +796,11 @@ function RowLinkPicker(props: {
   readonly column: KinEngineColumn;
   readonly block: KinEngineListBlock;
   readonly filter: KinEngineViewFilter | undefined;
+  readonly onLinkLabel?: ((id: string, title: string) => void) | undefined;
   readonly onChange: (next: KinEngineViewFilter | null) => void;
 }) {
   const gt = useGT();
-  const { column, block, filter, onChange } = props;
+  const { column, block, filter, onLinkLabel, onChange } = props;
   const known = new Map<string, string>();
   for (const row of block.rows) {
     const cell = row.cells[column.name];
@@ -784,7 +809,8 @@ function RowLinkPicker(props: {
     }
   }
   const picked = new Set((filter?.is ?? []).filter((v): v is string => v !== null));
-  const toggle = (id: string) => {
+  const toggle = (id: string, title: string) => {
+    onLinkLabel?.(id, title);
     const next = new Set(picked);
     if (next.has(id)) next.delete(id);
     else next.add(id);
@@ -804,7 +830,7 @@ function RowLinkPicker(props: {
               variant={on ? "secondary" : "ghost"}
               className="justify-between"
               aria-pressed={on}
-              onClick={() => toggle(id)}
+              onClick={() => toggle(id, title)}
             >
               <span className="truncate">{title}</span>
               {on ? <CheckIcon aria-hidden className="size-3.5 shrink-0" /> : null}
