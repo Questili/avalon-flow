@@ -8970,6 +8970,7 @@ describe("the company profile", () => {
 
 describe("money answers", () => {
   const inr = (rupees: number) => ({ minor: rupees * 100, currency: "INR" });
+  const usd = (dollars: number) => ({ minor: dollars * 100, currency: "USD" });
   const owner = { _tag: "person" as const, personId: ownerId };
   /** Midday UTC: the same calendar day in India. */
   const on = (day: string) => Date.parse(`${day}T12:00:00.000Z`);
@@ -10003,8 +10004,8 @@ describe("money answers", () => {
         (cash.figures ?? []).flatMap((one) => one.values.map((money) => money.currency)),
         ["INR", "INR", "INR"],
       );
-      // The old estimate counts as it always did.
-      assert.deepStrictEqual(cash.byCurrency[0]?.estimate, inr(100_000));
+      // An older client reads its estimate from here: the same rupees.
+      assert.deepStrictEqual(cash.byCurrency[0]?.estimate, inr(109_300));
       assert.deepStrictEqual(
         cash.recent?.map((one) => [one.key, one.money, one.day]),
         [[invoice.key, inr(9_300), "2026-11-06"]],
@@ -11027,6 +11028,106 @@ describe("money answers", () => {
           { matched: [nameless.key] },
         );
       }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("runway counts the money that reached and left the bank, in its currency", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* defined(1, { template: "invoices" });
+      yield* defined(3, { template: "expenses" });
+      const records = yield* KinRecords.KinRecords;
+      for (const month of ["2026-08", "2026-09", "2026-10"]) {
+        const { row: invoice } = yield* records.create(orgId, system, {
+          list: "invoices",
+          title: `Invented export ${month}`,
+          owner,
+          amount: usd(2_000),
+          dateAt: on(`${month}-01`),
+          originKey: `inv-${month}`,
+        });
+        yield* records.pay(orgId, system, invoice.key, {
+          amount: usd(2_000),
+          received: inr(166_000),
+          rate: "83",
+          paidOn: `${month}-01`,
+          originKey: `pay-${month}`,
+        });
+        yield* records.create(orgId, system, {
+          list: "expenses",
+          title: "Invented payroll",
+          owner,
+          state: "done",
+          amount: inr(100_000),
+          dateAt: on(`${month}-10`),
+          originKey: `payroll-${month}`,
+        });
+      }
+      yield* statement("st", {
+        account: "1234",
+        currency: "INR",
+        to: "2026-11-08",
+        closing: 500_000_00,
+      });
+      const now = yield* Clock.currentTimeMillis;
+      const runway = Effect.map(outlook(orgId, now), (view) =>
+        outlookAnswer(view).runway.map((one) => [
+          one.currency,
+          one.lastThreeMonths.map((month) => month.net),
+          one.averageMonthlyNet,
+          one.runwayMonths,
+        ]),
+      );
+      assert.deepStrictEqual(yield* runway, [
+        ["INR", ["₹66,000.00", "₹66,000.00", "₹66,000.00"], "₹66,000.00", null],
+      ]);
+
+      // A dollar subscription the card statement charged in rupees left as rupees.
+      yield* ensureBankList(orgId, now);
+      const made = Effect.fnUntraced(function* (list: string, amount: ReturnType<typeof usd>) {
+        return (yield* records.create(orgId, system, {
+          list,
+          title: "Invented hosting",
+          owner,
+          ...(list === "expenses" ? { state: "done" as const } : {}),
+          amount,
+          dateAt: on("2026-10-20"),
+          originKey: `hosting-${list}`,
+        })).row;
+      });
+      const hosting = yield* made("expenses", usd(1_000));
+      const charge = yield* made("bank_transactions", inr(84_000));
+      yield* statement("st_card", {
+        kind: "card",
+        account: "4321",
+        currency: "INR",
+        to: "2026-10-31",
+        closing: 84_000_00,
+        readRows: [
+          {
+            index: 0,
+            date: "2026-10-20",
+            amountMinor: 84_000_00,
+            direction: "debit",
+            description: "INVENTED HOSTING USD 1,000.00",
+            reference: null,
+            balanceMinor: null,
+            foreign: { currency: "USD", amountMinor: 1_000_00 },
+          },
+        ],
+      });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO kin_bank_statement_entries (org_id, statement_id, seq, row_index,
+          bank_record_id, action, target_record_id)
+        VALUES (${orgId}, 'st_card', 1, 0, ${charge.recordId}, 'expense_linked', ${hosting.recordId})`;
+      yield* records.link(orgId, system, hosting.recordId, {
+        kind: "record",
+        target: charge.recordId,
+        relation: "evidence",
+      });
+      assert.deepStrictEqual(yield* runway, [
+        ["INR", ["₹66,000.00", "₹66,000.00", "-₹18,000.00"], "₹38,000.00", null],
+      ]);
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect(
