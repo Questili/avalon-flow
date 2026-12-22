@@ -6,12 +6,13 @@ import * as Schema from "effect/Schema";
 export const isChatError = Schema.is(KinChatError);
 const SQLITE_FULL = 13;
 
-/** A full disk, under whatever wrapped what SQLite said. */
+/** A full disk, under whatever wrapped what SQLite or the file system said. */
 const isDiskFull = (error: unknown): boolean => {
   const seen = new Set<unknown>();
   for (let at = error; Predicate.isObject(at) && !seen.has(at); at = at.cause) {
     seen.add(at);
     if (typeof at.errcode === "number" && (at.errcode & 0xff) === SQLITE_FULL) return true;
+    if (at.code === "ENOSPC") return true;
   }
   return false;
 };

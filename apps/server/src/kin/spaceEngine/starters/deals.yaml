@@ -188,6 +188,7 @@ screens:
             lost_reason,
             notes,
           ],
+        lead: [value, expected],
       }
     do: { buttons: [win, lose, reopen, add tasks, add projects] }
     heard: { words: What we hear, list: concerns, show: [about, heard], sort: heard }

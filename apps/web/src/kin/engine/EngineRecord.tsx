@@ -8,22 +8,21 @@ import type { KinRecordLook } from "@t3tools/client-runtime/kin/engine/spaceLook
 import type { KinEngineCell, KinSpaceRow, KinSpaceValue } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 
 import { RecordProperties } from "../space/RecordBlock";
 import { SpaceHeading } from "../space/surfaces";
 import { ENGINE_LIST, engineField, type useEngineKit } from "./engineDrawn";
+import { EngineFileRow } from "./EngineFileRow";
+import { EngineFiles, engineFileStray } from "./EngineFiles";
 import { EngineHistory } from "./EngineHistory";
 import type { EngineHost } from "./engineHost";
 import type { EngineActs } from "./useEngineActs";
 import { toastKinDone } from "../kinUndoToast";
 
 type Field = KinRecordLook["fields"][number];
-/** This many blanks are read past; more of them hide what the record does say. */
-const BLANKS_SHOWN = 2;
-
 /** Typed in place: one plain value. Links, files, times and several people go through the form. */
 const inPlace = ({ column }: Field) => {
   const { type } = column;
@@ -54,9 +53,76 @@ const valueOf = (field: Field, raw: KinEngineCell | undefined): KinSpaceValue =>
   return field.text;
 };
 
+/** The record's files, each opened, added and taken off where it stands. */
+function EngineRecordFiles(props: {
+  readonly look: KinRecordLook;
+  readonly host: EngineHost;
+  readonly acts: EngineActs;
+  readonly mayEdit: boolean;
+}) {
+  const { look, host, acts, mayEdit } = props;
+  const m = useMessages();
+  const id = useId();
+  const changes = ({ column }: Field) => mayEdit && column.editable && !column.worked;
+  // Never folded away: a file dropped anywhere on the page needs its field there.
+  const files = [...look.fields, ...look.folded].filter(
+    (one) => one.column.type._tag === "file" && (one.text !== null || changes(one)),
+  );
+  if (files.length === 0) return null;
+  const open = files.filter(changes);
+  return (
+    <dl className="grid grid-cols-[min(34%,8rem)_minmax(0,1fr)] items-start gap-x-4 gap-y-1">
+      {files.map((field) => {
+        const { column, name, parts } = field;
+        return (
+          <div key={name} className="contents">
+            <dt
+              id={`${id}-${name}`}
+              className="flex min-h-11 items-center text-xs font-medium text-muted-foreground wrap-anywhere"
+            >
+              {field.label}
+            </dt>
+            <dd className="flex min-h-11 min-w-0 items-center">
+              {changes(field) ? (
+                <EngineFiles
+                  target={host.target}
+                  label={field.label}
+                  labelledBy={`${id}-${name}`}
+                  held={parts}
+                  many={column.type._tag === "file" && column.type.many}
+                  disabled={acts.busy !== null}
+                  stray={engineFileStray(open.indexOf(field), open.length)}
+                  onChange={async (next) => {
+                    const made = kinCellCommand(look.row, column, next, { m });
+                    if (!made.ok || made.command === null) return made.ok;
+                    return acts.send([made.command], look.row, undefined, made.uploads);
+                  }}
+                />
+              ) : (
+                <ul className="flex w-full min-w-0 flex-col">
+                  {parts.map((part) => (
+                    <EngineFileRow
+                      key={part.id ?? part.text}
+                      target={host.target}
+                      part={part}
+                      sample={host.made === true}
+                    />
+                  ))}
+                </ul>
+              )}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
 /** The record's own fields, read as values and changed where they stand. */
 export function EngineRecordFields(props: {
   readonly look: KinRecordLook;
+  /** This person may change this record; which fields, each column says. */
+  readonly edits: boolean;
   readonly host: EngineHost;
   readonly kit: ReturnType<typeof useEngineKit>;
   readonly acts: EngineActs;
@@ -65,16 +131,17 @@ export function EngineRecordFields(props: {
   const gt = useGT();
   const m = useMessages();
   const [all, setAll] = useState(false);
-  const blanks = look.fields.filter((one) => one.text === null).length;
-  const folds = blanks > BLANKS_SHOWN;
-  const shown = folds && !all ? look.fields.filter((one) => one.text !== null) : look.fields;
-  const mayEdit = look.row.can.includes("edit") && host.online && host.may;
-  const kit = props.kit(look.fields.map((one) => [one, look.row.cells[one.name]] as const));
+  const every = [...look.fields, ...look.folded];
+  const plain = (some: ReadonlyArray<Field>) =>
+    some.filter((one) => one.column.type._tag !== "file");
+  const shown = plain(all ? every : look.fields);
+  const mayEdit = props.edits && host.online && host.may;
+  const kit = props.kit(every.map((one) => [one, look.row.cells[one.name]] as const));
   const row: KinSpaceRow = {
     key: look.row.id,
     rev: look.row.rev,
     values: Object.fromEntries(
-      look.fields.map((one) => [one.name, valueOf(one, look.row.cells[one.name])]),
+      every.map((one) => [one.name, valueOf(one, look.row.cells[one.name])]),
     ),
     can: { edit: mayEdit && acts.busy === null, remove: false },
   };
@@ -87,7 +154,7 @@ export function EngineRecordFields(props: {
             ...kit,
             edit: async (_list, _row, values) => {
               const [name, next] = Object.entries(values)[0] ?? [];
-              const field = look.fields.find((one) => one.name === name);
+              const field = every.find((one) => one.name === name);
               if (field === undefined) return false;
               const typed =
                 next !== null && typeof next === "object" && "minor" in next
@@ -120,7 +187,8 @@ export function EngineRecordFields(props: {
             writes: inPlace(one),
           }))}
         />
-        {folds ? (
+        <EngineRecordFiles look={look} host={host} acts={acts} mayEdit={mayEdit} />
+        {plain(look.folded).length > 0 ? (
           <Button
             size="xs"
             variant="ghost-muted"
@@ -129,7 +197,7 @@ export function EngineRecordFields(props: {
             onClick={() => setAll(!all)}
           >
             {all ? <ChevronUpIcon /> : <ChevronDownIcon />}
-            {all ? gt`Hide empty` : gt`Show ${blanks} empty`}
+            {all ? gt`Fewer details` : gt`More details`}
           </Button>
         ) : null}
       </section>

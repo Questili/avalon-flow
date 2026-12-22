@@ -12,8 +12,10 @@ import { parse } from "yaml";
 import { sha256Hex } from "../../shortHash.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
+import { filesIn } from "../files/fileCommands.ts";
+import { keepPrint as withPrint } from "../keepPrint.ts";
 import { compile, type C, type Def } from "../lang.ts";
-import { heldIn, withHeldRoles } from "../roles.ts";
+import { withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
 import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
@@ -49,6 +51,7 @@ import {
   type Catalog,
 } from "./catalog.ts";
 import { brokenRules, lostPlaces, outgrown, strayPlaces } from "./fits.ts";
+import { filesNamed, rolesOf } from "./held.ts";
 import { linkingTo } from "./linking.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
@@ -128,6 +131,12 @@ export type StoreOptions = {
   readonly home?: (org: string) => Effect.Effect<string>;
   /** Company details read by `company.<detail>` formulas and `{company_year}` serials. */
   readonly company?: (org: string) => Effect.Effect<CompanyDetails>;
+  /** Which of these files this person can open now. Without it, any file may go on a record. */
+  readonly filesOpen?: (
+    org: string,
+    who: Who,
+    ids: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlySet<string>, SqlError>;
 };
 
 export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options: StoreOptions) {
@@ -524,6 +533,39 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       state.by[rec.kind]?.push(rec);
     return state;
   });
+  /**
+   * The first file these commands put on a record that the asker can't open. One that was on that
+   * record before may always go back, so undo works for whoever took it off.
+   */
+  const shutFile = Effect.fn("SpaceStore.shutFile")(function* (
+    org: string,
+    live: Live,
+    who: Who,
+    commands: ReadonlyArray<Cmd>,
+    made: ReadonlySet<string> | undefined,
+  ) {
+    if (options.filesOpen === undefined) return undefined;
+    const put = filesIn(live.c, commands).flatMap((one) =>
+      made?.has(one.file)
+        ? []
+        : [{ ...one, at: live.catalog.get(one.kind)!.live.get(one.field)!.field }],
+    );
+    if (put.length === 0) return undefined;
+    const before = yield* sql<{ step: number; file: string }>`SELECT p.value ->> 'step' AS step,
+        h.file_id AS file FROM json_each(${asJson(put)}) p
+      JOIN kin_engine_ids i ON i.org_id = ${org} AND i.id = p.value ->> 'record'
+      JOIN kin_engine_files h ON h.rid = i.rid AND h.field = p.value ->> 'at'
+        AND h.file_id = p.value ->> 'file'`;
+    const had = new Set(before.map((one) => `${one.step} ${one.file}`));
+    const fresh = put.filter((one) => !had.has(`${one.step} ${one.file}`));
+    if (fresh.length === 0) return undefined;
+    const open = yield* options.filesOpen(
+      org,
+      who,
+      fresh.map((one) => one.file),
+    );
+    return fresh.find((one) => !open.has(one.file));
+  });
   /** The one way records are written: saved, logged and told to whoever is looking. */
   const write = Effect.fn("SpaceStore.write")(function* (
     org: string,
@@ -653,6 +695,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           const decided = yield* deciding(org, live, who, ask.commands);
           if (!("answer" in decided)) return decided;
           const { loader, state, answer } = decided;
+          const shut = yield* shutFile(org, live, who, ask.commands, ask.newFiles);
+          if (shut)
+            return {
+              no: "You can't open this file.",
+              rule: "file",
+              step: shut.step,
+              field: shut.field,
+            } satisfies Outcome;
           const named = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
           const wrote = answer.wrote.map((rec): Written => {
             const as = named.get(rec.id);
@@ -698,6 +748,23 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           stayed: answer.stayed,
           hidden: answer.hidden,
         };
+      }),
+    );
+
+  const keepPrint: SpaceStore["keepPrint"] = (org, who, { via, ...ask }) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const live = yield* liveOf(org);
+        if (live.paused.has(live.c.kinds[kindOf(ask.id)]?.space ?? "")) return false;
+        const loader = new Loader(sql, org, live.c, live.catalog, who);
+        yield* Effect.gen(() =>
+          loader.load([{ do: "edit", id: ask.id, with: { [ask.field]: ask.file } }]),
+        );
+        const state = yield* loadedState(org, live.c, loader);
+        const answer = withPrint(live.c, state, who, ask);
+        if (answer === undefined) return false;
+        if (answer.wrote.length > 0) yield* write(org, live, loader, state, answer, who, via);
+        return true;
       }),
     );
 
@@ -1000,22 +1067,18 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   return {
     company: (org) => reading(committed(org)),
     who: (org, person) =>
-      NodeSqliteClient.readOnly(sql<{ space: string; role: string }>`SELECT r.space, r.role
-        FROM kin_engine_roles r JOIN kin_engine_spaces s
-          ON s.org_id = r.org_id AND s.space = r.space
-        WHERE r.org_id = ${org} AND r.person = ${person.id} ORDER BY r.space, r.role`).pipe(
-        Effect.map((rows) => ({
-          ...person,
-          roles: rows.map((row) => heldIn(row.space, row.role)),
-        })),
+      NodeSqliteClient.readOnly(provide(rolesOf(org, person.id))).pipe(
+        Effect.map((roles) => ({ ...person, roles })),
       ),
     setRoles,
     record,
     list,
     figure,
     titles,
+    files: (org, ids) => NodeSqliteClient.readOnly(provide(filesNamed(org, ids))),
     act,
     takeBack,
+    keepPrint,
     history,
     publish,
     misfits,

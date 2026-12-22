@@ -48,6 +48,7 @@ const FIELD: Shape = {
     currency: "text",
     pattern: "text",
     at: "text",
+    print: "text",
   },
   need: ["type"],
 };
@@ -90,6 +91,7 @@ const KIND: Shape = {
     stages: { map: { keys: { locks: "flag", words: WORDS } } },
     moves: { map: MOVE },
     asks: "names",
+    tick: "text",
     values: { map: "formula" },
     rules: { map: TEST },
     only_if: ONLY_IF,
@@ -143,6 +145,7 @@ const BLOCK: Shape = {
     figures: "names",
     buttons: "names",
     record: "names",
+    lead: "names",
     instead_of: "text",
     words: WORDS,
   },

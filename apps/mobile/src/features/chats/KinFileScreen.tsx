@@ -357,7 +357,7 @@ function KinFileView(
           )}
         </ListSection>
       )}
-      <KinFileVersions {...props} names={names} now={now} />
+      <KinFileVersions {...props} names={names} now={now} fixed={item.bySpace === true} />
       {sending ? (
         <Suspense fallback={null}>
           <KinFileSendSheet
@@ -452,6 +452,8 @@ function KinFileVersions(
     readonly fileId: KinFileId;
     readonly names: Parameters<typeof kinFileVersions>[1];
     readonly now: Date;
+    /** Changed where a Space's record holds it, not here. */
+    readonly fixed: boolean;
   },
 ) {
   const m = useMessages();
@@ -526,7 +528,7 @@ function KinFileVersions(
                   <Text textRole="footnote" className="text-foreground-muted">
                     {m(KIN_FILES.versionGone)}
                   </Text>
-                ) : version.bringBack !== null && changes.canChange ? (
+                ) : version.bringBack !== null && changes.canChange && !props.fixed ? (
                   <Button
                     tone="secondary"
                     size="compact"

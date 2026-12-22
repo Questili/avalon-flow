@@ -101,9 +101,8 @@ describe("client-runtime engine waits helpers", () => {
     });
     const undated = item({ by: undefined, late: false, dueToday: false });
 
-    expect(kinSpaceWaitDetail(late, NOW)).toContain("Clinic · Late · Due ");
-    expect(kinSpaceWaitDetail(late, NOW)).toContain("See patient");
-    expect(kinSpaceWaitDetail(todayTimed, NOW)).toBe("Clinic · Due today at 14:30");
+    expect(kinSpaceWaitDetail(late, NOW)).toBe("Was due Dec 20 · Clinic · See patient");
+    expect(kinSpaceWaitDetail(todayTimed, NOW)).toBe("Due today at 14:30 · Clinic");
     expect(kinSpaceWaitDetail(undated, NOW)).toBe("Clinic");
 
     const listed = kinOpenNeeds(readWith([late]), {

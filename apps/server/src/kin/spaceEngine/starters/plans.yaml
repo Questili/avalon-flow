@@ -234,6 +234,7 @@ screens:
             notes,
             stage,
           ],
+        lead: [so_far, due],
       }
     do: { buttons: [reach, drop, reopen, edit] }
   date:
@@ -242,11 +243,16 @@ screens:
       {
         record:
           [what, sort, form, period, due, late, amount, looks_after, repeat_every, notes, stage],
+        lead: [amount, due],
       }
     do: { buttons: [start, hand_over, file, skip, reopen, edit] }
   number:
     of: numbers
-    body: { record: [name, now, first_seen, last_seen, stale, unit, from_where, looks_after] }
+    body:
+      {
+        record: [name, now, first_seen, last_seen, stale, unit, from_where, looks_after],
+        lead: [now],
+      }
     do: { buttons: [add readings, edit] }
     readings: { list: readings, show: [at, value, source], sort: at }
 examples:

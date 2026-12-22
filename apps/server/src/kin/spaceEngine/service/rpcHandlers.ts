@@ -18,6 +18,7 @@ import type { AuthenticatedSession } from "../../../auth/EnvironmentAuth.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
 import { KinServer } from "../../KinServer.ts";
 import { SpaceSearch } from "../search/SpaceSearch.ts";
+import { SpaceFiles } from "../files/SpaceFiles.ts";
 import { SpaceNotes } from "../notes/SpaceNotes.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { SpacePrints } from "../prints/SpacePrints.ts";
@@ -82,8 +83,12 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       return yield* engine.list(people, input);
     }),
     "kin.engine.act": Effect.fn("SpaceEngine.rpc.act")(function* (input) {
-      const { engine, people } = yield* services;
-      return yield* engine.act(people, input);
+      const { context, people } = yield* services;
+      return yield* Context.get(context, SpaceFiles).act(
+        people,
+        input,
+        sessionUploadOwner(session),
+      );
     }),
     "kin.engine.history": Effect.fn("SpaceEngine.rpc.history")(function* (input) {
       const { engine, people } = yield* services;

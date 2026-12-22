@@ -13,6 +13,7 @@ import { Query, type Statement } from "../sql.ts";
 import type { Company, RawRow } from "../types.ts";
 import { toRow, type Row } from "./answers.ts";
 import { namesOf, readCatalog } from "./catalog.ts";
+import { filesNamed } from "./held.ts";
 
 export type ViewerOf = Pick<Drawing, "org" | "who" | "today" | "now" | "home" | "people">;
 type Which = { readonly rids: ReadonlyArray<number> } | { readonly ids: ReadonlyArray<string> };
@@ -74,6 +75,7 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
     const found: Array<RawRow> = [];
     const asked = new Set<string>();
     const people = new Set<string>();
+    const files = new Set<string>();
     let wanted = new Set(ids);
     while (wanted.size > 0) {
       const next = new Set<string>();
@@ -88,11 +90,19 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
         for (const { row } of held) found.push(row);
         for (const id of named.records) if (!asked.has(id)) next.add(id);
         for (const id of named.people) people.add(id);
+        for (const id of named.files) files.add(id);
       }
       wanted = next;
     }
     const out = new Map<string, string>();
-    const lookup = { titles: out, people: yield* one.people([...people]), home };
+    const lookup = {
+      titles: out,
+      people: yield* one.people([...people]),
+      files: yield* filesNamed(one.org, [...files]).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ),
+      home,
+    };
     // What a name leans on was found after it, so the last found is named first.
     for (const row of found.toReversed()) out.set(row.id, titleOf(c, row, lookup));
     return out;

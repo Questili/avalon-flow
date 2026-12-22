@@ -61,6 +61,19 @@ key); press and hold a row on a phone for quick moves.
   as payments or stock counts) and tap-only steps still wait for you in the Space. Agents don't read
   or change these Spaces in group chats, because each person sees different records.
 
+## Files on a record
+
+Add a receipt, a contract or a photo to any field that takes a file: drop it, paste it, upload it or
+pick one from Files, or take a photo on your phone. Avalon Flow also keeps it in Files, in a folder
+for that Space.
+
+- **Who can open it:** anyone who can see that field on that record, for as long as they can. There
+  is nothing to share or set.
+- **Taking it off** a record leaves it in Files.
+- **Deleting it in Files** doesn't take it off a record. It is kept for as long as a record uses it.
+- **Printing** an invoice or a quote saves the PDF on the record.
+- **Agents** you ask can put a file on a record, or read one you can open.
+
 ## Keep Spaces together
 
 One Space can hold others and be one place for them: one row in the sidebar, one tab on the phone's

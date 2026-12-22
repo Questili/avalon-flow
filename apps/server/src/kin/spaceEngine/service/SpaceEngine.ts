@@ -211,6 +211,8 @@ export class SpaceEngine extends Context.Service<
       people: People,
       input: KinEngineActInput,
       via?: string,
+      /** Files made for this request, on their way onto its records (`files/SpaceFiles.ts`). */
+      newFiles?: ReadonlySet<string>,
     ) => Answer<KinEngineActResult>;
     readonly history: (
       people: People,
@@ -308,6 +310,7 @@ const make = Effect.gen(function* () {
       people: People,
       input: KinEngineActInput,
       via = "rpc",
+      newFiles?: ReadonlySet<string>,
     ): Effect.fn.Return<KinEngineActResult, unknown, SqlClient.SqlClient> {
       const one = yield* asker(people, input.orgId);
       const commands = input.commands as ReadonlyArray<Cmd>;
@@ -315,6 +318,7 @@ const make = Effect.gen(function* () {
         requestId: input.requestId,
         via,
         commands,
+        ...(newFiles === undefined ? {} : { newFiles }),
       });
       if ("ok" in outcome) return { _tag: "done", seq: outcome.seq, wrote: outcome.wrote };
       if ("ask" in outcome)

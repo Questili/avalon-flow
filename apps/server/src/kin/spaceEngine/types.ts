@@ -1,4 +1,4 @@
-import type { KinEngineCheckReport } from "@t3tools/contracts";
+import type { KinEngineCheckReport, KinEngineFile } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
@@ -229,6 +229,14 @@ export type Misfit = { readonly place: string; readonly say: string };
 
 type Io<A> = Effect.Effect<A, SqlError>;
 
+/** The PDF made of a record, for the field that keeps it. */
+export type PrintToKeep = {
+  readonly via: string;
+  readonly id: string;
+  readonly field: string;
+  readonly file: string;
+};
+
 /**
  * Where records live. Two of these exist: the database, which is what the product uses, and one in
  * memory over `decide`, which draws drafts and lets the rest be built and tested without tables.
@@ -261,6 +269,11 @@ export interface SpaceStore {
     who: Who,
     ids: ReadonlyArray<string>,
   ) => Io<ReadonlyMap<string, string>>;
+  /** What these files are called and are, whoever asks: ask only for files read from a cell. */
+  readonly files: (
+    org: string,
+    ids: ReadonlyArray<string>,
+  ) => Io<ReadonlyMap<string, KinEngineFile>>;
   /** All of the commands or none. `dry` answers the same way and saves nothing. */
   readonly act: (
     org: string,
@@ -270,6 +283,8 @@ export interface SpaceStore {
       readonly via: string;
       readonly commands: ReadonlyArray<Cmd>;
       readonly dry?: boolean;
+      /** Files made for this request alone, which nobody could open before. */
+      readonly newFiles?: ReadonlySet<string>;
     },
   ) => Io<Outcome>;
   /** Takes back records just as they were added, each one that can go, and says why the others stay. */
@@ -286,6 +301,8 @@ export interface SpaceStore {
       }
     | { readonly no: string }
   >;
+  /** Puts a record's print into the field that keeps it, on a locked step too. False: not saved. */
+  readonly keepPrint: (org: string, who: Who, ask: PrintToKeep) => Io<boolean>;
   readonly history: (org: string, who: Who, id: string) => Io<ReadonlyArray<Change> | undefined>;
   /** Puts checked sources live in one transaction, or says what moved underneath. */
   readonly publish: (

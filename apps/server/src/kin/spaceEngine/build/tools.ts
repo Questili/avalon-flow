@@ -37,6 +37,7 @@ import { near } from "../parse.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
 import { triggerMaker } from "../triggers/wake.ts";
+import type { SpaceActFile } from "../../widgets/cardPlans.ts";
 import type {
   Cmd,
   Company,
@@ -47,6 +48,7 @@ import type {
   SpaceStore,
   Who,
 } from "../types.ts";
+import { filesGiven, fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { problem, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { canText } from "./can.ts";
@@ -275,7 +277,7 @@ const Given = Schema.Record(
   Schema.NullOr(Schema.Union([FieldValue, Schema.Array(Schema.String)])),
 ).annotate({
   description:
-    'Fields: amounts ("1,200.50"), days (2026-12-22), times (2026-12-22T10:00), links (id or "$name"), people (name or "me"), null clears.',
+    'Fields: amounts ("1,200.50"), days (2026-12-22), times (2026-12-22T10:00), links (id or "$name"), people (name or "me"), files (id from Files, or the name of one sent in this chat), null clears.',
 });
 export const SpaceDoInput = Schema.Struct({
   commands: Schema.Array(
@@ -353,7 +355,7 @@ export type SpaceTurn = {
  * Who asked, and what they may do. The agent has their access and nothing of its own. A turn an
  * owner's Space trigger started counts as theirs, for reading and for offering a change.
  */
-const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
+export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   lead: Lead,
   tool: string,
   input: unknown,
@@ -1024,9 +1026,12 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
     readonly via: string;
     /** Its ids are made from the words alone, so they come again after others changed the record. */
     readonly wordsOnly?: boolean;
+    /** The agent turn whose chat files may be named; null for a coding key, which has no chat. */
+    readonly lead: Lead | null;
     readonly onTap: (
       why: ReadonlyArray<string>,
       commands: ReadonlyArray<Cmd>,
+      files: ReadonlyArray<SpaceActFile>,
     ) => Effect.Effect<Extract<typeof SpaceDoResult.Type, { readonly ok: false }>, E, R>;
   },
 ) {
@@ -1036,15 +1041,19 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
   const { c } = company;
   const who = yield* store.who(orgId, { id: asker.personId, owner: asker.owner });
   const rights = rightsOf(c, who);
-  const { commands, tap: marked } = yield* commandsOf(
-    store,
+  const given = yield* filesGiven(
     orgId,
+    call.lead,
+    store,
     who,
-    company,
+    c,
     input.commands as ReadonlyArray<Cmd>,
   );
+  const { files } = given;
+  const { commands, tap } = yield* commandsOf(store, orgId, who, company, given.commands);
+  const marked = [...tap, ...given.tap];
   // Anyone who may write in the Space chose the words that woke it, so nothing is saved on those alone.
-  const tap = woken
+  const waits = woken
     ? [...marked, "Nobody asked for this in the chat, so it waits for a person's tap."]
     : marked;
   const rows = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
@@ -1111,19 +1120,27 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
     };
   });
 
-  if (tap.length > 0) {
-    const check = yield* store.act(orgId, who, { requestId, via: call.via, commands, dry: true });
+  if (waits.length > 0) {
+    const check = yield* store.act(orgId, who, {
+      requestId,
+      via: call.via,
+      commands,
+      dry: true,
+      newFiles: new Set(files.map((one) => one.key)),
+    });
     if (!("ok" in check)) return yield* explainFailure(check);
-    return yield* call.onTap(tap, commands);
+    return yield* call.onTap(waits, commands, files);
   }
 
   const sql = yield* SqlClient.SqlClient;
-  const save = Effect.fnUntraced(function* () {
-    // The same words again are one act, until what they did was changed since: then they are new.
-    // Not when they add something: a call sent twice would leave two of it.
-    const mayRunAgain = call.wordsOnly === true && commands.every((one) => one.do !== "add");
+  // The same words again are one act, until what they did was changed since: then they are new.
+  // Not when they add something: a call sent twice would leave two of it.
+  const mayRunAgain = call.wordsOnly === true && commands.every((one) => one.do !== "add");
+  const once = Effect.fnUntraced(function* <E, R>(
+    act: (ask: Parameters<typeof store.act>[2]) => Effect.Effect<Outcome, E, R>,
+  ) {
     for (let again = 0; ; again++) {
-      const saved = yield* store.act(orgId, who, {
+      const saved = yield* act({
         requestId: again === 0 ? requestId : `${requestId}:${again}`,
         via: call.via,
         commands,
@@ -1133,11 +1150,30 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <E,
       if (saved.wrote.every(({ rev }, at) => now[at]?.rev === rev)) return saved;
     }
   });
-  const done = yield* sql.withTransaction(
-    Effect.tap(save(), (saved) =>
-      "ok" in saved && wakeupId !== null ? stampWritten(orgId, wakeupId, saved) : Effect.void,
-    ),
-  );
+  const { lead } = call;
+  const done =
+    lead === null || files.length === 0
+      ? yield* sql.withTransaction(
+          Effect.tap(
+            once((saving) => store.act(orgId, who, saving)),
+            (saved) =>
+              "ok" in saved && wakeupId !== null
+                ? stampWritten(orgId, wakeupId, saved)
+                : Effect.void,
+          ),
+        )
+      : yield* Effect.flatMap(resolveSpaceFiles, ({ agentAct }) =>
+          once((ask) =>
+            agentAct({
+              ...ask,
+              orgId,
+              who,
+              turn: { agentId: lead.agentId, wakeupId: lead.wakeupId },
+              files: fromChat(files),
+              tapped: false,
+            }),
+          ),
+        );
   if ("ok" in done)
     return {
       ok: true as const,
@@ -1167,7 +1203,8 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
     requestId: (commands) => `agent-${shortHash(toJson([lead.wakeupId, commands]), 32)}`,
     via: `turn:${lead.wakeupId}`,
     wordsOnly: true,
-    onTap: Effect.fnUntraced(function* (why, commands) {
+    lead,
+    onTap: Effect.fnUntraced(function* (why, commands, files) {
       if ((yield* turnChat(lead)) === undefined)
         return {
           ok: false as const,
@@ -1188,6 +1225,7 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
       const { prepared } = yield* postActCard(lead, orgId, {
         askerId: asker.personId,
         commands,
+        files,
       });
       return {
         ok: false as const,

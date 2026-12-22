@@ -66,17 +66,20 @@ const formatDay = (by: string, now: Date) => {
   return by.length > 10 ? `${text} at ${by.slice(11, 16)}` : text;
 };
 
-/** Short, plain subtitle for one waiting Space record: Space name, status/due day, and hint. */
+/** One waiting record's line: why it waits, where it is, and since when. Late is said by the day. */
 export function kinSpaceWaitDetail(item: KinEngineWaitItem, now: Date): string {
-  const dueText =
+  const at = item.by !== undefined && item.by.length > 10 ? item.by.slice(11, 16) : null;
+  const due =
     item.by === undefined
       ? null
       : item.dueToday
-        ? item.by.length > 10
-          ? `Due today at ${item.by.slice(11, 16)}`
-          : "Due today"
-        : `Due ${formatDay(item.by, now)}`;
-  return [item.spaceName, item.late ? "Late" : null, dueText, item.say ?? null]
+        ? at === null
+          ? "Due today"
+          : `Due today at ${at}`
+        : item.late
+          ? `Was due ${formatDay(item.by, now)}`
+          : `Due ${formatDay(item.by, now)}`;
+  return [due, item.spaceName, item.say ?? null]
     .filter((part): part is string => part !== null && part !== "")
     .join(" · ");
 }

@@ -1,5 +1,6 @@
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
+import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
 import {
   kinFormCommand,
   kinFormParts,
@@ -13,6 +14,7 @@ import {
   type KinRefusal,
 } from "@t3tools/client-runtime/kin/engine/forms";
 import type {
+  KinAttachment,
   KinEngineActResult,
   KinEngineColumn,
   KinEngineCommand,
@@ -31,8 +33,8 @@ import { KinSettingsDialog, KinSettingsFormDialog } from "../settings/KinSetting
 import { toastKinDone, toastKinUndo } from "../kinUndoToast";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
 import { UNDO_FOR } from "../space/kit";
-import type { DrawnKit } from "../space/listParts";
 import { EngineField } from "./EngineForm";
+import { engineFileStray, useEngineUploading } from "./EngineFiles";
 import type { EngineHost } from "./engineHost";
 
 /** What an amount is counted in stands right after the first amount, not at the form's end. */
@@ -55,7 +57,6 @@ interface Asking {
  */
 export function useEngineActs(input: {
   readonly host: EngineHost;
-  readonly kit: DrawnKit;
   readonly space: string;
   readonly columns: (kind: string) => ReadonlyArray<KinEngineColumn>;
   readonly page: KinEnginePageView;
@@ -132,9 +133,10 @@ export function useEngineActs(input: {
     commands: ReadonlyArray<KinEngineCommand>,
     row: KinEngineRow,
     ran?: KinEngineDoable,
+    uploads?: ReadonlyArray<KinAttachment>,
   ) => {
     setBusy(row.id);
-    const answer = await host.act(commands);
+    const answer = await host.act(commands, uploads);
     setBusy(null);
     saved(answer, commands, row, ran);
     if (answer._tag === "refused")
@@ -166,7 +168,6 @@ export function useEngineActs(input: {
           key={`${asking.can.id}:${asking.row?.id ?? ""}`}
           asking={asking}
           host={host}
-          kit={input.kit}
           space={input.space}
           about={input.about}
           currency={kinRowCurrency(asking.row ?? input.about) ?? host.currency}
@@ -194,7 +195,6 @@ export type EngineActs = ReturnType<typeof useEngineActs>;
 function EngineFormDialog(props: {
   readonly asking: Asking;
   readonly host: EngineHost;
-  readonly kit: DrawnKit;
   readonly space: string;
   /** The record whose page this was opened from. */
   readonly about: KinEngineRow | undefined;
@@ -202,7 +202,7 @@ function EngineFormDialog(props: {
   readonly onDone: (answer: KinEngineAnswer, commands: ReadonlyArray<KinEngineCommand>) => void;
   readonly onClose: () => void;
 }) {
-  const { asking, host, kit } = props;
+  const { asking, host } = props;
   const { can, row } = asking;
   const gt = useGT();
   const m = useMessages();
@@ -215,10 +215,13 @@ function EngineFormDialog(props: {
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<KinEngineAnswer | null>(null);
   const [sent, setSent] = useState<ReadonlyArray<KinEngineCommand>>([]);
+  const { uploading, onUploading } = useEngineUploading();
   const body = useRef<HTMLDivElement>(null);
   const draft = { ...start, ...typed };
   const made = kinFormCommand(can, draft, row, { currency: props.currency, m });
   const problems = tried && !made.ok ? made.problems : {};
+  const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
+  const fileFields = shown.filter((one) => one.type._tag === "file");
   const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m) : null;
   const same = answer?._tag === "same" ? answer : null;
   /** Opens "More details" first when that is where the field waits. */
@@ -234,7 +237,7 @@ function EngineFormDialog(props: {
   const send = async (commands: ReadonlyArray<KinEngineCommand>) => {
     setBusy(true);
     setSent(commands);
-    const next = await host.act(commands);
+    const next = await host.act(commands, made.ok ? made.uploads : []);
     setBusy(false);
     if (next._tag === "done") {
       props.onDone(next, commands);
@@ -279,14 +282,16 @@ function EngineFormDialog(props: {
       }
       submitLabel={same === null ? kinFormSave(can, m) : kinSameChoices(same, sent, m).bothLabel}
       busy={busy}
-      notReady={host.online ? null : gt`Needs a connection.`}
+      notReady={
+        !host.online ? gt`Needs a connection.` : uploading ? m(KIN_ENGINE_FILES.waits) : null
+      }
       problem={answer?._tag === "unsent" ? answer.say : null}
       typed={Object.keys(typed).length > 0}
       onSubmit={submit}
       onClose={props.onClose}
     >
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
-        {besideAmount(more ? [...parts.first, ...parts.later] : parts.first).map((field, at) => (
+        {shown.map((field, at) => (
           <EngineField
             key={field.name}
             field={field}
@@ -295,7 +300,8 @@ function EngineFormDialog(props: {
             currency={amountCurrency(field)}
             busy={busy}
             first={can.id === "add" && blank !== undefined ? field === blank : at === 0}
-            kit={kit}
+            stray={engineFileStray(fileFields.indexOf(field), fileFields.length)}
+            onUploading={onUploading}
             people={host.people}
             target={host.target}
             space={props.space}
