@@ -10,7 +10,7 @@ import { KinChatToolkit } from "../mcp/KinChatToolkit.ts";
 import { KinPulseToolkit } from "../pulse/mcp.ts";
 import { KinSalesToolkit } from "../sales/mcp.ts";
 import { KinBillToolkit } from "../work/mcp/billTools.ts";
-import { KinDocsToolkit } from "../work/mcp/docTools.ts";
+import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import { KinStatementToolkit } from "../work/mcp/statementTools.ts";
 import { KinWorkToolkit } from "../work/mcp/tools.ts";

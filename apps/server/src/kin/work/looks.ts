@@ -3,6 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { docLook, docLookedAt } from "../docs/looks.ts";
 import { notFound, workFailure } from "./recordRows.ts";
 import { type KinViewer, projectOpensFor, seenBy } from "./teamView.ts";
 
@@ -14,7 +15,8 @@ export const lookedAt = Effect.fn("KinLooks.lookedAt")(function* (
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ lookedAt: number }>`SELECT looked_at AS "lookedAt" FROM kin_looks
     WHERE org_id = ${orgId} AND person_id = ${personId} AND record_id = ${recordId}`;
-  return row?.lookedAt ?? null;
+  if (row !== undefined) return row.lookedAt;
+  return yield* docLookedAt(orgId, personId, recordId);
 });
 
 // Only the explicit screen RPC advances the mark. Preview and background reads share the same entry reads.
@@ -26,6 +28,9 @@ export const look = Effect.fn("KinLooks.look")(function* (
   viewer: KinViewer,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const [isDoc] = yield* sql`SELECT 1 FROM kin_docs
+    WHERE org_id = ${orgId} AND record_id = ${recordId} LIMIT 1`.pipe(workFailure);
+  if (isDoc !== undefined) return yield* docLook(orgId, personId, recordId, upTo, viewer);
   const now = yield* Clock.currentTimeMillis;
   const seen = seenBy(sql, viewer);
   const visible =

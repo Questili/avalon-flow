@@ -94,7 +94,7 @@ import { askPerson } from "../questions/askPerson.ts";
 import { DECLINED_WINDOW_MS, declinedRequests } from "./declinedSection.ts";
 import * as Reach from "./Reach.ts";
 import { KinRecords } from "../work/KinRecords.ts";
-import * as LeadDocs from "../work/leadDocs.ts";
+import * as LeadDocs from "../docs/leadDocs.ts";
 import { forwardEventId, routeShown } from "./routeCard.ts";
 import { type CardDraw, type RelayPlan, type RoutePlan, sealPlans } from "../widgets/cardPlans.ts";
 import { claimRelay, sendHeldRelay } from "./relayCard.ts";

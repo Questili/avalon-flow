@@ -61,7 +61,7 @@ import { TasksKeyAudience } from "./audience.ts";
 import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import * as MemoryChanges from "../memory/MemoryChanges.ts";
 import { authorise, fingerprint } from "../memory/sensitivity.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { defineList, presetDefinition, proposalFor } from "../work/registers.ts";
 import { lists, money, updateList } from "../work/ownerMoney.ts";
 import { MATERIAL } from "../you/projection.ts";

@@ -7,7 +7,7 @@ import { advertisedJsonSchema } from "../../mcp/advertisedJsonSchema.ts";
 import { inputPropertyPaths } from "../mcp/inputPropertyPaths.testHelper.ts";
 import { ImportHeader } from "./importFormat.ts";
 import { DefineInput } from "./leadMoney.ts";
-import { KinDocsToolkit } from "./mcp/docTools.ts";
+import { KinDocsToolkit } from "../docs/mcp/docTools.ts";
 import { KinWorkToolkit } from "./mcp/tools.ts";
 
 // Checked by a pattern, which JSON Schema output drops; their descriptions or ids say the shape.

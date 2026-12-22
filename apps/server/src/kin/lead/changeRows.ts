@@ -196,7 +196,10 @@ const creationBlocked = (
     r.rev <> c.rev
     OR EXISTS (SELECT 1 FROM kin_records child WHERE child.org_id = r.org_id AND child.party_id = r.record_id)
     OR EXISTS (SELECT 1 FROM kin_records child WHERE child.org_id = r.org_id AND child.project_id = r.record_id)
+    OR EXISTS (SELECT 1 FROM kin_docs child WHERE child.org_id = r.org_id AND child.party_id = r.record_id)
+    OR EXISTS (SELECT 1 FROM kin_docs child WHERE child.org_id = r.org_id AND child.project_id = r.record_id)
     OR EXISTS (SELECT 1 FROM kin_record_links k WHERE k.org_id = r.org_id AND k.kind = 'record' AND k.target = r.record_id)
+    OR EXISTS (SELECT 1 FROM kin_doc_links k WHERE k.org_id = r.org_id AND k.kind = 'record' AND k.target = r.record_id)
     OR EXISTS (SELECT 1 FROM kin_doc_jobs d WHERE d.org_id = r.org_id AND d.entry_record_id = r.record_id)
     OR EXISTS (SELECT 1 FROM kin_client_touches t WHERE t.org_id = r.org_id AND t.party_id = r.record_id)
     OR EXISTS (SELECT 1 FROM kin_records child, json_each(child.fields_json) field

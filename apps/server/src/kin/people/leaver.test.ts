@@ -61,7 +61,7 @@ import { presetList } from "../work/registers.ts";
 import * as BankSenders from "../work/statements/bankSenders.ts";
 import { scopesOver } from "../access/KinScopes.ts";
 import { scopesNamed } from "../access/KinScopes.testkit.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { personSeesRecord } from "../work/recordSight.ts";
 import { KinAsks } from "../questions/KinAsks.ts";
 import * as People from "./KinPeople.ts";

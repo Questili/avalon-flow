@@ -81,7 +81,7 @@ import {
 } from "../chat/WakeupAuthority.testkit.ts";
 import * as Kin from "../layer.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import * as LeadDocs from "../work/leadDocs.ts";
+import * as LeadDocs from "../docs/leadDocs.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";

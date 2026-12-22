@@ -94,11 +94,9 @@ describe("Files, the re-check's fix round", () => {
   test("3. a doc's file is read only at the version Files holds, never while its filing is behind", () =>
     Effect.gen(function* () {
       const { files, sql } = yield* setup;
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-        VALUES (${orgId}, 'docs', 'Docs', 'D', 1)`;
-      yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind,
           owner_id, created_by_kind, origin_key, created_at, updated_at, state, team_shared, fields_json)
-        VALUES (${orgId}, 'd1', 'docs', 'D-1', 'Plan', 'person', ${rhea}, 'person', 'seed:d1', 1, 1,
+        VALUES (${orgId}, 'd1', 'D-1', 'Plan', 'person', ${rhea}, 'person', 'seed:d1', 1, 1,
           'open', 1, '{"home":"company"}')`;
       const version = (n: number) =>
         sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
@@ -193,11 +191,9 @@ const writeDoc = Effect.fn("fixes2.writeDoc")(function* (
   by: { readonly kind: "person" | "agent"; readonly id: string; readonly turn: string | null },
 ) {
   if (version === 1) {
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'docs', 'Docs', 'D', 1)`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind,
         owner_id, created_by_kind, origin_key, created_at, updated_at, state, team_shared, fields_json)
-      VALUES (${orgId}, 'd1', 'docs', 'D-1', 'Plan', 'person', ${rhea}, 'person', 'seed:d1', 1, 1,
+      VALUES (${orgId}, 'd1', 'D-1', 'Plan', 'person', ${rhea}, 'person', 'seed:d1', 1, 1,
         'open', 1, '{"home":"company"}')`;
   }
   yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
@@ -309,7 +305,7 @@ describe("Files, the first adversarial pass", () => {
       yield* writeDoc(sql, 2, { kind: "agent", id: "finance", turn: "turn-9" });
       yield* files.syncDocs(orgId);
       assert.strictEqual((yield* files.get(orgId, member, { id: filed.item.id })).item.bytes, 4);
-      yield* sql`UPDATE kin_records SET sensitive = 1 WHERE record_id = 'd1'`;
+      yield* sql`UPDATE kin_docs SET sensitive = 1 WHERE record_id = 'd1'`;
       assert.strictEqual(
         (yield* failure(files.get(orgId, member, { id: filed.item.id }))).reason,
         "not_found",
@@ -389,12 +385,10 @@ const clientRecord = (sql: Sql, id: string, title: string, sensitive: number) =>
   });
 const docFor = (sql: Sql, id: string, title: string, partyId: string | null) =>
   Effect.gen(function* () {
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'docs', 'Docs', 'D', 1) ON CONFLICT DO NOTHING`;
-    yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+    yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind,
         owner_id, created_by_kind, origin_key, created_at, updated_at, state, team_shared,
         party_id, fields_json)
-      VALUES (${orgId}, ${id}, 'docs', ${`D-${id}`}, ${title}, 'person', ${rhea}, 'person',
+      VALUES (${orgId}, ${id}, ${`D-${id}`}, ${title}, 'person', ${rhea}, 'person',
         ${`seed:${id}`}, 1, 1, 'open', 1, ${partyId}, '{"home":"company"}')`;
     yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title,
         kind, summary, operations_json, actor_kind, actor_id, via, origin_key, created_at)

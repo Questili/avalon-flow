@@ -15,8 +15,8 @@ import { decideComposedPage } from "../media/messageMedia.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { ChartInput, chartCardState } from "../widgets/chartCard.ts";
 import { visualPage } from "../widgets/visualCard.ts";
-import { markedKey } from "./keyCall.ts";
-import type { Writer } from "./KinRecords.ts";
+import { markedKey } from "../work/keyCall.ts";
+import type { Writer } from "../work/KinRecords.ts";
 
 /**
  * What a doc's markdown shows besides text: images it points at with `kin-file:<id>`, and its
@@ -97,12 +97,12 @@ export const keepDocFiles = Effect.fn("KinDocFiles.keep")(function* (
     const fromDocs = !(yield* readsDocs(orgId, writer))
       ? []
       : yield* sql<FileRow>`SELECT f.attachment_id AS "attachmentId", f.mime_type AS "mimeType"
-          FROM kin_doc_files f JOIN kin_records r ON r.org_id = f.org_id
-            AND r.record_id = f.record_id AND r.register_id = 'docs'
+          FROM kin_doc_files f JOIN kin_docs r ON r.org_id = f.org_id
+            AND r.record_id = f.record_id
           WHERE f.org_id = ${orgId} AND f.attachment_id IN ${sql.in(missing)}
         UNION SELECT v.file_attachment_id, json_extract(v.file_json, '$.mimeType')
-          FROM kin_doc_versions v JOIN kin_records r ON r.org_id = v.org_id
-            AND r.record_id = v.record_id AND r.register_id = 'docs'
+          FROM kin_doc_versions v JOIN kin_docs r ON r.org_id = v.org_id
+            AND r.record_id = v.record_id
           WHERE v.org_id = ${orgId} AND v.file_attachment_id IN ${sql.in(missing)}
             AND json_extract(v.file_json, '$.source.kind') IS NOT 'mail'
         ORDER BY 1`;

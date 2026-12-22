@@ -169,15 +169,13 @@ import { effectiveAudience } from "../lead/Audience.ts";
 import { KinStop } from "../lead/KinStop.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { keepVisualPageLoad } from "./visualOutside.ts";
-import { docPageSources } from "../work/docFiles.ts";
-import { turnSensitive } from "../work/sensitiveReads.ts";
 import {
-  KIN_OWNER_LEVEL,
-  PICTURE_DOC_ORIGIN,
-  docFileGone,
-  docFileServed,
-  viewerOfPeople,
-} from "../work/teamView.ts";
+  docFileGone as kinDocFileGone,
+  docFileServed as kinDocFileServed,
+} from "../docs/access.ts";
+import { docPageSources } from "../docs/docFiles.ts";
+import { turnSensitive } from "../work/sensitiveReads.ts";
+import { KIN_OWNER_LEVEL, PICTURE_DOC_ORIGIN, viewerOfPeople } from "../work/teamView.ts";
 import { hasTurnChanges } from "../lead/turnChanges.ts";
 import * as Repository from "./KinChatRepository.ts";
 import type { WriteAudience } from "./KinChatRepository.ts";
@@ -1453,8 +1451,8 @@ const make = Effect.gen(function* () {
   ) {
     const owner = yield* ownerLevel(person.orgId, person.personId);
     const rows = yield* sql<{ served: number }>`SELECT
-          (r.record_id IS NOT NULL AND ${owner ? sql`NOT ${docFileGone(sql)}` : docFileServed(sql, person.personId, keptImages)}) AS served
-        FROM kin_doc_versions pv LEFT JOIN kin_records r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
+          (r.record_id IS NOT NULL AND ${owner ? sql`NOT ${kinDocFileGone(sql)}` : kinDocFileServed(sql, person.personId, keptImages)}) AS served
+        FROM kin_doc_versions pv LEFT JOIN kin_docs r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
         WHERE pv.org_id = ${person.orgId}
           AND ${pictures ? sql`r.origin_key LIKE ${`${PICTURE_DOC_ORIGIN}%`}` : sql`1 = 1`}
           AND (pv.record_id, pv.version) IN (SELECT record_id, version FROM kin_doc_versions

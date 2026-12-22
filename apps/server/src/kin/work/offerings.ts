@@ -8,8 +8,8 @@ import {
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { sectionsOf } from "./docBody.ts";
-import * as Docs from "./docs.ts";
+import { sectionsOf } from "../docs/docBody.ts";
+import * as Docs from "../docs/docs.ts";
 import type { Writer } from "./KinRecords.ts";
 import { iso, type RecordRow } from "./recordRows.ts";
 import { KIN_OWNER_LEVEL, viewVisible, type KinViewer } from "./teamView.ts";
@@ -75,7 +75,7 @@ export const findOfferings = Effect.fn("KinOfferings.find")(function* (orgId: Ki
     updatedAt: number;
     sensitive: number;
   }>`SELECT record_id AS "recordId", key, state, updated_at AS "updatedAt", sensitive
-    FROM kin_records WHERE org_id = ${orgId} AND register_id = 'docs'
+    FROM kin_docs WHERE org_id = ${orgId}
       AND origin_key = ${OFFERINGS_ORIGIN}
     ORDER BY record_id LIMIT 1`;
   return found;

@@ -6,8 +6,8 @@ import * as Logger from "effect/Logger";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as Docs from "../work/docs.ts";
-import * as OwnerDocs from "../work/ownerDocs.ts";
+import * as Docs from "../docs/docs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import { seenBy, viewerOfPeople } from "../work/teamView.ts";
 import { people } from "./docSeed.testkit.ts";
 import { flowTest, seedFlow } from "./docFlows.testkit.ts";
@@ -51,10 +51,10 @@ const doc = Effect.fn("test.doc")(function* (row: {
   readonly state?: string;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
+  yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind,
       owner_id, party_id, project_id, created_by_kind, created_by_id, origin_key, created_at,
       updated_at, state, team_shared, sensitive, fields_json)
-    VALUES (${orgId}, ${row.id}, 'docs', ${row.key}, ${`Notes ${row.key}`}, 'person', ${row.by},
+    VALUES (${orgId}, ${row.id}, ${row.key}, ${`Notes ${row.key}`}, 'person', ${row.by},
       ${row.party ?? null}, ${row.project ?? null}, 'person', ${row.by}, ${`test:${row.id}`}, 1, 1,
       ${row.state ?? "open"}, 0, 0, ${JSON.stringify(row.fields ?? {})})`;
   yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, body, title,
@@ -214,7 +214,7 @@ describe("Files replacing Docs: the review's harms", () => {
         yield* files.syncDoc(orgId, "wide");
         const wide = yield* fileOf("wide");
         const wideReaders = yield* readersOf("D-42");
-        yield* sql`UPDATE kin_records SET party_id = NULL, fields_json = '{"home":"company"}'
+        yield* sql`UPDATE kin_docs SET party_id = NULL, fields_json = '{"home":"company"}'
         WHERE org_id = ${orgId} AND record_id = 'wide'`;
         yield* files.syncDoc(orgId, "wide");
         assert.strictEqual((yield* fileOf("wide")).parentId, wide.parentId, "not wider");
@@ -224,7 +224,7 @@ describe("Files replacing Docs: the review's harms", () => {
         yield* doc({ id: "narrow", key: "D-43", by: rhea, fields: { home: "company" } });
         yield* files.syncDoc(orgId, "narrow");
         const narrowReaders = yield* readersOf("D-43");
-        yield* sql`UPDATE kin_records SET party_id = 'c1', fields_json = '{}'
+        yield* sql`UPDATE kin_docs SET party_id = 'c1', fields_json = '{}'
         WHERE org_id = ${orgId} AND record_id = 'narrow'`;
         yield* files.syncDocs(orgId);
         assert.strictEqual(
@@ -238,7 +238,7 @@ describe("Files replacing Docs: the review's harms", () => {
         yield* doc({ id: "same", key: "D-44", by: rhea });
         yield* files.syncDoc(orgId, "same");
         const sameReaders = yield* readersOf("D-44");
-        yield* sql`UPDATE kin_records SET fields_json = '{"home":"company"}'
+        yield* sql`UPDATE kin_docs SET fields_json = '{"home":"company"}'
         WHERE org_id = ${orgId} AND record_id = 'same'`;
         yield* files.syncDoc(orgId, "same");
         assert.strictEqual(
@@ -265,7 +265,7 @@ describe("Files replacing Docs: the review's harms", () => {
         });
         // As K291 records them on the day of the move.
         yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
-        SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
+        SELECT org_id, record_id FROM kin_docs WHERE state = 'dropped'`;
         // One deleted since, by a person: Trash's 30 days are for that one.
         yield* doc({ id: "since", key: "D-46", by: rhea, project: "p1", party: "c1" });
         yield* files.syncDocs(orgId);
@@ -301,7 +301,7 @@ describe("Files replacing Docs: the review's harms", () => {
         const sql = yield* SqlClient.SqlClient;
         yield* doc({ id: "gone", key: "D-47", by: rhea, party: "c1", state: "dropped" });
         yield* sql`INSERT OR IGNORE INTO kin_files_trash_kept (org_id, record_id)
-        SELECT org_id, record_id FROM kin_records WHERE register_id = 'docs' AND state = 'dropped'`;
+        SELECT org_id, record_id FROM kin_docs WHERE state = 'dropped'`;
         yield* files.syncDocs(orgId);
         const before = yield* files.list(orgId, tap(rhea), { view: "trash" });
         assert.include(
@@ -394,7 +394,7 @@ describe("Files replacing Docs: the review's harms", () => {
               INSERT INTO ${table} (${columns.join(", ")}) SELECT ${pick} FROM ${table}, n
               WHERE ${where}`);
           });
-        yield* copied("kin_records", "record_id = 'bulk'", {
+        yield* copied("kin_docs", "record_id = 'bulk'", {
           record_id: "'bulk-' || i",
           key: "'D-B' || i",
           origin_key: "'test:bulk-' || i",
@@ -416,7 +416,7 @@ describe("Files replacing Docs: the review's harms", () => {
         // One more, filed after them all, then given another home: only reading every page finds it.
         yield* doc({ id: "last", key: "D-58", by: rhea, fields: { home: "company" } });
         yield* files.syncDoc(orgId, "last");
-        yield* sql`UPDATE kin_records SET fields_json = '{}'
+        yield* sql`UPDATE kin_docs SET fields_json = '{}'
           WHERE org_id = ${orgId} AND record_id = 'last'`;
         yield* files.syncDocs(orgId);
         const moved = yield* sql<{ fileId: string }>`SELECT file_id AS "fileId"
@@ -553,9 +553,9 @@ describe("Files replacing Docs: the review's harms", () => {
         yield* doc({ id: "c-label", key: "D-50", by: rhea, party: "c1" });
         yield* doc({ id: "p-label", key: "D-51", by: people.lead, party: "c1", project: "p1" });
         yield* doc({ id: "p-plain", key: "D-52", by: rhea, party: "c1", project: "p1" });
-        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${rhea}
+        yield* sql`UPDATE kin_docs SET sensitive = 1, marked_by_person_id = ${rhea}
           WHERE org_id = ${orgId} AND record_id = 'c-label'`;
-        yield* sql`UPDATE kin_records SET sensitive = 1, marked_by_person_id = ${people.lead}
+        yield* sql`UPDATE kin_docs SET sensitive = 1, marked_by_person_id = ${people.lead}
           WHERE org_id = ${orgId} AND record_id = 'p-label'`;
         for (const id of ["c-label", "p-label", "p-plain"]) yield* files.syncDoc(orgId, id);
         // A plain project file kept to the owners in Files.
@@ -603,7 +603,7 @@ describe("Files replacing Docs: the review's harms", () => {
         const { files } = yield* seedFlow;
         yield* files.syncDocs(orgId);
         const [row] = yield* (yield* SqlClient.SqlClient)<{ recordId: string }>`SELECT
-            record_id AS "recordId" FROM kin_records WHERE org_id = ${orgId} AND key = 'D-15'`;
+            record_id AS "recordId" FROM kin_docs WHERE org_id = ${orgId} AND key = 'D-15'`;
         const item = yield* fileOf(row!.recordId);
         const reach = (personId: KinPersonId) =>
           Effect.gen(function* () {
@@ -721,7 +721,7 @@ describe("Files replacing Docs: the review's harms", () => {
         const { before, company } = yield* movedDraft();
         const sql = yield* SqlClient.SqlClient;
         // The doc's own filing fails after Files moved and labelled the file.
-        yield* sql`CREATE TEMP TRIGGER refile_fails BEFORE UPDATE ON kin_records
+        yield* sql`CREATE TEMP TRIGGER refile_fails BEFORE UPDATE ON kin_docs
           WHEN NEW.record_id = 'draft-p1' BEGIN SELECT RAISE(ABORT, 'refused'); END`;
         assert.isFalse(yield* outcome(DocItems.move(orgId, tap(rhea), [before.fileId], company)));
         yield* sql`DROP TRIGGER refile_fails`;

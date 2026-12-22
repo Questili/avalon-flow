@@ -28,7 +28,7 @@ import { salesRules } from "../sales/instructions.ts";
 import { salesRulesFor } from "../sales/seat.ts";
 import { companyMoney } from "../work/companyProfile.ts";
 import * as KinRecords from "../work/KinRecords.ts";
-import * as Docs from "../work/docs.ts";
+import * as Docs from "../docs/docs.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import { type CharacterMoney, defaultCharacterFor, shippedLines } from "./characterDefaults.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";

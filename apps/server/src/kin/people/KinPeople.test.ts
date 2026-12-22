@@ -82,7 +82,7 @@ import { newCompanyProfileJson, readProfile, setProfile } from "../work/companyP
 import * as Records from "../work/KinRecords.ts";
 import * as TeamView from "../work/teamView.ts";
 import { money as moneySummary } from "../work/ownerMoney.ts";
-import { list as docsList } from "../work/ownerDocs.ts";
+import { list as docsList } from "../docs/ownerDocs.ts";
 import { KinPushSender, type KinPushNotification } from "../push/KinPushSender.ts";
 import * as TasksKeys from "../tasksKey/TasksKeys.ts";
 import * as Handovers from "./KinHandovers.ts";

@@ -39,38 +39,49 @@ import {
   sectionsOf,
 } from "./docBody.ts";
 import { keepDocFiles } from "./docFiles.ts";
-import { draftOnCard } from "./draftOpening.ts";
-import { KinRecords, type Writer } from "./KinRecords.ts";
-import { fieldText, listOf, parseFields } from "./lists.ts";
-import { guardPlaybook } from "./playbooks.ts";
+import { draftOnCard } from "../work/draftOpening.ts";
+import { KinRecords, type Writer } from "../work/KinRecords.ts";
+import { fieldText, parseFields } from "../work/lists.ts";
+import { guardPlaybook } from "../work/playbooks.ts";
 import {
   actorOf,
   inheritedSensitive,
   iso,
   principal,
   type RecordRow,
-  selectRecords,
   toRecord,
   unavailable,
-} from "./recordRows.ts";
-import { indexRecord } from "./searchIndex.ts";
+} from "../work/recordRows.ts";
 import {
   KIN_OWNER_LEVEL,
   inProject,
-  keyedAs,
   MONEY_DOC_KINDS,
   PICTURE_DOC_ORIGIN,
-  pictureVersionSeen,
   projectOpensFor,
-  moneyDocsOf,
   projectsOn,
-  seenBy,
   viewerOfPeople,
   viewVisible,
   type KinViewer,
-} from "./teamView.ts";
-import { SensitiveRefusal } from "./sensitiveReads.ts";
-import { markedKey } from "./keyCall.ts";
+} from "../work/teamView.ts";
+import { SensitiveRefusal } from "../work/sensitiveReads.ts";
+import { markedKey } from "../work/keyCall.ts";
+import {
+  docKeyedAs,
+  docMoneyDocsOf,
+  docPictureVersionSeen,
+  docSeenBy,
+  docVisible,
+} from "./access.ts";
+import { indexDoc } from "./search.ts";
+import {
+  createDoc,
+  docDeletedOf,
+  getDocById,
+  getDocByKey,
+  linkDoc,
+  selectDocs,
+  updateDoc,
+} from "./store.ts";
 import {
   clearLabelledItemReads,
   isDirectPersonHandEdit,
@@ -83,9 +94,8 @@ import {
 import { privateTo } from "../connections/privateTurn.ts";
 
 /**
- * Docs over the records engine: a doc is a `docs` entry, so owner, client, project, label, links
- * and change log are `KinRecords`'; its body is `kin_doc_versions`, every version whole. Each
- * write is one transaction: the version, the entry's change, and its search rows.
+ * Docs over `kin_docs` and `kin_doc_versions`: every version whole, links in `kin_doc_links`,
+ * change log in `kin_doc_changes`, search in `kin_doc_search`. Each write is one transaction.
  */
 
 /** Who made a version and in answer to what, read from stored rows by the caller. */
@@ -276,26 +286,25 @@ const writerSees = (writer: Writer): KinViewer =>
       ? viewerOfPeople([writer.actor.personId])
       : KIN_OWNER_LEVEL;
 
-/** A doc by key or id, in this org's Docs list; anything else, another org's included, is unknown. */
+/** A doc by key or id, in `kin_docs`; anything else, another org's included, is unknown. */
 export const docRow = Effect.fn("KinDocs.row")(function* (
   orgId: KinOrgId,
   ref: { readonly key: string } | { readonly recordId: string },
   /**
-   * For a person, a doc they may not see is no doc at all (`personSees`); for a keyed viewer, so is
-   * one a key never carries (`keyedAs`).
+   * For a person, a doc they may not see is no doc at all (`docOpen`); for a keyed viewer, so is
+   * one a key never carries (`docKeyedAs`).
    */
   viewer: KinViewer,
 ) {
-  const records = yield* KinRecords;
   const sql = yield* SqlClient.SqlClient;
   const row =
-    "key" in ref ? yield* records.get(orgId, ref.key) : yield* records.getById(orgId, ref.recordId);
+    "key" in ref ? yield* getDocByKey(orgId, ref.key) : yield* getDocById(orgId, ref.recordId);
   const hidden =
     row !== undefined &&
-    ((viewer._tag === "people" && !(yield* viewVisible(orgId, viewer.people, row.recordId))) ||
+    ((viewer._tag === "people" && !(yield* docVisible(orgId, viewer.people, row.recordId))) ||
       (viewer.keyed === true &&
-        (yield* sql`SELECT 1 FROM kin_records r WHERE r.org_id = ${orgId}
-          AND r.record_id = ${row.recordId} AND NOT ${keyedAs(sql, viewer)}`).length > 0));
+        (yield* sql`SELECT 1 FROM kin_docs r WHERE r.org_id = ${orgId}
+          AND r.record_id = ${row.recordId} AND NOT ${docKeyedAs(sql, viewer)}`).length > 0));
   if (hidden && viewer._tag === "people" && viewer.keyed !== true && viewer.people.length === 1) {
     const [kept] = yield* privateNow(sql, orgId, row.recordId, viewer.people[0]!);
     if (kept !== undefined)
@@ -305,7 +314,7 @@ export const docRow = Effect.fn("KinDocs.row")(function* (
         message: privateNowLine(row.key, kept.name),
       });
   }
-  if (row === undefined || hidden || listOf(row.registerId) !== "docs")
+  if (row === undefined || hidden)
     return yield* docNotFound("key" in ref ? ref.key : "with that id");
   return row;
 });
@@ -320,9 +329,9 @@ const privateNow = (
   recordId: string,
   personId: KinPersonId,
 ) =>
-  sql<{ name: string }>`SELECT p.display_name AS name FROM kin_records r
+  sql<{ name: string }>`SELECT p.display_name AS name FROM kin_docs r
     JOIN kin_people p ON p.org_id = r.org_id AND p.person_id = r.marked_by_person_id
-    WHERE r.org_id = ${orgId} AND r.record_id = ${recordId} AND r.register_id = 'docs'
+    WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}
       AND r.state <> 'dropped' AND r.sensitive = 1
       AND json_extract(r.fields_json, '$.draftFor') = ${personId}
       AND r.marked_by_person_id <> ${personId}
@@ -338,11 +347,11 @@ const versionAudience = (
     ? sql`1 = 1`
     : viewer.people.length === 0
       ? sql`0 = 1`
-      : sql.and(viewer.people.map((person) => pictureVersionSeen(sql, person)));
+      : sql.and(viewer.people.map((person) => docPictureVersionSeen(sql, person)));
 
 /**
  * Which of a doc's versions the viewer reads: every one, but a picture's each by its own rule
- * (`pictureVersionSeen`), so an earlier one may be theirs or not.
+ * (`docPictureVersionSeen`), so an earlier one may be theirs or not.
  */
 export const versionsSeen = Effect.fn("KinDocs.versionsSeen")(function* (
   orgId: KinOrgId,
@@ -353,7 +362,7 @@ export const versionsSeen = Effect.fn("KinDocs.versionsSeen")(function* (
     return (_version: number) => true;
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ version: number }>`SELECT pv.version FROM kin_doc_versions pv
-    JOIN kin_records r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
+    JOIN kin_docs r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
     WHERE pv.org_id = ${orgId} AND pv.record_id = ${row.recordId}
       AND ${versionAudience(sql, viewer, row)}
     ORDER BY pv.version`;
@@ -371,7 +380,7 @@ export const versionsSinceLooked = Effect.fn("KinLooks.docChanges")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const visible = sql`FROM kin_doc_versions pv
-    JOIN kin_records r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
+    JOIN kin_docs r ON r.org_id = pv.org_id AND r.record_id = pv.record_id
     WHERE pv.org_id = ${orgId} AND pv.record_id = ${row.recordId}
       AND pv.version <= ${latest} AND ${versionAudience(sql, viewer, row)}`;
   const [base] = yield* sql<{ version: number | null }>`SELECT MAX(pv.version) AS version
@@ -446,8 +455,8 @@ export const projectFilingOf = Effect.fn("KinDocs.projectFilingOf")(function* (
         AND NOT ${inheritedSensitive(sql)}
       ORDER BY r.record_id`;
   // An agent's unfiled doc is theirs when the server recorded them as its turn's asker.
-  const asked = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId" FROM kin_records
-      WHERE org_id = ${orgId} AND register_id = 'docs' AND project_id IS NULL AND party_id IS NULL
+  const asked = yield* sql<{ recordId: string }>`SELECT record_id AS "recordId" FROM kin_docs
+      WHERE org_id = ${orgId} AND project_id IS NULL AND party_id IS NULL
         AND created_by_kind = 'agent' AND asked_by_person_id = ${personId}
       ORDER BY record_id`;
   return { personId, projects, asked: new Set(asked.map((row) => row.recordId)) };
@@ -604,8 +613,7 @@ export type Written = {
 };
 
 const settle = Effect.fn("KinDocs.settle")(function* (orgId: KinOrgId, recordId: string) {
-  const records = yield* KinRecords;
-  const row = yield* records.getById(orgId, recordId);
+  const row = yield* getDocById(orgId, recordId);
   const version = yield* versionOf(orgId, recordId);
   if (row === undefined || version === undefined) return yield* unavailable;
   return { row, version };
@@ -645,10 +653,8 @@ export const create = Effect.fn("KinDocs.create")(function* (
   if (body.length > DOC_BODY_MAX) return yield* tooLong(body.length);
   return yield* transaction(
     Effect.gen(function* () {
-      const records = yield* KinRecords;
       const sensitive = input.sensitive ?? moneyKind(input.kind);
-      const { row, created } = yield* records.create(orgId, writer, {
-        list: "docs",
+      const { row, created } = yield* createDoc(orgId, writer, {
         originKey: input.originKey,
         title: input.title,
         owner: input.owner,
@@ -659,7 +665,6 @@ export const create = Effect.fn("KinDocs.create")(function* (
         ...(sensitive ? { sensitive: true } : {}),
         ...(input.source === undefined ? {} : { source: input.source }),
       });
-      if (listOf(row.registerId) !== "docs") return yield* unavailable;
       if (!created) return { ...(yield* settle(orgId, row.recordId)), created };
       const now = yield* Clock.currentTimeMillis;
       yield* insertVersion(orgId, row.recordId, writer, provenance, {
@@ -674,7 +679,7 @@ export const create = Effect.fn("KinDocs.create")(function* (
         now,
       });
       yield* guardPlaybook(orgId, row.recordId);
-      yield* indexRecord(orgId, row.recordId);
+      yield* indexDoc(orgId, row.recordId);
       return { ...(yield* settle(orgId, row.recordId)), created };
     }),
   );
@@ -814,7 +819,6 @@ const revise = Effect.fn("KinDocs.revise")(function* (
     };
     return kept;
   }
-  const records = yield* KinRecords;
   const now = yield* Clock.currentTimeMillis;
   const version = current.version + 1;
   const requestedOutside =
@@ -848,7 +852,7 @@ const revise = Effect.fn("KinDocs.revise")(function* (
   });
   if (current.outsideSource !== null && outsideSource === null)
     yield* clearLabelledItemReads(orgId, "doc", row.recordId);
-  yield* records.update(
+  yield* updateDoc(
     orgId,
     writer,
     row.key,
@@ -890,8 +894,7 @@ const retried = Effect.fn("KinDocs.retried")(function* (
       reason: "not_allowed",
       message: "That retry names another doc.",
     });
-  const records = yield* KinRecords;
-  const row = yield* records.getById(orgId, recordId);
+  const row = yield* getDocById(orgId, recordId);
   const version = yield* versionOf(orgId, recordId, made.version);
   if (row === undefined || version === undefined) return yield* unavailable;
   return { row, version, created: false };
@@ -1045,7 +1048,7 @@ const handAuthorRefusal = Effect.fn("KinDocs.handAuthorRefusal")(function* (
   if (row.projectId === null || kindOf(row) === "playbook" || row.originKey === OFFERINGS_ORIGIN)
     return notHandEditor;
   if (!(yield* inProject(orgId, personId, row.projectId))) return notHandEditor;
-  return (yield* moneyDocsOf(orgId, [row.recordId])).size === 0 ? undefined : moneyDocOwners;
+  return (yield* docMoneyDocsOf(orgId, [row.recordId])).size === 0 ? undefined : moneyDocOwners;
 });
 
 /**
@@ -1281,9 +1284,7 @@ export const fileVersion = Effect.fn("KinDocs.fileVersion")(function* (
 ) {
   return yield* transaction(
     Effect.gen(function* () {
-      const records = yield* KinRecords;
-      const { row, created } = yield* records.create(orgId, writer, {
-        list: "docs",
+      const { row, created } = yield* createDoc(orgId, writer, {
         originKey: input.docOrigin,
         title: input.title,
         owner: input.owner,
@@ -1291,7 +1292,6 @@ export const fileVersion = Effect.fn("KinDocs.fileVersion")(function* (
         ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
         ...(input.sensitive ? { sensitive: true } : {}),
       });
-      if (listOf(row.registerId) !== "docs") return yield* unavailable;
       const again = yield* retried(orgId, row.recordId, input.originKey);
       if (again !== undefined) return again;
       const now = yield* Clock.currentTimeMillis;
@@ -1312,12 +1312,12 @@ export const fileVersion = Effect.fn("KinDocs.fileVersion")(function* (
           baseVersion: null,
           now,
         });
-        yield* indexRecord(orgId, row.recordId);
+        yield* indexDoc(orgId, row.recordId);
         return { ...(yield* settle(orgId, row.recordId)), created: true };
       }
       // A sensitive build makes the whole doc sensitive; a later plain one never unlabels it.
       if (input.sensitive && row.sensitive === 0)
-        yield* records.update(orgId, writer, row.key, { sensitive: true });
+        yield* updateDoc(orgId, writer, row.key, { sensitive: true });
       return yield* revise(orgId, writer, provenance, row, current, {
         ...version,
         kind: "rewritten",
@@ -1346,7 +1346,6 @@ export const move = Effect.fn("KinDocs.move")(function* (
 ) {
   return yield* transaction(
     Effect.gen(function* () {
-      const records = yield* KinRecords;
       const row = yield* docRow(orgId, ref, writerSees(writer));
       // An agent's character is filed, labelled and kept by its page, never moved or archived.
       if (row.originKey.startsWith(CHARACTER_ORIGIN)) return yield* notDeletable(row);
@@ -1373,7 +1372,7 @@ export const move = Effect.fn("KinDocs.move")(function* (
         (patch.partyId !== undefined && patch.partyId !== null) ||
         (patch.projectId !== undefined && patch.projectId !== null);
       const company = patch.company === true ? true : toClient ? false : patch.company;
-      yield* records.update(
+      yield* updateDoc(
         orgId,
         updater,
         row.key,
@@ -1450,9 +1449,9 @@ export const docFileActions = Effect.fn("KinDocs.docFileActions")(function* (
   >();
   if (recordIds.length === 0) return result;
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<RecordRow>`${selectRecords(sql)}
-    WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.record_id IN ${sql.in(recordIds)}
-      AND ${seenBy(sql, viewer)}`;
+  const rows = yield* sql<RecordRow>`${selectDocs(sql)}
+    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(recordIds)}
+      AND ${docSeenBy(sql, viewer)}`;
   if (viewer._tag === "ownerLevel") {
     for (const row of rows)
       if (special(row)) result.set(row.recordId, { rename: true, move: true, trash: false });
@@ -1470,7 +1469,7 @@ export const docFileActions = Effect.fn("KinDocs.docFileActions")(function* (
   }
   const on = yield* projectsOn(orgId, one);
   const filing = yield* projectFilingOf(orgId, one);
-  const money = yield* moneyDocsOf(
+  const money = yield* docMoneyDocsOf(
     orgId,
     rows.map((row) => row.recordId),
   );
@@ -1501,7 +1500,7 @@ export const deletableDocs = Effect.fn("KinDocs.deletableDocs")(function* (
   const on = canOrganise || one === undefined ? [] : yield* projectsOn(orgId, one);
   const money = canOrganise
     ? new Set<string>()
-    : yield* moneyDocsOf(
+    : yield* docMoneyDocsOf(
         orgId,
         rows.map((row) => row.recordId),
       );
@@ -1523,7 +1522,7 @@ const deleteRefusal = Effect.fn("KinDocs.deleteRefusal")(function* (
 ) {
   if (special(row)) return notDeletable(row);
   if (ownerLevel) return undefined;
-  if ((yield* moneyDocsOf(orgId, [row.recordId])).size > 0) return moneyDocOwners;
+  if ((yield* docMoneyDocsOf(orgId, [row.recordId])).size > 0) return moneyDocOwners;
   return deletableBy(row, false, yield* projectsOn(orgId, personId)) ? undefined : notDeleter;
 });
 
@@ -1621,31 +1620,7 @@ export const fileByHand = Effect.fn("KinDocs.fileByHand")(function* (
 });
 
 /** Who deleted each of these docs and when: the latest change that moved it to `dropped`. */
-export const deletedOf = Effect.fn("KinDocs.deletedOf")(function* (
-  orgId: KinOrgId,
-  recordIds: ReadonlyArray<string>,
-) {
-  const found = new Map<string, { readonly at: string; readonly by: ReturnType<typeof actorOf> }>();
-  if (recordIds.length === 0) return found;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    recordId: string;
-    at: number;
-    actorKind: string;
-    actorId: string | null;
-  }>`SELECT c.record_id AS "recordId", c.at, c.actor_kind AS "actorKind", c.actor_id AS "actorId"
-    FROM kin_record_changes c JOIN kin_records r ON r.org_id = c.org_id
-      AND r.record_id = c.record_id AND r.state = 'dropped'
-    WHERE c.org_id = ${orgId} AND c.record_id IN ${sql.in(recordIds)}
-      AND EXISTS (SELECT 1 FROM json_each(c.fields_json) f
-        WHERE json_extract(f.value, '$.field') = 'state'
-          AND json_extract(f.value, '$.to') = 'dropped')
-    ORDER BY c.seq DESC`;
-  for (const row of rows)
-    if (!found.has(row.recordId))
-      found.set(row.recordId, { at: iso(row.at), by: actorOf(row.actorKind, row.actorId) });
-  return found;
-});
+export const deletedOf = docDeletedOf;
 
 /** Links a doc and entries or other docs both ways, so each shows the other. */
 export const link = Effect.fn("KinDocs.link")(function* (
@@ -1657,8 +1632,9 @@ export const link = Effect.fn("KinDocs.link")(function* (
 ) {
   return yield* transaction(
     Effect.gen(function* () {
-      const records = yield* KinRecords;
+      const records = yield* Effect.serviceOption(KinRecords);
       const row = yield* docRow(orgId, ref, writerSees(writer));
+      const sees = writerSees(writer);
       const linked: Array<{
         readonly key: string;
         readonly title: string;
@@ -1666,12 +1642,20 @@ export const link = Effect.fn("KinDocs.link")(function* (
         readonly sensitive: boolean;
       }> = [];
       for (const key of targets) {
-        const other = yield* records.get(orgId, key);
-        const sees = writerSees(writer);
-        if (
-          other === undefined ||
-          (sees._tag === "people" && !(yield* viewVisible(orgId, sees.people, other.recordId)))
-        )
+        const otherDoc = yield* getDocByKey(orgId, key);
+        const other =
+          otherDoc !== undefined
+            ? otherDoc
+            : Option.isSome(records)
+              ? yield* records.value.get(orgId, key)
+              : undefined;
+        const visible =
+          other !== undefined &&
+          (sees._tag !== "people" ||
+            (otherDoc !== undefined
+              ? yield* docVisible(orgId, sees.people, other.recordId)
+              : yield* viewVisible(orgId, sees.people, other.recordId)));
+        if (other === undefined || !visible)
           return yield* new KinChatError({
             reason: "not_found",
             message: `No entry or doc ${key.slice(0, 40)}. Nothing was linked.`,
@@ -1681,16 +1665,25 @@ export const link = Effect.fn("KinDocs.link")(function* (
             reason: "invalid_state",
             message: "A doc can't link to itself.",
           });
-        const there = yield* records.link(orgId, writer, row.recordId, {
+        const there = yield* linkDoc(orgId, writer, row.recordId, {
           kind: "record",
           target: other.recordId,
           relation,
         });
-        const back = yield* records.link(orgId, writer, other.recordId, {
-          kind: "record",
-          target: row.recordId,
-          relation: "relates",
-        });
+        const back =
+          otherDoc !== undefined
+            ? yield* linkDoc(orgId, writer, other.recordId, {
+                kind: "record",
+                target: row.recordId,
+                relation: "relates",
+              })
+            : Option.isSome(records)
+              ? yield* records.value.link(orgId, writer, other.recordId, {
+                  kind: "record",
+                  target: row.recordId,
+                  relation: "relates",
+                })
+              : false;
         linked.push({
           key: other.key,
           title: other.title,

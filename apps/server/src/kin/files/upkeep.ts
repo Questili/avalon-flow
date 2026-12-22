@@ -13,7 +13,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { collectBlobGarbage } from "../storage/BlobRefs.ts";
 import { BlobStore } from "../storage/BlobStore.ts";
-import { CHARACTER_ORIGIN } from "../work/docs.ts";
+import { CHARACTER_ORIGIN } from "../docs/docs.ts";
 import { iso } from "../work/recordRows.ts";
 import { type FilesCore, moneyRole, ownersRole } from "./core.ts";
 import {
@@ -137,10 +137,10 @@ export const withUpkeep = (core: FilesCore) => {
           WHERE gx.org_id = r.org_id AND gx.record_id = r.party_id))
         OR (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
           WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id)) AS gone
-      FROM kin_records r JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
+      FROM kin_docs r JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
         AND v.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)
-      WHERE r.org_id = ${orgId} AND r.record_id = ${recordId} AND r.register_id = 'docs'`;
+      WHERE r.org_id = ${orgId} AND r.record_id = ${recordId}`;
   /**
    * Files files what Docs accepted, on Kin's authority, recorded as its writer's change.
    * "An outside-read turn is read only" is Files' rule for its own changes: Docs' tool policy
@@ -368,8 +368,8 @@ export const withUpkeep = (core: FilesCore) => {
   /** Every doc whose file is behind it (missing, an older version, the wrong Trash state), after `after`. */
   const docsBehind = (orgId: KinOrgId, after: Cursor | undefined) =>
     sql<{ recordId: string; createdAt: unknown }>`SELECT r.record_id AS "recordId",
-        r.created_at AS "createdAt" FROM kin_records r
-      WHERE r.org_id = ${orgId} AND r.register_id = 'docs'
+        r.created_at AS "createdAt" FROM kin_docs r
+      WHERE r.org_id = ${orgId}
         AND ${after === undefined ? sql`1 = 1` : sql`(r.created_at, r.record_id) > (${after.at as string}, ${after.id})`}
         AND substr(r.origin_key, 1, ${CHARACTER_ORIGIN.length}) <> ${CHARACTER_ORIGIN}
         AND EXISTS (SELECT 1 FROM kin_doc_versions v WHERE v.org_id = r.org_id AND v.record_id = r.record_id)
@@ -419,7 +419,7 @@ export const withUpkeep = (core: FilesCore) => {
         OR (r.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_records gx
           WHERE gx.org_id = r.org_id AND gx.record_id = r.project_id)) AS gone
       FROM kin_files f
-      JOIN kin_records r ON r.org_id = f.org_id AND r.record_id = f.record_id
+      JOIN kin_docs r ON r.org_id = f.org_id AND r.record_id = f.record_id
       JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
         AND v.version = (SELECT MAX(lv.version) FROM kin_doc_versions lv
           WHERE lv.org_id = r.org_id AND lv.record_id = r.record_id)

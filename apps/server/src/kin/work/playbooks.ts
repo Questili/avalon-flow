@@ -127,8 +127,8 @@ type PlaybookRow = {
 const livePlaybooks = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
   sql<PlaybookRow>`SELECT r.record_id AS "recordId", r.key, r.title, r.party_id AS "partyId",
       r.sensitive, v.body
-    FROM kin_records r JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
-    WHERE r.org_id = ${orgId} AND r.register_id = 'docs' AND r.category = 'playbook'
+    FROM kin_docs r JOIN kin_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
+    WHERE r.org_id = ${orgId} AND r.category = 'playbook'
       AND r.state <> 'dropped' AND v.body_kind = 'markdown'
       AND v.version = (SELECT MAX(w.version) FROM kin_doc_versions w
         WHERE w.org_id = r.org_id AND w.record_id = r.record_id)

@@ -16,8 +16,8 @@ import { makeCardWriter } from "../lead/LeadDelivery.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { capText } from "../text.ts";
-import * as Docs from "../work/docs.ts";
-import { shown } from "../work/leadDocs.ts";
+import * as Docs from "../docs/docs.ts";
+import { shown } from "../docs/leadDocs.ts";
 import type { Lead } from "../work/leadWork.ts";
 import type { RecordRow } from "../work/recordRows.ts";
 

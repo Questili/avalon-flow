@@ -115,8 +115,8 @@ export const draftMoved = Effect.fn("KinApproval.draftMoved")(function* (
   const [doc] = yield* sql<{ state: string; version: number | null }>`SELECT r.state,
       (SELECT MAX(v.version) FROM kin_doc_versions v
         WHERE v.org_id = r.org_id AND v.record_id = r.record_id) AS version
-    FROM kin_records r
-    WHERE r.org_id = ${orgId} AND r.record_id = ${draft.doc.recordId} AND r.register_id = 'docs'`;
+    FROM kin_docs r
+    WHERE r.org_id = ${orgId} AND r.record_id = ${draft.doc.recordId}`;
   return doc === undefined || doc.state === "dropped" || doc.version !== draft.doc.version;
 });
 

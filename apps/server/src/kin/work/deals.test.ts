@@ -40,7 +40,7 @@ import { setEditor } from "../spaces/editors.ts";
 import * as Deals from "./deals.ts";
 import * as KinRecords from "./KinRecords.ts";
 import * as Clients from "./ownerClients.ts";
-import * as OwnerDocs from "./ownerDocs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
 import * as OwnerWork from "./ownerWork.ts";
 import { indexRecord } from "./searchIndex.ts";
 import { presetDefinition } from "./registers.ts";
