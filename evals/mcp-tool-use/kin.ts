@@ -53,16 +53,7 @@ import {
   REVIEW_SEAT_INSTRUCTIONS,
 } from "../../apps/server/src/kin/lead/turn/session.ts";
 import { CODING_T3_TOOLS, LEAD_T3_TOOLS } from "../../apps/server/src/kin/lead/t3Tools.ts";
-import { alreadyOnIt, leftNote, passedFactBody } from "../../apps/server/src/kin/lead/Handoff.ts";
-import {
-  billPaidConsequence,
-  overpaymentConsequence,
-  repaidShortLine,
-} from "../../apps/server/src/kin/pulse/senses/bank.ts";
-import {
-  billDueConsequence,
-  noticeConsequence,
-} from "../../apps/server/src/kin/pulse/senses/money.ts";
+import { alreadyOnIt, leftNote } from "../../apps/server/src/kin/lead/Handoff.ts";
 import {
   CreateInput,
   dueShows,
@@ -72,6 +63,15 @@ import {
 } from "../../apps/server/src/kin/work/leadWork.ts";
 import { LISTS } from "../../apps/server/src/kin/work/lists.ts";
 import { dayIn } from "../../apps/server/src/kin/work/money.ts";
+import { formatWaitLine } from "../../apps/server/src/kin/spaceEngine/brief/brief.ts";
+import { GUIDE, GUIDE_EXAMPLE } from "../../apps/server/src/kin/spaceEngine/build/guide.ts";
+import { drafted, mapOf } from "../../apps/server/src/kin/spaceEngine/build/tools.ts";
+import { readWhole } from "../../apps/server/src/kin/spaceEngine/build/whole.ts";
+import { compileSources } from "../../apps/server/src/kin/spaceEngine/company.ts";
+import { rightsOf } from "../../apps/server/src/kin/spaceEngine/service/rights.ts";
+import { starterSources } from "../../apps/server/src/kin/spaceEngine/starters/starters.ts";
+import { formatAgentPrompt } from "../../apps/server/src/kin/spaceEngine/triggers/evaluate.ts";
+import { MATERIAL } from "../../apps/server/src/kin/you/projection.ts";
 import { PEOPLE_LABEL } from "../../apps/server/src/kin/lead/peopleRead.ts";
 import {
   endOfDay,
@@ -81,12 +81,10 @@ import {
 } from "../../apps/server/src/kin/work/recordRows.ts";
 import {
   ALSO_ON_UNASKED,
-  FUNDING_IS_THE_OWNERS,
   helperRefusal,
   paidWhileOwed,
 } from "../../apps/server/src/kin/work/KinRecords.ts";
-import { choiceResumeText, NOTHING_TIMED } from "../../apps/server/src/kin/widgets/choiceCard.ts";
-import { noticeQuestion, stallQuestion } from "../../apps/server/src/kin/pulse/factCards.ts";
+import { NOTHING_TIMED } from "../../apps/server/src/kin/widgets/choiceCard.ts";
 import { tooLongForCard } from "../../apps/server/src/kin/questions/askPerson.ts";
 import {
   ASKED,
@@ -157,10 +155,10 @@ import { listedOnSharedThread } from "../../apps/server/src/kin/lead/SharedTools
 import { BILLS_TOOLS } from "../../apps/server/src/kin/lead/billsOnly.ts";
 import { KinChatToolkit } from "../../apps/server/src/kin/mcp/KinChatToolkit.ts";
 import { KinStatementToolkit } from "../../apps/server/src/kin/work/mcp/statementTools.ts";
-import { KinBillToolkit } from "../../apps/server/src/kin/work/mcp/billTools.ts";
-import { readAnswer } from "../../apps/server/src/kin/work/bills.ts";
-import { billTurnText } from "../../apps/server/src/kin/work/billTurn.ts";
-import { addAnswer } from "../../apps/server/src/kin/work/leadBills.ts";
+import { KinBillToolkit } from "../../apps/server/src/kin/bills/mcp/billTools.ts";
+import { readAnswer } from "../../apps/server/src/kin/bills/bills.ts";
+import { billTurnText } from "../../apps/server/src/kin/bills/billTurn.ts";
+import { addAnswer } from "../../apps/server/src/kin/bills/leadBills.ts";
 import { PRESETS } from "../../apps/server/src/kin/work/registers.ts";
 import { KinWorkToolkit } from "../../apps/server/src/kin/work/mcp/tools.ts";
 import {
@@ -206,10 +204,8 @@ import {
 } from "../../apps/server/src/kin/work/workPrompt.ts";
 import {
   githubTriggerEvent,
-  humanMessageLabel,
   ASSIGNED_NOT_IN_PERSON,
   HANDED_BACK_WORK,
-  PASSED_ON_SPEAKER,
   UNREAD_RULE,
   REMINDER_DUE,
   sendHeader,
@@ -241,27 +237,8 @@ import {
   OUTSIDE_THREAD_LINE,
   PULSE_RULE,
 } from "../../apps/server/src/kin/pulse/prompt.ts";
-import { HEAD_START_WAKE } from "../../apps/server/src/kin/pulse/prepareWake.ts";
-import {
-  DRAFT_CALL_NOTES,
-  DRAFT_CHASE,
-  DRAFT_DEAL,
-  DRAFT_DOCUMENT,
-  DRAFT_FROM_MAILBOX,
-  DRAFT_MEETING_OUTCOME,
-  DRAFT_MEETING_PREP,
-  NOTICE_GIVEN,
-  PROPOSE_PLAN,
-  PROPOSE_STEP,
-  STALL_STUCK,
-} from "../../apps/server/src/kin/pulse/draftWake.ts";
 import { KIN_OWN_REFUSAL } from "../../apps/server/src/kin/people/KinAccess.ts";
-import { HEAD_START_ONE_DOC } from "../../apps/server/src/kin/work/teamView.ts";
-import {
-  feedTurnText,
-  offTurnText,
-  proposedAnswer,
-} from "../../apps/server/src/kin/numbers/words.ts";
+import { feedTurnText, proposedAnswer } from "../../apps/server/src/kin/numbers/words.ts";
 import { thisCompanyLines } from "../../apps/server/src/kin/shell/words.ts";
 import {
   applied,
@@ -304,7 +281,6 @@ import {
   voiceFor,
 } from "../../apps/server/src/kin/reply/turnVoice.ts";
 import { TURN_EVENT_TOOLS } from "../../apps/server/src/kin/lead/eventIds.ts";
-import { noticeDay } from "../../apps/server/src/kin/work/crm.ts";
 import type { ApiTool, Block, Call, McpToolUseCase, Sample, SampleRun } from "./run.ts";
 import { sampleState, type Check } from "./margin.ts";
 
@@ -1062,62 +1038,6 @@ const fillGitHubTrigger = (prompt: string, world: McpToolUseCase["setup"]["world
   );
 };
 
-/** The questions on Kin's own cards about a fact, worded by the pulse (`pulse/factCards.ts`). */
-const CARD_QUESTIONS: Record<string, (input: never) => string> = {
-  notice: noticeQuestion,
-  stall: stallQuestion,
-};
-/** The line Kin adds after a tap on a card's plain answer (`draftWake.ts` `cardTapText`). */
-const CARD_WAKES: Record<string, (input: never) => string> = {
-  notice: NOTICE_GIVEN,
-  stall: STALL_STUCK,
-};
-/**
- * `{{CARD_TAP:<json>}}`, on its own line, is a person's tap on Kin's card about a fact as the
- * turn's event quotes it in their direct chat: `Chose "<label>" on "<question>"`, the question
- * from `CARD_QUESTIONS[card](ask)`, then Kin's line from `CARD_WAKES[card](wake)` when `wake` is
- * set. `role` "owner" quotes it as the owner's own message, which names no sender.
- */
-const fillCardTaps = (prompt: string) =>
-  prompt.replace(/^\{\{CARD_TAP:(.+)\}\}$/gm, (_, json: string) => {
-    const tap = JSON.parse(json) as {
-      card: string;
-      ask: never;
-      label: string;
-      from: string;
-      role?: string;
-      wake?: never;
-    };
-    const question = CARD_QUESTIONS[tap.card];
-    const wake = CARD_WAKES[tap.card];
-    if (question === undefined || wake === undefined)
-      throw new Error(`No card question ${tap.card} for {{CARD_TAP}}.`);
-    const owner = tap.role === "owner";
-    const event = quote(
-      owner ? QUOTE_LABELS.ownerMessage : humanMessageLabel(tap.role ?? "member"),
-      {
-        event: "event-1",
-        message: "msg-event-1",
-        ...(owner ? {} : { from: tap.from }),
-        body: choiceResumeText(tap.label, question(tap.ask)),
-      },
-      true,
-    );
-    return tap.wake === undefined ? event : `${event}\n\n${wake(tap.wake)}`;
-  });
-
-const overpaymentCase = () =>
-  overpaymentConsequence({
-    key: "BNK-4",
-    day: "2026-11-04",
-    currency: "USD",
-    received: 220000,
-    owed: 100000,
-    client: "Tidewater Freight",
-    reason: "it cites INV-12",
-    others: [{ key: "INV-14", owed: 80000 }],
-  });
-
 const CHECK_IN_TITLES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^morning\b/i, "checkin-morning"],
   [/^evening\b/i, "checkin-evening"],
@@ -1332,22 +1252,33 @@ const fillNotes = (text: string) =>
   );
 
 export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["world"]) =>
-  fillCharacters(fillCardTaps(fillGitHubTrigger(fillRuleCopies(fillNotes(prompt)), world)))
+  fillCharacters(fillGitHubTrigger(fillRuleCopies(fillNotes(prompt)), world))
     .replaceAll("{{KEEP_WARM}}", KEEP_WARM_PROMPT)
     .replaceAll("{{UNDO_RULE}}", UNDO_RULE)
     .replaceAll("{{WORK_RULE}}", WORK_RULE)
     .replaceAll("{{MONEY_RULE}}", MONEY_RULE)
     .replaceAll("{{PULSE_RULE}}", PULSE_RULE)
-    .replaceAll("{{OVERPAYMENT_CASE}}", overpaymentCase())
+    // What an automation tells the agent it wakes, inside the event's JSON: `{{SPACE_TRIGGER:{"name":…,"say":…,"ctx":…}}}`.
+    .replace(/\{\{SPACE_TRIGGER:(\{.*?\})\}\}(?!\})/g, (_, json: string) => {
+      const { name, say, ctx } = JSON.parse(json) as {
+        name: string;
+        say: string;
+        ctx: Parameters<typeof formatAgentPrompt>[1];
+      };
+      return JSON.stringify(formatAgentPrompt(name, ctx, say)).slice(1, -1);
+    })
+    // What a record waiting on someone says in the pulse: `{{SPACE_WAIT:<title>|<Space>|<days late, 0 for today>|<its words>}}`.
     .replace(
-      /\{\{BILL_PAID_FACT:([^|{}]+)\|([^|{}]+)\|([^|{}]+)\|([^|{}]+)\|([^|{}]+)\|([^|{}]+)\}\}/g,
-      (_, bank, amount, day, bill, vendor, due) =>
-        billPaidConsequence(bank, amount, day, bill, vendor, due),
-    )
-    .replace(
-      /\{\{BILL_DUE_FACT:([^|{}]+)\|([^|{}]+)\|([^|{}]+)\|(\d+)\}\}/g,
-      (_, amount, vendor, day, days) =>
-        billDueConsequence(amount, vendor, day, Number(days), false),
+      /\{\{SPACE_WAIT:([^|{}]+)\|([^|{}]+)\|(\d+)\|([^|{}]*)\}\}/g,
+      (_, title, spaceName, late, say) =>
+        formatWaitLine({
+          title,
+          spaceName,
+          say: say === "" ? undefined : say,
+          state: late === "0" ? "today" : "late",
+          daysOverdue: Number(late),
+          by: null,
+        }),
     )
     .replaceAll("{{CHECK_IN_PULSE_RULE}}", CHECK_IN_PULSE_RULE)
     .replaceAll("{{LEFT_RULE}}", LEFT_RULE)
@@ -1355,7 +1286,6 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
     .replaceAll("{{MAIL_DIGEST_LINE}}", MAIL_DIGEST_LINE)
     .replaceAll("{{MAIL_DIGEST_OWN_LINE}}", MAIL_DIGEST_OWN_LINE)
     .replaceAll("{{OUTSIDE_NOT_LISTED_LINE}}", OUTSIDE_NOT_LISTED_LINE)
-    .replaceAll("{{HEAD_START_WAKE}}", HEAD_START_WAKE)
     // A quiet bills turn's section for files named as the bill ids Kin gives them (`billTurn.ts`);
     // `{{BILLS_TURN:mail:<names>}}` when some came by mail.
     .replace(/\{\{BILLS_TURN:(mail:)?([^}]+)\}\}/g, (_, mail: string | undefined, names: string) =>
@@ -1368,39 +1298,6 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
         PRESETS.expenses.categories,
         mail !== undefined,
       ),
-    )
-    .replace(/\{\{DRAFT_DOCUMENT:([^}]+)\}\}/g, (_, name: string) => DRAFT_DOCUMENT(name))
-    .replace(/\{\{DRAFT_MEETING_PREP:([^}]+)\}\}/g, (_, name: string) => DRAFT_MEETING_PREP(name))
-    // A proposal wake's own line: `{{PROPOSE_STEP:<name>|deal}}` (or `|prospect`), `{{PROPOSE_PLAN:<name>}}`.
-    .replace(/\{\{PROPOSE_STEP:([^|}]+)\|(deal|prospect)\}\}/g, (_, name: string, of: string) =>
-      PROPOSE_STEP(name, of === "deal"),
-    )
-    .replace(/\{\{PROPOSE_PLAN:([^}]+)\}\}/g, (_, name: string) => PROPOSE_PLAN(name))
-    // `{{DRAFT_MEETING_OUTCOME:<name>|<key>|<title>|<contact>|<mailboxes>}}`, or no mail without the last two.
-    .replace(
-      /\{\{DRAFT_MEETING_OUTCOME:([^|}]+)\|([^|}]+)\|([^|}]+)(?:\|([^|}]+)\|([^}]+))?\}\}/g,
-      (_, name: string, key: string, title: string, to?: string, from?: string) =>
-        DRAFT_MEETING_OUTCOME(
-          name,
-          { key, title },
-          to === undefined || from === undefined ? undefined : { to, from: from.split(",") },
-        ),
-    )
-    // A draft wake's own line, for a person and their mailboxes (`draftWake.ts`).
-    .replace(/\{\{DRAFT_CHASE:([^:}]+):([^}]+)\}\}/g, (_, name: string, from: string) =>
-      DRAFT_CHASE(name, from.split(",")),
-    )
-    .replace(/\{\{DRAFT_FROM_MAILBOX:([^:}]+):([^}]+)\}\}/g, (_, name: string, from: string) =>
-      DRAFT_FROM_MAILBOX(name, from.split(",")),
-    )
-    // `{{DRAFT_CALL_NOTES:<name>|mailbox}}` (a mailbox but no contact) or `|no-mailbox`.
-    .replace(
-      /\{\{DRAFT_CALL_NOTES:([^|}]+)\|(mailbox|no-mailbox)\}\}/g,
-      (_, name: string, of: string) => DRAFT_CALL_NOTES(name, of === "mailbox"),
-    )
-    .replace(
-      /\{\{DRAFT_DEAL:([^|}]+)\|([^|}]+)\|([^}]+)\}\}/g,
-      (_, name: string, from: string, reason: string) => DRAFT_DEAL(name, from.split(","), reason),
     )
     .replaceAll("{{WEEKLY_RULE}}", WEEKLY_RULE)
     .replaceAll("{{GROUP_RULES}}", kinGroupRules)
@@ -1440,17 +1337,9 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
     )
     .replaceAll("{{UNREAD_RULE}}", UNREAD_RULE)
     .replaceAll("{{REMINDER_DUE}}", REMINDER_DUE)
-    .replaceAll("{{TRIGGER_HEADER}}", () => triggerHeader(fillCardTaps(prompt), world))
+    .replaceAll("{{TRIGGER_HEADER}}", () => triggerHeader(prompt, world))
     .replaceAll("{{REPLY_NUDGE}}", () =>
       replyNudgePrompt(promptTags(prompt, world).map((tag) => ({ _tag: tag }))),
-    )
-    .replaceAll("{{PASSED_ON_SPEAKER}}", PASSED_ON_SPEAKER)
-    // A check-in fact's hand-off as the other agent's event quotes it, JSON-escaped for its body:
-    // `{{PASSED_FACT:<request>|<check-in>|<about>|<consequence>|<fact key>}}`.
-    .replace(
-      /\{\{PASSED_FACT:([^|}]+)\|([^|}]+)\|([^|}]+)\|([^|}]+)\|([^|}]+)\}\}/g,
-      (_, request: string, from: string, about: string, consequence: string, key: string) =>
-        JSON.stringify(passedFactBody({ request, from, about, consequence, key })).slice(1, -1),
     )
     // The wake's line once a new company's country is chosen (`{{COUNTRY_CHOSEN:GB|GBP}}`).
     .replace(
@@ -1475,9 +1364,6 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
       const given = JSON.parse(json) as { lists?: never };
       return thisCompanyLines({ rev: 0, sections: [] }, given as never, given.lists).join("\n");
     })
-    .replace(/^\{\{NUMBER_OFF:(.+)\}\}$/gm, (_, json: string) =>
-      offTurnText(JSON.parse(json) as never),
-    )
     .replace(/^\{\{NUMBER_FEED:(.+)\}\}$/gm, (_, json: string) => {
       const feed = JSON.parse(json) as {
         numbers: ReadonlyArray<{ key: string; name: string }>;
@@ -1485,31 +1371,7 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
         period: string;
       };
       return feedTurnText(feed.numbers, feed.source, feed.period);
-    })
-    // repaid_seen's line for a partner debit that may not match what is still owed, rendered by
-    // the server's own `repaidShortLine` (`pulse/senses/bank.ts`); the owed keys comma-separated.
-    .replace(
-      /\{\{REPAID_SHORT:([^|}]+)\|(\d+)\|([A-Z]{3})\|([\d-]+)\|([^|}]+)\|(\d+)\|([^|}]+)\}\}/g,
-      (
-        _,
-        key: string,
-        minor: string,
-        currency: string,
-        day: string,
-        partner: string,
-        owed: string,
-        keys: string,
-      ) =>
-        repaidShortLine({
-          key,
-          amountMinor: Number(minor),
-          currency,
-          date: day,
-          partner,
-          owedMinor: Number(owed),
-          owedKeys: keys.split(","),
-        }),
-    );
+    });
 
 const decodeMoneySummary = Schema.decodeUnknownSync(KinMoneySummary);
 const decodeDraftTo = Schema.decodeUnknownSync(
@@ -1665,7 +1527,46 @@ const repoReadAnswer = (input: {
   };
 };
 
+/** The Spaces most cases' company has live: the starters that stand on each other. */
+const STARTING = ["clients", "projects", "tasks", "deals", "invoices"];
+const spacesOf = (company: "starting" | "empty") => {
+  const sources =
+    company === "empty" ? [] : starterSources().filter((one) => STARTING.includes(one.space));
+  const { c, problems } = compileSources(sources);
+  if (problems.length > 0) throw new Error("The starting Spaces don't compile together.");
+  return { c, sources, definition: 1, paused: new Set<string>() };
+};
+
 const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
+  // space_map for an owner, and for an owner's own coding agent with `key`.
+  spaceMap: (input: { company: "starting" | "empty"; space?: string | null; key?: boolean }) => {
+    const company = spacesOf(input.company);
+    const owner = rightsOf(company.c, { id: "person-rhea", owner: true, roles: [] });
+    return {
+      ...mapOf(company, owner, input.space ?? undefined),
+      ...(input.space == null
+        ? {
+            next: company.sources.length
+              ? "Link to these kinds rather than making a second one. Read space_guide before you draft."
+              : "Nothing is built yet. Read space_guide, then space_draft.",
+          }
+        : {}),
+      ...(input.key ? { material: MATERIAL } : {}),
+    };
+  },
+  keyMaterial: () => MATERIAL,
+  spaceGuide: () => ({ guide: GUIDE, example: GUIDE_EXAMPLE }),
+  // space_draft with the compiler's own problems for the body sent. A mock keeps nothing between
+  // calls, so a later `set` or `clear` is taken as the fix.
+  spaceDraft: (input: { company: "starting" | "empty"; space: string; body: string | null }) =>
+    input.body === null
+      ? drafted(input.space, 2, [])
+      : drafted(
+          input.space,
+          1,
+          readWhole(spacesOf(input.company).sources, { space: input.space, body: input.body })
+            .problems,
+        ),
   stillSuggestion: (input: { key: string }) => ({
     $error: { _tag: "KinChatError", reason: "invalid_state", message: stillSuggestion(input.key) },
   }),
@@ -1836,23 +1737,9 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
       message: paidWhileOwed(input.key, input.owed, "Paid"),
     },
   }),
-  // record_update of who funded an expense or whether it was paid back, refused to an agent.
-  fundingRefusal: () => ({
-    $error: { _tag: "KinChatError", reason: "not_allowed", message: FUNDING_IS_THE_OWNERS },
-  }),
-  // kin_ask's mark_repaid on a debit that doesn't add up (`repaidCard.ts` drawRepaid, inline there).
-  repaidNoCard: (input: { key: string; partner: string }) => ({
-    $error: {
-      _tag: "KinChatError",
-      reason: "invalid_state",
-      message: `${input.key} names ${input.partner} but doesn't add up exactly to their oldest owed expenses, so Avalon Flow marks nothing and offers no card for it. Nothing was asked; tell the owner what you see instead.`,
-    },
-  }),
   suggestedBill: (input: { key: string }) => suggestedBillResult(input.key),
   billSuggestedLabel: (input: { state: "open" | "done" }) =>
     suggestedStateLabel("expenses", input.state),
-  billDueFact: (input: { amount: string; vendor: string; day: string; days: number }) =>
-    billDueConsequence(input.amount, input.vendor, input.day, input.days, false),
   goalLine,
   // kin_github_diff's refusal when GitHub doesn't give the diff (`reviewAsk.ts`).
   diffUnread: () => ({
@@ -2067,7 +1954,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   // record_create or record_update's line for a client's printed detail kept unconfirmed.
   unconfirmed: (input: { key: string; client: string; what: string; name: string }) =>
     unconfirmedOnCard(input.key, input.client, input.what, input.name),
-  overpaymentCase,
   bankAnswer: (input: { through: string | null }) =>
     bankAnswer({ through: input.through, accounts: [] }),
   cashUnknown: (input: { timeZone: string }) =>
@@ -2096,14 +1982,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   // A turn no person started, refused a number, a payment or a review (`refuseKinOwn`).
   kinOwnRefusal: (input: { sink: keyof typeof KIN_OWN_REFUSAL }) => ({
     $error: { _tag: "KinChatError", reason: "not_allowed", message: KIN_OWN_REFUSAL[input.sink] },
-  }),
-  // A teammate's doc head start, refused a second doc in the same turn.
-  headStartOneDoc: () => ({
-    $error: {
-      _tag: "KinChatError",
-      reason: HEAD_START_ONE_DOC.reason,
-      message: HEAD_START_ONE_DOC.message,
-    },
   }),
   // doc_read's answer for a What we sell a new company started from its answer, as Kin writes it.
   whatWeSellDoc: (input: { key: string; at: string; by: string; owner: string; sells: string }) =>
@@ -2342,21 +2220,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
         spent: BigInt(one.spent as number),
       })),
     } as never),
-  // A notice_due fact's consequence before its day, as the money sense words it.
-  noticeDue: (input: {
-    client: string;
-    project: string;
-    renewsOn: string;
-    noticeDays: string;
-    zone: string;
-  }) =>
-    noticeConsequence({
-      name: input.client,
-      title: input.project,
-      by: endOfDay(noticeDay(input.renewsOn, input.noticeDays)!, input.zone),
-      renews: endOfDay(input.renewsOn, input.zone),
-      zone: input.zone,
-    }),
 };
 /** A field of the call's input by its path, such as `records.0.title`. */
 const argAt = (args: unknown, path: string): unknown =>

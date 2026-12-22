@@ -280,7 +280,7 @@ screens:
         list: expenses,
         show: [what, vendor, category, status, bought, amount],
         as: [rows, table],
-        sort: bought,
+        sort: -bought,
         total: amount,
       }
     partners:
@@ -290,7 +290,7 @@ screens:
         where: "owed_back != 0",
         show: [funded_by, what, bought, owed_back],
         by: funded_by,
-        sort: bought,
+        sort: -bought,
         total: owed_back,
       }
     spent:
@@ -300,7 +300,7 @@ screens:
         show: [expense, paid_on, how, amount],
         by: category,
         on: paid_on,
-        sort: paid_on,
+        sort: -paid_on,
         total: amount,
       }
     months: { words: Spent by month, figures: ["spent by month"], as: bars }
@@ -353,7 +353,7 @@ screens:
         words: Payments made,
         list: money_out,
         show: [paid_on, how, amount, left_bank, proof],
-        sort: paid_on,
+        sort: -paid_on,
       }
 examples:
   - say: Meera pays ₹8,200 for a flight on 9 December. The company owes her that, but has spent nothing yet. Paying her back on 11 January counts as spending.

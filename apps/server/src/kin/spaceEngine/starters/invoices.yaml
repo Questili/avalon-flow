@@ -522,7 +522,7 @@ screens:
         list: invoices,
         where: "status = 'paid'",
         show: [number, what, client, issued, total],
-        sort: issued,
+        sort: -issued,
       }
     all:
       {
@@ -555,7 +555,7 @@ screens:
         words: All quotes,
         list: quotes,
         show: [number, what, client, stage, valid_until, total],
-        sort: dated,
+        sort: -dated,
       }
     credit_notes:
       { words: Credit notes, list: credit_notes, show: [number, invoice, reason, amount, stage] }
@@ -564,7 +564,7 @@ screens:
         words: Advances,
         list: advances,
         show: [client, towards, paid_on, amount, unused],
-        sort: paid_on,
+        sort: -paid_on,
         total: unused,
       }
     receipts:
@@ -573,7 +573,7 @@ screens:
         words: Receipts,
         list: receipts,
         show: [number, dated, stage, paid, in_advance],
-        sort: dated,
+        sort: -dated,
       }
     months: { words: Received by month, figures: ["received by month"], as: bars }
   invoice:
@@ -610,7 +610,7 @@ screens:
         words: Payments,
         list: payments,
         show: [paid_on, how, amount, arrived, rate_used, note],
-        sort: paid_on,
+        sort: -paid_on,
       }
     credits: { words: Credit notes, list: credit_notes, show: [number, reason, amount, stage] }
   quote:

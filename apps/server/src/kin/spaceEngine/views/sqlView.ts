@@ -264,7 +264,7 @@ export function buildViewListSql(
     return group.node.ty.t === "date" ? `substr(${raw}, 1, 10)` : raw;
   };
 
-  const down = ask.sort?.down === true;
+  const down = (ask.sort ?? def)?.down === true;
   const ty = total?.node.ty;
   const path = ty?.t === "money" ? ty.cur : "home";
   const found = `${src.with}SELECT ${[
@@ -276,7 +276,7 @@ export function buildViewListSql(
     `${(total && q.open(total, at)) ?? "1"} AS o`,
   ].join(", ")} ${src.from} AND ${conditions}`;
 
-  const order = `ORDER BY s ${down ? "DESC" : "ASC"}, rid`;
+  const order = `ORDER BY s IS NULL, s ${down ? "DESC" : "ASC"}, rid`;
   const page = `SELECT rid, s FROM matches WHERE ${q.after(after, down)} ${order} LIMIT ${q.bind(size + 1)}`;
   return {
     asked: q.done(

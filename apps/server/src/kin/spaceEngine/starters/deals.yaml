@@ -171,7 +171,7 @@ screens:
         list: deals,
         where: "result != 'open'",
         show: [name, client, value, stage, closed_on, lost_reason],
-        sort: closed_on,
+        sort: -closed_on,
       }
     months: { words: Won and lost by month, figures: ["won by month", "lost by month"], as: bars }
     concerns: { words: What we hear most, figures: ["heard by about"], as: bars }
@@ -196,7 +196,7 @@ screens:
         lead: [value, expected],
       }
     do: { buttons: [win, lose, reopen, add tasks, add projects] }
-    heard: { words: What we hear, list: concerns, show: [about, heard], sort: heard }
+    heard: { words: What we hear, list: concerns, show: [about, heard], sort: -heard }
     steps: { words: Next steps, list: tasks, show: [what, type, owner, due, stage], sort: due }
 examples:
   - say: Tidewell is a prospect worth 450,000. You win the deal and Tidewell becomes a client. The project you start for it keeps a link to the deal.

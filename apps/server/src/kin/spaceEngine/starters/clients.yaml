@@ -264,7 +264,7 @@ screens:
         total: owed,
       }
     people: { words: Contacts, list: contacts, show: [name, job, emails, phones, billing] }
-    history: { words: Contact log, list: touches, show: [at, how, contact, note, by], sort: at }
+    history: { words: Contact log, list: touches, show: [at, how, contact, note, by], sort: -at }
 examples:
   - say: You add Orbit Dental, log a call, and ask Zoya for a quote. Orbit can't be closed until that task is finished.
     today: 2026-12-22

@@ -758,7 +758,8 @@ function recordLook(
     (one) => (one.text !== null || one.column.editable) && !leads(block, one),
   );
   const quiet = cells.filter((one) => saysNothing(one, block.row.cells[one.name]));
-  const folded = quiet.length < WORTH_FOLDING ? [] : quiet;
+  // What the Space works out for itself and comes to nothing is only looked for, never read.
+  const folded = quiet.length < WORTH_FOLDING ? quiet.filter((one) => one.column.worked) : quiet;
   return {
     _tag: "record",
     id: block.id,

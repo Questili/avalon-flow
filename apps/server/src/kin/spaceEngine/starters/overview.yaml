@@ -46,7 +46,7 @@ screens:
       instead_of: owed
       list: payments
       show: [invoice, paid_on, how, amount]
-      sort: paid_on
+      sort: -paid_on
       total: amount
     to_pay:
       words: Bills to pay
@@ -78,7 +78,7 @@ screens:
       instead_of: to_pay
       list: money_out
       show: [expense, paid_on, how, amount]
-      sort: paid_on
+      sort: -paid_on
       total: amount
     partners:
       words: Owed to partners
@@ -86,7 +86,7 @@ screens:
       where: "owed_back != 0"
       show: [funded_by, what, bought, owed_back]
       by: funded_by
-      sort: bought
+      sort: -bought
       total: owed_back
     accounts:
       words: In the bank
@@ -131,5 +131,5 @@ screens:
       where: "owed_back != 0"
       show: [funded_by, what, bought, owed_back]
       by: funded_by
-      sort: bought
+      sort: -bought
       total: owed_back

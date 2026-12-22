@@ -189,9 +189,9 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
     );
   for (const filter of ask.filters ?? []) rows = rows.filter((row) => fitsFilter(row, filter));
   const usual = list && usualSort(c, who, list);
-  const sort = ask.sort ?? (usual === undefined ? undefined : { name: usual });
+  const sort = ask.sort ?? (usual === undefined ? undefined : { name: usual, down: list?.down });
   if (sort) {
-    const way = "down" in sort && sort.down ? -1 : 1;
+    const way = sort.down ? -1 : 1;
     rows = rows.toSorted((a, b) => compared(a.cells[sort.name], b.cells[sort.name], way));
   }
   const total = list?.total;

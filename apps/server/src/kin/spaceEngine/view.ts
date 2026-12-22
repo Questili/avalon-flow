@@ -92,11 +92,11 @@ export type View = {
   records: Record<string, Record<string, Cell>[]>;
   waits: Waiting[];
 };
-const order = (p: Cell | undefined, q: Cell | undefined) => {
+const order = (p: Cell | undefined, q: Cell | undefined, way: 1 | -1) => {
   if (p === q || (p == null && q == null)) return 0;
   if (p == null) return 1;
   if (q == null) return -1;
-  return p < q ? -1 : 1;
+  return p < q ? -way : way;
 };
 function totalOf(c: C, s: State, kind: string, name: string, vs: [Rec, Cell][]): Cell {
   const k = c.kinds[kind]!;
@@ -154,7 +154,7 @@ export function view(
     const sort = usualSort(c, who, l);
     if (sort !== undefined) {
       const v = new Map(rows.map((r) => [r, fieldFor(e, r, sort)]));
-      rows = [...rows].sort((a, b) => order(v.get(a), v.get(b)));
+      rows = [...rows].sort((a, b) => order(v.get(a), v.get(b), l.down ? -1 : 1));
     }
     const list: View["lists"][string] = {
       count: rows.length,
