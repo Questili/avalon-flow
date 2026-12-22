@@ -23,9 +23,9 @@ import {
   seenBy,
   viewerOfPeople,
 } from "../../work/teamView.ts";
-import { allReads, cx, empty, mayRead, type Rec, run, seer, type State } from "../engine.ts";
 import type { C } from "../lang.ts";
-import type { Raw } from "../types.ts";
+import { type Cell, cx, empty, type Rec, run, type State } from "../reader.ts";
+import { allReads, eyes, fieldFor } from "../sight.ts";
 import { type Brought, type BroughtOver, momentIn } from "./bringOver.ts";
 
 /** What each check proves, by the ledgers' own line numbers: W for WORK.md, M for MONEY.md. */
@@ -86,6 +86,8 @@ export type Compared = {
 type Said = Readonly<Record<string, string>>;
 
 const NOTHING = "-";
+/** The engine refuses this reader the value, which is not the same as it being empty. */
+const NOT_SHOWN = "not shown";
 const said = (value: unknown): string =>
   value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)
     ? NOTHING
@@ -114,8 +116,9 @@ const nameOf = (principal: KinWorkPrincipal | null | undefined) =>
       : `agent:${principal.agentId}`;
 
 /** What was brought over, held in memory as the engine reads it. */
-export const stateOf = (c: C, brought: ReadonlyArray<Brought>, home: string, today: string) => {
-  const state = empty(c, today);
+export const stateOf = (c: C, brought: ReadonlyArray<Brought>, home: string, zone: string, now: number) => {
+  const moment = momentIn(zone);
+  const state: State = { ...empty(c, dayIn(now, zone)), now: moment(now) };
   for (const one of brought) {
     const kind = c.kinds[one.kind];
     if (kind === undefined) throw new Error(`No starter Space has the kind ${one.kind}.`);
@@ -124,6 +127,11 @@ export const stateOf = (c: C, brought: ReadonlyArray<Brought>, home: string, tod
     const rec: Rec = {
       id: one.id,
       kind: one.kind,
+      rev: 1,
+      by: one.from.addedBy ?? "",
+      at: moment(one.from.addedAt),
+      changed: moment(one.from.changedAt),
+      since: moment(one.since ?? one.from.changedAt),
       stage: one.stage ?? "",
       cur: one.currency ?? home,
       f: {
@@ -165,6 +173,7 @@ const readersOf = Effect.fn("SpaceCompare.readers")(function* (orgId: KinOrgId) 
             ...(one.clients === 1
               ? ["sales", "client_keeper", "touch_logger", "contact_editor", "deal_keeper"]
               : []),
+            ...(one.clients === 1 && one.money === 1 ? ["deal_values"] : []),
             ...(one.money === 1 ? ["money_reader"] : []),
             ...(one.money === 1 && one.books === 1 ? ["books"] : []),
           ],
@@ -490,20 +499,25 @@ const engineFor = (
   from: ReadonlyMap<string, Brought>,
   owner: boolean,
 ) => {
-  const seers = reader.roles?.map((role) => seer(c, s, { name: reader.name, role })!);
-  const see =
-    seers === undefined ? undefined : (r: Rec) => seers.some((may) => may(r));
-  const x = cx(c, s, reader.name, see);
+  const sight = eyes(c, s, { id: reader.name, owner, roles: reader.roles ?? [] });
+  const { see } = sight;
   const keyOf = (id: unknown) =>
     typeof id === "string" ? (from.get(id)?.from.key ?? id) : null;
   const says = (rec: Rec): Said => {
-    const kind = c.kinds[rec.kind]!;
-    const value = (name: string): Raw => {
-      const formula = kind.values[name];
-      return formula === undefined ? ((rec.f[name] ?? null) as Raw) : run(x, formula.node, rec);
+    const value = (name: string): Cell => {
+      const shown = fieldFor(sight, rec, name);
+      return shown === undefined ? NOT_SHOWN : shown;
     };
-    const cash = (name: string) => purse([[rec.cur, Number(value(name) ?? 0)]]);
-    const people = (name: string) => [...((value(name) as ReadonlyArray<string>) ?? [])].toSorted();
+    const cash = (...names: ReadonlyArray<string>) => {
+      const parts = names.map(value);
+      return parts.includes(NOT_SHOWN)
+        ? NOT_SHOWN
+        : purse(parts.map((part) => [rec.cur, Number(part ?? 0)] as const));
+    };
+    const people = (name: string) => {
+      const listed = value(name);
+      return Array.isArray(listed) ? listed.toSorted() : listed;
+    };
     const plain = (...names: ReadonlyArray<string>) =>
       Object.fromEntries(names.map((name) => [name, value(name)]));
     const link = (name: string) => ({ [name]: keyOf(rec.f[name]) });
@@ -585,9 +599,7 @@ const engineFor = (
             owed: cash("owed"),
             overdue: status === "overdue" ? "yes" : "no",
             due: owing ? value("due_on") : null,
-            received: purse([
-              [rec.cur, Number(value("cash") ?? 0) + Number(value("from_advance") ?? 0)],
-            ]),
+            received: cash("cash", "from_advance"),
             withheld: cash("withheld"),
             ...link("client"),
             ...link("project"),
@@ -651,10 +663,8 @@ const engineFor = (
     s.by[kind]!.filter((r) => r.undone === undefined && (see === undefined || see(r)));
   const figure = (name: string, period?: { readonly from: string; readonly to: string }) => {
     const { node } = c.figures[name]!;
-    if (reader.roles !== null) {
-      const reads = allReads(c, node, "");
-      if (!reader.roles.some((role) => mayRead(c, role, reads))) return "not shown";
-    }
+    const x = sight.mine(allReads(c, node, ""));
+    if (x === undefined) return NOT_SHOWN;
     const value = run(period === undefined ? x : { ...x, ...period, memo: new Map() }, node);
     return typeof value === "number" ? String(value) : bag(value);
   };
@@ -663,6 +673,8 @@ const engineFor = (
 const bag = (value: unknown) =>
   value === null || value === undefined
     ? "unknown"
+    : typeof value === "string"
+      ? value
     : purse(Object.entries(value as Record<string, number>));
 
 const nextMonth = (month: string) => {
@@ -683,8 +695,7 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
 }) {
   const { orgId, now, c, brought } = input;
   const { home, zone } = brought;
-  const today = dayIn(now, zone);
-  const state = stateOf(c, brought.records, home, today);
+  const state = stateOf(c, brought.records, home, zone, now);
   const from = new Map(brought.records.map((one) => [one.id, one]));
   const explained = new Set(brought.leftOut.flatMap((one) => one.keys));
   const differences: Array<Difference> = [];
