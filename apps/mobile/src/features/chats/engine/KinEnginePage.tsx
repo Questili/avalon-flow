@@ -597,7 +597,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           <View
             pointerEvents="box-none"
             className="absolute inset-x-0 bottom-0 px-4"
-            style={{ paddingBottom: bottomInset + 16 }}
+            style={{ paddingBottom: bottomInset + (tab?.bottomClearance ?? 0) + 16 }}
           >
             <Notice floating tone="danger" message={acts.problem} onDismiss={acts.clear} />
           </View>
