@@ -263,8 +263,8 @@ export const labelledNow = (sql: SqlClient.SqlClient) =>
 export const filesKeptToOwners = (sql: SqlClient.SqlClient) =>
   // oxlint-disable-next-line t3code/kin-file-reads -- a doc's label in Files, which only narrows who reads it.
   sql`(r.register_id = 'docs' AND EXISTS (SELECT 1 FROM kin_files kf JOIN kin_files kn
-    ON kn.org_id = kf.org_id AND (kn.file_id = kf.file_id
-      OR kn.file_id IN (SELECT value FROM json_each(kf.chain_json)))
+    ON kn.org_id = kf.org_id AND kn.file_id IN (
+      SELECT value FROM json_each(kf.chain_json) UNION ALL SELECT kf.file_id)
     WHERE kf.org_id = r.org_id AND kf.record_id = r.record_id
       AND (kn.audience = 'owners' OR kn.owners_only = 1)))`;
 
