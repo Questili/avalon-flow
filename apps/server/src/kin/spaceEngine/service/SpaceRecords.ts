@@ -5,9 +5,10 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { KinOrgId } from "@t3tools/contracts";
 
-import { homeCurrency } from "../../work/companyProfile.ts";
+import { agentProfile, homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
+import type { CompanyDetails } from "../companyDetails.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import type { SpaceStore } from "../types.ts";
 
@@ -27,7 +28,26 @@ const make = Effect.gen(function* () {
   );
   const home = (org: string) =>
     homeCurrency(KinOrgId.make(org)).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-  const store = yield* makeSqlSpaceStore({ moment, home });
+  const company = Effect.fn("SpaceRecords.companyDetails")(
+    function* (org: string): Effect.fn.Return<CompanyDetails, never, SqlClient.SqlClient> {
+      const { profile } = yield* agentProfile(KinOrgId.make(org), false).pipe(
+        Effect.orElseSucceed(() => ({ profile: undefined })),
+      );
+      if (!profile) return {};
+      const parsedRate = profile.tax?.rate != null ? Number(profile.tax.rate) : null;
+      return {
+        country: profile.country ?? null,
+        state: profile.placeOfSupply,
+        tax_registered: profile.taxRegistered === false ? "no" : "yes",
+        tax_rate: parsedRate !== null && Number.isFinite(parsedRate) ? parsedRate : null,
+        year_start_month: profile.financialYearStartMonth,
+        home_currency: profile.homeCurrency,
+        name: profile.tradeName ?? profile.legalName,
+      };
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
+  const store = yield* makeSqlSpaceStore({ moment, home, company });
   return SpaceRecords.of({
     ...store,
     // Read before anything else, so a page never claims to have seen more than it has.

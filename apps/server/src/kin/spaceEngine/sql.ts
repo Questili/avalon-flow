@@ -1,3 +1,6 @@
+import { KIN_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
+
+import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import { DECIMALS, placesOf } from "./reader.ts";
 import { kindOfId, topAggs } from "./engine.ts";
 import { ANY, type C, type CGrant, type CList, type Node, type T } from "./lang.ts";
@@ -143,6 +146,8 @@ export class Query {
   readonly now: string;
   /** Every currency this company has a record in; an amount in several is worked out for each. */
   readonly currencies: ReadonlyArray<string>;
+  readonly company: CompanyDetails | undefined;
+  readonly home: string;
 
   constructor(
     c: C,
@@ -151,8 +156,11 @@ export class Query {
     /** The moment it is, or just the day: then it is the start of it. */
     moment: string,
     currencies: ReadonlyArray<string> = Object.keys(DECIMALS),
+    company?: CompanyDetails,
   ) {
     this.currencies = currencies;
+    this.company = company;
+    this.home = company?.home_currency ?? KIN_DEFAULT_HOME_CURRENCY;
     this.c = c;
     this.names = names;
     this.who = who;
@@ -424,6 +432,10 @@ export class Query {
         return this.bind(this.now);
       case "me":
         return this.bind(this.who.id);
+      case "company": {
+        const v = companyDetailValue(this.company, this.today, this.home, n.name);
+        return this.bind(typeof v === "number" ? Math.round(v * 10 ** placesOf(n.ty)) : v);
+      }
       case "stage":
         return `${at.a}.stage`;
       case "fact":

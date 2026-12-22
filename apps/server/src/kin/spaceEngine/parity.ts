@@ -1,7 +1,8 @@
 // parity.ts: the in-memory reader against the database's own answers, for an owner and every role, on states the explorer reached.
 import * as NodeSqlite from "node:sqlite";
 
-import { placesOf, view, type Rec, type State, type Who } from "./engine.ts";
+import type { CompanyDetails } from "./companyDetails.ts";
+import { homeOf, placesOf, view, type Rec, type State, type Who } from "./engine.ts";
 import type { C } from "./lang.ts";
 import { fromSql, Query, type Bound, type Names, type Statement } from "./sql.ts";
 import { columnOf, holdsOf, tableOf } from "./store/catalog.ts";
@@ -98,8 +99,8 @@ function throwaway(c: C, names: Names) {
 }
 
 /** Every question one person's screens ask on one day, written once and asked of each state. */
-function questions(c: C, names: Names, who: Who, today: string) {
-  const query = () => new Query(c, names, who, today);
+function questions(c: C, names: Names, who: Who, today: string, company?: CompanyDetails) {
+  const query = () => new Query(c, names, who, today, undefined, company);
   const figures = Object.entries(c.figures).flatMap(([name, { node, dated }]) => {
     const whole = query().figure(node, {});
     return whole
@@ -230,9 +231,13 @@ export function parity(
     store.db.exec("BEGIN");
     store.load(s);
     for (const [i, who] of people.entries()) {
-      const key = `${i} ${s.today}`;
+      const company: CompanyDetails = {
+        ...s.company,
+        home_currency: s.company?.home_currency ?? homeOf(s),
+      };
+      const key = `${i} ${s.today} ${JSON.stringify(company)}`;
       let ask = asked.get(key);
-      if (!ask) asked.set(key, (ask = questions(c, names, who, s.today)));
+      if (!ask) asked.set(key, (ask = questions(c, names, who, s.today, company)));
       const memory = fromMemory(c, s, who);
       const database = fromDatabase(ask, all, (rid) => ids[rid - 1]!);
       screens++;

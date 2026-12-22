@@ -2,10 +2,9 @@
 # Matches today's lists "invoices", "quotes", "credit_notes", "receipts" and the payments on them.
 # What today does and this file can't say is in the Money ledger (Gaps), never quietly left out.
 #
-# Two things differ from today on purpose, and the ledger says so:
+# One thing differs from today on purpose, and the ledger says so:
 #   refund  Today money given back to a client can only be a payment taken back or an expense.
 #           Design A's `refund` keeps both dates true.
-#   number  Today's series is INV/26-27/001. No pattern token gives the company's own year (Word 3).
 space: invoices
 name: Invoices
 uses:
@@ -30,7 +29,7 @@ kinds:
     currency: own
     asks: [client, what, typed_total, tax_percent, due]
     fields:
-      number: { words: Number, type: serial, pattern: "INV/{year}/{000}", at: issue }
+      number: { words: Number, type: serial, pattern: "INV/{company_year}/{000}", at: issue }
       what: { words: For, type: text, need: true }
       client: { words: Client, type: link, to: clients }
       project: { words: Project, type: link, to: projects }
@@ -87,6 +86,7 @@ kinds:
       late: "if(blank(due_on), 'no', if(due_on < today, 'yes', 'no'))"
       status: "if(stage != 'issued', stage, if(owed = 0, 'paid', if(late = 'yes', 'overdue', if(settled > 0, 'part paid', 'issued'))))"
       overdue: "if(status = 'overdue', owed, 0)"
+      same_state: "if(blank(bill_to_place) or blank(company.state), 'no', if(bill_to_place = company.state, 'yes', 'no'))"
     rules:
       not_overpaid:
         {
@@ -186,7 +186,7 @@ kinds:
     currency: invoice
     asks: [invoice, amount, reason]
     fields:
-      number: { words: Number, type: serial, pattern: "CN/{year}/{000}", at: issue }
+      number: { words: Number, type: serial, pattern: "CN/{company_year}/{000}", at: issue }
       invoice: { words: Invoice, type: link, to: invoices, need: true }
       amount: { words: Amount, type: money, need: true }
       reason: { words: Reason, type: text }
@@ -243,7 +243,7 @@ kinds:
     words: { one: Receipt, many: Receipts, add: Make receipt }
     asks: [payment, advance]
     fields:
-      number: { words: Number, type: serial, pattern: "RCT/{year}/{000}", at: issue }
+      number: { words: Number, type: serial, pattern: "RCT/{company_year}/{000}", at: issue }
       payment: { words: Payment, type: link, to: payments }
       advance: { words: Advance, type: link, to: advances }
       dated: { words: Dated, type: date, start: "today" }
@@ -291,7 +291,7 @@ kinds:
     currency: own
     asks: [client, what, typed_total, tax_percent, valid_until]
     fields:
-      number: { words: Number, type: serial, pattern: "QT/{year}/{000}", at: send }
+      number: { words: Number, type: serial, pattern: "QT/{company_year}/{000}", at: send }
       what: { words: For, type: text, need: true }
       client: { words: Client, type: link, to: clients }
       project: { words: Project, type: link, to: projects }
@@ -1352,3 +1352,23 @@ examples:
             },
         }
       - { refuse: { move: q, by: make_invoice }, because: once }
+  - say: An April-year company in Karnataka numbers invoices by its company year and spots same-state supply.
+    today: 2026-12-22
+    me: rhea
+    company: { year_start_month: 4, state: Karnataka }
+    steps:
+      - {
+          add: invoices,
+          as: a,
+          with: { what: Local work, bill_to_place: Karnataka, typed_total: 1000 },
+        }
+      - {
+          add: invoices,
+          as: b,
+          with: { what: Out of state, bill_to_place: Maharashtra, typed_total: 1000 },
+        }
+      - { move: a, by: issue, with: { issued: 2026-12-22 } }
+      - { expect: { a.number: "INV/26-27/001", a.same_state: "yes", b.same_state: "no" } }
+      - { day: 2027-04-02 }
+      - { move: b, by: issue, with: { issued: 2027-04-02 } }
+      - { expect: { b.number: "INV/27-28/001" } }

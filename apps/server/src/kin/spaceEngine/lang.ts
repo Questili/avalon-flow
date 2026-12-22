@@ -1,6 +1,11 @@
 // lang.ts: formulas become ONE typed tree. The in-memory reader (engine.ts) and the SQL writer (sql.ts) both walk it.
 // It knows records, links, stages, posting, dates and currencies as types. It knows no business.
 import { combine } from "./company.ts";
+import {
+  COMPANY_DETAIL_TYPES,
+  DATED_COMPANY_DETAILS,
+  type CompanyDetailName,
+} from "./companyDetails.ts";
 import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
 import { shapeProblems } from "./shape.ts";
 
@@ -27,6 +32,7 @@ export type Node = { ty: T } & (
   | { op: "today" }
   | { op: "now" }
   | { op: "me" }
+  | { op: "company"; name: CompanyDetailName }
   | { op: "stage"; kind: string }
   | { op: "fact"; kind: string; name: FactName }
   | { op: "field"; kind: string; name: string }
@@ -167,7 +173,13 @@ export type Def = {
   figures?: Record<string, string>;
   roles?: Record<string, Record<string, Grant>>;
   screens?: Record<string, Record<string, unknown> | null>;
-  examples?: { say: string; today: string; me?: string; steps: Record<string, any>[] }[];
+  examples?: {
+    say: string;
+    today: string;
+    me?: string;
+    company?: Record<string, unknown>;
+    steps: Record<string, any>[];
+  }[];
 };
 
 /** `from` is the Space that added it to another Space's kind. */
@@ -515,6 +527,16 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (!b && a === "today") return { op: "today", ty: { t: "date", time: false } };
         if (!b && a === "now") return { op: "now", ty: { t: "date", time: true } };
         if (!b && a === "me") return { op: "me", ty: { t: "person" } };
+        if (a === "company" && b) {
+          if (!(b in COMPANY_DETAIL_TYPES))
+            throw new Problem(
+              s.place,
+              `Company has no "${b}".`,
+              near(b, Object.keys(COMPANY_DETAIL_TYPES)),
+            );
+          const name = b as CompanyDetailName;
+          return { op: "company", name, ty: COMPANY_DETAIL_TYPES[name] };
+        }
         if (!s.kind)
           throw new Problem(
             s.place,
@@ -1420,6 +1442,9 @@ export function reads(
     case "today":
     case "now":
       out.push({ steps, kind: "", name: "today" });
+      break;
+    case "company":
+      if (DATED_COMPANY_DETAILS.has(n.name)) out.push({ steps, kind: "", name: "today" });
       break;
     case "value":
       if (into) reads(c, c.kinds[n.kind]!.values[n.name]!.node, n.kind, steps, out);

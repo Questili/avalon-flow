@@ -1,4 +1,5 @@
 // Runs a definition's own stories through decide() and the formula reader.
+import type { CompanyDetails } from "./companyDetails.ts";
 import type { C, Def, Node, T } from "./lang.ts";
 import {
   curAt,
@@ -75,6 +76,7 @@ function playOne(c: C, ex: Example, story: number, onRefused?: OnRefused): strin
   let s: State = {
     ...empty(c, ex.today.slice(0, 10)),
     ...(ex.today.length > 10 ? { now: ex.today } : {}),
+    ...(ex.company ? { company: ex.company as CompanyDetails } : {}),
   };
   const home = homeOf(s);
   const ids: Record<string, string> = {};

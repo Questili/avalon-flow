@@ -1,6 +1,6 @@
 // check.ts: explores small worlds built from a definition and holds them to the platform's laws.
 // The laws speak of records, posting, periods, readers and finishing. No definition can write, weaken or skip one.
-import { compile, type C, type Def, type Node, type Problem } from "./lang.ts";
+import { compile, walk, type C, type Def, type Node, type Problem } from "./lang.ts";
 import {
   addDate,
   allReads,
@@ -286,6 +286,32 @@ function checkIn(
     const line = `Not everything was tried: ${what}.`;
     if (!out.unchecked.includes(line)) out.unchecked.push(line);
   };
+  // Company details vary per company, so rules resting on them can't be proved for every company at once.
+  const companyInRules = new Set<string>();
+  const companyInValues = new Set<string>();
+  const scanCompany = (n: Node | undefined, into: Set<string>) => {
+    if (n) walk(n, (m) => m.op === "company" && into.add(m.name));
+  };
+  for (const k of Object.values(c.kinds)) {
+    for (const r of [...k.rules, ...Object.values(k.only).flat()])
+      scanCompany(r.node, companyInRules);
+    scanCompany(k.done, companyInRules);
+    scanCompany(k.unique?.where, companyInRules);
+    scanCompany(k.apart?.where, companyInRules);
+    for (const v of Object.values(k.values)) scanCompany(v.node, companyInValues);
+    for (const f of Object.values(k.fields)) scanCompany(f.start, companyInValues);
+  }
+  for (const f of Object.values(c.figures)) scanCompany(f.node, companyInValues);
+  for (const gs of Object.values(c.roles))
+    for (const g of Object.values(gs)) scanCompany(g.see, companyInRules);
+  if (companyInRules.size)
+    leftOut(
+      `rules or access depend on company details (${[...companyInRules].join(", ")}), which were tried with one company setting only`,
+    );
+  else if (companyInValues.size)
+    out.sampled.push(
+      `Company details (${[...companyInValues].join(", ")}) were checked with one company setting only.`,
+    );
 
   // The engine, or an engine with one seeded fault. The faults show that each law can fail.
   const decide = (s: State, who: Who, cmd: Cmd): Answer => {

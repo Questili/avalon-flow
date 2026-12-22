@@ -170,7 +170,13 @@ const DEF: Shape = {
     screens: { map: { map: { either: ["text", BLOCK], say: "a block" } } },
     examples: {
       list: {
-        keys: { say: "text", today: "text", me: "text", steps: { list: STEP } },
+        keys: {
+          say: "text",
+          today: "text",
+          me: "text",
+          company: { keys: {} },
+          steps: { list: STEP },
+        },
         need: ["say", "today", "steps"],
       },
     },

@@ -20,6 +20,7 @@ import {
   type State,
 } from "../engine.ts";
 import { compileSources } from "../company.ts";
+import type { CompanyDetails } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
 import { heldIn, withHeldRoles } from "../roles.ts";
 import type {
@@ -241,6 +242,7 @@ export const makeMemoryStore = (options: {
   readonly now?: () => number;
   /** The currency the company keeps its books in. */
   readonly home?: string;
+  readonly company?: () => CompanyDetails;
 }): SpaceStore => {
   const rooms = new Map<string, Room>();
   const roomOf = (org: string): Room => {
@@ -271,6 +273,7 @@ export const makeMemoryStore = (options: {
       ...room.state,
       today: options.today(),
       ...(options.home === undefined ? {} : { home: options.home }),
+      ...(options.company === undefined ? {} : { company: options.company() }),
     };
     return room;
   };

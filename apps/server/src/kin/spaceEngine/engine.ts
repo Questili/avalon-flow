@@ -1,5 +1,6 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
+import { companyYearOf } from "./companyDetails.ts";
 import { ANY, type C, type CKind, type Node, type Read, type Rule, type Step } from "./lang.ts";
 import {
   cx,
@@ -188,10 +189,13 @@ const serials = (k: CKind, s: State, r: Rec, at: string | undefined): [State, Re
   const n = { ...s.n };
   const f = { ...r.f };
   for (const { name, d } of due) {
-    const key = `${k.name}.${name}`;
+    const pattern = d.pattern ?? "{0}";
+    const cy = pattern.includes("{company_year}") ? companyYearOf(s.today, s.company) : undefined;
+    const key = cy !== undefined ? `${k.name}.${name}.${cy}` : `${k.name}.${name}`;
     const next = (n[key] ?? 0) + 1;
     n[key] = next;
-    f[name] = (d.pattern ?? "{0}")
+    f[name] = pattern
+      .replace("{company_year}", cy ?? "")
       .replace("{year}", s.today.slice(0, 4))
       .replace(/\{(0+)\}/, (_, zeros: string) => String(next).padStart(zeros.length, "0"));
   }

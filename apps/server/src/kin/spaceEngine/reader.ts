@@ -3,6 +3,7 @@ import { KIN_CURRENCY_CODES, KIN_DEFAULT_HOME_CURRENCY, kinCurrency } from "@t3t
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
+import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import type { C, Node, T } from "./lang.ts";
 import type { Raw } from "./types.ts";
 
@@ -27,6 +28,7 @@ export type State = {
   today: string;
   now?: string;
   home?: string;
+  company?: CompanyDetails;
   by: Record<string, Rec[]>;
   n: Record<string, number>;
 };
@@ -167,6 +169,10 @@ function build(n: Node): Fn {
       return (x) => momentOf(x.s);
     case "me":
       return (x) => x.me;
+    case "company": {
+      const name = n.name;
+      return (x) => companyDetailValue(x.s.company, x.s.today, homeOf(x.s), name);
+    }
     case "stage":
       return (_, r) => r.stage;
     case "fact": {

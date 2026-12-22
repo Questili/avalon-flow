@@ -172,3 +172,140 @@ describe("Word 9: move makes a record with its parts once", () => {
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 });
+
+const COMPANY_SPACE = `space: taxtest
+name: Tax test
+kinds:
+  bills:
+    title: number
+    fields:
+      number: { type: serial, pattern: "INV/{company_year}/{000}", at: issue }
+      place: { type: text }
+      amount: { type: money, need: true }
+    stages: { draft: {}, issued: { locks: true } }
+    moves:
+      issue: { from: [draft], to: issued }
+    values:
+      same_state: "if(place = company.state, 'yes', 'no')"
+      in_year: "if(added_at >= company.year_start, 'yes', 'no')"
+      tax_amount: "if(company.tax_registered = 'yes' and not blank(company.tax_rate), round(amount * company.tax_rate / 100), 0)"
+    done: "stage = 'issued'"
+examples:
+  - say: Company details work in formulas and {company_year} resets on April 1.
+    today: 2026-12-22
+    company: { state: Karnataka, tax_registered: "yes", tax_rate: 18, year_start_month: 4 }
+    steps:
+      - { add: bills, as: a, with: { place: Karnataka, amount: 100 } }
+      - { move: a, by: issue }
+      - { expect: { a.number: "INV/26-27/001", a.same_state: "yes", a.in_year: "yes", a.tax_amount: 18 } }
+      - { day: 2027-04-05 }
+      - { add: bills, as: b, with: { place: Goa, amount: 100 } }
+      - { move: b, by: issue }
+      - { expect: { b.number: "INV/27-28/001", b.same_state: "no" } }
+`;
+
+describe("Word 3: company.<detail> and {company_year}", () => {
+  it("matches in memory and SQL, rejects unknown details and dated details in rules, and reports company details in checker", () => {
+    const { c, problems } = compileSources([{ space: "taxtest", body: COMPANY_SPACE }]);
+    expect(problems).toEqual([]);
+    expect(playExamples(c)).toEqual([]);
+
+    const bad = compileSources([
+      { space: "taxtest", body: COMPANY_SPACE.replace("company.state", "company.stte") },
+    ]);
+    expect(bad.problems[0]?.message).toContain('Company has no "stte"');
+    expect(bad.problems[0]?.fits).toContain("state");
+
+    const datedInRule = compileSources([
+      {
+        space: "taxtest",
+        body: COMPANY_SPACE.replace(
+          "    done: \"stage = 'issued'\"",
+          '    rules:\n      y: { say: Bad, is: "added_at >= company.year_start" }\n    done: "stage = \'issued\'"',
+        ),
+      },
+    ]);
+    expect(datedInRule.problems.some((p) => p.message.includes("today"))).toBe(true);
+
+    const company = {
+      state: "Karnataka",
+      tax_registered: "yes" as const,
+      tax_rate: 18,
+      year_start_month: 4,
+    };
+    const s0: State = { ...empty(c, TODAY), company };
+    const a1 = decide(c, s0, OWNER, [
+      { do: "add", kind: "bills", as: "a", with: { place: "Karnataka", amount: 10000 } },
+      { do: "move", id: "$a", by: "issue" },
+    ]);
+    if (!("ok" in a1)) throw new Error(JSON.stringify(a1));
+    expect(parity(c, [a1.state]).differ).toBeUndefined();
+
+    // Checker discloses sampled company details for values and marks unchecked when a rule depends on them.
+    const repVal = check(c.def);
+    expect(repVal.found).toEqual([]);
+    expect(repVal.sampled.some((line) => line.includes("Company details"))).toBe(true);
+
+    const withRule = compileSources([
+      {
+        space: "taxtest",
+        body: COMPANY_SPACE.replace(
+          "    done: \"stage = 'issued'\"",
+          "    rules:\n      reg: { say: Must be registered, is: \"stage != 'issued' or company.tax_registered = 'yes'\" }\n    done: \"stage = 'issued'\"",
+        ),
+      },
+    ]).c;
+    const repRule = check(withRule.def);
+    expect(repRule.unchecked.some((line) => line.includes("company details"))).toBe(true);
+  });
+
+  it.effect("reads company details in SqlSpaceStore for formulas and {company_year}", () =>
+    Effect.gen(function* () {
+      let day = "2026-12-22T10:00";
+      const store = yield* makeSqlSpaceStore({
+        moment: () => Effect.succeed(day),
+        company: () =>
+          Effect.succeed({
+            state: "Karnataka",
+            tax_registered: "yes",
+            tax_rate: 18,
+            year_start_month: 4,
+          }),
+      });
+      const pub = yield* store.publish("org", {
+        sources: [{ space: "taxtest", version: 1, body: COMPANY_SPACE }],
+        over: 0,
+        checkId: "c1",
+        by: "rhea",
+      });
+      assert.isTrue(pub.ok);
+      const first = yield* store.act("org", OWNER, {
+        requestId: "w3-1",
+        via: "test",
+        commands: [
+          { do: "add", kind: "bills", as: "a", with: { place: "Karnataka", amount: 10000 } },
+          { do: "move", id: "$a", by: "issue" },
+        ],
+      });
+      if (!("ok" in first)) return assert.fail(JSON.stringify(first));
+      const rec = yield* store.record("org", OWNER, first.wrote[0]!.id);
+      assert.strictEqual(rec?.cells.number, "INV/26-27/001");
+      assert.strictEqual(rec?.cells.same_state, "yes");
+      assert.strictEqual(rec?.cells.tax_amount, 1800);
+
+      day = "2027-04-02T10:00";
+      const nextYear = yield* store.act("org", OWNER, {
+        requestId: "w3-2",
+        via: "test",
+        commands: [
+          { do: "add", kind: "bills", as: "b", with: { place: "Goa", amount: 10000 } },
+          { do: "move", id: "$b", by: "issue" },
+        ],
+      });
+      if (!("ok" in nextYear)) return assert.fail(JSON.stringify(nextYear));
+      const rec2 = yield* store.record("org", OWNER, nextYear.wrote[0]!.id);
+      assert.strictEqual(rec2?.cells.number, "INV/27-28/001");
+      assert.strictEqual(rec2?.cells.same_state, "no");
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+});
