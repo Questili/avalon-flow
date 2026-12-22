@@ -30,6 +30,7 @@ export type State = {
   by: Record<string, Rec[]>;
   n: Record<string, number>;
 };
+export const momentOf = (s: State) => s.now ?? `${s.today}T00:00`;
 /** The currency the company keeps its books in. */
 export const homeOf = (s: State) => s.home ?? KIN_DEFAULT_HOME_CURRENCY;
 export const DECIMALS: Readonly<Record<string, number>> = Object.fromEntries(
@@ -53,6 +54,8 @@ export type Cx = {
   s: State;
   me: string;
   see?: ((r: Rec) => boolean) | undefined;
+  /** Where a value of this record is worked out, for someone who may not see everything. */
+  at?: (r: Rec, name: string) => Cx | undefined;
   /** A period: from a day, up to but not including another. `from: ""` means records with no date. */
   from?: string;
   to?: string;
@@ -160,6 +163,8 @@ function build(n: Node): Fn {
     }
     case "today":
       return (x) => x.s.today;
+    case "now":
+      return (x) => momentOf(x.s);
     case "me":
       return (x) => x.me;
     case "stage":
@@ -185,7 +190,10 @@ function build(n: Node): Fn {
         let m = x.memo.get(r);
         if (!m) x.memo.set(r, (m = []));
         const had = m[i];
-        return had === undefined ? (m[i] = f(x, r)) : had;
+        if (had !== undefined) return had;
+        const at = x.at ? x.at(r, name) : x;
+        if (!at) return (m[i] = null);
+        return (m[i] = at === x ? f(x, r) : run(at, n, r));
       };
     }
     case "via": {
@@ -270,11 +278,13 @@ function build(n: Node): Fn {
       const a = fn(n.a);
       const b = fn(n.b);
       const { o, day } = n;
+      const timed = !day && n.a.ty.t === "date" && n.b.ty.t === "date";
       return (x, r) => {
         const p = a(x, r);
         const q = b(x, r);
         if (p === null || q === null) return null;
-        return day
+        // A day with no time lasts until it is over, so against a moment only the days count.
+        return day || (timed && ((p as string).length === 10 || (q as string).length === 10))
           ? compare(o, (p as string).slice(0, 10), (q as string).slice(0, 10))
           : compare(o, p, q);
       };

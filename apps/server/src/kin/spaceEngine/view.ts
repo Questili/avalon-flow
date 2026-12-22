@@ -11,7 +11,7 @@ import {
   type Rec,
   type State,
 } from "./reader.ts";
-import { allReads, canHave, eyes, fieldFor, grantsOf, listOpen, namedFor } from "./sight.ts";
+import { canHave, eyes, fieldFor, grantsOf, listOpen } from "./sight.ts";
 import type { Who } from "./types.ts";
 
 export const month = (d: string) => d.slice(0, 7);
@@ -86,7 +86,7 @@ export function view(
   const e = eyes(c, s, who);
   const out: View = { figures: {}, months: {}, lists: {}, records: {}, waits: [] };
   for (const [f, { node, dated }] of Object.entries(c.figures)) {
-    const mine = e.mine(allReads(c, node, ""));
+    const mine = e.mine(node, "");
     if (!mine) continue;
     out.figures[f] = run(mine, node);
     if (dated) out.months[f] = byMonth(mine, node);
@@ -102,13 +102,11 @@ export function view(
   };
   for (const l of c.lists) {
     if (!listOpen(c, who, l)) continue;
-    const mine = l.where ? e.mine(allReads(c, l.where, l.kind)) : undefined;
-    const card = l.where && !mine ? namedFor(c, who, l.kind, l.where) : [];
+    const mine = l.where ? e.mine(l.where, l.kind) : undefined;
     const inList = (r: Rec) => {
       if (r.undone || (e.see && !e.see(r))) return false;
       if (!l.where) return true;
-      if (mine) return (!mine.see || mine.see(r)) && run(mine, l.where, r) === true;
-      return e.through(r).some((g) => card.includes(g)) && run(e.open, l.where, r) === true;
+      return !!mine && (!mine.see || mine.see(r)) && run(mine, l.where, r) === true;
     };
     let rows = s.by[l.kind]!.filter(inList);
     if (l.sort) {

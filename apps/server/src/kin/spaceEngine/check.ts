@@ -17,7 +17,7 @@ import {
   isDone,
   kindOfId,
   listOpen,
-  mayRead,
+  standsOnFull,
   run,
   seer,
   topAggs,
@@ -1236,9 +1236,8 @@ export function check(
     for (const x of extra)
       for (const r of allReads(c, x.node, x.kind)) sl.live[r.kind]?.add(r.name);
     for (const [k, g] of own)
-      for (const f of g.show ?? []) {
-        const v = c.kinds[k]!.values[f],
-          h = v && hiddenKinds(role, v.node, k);
+      for (const f of g.full) {
+        const h = hiddenKinds(role, c.kinds[k]!.values[f]!.node, k);
         if (h) notice(`${role} will see ${k}.${f}, worked out from ${h} they can't open`);
       }
     for (const [k, g] of own) {
@@ -1307,7 +1306,7 @@ export function check(
         l.where &&
         listOpen(c, who, l) &&
         hiddenKinds(role, l.where, l.kind) &&
-        !mayRead(c, who, allReads(c, l.where, l.kind))
+        standsOnFull(c, who, l.where, l.kind)
       )
         notice(
           `${role}'s list ${l.id} is filtered by something worked out from ${hiddenKinds(role, l.where, l.kind)} they can't open`,
@@ -1356,8 +1355,11 @@ export function check(
         const steps = () => e.trail(e.nodes.indexOf(n));
         const a = view(n.s, who),
           b = view(bare, who);
+        const whole = (f: string) => standsOnFull(c, who, c.figures[f]!.node, "");
         for (const f of Object.keys(a.figures))
-          if (J(a.figures[f]) !== J(b.figures[f]) || J(a.months[f]) !== J(b.months[f]))
+          if (whole(f)) {
+            /* worked out in full for this role, and on the card above */
+          } else if (J(a.figures[f]) !== J(b.figures[f]) || J(a.months[f]) !== J(b.months[f]))
             report(
               "hidden",
               `figures.${f}`,
@@ -1377,9 +1379,9 @@ export function check(
           rs.forEach((r, i) => {
             for (const f of Object.keys(r))
               if (J(r[f]) !== J(b.records[k]![i]![f])) {
-                const g = grantOf(c, role, k);
-                if (g?.show?.has(f) && c.kinds[k]!.values[f]) {
-                  /* named by the owner, and on the card above */
+                const v = c.kinds[k]!.values[f];
+                if (v && (grantOf(c, role, k)?.full.has(f) || standsOnFull(c, who, v.node, k))) {
+                  /* worked out in full for this role, and on the card above */
                 } else
                   report(
                     "hidden",
@@ -1393,7 +1395,7 @@ export function check(
         for (const l of Object.keys(a.lists))
           if (a.lists[l]!.count !== b.lists[l]!.count) {
             const d = c.lists.find((q) => q.id === l)!;
-            if (!(d.where && !mayRead(c, who, allReads(c, d.where, d.kind))))
+            if (!(d.where && standsOnFull(c, who, d.where, d.kind)))
               report(
                 "hidden",
                 `screens.${l}`,
