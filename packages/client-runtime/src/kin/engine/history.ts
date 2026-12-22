@@ -168,6 +168,11 @@ export function makeKinEngineHistoryHooks<R, ER>(app: KinHookApp<R, ER>) {
         if (!active) return;
         if (!result.ok) {
           setFailed({ key, problem: result.problem, retry: result.retry !== false });
+          // Refused: the record closed to them, so what it showed them before goes too.
+          if (result.retry === false) {
+            setLoaded(null);
+            setOlder(null);
+          }
           return;
         }
         setFailed(null);
@@ -236,13 +241,13 @@ export function makeKinEngineHistoryHooks<R, ER>(app: KinHookApp<R, ER>) {
       setUndoBusy(false);
       if (!result.ok) {
         setUndoProblem(result.problem);
+        if (result.retry === false) setAttempt((n) => n + 1);
         return { _tag: "unsent", say: result.problem, retry: result.retry !== false };
       }
       if (result.value._tag === "refused") {
         setUndoProblem(result.value.say);
-      } else {
-        setAttempt((n) => n + 1);
       }
+      setAttempt((n) => n + 1);
       return result.value;
     };
 

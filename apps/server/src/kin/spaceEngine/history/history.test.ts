@@ -18,7 +18,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerConfig } from "../../../config.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
-import { makeMemoryStore } from "../service/memoryStore.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
@@ -38,22 +37,9 @@ const database = KinPersistence.layer.pipe(
   Layer.provideMerge(NodeServices.layer),
 );
 
-let clockMs = BASE_MS;
+const advance = (ms: number) => TestClock.adjust(`${ms} millis`);
 
-const makeMemoryLayer = () => {
-  const inMemory = Layer.sync(SpaceRecords.SpaceRecords, () =>
-    makeMemoryStore({ sources, today: () => TODAY, now: () => clockMs }),
-  );
-  return SpaceEngine.layer.pipe(Layer.provideMerge(inMemory), Layer.provideMerge(database));
-};
-
-const advance = (ms: number) =>
-  Effect.gen(function* () {
-    clockMs += ms;
-    yield* TestClock.adjust(`${ms} millis`);
-  });
-
-const databaseLayer = SpaceEngine.layer.pipe(
+const layer = SpaceEngine.layer.pipe(
   Layer.provideMerge(SpaceRecords.layer),
   Layer.provideMerge(database),
 );
@@ -81,7 +67,6 @@ const idOf = (result: KinEngineActResult, alias: string) => {
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const at = `${TODAY}T00:00:00.000Z`;
-  clockMs = BASE_MS;
   yield* TestClock.setTime(BASE_MS);
   yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
   yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
@@ -150,9 +135,7 @@ const seed = Effect.gen(function* () {
   };
 });
 
-describe.each(["memory", "database"] as const)("SpaceHistory over %s store", (kept) => {
-  const layer = () => (kept === "memory" ? makeMemoryLayer() : databaseLayer);
-
+describe("SpaceHistory", () => {
   it.effect(
     "shows plain-word history on a record and what sits under it, hiding secret fields and records from non-owners",
     () =>
@@ -236,7 +219,7 @@ describe.each(["memory", "database"] as const)("SpaceHistory over %s store", (ke
         // Nita cannot open the task or project: identical not_found error.
         const err = yield* Effect.flip(engine.history(as("nita"), { orgId, record: task }));
         assert.strictEqual(err.message, "You can't open this.");
-      }).pipe(Effect.provide(layer())),
+      }).pipe(Effect.provide(layer)),
   );
 
   it.effect(
@@ -352,24 +335,33 @@ describe.each(["memory", "database"] as const)("SpaceHistory over %s store", (ke
         });
         assert.strictEqual(payReplay._tag, "undone");
 
-        // Hidden superseding edit on project: Dev edits, Rhea edits hidden `value`, Dev's undo is
-        // refused as superseded without naming Rhea or the hidden field.
+        // Rhea then edits a field Dev can't read. Nothing tells him so, and his Undo still works.
         yield* advance(1_000);
         const devEdit = yield* act("dev", [
           { do: "edit", id: project, with: { name: "Booking app v2" } },
         ]);
         if (devEdit._tag !== "done") throw new Error(JSON.stringify(devEdit));
+        const offered = yield* engine.history(as("dev"), { orgId, record: project });
         yield* advance(1_000);
         yield* act("rhea", [{ do: "edit", id: project, with: { value: 77777700 } }]);
-        const superseded = yield* engine.undo(as("dev"), {
+        const still = yield* engine.history(as("dev"), { orgId, record: project });
+        assert.deepEqual(still, offered);
+        assert.isTrue(still.undo?.allowed);
+        const named = yield* engine.undo(as("dev"), {
           orgId,
           requestId: nextReq("undo"),
           record: project,
           seq: devEdit.seq,
         });
-        assert.include(superseded, { _tag: "refused", reason: "superseded" });
-        assert.notInclude(JSON.stringify(superseded), "77777700");
-        assert.notInclude(JSON.stringify(superseded), "Rhea");
+        assert.strictEqual(named._tag, "undone");
+        const store = yield* SpaceRecords.SpaceRecords;
+        const restored = yield* store.record(
+          orgId,
+          { id: "rhea", owner: true, roles: [] },
+          project,
+        );
+        assert.strictEqual(restored?.cells.name, "Booking app");
+        assert.strictEqual(restored?.cells.value, 77777700);
 
         // Cross-Space rule refusal on undo: once every task is done and the project is finished,
         // undoing finishing the task is refused by the finished project's rule.
@@ -399,6 +391,200 @@ describe.each(["memory", "database"] as const)("SpaceHistory over %s store", (ke
           reason: "rule",
           say: "Finish or drop its open tasks first.",
         });
-      }).pipe(Effect.provide(layer())),
+      }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("names a coding agent's key only to whoever made it and to owners", () =>
+    Effect.gen(function* () {
+      const { project, task } = yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      yield* act("rhea", [{ do: "edit", id: project, with: { people: ["nita"] } }]);
+      yield* act("dev", [{ do: "edit", id: task, with: { due: "2026-12-30" } }], "key:key-1");
+      const viaFor = (name: string) =>
+        Effect.map(
+          engine.history(as(name), { orgId, record: task }),
+          (page) => page.entries[0]?.via,
+        );
+      assert.deepEqual(yield* viaFor("nita"), { kind: "coding_agent", name: "Coding agent" });
+      for (const name of ["dev", "rhea"])
+        assert.strictEqual((yield* viaFor(name))?.name, "Work laptop");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("a repeated Undo answers nothing once the record is closed to them", () =>
+    Effect.gen(function* () {
+      const { task } = yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* act("dev", [{ do: "edit", id: task, with: { due: "2026-12-30" } }]);
+      const ask = { orgId, requestId: nextReq("undo"), record: task };
+      assert.strictEqual((yield* engine.undo(as("dev"), ask))._tag, "undone");
+      assert.strictEqual((yield* engine.undo(as("dev"), ask))._tag, "undone");
+      yield* store.setRoles(orgId, { space: "tasks", person: "dev", roles: [], by: "rhea" });
+      const closed = yield* Effect.flip(engine.undo(as("dev"), ask));
+      assert.strictEqual(closed.message, "You can't open this.");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect(
+    "shows today's change under a record with hundreds beneath it, and counts the rest",
+    () =>
+      Effect.gen(function* () {
+        const { project } = yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const many = 230;
+        for (let at = 0; at < many; at += 46)
+          yield* act(
+            "rhea",
+            Array.from({ length: 46 }, (_, i) => ({
+              do: "add" as const,
+              kind: "tasks",
+              with: { what: `Task ${at + i}`, project, owner: "dev" },
+            })),
+          );
+        const page = yield* engine.history(as("dev"), { orgId, record: project, limit: 5 });
+        assert.deepEqual(
+          page.entries.map((one) => one.record.title),
+          [229, 228, 227, 226, 225].map((n) => `Task ${n}`),
+        );
+        // The project, its first task and these; the private task under it is not in the count.
+        assert.strictEqual(page.older, many + 2 - 5);
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+const jobs = `space: jobs
+name: Jobs
+kinds:
+  crews:
+    title: name
+    fields:
+      name: { type: text, need: true }
+  jobs:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      lead: { type: person }
+      crews: { type: link, to: crews, many: true }
+      signed_by: { type: text, words: { one: "Secret sign-off" } }
+      reason: { type: text }
+    stages: { open: { words: Open }, closed: { words: Closed } }
+    moves:
+      close: { from: [open], to: closed }
+      reopen_signed: { from: [closed], to: open, asks: [signed_by] }
+      reopen: { from: [closed], to: open, asks: [reason, signed_by] }
+  crates:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      lead: { type: person }
+      note: { type: text }
+    stages: { open: { words: Open }, closed: { words: Closed } }
+    moves:
+      close: { from: [open], to: closed }
+      quick_back: { from: [closed], to: open }
+      slow_back: { from: [closed], to: open, asks: [note] }
+roles:
+  hand:
+    crews: { see: all, do: [] }
+    jobs: { see: all, show: [name, lead, crews, reason, stage], do: [edit, close, reopen_signed, reopen] }
+  lead:
+    crates: { see: "lead = me", do: [edit, close, slow_back] }
+  mover:
+    crates: { see: "lead != me", do: [edit, quick_back] }
+screens:
+  home:
+    all: { list: jobs, show: [name] }
+`;
+
+describe("SpaceHistory over a made-up Space", () => {
+  const jobsSeed = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const at = `${TODAY}T00:00:00.000Z`;
+    yield* TestClock.setTime(BASE_MS);
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner'),
+        ('dev', ${orgId}, 'dev', 'Dev', ${at}, NULL)`;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const published = yield* store.publish(orgId, {
+      sources: [{ space: "jobs", version: 1, body: jobs }],
+      over: 0,
+      checkId: "check",
+      by: "rhea",
+    });
+    assert.deepEqual(published.ok ? "" : published.say, "");
+    yield* store.setRoles(orgId, {
+      space: "jobs",
+      person: "dev",
+      roles: ["hand", "lead", "mover"],
+      by: "rhea",
+    });
+    return idOf(
+      yield* act("rhea", [{ do: "add", kind: "crews", as: "crew", with: { name: "Night crew" } }]),
+      "crew",
+    );
+  });
+
+  it.effect("a move back that asks for a hidden field never names it", () =>
+    Effect.gen(function* () {
+      yield* jobsSeed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const job = idOf(
+        yield* act("rhea", [{ do: "add", kind: "jobs", as: "job", with: { name: "Roof" } }]),
+        "job",
+      );
+      yield* act("dev", [{ do: "move", id: job, by: "close" }]);
+      const page = yield* engine.history(as("dev"), { orgId, record: job });
+      assert.notInclude(JSON.stringify(page), "Secret");
+      const undone = yield* engine.undo(as("dev"), {
+        orgId,
+        requestId: nextReq("undo"),
+        record: job,
+      });
+      assert.deepEqual(undone, {
+        _tag: "refused",
+        reason: "not_allowed",
+        say: "You don't have permission to move this back to Open.",
+      });
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("goes back by the move their role for this very record allows", () =>
+    Effect.gen(function* () {
+      yield* jobsSeed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const crate = idOf(
+        yield* act("rhea", [
+          {
+            do: "add",
+            kind: "crates",
+            as: "crate",
+            with: { name: "A", lead: "dev", note: "Kept" },
+          },
+        ]),
+        "crate",
+      );
+      yield* act("dev", [{ do: "move", id: crate, by: "close" }]);
+      const undone = yield* engine.undo(as("dev"), {
+        orgId,
+        requestId: nextReq("undo"),
+        record: crate,
+      });
+      assert.strictEqual(undone._tag, "undone", JSON.stringify(undone));
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("shows what happened on records that link here among several", () =>
+    Effect.gen(function* () {
+      const crew = yield* jobsSeed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      yield* act("rhea", [{ do: "add", kind: "jobs", with: { name: "Roof", crews: [crew] } }]);
+      const page = yield* engine.history(as("dev"), { orgId, record: crew });
+      assert.deepEqual(
+        page.entries.map((one) => one.record.title),
+        ["Roof", "Night crew"],
+      );
+    }).pipe(Effect.provide(layer)),
   );
 });
