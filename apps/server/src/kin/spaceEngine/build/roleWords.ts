@@ -3,6 +3,8 @@ import { capital, fieldWord, listed, manyOf, moveWord, wordCount } from "./words
 
 const LONGEST_TEST = 24;
 const plain = (text: string) => text.replaceAll("_", " ");
+/** A Space's own word inside a sentence, marked so "arrive" or "owners only" can't break it. */
+const quoted = (word: string) => `“${word}”`;
 const either = (words: ReadonlyArray<string>) =>
   words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
 
@@ -13,7 +15,7 @@ const looksAt = (def: Def, node: Node): string | undefined => {
       return "stage";
     case "field":
     case "value":
-      return fieldWord(def, node.kind, node.name);
+      return quoted(fieldWord(def, node.kind, node.name));
     case "via": {
       const inner = looksAt(def, node.x);
       return inner === undefined ? undefined : `${plain(node.link)}'s ${inner}`;
@@ -73,7 +75,7 @@ const seesWords = (c: C, kind: string, grant: CGrant) => {
       : test !== undefined && wordCount(test) <= LONGEST_TEST
         ? `only ${many} where ${test}`
         : `some ${many}, picked by a rule in this Space`;
-  const behind = c.kinds[kind]!.follows.map((link) => fieldWord(c.def, kind, link));
+  const behind = c.kinds[kind]!.follows.map((link) => quoted(fieldWord(c.def, kind, link)));
   return `Sees ${which}${behind.length ? `, and only if they can open its ${listed(behind)}` : ""}.`;
 };
 
@@ -100,10 +102,13 @@ export function roleSays(c: C, space: string, role: string): ReadonlyArray<strin
       out.push(
         `Sees ${listed([...grant.full].map((name) => fieldWord(def, kind, name)))} on ${many} in full, counting what they can't open.`,
       );
-    const acts = [...grant.do].map((act) =>
-      ["add", "edit", "reverse"].includes(act) ? act : moveWord(def, kind, act),
-    );
-    out.push(acts.length ? `Can ${listed(acts)} ${many}.` : `Can't change ${many}.`);
+    const own = ["add", "edit", "reverse"].filter((act) => grant.do.has(act));
+    const steps = [...grant.do]
+      .filter((act) => !own.includes(act))
+      .map((act) => quoted(moveWord(def, kind, act)));
+    if (own.length) out.push(`Can ${listed(own)} ${many}.`);
+    if (steps.length) out.push(`Can use ${listed(steps)} on ${many}.`);
+    if (!own.length && !steps.length) out.push(`Can't change ${many}.`);
   }
   return out.length ? out.map(capital) : ["Opens nothing yet."];
 }
