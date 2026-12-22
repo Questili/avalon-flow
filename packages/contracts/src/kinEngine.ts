@@ -101,8 +101,29 @@ export const KinEngineRow = Schema.Struct({
   cells: Schema.Record(Schema.String, KinEngineCell),
   /** Ids from the block's `can` that fit this record now. */
   can: Schema.Array(Name),
+  /** Nothing is left to do on it, as its kind's `done` says. */
+  done: Schema.optional(Schema.Boolean),
+  /** The day it was waited for has passed and it isn't done. */
+  late: Schema.optional(Schema.Boolean),
 });
 export type KinEngineRow = typeof KinEngineRow.Type;
+
+/**
+ * What a kind's own rules say that decides how its records are drawn. All of it comes from the
+ * definition, so a screen keeps its shape as records arrive. A cell named here is in each row's
+ * `cells` when this person may see it, even if no column shows it.
+ */
+export const KinEngineFacts = Schema.Struct({
+  /** Only added and reversed: a ledger. */
+  posted: Schema.optional(Schema.Boolean),
+  /** The kind waits on someone, and this one untapped move from its first stage finishes it. */
+  tick: Schema.optional(Name),
+  /** A rule bounds what is left of a whole. */
+  level: Schema.optional(Schema.Struct({ left: Name, of: Name })),
+  /** When it is waited for. */
+  due: Schema.optional(Name),
+});
+export type KinEngineFacts = typeof KinEngineFacts.Type;
 
 export const KinEngineFigure = Schema.Struct({
   name: Schema.String,
@@ -130,6 +151,7 @@ export const KinEngineListBlock = Schema.TaggedStruct("list", {
   on: Schema.optional(Name),
   lasts: Schema.optional(Name),
   can: Schema.Array(KinEngineDoable),
+  facts: Schema.optional(KinEngineFacts),
   rows: Schema.Array(KinEngineRow),
   count: NonNegativeInt,
   total: Schema.optional(KinEngineCell),
@@ -190,6 +212,7 @@ export const KinEnginePageView = Schema.Struct({
       row: KinEngineRow,
       stage: Schema.optional(Name),
       can: Schema.Array(KinEngineDoable),
+      facts: Schema.optional(KinEngineFacts),
     }),
   ),
   blocks: Schema.Array(KinEngineBlockView),
