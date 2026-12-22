@@ -171,6 +171,7 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
     host,
     kit: kit([]),
     lists: own,
+    about: page.about?.row,
     columns: (kind) => {
       const record = page.blocks.find((one) => one._tag === "record" && one.row.kind === kind);
       if (record?._tag === "record") return record.columns;

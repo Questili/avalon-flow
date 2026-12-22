@@ -32,7 +32,7 @@ export function SpaceLink({
       <Button
         variant="link"
         size="sm-multiline"
-        className="min-w-0 max-w-full shrink"
+        className="-ms-2.5 min-w-0 max-w-full shrink"
         onClick={(event) => {
           event.stopPropagation();
           openLink(value.key);

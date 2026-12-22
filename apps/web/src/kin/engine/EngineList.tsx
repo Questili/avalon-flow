@@ -21,6 +21,7 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { cn } from "../../lib/utils";
 import { KinTaskTick } from "../KinTaskRowParts";
 import { KinFilter, type KinFilterGroup } from "../KinWorkParts";
 import { BlockHeader } from "../space/BlockHeader";
@@ -36,6 +37,7 @@ import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn"
 import type { EngineHost, EngineListRead } from "./engineHost";
 import type { EngineActs } from "./useEngineActs";
 
+const GLANCE = 8;
 const ANY = "\u0000any";
 
 /** Records of one kind, as rows, a table, a board or a calendar, under the app's own list header. */
@@ -89,7 +91,8 @@ export function EngineList(props: {
   };
   const menuOf = (row: KinRowLook) => {
     const tick = row.lead._tag === "tick" ? row.lead.run : null;
-    const can = row.can.filter((one) => one !== tick);
+    // A row carries only the fields its list shows, so changing one is done on its own page.
+    const can = row.can.filter((one) => one !== tick && one.id !== "edit");
     return can.length === 0 ? null : (
       <EngineMore
         title={row.title}
@@ -125,10 +128,17 @@ export function EngineList(props: {
     },
   });
   const count = look.lanes.length > 0 || state.narrowed ? look.count : state.block.count;
+  // A few records on a record's page are read at a glance: narrowing them is only noise.
+  const narrows = props.about === undefined || searching || state.narrowed || state.block.count > GLANCE;
   const tools = (
-    <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 @2xl/block:basis-auto">
+    <div
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-2",
+        (narrows || look.views.length > 1) && "basis-full @2xl/block:basis-auto",
+      )}
+    >
       <span className="flex-1" />
-      {state.block.count === 0 && !searching ? null : (
+      {!narrows || (state.block.count === 0 && !searching) ? null : (
         <Button
           size="icon-sm"
           variant="ghost"
@@ -144,7 +154,7 @@ export function EngineList(props: {
           <SearchIcon />
         </Button>
       )}
-      <EngineFilter state={state} onNarrow={state.setQuery} host={host} />
+      {narrows ? <EngineFilter state={state} onNarrow={state.setQuery} host={host} /> : null}
       <ViewSwitch
         block={drawn.block}
         kit={{ m }}

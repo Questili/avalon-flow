@@ -42,6 +42,8 @@ export function EngineField(props: {
   readonly field: KinEngineFormField;
   readonly draft: KinDraftValue | undefined;
   readonly problem: string | null;
+  /** What a bare amount is read in, shown beside its name. */
+  readonly currency: string | undefined;
   readonly busy: boolean;
   readonly first: boolean;
   readonly kit: DrawnKit;
@@ -156,7 +158,6 @@ export function EngineField(props: {
               ? INPUT_TYPE[type.as]
               : "text"
         }
-        placeholder={type._tag === "money" ? kit.currency : undefined}
         inputMode={type._tag === "number" || type._tag === "money" ? "decimal" : undefined}
         // An amount already worked out is replaced by typing, not added to.
         onFocus={(event) => {
@@ -165,7 +166,9 @@ export function EngineField(props: {
         onChange={(event) => onChange(event.target.value)}
       />
     );
-  const unit = type._tag === "number" && type.unit !== undefined ? ` (${type.unit})` : "";
+  const measure =
+    type._tag === "number" ? type.unit : type._tag === "money" ? props.currency : undefined;
+  const unit = measure === undefined ? "" : ` (${measure})`;
   return (
     <div className="flex flex-col items-start gap-1.5" data-engine-field={field.name}>
       <label htmlFor={picks ? undefined : id} className="text-xs font-medium text-muted-foreground">

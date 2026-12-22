@@ -356,7 +356,7 @@ export function ListBoard(props: Drawn) {
                           drawn={props}
                           row={row}
                           className={cn(
-                            "line-clamp-2 text-sm leading-snug font-medium",
+                            "line-clamp-2 text-sm leading-snug font-medium wrap-anywhere",
                             props.slots?.quiet?.(row) === true
                               ? "text-muted-foreground"
                               : "text-foreground",

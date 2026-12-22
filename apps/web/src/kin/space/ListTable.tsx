@@ -6,6 +6,7 @@ import type { KinSpaceRow } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
 import { cn } from "../../lib/utils";
+import { KIN_TASK_LEAD_TONE } from "../KinTaskRowParts";
 import {
   amountColumn,
   bandsShown,
@@ -121,6 +122,7 @@ export function ListTable(
               )}
               {group.rows.map((row) => {
                 const open = props.opener(row);
+                const said = props.slots?.said?.(row) ?? null;
                 return (
                   <tr
                     key={row.key}
@@ -163,13 +165,23 @@ export function ListTable(
                             !props.inline && cellFold(name, index),
                           )}
                         >
+                          {index === 0 && said !== null ? (
+                            <span
+                              className={cn(
+                                "float-end ms-2 text-xs leading-5 font-medium",
+                                KIN_TASK_LEAD_TONE[said.tone],
+                              )}
+                            >
+                              {said.text}
+                            </span>
+                          ) : null}
                           {index === 0 ? (
                             open === undefined ? (
                               <span className="line-clamp-2 font-medium">{nameOf(props, row)}</span>
                             ) : (
                               <button
                                 type="button"
-                                className="line-clamp-2 max-w-full text-start font-medium outline-none focus-visible:underline"
+                                className="line-clamp-2 max-w-full text-start font-medium wrap-anywhere outline-none focus-visible:underline"
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   open();
@@ -227,6 +239,7 @@ export function ListTable(
               <td className="h-11 px-4 text-end max-sm:p-0">
                 <Amount text={total} className="font-semibold text-foreground" />
               </td>
+              {props.rowEnd === undefined ? null : <td className="max-sm:hidden" />}
             </tr>
           </tfoot>
         )}

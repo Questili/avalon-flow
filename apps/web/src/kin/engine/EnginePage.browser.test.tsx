@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
 import { render } from "../../../test/render";
 import { EngineDraftFrame } from "./EngineDraft";
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
@@ -210,7 +211,6 @@ describe.runIf(folder)("pictures", () => {
   picture("form", async () => {
     await using screen = await render(<Screen view={KIN_ENGINE_SAMPLES.invoiceList} />);
     await page.viewport(1440, 1000);
-    await screen.getByRole("button", { name: "Add", exact: true }).first().click().catch(() => {});
     await screen.getByRole("button", { name: "New invoice" }).first().click();
     await page.getByRole("dialog").getByRole("button", { name: "New invoice" }).click();
     await shoot("form");
@@ -233,7 +233,7 @@ describe.runIf(folder)("pictures", () => {
     );
     await page.viewport(1440, 1000);
     await screen.getByRole("complementary").getByRole("button", { name: "Record payment" }).first().click();
-    const amount = page.getByRole("dialog").getByRole("textbox", { name: "Amount" });
+    const amount = page.getByRole("dialog").getByRole("textbox", { name: "Amount (INR)" });
     await amount.fill("30000");
     await page.getByRole("dialog").getByRole("button", { name: "Record payment" }).click();
     await shoot("refusal");

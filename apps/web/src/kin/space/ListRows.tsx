@@ -74,7 +74,7 @@ export function ListRows(props: Drawn) {
                         drawn={props}
                         row={row}
                         className={cn(
-                          "line-clamp-2 min-w-0 text-sm font-medium",
+                          "line-clamp-2 min-w-0 text-sm font-medium wrap-anywhere",
                           slots?.quiet?.(row) === true
                             ? "text-muted-foreground"
                             : "text-foreground",
@@ -126,7 +126,7 @@ export function ListRows(props: Drawn) {
                         )}
                       </span>
                     ) : null}
-                    {open !== undefined ? (
+                    {open !== undefined && !props.slots?.end?.(row) ? (
                       <ChevronRightIcon
                         aria-hidden
                         className="size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground rtl:rotate-180"
@@ -139,12 +139,13 @@ export function ListRows(props: Drawn) {
                 const look = cn(
                   "flex min-h-12 w-full min-w-0 items-center px-4 py-2 text-start",
                   control !== null && "ps-1",
+                  end !== null && "pe-12",
                 );
                 return (
                   <li
                     key={row.key}
                     className={
-                      control === null && end === null ? undefined : "flex items-center gap-1"
+                      control === null && end === null ? undefined : "relative flex items-center gap-1"
                     }
                   >
                     {control === null ? null : <span className="ps-2">{control}</span>}
@@ -161,7 +162,7 @@ export function ListRows(props: Drawn) {
                         {inner}
                       </button>
                     )}
-                    {end === null ? null : <span className="shrink-0 pe-2">{end}</span>}
+                    {end === null ? null : <span className="absolute end-3">{end}</span>}
                   </li>
                 );
               })}

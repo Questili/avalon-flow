@@ -129,9 +129,6 @@ const laneOf = (row: KinRowLook, by: KinEngineColumn): string | null => {
   return typeof raw === "string" ? raw : (peopleOf(raw)[0]?.id ?? null);
 };
 
-const TONE = { late: "late", near: "soon" } as const;
-const isLoud = (tone: string): tone is keyof typeof TONE => tone in TONE;
-
 export type EngineShape = KinListView | "table";
 
 /** A list's look as the shared shapes take it. */
@@ -169,13 +166,13 @@ export function engineDrawn(input: {
         );
   // The word that stands out is said once, before the line, never again inside it.
   function loudCell(row: KinRowLook, cell: KinCellLook) {
-    return shape !== "table" && isLoud(cell.tone) && loud(row)?.text === cell.text;
+    return shape !== "table" && loud(row)?.text === cell.text;
   }
   function loud(row: KinRowLook) {
-    const cell = row.second.find((one) => isLoud(one.tone) && one.text !== null);
-    if (cell !== undefined && isLoud(cell.tone))
-      return { text: cell.text ?? "", tone: TONE[cell.tone] };
-    return row.tone === "late" ? { text: input.late, tone: "late" as const } : null;
+    // A red day alone says nothing to someone who can't see the red.
+    if (row.tone === "late") return { text: input.late, tone: "late" as const };
+    const near = row.second.find((one) => one.tone === "near" && one.text !== null);
+    return near === undefined ? null : { text: near.text ?? "", tone: "soon" as const };
   }
   const trailing = look.rows.find((row) => row.trailing !== null)?.trailing ?? null;
   const total =
@@ -300,7 +297,7 @@ function Before(props: { readonly row: KinRowLook; readonly calendar: boolean })
   const { lead } = props.row;
   if (lead._tag === "date" || lead._tag === "time")
     return (
-      <span className="min-w-14 shrink-0 text-sm tabular-nums text-muted-foreground">
+      <span className="min-w-18 shrink-0 text-sm tabular-nums text-muted-foreground">
         {lead.text}
       </span>
     );
@@ -325,13 +322,13 @@ export function Level(props: { readonly row: Pick<KinRowLook, "lead"> }) {
   if (lead._tag !== "level") return null;
   const near = lead.tone === "near";
   return (
-    <span className="mt-0.5 flex min-w-0 items-center gap-2">
+    <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2">
       {lead.dots === null ? (
         <ShareBar share={lead.share} near={near} className="w-24 shrink-0" />
       ) : (
         <ShareDots on={lead.dots.on} of={lead.dots.of} near={near} />
       )}
-      <Amount quiet text={lead.text} className="min-w-0 truncate text-xs" />
+      <Amount quiet text={lead.text} className="text-xs" />
     </span>
   );
 }

@@ -3,6 +3,7 @@ import {
   kinFormCommand,
   kinFormStart,
   kinRefusal,
+  kinRowCurrency,
   kinSameChoices,
   type KinEngineDraft,
   type KinRefusal,
@@ -43,6 +44,8 @@ export function useEngineActs(input: {
   readonly kit: DrawnKit;
   readonly lists: ReadonlyArray<KinEngineListBlock>;
   readonly columns: (kind: string) => ReadonlyArray<KinEngineColumn>;
+  /** The record this page is about, whose currency a new record's amounts are read in. */
+  readonly about: KinEngineRow | undefined;
 }) {
   const { host } = input;
   const m = useMessages();
@@ -91,6 +94,7 @@ export function useEngineActs(input: {
           host={host}
           kit={input.kit}
           lists={input.lists}
+          currency={kinRowCurrency(asking.row ?? input.about) ?? host.currency}
           onClose={() => setAsking(null)}
         />
       )}
@@ -116,6 +120,7 @@ function EngineFormDialog(props: {
   readonly host: EngineHost;
   readonly kit: DrawnKit;
   readonly lists: ReadonlyArray<KinEngineListBlock>;
+  readonly currency: string | undefined;
   readonly onClose: () => void;
 }) {
   const { asking, host, kit } = props;
@@ -130,7 +135,7 @@ function EngineFormDialog(props: {
   const [sent, setSent] = useState<ReadonlyArray<KinEngineCommand>>([]);
   const body = useRef<HTMLDivElement>(null);
   const draft = { ...start, ...typed };
-  const made = kinFormCommand(can, draft, row, { currency: host.currency, m });
+  const made = kinFormCommand(can, draft, row, { currency: props.currency, m });
   const problems = tried && !made.ok ? made.problems : {};
   const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m) : null;
   const same = answer?._tag === "same" ? answer : null;
@@ -159,6 +164,14 @@ function EngineFormDialog(props: {
     }
     if (made.command === null) return props.onClose();
     void send(same === null ? [made.command] : kinSameChoices(same, sent, m).both);
+  };
+  const amountCurrency = (field: KinEngineDoable["asks"][number]) => {
+    const start = field.start ?? null;
+    if (start !== null && typeof start === "object" && start._tag === "money")
+      return start.amounts[0]?.currency ?? props.currency;
+    return typeof draft.currency === "string" && draft.currency !== ""
+      ? draft.currency
+      : props.currency;
   };
   const open = (to: KinEngineRow) => {
     props.onClose();
@@ -189,6 +202,7 @@ function EngineFormDialog(props: {
             field={field}
             draft={draft[field.name]}
             problem={problems[field.name] ?? null}
+            currency={amountCurrency(field)}
             busy={busy}
             first={at === 0}
             kit={kit}

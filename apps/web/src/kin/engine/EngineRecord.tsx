@@ -1,4 +1,4 @@
-import { kinCellCommand } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinCellCommand, kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinMoneyDraft } from "@t3tools/client-runtime/kin/kinLists";
 import type { KinRecordLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import type { KinEngineCell, KinEngineRow, KinSpaceRow, KinSpaceValue } from "@t3tools/contracts";
@@ -82,7 +82,7 @@ export function EngineRecordFields(props: {
                   : [{ id: typed, text: typed }]
                 : typed;
             const made = kinCellCommand(look.row, field.column, draft, {
-              currency: host.currency,
+              currency: kinRowCurrency(look.row) ?? host.currency,
               m,
             });
             if (!made.ok) {
