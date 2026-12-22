@@ -1,4 +1,3 @@
-import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import {
   kinInboxAttention,
   NO_KIN_LIST_ATTENTION,
@@ -7,13 +6,8 @@ import {
 } from "@t3tools/client-runtime/kin/kinListSwitch";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
-import {
-  kinPlaceSpace,
-  kinSpaceDestinations,
-  kinPrimarySpace,
-  type KinDestination,
-} from "@t3tools/client-runtime/kin/kinNavigation";
-import { kinSeesClients } from "@t3tools/client-runtime/kin/kinSeesClients";
+import { kinPrimarySpace, type KinDestination } from "@t3tools/client-runtime/kin/kinNavigation";
+import { kinMeIn } from "@t3tools/client-runtime/kin/kinScreenState";
 import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
   type EnvironmentId,
@@ -21,20 +15,21 @@ import {
 } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import type { AnyRouter } from "@tanstack/react-router";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
-import { connectionAtomRuntime } from "../connection/runtime";
 import { resolveShortcutCommand } from "../keybindings";
 import { registerCommands } from "../shortcuts/dispatcher";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 
+import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { kinClient } from "./kinClient";
+import { engineNavStorageKey, getEngineNavPrefs, orderEngineSpaces } from "./kinEngineNavPrefs";
 import { KIN_PLACE_PATH, KIN_SPACE_PATH } from "./kinPlacePaths";
 import type { KinWorkTarget } from "./useKinWork";
 import { hasSavedKinHost, kinHostAtom, kinHostKeptTarget } from "./useKinHost";
-import { kinOwnerLevelHereAtom, kinPlacesAtom } from "./kinPlacesAtom";
+import { kinPlacesAtom } from "./kinPlacesAtom";
 import { startKinStrayThreadLanding } from "./kinStrayThread";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 
@@ -233,19 +228,9 @@ export function startKinListTracking(
   };
 }
 
-/** A blank new task on Tasks, for whoever has Tasks and may add one. */
-function openKinNewTask(router: AnyRouter, registry: AtomRegistry.AtomRegistry) {
-  const target = kinHostKeptTarget(registry.get(kinHostAtom));
-  if (target === null) return;
-  if (!registry.get(kinClient.workCreate.permissionAtom(target.environmentId))) return;
-  if (!registry.get(kinPlacesAtom(target)).destinations.includes("tasks")) return;
-  void router.navigate({ to: KIN_PLACE_PATH.tasks, params: target, search: { open: "new" } });
-}
-
 /**
  * Opens the chat after or before the open one, in the order the list shows them and around its
- * ends; with none open, the first or the last. Goes by the rows on screen, as the digits go by
- * the nav's links, so a folded group is skipped and an opened one is walked.
+ * ends; with none open, the first or the last.
  */
 function stepKinChat(step: 1 | -1) {
   const rows = [...document.querySelectorAll<HTMLElement>("[data-kin-chat-row]")].filter(
@@ -260,18 +245,9 @@ function stepKinChat(step: 1 | -1) {
   row.scrollIntoView({ block: "nearest" });
 }
 
-// The places' order on the phone's dock and in the palette, which the digits follow.
-const KIN_DESTINATION_ORDER: ReadonlyArray<string> = [
-  "chats",
-  "tasks",
-  "money",
-  "clients",
-  "files",
-] satisfies ReadonlyArray<KinDestination>;
-
 /**
- * Whether a form or Settings is open over the page: New and the chat steps would leave it from
- * behind, past the form's own discard prompt.
+ * Whether a form or Settings is open over the page: chat steps would leave it from behind, past
+ * the form's own discard prompt.
  */
 const kinPageCovered = (router: AnyRouter) =>
   document.querySelector('[role="dialog"], [role="alertdialog"]') !== null ||
@@ -296,8 +272,7 @@ export function registerKinListCommands(
         if (command === null || !CODING_COMMANDS.has(command)) return false;
         event.preventDefault();
         if (event.repeat || kinPageCovered(router)) return;
-        if (command === "chat.new") openKinNewTask(router, registry);
-        else if (command === "thread.next") stepKinChat(1);
+        if (command === "thread.next") stepKinChat(1);
         else if (command === "thread.previous") stepKinChat(-1);
       },
     },
@@ -305,55 +280,47 @@ export function registerKinListCommands(
   const stopDestinations = registerCommands(
     {},
     {
-      // Over Kin, ⌘1 to ⌘5 (Ctrl elsewhere) open the destinations in the phone's and palette's
-      // order, wherever the sidebar draws them (Files sits above the Spaces there).
-      // Over threads the digits stay T3's thread jumps; capture runs ahead of the hidden thread list's.
+      // Over Kin, ⌘1..⌘9 (Ctrl elsewhere) jump to Chats, Files (if allowed), Waiting on you, and
+      // the person's visible Spaces in their order, even while a narrow sidebar sheet is closed.
       capture: true,
       when: () => kinListShownAt(router.state.location.pathname) === "kin",
       onKeyDown: (event) => {
         const mod = isMacPlatform(navigator.platform) ? event.metaKey : event.ctrlKey;
-        if (!mod || event.altKey || event.shiftKey || !/^Digit[1-5]$/.test(event.code))
+        if (!mod || event.altKey || event.shiftKey || !/^Digit[1-9]$/.test(event.code))
           return false;
-        const shown = [...document.querySelectorAll<HTMLElement>("[data-kin-destination]")].filter(
-          (element) => element.offsetParent !== null,
-        );
         const index = Number(event.code.slice(5)) - 1;
-        const kept = kinHostKeptTarget(registry.get(kinHostAtom));
-        const linkFor = (destination: string) =>
-          shown.find((element) => element.dataset.kinDestination === destination);
-        const shortcut = (target: KinWorkTarget | null) => {
-          if (target === null) {
-            const link = KIN_DESTINATION_ORDER.map(linkFor).filter((row) => row !== undefined)[
-              index
-            ];
-            return link ? () => link.click() : null;
-          }
-          const places = registry.get(kinPlacesAtom(target)).destinations;
-          const read = registry.get(
-            kinClient.spacesList({
-              environmentId: target.environmentId,
-              input: { orgId: target.orgId },
-            }),
-          );
-          const directory = AsyncResult.getOrElse(read, () => null);
-          const seesClients =
-            registry.get(kinOwnerLevelHereAtom(target.environmentId)) ||
-            kinSeesClients(
-              registry.get(kinAccessMeAtom(connectionAtomRuntime, target.environmentId)),
-            );
-          const destination = kinSpaceDestinations(places, directory, seesClients)[index];
-          if (!destination) return null;
-          // A folded Space keeps its digit even when its link isn't mounted.
-          const link = linkFor(destination);
-          if (link) return () => link.click();
-          const opens = kinPlaceSpace(directory?.spaces ?? [], destination, seesClients);
-          return () =>
-            void router.navigate(
-              kinDestinationLink(destination, target, true, null, opens?.space ?? null),
-            );
-        };
-        const go = shortcut(kept);
-        if (go === null) return false;
+        const host = registry.get(kinHostAtom);
+        const kept = kinHostKeptTarget(host);
+        if (kept === null) return false;
+        const places = registry.get(kinPlacesAtom(kept)).destinations;
+        const engine = registry.get(kinEngineShownAtom(kept));
+        const viewerId = kinMeIn(host, kept.orgId);
+        const ordered = orderEngineSpaces(
+          engine.spaces,
+          getEngineNavPrefs(engineNavStorageKey(kept, viewerId)),
+        );
+        const targets: Array<() => void> = [
+          () => void router.navigate({ to: "/kin/$environmentId/$orgId", params: kept }),
+          ...(places.includes("files")
+            ? [
+                () =>
+                  void router.navigate({
+                    to: "/kin/$environmentId/$orgId/files",
+                    params: kept,
+                  }),
+              ]
+            : []),
+          () => void router.navigate({ to: "/kin/$environmentId/$orgId/waiting", params: kept }),
+          ...ordered.visible.map(
+            (space) => () =>
+              void router.navigate({
+                to: "/kin/$environmentId/$orgId/engine/$space",
+                params: { ...kept, space: space.space },
+              }),
+          ),
+        ];
+        const go = targets[index];
+        if (go === undefined) return false;
         event.preventDefault();
         if (!event.repeat) go();
       },

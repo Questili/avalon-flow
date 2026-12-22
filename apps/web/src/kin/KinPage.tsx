@@ -1,10 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { Outlet, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
 import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus";
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
-import { KinComputerAttention, KinSettingsIcon } from "./KinSettingsIcon";
-import { kinClient } from "./kinClient";
+import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
+import { Outlet, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { useGT, useMessages } from "gt-react";
 
 import { Button } from "../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
@@ -12,32 +11,34 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { KinChatList } from "./KinChatList";
+import { kinClient } from "./kinClient";
 import { KinDesktopAlerts } from "./KinDesktopAlerts";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
-import { KinPhoneBar } from "./KinPhoneBar";
-import { KIN_MAIN_ID } from "./KinSidebar";
-import { KinChatList } from "./KinChatList";
-import { useKinSignedOutHost } from "./kinSignedOutHostState";
-import { KinNewLeadButton, kinNewLeadTarget } from "./KinNewLeadButton";
-import { kinLazy, KinLazy } from "./KinLazy";
-import { KinLoadingLine } from "./KinPageLine";
-import { startKinOutbox } from "./kinOutbox";
-import { KinPicturesHost } from "./kinPictures";
 import { KinFilePreviewHost } from "./KinFilePreview";
-import { kinPeoplePickAtom } from "./kinPeoplePickerState";
-import { KinProfileSheetGate } from "./KinProfileSheetGate";
+import { KinFirstSpaceCard } from "./KinFirstSpaceCard";
+import { kinGroupFormAtom } from "./kinGroupForm";
+import { KinLazy, kinLazy } from "./KinLazy";
+import { kinLeadFormAtom } from "./kinLeadForm";
+import { KinNewLeadButton, kinNewLeadTarget } from "./KinNewLeadButton";
 import { KinAlertNotice, KinMessageAlerts } from "./KinNotifications";
 import { KinOnboardingCard } from "./KinOnboardingCard";
-import { KinTodayDueSection, useKinTodayDue } from "./KinToday";
+import { startKinOutbox } from "./kinOutbox";
+import { KinLoadingLine } from "./KinPageLine";
+import { kinPeoplePickAtom } from "./kinPeoplePickerState";
+import { KinPicturesHost } from "./kinPictures";
+import { KinProfileSheetGate } from "./KinProfileSheetGate";
+import { KinRecentChats, useKinHasRecentChats } from "./KinRecentChats";
+import { openKinSettings } from "./kinSettingsAddress";
+import { KinComputerAttention, KinSettingsIcon } from "./KinSettingsIcon";
+import { KinShellPhoneBar } from "./KinShellPhoneBar";
+import { KIN_MAIN_ID } from "./KinSidebar";
+import { useKinSignedOutHost } from "./kinSignedOutHostState";
 import { KinUpdatedLine } from "./KinUpdatedLine";
 import { KinWaitingBody } from "./KinWaitingPage";
-import { kinGroupFormAtom } from "./kinGroupForm";
-import { kinLeadFormAtom } from "./kinLeadForm";
-import { openKinSettings } from "./kinSettingsAddress";
+import { kinWaitingWatcher } from "./kinWaitingWatcher";
 import { KIN_SETTINGS_TITLE, KinSettingsModalHost } from "./settings/KinSettingsModalFrame";
 import { useKinHost } from "./useKinHost";
-import type { KinWorkTarget } from "./useKinWork";
-import { kinWaitingWatcher } from "./kinWaitingWatcher";
 
 const KinAgentPageHost = kinLazy(() =>
   import("./KinAgentPage").then((module) => ({ default: module.KinAgentPageHost })),
@@ -71,6 +72,7 @@ function KinPeoplePickerGate() {
     </KinLazy>
   );
 }
+
 export function KinDialogsWhenOpen() {
   const opensAgent = useSearch({
     from: "/_chat/kin",
@@ -129,7 +131,7 @@ function KinSettingsButton() {
   );
 }
 
-/** Kin's page: the open chat. The chat list is the app sidebar (see `KinSidebar`). */
+/** Kin's page: the open chat or Space. Navigation and chats live in `KinSidebar`. */
 export function KinPage() {
   startKinOutbox();
   kinWaitingWatcher.start();
@@ -138,7 +140,7 @@ export function KinPage() {
       <span id={KIN_MAIN_ID} tabIndex={-1} className="outline-none" />
       <KinUpdatedLine otherwise={<KinAlertNotice />} />
       <Outlet />
-      <KinPhoneBar />
+      <KinShellPhoneBar />
       <KinDialogsWhenOpen />
       <KinPicturesHost />
       <KinFilePreviewHost />
@@ -164,24 +166,29 @@ const wideOnlyNoChat = <div className="contents max-md:hidden">{noChat}</div>;
 
 function KinHomeLanding(props: KinWorkTarget) {
   const gt = useGT();
-  const due = useKinTodayDue(props);
+  const hasRecentChats = useKinHasRecentChats(props);
   return (
     <KinWaitingBody
       {...props}
       showHeading
+      showCaughtUpLine
       hideEmptyOnNarrow
-      above={<KinOnboardingCard {...props} />}
+      above={
+        <div className="flex flex-col gap-4 empty:hidden">
+          <KinOnboardingCard {...props} />
+          <KinFirstSpaceCard {...props} />
+        </div>
+      }
       emptyDescription={gt`Nothing waiting on you right now. Pick a chat or Space from the sidebar.`}
-      hasBelowItems={due.shows}
-      below={<KinTodayDueSection {...props} due={due} />}
+      hasBelowItems={hasRecentChats}
+      below={<KinRecentChats {...props} />}
     />
   );
 }
 
 /**
- * Kin with no chat open: Waiting on you directly, followed by Today's due tasks when present, or
- * a calm centered empty state when caught up. A narrow window has no sidebar beside the page, so
- * the chat list follows here; a wide one already shows the list in the sidebar.
+ * `/kin` landing: what waits on you first, one clear way to start a Space when none are live yet,
+ * and recent chats on wide windows (on narrow windows the full chat list follows below).
  */
 export function KinNoChat() {
   const host = useKinHost();
@@ -191,7 +198,6 @@ export function KinNoChat() {
     <>
       <WorkspacePageHeader
         electron={hasDesktopWindowChrome}
-        // A wide window's landing sits on the space canvas under this bar.
         className="md:border-b md:border-border/70"
       >
         <WorkspaceBreadcrumb ariaLabel="Avalon Flow" className="md:hidden">

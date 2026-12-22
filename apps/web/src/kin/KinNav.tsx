@@ -1,19 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
-import {
-  kinPlaceSpace,
-  kinSpaceDestinations,
-  kinSpaceFolded,
-  kinSpaceName,
-  kinDestinationName,
-  kinPrimarySpace,
-} from "@t3tools/client-runtime/kin/kinNavigation";
 import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
+import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { type ReactElement, useId, useState } from "react";
 import {
   BellIcon,
   CalendarClockIcon,
@@ -21,15 +13,15 @@ import {
   ChevronRightIcon,
   FolderIcon,
   type LucideIcon,
+  MessagesSquareIcon,
   PlusIcon,
-  UsersIcon,
 } from "lucide-react";
+import { type KeyboardEvent, type ReactElement, useId, useState } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Separator } from "../components/ui/separator";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
-import { cn } from "../lib/utils";
 import {
   SidebarGroup,
   SidebarMenu,
@@ -37,37 +29,24 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "../components/ui/sidebar";
-import {
-  kinDestinationAt,
-  kinDestinationLink,
-  kinInboxWaitingCountAtom,
-  kinListShownAt,
-} from "./kinListSwitch";
-import {
-  kinNavRowOf,
-  useKinNavDirectory,
-  useKinNewSpaceAsk,
-  type KinNavSpace,
-} from "./kinNavSpaces";
+import { cn } from "../lib/utils";
 import { EngineArchivedSpaces } from "./engine/EngineArchived";
 import { NewSpaceDialog } from "./engine/build/NewSpaceDialog";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
-import { KinNavBarMenu, KinNavPinMenu, useKinNavPins } from "./KinNavPins";
+import { KinEngineSpaceMenu, KinEngineSpacesArrangeMenu } from "./KinEngineNavMenu";
+import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
+import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
+import { useKinNewSpaceAsk } from "./kinNavSpaces";
 import { kinSpaceLucide } from "./kinSpaceIcon";
-import { useKinTasksNeedsYou } from "./useKinSidebarAttention";
-import { kinScheduled } from "./useKinScheduled";
-import { kinHostKeptTarget, useKinHost } from "./useKinHost";
-import { useKinOwnerLevel, useKinSeesClients } from "./useKinOwnerLevel";
 import { useKinDestinations } from "./useKinDestinations";
-import { useKinShell } from "./useKinShell";
-import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
+import { kinHostKeptTarget, useKinHost } from "./useKinHost";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
+import { kinScheduled } from "./useKinScheduled";
 
 // The row says which one is current; the router's own match would also mark `/kin` (Chats) on
 // every page under it.
 const ONLY_HERE = { exact: true, includeSearch: false } as const;
-const DIRECT_SPACES_LIMIT = 5;
-
-const needsBadgeLabel = (badge: string) => `${badge} need you`;
+const DIRECT_SPACES_LIMIT = 6;
 
 interface KinNavRow {
   readonly id: string;
@@ -77,17 +56,16 @@ interface KinNavRow {
   readonly link: ReactElement;
   readonly data: Readonly<Record<`data-${string}`, string | undefined>>;
   readonly badge?: { readonly text: string; readonly label: string; readonly urgent: boolean };
-  /** Tells it from a row of the same name. */
+  /** Quiet status pill beside the row name, such as Paused. */
   readonly mark?: string;
-  readonly team?: boolean;
   readonly quiet?: boolean;
   readonly menu?: ReactElement;
+  readonly onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
 }
 
 /**
- * Avalon Flow's sidebar: Waiting on you and Files, then the Spaces in one flat list (pinned first,
- * first five shown directly and any remainder under More spaces), then the utilities. T3's coding
- * threads are not offered in Avalon Flow.
+ * Avalon Flow's sidebar navigation: Chats, Files, Waiting on you, then the company's own Spaces in
+ * the person's order with "+", followed by utilities. T3's coding threads are not offered here.
  */
 export function KinNav() {
   const target = kinHostKeptTarget(useKinHost());
@@ -96,37 +74,79 @@ export function KinNav() {
 }
 
 function KinNavList(props: KinWorkTarget) {
-  const { environmentId } = props;
+  const { environmentId, orgId } = props;
   const gt = useGT();
   const m = useMessages();
   const places = useKinDestinations(props);
+  const unreadCount = useAtomValue(kinInboxUnreadAtom(environmentId));
   const waitingCount = useAtomValue(kinInboxWaitingCountAtom(environmentId));
-  // The same number as Tasks' Needs you heading, as the phone's dock badge reads it.
-  const tasksNeedYou = useKinTasksNeedsYou(props);
-  const shell = useKinShell(environmentId);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
-  const { spaces, bar } = useKinNavDirectory(props);
-  const seesClients = useKinSeesClients(environmentId);
-  const destinations = kinSpaceDestinations(places.destinations, { spaces, bar }, seesClients);
+  const engine = useAtomValue(kinEngineShownAtom(props));
+  const navPrefs = useKinEngineNavPrefs(props);
   const utilities = useKinNavUtilities(props, { pathname });
-  const current = kinListShownAt(pathname) === "kin" ? kinDestinationAt(pathname) : null;
-  const openSpace = /^\/kin\/[^/]+\/[^/]+\/space\/([^/?#]+)/.exec(pathname)?.[1] ?? null;
+  const [announcement, setAnnouncement] = useState("");
+
+  const isHome =
+    pathname === "/kin" || pathname === "/kin/" || /^\/kin\/[^/]+\/[^/]+\/?$/.test(pathname);
+  const isFiles = /^\/kin\/[^/]+\/[^/]+\/(?:files|docs)(?:$|[/?#])/.test(pathname);
+  const isWaiting = /^\/kin\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
+  const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
+
+  const unreadBadge = kinAttentionBadge(unreadCount);
+  const chatsRow: KinNavRow = {
+    id: "chats",
+    icon: MessagesSquareIcon,
+    name: gt`Chats`,
+    active: isHome,
+    link: (
+      <Link
+        activeOptions={ONLY_HERE}
+        to="/kin/$environmentId/$orgId"
+        params={{ environmentId, orgId }}
+      />
+    ),
+    data: { "data-kin-page": "chats", "data-kin-destination": "chats" },
+    ...(unreadBadge === null
+      ? {}
+      : {
+          badge: {
+            text: unreadBadge,
+            label: gt`${{ count: unreadBadge }} unread`,
+            urgent: false,
+          },
+        }),
+  };
+
+  const filesRow: KinNavRow = {
+    id: "files",
+    icon: FolderIcon,
+    name: gt`Files`,
+    active: isFiles,
+    link: (
+      <Link
+        activeOptions={ONLY_HERE}
+        to="/kin/$environmentId/$orgId/files"
+        params={{ environmentId, orgId }}
+      />
+    ),
+    data: { "data-kin-page": "files", "data-kin-destination": "files" },
+  };
 
   const waitingBadge = kinAttentionBadge(waitingCount);
   const waitingRow: KinNavRow = {
     id: "waiting",
     icon: BellIcon,
     name: KIN_WAITING_TITLE,
-    active: /^\/kin\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname),
+    active: isWaiting,
     link: (
       <Link
         activeOptions={ONLY_HERE}
         to="/kin/$environmentId/$orgId/waiting"
-        params={{ environmentId, orgId: props.orgId }}
+        params={{ environmentId, orgId }}
       />
     ),
-    data: { "data-kin-page": "waiting" },
+    data: { "data-kin-page": "waiting", "data-kin-destination": "waiting" },
     ...(waitingBadge === null
       ? {}
       : {
@@ -137,112 +157,97 @@ function KinNavList(props: KinWorkTarget) {
           },
         }),
   };
-  const filesRow: KinNavRow = {
-    id: "files",
-    icon: FolderIcon,
-    name: kinDestinationName("files", shell),
-    active: current === "files",
-    link: (
-      <Link activeOptions={ONLY_HERE} {...kinDestinationLink("files", props, isMobile, pathname)} />
-    ),
-    data: { "data-kin-destination": "files" },
-  };
-  const needs = (count: number | undefined) => {
-    const text = kinAttentionBadge(count ?? 0);
-    return text === null ? {} : { badge: { text, label: needsBadgeLabel(text), urgent: true } };
-  };
-  const listed = (space: KinNavSpace): KinNavRow => ({
-    id: space.id,
-    icon: kinSpaceLucide(space.id, space.icon),
-    name: kinSpaceName(space, shell),
-    active: openSpace === space.id,
-    link: (
-      <Link
-        activeOptions={ONLY_HERE}
-        to="/kin/$environmentId/$orgId/space/$space"
-        params={{ ...props, space: space.id }}
-      />
-    ),
-    data: { "data-kin-space": space.id },
-    ...(space.shared ? { team: true } : {}),
-    ...(space.archived ? { quiet: true } : {}),
-  });
-  // An archived Space on screen is its own row's, never the place it was once the Space of.
-  const archivedOnScreen = spaces.some((space) => space.archived && space.id === openSpace);
 
-  const primary = destinations.flatMap((destination): KinNavRow[] => {
-    if (kinPrimarySpace(destination) === null) return [];
-    const opens = kinPlaceSpace(spaces, destination, seesClients);
-    // Clients standing as the Projects Space is that Space's row, in Clients' place.
-    if (opens !== null && opens.space !== destination) {
-      const space = spaces.find((one) => one.id === opens.space);
-      if (space !== undefined)
-        return [
-          {
-            ...listed(space),
-            active: openSpace === space.id || current === destination,
-            link: (
-              <Link
-                activeOptions={ONLY_HERE}
-                {...kinDestinationLink(destination, props, isMobile, pathname, space.id)}
+  const top: ReadonlyArray<KinNavRow> = [
+    chatsRow,
+    ...(places.destinations.includes("files") ? [filesRow] : []),
+    waitingRow,
+  ];
+
+  const ordered = orderEngineSpaces(engine.spaces, navPrefs.prefs);
+  const visibleIds = ordered.visible.map((space) => space.space);
+
+  const moveSpace = (spaceId: string, name: string, delta: -1 | 1) => {
+    navPrefs.move(visibleIds, spaceId, delta);
+    setAnnouncement(delta < 0 ? gt`Moved ${{ name }} up` : gt`Moved ${{ name }} down`);
+  };
+
+  const makeLiveRow = (
+    space: { readonly space: string; readonly name: string; readonly paused?: boolean },
+    options: { readonly index?: number; readonly hidden?: boolean } = {},
+  ): KinNavRow => {
+    const paused = space.paused === true;
+    const isHidden = options.hidden === true;
+    const index = options.index ?? -1;
+    const canMoveUp = !isHidden && index > 0;
+    const canMoveDown = !isHidden && index >= 0 && index < visibleIds.length - 1;
+    return {
+      id: `engine:${space.space}`,
+      icon: kinSpaceLucide(space.space),
+      name: space.name,
+      active: engineAt?.[1] === space.space && engineAt[2] === undefined,
+      link: (
+        <Link
+          activeOptions={ONLY_HERE}
+          to="/kin/$environmentId/$orgId/engine/$space"
+          params={{ environmentId, orgId, space: space.space }}
+        />
+      ),
+      data: {
+        "data-kin-engine-space": space.space,
+        ...(paused ? { "data-kin-space-paused": "true" } : {}),
+      },
+      ...(paused
+        ? {
+            mark: gt({ context: "sidebar badge for a paused Space" })`Paused`,
+            quiet: true,
+          }
+        : {}),
+      ...(options.index === undefined && !isHidden
+        ? {}
+        : {
+            menu: (
+              <KinEngineSpaceMenu
+                name={space.name}
+                hidden={isHidden}
+                canMoveUp={canMoveUp}
+                canMoveDown={canMoveDown}
+                onMoveUp={() => moveSpace(space.space, space.name, -1)}
+                onMoveDown={() => moveSpace(space.space, space.name, 1)}
+                onToggleHidden={() => {
+                  if (isHidden) {
+                    navPrefs.unhide(space.space);
+                    setAnnouncement(gt`Showing ${{ name: space.name }} in sidebar`);
+                  } else {
+                    navPrefs.hide(space.space);
+                    setAnnouncement(gt`Hid ${{ name: space.name }} from sidebar`);
+                  }
+                }}
               />
             ),
-            data: { "data-kin-destination": destination, "data-kin-space": space.id },
-          },
-        ];
-    }
-    return [
-      {
-        id: destination,
-        icon: kinSpaceLucide(destination),
-        name: opens?.name ?? kinDestinationName(destination, shell),
-        active: current === destination && !archivedOnScreen,
-        link: (
-          <Link
-            activeOptions={ONLY_HERE}
-            {...kinDestinationLink(destination, props, isMobile, pathname, opens?.space ?? null)}
-          />
-        ),
-        data: {
-          "data-kin-destination": destination,
-          "data-kin-space": opens?.space,
-        },
-        ...needs(destination === "tasks" ? (tasksNeedYou ?? 0) : 0),
-      },
-    ];
-  });
-  const ownRow = (space: KinNavSpace) => !kinSpaceFolded(space, destinations, seesClients);
-  const others = spaces
-    .filter((space) => !space.archived && kinPrimarySpace(space.id) === null && ownRow(space))
-    .map(listed);
-  const clientsAs = destinations.includes("clients")
-    ? kinPlaceSpace(spaces, "clients", seesClients)?.space
-    : undefined;
-  const pins = useKinNavPins(props, { destinations, shell, seesClients, spaces, bar });
-  const rowOf = (tab: string) => kinNavRowOf(tab, clientsAs);
-  const engine = useAtomValue(kinEngineShownAtom(props));
-  const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
-  const todays = new Set([...primary, ...others].map((row) => row.name));
-  const engineRow = (space: { readonly space: string; readonly name: string }): KinNavRow => ({
-    id: `engine:${space.space}`,
-    icon: kinSpaceLucide(space.space),
-    name: space.name,
-    active: engineAt?.[1] === space.space && engineAt[2] === undefined,
-    link: (
-      <Link
-        activeOptions={ONLY_HERE}
-        to="/kin/$environmentId/$orgId/engine/$space"
-        params={{ ...props, space: space.space }}
-      />
-    ),
-    data: { "data-kin-engine-space": space.space },
-  });
-  const built = engine.spaces.map((space): KinNavRow => ({
-    ...engineRow(space),
-    ...(todays.has(space.name)
-      ? { mark: gt({ context: "beside a Space that will replace the one of the same name" })`New` }
-      : {}),
-  }));
+            ...(isHidden
+              ? {}
+              : {
+                  onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+                    if (!event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+                    if (event.key === "ArrowUp" && canMoveUp) {
+                      event.preventDefault();
+                      moveSpace(space.space, space.name, -1);
+                    } else if (event.key === "ArrowDown" && canMoveDown) {
+                      event.preventDefault();
+                      moveSpace(space.space, space.name, 1);
+                    }
+                  },
+                }),
+          }),
+    };
+  };
+
+  const visibleRows = ordered.visible.map((space, index) => makeLiveRow(space, { index }));
+  const directSpaces = visibleRows.slice(0, DIRECT_SPACES_LIMIT);
+  const overflowSpaces = visibleRows.slice(DIRECT_SPACES_LIMIT);
+  const hiddenRows = ordered.hidden.map((space) => makeLiveRow(space, { hidden: true }));
+
   const drafts = engine.drafts.map((draft): KinNavRow => ({
     id: `draft:${draft.draftId}`,
     icon: kinSpaceLucide(draft.draftId),
@@ -252,111 +257,105 @@ function KinNavList(props: KinWorkTarget) {
       <Link
         activeOptions={ONLY_HERE}
         to="/kin/$environmentId/$orgId/engine/$space/draft"
-        params={{ ...props, space: draft.draftId }}
+        params={{ environmentId, orgId, space: draft.draftId }}
       />
     ),
     data: { "data-kin-engine-draft": draft.draftId },
     quiet: true,
   }));
-  const rows = [...primary, ...others, ...built];
-  const titleOf = (tab: string) =>
-    rows.find((row) => row.id === rowOf(tab))?.name ??
-    pins.choices.find((choice) => choice.id === tab)?.title ??
-    tab;
-  const tabOf = (row: KinNavRow | undefined) =>
-    row && pins.choices.find((choice) => rowOf(choice.id) === row.id)?.id;
-  // A pinned row moves past its pinned neighbours; a row with no bar tab has nothing to pin.
-  const withMenu = (row: KinNavRow, above?: KinNavRow, below?: KinNavRow): KinNavRow => {
-    const tab = tabOf(row);
-    if (tab === undefined) return row;
-    return {
-      ...row,
-      menu: (
-        <KinNavPinMenu
-          name={row.name}
-          tab={tab}
-          pins={pins}
-          titleOf={titleOf}
-          above={tabOf(above)}
-          below={tabOf(below)}
-        />
-      ),
-    };
-  };
-  const pinnedIds = pins.pinned.map(rowOf);
-  const pinnedRows = rows
-    .filter((row) => pinnedIds.includes(row.id))
-    .toSorted((a, b) => pinnedIds.indexOf(a.id) - pinnedIds.indexOf(b.id))
-    .map((row, at, all) => withMenu(row, all[at - 1], all[at + 1]));
-  const unpinnedRows = rows
-    .filter((row) => !pinnedIds.includes(row.id))
-    .map((row) => withMenu(row));
-  const orderedSpaces = [...pinnedRows, ...unpinnedRows];
-  const directSpaces = orderedSpaces.slice(0, DIRECT_SPACES_LIMIT);
-  const overflowSpaces = orderedSpaces.slice(DIRECT_SPACES_LIMIT);
-  const archived = spaces.filter((space) => space.archived && ownRow(space)).map(listed);
-  const top = [waitingRow, ...(destinations.includes("files") ? [filesRow] : [])];
 
   const close = () => {
     if (isMobile) setOpenMobile(false);
   };
+
+  const hasAnyLiveOrDraft = engine.spaces.length > 0 || drafts.length > 0;
   const spacesHeading = useId();
   return (
     <SidebarGroup>
       <nav aria-label="Avalon Flow" className="flex flex-col gap-2">
+        <span role="status" aria-live="polite" className="sr-only">
+          {announcement}
+        </span>
         <SidebarMenu>
           {top.map((row) => (
             <KinNavLink key={row.id} row={row} onClick={close} />
           ))}
         </SidebarMenu>
-        {rows.length === 0 && archived.length === 0 && drafts.length === 0 ? null : (
-          <div role="group" aria-labelledby={spacesHeading} className="flex flex-col gap-1">
-            <div className="flex h-7 items-center gap-1 ps-2 pe-0.5">
-              <h2
-                id={spacesHeading}
-                className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-muted-foreground"
-              >
-                {gt({ context: "sidebar heading over the work areas" })`Spaces`}
-              </h2>
-              <KinNavBarMenu pins={pins} />
-              <KinNewSpaceButton {...props} onOpen={close} />
-            </div>
-            <SidebarMenu>
-              {directSpaces.map((row) => (
-                <KinNavLink key={row.id} row={row} onClick={close} />
-              ))}
-              {overflowSpaces.length === 0 ? null : (
+        <div role="group" aria-labelledby={spacesHeading} className="flex flex-col gap-1">
+          <div className="flex h-7 items-center gap-1 ps-2 pe-0.5">
+            <h2
+              id={spacesHeading}
+              className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-muted-foreground"
+            >
+              {gt({ context: "sidebar heading over the work areas" })`Spaces`}
+            </h2>
+            <KinEngineSpacesArrangeMenu
+              customizedOrder={ordered.customizedOrder}
+              hiddenCount={hiddenRows.length}
+              onResetOrder={() => {
+                navPrefs.resetOrder();
+                setAnnouncement(gt`Reset Spaces order`);
+              }}
+              onShowAll={() => {
+                navPrefs.showAll();
+                setAnnouncement(gt`Showing all hidden Spaces`);
+              }}
+            />
+            <KinNewSpaceButton {...props} onOpen={close} />
+          </div>
+          <SidebarMenu>
+            {directSpaces.map((row) => (
+              <KinNavLink key={row.id} row={row} onClick={close} />
+            ))}
+            {!hasAnyLiveOrDraft ? (
+              <KinNewSpaceButton {...props} first onOpen={close} />
+            ) : visibleRows.length === 0 && hiddenRows.length > 0 ? (
+              <p className="px-2 py-1 text-xs text-sidebar-muted-foreground">
+                {gt`All Spaces are hidden`}
+              </p>
+            ) : null}
+            {overflowSpaces.length === 0 ? null : (
+              <KinNavFold
+                name={gt({
+                  context: "sidebar, additional Spaces beyond the first six",
+                })`More spaces`}
+                count={overflowSpaces.length}
+                kind="more"
+                rows={overflowSpaces}
+                start={false}
+                onClick={close}
+              />
+            )}
+            <KinNavFold
+              name={gt({ context: "sidebar, Spaces being built that nobody uses yet" })`Drafts`}
+              count={drafts.length}
+              kind="drafts"
+              rows={drafts}
+              start={false}
+              onClick={close}
+            />
+            <KinNavFold
+              name={gt({ context: "sidebar, Spaces hidden by this person for themselves" })`Hidden`}
+              count={hiddenRows.length}
+              kind="hidden"
+              rows={hiddenRows}
+              start={false}
+              onClick={close}
+            />
+            <EngineArchivedSpaces target={props}>
+              {(away) => (
                 <KinNavFold
-                  name={gt({
-                    context: "sidebar, additional Spaces beyond the first five",
-                  })`More spaces`}
-                  kind="more"
-                  rows={overflowSpaces}
+                  name={m(KIN_NAV_ARCHIVED_LABEL)}
+                  count={away.length}
+                  kind="archived"
+                  rows={away.map((space) => makeLiveRow(space))}
                   start={false}
                   onClick={close}
                 />
               )}
-              <KinNavFold
-                name={gt({ context: "sidebar, Spaces being built that nobody uses yet" })`Drafts`}
-                kind="drafts"
-                rows={drafts}
-                start={false}
-                onClick={close}
-              />
-              <EngineArchivedSpaces target={props}>
-                {(away) => (
-                  <KinNavFold
-                    name={m(KIN_NAV_ARCHIVED_LABEL)}
-                    kind="archived"
-                    rows={[...archived, ...away.map((space) => engineRow(space))]}
-                    start={false}
-                    onClick={close}
-                  />
-                )}
-              </EngineArchivedSpaces>
-            </SidebarMenu>
-          </div>
-        )}
+            </EngineArchivedSpaces>
+          </SidebarMenu>
+        </div>
         {utilities.length === 0 ? null : (
           <>
             <Separator className="mx-2 w-auto!" />
@@ -378,14 +377,13 @@ function KinNavList(props: KinWorkTarget) {
  */
 function KinNavFold(props: {
   readonly name: string;
-  readonly kind: "more" | "drafts" | "archived";
+  readonly count?: number;
+  readonly kind: "more" | "drafts" | "hidden" | "archived";
   readonly rows: ReadonlyArray<KinNavRow>;
   readonly start: boolean | null;
   readonly onClick: () => void;
 }) {
   const active = props.rows.some((row) => row.active);
-  // Held while the page stays on the same side of the fold; moving across follows it. Holding the
-  // resting state too keeps a pin made from the open fold from snapping it shut.
   const [held, setHeld] = useState<{ readonly active: boolean; readonly open: boolean } | null>(
     null,
   );
@@ -404,6 +402,11 @@ function KinNavFold(props: {
         >
           {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
           <span className="min-w-0 flex-1 truncate font-normal">{props.name}</span>
+          {props.count === undefined ? null : (
+            <span className="shrink-0 text-xs text-sidebar-muted-foreground tabular-nums">
+              {props.count}
+            </span>
+          )}
         </SidebarMenuButton>
       </SidebarMenuItem>
       {open
@@ -417,7 +420,6 @@ function KinNavFold(props: {
 
 function KinNavLink(props: { readonly row: KinNavRow; readonly onClick: () => void }) {
   const { row } = props;
-  const gt = useGT();
   const Icon = row.icon;
   return (
     <SidebarMenuItem>
@@ -426,6 +428,7 @@ function KinNavLink(props: { readonly row: KinNavRow; readonly onClick: () => vo
         aria-current={row.active ? "page" : undefined}
         {...row.data}
         onClick={props.onClick}
+        onKeyDown={row.onKeyDown}
         render={row.link}
       >
         <Icon />
@@ -433,18 +436,18 @@ function KinNavLink(props: { readonly row: KinNavRow; readonly onClick: () => vo
           {row.name}
         </span>
         {row.mark === undefined ? null : (
-          <span className="flex shrink-0">
+          <span
+            className={cn(
+              "flex shrink-0",
+              row.menu &&
+                "group-hover/menu-item:invisible group-has-[[data-popup-open]]/menu-item:invisible group-has-[[data-kin-space-menu]:focus-visible]/menu-item:invisible any-pointer-coarse:visible! any-pointer-coarse:me-6",
+            )}
+          >
             <Badge size="sm" variant="outline">
               {row.mark}
             </Badge>
           </span>
         )}
-        {row.team ? (
-          <span className="flex shrink-0 opacity-70">
-            <UsersIcon aria-hidden className="size-3" />
-            <span className="sr-only">{gt`, shared with the team`}</span>
-          </span>
-        ) : null}
         {row.badge === undefined ? null : (
           <span
             className={cn(
@@ -468,31 +471,45 @@ function KinNavLink(props: { readonly row: KinNavRow; readonly onClick: () => vo
   );
 }
 
-/** Spaces' +: opens the New Space dialog (describe what to track or start from a ready-made Space). */
-function KinNewSpaceButton(props: KinWorkTarget & { readonly onOpen: () => void }) {
+/** Opens the New Space dialog: Spaces' +, or the only row while a company has none (`first`). */
+function KinNewSpaceButton(
+  props: KinWorkTarget & { readonly first?: boolean; readonly onOpen: () => void },
+) {
   const gt = useGT();
   const ask = useKinNewSpaceAsk(props);
   const owner = useKinOwnerLevel(props.environmentId);
   const [dialogOpen, setDialogOpen] = useState(false);
-  if (!owner && ask === null) return null;
+  if (!owner && ask === null)
+    return props.first ? (
+      <p className="px-2 py-1 text-xs text-sidebar-muted-foreground">{gt`No Spaces yet`}</p>
+    ) : null;
   const label = gt`New Space`;
   return (
     <>
-      <SharedTooltipTrigger
-        label={label}
-        side="right"
-        render={
-          <Button
-            variant="ghost-muted"
-            size="icon-xs"
-            aria-label={label}
-            data-kin-new-space=""
-            onClick={() => setDialogOpen(true)}
-          />
-        }
-      >
-        <PlusIcon />
-      </SharedTooltipTrigger>
+      {props.first ? (
+        <SidebarMenuItem>
+          <SidebarMenuButton data-kin-empty-space-cta="" onClick={() => setDialogOpen(true)}>
+            <PlusIcon />
+            <span className="min-w-0 flex-1 truncate">{gt`Start your first Space`}</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      ) : (
+        <SharedTooltipTrigger
+          label={label}
+          side="right"
+          render={
+            <Button
+              variant="ghost-muted"
+              size="icon-xs"
+              aria-label={label}
+              data-kin-new-space=""
+              onClick={() => setDialogOpen(true)}
+            />
+          }
+        >
+          <PlusIcon />
+        </SharedTooltipTrigger>
+      )}
       <NewSpaceDialog
         target={props}
         open={dialogOpen}

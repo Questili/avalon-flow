@@ -1,248 +1,206 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinChatListRows } from "@t3tools/client-runtime/kin/kinChatListRows";
-import { type KinInboxState, selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import {
-  kinPlaceSpace,
-  kinSpaceDestinations,
-  kinSpaceFolded,
-  kinSpaceName,
-  kinPrimarySpace,
-  type KinDestination,
-} from "@t3tools/client-runtime/kin/kinNavigation";
+  type KinInboxState,
+  KIN_WAITING_TITLE,
+  selectKinInboxView,
+} from "@t3tools/client-runtime/kin/kinInboxModel";
 import type { KinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
+import { kinSetUpChief } from "@t3tools/client-runtime/kin/kinSetUp";
 import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { KinSynced } from "@t3tools/client-runtime/kin/kinStreams";
-import { isMacPlatform } from "@t3tools/shared/keybindings";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useNavigate } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg, useGT, useMessages } from "gt-react";
-import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
-import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
-import { KIN_IMPORT } from "@t3tools/client-runtime/kin/kinImport";
-import { KIN_MONEY_FORMS } from "@t3tools/client-runtime/kin/kinMoneyForms";
-import { KIN_WORK_NEW } from "@t3tools/client-runtime/kin/kinWork";
-import { kinSeesClients } from "@t3tools/client-runtime/kin/kinWorkClients";
+import { useGT } from "gt-react";
 import {
+  BellIcon,
   CalendarClockIcon,
-  CalendarDaysIcon,
-  FilePlusIcon,
-  FileUpIcon,
-  ContactRoundIcon,
   FolderIcon,
-  SquareKanbanIcon,
-  FolderKanbanIcon,
-  ListChecksIcon,
-  ListPlusIcon,
   type LucideIcon,
   MessagesSquareIcon,
-  ReceiptIcon,
-  ScanTextIcon,
-  WalletIcon,
+  PlusIcon,
 } from "lucide-react";
 
 import { type CommandPaletteActionItem, ITEM_ICON_CLASS } from "../components/CommandPalette.logic";
 import { toastManager } from "../components/ui/toast";
-import { KinAvatar } from "./KinAvatar";
-import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
-import { kinDestinationLink } from "./kinListSwitch";
-import { KIN_PLACE_PATH, KIN_PROSPECTS_SPACE, KIN_SPACE_PATH } from "./kinPlaces";
-import { useKinBillReader, useKinCanScanBills } from "./useKinBills";
-import { useKinAccessMeAt } from "./useKinOwnerLevel";
+import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
-import { useKinOpenBillsChat } from "./useKinOpenBillsChat";
-import { kinScheduled } from "./useKinScheduled";
+import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
+import { kinPlacesAtom } from "./kinPlacesAtom";
 import { kinSpaceLucide } from "./kinSpaceIcon";
+import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
-import { kinOwnerLevelHereAtom, kinPlacesAtom } from "./kinPlacesAtom";
-import { useKinSectionOn, useKinShell } from "./useKinShell";
-import { kinSectionNamed } from "@t3tools/client-runtime/kin/kinShell";
-
-const PLACE: Record<
-  KinDestination,
-  {
-    readonly title: string;
-    readonly icon: LucideIcon;
-    readonly words: ReadonlyArray<string>;
-  }
-> = {
-  chats: {
-    title: msg("Chats: your agents, rooms and people"),
-    icon: MessagesSquareIcon,
-    words: ["chats", "conversations", "messages", "inbox", "agents", "rooms", "people"],
-  },
-  tasks: {
-    title: msg("Tasks: what's open and who has it"),
-    icon: ListChecksIcon,
-    words: ["work", "tasks", "tracker", "tickets", "assign", "late", "due", "agents", "leads"],
-  },
-  money: {
-    title: msg("Money: who owes you, what came in and what went out"),
-    icon: WalletIcon,
-    words: ["money", "invoices", "expenses", "owed", "overdue", "received", "spent", "receivables"],
-  },
-  clients: {
-    title: msg("Clients: who you work for, their projects and contacts"),
-    icon: ContactRoundIcon,
-    words: ["clients", "vendors", "crm", "contacts", "owe", "obligations"],
-  },
-  files: {
-    title: msg("Files: every document and file, in its folder"),
-    icon: FolderIcon,
-    words: [
-      "files",
-      "folders",
-      "docs",
-      "documents",
-      "notes",
-      "plans",
-      "proposals",
-      "pdf",
-      "upload",
-      "playbooks",
-    ],
-  },
-};
+import { useKinOpenAgentChat } from "./useKinOpenChat";
+import { kinScheduled } from "./useKinScheduled";
 
 const noPlacesAtom = Atom.make<KinPlaces | null>(null);
-const noOwnerAtom = Atom.make(false);
 const noEngineAtom: ReturnType<typeof kinEngineShownAtom> = Atom.make({ spaces: [], drafts: [] });
-const noSpacesAtom: ReturnType<typeof kinClient.spacesList> = Atom.make(AsyncResult.initial());
-const PROSPECTS_WORDS = ["deals", "pipeline", "prospects", "won", "lost", "sales", "leads"];
-const PROJECTS_WORDS = ["projects", "status", "health", "blocked", "at risk", "late"];
+const noLeadsAtom: ReturnType<typeof kinClient.leads> = Atom.make(AsyncResult.initial());
+const MAX_DIGIT_SHORTCUT = 9;
 
 /**
- * One row per place this person's menu shows, with its shortcut, then the other words for where
- * things are (Projects, Lists, Dates), each only beside the place that holds it.
+ * Built-in places (Chats, Files, Waiting on you), then the company's live Spaces in the person's
+ * order (with shortcuts matching ⌘1..⌘9), drafts for owners, and Scheduled.
  */
 export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const navigate = useNavigate();
   const target = kinHostKeptTarget(useKinHost());
-  // T3's palette tests answer every atom with [], so the places may be absent there.
   const shown = useAtomValue(target === null ? noPlacesAtom : kinPlacesAtom(target));
-  // The owner level's, as the host has it: the same gate the host applies to the call.
-  const canImport = useAtomValue(
-    kinClient.importApply.permissionAtom(target?.environmentId ?? null),
-  );
   const canSchedule = useAtomValue(
     kinScheduled.listRead.permissionAtom(target?.environmentId ?? null),
   );
-  const dealsOn = useKinSectionOn(target?.environmentId ?? null, "deals");
-  const ownerLevel = useAtomValue(
-    target === null ? noOwnerAtom : kinOwnerLevelHereAtom(target.environmentId),
-  );
-  const me = useKinAccessMeAt(target?.environmentId ?? null);
-  const seesClients = ownerLevel || kinSeesClients(me);
-  // Every space they can open, docked or not: an undocked Prospects is still where deals live.
-  const directory = Option.getOrNull(
-    AsyncResult.value(
-      useAtomValue(
-        target === null
-          ? noSpacesAtom
-          : kinClient.spacesList({
-              environmentId: target.environmentId,
-              input: { orgId: target.orgId },
-            }),
-      ),
-    ),
-  );
-  const spaces = directory?.spaces ?? [];
   const engine = useAtomValue(target === null ? noEngineAtom : kinEngineShownAtom(target));
+  const navPrefs = useKinEngineNavPrefs(target);
   const gt = useGT();
-  const shell = useKinShell(target?.environmentId ?? null);
-  const m = useMessages();
-  const named = (text: string) => kinSectionNamed(shell, text);
-  const destinations = kinSpaceDestinations(shown?.destinations ?? [], directory, seesClients);
-  if (target === null || destinations.length === 0) return [];
+
+  if (target === null) return [];
+  const destinations = shown?.destinations ?? [];
+  if (destinations.length === 0 && engine.spaces.length === 0 && engine.drafts.length === 0)
+    return [];
+
+  const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
+  const hasFiles = destinations.includes("files");
+  const ordered = orderEngineSpaces(engine.spaces, navPrefs.prefs);
+
   const row = (
     value: string,
     title: string,
     Icon: LucideIcon,
     words: ReadonlyArray<string>,
     run: () => Promise<void>,
+    extra?: { readonly description?: string | undefined },
   ): CommandPaletteActionItem => ({
     kind: "action",
     value: `action:kin-${value}`,
     searchTerms: ["kin", ...words],
     title,
+    ...(extra?.description === undefined ? {} : { description: extra.description }),
     icon: <Icon className={ITEM_ICON_CLASS} />,
     run,
   });
-  const has = (place: KinDestination) => destinations.includes(place);
-  const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
-  return [
-    ...destinations.map((destination, index) => {
-      const opens = kinPlaceSpace(spaces, destination, seesClients);
-      const run = async () => {
-        await navigate(kinDestinationLink(destination, target, false, null, opens?.space ?? null));
-      };
-      const shortcut = { description: `${mod}${index + 1}` };
-      // Clients standing as the Projects Space is that Space's row, on Clients' shortcut.
-      if (opens !== null && opens.space !== destination)
-        return {
-          ...row(
-            destination,
-            opens.name ?? opens.space,
-            FolderKanbanIcon,
-            ["go", "open", "space", opens.name ?? opens.space, ...PROJECTS_WORDS],
-            run,
-          ),
-          ...shortcut,
-        };
-      const spaceName = spaces.find((space) => space.id === opens?.space)?.name;
-      return {
-        ...row(
-          destination,
-          opens?.name ?? named(m(PLACE[destination].title)),
-          PLACE[destination].icon,
-          // The company's own word for Clients finds it too.
-          [
-            "go",
-            "open",
-            ...(spaceName === undefined ? [] : ["space", spaceName]),
-            ...PLACE[destination].words.map(named),
-            ...PLACE[destination].words,
-          ],
-          run,
-        ),
-        ...shortcut,
-      };
-    }),
-    ...spaces
-      .filter(
-        (space) =>
-          (space.archived || !kinPrimarySpace(space.id)) &&
-          !kinSpaceFolded(space, destinations, seesClients),
-      )
-      .map((space) => {
-        const name = kinSpaceName(space, shell);
-        return row(
-          `space-${space.id}`,
-          name,
-          SquareKanbanIcon,
-          ["space", name, ...(space.id === KIN_PROSPECTS_SPACE ? PROSPECTS_WORDS : [])],
-          async () => {
-            await navigate({ to: KIN_SPACE_PATH, params: { ...target, space: space.id } });
-          },
-        );
-      }),
-    ...(engine.spaces ?? []).map((space) =>
+
+  const shortcutFor = (position: number) =>
+    position <= MAX_DIGIT_SHORTCUT ? `${mod}${position}` : undefined;
+
+  let slot = 1;
+  const items: CommandPaletteActionItem[] = [
+    row(
+      "chats",
+      gt`Chats: your agents, rooms and people`,
+      MessagesSquareIcon,
+      ["go", "open", "chats", "conversations", "messages", "inbox", "agents", "rooms", "people"],
+      async () => {
+        await navigate({ to: "/kin/$environmentId/$orgId", params: target });
+      },
+      { description: shortcutFor(slot++) },
+    ),
+  ];
+
+  if (hasFiles) {
+    items.push(
+      row(
+        "files",
+        gt`Files: every document and file, in its folder`,
+        FolderIcon,
+        [
+          "go",
+          "open",
+          "files",
+          "folders",
+          "docs",
+          "documents",
+          "notes",
+          "pdf",
+          "upload",
+          "playbooks",
+        ],
+        async () => {
+          await navigate({ to: "/kin/$environmentId/$orgId/files", params: target });
+        },
+        { description: shortcutFor(slot++) },
+      ),
+    );
+  }
+
+  items.push(
+    row(
+      "waiting",
+      KIN_WAITING_TITLE,
+      BellIcon,
+      ["go", "open", "waiting", "inbox", "pending", "questions", "approvals", "attention"],
+      async () => {
+        await navigate({ to: "/kin/$environmentId/$orgId/waiting", params: target });
+      },
+      { description: shortcutFor(slot++) },
+    ),
+  );
+
+  for (const space of ordered.visible) {
+    const shortcut = shortcutFor(slot++);
+    const description =
+      space.paused && shortcut !== undefined
+        ? `${gt`Paused`} · ${shortcut}`
+        : space.paused
+          ? gt`Paused`
+          : shortcut;
+    items.push(
       row(
         `engine-${space.space}`,
         space.name,
         kinSpaceLucide(space.space),
-        ["go", "open", "space", space.name, ...space.kinds.map((kind) => kind.many)],
+        [
+          "go",
+          "open",
+          "space",
+          space.name,
+          ...(space.paused ? ["paused"] : []),
+          ...space.kinds.flatMap((kind) => [kind.one, kind.many]),
+        ],
         async () => {
           await navigate({
             to: "/kin/$environmentId/$orgId/engine/$space",
             params: { ...target, space: space.space },
           });
         },
+        description === undefined ? undefined : { description },
       ),
-    ),
-    ...(engine.drafts ?? []).map((draft) =>
+    );
+  }
+
+  // Hidden Spaces stay reachable by name from the palette without consuming a digit shortcut.
+  for (const space of ordered.hidden) {
+    const description = space.paused ? `${gt`Hidden`} · ${gt`Paused`}` : gt`Hidden`;
+    items.push(
+      row(
+        `engine-${space.space}`,
+        space.name,
+        kinSpaceLucide(space.space),
+        [
+          "go",
+          "open",
+          "space",
+          "hidden",
+          space.name,
+          ...(space.paused ? ["paused"] : []),
+          ...space.kinds.flatMap((kind) => [kind.one, kind.many]),
+        ],
+        async () => {
+          await navigate({
+            to: "/kin/$environmentId/$orgId/engine/$space",
+            params: { ...target, space: space.space },
+          });
+        },
+        { description },
+      ),
+    );
+  }
+
+  for (const draft of engine.drafts) {
+    items.push(
       row(
         `engine-draft-${draft.draftId}`,
         gt`${draft.name} (draft)`,
@@ -255,190 +213,56 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
           });
         },
       ),
-    ),
-    ...(canSchedule
-      ? [
-          row(
-            "scheduled",
-            "Scheduled: reminders and repeating agent runs",
-            CalendarClockIcon,
-            [
-              "scheduled",
-              "reminders",
-              "remind",
-              "recurring",
-              "repeat",
-              "routine",
-              "pause",
-              "run now",
-            ],
-            async () => {
-              await navigate({ to: "/kin/$environmentId/$orgId/scheduled", params: target });
-            },
-          ),
-        ]
-      : []),
-    // Clients' Projects tab, only where its address keeps it: no Projects Space, and Clients
-    // drawn by its own page rather than its Space.
-    ...(has("clients") &&
-    !spaces.some((space) => space.id === "projects" && !space.archived) &&
-    kinPlaceSpace(spaces, "clients", seesClients) === null
-      ? [
-          row(
-            "projects",
-            "Projects: how each one is going",
-            FolderKanbanIcon,
-            PROJECTS_WORDS,
-            async () => {
-              await navigate({
-                to: KIN_PLACE_PATH.clients,
-                params: target,
-                search: { tab: "projects" },
-              });
-            },
-          ),
-        ]
-      : []),
-    ...(has("clients") && canImport
-      ? [
-          row(
-            "import",
-            named(
-              dealsOn
-                ? `${KIN_IMPORT.entry}: bring clients, contacts and deals in from a spreadsheet`
-                : `${KIN_IMPORT.entry}: bring clients and contacts in from a spreadsheet`,
-            ),
-            FileUpIcon,
-            [
-              "import",
-              "csv",
-              "spreadsheet",
-              "upload",
-              "excel",
-              "crm",
-              "contacts",
-              ...(dealsOn ? ["deals"] : []),
-              "bring in",
-            ],
-            async () => {
-              await navigate({
-                to: KIN_PLACE_PATH.clients,
-                params: target,
-                search: { open: "import" },
-              });
-            },
-          ),
-        ]
-      : []),
-    // Everyone with Work reads their calendars on Dates; its Money dates stay with Money.
-    ...(has("tasks")
-      ? [
-          row(
-            "dates",
-            has("money") ? "Dates: everything due, across every list" : "Dates: your calendars",
-            CalendarDaysIcon,
-            ["dates", "calendar", "due", "agenda", "renewals", "gst", "filing"],
-            async () => {
-              await navigate({ to: KIN_PLACE_PATH.money, params: target, search: { dates: true } });
-            },
-          ),
-        ]
-      : []),
-  ];
+    );
+  }
+
+  if (canSchedule) {
+    items.push(
+      row(
+        "scheduled",
+        gt`Scheduled: reminders and repeating agent runs`,
+        CalendarClockIcon,
+        ["scheduled", "reminders", "remind", "recurring", "repeat", "routine", "pause", "run now"],
+        async () => {
+          await navigate({ to: "/kin/$environmentId/$orgId/scheduled", params: target });
+        },
+      ),
+    );
+  }
+
+  return items;
 }
 
-/**
- * What this person may start from anywhere: a task, and Money's invoice, expense and bills, each
- * behind the gate its own button has on its page, and only while that page would open the form.
- * `overKin` is whether Kin's pages are on screen, where New's shortcut is the new task's.
- */
-export function useKinCreateRows(overKin: boolean): ReadonlyArray<CommandPaletteActionItem> {
-  const navigate = useNavigate();
+/** Starting a new Space from the command palette when the person has a Chief of staff. */
+export function useKinCreateRows(_overKin: boolean): ReadonlyArray<CommandPaletteActionItem> {
   const host = useKinHost();
   const target = kinHostKeptTarget(host);
-  const environmentId = target?.environmentId ?? null;
-  // Tasks opens its form only while the host is linked (`KinPlaceView`).
-  const hostLinked = kinHostLink(host) === "connected";
-  // Money records nothing until a new company's country is chosen (`KinMoneyActions`).
-  const countryNeeded = useKinAccessMeAt(environmentId)?.countryNeeded === true;
-  const shown = useAtomValue(target === null ? noPlacesAtom : kinPlacesAtom(target));
-  const canTask = useAtomValue(kinClient.workCreate.permissionAtom(environmentId));
-  const invoicesOn = useKinSectionOn(environmentId, "invoices");
-  const canInvoice = useAtomValue(kinClient.workNewInvoice.permissionAtom(environmentId));
-  const canExpense = useAtomValue(kinClient.workNewExpense.permissionAtom(environmentId));
-  // T3's palette tests answer every atom with [], so the places may be absent there.
-  const destinations = shown?.destinations ?? [];
-  const money = destinations.includes("money") && !countryNeeded;
-  // Bills are added in the chat with the agent that reads them.
-  const bills = money ? target : null;
-  const canBills = useKinCanScanBills(bills);
-  const reader = useKinBillReader(bills);
-  const openBills = useKinOpenBillsChat();
-  if (target === null || destinations.length === 0) return [];
-  const row = (
-    value: string,
-    title: string,
-    Icon: LucideIcon,
-    words: ReadonlyArray<string>,
-    run: () => Promise<void>,
-  ): CommandPaletteActionItem => ({
-    kind: "action",
-    value: `action:kin-new-${value}`,
-    searchTerms: ["kin", "new", "add", "create", ...words],
-    title,
-    icon: <Icon className={ITEM_ICON_CLASS} />,
-    run,
-  });
+  const gt = useGT();
+  const openAgentChat = useKinOpenAgentChat();
+  const leadsRead = useAtomValue(
+    target === null
+      ? noLeadsAtom
+      : kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
+  );
+  const chief = kinSetUpChief(Option.getOrNull(AsyncResult.value(leadsRead))?.leads ?? []);
+  if (target === null || chief === null) return [];
   return [
-    ...(canTask && hostLinked && destinations.includes("tasks")
-      ? [
-          {
-            ...row("task", KIN_WORK_NEW, ListPlusIcon, ["task", "todo", "work", "ticket"], () =>
-              navigate({ to: KIN_PLACE_PATH.tasks, params: target, search: { open: "new" } }),
-            ),
-            // Over the coding threads the same keys start a thread, and its row shows them.
-            ...(overKin ? { shortcutCommand: "chat.new" as const } : {}),
-          },
-        ]
-      : []),
-    ...(money && canInvoice && invoicesOn
-      ? [
-          row(
-            "invoice",
-            KIN_MONEY_FORMS.invoice.title,
-            FilePlusIcon,
-            ["invoice", "bill a client"],
-            () =>
-              navigate({ to: KIN_PLACE_PATH.money, params: target, search: { open: "invoice" } }),
-          ),
-        ]
-      : []),
-    ...(money && canExpense
-      ? [
-          row(
-            "expense",
-            KIN_MONEY_FORMS.expense.title,
-            ReceiptIcon,
-            ["expense", "spent", "cost"],
-            () =>
-              navigate({ to: KIN_PLACE_PATH.money, params: target, search: { open: "expense" } }),
-          ),
-        ]
-      : []),
-    ...(canBills && reader != null
-      ? [
-          row(
-            "bills",
-            KIN_BILLS.add,
-            ScanTextIcon,
-            ["bills", "add bills", "scan", "receipts", "photos", "pdf"],
-            async () => {
-              const problem = await openBills(target.environmentId, target.orgId, reader.agentId);
-              if (problem !== null) toastManager.add({ type: "error", title: problem });
-            },
-          ),
-        ]
-      : []),
+    {
+      kind: "action",
+      value: "action:kin-new-space",
+      searchTerms: ["kin", "new", "add", "create", "space", "build", "track"],
+      title: gt`New Space`,
+      icon: <PlusIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const problem = await openAgentChat(
+          target.environmentId,
+          target.orgId,
+          chief.agentId,
+          gt({ context: "chat box, the person finishes the sentence" })`I'd like a new Space for `,
+        );
+        if (problem !== null) toastManager.add({ type: "error", title: problem });
+      },
+    },
   ];
 }
 
@@ -454,7 +278,7 @@ export function useKinChatRows(
   const navigate = useNavigate();
   const host = useKinHost();
   const gt = useGT();
-  const taskChat = gt({ context: "command palette: a chat about a task" })`Task chat`;
+  const recordChat = gt({ context: "command palette: a chat about a record" })`Record chat`;
   const inbox = useAtomValue(
     environmentId === null || !searching
       ? noInboxAtom
@@ -471,7 +295,7 @@ export function useKinChatRows(
             value: `action:kin-chat:${chat.chatId}`,
             searchTerms: chat.task === undefined ? [view.title] : [view.title, chat.task.key],
             title: view.title,
-            description: chat.task === undefined ? "Chat" : taskChat,
+            description: chat.task === undefined ? "Chat" : recordChat,
             icon:
               chat.task === undefined ? (
                 <KinAvatar avatar={view.avatar} size="xs" />
