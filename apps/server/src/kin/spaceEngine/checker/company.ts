@@ -104,6 +104,8 @@ export class Company {
   /** Every record spoken of, and its kind. */
   readonly records = new Map<string, string>();
   writes: ReadonlyArray<Write> = [];
+  /** What is so of this one besides the facts, asked only once something looks wrong. */
+  doubts: ReadonlyArray<Law> = [];
   /** Collects every amount that was compared with nothing, for whoever looks for one that fits. */
   seen: Array<{ readonly lin: Lin; readonly p: Company }> | undefined;
 
@@ -127,6 +129,7 @@ export class Company {
     this.records.clear();
     for (const [id, kind] of from.records) this.records.set(id, kind);
     this.writes = from.writes;
+    this.doubts = from.doubts;
     this.seen = from.seen;
   }
   copy(script: Array<{ i: number; n: number }> = []) {
@@ -134,7 +137,7 @@ export class Company {
     out.take(this);
     return out;
   }
-  /** Which of `n` answers this time. */
+  /** Which of `n` answers this time. Answers that had to be so are kept in the script too, as the only one. */
   fork(n: number): number {
     const had = this.script[this.at++];
     if (had) return had.i;
@@ -156,7 +159,7 @@ export class Company {
       } catch (e) {
         if (e !== IMPOSSIBLE) throw e;
       }
-      while (script.length && script.at(-1)!.i === script.at(-1)!.n - 1) script.pop();
+      while (script.length && script.at(-1)!.i >= script.at(-1)!.n - 1) script.pop();
       if (script.length) script.at(-1)!.i++;
     } while (script.length);
     return out;
@@ -263,7 +266,7 @@ export class Company {
   }
   learn(lin: Lin) {
     const line = tight(lin, this.places);
-    if (!feasible(this.lins, line)) this.impossible();
+    if (this.at === this.script.length && !feasible(this.lins, line)) this.impossible();
     if (line.t.size) this.lins = [...this.lins, line];
   }
   /** Whether this is nothing or more. */
@@ -275,9 +278,14 @@ export class Company {
     if (far && ![...lin.t.keys()].some((key) => key.includes("@"))) return far > 0;
     const yes = tight(lin, this.places);
     const no = negative(lin, this.places);
-    if (!feasible(this.lins, no)) return true;
-    if (!feasible(this.lins, yes)) return false;
-    const is = this.fork(2) === 0;
+    let had = this.script[this.at];
+    if (!had) {
+      const can = [yes, no].map((line) => feasible(this.lins, line));
+      this.script.push((had = { i: can[0] ? 0 : 1, n: can[0] && can[1] ? 2 : 1 }));
+    }
+    this.at++;
+    const is = had.i === 0;
+    if (had.n === 1) return is;
     this.lins = [...this.lins, is ? yes : no];
     return is;
   }
@@ -676,6 +684,9 @@ export class Company {
       if (all.some((of) => !of)) out.choices.delete(key);
       else out.choices.set(key, [...new Set([...had, ...all.flatMap((of) => of!)])]);
     }
+    out.doubts = out.doubts.filter((law) => others.every((p) => p.doubts.includes(law)));
+    // What they were asked may have been answered differently, so it is asked again.
+    out.asked.clear();
     out.made = Math.max(...ways.map((p) => p.made));
     return out;
   }
@@ -683,7 +694,7 @@ export class Company {
   // What is true of every company, asked only once something looks wrong.
   private laws(): Law[] {
     const { c, settled } = this.given;
-    const out: Law[] = [];
+    const out = [...this.doubts];
     for (const [id, kind] of this.records) {
       if (this.rep(id) !== id || isNew(id) || id.split(".").length > 3) continue;
       const k = c.kinds[kind];
@@ -787,7 +798,7 @@ export class Company {
 const MOST_DOUBTS = 1_500;
 let isInside = 0;
 const told = (v: Val) => (isNum(v) ? keyOf(v.lin) : v);
-const keyOf = (lin: Lin) =>
+export const keyOf = (lin: Lin) =>
   [...lin.t]
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([key, by]) => `${by}·${key}`)
