@@ -19,6 +19,7 @@ import { takeBack as takenBack } from "../takeBack.ts";
 import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import type {
   Change,
+  Cmd,
   Company,
   HeldRole,
   KeptSpace,
@@ -41,12 +42,13 @@ import {
   fitTables,
   namesOf,
   readCatalog,
+  readThrough,
   tableOf,
   toColumn,
   tooLarge,
   type Catalog,
 } from "./catalog.ts";
-import { brokenRules, lostPlaces, strayPlaces } from "./fits.ts";
+import { brokenRules, lostPlaces, outgrown, strayPlaces } from "./fits.ts";
 import { linkingTo } from "./linking.ts";
 import { Loader } from "./load.ts";
 import { requestKey } from "./requestKey.ts";
@@ -66,7 +68,7 @@ type Moved = {
   readonly definition: boolean;
 };
 
-/** Undoes a publish that was only tried, or that some records don't fit. */
+/** Undoes a publish that some records don't fit. */
 class Undone extends Schema.TaggedError<Undone>()("SpaceStore.Undone", {
   misfits: Schema.Array(Schema.Struct({ place: Schema.String, say: Schema.String })),
 }) {}
@@ -75,6 +77,17 @@ const kindOf = (id: string) => (id.includes(":") ? kindOfId(id) : "");
 const compiled = (sources: ReadonlyArray<Source>) =>
   compile(sources.map((source) => parse(source.body) as Def));
 
+/** A clock set back never makes a record change before it was last changed. */
+const inOrder = (was: Rec | undefined, now: Rec): Rec => {
+  if (was === undefined || now.changed >= was.changed) return now;
+  const { changed } = was;
+  return {
+    ...now,
+    changed,
+    ...(now.since === was.since ? {} : { since: changed }),
+    ...(now.undone === was.undone ? {} : { undone: changed }),
+  };
+};
 /** The same words in the same request, however its keys were ordered. */
 const canonical = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(canonical);
@@ -542,8 +555,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       rids.set(now.id, made!.rid);
     }
     let seq = 0;
-    for (const now of after.wrote) {
-      const was = were.get(now.id);
+    for (const one of after.wrote) {
+      const was = were.get(one.id);
+      const now = inOrder(was, one);
       const saved = yield* save(org, live, was, now, rids);
       const op = !was ? "add" : now.undone ? "reverse" : now.stage !== was.stage ? "move" : "edit";
       const [row] = yield* sql<{ seq: number }>`INSERT INTO kin_engine_changes
@@ -558,6 +572,57 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return { seq, at };
   });
 
+  /** What some commands come to, with every record they touch read first. Saves nothing. */
+  const deciding = Effect.fn("SpaceStore.deciding")(function* (
+    org: string,
+    live: Live,
+    who: Who,
+    commands: ReadonlyArray<Cmd>,
+  ) {
+    const { c, catalog, paused } = live;
+    const asKind = new Map<string, string>();
+    for (const [step, cmd] of commands.entries()) {
+      const kind =
+        cmd.do === "add"
+          ? cmd.kind
+          : cmd.id.startsWith("$")
+            ? (asKind.get(cmd.id) ?? "")
+            : kindOf(cmd.id);
+      if (cmd.do === "add" && cmd.as !== undefined) asKind.set(`$${cmd.as}`, cmd.kind);
+      const k = c.kinds[kind];
+      if (k && paused.has(k.space))
+        return { no: "This Space is paused.", rule: "paused", step } satisfies Outcome;
+      for (const [name, value] of Object.entries(("with" in cmd && cmd.with) || {}))
+        if (tooLarge(value, catalog.get(kind)?.live.get(name)?.places ?? 0))
+          return {
+            no: "This is too large.",
+            rule: "type",
+            step,
+            field: name,
+          } satisfies Outcome;
+    }
+
+    const loader = new Loader(sql, org, c, catalog, who);
+    yield* Effect.gen(() => loader.load(commands));
+    const state = yield* loadedState(org, c, loader);
+
+    const answer = decide(c, state, who, commands);
+    if ("ask" in answer) return answer satisfies Outcome;
+    if ("no" in answer) {
+      const { at: _, ...no } = answer;
+      return no satisfies Outcome;
+    }
+    for (const now of answer.wrote)
+      for (const column of catalog.get(now.kind)?.live.values() ?? [])
+        if (tooLarge(now.f[column.name], column.places))
+          return {
+            no: "This is too large.",
+            rule: "type",
+            step: 0,
+            field: column.name,
+          } satisfies Outcome;
+    return { loader, state, answer };
+  });
   // `withTransaction` takes the write lock before anything is read, so nothing moves underneath.
   const act: SpaceStore["act"] = (org, who, ask) =>
     // A try saves nothing, so it keeps nobody else from writing.
@@ -565,7 +630,6 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       sql.withTransaction(
         Effect.gen(function* () {
           const live = yield* liveOf(org);
-          const { c, catalog, paused } = live;
           const asked = fingerprint([who.id, ask.commands]);
           const key = requestKey(who.id, ask.via, ask.requestId);
           const [before] = ask.dry
@@ -586,47 +650,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               step: 0,
             } satisfies Outcome;
 
-          const asKind = new Map<string, string>();
-          for (const [step, cmd] of ask.commands.entries()) {
-            const kind =
-              cmd.do === "add"
-                ? cmd.kind
-                : cmd.id.startsWith("$")
-                  ? (asKind.get(cmd.id) ?? "")
-                  : kindOf(cmd.id);
-            if (cmd.do === "add" && cmd.as !== undefined) asKind.set(`$${cmd.as}`, cmd.kind);
-            const k = c.kinds[kind];
-            if (k && paused.has(k.space))
-              return { no: "This Space is paused.", rule: "paused", step } satisfies Outcome;
-            for (const [name, value] of Object.entries(("with" in cmd && cmd.with) || {}))
-              if (tooLarge(value, catalog.get(kind)?.live.get(name)?.places ?? 0))
-                return {
-                  no: "This is too large.",
-                  rule: "type",
-                  step,
-                  field: name,
-                } satisfies Outcome;
-          }
-
-          const loader = new Loader(sql, org, c, catalog, who);
-          yield* Effect.gen(() => loader.load(ask.commands));
-          const state = yield* loadedState(org, c, loader);
-
-          const answer = decide(c, state, who, ask.commands);
-          if ("ask" in answer) return answer;
-          if ("no" in answer) {
-            const { at: _, ...no } = answer;
-            return no;
-          }
-          for (const now of answer.wrote)
-            for (const column of catalog.get(now.kind)?.live.values() ?? [])
-              if (tooLarge(now.f[column.name], column.places))
-                return {
-                  no: "This is too large.",
-                  rule: "type",
-                  step: 0,
-                  field: column.name,
-                } satisfies Outcome;
+          const decided = yield* deciding(org, live, who, ask.commands);
+          if (!("answer" in decided)) return decided;
+          const { loader, state, answer } = decided;
           const named = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
           const wrote = answer.wrote.map((rec): Written => {
             const as = named.get(rec.id);
@@ -693,6 +719,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     org: string,
     c: C,
     catalog: Catalog,
+    moved: { readonly wrote: ReadonlyArray<Rec>; readonly catalog: Catalog },
   ) {
     const loader = new Loader(sql, org, c, catalog, ANYONE);
     yield* Effect.gen(() => loader.everything());
@@ -704,37 +731,77 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ...(options.home ? { home: yield* options.home(org) } : {}),
       ...(company ? { company } : {}),
     };
-    for (const { rec } of loader.recs.values()) state.by[rec.kind]?.push(rec);
+    const all = new Map([...loader.recs].map(([id, { rec }]) => [id, rec]));
+    for (const rec of moved.wrote) {
+      if (c.kinds[rec.kind] === undefined) continue;
+      const own = catalog.get(rec.kind)?.live;
+      const were = moved.catalog.get(rec.kind)?.live;
+      const f = { ...all.get(rec.id)?.f };
+      for (const [name, value] of Object.entries(rec.f))
+        if (own?.get(name)?.field === were?.get(name)?.field) f[name] = value;
+      all.set(rec.id, { ...rec, f });
+    }
+    for (const rec of all.values()) {
+      const [first] = c.kinds[rec.kind]!.stages;
+      state.by[rec.kind]!.push(rec.stage === "" && first ? { ...rec, stage: first } : rec);
+    }
     return state;
   });
-  /** Fits the tables to `c`; asked to, says which records now in them that would leave wrong. */
-  const fitted = Effect.fn("SpaceStore.fitted")(function* (
+  /**
+   * Which records this version would leave wrong, once those that move are as they would be by then. Only
+   * reads: the tables are looked at through a definition they don't fit yet.
+   */
+  const unfit = Effect.fn("SpaceStore.unfit")(function* (
     org: string,
     live: Live,
     sources: ReadonlyArray<Source>,
     c: C,
-    holds: boolean,
+    wrote: ReadonlyArray<Rec> = [],
   ) {
-    if (!holds) return yield* Effect.as(provide(fitTables(org, c)), []);
+    const moved = { wrote, catalog: live.catalog };
     // An archived Space's records were last kept under its newest version, which isn't live.
     const away = (yield* newest(org)).filter(
       (one) => one.live === 0 && sources.some((source) => source.space === one.space),
     );
     const before = away.length ? compiled([...live.sources, ...away]) : undefined;
     const wasC = before?.problems.length === 0 ? before.c : live.c;
-    const was = { c: wasC, state: yield* everything(org, wasC, live.catalog) };
+    const was = { c: wasC, state: yield* everything(org, wasC, live.catalog, moved) };
     const liveBefore = away.length
-      ? { c: live.c, state: yield* everything(org, live.c, live.catalog) }
+      ? { c: live.c, state: yield* everything(org, live.c, live.catalog, moved) }
       : was;
-    const records = Object.values(was.state.by)
-      .flat()
-      .filter((rec) => !rec.undone);
-    const lost = lostPlaces(was.c, c, records);
+    const records = Object.values(was.state.by).flat();
+    const lost = [
+      ...lostPlaces(
+        was.c,
+        c,
+        records.filter((rec) => !rec.undone),
+      ),
+      ...outgrown(was.c, c, records),
+    ];
     if (lost.length > 0) return lost;
-    const catalog = yield* provide(fitTables(org, c));
-    const now = { c, state: yield* everything(org, c, catalog) };
+    const through = yield* provide(readThrough(c, live.catalog));
+    const now = { c, state: yield* everything(org, c, through, moved) };
     const strays = strayPlaces(was.c, now.c, Object.values(now.state.by).flat());
     return strays.length > 0 ? strays : brokenRules(liveBefore, now);
+  });
+  /** Why a record that has to change with a new version can't. */
+  const stuck = Effect.fn("SpaceStore.stuck")(function* (
+    org: string,
+    live: Live,
+    commands: ReadonlyArray<Cmd>,
+    outcome: Exclude<Outcome, { readonly ok: true }>,
+  ) {
+    const cmd = commands[outcome.step]!;
+    const id = cmd.do === "add" ? cmd.kind : cmd.id;
+    const loader = new Loader(sql, org, live.c, live.catalog, ANYONE);
+    yield* Effect.gen(() => loader.ensure([id]));
+    const { title } = live.c.kinds[kindOf(id)]?.d ?? {};
+    const name = title === undefined ? undefined : loader.recs.get(id)?.rec.f[title];
+    const why = "no" in outcome ? outcome.no : "It looks the same as another one.";
+    return {
+      place: `kinds.${kindOf(id)}`,
+      say: `“${typeof name === "string" && name !== "" ? name : id}” can't be changed with it. ${why}`,
+    } satisfies Misfit;
   });
   /** Changes the records a new version needs changed, inside the caller's transaction. */
   const settled = Effect.fn("SpaceStore.settled")(function* (
@@ -748,29 +815,19 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       commands,
     });
     if ("ok" in outcome) return;
-    const { id } = commands[outcome.step]!;
-    const loader = new Loader(sql, org, live.c, live.catalog, ANYONE);
-    yield* Effect.gen(() => loader.ensure([id]));
-    const { title } = live.c.kinds[kindOfId(id)]?.d ?? {};
-    const name = title === undefined ? undefined : loader.recs.get(id)?.rec.f[title];
-    const why = "no" in outcome ? outcome.no : "It looks the same as another one.";
-    const misfit: Misfit = {
-      place: `kinds.${kindOfId(id)}`,
-      say: `“${typeof name === "string" && name !== "" ? name : id}” can't be changed with it. ${why}`,
-    };
-    return yield* new Undone({ misfits: [misfit] });
+    return yield* new Undone({ misfits: [yield* stuck(org, live, commands, outcome)] });
   });
   const misfits: SpaceStore["misfits"] = (org, sources, moving) =>
-    sql
-      .withTransaction(
-        Effect.gen(function* () {
-          const live = yield* liveOf(org);
-          if (moving?.commands.length) yield* settled(org, live, moving);
-          const found = yield* fitted(org, live, sources, compiled(sources).c, true);
-          return yield* new Undone({ misfits: found });
-        }),
-      )
-      .pipe(Effect.catchTags({ "SpaceStore.Undone": (undone) => Effect.succeed(undone.misfits) }));
+    reading(
+      Effect.gen(function* () {
+        const live = yield* committed(org);
+        const { c } = compiled(sources);
+        if (!moving?.commands.length) return yield* unfit(org, live, sources, c);
+        const decided = yield* deciding(org, live, moving.who, moving.commands);
+        if (!("answer" in decided)) return [yield* stuck(org, live, moving.commands, decided)];
+        return yield* unfit(org, live, sources, c, decided.answer.wrote);
+      }),
+    );
 
   const publish: SpaceStore["publish"] = (org, ask) =>
     sql
@@ -794,8 +851,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           }
           if (ask.moving?.commands.length) yield* settled(org, live, ask.moving);
           const definition = yield* bumped(org);
-          const found = yield* fitted(org, live, ask.sources, c, ask.holds === true);
-          if (found.length > 0) return yield* new Undone({ misfits: found });
+          if (ask.holds === true) {
+            const found = yield* unfit(org, live, ask.sources, c);
+            if (found.length > 0) return yield* new Undone({ misfits: found });
+          }
+          const moment = yield* options.moment(org);
+          yield* provide(fitTables(org, c, { by: ask.by, moment, definition }));
           for (const { space, version, body } of ask.sources) {
             yield* sql`INSERT INTO kin_engine_versions
                 (org_id, space, version, body, check_id, by_id, why, at)

@@ -13,6 +13,8 @@ export type Column = {
   readonly field: number;
   readonly name: string;
   readonly holds: Holds;
+  /** What its values mean: a column that left never comes back as something else. */
+  readonly type: string;
   readonly toKind: number | null;
   /** Decimal places a number is kept with: 1.25 is 125 at two. */
   readonly places: number;
@@ -58,6 +60,19 @@ export const holdsOf = (field: Field): Holds => {
       return "text";
   }
 };
+/** Kept in the database, so these words never change. A choice's options may, and are looked at apart. */
+const typeOf = ({ ty }: Field) => {
+  switch (ty.t) {
+    case "num":
+      return ty.unit === undefined ? "num" : `num:${ty.unit}`;
+    case "money":
+      return `money:${ty.cur}`;
+    case "date":
+      return ty.time ? "moment" : "date";
+    default:
+      return ty.t;
+  }
+};
 const TYPE = { number: "INTEGER", link: "INTEGER", text: "TEXT", list: "TEXT", links: "TEXT" };
 
 /** A field's value as its column keeps it; `rids` holds the row number of every record it may link to. */
@@ -80,12 +95,69 @@ const wantedColumns = (k: CKind, numbers: ReadonlyMap<string, number>) =>
   Object.values(k.fields).map((field) => ({
     name: field.name,
     holds: holdsOf(field),
+    type: typeOf(field),
     toKind:
       (field.ty.t === "link" || field.ty.t === "links") && field.ty.to !== ANY
         ? numbers.get(field.ty.to)!
         : null,
     places: placesOf(field.ty),
+    of: field.ty.t === "choice" ? field.ty.of : undefined,
   }));
+type Wanted = ReturnType<typeof wantedColumns>[number];
+
+/** The column each field of a kind already has: its own, or one that left and can still be read. */
+const keptColumns = Effect.fn("SpaceStore.keptColumns")(function* (
+  had: KindTable | undefined,
+  wanted: ReadonlyArray<Wanted>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const kept = new Map<string, Column>();
+  if (had === undefined) return kept;
+  const fits = (one: Wanted, column: Column) =>
+    column.name === one.name &&
+    column.holds === one.holds &&
+    column.type === one.type &&
+    column.toKind === one.toKind;
+  const live = new Set([...had.live.values()].map((column) => column.field));
+  for (const one of wanted) {
+    const own = had.live.get(one.name);
+    if (own !== undefined && fits(one, own)) {
+      kept.set(one.name, own);
+      continue;
+    }
+    const left = [...had.ever.values()].filter((column) => !live.has(column.field));
+    const back = left.findLast((column) => fits(one, column));
+    if (back === undefined) continue;
+    const at = columnOf(back.field);
+    const by = 10 ** Math.abs(one.places - back.places);
+    const [bad, bound] =
+      one.of !== undefined
+        ? [`${at} NOT IN (SELECT value FROM json_each(?))`, asJson(one.of)]
+        : back.places > one.places
+          ? [`${at} % ? <> 0`, by]
+          : [`abs(${at}) > ?`, Math.floor(largest(one.places) / by)];
+    if (one.of !== undefined || back.holds === "number") {
+      const unread = yield* sql.unsafe(`SELECT 1 FROM ${tableOf(had.kind)} WHERE ${bad} LIMIT 1`, [
+        bound,
+      ]);
+      if (unread.length > 0) continue;
+    }
+    kept.set(one.name, back);
+  }
+  return kept;
+});
+
+/** The tables as they are, read through a definition they don't fit yet: what isn't there is blank. */
+export const readThrough = Effect.fn("SpaceStore.readThrough")(function* (c: C, catalog: Catalog) {
+  const numbers = new Map([...catalog].map(([name, table]) => [name, table.kind]));
+  const out = new Map<string, KindTable>();
+  for (const k of Object.values(c.kinds)) {
+    const table = catalog.get(k.name);
+    if (table !== undefined)
+      out.set(k.name, { ...table, live: yield* keptColumns(table, wantedColumns(k, numbers)) });
+  }
+  return out satisfies Catalog;
+});
 
 export const namesOf = (catalog: Catalog): Names => {
   const kindOf = (kind: string) => {
@@ -112,7 +184,7 @@ export const readCatalog = Effect.fn("SpaceStore.readCatalog")(function* (org: s
   const kinds = yield* sql<{ kind: number; name: string }>`SELECT kind, name FROM kin_engine_kinds
     WHERE org_id = ${org} ORDER BY kind`;
   const fields = yield* sql<Column & { kind: number; retired: number | null }>`SELECT f.kind,
-      f.field, f.name, f.holds, f.to_kind AS "toKind", f.places, f.retired_at AS retired
+      f.field, f.name, f.holds, f.type, f.to_kind AS "toKind", f.places, f.retired_at AS retired
     FROM kin_engine_fields f JOIN kin_engine_kinds k ON k.kind = f.kind
     WHERE k.org_id = ${org} ORDER BY f.kind, f.field`;
   const byKind = Map.groupBy(fields, (one) => one.kind);
@@ -290,11 +362,26 @@ export const ensureIndexes = Effect.fn("SpaceStore.ensureIndexes")(function* (
   }
 });
 
+const asJson = (value: ReadonlyArray<string>) => JSON.stringify(value);
+const asStage = (stage: string | null | undefined) => JSON.stringify({ stage });
+
+/** Who changes the definition, when, and which one it is from then on. */
+export type Fitting = {
+  readonly by: string;
+  /** The moment on the company's own clock. */
+  readonly moment: string;
+  readonly definition: number;
+};
+
 /**
  * Makes the tables fit a definition, inside the caller's transaction. Nothing is ever dropped: a
  * kind or field that leaves is retired with its data, and comes back with it.
  */
-export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: string, c: C) {
+export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (
+  org: string,
+  c: C,
+  { by, moment, definition }: Fitting,
+) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
   const before = yield* readCatalog(org);
@@ -306,15 +393,6 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
       VALUES (${org}, ${k.name})
       ON CONFLICT (org_id, name) DO UPDATE SET retired_at = NULL RETURNING kind`;
     if (!before.has(k.name)) yield* sql.unsafe(createTable(row!.kind));
-    else {
-      const info = yield* sql.unsafe<{ name: string }>(`PRAGMA table_info(${tableOf(row!.kind)})`);
-      if (!info.some((col) => col.name === "prev_stage"))
-        yield* sql.unsafe(`ALTER TABLE ${tableOf(row!.kind)} ADD COLUMN prev_stage TEXT`);
-      if (!info.some((col) => col.name === "anchor_day"))
-        yield* sql.unsafe(`ALTER TABLE ${tableOf(row!.kind)} ADD COLUMN anchor_day INTEGER`);
-      if (!info.some((col) => col.name === "repeated"))
-        yield* sql.unsafe(`ALTER TABLE ${tableOf(row!.kind)} ADD COLUMN repeated INTEGER`);
-    }
     numbers.set(k.name, row!.kind);
   }
   for (const name of before.keys())
@@ -327,19 +405,16 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
     const had = before.get(k.name);
     const ever = [...(had?.ever.values() ?? [])];
     const wanted = wantedColumns(k, numbers);
-    const fits = (one: Omit<Column, "field">, column: Column) =>
-      column.name === one.name && column.holds === one.holds && column.toKind === one.toKind;
+    const kept = yield* keptColumns(had, wanted);
     for (const column of had?.live.values() ?? [])
-      if (!wanted.some((one) => fits(one, column)))
+      if (kept.get(column.name) !== column)
         yield* sql`UPDATE kin_engine_fields SET retired_at = ${now}
           WHERE kind = ${kind} AND field = ${column.field}`;
     let next = Math.max(0, ...ever.map((one) => one.field));
     yield* sql.unsafe(`DROP TRIGGER IF EXISTS ${tableOf(kind)}_posted`);
     yield* sql.unsafe(`DROP TRIGGER IF EXISTS ${tableOf(kind)}_stays`);
-    for (const one of wanted) {
-      const old =
-        [...(had?.live.values() ?? [])].find((column) => fits(one, column)) ??
-        ever.findLast((column) => fits(one, column));
+    for (const { of: _, ...one } of wanted) {
+      const old = kept.get(one.name);
       if (old) {
         // Kept numbers gain places when a field does, and never lose any.
         const places = Math.max(old.places, one.places);
@@ -356,8 +431,9 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
       const column: Column = { ...one, field: next };
       ever.push(column);
       yield* sql.unsafe(addColumn(kind, column));
-      yield* sql`INSERT INTO kin_engine_fields (org_id, kind, field, name, holds, to_kind, places)
-        VALUES (${org}, ${kind}, ${next}, ${one.name}, ${one.holds}, ${one.toKind}, ${one.places})`;
+      yield* sql`INSERT INTO kin_engine_fields (org_id, kind, field, name, holds, type, to_kind, places)
+        VALUES (${org}, ${kind}, ${next}, ${one.name}, ${one.holds}, ${one.type}, ${one.toKind},
+          ${one.places})`;
       if (one.holds === "link" && one.toKind === null)
         for (const trigger of sameCompanyTriggers(kind, next)) yield* sql.unsafe(trigger);
       if (one.holds === "link")
@@ -365,8 +441,21 @@ export const fitTables = Effect.fn("SpaceStore.fitTables")(function* (org: strin
           `CREATE INDEX ${tableOf(kind)}_${columnOf(next)} ON ${tableOf(kind)} (${columnOf(next)})`,
         );
     }
-    if (k.stages.length > 0)
-      yield* sql.unsafe(`UPDATE ${tableOf(kind)} SET stage = ? WHERE stage IS NULL`, [k.stages[0]]);
+    // A step nobody chose is still a change to the record: it counts, and its history says so.
+    if (k.stages.length > 0) {
+      const [first] = k.stages;
+      yield* sql.unsafe(
+        `INSERT INTO kin_engine_changes
+          (org_id, kind, rid, rev, at, by_id, via, op, definition, was, became)
+        SELECT ?, ${numbered(kind)}, rid, rev + 1, ?, ?, 'adjust', 'edit', ?, ?, ?
+        FROM ${tableOf(kind)} WHERE stage IS NULL ORDER BY rid`,
+        [org, now, by, definition, asStage(null), asStage(first)],
+      );
+      yield* sql.unsafe(
+        `UPDATE ${tableOf(kind)} SET stage = ?, rev = rev + 1, stage_since = ? WHERE stage IS NULL`,
+        [first, moment],
+      );
+    }
     if (k.d.posted) for (const trigger of postedTriggers(kind, ever)) yield* sql.unsafe(trigger);
   }
 
