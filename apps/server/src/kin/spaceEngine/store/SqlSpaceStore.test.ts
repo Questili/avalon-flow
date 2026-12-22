@@ -322,64 +322,62 @@ const shape = (outcome: Outcome) => {
 
 const SEED = Number(process.env.STORE_SEED ?? 7);
 const STEPS = Number(process.env.STORE_STEPS ?? 250);
-for (const [name, sources] of Object.entries(COMPANIES))
-  it.effect(
-    `gives everyone in ${name} the answers the in-memory engine gives, after random requests`,
-    () =>
-      Effect.gen(function* () {
-        const store = yield* newStore;
-        const c = yield* published(store, "org", sources);
-        const d = dice(SEED);
-        const owner: Who = { id: "rhea", owner: true, roles: [] };
-        const roles = Object.keys(c.roles);
-        const others: ReadonlyArray<Who> = [
-          ...roles.map((role) => ({ id: "ana", owner: false, roles: [role] })),
-          { id: "ben", owner: false, roles },
-          { id: "ben", owner: false, roles: [] },
-        ];
-        let state: State = { ...empty(c, NOW.slice(0, 10)), now: NOW };
-        let saved = 0;
-        for (let step = 0; step < STEPS; step += 1) {
-          const who = d.next() < 0.7 ? owner : d.pick(others);
-          const commands = [someCommand(d, c, state)];
-          if (d.next() < 0.3) commands.push(someCommand(d, c, state));
-          const [first] = commands;
-          if (first?.do === "add" && d.next() < 0.5) {
-            const part = linkingTo(d, c, first.kind);
-            commands[0] = { ...first, as: "new" };
-            if (part) commands.push(part(state));
-          }
-          const want = decide(c, state, who, commands);
-          const got = yield* store.act("org", who, {
-            requestId: `r${step}`,
-            via: "app",
-            commands,
-          });
-          const { at: _, ...said } = "no" in want ? want : { ...want, at: undefined };
-          const expected =
-            "ok" in want
-              ? {
-                  wrote: want.wrote.map(({ id, kind, rev }) => ({
-                    id,
-                    kind,
-                    rev,
-                    ...(id === want.names.new ? { as: "new" } : {}),
-                  })),
-                }
-              : said;
-          assert.deepStrictEqual(shape(got), expected, `step ${step}: ${JSON.stringify(commands)}`);
-          if ("ok" in want) {
-            state = want.state;
-            saved += 1;
-          }
-          if (step % 50 !== 49) continue;
-          for (const one of [owner, ...others])
-            yield* sameAnswers(store, "org", c, state, one, `step ${step} ${one.roles.join("+")}`);
+it.effect.each(Object.entries(COMPANIES))(
+  "gives everyone in %s the answers the in-memory engine gives, after random requests",
+  ([, sources]) =>
+    Effect.gen(function* () {
+      const store = yield* newStore;
+      const c = yield* published(store, "org", sources);
+      const d = dice(SEED);
+      const owner: Who = { id: "rhea", owner: true, roles: [] };
+      const roles = Object.keys(c.roles);
+      const others: ReadonlyArray<Who> = [
+        ...roles.map((role) => ({ id: "ana", owner: false, roles: [role] })),
+        { id: "ben", owner: false, roles },
+        { id: "ben", owner: false, roles: [] },
+      ];
+      let state: State = { ...empty(c, NOW.slice(0, 10)), now: NOW };
+      let saved = 0;
+      for (let step = 0; step < STEPS; step += 1) {
+        const who = d.next() < 0.7 ? owner : d.pick(others);
+        const commands = [someCommand(d, c, state)];
+        if (d.next() < 0.3) commands.push(someCommand(d, c, state));
+        const [first] = commands;
+        if (first?.do === "add" && d.next() < 0.5) {
+          const part = linkingTo(d, c, first.kind);
+          commands[0] = { ...first, as: "new" };
+          if (part) commands.push(part(state));
         }
-        assert.isAbove(saved, STEPS / 10);
-      }).pipe(Effect.provide(makeMigratedSqliteLayer())),
-    120_000,
-  );
+        const want = decide(c, state, who, commands);
+        const got = yield* store.act("org", who, {
+          requestId: `r${step}`,
+          via: "app",
+          commands,
+        });
+        const { at: _, ...said } = "no" in want ? want : { ...want, at: undefined };
+        const expected =
+          "ok" in want
+            ? {
+                wrote: want.wrote.map(({ id, kind, rev }) => ({
+                  id,
+                  kind,
+                  rev,
+                  ...(id === want.names.new ? { as: "new" } : {}),
+                })),
+              }
+            : said;
+        assert.deepStrictEqual(shape(got), expected, `step ${step}: ${JSON.stringify(commands)}`);
+        if ("ok" in want) {
+          state = want.state;
+          saved += 1;
+        }
+        if (step % 50 !== 49) continue;
+        for (const one of [owner, ...others])
+          yield* sameAnswers(store, "org", c, state, one, `step ${step} ${one.roles.join("+")}`);
+      }
+      assert.isAbove(saved, STEPS / 10);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+);
 
 const owner: Who = { id: "rhea", owner: true, roles: [] };
 const memory = makeMigratedSqliteLayer();
