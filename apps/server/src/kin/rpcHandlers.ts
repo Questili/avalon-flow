@@ -56,6 +56,7 @@ import { makeKinTasksKeyHandlers } from "./tasksKey/rpcHandlers.ts";
 import { makeKinCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts";
 import { makeKinShellHandlers } from "./shell/rpcHandlers.ts";
 import { makeKinSpaceHandlers } from "./spaces/rpcHandlers.ts";
+import { makeKinEngineHandlers } from "./spaceEngine/service/rpcHandlers.ts";
 import { makeKinUiHandlers } from "./ui/rpcHandlers.ts";
 import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts";
 import { REFUSAL_WORDS } from "./refusalWords.ts";
@@ -196,6 +197,7 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinPeopleHandlers(session)),
     ...(yield* makeKinShellHandlers(session)),
     ...(yield* makeKinSpaceHandlers(session)),
+    ...(yield* makeKinEngineHandlers(session)),
     ...(yield* makeKinUiHandlers(session)),
     ...(yield* makeKinCompanySettingsHandlers(session)),
     ...(yield* makeKinTasksKeyHandlers(session)),
