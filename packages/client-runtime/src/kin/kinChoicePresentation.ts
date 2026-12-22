@@ -374,7 +374,7 @@ export const KIN_SEND_EDIT_COPY = {
 
 export const KIN_SEND_COPY = {
   noBank:
-    "The company has no bank details yet, so this invoice doesn't say how to pay. Add them in Settings → Company details, then make its PDF again.",
+    "The company has no bank details yet, so this invoice doesn't say how to pay. Add them on your computer, in Settings → Company details, then make its PDF again.",
   readAll: "Read the whole email",
   hideAll: "Hide the email",
 } as const;

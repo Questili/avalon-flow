@@ -27,6 +27,7 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListSection } from "../../components/ui/ListSection";
 import { cn } from "../../lib/cn";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { kinClient } from "./state/kinClient";
 
 /**
@@ -50,6 +51,7 @@ export function KinAgentInstructions(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const body = loaded?.body ?? "";
+  useKinAskBeforeDiscard(draft !== null && draft.trim() !== body.trim());
   const length = draft?.trim().length ?? 0;
   const over = length > KIN_AGENT_INSTRUCTIONS_MAX;
 

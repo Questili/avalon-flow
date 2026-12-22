@@ -1182,6 +1182,16 @@ describe("classifyKinSendFailure", () => {
         }),
       )._tag,
     ).toBe("rejected");
+    // The host wants a newer app first: the message waits for the update.
+    expect(
+      classifyKinSendFailure(
+        new EnvironmentAuthorizationError({
+          message: "This app is too old.",
+          requiredScope: AuthOrchestrationOperateScope,
+          appTooOld: true,
+        }),
+      )._tag,
+    ).toBe("offline");
     expect(refused("unavailable")._tag).toBe("offline");
     expect(classifyKinSendFailure({ _tag: "ConnectionTransientError" })._tag).toBe("offline");
     // A reply that fails to decode, or anything unknown, may hide a committed send.

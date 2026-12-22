@@ -19,14 +19,18 @@ import type {
 } from "@t3tools/contracts";
 import { Image as ExpoImage } from "expo-image";
 import {
+  clearKinAsk,
+  fillKinAsk,
+  kinAskAnswerAtom,
+  kinAskSend,
+} from "@t3tools/client-runtime/kin/kinAskAnswer";
+import {
   kinAskEnded,
   kinAskForShown,
   KIN_ASK_SHARED_COPY,
   kinAskSharedShown,
-  kinAskTapInput,
   kinAskWordsOnTap,
   type KinAskButtonView,
-  type KinAskFilled,
   type KinAskView,
 } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { kinCardStopOptions } from "@t3tools/client-runtime/kin/kinStopDialog";
@@ -69,7 +73,6 @@ import {
   kinChoiceDismissedLine,
   kinChoiceClosedLine,
   kinChoiceDismissible,
-  kinChoiceFailureNotice,
   kinChoiceInlineView,
   kinChoiceInlineDirty,
   KIN_CHOICE_INLINE_COPY,
@@ -103,7 +106,6 @@ import {
   type KinSendEditing,
 } from "@t3tools/client-runtime/kin/kinChoicePresentation";
 import {
-  createKinCardActions,
   type KinCardNotice,
   visibleKinCardStatus,
 } from "@t3tools/client-runtime/kin/kinDeferralPresentation";
@@ -774,9 +776,13 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
     members === null ? undefined : Option.getOrNull(AsyncResult.value(members))?.canStopAgents,
   );
   const blocks = props.ask?.kind === "blocks" && choice.send === null ? props.ask : null;
-  const [filled, setFilled] = useState<KinAskFilled>({});
+  const heldKey = kinSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
+  const { filled } = useAtomValue(kinAskAnswerAtom(heldKey));
+  const fill = (id: string, value: string) => fillKinAsk(appAtomRegistry, heldKey, id, value);
   const wordsOnTap = blocks === null ? null : kinAskWordsOnTap(blocks);
-  const [wordsOpen, setWordsOpen] = useState(false);
+  const [wordsOpen, setWordsOpen] = useState(
+    () => wordsOnTap !== null && (filled[wordsOnTap.input.id] ?? "").trim() !== "",
+  );
   // The shared minute tick: enough to retire an expired card, never a repaint loop.
   const nowMs = useNowMinuteMs();
   const canAct = useAtomValue(kinClient.widgetAction.permissionAtom(environmentId));
@@ -789,7 +795,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   const canEdit = useAtomValue(kinClient.connectionSendEdited.permissionAtom(environmentId));
   const sendEdited = useAtomCommand(kinClient.connectionSendEdited, { reportFailure: false });
   const saveEdited = useAtomCommand(kinClient.connectionSaveEdited, { reportFailure: false });
-  const heldKey = kinSendEditHeldKey(environmentId, props.viewerPersonId, choice.widgetId);
   const atom = reviewState(heldKey);
   const { editing, busy: editBusy, ack, lesson, why, sentRevision } = useAtomValue(atom);
   const updateReview = (changes: Partial<Atom.Type<typeof atom>>) =>
@@ -990,24 +995,22 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
       });
       return;
     }
-    const outcome = await createKinCardActions<KinChoiceCardView, string>({
-      newId: uuidv4,
-      toInput: (card, buttonId, id) =>
-        kinAskTapInput(
-          card,
-          view,
-          view.buttons.find((one) => one.id === buttonId) ?? button,
-          { ...filled, ...files.filled },
-          id,
-        ),
-      failureNotice: kinChoiceFailureNotice,
-      post: async (input) => {
-        const result = await post({ environmentId, input });
-        return AsyncResult.isFailure(result)
-          ? { ok: false, cause: squashAtomCommandFailure(result) }
-          : { ok: true };
+    const send = kinAskSend(
+      appAtomRegistry,
+      heldKey,
+      { ...filled, ...files.filled },
+      {
+        newId: uuidv4,
+        post: async (input) => {
+          const result = await post({ environmentId, input });
+          return AsyncResult.isFailure(result)
+            ? { ok: false, cause: squashAtomCommandFailure(result) }
+            : { ok: true };
+        },
       },
-    })(choice, button.id);
+    );
+    const { widgetId } = choice;
+    const outcome = await send({ widgetId, revision, view, button }, button.id);
     setPending(null);
     if (outcome.status === "ignored") return;
     setLastStatus(
@@ -1021,7 +1024,10 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           }
         : { revision, optionId: button.id, notice: null, holding: true },
     );
-    if (outcome.status !== "failed") clearKinAskFiles(where);
+    if (outcome.status !== "failed") {
+      clearKinAskFiles(where);
+      clearKinAsk(appAtomRegistry, heldKey);
+    }
     props.onTapped?.();
   };
 
@@ -1274,7 +1280,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                   environmentId={environmentId}
                   orgId={choice.orgId}
                   widgetId={choice.widgetId}
-                  onFill={(id, value) => setFilled((current) => ({ ...current, [id]: value }))}
+                  onFill={fill}
                 />
                 {files === null ? null : (
                   <Text
@@ -1312,9 +1318,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                       label={wordsOnTap.input.label}
                       value={filled[wordsOnTap.input.id] ?? ""}
                       sending={pending === wordsOnTap.button.id}
-                      onChange={(value) =>
-                        setFilled((current) => ({ ...current, [wordsOnTap.input.id]: value }))
-                      }
+                      onChange={(value) => fill(wordsOnTap.input.id, value)}
                       onCancel={() => setWordsOpen(false)}
                       onSend={() => {
                         kinHaptics.confirm();

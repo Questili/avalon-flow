@@ -15,11 +15,14 @@ export function KinFoldText(props: {
   readonly text: string;
   /** Null shows it whole, as a card still waiting for its answer does. */
   readonly fold: KinFold | null;
+  /** Held by a parent that reads as one element, where a screen reader can't reach the button. */
+  readonly held?: { readonly whole: boolean; readonly onWhole: (whole: boolean) => void };
   readonly children: (shown: string) => ReactNode;
 }) {
   const gt = useGT();
   const { fontScale } = useWindowDimensions();
-  const [whole, setWhole] = useState(false);
+  const [own, setOwn] = useState(false);
+  const whole = props.held?.whole ?? own;
   const [height, setHeight] = useState(0);
   const start = props.fold === null ? null : kinFoldStart(props.text, props.fold);
   const drawn = props.fold?.drawn;
@@ -46,7 +49,7 @@ export function KinFoldText(props: {
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: whole }}
-          onPress={() => setWhole((current) => !current)}
+          onPress={() => (props.held?.onWhole ?? setOwn)(!whole)}
           className="min-h-11 justify-center self-start active:opacity-70"
         >
           <Text className="text-xs font-t3-medium text-foreground">

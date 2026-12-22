@@ -742,6 +742,7 @@ function ConnectSheet(props: { readonly target: KinConnectionsTarget }) {
       />
       <ScreenContent surface="screen">
         <KinScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"

@@ -35,7 +35,7 @@ import {
   voiceRouteAtom,
   voiceSpeechStatusAtom,
 } from "./voiceDestination";
-import { subscribeAppActive } from "../../lib/appState";
+import { isAppActive, subscribeAppActive } from "../../lib/appState";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import {
   acquireAudioSession,
@@ -212,7 +212,7 @@ export const voiceInputAtom = Atom.make((get) => {
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
   get.subscribe(voiceRouteAtom, () => {
-    if (!session.getSnapshot().rawAudio) session.controller.cancel();
+    if (!session.getSnapshot().rawAudio) void session.controller.transcriberChanged();
   });
   get.subscribe(rawAudioChoiceAtom, (enabled) => {
     const { rawAudio, state } = session.getSnapshot();
@@ -220,13 +220,15 @@ export const voiceInputAtom = Atom.make((get) => {
       session.controller.cancel();
     }
   });
+  get.addFinalizer(subscribeAppActive(() => session.resumeInterrupted()));
   get.subscribe(voiceInputAvailableAtom, (available) => {
+    if (available && isAppActive()) session.resumeInterrupted();
     if (
       !available &&
       !session.getSnapshot().rawAudio &&
       session.controller.currentState.phase === "preparing"
     ) {
-      session.controller.cancel();
+      void session.controller.transcriberChanged();
     }
   });
   get.addFinalizer(() => {

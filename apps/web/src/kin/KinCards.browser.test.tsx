@@ -1194,6 +1194,28 @@ const oneAsk = (blocks: unknown, change: Record<string, unknown> = {}): KinWidge
   });
 
 describe("an ask card", () => {
+  it("keeps what was typed when its row leaves the page, and sends it", async () => {
+    setup();
+    const blocks = {
+      v: 1,
+      show: [],
+      ask: [
+        { type: "value", id: "terms", label: "Payment terms", value: "30 days", fallback: "Terms" },
+      ],
+      buttons: [{ id: "save", label: "Save the terms", does: "submit", main: true }],
+    };
+    const terms = () => page.getByRole("textbox", { name: "Payment terms" });
+    await using screen = await render(view(oneAsk(blocks)));
+    await terms().fill("45 days");
+    await screen.rerender(<p>Another chat</p>);
+    await screen.rerender(view(oneAsk(blocks)));
+    await expect.element(terms()).toHaveValue("45 days");
+    await page.getByRole("button", { name: "Save the terms" }).click();
+    await expect
+      .poll(() => state.acted)
+      .toMatchObject([{ value: { button: "save", values: { terms: "45 days" } } }]);
+  });
+
   it("a Reply in words box says when its words are too long to send, and holds Send", async () => {
     await using screen = await render(
       <KinAskWordsBox

@@ -11,6 +11,7 @@ import { startKinSharedFileInbox } from "./kinSharedFileInbox";
 import * as kinHome from "./state/kinHome";
 import { kinIntroDismissedAtom } from "./state/kinIntroDismissed";
 import { appAtomRegistry } from "../../state/atom-registry";
+import "./state/kinDictation";
 import { startKinOutbox } from "./state/kinOutboxDelivery";
 import { startKinWaiting } from "./state/kinWaitingWatcher";
 import { kinEndSessions } from "./state/kinCompanyDrop";

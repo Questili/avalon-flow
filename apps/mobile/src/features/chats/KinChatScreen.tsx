@@ -144,6 +144,7 @@ import type { KinFace } from "./components/KinAgentFace";
 import { KinChatTitle } from "./components/KinChatTitle";
 import {
   kinDeadEnd,
+  KinMessageMissing,
   KinOfflineState,
   KinStaleNoticeView,
   KinStandInLine,
@@ -237,6 +238,7 @@ import { useKinReconnect } from "./state/useKinReconnect";
 import { useKinPauseNow } from "./state/useKinStop";
 import { kinChatStateWhilePaused, kinPausedLineAgent } from "./state/kinPausedPresence";
 import { kinChatFeedShown } from "./state/kinChatEnded";
+import { KinAnswerWaiting } from "./components/KinAnswerWaiting";
 import { KinPausedLine } from "./components/KinPausedLine";
 import type { KinMentionTarget } from "@t3tools/client-runtime/kin/kinGroups";
 import { kinViewerMemberId } from "@t3tools/client-runtime/kin/kinReactions";
@@ -1075,6 +1077,9 @@ function KinChatStateView(props: {
       contentContainerClassName="grow justify-center p-4"
     >
       {body}
+      {environmentId === null ? null : (
+        <KinAnswerWaiting environmentId={environmentId} chatId={props.chatId} />
+      )}
     </ScreenScrollView>
   );
 }
@@ -2083,6 +2088,13 @@ function KinChatFeed(props: {
       </View>
     );
 
+  const missingBar =
+    !feed.landMissing || jumpBannerDismissed === landOn ? null : (
+      <View className="px-4 pb-3">
+        <KinMessageMissing onDismiss={() => setJumpBannerDismissed(landOn)} />
+      </View>
+    );
+
   // Inside the list, so the first send keeps the same tree and the composer keeps the keyboard.
   const retiredEmpty = props.retired === null ? null : kinRetiredEmptyChat(props.retired.name);
   const empty = feed.empty ? (
@@ -2301,7 +2313,7 @@ function KinChatFeed(props: {
                   accessibilityRole="button"
                   accessibilityLabel={reactorWords(msg("Viewing earlier message · Back to latest"))}
                   onPress={jumpToEnd}
-                  className="min-h-10 flex-row items-center gap-1.5 py-1.5 pr-2 active:opacity-70"
+                  className="min-h-11 flex-row items-center gap-1.5 py-1.5 pr-2 active:opacity-70"
                 >
                   <AppText textRole="caption" className="font-t3-medium text-foreground-muted">
                     {reactorWords(msg("Viewing earlier message"))}
@@ -2321,12 +2333,11 @@ function KinChatFeed(props: {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={reactorWords(msg("Dismiss"))}
-                  hitSlop={8}
                   onPress={() => {
                     setJumpBannerDismissed(activeJump);
                     setJumpedMessageId(null);
                   }}
-                  className="h-9 w-9 items-center justify-center rounded-full active:opacity-70"
+                  className="h-11 w-11 items-center justify-center rounded-full active:opacity-70"
                 >
                   <SymbolView name="xmark" size={12} tintColorClassName="accent-icon-muted" />
                 </Pressable>
@@ -2334,6 +2345,8 @@ function KinChatFeed(props: {
             </View>
           ) : null}
           {noticeBar}
+          {missingBar}
+          <KinAnswerWaiting environmentId={props.environmentId} chatId={props.chatId} />
           {props.groupNotice === null ? null : (
             <View className="px-6 pb-2">
               <AppText textRole="caption" className="text-center text-foreground-muted">

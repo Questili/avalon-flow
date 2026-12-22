@@ -28,6 +28,8 @@ const { state } = vi.hoisted(() => ({
     briefs: [] as unknown[],
     checkIns: null as unknown,
     refreshed: [] as Array<string>,
+    /** Whether leaving the page now would ask first. */
+    asksToLeave: false,
   },
 }));
 
@@ -175,7 +177,10 @@ vi.mock("./components/KinSegmentedControl", () => ({
   ),
 }));
 vi.mock("./components/KinLoadFailed", () => ({ KinLoadFailed: () => <p>failed</p> }));
-vi.mock("./components/KinWorkPieces", () => ({ KinWorkLoading: () => <p>loading</p> }));
+vi.mock("./components/KinWorkPieces", () => ({
+  KinWorkLoading: () => <p>loading</p>,
+  useKinAskBeforeDiscard: (typed: boolean) => void (state.asksToLeave = typed),
+}));
 
 import { KinScheduledItemScreen, KinScheduledScreen } from "./KinScheduledScreen";
 
@@ -391,9 +396,11 @@ describe("Scheduled on the phone", () => {
     expect(state.sent).toEqual([{ command: "runNow", input: { orgId: "org-1", id: "standup" } }]);
     expect(screen.textContent).toContain("It runs in a moment");
     await act(async () => tap("Edit"));
+    expect(state.asksToLeave).toBe(false);
     // The form starts from the item as it is, with its time padded for the clock picker.
     expect(screen.querySelector("[data-clock]")?.textContent).toBe("09:30");
     await act(async () => tap("Sun"));
+    expect(state.asksToLeave).toBe(true);
     await act(async () => tap("Save"));
     expect(state.sent.at(-1)).toEqual({
       command: "edit",
@@ -406,6 +413,7 @@ describe("Scheduled on the phone", () => {
       },
     });
     expect(buttons(screen)).toEqual(["Pause", "Edit", "Run now"]);
+    expect(state.asksToLeave).toBe(false);
   });
 
   it("offers no Edit for a time that isn't fixed, and no Run now the host refuses", async () => {

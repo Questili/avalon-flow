@@ -1,5 +1,5 @@
 import { KinAttachmentImage } from "./KinAttachmentImage";
-import { KIN_FOLD_MESSAGE } from "@t3tools/client-runtime/kin/kinFold";
+import { KIN_FOLD_MESSAGE, kinFoldStart } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "./KinFold";
 import {
   kinPageShape,
@@ -543,6 +543,7 @@ function KinMessageBubbleRow(props: {
   const askId = inPlace?.kind === "card" ? message.askRef?.askId : undefined;
   const askStatus = deleted ? null : kinAskRefStatus(message);
   const [asking, setAsking] = useState(false);
+  const [whole, setWhole] = useState(false);
   const openAsk = askId === undefined ? undefined : () => setAsking(true);
   const attachments = deleted ? [] : (message.attachments ?? []);
   const refs = deleted ? [] : (message.refs ?? []);
@@ -560,8 +561,35 @@ function KinMessageBubbleRow(props: {
         }))),
     ...(hasBody ? [{ name: "copy", label: "Copy" }] : []),
     ...(props.onReply == null ? [] : [{ name: "reply", label: gt`Reply` }]),
-    ...(openAsk === undefined ? [] : [{ name: "activate" }]),
   ];
+  const actions = [
+    ...inApp.map((link, index) => ({
+      name: `kin-${index}`,
+      label: `Open ${link.name === undefined ? link.text : `${link.name}, ${link.text}`}`,
+    })),
+    ...links.map((link, index) => ({ name: `link-${index}`, label: `Open ${link.label}` })),
+    ...sheetActions,
+  ];
+  const onAction = (name: string) => {
+    if (name === "fold") return setWhole(!whole);
+    if (name === "reply") return props.onReply?.();
+    if (name === "copy") {
+      copyTextWithHaptic(kinMessageCopyText(message), { target: "kin-message" });
+      return;
+    }
+    if (name.startsWith("react-")) {
+      const emoji = KIN_REACTION_EMOJI.find((candidate) => name === `react-${candidate}`);
+      if (emoji !== undefined) onReact?.(emoji);
+      return;
+    }
+    if (name.startsWith("kin-")) {
+      const target = inApp[Number(name.slice("kin-".length))];
+      if (target !== undefined) onOpenTarget(target.to);
+      return;
+    }
+    const link = links[Number(name.slice("link-".length))];
+    if (link !== undefined) props.onLinkPress(link.href);
+  };
 
   // A page's card is its foot, across the page's width.
   const longPress =
@@ -598,9 +626,27 @@ function KinMessageBubbleRow(props: {
         {...longPress}
       />
     );
+  const openPage = openAsk ?? onOpenActions;
   const page =
     hasBubble && layout !== "bubble" ? (
       <View className="w-full gap-1">
+        {/* The page's own headings and text stay VoiceOver's; this stop before them holds what a
+            touch and hold offers. */}
+        <View
+          accessible
+          accessibilityRole={openPage === null ? "text" : "button"}
+          accessibilityLabel={kinSentences([
+            viaCodingAgent ?? `${row.authorLabel}, ${row.authorKind}`,
+            formatTime(message.createdAt),
+            askStatus,
+          ])}
+          {...(openAsk === undefined ? {} : { accessibilityHint: KIN_ASK_PHONE_COPY.openHint })}
+          accessibilityActions={[...actions, ...(openPage === null ? [] : [{ name: "activate" }])]}
+          onAccessibilityAction={({ nativeEvent }) =>
+            nativeEvent.actionName === "activate" ? openPage?.() : onAction(nativeEvent.actionName)
+          }
+          className="absolute inset-x-0 top-0 h-6"
+        />
         <KinMessagePage
           body={message.body}
           links={message.links}
@@ -636,12 +682,13 @@ function KinMessageBubbleRow(props: {
       </View>
     ) : null;
   const agentText = message.author._tag === "agent" && !deleted;
+  const folds = hasBody && kinFoldStart(message.body, KIN_FOLD_MESSAGE) !== null;
   const bubble =
     hasBubble && page === null ? (
       <View
         accessible
         accessibilityLabel={[
-          kinMessageLabel(row, formatTime(message.createdAt)),
+          kinMessageLabel(row, formatTime(message.createdAt), whole),
           askStatus,
           afterReading,
         ]
@@ -654,34 +701,13 @@ function KinMessageBubbleRow(props: {
               accessibilityHint: KIN_ASK_PHONE_COPY.openHint,
             })}
         accessibilityActions={[
-          ...inApp.map((link, index) => ({
-            name: `kin-${index}`,
-            label: `Open ${link.name === undefined ? link.text : `${link.name}, ${link.text}`}`,
-          })),
-          ...links.map((link, index) => ({ name: `link-${index}`, label: `Open ${link.label}` })),
-          ...sheetActions,
+          ...(folds ? [{ name: "fold", label: whole ? gt`Show less` : gt`Show more` }] : []),
+          ...actions,
+          ...(openAsk === undefined ? [] : [{ name: "activate" }]),
         ]}
-        onAccessibilityAction={(event) => {
-          const name = event.nativeEvent.actionName;
-          if (name === "activate") return openAsk?.();
-          if (name === "reply") return props.onReply?.();
-          if (name === "copy") {
-            copyTextWithHaptic(kinMessageCopyText(message), { target: "kin-message" });
-            return;
-          }
-          if (name.startsWith("react-")) {
-            const emoji = KIN_REACTION_EMOJI.find((candidate) => name === `react-${candidate}`);
-            if (emoji !== undefined) onReact?.(emoji);
-            return;
-          }
-          if (name.startsWith("kin-")) {
-            const target = inApp[Number(name.slice("kin-".length))];
-            if (target !== undefined) onOpenTarget(target.to);
-            return;
-          }
-          const link = links[Number(name.slice("link-".length))];
-          if (link !== undefined) props.onLinkPress(link.href);
-        }}
+        onAccessibilityAction={({ nativeEvent }) =>
+          nativeEvent.actionName === "activate" ? openAsk?.() : onAction(nativeEvent.actionName)
+        }
         className={cn(
           "gap-1",
           update
@@ -694,7 +720,11 @@ function KinMessageBubbleRow(props: {
         )}
       >
         {hasBody ? (
-          <KinFoldText text={message.body} fold={KIN_FOLD_MESSAGE}>
+          <KinFoldText
+            text={message.body}
+            fold={KIN_FOLD_MESSAGE}
+            held={{ whole, onWhole: setWhole }}
+          >
             {(shown) => (
               <KinLinkedText
                 markdown={shown}

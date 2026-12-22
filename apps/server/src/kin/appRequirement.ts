@@ -121,6 +121,7 @@ export const gateFor = (connection: KinAppConnection | undefined): "open" | "too
 /** The refusal every Kin group, and a Kin file's URL, gives a gated phone. */
 export const tooOld = new EnvironmentAuthorizationError({
   message: TOO_OLD,
+  appTooOld: true,
   ...authScopeRequiredResponse(AuthKinChatScope),
 });
 

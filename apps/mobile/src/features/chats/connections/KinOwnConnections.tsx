@@ -6,6 +6,7 @@ import {
   KIN_CONNECTIONS_COPY,
   kinConnectionAddCheck,
   kinConnectionDraft,
+  kinConnectionDraftTyped,
   type KinConnectionDraft,
 } from "@t3tools/client-runtime/kin/kinConnections";
 import {
@@ -40,6 +41,7 @@ import { SecretTextInput } from "../../../components/ui/SecretTextInput";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinLoadFailed } from "../components/KinLoadFailed";
 import { KinScrollView } from "../components/KinScrollView";
+import { useKinAskBeforeDiscard } from "../components/KinWorkPieces";
 import { kinClient } from "../state/kinClient";
 import { useKinHostAt } from "../state/useKinHost";
 import {
@@ -240,6 +242,7 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const shown = draft ?? kinConnectionDraft(services[0]?.service ?? "custom");
+  const leave = useKinAskBeforeDiscard(kinConnectionDraftTyped(shown));
   const custom = shown.service === "custom";
   const service = services.find((entry) => entry.service === shown.service);
   const connect = async (typed?: string) => {
@@ -252,8 +255,10 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
     const done = await add({ environmentId, input: checked.input });
     setBusy(false);
     reload();
-    if (AsyncResult.isSuccess(done)) navigation.goBack();
-    else setProblem(kinFailureText(done, "connect it", undefined, m));
+    if (!AsyncResult.isSuccess(done))
+      return setProblem(kinFailureText(done, "connect it", undefined, m));
+    leave();
+    navigation.goBack();
   };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -269,6 +274,7 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
       />
       <ScreenContent surface="screen">
         <KinScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -389,6 +395,7 @@ function ReplaceOwnKey(props: {
   const setKey = useAtomCommand(kinClient.myConnectionSetKey, { reportFailure: false });
   const connection = view?.keyConnections?.find((one) => one.connectionId === props.connectionId);
   const [value, setValue] = useState("");
+  const leave = useKinAskBeforeDiscard(value.trim() !== "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const save = async (typed?: string) => {
@@ -402,8 +409,10 @@ function ReplaceOwnKey(props: {
     });
     setBusy(false);
     reload();
-    if (AsyncResult.isSuccess(done)) navigation.goBack();
-    else setProblem(kinFailureText(done, "replace the key", undefined, m));
+    if (!AsyncResult.isSuccess(done))
+      return setProblem(kinFailureText(done, "replace the key", undefined, m));
+    leave();
+    navigation.goBack();
   };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
@@ -423,6 +432,7 @@ function ReplaceOwnKey(props: {
       />
       <ScreenContent surface="screen">
         <KinScrollView
+          automaticallyAdjustKeyboardInsets
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic"

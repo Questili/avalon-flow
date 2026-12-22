@@ -98,7 +98,7 @@ export function kinChatScreenState(
   let message: string | null = null;
   if (chat._tag === "Failure") {
     const error = Cause.squash(chat.cause);
-    if (isAuthorizationError(error)) return { _tag: "unauthorized" };
+    if (isAuthorizationError(error) && error.appTooOld !== true) return { _tag: "unauthorized" };
     // A chat the reader lost (a task they no longer see, say) ends as removal does: no retry.
     if (isKinChatError(error) && error.reason === "not_found")
       return { _tag: "gone", reason: "not_found" };
@@ -1213,7 +1213,7 @@ export function kinViaCodingAgentBadge(
   return `${label} via ${person}`;
 }
 
-export function kinMessageLabel(row: MessageRow, time: string): string {
+export function kinMessageLabel(row: MessageRow, time: string, whole = false): string {
   const { message } = row;
   const deleted = message.status === "deleted";
   const withdrawn = kinWithdrawnLine(row);
@@ -1227,7 +1227,8 @@ export function kinMessageLabel(row: MessageRow, time: string): string {
   ];
   if (deleted) parts.push("Message deleted");
   else {
-    parts.push(kinFoldedWords(kinMessageText(message, (title) => title)));
+    const words = kinMessageText(message, (title) => title);
+    parts.push(whole ? kinPlainText(words) : kinFoldedWords(words));
     if (message.attachments !== undefined) parts.push(kinAttachmentSummary(message.attachments));
   }
   parts.push(time);
@@ -1416,6 +1417,7 @@ export const KIN_CHAT_COPY = {
   stopAgent: (name: string) => `Stop ${name}`,
   stopAll: "Stop all",
   earlierFailed: "Couldn't load earlier messages.",
+  landMissing: msg("Couldn't find that message. It may have been deleted."),
   empty: "Everyone in this chat reads what you write here.",
   emptyDirect: "It reads every message here.",
   awayHolds: (away: string) => `${away}. Avalon Flow holds what can wait until then.`,

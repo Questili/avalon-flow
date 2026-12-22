@@ -171,10 +171,12 @@ const reasonText = (entry: KinOutboxEntry, reason: string, resolve: M) => {
 
 /**
  * Only a typed refusal, Kin turned off included, fails the bubble. A Kin outage, a dropped
- * connection, a lost or undecodable reply all wait and resend under the same id.
+ * connection, a lost or undecodable reply all wait and resend under the same id, and so does a
+ * message from an app the host wants updated first.
  */
 export function classifyKinSendFailure(error: unknown): KinSendOutcome {
-  if (isAuthorizationError(error)) return { _tag: "rejected", message: "device" };
+  if (isAuthorizationError(error))
+    return error.appTooOld === true ? { _tag: "offline" } : { _tag: "rejected", message: "device" };
   if (!isChatError(error)) return { _tag: "offline", reached: true };
   if (error.reason === "unavailable") return { _tag: "offline" };
   // The host says which file and why; an upload it no longer holds can't be sent again.
