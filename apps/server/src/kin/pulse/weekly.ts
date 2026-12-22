@@ -79,9 +79,10 @@ const weekRows = Effect.fn("KinWeekly.rows")(function* (input: {
   const home = yield* homeCurrency(orgId);
   const totals = (amounts: ReadonlyArray<KinMoney>) => addUp(amounts, home).map(formatMoney);
   const weekAgo = now - WEEK_MS;
-  // Money's seven days, today the last: each day is in one week's report, whole.
-  const moneyFrom = addDays(dayIn(weekAgo, zone), 1);
-  const moneyTo = dayIn(now, zone);
+  // Money's seven whole days, yesterday the last: today isn't over, so it is in the next report.
+  const today = dayIn(now, zone);
+  const moneyFrom = addDays(today, -7);
+  const moneyTo = addDays(today, -1);
   const when = (ms: number) => formatKinWhen(ms, "dayTime", { zone, locale: KIN_TEXT_LOCALE });
   const goals = (yield* goalsNow(orgId, now, { money: true })).goals.filter(
     (goal) => goal.state === "open",

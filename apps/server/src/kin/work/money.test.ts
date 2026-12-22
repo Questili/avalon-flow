@@ -11167,10 +11167,11 @@ describe("money answers", () => {
       assert.include(thisWeek, "Still to come in: ₹24,600.00");
       assert.strictEqual(thisWeek.match(/^- INV-\d+: /gm)?.length, 20);
       assert.match(thisWeek, /^- and 5 more$/m);
-      assert.include(thisWeek, "2026-11-06 to 2026-11-12");
+      assert.include(thisWeek, "2026-11-05 to 2026-11-11");
+      // Both were on the report's own day, which isn't over when it is written.
       for (const line of ["In this week: ₹400.00", "Out this week: ₹300.00"]) {
-        assert.include(thisWeek, line);
-        assert.notInclude(nextWeek, line);
+        assert.notInclude(thisWeek, line);
+        assert.include(nextWeek, line);
       }
     }).pipe(Effect.provide(layer)),
   );
