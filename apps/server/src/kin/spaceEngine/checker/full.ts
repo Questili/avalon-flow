@@ -96,6 +96,15 @@ export function fullCheck(
   notices.push(...looked.notices);
   for (const why of looked.unchecked) stopped(why);
   unchecked.push(...looked.sampled);
+  const alike = looked.worlds.reduce((n, w) => n + w.statesLeft, 0);
+  if (alike)
+    unchecked.push(
+      `${looked.worlds.some((w) => w.outlinesLeft) ? "" : "Every combination of records, steps, choices and blanks was followed. "}${alike.toLocaleString("en")} situations that differ from a followed one only in amounts or days were not.`,
+    );
+  if (looked.trusted)
+    unchecked.push(
+      `Whether a record can be finished was tried twelve times for each combination. ${looked.trusted.toLocaleString("en")} more that differ only in amounts or days were taken to be the same.`,
+    );
 
   if (!wrong.length) {
     step("Breaking the definition on purpose to see if the examples notice");

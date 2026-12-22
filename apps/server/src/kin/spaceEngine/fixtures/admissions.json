@@ -2341,6 +2341,19 @@
             }
           },
           "because": "certificate"
+        },
+        {
+          "move": "mia",
+          "by": "decline",
+          "with": {
+            "why": "No certificate"
+          }
+        },
+        {
+          "expect": {
+            "mia.done": true,
+            "c1.taken": 0
+          }
         }
       ]
     }

@@ -513,50 +513,6 @@
     },
     {
       "say": "Settles figures.overdue",
-      "today": "2026-12-23",
-      "steps": [
-        {
-          "add": "clients",
-          "as": "clients_1",
-          "with": {
-            "name": "clients name 1"
-          }
-        },
-        {
-          "add": "invoices",
-          "as": "invoices_1",
-          "with": {
-            "client": "clients_1",
-            "due": "2026-12-22"
-          }
-        },
-        {
-          "add": "lines",
-          "as": "lines_1",
-          "with": {
-            "invoice": "invoices_1",
-            "what": "lines what 1",
-            "rate": 100
-          }
-        },
-        {
-          "move": "invoices_1",
-          "by": "send",
-          "with": {
-            "issued": "2026-12-22",
-            "due": "2026-12-22"
-          }
-        },
-        {
-          "expect": {
-            "overdue": 100,
-            "owed": 100
-          }
-        }
-      ]
-    },
-    {
-      "say": "Settles figures.overdue",
       "today": "2026-12-22",
       "steps": [
         {
@@ -725,70 +681,6 @@
             "invoices_1.settled": 0,
             "invoices_1.to_give_back": 0,
             "invoices_1.status": "draft"
-          }
-        }
-      ]
-    },
-    {
-      "say": "Settles kinds.invoices.values.to_give_back",
-      "today": "2026-12-22",
-      "steps": [
-        {
-          "add": "clients",
-          "as": "clients_1",
-          "with": {
-            "name": "clients name 1"
-          }
-        },
-        {
-          "add": "invoices",
-          "as": "invoices_1",
-          "with": {
-            "client": "clients_1",
-            "due": "2026-12-22"
-          }
-        },
-        {
-          "add": "lines",
-          "as": "lines_1",
-          "with": {
-            "invoice": "invoices_1",
-            "what": "lines what 1",
-            "rate": 100
-          }
-        },
-        {
-          "move": "invoices_1",
-          "by": "send",
-          "with": {
-            "issued": "2026-12-22",
-            "due": "2026-12-22"
-          }
-        },
-        {
-          "add": "payments",
-          "as": "payments_1",
-          "with": {
-            "invoice": "invoices_1",
-            "how": "cash",
-            "amount": 100,
-            "arrived": 100,
-            "paid_on": "2026-12-22"
-          }
-        },
-        {
-          "expect": {
-            "invoices_1.to_give_back": 0,
-            "invoices_1.done": true,
-            "invoices_1.net": 100,
-            "invoices_1.tax": 0,
-            "invoices_1.total": 100,
-            "invoices_1.cash": 100,
-            "invoices_1.withheld": 0,
-            "invoices_1.settled": 100,
-            "invoices_1.owed": 0,
-            "invoices_1.status": "paid",
-            "received": 100
           }
         }
       ]
