@@ -1126,7 +1126,8 @@ function inWords(
     const plain = say.replace(/[.”]*$/, (end) => (end.includes("”") ? "”" : ""));
     return move ? `“${said(move)}” can be refused: ${plain}.` : `As it is, ${plain}.`;
   });
-  const because = each.length ? each.join(" ") : "No move leads on from there.";
+  const none = isCut ? "The check ran out of time on it." : "No move leads on from there.";
+  const because = each.length ? each.join(" ") : none;
   if (law === "forward")
     return `${isCut ? "It isn't sure that" : "Sometimes"} ${one} can be finished${isCut ? " without" : " only by"} writing over what was agreed, dating something back or reopening it. ${because}`;
   const start = isCut

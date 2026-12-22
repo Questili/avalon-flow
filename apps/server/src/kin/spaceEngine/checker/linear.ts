@@ -10,6 +10,8 @@ export type Lin = { readonly c: number; readonly t: ReadonlyMap<string, number> 
 const MOST = 2 ** 50;
 /** Past this many at once nothing is ruled out. */
 const MOST_LINES = 300;
+/** How many pairs of lines take about as long as one question to a company. */
+const PAIRS = 4;
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : Math.abs(a));
 
 export const plus = (a: Lin, b: Lin, by = 1): Lin => {
@@ -61,8 +63,8 @@ export const negative = (lin: Lin, places: ReadonlyMap<string, number>): Lin => 
   return { c: back.c - (((back.c % step) + step) % step || step), t: back.t };
 };
 
-/** Whether all of these can be nothing or more at once. Only a sure no is a no. */
-export function feasible(known: ReadonlyArray<Lin>, asked: Lin): boolean {
+/** Whether all of these can be nothing or more at once. Only a sure no is a no, so running out of `work` says yes. */
+export function feasible(known: ReadonlyArray<Lin>, asked: Lin, work?: { left: number }): boolean {
   const near = new Set(asked.t.keys());
   let left = known;
   const lines0 = [asked];
@@ -108,6 +110,7 @@ export function feasible(known: ReadonlyArray<Lin>, asked: Lin): boolean {
       if (!by) keep(l);
       else (by > 0 ? ups : downs).push(l);
     }
+    if (work && (work.left -= (ups.length * downs.length) / PAIRS) < 0) return true;
     for (const up of ups)
       for (const down of downs) {
         const [a, b] = [up.t.get(drop)!, -down.t.get(drop)!];

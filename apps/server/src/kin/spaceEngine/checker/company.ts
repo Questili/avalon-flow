@@ -319,7 +319,8 @@ export class Company {
   }
   learn(lin: Lin) {
     const line = tight(lin, this.places);
-    if (this.at === this.script.length && !feasible(this.lins, line)) this.impossible();
+    if (this.at === this.script.length && !feasible(this.lins, line, this.given.work))
+      this.impossible();
     if (line.t.size) this.lins = [...this.lins, line];
   }
   /** Whether this is nothing or more. */
@@ -333,7 +334,7 @@ export class Company {
     const no = negative(lin, this.places);
     let had = this.script[this.at];
     if (!had) {
-      const can = [yes, no].map((line) => feasible(this.lins, line));
+      const can = [yes, no].map((line) => feasible(this.lins, line, this.given.work));
       this.script.push((had = { i: can[0] ? 0 : 1, n: can[0] && can[1] ? 2 : 1 }));
     }
     this.at++;
