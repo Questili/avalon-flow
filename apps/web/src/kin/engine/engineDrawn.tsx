@@ -323,7 +323,7 @@ export function Level(props: { readonly row: Pick<KinRowLook, "lead"> }) {
   if (lead._tag !== "level") return null;
   const near = lead.tone === "near";
   return (
-    <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2">
+    <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       {lead.dots === null ? (
         <ShareBar share={lead.share} near={near} className="w-24 shrink-0" />
       ) : (
