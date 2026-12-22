@@ -362,11 +362,18 @@ export const sweepOrg = Effect.fn("SpaceWaits.sweepOrg")(function* (
 
     yield* settleRecordPushes(orgId, recordId);
 
-    const [completer] = yield* sql<{ byId: string }>`SELECT by_id AS "byId"
+    const [directCompleter] = yield* sql<{ byId: string }>`SELECT by_id AS "byId"
       FROM kin_engine_changes
-      WHERE org_id = ${orgId} AND rid = ${state.rid} AND op IN ('edit', 'move')
+      WHERE org_id = ${orgId} AND rid = ${state.rid} AND seq > ${lastSeq} AND op IN ('edit', 'move')
       ORDER BY seq DESC LIMIT 1`;
-    const completedBy = completer?.byId;
+    const [linkedCompleter] =
+      directCompleter !== undefined
+        ? [directCompleter]
+        : yield* sql<{ byId: string }>`SELECT by_id AS "byId"
+            FROM kin_engine_changes
+            WHERE org_id = ${orgId} AND seq > ${lastSeq} AND rid IS NOT NULL
+            ORDER BY seq DESC LIMIT 1`;
+    const completedBy = linkedCompleter?.byId;
     const asker = yield* loadProfile(state.addedBy);
 
     const markSettled = (messageId: string | null) =>

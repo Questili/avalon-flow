@@ -571,6 +571,50 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         const rheaNotes = yield* noticesFor(rhea);
         assert.lengthOf(rheaNotes, 1);
         assert.strictEqual(rheaNotes[0]!.body, "Dev finished Quick fix (Tasks).");
+
+        // 4. Child record completing a parent (payment settling an issued invoice) notifies asker once.
+        const store = yield* SpaceRecords.SpaceRecords;
+        yield* store.setRoles(orgId, {
+          space: "invoices",
+          person: dev,
+          roles: ["books"],
+          by: rhea,
+        });
+        const invMade = yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { what: "Design sprint", typed_total: { minor: 50_000, currency: "INR" } },
+          },
+          { do: "move", id: "$inv", by: "issue", with: { issued: "2026-12-22" } },
+        ]);
+        const invId = invMade.wrote.find((w) => w.as === "inv")!.id;
+        yield* sweepOrg(orgId, BASE_MS + 360_000);
+        yield* actAs(dev, [
+          {
+            do: "add",
+            kind: "payments",
+            with: {
+              invoice: invId,
+              how: "cash",
+              amount: { minor: 50_000, currency: "INR" },
+              paid_on: "2026-12-22",
+            },
+          },
+        ]);
+        assert.deepStrictEqual(yield* sweepOrg(orgId, BASE_MS + 420_000), {
+          reminded: 0,
+          doneNotified: 1,
+        });
+        assert.deepStrictEqual(yield* sweepOrg(orgId, BASE_MS + 480_000), {
+          reminded: 0,
+          doneNotified: 0,
+        });
+        const rheaAfterPay = yield* noticesFor(rhea);
+        assert.lengthOf(rheaAfterPay, 2);
+        assert.include(rheaAfterPay[1]!.body, "Dev finished INV/");
+        assert.include(rheaAfterPay[1]!.body, "(Invoices).");
       }).pipe(Effect.provide(makeLayer())),
   );
 });
