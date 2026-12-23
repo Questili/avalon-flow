@@ -8,7 +8,7 @@ import { ScheduledTaskUpsertSchedule, ScheduledTaskWebhookDeliveryId } from "./s
 
 import { TimeOfDay, TimeZone } from "./kinTime.ts";
 
-export { canonicalTimeZone } from "./kinTime.ts";
+export { canonicalTimeZone, TimeZone as KinTimeZone } from "./kinTime.ts";
 
 const [interval, fixedTime, once] = ScheduledTaskUpsertSchedule.members;
 const Weekday = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 }));

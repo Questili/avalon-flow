@@ -13,6 +13,7 @@ import {
   KinEventId,
   KinMemoryItemId,
   KinPersonId,
+  KinTimeZone,
   MemoryItemEvery,
   MemoryItemFrontMatter,
   MemoryItemHead,
@@ -238,13 +239,13 @@ export const ScheduleInput = Schema.Struct({
   title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(120))),
   at: MemoryItemEvery.fields.at,
   days: MemoryItemEvery.fields.days,
+  zone: Schema.optional(KinTimeZone),
   chatId: KinChatId,
   alone: Schema.optional(Schema.Boolean).annotate({ description: ALONE }),
   sourceEventId: TurnEvent,
   replaces: Schema.optional(KinMemoryItemId),
   around: Schema.optional(Schema.Boolean).annotate({
-    description:
-      'Fires within 5 minutes before to 20 after at. For "around", "-ish" or a check-in; a plain time stays exact.',
+    description: 'For "around", "-ish" or a check-in: fires 5 minutes before to 20 after at.',
   }),
   checkIn: Schema.optional(Schema.Boolean).annotate({
     description:
@@ -2193,7 +2194,7 @@ const make = Effect.gen(function* () {
           // The native task is the record; its prompt is the instruction, its row the authority.
           // Said in its person's time: a teammate's own, else the agent owner's. The native task
           // runs on the host's (`followOwnerZone`).
-          const zone = yield* KinSchedules.anchorZone(ctx.orgId, {
+          const anchor = yield* KinSchedules.anchorZone(ctx.orgId, {
             agentId: ctx.agentId,
             personId: member,
           }).pipe(provideSql);
@@ -2205,8 +2206,10 @@ const make = Effect.gen(function* () {
             existing: boolean,
             kept?: KinSchedules.KinSchedule,
             waits = false,
-          ) =>
-            Clock.currentTimeMillis.pipe(
+          ) => {
+            const named = input.zone ?? KinSchedules.namedZone(kept?.ownerTime ?? null);
+            const zone = named ?? anchor;
+            return Clock.currentTimeMillis.pipe(
               Effect.tap((now) =>
                 waits ? holdUntilResumed(sql, ctx.orgId, scheduleId, now) : Effect.void,
               ),
@@ -2223,7 +2226,12 @@ const make = Effect.gen(function* () {
                   title: input.title ?? capText(input.what, 120),
                   prompt: input.what,
                   every: onHostClock(input.at, days, zone, KinSchedules.hostTimeZone(), now),
-                  ownerTime: { at: input.at, days, zone },
+                  ownerTime: {
+                    at: input.at,
+                    days,
+                    zone,
+                    ...(named === undefined ? {} : { named: true }),
+                  },
                   around: input.around ?? (kept !== undefined && kept.looseAt !== null),
                   checkIn: input.checkIn ?? kept?.checkIn === 1,
                   ...(secret === null ? {} : { privateTo: secret }),
@@ -2231,6 +2239,7 @@ const make = Effect.gen(function* () {
                 }),
               ),
             );
+          };
           const saveNew = Effect.fn("LeadMemory.saveNewSchedule")(function* (
             kept?: KinSchedules.KinSchedule,
             waits = false,
