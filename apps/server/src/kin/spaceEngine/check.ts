@@ -9,6 +9,7 @@ import {
   type Node,
   type Problem,
   takenBy,
+  whoSet,
 } from "./lang.ts";
 import {
   addDate,
@@ -151,11 +152,14 @@ type Nd = {
   undos: number;
 };
 const J = JSON.stringify;
-const filledBy = (k: C["kinds"][string], move: string) => [
-  ...takenBy(k, move),
-  ...(k.d.moves?.[move]?.clears ?? []),
-  ...(k.sets[move] ?? []).map((one) => one.name),
-];
+const filledBy = (k: C["kinds"][string], move: string) => {
+  const names = [
+    ...takenBy(k, move),
+    ...(k.d.moves?.[move]?.clears ?? []),
+    ...(k.sets[move] ?? []).map((one) => one.name),
+  ];
+  return [...names, ...whoSet(k, names)];
+};
 const MOST_TRAITS = 1024;
 /** Situations gone through in a world even when everything in it has been seen at work. */
 const ENOUGH = 400;
