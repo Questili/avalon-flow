@@ -154,7 +154,7 @@ changes records.
   and one somebody added already counts as the next.
 - **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
   When a tapped change would set off an automation that led to it, the chain is cut
-  (`triggers/deliver.ts`). Agents may pass work on to one another; it stops where it comes back to
+  (`triggers/limits.ts`). Agents may pass work on to one another; it stops where it comes back to
   one it already woke. That can't be read off a definition, because it depends on what the agent
   asks for, so the compiler refuses only what is certain: two that do the same, one that repeats the
   app's own reminder, one that watches the parts of a record.
