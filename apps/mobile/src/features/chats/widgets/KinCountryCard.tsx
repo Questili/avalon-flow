@@ -60,6 +60,10 @@ export const KinCountryCard = memo(function KinCountryCard(props: {
       );
   };
 
+  const save = (chosen: string | null) => {
+    if (chosen !== null) void send({ _tag: "country", country: chosen });
+  };
+
   const receipt = kinCountryReceipt(country, m);
   if (receipt !== null)
     return <KinReceiptLine {...receipt} accessibilityLabel={country.accessibilityLabel} />;
@@ -97,7 +101,7 @@ export const KinCountryCard = memo(function KinCountryCard(props: {
                 tone="outline"
                 size="compact"
                 disabled={pending !== null}
-                onPress={() => setCode(kinCountryCodeOf(offer.country))}
+                onPress={() => save(kinCountryCodeOf(offer.country))}
               />
             </View>
           )}
@@ -117,7 +121,7 @@ export const KinCountryCard = memo(function KinCountryCard(props: {
               size="compact"
               loading={pending === "country"}
               disabled={code === null || pending === "not_now"}
-              onPress={() => code !== null && void send({ _tag: "country", country: code })}
+              onPress={() => save(code)}
             />
             <Button
               label={KIN_COUNTRY_ASK.notNow}
