@@ -47,7 +47,7 @@ import { storedWorkHours } from "../triggers/quietHours.ts";
 import { type AnsweredPlan, sealPlans, sealedOptions } from "../widgets/cardPlans.ts";
 import { holdOverAbout, refusalText } from "../pulse/holds.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
-import { workingDays } from "../work/companyProfile.ts";
+import { workingDays, textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { unreadableBy } from "../work/teamView.ts";
@@ -1986,8 +1986,8 @@ const raise = Effect.fn("AvalonQuestions.raise")(function* (
 const lapsedEventId = (orgId: string, questionId: string) =>
   AvalonEventId.make(`question_${hash(`${orgId}\0${questionId}\0lapsed`).slice(0, 32)}`);
 /** "Mon 16 Nov", on `zone`'s clock. */
-const dayOf = (at: number, zone: string) =>
-  formatAvalonWhen(at, "day", { zone, locale: AVALON_TEXT_LOCALE }).replace(/,/g, "");
+const dayOf = (at: number, zone: string, locale: string = AVALON_TEXT_LOCALE) =>
+  formatAvalonWhen(at, "day", { zone, locale }).replace(/,/g, "");
 /** What a lapsed question's card says to a client that doesn't read `lapsed`. */
 const lapsedCardText = (who: string, day: string) => `Lapsed on ${day}: ${who} didn't answer.`;
 
@@ -2044,7 +2044,7 @@ const lapseAsked = Effect.fn("AvalonQuestions.lapseAsked")(function* (
       question: cutLine(row.question, 240),
       outcome: {
         title: "Lapsed",
-        text: lapsedCardText(who, dayOf(now, clock.zone)),
+        text: lapsedCardText(who, dayOf(now, clock.zone, yield* textLocale(orgId))),
         lapsed: { personId: row.personId, name: who, at: iso(now) },
       },
     });
@@ -2065,7 +2065,7 @@ const lapseAsked = Effect.fn("AvalonQuestions.lapseAsked")(function* (
       body: lapsedNotice({
         who,
         question: reads ? row.question : null,
-        asked: dayOf(row.askedAt, zone),
+        asked: dayOf(row.askedAt, zone, yield* textLocale(orgId)),
         unsigned: row.raisedAt === null,
       }),
     })

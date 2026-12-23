@@ -141,6 +141,7 @@ import { restartFollowUp } from "../triggers/startAgain.ts";
 import * as ScheduledTasks from "../widgets/scheduledTaskCard.ts";
 import { settleStandingReminder } from "../triggers/standingReminder.ts";
 import * as ReminderCard from "../widgets/reminderCard.ts";
+import { setCompanyZone } from "../triggers/routines.ts";
 import { answerChange, savedCompanyName } from "../work/companyProfile.ts";
 import { AvalonRefreshHub, AvalonRefreshObserver } from "./AvalonRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
@@ -2344,7 +2345,7 @@ const make = Effect.gen(function* () {
     const changed =
       asked === undefined
         ? undefined
-        : yield* answerChange(asked).pipe(
+        : yield* answerChange({ ...asked, setZone: setCompanyZone }).pipe(
             Effect.provideService(SqlClient.SqlClient, sql),
             Effect.provideService(AvalonRefreshObserver, refresh),
             Effect.mapError(cardTapError),

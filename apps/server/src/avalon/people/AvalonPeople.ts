@@ -8,7 +8,6 @@ import {
   AVALON_INVITE_DEFAULT_TTL_HOURS,
   AvalonChatError,
   AvalonInviteId,
-  AVALON_TEXT_LOCALE,
   formatAvalonWhen,
   AvalonPerson,
   AvalonPersonId,
@@ -119,7 +118,7 @@ import {
 } from "../triggers/quietHours.ts";
 import { profileSets } from "./profileFields.ts";
 import { reholdAfter, validZone } from "../triggers/quietHold.ts";
-import { companyMoney, companyName, countryNeeded } from "../work/companyProfile.ts";
+import { companyMoney, companyName, countryNeeded, textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { closeHeldQuestions } from "../questions/openQuestions.ts";
 import { live as liveKey } from "../tasksKey/TasksKeys.ts";
@@ -514,7 +513,8 @@ export const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("AvalonPeople.notRemoved")),
     );
-    const day = formatAvalonWhen(match.removedAt, "date", { zone, locale: AVALON_TEXT_LOCALE });
+    const locale = yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    const day = formatAvalonWhen(match.removedAt, "date", { zone, locale });
     return yield* new AvalonChatError({
       reason: "conflict",
       message: `Bring back ${match.displayName} (removed ${day})? They were on the team before: make a new link for them from their row in Team, and they get back their chats and what they looked after. Then give them their Spaces again.`,

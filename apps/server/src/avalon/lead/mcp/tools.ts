@@ -282,7 +282,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("memory_read", {
     ...shared,
     description:
-      "Open one memory item by its id or its path in the index. Where others read, only what the team may know.",
+      "Open a memory item; id is its id or its index path. Where others read, only what the team may know.",
     parameters: Lead.ReadInput,
     success: Lead.ReadResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -323,7 +323,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("avalon_defer", {
     ...shared,
     description:
-      "Set a reminder or one-time follow-up: what, due (a time with offset, from the Owner time line), onDue and chatId. A bare number with sleep, wait or pause is seconds (\"sleep for 60\" is due 60 s after the message). For a corrected time, pass the old one as replaces; repeats are avalon_schedule. Use space_do for a client step or an owner's dated to-do with no time, not a teammate's explicit personal reminder. Teammates: onDue remind only in their own direct chat with you.",
+      "Set a reminder or one-time follow-up: what (people read it: no tool names), due (a time with offset, from the Owner time line), onDue and chatId. A bare number with sleep, wait or pause is seconds (\"sleep for 60\": 60 s after the message). A corrected time: the old one as replaces; repeats are avalon_schedule. Use space_do for an owner's dated to-do with no time, not a teammate's personal reminder. Teammates: onDue remind only in their own direct chat with you.",
     parameters: Lead.DeferInput,
     success: Lead.DeferResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -338,7 +338,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("avalon_schedule", {
     ...shared,
     description:
-      "Set recurring work, only from a person's own message (teammates: only their direct chat with you): what (their instruction), at (HH:MM as said, in zone if they named one (IANA), else a teammate's own time or the owner's), days (0 Sunday to 6 Saturday) and chatId. Check schedules first; offer to resume a match. A list's dates: offer this and set it only once they agree. For edits use replaces. Pause or hold off: avalon_schedule_control. Remove: avalon_cancel. Once: avalon_defer. A number to watch against a limit: space_trigger. A check-in: checkIn with around true; move one with its id (Your check-ins) in replaces.",
+      "Set recurring work, only from a person's own message (teammates: only their direct chat with you): what (their instruction), at (HH:MM as said, in zone if they named one (IANA), else a teammate's own time or the owner's), days (0 is Sunday) and chatId. Check schedules first; offer to resume a match. A list's dates: offer this and set it only once they agree. For edits use replaces. Pause or hold off: avalon_schedule_control. Remove: avalon_cancel. Once: avalon_defer. A number to watch: space_trigger. A check-in or brief: checkIn, around true; never a second: move the one they get (Your check-ins) with its id in replaces.",
     parameters: Lead.ScheduleInput,
     success: Lead.ItemResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

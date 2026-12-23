@@ -28,5 +28,8 @@ export const AVALON_ENGINE_IMPORT_COPY = {
   leaveItEmpty: msg("Leave it empty"),
   fileKinds: (count: string) =>
     msg`Excel, CSV, or a bank statement as a PDF. First row names the columns. Up to ${{ count }} rows.`,
+  goesOn: msg("You can leave this page. The import goes on, and shows here when it's done."),
+  stillAdding: (file: string | null) =>
+    file === null ? msg("Adding pasted rows…") : msg`Adding ${{ file }}…`,
   undoNamed: (label: string) => msg`Undo the import of ${{ label }}`,
 };

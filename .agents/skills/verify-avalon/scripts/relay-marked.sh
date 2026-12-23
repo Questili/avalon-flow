@@ -21,7 +21,7 @@ kv clock advance 11m >/dev/null
 # Midday for both, so neither's quiet hours silence what this checks.
 COMPANY="$(q "select time_zone from avalon_trigger_settings limit 1")"
 NOON="$(zone_at 12)"
-kv as owner rpc avalon.triggers.setTimeZone "{\"timeZone\":\"$NOON\"}" >/dev/null
+kv as owner rpc avalon.triggers.setTimeZone "{\"chosen\":true,\"timeZone\":\"$NOON\"}" >/dev/null
 kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$NOON\"}" >/dev/null
 kv as zoya rpc avalon.push.registerDevice "{\"token\":\"$(printf 'c%.0s' {1..64})\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
 kv as owner rpc avalon.push.registerDevice "{\"token\":\"$(printf 'd%.0s' {1..64})\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
@@ -57,6 +57,6 @@ for _ in $(seq 1 20); do contains "$(kv push sent)" "Zoya, via Chief of staff" &
 expect_in "$(kv push sent)" "Zoya, via Chief of staff" "Rhea's push doesn't name Zoya"
 kv as arjun web open chat:chief >/dev/null
 expect_not_in "$(kv as arjun web snapshot --full)" "$RUN" "Arjun's chats show what Rhea and Zoya said"
-kv as owner rpc avalon.triggers.setTimeZone "{\"timeZone\":\"${COMPANY:-Asia/Kolkata}\"}" >/dev/null
+kv as owner rpc avalon.triggers.setTimeZone "{\"chosen\":true,\"timeZone\":\"${COMPANY:-Asia/Kolkata}\"}" >/dev/null
 kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"Asia/Kolkata\"}" >/dev/null
 pass "Rhea's question reads as hers in Zoya's chat and push, and Zoya's answer as hers in Rhea's; tasks:3 reads as \"$TITLE\" and Arjun sees neither"

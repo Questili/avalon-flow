@@ -4756,6 +4756,25 @@ const narration = (ordinal: number, runId: RunId): OrchestrationV2TurnItem => ({
     strength: "strong",
   },
 });
+it.effect.each([
+  { how: "to each other", quiet: true },
+  { how: "naming the agent", mentions: true, quiet: false },
+])("a group message $how may be skipped: $quiet", ({ mentions, quiet }) =>
+  Effect.gen(function* () {
+    const { fake, complete, posted, sql, wakeupId, owner, bridge } = yield* setup({
+      lane: "own-group",
+      ask: "I'll bring the samples at 4 then",
+    });
+    if (mentions) yield* sql`UPDATE avalon_messages SET mentions_json = '["group-lead"]'`;
+    const skip = bridge.skip({ orgId: owner.orgId, wakeupId });
+    if (quiet) yield* skip;
+    else assert.strictEqual((yield* Effect.flip(skip)).reason, "person waiting");
+    yield* complete;
+    assert.strictEqual(fake.rescues, quiet ? 0 : 1);
+    if (quiet) assert.deepStrictEqual(yield* posted, []);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([false, true])(
   "a hand-back may skip unless the wake also has an owner message (owner message: %s)",
   (withOwnerMessage) =>

@@ -64,7 +64,12 @@ const detailsOf = (c: C, kind: string) => [
   ...Object.keys(c.kinds[kind]!.values).filter((name) => !isYesNo(typeOf(c, kind, name))),
 ];
 /** What none of these grants shows of a kind they open. */
-export const hiddenOn = (c: C, kind: string, grants: ReadonlyArray<CGrant>) => {
+export const hiddenOn = (
+  c: C,
+  kind: string,
+  grants: ReadonlyArray<CGrant>,
+  isShown = (name: string) => grants.some((grant) => shows(grant, name)),
+) => {
   // A mark the rule itself goes by is no secret: whatever they open answers it.
   const asked = new Set(
     grants.flatMap(({ see }) =>
@@ -72,9 +77,7 @@ export const hiddenOn = (c: C, kind: string, grants: ReadonlyArray<CGrant>) => {
     ),
   );
   return detailsOf(c, kind).filter(
-    (name) =>
-      !grants.some((grant) => shows(grant, name)) &&
-      !(asked.has(name) && isYesNo(typeOf(c, kind, name))),
+    (name) => !isShown(name) && !(asked.has(name) && isYesNo(typeOf(c, kind, name))),
   );
 };
 

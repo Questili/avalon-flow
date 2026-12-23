@@ -13,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_MONEY } from "@t3tools/client-runtime/avalon/avalonMoney";
-import { avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
+import { avalonZoneLabel, avalonZoneName } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import { EnvironmentId, AvalonOrgId, type AvalonCompanyProfile } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -36,6 +36,7 @@ import {
   AvalonWorkLoading,
   AvalonWorkPrivateMark,
 } from "./components/AvalonWorkPieces";
+import { AvalonTimeZonePicker } from "./components/AvalonTimeZonePicker";
 import { AvalonCountryPicker } from "./components/AvalonCountryPicker";
 import { AvalonLoadFailed, AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { AvalonBillSendersSection } from "./AvalonBillSenders";
@@ -254,9 +255,13 @@ function Profile(
   );
 }
 
-/** What check-ins, due days and the agents' times follow; the owner's phone keeps it set. */
+/** What check-ins, due days and the agents' times follow, for the whole company. */
 function CompanyTimeZone(props: AvalonWorkTarget) {
   const gt = useGT();
+  const m = useMessages();
+  const canSet = useAtomValue(avalonClient.timeZoneSet.permissionAtom(props.environmentId));
+  const set = useAtomCommand(avalonClient.timeZoneSet, { reportFailure: false });
+  const [problem, setProblem] = useState<string | null>(null);
   const atom = avalonClient.workZone({
     environmentId: props.environmentId,
     input: { orgId: props.orgId },
@@ -273,17 +278,37 @@ function CompanyTimeZone(props: AvalonWorkTarget) {
         />
       </ListSection>
     ) : null;
+  const about =
+    zone.fromHost === true
+      ? m(AVALON_COMPANY.timeZoneFromHost)
+      : `${AVALON_COMPANY.timeZoneUse} ${m(AVALON_COMPANY.timeZoneStays)}`;
+  if (!canSet)
+    return (
+      <ListSection title={AVALON_COMPANY.timeZone}>
+        <ListRowLayout icon="clock" label={avalonZoneLabel(zone.timeZone)} description={about} />
+      </ListSection>
+    );
+  const choose = async (timeZone: string) => {
+    setProblem(null);
+    const outcome = await avalonListSend({
+      online: () => avalonHostConnected(props.environmentId),
+      send: () =>
+        set({
+          environmentId: props.environmentId,
+          input: { orgId: props.orgId, timeZone, chosen: true },
+        }),
+    });
+    appAtomRegistry.refresh(atom);
+    if (!outcome.ok) setProblem(outcome.problem);
+  };
   return (
-    <ListSection title={AVALON_COMPANY.timeZone}>
-      <ListRowLayout
-        icon="clock"
-        label={avalonZoneLabel(zone.timeZone)}
-        description={
-          zone.fromHost === true
-            ? AVALON_COMPANY.timeZoneFromHost
-            : `${AVALON_COMPANY.timeZoneUse} ${AVALON_COMPANY.timeZoneFollows}`
-        }
+    <>
+      <AvalonTimeZonePicker
+        value={avalonZoneName(zone.timeZone)}
+        footer={about}
+        onChange={(timeZone) => void choose(timeZone)}
       />
-    </ListSection>
+      {problem === null ? null : <Notice message={problem} tone="danger" />}
+    </>
   );
 }

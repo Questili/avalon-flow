@@ -89,6 +89,11 @@ export const listed = (words: ReadonlyArray<string>) =>
   words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 export const either = (words: ReadonlyArray<string>) =>
   words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
+/** "Zoya, Dev and 4 others", where there are more names than fit. */
+export const counted = (names: ReadonlyArray<string>, most: number) =>
+  names.length <= most
+    ? listed(names)
+    : `${names.slice(0, most - 1).join(", ")} and ${names.length - most + 1} others`;
 export const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
 export const typeOf = (c: C, kind: string, name: string): T | undefined =>

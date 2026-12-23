@@ -90,7 +90,7 @@ export const AvalonDocsToolkit = turnEventToolkit(
   Tool.make("docs_search", {
     ...shared,
     description:
-      "Search docs by words or key, best match first; a hit names its section. Find a doc before writing a new one. Records are in space_find. sensitiveRows marks confidential hits: keep them out of task briefs, pull requests and chats others read.",
+      "Search docs by words or key, best match first; a hit names its section. files: uploads that say the words; files_read reads one. Find a doc before writing a new one. Records are in space_find. sensitiveRows marks confidential hits: keep them out of task briefs, pull requests and chats others read.",
     parameters: Docs.SearchInput,
     success: SearchResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

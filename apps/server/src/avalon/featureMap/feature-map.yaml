@@ -421,8 +421,9 @@ features:
       People, then every agent the viewer may message (not retired, not restricted), each with
       what teammates see about it. A chat between two people: only those two read it, not the
       owner or a co-owner, and the chat says so at its top. A chat with an agent is the viewer's
-      own, which the workspace's owner can see. Starting either again opens the same chat. A
-      person's chat is also opened from their profile.
+      own: nobody else can open it, an owner included; whoever runs Avalon Flow's computer holds
+      its data. Starting either again opens the same chat. A person's chat is also opened from
+      their profile.
     depth_reason: >-
       Picking the teammate is a one-tap list that closes as it opens the chat it made, as making a
       group does; the chat is where the person was going, not a page opened from the picker.
@@ -723,8 +724,8 @@ features:
     phone: [tab:files, AvalonDoc]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      The owner level, and anyone on a project for that project's docs, change a section by hand
-      (avalon.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens
+      The owner level, anyone on a project for that project's docs, and the person an unfiled doc
+      was written for change a section by hand (avalon.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens
       their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads
       it (avalon.docs.readers) and owners may widen it.
     tools: [doc_create, doc_read, doc_edit, doc_rewrite, doc_link]
@@ -976,9 +977,25 @@ features:
       - apps/server/src/avalon/hostBackup.test.ts
       - apps/server/src/avalon/lead/WakeupRunner.test.ts
 
+  - id: company-time-zone
+    name: The company's time zone
+    synonyms: [Company time zone, Change the company time zone]
+    tab: settings
+    web: [settings, section:Company details, section:Time zone]
+    phone: [SettingsAvalon, AvalonCompany, section:Time zone]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    tools: [company_profile]
+    note: >-
+      A new company takes it from its owner's first device. After that only a person changes it,
+      here or by asking an agent; opening the app somewhere else never does.
+    proof:
+      - apps/server/src/avalon/triggers/routines.test.ts
+      - packages/client-runtime/src/avalon/avalonClient.test.ts
+    shared: [web, phone]
+
   - id: daily-limit
-    name: Time zone and the daily spending limit
-    synonyms: [Set the daily limit, Company time zone, Change the company time zone]
+    name: The daily spending limit
+    synonyms: [Set the daily limit]
     tab: settings
     web: [settings, section:Company details, section:Daily limit]
     roles: { owner: web, co_owner: web, lead: none, member: none }

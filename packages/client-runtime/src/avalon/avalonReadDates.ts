@@ -1,0 +1,38 @@
+import { formatAvalonWhen, isCalendarDay } from "@t3tools/contracts";
+
+const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
+const INLINE_CODE = /`[^`\n]*`/g;
+// A block indented four spaces after a blank line, a heading or a rule is drawn as code, where a
+// link shows as raw text. The heading or rule above it is not part of it.
+const INDENTED_CODE =
+  /(?:^|\n[ \t]*\n|(?<=(?:^|\n) {0,3}(?:#{1,6}(?:[ \t][^\n]*)?|(?:[-*_][ \t]*){3,}))\n)(?: {4}|\t)[^\n]*(?:\n(?:(?: {4}|\t)[^\n]*|[ \t]*(?=\n(?: {4}|\t))))*/g;
+const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
+const BARE_URL = /<?https?:\/\/[^\s<>()]+>?/g;
+
+/** Where a text holds code, a link or an address: words nothing may be written into. */
+export const avalonShutParts = (text: string) =>
+  [FENCED, INDENTED_CODE, INLINE_CODE, MARKDOWN_LINK, BARE_URL].flatMap((pattern) =>
+    [...text.matchAll(pattern)].map((match) => ({
+      at: match.index,
+      end: match.index + match[0].length,
+    })),
+  );
+
+// Alone among its neighbours, so a file's name, a path, a key or a range of numbers stays whole.
+const ISO =
+  /(?<![\p{L}\p{N}_./\\:=@#+-])(\d{4}-\d\d-\d\d)(?:[T ]((?:[01]\d|2[0-3]):[0-5]\d)(?::[0-5]\d(?:\.\d+)?)?)?(?![\p{L}\p{N}_/\\=@+-]|[.:]\d|\.\p{L})/gu;
+
+/** An agent copies days as its data has them, "2023-12-27"; a reader sees their own way of writing one. */
+export function avalonDatesAsRead(text: string, locale?: string): string {
+  if (!/\d{4}-\d\d-\d\d/.test(text)) return text;
+  const shut = avalonShutParts(text);
+  return text.replace(ISO, (written, day: string, time: string | undefined, at: number) => {
+    if (!isCalendarDay(day) || shut.some((one) => at < one.end && at + written.length > one.at))
+      return written;
+    return formatAvalonWhen(
+      Date.parse(`${day}T${time ?? "00:00"}Z`),
+      time === undefined ? "dateYear" : "dateTimeYear",
+      { zone: "UTC", locale },
+    );
+  });
+}

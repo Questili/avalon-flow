@@ -45,8 +45,8 @@
       "schema": 103
     },
     "company_profile": {
-      "desc": 684,
-      "schema": 1306
+      "desc": 694,
+      "schema": 1335
     },
     "doc_create": {
       "desc": 787,
@@ -113,7 +113,7 @@
       "schema": 342
     },
     "docs_search": {
-      "desc": 241,
+      "desc": 298,
       "schema": 170
     },
     "avalon_ask": {
@@ -217,7 +217,7 @@
       "schema": 46
     },
     "avalon_place": {
-      "desc": 282,
+      "desc": 324,
       "schema": 131
     },
     "avalon_react": {

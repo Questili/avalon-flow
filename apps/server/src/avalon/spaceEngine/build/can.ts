@@ -45,16 +45,34 @@ export const whoOpens = (
   c: C,
   defs: ReadonlyArray<Def>,
   /** Who holds a role there already. Owners open everything and aren't among them. */
-  people: ReadonlyArray<{ readonly name: string; readonly role: string }>,
+  people: ReadonlyArray<{
+    readonly person: string | null;
+    readonly name: string;
+    readonly role: string;
+  }>,
   /** Whether nothing else is being published, so the card's own title says which. */
   alone: boolean,
 ) => {
   const them = defs.length === 1 ? "it" : "them";
   const what = alone ? them : listed(defs.map((def) => def.name));
-  const byRole = [...Map.groupBy(people, (one) => one.role)].map(
-    ([role, some]) => `${named(some.map((one) => one.name))} (${roleWord(role)})`,
-  );
-  if (byRole.length) return `${listed(["Owners", ...byRole])} can open ${what}.`;
+  const all = [...new Set(people.flatMap((one) => (one.person === null ? [one.role] : [])))];
+  const roles = (some: ReadonlyArray<string>) => listed(some.map(roleWord));
+  const theirs = [
+    ...Map.groupBy(
+      people.filter((one) => one.person !== null && !all.includes(one.role)),
+      (one) => one.person,
+    ).values(),
+  ].map((some) => ({
+    name: some[0]!.name,
+    has: roles([...new Set(some.map((one) => one.role))].toSorted()),
+  }));
+  const who = [
+    ...(all.length ? [`everyone (${roles(all)})`] : []),
+    ...[...Map.groupBy(theirs, (one) => one.has)].map(
+      ([has, some]) => `${named(some.map((one) => one.name))} (${all.length ? "also " : ""}${has})`,
+    ),
+  ];
+  if (who.length) return `${listed(["Owners", ...who])} can open ${what}.`;
   return defs.some((def) => offeredIn(def, c).length)
     ? `Only owners can open ${what} until you share ${them}.`
     : `Only owners can open ${what}.`;

@@ -58,7 +58,7 @@ function canSharePdf(name: string, bytes: Uint8Array): boolean {
   }
 }
 
-/** Preview, download, share, or attach any Space record's A4 PDF to a mail send card. */
+/** Preview, download, share, or attach any Space record's PDF to a mail send card. */
 export function EnginePrintDialog(props: {
   readonly target: AvalonWorkTarget;
   readonly space: string;

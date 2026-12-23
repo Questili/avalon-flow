@@ -5,6 +5,7 @@ import {
   type AvalonEngineDoable,
   type AvalonEngineListBlock,
   type AvalonEngineRow,
+  localeOf,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
@@ -397,6 +398,7 @@ export const readLookup = Effect.fnUntraced(function* (
     people: yield* room.people([...people]),
     files: yield* room.store.files(room.org, [...files]),
     home: room.home,
+    locale: localeOf(room.details?.country),
   };
 });
 

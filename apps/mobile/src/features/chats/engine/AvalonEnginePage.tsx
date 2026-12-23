@@ -122,7 +122,7 @@ export interface AvalonEnginePageProps {
   readonly onForm: (doable: AvalonEngineDoable, row: AvalonEngineRow | null, only?: string) => void;
   /** The tabs over the page, and the name of the Space that holds this one. */
   readonly bar: EnginePlaceBar | null;
-  /** Opens the A4 PDF print sheet for this record. */
+  /** Opens the PDF print sheet for this record. */
   readonly onPrint?: ((option: AvalonEnginePrintOption) => void) | undefined;
   /** Takes out a list as it is narrowed now, or everything here when it names none. */
   readonly onExport?: ((list: AvalonExportList | null) => void) | undefined;

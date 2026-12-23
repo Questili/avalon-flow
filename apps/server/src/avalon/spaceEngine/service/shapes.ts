@@ -36,6 +36,8 @@ export type Lookup = {
   readonly files: ReadonlyMap<string, AvalonEngineFile>;
   /** The currency the company keeps its books in. */
   readonly home: string;
+  /** How the company writes a day (`localeOf` its country); day before month when left out. */
+  readonly locale?: string | undefined;
 };
 /** What stands in for a linked record this person can't open. */
 export const PRIVATE = "Private";
@@ -234,7 +236,7 @@ export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
     const type = typeIn(kind, name);
     if (type === undefined || value === null || value === undefined) return [];
     if (type.t === "date" && typeof value === "string")
-      return [{ day: true, words: avalonDayName(value) }];
+      return [{ day: true, words: avalonDayName(value, lookup.locale) }];
     if (type.t === "choice")
       return [{ words: optionLabel(String(value), kind.d.fields[name] as never) }];
     const cell = cellOf(type, value, row.currency, lookup);

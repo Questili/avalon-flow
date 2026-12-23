@@ -367,7 +367,7 @@ describe("createAvalonOwnerTimeZoneSync", () => {
   const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const zoneHost = (
     access: () => Effect.Effect<unknown, HostRefused>,
-    stored: Omit<AvalonOwnerTimeZoneRead, "orgId"> = { timeZone: "Etc/GMT+13" },
+    stored: Omit<AvalonOwnerTimeZoneRead, "orgId"> = { timeZone: "Etc/GMT+13", fromHost: true },
   ) =>
     Effect.gen(function* () {
       const host = yield* fakeHost({
@@ -400,6 +400,18 @@ describe("createAvalonOwnerTimeZoneSync", () => {
         });
         yield* run;
         expect(setTo()).toEqual([device]);
+      }),
+    ),
+  );
+
+  it.effect("leaves the company's zone alone when the owner opens the app somewhere else", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { run, setTo } = yield* zoneHost(() => Effect.succeed({ access: "owner" }), {
+          timeZone: "Etc/GMT+13",
+        });
+        yield* run;
+        expect(setTo()).toEqual([]);
       }),
     ),
   );
@@ -458,7 +470,7 @@ describe("createAvalonOwnerTimeZoneSync", () => {
         const host = yield* fakeHost({
           "avalon.access.me": () => Effect.succeed({ access: "owner" }),
           "avalon.triggers.getTimeZone": () =>
-            Effect.succeed({ orgId: org, timeZone: "Etc/GMT+13" }),
+            Effect.succeed({ orgId: org, timeZone: "Etc/GMT+13", fromHost: true }),
           "avalon.triggers.setTimeZone": () =>
             Effect.fail(new AvalonChatError({ reason: "invalid_state", message: "Invalid zone." })),
         } as unknown as Answers);

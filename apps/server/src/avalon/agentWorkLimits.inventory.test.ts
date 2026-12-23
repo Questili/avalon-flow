@@ -159,9 +159,16 @@ const exceptions: Readonly<Record<string, string>> = {
   // together, and whoever looks after the automation is told. Chained automations stop at two.
   "spaceEngine/triggers/limits.ts": "MAX_CHAIN_DEPTH MAX_AGENT_TURNS_PER_HOUR MAX_NOTICES_PER_HOUR",
   "spaceEngine/triggers/evaluate.ts": "TITLE_MAX PROMPT_MAX",
+  // What a running turn is counted for before its cost is known, and how much text a card or a
+  // prompt line holds: arithmetic and wording, not agent work.
+  "lead/AvalonBudget.ts": "TURN_SHARE",
+  "lead/LeadMemory.ts": "SCHEDULE_WORDS_MAX",
+  "lead/context/constants.ts": "OWN_WORDS_CAP",
   // Page, answer and memory sizes of the Spaces engine; what is left out is counted or paged.
   "spaceEngine/brief/brief.ts": "WEEKLY_CAP",
   "spaceEngine/build/buildStudio.ts": "MAX_SANDBOXES MAX_PREV_BODIES",
+  "spaceEngine/build/tools.ts": "FOUND_PER_KIND",
+  "spaceEngine/movein/backup.ts": "ALL_AT_ONCE",
   "spaceEngine/checker/process.ts": "CHECKER_LIMITS",
   "spaceEngine/history/service.ts": "DEFAULT_LIMIT MAX_LIMIT",
   "spaceEngine/live/stream.ts": "BURST_MAX MAX_RECORDS_NAMED CACHE_CAP",

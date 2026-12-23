@@ -1,3 +1,4 @@
+import { textLocale } from "../work/companyProfile.ts";
 import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { plural } from "../text.ts";
 import {
@@ -17,7 +18,6 @@ import {
   type TurnTokenUsage,
   type OrchestrationV2ProviderTurnTokenUsage,
   formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
   AVALON_COMPANY_SETTINGS,
   AVALON_COMPANY_SETTINGS_DEFAULTS,
   canonicalTimeZone,
@@ -452,7 +452,10 @@ const make = Effect.gen(function* () {
             FROM avalon_people p WHERE org_id = ${orgId} AND person_id = ${reader}`;
     const own = person === undefined || person.owner === 1 ? null : validZone(person.zone);
     const timeZone = own ?? (yield* cache.ownerTimeZone(orgId));
-    const text = formatAvalonWhen(at, "time", { zone: timeZone, locale: AVALON_TEXT_LOCALE });
+    const text = formatAvalonWhen(at, "time", {
+      zone: timeZone,
+      locale: yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    });
     // Each reader's client says it on their own clock; the body keeps this one for older ones.
     return {
       text,
@@ -603,7 +606,10 @@ const make = Effect.gen(function* () {
         const exhausted = usedPercent >= 100;
         const nearLimit = planWarnAtPercent !== "off" && usedPercent >= planWarnAtPercent;
         const period = kind === "weekly" ? "week" : "month";
-        const text = formatAvalonWhen(resetsAt, "dayTime", { zone, locale: AVALON_TEXT_LOCALE });
+        const text = formatAvalonWhen(resetsAt, "dayTime", {
+          zone,
+          locale: yield* textLocale(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+        });
         yield* Status.record(
           orgId,
           "provider_plan",
@@ -648,7 +654,9 @@ const make = Effect.gen(function* () {
             const period = kind === "weekly" ? "week" : "month";
             const text = formatAvalonWhen(resetsAt, "dayTime", {
               zone,
-              locale: AVALON_TEXT_LOCALE,
+              locale: yield* textLocale(orgId).pipe(
+                Effect.provideService(SqlClient.SqlClient, sql),
+              ),
             });
             const posted = yield* system({
               orgId,

@@ -7,7 +7,8 @@ const FEW = 24;
  * share this, so it may name too many but never too few: whoever reads it looks at the record too.
  */
 type Known = {
-  readonly at: Map<string, number>;
+  /** Every place a record has had in any of them: nearly always the one. */
+  readonly at: Map<string, number | ReadonlyArray<number>>;
   readonly holding: Map<string, Map<string, Set<string>>>;
 };
 const known = new WeakMap<ReadonlyArray<Rec>, { readonly of: Known; readonly size: number }>();
@@ -26,8 +27,18 @@ const knownOf = (list: ReadonlyArray<Rec>): Known => {
   return of;
 };
 const placeOf = (list: ReadonlyArray<Rec>, id: string): number => {
-  const at = list.length < FEW ? undefined : knownOf(list).at.get(id);
-  return at !== undefined && list[at]?.id === id ? at : list.findIndex((one) => one.id === id);
+  if (list.length < FEW) return list.findIndex((one) => one.id === id);
+  const at = knownOf(list).at.get(id);
+  if (at === undefined) return -1;
+  if (typeof at === "number") return list[at]?.id === id ? at : -1;
+  return at.find((one) => list[one]?.id === id) ?? -1;
+};
+const placed = ({ at }: Known, id: string, place: number) => {
+  const had = at.get(id);
+  if (had === undefined) at.set(id, place);
+  else if (typeof had === "number") {
+    if (had !== place) at.set(id, [had, place]);
+  } else if (!had.includes(place)) at.set(id, [...had, place]);
 };
 
 export const recIn = (list: ReadonlyArray<Rec>, id: string): Rec | undefined =>
@@ -60,11 +71,12 @@ export const withRec = (list: ReadonlyArray<Rec>, rec: Rec, fresh: boolean): Rec
   const at = fresh ? list.length : placeOf(list, rec.id);
   if (at < 0) return next;
   next[at] = rec;
-  const had = known.get(list);
-  if (had !== undefined && had.size === list.length) {
-    had.of.at.set(rec.id, at);
-    for (const [field, some] of had.of.holding) note(some, rec.f[field], rec.id);
-    known.set(next, { of: had.of, size: next.length });
+  if (list.length >= FEW) {
+    // Known before the next list is made, or each of thousands would be gone through from the start.
+    const of = knownOf(list);
+    placed(of, rec.id, at);
+    for (const [field, some] of of.holding) note(some, rec.f[field], rec.id);
+    known.set(next, { of, size: next.length });
   }
   return next;
 };

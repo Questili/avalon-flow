@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { formatAvalonWhen, AVALON_TEXT_LOCALE, avalonWhenParts } from "./avalonWhen.ts";
+import {
+  formatAvalonWhen,
+  AVALON_TEXT_LOCALE,
+  avalonDayName,
+  avalonEndsWithDay,
+  avalonWhenParts,
+} from "./avalonWhen.ts";
 
 // The same hour read "3:00 pm" in budget lines and "15:00" in prompts and away notes.
 const AT = Date.UTC(2026, 10, 17, 9, 30);
@@ -24,6 +30,19 @@ describe("one way to write a day and a time", () => {
         locale: AVALON_TEXT_LOCALE,
       }),
     ).toBe("09:05");
+  });
+
+  it("names a day as the company writes it, and finds it again in a title whoever wrote it", () => {
+    const moment = "2026-01-05T15:46";
+    expect(["en-GB", "en-US", "en-ZA"].map((locale) => avalonDayName(moment, locale))).toEqual([
+      "5 Jan 2026 15:46",
+      "Jan 5, 2026 3:46 PM",
+      "05 Jan 2026 15:46",
+    ]);
+    for (const locale of ["en-GB", "en-US", "en-ZA", "en-IN", "en-CA"]) {
+      expect(avalonEndsWithDay(`Visit, ${avalonDayName(moment, locale)}`, moment)).toBe(true);
+      expect(avalonEndsWithDay(avalonDayName("2026-05-01T15:46", locale), moment)).toBe(false);
+    }
   });
 
   it("reads an instant's calendar fields in a zone", () => {

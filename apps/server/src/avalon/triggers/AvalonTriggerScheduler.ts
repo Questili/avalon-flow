@@ -84,6 +84,64 @@ const decodeSettings = Schema.decodeEffect(AvalonTriggerSettings);
 const isDecodeError = Schema.is(PersistenceDecodeError);
 const isSqlError = Schema.is(PersistenceSqlError);
 
+/** Moves the company's triggers to its settings' zone and times. Only the database is needed. */
+export const recompute = Effect.fn("AvalonTriggerScheduler.recomputeFrom")(function* (
+  input: AvalonTriggerSettings,
+) {
+  const store = yield* AvalonTriggerStore.AvalonTriggerStore;
+  const sql = yield* SqlClient.SqlClient;
+  const settings = yield* decodeSettings(input).pipe(
+    Effect.mapError((cause) =>
+      PersistenceDecodeError.fromSchemaError("AvalonTriggerScheduler.recompute", cause),
+    ),
+  );
+  const timeZone = canonicalTimeZone(settings.timeZone);
+  const now = yield* Clock.currentTimeMillis;
+  yield* sql
+    .withTransaction(
+      Effect.gen(function* () {
+        for (const trigger of yield* store.list(settings.orgId)) {
+          const updated = {
+            ...trigger,
+            timeZone,
+            schedule: routineSchedule(trigger, settings),
+          };
+          const next = !updated.enabled
+            ? null
+            : updated.schedule.type === "interval"
+              ? (trigger.nextRunAt ?? nextRunAt(updated, now))
+              : updated.schedule.type === "once" ||
+                  (trigger.nextRunAt !== null &&
+                    DateTime.toEpochMillis(DateTime.makeUnsafe(trigger.nextRunAt)) <= now)
+                ? trigger.nextRunAt
+                : nextRunAt(updated, now);
+          if (
+            updated.timeZone === trigger.timeZone &&
+            isSameSchedule(updated.schedule, trigger.schedule) &&
+            next === trigger.nextRunAt
+          )
+            continue;
+          yield* store.put({
+            ...updated,
+            nextRunAt: next,
+            updatedAt: DateTime.formatIso(
+              DateTime.makeUnsafe(
+                Math.max(now, DateTime.toEpochMillis(DateTime.makeUnsafe(trigger.updatedAt))),
+              ),
+            ),
+          });
+        }
+      }),
+    )
+    .pipe(
+      Effect.mapError((cause) =>
+        isDecodeError(cause) || isSqlError(cause)
+          ? cause
+          : toPersistenceSqlError("AvalonTriggerScheduler.recompute")(cause),
+      ),
+    );
+});
+
 const make = Effect.gen(function* () {
   const store = yield* AvalonTriggerStore.AvalonTriggerStore;
   const scheduler = yield* Scheduler.Scheduler;
@@ -171,62 +229,16 @@ const make = Effect.gen(function* () {
         : Effect.logWarning("Avalon trigger tick failed", { cause }),
     ),
   );
-  const recompute = Effect.fn("AvalonTriggerScheduler.recompute")(function* (
-    input: AvalonTriggerSettings,
-  ) {
-    const settings = yield* decodeSettings(input).pipe(
-      Effect.mapError((cause) =>
-        PersistenceDecodeError.fromSchemaError("AvalonTriggerScheduler.recompute", cause),
-      ),
-    );
-    const timeZone = canonicalTimeZone(settings.timeZone);
-    const now = yield* Clock.currentTimeMillis;
-    yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          for (const trigger of yield* store.list(settings.orgId)) {
-            const updated = {
-              ...trigger,
-              timeZone,
-              schedule: routineSchedule(trigger, settings),
-            };
-            const next = !updated.enabled
-              ? null
-              : updated.schedule.type === "interval"
-                ? (trigger.nextRunAt ?? nextRunAt(updated, now))
-                : updated.schedule.type === "once" ||
-                    (trigger.nextRunAt !== null &&
-                      DateTime.toEpochMillis(DateTime.makeUnsafe(trigger.nextRunAt)) <= now)
-                  ? trigger.nextRunAt
-                  : nextRunAt(updated, now);
-            if (
-              updated.timeZone === trigger.timeZone &&
-              isSameSchedule(updated.schedule, trigger.schedule) &&
-              next === trigger.nextRunAt
-            )
-              continue;
-            yield* store.put({
-              ...updated,
-              nextRunAt: next,
-              updatedAt: DateTime.formatIso(
-                DateTime.makeUnsafe(
-                  Math.max(now, DateTime.toEpochMillis(DateTime.makeUnsafe(trigger.updatedAt))),
-                ),
-              ),
-            });
-          }
-        }),
-      )
-      .pipe(
-        Effect.mapError((cause) =>
-          isDecodeError(cause) || isSqlError(cause)
-            ? cause
-            : toPersistenceSqlError("AvalonTriggerScheduler.recompute")(cause),
-        ),
-      );
-  });
   yield* scheduler.register("avalon-triggers", runDue());
-  return AvalonTriggerScheduler.of({ runDue, recompute });
+  return AvalonTriggerScheduler.of({
+    runDue,
+    recompute: Effect.fn("AvalonTriggerScheduler.recompute")((settings) =>
+      recompute(settings).pipe(
+        Effect.provideService(AvalonTriggerStore.AvalonTriggerStore, store),
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ),
+    ),
+  });
 });
 
 export const layer = Layer.effect(AvalonTriggerScheduler, make);

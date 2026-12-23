@@ -1015,6 +1015,25 @@ it.effect("refuses an agent turn after it reads outside text, even on a retry", 
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a check-in that read outside text asks whose chat it runs in, and nobody else", () =>
+  Effect.gen(function* () {
+    const { chat, direct } = yield* seed();
+    const lead = yield* askTurn("check-in", direct.chatId);
+    yield* markOutside(lead, "mail:test");
+    const call = (to: string) => {
+      const ask = {
+        to,
+        question: "Is the van booked?",
+        answers: [{ label: "Yes" }, { label: "No" }],
+      };
+      return inAskTurn(lead, "avalon_ask", ask, (turn, chatId) => askQuestion(turn, chatId, ask));
+    };
+    assert.match((yield* Effect.flip(call("Zoya"))).message, /^Not asked yet\. Send it with/);
+    const asked = yield* call("Rhea");
+    assert.strictEqual((yield* chat.readAsk([rhea], asked.askId)).chatId, direct.chatId);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("clearing the asking chat preserves the private ask until the home chat is cleared", () =>
   Effect.gen(function* () {
     const { open, asks, chat, sql } = yield* seed();

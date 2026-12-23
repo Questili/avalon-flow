@@ -9,6 +9,7 @@ import {
   AvalonCompanyBank,
   AvalonCompanyBrand,
   AvalonCompanyProfileSetInput,
+  AvalonOwnerTimeZone,
   AvalonPersonId,
   AvalonChatId,
   AvalonSacCode,
@@ -39,7 +40,9 @@ import {
 } from "./companyProfile.ts";
 import { admitted, type Lead, leadTool, retryKey, sourceOf, writerFor } from "./leadWork.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
+import { setCompanyZone } from "../triggers/routines.ts";
 import { ownTypedTurn } from "../lead/awaySet.ts";
+import { ownerZone } from "./recordRows.ts";
 import { WEEK } from "../spaceEngine/workdays.ts";
 
 /** The lead tools for lists and money. Model-facing text lives in `mcp/tools.ts`. */
@@ -124,6 +127,7 @@ export const ProfileInput = Schema.Struct({
       daysOff: Schema.optional(Schema.Array(Schema.Literals(WEEK)).check(Schema.isMaxLength(6))),
       openHours: AvalonCompanyProfileSetInput.fields.openHours,
       holidays: AvalonCompanyProfileSetInput.fields.holidays,
+      timeZone: Schema.optional(AvalonOwnerTimeZone.fields.timeZone),
       bank: Schema.optional(
         Schema.Struct({
           accountName: Schema.optional(AvalonCompanyBank.fields.accountName),
@@ -261,7 +265,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
     const waiting = yield* waitingPatch(lead.orgId, lead.agentId, before.rev);
     const patch = waiting === undefined ? asked : patchOver(waiting, asked);
     const rev = before.rev;
-    const lines = changeLines(current, patch);
+    const lines = changeLines({ ...current, timeZone: yield* ownerZone(lead.orgId) }, patch);
     const changeId = `pc_${retryKey(`${lead.orgId}|${lead.agentId}|${lead.wakeupId}|${rev}|${stableStringify(patch)}`)}`;
     const now = yield* Clock.currentTimeMillis;
     const store = proposeChange({
@@ -280,7 +284,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
     if (typist !== undefined) {
       // Applied as Confirm applies it, as theirs; an older unanswered card can't undo it.
       changed = yield* (yield* SqlClient.SqlClient).withTransaction(
-        Effect.andThen(store, applyChange(lead.orgId, changeId, typist, now)),
+        Effect.andThen(store, applyChange(lead.orgId, changeId, typist, now, setCompanyZone)),
       );
       yield* (yield* AvalonLevelGate).closeReplaced(
         lead,
@@ -328,6 +332,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
     profile: {
       ...kept(others),
       ...(daysOff === undefined ? {} : { daysOff: daysOff.map((day) => WEEK[day]!) }),
+      timeZone: yield* ownerZone(lead.orgId),
       ...(number ? { taxId: number, taxIdCalled: region?.taxIdLabel } : {}),
       ...(Object.keys(shownBank).length === 0 ? {} : { bank: shownBank }),
     },

@@ -1,5 +1,6 @@
 import {
   formatAvalonWhen,
+  avalonTimeName,
   type AvalonEngineWaitItem,
   type AvalonOpenItem,
   type AvalonOpenRead,
@@ -78,8 +79,8 @@ const formatDay = (by: string, now: Date) => {
   const parsed = Date.parse(`${day}T12:00:00Z`);
   if (Number.isNaN(parsed)) return by;
   const style = Number(day.slice(0, 4)) === now.getFullYear() ? "date" : "dateYear";
-  const text = formatAvalonWhen(parsed, style, { zone: "UTC" }).replace(/,/g, "");
-  return by.length > 10 ? `${text} at ${by.slice(11, 16)}` : text;
+  const text = formatAvalonWhen(parsed, style, { zone: "UTC" });
+  return by.length > 10 ? `${text} at ${avalonTimeName(by)}` : text;
 };
 
 /** One waiting record's line: when it was due, then where it is and why it waits. Late is said by the day. */
@@ -87,7 +88,7 @@ export function avalonSpaceWaitParts(
   item: AvalonEngineWaitItem,
   now: Date,
 ): { readonly due: string | null; readonly rest: string } {
-  const at = item.by !== undefined && item.by.length > 10 ? item.by.slice(11, 16) : null;
+  const at = item.by !== undefined && item.by.length > 10 ? avalonTimeName(item.by) : null;
   const due =
     item.by === undefined
       ? null

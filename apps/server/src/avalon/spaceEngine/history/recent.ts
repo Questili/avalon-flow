@@ -152,6 +152,7 @@ export const recentChanges = Effect.fn("SpaceHistory.recent")(function* (ask: Re
       keys: yield* resolveKeys(orgId, [...refs.keys]),
       files: yield* filesNamed(orgId, [...refs.files]),
       home,
+      locale: viewer.locale,
     };
     const told = new Map(
       seen.map((item) => [

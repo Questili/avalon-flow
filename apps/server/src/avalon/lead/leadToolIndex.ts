@@ -120,7 +120,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   list_thread_pull_requests: "List a thread's PRs and their state",
   mail_rule: "Propose a rule that runs when mail arrives",
   memory_label: "Change who may know a memory item",
-  memory_read: "Open a memory item by id or path",
+  memory_read: "Open a memory item by its id",
   memory_search: "Search memory",
   memory_write: "Save, update or retire a memory item",
   message_replace: "Correct a message of yours nobody answered",

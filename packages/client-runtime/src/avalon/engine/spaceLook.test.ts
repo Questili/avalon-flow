@@ -330,6 +330,9 @@ describe("spaceLook", () => {
       ["Left 0"],
       ["Left 3"],
     ]);
+    const outOf = columns.map((one) => (one.name === "left" ? { ...one, label: "Out of 5" } : one));
+    const rated = avalonListLook({ ...list!, columns: outOf, rows, count: 2, facts: {} }, context);
+    expect(rated.rows[1]!.second.map(({ text }) => text)).toEqual(["Out of 5: 3"]);
   });
 
   it("calls a count that is marked by its own name, never Late", () => {
@@ -494,6 +497,39 @@ describe("spaceLook", () => {
     const counted = avalonListLook({ ...look.block, totals: "amount" }, context);
     expect(counted.rows.map((one) => one.trailing?.text)).toEqual(["Amount ₹1,000", "₹500"]);
     expect(look.rows[1]!.second.map((one) => one.name)).not.toContain("amount");
+  });
+
+  it("writes amounts of one currency in a list with the same decimals, as each currency has them", () => {
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const row = list!.rows[0]!;
+    const said = (...amounts: ReadonlyArray<readonly [number, string]>) =>
+      avalonListLook(
+        {
+          ...list!,
+          columns: [
+            { ...list!.columns[0]!, type: { _tag: "money" }, name: "amount", label: "Amount" },
+          ],
+          totals: "amount",
+          rows: amounts.map(([minor, currency], at) => ({
+            ...row,
+            id: `r${at}`,
+            cells: { amount: { _tag: "money" as const, amounts: [{ minor, currency }] } },
+          })),
+        },
+        context,
+      ).rows.map((one) => one.trailing?.text);
+    expect(said([2417800, "USD"], [530995, "USD"], [100000, "INR"])).toEqual([
+      "$24,178.00",
+      "$5,309.95",
+      "₹1,000",
+    ]);
+    expect(said([2417800, "USD"], [500000, "USD"])).toEqual(["$24,178", "$5,000"]);
+    expect(said([1200, "JPY"], [95, "JPY"], [5250, "KWD"], [3000, "KWD"])).toEqual([
+      "¥1,200",
+      "¥95",
+      "KWD\u00a05.250",
+      "KWD\u00a03.000",
+    ]);
   });
 
   it("reads a worked figure without the places it was worked out to", () => {

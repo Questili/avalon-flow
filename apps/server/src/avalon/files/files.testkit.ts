@@ -9,6 +9,7 @@ import {
   type AvalonAttachment,
   type AvalonChatError,
   type AvalonFilesChangeResult,
+  type AvalonFilesUploadResult,
   AvalonOrgId,
   AvalonPersonId,
   STORED_ID,
@@ -89,11 +90,11 @@ const fakeStore = (attachmentsDir: string, pendingDir: string) => {
   });
 };
 
-export const itemOf = (result: AvalonFilesChangeResult) => {
+export const itemOf = (result: AvalonFilesChangeResult | AvalonFilesUploadResult) => {
   if (result._tag !== "changed") throw new Error(`expected a change, got ${result._tag}`);
   return result.items[0]!;
 };
-export const batchOf = (result: AvalonFilesChangeResult) => {
+export const batchOf = (result: AvalonFilesChangeResult | AvalonFilesUploadResult) => {
   if (result._tag !== "changed") throw new Error(`expected a change, got ${result._tag}`);
   return result.batchId;
 };

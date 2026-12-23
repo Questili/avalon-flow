@@ -567,14 +567,14 @@ describe("avalonDocReaders", () => {
     [
       "writer, owners (no project)",
       { readers: "owners" as const, readersCan: all, sensitive: false },
-      "The owners read it.",
+      "You and the owners read it.",
       allChoices,
       null,
     ],
     [
       "writer, owners (project)",
       { readers: "owners" as const, readersCan: all, project, sensitive: false },
-      "The owners and the people on Lumen Grove app read it.",
+      "You, the owners and the people on Lumen Grove app read it.",
       allChoices,
       null,
     ],

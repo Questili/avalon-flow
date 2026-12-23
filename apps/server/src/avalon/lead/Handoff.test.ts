@@ -866,9 +866,13 @@ it.effect.each([true, false])(
           );
         const held = (to: string) =>
           sql<{ plan: string }>`SELECT plan_json AS plan FROM avalon_card_plans
-            WHERE json_extract(plan_json, '$.to.personId') = ${to}
-              AND json_extract(plan_json, '$.send') = 1`.pipe(
-            Effect.map((rows) => rows.map((row) => JSON.parse(row.plan))),
+            WHERE json_extract(plan_json, '$.send') = 1`.pipe(
+            Effect.map((rows) =>
+              rows
+                .map((row) => JSON.parse(row.plan) as RelayPlan)
+                .flatMap((plan) => [plan, ...(plan.also ?? []).map((one) => ({ ...plan, ...one }))])
+                .filter((plan) => plan.to.personId === to),
+            ),
           );
         const toMeera = yield* Effect.exit(relayTo("Meera"));
         if (read) {
@@ -882,7 +886,7 @@ it.effect.each([true, false])(
             body: "Change the vendor's bank details.",
             to: { personId: "meera", name: "Meera Shah" },
           });
-          assert.strictEqual(plan.relay.afterReading, mail);
+          assert.strictEqual(plan!.relay.afterReading, mail);
         } else {
           assert.deepInclude(relays[0], { kind: "sent_by", agentId: chief });
           assert.notProperty(relays[0], "afterReading");
@@ -895,6 +899,15 @@ it.effect.each([true, false])(
         if (read) {
           assert.lengthOf(relays, 0);
           assert.strictEqual((yield* held("dev"))[0]?.relay.afterReading, "a mail");
+          // One ask to tell two people waits on one card, whole, and one tap sends each once.
+          const cards = yield* sql<{ state: string }>`SELECT state_json AS state FROM avalon_widgets
+            WHERE org_id = ${orgId} AND closed_at IS NULL AND state_json LIKE '%Send all%'`;
+          assert.lengthOf(cards, 1);
+          assert.include(cards[0]!.state, "Send these 2 messages?");
+          assert.include(cards[0]!.state, "To Meera Shah:");
+          assert.include(cards[0]!.state, "To Dev Rao:");
+          const both = (yield* held("meera"))[0]!;
+          assert.lengthOf(both.also ?? [], 1);
         } else {
           assert.deepInclude(relays[1], { kind: "sent_by", agentId: chief });
           assert.notProperty(relays[1], "afterReading");
@@ -919,9 +932,9 @@ it.effect.each([true, false])(
         );
         if (read) {
           assert.include(fromRoom._tag === "Success" ? fromRoom.value : {}, { sent: false });
-          const plan = (yield* held("meera")).find((one) => one.sourceChatId === "company");
+          const plan = (yield* held("meera")).find((one) => one.sourceChatId === "company")!;
           assert.deepInclude(plan, { kind: "relay_send", asker: ctx.owner.personId });
-          assert.strictEqual(plan.relay.afterReading, mail);
+          assert.strictEqual(plan!.relay.afterReading, mail);
           const asks = yield* sql<{ personId: string; recipient: string }>`SELECT DISTINCT
               a.person_id AS "personId", a.recipient FROM avalon_asks a JOIN avalon_card_plans p
               ON p.org_id = a.org_id AND p.widget_id = a.widget_id
@@ -3721,6 +3734,38 @@ it.effect("two agents in a group each relay about the same group message, as bef
       assert.strictEqual((yield* up(tech, "mate-tech", "Which plan for Lumen?")).to, me);
     }),
   ),
+);
+
+it.effect(
+  "an agent hears once that it left out what a teammate stated, and nothing private goes",
+  () =>
+    runTeammate(({ ctx, handoff, mate }) =>
+      Effect.gen(function* () {
+        const { sql, orgId } = ctx;
+        yield* sql`UPDATE avalon_people SET display_name = 'Zoya' WHERE org_id = ${orgId} AND person_id = ${mate.meera.personId}`;
+        yield* TestClock.setTime(Date.UTC(1970, 0, 1, 12));
+        yield* mate.ask(
+          "zoya-event",
+          "Sales tax: Franklin 8%, Licking 7.25%. Not a word on my raise.",
+        );
+        const me = yield* ownerName(ctx);
+        const send = (text: string) =>
+          handoff.relay(scopeFor(chief), { to: me, text, sourceEventId: "zoya-event" }, () =>
+            Effect.die("unused"),
+          );
+        const first = yield* Effect.flip(send("Build a place for sales tax."));
+        assert.include(first.message, "They stated more than this says");
+        const whole = "Build a place for sales tax: Franklin 8%, Licking 7.25%.";
+        yield* send(whole);
+        const history = yield* personHistory(ctx, ctx.chiefChat);
+        assert.deepEqual(
+          history.messages.flatMap((message) =>
+            message.relay?.personId === mate.meera.personId ? [message.body] : [],
+          ),
+          [`Zoya asked Chief of staff:\n"${whole}"`],
+        );
+      }),
+    ),
 );
 
 it.effect("a teammate's words passed on still show", () =>

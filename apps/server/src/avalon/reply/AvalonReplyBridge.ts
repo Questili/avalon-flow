@@ -2390,8 +2390,8 @@ const make = Effect.gen(function* () {
     };
   });
 
-  // A passed hand-off already answered its message. A new reaction or hand-back can also
-  // close quietly, but only when the agent chose to skip.
+  // A passed hand-off already answered its message. A new reaction or hand-back, and what people
+  // say to each other in a group, can also close quietly, but only when the agent chose to skip.
   const quietAllowed = Effect.fn("AvalonReplyBridge.quietAllowed")(function* (
     wake: Wake,
     allowAcknowledgements: boolean,
@@ -2401,6 +2401,14 @@ const make = Effect.gen(function* () {
           (e.tag = 'chat.reaction' AND json_extract(e.json, '$.changedFrom') IS NULL
             AND COALESCE(json_extract(e.json, '$.withdrawn'), 0) <> 1)
           OR (e.tag = 'chat.message' AND e.event_id GLOB 'handoff-back-*')
+          OR (e.tag = 'chat.message' AND EXISTS (SELECT 1 FROM avalon_messages m
+            JOIN avalon_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id AND c.kind <> 'direct'
+            WHERE m.org_id = e.org_id AND m.message_id = json_extract(e.json, '$.messageId')
+              AND NOT EXISTS (SELECT 1 FROM json_each(m.mentions_json) named
+                JOIN avalon_chat_members me ON me.org_id = m.org_id AND me.member_id = named.value
+                WHERE me.agent_id = ${wake.agentId})
+              AND NOT EXISTS (SELECT 1 FROM avalon_messages mine WHERE mine.org_id = m.org_id
+                AND mine.message_id = m.reply_to AND mine.author_agent_id = ${wake.agentId})))
         ))
         OR (e.tag = 'chat.message' AND EXISTS (SELECT 1 FROM avalon_handoffs h
           WHERE h.org_id = e.org_id AND h.message_id = json_extract(e.json, '$.messageId')

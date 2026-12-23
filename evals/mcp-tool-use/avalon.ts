@@ -1231,14 +1231,17 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
     .replace(
       /\{\{SPACE_WAIT:([^|{}]+)\|([^|{}]+)\|(\d+)\|([^|{}]*)\}\}/g,
       (_, title, spaceName, late, say) =>
-        formatWaitLine({
-          title,
-          spaceName,
-          say: say === "" ? undefined : say,
-          state: late === "0" ? "today" : "late",
-          daysOverdue: Number(late),
-          by: null,
-        }),
+        formatWaitLine(
+          {
+            title,
+            spaceName,
+            say: say === "" ? undefined : say,
+            state: late === "0" ? "today" : "late",
+            daysOverdue: Number(late),
+            by: null,
+          },
+          "en-IN",
+        ),
     )
     .replaceAll("{{CHECK_IN_PULSE_RULE}}", CHECK_IN_PULSE_RULE)
     .replaceAll("{{LEFT_RULE}}", LEFT_RULE)
@@ -1577,7 +1580,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   relayWaiting: (input: { to: string; source: string }) => ({
     to: input.to,
     sent: false,
-    note: RELAY_WAITING(input.to, false),
+    note: RELAY_WAITING(input.to, false, `Send this to ${input.to}?`),
     source: input.source,
   }),
   // bills_add's and bill_read's answers, as Avalon words them (`leadBills.ts`, `bills.ts`).
@@ -1921,6 +1924,9 @@ const quietAllowed = (testCase: McpToolUseCase, used: ReadonlyArray<Call>) => {
   const messages = personMessages(testCase);
   if (tags.includes("widget.action")) return false;
   if (messages.length === 0) return tags.includes("chat.reaction");
+  // What people say to each other in a group, naming no agent, is owed no answer.
+  if (testCase.prompt.includes(', the group "') && !testCase.prompt.includes("@Chief of staff"))
+    return true;
   return (
     (messages.every((label) => HANDOFF_BACK.test(label)) &&
       /"(?:answerFrom)"|handoff-back-/.test(testCase.prompt)) ||

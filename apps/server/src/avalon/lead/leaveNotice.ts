@@ -10,6 +10,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { textLocale } from "../work/companyProfile.ts";
 import { DAY_MS } from "../durations.ts";
 import { ownsAgent } from "../people/AvalonAccess.ts";
 import { nextCheckIn, reservedByCheckIn } from "../pulse/leftForCheckIn.ts";
@@ -22,17 +23,20 @@ import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "./orgLeads.ts";
 export const lastDay = (back: string) =>
   DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(`${back}T12:00:00.000Z`), { days: -1 }));
 
-/** "14 January", "14 and 15 January", "12 to 16 January", "31 January to 2 February". */
-export const leaveDays = (first: string, last: string) => {
+/** "14 January", "14 and 15 January", "12 to 16 January", "31 January to 2 February"; "January 12 to 16". */
+export const leaveDays = (first: string, last: string, locale: string = AVALON_TEXT_LOCALE) => {
   const long = (day: string) =>
     formatAvalonWhen(Date.parse(`${day}T12:00:00.000Z`), "longDay", {
       zone: "UTC",
-      locale: AVALON_TEXT_LOCALE,
+      locale,
     }).replace(/^\S+ /, "");
   if (first === last) return long(first);
   const next = Date.parse(last) - Date.parse(first) === DAY_MS;
-  const from =
-    first.slice(0, 7) === last.slice(0, 7) ? String(Number(first.slice(8))) : long(first);
+  const inOneMonth = first.slice(0, 7) === last.slice(0, 7);
+  const dayOnly = (day: string) => String(Number(day.slice(8)));
+  if (inOneMonth && /^\D/.test(long(first)))
+    return `${long(first)} ${next ? "and" : "to"} ${dayOnly(last)}`;
+  const from = inOneMonth ? dayOnly(first) : long(first);
   return `${from} ${next ? "and" : "to"} ${long(last)}`;
 };
 
@@ -62,11 +66,12 @@ export const leaveForOwner = Effect.fn("AvalonLeaveNotice.forOwner")(function* (
   if (lead === undefined || person === undefined || ownsAgent(lead, personId)) return;
   const now = yield* Clock.currentTimeMillis;
   const zone = validZone(person.zone) ?? (yield* ownerZone(orgId));
+  const locale = yield* textLocale(orgId);
   const daysOf = (leave: Leave) =>
     leaveAhead(leave, zone, now)
-      ? `off ${leaveDays(leave.awayFrom!, lastDay(leave.away!))}`
+      ? `off ${leaveDays(leave.awayFrom!, lastDay(leave.away!), locale)}`
       : awayAt(leave, zone, now)
-        ? `away through ${leaveDays(lastDay(leave.away!), lastDay(leave.away!))}`
+        ? `away through ${leaveDays(lastDay(leave.away!), lastDay(leave.away!), locale)}`
         : undefined;
   const was = daysOf(input.before);
   const is = daysOf(person);

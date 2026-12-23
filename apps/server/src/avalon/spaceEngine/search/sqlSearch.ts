@@ -366,6 +366,7 @@ export const runSqlSearch = Effect.fn("SpaceSearch.runSqlSearch")(function* (
           files: yield* filesNamed(one.org, [...inThem.files]),
           people: new Map(everyone.map((person) => [person.id, person.name])),
           home: viewer.home,
+          locale: viewer.locale,
         };
         const scored: Array<{ readonly rid: number; readonly hit: AvalonEngineSearchHit }> = [];
         for (const { rid, row } of hydrated) {

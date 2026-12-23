@@ -35,6 +35,7 @@ export type HistoryLookup = {
   readonly wakeups: ReadonlyMap<string, { readonly agentId: string; readonly name: string }>;
   readonly keys: ReadonlyMap<string, string>;
   readonly home: string;
+  readonly locale?: string | undefined;
 };
 
 export type ParsedVia =
@@ -155,11 +156,11 @@ export const collectHistoryRefs = (
 const DAY_RE = /^(\d{4})-(\d\d)-(\d\d)$/;
 const MOMENT_RE = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/;
 
-const formatDateValue = (value: string): string => {
+const formatDateValue = (value: string, locale: string = AVALON_TEXT_LOCALE): string => {
   const day = DAY_RE.exec(value);
   if (day) {
     const ms = Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]), 12, 0);
-    return formatAvalonWhen(ms, "dateYear", { zone: "UTC", locale: AVALON_TEXT_LOCALE });
+    return formatAvalonWhen(ms, "dateYear", { zone: "UTC", locale });
   }
   const moment = MOMENT_RE.exec(value);
   if (moment) {
@@ -170,7 +171,7 @@ const formatDateValue = (value: string): string => {
       Number(moment[4]),
       Number(moment[5]),
     );
-    return formatAvalonWhen(ms, "dateTimeYear", { zone: "UTC", locale: AVALON_TEXT_LOCALE });
+    return formatAvalonWhen(ms, "dateTimeYear", { zone: "UTC", locale });
   }
   return value;
 };
@@ -236,7 +237,7 @@ const formatTypedValue = (
       return type.unit ? `${formatted} ${type.unit}` : formatted;
     }
     case "date":
-      return typeof value === "string" ? formatDateValue(value) : String(value);
+      return typeof value === "string" ? formatDateValue(value, lookup.locale) : String(value);
     case "person":
     case "people":
       return idsIn(value)

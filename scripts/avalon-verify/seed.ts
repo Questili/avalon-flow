@@ -202,7 +202,7 @@ export async function seed(
       return { name, seededAt: new Date().toISOString(), people, agents, environmentId };
     await owner.call("avalon.people.setOwnerName", { orgId: ORG, displayName: "Rhea Kapoor" });
     const zone = daytimeZone();
-    await owner.call("avalon.triggers.setTimeZone", { orgId: ORG, timeZone: zone });
+    await owner.call("avalon.triggers.setTimeZone", { orgId: ORG, timeZone: zone, chosen: true });
     const profile = (await owner.call("avalon.work.companyProfile", { orgId: ORG })) as {
       rev: number;
     };

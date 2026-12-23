@@ -44,7 +44,7 @@ TURNS="$ROOT/.t3/avalon-verify/${AVALON_VERIFY_INSTANCE:-default}/verify/turns"
 move_clock advance 11m
 COMPANY="$(q "select time_zone from avalon_trigger_settings limit 1")"
 ZONE="$(zone_at 20)"
-kv as owner rpc avalon.triggers.setTimeZone "{\"timeZone\":\"$ZONE\"}" >/dev/null
+kv as owner rpc avalon.triggers.setTimeZone "{\"chosen\":true,\"timeZone\":\"$ZONE\"}" >/dev/null
 kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$OWNER\",\"timeZone\":\"$ZONE\"}" >/dev/null
 # Restore every zone and the quiet hours even when an assertion fails.
 restore() {
@@ -52,7 +52,7 @@ restore() {
   kv as zoya rpc avalon.people.updateProfile "{\"personId\":\"$ZOYA\",\"quietHours\":null}" >/dev/null
   kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$OWNER\",\"timeZone\":\"$OWNER_ZONE\"}" >/dev/null
   kv as owner rpc avalon.people.updateProfile "{\"personId\":\"$ZOYA\",\"timeZone\":\"$ZOYA_ZONE\"}" >/dev/null
-  kv as owner rpc avalon.triggers.setTimeZone "{\"timeZone\":\"${COMPANY:-UTC}\"}" >/dev/null
+  kv as owner rpc avalon.triggers.setTimeZone "{\"chosen\":true,\"timeZone\":\"${COMPANY:-UTC}\"}" >/dev/null
 }
 trap restore EXIT
 

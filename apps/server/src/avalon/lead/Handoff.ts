@@ -202,6 +202,18 @@ export const leftNote = (
   asker: string,
 ) =>
   `Left for ${name}'s next check-in (${next.title}, ${next.when} on ${name}'s clock), which Avalon Flow gives it to tell once; if none tells it by the day after, it is sent as a message. Tell ${asker} ${name} hears it then.`;
+const LEFT_OUT = (name: string) =>
+  `They stated more than this says, and ${name} can't open this chat to read it. Send it again with every rule and figure they gave, in their words, but not what they want kept from ${name}.`;
+/** Longer than this it states things, and a summary of it drops some. */
+const STATES_THINGS = 160;
+const figuresIn = (text: string): ReadonlyArray<string> => text.match(/\d[\d.,:/]*\d|\d/g) ?? [];
+/** Whether an agent's words for someone's request may have left out what they said in it. */
+const leavesOut = (words: string, typed: string) =>
+  !words.includes(typed) &&
+  words.length + typed.length < AVALON_MESSAGE_BODY_MAX_LENGTH - 400 &&
+  (typed.length > STATES_THINGS ||
+    figuresIn(typed).some((figure) => !figuresIn(words).includes(figure)));
+
 /** What `relay` posts with: the gate's message to one person (`AvalonLevelGate.postTo`). */
 type PostTo = AvalonLevelGate["Service"]["postTo"];
 
@@ -874,6 +886,23 @@ const make = Effect.gen(function* () {
     return source.copied === 1 ? ("cleared" as const) : undefined;
   });
 
+  /** What this person typed in the message a relay is about, whole. */
+  const typedIn = Effect.fn("AvalonHandoff.typedIn")(function* (
+    ctx: Lead,
+    sourceEventId: string,
+    personId: string,
+  ) {
+    const [row] = yield* sql<{ body: string }>`SELECT m.body FROM avalon_events e
+      JOIN avalon_messages m ON m.org_id = e.org_id
+        AND m.message_id = json_extract(e.json, '$.messageId')
+      WHERE e.org_id = ${ctx.orgId} AND e.agent_id = ${ctx.agentId}
+        AND e.wakeup_id = ${ctx.wakeupId} AND e.event_id = ${sourceEventId}
+        AND e.tag = 'chat.message' AND m.author_person_id = ${personId}
+        AND m.kind = 'text' AND m.status = 'posted'
+      ORDER BY e.event_id LIMIT 1`;
+    return row?.body;
+  });
+
   /** The live leads in a chat now, who joined first first. */
   const roomAgents = Effect.fn("AvalonHandoff.roomAgents")(function* (ctx: Lead, chatId: string) {
     return yield* sql<{ agentId: AvalonAgentId; name: string; domain: string }>`
@@ -1180,7 +1209,7 @@ const make = Effect.gen(function* () {
       // After outside text the words wait on a card for the person the turn acts for,
       // whether sent immediately or left for the owner's next check-in.
       if (held) {
-        yield* holdRelay(ctx, {
+        const question = yield* holdRelay(ctx, {
           asker: privateFor ?? sender,
           to: { personId: to.personId, name: to.name },
           chatId: direct.chatId,
@@ -1193,11 +1222,11 @@ const make = Effect.gen(function* () {
           },
           ...(source.chatId === null ? {} : { sourceChatId: source.chatId }),
           ...checkInPlan,
-        }).pipe(Effect.provideService(AvalonChatService, chat));
+        }).pipe(Effect.provideService(AvalonChatService, chat), access);
         return {
           to: to.name,
           sent: false,
-          note: RELAY_WAITING(to.name, fileIds.length > 0),
+          note: RELAY_WAITING(to.name, fileIds.length > 0, question),
           ...named,
         };
       }
@@ -1375,12 +1404,30 @@ const make = Effect.gen(function* () {
     }
     const chatId = theirChat;
     const quoted = (text: string) => `"${flat(text).replace(/"/g, "'")}"`;
+    // Nobody else can open the chat they typed it in. So their own words go whole only from the card
+    // that shows them exactly what is sent; else the agent hears once that it left things out.
+    const alreadyTold =
+      (yield* sql`SELECT 1 FROM avalon_messages WHERE org_id = ${ctx.orgId}
+        AND message_id = ${`${relayPrefix(ctx.wakeupId)}${hash}`} LIMIT 1`).length > 0;
+    const typed =
+      original === undefined && toOwnerSide && !alreadyTold
+        ? yield* typedIn(ctx, input.sourceEventId, asker)
+        : undefined;
+    const isShort = typed !== undefined && leavesOut(flat(input.text), flat(typed));
+    if (isShort && !held) {
+      const told = yield* sql`INSERT INTO avalon_lead_tool_calls
+          (org_id, wakeup_id, call_key, request_hash)
+        VALUES (${ctx.orgId}, ${ctx.wakeupId}, ${`relay:left-out:${hash}`}, '1')
+        ON CONFLICT DO NOTHING RETURNING call_key`;
+      if (told.length > 0) return yield* refuse(LEFT_OUT(to.name));
+    }
+    const theirs = isShort && held ? typed : original?.body;
     // Their words, quoted and named as theirs: a request to decide, never the owner's instruction.
-    // A routed request quotes what they stored, and the agent's own words are named as its.
+    // Where theirs say more, or a routed request stored them, the agent's own are named as its.
     const body =
-      original === undefined
+      theirs === undefined
         ? `${who?.name ?? "A teammate"} asked ${self.name}:\n${quoted(input.text)}`
-        : `${who?.name ?? "A teammate"} asked:\n${quoted(original.body)}\n${self.name} suggests: ${flat(input.text)}`;
+        : `${who?.name ?? "A teammate"} asked:\n${quoted(theirs)}\n${self.name} suggests: ${flat(input.text)}`;
     const where = { orgId: ctx.orgId, personId: to.personId, chatId };
     const relay = {
       kind: "sent_by" as const,
@@ -1399,7 +1446,7 @@ const make = Effect.gen(function* () {
           RETURNING message_id`;
         if (claimed.length === 0) return yield* refuse(askedAlready);
       }
-      yield* holdRelay(ctx, {
+      const question = yield* holdRelay(ctx, {
         asker: privateFor ?? asker,
         to: { personId: to.personId, name: to.name },
         chatId,
@@ -1415,11 +1462,11 @@ const make = Effect.gen(function* () {
         ...(next === undefined || privateFor !== null
           ? {}
           : { checkIn: { at: next.fallbackAt, when: `${next.title}, ${next.when}` } }),
-      }).pipe(Effect.provideService(AvalonChatService, chat));
+      }).pipe(Effect.provideService(AvalonChatService, chat), access);
       return {
         to: to.name,
         sent: false,
-        note: RELAY_WAITING(to.name, fileIds.length > 0),
+        note: RELAY_WAITING(to.name, fileIds.length > 0, question),
         ...named,
       };
     }

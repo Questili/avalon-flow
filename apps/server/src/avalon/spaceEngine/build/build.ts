@@ -31,7 +31,6 @@ import { drawSpaces } from "../service/pageBuilder.ts";
 import type {
   CheckAsk,
   Company,
-  HeldRole,
   RolesGiven,
   Source,
   SpaceNote,
@@ -42,8 +41,10 @@ import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine 
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
+import { namedHolders } from "./peopleWords.ts";
 import {
   checkKeyOf,
+  isAsked,
   markOf,
   sealOf,
   type DraftCheck,
@@ -114,6 +115,8 @@ export const noDraft = new AvalonChatError({
 const MOVED =
   "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
 
+/** How often one waiting card is checked again while other Spaces keep going live. */
+const RECHECKS = 5;
 /** The card stays as it is, and answers once this is done. */
 const CHECKING_AGAIN = new AvalonChatError({
   reason: "unavailable",
@@ -204,17 +207,6 @@ const spaceCard = Effect.fn("SpaceBuild.card")(function* (
   });
   return cards.find((card) => card.space === space);
 });
-
-/** What was given to people still here, by the name a card gives them. Owners hold no role. */
-export const namedHolders = (
-  held: ReadonlyArray<Pick<HeldRole, "space" | "role" | "person">>,
-  everyone: ReadonlyArray<CompanyPerson>,
-) =>
-  held.flatMap(({ space, role, person }) => {
-    if (person === null) return [{ space, role, name: "everyone", everyone: true }];
-    const them = everyone.find((one) => one.id === person);
-    return them?.here && !them.owner ? [{ space, role, name: them.name, everyone: false }] : [];
-  });
 
 export const makeSpaceBuild = (deps: BuildDeps) => {
   const { store, drafts } = deps;
@@ -543,7 +535,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         {
           ...draft,
           // Its card isn't good for this check until it is found to say the same (`askToPublish`).
-          ...(asked === undefined || report.result !== "passed" ? {} : { asked }),
+          ...(asked === undefined
+            ? {}
+            : { asked: report.result === "passed" ? asked : { ...asked, lost: true as const } }),
           check: {
             checkId,
             rev: draft.rev,
@@ -717,7 +711,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     );
     const everyone = yield* deps.people(orgId);
     return [...Map.groupBy(namedHolders(held, everyone), (one) => one.role)].map(([role, some]) =>
-      some.some((one) => one.everyone)
+      some.some((one) => one.person === null)
         ? `Everyone on the team will have ${roleWord(role)} again.`
         : `${named([...new Set(some.map((one) => one.name))])} will have ${roleWord(role)} again.`,
     );
@@ -819,8 +813,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       after: sideOf(c, awake),
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),
-      held: new Set(holders.map((one) => heldIn(one.space, one.role))),
-      gives: { space: draft.space, to: Map.groupBy(given, (one) => one.role) },
+      held: holders,
+      gives: given,
       people: [
         ...(unshared.length
           ? [
@@ -960,7 +954,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
    */
   const recheck: (orgId: string, space: string) => Effect.Effect<void, AvalonChatError | SqlError> =
     Effect.fn("SpaceBuild.recheck")(function* (orgId, space) {
-      for (;;) {
+      for (let tries = 1; tries <= RECHECKS; tries += 1) {
         const draft = yield* drafts.get(orgId, space);
         const asked = draft?.asked;
         if (draft === undefined || asked === undefined) return;
@@ -988,7 +982,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         if (again === undefined || again.asked === undefined || markOf(again) !== markOf(draft))
           return;
         const state = yield* stateOf(again);
-        if (passed && !current(state, again.check)) continue;
+        // The company moved once more while this ran. A card it can't catch up with is given up.
+        if (passed && !current(state, again.check) && tries < RECHECKS) continue;
         if (passed)
           yield* askToPublish(asker, space, asked.gives).pipe(
             Effect.catchTags({ AvalonChatError: () => Effect.void }),
@@ -1215,7 +1210,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       kept(
         Effect.map(
           drafts.all(orgId),
-          (all) => all.filter((one) => one.asked !== undefined && !one.brought).length,
+          (all) => all.filter((one) => isAsked(one) && !one.brought).length,
         ),
       ),
     save: (...args: Parameters<typeof save>) => kept(save(...args)),

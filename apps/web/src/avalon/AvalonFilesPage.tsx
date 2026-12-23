@@ -21,6 +21,7 @@ import {
   avalonFilesUploading,
   avalonFilesWhere,
   avalonFilesWiderText,
+  avalonFilesAgainTitle,
   avalonFilesWiderTitle,
   avalonFilesWidenLabel,
   type AvalonFileAction,
@@ -180,6 +181,12 @@ type Wider = {
   | { readonly kind: "ownersOnly"; readonly item: AvalonFileItem }
 );
 
+/** Files of theirs an upload found there under the same names, until they say what to do. */
+type Again = {
+  readonly names: ReadonlyArray<string>;
+  readonly answer: (same: "version" | "beside" | null) => void;
+};
+
 type Picking = { readonly kind: "move" | "copy"; readonly items: ReadonlyArray<AvalonFileItem> };
 
 /**
@@ -234,6 +241,7 @@ export function AvalonFilesPage(
   const [renaming, setRenaming] = useState<AvalonFileItem | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
   const [wider, setWider] = useState<Wider | null>(null);
+  const [again, setAgain] = useState<Again | null>(null);
   const [sending, setSending] = useState<AvalonFileItem | null>(null);
   const canPost = useAtomValue(avalonClient.send.permissionAtom(environmentId));
   const [emptying, setEmptying] = useState<{
@@ -422,7 +430,19 @@ export function AvalonFilesPage(
           uploadAvalonFile(environmentId, file, held, m(AVALON_FILES.uploadFailed)),
         ),
       ).catch(() => null);
-      const outcome = attachments === null ? null : await changes.upload(at, attachments);
+      let left = false;
+      const outcome =
+        attachments === null
+          ? null
+          : await changes.upload(at, attachments, async (names) => {
+              const same = await new Promise<"version" | "beside" | null>((answer) =>
+                setAgain({ names, answer }),
+              );
+              setAgain(null);
+              left = same === null;
+              return same;
+            });
+      if (left) break;
       if (outcome === null || outcome._tag !== "done") {
         setLost(at, {
           files: files.slice(start),
@@ -926,6 +946,7 @@ export function AvalonFilesPage(
         item={sending}
         onClose={() => setSending(null)}
       />
+      <AgainDialog again={again} />
       <WiderDialog
         wider={wider}
         onChoose={(whenWider) => {
@@ -1552,6 +1573,36 @@ function FolderPicker(
         </DialogFooter>
       </DialogPopup>
     </Dialog>
+  );
+}
+
+/** Uploading over a file of their own: the next version of it, or a second file beside it. */
+function AgainDialog(props: { readonly again: Again | null }) {
+  const m = useMessages();
+  const { again } = props;
+  return (
+    <AlertDialog
+      open={again !== null}
+      onOpenChange={(next) => {
+        if (!next) again?.answer(null);
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{avalonFilesAgainTitle(again?.names ?? [], m)}</AlertDialogTitle>
+          <AlertDialogDescription>{m(AVALON_FILES.againDetail)}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" />}>
+            {m(AVALON_FILES.cancel)}
+          </AlertDialogClose>
+          <Button variant="outline" onClick={() => again?.answer("beside")}>
+            {m(AVALON_FILES.keepBoth)}
+          </Button>
+          <Button onClick={() => again?.answer("version")}>{m(AVALON_FILES.newVersion)}</Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }
 

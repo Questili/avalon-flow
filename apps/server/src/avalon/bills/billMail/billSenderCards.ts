@@ -1,11 +1,7 @@
+import { textLocale } from "../../work/companyProfile.ts";
 import { agentWorkLimits } from "../../agentWorkLimits.ts";
 import * as AvalonBlocks from "../../blocks/AvalonBlocks.ts";
-import {
-  formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
-  type AvalonOrgId,
-  STORED_ID,
-} from "@t3tools/contracts";
+import { formatAvalonWhen, type AvalonOrgId, STORED_ID } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -180,7 +176,10 @@ export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
       }>`SELECT address FROM avalon_bill_senders
         WHERE org_id = ${orgId} AND state = 'approved' ORDER BY address`).map((row) => row.address);
       for (const { address, seenCount, lastSeenAt, knownBiller, unconfirmed } of candidates) {
-        const date = formatAvalonWhen(lastSeenAt, "date", { zone, locale: AVALON_TEXT_LOCALE });
+        const date = formatAvalonWhen(lastSeenAt, "date", {
+          zone,
+          locale: yield* textLocale(orgId),
+        });
         const seen =
           seenCount === 1
             ? `Avalon Flow saw 1 mail from this address that looks like a bill, on ${date}.`

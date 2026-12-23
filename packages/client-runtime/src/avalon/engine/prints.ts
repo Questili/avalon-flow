@@ -15,7 +15,7 @@ const AVALON_PRINT_COPY = {
   printNamed: (name: string) => msg`Print ${{ name }}`,
 } as const;
 
-/** RPC commands for printing any Space record to A4 PDF and attaching it to a send card. */
+/** RPC commands for printing any Space record to PDF and attaching it to a send card. */
 export function makeAvalonEnginePrintClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {

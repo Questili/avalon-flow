@@ -1,4 +1,9 @@
-import { formatAvalonWhen, AvalonPersonId, type AvalonOrgId } from "@t3tools/contracts";
+import {
+  formatAvalonWhen,
+  AvalonPersonId,
+  avalonTimeName,
+  type AvalonOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -19,8 +24,8 @@ export const formatDueDay = (by: string, today: string, locale: string) => {
   const words = formatAvalonWhen(Date.parse(`${day}T12:00:00Z`), style, {
     zone: "UTC",
     locale,
-  }).replace(/,/g, "");
-  return by.length > 10 ? `${words} at ${by.slice(11, 16)}` : words;
+  });
+  return by.length > 10 ? `${words} at ${avalonTimeName(by, locale)}` : words;
 };
 
 export interface Reachable {

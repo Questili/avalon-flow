@@ -1,5 +1,5 @@
 import {
-  avalonDayName,
+  avalonEndsWithDay,
   type AvalonEngineBlockView,
   type AvalonEngineColumn,
   type AvalonEngineDoable,
@@ -14,6 +14,7 @@ import { mSource } from "gt-i18n";
 import { avalonMonthLabel } from "../avalonLists.ts";
 import {
   avalonAmountTexts,
+  avalonEvenMoney,
   avalonCellLate,
   avalonCellLook,
   avalonCellText,
@@ -289,8 +290,11 @@ const saysNothing = (cell: AvalonCellLook, value: AvalonEngineRow["cells"][strin
   cell.text === null ||
   (isYesNo(cell) && (value === "no" || value === false)) ||
   (cell.column.worked && isNothing(value));
+/** "Days 3", and "Rating out of 5: 4" where the label ends in a number of its own. */
+const withLabel = (label: string, text: string | null) =>
+  `${label}${/\d$/.test(label) ? ":" : ""} ${text}`;
 const labelled = (cell: AvalonCellLook) =>
-  bare(cell) ? `${cell.label} ${cell.text}` : (cell.text ?? "");
+  bare(cell) ? withLabel(cell.label, cell.text) : (cell.text ?? "");
 
 /**
  * What a definition calls the thing it marks: a choice such as "Overdue", the name of what is a
@@ -447,7 +451,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
         other.name !== name && other.type._tag === "number" && other.type.unit === type.unit,
     );
   const named = (one: AvalonCellLook) =>
-    isTwin(one) && one.text !== null ? `${one.label} ${one.text}` : labelled(one);
+    isTwin(one) && one.text !== null ? withLabel(one.label, one.text) : labelled(one);
   // Beside another amount, or in place of the list's own, an amount has to say which it is.
   const isOneOfSome =
     last?.name !== plan.trailing?.name ||
@@ -564,7 +568,7 @@ function titleColumnOf(block: AvalonEngineListBlock, context: AvalonLookContext)
     const cell = row.cells[column.name];
     if (cell === null || cell === undefined) return null;
     if (column.type._tag === "date" && typeof cell === "string")
-      return !row.title.includes(PARTED) && row.title.endsWith(avalonDayName(cell));
+      return !row.title.includes(PARTED) && avalonEndsWithDay(row.title, cell);
     return cell === row.title || avalonCellText(column.type, cell, context) === row.title;
   };
   const whole = block.columns.find((column) => {
@@ -580,7 +584,7 @@ function titleColumnOf(block: AvalonEngineListBlock, context: AvalonLookContext)
         const cell = row.cells[column.name] ?? null;
         const part = titles[index]![at];
         return column.type._tag === "date" && typeof cell === "string"
-          ? part === avalonDayName(cell)
+          ? part !== undefined && avalonEndsWithDay(part, cell)
           : part !== undefined && avalonCellText(column.type, cell, context) === part;
       }),
     ),
@@ -670,10 +674,15 @@ function lanesOf(
 
 export function avalonListLook(
   block: AvalonEngineListBlock,
-  context: AvalonLookContext,
+  given: AvalonLookContext,
   options: AvalonListLookOptions = {},
 ): AvalonListLook {
   const { rows } = block;
+  const context = avalonEvenMoney(given, [
+    block.total,
+    ...(block.groups ?? []).map((one) => one.total),
+    ...rows.flatMap((row) => Object.values(row.cells)),
+  ]);
   const { about } = options;
   const lead = avalonListLead(block, options.view);
   const leadColumn = leadColumnOf(block, lead);
@@ -808,8 +817,15 @@ export function avalonFigureLook(
 const MONTH = /^\d{4}-\d\d$/;
 function barsLook(
   block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>,
-  context: AvalonLookContext,
+  given: AvalonLookContext,
 ): AvalonBarsLook {
+  const context = avalonEvenMoney(
+    given,
+    block.series.flatMap((figure) => [
+      figure.value,
+      ...(figure.parts ?? []).map((part) => part.value),
+    ]),
+  );
   const series = block.series.flatMap((figure) => {
     const parts = figure.parts ?? [];
     const currencies = new Set(
@@ -916,7 +932,8 @@ const WORTH_FOLDING = 3;
 
 type RecordBlock = Extract<AvalonEnginePageView["blocks"][number], { readonly _tag: "record" }>;
 
-const cellsOf = (page: AvalonEnginePageView, block: RecordBlock, context: AvalonLookContext) => {
+const cellsOf = (page: AvalonEnginePageView, block: RecordBlock, given: AvalonLookContext) => {
+  const context = avalonEvenMoney(given, Object.values(block.row.cells));
   const { isLate, saysSo } = lateness(block.columns, block.row);
   return block.columns.map((column) =>
     avalonCellLook(

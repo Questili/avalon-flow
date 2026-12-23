@@ -570,10 +570,12 @@ const make = Effect.gen(function* () {
             ("holders" in input.to ? input.to.holders === "books" : input.to.level === "owner"));
       if (
         !outsideOnly &&
+        // A check-in has no asker: whose chat it runs in reads its reply anyway, unless it read
+        // somebody's own mailbox.
         (typeof input.to !== "string" ||
-          asker !== input.to ||
-          (privatePerson !== null && privatePerson !== asker) ||
-          direct !== asker)
+          direct !== input.to ||
+          (asker ?? (privatePerson === null ? direct : undefined)) !== direct ||
+          (privatePerson !== null && privatePerson !== direct))
       )
         return yield* invalid(OUTSIDE_ASK);
     }

@@ -456,7 +456,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "People, then every agent the viewer may message (not retired, not restricted), each with what teammates see about it. A chat between two people: only those two read it, not the owner or a co-owner, and the chat says so at its top. A chat with an agent is the viewer's own, which the workspace's owner can see. Starting either again opens the same chat. A person's chat is also opened from their profile.",
+    "note": "People, then every agent the viewer may message (not retired, not restricted), each with what teammates see about it. A chat between two people: only those two read it, not the owner or a co-owner, and the chat says so at its top. A chat with an agent is the viewer's own: nobody else can open it, an owner included; whoever runs Avalon Flow's computer holds its data. Starting either again opens the same chat. A person's chat is also opened from their profile.",
     "form": false
   },
   {
@@ -847,7 +847,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "The owner level, and anyone on a project for that project's docs, change a section by hand (avalon.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads it (avalon.docs.readers) and owners may widen it.",
+    "note": "The owner level, anyone on a project for that project's docs, and the person an unfiled doc was written for change a section by hand (avalon.docs.editSection); history keeps both versions. Anyone else's Suggest a change opens their chat with the team agent, the doc attached. A teammate writing a doc chooses who reads it (avalon.docs.readers) and owners may widen it.",
     "form": false
   },
   {
@@ -1140,12 +1140,36 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
-    "id": "daily-limit",
-    "name": "Time zone and the daily spending limit",
+    "id": "company-time-zone",
+    "name": "The company's time zone",
     "synonyms": [
-      "Set the daily limit",
       "Company time zone",
       "Change the company time zone"
+    ],
+    "web": [
+      "settings",
+      "section:Company details",
+      "section:Time zone"
+    ],
+    "phone": [
+      "SettingsAvalon",
+      "AvalonCompany",
+      "section:Time zone"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "A new company takes it from its owner's first device. After that only a person changes it, here or by asking an agent; opening the app somewhere else never does.",
+    "form": false
+  },
+  {
+    "id": "daily-limit",
+    "name": "The daily spending limit",
+    "synonyms": [
+      "Set the daily limit"
     ],
     "web": [
       "settings",

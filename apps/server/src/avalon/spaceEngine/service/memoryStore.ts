@@ -1,4 +1,4 @@
-import { AvalonChatError } from "@t3tools/contracts";
+import { AVALON_TEXT_LOCALE, AvalonChatError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
@@ -530,6 +530,7 @@ export const makeMemoryStore = (options: {
           {
             c,
             home: homeOf(room.state),
+            locale: AVALON_TEXT_LOCALE,
             people: () => Effect.succeed(new Map()),
             files: () => Effect.succeed(new Map()),
             rows: (_kind, some) =>

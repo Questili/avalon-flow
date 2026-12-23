@@ -4179,7 +4179,7 @@ describe("bills in bulk", () => {
       const held = yield* card(added.batchId);
       assert.strictEqual(
         held.text,
-        "Reading 1 bill: 0 done. Paused until 00:00: today's limit for Finance is used up.",
+        "Reading 1 bill: 0 done. Paused until 12:00 am: today's limit for Finance is used up.",
       );
       assert.strictEqual(held.pausedUntil, "2026-11-20T18:30:00.000Z");
       assert.strictEqual(yield* revision, before + 1);

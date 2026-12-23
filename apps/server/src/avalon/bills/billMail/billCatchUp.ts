@@ -1,6 +1,5 @@
 import {
   formatAvalonWhen,
-  AVALON_TEXT_LOCALE,
   AvalonChatError,
   AvalonDay,
   type AvalonOrgId,
@@ -13,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { textLocale } from "../../work/companyProfile.ts";
 import { AvalonConnections, type BillSearchMessage } from "../../connections/ConnectionsService.ts";
 import { normalizeAddress } from "../../connections/MailSignals.ts";
 import { MINUTE_MS } from "../../durations.ts";
@@ -221,7 +221,7 @@ export const readSince = Effect.fn("AvalonBillSenders.readSince")(function* (
     if (saved.size >= MAX_SAVED_SEARCHES && !first.done) saved.delete(first.value);
     saved.set(key, { expiresAt, boxIds, cursors, pending });
   }
-  const date = formatAvalonWhen(sinceMs, "date", { zone, locale: AVALON_TEXT_LOCALE });
+  const date = formatAvalonWhen(sinceMs, "date", { zone, locale: yield* textLocale(orgId) });
   const text =
     queued === 0 && stopped === ""
       ? `Avalon Flow found no new mail from ${address} since ${date}.`

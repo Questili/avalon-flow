@@ -1189,6 +1189,16 @@ export class AvalonLeadPrompt extends Context.Service<
               });
             const message = stored.value;
             if (message.status !== "posted") continue;
+            const undone = yield* tapsUndone(
+              orgId,
+              message.chatId,
+              message.kind === "widget_action" && message.widgetId !== null
+                ? [message.widgetId]
+                : [],
+            ).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.catch(readFailed("Avalon card outcome unavailable")),
+            );
             // A copy Avalon passed on (`origin`) is a request, never the owner side's own word here.
             const said = message.author._tag === "human" && message.origin === undefined;
             // Their level now, or null when it couldn't be read. A chat's stored `owner` role only
@@ -1235,7 +1245,7 @@ export class AvalonLeadPrompt extends Context.Service<
                           ? {}
                           : { afterReading: message.relay.afterReading }),
                       }),
-                  body: spoken(message),
+                  body: spoken(withOutcome(message, undone ?? new Map())),
                   ...attachedNames(message),
                 },
                 { whole: [], chat: message.chatId },
@@ -3169,6 +3179,8 @@ function groupLine(
   }>,
   self: AvalonAgentId,
   leadAgentId: AvalonAgentId | null,
+  /** Someone's message started the turn; a reminder or routine is always sent. */
+  asked: boolean,
 ): string {
   const here = room.filter(({ member }) => member.leftAt === null);
   // A group made before leads were chosen follows the lead who joined first.
@@ -3183,7 +3195,9 @@ function groupLine(
   return [
     `In this group: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}. Everyone in it reads your reply.`,
     lead === self
-      ? "You are this group's default agent: you answer a message that names nobody, and one that names you."
+      ? asked
+        ? "You are this group's default agent: answer if named, plainly asked or only you know; else avalon_skip."
+        : "You are this group's default agent."
       : "You answer here only when a message names you.",
   ].join("\n");
 }

@@ -155,19 +155,22 @@ export const askRecipient = Effect.fn("AvalonAskTool.recipient")(function* (
     company &&
     privatePerson === null &&
     (asker === null ? typeof target !== "string" : target === asker);
+  // A check-in has nobody asking: whose chat it runs in reads its reply anyway. One that read
+  // somebody's own mailbox still asks no one.
+  const reader = asker ?? (privatePerson === null ? direct : undefined);
   if (
     confined &&
     !companyCard &&
-    (asker === null ||
-      target !== asker ||
-      direct !== asker ||
-      (privatePerson !== null && privatePerson !== asker))
+    (reader === undefined ||
+      target !== reader ||
+      direct !== reader ||
+      (privatePerson !== null && privatePerson !== reader))
   ) {
-    const name = asker === null ? undefined : yield* personLabel(lead, asker);
+    const name = reader === undefined ? undefined : yield* personLabel(lead, reader);
     return yield* denied(
       name === undefined
         ? "Not asked: put it to them in their own chat with you when they next write."
-        : target === asker
+        : target === reader
           ? "Not asked: put it to " + name + " in your reply here."
           : "Not asked yet. Send it with avalon_relay instead: " +
             name +

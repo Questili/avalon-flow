@@ -1,4 +1,4 @@
-import type { AvalonOrgId } from "@t3tools/contracts";
+import { avalonTimeName, type AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -22,7 +22,7 @@ const reminderLine = (
   locale: string,
 ) => {
   const place = `${item.title} (${item.spaceName})`;
-  const time = item.by.length > 10 ? ` at ${item.by.slice(11, 16)}` : "";
+  const time = item.by.length > 10 ? ` at ${avalonTimeName(item.by, locale)}` : "";
   if (item.state === "late")
     return `${place} is past due (was due ${formatDueDay(item.by, today, locale)}).`;
   return `${place} is due ${item.state === "today" ? "today" : "tomorrow"}${time}.`;

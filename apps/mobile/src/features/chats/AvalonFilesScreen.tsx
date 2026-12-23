@@ -48,6 +48,7 @@ import { Pressable, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { avalonFilesAskAgain } from "./avalonFilesAskAgain";
 import { AppBar } from "./components/AvalonAppBar";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -390,8 +391,11 @@ export function AvalonFilesPage(
       setBusy(null);
       return setProblem(sent.text);
     }
-    const outcome = await changes.upload(folder.id, sent.attachments);
+    const outcome = await changes.upload(folder.id, sent.attachments, (names) =>
+      avalonFilesAskAgain(names, m),
+    );
     setBusy(null);
+    if (outcome === null) return avalonFilesReleaseUploads(environmentId, sent.attachments);
     if (outcome._tag !== "done") await avalonFilesReleaseUploads(environmentId, sent.attachments);
     report(outcome);
   };

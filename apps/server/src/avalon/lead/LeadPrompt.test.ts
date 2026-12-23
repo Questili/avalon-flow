@@ -2937,7 +2937,7 @@ it.effect("quotes a choice tap as the owner's words, not its JSON", () =>
       clientMessageId: null,
     });
     const prompt = yield* AvalonLeadPrompt;
-    const built = yield* prompt.build({
+    const build = prompt.build({
       ...input,
       events: [
         decodeEvent({
@@ -2954,9 +2954,38 @@ it.effect("quotes a choice tap as the owner's words, not its JSON", () =>
         }),
       ],
     });
+    const built = yield* build;
     const quoted = built.split("> BEGIN QUOTE: owner message")[1] ?? "";
     expect(quoted).toContain('Chose \\"Ship it\\" on \\"Release today?\\"');
     expect(quoted).not.toContain("option-1");
+
+    // A tap that did nothing says why, in the turn it starts.
+    const widgetId = AvalonWidgetId.make("choice:card");
+    yield* repo.insertWidget({
+      orgId,
+      chatId,
+      widgetId,
+      messageId: AvalonMessageId.make("tap"),
+      type: "choice",
+      widgetClass: "native",
+      feed: null,
+      source: null,
+      audience: "chat",
+      state: {
+        question: "Release today?",
+        detail: null,
+        options: [{ optionId: "option-1", label: "Ship it", kind: "yes" }],
+        outcome: { title: "Nothing was done", text: "Orders is paused, so nothing was done." },
+      },
+      awaiting: [],
+      pinnedAt: null,
+      updatedAt: timestamp,
+      closedAt: timestamp,
+    });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE avalon_messages SET widget_id = ${widgetId} WHERE message_id = 'tap'`;
+    const refused = (yield* build).split("> BEGIN QUOTE: owner message")[1] ?? "";
+    expect(refused).toContain("Nothing was done: Orders is paused, so nothing was done.");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -3935,11 +3964,9 @@ it.effect(
         [
           `Your reply goes to chat "${chatId}", a group.`,
           'In this group: owner "Fixture", agent "Fixture lead" (you). Everyone in it reads your reply.',
-          "You are this group's default agent: you answer a message that names nobody, and one that names you.",
+          "You are this group's default agent: answer if named, plainly asked or only you know; else avalon_skip.",
         ].join("\n"),
       );
-      // Someone is waiting on a reply turn, so ending quietly is not offered.
-      expect(built).not.toContain("avalon_skip");
       expect(built).not.toContain("Memory index size");
       // Below the owner level, the group's stored `owner` role (a teammate who made it) is a person.
       yield* sql`UPDATE avalon_people SET access = 'member' WHERE org_id = ${orgId} AND person_id = ${personId}`;

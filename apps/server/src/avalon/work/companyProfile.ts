@@ -9,6 +9,7 @@ import {
   AvalonCompanyProfileSetInput,
   type AvalonCompanyTax,
   type AvalonOrgId,
+  AvalonOwnerTimeZone,
   AvalonPersonId,
   localeOf,
   regionOf,
@@ -24,9 +25,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
 import { holds } from "../people/handoverRows.ts";
+import type { setCompanyZone } from "../triggers/routines.ts";
 import { countryCurrency } from "./countryCurrency.ts";
 import { referenceView } from "./referenceRates.ts";
-import { iso } from "./recordRows.ts";
+import { iso, requireOwnerZone } from "./recordRows.ts";
 import { homeMoneyKept, settleCurrency } from "./homeMoney.ts";
 
 /**
@@ -86,6 +88,10 @@ const EMPTY: AvalonCompanyProfileData = {
 export type ProfilePatch = Omit<AvalonCompanyProfileSetInput, "orgId" | "rev" | "logo"> & {
   readonly logo?: AvalonCompanyLogo | null | undefined;
 };
+/** `setCompanyZone`, handed in: its file reads this one while it loads. */
+type SetZone = typeof setCompanyZone;
+/** What an agent asks to change: the details, and the company's zone, which its clock keeps. */
+type ProfileAsk = ProfilePatch & { readonly timeZone?: string | undefined };
 export type ProfileWriter =
   | { readonly _tag: "person"; readonly personId: string }
   | { readonly _tag: "agent"; readonly agentId: string };
@@ -621,7 +627,11 @@ const {
   ...patchFields
 } = AvalonCompanyProfileSetInput.fields;
 const PatchJson = Schema.fromJsonString(
-  Schema.Struct({ ...patchFields, logo: Schema.optional(Schema.NullOr(AvalonCompanyLogo)) }),
+  Schema.Struct({
+    ...patchFields,
+    logo: Schema.optional(Schema.NullOr(AvalonCompanyLogo)),
+    timeZone: Schema.optional(AvalonOwnerTimeZone.fields.timeZone),
+  }),
 );
 const encodePatch = Schema.encodeEffect(PatchJson);
 const decodePatch = Schema.decodeUnknownEffect(PatchJson);
@@ -673,6 +683,7 @@ const BRAND_LABELS: Record<keyof AvalonCompanyProfileData["brand"], string> = {
   font: "Document font",
   footer: "Document footer",
 };
+const ZONE_LINE = "Time zone";
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const daysLine = (days: ReadonlyArray<number>) =>
   days.length === 0 ? "none" : days.map((day) => DAYS[day]).join(", ");
@@ -703,7 +714,10 @@ const logoLine = (logo: AvalonCompanyLogo | null) =>
  * Each field the patch changes, old value beside new, as the owner's card shows it: bank details
  * and tax ids first, since they go on invoices.
  */
-export const changeLines = (current: AvalonCompanyProfileData, patch: ProfilePatch) => {
+export const changeLines = (
+  current: AvalonCompanyProfileData & { readonly timeZone?: string },
+  patch: ProfileAsk,
+) => {
   const region = regionOf(patch.country === undefined ? moneyOf(current).country : patch.country);
   const labels = { ...LABELS, taxNumber: region?.taxIdLabel ?? LABELS.taxNumber };
   const bankLabels = { ...BANK_LABELS, code: region?.bankCode?.label ?? BANK_LABELS.code };
@@ -723,6 +737,7 @@ export const changeLines = (current: AvalonCompanyProfileData, patch: ProfilePat
       ? []
       : line("Open", hoursLine(current.openHours), hoursLine(patch.openHours))),
     ...holidayLines(current.holidays ?? [], patch.holidays),
+    ...line(ZONE_LINE, current.timeZone ?? null, patch.timeZone),
     ...(patch.logo === undefined || patch.logo?.sha256 === current.logo?.sha256
       ? []
       : [
@@ -739,7 +754,7 @@ export const changeLines = (current: AvalonCompanyProfileData, patch: ProfilePat
  * quote and receipt prints, and where clients pay. Text an earlier turn read can sit unmarked in
  * chat or memory, so these always wait on a Confirm.
  */
-export const changesInvoiceFacts = (current: AvalonCompanyProfileData, patch: ProfilePatch) => {
+export const changesInvoiceFacts = (current: AvalonCompanyProfileData, patch: ProfileAsk) => {
   const {
     bank: _bank,
     gstin: _gstin,
@@ -763,7 +778,7 @@ export const proposeChange = Effect.fn("AvalonCompanyProfile.proposeChange")(fun
   readonly changeId: string;
   readonly agentId: string;
   readonly wakeupId: string;
-  readonly patch: ProfilePatch;
+  readonly patch: ProfileAsk;
   readonly baseRev: number;
   readonly now: number;
 }) {
@@ -813,7 +828,7 @@ export const waitingPatch = Effect.fn("AvalonCompanyProfile.waitingPatch")(funct
 });
 
 /** The older ask with the newer over it, field by field. */
-export const patchOver = (older: ProfilePatch, newer: ProfilePatch): ProfilePatch => ({
+export const patchOver = (older: ProfileAsk, newer: ProfileAsk): ProfileAsk => ({
   ...older,
   ...newer,
   ...(older.bank === undefined ? {} : { bank: { ...older.bank, ...newer.bank } }),
@@ -842,6 +857,7 @@ export const answerChange = Effect.fn("AvalonCompanyProfile.answerChange")(funct
   readonly confirmed: boolean;
   readonly via: "tap" | "reaction";
   readonly now: number;
+  readonly setZone: SetZone;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{
@@ -878,14 +894,22 @@ export const answerChange = Effect.fn("AvalonCompanyProfile.answerChange")(funct
       WHERE org_id = ${input.orgId} AND change_id = ${row.changeId}`;
     return { title: "Not changed", text: "You said no, so the company details stay as they were." };
   }
-  const lines = yield* applyChange(input.orgId, row.changeId, input.personId, input.now);
+  const lines = yield* applyChange(
+    input.orgId,
+    row.changeId,
+    input.personId,
+    input.now,
+    input.setZone,
+  );
   // The card above already lists each change, old beside new.
   return {
     title: "Company details changed",
     text:
       lines.length === 0
         ? "Saved; nothing in the details was different."
-        : "Saved. Documents made from now on use these details.",
+        : lines.every((line) => line.startsWith(ZONE_LINE))
+          ? "Saved. Check-ins and due days follow the new time zone from now on."
+          : "Saved. Documents made from now on use these details.",
   };
 });
 
@@ -898,6 +922,7 @@ export const applyChange = Effect.fn("AvalonCompanyProfile.applyChange")(functio
   changeId: string,
   personId: string,
   now: number,
+  setZone: SetZone,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const [row] = yield* sql<{ patch: string; baseRev: number }>`SELECT patch_json AS patch,
@@ -916,8 +941,21 @@ export const applyChange = Effect.fn("AvalonCompanyProfile.applyChange")(functio
       message:
         "The company profile changed since this change was asked for, so nothing was changed. Ask for the change again.",
     });
-  yield* setProfile(orgId, { _tag: "person", personId }, patch, row.baseRev);
+  const zone = yield* requireOwnerZone(orgId);
+  const { timeZone, ...details } = patch;
+  yield* setProfile(orgId, { _tag: "person", personId }, details, row.baseRev);
+  if (timeZone !== undefined && timeZone !== zone)
+    yield* setZone(orgId, timeZone).pipe(
+      Effect.tapError((cause) => Effect.logWarning("Avalon time zone not saved", { orgId, cause })),
+      Effect.mapError(
+        () =>
+          new AvalonChatError({
+            reason: "unavailable",
+            message: "The time zone couldn't be saved, so nothing was changed. Try again.",
+          }),
+      ),
+    );
   yield* sql`UPDATE avalon_profile_changes SET applied_at = ${now}
     WHERE org_id = ${orgId} AND change_id = ${changeId}`;
-  return changeLines(current, patch);
+  return changeLines({ ...current, timeZone: zone }, patch);
 });

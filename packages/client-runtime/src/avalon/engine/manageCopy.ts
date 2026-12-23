@@ -41,11 +41,11 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   everyoneRoleIn: (space: string) =>
     msg`Everyone on the team now, and whoever joins later. Agents and guests don't get it. In ${{ space }}, this role:`,
   takeFromEveryoneDetail: msg(
-    "Only those given it by name keep it. The others stop seeing what it showed them at once. What they added stays.",
+    "Only those given it by name keep it. The others stop seeing what only it showed them at once. What they added stays.",
   ),
   stillHasIt: msg("They still have it, because everyone does."),
   takeFromOneDetail: msg(
-    "They stop seeing what it showed them at once. What they added stays, and you can give it back.",
+    "They stop seeing what only it showed them at once. What they added stays, and you can give it back.",
   ),
   ownersSeeAll: msg("They see and do everything here."),
   noRoles: msg(

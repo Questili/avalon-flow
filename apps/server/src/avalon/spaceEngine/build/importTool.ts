@@ -1,8 +1,4 @@
-import {
-  AVALON_ENGINE_TRANSFER_MAX_ROWS,
-  AvalonChatError,
-  AvalonPersonId,
-} from "@t3tools/contracts";
+import { AvalonChatError, AvalonPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -29,6 +25,9 @@ import { markShown } from "./outside.ts";
 import type { SpaceTurn } from "./tools.ts";
 import { listed } from "./words.ts";
 
+/** Rows an agent writes out itself; a file it names can hold as many as any import. */
+const ROWS_IN_WORDS = 5_000;
+
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 const Cell = Schema.NullOr(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]));
 const Rows = Schema.Array(Schema.Int.check(Schema.isGreaterThan(0)));
@@ -42,7 +41,7 @@ export const SpaceImportInput = Schema.Struct({
       "One field per column, \"\" for one to leave out. stage: its step then. payments.amount: a field of a record that belongs to the row's. client.phone: a field of a linked record, added when it isn't here. With file, leave out to have them guessed.",
   }),
   rows: Schema.optional(
-    Schema.Array(Schema.Array(Cell)).check(Schema.isMaxLength(AVALON_ENGINE_TRANSFER_MAX_ROWS)),
+    Schema.Array(Schema.Array(Cell)).check(Schema.isMaxLength(ROWS_IN_WORDS)),
   ).annotate({
     description:
       "The rows, cleaned: names and numbers as they stand. For a second payment or line of one, repeat its row's number and fill in only that.",

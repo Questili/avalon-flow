@@ -14,12 +14,15 @@ import {
   type AvalonFileItem,
   type AvalonFileStep,
   type AvalonFilesActivityInput,
+  type AvalonFilesChanged,
   type AvalonFilesChangeResult,
   type AvalonFilesListResult,
   type AvalonFilesProblem,
   type AvalonFilesWhenWider,
   type AvalonOrgId,
   type AvalonPersonId,
+  type AvalonFilesAgain,
+  type AvalonFilesUploadInput,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import * as Duration from "effect/Duration";
@@ -2095,6 +2098,58 @@ export function build(
     return undefined;
   });
 
+  // What each stored text says, folded for looking through; as with the hosts, those bytes never change.
+  const foldedTexts = new Map<string, string>();
+  const FOLDED_KEPT = 200;
+  const FOLDED_CHARS = 200_000;
+  const SEARCHED = 200;
+  const SEARCH_MS = 3_000;
+  /**
+   * Live files `actor` may open whose text has every one of these words, newest first. Only their
+   * names: whoever reads one does it through `readForAgent`, which says whose text it is.
+   */
+  const searchText = Effect.fn("AvalonFiles.searchText")(function* (
+    orgId: AvalonOrgId,
+    actor: Extract<FilesActor, { readonly _tag: "agent" }>,
+    words: ReadonlyArray<string>,
+    limit: number,
+  ) {
+    if (words.length === 0) return [];
+    const until = (yield* Clock.currentTimeMillis) + SEARCH_MS;
+    // A doc's own text is searched where docs are.
+    const rows = yield* sql<{ fileId: string; sha256: string; mimeType: string | null }>`SELECT
+        file_id AS "fileId", sha256, mime_type AS "mimeType" FROM avalon_files
+      WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
+        AND record_id IS NULL
+      ORDER BY changed_at DESC, serial DESC LIMIT ${SEARCHED}`;
+    const readable = rows.filter((row) => isReadableFileMime(row.mimeType));
+    if (readable.length === 0) return [];
+    const viewer = yield* viewerOf(orgId, actor);
+    const shown = yield* visible(
+      orgId,
+      viewer,
+      readable.map((row) => row.fileId),
+    );
+    const found: Array<{ readonly id: string; readonly name: string }> = [];
+    for (const row of readable) {
+      if (found.length >= limit || (yield* Clock.currentTimeMillis) > until) break;
+      const chain = shown.get(row.fileId);
+      if (chain === undefined || trashedIn(chain)) continue;
+      const key = hostsKeyOf(row.sha256, row.mimeType);
+      let text = foldedTexts.get(key);
+      if (text === undefined) {
+        const copy = yield* verifiedCopyOf(orgId, row.sha256);
+        const read = copy === undefined ? undefined : yield* textOf(copy, row.mimeType);
+        text = (read ?? "").slice(0, FOLDED_CHARS).toLowerCase();
+        if (foldedTexts.size >= FOLDED_KEPT) foldedTexts.delete(foldedTexts.keys().next().value!);
+        foldedTexts.set(key, text);
+      }
+      if (words.every((word) => text.includes(word)))
+        found.push({ id: row.fileId, name: chain.at(-1)!.name });
+    }
+    return found;
+  });
+
   const changed = (
     batchId: string,
     items: ReadonlyArray<AvalonFileItem>,
@@ -2104,7 +2159,7 @@ export function build(
       readonly elsewhere: boolean;
       readonly renamed?: string;
     }>,
-  ): AvalonFilesChangeResult => ({
+  ): AvalonFilesChanged => ({
     _tag: "changed",
     batchId,
     items,
@@ -2195,12 +2250,48 @@ export function build(
     return made.fileId;
   });
 
+  /**
+   * This person's own files in a folder, by the names they want to use again: every version was put
+   * there by them, and the one there now is kept, so Undo and an earlier version still work.
+   */
+  const ownNamed = Effect.fn("AvalonFiles.ownNamed")(function* (
+    orgId: AvalonOrgId,
+    viewer: Viewer,
+    actor: FilesActor,
+    parentId: string,
+    names: ReadonlyArray<string>,
+  ) {
+    const own = new Map<string, Row>();
+    if (actor._tag !== "person") return own;
+    const wanted = new Set(names.map(nameKey));
+    const rows = (yield* rowsBy(sql`f.org_id = ${orgId} AND f.parent_id = ${parentId}
+      AND f.trashed_at IS NULL AND f.kind = 'file' AND f.record_id IS NULL AND f.source_key IS NULL
+      AND NOT EXISTS (SELECT 1 FROM avalon_file_changes c WHERE c.org_id = f.org_id
+        AND c.file_id = f.file_id AND c.op IN ('make', 'write', 'copy')
+        AND NOT (c.actor_kind = 'person' AND c.actor_id = ${actor.personId}))
+      ORDER BY f.serial`)).filter((row) => wanted.has(nameKey(row.name)));
+    const open = yield* changeable(
+      orgId,
+      viewer,
+      rows.map((row) => row.fileId),
+    );
+    for (const row of rows)
+      if (
+        !own.has(nameKey(row.name)) &&
+        open.has(row.fileId) &&
+        (yield* verifiedCopyOf(orgId, row.sha256)) !== undefined
+      )
+        own.set(nameKey(row.name), row);
+    return own;
+  });
+
   const upload = Effect.fn("AvalonFiles.upload")(function* (
     orgId: AvalonOrgId,
     actor: FilesActor,
     parentId: string,
     attachments: ReadonlyArray<AvalonAttachment>,
     uploader: PendingUploadOwner,
+    same: AvalonFilesUploadInput["same"] = "beside",
   ) {
     if (Option.isNone(store)) return yield* invalid("Uploads aren't available on this host.");
     const viewer = yield* viewerOf(orgId, actor);
@@ -2209,6 +2300,11 @@ export function build(
     const names = attachments.map((attachment) => checkName(attachment.name));
     const bad = names.find((name) => typeof name !== "string");
     if (bad !== undefined && typeof bad !== "string") return yield* invalid(bad.refused);
+    const mine = () => ownNamed(orgId, viewer, actor, parentId, names as ReadonlyArray<string>);
+    if (same === "ask") {
+      const again = [...(yield* mine()).values()].map((row) => row.name);
+      if (again.length > 0) return { _tag: "again", names: again } satisfies AvalonFilesAgain;
+    }
     const claimed = yield* store.value.claim(attachments, uploader);
     return yield* lockedChange(
       Effect.gen(function* () {
@@ -2216,6 +2312,7 @@ export function build(
         const batchId = newBatch();
         const draft = draftOf(orgId, viewer);
         const ids: Array<string> = [];
+        const over = same === "version" ? yield* mine() : new Map<string, Row>();
         for (const attachment of claimed.attachments) {
           const path = resolveAttachmentPathById({
             attachmentsDir: roots.attachmentsDir,
@@ -2223,6 +2320,14 @@ export function build(
           });
           if (path === null) return yield* notFound;
           const name = checkName(attachment.name) as string;
+          const content = yield* keepStoreFile(orgId, path);
+          const had = over.get(nameKey(name));
+          if (had !== undefined) {
+            over.delete(nameKey(name));
+            yield* planWrite(draft, actor, batchId, yield* chainNow(draft, had.fileId), content);
+            ids.push(had.fileId);
+            continue;
+          }
           const made = yield* planNew(
             draft,
             actor,
@@ -2230,7 +2335,7 @@ export function build(
             parent,
             { kind: "file", name, mimeType: attachment.mimeType },
             "upload",
-            yield* keepStoreFile(orgId, path),
+            content,
           );
           ids.push(made.fileId);
         }
@@ -4247,6 +4352,7 @@ export function build(
     exportPage,
     exportActivity,
     findWebAddress,
+    searchText,
     agentWroteOutsideRule,
     filing,
     newFolderId: (orgId: AvalonOrgId) => freshId(draftOf(orgId)),

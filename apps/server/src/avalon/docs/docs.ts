@@ -1008,7 +1008,7 @@ const moneyDocOwners = new AvalonChatError({
 const notHandEditor = new AvalonChatError({
   reason: "not_allowed",
   message:
-    "Only an owner or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
+    "Only an owner, the person it was written for or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
 });
 const characterByHand = new AvalonChatError({
   reason: "invalid_state",
@@ -1023,7 +1023,10 @@ const sectionMoved = new AvalonChatError({
 const hasFiles = (orgId: AvalonOrgId, personId: AvalonPersonId) =>
   holds(orgId, personId, "files").pipe(Effect.mapError(() => unavailable));
 
-/** Who may change a doc by hand (D3): owner level, or anyone on its project for non-playbooks. */
+/**
+ * Who may change a doc by hand (D3): owner level, anyone on its project, or while it is unfiled
+ * the person an agent wrote it for. Never a playbook, or one with money, below the owner level.
+ */
 const handAuthorRefusal = Effect.fn("AvalonDocs.handAuthorRefusal")(function* (
   orgId: AvalonOrgId,
   personId: AvalonPersonId,
@@ -1032,10 +1035,15 @@ const handAuthorRefusal = Effect.fn("AvalonDocs.handAuthorRefusal")(function* (
 ) {
   if (row.originKey.startsWith(CHARACTER_ORIGIN)) return characterByHand;
   if (ownerLevel) return undefined;
-  if (row.projectId === null || kindOf(row) === "playbook" || row.originKey === OFFERINGS_ORIGIN)
-    return notHandEditor;
-  if (!(yield* recordsHeld(orgId, personId, [row.projectId])).has(row.projectId))
-    return notHandEditor;
+  if (kindOf(row) === "playbook" || row.originKey === OFFERINGS_ORIGIN) return notHandEditor;
+  const sql = yield* SqlClient.SqlClient;
+  const theirs =
+    row.projectId === null
+      ? (yield* sql`SELECT 1 FROM avalon_docs WHERE org_id = ${orgId} AND record_id = ${row.recordId}
+          AND party_id IS NULL AND created_by_kind = 'agent'
+          AND asked_by_person_id = ${personId}`).length > 0
+      : (yield* recordsHeld(orgId, personId, [row.projectId])).has(row.projectId);
+  if (!theirs) return notHandEditor;
   return (yield* docMoneyDocsOf(orgId, [row.recordId])).size === 0 ? undefined : moneyDocOwners;
 });
 

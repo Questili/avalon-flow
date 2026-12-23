@@ -1084,6 +1084,39 @@ describe("SpaceTransfer", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect(
+    "an import goes on after the person leaves, is found again, and is never added twice",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const transfer = yield* SpaceTransfer.SpaceTransfer;
+        const text = `Name\n${Array.from({ length: 40 }, (_, n) => `Crate ${n}`).join("\n")}`;
+        const source = { _tag: "paste" as const, text, name: "crates.csv" };
+        const into = { orgId, space: "shelf", kind: "crates" };
+        const { mapping, fingerprint } = yield* transfer.check(as("rhea"), { ...into, source });
+        const requestId = "left-early";
+        const ask = transfer.apply(as("rhea"), {
+          ...into,
+          source,
+          mapping,
+          fingerprint,
+          requestId,
+        });
+        const page = yield* Effect.forkChild(ask, { startImmediately: true });
+        const runs = (name: string) => transfer.runs(as(name), into);
+        const going = yield* runs("rhea");
+        assert.deepStrictEqual(going.running, ["crates.csv"]);
+        yield* Fiber.interrupt(page);
+        // Asked for again from a new page, it is the same import.
+        assert.strictEqual((yield* ask).added, 40);
+        const after = yield* runs("rhea");
+        assert.deepStrictEqual(
+          [after.running, after.runs.map((run) => run.added)],
+          [undefined, [40]],
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a file or a list too large is said so or brought whole, never cut", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -1091,7 +1124,10 @@ describe("SpaceTransfer", () => {
       const views = yield* SpaceViews.SpaceViews;
       const text = `Name\n${"Crate\n".repeat(AVALON_ENGINE_TRANSFER_MAX_ROWS + 1)}`;
       const refused = yield* Effect.flip(checkPaste("rhea", "shelf", "crates", text));
-      assert.include(refused.message, `Up to ${AVALON_ENGINE_TRANSFER_MAX_ROWS} rows`);
+      assert.strictEqual(
+        refused.message,
+        "This has 20,001 rows. One import takes up to 20,000, so split it and import each part.",
+      );
 
       const asker = yield* engine.asker(as("rhea"), orgId);
       const pages = 260;

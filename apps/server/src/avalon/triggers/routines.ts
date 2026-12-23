@@ -7,6 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as AvalonTriggerScheduler from "./AvalonTriggerScheduler.ts";
+import * as AvalonTriggerStore from "./AvalonTriggerStore.ts";
 import { reholdEveryoneAfter } from "./quietHold.ts";
 import { AVALON_NO_QUIET_HOURS } from "./quietHours.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
@@ -51,12 +52,16 @@ export class AvalonRoutines extends Context.Service<
   }
 >()("t3/avalon/triggers/routines/AvalonRoutines") {}
 
+const wrap = <A, E, R>(orgId: AvalonOrgId, effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.mapError((cause) => new AvalonRoutinesError({ orgId, cause })));
 const isRoutinesError = Schema.is(AvalonRoutinesError);
 
-const make = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const refresh = yield* AvalonRefreshObserver;
-  const scheduler = yield* AvalonTriggerScheduler.AvalonTriggerScheduler;
+/** Saves the company's clock and moves its triggers with it, in one transaction. */
+const clockWriter = (
+  sql: SqlClient.SqlClient,
+  refresh: Effect.Success<typeof AvalonRefreshObserver>,
+  recompute: AvalonTriggerScheduler.AvalonTriggerScheduler["Service"]["recompute"],
+) => {
   const settingsFor = Effect.fn("AvalonRoutines.settingsFor")(function* (
     orgId: AvalonOrgId,
     timeZone: string,
@@ -96,8 +101,6 @@ const make = Effect.gen(function* () {
           },
     );
   });
-  const wrap = <A, E, R>(orgId: AvalonOrgId, effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(Effect.mapError((cause) => new AvalonRoutinesError({ orgId, cause })));
   const configure = Effect.fn("AvalonRoutines.configure")((input: AvalonTriggerSettings) =>
     wrap(
       input.orgId,
@@ -120,7 +123,7 @@ const make = Effect.gen(function* () {
               yield* refresh.touch(settings.orgId, "pulse");
               yield* refresh.touch(settings.orgId, "moneyStatements");
             }
-            yield* scheduler.recompute(settings);
+            yield* recompute(settings);
           }),
         )
         .pipe(
@@ -144,6 +147,32 @@ const make = Effect.gen(function* () {
             isRoutinesError(cause) ? cause : new AvalonRoutinesError({ orgId, cause }),
           ),
         ),
+  );
+  return { configure, setTimeZone };
+};
+
+/** The company's zone, as a person asked for it on a card or in words: needs no running lead. */
+export const setCompanyZone = Effect.fn("AvalonRoutines.setCompanyZone")(function* (
+  orgId: AvalonOrgId,
+  timeZone: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* AvalonTriggerStore.make;
+  yield* clockWriter(sql, yield* AvalonRefreshObserver, (settings) =>
+    AvalonTriggerScheduler.recompute(settings).pipe(
+      Effect.provideService(AvalonTriggerStore.AvalonTriggerStore, store),
+      Effect.provideService(SqlClient.SqlClient, sql),
+    ),
+  ).setTimeZone(orgId, timeZone);
+});
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const scheduler = yield* AvalonTriggerScheduler.AvalonTriggerScheduler;
+  const { configure, setTimeZone } = clockWriter(
+    sql,
+    yield* AvalonRefreshObserver,
+    scheduler.recompute,
   );
   const pause = Effect.fn("AvalonRoutines.pause")((orgId: AvalonOrgId, paused: boolean) =>
     wrap(

@@ -26,8 +26,9 @@ import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
 import type { Cmd, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
-import { namedHolders, noDraft, type Asker, type SpaceBuild } from "./build.ts";
+import { noDraft, type Asker, type SpaceBuild } from "./build.ts";
 import { cardLines, sideOf, type Naming, type Side } from "./card.ts";
+import { namedHolders, type Holder } from "./peopleWords.ts";
 import { markOf, type DraftStore, type SpaceDraft } from "./drafts.ts";
 import type { CompanyPerson } from "./govern.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
@@ -163,7 +164,7 @@ const structuralDiff = (before: Def, after: Def): ReadonlyArray<string> =>
   before.name === after.name ? [] : [`Renamed from "${before.name}" to "${after.name}".`];
 
 const plainChanges = (
-  held: ReadonlySet<string>,
+  held: ReadonlyArray<Holder>,
   before: Side,
   after: Side,
   beforeDef: Def,
@@ -495,11 +496,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       for (const [id, name] of peopleMap) mergedPeople.set(id, name);
       people = [...mergedPeople.entries()].map(([id, name]) => ({ id, name }));
 
-      const held = new Set(
-        namedHolders(yield* store.held(asker.orgId), yield* deps.people(asker.orgId)).map((one) =>
-          heldIn(one.space, one.role),
-        ),
-      );
+      const held = namedHolders(yield* store.held(asker.orgId), yield* deps.people(asker.orgId));
       const naming = { home: asker.home ?? AVALON_DEFAULT_HOME_CURRENCY };
       const awake = (sources: ReadonlyArray<Source>) => awakeSources({ sources, asleep });
       const liveSource = awakeSources(company).find((s) => s.space === draft.space);

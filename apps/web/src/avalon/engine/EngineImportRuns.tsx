@@ -1,3 +1,4 @@
+import { AVALON_ENGINE_IMPORT_COPY } from "@t3tools/client-runtime/avalon/engine/importCopy";
 import { avalonImportSums } from "@t3tools/client-runtime/avalon/engine/importFile";
 import {
   useAvalonImportRuns,
@@ -14,6 +15,7 @@ import { RotateCcwIcon } from "lucide-react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { Spinner } from "../../components/ui/spinner";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 
@@ -37,9 +39,10 @@ export function EngineImportRuns(props: {
   const m = useMessages();
   const locale = useLocale();
   const { online } = props;
-  const { earlier, problem, reading, retry, runs } = useAvalonImportRuns(props);
+  const { earlier, problem, reading, retry, running, runs } = useAvalonImportRuns(props);
 
-  if (problem === null && (runs === null || (runs.length === 0 && earlier === null))) return null;
+  const none = runs === null || (runs.length === 0 && earlier === null && running.length === 0);
+  if (problem === null && none) return null;
   return (
     <div className="flex flex-col gap-3" data-engine-import-runs>
       <SpaceHeading title={gt`Earlier imports`} />
@@ -57,6 +60,14 @@ export function EngineImportRuns(props: {
       )}
       {runs === null ? null : (
         <ul className="flex flex-col gap-2">
+          {running.map((file) => (
+            <li key={file ?? ""} role="status">
+              <SpaceSurface className="flex items-center gap-3 px-4 py-3 text-sm text-foreground">
+                <Spinner className="size-4 shrink-0" />
+                <span className="truncate">{m(AVALON_ENGINE_IMPORT_COPY.stillAdding(file))}</span>
+              </SpaceSurface>
+            </li>
+          ))}
           {runs.map((run) => (
             <li key={run.batch}>
               <SpaceSurface className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

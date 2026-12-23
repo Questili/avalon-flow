@@ -97,7 +97,7 @@ import {
   validBillBox,
   type BillBox,
 } from "./billCutterProtocol.ts";
-import { countryFirst, homeCurrency } from "../work/companyProfile.ts";
+import { countryFirst, homeCurrency, textLocale } from "../work/companyProfile.ts";
 import { billReader } from "./billReader.ts";
 import { currencyDigits, dayIn, farAbove } from "../work/money.ts";
 import { fold } from "../work/nameMatch.ts";
@@ -1334,7 +1334,7 @@ const refreshCard = Effect.fn("AvalonBills.refreshCard")(function* (
 const clockTime = Effect.fn("AvalonBills.clockTime")(function* (orgId: AvalonOrgId, at: number) {
   return formatAvalonWhen(at, "time", {
     zone: yield* ownerZone(orgId),
-    locale: AVALON_TEXT_LOCALE,
+    locale: yield* textLocale(orgId),
   });
 });
 const agentName = Effect.fn("AvalonBills.agentName")(function* (
@@ -2927,7 +2927,7 @@ const writeBillToSpace = Effect.fn("AvalonBills.writeBillToSpace")(function* (
     by !== undefined
       ? `Entered by ${by.name} from a bill Avalon Flow couldn't read cleanly.`
       : fromMail
-        ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatAvalonWhen(row.mailAt, "date", { zone, locale: AVALON_TEXT_LOCALE })}.${row.mailUnconfirmed === 1 ? " Sender not confirmed by the mail server." : ""}`
+        ? `Read by Avalon Flow from a mail from ${row.mailFrom}, received ${formatAvalonWhen(row.mailAt, "date", { zone, locale: yield* textLocale(orgId) })}.${row.mailUnconfirmed === 1 ? " Sender not confirmed by the mail server." : ""}`
         : `Read by Avalon Flow from a photo ${adder?.name ?? "someone"} added.`;
   return yield* createBillRecord(orgId, who, target, {
     requestId: how.requestId,

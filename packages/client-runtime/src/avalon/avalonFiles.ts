@@ -140,6 +140,9 @@ export const AVALON_FILES = {
   widerLaterTitle: msg("More people could see this later"),
   widenLater: msg("Go ahead"),
   keepNarrow: msg("Keep it owners only"),
+  newVersion: msg("Save as new version"),
+  keepBoth: msg("Keep both"),
+  againDetail: msg("You can bring the earlier version back later."),
   avalon: msg("Avalon Flow"),
   you: msg("You"),
   loading: msg("Loading Files"),
@@ -384,7 +387,7 @@ export interface AvalonFileRowView {
   /** In Trash: "Moved to Trash by Maya · 12 days left". */
   readonly trashed: string | null;
   readonly ownersOnly: boolean;
-  /** Shows "From outside": it came from outside, or a doc saved after reading outside text. */
+  /** Shows "From outside": it came from outside. A doc's own page says what it was saved after. */
   readonly untrusted: boolean;
   readonly accessibilityLabel: string;
 }
@@ -424,7 +427,7 @@ export function avalonFileRow(
     when,
     trashed,
     ownersOnly: item.narrower === true,
-    untrusted: item.untrusted === true || item.afterReading !== undefined,
+    untrusted: item.untrusted === true,
     accessibilityLabel: [item.name, kind, size, trashed ?? changed]
       .filter((one) => one !== "")
       .join(", "),
@@ -633,6 +636,13 @@ export function avalonFilesChangedText(
 /** The host's refusal in its own words when they are for a person, else a plain sentence. */
 export function avalonFilesRefusal(cause: unknown, what: string) {
   return avalonFailure(cause, what).text;
+}
+
+/** Asked before an upload that would sit beside this person's own file of the same name. */
+export function avalonFilesAgainTitle(names: ReadonlyArray<string>, resolve: M = mSource): string {
+  return names.length === 1
+    ? resolve(msg`${{ name: names[0]! }} is already in this folder`)
+    : resolve(msg`${{ count: names.length }} of these files are already in this folder`);
 }
 
 /** The question's title: named people now, or only people given that place later. */

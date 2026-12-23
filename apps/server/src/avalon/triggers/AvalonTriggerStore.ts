@@ -134,7 +134,7 @@ const decodeRows = Effect.fn("AvalonTriggerStore.decodeRows")(function* (
   );
 });
 
-const make = Effect.gen(function* () {
+export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const columns = sql`
     trigger_id AS id, org_id AS "orgId", subject_json AS subject, schedule_json AS schedule,

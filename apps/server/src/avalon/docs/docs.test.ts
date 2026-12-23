@@ -1510,12 +1510,19 @@ it.effect(
         Effect.flip(effect).pipe(Effect.map((error) => [error.reason, error.message] as const));
       const notAllowed = [
         "not_allowed",
-        "Only an owner or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
+        "Only an owner, the person it was written for or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
       ] as const;
       // Dev reads the company's doc, and may not change it.
       assert.isUndefined(
         (yield* OwnerDocs.get(as(ids.dev), { orgId, key: companyDoc.key })).editable,
       );
+      // One an agent wrote for them, not filed yet, is theirs to change.
+      const askedFor = (person: string | null) =>
+        sql`UPDATE avalon_docs SET asked_by_person_id = ${person}, created_by_kind = 'agent'
+          WHERE record_id = ${companyDoc.recordId}`;
+      yield* askedFor(ids.dev);
+      assert.isTrue((yield* OwnerDocs.get(as(ids.dev), { orgId, key: companyDoc.key })).editable);
+      yield* askedFor(null);
       assert.deepStrictEqual(
         yield* refusal(edit(ids.dev, companyDoc.key, "Starter is free.")),
         notAllowed,
@@ -1655,7 +1662,7 @@ it.effect(
         assert.deepInclude(refused, {
           reason: "not_allowed",
           message:
-            "Only an owner or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
+            "Only an owner, the person it was written for or someone on the doc's project can change this doc by hand. Suggest a change instead; nothing was changed.",
         });
         assert.strictEqual((yield* Docs.versionOf(orgId, recordId))!.version, 1);
         // The owner and a co-owner change it.

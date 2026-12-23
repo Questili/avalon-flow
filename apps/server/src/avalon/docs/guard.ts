@@ -5,6 +5,7 @@ import {
   type AvalonPersonId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { typedSql } from "../chat/keySent.ts";
@@ -52,6 +53,13 @@ export type DocWrite = {
 
 const projectIdOf = (input: DocWrite["input"]) =>
   typeof input.projectId === "string" ? input.projectId : undefined;
+
+/** Filed as the company's own, and nothing else set with it (`docs.ts` `COMPANY_HOME`). */
+const isCompanyHome = (fields: unknown) =>
+  Predicate.isObject(fields) &&
+  Object.keys(fields).length === 1 &&
+  "home" in fields &&
+  fields.home === "company";
 
 /** A teammate's write to a doc, checked inside its transaction before any other answer. */
 export const docGuard = Effect.fn("AvalonDocs.guard")(function* (
@@ -102,6 +110,14 @@ export const docGuard = Effect.fn("AvalonDocs.guard")(function* (
       message: `Only whoever holds ${row.key}, or someone on its project, can change it.`,
     });
   }
+  // Whoever manages Files adds what the company keeps, but not what tells its agents how to work.
+  if (
+    row === undefined &&
+    isCompanyHome(input.fields) &&
+    !COMPANY_DOC_KINDS.includes(input.category) &&
+    (yield* holds(orgId, personId, "files"))
+  )
+    return;
   const into = projectIdOf(input);
   const intoOwn = into !== undefined && held.has(into);
   const onProject = row === undefined ? intoOwn : isOn && (!given("projectId") || intoOwn);

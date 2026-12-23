@@ -18,6 +18,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 import * as SqlClient from "effect/sql/SqlClient";
 
 /** A connection's Confirm card: sealed only by the host, owner level without being money. */
@@ -212,7 +213,7 @@ export type ServiceReachPlan = typeof ServiceReachPlan.Type;
  * Avalon's own card for an `avalon_relay` a turn wrote after reading outside text (`lead/relayCard.ts`):
  * the exact words go to `to` on the asking person's tap, or not at all. Never drawn by an agent.
  */
-const RelayPlan = Schema.Struct({
+const HeldRelay = Schema.Struct({
   kind: Schema.Literal("relay_send"),
   send: Schema.Boolean,
   agentId: Schema.String,
@@ -237,6 +238,17 @@ const RelayPlan = Schema.Struct({
       at: Schema.Number,
       when: Schema.String,
     }),
+  ),
+});
+const RelayPlan = Schema.Struct({
+  ...HeldRelay.fields,
+  /** The same turn's messages to others, on the same card: one tap sends them all. */
+  also: Schema.optionalKey(
+    Schema.Array(
+      HeldRelay.mapFields(
+        Struct.pick(["to", "chatId", "messageId", "body", "relay", "waits", "checkIn"]),
+      ),
+    ),
   ),
 });
 export type RelayPlan = typeof RelayPlan.Type;

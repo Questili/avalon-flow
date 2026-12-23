@@ -57,6 +57,32 @@ const seedDoc = Effect.fn("fixes.seedDoc")(function* (
 });
 
 describe("Files, the first review's fix round", () => {
+  test("an upload over their own file asks, and never saves over someone else's", () =>
+    Effect.gen(function* () {
+      const { files, pending, textOf, upload, roleOf } = yield* setup;
+      yield* openStudio(orgId, "team");
+      const folder = yield* roleOf("company");
+      const names = Effect.map(files.list(orgId, owner, { folderId: folder }), (one) =>
+        one.items.map((item) => item.name).filter((name) => name.startsWith("Plan")),
+      );
+      const again = (actor: typeof owner, text: string, same: "ask" | "version" | "beside") =>
+        files.upload(orgId, actor, folder, [pending("Plan.txt", text)], "session:test", same);
+      const plan = yield* upload(owner, folder, "Plan.txt", "first");
+      assert.deepStrictEqual(yield* again(owner, "second", "ask"), {
+        _tag: "again",
+        names: ["Plan.txt"],
+      });
+      assert.deepStrictEqual(yield* names, ["Plan.txt"]);
+      const next = itemOf(yield* again(owner, "second", "version"));
+      assert.strictEqual(next.id, plan.id);
+      assert.strictEqual(yield* textOf(plan.id), "second");
+      assert.deepStrictEqual(yield* names, ["Plan.txt"]);
+      // To anyone else it isn't theirs to replace, whatever they ask for.
+      for (const same of ["ask", "version"] as const) yield* again(member, "other", same);
+      assert.strictEqual(yield* textOf(plan.id), "second");
+      assert.deepStrictEqual(yield* names, ["Plan (2).txt", "Plan (3).txt", "Plan.txt"]);
+    }));
+
   test("only an owner gets Trash on a filing folder or a folder containing it", () =>
     Effect.gen(function* () {
       const { files, roleOf } = yield* setup;

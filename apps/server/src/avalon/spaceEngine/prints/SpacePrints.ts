@@ -257,11 +257,12 @@ const make = Effect.gen(function* () {
       people: peopleMap,
       files: yield* asker.store.files(asker.org, [...held]),
       home: asker.home ?? AVALON_NO_CURRENCY,
+      locale: yield* textLocale(input.orgId),
     };
 
     const profile = yield* readProfile(input.orgId);
     const orgName = (yield* companyName(input.orgId)) ?? "Company";
-    const locale = yield* textLocale(input.orgId);
+    const { locale } = lookup;
     const zone = yield* ownerZone(input.orgId);
     const logo = profile.logo === null ? null : yield* logoFile(profile.logo);
     const logoFileName = logo === null ? null : `logo.${logo.extension}`;

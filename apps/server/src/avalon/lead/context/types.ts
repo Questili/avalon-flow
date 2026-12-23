@@ -228,6 +228,7 @@ export interface LeadContext {
     room: ReadonlyArray<LeadRoomMember>,
     self: AvalonAgentId,
     leadAgentId: AvalonAgentId | null,
+    asked: boolean,
   ) => string;
   readonly ownerClock: (at: number, timeZone: string | undefined) => string;
   readonly chatClock: (at: number, now: number, zone: string | undefined) => string;

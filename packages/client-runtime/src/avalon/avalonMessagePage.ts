@@ -25,6 +25,8 @@ import {
   avalonMessageParts,
 } from "@t3tools/shared/avalonDocBlocks";
 
+import { avalonShutParts } from "./avalonReadDates.ts";
+
 /**
  * How a message is drawn: a bubble, or a page (an agent's long or structured message, or one
  * holding figures, full width with real headings). A brief is a page under a greeting.
@@ -91,14 +93,6 @@ export const avalonDraftMarkdown = (text: string) =>
 const LINK_KIND = "avalon-link";
 const PLAIN_LINK = /^avalon-link:(\d{1,3})$/;
 export type AvalonLinkHref = "context" | "plain";
-const FENCED = /^\s{0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^\s{0,3}\1[^\n]*$|(?![\s\S]))/gm;
-const INLINE_CODE = /`[^`\n]*`/g;
-// A block indented four spaces after a blank line, a heading or a rule is drawn as code, where a
-// link shows as raw text. The heading or rule above it is not part of it.
-const INDENTED_CODE =
-  /(?:^|\n[ \t]*\n|(?<=(?:^|\n) {0,3}(?:#{1,6}(?:[ \t][^\n]*)?|(?:[-*_][ \t]*){3,}))\n)(?: {4}|\t)[^\n]*(?:\n(?:(?: {4}|\t)[^\n]*|[ \t]*(?=\n(?: {4}|\t))))*/g;
-const MARKDOWN_LINK = /!?\[[^\]\n]*\]\([^)\n]*\)/g;
-const BARE_URL = /<?https?:\/\/[^\s<>()]+>?/g;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const NAME_MAX = 40;
@@ -149,10 +143,7 @@ const mentionAt = (body: string, at: number) =>
 
 /** Where each link goes in a text: the first place it is written outside code and links. */
 export function placeLinks(body: string, links: ReadonlyArray<AvalonMessageLink>) {
-  const taken: Array<{ at: number; end: number; index: number }> = [];
-  for (const pattern of [FENCED, INDENTED_CODE, INLINE_CODE, MARKDOWN_LINK, BARE_URL])
-    for (const match of body.matchAll(pattern))
-      taken.push({ at: match.index, end: match.index + match[0].length, index: -1 });
+  const taken = avalonShutParts(body).map((one) => ({ ...one, index: -1 }));
   const free = (at: number, end: number) => taken.every((one) => end <= one.at || at >= one.end);
   const order = links
     .map((link, index) => ({ link, index }))

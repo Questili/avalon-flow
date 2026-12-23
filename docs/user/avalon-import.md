@@ -21,7 +21,7 @@ to a Space** on it, or share it into Avalon Flow, and pick where its rows go. On
 hold the message it came in.
 
 1. **Choose the rows.** Drop a CSV file, or paste cells you copied from a spreadsheet. The first
-   row names the columns. One import takes up to 5,000 rows and 10 MB, so split a longer list into
+   row names the columns. One import takes up to 20,000 rows and 10 MB, so split a longer list into
    several files.
 2. **Match columns.** Each column is matched to a field by its name. Change any that are wrong, or
    leave a column out.
@@ -47,7 +47,8 @@ all** to bring them in with the rows, and match columns such as their address or
 What belongs to a row can come in beside it as well: match a column to **Payment's amount** and each
 row's payment is added with its invoice.
 
-Nothing is added until every row fits or is skipped. Then all the rows go in together. What was
+Nothing is added until every row fits or is skipped. Then all the rows go in together. You can leave
+the page meanwhile: it goes on, and shows under **Earlier imports** when it is done. What was
 already late in the file reminds nobody; what comes due later does.
 
 ## A bank or card statement

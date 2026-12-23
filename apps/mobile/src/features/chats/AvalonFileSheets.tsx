@@ -37,6 +37,7 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { avalonFilesAskAgain } from "./avalonFilesAskAgain";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
@@ -380,8 +381,11 @@ function AvalonFilePicker(
       setBusy(false);
       return setProblem(sent.text);
     }
-    const outcome = await changes.upload(to.id, sent.attachments);
+    const outcome = await changes.upload(to.id, sent.attachments, (names) =>
+      avalonFilesAskAgain(names, m),
+    );
     setBusy(false);
+    if (outcome === null) return avalonFilesReleaseUploads(props.environmentId, sent.attachments);
     if (outcome._tag !== "done")
       await avalonFilesReleaseUploads(props.environmentId, sent.attachments);
     setProblem(settleInSheet(target, outcome, close));

@@ -518,8 +518,9 @@ export const AVALON_DOC_READERS = {
   },
   answer: {
     writerDraft: "Draft. The owners read it too; nobody else does.",
-    writerOwners: "The owners read it.",
-    writerOwnersProject: (project: string) => `The owners and the people on ${project} read it.`,
+    writerOwners: "You and the owners read it.",
+    writerOwnersProject: (project: string) =>
+      `You, the owners and the people on ${project} read it.`,
     team: "Everyone on the team reads it.",
     ownerDraft: (name: string) => `${name}'s draft. Only ${name} and the owners read it.`,
     ownerOwners: (name: string) => `${name} and the owners read it.`,

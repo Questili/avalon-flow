@@ -102,7 +102,7 @@ const people = {
 const agents = {};
 try {
   await owner.call("avalon.people.setOwnerName", { orgId: ORG, displayName: "Aditya Varma" });
-  await owner.call("avalon.triggers.setTimeZone", { orgId: ORG, timeZone: ZONE });
+  await owner.call("avalon.triggers.setTimeZone", { orgId: ORG, timeZone: ZONE, chosen: true });
   const profile = await owner.call("avalon.work.companyProfile", { orgId: ORG });
   await owner.call("avalon.work.setCompanyProfile", {
     orgId: ORG,

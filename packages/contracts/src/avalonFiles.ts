@@ -195,6 +195,12 @@ export const AvalonFilesUploadInput = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS),
   ),
+  /**
+   * For a file this same person put in this folder under the same name: `ask` answers `again` and
+   * keeps nothing yet, `version` saves over it as its next version. Absent or `beside`, and beside
+   * anyone else's always, the new one is numbered.
+   */
+  same: Schema.optional(Schema.Literals(["ask", "version", "beside"])),
 });
 export type AvalonFilesUploadInput = typeof AvalonFilesUploadInput.Type;
 
@@ -259,6 +265,11 @@ export const AvalonFilesWider = Schema.TaggedStruct("wider", {
   planId: AvalonFilePlanId,
 });
 export type AvalonFilesWider = typeof AvalonFilesWider.Type;
+/** Nothing changed yet: this person's own files of these names are there already (`same: "ask"`). */
+export const AvalonFilesAgain = Schema.TaggedStruct("again", { names: Schema.Array(AvalonText) });
+export type AvalonFilesAgain = typeof AvalonFilesAgain.Type;
+export const AvalonFilesUploadResult = Schema.Union([AvalonFilesChanged, AvalonFilesAgain]);
+export type AvalonFilesUploadResult = typeof AvalonFilesUploadResult.Type;
 export const AvalonFilesChangeResult = Schema.Union([AvalonFilesChanged, AvalonFilesWider]);
 export type AvalonFilesChangeResult = typeof AvalonFilesChangeResult.Type;
 
@@ -444,7 +455,11 @@ export const AvalonFilesRpcs = [
     error,
   }),
   Rpc.make(AVALON_FILES_WS_METHODS.makeFolder, { payload: AvalonFilesMakeFolderInput, ...change }),
-  Rpc.make(AVALON_FILES_WS_METHODS.upload, { payload: AvalonFilesUploadInput, ...change }),
+  Rpc.make(AVALON_FILES_WS_METHODS.upload, {
+    payload: AvalonFilesUploadInput,
+    success: AvalonFilesUploadResult,
+    error,
+  }),
   Rpc.make(AVALON_FILES_WS_METHODS.move, { payload: AvalonFilesMoveInput, ...change }),
   Rpc.make(AVALON_FILES_WS_METHODS.copy, { payload: AvalonFilesMoveInput, ...change }),
   Rpc.make(AVALON_FILES_WS_METHODS.rename, { payload: AvalonFilesRenameInput, ...change }),

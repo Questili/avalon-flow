@@ -1,13 +1,66 @@
 // traps.ts: what is written correctly and seldom means what it says.
-import type { C } from "../lang.ts";
+import { inside, type C, type Node } from "../lang.ts";
 
 export type Traps = {
   readonly problems: ReadonlyArray<{ readonly at: string; readonly why: string }>;
   readonly notices: ReadonlyArray<string>;
 };
 
+/** Everyone a test turns away by name: what it says isn't `me`, however it is reached. */
+const notMe = (c: C, node: Node, isNot = false): ReadonlyArray<Node> => {
+  if (node.op === "not") return notMe(c, node.a, !isNot);
+  if (node.op === "value") {
+    const named = c.kinds[node.kind]?.values[node.name]?.node;
+    return named === undefined ? [] : notMe(c, named, isNot);
+  }
+  if (node.op === "cmp" && node.o === (isNot ? "=" : "!=")) {
+    const other = node.a.op === "me" ? node.b : node.b.op === "me" ? node.a : undefined;
+    let held = other;
+    while (held?.op === "via" || held?.op === "this") held = held.x;
+    return held === undefined ? [] : [held];
+  }
+  return inside(node).flatMap((one) => notMe(c, one, isNot));
+};
+
+/** How this field comes to name someone else than whoever added the record, if it can. */
+const handedOn = (c: C, kind: string, name: string) => {
+  const k = c.kinds[kind];
+  const field = k?.fields[name];
+  if (k === undefined || field === undefined) return undefined;
+  if (field.d.who_set !== undefined) return `someone else changes ${field.d.who_set}`;
+  if (field.start?.op !== "me") return undefined;
+  const move = Object.keys(k.sets).find((one) =>
+    k.sets[one]!.some((set) => set.name === name && set.node.op === "me"),
+  );
+  return move && `someone else uses ${move}`;
+};
+
+/** Steps that turn away whoever entered a record, by a field that forgets them. */
+const forgetful = (c: C): Traps["problems"] =>
+  Object.values(c.kinds).flatMap((k) =>
+    Object.entries(k.only).flatMap(([step, rules]) => {
+      const away = rules.flatMap((rule) => notMe(c, rule.node));
+      return away.flatMap((one) => {
+        if (one.op !== "field") return [];
+        const how = handedOn(c, one.kind, one.name);
+        const isKept = away.some(
+          (other) => other.op === "fact" && other.name === "added_by" && other.kind === one.kind,
+        );
+        if (how === undefined || isKept) return [];
+        const link = one.kind === k.name ? "" : "the link and a dot, then ";
+        const place = step === "add" ? `kinds.${k.name}` : `kinds.${k.name}.moves.${step}`;
+        return [
+          {
+            at: `${place}.only_if`,
+            why: `${one.name} names someone new once ${how}, and then whoever added the record may do this to it. Write ${link}\`added_by != me and\` in front: that never changes.`,
+          },
+        ];
+      });
+    }),
+  );
+
 export function trapsIn(c: C): Traps {
-  const problems: Array<{ at: string; why: string }> = [];
+  const problems: Array<{ at: string; why: string }> = [...forgetful(c)];
   const notices: string[] = [];
   for (const k of Object.values(c.kinds))
     for (const [move, m] of Object.entries(k.d.moves ?? {})) {

@@ -149,6 +149,7 @@ export const makeSpaceHistory = () => {
         wakeups,
         keys,
         home: viewer.home,
+        locale: viewer.locale,
       };
       for (const item of found.items) {
         const entry = buildHistoryEntry({
