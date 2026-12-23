@@ -45,9 +45,16 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
       const h = named(c, role, some);
       if (h)
         notice(
-          `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ`,
+          `${role} will see ${k}.${f} counting only the ${h} they can open, so an owner's may differ. To show them the same figure as an owner, put ${f} in roles.${role}.${k}.in_full`,
         );
     }
+  for (const [k, g] of own) {
+    const { title } = c.kinds[k]!.d;
+    if (title && g.show && !g.show.has(title))
+      notice(
+        `${role} will see ${k} and not what each is called, so every one reads the same. Unless that is meant, add ${title} to roles.${role}.${k}.show`,
+      );
+  }
   for (const [k, from] of proof.access)
     if (!isPart(k))
       notice(

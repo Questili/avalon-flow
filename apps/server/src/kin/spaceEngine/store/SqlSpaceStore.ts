@@ -53,7 +53,7 @@ import {
   tooLarge,
   type Catalog,
 } from "./catalog.ts";
-import { brokenRules, lostPlaces, outgrown, strayPlaces, strayValues } from "./fits.ts";
+import { brokenRules, lostPlaces, outgrown, strayPlaces, strayValues, type Unfit } from "./fits.ts";
 import { EVERYONE, filesNamed, holding, rolesOf } from "./held.ts";
 import { linkingTo } from "./linking.ts";
 import { Loader } from "./load.ts";
@@ -268,30 +268,33 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
-  const titles: SpaceStore["titles"] = (org, who, ids) =>
-    reading(
-      Effect.gen(function* () {
-        const live = yield* committed(org);
-        const query = yield* asking(org, live, who);
-        const home = options.home ? yield* options.home(org) : KIN_DEFAULT_HOME_CURRENCY;
-        return yield* titlesOf(
-          {
-            c: live.c,
-            home,
-            people: (some) => provide(peopleNames(org, some)),
-            files: (some) => provide(filesNamed(org, some)),
-            rows: (kind, some, only) =>
-              opens(live, who, kind)
-                ? Effect.map(
-                    rowsOf(kind, query().records(kind, { ids: some }, only), live.c, who),
-                    (held) => held.map(({ row }) => row),
-                  )
-                : Effect.succeed([]),
-          },
-          ids,
-        );
-      }),
+  const called = Effect.fn("SpaceStore.called")(function* (
+    org: string,
+    live: Live,
+    who: Who,
+    ids: ReadonlyArray<string>,
+  ) {
+    const query = yield* asking(org, live, who);
+    const home = options.home ? yield* options.home(org) : KIN_DEFAULT_HOME_CURRENCY;
+    return yield* titlesOf(
+      {
+        c: live.c,
+        home,
+        people: (some) => provide(peopleNames(org, some)),
+        files: (some) => provide(filesNamed(org, some)),
+        rows: (kind, some, only) =>
+          opens(live, who, kind)
+            ? Effect.map(
+                rowsOf(kind, query().records(kind, { ids: some }, only), live.c, who),
+                (held) => held.map(({ row }) => row),
+              )
+            : Effect.succeed([]),
+      },
+      ids,
     );
+  });
+  const titles: SpaceStore["titles"] = (org, who, ids) =>
+    reading(Effect.flatMap(committed(org), (live) => called(org, live, who, ids)));
 
   const list: SpaceStore["list"] = (org, who, ask: ListAsk) =>
     reading(
@@ -858,12 +861,19 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ),
       ...outgrown(was.c, c, records),
     ];
-    if (lost.length > 0) return lost;
+    // Only an owner publishes, so every record has its name here.
+    const named = Effect.fnUntraced(function* (found: ReadonlyArray<Unfit>) {
+      if (found.length === 0) return [];
+      const ids = found.flatMap((one) => one.ids);
+      const names = yield* called(org, live, { id: "", owner: true, roles: [] }, ids);
+      return found.map(({ place, say }): Misfit => ({ place, say: say(names) }));
+    });
+    if (lost.length > 0) return yield* named(lost);
     const through = yield* provide(readThrough(c, live.catalog));
     const now = { c, state: yield* everything(org, c, through, moved) };
     const held = Object.values(now.state.by).flat();
     const strays = [...strayPlaces(was.c, c, held), ...strayValues(was.c, c, held)];
-    return strays.length > 0 ? strays : brokenRules(liveBefore, now);
+    return yield* named(strays.length > 0 ? strays : brokenRules(liveBefore, now));
   });
   /** Why a record that has to change with a new version can't. */
   const stuck = Effect.fn("SpaceStore.stuck")(function* (

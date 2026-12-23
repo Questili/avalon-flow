@@ -1267,6 +1267,17 @@ it.effect("names a record that is called after another one, and says nothing it 
       ["visits:1", "Lumen"],
       ["visits:2", "Visits"],
     ]);
+    const body = NOTED.replace(
+      "day: { type: date } } }",
+      "day: { type: date } }, rules: { dated: { say: Say the day., is: not blank(day) } } }",
+    );
+    const next = [{ space: "noted", version: 2, body }];
+    assert.deepStrictEqual(yield* store.misfits("org", next), [
+      {
+        place: "kinds.visits.rules.dated",
+        say: "2 visits break a rule of that version, “Say the day.”: “Lumen” and “Visits”.",
+      },
+    ]);
     const guest: Who = { id: "ana", owner: false, roles: ["guest"] };
     assert.deepStrictEqual(
       [...(yield* store.titles("org", guest, asked))],
