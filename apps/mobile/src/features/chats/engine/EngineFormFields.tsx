@@ -5,8 +5,10 @@ import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/en
 import {
   kinPickAddLabel,
   type KinPickAdd,
+  type KinPickNear,
   type KinPickOption,
 } from "@t3tools/client-runtime/kin/engine/picks";
+import { kinAmountTyped } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinPlaces, kinPlacesLike, type KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -43,6 +45,8 @@ export interface EngineFound {
 export type EngineChoices = (
   field: KinEngineFormField,
   text: string,
+  /** What the form's other fields point at: what goes with it comes first. */
+  near?: KinPickNear,
 ) => Promise<EngineFound | null>;
 
 /** A person or record, or several: the row says what's picked, and a tap unfolds search under it. */
@@ -273,6 +277,7 @@ export function EngineFormField(props: {
         return (
           <KinWorkTextField
             label={props.currency === undefined ? label : `${label}, ${props.currency}`}
+            hint={kinAmountTyped(text, props.currency) ?? undefined}
             value={text}
             onChangeText={onChange}
             disabled={disabled}

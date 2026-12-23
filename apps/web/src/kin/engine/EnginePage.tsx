@@ -35,7 +35,7 @@ import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
 import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "../space/surfaces";
 import { EngineBars, EngineFigures, EngineHead, EngineMore } from "./EngineBlocks";
 import { useEngineKit, withEngineTick } from "./engineDrawn";
-import type { EngineHost } from "./engineHost";
+import type { EngineHost, EngineOpening } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
 import { EngineNotes } from "./EngineNotes";
 import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
@@ -109,14 +109,18 @@ export function EnginePage(props: {
                   <EngineRecordPage
                     key={record.page.about?.row.id ?? ""}
                     page={record.page}
-                    host={host}
+                    host={{
+                      ...host,
+                      open: (row, how) =>
+                        host.open(row, row === null ? how : { over: record.page.screen.title }),
+                    }}
                     main={props.main}
                   />
                 ) : (
                   <div className="flex flex-col gap-4 p-5">
                     {props.main ? null : (
                       <span className="max-lg:hidden">
-                        <CloseRecord onClose={() => host.open(null)} />
+                        <CloseRecord onClose={() => host.open(null, { all: true })} />
                       </span>
                     )}
                     <PageGap state={record} pane />
@@ -181,12 +185,15 @@ function EngineHeader(props: {
   readonly name: string | null;
   readonly loading: boolean;
   /** Set while a record covers the page: always, or only where there is no room beside it. */
-  readonly over?: { readonly always: boolean; readonly back: () => void } | undefined;
+  readonly over?:
+    | { readonly always: boolean; readonly back: () => void; readonly to: string | undefined }
+    | undefined;
   readonly children?: React.ReactNode;
 }) {
   const { over } = props;
   const gt = useGT();
   const label = props.name ?? gt`Space`;
+  const back = over?.to ?? label;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
       {over === undefined ? null : (
@@ -194,8 +201,8 @@ function EngineHeader(props: {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={gt`Back to ${label}`}
-            title={gt`Back to ${label}`}
+            aria-label={gt`Back to ${back}`}
+            title={gt`Back to ${back}`}
             onClick={over.back}
           >
             <ArrowLeftIcon className="rtl:rotate-180" />
@@ -403,7 +410,11 @@ function ReadyPage(props: {
         over={
           props.pane === null
             ? undefined
-            : { always: props.main, back: () => closeRecord(host, props.openId) }
+            : {
+                always: props.main,
+                back: () => closeRecord(host, props.openId),
+                to: host.under,
+              }
         }
       >
         {/* A Space nobody has used shows its first button in the page, and a draft its next step. */}
@@ -494,8 +505,8 @@ function PageNotes(props: {
 }
 
 /** Closes the open record and gives the keyboard back to its row. */
-function closeRecord(host: EngineHost, id: string | null) {
-  host.open(null);
+function closeRecord(host: EngineHost, id: string | null, how?: EngineOpening) {
+  host.open(null, how);
   if (id !== null)
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(`[data-kin-row="${CSS.escape(id)}"]`)?.focus(),
@@ -578,6 +589,18 @@ function EngineRecordPage(props: {
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-2">
+          {props.main || host.under === undefined ? null : (
+            <Button
+              size="icon-sm"
+              variant="ghost-muted"
+              className="max-lg:hidden"
+              aria-label={gt`Back to ${host.under}`}
+              title={gt`Back to ${host.under}`}
+              onClick={close}
+            >
+              <ArrowLeftIcon className="rtl:rotate-180" />
+            </Button>
+          )}
           <h2 className="min-w-0 flex-1 text-xl font-semibold tracking-tight text-foreground wrap-anywhere">
             {title}
           </h2>
@@ -597,7 +620,7 @@ function EngineRecordPage(props: {
           {/* Where the record covers the page, the page's own header leads back. */}
           {props.main ? null : (
             <span className="max-lg:hidden">
-              <CloseRecord onClose={close} />
+              <CloseRecord onClose={() => closeRecord(host, row?.id ?? null, { all: true })} />
             </span>
           )}
         </div>

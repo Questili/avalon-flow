@@ -31,6 +31,7 @@ import { kinFormGiven, type KinEngineDraft } from "./forms.ts";
 import { makeKinEngineTaps, type KinEngineAnswer } from "./act.ts";
 import { makeKinEngineClient } from "./engineClient.ts";
 import { makeKinEngineLiveHooks } from "./live.ts";
+import { kinPickRead, type KinPickNear } from "./picks.ts";
 import { useKinPicks } from "./pickHooks.ts";
 import {
   kinHoldList,
@@ -270,25 +271,36 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
   }
 
   /** Records of one kind this person may link to, found by name. `saves` reads them again. */
-  function useKinEngineOptions(target: KinScreenTarget, space: string, kind: string, saves = 0) {
+  function useKinEngineOptions(
+    target: KinScreenTarget,
+    space: string,
+    kind: string,
+    saves = 0,
+    near: KinPickNear = [],
+  ) {
     const { environmentId, orgId } = target;
     return useKinPicks(
       (search) =>
-        kinListSend({
-          online: () => app.kinHostConnected(environmentId),
-          send: () =>
-            runKinCommand(app.registry, client.engineList, {
-              environmentId,
-              input: {
-                orgId,
-                space,
-                screen: "home",
-                block: `pick.${kind}`,
-                ...(search === "" ? {} : { search }),
-              },
+        kinPickRead(
+          (more) =>
+            kinListSend({
+              online: () => app.kinHostConnected(environmentId),
+              send: () =>
+                runKinCommand(app.registry, client.engineList, {
+                  environmentId,
+                  input: {
+                    orgId,
+                    space,
+                    screen: "home",
+                    block: `pick.${kind}`,
+                    ...(search === "" ? {} : { search }),
+                    ...more,
+                  },
+                }),
             }),
-        }),
-      JSON.stringify([environmentId, orgId, space, kind, saves]),
+          near,
+        ),
+      JSON.stringify([environmentId, orgId, space, kind, saves, near]),
     );
   }
 

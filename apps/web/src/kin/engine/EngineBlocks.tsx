@@ -70,6 +70,9 @@ export function EngineBars(props: {
   const m = useMessages();
   const { block } = props;
   const keys = [...new Set(block.series.flatMap((one) => (one.parts ?? []).map(({ key }) => key)))];
+  const names = new Map(
+    block.series.flatMap((one) => (one.parts ?? []).map(({ key, label }) => [key, label] as const)),
+  );
   const currencies = new Set<string | null>();
   for (const { value } of block.series.flatMap((one) => one.parts ?? []))
     if (typeof value === "number") currencies.add(null);
@@ -86,7 +89,7 @@ export function EngineBars(props: {
         : keys.every((key) => DAY.test(key))
           ? "day"
           : "category",
-      labels: keys,
+      labels: keys.map((key) => names.get(key) ?? key),
       series: block.series.map((one) => ({
         name:
           one.from === undefined || one.from === one.label

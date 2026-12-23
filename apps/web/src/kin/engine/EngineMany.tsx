@@ -16,6 +16,7 @@ import {
   type KinManySaved,
   type KinManyWay,
 } from "@t3tools/client-runtime/kin/engine/many";
+import { kinPickNear } from "@t3tools/client-runtime/kin/engine/picks";
 import type { KinEngineManyCheck, KinEngineManyPick } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { useId, useState } from "react";
@@ -253,6 +254,7 @@ export function EngineManyDialog(props: {
           target={host.target}
           space={props.space}
           saves={host.saves}
+          near={kinPickNear(way.asks, form.draft, field.name)}
           onAdd={undefined}
           onChange={(next) => form.put(field.name, next)}
         />

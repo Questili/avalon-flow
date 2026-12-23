@@ -145,6 +145,8 @@ export const KinEngineDoable = Schema.Struct({
   confirm: Schema.Boolean,
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
+  /** The kind a move also adds one of, when this person may open it. */
+  makes: Schema.optional(Name),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
   /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */
@@ -196,7 +198,16 @@ export const KinEngineFigure = Schema.Struct({
   type: KinEngineValueType,
   value: KinEngineCell,
   period: Schema.optional(Words),
-  parts: Schema.optional(Schema.Array(Schema.Struct({ key: Schema.String, value: KinEngineCell }))),
+  parts: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        key: Schema.String,
+        /** What a choice, a person or a record is called. A month, a day and a text say themselves. */
+        label: Schema.optional(Words),
+        value: KinEngineCell,
+      }),
+    ),
+  ),
   /** It counts something late, and there is some now. */
   late: Schema.optional(Schema.Boolean),
   /** This person opens records it leaves out: what it adds up is hidden from them there. */
@@ -531,8 +542,8 @@ const Someone = Schema.Struct({ id: Schema.String, name: Words });
 /** When, in milliseconds. */
 const When = NonNegativeInt;
 /**
- * Records a role can't show by itself: they follow others, such as visits their project, and who
- * can't open those isn't shown these.
+ * What a role can't do by itself: records that follow others, such as visits their project, aren't
+ * shown to who can't open those, and one that must be linked to another can't be added by them.
  */
 export const KinEngineRoleNeed = Schema.Struct({
   /** What they follow, said in the middle of a sentence: "projects". */
@@ -541,6 +552,8 @@ export const KinEngineRoleNeed = Schema.Struct({
   none: Schema.optional(Words),
   /** What they see only when it is linked to none of those. */
   some: Schema.optional(Words),
+  /** What they may add, and can't: each has to be linked to one of those. */
+  add: Schema.optional(Words),
   /** The Space that keeps what they follow. */
   space: Name,
   name: Words,

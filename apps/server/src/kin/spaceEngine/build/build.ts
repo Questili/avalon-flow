@@ -817,9 +817,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       }
       const card = asked.cards.find((one) => one.checkId === input.checkId);
       if (card === undefined) return yield* invalid(MOVED);
-      const waiting = asked.cards.find((one) => !asked.tapped.includes(one.checkId));
-      if (waiting !== undefined && waiting !== card && !asked.tapped.includes(card.checkId))
-        return yield* invalid("Read the first card before this one.");
+      // Any order: a chat opens at the last card, and nothing is live until each has been tapped.
       const countChoice = asked.countIn?.find((one) => one.checkId === card.checkId);
       if (countChoice !== undefined) {
         if (input.answer === undefined || !card.question?.answers.includes(input.answer))

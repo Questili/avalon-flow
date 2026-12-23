@@ -202,7 +202,14 @@ export function KinSettingsFormDialog(props: {
           <DialogFooter>
             {props.remove === undefined ? null : <div className="sm:me-auto">{props.remove}</div>}
             {props.secondary}
-            <Button type="button" variant="outline" disabled={props.busy} onClick={discard.close}>
+            <Button
+              type="button"
+              variant="outline"
+              // Stacked on a phone, the way out stays last.
+              className="max-sm:-order-1"
+              disabled={props.busy}
+              onClick={discard.close}
+            >
               {KIN_SETTINGS_COPY.cancel}
             </Button>
             <Button type="submit" disabled={props.busy || notReady !== null} aria-busy={props.busy}>

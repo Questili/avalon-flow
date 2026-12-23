@@ -8,6 +8,8 @@ declare module "@tanstack/react-router" {
     kinEngineDraftMade?: number;
     /** The Space opens with its settings beside it. */
     kinEngineSettings?: boolean;
+    /** What each open record under this one is called, outermost first. */
+    kinEngineUnder?: ReadonlyArray<string> | undefined;
   }
 }
 

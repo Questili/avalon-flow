@@ -57,7 +57,9 @@ export const kinRoleNeeds = (
     ),
   );
 export const kinNeedSays = (need: KinEngineRoleNeed, name: string | null, m: M) => {
-  const { follow, none, some = "" } = need;
+  const { follow, none, some = "", add } = need;
+  if (none === undefined && some === "" && add !== undefined)
+    return m(name === null ? COPY.needsAddAll(follow, add) : COPY.needsAdd(name, follow, add));
   if (none === undefined)
     return m(name === null ? COPY.needsSomeAll(follow, some) : COPY.needsSome(name, follow, some));
   if (some === "")

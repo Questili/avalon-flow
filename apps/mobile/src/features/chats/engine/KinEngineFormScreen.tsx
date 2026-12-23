@@ -1,4 +1,5 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { kinMadeBy } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import {
   kinPickAdded,
@@ -60,6 +61,8 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const [busy, setBusy] = useState(false);
   const leave = useKinAskBeforeDiscard(typed && !busy);
   const saved = useRef(false);
+  /** What the step made, when making it is all the step does: its page takes this form's place. */
+  const made = useRef<ReturnType<typeof kinMadeBy>>(undefined);
   // A save is only known to be over at the next render, after the form asks to close.
   useKinPreventRemove(busy, ({ data }) => {
     if (saved.current) navigation.dispatch(data.action);
@@ -95,7 +98,10 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
         const said = await send(commands, before, files);
         const [added, another] = commands;
         if (into === undefined && added?.do === "add" && another === undefined)
-          sayAdded(added, said);
+          sayAdded(added.kind, said);
+        const by = kinMadeBy(params.doable, said, params.stage);
+        made.current = by?.alone === true ? by : undefined;
+        if (made.current !== undefined) sayAdded(made.current.kind, said, !params.doable.confirm);
         if (said._tag === "done" && into !== undefined)
           give(kinPickAdded(into.add, said, commands, m));
         return said;
@@ -129,7 +135,11 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
         uploads.saved();
         saved.current = true;
         leave();
-        navigation.goBack();
+        if (made.current === undefined) return navigation.goBack();
+        const { id, kind } = made.current;
+        navigation.dispatch(
+          StackActions.replace("KinEngineRecord", { ...target, space: spaceOf(kind), record: id }),
+        );
       }}
       onOpen={(row) =>
         navigation.dispatch(
