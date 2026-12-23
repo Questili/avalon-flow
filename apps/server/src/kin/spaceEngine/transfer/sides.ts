@@ -103,7 +103,9 @@ export const guessTargets = (
   ) => (field: KinEngineTransferField, cell: string, header: string) => boolean,
 ): ReadonlyArray<KinEngineTransferColumn> => {
   const own = guessColumns(headers, rows, about.fields, c, about.kind, fitsIn(about.kind));
-  const ownTitle = c.kinds[about.kind]?.title[0];
+  // A number isn't what anything is called.
+  const [titled = ""] = c.kinds[about.kind]?.title ?? [];
+  const ownTitle = c.kinds[about.kind]?.fields[titled]?.d.type === "serial" ? undefined : titled;
   const free = own.map((one) => one.target === "skip");
   const tried = sides.map((side) => {
     const bare = side.fields.map((field) => ({ ...field, name: splitTarget(field.name).field }));

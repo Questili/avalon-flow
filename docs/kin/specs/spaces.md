@@ -58,6 +58,16 @@ an id alone shows that two tasks share a client.
 `spaceLook` turns a page into roles such as "main button" and "late", and each app maps those to the
 components it already has, so a Space looks like the rest of the app on iPhone, Android and web.
 
+**An imported number is given at the step where the app would give one.** A company's old invoices keep
+their numbers. No command can carry a number: an import sends them beside its commands
+(`numbers` in `types.ts`), and `decide` puts each in at the add or the move that gives that field, for
+a record the same request adds, to someone who may make that move. So a row with a number goes through
+its "Issue" and is no draft, that move's rules and questions apply, and nothing the checker showed of a
+numbered record stops being true. Each count is moved past the numbers that come in before the app
+gives one beside them, and again at every publish, since a new pattern may read an old number as its own.
+Undoing the import takes back what it brought in locked, as long as nobody touched it since, and leaves
+the counts where they are.
+
 **A Space inside another is only a place to find it.** `holds` groups whole Spaces under one row with
 tabs. It changes no record, role or rule, so an owner moves one without a check. Where a part is
 drawn is worked out from the live, unpaused holder and never stored on the part: pausing or
@@ -206,6 +216,8 @@ sampled, and the report discloses this under `unchecked` (`checker/full.ts`, `ch
   overflow, the checker splits into worlds with several of one kind at a time and one of each other;
   if rules tell apart several of two kinds at once (`tellsApart`), that split is reported and counts
   as `unfinished`.
+- **Numbers** are tried as the app writes them, not as an import may bring them. Which step has one and
+  that no two are the same holds for both, so this is reported only when a formula compares a number.
 - **Look-alike states** that agree on every comparison (differing only in amounts, days or words)
   are collapsed by `likeness`; skipped look-alikes are counted and reported.
 - **Repeated finishing searches** on the same outline are trusted once a fixed number of states of
