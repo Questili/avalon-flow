@@ -4,7 +4,7 @@ export interface KinDockProps<Tab extends string = KinPhoneDockTab> {
   readonly tabs: ReadonlyArray<Tab>;
   readonly selectedTab: Tab;
   readonly onSelect: (tab: Tab) => void;
-  /** A short count on a tab: unread on Chats, how many need you on Home. Empty is a dot. */
+  /** A short count on a tab: unread on Chats, what waits in a Space. */
   readonly badges?: Partial<Readonly<Record<Tab, string>>>;
   /** Each Space's icon, keyed by tab. */
   readonly icons?: KinPhoneDockIcons;

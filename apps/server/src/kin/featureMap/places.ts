@@ -221,7 +221,7 @@ export const KIN_PLACES = [
       "home"
     ],
     "phone": [
-      "tab:home"
+      "KinWaiting"
     ],
     "roles": {
       "owner": "both",
@@ -262,7 +262,7 @@ export const KIN_PLACES = [
       "card:Choice"
     ],
     "phone": [
-      "tab:home",
+      "KinWaiting",
       "card:Choice"
     ],
     "roles": {
@@ -645,7 +645,7 @@ export const KIN_PLACES = [
       "home"
     ],
     "phone": [
-      "tab:home"
+      "KinWaiting"
     ],
     "roles": {
       "owner": "both",
@@ -1775,7 +1775,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "On the web each person orders and hides Spaces in their own sidebar. On the phone each person pins up to two.",
+    "note": "On the web each person orders and hides Spaces in their own sidebar. On the phone each person pins up to three.",
     "form": false
   },
   {
@@ -1807,8 +1807,8 @@ export const KIN_PLACES = [
     "phone": [
       "KinEngine",
       "KinEngineRecord",
-      "KinEngineForm",
-      "KinEngineColumn"
+      "KinEngineColumn",
+      "KinEngineForm"
     ],
     "roles": {
       "owner": "both",
@@ -1833,7 +1833,7 @@ export const KIN_PLACES = [
       "dialog:New Space"
     ],
     "phone": [
-      "tab:home",
+      "KinWaiting",
       "KinAllSpaces",
       "KinEngineNew",
       "KinEngineStarter"
@@ -1934,7 +1934,7 @@ export const KIN_PLACES = [
       "section:Spaces"
     ],
     "phone": [
-      "tab:home",
+      "KinWaiting",
       "KinAllSpaces"
     ],
     "roles": {

@@ -118,9 +118,6 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(kinPhoneTabBody({ tab: "files", accessEnded: false, company: true })).toEqual({
       _tag: "files",
     });
-    expect(kinPhoneTabBody({ tab: "waiting", accessEnded: false, company: true })).toEqual({
-      _tag: "waiting",
-    });
     expect(kinPhoneTabBody({ tab: "engine:clinic", accessEnded: false, company: true })).toEqual({
       _tag: "engine",
       space: "clinic",
@@ -138,7 +135,7 @@ describe("dynamic Spaces phone shell dock", () => {
         _tag: "chats",
       });
     }
-    for (const tab of ["chats", "files", "waiting", "engine:clinic"]) {
+    for (const tab of ["chats", "files", "engine:clinic"]) {
       expect(kinPhoneTabBody({ tab, accessEnded: true, company: true })).toEqual({
         _tag: "accessEnded",
       });
@@ -148,9 +145,9 @@ describe("dynamic Spaces phone shell dock", () => {
     });
   });
 
-  it("builds Home, Chats, Files plus up to two chosen Spaces, or the first two of the starting order", () => {
+  it("builds Chats, Files plus up to three chosen Spaces, or the first three of the starting order", () => {
     const empty = kinPhoneDockLayout({ spaces: [], chosen: null, start: ["clinic"] });
-    expect(empty.tabs).toEqual(["waiting", "chats", "files"]);
+    expect(empty.tabs).toEqual(["chats", "files"]);
     expect(empty.pinnedSpaces).toEqual([]);
     expect(empty.unpinnedSpaces).toEqual([]);
 
@@ -163,13 +160,23 @@ describe("dynamic Spaces phone shell dock", () => {
       chosen: null,
       start: ["clinic", "stock", "old_desk"],
     });
-    expect(byDefault.tabs).toEqual(["waiting", "chats", "files", "engine:clinic", "engine:stock"]);
-    expect(byDefault.titles).toEqual({ "engine:clinic": "Clinic", "engine:stock": "Stock" });
-    expect(byDefault.unpinnedSpaces.map((s) => s.space)).toEqual(["old_desk"]);
+    expect(byDefault.tabs).toEqual([
+      "chats",
+      "files",
+      "engine:clinic",
+      "engine:stock",
+      "engine:old_desk",
+    ]);
+    expect(byDefault.titles).toEqual({
+      "engine:clinic": "Clinic",
+      "engine:stock": "Stock",
+      "engine:old_desk": "Old desk",
+    });
+    expect(byDefault.unpinnedSpaces).toEqual([]);
 
     // Explicit empty choice pins zero Spaces while keeping all live Spaces in the sheet.
     const none = kinPhoneDockLayout({ spaces, chosen: [], start: ["clinic"] });
-    expect(none.tabs).toEqual(["waiting", "chats", "files"]);
+    expect(none.tabs).toEqual(["chats", "files"]);
     expect(none.unpinnedSpaces.map((s) => s.space)).toEqual([
       "clinic",
       "stock",
@@ -177,14 +184,20 @@ describe("dynamic Spaces phone shell dock", () => {
       "old_desk",
     ]);
 
-    // Custom order drops Spaces the person lost access to and stays capped at 2.
+    // Custom order drops Spaces the person lost access to and stays capped at 3.
     const chosen = kinPhoneDockLayout({
       spaces,
-      chosen: ["revoked", "repairs", "clinic", "stock"],
+      chosen: ["revoked", "repairs", "clinic", "stock", "old_desk"],
       start: ["stock", "old_desk"],
     });
-    expect(chosen.tabs).toEqual(["waiting", "chats", "files", "engine:repairs", "engine:clinic"]);
-    expect(chosen.pinnedSpaces).toEqual(["repairs", "clinic"]);
+    expect(chosen.tabs).toEqual([
+      "chats",
+      "files",
+      "engine:repairs",
+      "engine:clinic",
+      "engine:stock",
+    ]);
+    expect(chosen.pinnedSpaces).toEqual(["repairs", "clinic", "stock"]);
   });
 
   it("keeps a chosen Space on the bar as what holds it, with one badge, and as itself once out", () => {
@@ -205,7 +218,6 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(
       kinPhoneDockBadges({
         unread: null,
-        waitingCount: 0,
         spaceCounts: { clinic: 2, stock: 1 },
         places: layout.places,
       }),
@@ -213,13 +225,14 @@ describe("dynamic Spaces phone shell dock", () => {
 
     // Someone who can open one part still finds it under the holder's name.
     const one = kinPhoneDockLayout({ spaces: [held[1]!], chosen: null, start: ["front"] });
-    expect(one.tabs.slice(3)).toEqual(["engine:front"]);
+    expect(one.tabs.slice(2)).toEqual(["engine:front"]);
     expect(one.places[0]).toMatchObject({ name: "Front", opens: "clinic" });
 
     const out = held.map(({ space, name, paused }) => ({ space, name, paused }));
     expect(kinPhoneDockLayout({ spaces: out, chosen, start: [] }).pinnedSpaces).toEqual([
       "stock",
       "clinic",
+      "repairs",
     ]);
   });
 
@@ -235,10 +248,10 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(
       kinPhoneDockMutate({
         spaces,
-        currentPinned: ["clinic", "stock"],
+        currentPinned: ["clinic", "stock", "old_desk"],
         action: { kind: "toggle", space: "repairs" },
       }),
-    ).toEqual({ kind: "full", current: ["clinic", "stock"] });
+    ).toEqual({ kind: "full", current: ["clinic", "stock", "old_desk"] });
 
     expect(
       kinPhoneDockMutate({
@@ -275,7 +288,7 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(
       kinPhoneDockActiveReplace({
         target: spaces[2],
-        pinnedSpaces: ["clinic", "stock"],
+        pinnedSpaces: ["clinic", "stock", "old_desk"],
         spaces,
       }),
     ).toBe(spaces[2]);
@@ -288,7 +301,7 @@ describe("dynamic Spaces phone shell dock", () => {
     ).toBeNull();
   });
 
-  it("caches cold-open dynamic dock without allowing legacy domain tabs through, and badges Home and Chats", () => {
+  it("caches cold-open dynamic dock without allowing legacy domain tabs through, and badges Chats", () => {
     const normalized = normalizeKinPhoneCachedDock({
       v: 1,
       tabs: [
@@ -300,34 +313,35 @@ describe("dynamic Spaces phone shell dock", () => {
         "engine:clinic",
         "engine:stock",
         "engine:extra",
+        "engine:more",
       ],
       titles: { "engine:clinic": "Clinic", "engine:extra": "Extra" },
       icons: { "engine:clinic": "medical", "engine:stock": "nonsense", "engine:extra": "box" },
     });
     expect(normalized).toEqual({
-      tabs: ["chats", "files", "waiting", "engine:clinic", "engine:stock"],
-      titles: { "engine:clinic": "Clinic", "engine:stock": "stock" },
-      icons: { "engine:clinic": "medical" },
+      tabs: ["chats", "files", "engine:clinic", "engine:stock", "engine:extra"],
+      titles: { "engine:clinic": "Clinic", "engine:stock": "stock", "engine:extra": "Extra" },
+      icons: { "engine:clinic": "medical", "engine:extra": "box" },
     });
     expect(
       kinPhoneColdOpenDock({
         live: null,
         cached: normalizeKinPhoneCachedDock(
           buildKinPhoneCachedDock({
-            tabs: ["chats", "files", "waiting", "engine:clinic"],
+            tabs: ["chats", "files", "engine:clinic"],
             titles: { "engine:clinic": "Clinic" },
             icons: { "engine:clinic": "medical" },
           }),
         ),
       }),
     ).toEqual({
-      tabs: ["chats", "files", "waiting", "engine:clinic"],
+      tabs: ["chats", "files", "engine:clinic"],
       titles: { "engine:clinic": "Clinic" },
       icons: { "engine:clinic": "medical" },
       known: false,
     });
     expect(kinPhoneColdOpenDock({ live: null, cached: null })).toEqual({
-      tabs: ["waiting", "chats", "files"],
+      tabs: ["chats", "files"],
       titles: {},
       icons: {},
       known: false,
@@ -335,20 +349,14 @@ describe("dynamic Spaces phone shell dock", () => {
     expect(
       kinPhoneDockBadges({
         unread: "5",
-        waitingCount: 120,
         spaceCounts: { clinic: 4, stock: 0, gone: 9 },
         places: kinPhoneDockLayout({ spaces, chosen: null, start: [] }).places,
       }),
     ).toEqual({
       chats: "5",
-      waiting: "99+",
       "engine:clinic": "4",
     });
-    expect(kinPhoneDockBadges({ unread: null, waitingCount: 0 })).toEqual({});
-    // News alone is a dot, and what needs the person outranks it.
-    const dot = kinPhoneDockBadges({ unread: null, waitingCount: 0, news: true });
-    expect([...kinDockShownBadges(["waiting"], dot)]).toEqual([["waiting", ""]]);
-    expect(kinPhoneDockBadges({ unread: null, waitingCount: 2, news: true }).waiting).toBe("2");
+    expect(kinPhoneDockBadges({ unread: null })).toEqual({});
   });
 });
 

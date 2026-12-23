@@ -5,6 +5,8 @@ import { kinSpaceWaitRows, type KinSpaceWaitRow } from "./engine/waits.ts";
 
 export const KIN_HOME = {
   title: msg({ context: "the page with what needs you and what is new" })`Home`,
+  /** The same page on the phone, where a bell over Chats opens it. */
+  bell: msg("Notifications"),
   needsYou: msg("Needs you"),
   news: msg("Updates"),
   empty: msg("Nothing needs you"),

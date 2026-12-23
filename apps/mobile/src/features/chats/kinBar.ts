@@ -2,11 +2,10 @@ import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { engineIcon } from "./engine/engineIcon";
 import { kinPhoneSpaceId, type KinPhoneDockIcons } from "./kinPhoneDock";
 
-/** A dock tab's symbol: Home, Chats and Files keep theirs, and each Space has its own. */
+/** A dock tab's symbol: Chats and Files keep theirs, and each Space has its own. */
 export function kinPhoneDockSymbol(tab: string, icons?: KinPhoneDockIcons): AppSymbolName {
   if (kinPhoneSpaceId(tab) !== null) return engineIcon(icons?.[tab]);
   if (tab === "files") return "folder";
-  if (tab === "waiting") return "house";
   return "text.bubble";
 }
 

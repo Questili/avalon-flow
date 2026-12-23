@@ -46,7 +46,7 @@ another way.
 ## Use a Space
 
 Live Spaces appear under **Spaces** (or **More spaces**) in the web sidebar and command palette, and
-under **All Spaces → More Spaces** on a phone (the grid at the top of Home).
+under **All Spaces → More Spaces** on a phone (the grid at the top of Notifications, behind the bell on Chats).
 
 Each Space shows its figures, charts and lists—as rows, a table on wide screens, a board or a
 calendar. Search, filter, sort, group (on the web) or switch views, and open any record for its

@@ -15,36 +15,28 @@ it("names Home, Chats and Files in the language on screen, so the native bar nev
   expect(kinDockNativeTitles(undefined, shown)).toEqual({
     threads: "«Chats»",
     docs: "«Files»",
-    waiting: "«Home»",
   });
 });
 
-it("names an SF Symbol for every pinned place, so iOS's native bar draws Home and Spaces itself", () => {
+it("names an SF Symbol for every pinned place, so iOS's native bar draws Spaces itself", () => {
   expect(
-    kinDockNativeSymbols(["chats", "files", "waiting", "engine:clinic", "engine:orders"], {
+    kinDockNativeSymbols(["chats", "files", "engine:clinic", "engine:orders"], {
       "engine:clinic": "medical",
     }),
   ).toEqual({
     threads: "text.bubble",
     docs: "folder",
-    waiting: "house",
     "engine:clinic": "stethoscope",
     "engine:orders": "square.grid.2x2",
   });
 });
 
-it("round-trips Home and engine Space tabs with their display names", () => {
-  const tabs = ["chats", "files", "waiting", "engine:clinic", "engine:stock"] as const;
+it("round-trips engine Space tabs with their display names", () => {
+  const tabs = ["chats", "files", "engine:clinic", "engine:stock"] as const;
   const titles = kinDockNativeTitles({ "engine:clinic": "Clinic", "engine:stock": "Stock" }, shown);
   const native = tabs.map(kinDockNativeTab);
-  expect(native).toEqual(["threads", "docs", "waiting", "engine:clinic", "engine:stock"]);
-  expect(native.map((key) => titles[key])).toEqual([
-    "«Chats»",
-    "«Files»",
-    "«Home»",
-    "Clinic",
-    "Stock",
-  ]);
+  expect(native).toEqual(["threads", "docs", "engine:clinic", "engine:stock"]);
+  expect(native.map((key) => titles[key])).toEqual(["«Chats»", "«Files»", "Clinic", "Stock"]);
   expect(native.map((key) => kinDockTabFromNative(tabs, key))).toEqual(tabs);
   expect(kinDockTabFromNative(tabs, "engine:removed")).toBeUndefined();
 });

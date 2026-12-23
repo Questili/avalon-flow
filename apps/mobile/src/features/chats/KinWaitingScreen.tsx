@@ -3,6 +3,7 @@ import { kinOpenSpaceWaitsSummary } from "@t3tools/client-runtime/kin/engine/wai
 import { kinChatDirect } from "@t3tools/client-runtime/kin/kinAskBlocks";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinChatListGroups, kinChatListRows } from "@t3tools/client-runtime/kin/kinChatListRows";
+import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
 import { KIN_HOME } from "@t3tools/client-runtime/kin/kinHome";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import {
@@ -57,7 +58,6 @@ import { KinHomeHeading, KinHomeNews } from "./components/KinHomeNews";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinScreenState } from "./components/KinScreenState";
 import { KinStatusChip } from "./components/KinStatusChip";
-import { kinTabActions, kinTabFoot, useKinTab } from "./components/KinTab";
 import { KinWaitingAsk } from "./components/KinWaitingAsk";
 import { KinWaitsForRow } from "./components/KinWaitsForRow";
 import { KinFoldSection } from "./components/KinWorkPieces";
@@ -75,11 +75,10 @@ const noLeadsAtom: Atom.Atom<LeadsResult> = Atom.make<LeadsResult>(null);
  * Home: single-tap cards for approvals, questions and decisions with what waits in Spaces, what
  * waits on others, then what is new. Dismiss all lives in `...`.
  */
-export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppBarAction> }) {
+export function KinWaitingScreen() {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
-  const tab = useKinTab();
   const inbox = useKinInbox();
   const { host, retry, reread } = inbox;
   const orgId =
@@ -198,15 +197,25 @@ export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppB
       ]
     : [];
 
-  const barActions = kinTabActions(tab, props?.actions ?? []);
+  const actions: ReadonlyArray<AppBarAction> =
+    openTarget === null
+      ? []
+      : [
+          {
+            accessibilityLabel: m(KIN_GUIDE_COPY.allSpaces),
+            icon: "square.grid.2x2",
+            primary: true,
+            onPress: () => navigation.navigate("KinAllSpaces", openTarget),
+          },
+        ];
   const pull = useKinListPull(false, reread);
 
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
-        title={m(KIN_HOME.title)}
-        {...(tab === null ? { onBack: () => navigation.goBack() } : {})}
-        {...(barActions.length === 0 ? {} : { actions: barActions })}
+        title={m(KIN_HOME.bell)}
+        onBack={() => navigation.goBack()}
+        {...(actions.length === 0 ? {} : { actions })}
         {...(headerMenus.length === 0 ? {} : { menus: headerMenus })}
       />
       <ScreenContent surface="screen">
@@ -216,7 +225,7 @@ export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppB
           contentContainerStyle={{
             paddingHorizontal: 16,
             paddingTop: 8,
-            paddingBottom: tab === null ? 28 : kinTabFoot(tab.bottomClearance),
+            paddingBottom: 28,
             gap: 12,
           }}
           {...pull}
