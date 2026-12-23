@@ -36,6 +36,8 @@ const PROJECT = words("name target starts repos audience people note_for_tasks")
 const CLIENT = words("name nickname source tags notes");
 const CONTACT = words("name job emails phones tags notes");
 const DEAL = words("name client value expected keeper source campaign notes closed_on lost_reason");
+/** What a holder of Company fills in on a goal (`KinGoals.save`). */
+const GOAL = words("what target_number starts due unit so_far counts");
 /** A role shows a field to whoever may change it, so these come with the rest and are said. */
 const WIDER = new Set(["tasks repeat_every"]);
 const NOBODY = words("shared suggested deal");
@@ -150,6 +152,7 @@ export const todaysPowers = Effect.fn("SpaceMovein.todaysPowers")(function* (
       if (row.list === "projects" && on.has(row.recordId))
         may(row, member.money === 1 ? new Set([...PROJECT, "notes"]) : PROJECT, []);
       else if (row.list === "clients" && clients && theirs(row)) may(row, CLIENT, []);
+      else if (row.list === "goals" && member.company === 1) may(row, GOAL, ANY);
       else if (row.list === "deals" && clients && theirs(row)) may(row, DEAL, ANY);
       else if (
         row.list === "contacts" &&
@@ -165,6 +168,7 @@ export const todaysPowers = Effect.fn("SpaceMovein.todaysPowers")(function* (
       ...(drafts ? ["invoices", "quotes"] : []),
       ...(clients ? ["clients", "contacts", "touches", "deals", "projects"] : []),
       ...(member.books === 1 ? ["payments", "money_out"] : []),
+      ...(member.company === 1 ? ["goals"] : []),
       ...[...teams].flatMap((list) => (writes(list) ? [`list ${list}`] : [])),
     ]);
     all.set(member.id, { adds, of });

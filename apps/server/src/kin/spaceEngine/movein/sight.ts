@@ -4,7 +4,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { type LeftOut, leftovers } from "../compare/left.ts";
 import {
-  isTentative,
   type Member,
   type Opened,
   type RoleGiven,
@@ -31,9 +30,8 @@ export type Sight = {
 };
 
 const NEVER_TEAM: ReadonlySet<string> = new Set(KIN_LISTS_NEVER_TEAM);
-/** What only the owners read of an entry a teammate may open, by its list. */
+/** What only the owners read of an entry a teammate may open, by its list (`crm.ts`). */
 const OWNERS: Readonly<Record<string, ReadonlySet<string>>> = {
-  work: new Set(["fields.from", "fields.fromDoc", "fields.fromSection"]),
   clients: new Set([
     "fields.accountsForTax",
     "fields.terms",
@@ -46,7 +44,6 @@ const OWNERS: Readonly<Record<string, ReadonlySet<string>>> = {
     "fields.agreedTotal",
     "fields.billableHours",
   ]),
-  goals: new Set(["notes"]),
 };
 /** What asks for Money as well. */
 const MONEY: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -54,21 +51,27 @@ const MONEY: Readonly<Record<string, ReadonlySet<string>>> = {
 };
 /** The fields of a list of the app's own that a teammate reads; any other is the owners'. */
 const KNOWN: Readonly<Record<string, ReadonlySet<string>>> = {
-  work: new Set("milestone size reason where attendees alsoOn promisedTo mistaken".split(" ")),
+  // Their screen shows some of these and their agent reads the rest out (`spineShown`).
+  work: new Set(
+    "milestone size reason from fromDoc fromSection where attendees alsoOn promisedTo mistaken".split(
+      " ",
+    ),
+  ),
   clients: new Set("address source tags nickname".split(" ")),
   contacts: new Set("role email phone emails phones tags billing".split(" ")),
   projects: new Set("repos billing value startsOn renewsOn noticeDays members audience".split(" ")),
   milestones: new Set(),
   deals: new Set("stage source lostReason concerns value".split(" ")),
-  goals: new Set(
-    "measure target current unit startsOn source direction above below every".split(" "),
-  ),
+  goals: new Set("measure target current unit startsOn".split(" ")),
 };
+/** What the goals list tells the whole team of a goal, beside its own fields (`goalsNow`). */
+const LISTED: ReadonlySet<string> = new Set(["title", "state", "due"]);
+/** What a client or a contact is to somebody without Clients: a name and nothing more. */
+const BARE: ReadonlySet<string> = new Set(["clients", "contacts"]);
 
 /**
  * For every person and every value: whoever couldn't read it before can't read it now; and whoever
- * could, can, or it is named. With no roles given it works out which to give: a role
- * nothing before stands for is not given when it would open anything new.
+ * could, can, or it is named.
  */
 export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (input: {
   readonly orgId: KinOrgId;
@@ -121,11 +124,14 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
   for (const member of members) {
     const opened = input.opened.get(member.id)!;
     const could = ({ row, at }: Fact): boolean => {
-      const money = opened.get(row);
+      const how = opened.get(row);
       const record = registers.get(row);
-      if (money === undefined || record === undefined) return false;
+      if (how === undefined || record === undefined) return false;
       const { list } = record;
       if (NEVER_TEAM.has(list)) return true;
+      if (BARE.has(list) && member.clients === 0 && (at === "notes" || at.startsWith("fields.")))
+        return false;
+      if (how === "listed" && !at.startsWith("fields.")) return LISTED.has(at);
       if (OWNERS[list]?.has(at) === true) return false;
       if (MONEY[list]?.has(at) === true) return member.money === 1;
       if (list === "deals" && at === "fields.value")
@@ -134,7 +140,7 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
       const key = at.slice("fields.".length);
       const known = KNOWN[list];
       if (known !== undefined) return known.has(key);
-      return money || !closed.has(`${list} ${key}`);
+      return how === "whole" || !closed.has(`${list} ${key}`);
     };
 
     const asked =
@@ -148,9 +154,6 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
         asked.map((one) => heldIn(one.space, one.role)),
       ),
     };
-    /** The roles asked about that this one comes with. */
-    const givenBy = (role: string) =>
-      asked.filter((one) => withAlso(c, [heldIn(one.space, one.role)]).includes(role));
     /** The records each role opens, and through them the values its card shows. */
     const opens = new Map<string, Array<string>>();
     for (const [kind, rids] of ridsOf) {
@@ -205,21 +208,15 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
         }
       }
     }
-    const taken = new Set<string>();
-    const givenAway = (role: string) =>
-      givenBy(role).every((one) => taken.has(heldIn(one.space, one.role)));
     const opensNew = new Map<string, Set<string>>();
-    for (const [role, of] of leaking)
-      if (input.roles === undefined && givenBy(role).every((one) => isTentative(one)))
-        for (const one of givenBy(role)) taken.add(heldIn(one.space, one.role));
-      else
-        for (const [name, bad] of of)
-          opensNew.set(name, new Set([...(opensNew.get(name) ?? []), ...bad]));
+    for (const of of leaking.values())
+      for (const [name, bad] of of)
+        opensNew.set(name, new Set([...(opensNew.get(name) ?? []), ...bad]));
     for (const [name, bad] of opensNew)
       leaks.push(
         `${member.name} can't read this today and would: ${name} (${[...bad].join(", ")})`,
       );
-    given.push(...asked.filter((one) => !taken.has(heldIn(one.space, one.role))));
+    given.push(...asked);
 
     // What they could read and can't any more: a whole entry by name, else the field and how many.
     const reads = new Set<string>();
@@ -227,17 +224,12 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
     const factAt = (fact: Fact) => `${fact.row}|${fact.at}`;
     for (const [id, roles] of opens)
       for (const role of roles) {
-        if (givenAway(role)) continue;
         const want = wantOf.get(id)!;
         openNow.add(want.row);
         for (const [, { from }] of cellsOf(id, want, role))
           for (const fact of from) reads.add(factAt(fact));
       }
-    const kept = (of: ReadonlyArray<string>) => of.filter((role) => !givenAway(role));
-    now.set(member.id, {
-      roles: kept(who.roles),
-      opens: new Map([...opens].map(([id, by]) => [id, kept(by)])),
-    });
+    now.set(member.id, { roles: who.roles, opens });
     /** Whether a link's other end was open to them; the old screens named it only then. */
     const linked = (value: unknown) =>
       (Array.isArray(value) ? value : [value]).every(

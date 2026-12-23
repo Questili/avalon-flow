@@ -195,21 +195,8 @@ figures:
 roles:
   team:
     goals: {
-        see: "counts != 'revenue received'",
-        show:
-          [
-            what,
-            counts,
-            target_number,
-            so_far,
-            counted,
-            behind,
-            unit,
-            starts,
-            due,
-            looks_after,
-            stage,
-          ],
+        see: "counts != 'revenue received' and stage != 'dropped'",
+        show: [what, counts, target_number, so_far, counted, behind, unit, starts, due, stage],
         # What the whole company did, as everyone reads it today.
         in_full: [counted],
         do: [],
@@ -219,6 +206,14 @@ roles:
         see: "shared = 'yes' and private = 'no'",
         show: [what, sort, form, period, due, looks_after, notes, stage, late],
         do: [],
+      }
+  goals_keeper:
+    goals:
+      {
+        see: "counts != 'revenue received' and stage != 'dropped'",
+        show: [what, counts, target_number, so_far, counted, behind, unit, starts, due, stage],
+        in_full: [counted],
+        do: [add, edit, reach, drop, reopen],
       }
   numbers_keeper:
     numbers: { see: all, show: all, do: [add, edit] }
