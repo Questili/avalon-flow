@@ -966,7 +966,7 @@ it.effect("asks an owner with the files its asker sent, and with nobody else's w
       yield* change;
       yield* markChatAttachments(later, [file]);
       const not = yield* call(later, { to: "Rhea", question: "This one?" }).pipe(Effect.flip);
-      assert.include(not.message, "can only ask Zoya here");
+      assert.include(not.message, "Send it with kin_relay instead");
     }
     assert.lengthOf(yield* asked, before);
   }).pipe(Effect.provide(filesLayer)),

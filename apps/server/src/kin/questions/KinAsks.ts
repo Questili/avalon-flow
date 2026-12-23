@@ -397,10 +397,11 @@ const makerOf = (input: Open | ToolRequest) =>
 const agentsOwn = `json_extract(request_key, '$[0]') IN ('agent', 'host')`;
 /** Asks whose answer an agent may be woken with: its own, the host's for it, and Kin's that tell it. */
 const tellsAgent = `json_extract(request_key, '$[0]') <> 'kin'`;
+/** A service call waiting for Confirm: its card is often in another chat than the one that asked. */
+const heldCall = `json_extract(request_key, '$[2]') GLOB 'kin-connection-ask:*'`;
 /** Asks an agent may take back: its own tool's, its words waiting to go, and its held service calls. */
 const madeByAgent = `(json_extract(request_key, '$[0]') = 'agent'
-  OR json_extract(request_key, '$[2]') GLOB '${RELAY_CARD}*'
-  OR json_extract(request_key, '$[2]') GLOB 'kin-connection-ask:*')`;
+  OR json_extract(request_key, '$[2]') GLOB '${RELAY_CARD}*' OR ${heldCall})`;
 
 const personName = Effect.fn("KinAsks.personName")(function* (
   orgId: KinOrgId,
@@ -1925,7 +1926,7 @@ const make = Effect.gen(function* () {
     readonly wakeupId: KinWakeupId;
     readonly by: "id" | "about" | "text";
     readonly value: string;
-    /** A confined turn's: only asks made from this chat, or whose card is in it, exist for it. */
+    /** A confined turn's: only asks whose card is in this chat, and calls asked for from it, exist for it. */
     readonly inChat?: KinChatId | undefined;
   }) {
     const selector =
@@ -1937,7 +1938,7 @@ const make = Effect.gen(function* () {
     const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(madeByAgent)}
         AND ${input.by === "id" ? sql`1 = 1` : sql`ending IS NULL`} AND ${selector}
-        ${input.inChat === undefined ? sql`` : sql`AND ${input.inChat} IN (chat_id, asker_chat_id)`} ORDER BY serial`;
+        ${input.inChat === undefined ? sql`` : sql`AND (chat_id = ${input.inChat} OR (asker_chat_id = ${input.inChat} AND ${sql.literal(heldCall)}))`} ORDER BY serial`;
     return yield* Effect.filter(rows, (row) =>
       input.by === "text"
         ? mayReadChat(input, row.chatId)
