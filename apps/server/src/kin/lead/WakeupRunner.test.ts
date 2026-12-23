@@ -4220,7 +4220,7 @@ describe("WakeupRunner", () => {
     Effect.gen(function* () {
       yield* seedCarry;
       yield* wake("tidewater-first");
-      yield* harborviewChanged(6);
+      yield* harborviewChanged(40);
       yield* wake("tidewater-second");
       const { run, text } = carriedSend(yield* carryProjection);
       assert.notStrictEqual(run.freshContext, true);

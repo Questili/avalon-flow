@@ -16,7 +16,6 @@ const SEAT_HOME: Readonly<Record<string, string>> = {
   bill_recut: "finance",
   bill_cut: "finance",
   bill_read: "finance",
-  kin_receipt: "finance",
 };
 const LEAVES_TO_HOME: ReadonlySet<string> = new Set(["engineering", "social"]);
 

@@ -292,9 +292,7 @@ export const OUTSIDE_TOOLS = {
   bill_read: "allowed",
   kin_document: recipeOnly,
   kin_recipes: "allowed",
-  kin_issue: "allowed",
   kin_recipe_undo: "allowed",
-  kin_receipt: "allowed",
   kin_connection_tools: "allowed",
   // `callOn` decides from the tool's marks and mode, as it does before any outside read.
   kin_connection_call: "allowed",

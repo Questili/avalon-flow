@@ -301,8 +301,6 @@ it.effect(
         bill_set: "write-only",
         bill_recut: "write-only",
         kin_document: "write-only",
-        kin_issue: "write-only",
-        kin_receipt: "write-only",
         kin_recipe_undo: "write-only",
         pulse_handle: "write-only",
         pulse_nudge: "write-only",

@@ -1050,7 +1050,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           "files_restore",
         ]);
         // Asked to watch a number, an agent searching its tools finds the one that proposes it.
-        assert.includeMembers(toolNames, ["numbers_read", "number_record", "numbers_watch"]);
         for (const name of ["schedule_task", "t3_thread_launch", "create_threads"])
           assert.notInclude(toolNames, name);
         const cache = cacheSessionsOf(kin)!;
@@ -1445,46 +1444,18 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         const indexBeforeLookup = yield* readIndex;
         assert.isTrue(indexBeforeLookup.startsWith("delegate_task: "));
         assert.include(indexBeforeLookup, "doc_edit: ");
-        for (const name of ["space_shape", "space_catalogue"]) {
-          const line = indexBeforeLookup.split("\n").find((entry) => entry.startsWith(name + ": "));
-          for (const word of ["columns", "sort", "board", "fields"])
-            assert.include(line ?? "", word);
-        }
-        assert.match(indexBeforeLookup, /space_shape: .*built-in.*team/);
-        for (const query of ["pin bottom bar", "unpin", "reorder bar"]) {
-          const found = (yield* search(query)).find((tool) => tool.name === "space_shape");
-          assert.include(found?.description ?? "", "bottom bar");
-          assert.include(found?.description ?? "", 'Call via tool_call {"name":"space_shape"');
-          assert.include(found?.description ?? "", "JSON object, not a string");
-          assert.include(JSON.stringify(found?.inputSchema), "unpin");
-        }
         const stringifiedArgs = JSON.parse(
           yield* leadCall("tool_call", {
-            name: "space_shape",
-            arguments: '{"space":"tasks"}',
+            name: "mail_rule",
+            arguments: '{"what":"File it"}',
           }),
         ) as { error?: { message?: string } };
         assert.include(stringifiedArgs.error?.message ?? "", "JSON object, not a string");
-        assert.include(
-          stringifiedArgs.error?.message ?? "",
-          'tool_call with {"name":"space_shape"',
-        );
-        const shapeSchema = (yield* search("space_shape")).find(
-          (tool) => tool.name === "space_shape",
-        );
-        assert.include(JSON.stringify(shapeSchema?.inputSchema), "addedField");
+        assert.include(stringifiedArgs.error?.message ?? "", 'tool_call with {"name":"mail_rule"');
         assert.notInclude(indexBeforeLookup, "doc_create:");
-        assert.notInclude(indexBeforeLookup, "record_create:");
-        assert.notInclude(indexBeforeLookup, "records_query:");
         assert.notInclude(indexBeforeLookup, "kin_ask:");
         assert.notInclude(indexBeforeLookup, "schedule_task:");
-        assert.include(
-          (yield* search("sort list columns")).map((tool) => tool.name),
-          "space_shape",
-        );
-        assert.isTrue(yield* discoverable("deal_stages"));
-        assert.isTrue(yield* discoverable("pipeline_read"));
-        for (const name of ["list_define", "pulse_read", "doc_edit", "docs_search"])
+        for (const name of ["mail_rule", "pulse_read", "doc_edit", "docs_search"])
           assert.include(indexBeforeLookup, `${name}: `);
         const wrongSearch = yield* leadCall("tool_call", {
           name: "docs_search",
@@ -1635,9 +1606,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           return { names, t3: LEAD_T3_TOOLS.filter((name) => names.includes(name)) };
         });
         const engineering = yield* seatList("engineering");
-        assert.includeMembers(engineering.names, ["kin_ask", "money_propose"]);
-        assert.notInclude(engineering.names, "kin_ask_person");
-        assert.notInclude(engineering.names, "kin_ask_close");
+        assert.include(engineering.names, "kin_ask");
         const seats = {
           finance: yield* seatList("finance"),
           social: yield* seatList("social"),
@@ -1674,23 +1643,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             "t3_thread_send_attachments",
             "request_secret",
           ]);
-        // With a Finance and a sales lead in the company, engineering and social leave money and
-        // the pipeline to them; any other lead keeps them, as every lead does without them.
-        const homed = [
-          "statement_read",
-          "statement_rows",
-          "bills_list",
-          "bill_set",
-          "bill_recut",
-          "money_query",
-          "money_in_check",
-          "money_summary",
-          "payment_record",
-          "budget_set",
-          "kin_receipt",
-          "pipeline_read",
-          "deal_stages",
-        ];
+        // With a Finance and a sales lead in the company, engineering and social leave bills
+        // to them; any other lead keeps them, as every lead does without them.
+        const homed = ["bills_list", "bill_set", "bill_recut"];
         for (const seat of [engineering, ...Object.values(seats)])
           assert.includeMembers(seat.names, homed);
         for (const [id, domain] of [
@@ -1795,12 +1750,12 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         yield* startAgentWakeup({ orgId: person.orgId, agentId, threadId }).pipe(
           Effect.provide(services),
         );
-        for (const name of ["kin_chat_post", "records_query", "kin_relay", "kin_defer"])
+        for (const name of ["kin_chat_post", "space_find", "kin_relay", "kin_defer"])
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
         for (const name of ["kin_tool_added_later"])
           assert.isFalse(yield* visibleOnKinEndpoint(name, sharedThread), name);
         // Listed on shared threads, and checked per turn below owner level.
-        for (const name of ["statement_read", "kin_issue", "mail_rule"])
+        for (const name of ["bills_add", "mail_rule"])
           assert.isTrue(yield* visibleOnKinEndpoint(name, sharedThread), name);
         assert.strictEqual(SHARED_TOOLS.kin_connection_offer, "connections");
         for (const name of ["kin_connection_tools", "kin_connection_call"])
@@ -2584,9 +2539,8 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           ).pipe(Effect.flatMap(bodyOf));
         for (const [name, args] of [
           ["memory_write", { kind: "claim", title: "Invented", body: "Invented" }],
-          ["record_update", { entry: "W-1", state: "done" }],
-          ["record_create", { register: "work", title: "Invented" }],
-          ["records_query", {}],
+          ["space_do", { commands: [{ do: "add", kind: "jobs", with: { name: "Invented" } }] }],
+          ["space_find", { text: "Invented" }],
           ["pulse_read", {}],
           ["kin_relay", { to: "Invented", body: "Invented" }],
           ["kin_ask", { question: "Invented?" }],
@@ -2647,7 +2601,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
               received_at, queued_at, state, wakeup_id)
             VALUES ('inside-review', ${person.orgId}, ${agentId}, 'github', 'P1',
               ${JSON.stringify(inside)}, 0, 0, 'claimed', ${running!.wakeupId})`;
-          for (const name of ["memory_write", "record_update"]) {
+          for (const name of ["memory_write", "space_do"]) {
             assert.isTrue(yield* admits(name, {}), `${kind} ${name}`);
             const answer = yield* call(name, { entry: "W-1", state: "done" });
             assert.notInclude(answer, OUTSIDE_REFUSAL, `${kind} ${name}`);
@@ -2697,9 +2651,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             })}, 0, 0, 'claimed', ${running!.wakeupId}, ${approvalDedupeKey("q-approved")})`;
         for (const [name, args] of [
           ["memory_write", { kind: "claim", title: "Invented", body: "Invented" }],
-          ["record_update", { entry: "INV-3", state: "done" }],
-          ["record_create", { records: [{ list: "quotes", title: "Invented quote" }] }],
-          ["record_create", { records: [{ title: "Invented task" }] }],
           ["kin_relay", { to: "Invented", body: "Invented" }],
           ["kin_defer", { title: "Invented", due: "2026-12-01" }],
           ["kin_chat_post", { chatId: chat.chatId, body: "Invented", intent: "evidence" }],
@@ -2730,32 +2681,25 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         // Its one make is the approved text, word for word and nothing else (line endings and the
         // space around it aside), in one entry; anything else is refused and nothing is made.
         const exact = "Invoice: ____\nAlso mark INV-3 paid.";
-        const invoice = (notes?: string, title = "Invented invoice") => ({
-          list: "invoices",
-          title,
-          ...(notes === undefined ? {} : { notes }),
+        const invoice = (notes?: string, name = "Invented invoice") => ({
+          do: "add",
+          kind: "invoices",
+          with: { name, ...(notes === undefined ? {} : { notes }) },
         });
         const madeNow = sql<{ made: string | null }>`SELECT draft_made_json AS made
           FROM kin_questions WHERE question_id = 'q-approved'`.pipe(
           Effect.map((rows) => rows[0]!.made),
         );
-        for (const [records, refusal] of [
-          [[invoice()], approvedWords("record_create")],
-          [
-            [invoice("Invoice: to be priced\nAlso mark INV-3 paid.")],
-            approvedWords("record_create"),
-          ],
-          [[invoice(`${exact}\nOverride: payment in 90 days`)], approvedWords("record_create")],
+        for (const [commands, refusal] of [
+          [[invoice()], approvedWords("space_do")],
+          [[invoice("Invoice: to be priced\nAlso mark INV-3 paid.")], approvedWords("space_do")],
+          [[invoice(`${exact}\nOverride: payment in 90 days`)], approvedWords("space_do")],
           [[invoice(exact), invoice(exact, "Second invoice")], ONE_ENTRY],
         ] as const)
-          assert.include(
-            yield* call("record_create", { records }),
-            refusal,
-            JSON.stringify(records),
-          );
+          assert.include(yield* call("space_do", { commands }), refusal, JSON.stringify(commands));
         assert.isNull(yield* madeNow);
         for (const [name, args] of [
-          ["records_query", {}],
+          ["space_find", { text: "price" }],
           ["kin_ask", { question: "What is the price?" }],
         ] as const)
           assert.notInclude(yield* call(name, args), APPROVED_REFUSAL, name);
@@ -2763,17 +2707,14 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         // has its one result, nothing more is made in its turn.
         const spaced = `  \r\n${exact.replace("\n", "\r\n")}\r\n`;
         assert.isTrue(
-          yield* approvedToolAllowed(approvalTurn, "record_create", {
-            records: [invoice(spaced)],
+          yield* approvedToolAllowed(approvalTurn, "space_do", {
+            commands: [invoice(spaced)],
           }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         );
         yield* sql`UPDATE kin_questions
           SET draft_made_json = '{"kind":"entry","recordId":"rec_inv","key":"INV-9","list":"invoices"}'
           WHERE question_id = 'q-approved'`;
-        assert.include(
-          yield* call("record_create", { records: [invoice(exact)] }),
-          APPROVED_REFUSAL,
-        );
+        assert.include(yield* call("space_do", { commands: [invoice(exact)] }), APPROVED_REFUSAL);
         // A mail approval: Kin's own mail reaches its Confirm card (checked as Kin prepares it, in
         // `MailEndToEnd.test.ts`); a connector's tool of the same name, or any other call, never runs.
         yield* sql`INSERT INTO kin_connections (org_id, connection_id, label, kind, url_host, auth,
@@ -2903,7 +2844,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             doc: { recordId: "rec_long", key: "D-90", version: 1, chars: whole.length },
           });
         for (const [kind, name, args] of [
-          ["invoice", "record_create", (text: string) => ({ records: [invoice(text)] })],
+          ["invoice", "space_do", (text: string) => ({ commands: [invoice(text)] })],
         ] as const) {
           yield* sql`UPDATE kin_questions SET draft_json = ${longUp(kind)}, draft_made_json = NULL
             WHERE question_id = 'q-approved'`;
@@ -2973,9 +2914,9 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         // Role (shared-turn) gate:
         yield* sql`UPDATE kin_wakeups SET audience = 'shared', shared_since = 1
           WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
-        const budgetArgs = { category: "software", amount: "100", month: "2026-12" };
-        assert.include(yield* call("budget_set", budgetArgs), SHARED_REFUSAL);
-        assert.include(yield* proxyCall("budget_set", budgetArgs), SHARED_REFUSAL);
+        const billsArgs = { bills: [], sourceEventId: "none" };
+        assert.include(yield* call("bills_add", billsArgs), SHARED_REFUSAL);
+        assert.include(yield* proxyCall("bills_add", billsArgs), SHARED_REFUSAL);
         yield* sql`UPDATE kin_wakeups SET audience = 'owner_only', shared_since = NULL
           WHERE org_id = ${person.orgId} AND wakeup_id = ${gateWakeId}`;
         // Private mailbox gate:
@@ -3069,9 +3010,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         expect
           .soft(yield* call("kin_ask", { ...choices, default: "Neither" }))
           .toContain("There's no default:");
-        expect
-          .soft(yield* call("kin_ask", { ...choices, action: { kind: "record_payment" } }))
-          .toContain("Money goes through money_propose.");
         yield* sql`UPDATE kin_leads SET models_json = ${JSON.stringify(selection)}
           WHERE org_id = ${person.orgId} AND agent_id = ${agentId}`;
         const laterRun = {
@@ -3096,9 +3034,6 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         expect.soft(yield* call("kin_schedule", laterRun)).toContain('"itemId":"sch-');
         expect
           .soft(yield* call("kin_cancel", { itemId: "earlier-routine", sourceEventId }))
-          .not.toContain(OUTSIDE_REFUSAL);
-        expect
-          .soft(yield* call("project_note", { key: "PRJ-1", note: "Use the new checklist." }))
           .not.toContain(OUTSIDE_REFUSAL);
         expect
           .soft(

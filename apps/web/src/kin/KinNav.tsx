@@ -270,8 +270,10 @@ function KinNavList(props: KinWorkTarget) {
   };
 
   const visibleRows = ordered.visible.map((space, index) => makeLiveRow(space, { index }));
-  const directSpaces = visibleRows.slice(0, DIRECT_SPACES_LIMIT);
-  const overflowSpaces = visibleRows.slice(DIRECT_SPACES_LIMIT);
+  // Folding away a single Space would take the row it saves.
+  const direct = visibleRows.length === DIRECT_SPACES_LIMIT + 1 ? undefined : DIRECT_SPACES_LIMIT;
+  const directSpaces = visibleRows.slice(0, direct);
+  const overflowSpaces = direct === undefined ? [] : visibleRows.slice(direct);
   const hiddenRows = ordered.hidden.map((space) => makeLiveRow(space, { hidden: true }));
 
   const drafts = engine.drafts.map((draft): KinNavRow => ({
