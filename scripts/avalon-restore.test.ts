@@ -534,7 +534,7 @@ echo "server_starts=$(grep -c 'start avalon-server' "$HOME/calls" || true)"
   );
 
   it.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
-    "backup.sh keeps a copy this script accepts when a newer one lacks files, the next run fails, or the new copy can't be put in place",
+    "backup.sh keeps a copy this script accepts when a newer one can't be restored, and never calls a run good that didn't finish",
     () => {
       const { out, said, status } = onFakeHost(String.raw`
 BACKUP="$HOME/backup"
@@ -572,13 +572,39 @@ cp -p "$WHOLE/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA" "$HOME/.t3/userdata/kin/
 backup "first run today"
 good="$(sed -n 's/.*"lastGoodAt":\([0-9]*\).*/\1/p' "$STATUS")"
 mkdir "$HOME/nomv"
-printf '#!/bin/sh\ncase "$1" in */.avalon-*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$HOME/nomv/mv"
+printf '#!/bin/sh\ncase "$2" in */.avalon-*) exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$HOME/nomv/mv"
 chmod +x "$HOME/nomv/mv"
 (PATH="$HOME/nomv:$PATH" backup "second run can't publish")
 grep -q "\"ok\":false,\"lastGoodAt\":$good," "$STATUS" && echo "last good time kept"
 restores "$BACKUP_DIR_PATH" "today's earlier copy"
-backup "third run"
+mkdir "$HOME/killed"
+printf '#!/bin/sh\nkill -TERM $PPID\n' >"$HOME/killed/chmod"
+chmod +x "$HOME/killed/chmod"
+(PATH="$HOME/killed:$PATH" backup "third run is stopped")
+grep -q "\"ok\":false,\"lastGoodAt\":$good,.*stopped before it finished" "$STATUS" && echo "not called good"
+
+# The server links extra AI accounts' folders inside userdata.
+mkdir -p "$HOME/.t3/userdata/providers/codex/two/shadow"
+ln -s "$HOME/.codex/sessions" "$HOME/.t3/userdata/providers/codex/two/shadow/sessions"
+backup "fourth run"
 restores "$BACKUP_DIR_PATH" "today's new copy"
+
+cp -a "$WHOLE" "$BACKUP/avalon-2020-01-01"
+rm "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+cp -a "$WHOLE" "$BACKUP/avalon-2020-01-02"
+rm "$BACKUP/avalon-2020-01-02/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+rm -r "$BACKUP_DIR_PATH"
+mkdir "$HOME/nosort"
+printf '#!/bin/sh\ncase "$*" in *-u*) exit 2 ;; esac\nexec /usr/bin/sort "$@"\n' >"$HOME/nosort/sort"
+chmod +x "$HOME/nosort/sort"
+(PATH="$HOME/nosort:$PATH" backup "files can't be listed")
+rm -r "$BACKUP"/avalon-*
+cp -p "$WHOLE/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA" "$HOME/.t3/userdata/kin/blobs/$FILE_SHARD/$FILE_SHA"
+
+cp -a "$WHOLE" "$BACKUP/avalon-2020-01-01"
+sqlite3 "$DB" "CREATE TABLE child (up TEXT REFERENCES avalon_records(record_id)); INSERT INTO child VALUES ('gone');"
+backup "restore would refuse today's"
+grep -o "restore.sh won't take it: [^.]*" "$HOME/said"
 `);
       expect(status, said).toBe(0);
       expect(out, said).toEqual([
@@ -591,8 +617,13 @@ restores "$BACKUP_DIR_PATH" "today's new copy"
         "second run can't publish: status 1, avalon-<today> ",
         "last good time kept",
         "today's earlier copy restores",
-        "third run: status 0, avalon-<today> ",
+        "third run is stopped: status 143, avalon-<today> ",
+        "not called good",
+        "fourth run: status 0, avalon-<today> ",
         "today's new copy restores",
+        "files can't be listed: status 1, avalon-2020-01-01 avalon-2020-01-02 ",
+        "restore would refuse today's: status 1, avalon-2020-01-01 avalon-<today> ",
+        "restore.sh won't take it: its database has rows that point at rows that aren't there",
       ]);
     },
   );

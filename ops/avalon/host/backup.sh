@@ -59,7 +59,15 @@ record() {
       "$([ "$code" -eq 0 ] && echo true || echo false)" "${last_good:-null}" "${BYTES:-null}" "$error" \
       >"$STATUS.tmp" && mv -f "$STATUS.tmp" "$STATUS") || echo "backup.sh: couldn't write $STATUS." >&2
 }
-trap 'code=$?; [ -z "$STAGE" ] || rm -rf "$STAGE"; record "$code"' EXIT
+# Stopped by a signal, bash comes here with status 0, so only the last line may call a run good.
+DONE=0
+finish() {
+  local code=$?
+  if [ "$code" -eq 0 ] && [ "$DONE" -eq 0 ]; then code=1; ERROR="${ERROR:-the backup was stopped before it finished.}"; fi
+  if [ -n "$STAGE" ]; then rm -rf "$STAGE" || true; fi
+  record "$code"
+}
+trap finish EXIT
 
 [ -n "$DEST" ] || die "--dest is required."
 [ "$(id -un)" = "$AVALON_USER" ] || die "run this as $AVALON_USER, not $(id -un)."
@@ -121,7 +129,7 @@ files_whole() (
   for table in $tables; do
     refs+="$(sqlite3 -readonly "$2" "SELECT DISTINCT sha256 FROM $table WHERE sha256 <> '';")"$'\n' || exit 1
   done
-  refs="$(printf '%s' "$refs" | sed '/^$/d' | LC_ALL=C sort -u)"
+  refs="$(printf '%s' "$refs" | sed '/^$/d' | LC_ALL=C sort -u)" || exit 1
   [ -n "$refs" ] || exit 0
   set -o pipefail
   while IFS= read -r hash; do
@@ -132,17 +140,26 @@ files_whole() (
   done <<<"$refs" | sha256sum -c - >/dev/null 2>&1
 )
 
-# good_copy <copy>: true when restore.sh would accept it. Keep the two in step.
+# refused_for <userdata> <database>: why restore.sh would refuse this copy, its files aside. Nothing when
+# it wouldn't. Keep the two in step.
+refused_for() (
+  cd "$1" 2>/dev/null || { echo "it has no userdata"; exit 0; }
+  if [ ! -s statev2.sqlite ] || ! is_avalon "$2"; then echo "it holds no Avalon Flow database"; exit 0; fi
+  odd="$(find . ! -type f ! -type d -print -quit)" && [ -z "$odd" ] || { echo "it holds a link: $odd"; exit 0; }
+  uuid='^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$'
+  id="$(cat environment-id 2>/dev/null)" && [[ "$id" =~ $uuid ]] && [ "$(wc -l <environment-id)" -le 1 ] ||
+    { echo "its environment-id is missing or damaged"; exit 0; }
+  sound="$(sqlite3 -readonly "$2" 'PRAGMA integrity_check;' 2>/dev/null)" && [ "$sound" = ok ] ||
+    { echo "its database is damaged"; exit 0; }
+  loose="$(sqlite3 -readonly "$2" 'PRAGMA foreign_key_check;' 2>/dev/null)" && [ -z "$loose" ] ||
+    { echo "its database has rows that point at rows that aren't there"; exit 0; }
+)
+
+# good_copy <copy>: true when restore.sh would accept it.
 good_copy() {
   # Immutable: a finished copy has no write-ahead log, and reading it must not add one.
-  local db='file:statev2.sqlite?immutable=1'
-  (
-    cd "$1/userdata" 2>/dev/null && [ -s statev2.sqlite ] &&
-      is_avalon "$db" &&
-      grep -qxE '[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}' environment-id 2>/dev/null &&
-      [ "$(sqlite3 -readonly "$db" 'PRAGMA integrity_check; PRAGMA foreign_key_check;' 2>/dev/null)" = ok ] &&
-      files_whole . "$db"
-  )
+  local db='file:statev2.sqlite?immutable=1' why
+  why="$(refused_for "$1/userdata" "$db")" && [ -z "$why" ] && files_whole "$1/userdata" "$db"
 }
 
 # Removes copies past KEEP_DAYS by the date in the name (copied files keep their source mtimes),
@@ -207,6 +224,9 @@ is_avalon "$snapshot" ||
     -cf - . || [ $? -eq 1 ]
 } | tar -C "$STAGE/$NAME/userdata" -xpf -
 
+# The server links its AI accounts' folders again when it starts, and restore.sh takes no links.
+find "$STAGE/$NAME/userdata" ! -type f ! -type d -printf 'Left out the link userdata/%P\n' -delete
+
 # Trash expiry or erasure can race the archive. Check the snapshot's content-addressed files
 # and memory against the staged bytes, not the live store, before replacing the last good run.
 files_whole "$STAGE/$NAME/userdata" statev2.sqlite ||
@@ -215,6 +235,9 @@ if [ -f "$BASE/service.env" ]; then
   cp -p "$BASE/service.env" "$STAGE/$NAME/service.env"
 fi
 
+REFUSED="$(refused_for "$STAGE/$NAME/userdata" statev2.sqlite)"
+[ -z "$REFUSED" ] || [ ! -e "$DEST/$NAME" ] ||
+  die "restore.sh won't take the new copy: $REFUSED. Today's earlier one stays."
 chmod -R go-rwx "$STAGE"
 # The copy may still be in memory only; the one it replaces goes after this.
 sync -f "$STAGE"
@@ -222,16 +245,20 @@ sync -f "$STAGE"
 # point here leaves a whole copy.
 PREVIOUS="$DEST/$NAME.previous"
 if [ -e "$DEST/$NAME" ]; then
-  rm -rf "$PREVIOUS"
-  mv "$DEST/$NAME" "$PREVIOUS"
+  [ ! -e "$PREVIOUS" ] || mv -T "$PREVIOUS" "$STAGE/older"
+  mv -T "$DEST/$NAME" "$PREVIOUS"
 fi
-if ! mv "$STAGE/$NAME" "$DEST/$NAME"; then
-  [ ! -e "$PREVIOUS" ] || mv "$PREVIOUS" "$DEST/$NAME" || die "couldn't put the new copy in place. The earlier one is $PREVIOUS."
+if ! mv -T "$STAGE/$NAME" "$DEST/$NAME"; then
+  [ ! -e "$PREVIOUS" ] || mv -T "$PREVIOUS" "$DEST/$NAME" || die "couldn't put the new copy in place. The earlier one is $PREVIOUS."
   die "couldn't put the new copy in place."
 fi
-rm -rf "$PREVIOUS"
+[ ! -e "$PREVIOUS" ] || mv -T "$PREVIOUS" "$STAGE/previous"
 BYTES="$(du -sb "$DEST/$NAME" | cut -f1)"
 
 prune_expired
 
+sync -f "$DEST"
+# Better than no copy today, so it stays; but nobody should count on it.
+[ -z "$REFUSED" ] || die "today's copy is in $DEST/$NAME, but restore.sh won't take it: $REFUSED."
+DONE=1
 echo "Backed up $USERDATA to $DEST/$NAME"
