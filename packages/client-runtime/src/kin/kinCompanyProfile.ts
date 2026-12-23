@@ -10,6 +10,7 @@ import {
   type KinWidget,
   type KinWidgetId,
 } from "@t3tools/contracts";
+import { kinCompanySaid } from "@t3tools/shared/kinProduct";
 import { msg } from "gt-i18n";
 import { kinRateDay } from "./kinCurrency.ts";
 import * as Option from "effect/Option";
@@ -813,7 +814,7 @@ export function kinCountryCardView(widget: KinWidget): KinCountryCardView | null
   const decoded = decodeCountryCard(widget.state);
   if (Option.isNone(decoded)) return null;
   const { company, answered } = decoded.value;
-  const question = KIN_COUNTRY_ASK.question(company);
+  const question = KIN_COUNTRY_ASK.question(kinCompanySaid(company));
   const closed = answered === undefined ? null : kinCountryAskLine(answered);
   return {
     orgId: widget.orgId,

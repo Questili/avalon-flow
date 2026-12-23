@@ -26,7 +26,7 @@ import {
   kinReviewReceiptTone,
   kinScheduledTaskCardView,
 } from "./kinCardPresentation.ts";
-import { KIN_COUNTRY_ASK } from "./kinCompanyProfile.ts";
+import { KIN_COUNTRY_ASK, kinCountryCardView } from "./kinCompanyProfile.ts";
 import { kinDeferralCardView } from "./kinDeferralPresentation.ts";
 import { kinHostTroubleCardView } from "./kinHostCare.ts";
 import {
@@ -2650,6 +2650,18 @@ describe("a settled card's receipt line", () => {
     expect(kinBillBatchReceipt({ ...bills, needsMore: "And 2 more." })).toBeNull();
     // An older host draws no clean set, so it can't say nothing is left.
     expect(kinBillBatchReceipt({ ...bills, keepable: null })).toBeNull();
+  });
+
+  it("asks for the country of a company with no name of its own as yours", () => {
+    const ask = (company: string) =>
+      kinCountryCardView({
+        orgId: "org",
+        widgetId: "w1",
+        closedAt: null,
+        state: { company, round: 1 },
+      } as never)?.question;
+    expect(ask("Avalon Flow")).toMatch(/^Which country is your company in\?/);
+    expect(ask("Ambermill")).toMatch(/^Which country is Ambermill in\?/);
   });
 
   it("reads the country question's not now as declined and a choice as done", () => {
