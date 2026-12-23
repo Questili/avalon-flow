@@ -904,7 +904,7 @@ describe("SpaceTransfer", () => {
         assert.notInclude(devText, "HIDDEN");
         assert.notInclude(devText, "TOP_SECRET_NOTE");
         assert.notInclude(devText, seeded.secret);
-        // `address` and `gstin` are not in sales role's `show` list, so they are absent as columns.
+        // A teammate with Clients reads all but its terms and tax details.
         const devClientsFile = devClientsExport.files.find((f) => f.kind === "clients")!;
         assert.notInclude(devClientsFile.csv.split("\r\n")[0]!, "GSTIN");
 
