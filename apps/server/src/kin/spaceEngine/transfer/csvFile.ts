@@ -32,7 +32,24 @@ const NOT_TEXT =
 
 export type CsvRow = { readonly line: number; readonly cells: ReadonlyArray<string> };
 
-export type Csv = { readonly headers: ReadonlyArray<string>; readonly rows: ReadonlyArray<CsvRow> };
+export type Csv = {
+  readonly headers: ReadonlyArray<string>;
+  readonly rows: ReadonlyArray<CsvRow>;
+  /** Lines above the column names: a title, a day, who made it. */
+  readonly above?: ReadonlyArray<string>;
+};
+
+const LOOKED_AT = 15;
+const filled = (row: CsvRow) => row.cells.filter((one) => one.trim() !== "").length;
+/**
+ * Which row names the columns: the first that fills at least half of what the fullest near the top
+ * does. Sheets often begin with a title. With two columns, one filled cell may well be a name.
+ */
+const headAt = (records: ReadonlyArray<CsvRow>) => {
+  const top = records.slice(0, LOOKED_AT);
+  const widest = Math.max(0, ...top.map(filled));
+  return widest < 3 ? 0 : top.findIndex((row) => filled(row) * 2 > widest);
+};
 
 const decodeText = (bytes: Uint8Array): string | KinChatError => {
   const decode = (label: string, from: number) => {
@@ -59,14 +76,15 @@ const decodeText = (bytes: Uint8Array): string | KinChatError => {
   return decode("utf-8", 0);
 };
 
-/** The separator the header row uses most, outside quotes: comma, semicolon or tab. */
+/** The separator the first line with any uses most, outside quotes: comma, semicolon or tab. */
 const separatorOf = (text: string) => {
   const counts = { ",": 0, ";": 0, "\t": 0 };
   let quoted = false;
   for (const char of text) {
     if (char === '"') quoted = !quoted;
-    else if (!quoted && (char === "\n" || char === "\r")) break;
-    else if (!quoted && char in counts) counts[char as keyof typeof counts] += 1;
+    else if (!quoted && (char === "\n" || char === "\r")) {
+      if (Object.values(counts).some((count) => count > 0)) break;
+    } else if (!quoted && char in counts) counts[char as keyof typeof counts] += 1;
   }
   return counts[";"] > counts[","] && counts[";"] >= counts["\t"]
     ? ";"
@@ -131,12 +149,24 @@ export const readCsv = (bytes: Uint8Array): Csv | KinChatError => {
   if (cell !== "" || cells.length > 0) endRecord();
   if (dataRows > KIN_IMPORT_MAX_ROWS)
     return invalid(tooManyRows(`more than ${KIN_IMPORT_MAX_ROWS.toLocaleString(KIN_TEXT_LOCALE)}`));
-  const [head, ...rows] = records;
+  const at = headAt(records);
+  const head = records[at];
+  const rows = records.slice(at + 1);
   if (head === undefined) return invalid("The file is empty.");
   if (head.cells.length > KIN_IMPORT_MAX_COLUMNS)
     return invalid(`The file has more than ${KIN_IMPORT_MAX_COLUMNS} columns.`);
   if (rows.length === 0) return invalid("The file has a header row and nothing under it.");
-  return { headers: head.cells.map((one) => one.trim()), rows };
+  const above = records.slice(0, at).map((row) =>
+    row.cells
+      .map((one) => one.trim())
+      .filter((one) => one !== "")
+      .join(" "),
+  );
+  return {
+    headers: head.cells.map((one) => one.trim()),
+    rows,
+    ...(above.length > 0 ? { above } : {}),
+  };
 };
 
 /** Symbols that name one currency only: `€`, `£`, `S$`; never a bare `$` or `¥`, which many use. */

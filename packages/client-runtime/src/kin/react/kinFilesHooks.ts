@@ -28,7 +28,7 @@ import {
 import type { KinFilesClient } from "../kinFilesClient.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import type { KinHookApp } from "./kinHookApp.ts";
-import { kinSchedule } from "./kinWorkHooks.ts";
+import { kinSchedule } from "./kinPeopleHooks.ts";
 
 export interface KinFilesHit {
   readonly item: KinFileItem;

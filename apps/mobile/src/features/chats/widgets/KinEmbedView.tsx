@@ -1,13 +1,7 @@
 import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
-import type {
-  EnvironmentId,
-  KinMessageEmbed,
-  KinOrgId,
-  KinUiSubscribeInput,
-} from "@t3tools/contracts";
+import type { EnvironmentId, KinMessageEmbed, KinOrgId } from "@t3tools/contracts";
 
 import { AppText as Text } from "../../../components/ui/AppText";
-import { KinUiBlock } from "./KinUiBlock";
 import { KinVisual } from "./KinVisual";
 import { KinChartCard } from "./KinWidgetView";
 
@@ -16,20 +10,11 @@ export function KinEmbedView(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly embed: KinMessageEmbed;
-  readonly uiTarget?: Pick<KinUiSubscribeInput, "chatId" | "messageId"> | undefined;
-  readonly onUiReply?: ((text: string) => void) | undefined;
 }) {
   const { embed } = props;
   switch (embed._tag) {
     case "ui":
-      return props.uiTarget ? (
-        <KinUiBlock
-          environmentId={props.environmentId}
-          input={{ orgId: props.orgId, ...props.uiTarget, figureId: embed.figureId }}
-          figure={embed}
-          onReply={props.onUiReply}
-        />
-      ) : (
+      return (
         <Text textRole="footnote" className="text-foreground-muted">
           {embed.fallback}
         </Text>

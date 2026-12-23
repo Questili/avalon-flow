@@ -27,15 +27,13 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
 import { KinScrollView } from "./components/KinScrollView";
 import { KinGetHelp } from "./KinGetHelp";
 import { kinGuideTeamRoute } from "./kinGuideRoutes";
 import { KinOwnerSetupChecklist } from "./KinOnboardingCard";
-import { useKinOwnerLevel, useKinSeesClients } from "./state/kinChatOnly";
+import { useKinOwnerLevel } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
-import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { useKinInbox } from "./state/useKinInbox";
 import { useKinOpenAgentChat } from "./state/useKinOpenChat";
 
@@ -67,7 +65,6 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
       : noSessionAtom,
   );
   const ownerLevel = useKinOwnerLevel(environmentId, session);
-  const seesClients = useKinSeesClients(environmentId);
   const canManageProviders =
     session !== null && sessionGrantsScope(session, AuthProvidersManageScope);
 
@@ -78,7 +75,6 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
   const topics = kinGuideTopicsForRole({
     ownerLevel,
     computer: canManageProviders,
-    seesClients: ownerLevel || seesClients === true,
   });
   const topic = topics.find((item) => item.id === selectedId) ?? topics[0]!;
 
@@ -99,18 +95,6 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
         return;
       case "settings:providers":
         navigation.navigate("SettingsProviderAccounts");
-        return;
-      case "place:tasks":
-        appAtomRegistry.set(kinHomeTabAtom, { tab: "tasks" });
-        navigation.dispatch(CommonActions.navigate({ name: "Home" }));
-        return;
-      case "place:money":
-        appAtomRegistry.set(kinHomeTabAtom, { tab: "money" });
-        navigation.dispatch(CommonActions.navigate({ name: "Home" }));
-        return;
-      case "place:clients":
-        appAtomRegistry.set(kinHomeTabAtom, { tab: "clients" });
-        navigation.dispatch(CommonActions.navigate({ name: "Home" }));
         return;
       default: {
         const screen = kinGuideTeamRoute(actionTarget, ownerLevel);

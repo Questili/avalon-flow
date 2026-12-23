@@ -7,7 +7,6 @@ import {
 import { kinSpacePlaces } from "@t3tools/client-runtime/kin/engine/places";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
-import { kinPrimarySpace, type KinDestination } from "@t3tools/client-runtime/kin/kinNavigation";
 import { kinMeIn } from "@t3tools/client-runtime/kin/kinScreenState";
 import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
@@ -27,10 +26,7 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { kinClient } from "./kinClient";
 import { engineNavStorageKey, getEngineNavPrefs, orderEngineSpaces } from "./kinEngineNavPrefs";
-import { KIN_PLACE_PATH, KIN_SPACE_PATH } from "./kinPlacePaths";
-import type { KinWorkTarget } from "./useKinWork";
 import { hasSavedKinHost, kinHostAtom, kinHostKeptTarget } from "./useKinHost";
-import { kinPlacesAtom } from "./kinPlacesAtom";
 import { startKinStrayThreadLanding } from "./kinStrayThread";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 
@@ -57,58 +53,6 @@ export function forgetKinListBehindModal(): void {
     window.sessionStorage.removeItem(BEHIND_MODAL_KEY);
   } catch {}
 }
-// The chat last open, for Chats on a wide window; null before one has been.
-// With its host: every host uses the same org id, so a chat id means nothing on another one.
-let lastKinChat: { readonly environmentId: string; readonly chatId: string } | null = null;
-
-// Pages under a company that aren't a chat; anything else there is a chat id.
-const KIN_NOT_CHAT = new Set([
-  "tasks",
-  "money",
-  "clients",
-  "docs",
-  "numbers",
-  "settings",
-  "team",
-  "memory",
-  "work",
-  "files",
-  "lists",
-  "scheduled",
-  "waiting",
-]);
-
-/** The chat open at `pathname`, or null on any other page. */
-const kinChatAt = (pathname: string) => {
-  const parts = pathname.split("/");
-  const page = parts[4];
-  return parts[1] === "kin" && parts.length === 5 && page !== undefined && !KIN_NOT_CHAT.has(page)
-    ? page
-    : null;
-};
-
-/**
- * Which of the five destinations `pathname` is in: a chat, the list or Settings are Chats; a list,
- * a page of its own off the dock, is none of them.
- */
-export function kinDestinationAt(pathname: string): KinDestination | null {
-  if (kinListAt(pathname) !== "kin") return null;
-  const [, , , , page, space] = pathname.split("/");
-  if (page === "space") return kinPrimarySpace(space);
-  if (
-    page === "engine" ||
-    page === "list" ||
-    page === "lists" ||
-    page === "scheduled" ||
-    page === "waiting"
-  )
-    return null;
-  if (page === "tasks" || page === "money" || page === "clients" || page === "files") return page;
-  // An old Docs address is on its way to Files.
-  if (page === "docs") return "files";
-  return "chats";
-}
-
 /**
  * The list on screen at `pathname`. Settings and Usage open over the page they came from, so
  * they keep that page's list instead of swapping the thread list in behind them.
@@ -155,7 +99,7 @@ const settledKinHostAtom = Atom.make((get): KinHost => {
 }).pipe(Atom.withLabel("kin:host-settled"));
 
 /**
- * Remembers the last Kin page and chat, and always opens a fresh launch to Kin while a host runs it.
+ * Remembers the last Kin page, and always opens a fresh launch to Kin while a host runs it.
  * Only a launch at `/` is redirected; a deep link or a reload keeps its page.
  */
 export function startKinListTracking(
@@ -173,9 +117,6 @@ export function startKinListTracking(
     listBehindModal = list;
     if (pathname === "/") return;
     if (list === "kin") lastKinHref = href;
-    const [, , environmentId] = pathname.split("/");
-    const chatId = kinChatAt(pathname);
-    if (environmentId !== undefined && chatId !== null) lastKinChat = { environmentId, chatId };
   };
   record();
   const stopRecording = router.subscribe("onResolved", record);
@@ -281,8 +222,8 @@ export function registerKinListCommands(
   const stopDestinations = registerCommands(
     {},
     {
-      // Over Kin, ⌘1..⌘9 (Ctrl elsewhere) jump to Chats, Files (if allowed), Waiting on you, and
-      // the person's visible Spaces in their order, even while a narrow sidebar sheet is closed.
+      // Over Kin, ⌘1..⌘9 (Ctrl elsewhere) jump to Chats, Files, Waiting on you, and the
+      // person's visible Spaces in their order, even while a narrow sidebar sheet is closed.
       capture: true,
       when: () => kinListShownAt(router.state.location.pathname) === "kin",
       onKeyDown: (event) => {
@@ -293,7 +234,6 @@ export function registerKinListCommands(
         const host = registry.get(kinHostAtom);
         const kept = kinHostKeptTarget(host);
         if (kept === null) return false;
-        const places = registry.get(kinPlacesAtom(kept)).destinations;
         const engine = registry.get(kinEngineShownAtom(kept));
         const viewerId = kinMeIn(host, kept.orgId);
         const ordered = orderEngineSpaces(
@@ -302,15 +242,7 @@ export function registerKinListCommands(
         );
         const targets: Array<() => void> = [
           () => void router.navigate({ to: "/kin/$environmentId/$orgId", params: kept }),
-          ...(places.includes("files")
-            ? [
-                () =>
-                  void router.navigate({
-                    to: "/kin/$environmentId/$orgId/files",
-                    params: kept,
-                  }),
-              ]
-            : []),
+          () => void router.navigate({ to: "/kin/$environmentId/$orgId/files", params: kept }),
           () => void router.navigate({ to: "/kin/$environmentId/$orgId/waiting", params: kept }),
           ...ordered.visible.map(
             (place) => () =>
@@ -391,28 +323,3 @@ export const kinInboxWaitingCountAtom = Atom.family((environmentId: EnvironmentI
 export const noAttentionAtom = Atom.make(NO_KIN_LIST_ATTENTION).pipe(
   Atom.withLabel("kin:no-attention"),
 );
-
-/** Where a destination opens; the nav, the command palette and the digits all go through it. */
-export function kinDestinationLink(
-  destination: KinDestination,
-  target: KinWorkTarget,
-  narrow = false,
-  /** Where the person is: Chats pressed in a chat goes to the Chats home, as a tab pressed twice. */
-  from: string | null = null,
-  /** The Space it opens as (`kinPlaceSpace`), null for its own page. */
-  space: string | null = null,
-) {
-  if (space !== null) return { to: KIN_SPACE_PATH, params: { ...target, space } } as const;
-  if (destination !== "chats") return { to: KIN_PLACE_PATH[destination], params: target } as const;
-  // A wide window shows the list beside the chat, so from elsewhere Chats comes back to the chat
-  // you left.
-  const chatId =
-    narrow ||
-    (from !== null && kinChatAt(from) !== null) ||
-    lastKinChat?.environmentId !== target.environmentId
-      ? null
-      : lastKinChat.chatId;
-  return chatId === null
-    ? ({ to: "/kin" } as const)
-    : ({ to: "/kin/$environmentId/$orgId/$chatId", params: { ...target, chatId } } as const);
-}

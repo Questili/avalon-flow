@@ -1,3 +1,4 @@
+import { KIN_DRAFT_OWNER } from "@t3tools/client-runtime/kin/engine/drafts";
 import type {
   KinEngineDraftStudio,
   KinEngineDraftView,
@@ -9,7 +10,7 @@ import { userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../../test/render";
 import { EngineDraftFrame, EnginePublish } from "../EngineDraft";
-import { DraftRoleBar, OWNER_DRAFT_ROLE } from "./DraftRoleBar";
+import { DraftRoleBar } from "./DraftRoleBar";
 
 const BASE_DRAFT: KinEngineDraftView = {
   draftId: "bookings",
@@ -28,7 +29,7 @@ const BASE_STUDIO: KinEngineDraftStudio = {
   savedBy: { id: "meera", name: "Meera Iyer" },
   savedAt: Date.parse("2026-12-22T10:00:00Z"),
   roles: [
-    { id: OWNER_DRAFT_ROLE, name: "Owner", says: [] },
+    { id: KIN_DRAFT_OWNER, name: "Owner", says: [] },
     {
       id: "staff",
       name: "Staff",
@@ -164,7 +165,7 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
       <div className="bg-background p-4 text-foreground">
         <DraftRoleBar
           roles={BASE_STUDIO.roles}
-          role={OWNER_DRAFT_ROLE}
+          role={KIN_DRAFT_OWNER}
           onRole={onRole}
           dirty
           onReset={onReset}

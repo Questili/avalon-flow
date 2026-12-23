@@ -18,7 +18,6 @@ import {
   kinHoursLine,
   kinMayEditProfile,
   kinProfileOffersMessage,
-  kinProfileShowsTasks,
   kinPersonSeed,
   kinProfileChanges,
   kinProfileDraft,
@@ -63,7 +62,6 @@ import { useKinHostAt } from "./state/useKinHost";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
 import { KinAwayCompactRow } from "./components/KinAway";
-import { KinPersonTasks } from "./components/KinPersonTasks";
 import { KinPageFold } from "./components/KinPageFold";
 import { KinTasksKeysSection } from "./components/KinTasksKeysSection";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
@@ -75,8 +73,6 @@ export type KinProfileParams = {
   readonly environmentId: string;
   readonly orgId: string;
   readonly personId: string;
-  /** Opened from their teammate page, which already lists their tasks. */
-  readonly over?: "teammate";
   readonly section?: "quietHours";
 };
 
@@ -305,30 +301,13 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
           holder={target.mine ? null : profile.displayName}
         />
       ) : null}
-      {target.mine ? (
-        profile.skills === "" && !profile.talkStyle ? null : (
-          <KinPageFold title={KIN_PROFILE_COPY.aboutYou} summary={null}>
-            <AboutSections profile={profile} />
-          </KinPageFold>
-        )
-      ) : (
-        <>
-          {profile.skills === "" && !profile.talkStyle ? null : (
-            <KinPageFold title={KIN_PROFILE_COPY.moreAboutThem} summary={null}>
-              <AboutSections profile={profile} />
-            </KinPageFold>
-          )}
-          {kinProfileShowsTasks({
-            mine: target.mine,
-            overTheirTasks: route.params.over === "teammate",
-          }) ? (
-            <KinPersonTasks
-              environmentId={target.environmentId}
-              orgId={target.orgId}
-              personId={profile.personId}
-            />
-          ) : null}
-        </>
+      {profile.skills === "" && !profile.talkStyle ? null : (
+        <KinPageFold
+          title={target.mine ? KIN_PROFILE_COPY.aboutYou : KIN_PROFILE_COPY.moreAboutThem}
+          summary={null}
+        >
+          <AboutSections profile={profile} />
+        </KinPageFold>
       )}
     </Frame>
   );

@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { budgetsView } from "../movein/old/budgets.ts";
-import { goalsNow } from "../../work/goals.ts";
+import { goalsNow } from "../movein/old/goals.ts";
 import { dayIn } from "../../work/money.ts";
 import { cashPosition, outlook } from "../movein/old/moneyAnswers.ts";
 import { moneySummary } from "../movein/old/moneyViews.ts";

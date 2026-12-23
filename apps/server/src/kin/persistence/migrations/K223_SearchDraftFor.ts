@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { indexWhere } from "../../work/searchIndex.ts";
+import { indexWhere } from "../../spaceEngine/movein/old/searchIndex.ts";
 
 /**
  * Whom a draft is for is a person id, which search no longer indexes: rows indexed before keep

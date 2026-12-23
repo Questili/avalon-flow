@@ -4,9 +4,8 @@ import type { RightPanelSurface } from "../rightPanelStore";
 import type { KinDocWhere } from "./KinDocPage";
 import type { KinPreviewFile } from "./KinFilePreview";
 
-/** What sits beside a chat: a task or money entry, a doc of words where it was left, or a made file. */
+/** What sits beside a chat: a doc of words where it was left, or a made file. */
 export type KinSideItem =
-  | { readonly kind: "record"; readonly key: string; readonly title: string }
   | {
       readonly kind: "doc";
       readonly key: string;

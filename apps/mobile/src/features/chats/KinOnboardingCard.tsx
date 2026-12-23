@@ -27,13 +27,11 @@ import { Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
-import { appAtomRegistry } from "../../state/atom-registry";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { environmentSession } from "../../state/session";
 import { kinGuideTeamRoute } from "./kinGuideRoutes";
 import { useKinOwnerLevel } from "./state/kinChatOnly";
 import { kinClient } from "./state/kinClient";
-import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { kinJoinedNameAtom } from "./state/kinJoin";
 import {
   dismissKinOnboardingAtom,
@@ -319,21 +317,15 @@ function KinTeammateWelcomeCard(props: {
   const m = useMessages();
   const openChat = useKinOpenChat();
   const openAgentChat = useKinOpenAgentChat();
-  const canReadWork = useAtomValue(kinClient.workRead.permissionAtom(environmentId));
   const leadsResult = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
   const chiefAgent = kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)));
   const actions = kinTeammateWelcomeActions({
-    hasTasks: canReadWork,
     hasChief: chiefAgent !== null,
   });
 
-  const runAction = (id: "chief" | "tasks" | "notifications") => {
+  const runAction = (id: "chief" | "notifications") => {
     if (id === "notifications") {
       navigation.dispatch(CommonActions.navigate({ name: "KinNotifications" }));
-      return;
-    }
-    if (id === "tasks") {
-      appAtomRegistry.set(kinHomeTabAtom, { tab: "tasks" });
       return;
     }
     if (chiefAgent === null) return;
@@ -384,13 +376,7 @@ function KinTeammateWelcomeCard(props: {
             } active:bg-subtle-strong`}
           >
             <SymbolView
-              name={
-                action.id === "chief"
-                  ? "text.bubble"
-                  : action.id === "tasks"
-                    ? "checkmark.circle"
-                    : "bell.badge"
-              }
+              name={action.id === "chief" ? "text.bubble" : "bell.badge"}
               size={17}
               tintColorClassName="accent-icon-muted"
             />

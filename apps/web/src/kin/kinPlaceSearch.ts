@@ -1,59 +1,26 @@
 import {
   KinAgentId,
-  KinBillBatchId,
   KinDocSectionId,
   KinFileId,
-  KinListId,
-  KinPersonId,
   KinRecordKey,
   KinWidgetId,
-  type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import type { KinDocWhere } from "./KinDocPage";
-import {
-  KIN_PLACE_PATH,
-  KIN_PROSPECTS_SPACE,
-  KIN_SPACE_PATH,
-  type KinPlace,
-} from "./kinPlacePaths";
 
-export { KIN_PLACE_PATH, KIN_PROSPECTS_SPACE, KIN_SPACE_PATH, type KinPlace };
+export const KIN_FILES_PATH = "/kin/$environmentId/$orgId/files";
+export const KIN_ENGINE_PATH = "/kin/$environmentId/$orgId/engine/$space";
+/** Opens any record by its id, or by a key it had before, in the Space it lives in. */
+export const KIN_RECORD_PATH = "/kin/$environmentId/$orgId/record/$record";
 
-/** The page a space opens a deal on when its layout names none; the space draws it whole. */
-export const KIN_SPACE_DEAL_PAGE = "deal";
+/** The scanned bills to check, under no Space: keeping one writes it into the company's Space. */
+export const KIN_BILLS_PATH = "/kin/$environmentId/$orgId/bills";
 
-/** The place an address's last part names; anything else is Tasks. */
-export const kinPlaceNamed = (segment: string | undefined): KinPlace =>
-  segment === "money" || segment === "clients" || segment === "files" ? segment : "tasks";
+/** What Files has open: a file, or a doc at a version, section or comparison. */
+export type KinFilesOpen = { readonly file: KinFileId } | KinDocWhere;
 
-export type KinRecordWhere =
-  | { readonly party: KinRecordKey }
-  | { readonly project: KinRecordKey }
-  | { readonly list: KinListId }
-  | { readonly dates: true }
-  | { readonly subscriptions: true }
-  | { readonly bills: KinBillBatchId | null }
-  | KinMoneyWhere
-  | { readonly file: KinFileId }
-  | KinDocWhere;
-
-const KIN_MONEY_PAGES = ["bank", "month", "outlook", "look", "more", "entries"] as const;
-export type KinMoneyPageName = (typeof KIN_MONEY_PAGES)[number];
-export type KinMoneyWhere = { readonly money: KinMoneyPageName; readonly figure?: string };
-export type KinInvalidLink = "doc" | "task" | "client" | "project";
-
-export interface KinPlaceSearch {
-  task?: KinRecordKey;
-  list?: KinListId;
-  client?: KinRecordKey;
-  project?: KinRecordKey;
-  dates?: true;
-  subscriptions?: true;
-  bills?: KinBillBatchId | true;
-  money?: KinMoneyPageName;
-  figure?: string;
+export interface KinFilesSearch {
   doc?: KinRecordKey;
   v?: number;
   card?: KinWidgetId;
@@ -64,16 +31,7 @@ export interface KinPlaceSearch {
   folder?: KinFileId;
   view?: "trash";
   file?: KinFileId;
-  open?: KinPlaceDialog;
-  tab?: "deals" | "projects";
-  person?: KinPersonId;
-  invalidLink?: KinInvalidLink;
 }
-
-const KIN_PLACE_DIALOGS = ["new", "search", "import", "invoice", "expense"] as const;
-export type KinPlaceDialog = (typeof KIN_PLACE_DIALOGS)[number];
-const isDialog = (raw: unknown): raw is KinPlaceDialog =>
-  KIN_PLACE_DIALOGS.some((dialog) => dialog === raw);
 
 export interface KinAgentSearch {
   agent?: KinAgentId;
@@ -92,49 +50,17 @@ export function validatedSearch<T extends object>(
 const isAgent = Schema.is(KinAgentId);
 const isKey = Schema.is(KinRecordKey);
 const isFile = Schema.is(KinFileId);
-const isPerson = Schema.is(KinPersonId);
-const isList = Schema.is(KinListId);
 const isSection = Schema.is(KinDocSectionId);
 const isCard = Schema.is(KinWidgetId);
-const isBatch = Schema.is(KinBillBatchId);
-const isMoneyPage = (raw: unknown): raw is KinMoneyPageName =>
-  KIN_MONEY_PAGES.some((page) => page === raw);
-const isFigure = (raw: unknown): raw is string =>
-  typeof raw === "string" && raw.trim() !== "" && raw.length <= 400;
-const isEmptyParam = (raw: unknown) =>
-  raw === undefined || raw === "" || (typeof raw === "string" && raw.trim() === "");
 const versionOf = (raw: unknown) => {
   const version = Number(raw);
   return Number.isSafeInteger(version) && version > 0 ? version : undefined;
 };
-const CLIENT = "client";
-
-export function kinSpaceOwnerOf(raw: unknown): KinWorkPrincipal | null {
-  if (typeof raw !== "string") return null;
-  const at = raw.indexOf(":");
-  if (at < 0) return null;
-  const [tag, id] = [raw.slice(0, at), raw.slice(at + 1)];
-  if (tag === "person" && isPerson(id)) return { _tag: "person", personId: id };
-  if (tag === "agent" && isAgent(id)) return { _tag: "agent", agentId: id };
-  return null;
-}
-
-export const kinSpaceOwnerParam = (principal: KinWorkPrincipal): string =>
-  principal._tag === "person" ? `person:${principal.personId}` : `agent:${principal.agentId}`;
 
 export const validateKinAgentSearch = (raw: Record<string, unknown>): KinAgentSearch =>
   validatedSearch(raw, ["agent"], isAgent(raw.agent) ? { agent: raw.agent } : {});
 
-const PLACE_SEARCH_KEYS: ReadonlyArray<keyof KinPlaceSearch> = [
-  "task",
-  "list",
-  CLIENT,
-  "project",
-  "dates",
-  "subscriptions",
-  "bills",
-  "money",
-  "figure",
+const FILES_SEARCH_KEYS: ReadonlyArray<keyof KinFilesSearch> = [
   "doc",
   "v",
   "card",
@@ -145,44 +71,13 @@ const PLACE_SEARCH_KEYS: ReadonlyArray<keyof KinPlaceSearch> = [
   "folder",
   "view",
   "file",
-  "open",
-  "tab",
-  "person",
-  "invalidLink",
 ];
 
-const isInvalidLink = (raw: unknown): raw is KinInvalidLink =>
-  raw === "doc" || raw === "task" || raw === "client" || raw === "project";
-
-function invalidLinkOf(raw: Record<string, unknown>): KinInvalidLink | undefined {
-  if (!isEmptyParam(raw.doc) && !isKey(raw.doc)) return "doc";
-  if (!isEmptyParam(raw[CLIENT]) && !isKey(raw[CLIENT])) return "client";
-  if (!isEmptyParam(raw.project) && !isKey(raw.project)) return "project";
-  if (!isEmptyParam(raw.task) && !isKey(raw.task)) return "task";
-  return isInvalidLink(raw.invalidLink) ? raw.invalidLink : undefined;
-}
-
-export function validateKinPlaceSearch(raw: Record<string, unknown>): KinPlaceSearch {
+export function validateKinFilesSearch(raw: Record<string, unknown>): KinFilesSearch {
   const v = versionOf(raw.v);
   const changes = versionOf(raw.changes);
   const from = versionOf(raw.from);
-  const invalidLink = invalidLinkOf(raw);
-  return validatedSearch<KinPlaceSearch>(raw, PLACE_SEARCH_KEYS, {
-    ...(isKey(raw.task) ? { task: raw.task } : {}),
-    ...(isList(raw.list) ? { list: raw.list } : {}),
-    ...(isKey(raw[CLIENT]) ? { client: raw[CLIENT] } : {}),
-    ...(isKey(raw.project) ? { project: raw.project } : {}),
-    ...(raw.dates === true ? { dates: true } : {}),
-    ...(raw.subscriptions === true ? { subscriptions: true } : {}),
-    ...(raw.bills === true || raw.bills === ""
-      ? { bills: true }
-      : isBatch(raw.bills)
-        ? { bills: raw.bills }
-        : {}),
-    ...(isMoneyPage(raw.money) ? { money: raw.money } : {}),
-    ...(isMoneyPage(raw.money) && raw.money === "entries" && isFigure(raw.figure)
-      ? { figure: raw.figure }
-      : {}),
+  return validatedSearch<KinFilesSearch>(raw, FILES_SEARCH_KEYS, {
     ...(isKey(raw.doc) ? { doc: raw.doc } : {}),
     ...(v === undefined ? {} : { v }),
     ...(isCard(raw.card) ? { card: raw.card } : {}),
@@ -193,23 +88,10 @@ export function validateKinPlaceSearch(raw: Record<string, unknown>): KinPlaceSe
     ...(isFile(raw.folder) ? { folder: raw.folder } : {}),
     ...(raw.view === "trash" ? { view: "trash" as const } : {}),
     ...(isFile(raw.file) ? { file: raw.file } : {}),
-    ...(isDialog(raw.open) ? { open: raw.open } : {}),
-    ...(raw.tab === "projects" || raw.tab === "deals" ? { tab: raw.tab } : {}),
-    ...(isPerson(raw.person) ? { person: raw.person } : {}),
-    ...(invalidLink === undefined ? {} : { invalidLink }),
   });
 }
 
-export function kinDealAddress(search: Pick<KinPlaceSearch, "tab" | "task">) {
-  const deal = search.task !== undefined && search.task.startsWith("DL-") ? search.task : null;
-  if (deal === null && search.tab !== "deals") return null;
-  return {
-    to: KIN_SPACE_PATH,
-    search: deal === null ? {} : { page: KIN_SPACE_DEAL_PAGE, open: deal },
-  };
-}
-
-export function kinRecordOf(search: KinPlaceSearch): KinRecordWhere | null {
+export function kinFilesOpen(search: KinFilesSearch): KinFilesOpen | null {
   if (search.doc !== undefined)
     return {
       doc: search.doc,
@@ -226,52 +108,62 @@ export function kinRecordOf(search: KinPlaceSearch): KinRecordWhere | null {
           }),
       ...(search.history === true ? { history: true } : {}),
     };
-  if (search.file !== undefined) return { file: search.file };
-  if (search[CLIENT] !== undefined) return { party: search[CLIENT] };
-  if (search.project !== undefined) return { project: search.project };
-  if (search.list !== undefined) return { list: search.list };
-  if (search.dates === true) return { dates: true };
-  if (search.subscriptions === true) return { subscriptions: true };
-  if (search.bills === true) return { bills: null };
-  if (isBatch(search.bills)) return { bills: search.bills };
-  if (isMoneyPage(search.money))
-    return search.money === "entries" && isFigure(search.figure)
-      ? { money: "entries", figure: search.figure }
-      : search.money === "entries"
-        ? null
-        : { money: search.money };
-  return null;
+  return search.file === undefined ? null : { file: search.file };
 }
 
-export function kinPlaceOfRecord(record: KinRecordWhere | null): KinPlace {
-  if (record === null) return "tasks";
-  if ("party" in record || "project" in record) return "clients";
-  if ("dates" in record || "subscriptions" in record || "bills" in record || "money" in record)
-    return "money";
-  if ("list" in record)
-    return record.list === "invoices" || record.list === "expenses" || record.list === "quotes"
-      ? "money"
-      : "tasks";
-  return "files";
+export function kinFilesSearchOf(open: KinFilesOpen | null): KinFilesSearch {
+  if (open === null) return {};
+  if ("file" in open) return { file: open.file };
+  return {
+    doc: open.doc,
+    ...(open.version === undefined ? {} : { v: open.version }),
+    ...(open.card === undefined ? {} : { card: open.card }),
+    ...(open.section === undefined ? {} : { section: open.section }),
+    ...(open.changes === undefined
+      ? {}
+      : {
+          changes: open.changes.to,
+          ...(open.changes.from === undefined ? {} : { from: open.changes.from }),
+        }),
+    ...(open.history === true ? { history: true } : {}),
+  };
 }
 
-export function kinPlaceOfWork(search: KinPlaceSearch & { readonly show?: unknown }): {
-  readonly place: KinPlace;
-  readonly search: KinPlaceSearch;
-} {
-  const { show, ...rest } = search;
-  const kept =
-    show === "dates" && kinRecordOf(rest) === null ? { ...rest, dates: true as const } : rest;
-  const record = kinRecordOf(kept);
-  if (record !== null) return { place: kinPlaceOfRecord(record), search: kept };
-  if (show === "projects") return { place: "clients", search: { ...kept, tab: "projects" } };
-  const place: KinPlace =
-    show === "clients"
-      ? "clients"
-      : show === "money"
-        ? "money"
-        : show === "docs" || show === "files"
-          ? "files"
-          : "tasks";
-  return { place, search: kept };
+/** Pages under a company from before Spaces. A bookmark or a sent link may still name one. */
+export const KIN_OLD_PAGES: ReadonlySet<string> = new Set([
+  "clients",
+  "list",
+  "lists",
+  "money",
+  "numbers",
+  "space",
+  "tasks",
+  "work",
+]);
+
+/** Where an address from before Spaces goes: the doc or record it named, else the company's home. */
+export function kinOldAddress(
+  raw: Record<string, unknown>,
+  params: { readonly environmentId: string; readonly orgId: string },
+) {
+  const { environmentId, orgId } = params;
+  if (isKey(raw.doc) || isFile(raw.file))
+    return {
+      to: KIN_FILES_PATH,
+      params: { environmentId, orgId },
+      search: validateKinFilesSearch(raw),
+      replace: true,
+    } as const;
+  const record = ["task", "open", "client", "project"].map((name) => raw[name]).find(isKey);
+  return record === undefined
+    ? ({
+        to: "/kin/$environmentId/$orgId",
+        params: { environmentId, orgId },
+        replace: true,
+      } as const)
+    : ({
+        to: KIN_RECORD_PATH,
+        params: { environmentId, orgId, record },
+        replace: true,
+      } as const);
 }

@@ -104,6 +104,41 @@ describe("a form", () => {
     expect(kinFormCommand(payment, { ...start, proof: [] })).toMatchObject({ uploads: [] });
   });
 
+  it("asks for a field that goes with a choice once that is chosen, and keeps what is filled in", () => {
+    const how = {
+      name: "how",
+      label: "How",
+      need: false,
+      type: {
+        _tag: "choice",
+        of: [
+          { id: "call", label: "Call" },
+          { id: "meeting", label: "Meeting" },
+        ],
+      },
+      start: "call",
+    } as const;
+    const place = {
+      name: "place",
+      label: "Where",
+      need: false,
+      type: { _tag: "text" },
+      applies: [{ field: "how", is: ["meeting"] }],
+    } as const;
+    const visit = { ...payment, id: "add", asks: [how, place] };
+    const asked = (draft: Record<string, string>) =>
+      kinFormParts(visit, kinFormStart(visit), undefined, draft).first.map((one) => one.name);
+    expect(asked({ how: "call", place: "" })).toEqual(["how"]);
+    expect(asked({ how: "meeting", place: "" })).toEqual(["how", "place"]);
+    expect(asked({ how: "call", place: "Office" })).toEqual(["how", "place"]);
+    // This person's form doesn't ask what it goes by, so nothing tells it to hide.
+    expect(asked({ place: "" })).toEqual(["how", "place"]);
+    // One it begins with by itself was filled in by nobody.
+    const begun = { ...visit, asks: [how, { ...place, start: "Office" }] };
+    const start = kinFormStart(begun);
+    expect(kinFormParts(begun, start).first.map((one) => one.name)).toEqual(["how"]);
+  });
+
   it("never tucks away the only field asked for", () => {
     const asks = payment.asks.filter((field) => field.name === "proof");
     const one = { ...payment, id: "edit", asks: asks.map((field) => ({ ...field, more: true })) };

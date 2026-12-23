@@ -1,6 +1,7 @@
 import * as DateTime from "effect/DateTime";
 
 import type { T } from "./lang.ts";
+import type { Weekday } from "./workdays.ts";
 
 /**
  * Company-level details that formulas (`company.<detail>`) and `{company_year}` serial patterns read.
@@ -33,6 +34,9 @@ export type CompanyDetails = {
   readonly tax_code?: string | null | undefined;
   /** What lets it sell abroad without tax: its number and day. */
   readonly export_undertaking?: string | null | undefined;
+  /** What `workdays` and `add_workdays` leave out. Saturday and Sunday until it says otherwise. */
+  readonly days_off?: ReadonlyArray<Weekday> | undefined;
+  readonly holidays?: ReadonlyArray<string> | undefined;
 };
 
 export type CompanyDetailName =

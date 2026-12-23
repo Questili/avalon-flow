@@ -10,7 +10,7 @@ import {
 import { KinIdentity } from "../../../chat/KinIdentity.ts";
 import { isOwnerHimself } from "../../../people/KinAccess.ts";
 import { holderOf } from "../../../tasksKey/TasksKeys.ts";
-import { companyListSql } from "../../../work/keyGuard.ts";
+import { companyListSql } from "./keyGuard.ts";
 import { keyWithheld } from "./recordRows.ts";
 
 /**
@@ -77,3 +77,9 @@ export const connectionReaches = Effect.fn("KinCodingAgent.reaches")(function* (
       ${kind === "task" ? sql`` : sql`AND NOT ${keyWithheld(sql)}`}`;
   return found.length > 0;
 });
+
+/** SQL for the name of the coding-agent key a `table` row came through; NULL when none did. */
+export const CODING_AGENT_NAME = (table: "kin_record_changes" | "kin_record_comments") =>
+  `CASE WHEN ${table}.coding_agent_key IS NULL THEN NULL
+    ELSE COALESCE((SELECT k.label FROM kin_tasks_keys k WHERE k.org_id = ${table}.org_id
+      AND k.session_id = ${table}.coding_agent_key), 'Coding agent') END`;

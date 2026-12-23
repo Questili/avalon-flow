@@ -208,6 +208,11 @@ export const untilOf = (kind: CKind, rights: Rights, kindName: string, name: str
   const until = kind.fields[name]?.until;
   return until !== undefined && rights.reads(kindName, until) ? until : undefined;
 };
+/** When a field goes with only some choices of others this person can read too. */
+const appliesOf = (kind: CKind, rights: Rights, kindName: string, name: string) => {
+  const by = kind.fields[name]?.applies?.filter((one) => rights.reads(kindName, one.field));
+  return by?.length ? { applies: by } : {};
+};
 export const columnOf = (c: C, rights: Rights, kindName: string, name: string): KinEngineColumn => {
   const kind = c.kinds[kindName]!;
   return {
@@ -223,6 +228,7 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
     ...(untilOf(kind, rights, kindName, name) === undefined
       ? {}
       : { until: untilOf(kind, rights, kindName, name) }),
+    ...appliesOf(kind, rights, kindName, name),
   };
 };
 /** Whether an answer marked late says so now. */
@@ -266,7 +272,7 @@ type Asking = {
   readonly lookup: Lookup;
 };
 const formField = (
-  { c, lookup }: Asking,
+  { c, lookup, rights }: Asking,
   kindName: string,
   name: string,
   need: boolean,
@@ -283,6 +289,7 @@ const formField = (
     need,
     ...(cell === null ? {} : { start: cell }),
     ...(field.d.signed ? { signed: true } : {}),
+    ...appliesOf(kind, rights, kindName, name),
   };
 };
 /** A link to records this person can't open would name them and offer nothing to pick. */
@@ -297,7 +304,9 @@ const askedFirst = (kind: CKind) => {
   const start = kind.stages[0] ?? "";
   const place = (field: CKind["fields"][string]) => {
     const at = asks.indexOf(field.name);
-    return at >= 0 ? at : field.d.need ? asks.length : asks.length + 1;
+    if (at >= 0) return at;
+    // What it belongs to says most of the rest, and other Spaces add theirs at the end.
+    return asks.length + (field.d.need ? 0 : field.ty.t === "link" ? 1 : 2);
   };
   return {
     /** The move out of the first stage asks for it then, so an add form doesn't. */
@@ -598,11 +607,13 @@ const refusedNow = (
   );
 };
 
+const readsCompany = (one: Node) =>
+  one.op === "company" || one.op === "workdays" || one.op === "add_workdays";
 /** The books' own currency and the company's details aren't on a row, so nothing is guessed from them. */
 const asksCompany = (node: Node) => {
   let found = false;
   walk(node, (one) => {
-    found ||= one.op === "company" || (one.op === "currency" && one.cur !== "@");
+    found ||= readsCompany(one) || (one.op === "currency" && one.cur !== "@");
   });
   return found;
 };
@@ -716,7 +727,7 @@ export const factCells = (facts: KinEngineFacts) => [
 const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
   let known = true;
   walk(node, (one) => {
-    if (one.op === "agg" || one.op === "via" || one.op === "company") known = false;
+    if (one.op === "agg" || one.op === "via" || readsCompany(one)) known = false;
     if (one.op === "currency" && one.cur !== "@") known = false;
     if (one.op === "stage" && row.stage === null) known = false;
     if ((one.op === "field" || one.op === "fact") && row.cells[one.name] === undefined)

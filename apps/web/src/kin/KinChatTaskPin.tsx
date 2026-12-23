@@ -8,7 +8,7 @@ import { Link } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, FileTextIcon } from "lucide-react";
 
-import { KIN_ENGINE_PATH } from "./kinPlaces";
+import { KIN_ENGINE_PATH } from "./kinPlaceSearch";
 import { KinTaskChatFace } from "./KinWorkStateIcon";
 
 type Here = { readonly environmentId: EnvironmentId; readonly orgId: string };

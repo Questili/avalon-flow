@@ -1,7 +1,7 @@
 import {
   kinAddressSentencePieces,
-  type kinBankSenderAddressSegments,
-} from "@t3tools/client-runtime/kin/kinBankSenders";
+  type kinSenderAddressSegments,
+} from "@t3tools/client-runtime/kin/kinSenderAddress";
 import { View } from "react-native";
 
 import { AppText as Text, type AppTextProps } from "../../../components/ui/AppText";
@@ -9,7 +9,7 @@ import { AppText as Text, type AppTextProps } from "../../../components/ui/AppTe
 /** A sender's address whole, its domain stronger, read out as one address. */
 export function KinSenderAddress(props: {
   readonly address: string;
-  readonly segments: ReturnType<typeof kinBankSenderAddressSegments>;
+  readonly segments: ReturnType<typeof kinSenderAddressSegments>;
 }) {
   return (
     // One text per piece in a wrapping row: the line breaks only after an @ or a dot, where a

@@ -4,7 +4,6 @@ import { kinHookApp } from "./kinHookApp";
 import { useKinPagedList } from "./useKinWork";
 
 export const {
-  useKinBillBatches,
   useKinBillBatchesList,
   useKinBillBatch,
   useKinBillActions,

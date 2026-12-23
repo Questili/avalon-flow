@@ -53,6 +53,7 @@ import { noSlot, retryPush } from "./retryPush.ts";
 import { KinPushDevices, type KinPushCaller } from "./KinPushDevices.ts";
 import { KinPushPresence } from "./KinPushPresence.ts";
 import * as Devices from "./KinPushDevices.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { layerTrusting, watcher } from "./KinPushPresence.testkit.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { didVisibleWork } from "../lead/KinEventQueue.ts";
@@ -3770,7 +3771,7 @@ describe("KinPushSender withdrawals", () => {
   const payloadOf = (push: KinApnsPush) => push.payload as Silent;
   const titleOf = (push: KinApnsPush) =>
     (payloadOf(push).aps.alert as { title: string } | undefined)?.title;
-  const work = "/kin/env_kin/org_01/work";
+  const waiting = "/kin/env_kin/org_01/waiting";
 
   /** The seed, with the owner's phone on a build that matches notifications by topic. */
   const seedTopical = Effect.gen(function* () {
@@ -3834,7 +3835,7 @@ describe("KinPushSender withdrawals", () => {
       const clear = {
         kin: 1,
         orgId,
-        deepLink: work,
+        deepLink: waiting,
         withdraw: [{ topic: "c:chat_pair", version: 1 }],
       };
       assert.deepStrictEqual(
@@ -3993,7 +3994,7 @@ describe("KinPushSender withdrawals", () => {
               body: {
                 kin: 1,
                 orgId,
-                deepLink: work,
+                deepLink: waiting,
                 withdraw: [{ topic: "c:chat_pair", version: 2 }],
                 badge: 0,
               },
@@ -4318,7 +4319,7 @@ describe("KinPushSender withdrawals", () => {
             [
               memberAndroid,
               "NORMAL",
-              { kin: 1, orgId, deepLink: work, withdraw: [{ topic: `w:${both}`, version: 1 }] },
+              { kin: 1, orgId, deepLink: waiting, withdraw: [{ topic: `w:${both}`, version: 1 }] },
             ],
           ],
         );
@@ -4355,11 +4356,43 @@ describe("KinPushSender withdrawals", () => {
       const fact = "invented_fact";
       yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense, first_seen_at, last_seen_at)
         VALUES ('org_01', ${fact}, 'invented', ${NOW}, ${NOW})`;
-      yield* sql`INSERT INTO kin_engine_companies (org_id) VALUES ('org_01')`;
-      for (const id of ["jobs:1", "jobs:2"])
-        yield* sql`INSERT INTO kin_engine_wait_open (org_id, record_id, kind, added_by)
-          VALUES ('org_01', ${id}, 'jobs', ${owner})`;
-      const waits = ["engine-wait:jobs:1:waits", "engine-wait:jobs:2:waits"];
+      const store = yield* spaceStore().pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const body = `
+space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: item
+    fields:
+      item: { type: text, need: true }
+      holder: { type: person, start: me }
+      due: { type: date }
+      finished: { type: choice, of: ["yes", "no"], start: "'no'" }
+    done: "finished = 'yes'"
+    waits: { on: holder, by: due }
+`;
+      const published = yield* store.publish(orgId, {
+        sources: [{ space: "jobs", version: 1, body }],
+        over: 0,
+        checkId: "check-1",
+        by: owner,
+      });
+      assert.isTrue(published.ok, JSON.stringify(published));
+      const act = (commands: Parameters<typeof store.act>[2]["commands"]) =>
+        Effect.gen(function* () {
+          const who = yield* store.who(orgId, { id: owner, owner: true });
+          const requestId = `jobs-${JSON.stringify(commands)}`;
+          const out = yield* store.act(orgId, who, { requestId, via: "test", commands });
+          return "ok" in out ? out.wrote.map((one) => one.id) : assert.fail(JSON.stringify(out));
+        });
+      const jobs = yield* act(
+        ["Logo files", "Brand deck"].map((item) => ({
+          do: "add" as const,
+          kind: "jobs",
+          with: { item, holder: member, due: "2026-11-08" },
+        })),
+      );
+      const waits = jobs.map((id) => `engine-wait:${id}:waits`);
       for (const [id, body, about] of [
         ["kin-holder-two", "Due today: Logo files, Brand deck.", waits],
         ["kin-holder-fact", "An invented thing needs you.", [`fact:${fact}`]],
@@ -4380,10 +4413,11 @@ describe("KinPushSender withdrawals", () => {
           yield* afterBatch(sender);
           return apns.sent.map((push) => payloadOf(push).body.withdraw);
         });
-      yield* sql`DELETE FROM kin_engine_wait_open WHERE record_id = 'jobs:1'`;
+      yield* act([{ do: "edit", id: jobs[0]!, with: { finished: "yes" } }]);
       // The second is still hers to do: the reminder naming both stays.
       assert.deepStrictEqual(yield* gone([waits[0]!]), []);
-      yield* sql`UPDATE kin_engine_wait_open SET done_seq = 9 WHERE record_id = 'jobs:2'`;
+      // Not finished, but someone else's now.
+      yield* act([{ do: "edit", id: jobs[1]!, with: { holder: owner } }]);
       assert.deepStrictEqual(yield* gone([waits[1]!]), [
         [{ topic: "f:kin-holder-two", version: 1 }],
       ]);

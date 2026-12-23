@@ -8,11 +8,10 @@ import {
 } from "./kinGuides.ts";
 
 describe("kinGuides", () => {
-  it("lists six topics in order and resolves fallback safely", () => {
+  it("lists five topics in order and resolves fallback safely", () => {
     expect(KIN_GUIDE_TOPICS.map((topic) => topic.id)).toEqual([
       "getting-started",
       "agents",
-      "work-money",
       "spaces",
       "automation",
       "support",
@@ -42,15 +41,12 @@ describe("kinGuides", () => {
       "settings:agents",
       "settings:rules",
     ]);
+  });
 
-    const memberNoClients = kinGuideTopicsForRole({
-      ownerLevel: false,
-      computer: false,
-      seesClients: false,
-    });
-    expect(
-      memberNoClients.find((t) => t.id === "work-money")!.actions.map((a) => a.target),
-    ).toEqual(["place:tasks"]);
+  it("sends nobody to a page from before Spaces", () => {
+    const targets = KIN_GUIDE_TOPICS.flatMap((topic) => topic.actions.map((one) => one.target));
+    expect(targets.filter((target) => !target.startsWith("settings:"))).toEqual([]);
+    expect(targets).not.toContain("settings:sections");
   });
 
   it("maps every contextual help trigger to an existing topic", () => {

@@ -11,7 +11,6 @@ import type {
   KinEngineListBlock,
   KinEnginePageInput,
   KinEnginePageView,
-  KinEnginePublishCard,
   KinEngineRow,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -20,7 +19,7 @@ import type { M } from "gt-i18n";
 import { useEffect, useMemo, useState } from "react";
 
 import { makeKinLiveHooks, type KinHookApp } from "../react/kinHookApp.ts";
-import { kinSchedule } from "../react/kinWorkHooks.ts";
+import { kinSchedule } from "../react/kinPeopleHooks.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { squashAtomCommandFailure } from "../../state/runtime.ts";
 import { kinFailure } from "../kinAnswers.ts";
@@ -362,23 +361,13 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
   }
 
   /**
-   * A Space being built: where it stands, its page over made-up records, its check and going live.
-   * A check that is already running is heard again by whoever comes back.
+   * A Space being built: where it stands, and its check. A check that is already running is
+   * heard again by whoever comes back.
    */
-  function useKinEngineDraft(
-    target: KinScreenTarget,
-    ask: {
-      readonly draftId: string;
-      readonly screen?: string | undefined;
-      readonly record: string | null;
-    },
-  ) {
+  function useKinEngineDraft(target: KinScreenTarget, draftId: string) {
     const { environmentId, orgId } = target;
-    const { draftId, screen, record } = ask;
     const scope = useKinLiveScope(target);
     const [asked, setAsked] = useState<{ readonly rev: number; readonly ask: number } | null>(null);
-    const [busy, setBusy] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
     const { viewer } = scope;
     const draftAtom: Read<KinEngineDraftView> =
       viewer === null
@@ -387,17 +376,6 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     const draft = kinWorkReadState(useAtomValue(draftAtom));
     const refresh = useAtomRefresh(draftAtom);
     const view = draft._tag === "ready" ? draft.value : null;
-    const pageAtom = (more: { readonly screen?: string; readonly record?: string }) =>
-      viewer === null || view === null || view.problems.length > 0
-        ? (waitingAtom as Read<KinEnginePageView>)
-        : client.engineDraftPage({
-            environmentId,
-            input: { orgId, draftId, viewer, rev: view.rev, ...more },
-          });
-    const homeAtom = pageAtom(screen === undefined ? {} : { screen });
-    const recordAtom = record === null ? homeAtom : pageAtom({ record });
-    const home = kinWorkReadState(useAtomValue(homeAtom));
-    const opened = kinWorkReadState(useAtomValue(recordAtom));
     const wanted = asked !== null && asked.rev === view?.rev ? asked.ask : 0;
     const listens = viewer !== null && view !== null && (wanted > 0 || view.checking === true);
     const heard = useAtomValue(
@@ -419,40 +397,11 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
     return {
       draft,
       refresh,
-      home,
-      opened,
-      refreshPage: useAtomRefresh(record === null ? homeAtom : recordAtom),
       /** Null when no check is running and none was asked for here. */
       progress: failed ? null : progress,
       checking: listens && !failed && progress?._tag !== "finished",
-      busy,
-      problem: problem ?? failure,
-      check: () => {
-        setProblem(null);
-        setAsked({ rev: view?.rev ?? 0, ask: (asked?.ask ?? 0) + 1 });
-      },
-      publish: async (card: KinEnginePublishCard, answer: string | undefined) => {
-        setBusy(true);
-        setProblem(null);
-        const result = await kinListSend({
-          online: () => app.kinHostConnected(environmentId),
-          send: () =>
-            runKinCommand(app.registry, client.enginePublish, {
-              environmentId,
-              input: {
-                orgId,
-                draftId: card.draftId,
-                checkId: card.checkId,
-                ...(answer === undefined ? {} : { answer }),
-              },
-            }),
-        });
-        setBusy(false);
-        if (!result.ok) setProblem(result.problem);
-        setAsked(null);
-        refresh();
-        return result.ok ? { asks: result.value.asks ?? [] } : null;
-      },
+      problem: failure,
+      check: () => setAsked({ rev: view?.rev ?? 0, ask: (asked?.ask ?? 0) + 1 }),
     };
   }
 

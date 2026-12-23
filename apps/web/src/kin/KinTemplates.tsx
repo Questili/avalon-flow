@@ -7,7 +7,7 @@ import {
   kinTemplateGroups,
   type KinTemplateView,
 } from "@t3tools/client-runtime/kin/kinTemplates";
-import { AsyncResult } from "effect/reactivity";
+import { kinBase64Bytes } from "@t3tools/client-runtime/kin/kinInvoices";
 import { EyeIcon, MessageSquareIcon, RotateCcwIcon } from "lucide-react";
 import { useId, useState } from "react";
 
@@ -23,12 +23,10 @@ import {
 import { Label } from "../components/ui/label";
 import { Spinner } from "../components/ui/spinner";
 import { Switch } from "../components/ui/switch";
-import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { toastManager } from "../components/ui/toast";
 import { KinConfirm } from "./KinConfirm";
 import { KinSettingsDialog } from "./settings/KinSettingsControls";
-import { kinPreviewUrl } from "./KinInvoice";
 import { kinClient } from "./kinClient";
 import {
   KinSettingsEmpty,
@@ -40,16 +38,18 @@ import {
 } from "./settings/KinSettingsLayout";
 import { kinHostConnected } from "./useKinHost";
 import {
-  kinListsOf,
   useKinAskAgent,
-  useKinLists,
-  useKinMoneyActions,
   useKinRecipes,
+  useKinTemplatePreview,
   type KinPreviewFile,
-} from "./useKinMoney";
+} from "./useKinCompany";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useKinWorkDirectory, type KinWorkTarget } from "./useKinWork";
-import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
+
+const previewUrl = (file: KinPreviewFile) =>
+  URL.createObjectURL(
+    new Blob([kinBase64Bytes(file.base64).buffer as ArrayBuffer], { type: file.mimeType }),
+  );
 
 type Ask = { readonly kind: "undo" | "clear" | "set"; readonly template: KinTemplateView };
 
@@ -60,16 +60,13 @@ export function KinTemplatesSection(props: KinWorkTarget) {
   const allowed = useKinOwnerLevel(environmentId);
   const canUndo = useAtomValue(kinClient.undoRecipe.permissionAtom(environmentId));
   const canLabel = useAtomValue(kinClient.labelRecipe.permissionAtom(environmentId));
-  const canDefault = useAtomValue(kinClient.setDefaultRecipe.permissionAtom(environmentId));
   const canPreview = useAtomValue(kinClient.docRender.permissionAtom(environmentId));
   const recipes = useKinRecipes(props, allowed);
-  const lists = kinListsOf(useKinLists(props, { enabled: allowed }));
   const { names } = useKinWorkDirectory(props, allowed);
   const asker = useKinAskAgent(props);
-  const actions = useKinMoneyActions(props);
+  const previews = useKinTemplatePreview(props);
   const undo = useAtomCommand(kinClient.undoRecipe, { reportFailure: false });
   const label = useAtomCommand(kinClient.labelRecipe, { reportFailure: false });
-  const setDefault = useAtomCommand(kinClient.setDefaultRecipe, { reportFailure: false });
   const [opened, setOpened] = useState<string | null>(null);
   const [askingClear, setAskingClear] = useState<KinTemplateView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -85,24 +82,15 @@ export function KinTemplatesSection(props: KinWorkTarget) {
     if (shown !== null) URL.revokeObjectURL(shown.url);
     setShown(null);
   };
-  const preview = async (template: KinTemplateView, list: string | null) => {
+  const preview = async (template: KinTemplateView) => {
     setProblem(null);
-    let entry;
-    if (list !== null) {
-      const latest = await runKinCommand(appAtomRegistry, kinClient.workList, {
-        environmentId,
-        input: { orgId, list, limit: 1 },
-      });
-      entry = AsyncResult.isSuccess(latest) ? latest.value.records[0]?.key : undefined;
-      if (entry === undefined) return setProblem(KIN_TEMPLATES.noPreviewEntry);
-    }
-    const files = await actions.preview(template.name, entry);
+    const files = await previews.preview(template.name);
     const file = files?.[0];
     if (file === undefined) {
       if (files !== null) setProblem(KIN_TEMPLATES.previewFailed);
       return;
     }
-    setShown({ title: template.title, url: kinPreviewUrl(file), file });
+    setShown({ title: template.title, url: previewUrl(file), file });
   };
   const confirm = async (ask: Ask) => {
     setBusy(true);
@@ -131,25 +119,13 @@ export function KinTemplatesSection(props: KinWorkTarget) {
             : KIN_TEMPLATES.clearPrivate,
     });
   };
-  const makeDefault = async (template: KinTemplateView) => {
-    setBusy(true);
-    setProblem(null);
-    const outcome = await kinListSend({
-      online: () => kinHostConnected(environmentId),
-      send: () => setDefault({ environmentId, input: { orgId, recipe: template.name } }),
-    });
-    setBusy(false);
-    recipes.refresh();
-    if (!outcome.ok) setProblem(outcome.problem);
-  };
   if (!allowed) return null;
   const { state } = recipes;
-  const groups =
-    state._tag === "ready" ? kinTemplateGroups(state.value.recipes, names, now, lists) : [];
+  const groups = state._tag === "ready" ? kinTemplateGroups(state.value.recipes, names, now) : [];
   const open = groups
-    .flatMap((group) => group.templates.map((template) => ({ group, template })))
-    .find(({ template }) => template.name === opened);
-  const failed = actions.problem ?? problem;
+    .flatMap((group) => group.templates)
+    .find((template) => template.name === opened);
+  const failed = previews.problem ?? problem;
   return (
     <KinSettingsSection
       title={KIN_TEMPLATES.title}
@@ -183,14 +159,7 @@ export function KinTemplatesSection(props: KinWorkTarget) {
               key={template.name}
               title={template.title}
               // Kin's own starter needs no "changed by" on every row; a real change does.
-              detail={[
-                template.isDefault && group.list !== null
-                  ? KIN_TEMPLATES_SETTINGS.usedFor(group.title)
-                  : group.title,
-                template.canUndo ? template.changed : null,
-              ]
-                .filter((part) => part !== null)
-                .join(" · ")}
+              detail={template.canUndo ? `${group.title} · ${template.changed}` : group.title}
               status={
                 template.labelled || template.alwaysPrivate ? (
                   <KinSettingsStatus tone="quiet">{KIN_TEMPLATES.private}</KinSettingsStatus>
@@ -207,16 +176,16 @@ export function KinTemplatesSection(props: KinWorkTarget) {
       )}
       {open === undefined ? null : (
         <KinSettingsDialog
-          title={open.template.title}
-          description={open.template.description ?? open.template.changed}
+          title={open.title}
+          description={open.description ?? open.changed}
           busy={busy}
           problem={failed}
           start={
-            canUndo && open.template.canUndo ? (
+            canUndo && open.canUndo ? (
               <Button
                 variant="ghost"
                 disabled={busy}
-                onClick={() => void confirm({ kind: "undo", template: open.template })}
+                onClick={() => void confirm({ kind: "undo", template: open })}
               >
                 <RotateCcwIcon />
                 {KIN_TEMPLATES.undo}
@@ -224,60 +193,41 @@ export function KinTemplatesSection(props: KinWorkTarget) {
             ) : undefined
           }
           secondary={
-            canPreview ? (
+            canPreview && !open.forEntry ? (
               <Button
                 variant="outline"
-                disabled={actions.busy || busy}
-                aria-busy={actions.busy}
-                onClick={() => void preview(open.template, open.group.list)}
+                disabled={previews.busy || busy}
+                aria-busy={previews.busy}
+                onClick={() => void preview(open)}
               >
-                {actions.busy ? <Spinner /> : <EyeIcon />}
-                {actions.busy ? KIN_TEMPLATES.previewing : KIN_TEMPLATES.preview}
+                {previews.busy ? <Spinner /> : <EyeIcon />}
+                {previews.busy ? KIN_TEMPLATES.previewing : KIN_TEMPLATES.preview}
               </Button>
             ) : undefined
           }
           onClose={() => setOpened(null)}
         >
-          {open.template.description === null ? null : (
-            <p className="text-xs text-muted-foreground">{open.template.changed}</p>
-          )}
-          {open.group.list === null ? null : (
-            <div className="flex items-center justify-between gap-4">
-              <p className="text-sm text-foreground">
-                {open.template.isDefault
-                  ? KIN_TEMPLATES_SETTINGS.usedFor(open.group.title)
-                  : open.group.title}
-              </p>
-              {canDefault && !open.template.isDefault ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void makeDefault(open.template)}
-                >
-                  {KIN_TEMPLATES.pickFor(open.group.title)}
-                </Button>
-              ) : null}
-            </div>
+          {open.description === null ? null : (
+            <p className="text-xs text-muted-foreground">{open.changed}</p>
           )}
           <div className="flex items-start justify-between gap-4">
             <div className="flex flex-col gap-0.5">
               <Label htmlFor={privateId}>{KIN_TEMPLATES_SETTINGS.privateLabel}</Label>
               <p className="text-xs text-muted-foreground">
-                {open.template.alwaysPrivate
+                {open.alwaysPrivate
                   ? KIN_TEMPLATES.alwaysPrivateDetail
-                  : open.template.labelled
+                  : open.labelled
                     ? KIN_TEMPLATES.privateDetail
                     : KIN_TEMPLATES.setDetail}
               </p>
             </div>
             <Switch
               id={privateId}
-              checked={open.template.alwaysPrivate || open.template.labelled}
-              disabled={busy || !canLabel || open.template.alwaysPrivate}
+              checked={open.alwaysPrivate || open.labelled}
+              disabled={busy || !canLabel || open.alwaysPrivate}
               onCheckedChange={() => {
-                if (open.template.labelled) setAskingClear(open.template);
-                else void confirm({ kind: "set", template: open.template });
+                if (open.labelled) setAskingClear(open);
+                else void confirm({ kind: "set", template: open });
               }}
             />
           </div>

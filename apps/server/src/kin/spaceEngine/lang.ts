@@ -12,6 +12,7 @@ import { checkPrints, printsOf, type PrintDef } from "./prints/words.ts";
 import { shapeProblems } from "./shape.ts";
 import { takesProblems } from "./takes.ts";
 import { TEXT_SHAPES } from "./textShapes.ts";
+import { waitProblems } from "./waits/rules.ts";
 
 export { Problem } from "./parse.ts";
 
@@ -55,7 +56,7 @@ export type Node = { ty: T } & (
   | { op: "round"; a: Node }
   | { op: "blank"; a: Node }
   | { op: "state_of"; a: Node }
-  | { op: "days"; a: Node; b: Node }
+  | { op: "days" | "workdays" | "add_workdays"; a: Node; b: Node }
   | {
       op: "agg";
       fn: "sum" | "count" | "earliest" | "latest" | "first" | "last";
@@ -108,6 +109,8 @@ export type FieldDef = {
   lasts?: string;
   /** The date that ends the stay this one starts, itself included. */
   until?: string;
+  /** The choices of another field it goes with. Pages leave it out for others; nothing refuses it. */
+  applies?: Record<string, string[]>;
   currency?: string;
   pattern?: string;
   at?: string;
@@ -270,13 +273,16 @@ export type Field = {
   suggest?: Node;
   /** The date field that ends the stay this one starts. */
   until?: string;
+  /** The choices of other fields it goes with, all of them to hold. */
+  applies?: ReadonlyArray<{ readonly field: string; readonly is: ReadonlyArray<string> }>;
   from?: string;
 };
 export type Wait = {
   name: string;
   on: string;
   by?: string;
-  who: Node;
+  /** The person a record names. Without one, `on` is a role: everyone who holds it, else the owners. */
+  who?: Node;
   until?: Node;
   while?: Node;
   say?: string;
@@ -436,6 +442,16 @@ const MOST_STEPS = 20_000;
 const MOST_DEEP = 200;
 /** What `to` says when a link may point at anything. */
 export const ANY = "any record";
+/** How many parts each function takes. */
+const CALLS = {
+  if: 3,
+  round: 1,
+  blank: 1,
+  days: 2,
+  workdays: 2,
+  add_workdays: 2,
+  state_of: 1,
+} as const;
 export const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
 /** The largest whole number kept at a count of places: past it two decimals can share one double. */
 export const largest = (places: number) => (places ? 2 ** 52 : Number.MAX_SAFE_INTEGER);
@@ -462,6 +478,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
 function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Problem[] } {
   const joined = combine(defs, alone);
   const { def, homes, added, uses } = joined;
+  const rolesIn = new Map<string | undefined, Def["roles"]>(defs.map((d) => [d?.space, d?.roles]));
   const problems: Problem[] = [...joined.problems];
   const guard = <X>(f: () => X): X | undefined => {
     try {
@@ -1069,13 +1086,15 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         };
       }
       case "call": {
-        const n = { if: 3, round: 1, blank: 1, days: 2, state_of: 1 }[r.fn as "if"];
+        const n = Object.hasOwn(CALLS, r.fn) ? CALLS[r.fn as keyof typeof CALLS] : undefined;
         if (!n)
           throw new Problem(s.place, `There is no function "${r.fn}".${blankHint(r.fn)}`, [
             "if",
             "round",
             "blank",
             "days",
+            "workdays",
+            "add_workdays",
             "state_of",
             "sum",
             "count",
@@ -1104,13 +1123,26 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           };
         }
         const a = r.args.map((x) => type(x, s)) as [Node, Node, Node];
-        if (r.fn === "days")
+        if (r.fn === "days" || r.fn === "workdays")
           return {
-            op: "days",
-            a: want(a[0], "date", s, "The first part of days"),
-            b: want(a[1], "date", s, "The second part of days"),
+            op: r.fn,
+            a: want(a[0], "date", s, `The first part of ${r.fn}`),
+            b: want(a[1], "date", s, `The second part of ${r.fn}`),
             ty: { t: "num", unit: "days" },
           };
+        if (r.fn === "add_workdays") {
+          const from = want(a[0], "date", s, "The first part of add_workdays");
+          const steps = want(a[1], "num", s, "The second part of add_workdays");
+          if (steps.ty.t === "num" && !["days", undefined].includes(steps.ty.unit))
+            throw new Problem(s.place, `Can't add ${show(steps.ty)} as working days.`, ["days"]);
+          if (placesOf(steps.ty) > 0)
+            throw new Problem(
+              s.place,
+              "add_workdays counts whole days. Give its number field `places: 0`, or round it.",
+              ["places: 0", "add_workdays(asked_on, round(wait))"],
+            );
+          return { op: "add_workdays", a: from, b: steps, ty: from.ty };
+        }
         if (r.fn === "blank") return { op: "blank", a: a[0], ty: { t: "bool" } };
         if (r.fn === "state_of")
           return {
@@ -1512,6 +1544,34 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         f.until = end;
       });
     }
+    for (const f of Object.values(ck.fields)) {
+      const { applies } = f.d;
+      if (applies === undefined) continue;
+      guard(() => {
+        const p = `${at}.fields.${f.name}.applies`;
+        if (f.d.need || f.d.auto)
+          throw new Problem(
+            p,
+            "`applies` leaves a field out of some forms, so it can't go with `need` or `auto`.",
+            [],
+          );
+        const isChoice = (name: string) => name !== f.name && ck.fields[name]?.ty.t === "choice";
+        f.applies = Object.entries(applies).map(([name, some]) => {
+          const ty = ck.fields[name]?.ty;
+          if (ty?.t !== "choice" || !isChoice(name))
+            throw new Problem(
+              p,
+              `\`applies\` goes by another field that is a choice, and "${name}" isn't one here.`,
+              near(name, Object.keys(ck.fields).filter(isChoice)),
+            );
+          const is = some.map(String);
+          const gone = is.find((one) => !ty.of.includes(one));
+          if (gone !== undefined)
+            throw new Problem(p, `"${name}" has no choice "${gone}".`, near(gone, ty.of));
+          return { field: name, is };
+        });
+      });
+    }
     // Two stays that can't overlap already say where each begins and ends.
     const [, begins] = /^\s*(\w+)\s*$/.exec(d.apart?.from ?? "") ?? [];
     const [, last] = /^\s*(\w+)\s*(?:\+\s*1\s*)?$/.exec(d.apart?.to ?? "") ?? [];
@@ -1554,12 +1614,21 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           const p = single ? `${at}.waits` : `${at}.waits.${name}`;
           const s = { place: p, stack: [] };
           if (typeof w?.on !== "string") throw new Problem(p, "Say who it waits `on`.");
-          const who = formula(w.on, p, k);
-          if (who.ty.t !== "person") throw new Problem(p, "`on` must be one person.");
+          const roles = rolesIn.get(homes.get(k)) ?? {};
+          // A field called what a role is called too is the field, as it is in every formula.
+          const isOwn = names(k).includes(w.on);
+          const isRole = !isOwn && Object.hasOwn(roles, w.on);
+          if (/^[a-z]\w*$/.test(w.on) && !isOwn && !isRole && w.on !== "me")
+            throw new Problem(p, `Nobody here is called "${w.on}".`, [
+              ...near(w.on, [...Object.keys(roles), ...names(k)]),
+            ]);
+          const who = isRole ? undefined : formula(w.on, p, k);
+          if (who && who.ty.t !== "person")
+            throw new Problem(p, "`on` must be one person, or a role of this Space.");
           ck.waits.push({
             name,
             on: w.on,
-            who,
+            ...(who ? { who } : {}),
             ...(w.by ? { by: w.by, until: want(formula(w.by, p, k), "date", s, "`by`") } : {}),
             ...(w.while ? { while: want(formula(w.while, p, k), "bool", s, "`while`") } : {}),
             ...(w.say ? { say: w.say } : {}),
@@ -2126,6 +2195,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       : [],
   );
   const c: C = { def, kinds, figures, roles, also, lists, automations };
+  if (!problems.length) problems.push(...waitProblems(c));
   if (!problems.length)
     for (const ck of Object.values(kinds)) {
       for (const r of [...ck.rules, ...Object.values(ck.only).flat()])
@@ -2169,6 +2239,13 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   return { c, problems };
 }
 
+/** Whether an answer depends on who is asking, itself or through a value it names. */
+export function asksWho(c: Pick<C, "kinds">, n: Node): boolean {
+  if (n.op === "me") return true;
+  const named = n.op === "value" ? c.kinds[n.kind]?.values[n.name]?.node : undefined;
+  return (named !== undefined && asksWho(c, named)) || inside(n).some((m) => asksWho(c, m));
+}
+
 /** The formulas directly inside this one. */
 export const inside = (n: Node): Node[] => {
   switch (n.op) {
@@ -2185,6 +2262,8 @@ export const inside = (n: Node): Node[] => {
     case "and":
     case "or":
     case "days":
+    case "workdays":
+    case "add_workdays":
       return [n.a, n.b];
     case "in":
     case "not":

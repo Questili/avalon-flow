@@ -225,7 +225,7 @@ describe("the Kin web app's settings", () => {
   it("over Avalon Flow, search finds no coding page", () => {
     const over = (codingPagesHidden: boolean) =>
       SETTINGS_SEARCH_ITEMS.filter(
-        kinSettingsSearchHidden({ host: true, dealsOn: true, codingPagesHidden }, false),
+        kinSettingsSearchHidden({ host: true, codingPagesHidden }, false),
       ).map((item) => item.to);
     expect(over(true)).toEqual(
       expect.arrayContaining(["/settings/devices", "/settings/worktrees"]),
@@ -236,7 +236,7 @@ describe("the Kin web app's settings", () => {
 
   it("draws every row of every page in T3 Code's own build", () => {
     expect(kinSettingsShown(SETTINGS_SEARCH_ITEMS, false)).toBe(SETTINGS_SEARCH_ITEMS);
-    const hidden = kinSettingsSearchHidden({ host: true, dealsOn: true }, false);
+    const hidden = kinSettingsSearchHidden({ host: true }, false);
     expect(SETTINGS_SEARCH_ITEMS.filter(hidden)).toEqual([]);
     const anchors = [
       ...SETTINGS_SEARCH_ITEMS.map((item) => item.id),

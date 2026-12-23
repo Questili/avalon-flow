@@ -206,15 +206,6 @@ export const linkAccessStamp = Effect.fn("KinMessageLinks.accessStamp")(function
     )
     SELECT json_array(
       access, sees_clients, sees_money, sees_docs,
-      (SELECT json_group_array(id ORDER BY id) FROM (
-        SELECT DISTINCT json_extract(j.value, '$.id') AS id
-        FROM kin_company_shell sh, json_each(sh.shell_json) j
-        WHERE sh.org_id = ${orgId} AND (
-          (json_extract(j.value, '$.id') = 'money' AND json_type(j.value, '$.on') = 'false')
-          OR (json_extract(j.value, '$.id') IN ('clients', 'deals')
-            AND json_extract(j.value, '$.on') = 0)
-        )
-      )),
       (SELECT json_group_array(chat_id ORDER BY chat_id) FROM closedAgentChats),
       CASE WHEN NOT owner_level THEN (
         SELECT json_group_array(json_array(kind, grant_id) ORDER BY kind, grant_id)

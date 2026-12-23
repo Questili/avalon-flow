@@ -3,7 +3,6 @@ import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus"
 import { KIN_THIS_PHONE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { useAtomValue } from "@effect/atom-react";
 import { CommonActions, useNavigation, useRoute } from "@react-navigation/native";
-import { kinHomeTabs } from "@t3tools/client-runtime/kin/kinJoin";
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import { kinPersonSeed } from "@t3tools/client-runtime/kin/kinProfiles";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
@@ -14,21 +13,23 @@ import {
   sessionGrantsScope,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import { useGT, useMessages } from "gt-react-native";
 import {
   KIN_SET_UP_ON_COMPUTER,
   KIN_SETTINGS_PAGE_TITLES,
+  KIN_SETTINGS_SECTIONS,
+  KIN_SETTINGS_SECTION_TITLES,
   kinPhoneSettingsRows,
   kinPhoneSettingsSections,
   type KinPhoneSettingsRow,
   type KinSettingsSection,
 } from "@t3tools/client-runtime/kin/kinNavigation";
 import { Atom } from "effect/reactivity";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListRow } from "../../components/ui/ListRow";
 import { kinScheduled } from "./state/kinScheduled";
@@ -54,8 +55,6 @@ import { useKinOwnerLevel } from "./state/kinChatOnly";
 import { useKinInbox } from "./state/useKinInbox";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { useForgetReplacedComputers, useKinLeaving } from "./state/useKinReconnect";
-import { useKinTaskMenus } from "./state/useKinTaskMenus";
-import type { KinWorkTarget } from "./state/useKinWork";
 
 const noSessionAtom = Atom.make(null);
 
@@ -83,11 +82,6 @@ const COMPANY_ROWS: Partial<
 
 export function useKinSettingsOverride() {
   return useKinIsHome() ? <KinSettings /> : undefined;
-}
-
-function KinSettingsBar({ target, ...bar }: AppBarProps & { readonly target: KinWorkTarget }) {
-  const menus = useKinTaskMenus(target, "settings");
-  return <AppBar {...bar} menus={menus} />;
 }
 
 export function KinSettings(props: {
@@ -173,15 +167,32 @@ export function KinSettings(props: {
   // Off the host, how this phone connects is the first thing to see.
   const phone = <SettingsSection>{phoneRow}</SettingsSection>;
   const disconnected = hostComputer?.connection.phase !== "connected";
-  const showSpaces = here !== null && kinHomeTabs(session, ownerLevel).includes("work");
-  const spacesRow = showSpaces ? (
-    <SettingsRow
-      labelWholeWords
-      icon="slider.horizontal.3"
-      label={m(KIN_GUIDE_COPY.navigationBar)}
-      onPress={() => navigation.navigate("KinBarPlaces", here)}
-    />
-  ) : null;
+  /** What a group opens with besides its own pages. */
+  const first: Partial<Record<KinSettingsSection, ReactNode>> =
+    here === null
+      ? {}
+      : {
+          workspace: (
+            <SettingsRow
+              labelWholeWords
+              icon="square.grid.2x2"
+              label={m(KIN_GUIDE_COPY.allSpaces)}
+              onPress={() => navigation.navigate("KinAllSpaces", here)}
+            />
+          ),
+          ...(scheduled
+            ? {
+                teamAgents: (
+                  <SettingsRow
+                    labelWholeWords
+                    icon="calendar.badge.clock"
+                    label={m(KIN_SCHEDULED.title)}
+                    onPress={() => navigation.navigate("KinScheduled", here)}
+                  />
+                ),
+              }
+            : {}),
+        };
   const row = (page: KinPhoneSettingsRow) => {
     switch (page) {
       case "profile":
@@ -303,7 +314,7 @@ export function KinSettings(props: {
   };
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      {here === null ? <AppBar {...bar} /> : <KinSettingsBar {...bar} target={here} />}
+      <AppBar {...bar} />
       <ScreenContent surface="screen">
         <KinScrollView
           className="flex-1"
@@ -315,17 +326,18 @@ export function KinSettings(props: {
           }}
         >
           {disconnected ? phone : null}
-          {sections.map((section) => {
-            const items = section.items.filter((page) => page !== "stop");
+          {KIN_SETTINGS_SECTIONS.map((id) => {
+            const section = sections.find((one) => one.id === id);
+            const items = section?.items.filter((page) => page !== "stop") ?? [];
             return (
-              <Fragment key={section.id}>
-                {items.length === 0 && !(section.id === "workspace" && showSpaces) ? null : (
-                  <SettingsSection title={m(section.title)}>
-                    {section.id === "workspace" ? spacesRow : null}
+              <Fragment key={id}>
+                {items.length === 0 && first[id] === undefined ? null : (
+                  <SettingsSection title={m(KIN_SETTINGS_SECTION_TITLES[id])}>
+                    {first[id]}
                     {items.map(row)}
                   </SettingsSection>
                 )}
-                {extras(section.id)}
+                {section === undefined ? null : extras(id)}
               </Fragment>
             );
           })}

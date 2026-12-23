@@ -33,6 +33,7 @@ import { readPreparedConnection } from "../state/session";
 import { KinBrandSection } from "./KinBrand";
 import { KinCountryCombobox } from "./KinCountryCombobox";
 import { KinTemplatesSection } from "./KinTemplates";
+import { KinWorkdaysSection } from "./KinWorkdays";
 import { kinNewLeadTarget } from "./KinNewLeadButton";
 import { kinClient } from "./kinClient";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
@@ -46,7 +47,7 @@ import {
 } from "./settings/KinSettingsLayout";
 import { KinGateFailed } from "./KinWorkParts";
 import { kinHostConnected, useKinGate, useKinHost } from "./useKinHost";
-import { useKinCompanyProfile, useKinCountryNeeded } from "./useKinMoney";
+import { useKinCompanyProfile, useKinCountryNeeded } from "./useKinCompany";
 import type { KinWorkTarget } from "./useKinWork";
 
 /**
@@ -187,6 +188,7 @@ function Profile(
           ]}
         />
       </KinSettingsSection>
+      <KinWorkdaysSection {...props} canEdit={canEdit} />
       <KinBrandSection {...props} profile={profile} onRefresh={props.onRefresh} />
       <KinTemplatesSection environmentId={environmentId} orgId={orgId} />
       {editing ? <ProfileDialog {...props} onClose={() => setEditing(false)} /> : null}

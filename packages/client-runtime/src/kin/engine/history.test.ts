@@ -48,7 +48,7 @@ describe("engine history helpers", () => {
         via: { kind: "agent", id: "chief", name: "Chief of Staff" },
         forWhom: { id: "dev", name: "Dev" },
       }),
-      now,
+      { now },
     );
     expect(agentLine.who).toBe("Rhea");
     expect(agentLine.forWhom).toBe("Dev");
@@ -58,18 +58,28 @@ describe("engine history helpers", () => {
       makeEntry(2, {
         via: { kind: "coding_agent", id: "k1", name: "Work laptop" },
       }),
-      now,
+      { now },
     );
     expect(keyLine.through).toBe("coding agent “Work laptop”");
 
-    const undoLine = kinEngineHistoryLine(
-      makeEntry(3, { via: { kind: "undo", name: "Undo" } }),
+    const undoLine = kinEngineHistoryLine(makeEntry(3, { via: { kind: "undo", name: "Undo" } }), {
       now,
-    );
+    });
     expect(undoLine.through).toBeNull();
 
     // The page's clock moves once a minute, so a fresh change can be ahead of it.
-    expect(kinEngineHistoryLine(makeEntry(4, { at: now + 40_000 }), now).when).toBe("just now");
+    const when = (at: string) =>
+      kinEngineHistoryLine(makeEntry(4, { at: Date.parse(at) }), {
+        now: Date.parse("2026-12-22T10:05:00+05:30"),
+        zone: "Asia/Kolkata",
+        locale: "en-IN",
+      }).when;
+    expect(when("2026-12-22T10:05:40+05:30")).toBe("Just now");
+    expect(when("2026-12-22T09:50:00+05:30")).toBe("15 minutes ago");
+    // The company's day, not the host's: both of these are the 21st in UTC.
+    expect(when("2026-12-22T00:30:00+05:30")).toBe("Today, 12:30 am");
+    expect(when("2026-12-21T16:10:00+05:30")).toBe("Yesterday, 4:10 pm");
+    expect(when("2026-12-15T16:10:00+05:30")).toBe("15 Dec, 4:10 pm");
 
     expect(kinEngineUndoActive({ seq: 3, until: now + 5_000, allowed: true }, now)).not.toBeNull();
     expect(kinEngineUndoActive({ seq: 3, until: now - 1, allowed: true }, now)).toBeNull();

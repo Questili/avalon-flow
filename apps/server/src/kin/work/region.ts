@@ -148,12 +148,24 @@ const REGIONS: Readonly<Record<string, CompanyRegion>> = {
   IT: { ...vat("EUR"), ...reverseCharge },
 };
 
+/** Where a usual week isn't off on Saturday and Sunday, by the day's number; 0 is Sunday. */
+const DAYS_OFF: Readonly<Record<string, ReadonlyArray<number>>> = {
+  ...Object.fromEntries(
+    "BD BH DZ EG IL IQ JO KW LY MV OM QA SA SD SY YE"
+      .split(" ")
+      .map((country) => [country, [5, 6]]),
+  ),
+  AF: [4, 5],
+  BN: [0, 5],
+  IR: [5],
+};
+const WEEKEND: ReadonlyArray<number> = [0, 6];
+export const usualDaysOff = (country: string | null | undefined): ReadonlyArray<number> =>
+  country != null && Object.hasOwn(DAYS_OFF, country) ? DAYS_OFF[country]! : WEEKEND;
+
 /** The country's row; none for a country with no row, or none at all. */
 export const regionOf = (country: string | null | undefined): CompanyRegion | undefined =>
   country == null || !Object.hasOwn(REGIONS, country) ? undefined : REGIONS[country];
-
-export const customerAccountsLine = (country: string | null | undefined) =>
-  regionOf(country)?.customerAccounts ?? "Tax to be accounted for by the customer.";
 
 /** The tax a company here charges and what its documents say when it is not registered for it. */
 export const unregisteredTax = (country: string | null, ownTax: string | undefined) => {

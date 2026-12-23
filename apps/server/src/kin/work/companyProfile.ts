@@ -22,7 +22,7 @@ import { holds } from "../people/handoverRows.ts";
 import { countryCurrency } from "./countryCurrency.ts";
 import { referenceView } from "./referenceRates.ts";
 import { iso } from "./recordRows.ts";
-import { localeOf, regionOf, unregisteredTax } from "./region.ts";
+import { localeOf, regionOf, unregisteredTax, usualDaysOff } from "./region.ts";
 
 /**
  * The company profile: legal name, address, tax ids, bank details, logo and brand, one sensitive
@@ -326,6 +326,7 @@ const profileOf = (stored: Effect.Success<ReturnType<typeof storedProfile>>) => 
   return {
     ...stored.data,
     ...money,
+    daysOff: stored.data.daysOff ?? usualDaysOff(money.country),
     rev: stored.rev,
     updatedAt: stored.updatedAt,
   } satisfies KinCompanyProfile;
@@ -375,11 +376,12 @@ export const agentProfile = Effect.fn("KinCompanyProfile.agentRead")(function* (
     country: _country,
     financialYearStartMonth: _year,
     tax: _tax,
+    daysOff: _daysOff,
     referenceRates: _reference,
     rates,
     ...rest
   } = read;
-  const { financialYearStartMonth, tax } = stored.data;
+  const { financialYearStartMonth, tax, daysOff } = stored.data;
   return {
     profile,
     shown: {
@@ -387,6 +389,7 @@ export const agentProfile = Effect.fn("KinCompanyProfile.agentRead")(function* (
       ...(rates.length === 0 ? {} : { rates }),
       ...(financialYearStartMonth === undefined ? {} : { financialYearStartMonth }),
       ...(tax === undefined ? {} : { tax }),
+      ...(daysOff === undefined ? {} : { daysOff }),
     },
     countryNeeded: COUNTRY_NEEDED,
   };
@@ -431,16 +434,6 @@ export const rememberRefused = Effect.fn("KinCompanyProfile.rememberRefused")(fu
 /** The wake's own line: the country now chosen, and that what was refused can be recorded. */
 export const countryChosenLine = (country: string, currency: string) =>
   `This company's country is chosen now: ${country}, so Avalon Flow keeps its books in ${currency}. What Avalon Flow refused you before for want of it can be recorded now.`;
-
-/**
- * Whether a document may print a client's tax number: never for a company that said it is not
- * registered for its tax, nor while one whose Company details keep its number has none.
- */
-export const printsClientTaxNumber = (
-  profile: Pick<KinCompanyProfile, "taxRegistered" | "gstin" | "country">,
-) =>
-  profile.taxRegistered !== false &&
-  (profile.gstin !== null || regionOf(profile.country)?.keepsTaxNumber !== true);
 
 /** What an agent is told of a company its owner said is not registered for its tax; else nothing. */
 export const notRegisteredFact = (
@@ -501,6 +494,7 @@ const followCountry = (data: KinCompanyProfileData, patch: ProfilePatch, pending
   return {
     ...(currency === undefined ? {} : { homeCurrency: currency }),
     financialYearStartMonth: region?.financialYearStartMonth ?? 1,
+    daysOff: undefined,
     tax:
       region === undefined || patch.country === "IN"
         ? null
@@ -576,18 +570,7 @@ export const setProfile = Effect.fn("KinCompanyProfile.set")(function* (
         ON CONFLICT (org_id) DO UPDATE SET profile_json = excluded.profile_json,
           rev = kin_company_profile.rev + 1, updated_at = excluded.updated_at,
           updated_by_kind = excluded.updated_by_kind, updated_by_id = excluded.updated_by_id`;
-      // Lists made while waiting took no currency of their own (`registers.ts` `listCurrency`).
-      const rewritten =
-        pending && !stillPending
-          ? yield* sql`UPDATE kin_registers SET definition_json = json_remove(
-                json_set(definition_json, '$.currency', ${next.homeCurrency}), '$.currencyPending'),
-                rev = rev + 1
-              WHERE org_id = ${orgId} AND json_extract(definition_json, '$.currencyPending') = 1
-              RETURNING register_id`
-          : [];
-      const observer = yield* KinRefreshObserver;
-      yield* observer.touch(orgId, "company");
-      if (rewritten.length > 0) yield* observer.touch(orgId, "workLists");
+      yield* (yield* KinRefreshObserver).touch(orgId, "company");
       return yield* readProfile(orgId);
     }),
   );
@@ -599,7 +582,7 @@ const PatchJson = Schema.fromJsonString(
 );
 const encodePatch = Schema.encodeEffect(PatchJson);
 const decodePatch = Schema.decodeUnknownEffect(PatchJson);
-// Home currency, rates, country, year and tax are the owner's own settings; no agent card proposes them.
+// Home currency, rates, country, year, tax, days off and holidays are the owner's own settings; no agent card proposes them.
 const LABELS: Record<
   Exclude<
     keyof ProfilePatch,
@@ -613,6 +596,8 @@ const LABELS: Record<
     | "financialYearStartMonth"
     | "tax"
     | "taxRegistered"
+    | "daysOff"
+    | "holidays"
   >,
   string
 > = {

@@ -5,6 +5,7 @@ import { homeStateOf } from "../../gendocs/compute.ts";
 import { agentProfile } from "../../work/companyProfile.ts";
 import { regionOf } from "../../work/region.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
+import { WEEK } from "../workdays.ts";
 
 const undertakingOf = ({ lutNumber, lutDate }: KinCompanyProfile) =>
   !lutNumber ? null : lutDate ? `${lutNumber}, dated ${kinDayName(lutDate)}` : lutNumber;
@@ -32,6 +33,10 @@ export const factsOfProfile = (profile: KinCompanyProfile): CompanyDetails => {
     state_tax_name: home?.tax ?? null,
     tax_code: profile.sac,
     export_undertaking: undertakingOf(profile),
+    ...(profile.daysOff === undefined
+      ? {}
+      : { days_off: profile.daysOff.map((day) => WEEK[day]!) }),
+    holidays: (profile.holidays ?? []).map(({ day }) => day),
   };
 };
 

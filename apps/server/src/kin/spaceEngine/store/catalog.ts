@@ -315,6 +315,8 @@ const walkAggs = (node: Node, visit: (n: Extract<Node, { op: "agg" }>) => void):
     case "cmp":
     case "has":
     case "days":
+    case "workdays":
+    case "add_workdays":
       walkAggs(node.a, visit);
       walkAggs(node.b, visit);
       break;

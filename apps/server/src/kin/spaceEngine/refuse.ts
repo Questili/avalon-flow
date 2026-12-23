@@ -74,6 +74,8 @@ function blame(x: Cx, n: Node, r: Rec, out: Blame, outer?: Rec): void {
     case "cmp":
     case "has":
     case "days":
+    case "workdays":
+    case "add_workdays":
       blame(x, n.a, r, out, outer);
       return blame(x, n.b, r, out, outer);
     case "not":

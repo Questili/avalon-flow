@@ -14,7 +14,6 @@ import {
   type EnvironmentId,
   type KinEmbed,
   type KinUiRef,
-  type KinUiSubscribeInput,
   type KinMessageLink,
 } from "@t3tools/contracts";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -91,7 +90,6 @@ function KinInAppLink(props: Where & { readonly link: KinMessageLink; readonly l
       );
     case "record": {
       const place = kinChatRecordPlace(to);
-      if (place === null) return <span>{label}</span>;
       return (
         <Link
           to={place.to}
@@ -139,8 +137,6 @@ interface PageText extends Where {
   readonly body: string;
   readonly embeds: ReadonlyArray<KinEmbed> | undefined;
   readonly ui?: readonly KinUiRef[] | undefined;
-  readonly uiTarget?: Pick<KinUiSubscribeInput, "chatId" | "messageId"> | undefined;
-  readonly onUiReply?: ((text: string) => void) | undefined;
 }
 
 /** A stretch of a page: its words with their links, and each figure in its place. */
@@ -155,8 +151,6 @@ function KinPageText(props: PageText & { readonly markdown: string }) {
           environmentId={props.environmentId}
           orgId={KinOrgId.make(props.orgId)}
           embed={piece.embed}
-          uiTarget={props.uiTarget}
-          onUiReply={props.onUiReply}
         />
       </div>
     ),

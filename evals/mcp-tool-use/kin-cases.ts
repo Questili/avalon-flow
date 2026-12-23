@@ -31,7 +31,6 @@ export const KIN_CASE_SETS = {
     "kin-space-engine.ndjson",
     "kin-carry.ndjson",
     "kin-mail-rules.ndjson",
-    "kin-money-invoice-example.ndjson",
     "kin-files.ndjson",
     "kin-files-save.ndjson",
     "kin-day-in-the-life.ndjson",

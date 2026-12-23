@@ -24,7 +24,7 @@ import { toolRefusal } from "../lead/SharedTools.ts";
 import { rememberRefused, isCountryFirst } from "./companyProfile.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { keyEventSql, typedSql } from "../chat/keySent.ts";
-import type { Writer } from "./KinRecords.ts";
+import type { Writer } from "../docs/writer.ts";
 import { isSensitiveRefusal, sensitiveShown, showsSensitive } from "./sensitiveReads.ts";
 import { leadNamer, shownName } from "./toolNames.ts";
 

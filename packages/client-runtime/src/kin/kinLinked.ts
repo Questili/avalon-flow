@@ -1,40 +1,24 @@
 import {
   KinMessageId,
   type KinChatId,
-  type KinRecordDetail,
+  type KinDocDetail,
   type KinRecordLink,
   type KinRecordRef,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 
-import { kinRecordName } from "./kinLists.ts";
-import type { KinNotificationDestination } from "./kinNotificationDestination.ts";
-import type { KinWorkLinkView } from "./kinWork.ts";
-
-type RecordKind = Extract<KinNotificationDestination, { readonly _tag: "record" }>["kind"];
-
-const KIN_LINKED_GROUPS = [
-  "tasks",
-  "projects",
-  "client",
-  "money",
-  "docs",
-  "chats",
-  "people",
-] as const;
+const KIN_LINKED_GROUPS = ["records", "docs", "chats"] as const;
 export type KinLinkedGroupName = (typeof KIN_LINKED_GROUPS)[number];
 
 export const KIN_LINKED = {
+  title: "Linked",
   group: {
-    tasks: "Tasks",
-    projects: "Projects",
-    client: "Client",
-    money: "Money",
+    records: "Spaces",
     docs: "Files",
     chats: "Chats",
-    people: "People",
   } satisfies Record<KinLinkedGroupName, string>,
   /** A message link the host gave no label. */
-  message: "Where this came from",
+  message: msg("Where this came from"),
   /** A message link into a chat this reader isn't in: told in words, not linked. */
   closedChat: (agent: string | null) =>
     agent === null ? "Where this came from: a chat" : `Where this came from: a chat with ${agent}`,
@@ -42,17 +26,20 @@ export const KIN_LINKED = {
   unlisted: (count: number) => `${count} more not shown`,
 } as const;
 
-export type KinLinkedKind = RecordKind | "contact" | "message";
+/** What a linked row opens. A record is found by its id; its Space is looked up on the way. */
+export type KinLinkedOpen =
+  | { readonly _tag: "chat"; readonly chatId: KinChatId; readonly messageId: KinMessageId }
+  | { readonly _tag: "doc"; readonly key: string }
+  | { readonly _tag: "record"; readonly key: string };
+
 /** One linked thing; `title` is null for a message the host gave no label, for the screen to word. */
 export interface KinLinkedItem {
-  readonly kind: KinLinkedKind;
+  readonly group: KinLinkedGroupName;
   readonly key: string;
-  /** An entry's issued number, shown beside a title that doesn't already say it. */
-  readonly number: string | null;
-  /** Never blank for a record: an untitled one falls back to its number, then its key. */
+  /** Never blank for a record: an untitled one falls back to its key. */
   readonly title: string | null;
   /** Null for a chat this reader may not open: the row is told, not tapped. */
-  readonly open: KinNotificationDestination | null;
+  readonly open: KinLinkedOpen | null;
   /** A deleted doc: still linked, and opens to its Restore. */
   readonly deleted?: true;
 }
@@ -64,110 +51,58 @@ export interface KinLinkedGroup {
 }
 export interface KinLinked {
   readonly groups: ReadonlyArray<KinLinkedGroup>;
-  /** Entries linking here past the host's cap, in no group the host named. */
+  /** Docs linking here past the host's cap, in no group the host named. */
   readonly unlisted: number;
 }
 
-type KeyKind = Exclude<KinLinkedKind, "message">;
-const KIND_BY_PREFIX: Readonly<Partial<Record<string, KeyKind>>> = {
-  W: "task",
-  M: "task",
-  P: "project",
-  C: "client",
-  CT: "contact",
-  D: "doc",
-};
-const GROUP_OF: Readonly<Record<KinLinkedKind, KinLinkedGroupName>> = {
-  task: "tasks",
-  project: "projects",
-  client: "client",
-  entry: "money",
-  doc: "docs",
-  message: "chats",
-  contact: "people",
-};
+const DOC_KEY = /^D-[1-9]\d*$/;
 
-/** What a key is, by its prefix; any other list's (INV, QT, a defined list's own) is an entry. */
-const kinLinkedKindOf = (key: string): KeyKind =>
-  KIND_BY_PREFIX[key.slice(0, key.indexOf("-"))] ?? "entry";
-
-const recordItem = (
-  ref: Pick<KinRecordRef, "key" | "title">,
-  number?: string,
-  deleted?: true,
-): KinLinkedItem => {
-  const kind = kinLinkedKindOf(ref.key);
-  const issued = number?.trim() || null;
-  const title = ref.title.trim() || kinRecordName(ref.key, issued);
+const refItem = (ref: Pick<KinRecordRef, "key" | "title">, deleted?: true): KinLinkedItem => {
+  const doc = DOC_KEY.test(ref.key);
   return {
     ...(deleted === true ? { deleted } : {}),
-    kind,
+    group: doc ? "docs" : "records",
     key: ref.key,
-    number: issued !== null && title.includes(issued) ? null : issued,
-    title,
-    // A contact has no screen of its own; chat's key links open it as an entry too.
-    open: { _tag: "record", chatId: null, key: ref.key, kind: kind === "contact" ? "entry" : kind },
+    title: ref.title.trim() || ref.key,
+    open: { _tag: doc ? "doc" : "record", key: ref.key },
   };
 };
 
-const messageItem = (link: KinRecordLink, chatId: KinChatId): KinLinkedItem => ({
-  kind: "message",
-  key: link.target,
-  number: null,
-  title: link.label,
-  open: { _tag: "chat", chatId, messageId: KinMessageId.make(link.target) },
-});
+const linkItem = (link: KinRecordLink): KinLinkedItem | null => {
+  if (link.kind === "record")
+    return link.record === undefined ? null : refItem(link.record, link.deleted);
+  if (link.kind !== "message") return null;
+  const said = { group: "chats", key: link.target } as const;
+  if (link.chatId !== null)
+    return {
+      ...said,
+      title: link.label,
+      open: { _tag: "chat", chatId: link.chatId, messageId: KinMessageId.make(link.target) },
+    };
+  return link.closedChat === undefined
+    ? null
+    : { ...said, title: KIN_LINKED.closedChat(link.closedChat.agent), open: null };
+};
 
 /**
- * A record's or doc's links both ways, grouped Tasks · Projects · Client · Money · Files · Chats ·
- * People, each at most `limit` with how many more. Workers, pull requests, web addresses and memory
- * are no linked record, so they are left to the screen.
+ * A doc's links both ways, grouped Spaces · Files · Chats, each at most `limit` with how many more.
+ * The records it is filed under are left out: the doc's page names them itself.
  */
 export function kinLinked(
-  detail: Pick<KinRecordDetail, "key" | "links"> &
-    Partial<
-      Pick<KinRecordDetail, "project" | "party" | "milestone" | "linkedFrom" | "linkedFromMore">
-    >,
+  doc: Pick<KinDocDetail, "key" | "links" | "linkedFrom" | "linkedFromMore">,
   limit = 5,
-  options: {
-    /** Groups opened past `limit` in place: the detail already holds the rest. */
-    readonly expanded?: ReadonlySet<KinLinkedGroupName>;
-    /** The screen shows its client, project and milestone already; a real link to one still lists. */
-    readonly parentsShown?: boolean;
-  } = {},
+  /** Groups opened past `limit` in place: the doc already holds the rest. */
+  expanded: ReadonlySet<KinLinkedGroupName> = new Set(),
 ): KinLinked {
-  const { expanded = new Set(), parentsShown = false } = options;
-  const seen = new Set([detail.key]);
-  const items: Array<KinLinkedItem> = [];
-  const add = (item: KinLinkedItem) => {
-    if (seen.has(item.key)) return;
-    seen.add(item.key);
-    items.push(item);
-  };
-  if (!parentsShown)
-    for (const ref of [detail.party, detail.project, detail.milestone])
-      if (ref !== undefined) add(recordItem(ref));
-  for (const link of [...detail.links, ...(detail.linkedFrom ?? [])]) {
-    if (link.kind === "record" && link.record !== undefined)
-      add(recordItem(link.record, link.number, link.deleted));
-    if (link.kind === "message" && link.chatId !== null) add(messageItem(link, link.chatId));
-    else if (link.kind === "message" && link.closedChat !== undefined)
-      add({
-        kind: "message",
-        key: link.target,
-        number: null,
-        title: KIN_LINKED.closedChat(link.closedChat.agent),
-        open: null,
-      });
+  const items = new Map<string, KinLinkedItem>();
+  for (const link of [...doc.links, ...(doc.linkedFrom ?? [])]) {
+    const item = linkItem(link);
+    if (item !== null && item.key !== doc.key && !items.has(item.key)) items.set(item.key, item);
   }
   const groups = KIN_LINKED_GROUPS.flatMap((group): ReadonlyArray<KinLinkedGroup> => {
-    const all = items.filter((item) => GROUP_OF[item.kind] === group);
+    const all = [...items.values()].filter((item) => item.group === group);
     const shown = expanded.has(group) ? all : all.slice(0, limit);
     return all.length === 0 ? [] : [{ group, items: shown, more: all.length - shown.length }];
   });
-  return { groups, unlisted: detail.linkedFromMore ?? 0 };
+  return { groups, unlisted: doc.linkedFromMore ?? 0 };
 }
-
-/** The own links `kinLinked` leaves to the screen: pull requests, workers, notes, web pages, unseen records. */
-export const kinLinkedRest = (links: ReadonlyArray<KinWorkLinkView>) =>
-  links.filter((link) => link.kind !== "message" && (link.kind !== "task" || link.open === null));

@@ -1,5 +1,3 @@
-import { kinChatAgreementCandidate } from "@t3tools/client-runtime/kin/react/kinAgreementHooks";
-import { KinChatPromises } from "./KinChatPromises";
 import { KIN_PEOPLE_CHAT } from "@t3tools/client-runtime/kin/kinPeopleChat";
 import { kinAwayLine } from "@t3tools/client-runtime/kin/kinAway";
 import { KinComposerNotice } from "./KinComposerNotice";
@@ -185,7 +183,7 @@ import { KIN_COMPOSER_ATTRIBUTE, KinLoadingLine } from "./KinPageLine";
 import { KIN_UNSENT_ATTRIBUTE } from "./KinUpdatedLine";
 import { kinDeadEndCopy } from "./kinTeammateMark";
 import { kinHostKeptTarget, useKinHost, useKinHostAt } from "./useKinHost";
-import { useKinCountryNeeded } from "./useKinMoney";
+import { useKinCountryNeeded } from "./useKinCompany";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useKinWhatWeSellAnswer } from "./useKinDocs";
 import { openKinSettings } from "./kinSettingsAddress";
@@ -961,72 +959,53 @@ function KinChatFeed(props: {
     const widget = message.widgetId === null ? undefined : widgets.get(message.widgetId);
     const reacting = reactions.forMessage(message, widget);
     return (
-      <>
-        <KinMessageRow
-          row={item}
-          head={shown?.head ?? null}
-          direct={session.direct}
-          widget={widget}
-          environmentId={environmentId}
-          viewerPersonId={props.viewer.personId}
-          firstName={props.viewer.firstName ?? null}
-          heldFor={kinHeldCardAgent(message.author, props.viewer, retired?.name ?? null)}
-          readOnly={readOnly !== null}
-          orgId={props.orgId}
-          reactions={reacting.chips}
-          onReact={reacting.onReact}
-          replyQuote={quoteOf(message.replyTo)}
-          onReply={
-            canReply && message.status === "posted" && message.author._tag !== "system"
-              ? () => composerHandle.current?.reply(kinReplyTarget(message, authorOf(item)))
-              : null
-          }
-          onUiReply={
-            canReply
-              ? (text) => {
-                  restoreDraft(draftKey, text);
-                  composerRef.current?.focus();
-                }
-              : undefined
-          }
-          onJumpToStart={() => jumpToMessage(message.messageId, 0)}
-          previewKey={previewKey}
-          connected={connected}
-          mentionNames={session.mentionNames}
-          seenBy={
-            ownLatest?.messageId === message.messageId && connected ? (
-              <KinSeenByLine
-                peers={session.quiet.peers}
-                seq={ownLatest.seq}
-                members={seenMembers}
-                viewerMemberId={viewerMemberId}
-              />
-            ) : null
-          }
-          {...(group === undefined
-            ? {}
-            : {
-                group: {
-                  question:
-                    group.question?.message.widgetId == null
-                      ? undefined
-                      : widgets.get(group.question.message.widgetId),
-                  tasks: group.tasks.map((task) =>
-                    task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
-                  ),
-                },
-              })}
-        />
-        {kinChatAgreementCandidate(message, props.viewer.personId) ? (
-          <KinChatPromises
-            key={message.messageId}
-            environmentId={environmentId}
-            orgId={message.orgId}
-            result="open"
-            messageId={message.messageId}
-          />
-        ) : null}
-      </>
+      <KinMessageRow
+        row={item}
+        head={shown?.head ?? null}
+        direct={session.direct}
+        widget={widget}
+        environmentId={environmentId}
+        viewerPersonId={props.viewer.personId}
+        firstName={props.viewer.firstName ?? null}
+        heldFor={kinHeldCardAgent(message.author, props.viewer, retired?.name ?? null)}
+        readOnly={readOnly !== null}
+        orgId={props.orgId}
+        reactions={reacting.chips}
+        onReact={reacting.onReact}
+        replyQuote={quoteOf(message.replyTo)}
+        onReply={
+          canReply && message.status === "posted" && message.author._tag !== "system"
+            ? () => composerHandle.current?.reply(kinReplyTarget(message, authorOf(item)))
+            : null
+        }
+        onJumpToStart={() => jumpToMessage(message.messageId, 0)}
+        previewKey={previewKey}
+        connected={connected}
+        mentionNames={session.mentionNames}
+        seenBy={
+          ownLatest?.messageId === message.messageId && connected ? (
+            <KinSeenByLine
+              peers={session.quiet.peers}
+              seq={ownLatest.seq}
+              members={seenMembers}
+              viewerMemberId={viewerMemberId}
+            />
+          ) : null
+        }
+        {...(group === undefined
+          ? {}
+          : {
+              group: {
+                question:
+                  group.question?.message.widgetId == null
+                    ? undefined
+                    : widgets.get(group.question.message.widgetId),
+                tasks: group.tasks.map((task) =>
+                  task.message.widgetId === null ? undefined : widgets.get(task.message.widgetId),
+                ),
+              },
+            })}
+      />
     );
   };
 

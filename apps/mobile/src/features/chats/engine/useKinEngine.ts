@@ -32,6 +32,7 @@ export const {
   kinEngineShownAtom,
   useKinEngineAct,
   useKinEngineDraft,
+  useKinEngineOptions,
   useKinEnginePage,
   useKinEngineSpaces,
   useKinEngineUnseen,

@@ -22,7 +22,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../components/ui/popover";
 import { cn } from "../lib/utils";
-import { KIN_ENGINE_PATH } from "./kinPlaces";
+import { KIN_ENGINE_PATH } from "./kinPlaceSearch";
 import {
   subscribeKinPinsForeground,
   useKinPinActions,

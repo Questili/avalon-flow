@@ -5,6 +5,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
+import { figuresIn } from "../../work/figuresInText.ts";
 import { kindOfId } from "../engine.ts";
 import { fieldNode, type C, type CKind, type Field, type Node } from "../lang.ts";
 import { movedRecord } from "../movein/keep.ts";
@@ -472,7 +473,7 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
 
   const sql = yield* SqlClient.SqlClient;
   const catalog = yield* readCatalog(orgId);
-  const opens = rightsOf(c, who).opens;
+  const { opens, reads } = rightsOf(c, who);
   const folded = text.toLowerCase().replace(/\s+/g, " ");
   const amounts = [...new Set(figures.flatMap((n) => MONEY_FACTORS.map((by) => n * by)))];
   for (const cKind of Object.values(c.kinds)) {
@@ -490,6 +491,25 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
       for (const { id } of named)
         if ((yield* store.record(orgId, who, id)) === undefined && (yield* counts(id)))
           return "it names a private record they can't see";
+    }
+    // A field they can't read, on a record they may well open. An asker's words are never weighed
+    // against one, so no answer of theirs depends on what it says.
+    const unread =
+      askers.length > 0
+        ? []
+        : [...table.live.values()].filter(
+            ({ name, holds }) => holds === "text" && !reads(cKind.name, name),
+          );
+    for (const { field } of unread) {
+      const said = `lower(replace(replace(t.${columnOf(field)}, char(13), ''), char(10), ' '))`;
+      const rows = yield* sql.unsafe<{ body: string; repeated: number }>(
+        `SELECT t.${columnOf(field)} AS body, length(${said}) >= 10 AND instr(?, ${said}) > 0 AS repeated
+         ${from} AND (repeated OR (? AND ${said} GLOB '*[0-9]*'))`,
+        [folded, orgId, figures.length > 0 ? 1 : 0],
+      );
+      if (rows.some((row) => row.repeated === 1)) return "it repeats a field they can't see";
+      if (rows.some((row) => figuresIn(row.body).some((n) => figures.includes(n))))
+        return "it carries a figure from a field they can't see";
     }
     if (amounts.length === 0) continue;
     for (const field of Object.values(cKind.fields)) {

@@ -19,6 +19,7 @@ import { shortHash } from "../shortHash.ts";
 import { readableMemberForPerson } from "../chat/memberAccess.ts";
 import { memberReads, readableBy } from "../chat/sharing.ts";
 import { factsStand } from "../pulse/factState.ts";
+import { stillWaits } from "../spaceEngine/waits/reminded.ts";
 import { aboutOf } from "./pushAbout.ts";
 
 export const chatTopic = (chatId: KinChatId) => `c:${chatId}` as KinPushTopic;
@@ -144,21 +145,23 @@ export const makeKinPushTopics = Effect.gen(function* () {
     );
   });
 
-  /** A reminder stands while anything it names is still to do; `kin_engine_wait_open` has those. */
+  /** A reminder stands while anything it names still waits on the person it reminded. */
   const waitsOk = Effect.fn("KinPushTopics.waitsOk")(function* (
     orgId: KinOrgId,
     row: KinPushSentRow,
   ) {
     if (row.messageId === null) return true;
-    const named = new Set(
-      (yield* keysOf(orgId, row.messageId, "engine-wait:")).map((key) =>
-        key.split(":").slice(0, 2).join(":"),
-      ),
+    const named = yield* keysOf(orgId, row.messageId, "engine-wait:");
+    return (
+      named.length === 0 ||
+      (yield* provide(
+        stillWaits(
+          orgId,
+          row.personId,
+          named.map((key) => `engine-wait:${key}`),
+        ),
+      ))
     );
-    if (named.size === 0) return true;
-    const open = yield* sql`SELECT 1 FROM kin_engine_wait_open WHERE org_id = ${orgId}
-      AND record_id IN ${sql.in([...named])} AND done_seq IS NULL LIMIT 1`;
-    return open.length > 0;
   });
 
   /**

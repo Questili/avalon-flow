@@ -37,7 +37,6 @@ const WHOLE_TREE: ReadonlyArray<readonly [RegExp, ...Array<string>]> = [
   [
     /^apps\/server\/src\/kin\//,
     "apps/server/src/kin/agentWorkLimits.inventory.test.ts",
-    "apps/server/src/kin/work/counted.test.ts",
     "apps/server/src/kin/chat/KinRefreshHub.test.ts",
     "apps/server/src/kin/chat/pins.test.ts",
     "apps/server/src/kin/durations.test.ts",
@@ -51,7 +50,6 @@ const WHOLE_TREE: ReadonlyArray<readonly [RegExp, ...Array<string>]> = [
     "apps/server/src/kin/arrivals/KinMailRules.test.ts",
     "apps/server/src/kin/lead/ChatWake.test.ts",
     "apps/server/src/kin/memory/sensitivity.test.ts",
-    "apps/server/src/kin/work/statements/bankSenders.test.ts",
   ],
   [
     /^apps\/server\/src\/(persistence\/Migrations|kin\/persistence\/migrations)\//,
@@ -111,7 +109,6 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
   if (wire) tests.push("apps/server/src/kin/wireBudget.test.ts");
   // Each reads all of Kin (amount queries; routes, screens and agent tools), so nothing beside selects it.
   if (wire || files.some((file) => /^apps\/(web|mobile)\/src\/.*kin/i.test(file))) {
-    tests.push("apps/server/src/kin/work/counted.test.ts");
     tests.push("apps/server/src/kin/featureMap/featureMap.test.ts");
   }
   if (
@@ -128,10 +125,7 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
       ),
     )
   )
-    tests.push(
-      "apps/server/src/kin/tasksKey/reach.test.ts",
-      "apps/server/src/kin/rpcAccess.test.ts",
-    );
+    tests.push("apps/server/src/kin/rpcAccess.test.ts");
   // It checks REVIEWED_RUNNER against the runner's files, so any of them moves it.
   if (files.some((file) => /^evals\/mcp-tool-use\/[^/]+\.(ts|txt)$/.test(file) && !test.test(file)))
     tests.push("evals/mcp-tool-use/changed/surface.test.ts");
@@ -143,7 +137,6 @@ export const kinTests = (files: ReadonlyArray<string>, code: RegExp, test: RegEx
   if (files.includes("apps/server/src/kin/agentWorkLimits.ts"))
     tests.push(
       "apps/server/src/kin/triggers/scheduledTasks.test.ts",
-      "apps/server/src/kin/work/KinRecords.test.ts",
       "apps/server/src/kin/connections/MailEndToEnd.test.ts",
       "apps/server/src/kin/host/sessionUpkeep.test.ts",
       "apps/server/src/kin/reply/KinReplyBridge.test.ts",

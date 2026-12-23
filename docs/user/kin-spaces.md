@@ -2,8 +2,7 @@
 
 A Space is a place Avalon Flow builds for anything your company tracks: equipment loans, bookings,
 stock, maintenance or orders. Each Space has its own records, steps, rules, totals, views and
-access. **Chats** and **Files** stay built in; Spaces built for your company sit beside Tasks,
-Clients, Prospects and Money.
+access. **Chats** and **Files** stay built in, and everything else your company keeps is a Space.
 
 ## Ask for a Space
 
@@ -95,10 +94,15 @@ Spaces of its own.
 
 ## What a Space does by itself
 
-A Space can watch its own records: when one is added, reaches a step, is due soon or is late, or
-when a figure passes a limit, it tells the people you name or asks your agent to do something. Say
-it when you ask for the Space ("tell me two weeks before a contract renews"), or later. The
-starting Spaces already watch late invoices, renewals and late tasks.
+A Space can watch its own records: when one is added, given to someone, reaches a step, is due soon
+or is late, or when a figure passes a limit, it tells the people you name or asks your agent to do
+something. Say it when you ask for the Space ("tell me two weeks before a contract renews"), or
+later. The starting Spaces already watch late invoices, renewals and late tasks, and tell people
+when a task or project is given to them.
+
+A record can also wait on a role, such as everyone who approves time off. Each of them finds it in
+**Waiting on you** until one answers. An approval can leave out whoever asked, and when nobody with the role
+can answer, the owners are asked.
 
 The publish card lists every one in words, and ends with who sees the Space, what it does by itself
 and what it connects to. If something it needs isn't connected, such as mail, **Connect** is right
@@ -108,6 +112,19 @@ Each one acts as the owner who published it, with that owner's access, and anyth
 change or send still waits for a tap. To see what each has done, or switch one off without changing
 the Space, open **What it does by itself**. What you switch off stays off when the Space
 changes.
+
+## Count working days
+
+A Space can count the days your company works, such as time off that only costs working days or a
+reply due in two working days. Say "working days" when you ask for the Space.
+
+An owner sets them in **Settings → Company details → Working days**: the days off each week, which
+start as your country's usual ones, and your holidays, typed or pasted one on each line. List next
+year's holidays before people ask for those days: after the last holiday listed, only the days off
+each week are left out.
+
+Adding a holiday later doesn't change days already saved on a record. Days a Space works out, such as
+a reply date, move the next time someone opens it.
 
 ## Run a Space from any device
 
@@ -141,7 +158,7 @@ a role given there is given in each of them that has it.
 
 To see it person by person, open someone under **Settings → Team** and look at **Spaces**. Or ask
 your Chief of staff in your own chat ("give Zoya the team role in Equipment loans", "give everyone
-Tasks") and tap the confirmation card.
+Bookings") and tap the confirmation card.
 
 Taking a role away works at once, and the records they added stay. Removing someone from the team
 takes their Space roles too.

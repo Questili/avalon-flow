@@ -497,7 +497,6 @@ function KinMessageBubbleRow(props: {
   readonly replyQuote?: KinQuoted | null;
   /** Fills the composer's reply with this message; a swipe left does it. Null where it can't. */
   readonly onReply?: (() => void) | null;
-  readonly onUiReply?: ((text: string) => void) | undefined;
   /** A long brief was folded back: the feed brings its top into view. */
   readonly onJumpToStart?: () => void;
 }) {
@@ -605,7 +604,6 @@ function KinMessageBubbleRow(props: {
     props.group === undefined ? (
       <KinWidgetView
         widget={props.widget}
-        onUiReply={props.onUiReply}
         environmentId={props.environmentId}
         viewerPersonId={props.viewerPersonId}
         onOpenLink={props.onLinkPress}
@@ -652,8 +650,6 @@ function KinMessageBubbleRow(props: {
           links={message.links}
           embeds={message.embeds}
           ui={message.ui}
-          uiTarget={{ chatId: message.chatId, messageId: message.messageId }}
-          onUiReply={props.onUiReply}
           where={{ environmentId: props.environmentId, orgId: message.orgId }}
           textStyle={props.markdownStyle}
           onLinkPress={props.onLinkPress}

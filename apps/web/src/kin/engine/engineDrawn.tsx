@@ -21,8 +21,8 @@ import { useLocale, useMessages } from "gt-react";
 import { PaperclipIcon } from "lucide-react";
 
 import { KinTaskTick } from "../KinTaskRowParts";
-import type { Send } from "../space/kit";
-import type { Drawn, DrawnKit, RowSlots } from "../space/listParts";
+import type { Kit } from "../space/kit";
+import type { Drawn, RowSlots } from "../space/listParts";
 import { Amount, ShareBar, ShareDots } from "../space/values";
 import type { EngineHost } from "./engineHost";
 
@@ -33,7 +33,7 @@ export interface EngineTickControl {
 }
 export type EngineKit = ((
   cells: ReadonlyArray<readonly [KinCellLook, KinEngineCell | undefined]>,
-) => DrawnKit) & { readonly tick?: EngineTickControl | undefined };
+) => Kit) & { readonly tick?: EngineTickControl | undefined };
 
 export function withEngineTick(kit: EngineKit, tick: EngineTickControl): EngineKit {
   return Object.assign(
@@ -112,17 +112,12 @@ export function useEngineKit(host: EngineHost, openId: string | null): EngineKit
       ...(host.zone === undefined ? {} : { zone: host.zone }),
     };
     return {
-      target: host.target,
       view,
       m,
       currency: host.currency,
       now: host.now,
-      param: undefined,
       openKey: openId,
       mayChange: host.online,
-      // The engine reads and writes through its own calls; no shape it uses reaches today's.
-      send: {} as Send,
-      amount: (amount, currency) => kinSpaceAmount(amount, currency, locale),
       text: (field, value) => {
         // A row whose day and amount say it all has no name; its id is never shown for one.
         if (value === "" && (field?.name === "title" || field?.kind === "money")) return "";
@@ -137,7 +132,6 @@ export function useEngineKit(host: EngineHost, openId: string | null): EngineKit
         return field?.options?.find((one) => one.id === value)?.name ?? String(value);
       },
       edit: async () => false,
-      openLink: (id) => host.open({ id, kind: id.slice(0, id.lastIndexOf(":")) }),
     };
   };
 }
@@ -319,9 +313,7 @@ export function engineDrawn(input: {
     list: ENGINE_LIST,
     fields,
     groups,
-    sum: () => null,
     totalText: look.total,
-    complete: look.next === null,
     opener: (row) => input.opener(lookOf(row)),
     ...(until === undefined
       ? {}

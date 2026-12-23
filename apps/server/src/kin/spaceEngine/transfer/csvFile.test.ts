@@ -62,6 +62,24 @@ describe("reading a CSV", () => {
     ]);
   });
 
+  it("finds the column names under a title, and never takes a row of data for them", () => {
+    const read = (text: string) => readOk(new TextEncoder().encode(text));
+    const titled = read(
+      "Our clients\n\nMade by:;Rhea\nCompany;Type;Owner;Notes\nAcme;Client;Zoya;\n",
+    );
+    assert.deepStrictEqual(titled, {
+      headers: ["Company", "Type", "Owner", "Notes"],
+      rows: [{ line: 5, cells: ["Acme", "Client", "Zoya", ""] }],
+      above: ["Our clients", "Made by: Rhea"],
+    });
+    for (const plain of [
+      "Company\nAcme\n",
+      "Company,\nAcme,late\n",
+      "Company,Type,,\nAcme,Client,,x\n",
+    ])
+      assert.include(read(plain).headers, "Company");
+  });
+
   it("refuses past its caps and what isn't text, in plain sentences", () => {
     const header = "Company\n";
     const rows = (count: number) => header + "Invented Row\n".repeat(count);

@@ -53,7 +53,7 @@ export function ListRows(props: Drawn) {
               <GroupBand
                 label={<GroupLabel drawn={props} value={group.value} />}
                 count={props.groupCount?.(group.value) ?? group.rows.length}
-                sum={props.groupSum?.(group.value) ?? props.sum(group.rows) ?? null}
+                sum={props.groupSum?.(group.value) ?? null}
               />
             ) : null}
             <ul className={cn("flex flex-col divide-y", SPACE_HAIRLINE)}>

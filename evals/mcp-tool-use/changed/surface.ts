@@ -169,10 +169,7 @@ const TOOL_EXPOSURE_SOURCE = sources(["apps/server/src/mcp/McpToolExposure.ts"])
  */
 const RECORD_CREATE_SOURCES = sources([
   "apps/server/src/kin/lead/eventIds.ts",
-  "apps/server/src/kin/work/goals.ts",
-  "apps/server/src/kin/work/leadFields.ts",
   "apps/server/src/kin/work/leadSchemas.ts",
-  "apps/server/src/kin/work/leadSpine.ts",
   "apps/server/src/kin/work/leadWork.ts",
   "apps/server/src/kin/work/lists.ts",
   "apps/server/src/kin/work/nameMatch.ts",

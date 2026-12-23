@@ -1,17 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAccessAtom, kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinPlaceReach, type KinPlaceReach } from "@t3tools/client-runtime/kin/kinJoin";
-import {
-  KIN_CLIENTS_DEFAULT_FILTER,
-  kinClientsStartFilter,
-  kinSeesClients,
-} from "@t3tools/client-runtime/kin/kinSeesClients";
-import type { KinClientsFilter } from "@t3tools/client-runtime/kin/kinWorkClients";
-import {
-  KIN_SCOPE_ALL,
-  kinViewerScope,
-  type KinViewerScope,
-} from "@t3tools/client-runtime/kin/kinViewerScope";
 import { kinOwnerLevel, type EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
@@ -38,44 +27,7 @@ export function useKinPlaceReach(environmentId: EnvironmentId): KinPlaceReach | 
   return kinPlaceReach(useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId)));
 }
 
-/** What part of the company the viewer sees, for words that must not overclaim. */
-export function useKinViewerScope(environmentId: EnvironmentId): KinViewerScope {
-  const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId));
-  return isChatOnlySession() ? kinViewerScope(me) : KIN_SCOPE_ALL;
-}
-
 const noMeAtom: ReturnType<typeof kinAccessMeAtom> = Atom.make(null);
-
-/** What the host says of the viewer here; null with no host, and until it answers. */
-export function useKinAccessMeAt(environmentId: EnvironmentId | null) {
-  return useAtomValue(
-    environmentId === null ? noMeAtom : kinAccessMeAtom(connectionAtomRuntime, environmentId),
-  );
-}
-
-/** Whether a client's name opens its page for this viewer: owner level, Clients on, or a lead. */
-export function useKinOpensClients(environmentId: EnvironmentId): boolean {
-  const ownerLevel = useKinOwnerLevel(environmentId);
-  return useKinPlaceReach(environmentId)?.clients === true || ownerLevel;
-}
-
-/** A redirect must distinguish a pending access read from a project-only teammate. */
-export function useKinSeesClientsKnown(environmentId: EnvironmentId): boolean | null {
-  const ownerLevel = useKinOwnerLevel(environmentId);
-  const me = useKinAccessMeAt(environmentId);
-  return ownerLevel ? true : me === null ? null : kinSeesClients(me);
-}
-
-/** Whether this viewer sees every client and may add a prospect: owner level, or Clients on. */
-export function useKinSeesClients(environmentId: EnvironmentId): boolean {
-  return useKinSeesClientsKnown(environmentId) === true;
-}
-
-/** Where the clients list starts: a teammate with Clients on, on their own. */
-export function useKinClientsStart(environmentId: EnvironmentId): KinClientsFilter {
-  const me = useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId));
-  return isChatOnlySession() ? kinClientsStartFilter(me) : KIN_CLIENTS_DEFAULT_FILTER;
-}
 
 /**
  * The host's public address, for a link shown to another device; undefined when it has none or

@@ -324,7 +324,8 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
       UNION ALL SELECT s.scope_id, a.person_id, 'admin' FROM kin_scopes s JOIN active a ON a.top
         WHERE s.org_id = ${orgId} AND s.kind IN ('dept', 'project')
       UNION ALL SELECT s.scope_id, json_extract(o.value, '$[1]'), 'member'
-        FROM json_each(${openings}) o JOIN kin_scopes s ON s.org_id = ${orgId}
+        -- CROSS keeps the list outside; the planner otherwise reads all of it for every scope.
+        FROM json_each(${openings}) o CROSS JOIN kin_scopes s ON s.org_id = ${orgId}
           AND s.ref_id = json_extract(o.value, '$[0]') AND s.kind = 'project'),
     derived AS (SELECT w.scope_id, w.person_id, MIN(w.role) AS role FROM want w
       JOIN active a ON a.person_id = w.person_id
@@ -339,6 +340,8 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
   ) {
     const derived = derivedSql(orgId, asJson(openings));
     const now = yield* Clock.currentTimeMillis;
+    const noLonger = sql`(scope_id, person_id) NOT IN (SELECT d.scope_id, d.person_id FROM derived d)
+      AND NOT ${unknownRecord(sql`kin_scope_members.scope_id`)}`;
     // A membership a person granted stays while they have access, at the role they gave; what
     // Kin derived is set again each time and goes when its reason does, so a level or a record
     // someone no longer has leaves nothing behind. No grant makes an owner, or lets anyone into
@@ -349,22 +352,15 @@ export const scopesOver = (sql: SqlClient.SqlClient): KinScopes["Service"] => {
         OR (scope_id LIKE 'private:%' AND scope_id <> 'private:' || person_id)
         OR (scope_id = 'owners'
           AND person_id NOT IN (SELECT a.person_id FROM active a WHERE a.top))
-        OR (granted_by IS NULL AND NOT ${unknownRecord(sql`kin_scope_members.scope_id`)}
-          AND NOT EXISTS (SELECT 1 FROM derived d
-            WHERE d.scope_id = kin_scope_members.scope_id
-              AND d.person_id = kin_scope_members.person_id)))`;
-    yield* sql`${derived} UPDATE kin_scope_members SET derived_role = (SELECT d.role
-        FROM derived d WHERE d.scope_id = kin_scope_members.scope_id
-          AND d.person_id = kin_scope_members.person_id)
-      WHERE org_id = ${orgId} AND ${which}
-        AND NOT ${unknownRecord(sql`kin_scope_members.scope_id`)}
-        AND derived_role IS NOT (SELECT d.role FROM derived d
-          WHERE d.scope_id = kin_scope_members.scope_id
-            AND d.person_id = kin_scope_members.person_id)`;
+        OR (granted_by IS NULL AND ${noLonger}))`;
+    yield* sql`${derived} UPDATE kin_scope_members SET derived_role = NULL
+      WHERE org_id = ${orgId} AND ${which} AND derived_role IS NOT NULL AND ${noLonger}`;
     yield* sql`${derived} INSERT INTO kin_scope_members
         (org_id, scope_id, person_id, derived_role, granted_at)
       SELECT ${orgId}, d.scope_id, d.person_id, d.role, ${now} FROM derived d WHERE ${which}
-      ON CONFLICT (org_id, scope_id, person_id) DO NOTHING`;
+      ON CONFLICT (org_id, scope_id, person_id) DO UPDATE SET derived_role = excluded.derived_role
+        WHERE derived_role IS NOT excluded.derived_role
+          AND NOT ${unknownRecord(sql`kin_scope_members.scope_id`)}`;
   });
 
   const syncMemberships = Effect.fn("KinScopes.syncMemberships")(

@@ -86,6 +86,8 @@ const FOLLOWED: Record<Node["op"], true> = {
   round: true,
   blank: true,
   days: true,
+  workdays: true,
+  add_workdays: true,
   state_of: true,
   agg: true,
 };

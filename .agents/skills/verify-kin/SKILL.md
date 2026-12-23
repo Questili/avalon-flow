@@ -94,18 +94,18 @@ kv as owner web type --name "What needs doing" "Check the logo files" --enter
 kv as zoya web wait "Check the logo files" # or --gone; 20 s by default
 kv as owner web screenshot /tmp/proof/new-task.png   # refuses any path under ~/.t3
 kv as owner web view --width 390 --touch --dark  # phone width or wide, touch or mouse, light or dark; each stays until changed
-kv as dev rpc kin.work.list '{"project":"P-1"}'      # orgId is filled in
-kv as meera wire kin.work.create '{"clientRequestId":"x","title":"Plan"}' --watch owner,zoya --find Plan  # what each open page got
-kv tool finance money_summary '{}'                   # one real agent turn, no model
+kv as dev rpc kin.engine.page '{"space":"tasks"}'    # orgId is filled in
+kv as meera wire <method> '<json>' --watch owner,zoya --find Plan   # what each open page got
+kv tool finance space_find '{"kind":"tasks"}'        # one real agent turn, no model
 kv tool chief kin_relay '{"to":"Zoya Sheikh","text":"…"}' --as-turn-of zoya
-kv tool chief record_get '{"key":"QT-1"}' --as-turn-of dev --chat <group chat id>   # the turn in a group chat
+kv tool chief space_find '{"id":"tasks:1"}' --as-turn-of dev --chat <group chat id>   # the turn in a group chat
 kv tool chief people_read '{}' --reply "Checked." --hold 12   # stays working 12 s, to watch the status line
 kv mail expire hello@ambermill.example              # its sign-in stops working; --back restores it
 kv mail sent                                          # what the fake mailbox sent
 kv mail deliver --to hello@ambermill.example --from "Anita <anita@orbitdental.example>" --subject "Re: invoice" --body "Paid today"
 kv clock set "mon 09:01"                              # now moves forward to then, company zone
 kv clock advance 3d                                   # now moves 3 days forward; nothing restarts
-kv db "select key, state from kin_records where register_id = 'invoices'"
+kv db "select id, made_by from kin_engine_ids limit 5"
 kv vendor set '{"tools":[{"name":"refund_payment","description":"Refund a payment.","verdicts":{"sendsMoney":"yes"}}]}'
 kv as owner rpc kin.connections.add "{\"service\":\"custom\",\"label\":\"Ledgerline\",\"url\":\"$(kv vendor url)\",\"auth\":\"none\"}"
 kv vendor calls                                        # what the fake vendor's tools were called with

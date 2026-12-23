@@ -1,12 +1,5 @@
 import type { KinHost } from "@t3tools/client-runtime/kin/kinHost";
 import {
-  kinPlaceSpace,
-  kinSpaceFolded,
-  kinSpaceName,
-  type KinDestination,
-  type KinNavigationSpace,
-} from "@t3tools/client-runtime/kin/kinNavigation";
-import {
   EnvironmentId,
   KinOrgId,
   type KeybindingCommand,
@@ -25,13 +18,7 @@ import {
   engineNavStorageKey,
   setEngineNavPrefs,
 } from "./kinEngineNavPrefs";
-import {
-  kinDestinationAt,
-  kinDestinationLink,
-  registerKinListCommands,
-  startKinListTracking,
-} from "./kinListSwitch";
-import { kinPlacesAtom } from "./kinPlacesAtom";
+import { registerKinListCommands, startKinListTracking } from "./kinListSwitch";
 import { kinHostAtom } from "./useKinHost";
 
 const KIN_HOST: KinHost = {
@@ -42,7 +29,7 @@ const KIN_HOST: KinHost = {
 };
 
 const KIN_TARGET = { environmentId: KIN_HOST.environmentId, orgId: KinOrgId.make("org") };
-/** The host once it has named the company, so the keys know where Tasks is. */
+/** The host once it has named the company, so the keys know where to go. */
 const KIN_HOST_READY = {
   ...KIN_HOST,
   probe: { _tag: "ready", orgs: { orgs: [], me: [{ orgId: KIN_TARGET.orgId }] } },
@@ -104,7 +91,6 @@ function makeSpace(space: string, name: string): KinEngineCard {
 }
 
 function renderSwitch(input: {
-  readonly destinations: ReadonlyArray<KinDestination>;
   readonly spaces: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 }) {
   setEngineNavPrefs(engineNavStorageKey(KIN_TARGET, null), EMPTY_ENGINE_NAV_PREFS);
@@ -114,7 +100,6 @@ function renderSwitch(input: {
       initialValues: [
         [kinHostAtom, KIN_HOST_READY],
         [primaryServerKeybindingsAtom, keybindings],
-        [kinPlacesAtom(KIN_TARGET), { destinations: [...input.destinations], answered: true }],
         [
           kinEngineShownAtom(KIN_TARGET),
           {
@@ -178,14 +163,13 @@ describe("registerKinListCommands", () => {
     expect(t3).toHaveBeenCalledTimes(row.reaches ? 1 : 0);
   });
 
-  it("New over Kin never leaks to coding threads or opens legacy Tasks", () => {
+  it("New over Kin never leaks to coding threads", () => {
     using stack = new DisposableStack();
     const registry = stack.adopt(
       AtomRegistry.make({
         initialValues: [
           [kinHostAtom, KIN_HOST_READY],
           [primaryServerKeybindingsAtom, keybindings],
-          [kinPlacesAtom(KIN_TARGET), { destinations: ["chats", "files"], answered: true }],
         ],
       }),
       (made) => made.dispose(),
@@ -264,7 +248,6 @@ describe("registerKinListCommands", () => {
         initialValues: [
           [kinHostAtom, KIN_HOST_READY],
           [primaryServerKeybindingsAtom, keybindings],
-          [kinPlacesAtom(KIN_TARGET), { destinations: ["chats", "files"], answered: true }],
         ],
       }),
       (made) => made.dispose(),
@@ -304,7 +287,6 @@ describe("registerKinListCommands", () => {
 
   it("routes ⌘1..⌘9 to Chats, Files, Waiting on you, and visible engine Spaces in personal order", () => {
     using sw = renderSwitch({
-      destinations: ["chats", "files"],
       spaces: [
         { id: "bookings", name: "Bookings" },
         { id: "stock", name: "Stock" },
@@ -344,7 +326,6 @@ describe("registerKinListCommands", () => {
 
   it("skips hidden Spaces and follows personal Space order for digit shortcuts", () => {
     using sw = renderSwitch({
-      destinations: ["chats"],
       spaces: [
         { id: "bookings", name: "Bookings" },
         { id: "stock", name: "Stock" },
@@ -356,17 +337,17 @@ describe("registerKinListCommands", () => {
       hidden: ["bookings"],
     });
 
-    digit(2);
+    digit(3);
     expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/waiting",
       params: KIN_TARGET,
     });
-    digit(3);
+    digit(4);
     expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/engine/$space",
       params: { ...KIN_TARGET, space: "clinic" },
     });
-    digit(4);
+    digit(5);
     expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/engine/$space",
       params: { ...KIN_TARGET, space: "stock" },
@@ -413,48 +394,6 @@ describe("startKinListTracking", () => {
     expect(location.pathname).toBe(row.opens);
   });
 
-  it("returns Chats to the chat you left only on the host it is on", () => {
-    using stack = new DisposableStack();
-    const registry = stack.adopt(
-      AtomRegistry.make({ initialValues: [[kinHostAtom, KIN_HOST]] }),
-      (made) => made.dispose(),
-    );
-    const { router } = fakeRouter("/kin/kin-host/org-ambermill/chat-rhea");
-    stack.defer(startKinListTracking(router, registry));
-    const on = (host: string) =>
-      kinDestinationLink("chats", {
-        environmentId: EnvironmentId.make(host),
-        orgId: KinOrgId.make("org-ambermill"),
-      });
-
-    expect(on("kin-host")).toMatchObject({ params: { chatId: "chat-rhea" } });
-    expect(on("other-host")).toEqual({ to: "/kin" });
-  });
-
-  it("sends Chats pressed in a chat to the Chats home, and from elsewhere back to that chat", () => {
-    using stack = new DisposableStack();
-    const registry = stack.adopt(
-      AtomRegistry.make({ initialValues: [[kinHostAtom, KIN_HOST]] }),
-      (made) => made.dispose(),
-    );
-    const target = {
-      environmentId: EnvironmentId.make("kin-host"),
-      orgId: KinOrgId.make("org-ambermill"),
-    };
-    const chat = "/kin/kin-host/org-ambermill/chat-rhea";
-    stack.defer(startKinListTracking(fakeRouter(chat).router, registry));
-
-    expect(kinDestinationLink("chats", target, false, chat)).toEqual({ to: "/kin" });
-    expect(
-      kinDestinationLink("chats", target, false, "/kin/kin-host/org-ambermill/money"),
-    ).toMatchObject({
-      params: { chatId: "chat-rhea" },
-    });
-    expect(kinDestinationLink("chats", target, false, "/kin")).toMatchObject({
-      params: { chatId: "chat-rhea" },
-    });
-  });
-
   it("keeps Kin behind Settings when the tab reloads onto Settings", async () => {
     using stack = new DisposableStack();
     const registry = stack.adopt(
@@ -470,106 +409,5 @@ describe("startKinListTracking", () => {
     expect(overKin.kinListShownAt("/settings/devices")).toBe("kin");
     stack.defer(overKin.startKinListTracking(fakeRouter("/projects/p-1").router, registry));
     expect((await reload(2)).kinListShownAt("/settings/devices")).toBe("threads");
-  });
-
-  it("keeps Chats on the chat you left after a visit to Files", () => {
-    using stack = new DisposableStack();
-    const registry = stack.adopt(
-      AtomRegistry.make({ initialValues: [[kinHostAtom, KIN_HOST]] }),
-      (made) => made.dispose(),
-    );
-    const target = {
-      environmentId: EnvironmentId.make("kin-host"),
-      orgId: KinOrgId.make("org-ambermill"),
-    };
-    stack.defer(
-      startKinListTracking(fakeRouter("/kin/kin-host/org-ambermill/chat-rhea").router, registry),
-    );
-    stack.defer(
-      startKinListTracking(fakeRouter("/kin/kin-host/org-ambermill/files").router, registry),
-    );
-
-    expect(kinDestinationLink("chats", target)).toMatchObject({ params: { chatId: "chat-rhea" } });
-  });
-});
-
-describe("kinDestinationAt", () => {
-  it("selects a primary Space on both paths and leaves standalone Spaces to their own sidebar items", () => {
-    expect(kinDestinationAt("/kin/env-1/org-1/space/prospects")).toBeNull();
-    expect(kinDestinationAt("/kin/env-1/org-1/clients")).toBe("clients");
-    expect(kinDestinationAt("/kin/env-1/org-1/space/clients")).toBe("clients");
-    expect(kinDestinationAt("/kin/env-1/org-1/space/tasks")).toBe("tasks");
-    expect(kinDestinationAt("/kin/env-1/org-1/space/money")).toBe("money");
-  });
-});
-
-describe("kinDestinationLink", () => {
-  const space = (
-    id: string,
-    extra?: { customized?: true; archived?: true },
-  ): KinNavigationSpace => ({
-    id,
-    name: id === "money" ? "Ledger" : id.charAt(0).toUpperCase() + id.slice(1),
-    ...extra,
-  });
-  const link = (
-    destination: "tasks" | "money" | "clients",
-    spaces: ReadonlyArray<KinNavigationSpace>,
-    seesClients = true,
-  ) =>
-    kinDestinationLink(
-      destination,
-      KIN_TARGET,
-      false,
-      null,
-      kinPlaceSpace(spaces, destination, seesClients)?.space ?? null,
-    );
-  const spaceAt = (id: string) => ({
-    to: "/kin/$environmentId/$orgId/space/$space",
-    params: { ...KIN_TARGET, space: id },
-  });
-
-  it("opens available primary Spaces regardless of customized and falls back to place paths when absent", () => {
-    const spaces = [space("tasks"), space("money", { customized: true }), space("projects")];
-    expect(link("tasks", spaces)).toEqual(spaceAt("tasks"));
-    expect(kinPlaceSpace(spaces, "money", true)).toEqual({ space: "money", name: "Ledger" });
-    expect(link("money", spaces)).toEqual(spaceAt("money"));
-    expect(link("clients", spaces)).toEqual({
-      to: "/kin/$environmentId/$orgId/clients",
-      params: KIN_TARGET,
-    });
-  });
-
-  it("makes Clients the Projects Space for a project lead without every client, as the phone's bar does", () => {
-    const spaces = [space("clients"), space("projects"), space("prospects")];
-    expect(kinPlaceSpace(spaces, "clients", false)).toEqual({
-      space: "projects",
-      name: "Projects",
-    });
-    expect(link("clients", spaces, false)).toEqual(spaceAt("projects"));
-    expect(link("clients", spaces, true)).toEqual(spaceAt("clients"));
-    // An archived Projects can't stand in: Clients keeps its own page.
-    expect(kinPlaceSpace([space("projects", { archived: true })], "clients", false)).toBeNull();
-
-    const own = (
-      seesClients: boolean,
-      destinations: ReadonlyArray<KinDestination> = ["chats", "clients"],
-    ) =>
-      spaces.filter((one) => !kinSpaceFolded(one, destinations, seesClients)).map((one) => one.id);
-    expect(own(true)).toEqual(["clients", "projects", "prospects"]);
-    // The lead's Projects is Clients' row, and Prospects is never theirs.
-    expect(own(false)).toEqual(["clients"]);
-    expect(own(true, ["chats"])).toEqual(["clients", "projects"]);
-  });
-});
-
-describe("kinSpaceName", () => {
-  it("calls a place's starter, archived or not, by the company's name, and keeps a renamed one's own", () => {
-    const shell = { rev: 1, sections: [{ id: "clients", on: true, name: "Patients" }] };
-    const starter = { id: "clients", name: "Clients", archived: true as const };
-    expect(kinSpaceName(starter, shell)).toBe("Patients");
-    expect(kinSpaceName(starter, null)).toBe("Clients");
-    expect(kinSpaceName({ ...starter, customized: true }, shell)).toBe("Clients");
-    expect(kinSpaceName({ id: "projects", name: "Projects" }, shell)).toBe("Projects");
   });
 });

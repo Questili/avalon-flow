@@ -13,7 +13,6 @@ import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import * as KinRecords from "../work/KinRecords.ts";
 import { people, seedCompany } from "./docSeed.testkit.ts";
 import { orgId, rhea } from "./files.testkit.ts";
 import * as BlobStore from "../storage/BlobStore.ts";
@@ -28,7 +27,7 @@ const identity = Layer.mock(KinIdentity)({
   isAgentThread: () => true,
   isLeadThread: () => true,
 });
-const engine = Layer.mergeAll(KinRecords.layer, identity, Layer.mock(KinLevelGate)({})).pipe(
+const engine = Layer.mergeAll(identity, Layer.mock(KinLevelGate)({})).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
