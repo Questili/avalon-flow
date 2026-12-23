@@ -212,6 +212,17 @@ describe("KinBell", () => {
       assert.deepStrictEqual([moved, settled], [["bell"], [{ kinds: ["b"] }]]);
       assert.strictEqual((yield* readBell(orgId, zoya)).unread, 0);
       assert.lengthOf(yield* sql`SELECT 1 FROM kin_bell`, 3);
+
+      // Told and over again before the bell looked at what stands: open screens hear of both.
+      const brief = yield* job("Brief");
+      yield* say(due(brief, "late"));
+      yield* bell.tick;
+      moved.length = 0;
+      settled.length = 0;
+      yield* act([{ do: "edit", id: brief, with: { finished: "yes" } }]);
+      yield* TestClock.adjust("10 seconds");
+      yield* bell.tick;
+      assert.deepStrictEqual([moved, settled], [["bell"], [{ kinds: ["b"] }]]);
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 

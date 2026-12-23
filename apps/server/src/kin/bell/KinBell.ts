@@ -55,7 +55,8 @@ const make = Effect.gen(function* () {
       readonly told: number;
       readonly changed: number;
       readonly at: number;
-      readonly stands: string;
+      /** Null once screens or devices heard of more than the last look saw. */
+      readonly stands: string | null;
     }
   >();
 
@@ -97,7 +98,7 @@ const make = Effect.gen(function* () {
       rest >= 0 &&
       rest < (before.changed === changed && before.told === told ? MINUTE_MS : REST_MS)
     ) {
-      looks.set(orgId, { ...before, told });
+      looks.set(orgId, { ...before, told, stands: before.told === told ? before.stands : null });
       return;
     }
     const stand: Array<string> = [];
