@@ -121,7 +121,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   only_if: {say: "Not in the past.", is: "day >= today"} # checked ONCE on add (not edit) or on a move; MAY read today/now
   unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values); where ignores excluded stages
   # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save, instead of refusing.
-  apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}
+  apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # A plain day at the end stays free for the next one, as at a hotel. When the last day is used up too (time off, a hire by the day): to: "last_day + 1"
   done: "stage = 'paid'"                                # every stage must be able to reach done
   waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}
   repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
@@ -140,7 +140,7 @@ Figures, roles and screens (top-level)
     paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" goes BEFORE "where"; enables "in 2026-12" & "by month"
   roles:
     staff:                                              # unlisted kinds/fields are hidden; owners see and do all
-      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], do: [add, edit, send]}
+      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], do: [add, edit, send]} # see: all opens every one; show: all shows every field. They can only add ones they could open afterwards
       # Omit part: true child kinds from roles; if a role must hide child fields, use follows: instead of part: true.
   screens:
     home:
