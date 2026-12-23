@@ -113,6 +113,12 @@ One rule: **everything a Space does is done by a person, with that person's acce
 
 What an agent wants to change or send waits for a tap, and is then done by whoever tapped.
 
+A chat hides any amount from people below owner level, except on a card made for one person, in
+their own chat, from their own rights. That card seals each amount with the field it is from
+(`service/ownAmounts.ts`), and every reader asks again, when it is read, whether their role gives
+them that field. It goes by the field and never by the figure alone: a figure they may see in one
+place is still hidden where an agent wrote it in a note, since there it may be another record's.
+
 ## What a Space does by itself
 
 `automations` are part of the definition, so a Space arrives with them working. They are compiled,
@@ -304,6 +310,12 @@ will notice, worst first; what doesn't fit is on the draft, and the card says so
 more is never what is left out, and whatever a role isn't shown on a kind it opens is named or
 counted, never passed over: an owner can't otherwise tell a good draft from one that forgot to hide
 something.
+
+Someone who isn't an owner can still get a change going: their agent asks an owner on a card that
+names each new part. The owner's tap is their own ask for those parts and no others (`tappedBuilds`
+in `work/ownRequest.ts`, held to by `build/askedBuild.ts`), so the turn it wakes drafts them and
+posts the publish card. It never covers who may see or do more, and it is an owner's typed ask that
+does.
 
 A publish can give roles too, when the owner has said who should have the Space. They are part of
 what the card is sealed to (`sealOf` in `build/drafts.ts`), so a card asked for without them can't
