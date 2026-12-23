@@ -1,5 +1,5 @@
 import { LegendList } from "@legendapp/list/react-native";
-import { kinActEnds } from "@t3tools/client-runtime/kin/engine/act";
+import { kinActEnds, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinExportList, type KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
@@ -275,11 +275,12 @@ function Page(
   // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
   // next step under the title.
   const adds = about === null && !fixed ? engineActs(look.can).filter(isAdd) : [];
+  const beside = fixed || about === null ? [] : kinActsBeside(look.can.more);
   const more = fixed
     ? []
     : about === null
       ? engineActs(look.can).filter((doable) => !isAdd(doable))
-      : look.can.more;
+      : look.can.more.filter((doable) => !beside.includes(doable));
   const [add] = adds;
   const actions: ReadonlyArray<AppBarAction> =
     add === undefined || adds.length > 1
@@ -366,6 +367,17 @@ function Page(
     page.blocks.some((block) => block._tag === "list");
   const bar = useEngineSearch(page.space.name, typed, search);
 
+  const headButton = (doable: KinEngineDoable) => {
+    const loading = acts.busy !== null && acts.doing === doable.label;
+    return {
+      id: `${doable.id}:${doable.kind}`,
+      label: doable.label,
+      loading,
+      disabled: acts.busy !== null && !loading,
+      onPress: () => act(doable, pageRow(doable)),
+    };
+  };
+
   const draw = (item: EngineItem) => {
     switch (item.kind) {
       case "headline":
@@ -373,15 +385,8 @@ function Page(
           <EngineHead
             title={about === null ? null : look.title}
             head={look.head}
-            next={
-              about === null || main === null || fixed
-                ? null
-                : {
-                    label: main.label,
-                    busy: acts.busy === about.row.id,
-                    onPress: () => act(main, pageRow(main)),
-                  }
-            }
+            next={about === null || main === null || fixed ? null : headButton(main)}
+            beside={beside.map(headButton)}
           />
         );
       case "block": {

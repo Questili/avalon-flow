@@ -17,6 +17,17 @@ export type KinEngineAnswer =
 export const kinActEnds = (act: KinEngineDoable, lastStage: string | undefined): boolean =>
   act.id === "reverse" || (act.confirm && act.to !== undefined && act.to === lastStage);
 
+/**
+ * The moves that stand as buttons beside a record's main one, so an answer is as easy to refuse as
+ * to give. Three or more would crowd it and stay in the menu, as taking the record away always does.
+ */
+export const kinActsBeside = (
+  more: ReadonlyArray<KinEngineDoable>,
+): ReadonlyArray<KinEngineDoable> => {
+  const moves = more.filter((one) => one.id !== "edit" && one.id !== "reverse");
+  return moves.length <= 2 ? moves : [];
+};
+
 export interface KinEngineTap {
   readonly requestId: string;
   readonly commands: ReadonlyArray<KinEngineCommand>;
