@@ -366,16 +366,18 @@ function unshownStages(c: C, reached: ReadonlyArray<Seen>): Unnoticed[] {
           .filter((stage) => !said.has(`${k.name}.${stage}`))
           .map((stage) => {
             let ready: Example | undefined;
+            let done: boolean | undefined;
             for (const seen of reached) {
               const hit = seen.s.by[k.name]?.find((r) => !r.undone && r.stage === stage);
               if (!hit) continue;
+              const isIt = isDone(cx(c, seen.s, "owner"), k, hit);
+              done ??= isIt;
               const steps = pathSteps(c, seen);
               if (!steps) continue;
-              const x = cx(c, seen.s, "owner");
               const candidate: Example = {
-                say: `${k.name} at ${stage} is ${isDone(x, k, hit) ? "finished" : "not finished"}`,
+                say: `${k.name} at ${stage} is ${isIt ? "finished" : "not finished"}`,
                 today: seen.s.today,
-                steps: [...steps, { expect: { [`${asId(hit.id)}.done`]: isDone(x, k, hit) } }],
+                steps: [...steps, { expect: { [`${asId(hit.id)}.done`]: isIt } }],
               };
               if (!playExamples(c, { ...c.def, examples: [candidate] }).length) {
                 ready = candidate;
@@ -384,7 +386,7 @@ function unshownStages(c: C, reached: ReadonlyArray<Seen>): Unnoticed[] {
             }
             const snippet = ready
               ? `\nPaste under examples (check the expected answer):\n${formatExampleYaml(ready)}`
-              : `\nAdd an expect step once a record reaches "${stage}", such as:\n  - {expect: {${k.name}_1.done: false}}`;
+              : `\nAdd an expect step once a record reaches "${stage}"${done === undefined ? ", saying whether its `done` is true or false." : `, such as this (check the answer):\n  - {expect: {${k.name}_1.done: ${done}}}`}`;
             return {
               at: `kinds.${k.name}.stages.${stage}`,
               say: `No example says whether one of the ${k.name} at "${stage}" is finished.${snippet}`,
