@@ -64,7 +64,14 @@ const make = Effect.gen(function* () {
     filesOpenTo(KinOrgId.make(org), who.id, ids).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
-  const store = yield* makeSqlSpaceStore({ moment, home, company, filesOpen });
+  const peopleHere = (org: string, ids: ReadonlyArray<string>) =>
+    sql<{ id: string }>`SELECT person_id AS id FROM kin_people
+      WHERE org_id = ${org} AND removed_at IS NULL AND person_id IN ${sql.in(ids)}
+      UNION ALL SELECT agent_id AS id FROM kin_agents
+      WHERE org_id = ${org} AND retired_at IS NULL AND agent_id IN ${sql.in(ids)}`.pipe(
+      Effect.map((rows) => new Set(rows.map((row) => row.id))),
+    );
+  const store = yield* makeSqlSpaceStore({ moment, home, company, filesOpen, peopleHere });
   // Docs, folders and task chats open to whoever opens the record they are filed under, so who
   // that is changes in the record's own transaction. `followSpaces` keeps the rest: a new
   // definition, and rules that read further than one link.

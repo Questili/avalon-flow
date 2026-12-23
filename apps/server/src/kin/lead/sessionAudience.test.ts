@@ -55,7 +55,7 @@ it.effect("a chat wake reads the company's Spaces once for all its members", () 
   Effect.gen(function* () {
     const few = yield* statementsFor(1);
     const many = yield* statementsFor(4);
-    // Each member still costs five short reads: owner level, roles, the Spaces' version, the stamp.
-    assert.strictEqual(many - few, 15);
+    // Each member still costs six short reads: owner level, roles, the Spaces' version, the stamp.
+    assert.strictEqual(many - few, 18);
   }),
 );

@@ -14,7 +14,7 @@ import { sealWords } from "../build/outside.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
-import { filesIn } from "../files/fileCommands.ts";
+import { filesIn, peopleIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
 import { hasYetToMove } from "../movein/schema.ts";
 import type { C } from "../lang.ts";
@@ -139,6 +139,11 @@ export type StoreOptions = {
   readonly filesOpen?: (
     org: string,
     who: Who,
+    ids: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlySet<string>, SqlError>;
+  /** Which of these are people or agents in the company now. Without it, any id may be named. */
+  readonly peopleHere?: (
+    org: string,
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<ReadonlySet<string>, SqlError>;
 };
@@ -578,6 +583,31 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     );
     return fresh.find((one) => !open.has(one.file));
   });
+  /**
+   * The first one named by these commands who isn't in the company. Someone who left may go back on
+   * a record that once named them, so undo works.
+   */
+  const stranger = Effect.fn("SpaceStore.stranger")(function* (
+    org: string,
+    live: Live,
+    loader: Loader,
+    commands: ReadonlyArray<Cmd>,
+  ) {
+    if (options.peopleHere === undefined) return undefined;
+    const named = peopleIn(live.c, commands);
+    if (named.length === 0) return undefined;
+    const here = yield* options.peopleHere(org, [...new Set(named.map((one) => one.id))]);
+    for (const one of named) {
+      if (here.has(one.id)) continue;
+      const had = loader.recs.get(one.record);
+      if (had === undefined) return one;
+      if ([had.rec.f[one.field]].flat().includes(one.id)) continue;
+      const once = yield* sql`SELECT 1 FROM kin_engine_changes WHERE rid = ${had.rid}
+        AND (instr(was, ${one.id}) > 0 OR instr(became, ${one.id}) > 0) LIMIT 1`;
+      if (once.length === 0) return one;
+    }
+    return undefined;
+  });
   /** The one way records are written: saved, logged and told to whoever is looking. */
   const write = Effect.fn("SpaceStore.write")(function* (
     org: string,
@@ -719,6 +749,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               rule: "file",
               step: shut.step,
               field: shut.field,
+            } satisfies Outcome;
+          const unknown = yield* stranger(org, live, loader, ask.commands);
+          if (unknown)
+            return {
+              no: "This person isn't in the company.",
+              rule: "person",
+              step: unknown.step,
+              field: unknown.field,
             } satisfies Outcome;
           const named = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
           const wrote = answer.wrote.map((rec): Written => {
