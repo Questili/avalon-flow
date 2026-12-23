@@ -153,7 +153,7 @@ const rolesForDef = (
     name: "Owner",
     says: [],
   };
-  const defined = offeredIn(def).map((role): KinEngineDraftRole => ({
+  const defined = offeredIn(def, c).map((role): KinEngineDraftRole => ({
     id: role,
     name: roleWord(role),
     says: [...roleSays(c, def.space, role)],
@@ -426,7 +426,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       asleep,
     );
     const samplePeople = extractSamplePeople(def, c);
-    const roles = rolesForDef(c, def, samplePeople, asker.personId);
+    const roles = rolesForDef(withAsleep(c, asleep), def, samplePeople, asker.personId);
     const who = whoForRole(asker, source.space, def, c, input.role);
     const peopleNames = new Map(samplePeople.map((one) => [one.id, one.name] as const));
     const page = yield* drawPage(

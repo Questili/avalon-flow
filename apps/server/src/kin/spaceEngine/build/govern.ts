@@ -171,7 +171,7 @@ export const makeSpaceGovern = (deps: Governing) => {
             space: keeper,
             name: keeps.name,
             version: kept.version,
-            roles: offeredIn(keeps)
+            roles: offeredIn(keeps, c)
               .filter((one) => !lacking([heldIn(keeper, one)]))
               .map((one) => ({
                 role: one,
@@ -190,7 +190,7 @@ export const makeSpaceGovern = (deps: Governing) => {
       const given = Object.keys(own.roles ?? {}).filter((role) =>
         held.some((one) => one.space === space && one.role === role),
       );
-      return [...new Set([...offeredIn(own), ...given])].map((role) => {
+      return [...new Set([...offeredIn(own, c), ...given])].map((role) => {
         const needs = needsIn(space, role);
         const says = [...roleSays(c, space, role)];
         const part = { space, name: own.name, version, says, ...(needs.length ? { needs } : {}) };
@@ -643,7 +643,7 @@ export const makeSpaceGovern = (deps: Governing) => {
       const seen = (yield* peopleIn(asker, [space])).roles.find((one) => one.role === role);
       if (seen === undefined)
         return yield* invalid(
-          `${def.name} has no role "${role}". It has ${offeredIn(def).join(", ") || "none"}.${
+          `${def.name} has no role "${role}". It has ${offeredIn(def, company.c).join(", ") || "none"}.${
             def.holds?.length ? ` Each Space inside it has its own: ${def.holds.join(", ")}.` : ""
           }`,
         );

@@ -871,7 +871,10 @@ const invoicesAlone = Effect.gen(function* () {
   const askFor = Effect.fnUntraced(function* (space: string) {
     const drafted = yield* Tools.draftSpace(turn, { space, ready: true });
     assert.deepEqual(drafted.problems, []);
-    yield* runCheck(space);
+    const { checkId } = yield* runCheck(space);
+    // One that sleeps was proven with the rest, so its card is there at once.
+    const isAsleep = (yield* store.company(orgId)).asleep.has(space);
+    assert.strictEqual(checkId.startsWith("asleep-"), isAsleep);
     return (yield* build.askToPublish(rhea, space)).card;
   });
   const tap = (space: string, checkId: string) => build.publish(rhea, { draftId: space, checkId });
@@ -916,6 +919,12 @@ it.effect("asking for one Space gives that and what it can't do without; the res
     const home = yield* engine.page(people, { orgId, space: "invoices" });
     assert.notMatch(JSON.stringify(home), unmet);
 
+    // A role that only opens a project's invoices has nothing to give yet.
+    const offered = Effect.map(build.people(rhea, { space: "invoices" }), ({ roles }) =>
+      roles.map((one) => one.role),
+    );
+    assert.deepEqual(yield* offered, ["bookkeeper"]);
+
     // Named all the same, it is as if there were none.
     const refused = [
       [{ do: "add", kind: "projects", with: { name: "Signs" } }],
@@ -940,6 +949,7 @@ it.effect("asking for one Space gives that and what it can't do without; the res
     assert.deepEqual(yield* asleep, ["deals", "tasks"]);
     const woken = yield* store.company(orgId);
     assert.property({ ...woken.c.kinds.invoices!.fields }, "project");
+    assert.deepEqual(yield* offered, ["project_lead", "bookkeeper"]);
     assert.isTrue(woken.sources.every((one) => one.version === 1));
     const [first] = (yield* build.versions(rhea, "projects")).versions;
     assert.isNotEmpty(first!.says);

@@ -4,6 +4,7 @@
  * still finds the rest. A name someone sends is asked of `isListed`.
  */
 import { inside, named, type C, type CKind, type Def, type KindDef, type Node } from "./lang.ts";
+import { cx, empty, run, type Rec } from "./reader.ts";
 import type { Company, SpaceNote } from "./types.ts";
 
 type Some<X> = Readonly<Record<string, X>>;
@@ -35,6 +36,20 @@ export const isListed = (c: Pick<C, "kinds">, kind: string, name?: string): bool
 /** `idle` has the same answer for as long as those Spaces sleep; `fixed` never reads a record. */
 type Reads = "idle" | "fixed" | "live";
 
+/** A record with nothing in it, which any of them is as far as a sleeping Space goes. */
+const BLANK: Rec = {
+  id: "",
+  kind: "",
+  rev: 0,
+  stage: "",
+  cur: "",
+  f: {},
+  by: "",
+  at: "",
+  changed: "",
+  since: "",
+};
+
 /** The company as anyone meets it while these Spaces sleep. */
 export function withAsleep(c: C, asleep: ReadonlySet<string>): C {
   if (asleep.size === 0) return c;
@@ -46,6 +61,7 @@ export function withAsleep(c: C, asleep: ReadonlySet<string>): C {
     if ((field.ty.t === "link" || field.ty.t === "links") && away(field.ty.to)) return true;
     return field.d.who_set !== undefined && hides(kind, field.d.who_set);
   };
+  const world = cx(c, empty(c, "2000-01-01"), "nobody");
   const known = new Map<Node, Reads>();
   const readsOf = (n: Node): Reads => {
     let had = known.get(n);
@@ -66,6 +82,10 @@ export function withAsleep(c: C, asleep: ReadonlySet<string>): C {
         return away(n.to) || readsOf(n.x) === "idle" ? "idle" : "live";
       case "agg":
         return away(n.kind) || (n.item && readsOf(n.item) === "idle") ? "idle" : "live";
+      case "if":
+        if (isIdle(n.a) && isIdle(n.b) && run(world, n.a, BLANK) === run(world, n.b, BLANK))
+          return "idle";
+      // falls through
       default: {
         const parts = inside(n).map(readsOf);
         if (parts.includes("live")) return "live";
@@ -74,6 +94,12 @@ export function withAsleep(c: C, asleep: ReadonlySet<string>): C {
     }
   };
   const isIdle = (n: Node | undefined) => n !== undefined && readsOf(n) === "idle";
+
+  /** Opens no record for as long as those Spaces sleep, as "its project is mine". */
+  const isShut = (see: Node): boolean =>
+    see.op === "and"
+      ? isShut(see.a) || isShut(see.b)
+      : isIdle(see) && run(world, see, BLANK) !== true;
 
   const kindOf = (k: CKind): CKind => {
     if (asleep.has(k.space)) return k;
@@ -170,7 +196,10 @@ export function withAsleep(c: C, asleep: ReadonlySet<string>): C {
     roles: named(
       Object.entries(c.roles).map(([role, grants]) => [
         role,
-        veiled(grants, (kind) => !away(kind)),
+        veiled(
+          grants,
+          (kind, some) => !away(kind) && some.some(({ see }) => see === undefined || !isShut(see)),
+        ),
       ]),
     ),
     lists: c.lists.flatMap((list) => {

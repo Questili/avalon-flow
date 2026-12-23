@@ -42,6 +42,7 @@ const automationLine = (
 
 /** Who can open Spaces that go live now, in one sentence. */
 export const whoOpens = (
+  c: C,
   defs: ReadonlyArray<Def>,
   /** Who holds a role there already. Owners open everything and aren't among them. */
   people: ReadonlyArray<{ readonly name: string; readonly role: string }>,
@@ -54,7 +55,7 @@ export const whoOpens = (
     ([role, some]) => `${named(some.map((one) => one.name))} (${roleWord(role)})`,
   );
   if (byRole.length) return `${listed(["Owners", ...byRole])} can open ${what}.`;
-  return defs.some((def) => offeredIn(def).length)
+  return defs.some((def) => offeredIn(def, c).length)
     ? `Only owners can open ${what} until you share ${them}.`
     : `Only owners can open ${what}.`;
 };

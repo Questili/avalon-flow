@@ -25,6 +25,7 @@ client or a task is. If one ever has to, the design has failed.
 | Automation      | Something the Space does by itself: `when` a thing happens, `tell` people or ask the `agent`.                                                                                              |
 | Role            | What its holders see, are shown and may do. Nothing listed means nothing seen.                                                                                                             |
 | `holds`         | The Spaces kept inside this one, as tabs in one place.                                                                                                                                     |
+| Asleep          | Live and checked with the rest, but met by nobody until an owner wants it. It has no records.                                                                                              |
 | Example         | A short story with the answers the owner expects.                                                                                                                                          |
 
 ## Decisions, and why
@@ -99,7 +100,9 @@ What an agent wants to change or send waits for a tap, and is then done by whoev
 ## What a Space does by itself
 
 `automations` are part of the definition, so a Space arrives with them working. They are compiled,
-checked and versioned with everything else, and written out in words on the publish card.
+checked and versioned with everything else, and written out in words on the draft. A chat's card has
+one line for what only tells their own people something, and names what an agent does or what
+changes records.
 
 - **Each can be switched off** under Manage, without a new version. Off stays off when the Space is
   published again: only a person switches it back on.
@@ -146,10 +149,19 @@ checked and versioned with everything else, and written out in words on the publ
 5. Publishing compiles and checks the draft alongside every live Space, so a change that breaks
    another Space is refused. When a draft uses a kind from another unpublished draft, both are
    checked and published together as one.
-6. An agent that drafts a second kind for something the company already has is stopped and shown the
+6. A ready-made Space brings what it can't do without: what its records must link to or are made as,
+   and what it `holds`. The rest of what it names goes live **asleep** (`asleep.ts`). Nothing is cut
+   from a definition for it, since a rule such as "hidden if its project is hidden" has to stay true.
+   The company is read through a view that lists only what is awake, so pages, forms, search, files,
+   automations and agents leave the rest out without knowing. A name someone sends is asked of
+   `isListed`, because looking one up still finds it for the rules.
+7. A company's own Space may bring a kind only a sleeping one has. It takes that one's place when
+   everything else still fits it; otherwise the sleeping one goes by another name from then on
+   (`build/together.ts`), and isn't offered again.
+8. An agent that drafts a second kind for something the company already has is stopped and shown the
    first. It may say they are different things; the card then tells the owner there will be both, and
    only their tap keeps them.
-7. Several records in several Spaces are saved together or not at all. Rules are checked once, at
+9. Several records in several Spaces are saved together or not at all. Rules are checked once, at
    the end.
 
 ## Before a Space goes live
@@ -264,7 +276,11 @@ its draft or anything it was checked against moves on.
 The tap publishes only the exact draft rev that passed, by the engine that checked it, over the live
 company definition it was compared with. Going back to an earlier version drafts that version,
 checks live records against it (`store/fits.ts`), runs the check, and publishes it as a new version
-number. Archiving is blocked while another live Space uses its kinds; bringing an archived Space
+number. Which Spaces sleep is read from the history alone, so it goes wherever the history goes. Only
+an owner's tap wakes one, on the usual card; it needs no new check while the engine that last passed
+it is the same. Archiving is blocked while another live Space uses its kinds, unless it is empty and
+none needs it: then it goes to sleep. What sleeps goes and comes back with what it stands on.
+Bringing an archived Space
 back goes straight live only if the engine and every Space beside it are unchanged, otherwise it
 opens as a draft to check first.
 

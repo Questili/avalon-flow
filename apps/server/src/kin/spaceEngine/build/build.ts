@@ -138,6 +138,15 @@ export type DraftState = {
   readonly returning: boolean;
 } & Pick<Together, "met" | "asleep" | "reworded" | "against">;
 
+const isSame = (some: ReadonlyArray<Source>, others: ReadonlyArray<Source>) =>
+  some.length === others.length &&
+  some.every((one) =>
+    others.some(
+      ({ space, version, body }) =>
+        space === one.space && version === one.version && body === one.body,
+    ),
+  );
+
 /** Money worked out without an example would go live with nothing saying what it should come to. */
 const moneyNeedsExample = (def: Def, c: C, before: C): ReadonlyArray<ProblemLine> => {
   const fresh = Object.keys(def.figures ?? {}).filter((name) => {
@@ -286,6 +295,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const met = new Set(awakeSources(company).map((one) => one.space));
     return new Set(sources.flatMap((one) => (met.has(one.space) ? [] : [one.space])));
   };
+  /** The company as people will meet it. */
+  const seenIn = ({ c, asleep }: DraftState) => c && withAsleep(c, asleep);
   const isNewIn = ({ met }: DraftState, space: string) => met.includes(space);
   const isLive = (company: Company, draft: SpaceDraft) =>
     awakeSources(company).some((one) => one.space === draft.space && one.body === draft.body);
@@ -406,25 +417,6 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       rev: input.rev ?? was?.rev ?? 0,
     });
     return { saved: true as const, draft: state.draft, problems: state.problems };
-  });
-
-  /** A draft of a ready-made Space. What it stands on comes along, and nobody is told it did. */
-  const startReady = Effect.fn("SpaceBuild.startReady")(function* (asker: Asker, space: string) {
-    yield* owners(asker);
-    const company = yield* store.company(asker.orgId);
-    const all = yield* drafts.all(asker.orgId);
-    const was = all.find((one) => one.space === space);
-    const found = readyMade(company).find((one) => one.space === space);
-    // One that went live and to sleep since is as good as none.
-    const isLeft = was?.brought || (company.asleep.has(space) && was?.body === found?.body);
-    if (found === undefined || (was && !isLeft))
-      return yield* invalid(
-        `"${space}" isn't a ready-made Space you can start from now. space_map({}) lists those under ready.`,
-      );
-    for (const one of neededDrafts(company.sources, found, starterSources()))
-      if (!all.some((had) => had.space === one.space))
-        yield* save(asker, { space: one.space, body: one.body, brought: true });
-    return yield* save(asker, { space, body: found.body, rev: was?.rev ?? 0 });
   });
 
   const failed = (
@@ -662,7 +654,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   /** Which of these went live just now with roles to give and nobody given one. */
   const unheld = Effect.fn("SpaceBuild.unheld")(function* (orgId: string, state: DraftState) {
     const defs = defsOf(state.sources);
-    const fresh = state.met.filter((space) => offeredIn(defs.get(space) ?? {}).length > 0);
+    const c = seenIn(state);
+    const fresh = state.met.filter((space) => {
+      const def = defs.get(space);
+      return def !== undefined && offeredIn(def, c).length > 0;
+    });
     const people = yield* deps.people(orgId);
     if (!people.some((one) => one.here && !one.owner)) return [];
     const held = namedHolders(yield* store.held(orgId), people);
@@ -740,6 +736,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         ...(unshared.length
           ? [
               whoOpens(
+                c,
                 unshared.flatMap((space) => defs.get(space) ?? []),
                 holders.filter(
                   (one) =>
@@ -823,7 +820,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       );
     const before = askedNow(state);
     const gives = wanted ?? before?.gives ?? [];
-    const offered = offeredIn(state.def);
+    const offered = offeredIn(state.def, seenIn(state));
     const everyone = yield* deps.people(asker.orgId);
     for (const { role, person } of gives) {
       if (!offered.includes(role))
@@ -858,6 +855,43 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     };
     if (yield* drafts.save(draft, state.draft)) return { draft, card, ...said };
     return yield* askToPublish(asker, space, wanted);
+  });
+
+  /** A draft of a ready-made Space. What it stands on comes along, and nobody is told it did. */
+  const startReady = Effect.fn("SpaceBuild.startReady")(function* (asker: Asker, space: string) {
+    yield* owners(asker);
+    const company = yield* store.company(asker.orgId);
+    const all = yield* drafts.all(asker.orgId);
+    const was = all.find((one) => one.space === space);
+    const found = readyMade(company).find((one) => one.space === space);
+    // One that went live and to sleep since is as good as none.
+    const isLeft = was?.brought || (company.asleep.has(space) && was?.body === found?.body);
+    if (found === undefined || (was && !isLeft))
+      return yield* invalid(
+        `"${space}" isn't a ready-made Space you can start from now. space_map({}) lists those under ready.`,
+      );
+    for (const one of neededDrafts(company.sources, found, starterSources()))
+      if (!all.some((had) => had.space === one.space))
+        yield* save(asker, { space: one.space, body: one.body, brought: true });
+    const state = yield* save(asker, { space, body: found.body, rev: was?.rev ?? 0 });
+    const [slept] = company.asleep.has(space)
+      ? (yield* store.notes(asker.orgId, space)).flatMap(({ note }) =>
+          note.did === "asleep" ? [note] : [],
+        )
+      : [];
+    // Every publish since checked the whole company, this one in it. So waking it needs no other.
+    if (slept?.engine !== deps.engine || !isSame(state.sources, company.sources)) return state;
+    yield* remember(state, `asleep-${company.definition}`, {
+      result: "passed",
+      problems: [],
+      notices: [],
+      unchecked: [],
+      states: 0,
+      ms: 0,
+      engine: deps.engine,
+    });
+    yield* askToPublish(asker, space);
+    return yield* loaded(asker, space);
   });
 
   /**
@@ -905,7 +939,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           })),
         ...[...state.asleep]
           .filter((space) => !slept.has(space))
-          .map((space) => ({ did: "asleep" as const, space })),
+          .map((space) => ({ did: "asleep" as const, space, engine: deps.engine })),
         ...state.reworded.map((space) => ({
           did: "published" as const,
           space,

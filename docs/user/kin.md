@@ -431,7 +431,8 @@ screens show one view at a time.
 
 ## Bills
 
-A new company chooses its country first: an owner sets it in **Settings → Company details**, and its
+A new company chooses its country first: an owner picks it on a card in their chat once an agent
+needs it, or in **Settings → Company details**, and its
 currency, financial year and tax name follow where Avalon Flow knows them. Until then Avalon Flow
 records no money, and agents say so.
 

@@ -224,6 +224,8 @@ export type SpaceNote =
   | {
       readonly did: "asleep";
       readonly space: string;
+      /** The checker that passed the whole company with it. */
+      readonly engine?: string;
       /** An owner put it away; otherwise it was never met. */
       readonly put?: true;
     }
