@@ -82,6 +82,17 @@ const SHELF = {
           },
         },
       },
+      leaves: {
+        title: "name",
+        fields: {
+          name: { type: "text", need: true },
+          who: { type: "person", need: true },
+          sort: { type: "choice", of: ["casual", "sick", "earned"], need: true },
+          given: { type: "number", unit: "days", need: true },
+          opens: { type: "date", need: true },
+          shuts: { type: "date", need: true },
+        },
+      },
       slips: {
         title: "name",
         fields: {
@@ -639,6 +650,46 @@ describe("SpaceTransfer", () => {
       const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
       const box = yield* store.record(orgId, rhea, made.ids[0]!);
       assert.deepStrictEqual(box?.cells.worth, { JPY: 1250 });
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a column is known by what it holds, and one that is nowhere is asked for once", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sheet = [
+        "Name\tEmployee\tLeave type\tYearly\tStart\tEnd",
+        "Zoya casual\tZoya\tCasual\t12\t2026-01-01\t2026-12-31",
+        "Dev sick\tDev\tSICK\t6 days\t2026-01-01\t2026-12-31",
+        "Dev earned\tDev Patel\tearned leave\t10\t2026-04-01\t2027-03-31",
+      ].join("\n");
+      const matched = yield* checkPaste("rhea", "shelf", "leaves", sheet);
+      assert.deepStrictEqual(matched.mapping.columns, [
+        "name",
+        "who",
+        "sort",
+        "given",
+        "opens",
+        "shuts",
+      ]);
+      assert.isTrue(matched.ready, JSON.stringify([matched.problems, matched.asks]));
+
+      // Two amounts could each be the one asked for, so neither is taken.
+      const twice = "Name\tEmployee\tSort\tA\tB\nOne\tZoya\tSick\t4\t5\nTwo\tDev\tSick\t4\t5";
+      const unsure = yield* checkPaste("rhea", "shelf", "leaves", twice);
+      assert.deepStrictEqual(unsure.mapping.columns, ["name", "who", "sort", "skip", "skip"]);
+      assert.deepStrictEqual(unsure.asks.fields, ["given", "opens", "shuts"]);
+      assert.deepStrictEqual(unsure.problems, []);
+      assert.isFalse(unsure.ready);
+
+      const said = yield* checkPaste("rhea", "shelf", "leaves", twice, {
+        mapping: {
+          ...unsure.mapping,
+          columns: ["name", "who", "sort", "given", "skip"],
+          same: { opens: "2026-01-01", shuts: "2026-12-31" },
+        },
+      });
+      assert.isUndefined(said.asks.fields);
+      assert.isTrue(said.ready, JSON.stringify([said.problems, said.asks]));
     }).pipe(Effect.provide(testLayer)),
   );
 

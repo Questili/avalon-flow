@@ -1,6 +1,6 @@
 import * as NodeBuffer from "node:buffer";
 
-import { readStatementFile } from "./statementFiles.ts";
+import { readSheetFile } from "./statementFiles.ts";
 
 /**
  * The reader process's side: stdin carries a 4-byte length, the password's UTF-8 bytes and then
@@ -20,9 +20,11 @@ export const runStatementWorker = async () => {
   const password = length === 0 ? undefined : input.subarray(4, 4 + length).toString("utf8");
   input.fill(0, 4, 4 + length);
   const home = process.argv.find((arg) => arg.startsWith("--home="))?.slice("--home=".length);
-  const outcome = await readStatementFile(new Uint8Array(input.subarray(4 + length)), password, {
+  const sheet = process.argv.find((arg) => arg.startsWith("--sheet="))?.slice("--sheet=".length);
+  const outcome = await readSheetFile(new Uint8Array(input.subarray(4 + length)), password, {
     precheck: !process.argv.includes("--no-precheck"),
     ...(home === undefined || !/^[A-Z]{3}$/.test(home) ? {} : { home }),
+    ...(sheet === undefined ? {} : { sheet: decodeURIComponent(sheet) }),
   });
   process.stdout.write(JSON.stringify(outcome));
 };

@@ -58,6 +58,10 @@ export const KinEngineTransferMapping = Schema.Struct({
   currency: Schema.optional(KinCurrency),
   decimalMark: Schema.optional(Schema.Literals([".", ","])),
   dateFormat: Schema.optional(KinImportDateFormat),
+  /** One answer for every row, for a field no column holds. */
+  same: Schema.optional(
+    Schema.Record(Name, CellEdit).check(Schema.isMaxProperties(KIN_IMPORT_MAX_COLUMNS)),
+  ),
 });
 export type KinEngineTransferMapping = typeof KinEngineTransferMapping.Type;
 
@@ -183,6 +187,8 @@ export const KinEngineTransferCheck = Schema.Struct({
   willAdd: NonNegativeInt,
   skippedCount: NonNegativeInt,
   asks: Schema.Struct({
+    /** Needed fields that no column holds, each with nothing said for every row. */
+    fields: Schema.optional(Schema.Array(Name)),
     dateFormat: Schema.optional(Schema.Boolean),
     dateExamples: Schema.optional(Schema.Array(Schema.String)),
     currency: Schema.optional(Schema.Boolean),
