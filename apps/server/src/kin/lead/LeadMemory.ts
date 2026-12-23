@@ -12,7 +12,6 @@ import {
   KinEvent,
   KinEventId,
   KinMemoryItemId,
-  KinMessageId,
   KinPersonId,
   MemoryItemEvery,
   MemoryItemFrontMatter,
@@ -28,11 +27,10 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import { tell } from "../bell/bell.ts";
 import { stringify } from "yaml";
 import { isSqlError } from "effect/sql/SqlError";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
-import { KinChatHub } from "../chat/KinChatHub.ts";
-import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
@@ -598,8 +596,6 @@ const make = Effect.gen(function* () {
   const writerAuthority = yield* Writer.MemoryWriterAuthority;
   const sql = yield* SqlClient.SqlClient;
   const schedules = yield* KinSchedules.KinSchedules;
-  const chats = yield* KinChatRepository.KinChatRepository;
-  const hub = yield* Effect.serviceOption(KinChatHub);
   // A lead runs one wake-up at a time, so the lock that orders its receipts is per lead:
   // keyed per wake-up, these maps would grow with every wake-up ever run.
   const locks = new Map<string, Semaphore.Semaphore>();
@@ -963,43 +959,25 @@ const make = Effect.gen(function* () {
       : done.outcome === "not_armed"
         ? "Cancelled: nothing had been armed yet."
         : `Not stopped: its due run already handed off ${HANDED_OFF[done.handedOff ?? "start"]}.`;
-  /** Once, in the reminder's own chat: which lead cancelled or replaced it, and on whose word. */
-  const tellMaker = Effect.fn("LeadMemory.tellMaker")(function* (
+  /** Once: which lead cancelled or replaced their reminder, on their own word. */
+  const tellMaker = (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
-    other: { readonly chatId: KinChatId; readonly by: string; readonly asker: string },
+    other: { readonly personId: string; readonly by: string },
     head: MemoryItemHead,
     replacing: boolean,
-  ) {
-    const now = yield* Clock.currentTimeMillis;
-    const messageId = KinMessageId.make(`kin-reminder-changed:${head.id}`);
-    const [told] = yield* sql`SELECT 1 FROM kin_messages WHERE org_id = ${ctx.orgId}
-      AND message_id = ${messageId}`;
-    if (told !== undefined) return;
-    const message = yield* chats.insertMessage({
+  ) =>
+    tell({
       orgId: ctx.orgId,
-      chatId: other.chatId,
-      audience: "owner",
-      messageId,
-      author: { _tag: "system" },
-      kind: "text",
-      body: `${other.by} ${replacing ? "replaced" : "cancelled"} the reminder "${clipTitle(head.title)}" on ${other.asker}'s word.`,
-      intent: null,
-      mentions: [],
-      replyTo: null,
-      widgetId: null,
-      floorRunId: null,
-      status: "posted",
-      sentBy: null,
-      clientMessageId: null,
-      createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
-      editedAt: null,
-      silent: true,
-    });
-    if (Option.isSome(hub))
-      yield* sql.afterCommit(
-        hub.value.publish({ type: "message.posted", orgId: ctx.orgId, message }),
-      );
-  });
+      personId: other.personId,
+      news: [
+        {
+          id: `kin-reminder-changed:${head.id}`,
+          title: clipTitle(head.title),
+          line: `${other.by} ${replacing ? "replaced" : "cancelled"} this reminder`,
+          loud: "silent",
+        },
+      ],
+    }).pipe(provideSql);
   /**
    * Another lead's one-time reminder, set in an owner-level person's direct chat with it by them or
    * no one, changed on their own typed word in their direct chat with this lead, no outside read.
@@ -1049,7 +1027,7 @@ const make = Effect.gen(function* () {
       return undefined;
     const setter = yield* askerOf(sql, ctx.orgId, head.said_by);
     if (setter !== undefined && setter.personId !== asker.person) return undefined;
-    return { chatId: KinChatId.make(head.chat), by: maker.by, asker: asker.name };
+    return { personId: asker.person, by: maker.by };
   });
   /** The stamp a schedule or deferral was made under, with the instruction text it holds now. */
   const markedItem = Effect.fn("LeadMemory.markedItem")(function* (

@@ -21,7 +21,6 @@ import { KinSettingsMoved } from "./KinSettingsView";
 
 // The page each moved app address hands Kin's Settings, as its route file passes it.
 const ROUTE_PAGE: Partial<Record<SettingsPath, KinSettingsPage>> = {
-  "/settings/check-ins": "check-ins",
   "/settings/company": "company",
   "/settings/kin-connections": "connections",
   "/settings/kin-profile": "profile",
@@ -29,7 +28,6 @@ const ROUTE_PAGE: Partial<Record<SettingsPath, KinSettingsPage>> = {
 
 // The page of Kin's Settings that draws each Kin setting the app's search offers.
 const HOLDS: Readonly<Record<string, KinSettingsPage>> = {
-  "kin-check-ins": "check-ins",
   "kin-my-check-ins": "profile",
   "company-details": "company",
   "kin-working-days": "company",

@@ -3,6 +3,8 @@ import { msg, part, plural } from "gt-i18n";
 /** The words the engine's screens say for themselves; everything else comes from the Space. */
 export const KIN_ENGINE_COPY = {
   none: msg("None"),
+  pageClosed: msg("You can't see what's on this page"),
+  pageClosedAsk: msg("Ask an owner to open it to you."),
   untitled: msg("No name yet"),
   hiddenRecord: msg("A record you can't open"),
   yes: msg({ context: "the value of a yes or no field" })`Yes`,
@@ -10,7 +12,6 @@ export const KIN_ENGINE_COPY = {
   today: msg("Today"),
   tomorrow: msg("Tomorrow"),
   yesterday: msg("Yesterday"),
-  inAll: msg({ context: "under a total: of every month or part, not just one" })`In all`,
   late: msg({ context: "a task or record whose day has passed" })`Late`,
   someHidden: msg("Some hidden"),
   done: msg("Finished"),
@@ -35,6 +36,9 @@ export const KIN_ENGINE_COPY = {
       { one: part`${{ count }} minute`, other: part`${{ count }} minutes` },
     )}`,
   required: msg("Fill this in."),
+  mustFill: msg({ context: "a form field that must be filled in" })`Required`,
+  mayLeave: msg({ context: "a form field that may be left empty" })`Optional`,
+  onDay: (label: string, day: string) => msg`${{ label }} ${{ day }}`,
   cantOpen: (name: string) => msg`${{ name }} can't open this, so they won't see it.`,
   cantOpenLinked: (name: string, link: string) =>
     msg`${{ name }} can't open its ${{ link }}, so they won't see this.`,
@@ -50,6 +54,10 @@ export const KIN_ENGINE_COPY = {
     msg`Not everyone can open ${{ follow }} yet, and whoever can't sees only the ${{ some }} that aren't linked to one.`,
   needsBothAll: (follow: string, none: string, some: string) =>
     msg`Not everyone can open ${{ follow }} yet, and whoever can't sees no ${{ none }}, and only the ${{ some }} that aren't linked to one.`,
+  needsAdd: (name: string, follow: string, add: string) =>
+    msg`${{ name }} can't open ${{ follow }} yet, so they can't add ${{ add }}.`,
+  needsAddAll: (follow: string, add: string) =>
+    msg`Not everyone can open ${{ follow }} yet, and whoever can't open them can't add ${{ add }}.`,
   badNumber: msg("Enter a number."),
   badAmount: msg("Enter an amount."),
   badDate: msg("Pick a day."),
@@ -61,9 +69,13 @@ export const KIN_ENGINE_COPY = {
   addNamed: (name: string) => msg`Add “${{ name }}”`,
   save: msg("Save"),
   nothingYet: (many: string) => msg`No ${{ many }} yet`,
-  addFirst: msg("Add the first one to start using this Space."),
   noneAdded: msg("They show here once someone adds one."),
   moreDetails: msg("More details"),
+  addAnother: msg("Save and add another"),
   several: msg("Separate them with commas."),
   notNegative: msg("This can't be less than zero."),
+  nothingToAdd: msg("Nothing to add"),
+  adds: (what: string) => msg`Adds ${{ what }}.`,
+  addsNone: msg("Nothing to add."),
+  notNow: msg("This can't be done now."),
 };

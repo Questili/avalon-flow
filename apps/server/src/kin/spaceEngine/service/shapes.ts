@@ -17,11 +17,13 @@ import {
   type CKind,
   type CList,
   type Late,
+  type Def,
   type Node,
   type T,
   takenBy,
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
+import { restsOn } from "../world.ts";
 import type { Rights } from "./rights.ts";
 import type { CompanyDetailName } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
@@ -58,8 +60,23 @@ export const stageLabels = (kind: CKind, c?: C) =>
     ...(c && finishes(c, kind, id) ? { done: true } : {}),
   }));
 
+/** The field a value only repeats, such as a client's phone on their order: it is still a phone. */
+const repeated = (
+  c: C,
+  kind: CKind,
+  name: string,
+): Def["kinds"][string]["fields"][string] | undefined => {
+  let node = kind.values[name]?.node;
+  while (node?.op === "via" || node?.op === "this" || node?.op === "value")
+    node = node.op === "value" ? c.kinds[node.kind]?.values[node.name]?.node : node.x;
+  return node?.op === "field" ? c.kinds[node.kind]?.d.fields[node.name] : undefined;
+};
+
 export const valueType = (type: T, kind?: CKind, name?: string, c?: C): KinEngineValueType => {
-  const field = name === undefined ? undefined : kind?.d.fields[name];
+  const field =
+    name === undefined || !kind
+      ? undefined
+      : (kind.d.fields[name] ?? (c && repeated(c, kind, name)));
   const more = field as { long?: boolean; as?: never } | undefined;
   switch (type.t) {
     case "num":
@@ -217,6 +234,8 @@ export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
     if (type === undefined || value === null || value === undefined) return [];
     if (type.t === "date" && typeof value === "string")
       return [{ day: true, words: kinDayName(value) }];
+    if (type.t === "choice")
+      return [{ words: optionLabel(String(value), kind.d.fields[name] as never) }];
     const cell = cellOf(type, value, row.currency, lookup);
     if (typeof cell === "string" || typeof cell === "number") return [{ words: String(cell) }];
     if (cell === null || typeof cell !== "object") return [];
@@ -363,6 +382,37 @@ const askedFirst = (kind: CKind) => {
   };
 };
 
+/**
+ * What the rows a record is made up of need to be there first, or undefined when it says all it has
+ * to by itself. A row counts when it can't do without another record or an amount: an order's
+ * items, not a task's steps.
+ */
+const heldBy = ({ c, rights }: Asking, kindName: string): ReadonlyArray<string> | undefined => {
+  const rows = Object.values(c.kinds)
+    .filter((kind) => kind.part?.to === kindName && rights.may(kind.name, "add"))
+    .map((kind) =>
+      Object.values(kind.fields).filter(
+        (field) =>
+          field.d.need === true &&
+          field.name !== kind.part?.field &&
+          ["link", "links", "money", "num"].includes(field.ty.t),
+      ),
+    )
+    .filter((needs) => needs.length > 0);
+  if (rows.length === 0) return undefined;
+  return [
+    ...new Set(
+      rows
+        .flat()
+        .flatMap(({ ty }) =>
+          (ty.t === "link" || ty.t === "links") && ty.to !== ANY && ty.to !== kindName
+            ? [ty.to]
+            : [],
+        ),
+    ),
+  ];
+};
+
 export const addDoable = (
   asking: Asking,
   kindName: string,
@@ -440,7 +490,15 @@ export const addDoable = (
       more: true,
     });
   const label = kindWords(kindName, kind.d as never).add;
-  return { id: "add", kind: kindName, label, asks, confirm: false };
+  const holds = heldBy(asking, kindName);
+  return {
+    id: "add",
+    kind: kindName,
+    label,
+    asks,
+    confirm: false,
+    ...(holds === undefined ? {} : { holds }),
+  };
 };
 
 /** Shortest sequence of one-tap moves this person may run from `start` back to each stage in `targets`. */
@@ -490,21 +548,36 @@ const backPaths = (
 const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | undefined => {
   const move = kind.d.moves?.[id];
   if (move === undefined || !asking.rights.may(kind.name, id)) return;
+  const adds = move.makes?.kind;
+  // It would always be refused: what it adds isn't this person's to add.
+  if (adds !== undefined && !asking.rights.may(adds, "add")) return;
+  const each = kind.makes[id]?.each !== undefined;
+  const removes = adds !== undefined && asking.rights.may(adds, "reverse");
+  const stays = move.from.every((stage) => stage === move.to);
   const backs = Object.entries(kind.d.moves ?? {}).filter(
     ([other, one]) =>
-      move.to !== "previous" &&
-      one.from.includes(move.to) &&
-      (one.to === "previous" || move.from.includes(one.to)) &&
+      (move.to === "previous" || one.from.includes(move.to)) &&
+      (one.to === "previous" ? other !== id : move.from.includes(one.to)) &&
       asking.rights.may(kind.name, other),
   );
   const paths =
-    move.tap === true || move.makes !== undefined || move.to === "previous"
+    (adds === undefined ? move.tap === true : !removes) || move.to === "previous"
       ? {}
       : backPaths(asking, kind, move.to, move.from);
   const direct = Object.entries(paths).flatMap(([stage, path]) =>
     path.length === 1 && path[0] !== undefined ? ([[stage, path[0]]] as const) : [],
   );
   const multi = Object.entries(paths).filter(([, path]) => path.length > 1);
+  // What it added can be removed, and the step itself be taken back or taken again. The host takes
+  // one for each of many back itself, by a single move.
+  const final =
+    adds === undefined
+      ? backs.length === 0 && multi.length === 0
+      : !removes ||
+        (!stays &&
+          (each
+            ? !move.from.every((stage) => stage === move.to || paths[stage]?.length === 1)
+            : backs.length === 0 && multi.length === 0));
   return {
     id,
     kind: kind.name,
@@ -514,10 +587,13 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
       const isNeeded = move.asks?.includes(name) === true;
       return formField(asking, kind.name, name, isNeeded, startsWith(begin(field), asking), null);
     }),
-    // A move that makes a record can't be taken back by moving this one, so it asks first.
-    confirm:
-      move.tap === true || move.makes !== undefined || (backs.length === 0 && multi.length === 0),
+    confirm: final || (adds === undefined && move.tap === true),
+    ...(final ? { final } : {}),
     ...(move.to === "previous" ? {} : { to: move.to }),
+    ...(adds === undefined || each || !asking.rights.opens(adds) ? {} : { makes: adds }),
+    ...(adds === undefined || !each
+      ? {}
+      : { adds: { what: kindWords(adds, asking.c.kinds[adds]!.d as never).many.toLowerCase() } }),
     ...(direct.length === 0 ? {} : { back: Object.fromEntries(direct) }),
     ...(multi.length === 0 ? {} : { backSteps: Object.fromEntries(multi) }),
   };
@@ -578,7 +654,14 @@ export const recordDoables = (
       confirm: false,
     });
   if ((kind.d.posted || options.own) && rights.may(kindName, "reverse"))
-    can.push({ id: "reverse", kind: kindName, label: `Remove ${one}`, asks: [], confirm: true });
+    can.push({
+      id: "reverse",
+      kind: kindName,
+      label: `Remove ${one}`,
+      asks: [],
+      confirm: true,
+      final: true,
+    });
   return can;
 };
 
@@ -597,8 +680,8 @@ export const fitting = (
     if (id === "reverse" && kind.d.posted) return [id];
     if (id === "edit" || (id === "reverse" && !kind.d.posted))
       return locked || (row.stage !== null && kind.d.stages?.[row.stage]?.locks) ? [] : [id];
-    return row.stage !== null &&
-      kind.d.moves?.[id]?.from.includes(row.stage) &&
+    // A role that isn't shown the stage may still take the step: the act itself answers.
+    return (row.stage === null || kind.d.moves?.[id]?.from.includes(row.stage)) &&
       !refusedNow(c, kind, id, row, asker)
       ? [id]
       : [];
@@ -643,8 +726,7 @@ const refusedNow = (
   );
 };
 
-const readsCompany = (one: Node) =>
-  one.op === "company" || one.op === "workdays" || one.op === "add_workdays";
+const readsCompany = (one: Node) => one.op === "company" || restsOn(one);
 /** The books' own currency and the company's details aren't on a row, so nothing is guessed from them. */
 const asksCompany = (node: Node) => {
   let found = false;
@@ -703,11 +785,16 @@ export const mentionsMe = (node: Node | undefined) => {
 export const nameOf = (node: Node | undefined) =>
   node?.op === "field" || node?.op === "value" ? node.name : undefined;
 
-const levelOf = (kind: CKind) => {
+/** Reads other records, so it moves as they are added: a discount off a price never does. */
+const countsOthers = (c: C, kind: CKind, node: Node) =>
+  allReads(c, node, kind.name).some((read) => read.steps.some((step) => "down" in step));
+
+const levelOf = (c: C, kind: CKind) => {
   for (const value of Object.values(kind.values)) {
     const node = value.node;
     if (node.op !== "bin" || node.o !== "-" || node.a.op !== "field") continue;
     if (node.ty.t !== "num" && node.ty.t !== "money") continue;
+    if (!countsOthers(c, kind, node.b)) continue;
     const of = node.a.name;
     const part = "name" in node.b ? node.b.name : undefined;
     const bounded = kind.rules.some((rule) => {
@@ -732,15 +819,25 @@ const lateBy = (kind: CKind, { late, node }: CKind["values"][string]): string | 
   return days.size === 1 ? [...days][0] : undefined;
 };
 
-/** What decides how a kind is drawn. A fact resting on something this person can't see is left out. */
-export const factsOf = (c: C, rights: Rights, kindName: string): KinEngineFacts => {
+/**
+ * What decides how a kind is drawn. A fact resting on something this person can't see is left out.
+ * With one record's `answer`, its days are those of what it waits for now.
+ */
+export const factsOf = (
+  c: C,
+  rights: Rights,
+  kindName: string,
+  answer?: (node: Node) => Raw | undefined,
+): KinEngineFacts => {
   const kind = c.kinds[kindName]!;
   const reads = (name: string) => rights.reads(kindName, name);
   const { tick } = kind.d;
   const isMove = tick !== undefined && kind.d.moves?.[tick] !== undefined;
-  const level = levelOf(kind);
+  const level = levelOf(c, kind);
   const due = [
-    ...kind.waits.map((wait) => nameOf(wait.until)),
+    ...kind.waits.map((wait) =>
+      wait.while !== undefined && answer?.(wait.while) === false ? undefined : nameOf(wait.until),
+    ),
     ...Object.values(kind.values).map((value) => lateBy(kind, value)),
   ].find((name) => name !== undefined && reads(name));
   return {
@@ -774,7 +871,7 @@ const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
   return known;
 };
 /** Works formulas out over only the cells this person was given; undefined when those aren't enough. */
-const answering = (c: C, row: RawRow, me: string, now: string) => {
+export const answering = (c: C, row: RawRow, me: string, now: string) => {
   const cells = amountsIn(c.kinds[row.kind]!, row.cells);
   const record: Rec = {
     ...plainRecord(row.id, row.kind, row.stage ?? ""),
@@ -794,23 +891,36 @@ const answering = (c: C, row: RawRow, me: string, now: string) => {
   at.memo.set(record, worked);
   return (node: Node) => (knownFrom(c, row, node) ? run(at, node, record) : undefined);
 };
-export const standing = (c: C, row: RawRow, me: string, now: string) => {
+export const standing = (
+  c: C,
+  row: RawRow,
+  me: string,
+  now: string,
+): { readonly done?: boolean; readonly late?: boolean } => {
   const kind = c.kinds[row.kind]!;
   if (kind.done === undefined) return {};
   const answer = answering(c, row, me, now);
   const finished = answer(kind.done);
   if (finished === undefined) return {};
   const done = finished === true;
+  const marks = Object.values(kind.values).filter(
+    (value) => value.late !== undefined && row.cells[value.name] !== undefined,
+  );
+  // A definition that says when it is late counts by that, so a passed day can't say otherwise.
+  const timed = marks.some(({ node }) =>
+    allReads(c, node, kind.name).some(
+      (read) => read.steps.length === 0 && typeIn(kind, read.name)?.t === "date",
+    ),
+  );
   const late =
     !done &&
-    (Object.values(kind.values).some(
-      (value) => value.late !== undefined && saysLate(value.late, row.cells[value.name] ?? null),
-    ) ||
-      kind.waits.some((wait) => {
-        if (wait.until === undefined) return false;
-        if (wait.while !== undefined && answer(wait.while) !== true) return false;
-        const due = answer(wait.until);
-        return typeof due === "string" && due < now.slice(0, due.length);
-      }));
+    (marks.some((value) => saysLate(value.late, row.cells[value.name]!)) ||
+      (!timed &&
+        kind.waits.some((wait) => {
+          if (wait.until === undefined) return false;
+          if (wait.while !== undefined && answer(wait.while) !== true) return false;
+          const due = answer(wait.until);
+          return typeof due === "string" && due < now.slice(0, due.length);
+        })));
   return { done, ...(late ? { late } : {}) };
 };

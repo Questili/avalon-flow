@@ -16,6 +16,7 @@ import {
   type KinManySaved,
   type KinManyWay,
 } from "@t3tools/client-runtime/kin/engine/many";
+import { kinPickNear } from "@t3tools/client-runtime/kin/engine/picks";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinEngineManyPick } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
@@ -33,7 +34,6 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../components/ui/SheetScrollView";
-import { useNowMinuteMs } from "../../../lib/clock";
 import { kinHaptics } from "../kinHaptics";
 import { kinHookApp } from "../state/kinHookApp";
 import { useKinHostAt } from "../state/useKinHost";
@@ -43,7 +43,7 @@ import { EngineFormField } from "./EngineFormFields";
 import { engineLocale } from "./enginePage";
 import { kinEngineFileChoices, sayKinEngineDone, useKinEngineChoices } from "./useKinEngine";
 
-export const { manyCalls, useMayChangeMany } = makeKinEngineMany(kinHookApp);
+export const { manyCalls, stepNow, useMayChangeMany } = makeKinEngineMany(kinHookApp);
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 /** On iOS a sheet's button loses its first tap to the closing keyboard with "handled". */
@@ -54,7 +54,7 @@ const TYPING = {
 } as const;
 
 /** Says what was saved, with the one Undo that takes all of it back. */
-function useSaid(target: KinWorkTarget, after: () => void) {
+export function useSaid(target: KinWorkTarget, after: () => void) {
   const m = useMessages();
   return (text: string, saved: KinManySaved) => {
     const { undo } = saved;
@@ -168,6 +168,7 @@ export function EngineManySheet(props: {
   readonly target: KinWorkTarget;
   readonly space: string;
   readonly pick: KinEngineManyPick;
+  readonly now: number;
   /** It was saved or taken back, so the lists behind are read again. */
   readonly onChanged: () => void;
   readonly onSaved: () => void;
@@ -178,7 +179,6 @@ export function EngineManySheet(props: {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const now = useNowMinuteMs();
   const online = kinHostLink(useKinHostAt(environmentId)) === "connected";
   const currency = useKinHomeCurrency(target) ?? undefined;
   const country = useKinCompanyCountry(target);
@@ -262,10 +262,16 @@ export function EngineManySheet(props: {
                   country={country}
                   disabled={form.saving}
                   autoFocus={false}
-                  context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
+                  context={{
+                    now: props.now,
+                    zone: zone ?? undefined,
+                    locale: engineLocale(locale),
+                    m,
+                  }}
                   // Adding a record belongs to that record's own form, not to a change to many.
                   choices={async (asked, text) => {
-                    const found = await choices(asked, text);
+                    const near = kinPickNear(way.asks, form.draft, asked.name);
+                    const found = await choices(asked, text, near);
                     return found === null ? null : { ...found, add: null };
                   }}
                   onAdd={() => undefined}

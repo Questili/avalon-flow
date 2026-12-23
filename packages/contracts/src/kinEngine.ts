@@ -141,10 +141,24 @@ export const KinEngineDoable = Schema.Struct({
   kind: Name,
   label: Words,
   asks: Schema.Array(KinEngineFormField),
-  /** Can't be undone by the same person, so the app asks first. */
+  /** The app asks first. */
   confirm: Schema.Boolean,
+  /** Nothing this person may do takes it back, so the question says so. */
+  final: Schema.optional(Schema.Boolean),
+  /**
+   * On an add, when a new one is made up of rows added on its own page, so that page is what comes
+   * next: the kinds those rows need there first.
+   */
+  holds: Schema.optional(Schema.Array(Name)),
   /** Where a move leaves the record. */
   to: Schema.optional(Name),
+  /** The kind a move also adds one of, when this person may open it. */
+  makes: Schema.optional(Name),
+  /**
+   * It adds one for each of a list: "fees". On the record's own page also how many it would add now
+   * for this person, and then `what` is "95 fees".
+   */
+  adds: Schema.optional(Schema.Struct({ what: Words, count: Schema.optional(NonNegativeInt) })),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
   /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */
@@ -196,7 +210,16 @@ export const KinEngineFigure = Schema.Struct({
   type: KinEngineValueType,
   value: KinEngineCell,
   period: Schema.optional(Words),
-  parts: Schema.optional(Schema.Array(Schema.Struct({ key: Schema.String, value: KinEngineCell }))),
+  parts: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        key: Schema.String,
+        /** What a choice, a person or a record is called. A month, a day and a text say themselves. */
+        label: Schema.optional(Words),
+        value: KinEngineCell,
+      }),
+    ),
+  ),
   /** It counts something late, and there is some now. */
   late: Schema.optional(Schema.Boolean),
   /** This person opens records it leaves out: what it adds up is hidden from them there. */
@@ -273,7 +296,7 @@ export const KinEngineCard = Schema.Struct({
       one: Words,
       many: Words,
       stages: Schema.Array(Step),
-      /** This person may add records of it. */
+      /** This person may bring rows of it into this Space. */
       add: Schema.optional(Schema.Boolean),
     }),
   ),
@@ -297,6 +320,8 @@ export type KinEnginePublished = typeof KinEnginePublished.Type;
 export const KinEnginePageView = Schema.Struct({
   space: KinEngineCard,
   screen: Schema.Struct({ id: Name, title: Schema.String }),
+  /** The company's day when this was drawn, or its story's on a draft: dates are read against it. */
+  today: Schema.optional(Schema.String),
   /** The newest change this page has seen. */
   seq: NonNegativeInt,
   /** The record this page is about, with everything this person may do to it. */
@@ -368,7 +393,7 @@ export type KinEngineUnseen = typeof KinEngineUnseen.Type;
  * What an app sends for a field: text, number, yes/no, or several texts or ids. An amount goes with
  * the currency the person saw, and is refused if the record keeps another.
  */
-const Sent = Schema.NullOr(
+export const KinEngineSentField = Schema.NullOr(
   Schema.Union([
     Schema.String,
     Schema.Number,
@@ -377,7 +402,7 @@ const Sent = Schema.NullOr(
     Schema.Struct({ minor: Schema.Int, currency: Schema.String }),
   ]),
 );
-export const KinEngineSentFields = Schema.Record(Schema.String, Sent);
+export const KinEngineSentFields = Schema.Record(Schema.String, KinEngineSentField);
 export const KinEngineCommand = Schema.Union([
   Schema.Struct({
     do: Schema.Literal("add"),
@@ -453,16 +478,6 @@ export const KinEngineCheckProgress = Schema.Union([
 ]);
 export type KinEngineCheckProgress = typeof KinEngineCheckProgress.Type;
 
-/** What a Space can do once it is live, in plain lines. */
-export const KinEngineCan = Schema.Struct({
-  sees: Words,
-  /** What it does by itself, one line each. */
-  itself: Schema.Array(Words),
-  /** Outside apps it works with. Empty when it connects to nothing. */
-  connects: Schema.Array(KinEngineNeed),
-});
-export type KinEngineCan = typeof KinEngineCan.Type;
-
 /** What an owner reads before the tap. Written by the host from the definition, never by an agent. */
 export const KinEnginePublishCard = Schema.Struct({
   draftId: Schema.String,
@@ -470,13 +485,14 @@ export const KinEnginePublishCard = Schema.Struct({
   name: Words,
   /** It puts this earlier version back, as a new one. What people added since stays. */
   backTo: Schema.optional(NonNegativeInt),
-  /** Access first, at most five lines. */
-  lines: Schema.Array(Words).check(Schema.isMaxLength(5)),
-  /** On the last card: all this Space can do, with nothing left out. */
-  can: Schema.optional(KinEngineCan),
-  question: Schema.optional(Schema.Struct({ ask: Words, answers: Schema.Array(Words) })),
-  /** When there is more than fits one card: a tap on any but the last only says it was read. */
-  part: Schema.optional(Schema.Struct({ at: NonNegativeInt, of: NonNegativeInt })),
+  /** Nobody uses this Space yet. */
+  isNew: Schema.Boolean,
+  /** What people will notice, worst first: who sees or does more, then the rest. */
+  lines: Schema.Array(Words),
+  /** All a new Space does by itself, one line each. */
+  itself: Schema.Array(Words),
+  /** Outside apps it needs. */
+  connects: Schema.Array(KinEngineNeed),
 });
 export type KinEnginePublishCard = typeof KinEnginePublishCard.Type;
 export const KinEngineDraftView = Schema.Struct({
@@ -531,8 +547,8 @@ const Someone = Schema.Struct({ id: Schema.String, name: Words });
 /** When, in milliseconds. */
 const When = NonNegativeInt;
 /**
- * Records a role can't show by itself: they follow others, such as visits their project, and who
- * can't open those isn't shown these.
+ * What a role can't do by itself: records that follow others, such as visits their project, aren't
+ * shown to who can't open those, and one that must be linked to another can't be added by them.
  */
 export const KinEngineRoleNeed = Schema.Struct({
   /** What they follow, said in the middle of a sentence: "projects". */
@@ -541,6 +557,8 @@ export const KinEngineRoleNeed = Schema.Struct({
   none: Schema.optional(Words),
   /** What they see only when it is linked to none of those. */
   some: Schema.optional(Words),
+  /** What they may add, and can't: each has to be linked to one of those. */
+  add: Schema.optional(Words),
   /** The Space that keeps what they follow. */
   space: Name,
   name: Words,
@@ -688,16 +706,6 @@ export const KinEngineRpcs = [
     error,
   }),
   Rpc.make("kin.engine.draft", { payload: Draft, success: KinEngineDraftView, error }),
-  /** The draft's own page over made-up records. Nothing real is read or written. */
-  Rpc.make("kin.engine.draftPage", {
-    payload: Schema.Struct({
-      ...Draft.fields,
-      screen: Schema.optional(Name),
-      record: Schema.optional(RecordId),
-    }),
-    success: KinEnginePageView,
-    error,
-  }),
   Rpc.make("kin.engine.check", {
     payload: Draft,
     success: KinEngineCheckProgress,
@@ -708,7 +716,6 @@ export const KinEngineRpcs = [
     payload: Schema.Struct({
       ...Draft.fields,
       checkId: Schema.String,
-      answer: Schema.optional(Words),
       /** Why, in the owner's own words. Kept with the version. */
       why: Schema.optional(Words.check(Schema.isMaxLength(200))),
     }),
@@ -815,7 +822,6 @@ export const KIN_ENGINE_RPC_SCOPES = {
   "kin.engine.act": AuthKinChatScope,
   "kin.engine.draftSave": AuthKinChatScope,
   "kin.engine.draft": AuthKinChatScope,
-  "kin.engine.draftPage": AuthKinChatScope,
   "kin.engine.check": AuthKinChatScope,
   "kin.engine.publish": AuthKinChatScope,
   "kin.engine.pause": AuthKinChatScope,

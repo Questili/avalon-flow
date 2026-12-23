@@ -88,10 +88,6 @@ const COPY = {
     msg`Please fix these problems in the "${{ space }}" draft, then check it again:\n${{ summary }}`,
   fixAllMore: (space: string, summary: string, more: number) =>
     msg`Please fix these problems in the "${{ space }}" draft, then check it again:\n${{ summary }}\n(plus ${{ more }} more in the check report)`,
-  expected: (space: string, question: string, chosen: string) =>
-    msg`On the "${{ space }}" draft, the publish card asked "${{ question }}". I expected "${{ chosen }}" instead. Please update the Space and check it again.`,
-  unexpected: (space: string, question: string) =>
-    msg`On the "${{ space }}" draft, the publish card asked "${{ question }}", which didn't match what I expect. Please review and update it.`,
   newSpace: (clean: string) =>
     msg({
       context: "chat box carrying the user's words for a new Space",
@@ -179,18 +175,6 @@ export function kinDraftFixAll(
   const more = problems.length - FIXES_NAMED;
   return m(more > 0 ? COPY.fixAllMore(space, summary, more) : COPY.fixAll(space, summary));
 }
-
-/** What the Chief of staff is told when the publish card's question has an answer the owner didn't expect. */
-export const kinDraftClarify = (
-  m: M,
-  space: string,
-  question: string,
-  chosen: string | undefined,
-): string => m(chosen ? COPY.expected(space, question, chosen) : COPY.unexpected(space, question));
-
-/** Whether a publish error says the owner's worked-example answer disagreed with the Space. */
-export const kinAnswerMismatch = (problem: string | null): boolean =>
-  problem !== null && problem.toLowerCase().includes("comes to a different answer");
 
 /** What starts the chat for a new Space: the person's own words, or a sentence for them to finish. */
 export const kinNewSpaceAsk = (m: M, words: string): string => {

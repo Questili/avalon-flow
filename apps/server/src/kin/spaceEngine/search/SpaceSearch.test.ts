@@ -404,11 +404,24 @@ kinds:
       name: { type: text, need: true }
       owner: { type: person, need: true, start: "me" }
       secret_note: { type: text }
+      line: { type: text, as: phone }
+  flags:
+    fields: { job: { type: link, to: jobs, need: true } }
+  jobs:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      box: { type: choice, of: [a, b], need: true }
+    values: { over: "if(count(flags) > 0, 'yes', 'no')" }
+    done: "over = 'yes'"
 roles:
   own_full:
-    cases: { see: "owner = me", show: [name, owner, secret_note], do: [edit] }
+    cases: { see: "owner = me", show: [name, owner, secret_note, line], do: [edit] }
   team_brief:
     cases: { see: all, show: [name, owner], do: [] }
+    jobs:
+      - { see: "box = 'a'", show: [name, over], in_full: [over] }
+      - { see: "box = 'b'" }
 screens:
   home:
     all: { list: cases, show: [name, owner] }
@@ -431,13 +444,23 @@ screens:
           do: "add",
           kind: "cases",
           as: "mine",
-          with: { name: "Dev case", owner: "dev", secret_note: "Xylophone alpha" },
+          with: {
+            name: "Dev case",
+            owner: "dev",
+            secret_note: "Xylophone alpha",
+            line: "+91 98450 10370",
+          },
         },
         {
           do: "add",
           kind: "cases",
           as: "theirs",
-          with: { name: "Rhea case", owner: "rhea", secret_note: "Xylophone omega" },
+          with: {
+            name: "Rhea case",
+            owner: "rhea",
+            secret_note: "Xylophone omega",
+            line: "98450-10371",
+          },
         },
       ]);
 
@@ -446,6 +469,27 @@ screens:
       assert.strictEqual(devHits.hits.length, 1);
       assert.strictEqual(devHits.hits[0]?.title, "Dev case");
       assert.lengthOf((yield* search.search(as("dev"), { orgId, text: "omega" })).hits, 0);
+      // A number is found however it is written, and only by who may read it.
+      const rings = (who: string, text: string) =>
+        Effect.map(search.search(as(who), { orgId, text }), ({ hits }) =>
+          hits.map((hit) => hit.title),
+        );
+      assert.deepEqual(yield* rings("dev", "9845010370"), ["Dev case"]);
+      assert.deepEqual(yield* rings("dev", "(0)98450 103-70"), ["Dev case"]);
+      assert.deepEqual(yield* rings("rhea", "+919845010371"), ["Rhea case"]);
+      assert.deepEqual(yield* rings("dev", "+919845010371"), []);
+      // Both are done. The grant that opens the second doesn't say so, so nothing leaves it out.
+      yield* act("rhea", [
+        { do: "add", kind: "jobs", as: "one", with: { name: "Zephyr one", box: "a" } },
+        { do: "add", kind: "jobs", as: "two", with: { name: "Zephyr two", box: "b" } },
+        { do: "add", kind: "flags", with: { job: "$one" } },
+        { do: "add", kind: "flags", with: { job: "$two" } },
+      ]);
+      const open = yield* search.search(as("dev"), { orgId, text: "Zephyr", includeDone: false });
+      assert.deepEqual(
+        open.hits.map((hit) => hit.title),
+        ["Zephyr two"],
+      );
     }).pipe(Effect.provide(kept)),
   );
 

@@ -57,6 +57,34 @@ describe("spaceLook", () => {
     expect(draft!.lead).toEqual({ _tag: "none" });
   });
 
+  it("urges the step on, wherever the page lists the way out and the step back", () => {
+    const { invoiceRecord } = KIN_ENGINE_SAMPLES;
+    const about = invoiceRecord.about!;
+    const pay = about.can.find((one) => one.id === "add")!;
+    const move = (id: string, to: string) => ({ ...pay, id, asks: [], to });
+    const kinds = invoiceRecord.space.kinds.map((kind) =>
+      kind.kind === about.row.kind
+        ? {
+            ...kind,
+            stages: ["sent", "accepted", "billed", "lost"].map((id) => ({ id, label: id })),
+          }
+        : kind,
+    );
+    const can = [move("refuse", "lost"), move("back", "sent"), pay];
+    const page = {
+      ...invoiceRecord,
+      space: { ...invoiceRecord.space, kinds },
+      about: { ...about, stage: "accepted", can },
+      blocks: [{ _tag: "buttons" as const, id: "do", can }],
+    };
+    expect(spaceLook(page, context).can.main).toBe(pay);
+    // An accepted quote is done, and its invoice is still to be made.
+    const make = { ...move("bill", "accepted"), makes: "bills" };
+    const row = { ...about.row, done: true };
+    const made = { ...page, blocks: [], about: { ...page.about, row, can: [...can, make] } };
+    expect(spaceLook(made, context).can.main).toBe(make);
+  });
+
   it("leads an unused Space to the record that needs no other first", () => {
     const { emptySpace } = KIN_ENGINE_SAMPLES;
     const buttons = emptySpace.blocks.find((one) => one._tag === "buttons")!;
@@ -89,22 +117,66 @@ describe("spaceLook", () => {
     expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["shop", "shops"]))).toBe(
       "shelves",
     );
+    // What is made up of rows waits for what those rows name.
+    expect(first({ ...add("hires"), holds: ["items"] }, add("items"))).toBe("items");
     // Two that ask for each other still leave one to start with.
     expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["item", "items"]))).toBe(
       "shelves",
     );
   });
 
+  it("says a page is closed to its reader rather than standing blank", () => {
+    const page = { ...KIN_ENGINE_SAMPLES.invoiceList, unused: false };
+    expect(kinUnused(page, context)).toBeNull();
+    const closed = page.blocks.filter((one) => one._tag === "buttons");
+    expect(kinUnused({ ...page, blocks: closed }, context)?.title).toBe(
+      "You can't see what's on this page",
+    );
+  });
+
   it("doesn't repeat the page's own record or a value every row shares", () => {
     const [packages, visits] = listsOf("clinicPatient");
     expect(rowsOf(packages)).toEqual([
-      "Physiotherapy | 3 of 6 sessions left | 1 Mar 2027 | ₹4,500",
-      "Speech | 0 of 10 sessions left | 30 Sept | ₹0",
+      "Physiotherapy | 3 of 6 sessions left | Ends 1 Mar 2027 | ₹4,500",
+      "Speech | 0 of 10 sessions left | Ends 30 Sept | ₹0",
     ]);
     expect(rowsOf(visits)?.[0]).toBe("Today, 11:00 | Dr Asha Rao");
     const [day] = listsOf("clinicDay");
     expect(day!.same.map((one) => one.text)).toEqual(["Booked"]);
     expect(day!.columns.map((one) => one.name)).not.toContain("stage");
+  });
+
+  it("says what a row's day is, drops the day it began, and draws no bar while nothing is used", () => {
+    const [packages] = listsOf("clinicPatient");
+    const { block } = packages!;
+    const [first] = block.rows;
+    const rowWith = (cells: object) =>
+      kinListLook(
+        {
+          ...block,
+          facts: { ...block.facts, due: "expires" },
+          columns: [
+            ...block.columns.filter((one) => one.name !== "owed"),
+            {
+              ...block.columns.find((one) => one.name === "expires")!,
+              name: "began",
+              label: "Began",
+            },
+          ],
+          rows: [{ ...first!, cells: { ...first!.cells, ...cells } }],
+          count: 1,
+        },
+        context,
+      );
+    const whole = rowWith({
+      left: 6,
+      began: KIN_ENGINE_SAMPLE_TODAY,
+      expires: KIN_ENGINE_SAMPLE_TODAY,
+    });
+    expect(rowsOf(whole)?.[0]).toContain("Ends today");
+    expect(rowsOf(whole)?.[0]).not.toContain("Began");
+    expect(whole.rows[0]!.lead).toEqual({ _tag: "none" });
+    expect(rowsOf(rowWith({ left: 1, sessions: 1 }))?.[0]).not.toContain("1 session");
   });
 
   it("finishes a task with its circle and folds the finished stages", () => {
@@ -223,6 +295,27 @@ describe("spaceLook", () => {
       ["Left 0"],
       ["Left 3"],
     ]);
+  });
+
+  it("calls a count that is marked by its own name, never Late", () => {
+    const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const over = {
+      name: "over",
+      label: "Over estimate",
+      type: { _tag: "number" as const },
+      worked: true,
+      editable: false,
+      late: true as const,
+    };
+    const name = { ...over, name: "name", label: "Name", type: { _tag: "text" as const } };
+    const { late: _, ...plain } = name;
+    const { done: __, late: ___, ...row } = list!.rows[0]!;
+    const rows = [{ ...row, id: "a", title: "Hill", cells: { name: "Hill", over: 2 } }];
+    const look = kinListLook(
+      { ...list!, columns: [plain, over], rows, count: 1, facts: {} },
+      context,
+    );
+    expect([look.rows[0]?.late, look.rows[0]?.second]).toEqual(["Over estimate 2", []]);
   });
 
   it("heads a late record with what is late, never with Yes", () => {

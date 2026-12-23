@@ -1,12 +1,16 @@
+import { kinActLabel, kinActSays } from "@t3tools/client-runtime/kin/engine/act";
 import { kinAmountTexts } from "@t3tools/client-runtime/kin/engine/cells";
+import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import {
   kinFieldSent,
   kinFormCommand,
+  kinFormMark,
   kinFormParts,
   kinFormStart,
   kinRefusal,
   type KinEngineDraft,
 } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinPickNear } from "@t3tools/client-runtime/kin/engine/picks";
 import type { KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import type { KinEngineDoable, KinEngineFormField, KinEngineRow } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -159,8 +163,19 @@ export function EngineForm(props: EngineFormProps) {
       }),
     );
   }, [show, overlap]);
-  const save = () => {
+  /** Rows of an open record come one after another: the form stays for the next. */
+  const again = useRef(false);
+  const rows = doable.id === "add" && props.onChoose === undefined && props.about !== undefined;
+  const saved = () => {
+    if (!again.current) return props.onSaved();
+    setDraft(kinFormStart(doable, row));
+    setChecked(false);
+    props.onTyped(false);
+    setShow({ field: null });
+  };
+  const save = (more = false) => {
     if (busy || uploading > 0) return;
+    again.current = more;
     setChecked(true);
     if (!sent.ok) {
       const { problems } = sent;
@@ -172,16 +187,25 @@ export function EngineForm(props: EngineFormProps) {
     if (command === null) return props.onSaved();
     engineConfirmed(
       doable,
-      { title: saves, message: gt`You can't undo this yourself.` },
+      {
+        title: saves,
+        message: [
+          kinActSays(doable, m),
+          doable.final === true ? gt`You can't undo this yourself.` : null,
+        ]
+          .filter((one) => one !== null)
+          .join(" "),
+      },
       () =>
         void acts.run(doable.label, [command], before, { uploads }).then((done) => {
-          if (done) props.onSaved();
+          if (done) saved();
           else setShow({ field: null });
         }),
     );
   };
   const lead = first[0]?.type._tag;
   const alone = doable.asks.length === 1;
+  const markOf = kinFormMark(open ? [...first, ...rest] : first, m);
   const fields = (asks: ReadonlyArray<KinEngineFormField>, leads: boolean) =>
     asks.map((field, index) => (
       <EngineFormField
@@ -194,6 +218,7 @@ export function EngineForm(props: EngineFormProps) {
         value={draft[field.name] ?? ""}
         problem={problemOf(field.name)}
         note={field.type._tag === "person" ? unseen(field.name, m) : null}
+        mark={markOf(field)}
         currency={currency}
         country={props.country}
         disabled={busy}
@@ -202,7 +227,9 @@ export function EngineForm(props: EngineFormProps) {
           leads && index === 0 && (lead === "text" || lead === "number" || lead === "money")
         }
         context={context}
-        choices={props.choices}
+        choices={(asked, words) =>
+          props.choices(asked, words, kinPickNear(doable.asks, draft, asked.name))
+        }
         files={props.files}
         uploadFile={props.uploadFile}
         alone={alone}
@@ -227,7 +254,7 @@ export function EngineForm(props: EngineFormProps) {
       contentContainerClassName="gap-5 px-4 pt-4"
       header={
         <SheetHeader
-          title={doable.label}
+          title={kinActLabel(doable, m)}
           dismissDisabled={busy}
           onCancel={props.onClose}
           {...(answer?._tag === "same"
@@ -235,7 +262,7 @@ export function EngineForm(props: EngineFormProps) {
             : {
                 confirm: {
                   label: saves,
-                  onPress: save,
+                  onPress: () => save(),
                   loading: busy,
                   disabled: busy || uploading > 0,
                 },
@@ -261,7 +288,7 @@ export function EngineForm(props: EngineFormProps) {
           onKeepBoth={() => {
             if (answer._tag !== "same") return;
             void acts.keepBoth().then((done) => {
-              if (done) props.onSaved();
+              if (done) saved();
               else setShow({ field: null });
             });
           }}
@@ -279,6 +306,15 @@ export function EngineForm(props: EngineFormProps) {
           />
         )}
         {open ? fields(rest, false) : null}
+        {rows && answer?._tag !== "same" ? (
+          <ListActionRow
+            tone="accent"
+            label={m(KIN_ENGINE_COPY.addAnother)}
+            icon="plus"
+            disabled={busy || uploading > 0}
+            onPress={() => save(true)}
+          />
+        ) : null}
       </ListSection>
     </FitSheet>
   );

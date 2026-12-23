@@ -13,14 +13,14 @@ import { isEngineIcon } from "./engine/engineIcon";
 /** A Space tab on the phone dock, keyed by the place's id: a Space by itself, or what holds it. */
 export type KinPhoneSpaceTab = `engine:${string}`;
 
-/** Every tab the phone dock can hold: Chats, Files, Waiting, and the person's chosen Spaces. */
-export type KinPhoneDockTab = "chats" | "files" | "waiting" | KinPhoneSpaceTab;
+/** Every tab the phone dock can hold: Chats, Files, and the person's chosen Spaces. */
+export type KinPhoneDockTab = "chats" | "files" | KinPhoneSpaceTab;
 
 /** The icon of each Space on the dock, by tab. One that has none is left out. */
 export type KinPhoneDockIcons = Readonly<Record<string, KinEngineIcon>>;
 
 /** Maximum Spaces pinned on the phone dock so native bars stay within 5 tabs. */
-export const KIN_PHONE_DOCK_MAX_SPACES = 2;
+export const KIN_PHONE_DOCK_MAX_SPACES = 3;
 
 const SPACE_ID_PATTERN = /^[a-z][a-z0-9_]{0,59}$/;
 
@@ -39,7 +39,7 @@ export function kinPhoneSpaceId(tab: string): string | null {
 }
 
 export function isKinPhoneDockTab(tab: string): tab is KinPhoneDockTab {
-  return tab === "chats" || tab === "files" || tab === "waiting" || kinPhoneSpaceId(tab) !== null;
+  return tab === "chats" || tab === "files" || kinPhoneSpaceId(tab) !== null;
 }
 
 export type KinPhoneSpaceCard = Pick<
@@ -57,8 +57,8 @@ export interface KinPhoneDockLayout<Card extends KinPhoneSpaceCard = KinPhoneSpa
 }
 
 /**
- * Builds the phone dock: Chats, Files, Waiting, then up to two of the person's chosen Spaces.
- * Without a saved choice, the first two of `start` stand in; any Space the host no longer lists
+ * Builds the phone dock: Chats, Files, then up to three of the person's chosen Spaces.
+ * Without a saved choice, the first three of `start` stand in; any Space the host no longer lists
  * leaves the dock at once. A chosen Space that went inside another shows as the one that
  * holds it, and as itself again when it comes out.
  */
@@ -87,7 +87,6 @@ export function kinPhoneDockLayout<Card extends KinPhoneSpaceCard>(input: {
   const tabs: KinPhoneDockTab[] = [
     "chats",
     ...(input.files === false ? [] : (["files"] as const)),
-    "waiting",
     ...pinnedSpaces.map(kinPhoneSpaceTab),
   ];
   const titles: Record<string, string> = {};
@@ -177,20 +176,14 @@ export function kinPhoneDockActiveReplace<T extends { readonly space: string }>(
   return input.spaces.some((card) => card.space === input.target?.space) ? input.target : null;
 }
 
-/**
- * Badges on the phone dock: unread messages on Chats, items waiting on you on Waiting, and what
- * waits anywhere in each Space's tab.
- */
+/** Badges on the phone dock: unread messages on Chats, and what waits anywhere in each Space's tab. */
 export function kinPhoneDockBadges(input: {
   readonly unread: string | null;
-  readonly waitingCount: number;
   readonly spaceCounts?: Readonly<Record<string, number>>;
   readonly places?: readonly KinSpacePlace<KinPhoneSpaceCard>[];
 }): Partial<Readonly<Record<KinPhoneDockTab, string>>> {
   const next: Partial<Record<KinPhoneDockTab, string>> = {};
   if (input.unread !== null && input.unread !== "") next.chats = input.unread;
-  const waiting = kinAttentionBadge(input.waitingCount);
-  if (waiting !== null) next.waiting = waiting;
   for (const place of input.places ?? []) {
     const badge = kinAttentionBadge(kinPlaceCount(place, input.spaceCounts ?? {}));
     if (badge !== null) next[kinPhoneSpaceTab(place.space)] = badge;
@@ -266,11 +259,11 @@ export function kinPhoneCachedDockKey(snapshot: KinPhoneCachedDock | null | unde
   });
 }
 
-const DEFAULT_COLD_TABS: readonly KinPhoneDockTab[] = ["chats", "files", "waiting"];
+const DEFAULT_COLD_TABS: readonly KinPhoneDockTab[] = ["chats", "files"];
 
 /**
  * Resolves the phone dock to draw right now: the live engine dock once answered, otherwise the
- * cached dynamic dock (never legacy built-ins), or Chats, Files, and Waiting on a fresh install.
+ * cached dynamic dock (never legacy built-ins), or Chats and Files on a fresh install.
  */
 export function kinPhoneColdOpenDock(input: {
   readonly live: KinPhoneCachedDock | null;

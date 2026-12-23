@@ -16,7 +16,15 @@ import {
   kinUndo,
 } from "./forms.ts";
 import { kinUploadPart } from "./files.ts";
-import { kinPickAdded, kinPickAddForm, kinPickAddLabel, kinPicked } from "./picks.ts";
+import { makeKinManySend, type KinManyCalls } from "./many.ts";
+import {
+  kinPickAdded,
+  kinPickAddForm,
+  kinPickAddLabel,
+  kinPicked,
+  kinPickNear,
+  kinPickRead,
+} from "./picks.ts";
 import { KIN_ENGINE_SAMPLES } from "./samples.ts";
 
 const pay: ReadonlyArray<KinEngineCommand> = [
@@ -25,6 +33,33 @@ const pay: ReadonlyArray<KinEngineCommand> = [
 type Sent = AtomCommandResult<KinEngineActResult, unknown>;
 const done: Sent = AsyncResult.success({ _tag: "done", seq: 419, wrote: [] });
 const lost: Sent = AsyncResult.failure(Cause.fail(new Error("The connection closed.")));
+
+it("saves a change to many once when its answer was lost, and looks again when records moved", async () => {
+  const sent: Array<string> = [];
+  const looked = { count: 1, changes: 1, same: 0, stays: [], what: "", undo: { can: true } };
+  const answers: Array<Awaited<ReturnType<KinManyCalls["apply"]>>> = [
+    { ok: false, problem: "Lost", unanswered: true },
+    { ok: false, problem: "Something moved" },
+    { ok: true, value: { batch: "many-1", seq: 1, changes: 1, undo: true } },
+  ];
+  let id = 0;
+  const send = makeKinManySend({
+    orgId: "org" as never,
+    newId: () => `request-${(id += 1)}`,
+    calls: {
+      check: async () => ({ ok: true, value: { ...looked, notices: [], fingerprint: `f${id}` } }),
+      apply: async ({ requestId, fingerprint }) => {
+        sent.push(`${requestId} ${fingerprint}`);
+        return answers[sent.length - 1]!;
+      },
+      undo: async () => ({ ok: true, value: { changes: 1, stays: [] } }),
+    },
+  });
+  const press = () => send({ _tag: "some", ids: ["months:1"] }, { _tag: "move", by: "bill" });
+  expect(await press()).toMatchObject({ ok: false, unanswered: true });
+  expect(await press()).toMatchObject({ ok: true, saved: { changes: 1 } });
+  expect(sent).toEqual(["request-1 f0", "request-1 f0", "request-2 f1"]);
+});
 
 it("leads with the next step, not with a way out that jumps past others", () => {
   const move = (to: string) => ({ id: "m", kind: "k", label: "M", asks: [], confirm: false, to });
@@ -298,6 +333,31 @@ describe("adding what a field points at", () => {
       { id: "boats:1", name: "Marlin", beside: "Asha" },
       { id: "boats:2", name: "Marlin" },
     ]);
+  });
+
+  it("offers first what goes with the record picked in another field", async () => {
+    const link = { _tag: "link", kind: "people", many: false } as const;
+    const owner = { name: "owner", label: "Owner", type: link, worked: false, editable: true };
+    const [marlin] = boats.rows;
+    const all = {
+      ...boats,
+      columns: [...boats.columns, owner],
+      rows: [marlin!, { ...marlin!, id: "boats:2", title: "Heron" }],
+    };
+    const near = kinPickNear(
+      [
+        { ...owner, need: true },
+        { ...name, name: "boat", type: { ...link, kind: "boats" } },
+      ],
+      { owner: [{ id: "people:7", text: "Asha" }], boat: [{ id: "boats:1", text: "Marlin" }] },
+      "boat",
+    );
+    const read = await kinPickRead(async ({ filters }) => {
+      if (filters === undefined) return { ok: true, value: all };
+      expect(filters).toEqual([{ name: "owner", is: ["people:7"] }]);
+      return { ok: true, value: { ...all, rows: [all.rows[1]!] } };
+    }, near);
+    expect(read.ok && read.value.rows.map((one) => one.id)).toEqual(["boats:2", "boats:1"]);
   });
 
   it("offers nothing to someone who may not add one", () => {

@@ -298,31 +298,6 @@ describe("a group's controls", () => {
       .not.toBeInTheDocument();
   });
 
-  it("offers no Remove on whoever holds a task chat's task, and says why", async () => {
-    setup(true);
-    const task = group({ canManage: true });
-    const taskGroup = {
-      ...task,
-      chat: {
-        ...task.chat,
-        task: {
-          key: "W-1",
-          title: "Launch",
-          state: "doing",
-          holder: { _tag: "person", personId: KinPersonId.make("tess") },
-        },
-      },
-    } as unknown as KinChatMembersResult;
-    await using _screen = await render(sheet(taskGroup, "ana"), { router: "/kin" });
-    await expect.element(page.getByRole("button", { name: "Remove Cole Park" })).toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Remove Tess Lin" }))
-      .not.toBeInTheDocument();
-    await expect
-      .element(page.getByText("Holds this task, so stays in this chat. Hand the task over first."))
-      .toBeVisible();
-  });
-
   it("shows the host's sentence when it keeps someone in a task's chat anyway", async () => {
     setup(true, "refused");
     const task = group({ canManage: true });

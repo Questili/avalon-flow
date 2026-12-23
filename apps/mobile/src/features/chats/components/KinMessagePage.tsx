@@ -17,6 +17,7 @@ import {
 import {
   KinOrgId,
   type EnvironmentId,
+  type KinBellTarget,
   type KinEmbed,
   type KinUiRef,
   type KinMessageLink,
@@ -61,13 +62,17 @@ export function useKinInlineImages(): MarkdownImageRenderer {
 /** Opens what a name in a message points at, in the app's own screens. */
 export function useKinOpenTarget(environmentId: EnvironmentId, orgId: string) {
   const navigation = useNavigation();
-  return (to: KinMessageLinkTarget) => {
+  return (to: KinBellTarget) => {
     const where = { environmentId, orgId };
     switch (to._tag) {
       case "chat":
         return navigation.navigate("KinChat", { ...where, chatId: to.chatId });
       case "person":
         return navigation.navigate("KinProfile", { ...where, personId: to.personId });
+      case "device":
+        return navigation.navigate("KinDevices", { ...where, personId: to.personId });
+      case "space":
+        return navigation.navigate("KinEngine", { ...where, space: to.space });
       case "settings":
         return navigation.navigate("SettingsKin");
       case "record":

@@ -23,4 +23,4 @@ export interface Kit {
   readonly openKey: string | null;
 }
 
-export type FieldKit = Pick<Kit, "view" | "m" | "text" | "edit" | "currency" | "mayChange">;
+export type FieldKit = Pick<Kit, "view" | "now" | "m" | "text" | "edit" | "currency" | "mayChange">;

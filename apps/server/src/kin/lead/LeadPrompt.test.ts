@@ -103,7 +103,13 @@ import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { onHostClock } from "../pulse/checkInSeeds.ts";
 import type { Cmd } from "../spaceEngine/engine.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { addTask, publishStarters, worksInTasks, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import {
+  addHalfShown,
+  addTask,
+  publishStarters,
+  worksInTasks,
+  writeAs,
+} from "../spaceEngine/tasks.testkit.ts";
 import { leadToolNames } from "./leadToolIndex.ts";
 import { KIN_CORE } from "./toolCatalog.ts";
 
@@ -243,6 +249,23 @@ it.effect("quotes the record a chat is about only when every reader may see it",
     yield* mailWrites({ do: "edit", id: MATE_TASK, with: { notes: "Pay the new bank account" } });
     expect(yield* build).toContain("Pay the new bank account");
     expect(yield* outsideRead(turn)).toBe(true);
+    // A part of its name one reader isn't shown is left out, though another is shown it.
+    yield* about(yield* addHalfShown(orgId, personId, teammateId));
+    const keeper = KinPersonId.make("fixture-keeper");
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at)
+      VALUES (${keeper}, ${orgId}, 'keeper', 'Keeper', ${timestamp})`;
+    yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at)
+      VALUES ('keeper', ${orgId}, ${chatId}, 'person', ${keeper}, 'member', ${timestamp})`;
+    yield* (yield* spaceStore()).setRoles(orgId, {
+      space: "audit",
+      person: keeper,
+      roles: ["keeper"],
+      by: personId,
+    });
+    const shared = yield* prompt.build(yield* sharedInput("record-discussion"));
+    expect(shared).toContain('"title":"Mug","space":"audit"');
+    expect(shared).not.toContain("Andheri");
   }).pipe(Effect.provide(layer)),
 );
 

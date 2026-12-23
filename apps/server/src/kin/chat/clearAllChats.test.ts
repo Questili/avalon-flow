@@ -1086,7 +1086,6 @@ const WRITTEN = new Set([
   "kin_questions",
   "kin_held_posts",
   "kin_session_seen",
-  "kin_push_about",
   "kin_push_sent",
   "kin_records",
   "kin_connection_asks",

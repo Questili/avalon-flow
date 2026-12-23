@@ -423,50 +423,6 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
       Object.assign(measured, yield* looksBytes());
       Object.assign(measured, yield* attentionReads());
       Object.assign(measured, yield* attentionMove());
-      measured["notification.sixComments.bytes"] = wireBytes(
-        KinDesktopNotice,
-        KinDesktopNotice.make({
-          title: "Tasks",
-          body: "A teammate commented on 6 tasks",
-          ring: true,
-          data: {
-            kin: 1,
-            orgId,
-            subject: { _tag: "tasks" },
-            deepLink: `/kin/env_example/${orgId}/work`,
-            landing: {
-              _tag: "set",
-              title: "A teammate commented on 6 tasks",
-              records: Array.from({ length: 6 }, (_, index) => ({
-                recordKind: "task",
-                key: `W-${index + 1}`,
-                commentIds: [`comment-${String(index).padStart(36, "0")}`],
-              })),
-            },
-          },
-        }),
-      );
-
-      measured["notification.takeover.bytes"] = wireBytes(
-        KinDesktopNotice,
-        KinDesktopNotice.make({
-          title: "Tasks",
-          body: "A teammate took over W-9 Notes",
-          ring: true,
-          data: {
-            kin: 1,
-            orgId,
-            subject: { _tag: "tasks" },
-            deepLink: `/kin/env_example/${orgId}/work`,
-            landing: {
-              _tag: "notice",
-              chatId: KinChatId.make("chat_example"),
-              messageId: KinMessageId.make(`kin-task-move-${"0".repeat(32)}`),
-            },
-          },
-        }),
-      );
-
       const chatId = KinChatId.make("chat_example");
       measured["notification.chatAnchor.bytes"] = wireBytes(
         KinDesktopNotice,
@@ -483,44 +439,19 @@ withLayer(Layer.merge(layer, connections))("Kin wire budget", (it) => {
           },
         }),
       );
-      measured["notification.comment.bytes"] = wireBytes(
+      measured["notification.bell.bytes"] = wireBytes(
         KinDesktopNotice,
         KinDesktopNotice.make({
-          title: "Tasks",
-          body: "A teammate updated W-1 Sample task",
+          title: "Sample record",
+          body: "Sample company · Due tomorrow",
           ring: true,
           data: {
             kin: 1,
             orgId,
-            subject: { _tag: "record", kind: "task", key: "W-1" },
-            deepLink: `/kin/env_example/${orgId}/work/W-1`,
+            deepLink: `/kin/env_example/${orgId}/bell`,
             landing: {
-              _tag: "record",
-              recordKind: "task",
-              key: "W-1",
-              fallback: {
-                chatId,
-                messageId: KinMessageId.make(`kin-task-move-${"0".repeat(32)}`),
-              },
-            },
-          },
-        }),
-      );
-
-      measured["notification.device.bytes"] = wireBytes(
-        KinDesktopNotice,
-        KinDesktopNotice.make({
-          title: "New device linked",
-          body: "A device was linked to your account.",
-          ring: true,
-          data: {
-            kin: 1,
-            orgId,
-            deepLink: `/kin/env_example/${orgId}/people/${memberId}/devices`,
-            landing: {
-              _tag: "device",
-              personId: memberId,
-              deviceId: AuthSessionId.make("session_example"),
+              _tag: "bell",
+              to: { _tag: "record", key: "sample:1", kind: "record", space: "sample" },
             },
           },
         }),

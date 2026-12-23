@@ -1,4 +1,6 @@
+import { kinEngineNow } from "@t3tools/client-runtime/kin/engine/cells";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { kinMadeBy } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import {
   kinPickAdded,
@@ -33,6 +35,8 @@ type Params = {
   readonly space: string;
   readonly doable: KinEngineDoable;
   readonly row: KinEngineRow | null;
+  /** The company's day, as the page that opened this was told it. */
+  readonly today?: string | undefined;
   /** The record whose page opened this form, so a new part doesn't re-ask its parent link. */
   readonly about?: KinEngineRow;
   /** Of the record this is about: a payment on a dollar invoice is typed in dollars. */
@@ -55,11 +59,12 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const navigation = useNavigation();
   const m = useMessages();
   const locale = useLocale();
-  const now = useNowMinuteMs();
   const [typed, setTyped] = useState(false);
   const [busy, setBusy] = useState(false);
   const leave = useKinAskBeforeDiscard(typed && !busy);
   const saved = useRef(false);
+  /** What was made, when its own page is what comes next: that page takes this form's place. */
+  const made = useRef<{ readonly id: string; readonly kind: string }>(undefined);
   // A save is only known to be over at the next render, after the form asks to close.
   useKinPreventRemove(busy, ({ data }) => {
     if (saved.current) navigation.dispatch(data.action);
@@ -68,7 +73,8 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const home = useKinHomeCurrency(target);
   const country = useKinCompanyCountry(target);
   const { zone } = useKinWorkZone(target);
-  const { send, sayAdded } = useKinEngineSend(target, params.space);
+  const now = kinEngineNow(params.today, useNowMinuteMs(), zone ?? undefined);
+  const { send, sendStep, sayAdded } = useKinEngineSend(target, params.space);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
   const choices = useKinEngineChoices(target, params.space);
   const uploads = useKinEngineUploads(target);
@@ -92,10 +98,17 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
       files={kinEngineFileChoices(target)}
       uploadFile={uploads.upload}
       send={async (commands, before, files) => {
-        const said = await send(commands, before, files);
         const [added, another] = commands;
-        if (into === undefined && added?.do === "add" && another === undefined)
-          sayAdded(added, said);
+        if (params.doable.adds !== undefined && added?.do === "move") return sendStep(added);
+        const said = await send(commands, before, files);
+        const by = kinMadeBy(params.doable, said, params.stage);
+        made.current = by?.alone === true ? by : undefined;
+        if (into === undefined && added?.do === "add" && another === undefined) {
+          const row =
+            said._tag === "done" ? said.wrote.find((one) => one.kind === added.kind) : undefined;
+          if (params.doable.holds !== undefined) made.current = row;
+          else if (row !== undefined) sayAdded(row);
+        }
         if (said._tag === "done" && into !== undefined)
           give(kinPickAdded(into.add, said, commands, m));
         return said;
@@ -108,6 +121,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
             space: params.space,
             doable: kinPickAddForm(add, words),
             row: null,
+            today: params.today,
             into: { key, add },
           }),
         );
@@ -129,7 +143,11 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
         uploads.saved();
         saved.current = true;
         leave();
-        navigation.goBack();
+        if (made.current === undefined) return navigation.goBack();
+        const { id, kind } = made.current;
+        navigation.dispatch(
+          StackActions.replace("KinEngineRecord", { ...target, space: spaceOf(kind), record: id }),
+        );
       }}
       onOpen={(row) =>
         navigation.dispatch(

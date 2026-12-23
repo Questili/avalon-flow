@@ -216,15 +216,6 @@ export const KinPeopleLinkDeviceResult = Schema.Struct({
 });
 export type KinPeopleLinkDeviceResult = typeof KinPeopleLinkDeviceResult.Type;
 export const KIN_DEVICE_LINK_TTL_MINUTES = 10;
-/** One wording wherever Kin says a device was linked: never the device's own, chosen name. */
-export const KIN_DEVICE_LINKED_NOTICE =
-  "A new device was just linked to your Avalon Flow. If it wasn't you, remove it in Your devices.";
-export function kinDeviceLinkedOwnerNotice(displayName: string): string {
-  return `${displayName} linked a new device to Avalon Flow. If that's unexpected, remove their access in Settings → Team.`;
-}
-export function kinDeviceRemovedNotice(removedDevice: string, fromDevice: string): string {
-  return `You signed out ${removedDevice} from ${fromDevice}. If that wasn't you, check Your devices.`;
-}
 
 /**
  * An owner-level person's own recovery code: shown once when made, kept only as a hash. It signs a
@@ -259,9 +250,6 @@ export const KinRecoveryRedeemResult = Schema.Struct({
   credential: TrimmedNonEmptyString,
 });
 export type KinRecoveryRedeemResult = typeof KinRecoveryRedeemResult.Type;
-export function kinRecoveryUsedOwnerNotice(displayName: string): string {
-  return `${displayName} signed in on a new device with a recovery code. If that's unexpected, remove the device in Settings → Team.`;
-}
 
 /** Signs a person out everywhere and cancels their unused invite links. They stay a person. */
 export const KinPeopleRemoveAccessInput = Schema.Struct({

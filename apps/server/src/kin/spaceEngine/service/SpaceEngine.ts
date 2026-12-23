@@ -49,6 +49,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
+import { beaten } from "../history/beaten.ts";
 import { makeSpaceHistory } from "../history/service.ts";
 import { isPausedFor, type Drawing } from "./lists.ts";
 import { drawList, drawPage, drawRows, drawSpaces } from "./pageBuilder.ts";
@@ -83,10 +84,6 @@ export class SpaceBuilding extends Context.Service<
     ) => Answer<KinEngineDraftView>;
     readonly drafts: (asker: SpaceAsker) => Answer<ReadonlyArray<KinEngineDraftCard>>;
     readonly draft: (asker: SpaceAsker, input: Draft) => Answer<KinEngineDraftView>;
-    readonly draftPage: (
-      asker: SpaceAsker,
-      input: Draft & { readonly screen?: string | undefined; readonly record?: string | undefined },
-    ) => Answer<KinEnginePageView>;
     readonly check: (
       asker: SpaceAsker,
       input: Draft,
@@ -95,7 +92,6 @@ export class SpaceBuilding extends Context.Service<
       asker: SpaceAsker,
       input: Draft & {
         readonly checkId: string;
-        readonly answer?: string | undefined;
         readonly why?: string | undefined;
       },
     ) => Answer<KinEnginePublished>;
@@ -343,7 +339,7 @@ const make = Effect.gen(function* () {
         command.do === "add"
           ? command.kind
           : (yield* store.record(one.org, one.who, command.id))?.kind;
-      const name = kind === undefined ? undefined : isPausedFor(company, kind);
+      const name = kind === undefined ? undefined : isPausedFor(company, one.who, kind);
       if (name !== undefined) return { name, step };
     }
     return;
@@ -378,9 +374,10 @@ const make = Effect.gen(function* () {
           fix: [],
         };
       }
+      const { c } = yield* store.company(one.org);
       return {
         _tag: "refused",
-        say: outcome.no,
+        say: yield* beaten({ orgId: one.orgId, store, who: one.who, c, commands, outcome }),
         step: outcome.step,
         ...(outcome.field === undefined ? {} : { field: outcome.field }),
         fix: yield* drawRows(one, outcome.fix ?? []),

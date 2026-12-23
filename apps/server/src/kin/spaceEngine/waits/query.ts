@@ -291,6 +291,25 @@ const askedOver = Effect.fn("SpaceWaits.asked")(function* (
   return asked;
 });
 
+/** Repeating records whose `when` is so now and whose next one hasn't been made. */
+export const readRounds = Effect.fn("SpaceWaits.rounds")(function* (
+  orgId: string,
+  moment: string,
+  kind: CKind,
+) {
+  const room = yield* roomFor(orgId, yield* spaceStore());
+  const { when } = kind.repeat ?? {};
+  if (when === undefined || !room.catalog.has(kind.name)) return [];
+  const src = over(room, EVERYTHING, moment, kind, [when], [], undefined, { holds: [when] });
+  if (src === undefined) return [];
+  return yield* run<{ id: string; rev: number }>(
+    src.select(`${idOf(src.a)} AS id, ${src.a}.rev AS rev`, [
+      `COALESCE(${src.is(when)}, 0) = 1`,
+      `${src.a}.repeated IS NULL`,
+    ]),
+  );
+}, inOnePicture);
+
 type WaitRow = {
   readonly id: string;
   readonly holders: ReadonlyArray<string>;
@@ -814,6 +833,85 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
           spaceName: asked.spaceName,
         });
       return done;
+    }),
+  );
+});
+
+export interface RecordWords {
+  readonly title: string;
+  readonly space: string;
+  readonly spaceName: string;
+  /** What it is for or part of, when its reader may know. */
+  readonly of?: string;
+  readonly done: boolean;
+}
+/** What each of `ids` is called, what it is for and whether it is done, for those `who` can open. */
+export const readRecordWords = Effect.fn("SpaceWaits.recordWords")(function* (input: {
+  readonly orgId: string;
+  readonly who: Who;
+  readonly moment: string;
+  readonly ids: ReadonlyArray<string>;
+}) {
+  const { orgId, who, moment } = input;
+  const found = new Map<string, RecordWords>();
+  if (input.ids.length === 0) return found;
+  const store = yield* spaceStore();
+  const sql = yield* SqlClient.SqlClient;
+  return yield* inOnePicture(
+    Effect.gen(function* () {
+      const room = yield* roomFor(orgId, store);
+      const spaces = new Map(
+        outlinesFor(room.company).map((outline) => [outline.space, outline.name]),
+      );
+      const kinds = yield* sql<{ name: string }>`SELECT DISTINCT k.name FROM kin_engine_ids i
+        JOIN kin_engine_kinds k ON k.org_id = i.org_id AND k.kind = i.kind
+        WHERE i.org_id = ${orgId}
+          AND i.id IN (SELECT value FROM json_each(${encodeIds(input.ids)}))`;
+      for (const { name } of kinds) {
+        const kind = room.c.kinds[name];
+        if (kind === undefined || !room.catalog.has(name)) continue;
+        const nodeOf = (field: string) =>
+          new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(name, field);
+        const title = wordsOf(kind, nodeOf);
+        const about = aboutFields(kind).map(nodeOf);
+        const src = over(room, who, moment, kind, [], [title, kind.done, ...about], input.ids);
+        if (src === undefined) continue;
+        const rows = (yield* run<{
+          id: string;
+          title: string | number | null;
+          about: string;
+          done: number | null;
+        }>(
+          src.select(
+            `${idOf(src.a)} AS id, ${src.words(title)} AS title, json_array(${about.map(src.words).join(", ")}) AS about, ${src.maybe(kind.done)} AS done`,
+            [],
+          ),
+        )).map((row) => ({
+          ...row,
+          titled: titledBy(kind, title, row),
+          about: decodeAbout(row.about).map((raw): Titled => ({ raw, holds: "link" })),
+        }));
+        const words = yield* readTitles(
+          store,
+          orgId,
+          who,
+          rows.flatMap((row) => [row.titled, ...row.about]),
+        );
+        const kindLabel = kindWords(name, kind.d as never).one;
+        for (const row of rows) {
+          const of = row.about
+            .map((one) => words(one, ""))
+            .find((said) => said !== "" && said !== PRIVATE);
+          found.set(row.id, {
+            title: words(row.titled, kindLabel),
+            space: kind.space,
+            spaceName: spaces.get(kind.space) ?? kind.space,
+            ...(of === undefined ? {} : { of }),
+            done: row.done === 1,
+          });
+        }
+      }
+      return found;
     }),
   );
 });

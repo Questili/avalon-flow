@@ -15,7 +15,6 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListRow } from "../../../components/ui/ListRow";
-import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
 import { KinLoadFailed } from "../components/KinLoadFailed";
@@ -71,9 +70,10 @@ function NewSpace({ target }: { readonly target: KinWorkTarget }) {
   const starters = useKinEngineStarters(target, owner);
   const pull = useKinListPull(false, starters.refresh);
   const [words, setWords] = useState("");
-  const states: Readonly<Record<KinEngineStarter["status"], string | undefined>> = {
-    available: undefined,
-    live: gt({ context: "state of a Space people use" })`Live`,
+  // One already in use is in All Spaces; a draft or an archived one is reached from here.
+  const ready =
+    starters._tag === "ready" ? starters.value.starters.filter((one) => one.status !== "live") : [];
+  const states: Partial<Record<KinEngineStarter["status"], string>> = {
     draft: gt({ context: "state of a Space nobody uses yet" })`Draft`,
     archived: gt({ context: "state of a Space put away" })`Archived`,
   };
@@ -94,7 +94,7 @@ function NewSpace({ target }: { readonly target: KinWorkTarget }) {
             title={gt`What do you need to keep track of?`}
             footer={
               owner
-                ? gt`This opens a chat with your Chief of staff, who builds a draft you can look at before anyone uses it.`
+                ? gt`You get a draft to try first.`
                 : gt`Only an owner can publish Spaces, so this opens a chat to propose one.`
             }
           >
@@ -120,14 +120,9 @@ function NewSpace({ target }: { readonly target: KinWorkTarget }) {
         </View>
       )}
       {!owner ? null : starters._tag === "ready" ? (
-        <ListSection
-          title={gt`Ready-made Spaces`}
-          footer={gt`Look round one with made-up records before you use it.`}
-        >
-          {starters.value.starters.length === 0 ? (
-            <ListRowLayout label={gt`There are none yet.`} disabled />
-          ) : (
-            starters.value.starters.map((one) => {
+        ready.length === 0 ? null : (
+          <ListSection title={gt`Ready-made Spaces`}>
+            {ready.map((one) => {
               const state = states[one.status];
               return (
                 <ListRow
@@ -141,9 +136,9 @@ function NewSpace({ target }: { readonly target: KinWorkTarget }) {
                   }
                 />
               );
-            })
-          )}
-        </ListSection>
+            })}
+          </ListSection>
+        )
       ) : starters._tag === "loading" ? (
         online ? (
           <KinSkeletonStatus label={gt`Loading`}>

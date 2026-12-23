@@ -141,7 +141,7 @@ describe("KinMailRuleNew: Settings' New rule", () => {
     const draft = kinDraftAtom(kinDraftKey(target.environmentId, target.orgId, "chat_direct"));
     appAtomRegistry.set(draft, "Unfinished direct message");
     await page.getByRole("button", { name: "Draft a mail rule" }).click();
-    await page.getByRole("combobox", { name: "Lead" }).click();
+    await page.getByRole("combobox", { name: "Agent" }).click();
     await page.getByRole("option", { name: "Ops" }).click();
     await userEvent.fill(page.getByLabelText("Your request"), "Propose a rule to flag invoices.");
     expect(host.chats).toEqual([]);
@@ -175,7 +175,7 @@ describe("KinMailRuleNew: Settings' New rule", () => {
     await userEvent.fill(page.getByLabelText("Subject has"), "Invoice");
     await page.getByText("Only mail with a file").click();
     await page.getByText("Newsletters and other automated mail").click();
-    await userEvent.fill(page.getByLabelText("What the lead does"), "File the bill.");
+    await userEvent.fill(page.getByLabelText("What the agent does"), "File the bill.");
     await expect.element(page.getByLabelText("Monthly limit")).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Turn on" }).click();
 
@@ -209,12 +209,12 @@ describe("KinMailRuleNew: Settings' New rule", () => {
     await expect
       .element(page.getByText("nobody isn't an email address or a domain."))
       .toBeVisible();
-    await expect.element(page.getByText("Say what the lead should do.")).toBeVisible();
+    await expect.element(page.getByText("Say what the agent should do.")).toBeVisible();
     expect(host.created).toEqual([]);
 
     host.refuse = "com is a domain ending that many companies share.";
     await userEvent.fill(page.getByLabelText("From"), "com.example");
-    await userEvent.fill(page.getByLabelText("What the lead does"), "File it.");
+    await userEvent.fill(page.getByLabelText("What the agent does"), "File it.");
     await page.getByRole("button", { name: "Turn on" }).click();
     await expect
       .element(page.getByText("com is a domain ending that many companies share."))
@@ -236,7 +236,7 @@ describe("KinMailRuleNew: Settings' New rule", () => {
       </AppAtomRegistryProvider>,
     );
     await page.getByRole("button", { name: "New rule" }).click();
-    await userEvent.fill(page.getByLabelText("What the lead does"), "File it.");
+    await userEvent.fill(page.getByLabelText("What the agent does"), "File it.");
     await page.getByRole("button", { name: "Turn on" }).click();
     await expect.element(page.getByText("Choose a mailbox.")).toBeVisible();
     expect(host.created).toEqual([]);
@@ -257,7 +257,7 @@ describe("KinMailRuleNew: Settings' New rule", () => {
     await using _view = await render(screen());
     await page.getByRole("button", { name: "New rule" }).click();
     await expect
-      .element(page.getByText("There's no active lead to run it. Add or restore a lead first."))
+      .element(page.getByText("There's no active agent to run it. Add or restore one first."))
       .toBeVisible();
     await expect.element(page.getByRole("button", { name: "Turn on" })).toBeDisabled();
   });
@@ -355,9 +355,9 @@ describe("KinMailRuleEdit: a rule's Edit", () => {
     await expect.element(page.getByLabelText("Subject has")).toHaveValue("Invoice");
     await expect.element(page.getByLabelText("Monthly limit")).not.toBeInTheDocument();
     await expect.element(page.getByLabelText("Mailbox")).not.toBeInTheDocument();
-    await expect.element(page.getByLabelText("Lead")).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText("Agent")).not.toBeInTheDocument();
 
-    await userEvent.fill(page.getByLabelText("What the lead does"), "File it and tell me.");
+    await userEvent.fill(page.getByLabelText("What the agent does"), "File it and tell me.");
     await page.getByRole("button", { name: "Save" }).click();
 
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();

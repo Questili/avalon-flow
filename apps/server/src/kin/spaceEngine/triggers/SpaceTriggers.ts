@@ -1,6 +1,5 @@
 import {
   KinChatError,
-  KinMessageId,
   KinOrgId,
   KinPersonId,
   type KinEngineTrigger,
@@ -23,11 +22,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
+
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
-import { KinChatHub } from "../../chat/KinChatHub.ts";
-import { KinChatRepository } from "../../chat/KinChatRepository.ts";
+import { tell } from "../../bell/bell.ts";
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
-import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinEventQueue } from "../../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
@@ -48,11 +47,10 @@ import { inTheDay } from "../waits/tell.ts";
 import {
   deliverFire,
   emptyChain,
-  isRefusal,
   MAX_AGENT_TURNS_PER_HOUR,
   MAX_NOTICES_PER_HOUR,
-  personDirectChat,
-  postSystemNotice,
+  ONE_BY_ONE,
+  peopleIn,
   recordFire,
   traceChain,
   unfired,
@@ -60,6 +58,7 @@ import {
   type DeliveryDeps,
   type FireCandidate,
 } from "./deliver.ts";
+import { momentOf } from "./moment.ts";
 import { figureKeyOf, figureNumber, isCrossed, kindHasLateWait, periodRange } from "./evaluate.ts";
 import { lastDueDay, readLate, type LateHit } from "./late.ts";
 import { readNeeds } from "./needs.ts";
@@ -85,8 +84,6 @@ const CHANGE_BATCH = 200;
 
 /** Brought over from an older list or put on another step by a new version: nothing happened now. */
 const NOT_NEWS = /^(movein|adjust)\b/;
-/** More than this in one look is one notice with the count. */
-const ONE_BY_ONE = 5;
 
 const isChatError = Schema.is(KinChatError);
 const ownersOnly = new KinChatError({
@@ -171,23 +168,14 @@ const isPersonField = (
   const type = c.kinds[kind]?.fields[field]?.ty.t;
   return type === "person" || type === "people";
 };
-const peopleIn = (value: unknown): ReadonlyArray<string> =>
-  typeof value === "string"
-    ? [value]
-    : Array.isArray(value)
-      ? value.filter((one) => typeof one === "string")
-      : [];
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const store = yield* SpaceRecords;
   const scheduler = yield* Effect.serviceOption(Scheduler.Scheduler);
-  const chatService = yield* Effect.serviceOption(KinChatService);
-  const chatRepo = yield* Effect.serviceOption(KinChatRepository);
-  const chatHub = yield* Effect.serviceOption(KinChatHub);
   const eventQueue = yield* Effect.serviceOption(KinEventQueue);
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
-  const deps: DeliveryDeps = { store, chatService, chatRepo, chatHub, eventQueue };
+  const deps: DeliveryDeps = { store, eventQueue };
 
   yield* ensureTriggerTables();
 
@@ -204,12 +192,6 @@ const make = Effect.gen(function* () {
     const [row] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
       FROM kin_engine_changes WHERE org_id = ${orgId}`;
     return row?.seq ?? 0;
-  });
-
-  const momentOf = Effect.fn("SpaceTriggers.momentOf")(function* (orgId: KinOrgId) {
-    const zone = yield* ownerZone(orgId);
-    const now = timeIn(yield* Clock.currentTimeMillis, zone).slice(0, 16);
-    return { now, today: now.slice(0, 10) };
   });
 
   const decodeRow = Effect.fn("SpaceTriggers.decodeRow")(function* (row: StoredTrigger) {
@@ -286,7 +268,7 @@ const make = Effect.gen(function* () {
     when: Extract<KinEngineTriggerWhen, { readonly _tag: "figure" }>,
     who: Who,
   ) {
-    const { today } = yield* momentOf(orgId);
+    const today = (yield* momentOf(orgId)).slice(0, 10);
     const home = yield* homeCurrency(orgId);
     const ask = {
       name: figureKeyOf(space, when.figure),
@@ -335,7 +317,7 @@ const make = Effect.gen(function* () {
       return crossed && !trigger.crossed ? 1 : 0;
     }
     if (when._tag !== "late") return 0;
-    const { now } = yield* momentOf(orgId);
+    const now = yield* momentOf(orgId);
     const hits = yield* readLate({
       orgId,
       who,
@@ -412,9 +394,6 @@ const make = Effect.gen(function* () {
       const [person] = yield* sql<{ name: string }>`SELECT display_name AS name FROM kin_people
         WHERE org_id = ${orgId} AND person_id = ${action.personId} AND removed_at IS NULL`;
       if (person === undefined) return yield* invalid("That person isn't in this company.");
-      if ((yield* personDirectChat(orgId, action.personId)) === undefined) {
-        return yield* invalid(`${person.name} doesn't have an active direct chat yet.`);
-      }
       return person.name;
     }
     if (action._tag === "tell_chat") {
@@ -760,13 +739,20 @@ const make = Effect.gen(function* () {
           chain: emptyChain,
           at,
         });
-        const chatId = tellMaker ? yield* personDirectChat(orgId, trigger.madeBy) : undefined;
-        if (chatId === undefined) return;
-        const messageId = KinMessageId.make(`space-trig-stop:${trigger.triggerId}:${at}`);
-        const body = `“${trigger.name}” is switched off. ${why}`;
-        yield* postSystemNotice(deps, orgId, chatId, messageId, body, at).pipe(
-          Effect.catchIf(isRefusal, () => Effect.void),
-        );
+        if (!tellMaker) return;
+        yield* tell({
+          orgId,
+          personId: trigger.madeBy,
+          news: [
+            {
+              id: `space-trig-stop:${trigger.triggerId}:${at}`,
+              about: `${trigger.triggerId}:stop`,
+              title: trigger.name,
+              line: `Switched off. ${why}`,
+              to: { _tag: "space", space: trigger.space },
+            },
+          ],
+        });
       }),
     );
   });
@@ -787,9 +773,9 @@ const make = Effect.gen(function* () {
         recordId: null,
         status: "skipped",
         summary:
-          trigger.action._tag === "agent_turn"
+          trigger.action._tag === "agent_turn" || result === "agents"
             ? `It asked an agent ${MAX_AGENT_TURNS_PER_HOUR} times in an hour, the most it may. What comes now waits, and is passed on together.`
-            : `It sent ${MAX_NOTICES_PER_HOUR} messages in an hour, the most it may. What comes now waits, and is told together.`,
+            : `It sent ${MAX_NOTICES_PER_HOUR} notifications in an hour, the most it may. What comes now waits, and is told together.`,
         chain: emptyChain,
         at,
       });
@@ -1164,7 +1150,9 @@ const make = Effect.gen(function* () {
     if (finished) looked.set(triggerId, at);
   });
 
-  const tickOrg = Effect.fn("SpaceTriggers.tickOrg")(
+  // One look at a company at a time, so each counts what the one before it sent.
+  const looking = yield* KeyedLock.make<string>();
+  const lookAt = Effect.fn("SpaceTriggers.lookAt")(
     function* (orgId: KinOrgId) {
       const company = yield* store.company(orgId);
       yield* settle(orgId, company);
@@ -1174,7 +1162,7 @@ const make = Effect.gen(function* () {
         WHERE t.org_id = ${orgId} AND t.state = 'active'
         ORDER BY t.created_at, t.trigger_id`;
       if (rows.length === 0) return;
-      const { now } = yield* momentOf(orgId);
+      const now = yield* momentOf(orgId);
       const seq = yield* maxSeq(orgId);
       for (const row of rows)
         yield* Effect.flatMap(decodeRow(row), (trigger) =>
@@ -1200,6 +1188,8 @@ const make = Effect.gen(function* () {
           }),
     ),
   );
+
+  const tickOrg = (orgId: KinOrgId) => looking.withLock(orgId, lookAt(orgId));
 
   const tickAll = Effect.fn("SpaceTriggers.tickAll")(
     function* () {

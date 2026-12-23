@@ -8,13 +8,13 @@ import {
   KinAgentId,
   KinChatId,
   ThreadId,
-  type KinOrgId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import { allTold } from "../bell/bell.testkit.ts";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 
@@ -121,10 +121,6 @@ const setup = Effect.gen(function* () {
   return { people, identity, sessions, sql, orgId, meera, zoya, recovery, chatId, agentId };
 });
 
-const alerts = (sql: SqlClient.SqlClient, orgId: KinOrgId) =>
-  sql<{ body: string; chatId: string }>`SELECT body, chat_id AS "chatId" FROM kin_messages
-    WHERE org_id = ${orgId} AND message_id LIKE 'recovery-used:%' ORDER BY seq`;
-
 describe("recovery codes", () => {
   it.effect("an owner's code is stored as a hash only, and a new one replaces it", () =>
     Effect.gen(function* () {
@@ -153,7 +149,7 @@ describe("recovery codes", () => {
 
   it.effect("the owner's code pairs a device as the owner once, and the owner level hears", () =>
     Effect.gen(function* () {
-      const { recovery, people, identity, sessions, sql, orgId } = yield* setup;
+      const { recovery, people, identity, sessions, orgId } = yield* setup;
       const auth = yield* EnvironmentAuth;
       const made = yield* recovery.make(ownerSession, orgId);
       // Typed loosely: lower case, spaces, and an O for a zero.
@@ -181,16 +177,18 @@ describe("recovery codes", () => {
       });
       assert.isTrue(devices.devices.some((device) => device.sessionId === session.sessionId));
       assert.isNotNull((yield* recovery.state(ownerSession, orgId)).code?.usedAt);
-      assert.deepStrictEqual(yield* alerts(sql, orgId), [
-        {
-          body: "Asha signed in on a new device with a recovery code. If that's unexpected, remove the device in Settings → Team.",
-          chatId: "owner-chat-recovery",
-        },
-      ]);
+      // Both people at the owner level hear, each once.
+      const told = yield* allTold;
+      assert.lengthOf(told, 2);
+      for (const row of told)
+        assert.include(
+          row,
+          "Recovery code used · Asha signed in on a new device. If that's unexpected, remove it in Settings → Team.",
+        );
       // Spent: refused exactly as a wrong code, and nothing more is said.
       assert.deepStrictEqual(yield* recovery.redeem(made.code), REFUSED);
       assert.deepStrictEqual(yield* recovery.redeem("0000-0000-0000-0000-0000-0000-0000"), REFUSED);
-      assert.lengthOf(yield* alerts(sql, orgId), 1);
+      assert.lengthOf(yield* allTold, 2);
       // A new code replaces the used one.
       yield* recovery.make(ownerSession, orgId);
       assert.isNull((yield* recovery.state(ownerSession, orgId)).code?.usedAt);
@@ -199,7 +197,7 @@ describe("recovery codes", () => {
 
   it.effect("a co-owner's code signs a device in as them through their join link", () =>
     Effect.gen(function* () {
-      const { recovery, people, sql, orgId, meera } = yield* setup;
+      const { recovery, people, orgId, meera } = yield* setup;
       const made = yield* recovery.make(meera.session, orgId);
       const redeemed = yield* recovery.redeem(made.code);
       assert.strictEqual(redeemed._tag, "signIn");
@@ -212,10 +210,9 @@ describe("recovery codes", () => {
       assert.isTrue(devices.devices.some((device) => device.sessionId === joined.sessionId));
       // Their first device stays signed in.
       assert.isTrue(devices.devices.some((device) => device.sessionId === meera.session.sessionId));
-      assert.deepStrictEqual(
-        (yield* alerts(sql, orgId)).map((alert) => alert.body.split(" signed in")[0]),
-        ["Meera"],
-      );
+      const told = yield* allTold;
+      assert.lengthOf(told, 2);
+      for (const row of told) assert.include(row, "Meera signed in on a new device.");
       assert.deepStrictEqual(yield* recovery.redeem(made.code), REFUSED);
     }).pipe(Effect.provide(layer)),
   );
@@ -290,13 +287,13 @@ describe("recovery codes", () => {
         AND expires_at - created_at = 600000`,
         1,
       );
-      assert.lengthOf(yield* alerts(sql, orgId), 1);
+      assert.lengthOf(yield* allTold, 2);
     }).pipe(Effect.provide(layer)),
   );
 
   it.effect("a sign-in that can't be made leaves the code unused and tells no one", () =>
     Effect.gen(function* () {
-      const { sql, orgId } = yield* setup;
+      const { orgId } = yield* setup;
       const auth = yield* EnvironmentAuth;
       const refusing = yield* Recovery.make.pipe(
         Effect.provideService(EnvironmentAuth, {
@@ -310,13 +307,13 @@ describe("recovery codes", () => {
       assert.deepStrictEqual(yield* refusing.state(ownerSession, orgId), {
         code: { madeAt: made.madeAt, usedAt: null },
       });
-      assert.deepStrictEqual(yield* alerts(sql, orgId), []);
+      assert.deepStrictEqual(yield* allTold, []);
       // The real one still signs in with it.
       assert.strictEqual((yield* (yield* Recovery.make).redeem(made.code))._tag, "signIn");
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("with a Team agent, each owner-level person still here is told in their own chat", () =>
+  it.effect("with a Team agent, each owner-level person still here is told", () =>
     Effect.gen(function* () {
       const { recovery, people, identity, sql, orgId, meera, agentId } = yield* setup;
       yield* sql`INSERT INTO kin_team_agents (org_id, agent_id, set_by, set_at)
@@ -333,16 +330,10 @@ describe("recovery codes", () => {
       yield* sql`UPDATE kin_people SET removed_at = 1 WHERE person_id = ${ravi.person.personId}`;
       const made = yield* recovery.make(meera.session, orgId);
       assert.strictEqual((yield* recovery.redeem(made.code))._tag, "signIn");
-      const told = yield* sql<{ personId: string }>`SELECT m.person_id AS "personId"
-        FROM kin_messages k JOIN kin_chat_members m ON m.org_id = k.org_id
-          AND m.chat_id = k.chat_id AND m.principal_kind = 'person'
-        JOIN kin_chats c ON c.org_id = k.org_id AND c.chat_id = k.chat_id AND c.kind = 'direct'
-        WHERE k.message_id LIKE 'recovery-used:%' ORDER BY m.person_id`;
       assert.deepStrictEqual(
-        told.map((row) => row.personId),
+        (yield* allTold).map((row) => row.split(":")[0]).toSorted(),
         [identity.owner.personId, meera.personId].toSorted(),
       );
-      assert.lengthOf(yield* alerts(sql, orgId), 2);
     }).pipe(Effect.provide(teamLayer)),
   );
 

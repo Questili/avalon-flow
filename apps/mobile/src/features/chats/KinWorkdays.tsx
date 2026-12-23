@@ -6,12 +6,13 @@ import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import {
   KIN_WORKDAYS,
+  kinClockText,
   kinWorkdaysDraftOf,
   kinWorkdaysInput,
   kinWorkdaysRead,
 } from "@t3tools/client-runtime/kin/kinWorkdays";
 import type { KinCompanyProfile } from "@t3tools/contracts";
-import { useMessages } from "gt-react-native";
+import { useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -19,6 +20,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
+import { TimeField } from "../../components/ui/TimeField";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 import { KinWorkTextField, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
@@ -35,11 +37,12 @@ export function KinWorkdaysSection(
   const m = useMessages();
   const navigation = useNavigation();
   const [now] = useState(kinNow);
-  const read = kinWorkdaysRead(props.profile, now, m);
+  const read = kinWorkdaysRead(props.profile, now, m, useLocale());
   return (
     <ListSection title={m(KIN_WORKDAYS.title)} footer={m(KIN_WORKDAYS.detail)}>
       {[
         { label: m(KIN_WORKDAYS.off), value: read.off },
+        { label: m(KIN_WORKDAYS.hours), value: read.hours },
         { label: m(KIN_WORKDAYS.holidays), value: read.holidays },
       ].map((row) => (
         <View key={row.label} className="min-h-14 justify-center gap-1 px-4 py-3">
@@ -81,6 +84,7 @@ function WorkdaysForm(
   props: KinWorkTarget & { readonly profile: KinCompanyProfile; readonly refresh: () => void },
 ) {
   const m = useMessages();
+  const locale = useLocale();
   const navigation = useNavigation();
   const { environmentId, orgId, profile } = props;
   const set = useAtomCommand(kinClient.companyProfileSet, { reportFailure: false });
@@ -136,6 +140,24 @@ function WorkdaysForm(
             onPress={() => toggle(day)}
           />
         ))}
+      </ListSection>
+      <ListSection title={m(KIN_WORKDAYS.hours)}>
+        <TimeField
+          label={m(KIN_WORKDAYS.opens)}
+          time={draft.from}
+          shown={kinClockText(draft.from, locale)}
+          is24Hour={kinClockText("13:00", locale).includes("13")}
+          disabled={saving}
+          onPick={(from) => change({ from })}
+        />
+        <TimeField
+          label={m(KIN_WORKDAYS.closes)}
+          time={draft.to}
+          shown={kinClockText(draft.to, locale)}
+          is24Hour={kinClockText("13:00", locale).includes("13")}
+          disabled={saving}
+          onPick={(to) => change({ to })}
+        />
       </ListSection>
       <ListSection
         footer={[KIN_WORKDAYS.holidaysHelp, KIN_WORKDAYS.past, KIN_WORKDAYS.later]

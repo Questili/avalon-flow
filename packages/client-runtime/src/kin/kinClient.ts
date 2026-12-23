@@ -1324,7 +1324,7 @@ export function makeKinClient<R, ER>(
       refreshTrigger: kinRefreshOn("pulse"),
     }),
     liveViewer,
-    /** What is open for the viewer, one list every Needs you, Waiting on you and badge reads. */
+    /** What is open for the viewer, one list Home and every badge read. */
     openLive: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: KIN_OPEN_LIVE_LABEL,
       subscribe: (input: Omit<KinOpenSubscribeInput, "held">) =>

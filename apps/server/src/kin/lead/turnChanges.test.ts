@@ -55,5 +55,27 @@ it.effect("uses the same visible changes for reserving a reply and reading its l
         [...keys],
       );
     }
+    // Its own card about the doc says it already; the same card of another turn is about that one.
+    yield* sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_role,
+        author_agent_id, author_owner_person_id, author_member_id, author_thread_id,
+        kind, body, mentions_json, status, created_at, source_wakeup_id)
+      VALUES (${orgId}, 'chat', 'card', 3, 'agent', 'member', ${agentId}, 'owner', 'member', 'thread',
+          'text', '', '[]', 'posted', ${at}, 'later-turn')`;
+    yield* sql`INSERT INTO kin_widgets (widget_id, org_id, chat_id, message_id, widget_class, type,
+        revision, state_json, awaiting_json, updated_at)
+      VALUES ('w', ${orgId}, 'chat', 'card', 'native', 'choice', 1,
+        '{"draftDoc":{"recordId":"doc","key":"D-11","version":1}}', '[]', ${at})`;
+    yield* sql`UPDATE kin_messages SET widget_id = 'w' WHERE message_id = 'card'`;
+    const count = Effect.map(
+      turnChanges(KIN_OWNER_LEVEL, orgId, ["last"]),
+      (all) => all.get("last")?.count,
+    );
+    assert.strictEqual(yield* count, 1);
+    yield* sql`UPDATE kin_messages SET source_wakeup_id = ${wakeupId} WHERE message_id = 'card'`;
+    assert.strictEqual(yield* count, 0);
+    yield* sql`UPDATE kin_widgets SET state_json = '{"documents":[{"key":"D-11"}]}'`;
+    assert.strictEqual(yield* count, 0);
+    yield* sql`UPDATE kin_widgets SET state_json = '{"workKey":"D-12"}'`;
+    assert.strictEqual(yield* count, 1);
   }).pipe(Effect.provide(layer)),
 );

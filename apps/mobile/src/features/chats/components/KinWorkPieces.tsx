@@ -48,7 +48,7 @@ export const KinWorkAboveKeyboard = createContext<
  * Android's Back; an untouched one closes at once. Call the returned `leave` before closing it
  * after a save, so the save itself is never asked about.
  */
-export function useKinAskBeforeDiscard(typed: boolean) {
+export function useKinAskBeforeDiscard(typed: boolean, onDiscard?: () => void) {
   const navigation = useNavigation();
   const left = useRef(false);
   useKinPreventRemove(typed, ({ data }) => {
@@ -61,7 +61,10 @@ export function useKinAskBeforeDiscard(typed: boolean) {
         {
           text: KIN_FORM_DISCARD.discard,
           style: "destructive",
-          onPress: () => navigation.dispatch(data.action),
+          onPress: () => {
+            onDiscard?.();
+            navigation.dispatch(data.action);
+          },
         },
       ],
       { cancelable: true },

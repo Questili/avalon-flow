@@ -143,7 +143,7 @@ export function KinTasksKeysSection(
   return (
     <View className="gap-2">
       <ListSection
-        title={KIN_TASKS_KEYS_COPY.title}
+        {...(folded ? {} : { title: KIN_TASKS_KEYS_COPY.title })}
         footer={
           folded
             ? undefined
@@ -154,7 +154,7 @@ export function KinTasksKeysSection(
       >
         {folded ? (
           <ListActionRow
-            label={KIN_TASKS_KEYS_COPY.foldedTitle}
+            label={KIN_TASKS_KEYS_COPY.title}
             description={KIN_TASKS_KEYS_COPY.foldedDetail}
             icon="terminal"
             onPress={() => setShown(true)}

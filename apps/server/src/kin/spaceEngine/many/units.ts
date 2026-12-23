@@ -2,8 +2,8 @@ import type { KinEngineManyChange, KinEngineManyStay } from "@t3tools/contracts"
 
 import { PLAIN } from "../engine.ts";
 import type { C } from "../lang.ts";
-import { editablePersonFields, holderFields, kindCountLabel } from "../service/chatRefs.ts";
-import { partLabel } from "../service/words.ts";
+import { editablePersonFields, holderFields } from "../service/chatRefs.ts";
+import { kindCountLabel, partLabel } from "../service/words.ts";
 import { listed } from "../build/words.ts";
 import type { Cmd, Raw, Refusal } from "../types.ts";
 import type { Unit } from "./sift.ts";
@@ -41,6 +41,12 @@ export const unitFor = (
   switch (change._tag) {
     case "set":
       return [{ do: "edit", id, rev, with: change.with }];
+    case "column": {
+      const its = change.values.find((typed) => typed.id === id);
+      return its === undefined
+        ? []
+        : [{ do: "edit", id, rev, with: { [change.field]: its.value } }];
+    }
     case "move":
       return [
         {
@@ -113,6 +119,7 @@ const sayOf = (c: C, kind: string, no: Refusal): string => {
 export const staysFor = (
   c: C,
   some: ReadonlyArray<{ readonly one: Picked; readonly no: Refusal }>,
+  named = NAMED,
 ): ReadonlyArray<KinEngineManyStay> =>
   [
     ...Map.groupBy(some, ({ one, no }) =>
@@ -123,7 +130,7 @@ export const staysFor = (
     .map(([say, group]) => ({
       say,
       count: group.length,
-      records: group.slice(0, NAMED).map(({ one: { id, kind, title } }) => ({ id, kind, title })),
+      records: group.slice(0, named).map(({ one: { id, kind, title } }) => ({ id, kind, title })),
     }));
 
 /** The move that takes a record from where this one leaves it back to where it was. */
@@ -142,7 +149,7 @@ export const noUndo = (
   kind: string,
   change: KinEngineManyChange,
   stages: ReadonlySet<string>,
-  may: (move: string) => boolean,
+  may: (kind: string, act: string) => boolean,
 ): string | undefined => {
   const k = c.kinds[kind]!;
   if (change._tag === "remove")
@@ -152,8 +159,13 @@ export const noUndo = (
     Object.values(k.fields).some((field) => field.d.type === "serial" && field.d.at === change.by)
   )
     return "Each gets its number with this, so it can't be undone.";
-  const back = wayBack(c, kind, change.by, may);
-  return [...stages].every(back)
+  const makes = k.makes[change.by];
+  if (makes !== undefined && !may(makes.kind, "reverse"))
+    return "You can't remove what this adds, so it can't be undone.";
+  // A step that only adds leaves its record where it was.
+  const to = k.d.moves?.[change.by]?.to;
+  const back = wayBack(c, kind, change.by, (move) => may(kind, move));
+  return [...stages].every((stage) => stage === to || back(stage))
     ? undefined
     : "There is no way back from there, so it can't be undone.";
 };

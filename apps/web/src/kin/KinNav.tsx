@@ -5,20 +5,19 @@ import {
   kinSpacePlaces,
   type KinSpacePlace,
 } from "@t3tools/client-runtime/kin/engine/places";
-import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
+import { KIN_HOME } from "@t3tools/client-runtime/kin/kinHome";
 import { KIN_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
 import { KIN_SCHEDULED } from "@t3tools/client-runtime/kin/kinScheduled";
 import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import {
-  BellIcon,
   CalendarClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FolderIcon,
+  HouseIcon,
   type LucideIcon,
-  MessagesSquareIcon,
   PlusIcon,
   SearchIcon,
 } from "lucide-react";
@@ -44,14 +43,14 @@ import { engineIcon } from "./engine/engineIcon";
 import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { KinEngineSpaceMenu, KinEngineSpacesArrangeMenu } from "./KinEngineNavMenu";
 import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
-import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
 import { useKinNewSpaceAsk } from "./kinNavSpaces";
+import { useKinHomeMark } from "./useKinHomeMark";
 import { useKinOpenSpaceWaits } from "./useKinSidebarAttention";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { kinScheduled } from "./useKinScheduled";
 
-// The row says which one is current; the router's own match would also mark `/kin` (Chats) on
+// The row says which one is current; the router's own match would also mark `/kin` (Home) on
 // every page under it.
 const ONLY_HERE = { exact: true, includeSearch: false } as const;
 const DIRECT_SPACES_LIMIT = 6;
@@ -64,6 +63,8 @@ interface KinNavRow {
   readonly link: ReactElement;
   readonly data: Readonly<Record<`data-${string}`, string | undefined>>;
   readonly badge?: { readonly text: string; readonly label: string; readonly urgent: boolean };
+  /** A dot: something is new, and nothing here waits. */
+  readonly news?: boolean;
   /** Quiet status pill beside the row name, such as Paused. */
   readonly mark?: string;
   readonly quiet?: boolean;
@@ -72,8 +73,8 @@ interface KinNavRow {
 }
 
 /**
- * Avalon Flow's sidebar navigation: Search, Chats, Files, Waiting on you, then the company's own Spaces in
- * the person's order with "+", followed by utilities. T3's coding threads are not offered here.
+ * Avalon Flow's sidebar navigation: Home, Search, Files, then the company's own Spaces in the
+ * person's order with "+", followed by utilities. T3's coding threads are not offered here.
  */
 export function KinNav() {
   const target = kinHostKeptTarget(useKinHost());
@@ -85,8 +86,7 @@ function KinNavList(props: KinWorkTarget) {
   const { environmentId, orgId } = props;
   const gt = useGT();
   const m = useMessages();
-  const unreadCount = useAtomValue(kinInboxUnreadAtom(environmentId));
-  const waitingCount = useAtomValue(kinInboxWaitingCountAtom(environmentId));
+  const mark = useKinHomeMark(props);
   const spaceWaits = useKinOpenSpaceWaits(props);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
@@ -98,14 +98,12 @@ function KinNavList(props: KinWorkTarget) {
   const isHome =
     pathname === "/kin" || pathname === "/kin/" || /^\/kin\/[^/]+\/[^/]+\/?$/.test(pathname);
   const isFiles = /^\/kin\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
-  const isWaiting = /^\/kin\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
   const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
 
-  const unreadBadge = kinAttentionBadge(unreadCount);
-  const chatsRow: KinNavRow = {
-    id: "chats",
-    icon: MessagesSquareIcon,
-    name: gt`Chats`,
+  const homeRow: KinNavRow = {
+    id: "home",
+    icon: HouseIcon,
+    name: m(KIN_HOME.title),
     active: isHome,
     link: (
       <Link
@@ -114,14 +112,15 @@ function KinNavList(props: KinWorkTarget) {
         params={{ environmentId, orgId }}
       />
     ),
-    data: { "data-kin-page": "chats", "data-kin-destination": "chats" },
-    ...(unreadBadge === null
+    data: { "data-kin-page": "home", "data-kin-destination": "home" },
+    news: mark.news,
+    ...(mark.count === null
       ? {}
       : {
           badge: {
-            text: unreadBadge,
-            label: gt`${{ count: unreadBadge }} unread`,
-            urgent: false,
+            text: mark.count,
+            label: gt`${{ count: mark.count }} waiting on you`,
+            urgent: true,
           },
         }),
   };
@@ -141,31 +140,6 @@ function KinNavList(props: KinWorkTarget) {
     data: { "data-kin-page": "files", "data-kin-destination": "files" },
   };
 
-  const waitingBadge = kinAttentionBadge(waitingCount + spaceWaits.total);
-  const waitingRow: KinNavRow = {
-    id: "waiting",
-    icon: BellIcon,
-    name: KIN_WAITING_TITLE,
-    active: isWaiting,
-    link: (
-      <Link
-        activeOptions={ONLY_HERE}
-        to="/kin/$environmentId/$orgId/waiting"
-        params={{ environmentId, orgId }}
-      />
-    ),
-    data: { "data-kin-page": "waiting", "data-kin-destination": "waiting" },
-    ...(waitingBadge === null
-      ? {}
-      : {
-          badge: {
-            text: waitingBadge,
-            label: gt`${{ count: waitingBadge }} waiting on you`,
-            urgent: true,
-          },
-        }),
-  };
-
   const searchRow: KinNavRow = {
     id: "search",
     icon: SearchIcon,
@@ -175,7 +149,7 @@ function KinNavList(props: KinWorkTarget) {
     data: { "data-kin-search": "" },
   };
 
-  const top: ReadonlyArray<KinNavRow> = [searchRow, chatsRow, filesRow, waitingRow];
+  const top: ReadonlyArray<KinNavRow> = [homeRow, searchRow, filesRow];
 
   const ordered = orderEngineSpaces(kinSpacePlaces(engine.spaces), navPrefs.prefs);
 
@@ -453,6 +427,7 @@ function KinNavFold(props: {
 
 function KinNavLink(props: { readonly row: KinNavRow; readonly onClick: () => void }) {
   const { row } = props;
+  const gt = useGT();
   const Icon = row.icon;
   return (
     <SidebarMenuItem>
@@ -481,6 +456,13 @@ function KinNavLink(props: { readonly row: KinNavRow; readonly onClick: () => vo
             </Badge>
           </span>
         )}
+        {row.news === true ? (
+          <span
+            role="img"
+            aria-label={gt`New`}
+            className="me-1.5 size-2 shrink-0 rounded-full bg-primary"
+          />
+        ) : null}
         {row.badge === undefined ? null : (
           <span
             className={cn(

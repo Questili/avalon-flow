@@ -16,7 +16,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { compileSources } from "../company.ts";
 import type { Def } from "../lang.ts";
 import { iconPart } from "../service/icons.ts";
-import { needsOf } from "../roleNeeds.ts";
+import { cantAdd, needsOf } from "../roleNeeds.ts";
 import { heldIn, offeredIn } from "../roles.ts";
 import type { HeldRole, RolesGiven, SpaceNote, SpaceStore } from "../types.ts";
 import { readBody, type ProblemLine } from "./body.ts";
@@ -136,34 +136,49 @@ export const makeSpaceGovern = (deps: Governing) => {
         one.person === null || one.person === person ? [heldIn(one.space, one.role)] : [],
       );
     const needsIn = (space: string, role: string) => {
-      const lacking = (besides: ReadonlyArray<string>, kinds: ReadonlyArray<string>) =>
-        needsOf(c, space, role, besides).some((one) =>
-          [...one.none, ...one.some].some((kind) => kinds.includes(kind)),
-        );
-      return needsOf(c, space, role).flatMap(({ on, none, some }): Array<KinEngineRoleNeed> => {
+      const needs = needsOf(c, space, role);
+      // What shows none of itself is said once: that it can't be added goes without saying.
+      const hidden = new Set(needs.flatMap((one) => one.none));
+      const adds = Map.groupBy(
+        cantAdd(c, space, role).filter((one) => !hidden.has(one.kind)),
+        (one) => one.on,
+      );
+      const all = [
+        ...needs,
+        ...[...adds.keys()]
+          .filter((on) => !needs.some((one) => one.on === on))
+          .map((on) => ({ on, none: [], some: [] })),
+      ].map((one) => ({ ...one, add: adds.get(one.on)?.map(({ kind }) => kind) ?? [] }));
+      return all.flatMap(({ on, none, some, add }): Array<KinEngineRoleNeed> => {
         const kinds = [...none, ...some];
+        const lacking = (besides: ReadonlyArray<string>) =>
+          needsOf(c, space, role, besides).some((one) =>
+            [...one.none, ...one.some].some((kind) => kinds.includes(kind)),
+          ) ||
+          cantAdd(c, space, role, besides).some((one) => one.on === on && add.includes(one.kind));
         const many = (of: ReadonlyArray<string>) => of.map((kind) => manyOf(c.def, kind));
         const keeper = c.kinds[on]!.space;
         const kept = company.sources.find((one) => one.space === keeper)!;
-        const people = team.filter((one) => lacking(rolesOf(one.id), kinds)).map((one) => one.id);
+        const people = team.filter((one) => lacking(rolesOf(one.id))).map((one) => one.id);
         const keeps = defs.get(keeper)!;
         return [
           {
             follow: manyOf(c.def, on),
             ...(none.length ? { none: either(many(none)) } : {}),
             ...(some.length ? { some: listed(many(some)) } : {}),
+            ...(add.length ? { add: either(many(add)) } : {}),
             space: keeper,
             name: keeps.name,
             version: kept.version,
             roles: offeredIn(keeps)
-              .filter((one) => !lacking([heldIn(keeper, one)], kinds))
+              .filter((one) => !lacking([heldIn(keeper, one)]))
               .map((one) => ({
                 role: one,
                 name: roleWord(one),
                 says: [...roleSays(c, keeper, one)],
               })),
             people,
-            everyone: lacking(rolesOf(null), kinds),
+            everyone: lacking(rolesOf(null)),
           },
         ];
       });
@@ -806,22 +821,24 @@ export const makeSpaceGovern = (deps: Governing) => {
     manage,
   };
 };
-/** Why a role would show someone nothing, or everyone when `name` is null. */
+/** What a role would leave someone without, or everyone when `name` is null. */
 const needSays = (
-  { follow, none, some, name: keeper, roles }: KinEngineRoleNeed,
+  { follow, none, some, add, name: keeper, roles }: KinEngineRoleNeed,
   name: string | null,
-) =>
-  [
+) => {
+  const sees = [
+    ...(none === undefined ? [] : [`no ${none}`]),
+    ...(some === undefined ? [] : [`only the ${some} that aren't linked to one`]),
+  ].join(", and ");
+  return [
     name === null
-      ? `Not everyone can open ${follow} yet, and whoever can't would see `
-      : `${name} can't open ${follow} yet, so they would see `,
-    [
-      ...(none === undefined ? [] : [`no ${none}`]),
-      ...(some === undefined ? [] : [`only the ${some} that aren't linked to one`]),
-    ].join(", and "),
+      ? `Not everyone can open ${follow} yet, and whoever can't `
+      : `${name} can't open ${follow} yet, so they `,
+    sees === "" ? `can't add ${add ?? ""}` : `would see ${sees}`,
     ".",
     ...(roles.length === 0 ? [` No role in ${keeper} opens them by itself.`] : []),
   ].join("");
+};
 /** As many as the store gives at once. */
 const NOTES_PAGE = 50;
 

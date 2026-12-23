@@ -70,7 +70,6 @@ import { uuidv4 } from "../../../lib/uuid";
 import { useAssetUrl, useRefreshAssetUrl } from "../../../state/assets";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinAddressSentence } from "../components/KinSenderAddress";
-import { EngineAskFromChat } from "../engine/govern/EngineAskPeople";
 import { kinHaptics } from "../kinHaptics";
 import { kinClient } from "../state/kinClient";
 import {
@@ -979,13 +978,26 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         ticked: setTicked,
       },
     });
+  const navigation = useNavigation();
+  const published = lastStatus?.holding === true ? choice.outcome?.space : null;
+  const goThere = useEffectEvent((space: string) =>
+    navigation.navigate("KinEngine", {
+      environmentId: String(environmentId),
+      orgId: String(choice.orgId),
+      space,
+      asks: choice.outcome?.unheld,
+    }),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- what this reader's tap put live arrives with the chat, not with the tap's own answer
+  useEffect(() => {
+    if (published != null) goThere(published);
+  }, [published]);
   const leave = useEffectEvent(() => {
     if (appAtomRegistry.get(atom).busy !== null) return;
     if (kinSendEditLeaveSaves(shownEdit, editBusy, editable)) void saveEdit(true);
     else if (shownEdit !== null && kinSendEditUnsaved(shownEdit))
       kinSendEditHold(heldKey, shownEdit);
   });
-  const navigation = useNavigation();
   const editorOpen = editing !== null && editable;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unsaved words are kept when the app goes to the background, the chat loses focus or is left.
   useEffect(() => {
@@ -1507,12 +1519,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           )}
         </View>
       </KinReviewStatusLine>
-      {lastStatus?.holding !== true || (choice.outcome?.unheld.length ?? 0) === 0 ? null : (
-        <EngineAskFromChat
-          target={{ environmentId, orgId: choice.orgId }}
-          spaces={choice.outcome!.unheld}
-        />
-      )}
     </>
   );
 });

@@ -6,7 +6,6 @@ import {
   type KinNeedPicks,
   type KinRolePicks,
 } from "@t3tools/client-runtime/kin/engine/rolePeople";
-import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinWorkPrincipalKey } from "@t3tools/client-runtime/kin/kinWork";
 import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
 import { KinPersonId } from "@t3tools/contracts";
@@ -23,7 +22,6 @@ import { Sheet } from "../../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
 import { KinPeoplePicker } from "../../components/KinPeoplePicker";
 import { kinHaptics } from "../../kinHaptics";
-import { useKinHostAt } from "../../state/useKinHost";
 import type { KinWorkTarget } from "../../state/useKinWork";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
 import { EngineRoleNeeds } from "./EngineRoleNeeds";
@@ -42,8 +40,6 @@ export function EngineAskPeople(props: {
   /** What went live with nobody but owners in it. */
   readonly spaces: ReadonlyArray<string>;
   readonly online: boolean;
-  /** Over the chat it was published from, not on the Space's own page. */
-  readonly over?: boolean;
   readonly onDone: () => void;
 }) {
   const { target, spaces, online } = props;
@@ -58,7 +54,7 @@ export function EngineAskPeople(props: {
     spaces[0]!,
     spaces.slice(1),
   );
-  if (props.over === true && people._tag === "loading") return null;
+  if (people._tag === "loading") return null;
   if (people._tag !== "ready")
     return <GovernGap target={target} state={people} online={online} onRetry={refresh} />;
   const read = people.value;
@@ -169,35 +165,6 @@ export function EngineAskPeople(props: {
         }}
       />
     );
-  if (props.over === true)
-    return (
-      <Sheet
-        title={found === undefined ? title : gt`Give ${{ role: found.name }}`}
-        onClose={props.onDone}
-        dismissDisabled={busy}
-      >
-        <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
-          {picker ?? (
-            <>
-              <View className="px-2">{note}</View>
-              {roles}
-            </>
-          )}
-        </SheetScrollView>
-        <View className="border-t border-border px-4 pb-safe-offset-3 pt-3">
-          {found === undefined ? (
-            // One at a time: the sheet opens half high, and closing it leaves only owners too.
-            changes.length === 0 ? (
-              later
-            ) : (
-              now
-            )
-          ) : (
-            <Button fullWidth tone="primary" label={gt`Done`} onPress={() => setFinding(null)} />
-          )}
-        </View>
-      </Sheet>
-    );
   return (
     <View className="gap-5">
       <View className="gap-1 px-2">
@@ -224,16 +191,4 @@ export function EngineAskPeople(props: {
       )}
     </View>
   );
-}
-
-/** Asks whoever just published from a card who should have it, once, over the chat. */
-export function EngineAskFromChat(props: {
-  readonly target: KinWorkTarget;
-  readonly spaces: ReadonlyArray<string>;
-}) {
-  const [asking, setAsking] = useState(true);
-  const online = kinHostLink(useKinHostAt(props.target.environmentId)) === "connected";
-  return asking ? (
-    <EngineAskPeople {...props} online={online} over onDone={() => setAsking(false)} />
-  ) : null;
 }

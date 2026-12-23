@@ -801,17 +801,19 @@ it.effect.each(["list", "count", "flush", "refund"] as const)(
             ? sql.unsafe("SELECT * FROM missing_zone_fixture")
             : statement,
         );
-      const read = {
-        list: Effect.asVoid(rules.list(owners, { orgId })),
-        count: Effect.asVoid(sql.withTransaction(recordMailRuleWake(ref, now))),
-        flush,
-        refund: sql.withTransaction(refundRuleWakes(orgId, eventIds)),
-      }[operation];
-      const failure = yield* read.pipe(
-        Effect.provideService(Statement.CurrentTransformer, failZone),
-        Effect.result,
+      const fails = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(
+          Effect.provideService(Statement.CurrentTransformer, failZone),
+          Effect.isFailure,
+        );
+      assert.isTrue(
+        yield* {
+          list: fails(rules.list(owners, { orgId })),
+          count: fails(sql.withTransaction(recordMailRuleWake(ref, now))),
+          flush: fails(flush),
+          refund: fails(sql.withTransaction(refundRuleWakes(orgId, eventIds))),
+        }[operation],
       );
-      assert.strictEqual(failure._tag, "Failure");
       assert.deepStrictEqual(yield* stored, before);
     }).pipe(Effect.provide(fixture)),
 );

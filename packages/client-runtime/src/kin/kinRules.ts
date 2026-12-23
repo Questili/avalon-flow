@@ -25,8 +25,6 @@ export const KIN_RULES_MAX_BYTES = 256 * 1024;
 /** The owner's standing rules, the same words on web and phone. */
 export const KIN_RULES_COPY = {
   title: "Standing rules",
-  purpose:
-    "What every agent in your company follows, in every chat and task. Only owners see them.",
   /** Above the list while there are no rules yet. */
   empty: "Add your first rule, or pick an example below.",
   // Said as a hint, so an empty field never reads as one already written.

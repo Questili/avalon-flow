@@ -1,11 +1,11 @@
 import { kinComputerNoticeId, kinNoticesOnlyChat } from "@t3tools/contracts";
 import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
-import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { KIN_RULES_COPY } from "@t3tools/client-runtime/kin/kinRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
 import type { StaticScreenProps } from "@react-navigation/native";
 
 import { pageRoute, sheetRoute } from "../layout/route-options";
+import { KinEngineColumnScreen } from "./engine/KinEngineColumnScreen";
 import { KinEngineFormScreen } from "./engine/KinEngineFormScreen";
 import { KinEngineHistoryScreen } from "./engine/KinEngineHistoryScreen";
 import { KinEngineManageScreen } from "./engine/govern/KinEngineManageScreen";
@@ -220,6 +220,10 @@ export const KIN_SCREENS = {
     screen: KinEngineHistoryScreen,
     options: pageRoute(),
   }),
+  KinEngineColumn: createNativeStackScreen({
+    screen: KinEngineColumnScreen,
+    options: pageRoute(),
+  }),
   KinEngineForm: createNativeStackScreen({
     screen: KinEngineFormScreen,
     options: sheetRoute({ detent: 0.75, androidFit: true }),
@@ -233,9 +237,10 @@ export const KIN_SCREENS = {
     screen: KinWaitingScreen,
     linking: {
       path: "kin/:environmentId/:orgId/waiting",
-      alias: ["kin/waiting"],
+      // Where a push and an old link lead.
+      alias: ["kin/waiting", "kin/:environmentId/:orgId/bell"],
     },
-    options: pageRoute({ title: KIN_WAITING_TITLE }),
+    options: pageRoute(),
   }),
   KinMemory: createNativeStackScreen({
     screen: KinMemoryScreen,

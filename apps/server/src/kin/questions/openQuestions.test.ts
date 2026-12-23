@@ -1,3 +1,4 @@
+import { tell } from "../bell/bell.ts";
 import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
 import { legacyAskCall } from "./legacyAsk.testkit.ts";
@@ -5097,8 +5098,18 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
       // Asked what needs a yes, her agent's read says what waits for Rhea and that it is Rhea's.
       const meeraChat = yield* chiefChat("meera");
       yield* wakeOn("chief", "meera", meeraChat, "Rhea is away. What needs a yes?");
+      yield* tell({
+        orgId,
+        personId: "meera",
+        news: [{ id: "limit", title: "Mail rule on Accounts", line: "Reached its limit" }],
+      });
       const hers = yield* callAs("chief", "pulse_read", {});
       assert.isTrue(hers.ok, JSON.stringify(hers.value));
+      // What her bell told her, so a bare "done" can be placed.
+      assert.deepStrictEqual(
+        (hers.value.bell as ReadonlyArray<{ told: string }>).map((row) => row.told),
+        ["Mail rule on Accounts · Reached its limit"],
+      );
       const told = hers.value.waitsFor as { person: string; note: string; items: Array<string> };
       assert.strictEqual(told.person, "Rhea Rao");
       assert.include(told.note, "These wait for Rhea Rao, not for Meera Shah");
@@ -5108,7 +5119,9 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
       yield* wakeOn("chief", "rhea", chatOf("chief"), "What needs a yes?");
       assert.notProperty((yield* callAs("chief", "pulse_read", {})).value, "waitsFor");
       yield* wakeOn("chief", "dev", devChat, "What needs a yes?");
-      assert.notProperty((yield* callAs("chief", "pulse_read", {})).value, "waitsFor");
+      const devsRead = (yield* callAs("chief", "pulse_read", {})).value;
+      assert.notProperty(devsRead, "waitsFor");
+      assert.notProperty(devsRead, "bell");
 
       // Rhea decided it, and the card says so; Dev hears it once in the chat he asked in.
       assert.deepInclude((yield* team.widgetOf(fromDevCard)).state, { decidedBy: rhea });
@@ -5124,7 +5137,9 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
         personIds: [KinPersonId.make("dev")],
       })).chatId;
       yield* wakeOn("chief", "meera", mixed, "What needs a yes?");
-      assert.notProperty((yield* callAs("chief", "pulse_read", {})).value, "waitsFor");
+      const mixedRead = (yield* callAs("chief", "pulse_read", {})).value;
+      assert.notProperty(mixedRead, "waitsFor");
+      assert.notProperty(mixedRead, "bell");
 
       // Dev's list, open: what waits on Rhea costs it no read while he is a teammate.
       const devReads = countedReads();

@@ -2,10 +2,10 @@
   "mcpToolListJsonBytes": 72956,
   "kinToolListJsonBytes": 3315,
   "kinInstructionsBytes": {
-    "owner": 9884,
-    "confined": 9873
+    "owner": 9932,
+    "confined": 9921
   },
-  "kinSharedInstructionsHash": "e983313c8861ac0bdc7325a1252fcf1a7a8f08291e171ad1423055b48d3e95db",
+  "kinSharedInstructionsHash": "c5c6c615afac5a22fbbc53c191871337f6b9ae199a2fe117a3aa4c9b97dc0625",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -309,7 +309,7 @@
       "schema": 394
     },
     "pulse_read": {
-      "desc": 228,
+      "desc": 299,
       "schema": 285
     },
     "space_check": {
@@ -321,8 +321,8 @@
       "schema": 899
     },
     "space_draft": {
-      "desc": 221,
-      "schema": 695
+      "desc": 257,
+      "schema": 842
     },
     "space_find": {
       "desc": 118,
@@ -342,20 +342,20 @@
     },
     "space_publish_ask": {
       "desc": 111,
-      "schema": 147
+      "schema": 544
     },
     "web_page": {
       "desc": 325,
       "schema": 108
     },
     "space_trigger": {
-      "desc": 257,
+      "desc": 282,
       "schema": 1429
     }
   },
   "kinLeadPromptBytes": {
     "ownerReply": 1709,
-    "setUp": 3015,
+    "setUp": 3109,
     "checkIn": 3475,
     "pulse": 3515,
     "scheduled": 3763,
@@ -364,10 +364,10 @@
   },
   "kinToolIndexBytes": 7022,
   "kinTurnStartBytes": {
-    "claudeAgent": 24881,
-    "codex": 24743,
-    "acpRegistry": 25132,
-    "antigravity": 25132,
-    "opencode": 24707
+    "claudeAgent": 24929,
+    "codex": 24791,
+    "acpRegistry": 25180,
+    "antigravity": 25180,
+    "opencode": 24755
   }
 }

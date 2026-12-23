@@ -143,11 +143,11 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   kin_pulse_seeds: { is: "stays", names: { seed: "inside" } },
   kin_pulse_snoozes: { is: "stays", names: { fact_key: "inside" } },
   kin_pulse_told: { is: "stays", names: { fact_key: "inside" } },
+  kin_bell: { is: "stays", names: { news_id: "inside", about: "inside", records_json: "inside" } },
   kin_held_posts: { is: "stays", names: { kind: "inside", body: "inside" } },
   kin_kept_file_readers: { is: "stays", names: { task_record_id: "id", team_id: "word:id" } },
   kin_messages: { is: "stays", names: { client_message_id: "inside", refs_json: "inside" } },
   kin_picture_images: { is: "stays", names: { record_id: "id" } },
-  kin_push_about: { is: "stays", names: { ref: "inside", key: "inside" } },
   // Its keys, which open what they name.
   kin_questions: { is: "stays", names: { about: "inside" } },
   kin_scopes: { is: "stays", names: { ref_id: "id" } },
@@ -196,7 +196,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      kin_memory_reads kin_memory_shared_writes kin_memory_slot_versions kin_memory_slots
      kin_message_attachments kin_message_names kin_message_outside_media kin_offline_skips
      kin_operations kin_org_state kin_orgs kin_outside_reads kin_pending_actions kin_people
-     kin_people_invites kin_picture_counts kin_picture_settings kin_ping_deliveries
+     kin_people_invites kin_picture_counts kin_picture_settings
      kin_ping_escalations kin_ping_items kin_ping_ledger kin_pr_review_posts kin_private_events
      kin_private_turns kin_profile_changes kin_provider_plan_notices kin_pull_requests
      kin_push_devices kin_push_outcomes kin_push_rings kin_push_sent kin_quality_events

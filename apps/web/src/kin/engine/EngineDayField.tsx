@@ -14,6 +14,8 @@ export function EngineDayField(props: {
   /** Name, focus and what is wrong, as the form gives them to any control. */
   readonly control: React.ComponentProps<typeof Button>;
   readonly value: string;
+  /** The company's day, "2026-12-22". */
+  readonly today: string;
   readonly onChange: (day: string) => void;
 }) {
   const gt = useGT();
@@ -27,7 +29,7 @@ export function EngineDayField(props: {
   };
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button {...props.control} type="button" variant="outline" />}>
+      <PopoverTrigger render={<Button variant="outline" {...props.control} type="button" />}>
         <CalendarIcon aria-hidden />
         <span className="min-w-0 flex-1 truncate text-start">
           {value === ""
@@ -38,10 +40,12 @@ export function EngineDayField(props: {
       <PopoverPopup align="start" touchBackdrop>
         <Calendar
           mode="single"
+          today={new Date(`${props.today}T00:00:00`)}
           {...(weekStartsOn === undefined ? {} : { weekStartsOn })}
           selected={day}
           {...(day === undefined ? {} : { defaultMonth: day })}
-          onSelect={(next) => pick(next === undefined ? "" : kinWorkDayOf(next))}
+          // Picking the day it already is keeps it: "No day" is what clears it.
+          onSelect={(next) => (next === undefined ? setOpen(false) : pick(kinWorkDayOf(next)))}
         />
         {value === "" ? null : (
           <Button type="button" variant="ghost" size="sm" onClick={() => pick("")}>

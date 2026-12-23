@@ -51,7 +51,8 @@ export function engineMoveBack(
   const { about } = page;
   if (about === undefined || stage === undefined) return null;
   const back = about.can.find(
-    (one: KinEngineDoable) => one.to === stage && one.asks.length === 0 && !one.confirm,
+    (one: KinEngineDoable) =>
+      one.to === stage && one.makes === undefined && one.asks.length === 0 && !one.confirm,
   );
   return back === undefined
     ? null

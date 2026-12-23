@@ -6,14 +6,14 @@ import {
   EnvironmentAuthorizationError,
   type AuthEnvironmentScope,
 } from "./auth.ts";
-import { AuthSessionId, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { KinActionId } from "./kinApprovals.ts";
+import { KinBellTarget } from "./kinBell.ts";
 import {
   KinChatId,
   KinChoiceOption,
   KinMessageId,
   KinOrgId,
-  KinPersonId,
   KinTrimmedText,
   KinWidgetId,
 } from "./kinChat.ts";
@@ -81,54 +81,22 @@ export const KinPushSubject = Schema.Union([
 ]);
 export type KinPushSubject = typeof KinPushSubject.Type;
 
-const landingRecord = {
-  recordKind: Schema.Literals(["task", "client", "project", "doc", "deal", "entry"]),
-  key: KinRecordKey,
-};
-
-const noticeAnchor = { chatId: KinChatId, messageId: KinMessageId };
-
-/** The destination a tap opens. If it is absent, clients use the existing
- * subject and deep link behavior.
- */
+/** What a tap opens; without it, the subject or `deepLink`. */
 export const KinPushLanding = Schema.Union([
   Schema.TaggedStruct("chat", {
     chatId: KinChatId,
     messageId: Schema.optional(KinMessageId),
   }),
-  Schema.TaggedStruct("record", {
-    ...landingRecord,
-    // The source a client can open if the record or comment is no longer readable.
-    fallback: Schema.optional(Schema.Struct(noticeAnchor)),
-  }),
-  Schema.TaggedStruct("set", {
-    records: Schema.Array(Schema.Struct(landingRecord)).check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(50),
-    ),
-    title: KinTrimmedText,
-  }),
-  Schema.TaggedStruct("device", { personId: KinPersonId, deviceId: AuthSessionId }),
-  Schema.TaggedStruct("notice", noticeAnchor),
+  // What the bell told: that one thing, or the bell when it was several.
+  Schema.TaggedStruct("bell", { to: Schema.optional(KinBellTarget) }),
 ]);
 export type KinPushLanding = typeof KinPushLanding.Type;
-
-/** The linked session named by Kin's own device warning, in its original chat. */
-export function kinDeviceNoticeSession(messageId: KinMessageId, chatId: KinChatId) {
-  const prefix = "device-linked:";
-  const suffix = `:${chatId}`;
-  if (!messageId.startsWith(prefix) || !messageId.endsWith(suffix)) return undefined;
-  const sessionId = messageId.slice(prefix.length, -suffix.length);
-  return isSessionId(sessionId) ? sessionId : undefined;
-}
-
-const isSessionId = Schema.is(AuthSessionId);
 
 /**
  * The one stable thing a push is about, which a newer push about it replaces and which is
  * withdrawn once it no longer needs the person: `c:` a chat's messages, `w:` a card, `q:` an open
- * question, `a:` an approval, `f:` Kin's notice of what waits on them, `t:` a trouble on Kin's
- * computer, `u:` nothing else (never replaced). Ids only.
+ * question, `a:` an approval, `b:` what the bell told at once, `t:` a trouble on Kin's computer,
+ * `u:` nothing else (never replaced). Ids only.
  */
 export const KinPushTopic = Schema.String.check(
   Schema.makeFilter((value: string) => /^[a-z]:\S{1,200}$/.test(value), {

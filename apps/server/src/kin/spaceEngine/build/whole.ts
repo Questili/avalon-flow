@@ -1,7 +1,7 @@
 import { compileSources } from "../company.ts";
 import type { C, Def, Problem } from "../lang.ts";
 import type { Source } from "../types.ts";
-import { problem, readBody, treeOf, type ProblemLine } from "./body.ts";
+import { problem, readBody, treeOf, type ProblemLine, type ReadBody } from "./body.ts";
 
 /** A company with one Space drafted into it, and all that is wrong with that at once. */
 export type Whole = {
@@ -14,10 +14,18 @@ export type Whole = {
 
 type Written = { readonly space: string; readonly body: string };
 
+const bodies = new WeakMap<Source, ReadBody>();
+/** Live Spaces are the same sources from one draft to the next, so each is read once. */
+const bodyOf = (source: Source) => {
+  let had = bodies.get(source);
+  if (had === undefined) bodies.set(source, (had = readBody(source.space, source.body)));
+  return had;
+};
+
 export const defsOf = (sources: ReadonlyArray<Source>): ReadonlyMap<string, Def> =>
   new Map(
     sources.flatMap((source) => {
-      const { def } = readBody(source.space, source.body);
+      const { def } = bodyOf(source);
       return def === undefined ? [] : [[source.space, def] as const];
     }),
   );

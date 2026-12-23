@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { KinConfirm } from "../KinConfirm";
-import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
+import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { KinWorkTarget } from "../useKinWork";
 import type { EngineManagePartProps } from "./engineHost";
 import { intoView, ManageGap, ManageNotice } from "./engineManageParts";
@@ -127,7 +127,8 @@ export function EngineManageVersions(props: EngineManagePartProps) {
                     aria-busy={busy}
                     onClick={() => {
                       clear();
-                      setAsking(one);
+                      if (waits) setAsking(one);
+                      else void back(one.version);
                     }}
                   >
                     {gt`Go back to version ${{ version: one.version }}`}
@@ -138,16 +139,13 @@ export function EngineManageVersions(props: EngineManagePartProps) {
           );
         })}
       </ol>
-      {all.length > 1 ? null : (
-        <SpaceNote>{gt`When this Space changes, you can come back here to undo it.`}</SpaceNote>
-      )}
       <KinConfirm
         ask={
           asking === null
             ? null
             : {
                 title: gt`Go back to version ${{ version: asking.version }}?`,
-                detail: gt`This makes a draft of it. Everyone keeps using version ${{ live: live?.version ?? 0 }} until the draft is checked and you put it live.`,
+                detail: gt`The draft that is waiting now will be replaced.`,
                 action: gt`Make the draft`,
               }
         }
@@ -155,19 +153,7 @@ export function EngineManageVersions(props: EngineManagePartProps) {
           if (asking !== null) void back(asking.version);
         }}
         onClose={() => setAsking(null)}
-      >
-        <ul className="flex list-disc flex-col gap-1 ps-4 text-start text-sm text-muted-foreground">
-          <li>
-            {gt`Today's records are kept. If some don't fit that version, you're told which before anything changes.`}
-          </li>
-          <li>{gt`No version is lost, so you can come forward again.`}</li>
-          {waits ? (
-            <li className="text-foreground">
-              {gt`The draft that is waiting now will be replaced.`}
-            </li>
-          ) : null}
-        </ul>
-      </KinConfirm>
+      />
     </>
   );
 }

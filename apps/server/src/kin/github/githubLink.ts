@@ -63,6 +63,18 @@ const entryNotFound = new KinChatError({
  * Puts a GitHub issue or PR address in a record's own web link field, as the person asking. When
  * it merges or closes, the record makes the move its definition marks for that.
  */
+/**
+ * A check-in or a Space's own automation woke the turn and nobody asked in it. What it wants
+ * changed in a Space waits for a tap, as it does by `space_do`.
+ */
+const wokenByItself = Effect.fn("KinGitHubLink.wokenByItself")(function* (lead: Lead) {
+  if ((yield* chatAsker(lead)) !== null) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const woke = yield* sql`SELECT 1 FROM kin_events WHERE org_id = ${lead.orgId}
+    AND agent_id = ${lead.agentId} AND wakeup_id = ${lead.wakeupId} AND tag = 'pulse' LIMIT 1`;
+  return woke.length > 0;
+});
+
 export const linkGithubItem = Effect.fn("KinGitHubLink.link")(function* (
   lead: Lead,
   input: typeof LinkInput.Type,
@@ -101,7 +113,7 @@ export const linkGithubItem = Effect.fn("KinGitHubLink.link")(function* (
       const field = Object.values(cKind.fields).find((one) => one.d.as === "web" && !one.d.auto);
       if (field === undefined)
         return yield* invalid(`${many} have no field for a web link, so nothing was linked.`);
-      if (field.d.tap)
+      if (field.d.tap || (yield* wokenByItself(lead)))
         return yield* invalid(
           `Links on ${many} wait for a person's tap. Set ${field.name} with space_do instead.`,
         );

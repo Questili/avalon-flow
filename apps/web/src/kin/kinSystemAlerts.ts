@@ -34,3 +34,15 @@ export function closeSettledKinAlerts(
     shown.delete(keyOf(settled.environmentId, settled.chatId));
   }
 }
+
+const bellAlerts = new Map<string, Notification>();
+
+/** The bell's alert on this window; a newer one replaces it by its tag. */
+export function keepKinBellAlert(environmentId: string, alert: Notification): void {
+  bellAlerts.set(environmentId, alert);
+}
+
+export function closeKinBellAlert(environmentId: string): void {
+  bellAlerts.get(environmentId)?.close();
+  bellAlerts.delete(environmentId);
+}

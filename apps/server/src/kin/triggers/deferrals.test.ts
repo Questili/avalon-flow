@@ -1,3 +1,4 @@
+import { allTold } from "../bell/bell.testkit.ts";
 import * as KinWhy from "../agentReasons/KinWhy.ts";
 import * as Handler from "../handler/KinHandler.ts";
 import { KinDeferralSweep } from "../handler/kinds/deferral.ts";
@@ -1538,7 +1539,6 @@ it.effect("a chase made after an outside read quotes its title with addresses ma
   const items = [marked, clean];
   return Effect.gen(function* () {
     yield* setup();
-    const sql = yield* SqlClient.SqlClient;
     yield* snapshotSource(
       { orgId, wakeupId: "marked-wake" },
       marked.id,
@@ -1548,8 +1548,7 @@ it.effect("a chase made after an outside read quotes its title with addresses ma
     const service = yield* TriggerService.KinTriggerService;
     for (const entry of items) yield* service.syncItem(entry);
     yield* tick(dueAt + 20 * 60_000);
-    const bodies = (yield* sql<{ body: string }>`SELECT body FROM kin_messages
-      WHERE org_id = ${orgId} AND kind = 'system' ORDER BY seq`).map(({ body }) => body);
+    const bodies = yield* allTold;
     assert.isTrue(
       bodies.some((body) => body.includes(`Invented: pay at ${ADDRESS_IN_TITLE} was due`)),
       JSON.stringify(bodies),
@@ -1576,8 +1575,7 @@ it.effect("remind, ask and chase act at due, noting lateness", () => {
     const service = yield* TriggerService.KinTriggerService;
     for (const entry of items) yield* service.syncItem(entry);
     const quietPings = () =>
-      sql`SELECT body FROM kin_messages WHERE org_id = ${orgId}
-        AND body LIKE '%def-q was due%' ORDER BY seq`;
+      allTold.pipe(Effect.map((told) => told.filter((one) => one.includes("def-q was due"))));
 
     // A chase due in quiet hours posts immediately (quiet hours mute alerts only).
     yield* tick(Date.parse("2026-11-13T01:30:00.000Z"));
@@ -1598,8 +1596,8 @@ it.effect("remind, ask and chase act at due, noting lateness", () => {
     assert.equal(reminder?.itemId, "def-r");
     assert.isAbove(reminder?.lateByMs ?? 0, 10 * 60_000);
     assert.isTrue(
-      messages.some(({ body }) =>
-        body.includes("def-c was due Fri, 13 Nov, 9:00 am. What's the status?"),
+      (yield* allTold).some((one) =>
+        one.includes("def-c was due Fri, 13 Nov, 9:00 am. What's the status?"),
       ),
     );
     assert.equal((yield* runOf("def-r"))?.state, "reminded");

@@ -5,10 +5,11 @@ import { CommonActions, useNavigation, useRoute } from "@react-navigation/native
 import { KIN_APP_COPY } from "@t3tools/client-runtime/kin/kinAppCopy";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import { KIN_TEAMMATE_WELCOME } from "@t3tools/client-runtime/kin/kinChatListRows";
-import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
+import { KIN_HOME } from "@t3tools/client-runtime/kin/kinHome";
 import { kinBadgeCount, selectKinInboxView } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { kinAccessEndedCopy } from "@t3tools/client-runtime/kin/kinJoin";
 import { kinDockBack, kinDockSelection } from "@t3tools/client-runtime/kin/kinNavigation";
+import { useKinBellUnread } from "@t3tools/client-runtime/kin/react/useKinBell";
 import { KIN_RECOVERY_COPY } from "@t3tools/client-runtime/kin/kinRecovery";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
@@ -30,7 +31,7 @@ import { getMobileUniwindThemeName } from "../../lib/mobileThemeRuntime";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { KinComputerAttention } from "./components/KinAppBar";
+import { KinComputerAttention, type KinBarAction } from "./components/KinAppBar";
 import { KinBrandMark } from "./components/KinBrandMark";
 import { KinDock, kinDockClearance } from "./components/KinDock";
 import { KinScrollView } from "./components/KinScrollView";
@@ -61,9 +62,8 @@ import {
   type KinPhoneDockIcons,
   type KinPhoneDockTab,
 } from "./kinPhoneDock";
-import { KinWaitingScreen } from "./KinWaitingScreen";
 import { useKinAccessEnded, useKinAppShell, useKinRevoked } from "./state/kinChatOnly";
-import { kinClient } from "./state/kinClient";
+import { kinBell, kinClient } from "./state/kinClient";
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { useKinHost } from "./state/useKinHost";
 import { useKinInbox } from "./state/useKinInbox";
@@ -81,7 +81,7 @@ const noCachedDockAtom = Atom.make<AsyncResult.AsyncResult<KinPhoneCachedDock | 
 );
 
 /**
- * Kin as the whole app: Chats, Files, Waiting, and the person's chosen Spaces on the dock, with
+ * Kin as the whole app: Chats, Files, and the person's chosen Spaces on the dock, with
  * every other Space one tap away in the Spaces sheet.
  */
 export function KinHomeScreen(props: {
@@ -150,7 +150,7 @@ export function KinHomeScreen(props: {
 }
 
 /**
- * The dock for a signed-in company: Chats, Files, Waiting, and the person's chosen Spaces.
+ * The dock for a signed-in company: Chats, Files, and the person's chosen Spaces.
  * Until the host answers on a cold start, the last live dock cached on this phone stands in.
  */
 function KinHomeWithSpaces(props: {
@@ -249,7 +249,7 @@ function KinHomeTabs(props: {
   const docked = props.tabs.length > 1;
   const bottomClearance = docked ? kinDockClearance(insets.bottom) : 0;
   const [hostOlderDismissed, setHostOlderDismissed] = useState(false);
-  const badges = useKinDockBadges(workTarget, places);
+  const { badges, needs, news } = useKinDockBadges(workTarget, places);
   const attention = useKinComputerAttention(kinClient, ended === null ? workTarget : null);
   const select = (next: KinPhoneDockTab) => appAtomRegistry.set(kinHomeTabAtom, { tab: next });
   const back = kinDockBack(tab);
@@ -257,22 +257,26 @@ function KinHomeTabs(props: {
     if (back !== null) select(back);
     return true;
   });
-  const allSpaces: AppBarAction | null =
-    workTarget !== null && docked
-      ? {
-          accessibilityLabel: m(KIN_GUIDE_COPY.allSpaces),
-          icon: "square.grid.2x2",
+  const needing = kinAttentionBadge(needs);
+  const bell: KinBarAction | null =
+    workTarget === null
+      ? null
+      : {
+          accessibilityLabel:
+            needing === null
+              ? m(KIN_HOME.bell)
+              : `${m(KIN_HOME.bell)}, ${gt`${{ count: needing }} need you`}`,
+          icon: "bell",
           primary: true,
-          onPress: () => navigation.navigate("KinAllSpaces", workTarget),
-        }
-      : null;
+          onPress: () => navigation.navigate("KinWaiting"),
+          ...(needing !== null ? { count: needing } : news ? { count: "" } : {}),
+        };
   const settings: AppBarAction = {
     accessibilityLabel: gt({ context: "button: opens app settings" })`Settings`,
     icon: "gearshape",
     primary: true,
     onPress: () => navigation.navigate("SettingsKin"),
   };
-  const chatActions: readonly AppBarAction[] = allSpaces ? [allSpaces, settings] : [settings];
 
   const renderTab = (id: KinPhoneDockTab) => {
     const body = kinPhoneTabBody({
@@ -304,9 +308,6 @@ function KinHomeTabs(props: {
         />
       );
     }
-    if (body._tag === "waiting") {
-      return <KinWaitingScreen actions={allSpaces ? [allSpaces] : undefined} />;
-    }
     if (body._tag === "engine" && workTarget !== null) {
       return (
         <KinHomeSpaceTab
@@ -321,7 +322,7 @@ function KinHomeTabs(props: {
     return (
       <KinChatsList
         bottomClearance={bottomClearance}
-        actions={chatActions}
+        actions={bell === null ? [settings] : [bell, settings]}
         {...(teammate ? { empty: KIN_TEAMMATE_WELCOME } : {})}
       />
     );
@@ -378,9 +379,11 @@ function KinHomeTabs(props: {
   );
 }
 
-/** Badges for Chats, Waiting and each Space's tab. Chats and Waiting are kept offline per host. */
+/** Badges for Chats and each Space's tab, and what the bell counts. All but Spaces are kept offline per host. */
 function useKinDockBadges(target: KinWorkTarget | null, places: ReadonlyArray<KinSpacePlace>) {
   const spaceCounts = kinOpenSpaceCounts(useKinOpen(target));
+  const mayRead = useAtomValue(kinBell.listRead.permissionAtom(target?.environmentId ?? null));
+  const news = useKinBellUnread(kinBell, mayRead ? target : null) > 0;
   const { host, state } = useKinInbox();
   const known =
     state._tag === "ready"
@@ -400,13 +403,16 @@ function useKinDockBadges(target: KinWorkTarget | null, places: ReadonlyArray<Ki
     setLast({ key, counts: known });
   }
   const counts = known ?? (last.key === key ? last.counts : null);
-  return kinPhoneDockBadges({
-    unread: counts === null ? null : kinAttentionBadge(counts.unread),
-    waitingCount:
+  return {
+    badges: kinPhoneDockBadges({
+      unread: counts === null ? null : kinAttentionBadge(counts.unread),
+      spaceCounts,
+      places,
+    }),
+    needs:
       (counts?.waiting ?? 0) + Object.values(spaceCounts).reduce((sum, count) => sum + count, 0),
-    spaceCounts,
-    places,
-  });
+    news,
+  };
 }
 
 /** A tab's state that isn't its list, inside the scroll view that clears the floating bar. */
@@ -478,20 +484,15 @@ function KinWelcome() {
                   onPress={() => navigation.navigate("KinJoin")}
                 />
                 <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Use the invite link or QR code your team sent you.`}
+                  {gt`Use the invite your team sent you.`}
                 </Text>
               </View>
-              <View className="gap-1.5">
-                <Button
-                  tone="secondary"
-                  fullWidth
-                  label={m(CONNECT_TO_TEAM)}
-                  onPress={() => navigation.navigate("ConnectionsNew")}
-                />
-                <Text textRole="footnote" className="text-center text-foreground-muted">
-                  {gt`Scan or enter a pairing code from your team's host.`}
-                </Text>
-              </View>
+              <Button
+                tone="secondary"
+                fullWidth
+                label={m(CONNECT_TO_TEAM)}
+                onPress={() => navigation.navigate("ConnectionsNew")}
+              />
             </View>
             <View className="pt-1">
               <Button

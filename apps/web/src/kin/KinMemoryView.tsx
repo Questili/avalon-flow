@@ -126,7 +126,7 @@ function KinMemoryBody({
   const list = Option.getOrNull(AsyncResult.value(result));
   if (list === null)
     return (
-      <KinSettingsPage purpose={KIN_MEMORY_SETTINGS.purpose}>
+      <KinSettingsPage>
         <KinSettingsSection title={KIN_MEMORY_SETTINGS.remembered}>
           {AsyncResult.isFailure(result) ? (
             <KinSettingsLoadFailed onRetry={() => appAtomRegistry.refresh(listAtom)}>
@@ -151,7 +151,7 @@ function KinMemoryBody({
   const open = groups.flatMap((group) => group.items).find((item) => item.itemId === opened);
   const itemsProblem = changed === "items" ? edits.problem : null;
   return (
-    <KinSettingsPage purpose={KIN_MEMORY_SETTINGS.purpose}>
+    <KinSettingsPage>
       {team === null ? null : (
         <KinSettingsSection problem={changed === "team" ? edits.problem : null}>
           <KinSettingsRow

@@ -483,6 +483,17 @@ describe("a law", () => {
     const twist = (text: string) => text.replaceAll(/COUNT\(\*\)(?! FILTER)/g, "(COUNT(*) + 1)");
     expect(parity(c, states, { twist }).differ).toBeDefined();
   });
+
+  it("asks the database for every record of a company with many kinds", () => {
+    const thing = { title: "name", fields: { name: { type: "text", need: true } } };
+    const { c, problems } = compile({
+      space: "big",
+      name: "Big",
+      kinds: Object.fromEntries(Array.from({ length: 80 }, (_, i) => [`things_${i}`, thing])),
+    } as Def);
+    expect(problems).toEqual([]);
+    expect(parity(c, []).differ).toBeUndefined();
+  });
 });
 
 describe("the checker's own process", () => {

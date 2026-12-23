@@ -21,9 +21,9 @@ Profile**, on the phone under **Advanced** once connected (**Settings → Advanc
 
 ## 2. Sign in an AI account
 
-Your agents need an AI account before they can work. In Chats, choose **Create Chief of staff**. If no
-account is signed in yet, the form says so. Choose **Sign in to an AI account**. You can also go there
-yourself under **Settings → Team & agents → AI accounts**.
+Your agents need an AI account before they can work. If one is signed in already, your Chief of staff's
+chat is open when you arrive and you can skip this step. If not, choose **Connect AI account**. You can
+also go there yourself under **Settings → Team & agents → AI accounts**.
 
 - **Claude:** choose **Sign in** and open the sign-in page. Sign in at Claude. It shows a one-time code.
   Copy the whole code, including the part after `#`, paste it into **Paste the code** and choose
@@ -43,9 +43,7 @@ screen, and it signs that device in as you. See [If you lose your devices](./kin
 
 ## 4. Your first conversation
 
-Back in **Create Chief of staff**, answer **What does your company sell, and to whom?** in a line, or
-leave it and the Chief asks you in its first chat. Choose **Create agent**. Your Chief of staff opens
-in Chats.
+Go back to Chats. Your Chief of staff is there, ready for your first message.
 
 Tell it about the company the way you would tell a new colleague:
 
@@ -76,7 +74,7 @@ The full list is in [Who sees and does what](./kin.md#who-sees-and-does-what).
 ## 6. Make it yours
 
 Each person arranges their own Spaces. On the web, use the **…** beside a Space in the sidebar to move
-it or hide it. On the phone, open **All Spaces** and pin up to two to the bottom bar. It doesn't
+it or hide it. On the phone, open **All Spaces** and pin up to three to the bottom bar. It doesn't
 change anyone else's.
 
 Owners can ask the Chief of staff for new Spaces in their own direct chat with

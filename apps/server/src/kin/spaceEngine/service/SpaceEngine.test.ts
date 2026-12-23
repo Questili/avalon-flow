@@ -734,6 +734,69 @@ it.effect(
     }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("says who got to a record first, only to someone who may know it", () =>
+  Effect.gen(function* () {
+    const store = yield* SpaceRecords.SpaceRecords;
+    const problems = (show: string) => `space: desk
+name: Desk
+kinds:
+  problems:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      with: { type: person, words: Looked after by }
+    stages: { new: {}, taken: { words: Being worked on } }
+    moves:
+      take: { from: [new], to: taken, sets: { with: me } }
+roles:
+  helper: { problems: { see: all, show: [${show}], do: [take] } }
+`;
+    const publish = Effect.fnUntraced(function* (show: string, version: number) {
+      const { definition, sources: live } = yield* store.company(orgId);
+      const desk = { space: "desk", version, body: problems(show) };
+      const others = live.filter((one) => one.space !== "desk");
+      const done = yield* store.publish(orgId, {
+        sources: [...others, desk],
+        over: definition,
+        checkId: "desk",
+        by: "rhea",
+      });
+      assert.isTrue(done.ok, JSON.stringify(done));
+    });
+    yield* seed;
+    yield* publish("what, stage, with", 1);
+    for (const person of ["dev", "nita"])
+      yield* store.setRoles(orgId, { space: "desk", person, roles: ["helper"], by: "rhea" });
+    const id = idOf(
+      yield* act("rhea", [{ do: "add", kind: "problems", as: "p", with: { what: "No sound" } }]),
+      "p",
+    );
+    const take = (rev?: number): KinEngineCommand => ({
+      do: "move",
+      id,
+      by: "take",
+      ...(rev === undefined ? {} : { rev }),
+    });
+    assert.strictEqual((yield* act("dev", [take(1)]))._tag, "done");
+    const second = yield* act("nita", [take()]);
+    // The hour is told in the company's zone, which is this computer's until one is set.
+    assert.match(
+      second._tag === "refused" ? second.say : "",
+      /^It is at “Being worked on” now: Dev moved it there at \d\d:\d\d\. Looked after by: Dev\.$/u,
+    );
+    assert.propertyVal(
+      yield* act("nita", [take(1)]),
+      "say",
+      "Dev changed this since you opened it. It is at “Being worked on” now. Looked after by: Dev.",
+    );
+    assert.include(JSON.stringify(yield* act("dev", [take()])), "now: you moved it there");
+    // Shown neither the step nor whom it is with, Nita hears no more than before.
+    yield* publish("what", 2);
+    for (const rev of [undefined, 1])
+      assert.notMatch(JSON.stringify(yield* act("nita", [take(rev)])), /Dev|worked/);
+  }).pipe(Effect.provide(STORES.database)),
+);
+
 it.effect("names only who is in the company, and lets who left go back where they were", () =>
   Effect.gen(function* () {
     yield* seed;
@@ -749,7 +812,147 @@ it.effect("names only who is in the company, and lets who left go back where the
     assert.deepInclude(yield* give(other, "nita"), no);
     assert.strictEqual((yield* give(id, "dev"))._tag, "done");
     assert.strictEqual((yield* give(id, "nita"))._tag, "done");
+    // What another field holds or held is never answered, whole or in part.
+    const store = yield* SpaceRecords.SpaceRecords;
+    yield* store.setRoles(orgId, { space: "tasks", person: "dev", roles: ["team"], by: "rhea" });
+    yield* act("rhea", [{ do: "edit", id: other, with: { promised_in: "Quietly 942" } }]);
+    for (const guess of ["Quietly 942", "Quietly", "nita"])
+      assert.deepInclude(
+        yield* act("dev", [{ do: "edit", id: other, with: { waiting_on: guess } }]),
+        no,
+      );
   }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect(
+  "a row is late when its definition says so, not when the day it is asked by has passed",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const { definition } = yield* store.company(orgId);
+      const body = `space: desk
+name: Desk
+kinds:
+  asks:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      who: { type: person, need: true, start: me }
+      by: { type: date, need: true }
+    stages: { open: {}, closed: {} }
+    moves: { close: { from: [open], to: closed } }
+    values: { overdue: { is: "if(by + 7 < today, 'yes', 'no')", late: true } }
+    done: "stage = 'closed'"
+    waits: { on: who, by: by, while: "stage = 'open'", say: Answer }
+figures: { asked: "count(asks)" }
+screens:
+  home:
+    now: { figures: [asked, asked by who] }
+`;
+      const published = yield* store.publish(orgId, {
+        sources: [...sources, { space: "desk", version: 1, body }],
+        over: definition,
+        checkId: "desk",
+        by: "rhea",
+      });
+      assert.isTrue(published.ok);
+      const ask = (as: string, by: string) => ({
+        do: "add" as const,
+        kind: "asks",
+        as,
+        with: { what: as, by },
+      });
+      const added = yield* act("rhea", [ask("lately", "2026-12-20"), ask("ages", "2026-11-01")]);
+      const late = yield* Effect.forEach(["lately", "ages"], (name) =>
+        Effect.map(page("rhea", "desk", idOf(added, name)), (one) => one.about?.row.late),
+      );
+      assert.deepEqual(late, [undefined, true]);
+      // A split stands as bars with people's names, though nobody asked for bars.
+      const { blocks } = yield* page("rhea", "desk");
+      const drawn = blocks.flatMap((one) => (one._tag === "bars" ? one.series : []));
+      assert.deepEqual(
+        drawn.flatMap((one) => (one.parts ?? []).map(({ label, value }) => [label, value])),
+        [["Rhea", 2]],
+      );
+      assert.isTrue(blocks.some((one) => one._tag === "figures" && one.items.length === 1));
+    }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("shows how much is left only of what other records use up", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const { definition } = yield* store.company(orgId);
+    const body = `space: dues
+name: Dues
+kinds:
+  dues:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      full: { type: money, need: true }
+      discount: { type: money, need: true, start: "0" }
+    values: { net: "full - discount", paid: "sum(bits.amount)", still: "full - paid" }
+    rules:
+      fits: { say: "Too much off.", is: "discount <= full" }
+      over: { say: "Too much paid.", is: "paid <= full" }
+  bits:
+    title: due
+    fields:
+      due: { type: link, to: dues, need: true }
+      amount: { type: money, need: true }
+`;
+    const published = yield* store.publish(orgId, {
+      sources: [...sources, { space: "dues", version: 1, body }],
+      over: definition,
+      checkId: "dues",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok);
+    const added = yield* act("rhea", [
+      { do: "add", kind: "dues", as: "one", with: { name: "December", full: 300000 } },
+    ]);
+    const about = (yield* page("rhea", "dues", idOf(added, "one"))).about;
+    assert.deepEqual(about?.facts?.level, { left: "still", of: "full" });
+  }).pipe(Effect.provide(STORES.database)),
+);
+it.effect(
+  "a list can be added to, and a record's page never holds the list of its kind's name",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const { definition } = yield* store.company(orgId);
+      const body = `space: school
+name: School
+kinds:
+  pupils: { title: name, fields: { name: { type: text, need: true }, phone: { type: text } } }
+screens:
+  home: { all: { list: pupils } }
+  pupils: { all: { list: pupils } }
+`;
+      const published = yield* store.publish(orgId, {
+        sources: [...sources, { space: "school", version: 1, body }],
+        over: definition,
+        checkId: "school",
+        by: "rhea",
+      });
+      assert.isTrue(published.ok);
+      const saved = yield* act("rhea", [
+        { do: "add", kind: "pupils", as: "one", with: { name: "Ana", phone: "12" } },
+      ]);
+      // Nobody wrote a button for adding one, so its list has it.
+      const home = yield* page("rhea", "school");
+      assert.isTrue(
+        home.blocks.some((one) => one._tag === "list" && one.can.some(({ id }) => id === "add")),
+      );
+      const drawn = yield* page("rhea", "school", idOf(saved, "one"));
+      assert.deepEqual(
+        drawn.blocks.map((block) => block._tag),
+        ["record"],
+      );
+    }).pipe(Effect.provide(STORES.database)),
 );
 
 it.effect("counts working days by the company's own days off and holidays, as they are now", () =>
@@ -808,4 +1011,94 @@ kinds:
     assert.deepEqual(yield* first, [2, 1, "2026-12-29"]);
     assert.deepEqual((yield* company({ country: "GB" })).daysOff, [0, 6]);
   }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect(
+  "a step that also adds a record is offered to who may add it, and asks first only where it can't be undone",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const { definition } = yield* store.company(orgId);
+      const body = `space: school
+name: School
+kinds:
+  groups:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      phone: { type: text, as: phone }
+    stages: { on: {}, resting: {}, over: {} }
+    moves:
+      take_names: { from: [on], to: on, makes: { kind: days, link: group } }
+      rest: { from: [on], to: resting, makes: { kind: days, link: group } }
+      go_on: { from: [resting], to: on }
+      end: { from: [on], to: over, makes: { kind: days, link: group } }
+  days:
+    title: day
+    fields:
+      group: { type: link, to: groups, need: true }
+      day: { type: date, need: true, start: today }
+    values: { phone: "group.phone" }
+roles:
+  teacher:
+    groups: { see: all, do: [take_names, rest, go_on, end] }
+    days: { see: all, do: [add] }
+  helper:
+    groups: { see: all, do: [take_names, go_on] }
+    days: { see: all }
+  door:
+    groups: { see: all, show: [name], do: [take_names] }
+    days: { see: all, do: [add] }
+`;
+      const published = yield* store.publish(orgId, {
+        sources: [...sources, { space: "school", version: 1, body }],
+        over: definition,
+        checkId: "school",
+        by: "rhea",
+      });
+      assert.isTrue(published.ok);
+      yield* store.setRoles(orgId, {
+        space: "school",
+        person: "dev",
+        roles: ["teacher"],
+        by: "rhea",
+      });
+      yield* store.setRoles(orgId, {
+        space: "school",
+        person: "nita",
+        roles: ["helper"],
+        by: "rhea",
+      });
+      const added = yield* act("rhea", [
+        { do: "add", kind: "groups", as: "one", with: { name: "Physics" } },
+      ]);
+      const id = idOf(added, "one");
+      const can = (yield* page("dev", "school", id)).about!.can;
+      const step = (name: string) => can.find((one) => one.id === name);
+      assert.deepInclude(step("take_names"), { makes: "days", confirm: false });
+      assert.deepInclude(step("rest"), { makes: "days", confirm: false, back: { on: "go_on" } });
+      assert.strictEqual(step("end")?.confirm, true);
+      const helps = (yield* page("nita", "school", id)).about!.can.map((one) => one.id);
+      assert.deepEqual(helps, []);
+      // Her card doesn't show the stage, so the page can't rule her step out.
+      yield* store.setRoles(orgId, {
+        space: "school",
+        person: "nita",
+        roles: ["door"],
+        by: "rhea",
+      });
+      const blind = (yield* page("nita", "school", id)).about!;
+      assert.deepEqual([blind.stage, blind.row.can], [undefined, ["take_names"]]);
+      const taken = yield* act("dev", [{ do: "move", id, by: "take_names" }]);
+      const made =
+        taken._tag === "done" ? taken.wrote.find((one) => one.kind === "days") : undefined;
+      const record = (yield* page("dev", "school", made!.id)).blocks.find(
+        (one) => one._tag === "record",
+      );
+      const phone = record?._tag === "record" && record.columns.find((one) => one.name === "phone");
+      assert.deepInclude(phone, { worked: true, type: { _tag: "text", as: "phone" } });
+      const undone = yield* act("dev", [{ do: "reverse", id: made!.id }]);
+      assert.strictEqual(undone._tag, "done");
+    }).pipe(Effect.provide(STORES.database)),
 );

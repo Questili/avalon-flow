@@ -5,8 +5,10 @@ import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/en
 import {
   kinPickAddLabel,
   type KinPickAdd,
+  type KinPickNear,
   type KinPickOption,
 } from "@t3tools/client-runtime/kin/engine/picks";
+import { kinAmountTyped } from "@t3tools/client-runtime/kin/kinSpaceFields";
 import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinPlaces, kinPlacesLike, type KinEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
@@ -43,12 +45,15 @@ export interface EngineFound {
 export type EngineChoices = (
   field: KinEngineFormField,
   text: string,
+  /** What the form's other fields point at: what goes with it comes first. */
+  near?: KinPickNear,
 ) => Promise<EngineFound | null>;
 
 /** A person or record, or several: the row says what's picked, and a tap unfolds search under it. */
 function PickField(props: {
   readonly field: KinEngineFormField;
   readonly held: ReadonlyArray<KinCellPart>;
+  readonly mark: string | null;
   readonly disabled: boolean;
   readonly choices: EngineChoices;
   readonly onAdd: EngineAdd;
@@ -121,7 +126,7 @@ function PickField(props: {
       <ListRow
         label={field.label}
         {...(names === ""
-          ? { detail: gt`Choose` }
+          ? { detail: props.mark ?? gt`Choose` }
           : names.length <= limit
             ? { detail: names }
             : { description: names })}
@@ -205,6 +210,8 @@ export function EngineFormField(props: {
   readonly problem: string | undefined;
   /** Worth knowing about what is picked, and no reason not to. */
   readonly note?: string | null;
+  /** What it says while it is blank: that it must be filled in, or may be left. */
+  readonly mark?: string | null;
   readonly currency: string | undefined;
   /** The company's own, which says what places there are to pick. */
   readonly country: string | null | undefined;
@@ -227,6 +234,7 @@ export function EngineFormField(props: {
   const text = typeof value === "string" ? value : "";
   const [day = "", time = null] = text.split("T");
   const { label } = field;
+  const { mark = null } = props;
   const body = () => {
     switch (type._tag) {
       case "text": {
@@ -234,7 +242,7 @@ export function EngineFormField(props: {
           return (
             <KinCodePicker
               label={label}
-              detail={text === "" ? gt`Choose` : text}
+              detail={text === "" ? (mark ?? gt`Choose`) : text}
               find={gt`Search ${{ field: label }}`}
               clear={gt`Clear`}
               none={gt`Nothing found`}
@@ -253,6 +261,7 @@ export function EngineFormField(props: {
             onChangeText={onChange}
             disabled={disabled}
             autoFocus={props.autoFocus}
+            {...(mark === null ? {} : { placeholder: mark })}
             multiline={type.long === true || type.as === "address"}
             {...(keyboard === undefined ? {} : { keyboard })}
           />
@@ -266,6 +275,7 @@ export function EngineFormField(props: {
             onChangeText={onChange}
             disabled={disabled}
             autoFocus={props.autoFocus}
+            {...(mark === null ? {} : { placeholder: mark })}
             keyboard={field.signed ? "numbers" : "decimal"}
           />
         );
@@ -273,10 +283,12 @@ export function EngineFormField(props: {
         return (
           <KinWorkTextField
             label={props.currency === undefined ? label : `${label}, ${props.currency}`}
+            hint={kinAmountTyped(text, props.currency) ?? undefined}
             value={text}
             onChangeText={onChange}
             disabled={disabled}
             autoFocus={props.autoFocus}
+            {...(mark === null ? {} : { placeholder: mark })}
             keyboard="numbers"
           />
         );
@@ -286,7 +298,7 @@ export function EngineFormField(props: {
             <KinDayField
               label={label}
               icon="calendar.badge.clock"
-              {...(day === "" && field.need ? { detail: gt`Choose` } : {})}
+              {...(day === "" && field.need ? { detail: mark ?? gt`Choose` } : {})}
               day={day === "" ? null : day}
               zone={context.zone ?? null}
               now={new Date(context.now)}
@@ -316,7 +328,7 @@ export function EngineFormField(props: {
         return (
           <KinListPickRow
             labelFirst
-            needs={field.need ? gt`Choose` : undefined}
+            needs={field.need ? (mark ?? gt`Choose`) : undefined}
             label={label}
             shown={type.of.find((one) => one.id === text)?.label ?? null}
             current={text === "" ? null : text}
@@ -339,6 +351,7 @@ export function EngineFormField(props: {
         return (
           <PickField
             field={field}
+            mark={mark}
             held={typeof value === "object" ? value : []}
             disabled={disabled}
             choices={props.choices}

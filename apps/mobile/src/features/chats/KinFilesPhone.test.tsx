@@ -59,6 +59,7 @@ const { state } = vi.hoisted(() => ({
 const press = (props: Props) => props.onPress as (() => void) | undefined;
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
   RefreshControl: () => null,
   useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
   View: ({ children }: Props) => <div>{children}</div>,
@@ -241,7 +242,6 @@ vi.mock("./state/useKinReconnect", () => ({
     reconnecting: state.reconnecting,
   }),
 }));
-vi.mock("./state/kinChatOnly", () => ({ kinPlacesAtom: () => ({ read: "places" }) }));
 vi.mock("./state/kinScheduled", () => ({
   kinScheduled: { listRead: { permissionAtom: () => ({ read: "scheduled" }) } },
 }));
@@ -445,6 +445,7 @@ vi.mock("./components/KinScrollView", () => ({
 vi.mock("./components/KinLoadFailed", () => ({
   KinLoadFailed: ({ title }: Props) => <p data-failed="">{String(title)}</p>,
 }));
+vi.mock("react-native-keyboard-controller", () => ({ useKeyboardState: () => 0 }));
 vi.mock("../../components/ui/Toast", () => ({
   Toast: (props: Props) => {
     const action = props.action as { readonly label: string; readonly onPress: () => void };

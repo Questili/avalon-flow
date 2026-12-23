@@ -2,7 +2,6 @@ import { KIN_COMPANY, KIN_COMPANY_SETTINGS } from "@t3tools/client-runtime/kin/k
 import { useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 
-import * as Dialog from "../../components/ui/Dialog";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Notice } from "../../components/ui/Notice";
@@ -33,20 +32,16 @@ export function KinCompanyExportSection(props: KinWorkTarget) {
   };
 
   return (
-    <ListSection title={KIN_COMPANY.export.title} footer={KIN_COMPANY_SETTINGS.exportDetail}>
+    <ListSection
+      title={KIN_COMPANY.export.title}
+      footer={`${KIN_COMPANY_SETTINGS.exportDetail} ${m(KIN_COMPANY.export.leaves)}`}
+    >
       <ListActionRow
         icon="tray.and.arrow.down"
         label={KIN_COMPANY_SETTINGS.exportRow}
         {...(preparing ? { description: KIN_COMPANY.export.preparing } : {})}
         loading={preparing}
-        onPress={() =>
-          Dialog.confirm({
-            title: KIN_COMPANY_SETTINGS.exportRow,
-            message: `${m(KIN_COMPANY.export.detail)}\n\n${m(KIN_COMPANY.export.leaves)}`,
-            confirmText: KIN_COMPANY.export.share,
-            onConfirm: () => void download(),
-          })
-        }
+        onPress={() => void download()}
       />
       {problem === null ? null : <Notice message={problem} tone="danger" />}
     </ListSection>

@@ -16,7 +16,7 @@ import { useKinBottomInset } from "./components/KinScrollView";
 import { KinSkeletonStatus, KinWorkRowSkeletons } from "./components/KinSkeletons";
 import { useKinTab } from "./components/KinTab";
 import { KinTabChips } from "./components/KinTabChips";
-import { KinTasksUndoToast } from "./components/KinTasksUndoToast";
+import { KinUndoToast } from "./components/KinUndoToast";
 import { KinWorkFrame, KinWorkStaleNotice } from "./components/KinWorkPieces";
 import { useKinListPull } from "./components/useKinListPull";
 import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
@@ -154,7 +154,8 @@ export function KinHomeSpaceTab(props: {
           !focused ||
           done.environmentId !== target.environmentId ||
           done.orgId !== target.orgId ? null : (
-            <KinTasksUndoToast
+            <KinUndoToast
+              over
               key={done.at}
               text={done.text}
               bottom={toastBottom}
@@ -184,6 +185,7 @@ export function KinHomeSpaceTab(props: {
             space: page.space.space,
             doable: editFormOf(page, doable, only),
             row,
+            today: page.today,
             ...(stage === undefined ? {} : { stage }),
             ...(became === undefined ? {} : { became }),
             ...(currency === undefined ? {} : { currency }),

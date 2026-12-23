@@ -1077,8 +1077,8 @@ export function kinDocSendUpProblem(result: AtomCommandResult<unknown, unknown>)
 export interface KinDocFileFacts {
   /** "2 pages · 142 KB"; the size alone when its pages weren't counted. */
   readonly facts: string;
-  /** "Draft · v1", "Issued · QST/26-27/014", or "v2" for a file that is neither. */
-  readonly badge: string;
+  /** "Draft · v2", "Issued · QST/26-27/014", or "v2" for a file that is neither. A first version isn't numbered. */
+  readonly badge: string | null;
 }
 
 export function kinDocFileFacts(
@@ -1103,10 +1103,14 @@ export function kinDocFileFacts(
     facts: pages === null ? size : `${pages} · ${size}`,
     // A draft can carry the number it will get: it is issued only once it stops being a draft.
     badge: file.draft
-      ? resolve(msg`Draft · v${{ version }}`)
+      ? version === 1
+        ? resolve(msg`Draft`)
+        : resolve(msg`Draft · v${{ version }}`)
       : file.number !== null
         ? resolve(msg`Issued · ${{ number: file.number }}`)
-        : resolve(msg`v${{ version }}`),
+        : version === 1
+          ? null
+          : resolve(msg`v${{ version }}`),
   };
 }
 

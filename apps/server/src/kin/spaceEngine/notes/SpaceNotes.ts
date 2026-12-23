@@ -21,26 +21,21 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
 
 import type { PendingUploadOwner } from "../../../assets/AttachmentUpload.ts";
 import { KinAttachmentStore } from "../../chat/KinAttachmentStore.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
-import type { NamedKey } from "../../chat/messageLinks.ts";
 import { parseMentions, type MentionCandidate } from "../../chat/mentions.ts";
-import { ownerLevelPeople } from "../../people/KinAccess.ts";
-import { noticeHolder } from "../../pulse/holderNotice.ts";
-import { sha256Hex, shortHash } from "../../shortHash.ts";
+import { tell } from "../../bell/bell.ts";
+import { sha256Hex } from "../../shortHash.ts";
 import { peopleWhoSee } from "../live/sight.ts";
-import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { kindWords } from "../service/words.ts";
 import { SpaceEngine, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { openViewer } from "../store/viewer.ts";
-import type { Company } from "../types.ts";
-import { carrier } from "../waits/tell.ts";
+import type { Company, Who } from "../types.ts";
 import {
   decodeStoredFiles,
   decodeStoredMentionIds,
@@ -104,18 +99,10 @@ export interface SpaceNotesDeps {
     Pick<KinAttachmentStore["Service"], "claim" | "release" | "discardPending">
   >;
   readonly chatService: Pick<KinChatService["Service"], "createDirect" | "send">;
-  /** Tells one person something in their own chat, once for each key. */
-  readonly tell: (notice: {
-    readonly orgId: KinOrgId;
-    readonly personId: KinPersonId;
-    readonly body: string;
-    readonly names: ReadonlyArray<NamedKey>;
-    readonly key: string;
-  }) => Effect.Effect<void, SqlError, SqlClient.SqlClient>;
 }
 
 export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: SpaceNotesDeps) {
-  const { engine, store, sql, attachments, chatService, tell } = deps;
+  const { engine, store, sql, attachments, chatService } = deps;
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
 
   yield* ensureNotesSchema();
@@ -133,8 +120,8 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
     return { one, row, company };
   });
 
-  const requireNotPaused = (company: Company, kind: string) => {
-    const pausedName = isPausedFor(company, kind);
+  const requireNotPaused = (company: Company, who: Who, kind: string) => {
+    const pausedName = isPausedFor(company, who, kind);
     if (pausedName === undefined) return Effect.void;
     return Effect.fail(
       new KinChatError({
@@ -246,7 +233,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       const page = yield* listNoteRows(one.orgId, input.recordId, input.before, PAGE_SIZE);
       const notes = yield* presentNotes(one, page.rows);
       const mentionable = yield* mentionableOn(one, company, input.recordId);
-      const paused = isPausedFor(company, row.kind) !== undefined;
+      const paused = isPausedFor(company, one.who, row.kind) !== undefined;
       return {
         recordId: input.recordId,
         notes,
@@ -330,36 +317,33 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       );
   });
 
-  /** Says who named them and on what, as they may read it. Not the comment's words: agents read that chat. */
   const tellNamed = Effect.fn("SpaceNotes.tellNamed")(function* (
     company: Company,
     kind: string,
     note: KinEngineRecordNote,
     orgId: KinOrgId,
   ) {
-    const named = note.mentions.filter((one) => one.personId !== note.author.id);
-    if (named.length === 0) return;
-    const owners = yield* ownerLevelPeople(orgId);
-    const space = outlinesFor(company).find((outline) => outline.kinds.includes(kind));
-    for (const { personId } of named) {
-      const who = yield* store.who(orgId, { id: personId, owner: owners.has(personId) });
-      const title = (yield* store.titles(orgId, who, [note.recordId])).get(note.recordId)?.trim();
-      const on = title || kindWords(kind, company.c.kinds[kind]?.d).one;
-      const body = `${note.author.name} named you in a comment on ${on}${space === undefined ? "" : ` (${space.name})`}.`;
-      yield* tell({
-        orgId,
-        personId,
-        body,
-        names: title ? [{ text: title, key: note.recordId }] : [],
-        key: note.noteId,
-      });
-    }
+    for (const { personId } of note.mentions)
+      if (personId !== note.author.id)
+        yield* tell({
+          orgId,
+          personId,
+          news: [
+            {
+              id: `comment:${note.noteId}`,
+              about: `${note.recordId}:comment`,
+              title: kindWords(kind, company.c.kinds[kind]?.d).one,
+              line: `${note.author.name} named you in a comment`,
+              records: [note.recordId],
+            },
+          ],
+        });
   });
 
   const add = Effect.fn("SpaceNotes.add")(
     function* (people: People, input: KinEngineNoteAddInput, uploadOwner?: PendingUploadOwner) {
       const { one, row, company } = yield* openRecord(people, input.orgId, input.recordId);
-      yield* requireNotPaused(company, row.kind);
+      yield* requireNotPaused(company, one.who, row.kind);
       if (input.body.trim() === "" && (input.files ?? []).length === 0) {
         return yield* new KinChatError({
           reason: "invalid_state",
@@ -385,7 +369,7 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
   const remove = Effect.fn("SpaceNotes.remove")(
     function* (people: People, input: KinEngineNoteRemoveInput) {
       const { one, row, company } = yield* openRecord(people, input.orgId, input.recordId);
-      yield* requireNotPaused(company, row.kind);
+      yield* requireNotPaused(company, one.who, row.kind);
       const existing = yield* findNoteById(one.orgId, input.noteId);
       if (existing === undefined || existing.recordId !== input.recordId) {
         return yield* notTheirs;
@@ -477,18 +461,6 @@ const make = Effect.gen(function* () {
     sql: yield* SqlClient.SqlClient,
     attachments: yield* Effect.serviceOption(KinAttachmentStore),
     chatService: chats,
-    tell: Effect.fnUntraced(function* ({ orgId, personId, body, names, key }) {
-      const by = yield* carrier(orgId);
-      if (by === undefined) return;
-      yield* noticeHolder({
-        orgId,
-        personId,
-        agentId: by.agentId,
-        body,
-        names,
-        key: shortHash(["engine-note", orgId, personId, key].join("\0"), 32),
-      }).pipe(Effect.provideService(KinChatService, chats));
-    }),
   });
 });
 

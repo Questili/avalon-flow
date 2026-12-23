@@ -1,3 +1,4 @@
+import { tellOwners } from "../bell/bell.ts";
 import { backgroundLoopsEnabled } from "../backgroundLoops.ts";
 import { capText } from "../text.ts";
 import * as Operations from "../operations/Operations.ts";
@@ -71,7 +72,6 @@ import {
   type KinConnectionsInput,
   type KinConnectionsView,
   type KinConnectionToolMode,
-  KinMessageId,
   type KinMineCalendarInput,
   type KinMineCalendarResult,
   type KinMyMailbox,
@@ -143,7 +143,6 @@ import {
   turnHolds,
   turnHeldAskers,
 } from "../lead/Audience.ts";
-import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
 import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { personOfChat } from "../questions/openQuestions.ts";
@@ -2684,8 +2683,6 @@ const make = Effect.gen(function* () {
       readonly lapsedAudience: boolean;
       readonly replacedTool: boolean;
     }) {
-      const lead = yield* liveLead(sql, input.orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-      if (lead === undefined) return;
       const label =
         input.toolTitle !== null && input.toolTitle !== input.toolName
           ? `${input.toolTitle} (${input.toolName})`
@@ -2694,10 +2691,10 @@ const make = Effect.gen(function* () {
       const waits = input.mail ? "Ask me first" : "Waits for your tap";
       const whatChanged =
         input.lapsedMode && input.lapsedAudience
-          ? `was set back to ${waits} and Owner level only`
+          ? `${waits} and Owner level only`
           : input.lapsedAudience
-            ? "was set back to Owner level only"
-            : `was set back to ${waits}`;
+            ? "Owner level only"
+            : waits;
       const why = input.replacedTool
         ? "the service replaced it with a different tool under the same name"
         : input.reasons.length > 0
@@ -2705,29 +2702,15 @@ const make = Effect.gen(function* () {
           : input.isAlwaysAsk
             ? "it sends out of the company"
             : "its description changed in a riskier way";
-      const body = `${label} on ${input.connectionLabel} ${whatChanged} because ${why}. You can review it in Settings › Connections.`;
-      const messageId = KinMessageId.make(
-        `kin-tool-lapsed:${shortHash(`${input.orgId}\0${input.connectionId}\0${input.toolName}\0${input.digest}`, 24)}`,
-      );
-      const toolLapsed = {
-        tool: capText(label, 400),
-        connection: capText(input.connectionLabel, 200),
-        mail: input.mail,
-        mode: input.lapsedMode || !input.lapsedAudience,
-        ownerOnly: input.lapsedAudience,
-        why: input.replacedTool
-          ? ("replaced" as const)
-          : (input.reasons[0] ??
-            (input.isAlwaysAsk ? ("sendsOut" as const) : ("riskier" as const))),
-      };
-      yield* chatService.notice({
+      yield* tellOwners({
         orgId: input.orgId,
-        chatId: lead.ownerChatId,
-        messageId,
-        audience: "owner",
-        body,
-        toolLapsed,
-      });
+        news: {
+          id: `kin-tool-lapsed:${shortHash(`${input.orgId}\0${input.connectionId}\0${input.toolName}\0${input.digest}`, 24)}`,
+          title: `${label} on ${input.connectionLabel}`,
+          line: `Set back to ${whatChanged}: ${why}`,
+          to: { _tag: "settings" },
+        },
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Kin couldn't notify the owner that a tool choice lapsed", {

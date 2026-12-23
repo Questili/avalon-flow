@@ -7,12 +7,14 @@ import * as Stream from "effect/Stream";
 
 import type { CompanyDetails } from "../companyDetails.ts";
 import { eyes, find, type Rec } from "../engine.ts";
-import { ANY, type C } from "../lang.ts";
+import { dayTurns, ownerZone } from "../../work/recordRows.ts";
+import { ANY, type C, type CGrant } from "../lang.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { allReads, canHave } from "../sight.ts";
 import { Query } from "../sql.ts";
+import { toRow, type Row } from "../store/answers.ts";
 import { columnOf, namesOf, readCatalog, tableOf, type Catalog } from "../store/catalog.ts";
 import type { Company, Raw, SpaceNote, Who } from "../types.ts";
 import { climbsFrom, reaches, recordsBelow } from "./climbs.ts";
@@ -99,28 +101,33 @@ const changedFieldNames = (
   return out;
 };
 
-/** Whether any field or worked-out value the viewer can read on `kind` depends on `changedFields`. */
-const touchesVisibleField = (
+/** What the viewer can read somewhere on `kind` that these fields are, or that is worked out from them. */
+const standingOn = (
   c: C,
   who: Who,
   kindName: string,
   changedFields: ReadonlyArray<string>,
-): boolean => {
-  if (who.owner) return true;
-  const k = c.kinds[kindName];
-  if (!k) return false;
-  for (const field of changedFields) {
-    if (canHave(c, who, kindName, field)) return true;
-  }
-  // A worked-out value the viewer can read may depend on a field they can't read directly.
-  for (const [valName, val] of Object.entries(k.values)) {
-    if (!canHave(c, who, kindName, valName)) continue;
-    for (const read of allReads(c, val.node, kindName)) {
-      if (read.kind === kindName && changedFields.includes(read.name)) return true;
-    }
-  }
-  return false;
-};
+): ReadonlyArray<string> => [
+  ...changedFields.filter((name) => canHave(c, who, kindName, name)),
+  ...Object.entries(c.kinds[kindName]!.values).flatMap(([name, value]) =>
+    canHave(c, who, kindName, name) &&
+    allReads(c, value.node, kindName).some(
+      (read) => read.kind === kindName && changedFields.includes(read.name),
+    )
+      ? [name]
+      : [],
+  ),
+];
+
+/** What these grants give together on a record: what they show, and what they let someone do. */
+const givenOn = (grants: ReadonlyArray<CGrant>) =>
+  [
+    ...new Set(
+      grants.flatMap((one) => [...(one.show ?? ["*"]), ...[...one.do].map((act) => `do ${act}`)]),
+    ),
+  ]
+    .toSorted()
+    .join();
 
 /** Applies `was` field values onto a loaded record to reconstruct its pre-change state. */
 const applyWas = (catalog: Catalog, rec: Rec, wasJson: string, op: LoggedChange["op"]): Rec => {
@@ -150,10 +157,10 @@ const applyWas = (catalog: Catalog, rec: Rec, wasJson: string, op: LoggedChange[
 };
 
 /**
- * Checks whether a single non-owner viewer could see any of `candidates` BEFORE the change,
+ * What a single non-owner viewer had of each of `candidates` BEFORE the change, for those they saw,
  * using `Loader` + `eyes` on just those records (O(1), never scans the table).
  */
-const sawAnyBefore = Effect.fn("SpaceLive.sawAnyBefore")(function* (
+const hadBefore = Effect.fn("SpaceLive.hadBefore")(function* (
   org: string,
   c: C,
   catalog: Catalog,
@@ -163,7 +170,7 @@ const sawAnyBefore = Effect.fn("SpaceLive.sawAnyBefore")(function* (
   facts: CompanyDetails,
   candidates: ReadonlyArray<LoggedChange & { readonly id: string; readonly kindName: string }>,
 ) {
-  if (candidates.length === 0) return new Set<string>();
+  if (candidates.length === 0) return new Map<string, string>();
   const ids = [...new Set(candidates.map((one) => one.id))];
   const loader = yield* loadSightRecords(org, c, catalog, ids);
   // Also ensure any link targets that appeared in `was` are loaded so `follows`/`see:` can evaluate them.
@@ -197,12 +204,13 @@ const sawAnyBefore = Effect.fn("SpaceLive.sawAnyBefore")(function* (
     state.by[before.kind]?.push(before);
   }
   const at = eyes(c, state, who);
-  const saw = new Set<string>();
+  const had = new Map<string, string>();
   for (const id of byId.keys()) {
     const rec = find(state, id);
-    if (rec && !rec.undone && (!at.see || at.see(rec))) saw.add(id);
+    const through = rec && !rec.undone ? at.through(rec) : [];
+    if (through.length > 0) had.set(id, givenOn(through));
   }
-  return saw;
+  return had;
 });
 
 /**
@@ -392,7 +400,7 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
   readonly codec: LiveCursorCodec;
 }): Effect.fn.Return<KinEngineLiveEvent | null, SqlError, SqlClient.SqlClient> {
   const { asker, company, scope, rows, upToSeq, codec } = params;
-  const cursor = codec.seal(asker.org, asker.person.personId, upToSeq);
+  const cursor = codec.seal(asker.org, asker.person.personId, asker.today, upToSeq);
   if (rows.length === 0) return null;
 
   let definition = false;
@@ -482,83 +490,85 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
       if (scope.fullKinds.has(kindName)) {
         visibleKinds.add(kindName);
       }
-      const opensKind = rights.opens(kindName);
-      if (opensKind) {
+      const sightFields = sightAffectingFields(c, kindName);
+      const changedIn = (row: LoggedChange) => changedFieldNames(catalog, kindName, row.became);
+      const movesSight = (row: LoggedChange) => changedIn(row).some((f) => sightFields.has(f));
+      let toParts = group.filter((row) => row.op === "reverse" || movesSight(row));
+      if (rights.opens(kindName)) {
+        const announce = (id: string) => {
+          visibleKinds.add(kindName);
+          if (visibleRecords.size < MAX_RECORDS_NAMED) visibleRecords.add(id);
+        };
         const rids = [...new Set(group.map((one) => one.rid))];
-        const query = new Query(c, names, asker.who, moment, codes, facts);
-        const asked = query.records(kindName, { rids }, []);
-        const found = yield* sql.unsafe<{ rid: number; id: string }>(
-          asked.text,
-          asked.values as ReadonlyArray<unknown>,
+        const touched = new Map(
+          group.map((row) => [
+            row.seq,
+            row.op === "edit" || row.op === "move"
+              ? standingOn(c, asker.who, kindName, changedIn(row))
+              : [],
+          ]),
         );
-        const nowVisibleRids = new Set(found.map((one) => one.rid));
-        const sightFields = sightAffectingFields(c, kindName);
+        const query = new Query(c, names, asker.who, moment, codes, facts);
+        const asked = query.records(kindName, { rids }, [...new Set([...touched.values()].flat())]);
+        const found = yield* sql.unsafe<Row>(asked.text, asked.values as ReadonlyArray<unknown>);
+        const seesNow = new Map(
+          found.map((one) => {
+            const { rid, row } = toRow(c, asker.who, kindName, asked, one);
+            const through = asked.grants.filter((grant) => row.through?.includes(grant.at));
+            return [rid, { cells: row.cells, given: givenOn(through) }];
+          }),
+        );
 
-        const maybeLost: Array<LoggedChange & { readonly id: string; readonly kindName: string }> =
-          [];
+        // Nothing they read changed here, but what they may read or open may have.
+        const unsaid: typeof group = [];
         for (const row of group) {
-          const changed = changedFieldNames(catalog, kindName, row.became);
-          if (nowVisibleRids.has(row.rid)) {
-            if (
-              row.op !== "edit" ||
-              touchesVisibleField(c, asker.who, kindName, changed) ||
-              changed.some((f) => sightFields.has(f))
-            ) {
-              visibleKinds.add(kindName);
-              if (visibleRecords.size < MAX_RECORDS_NAMED) visibleRecords.add(row.id);
-            }
+          const now = seesNow.get(row.rid);
+          if (now === undefined) {
+            if (row.op === "reverse" || (row.op !== "add" && movesSight(row))) unsaid.push(row);
           } else if (
+            row.op === "add" ||
             row.op === "reverse" ||
-            ((row.op === "edit" || row.op === "move") && changed.some((f) => sightFields.has(f)))
-          ) {
-            maybeLost.push(row);
-          }
+            touched.get(row.seq)!.some((name) => name in now.cells)
+          )
+            announce(row.id);
+          else if (movesSight(row)) unsaid.push(row);
         }
-        if (maybeLost.length > 0) {
-          const lost = yield* sawAnyBefore(
-            asker.org,
-            c,
-            catalog,
-            asker.who,
-            asker.today,
-            asker.now,
-            facts,
-            maybeLost,
-          );
-          for (const id of lost) {
-            visibleKinds.add(kindName);
-            if (visibleRecords.size < MAX_RECORDS_NAMED) visibleRecords.add(id);
-          }
+        const had = yield* hadBefore(
+          asker.org,
+          c,
+          catalog,
+          asker.who,
+          asker.today,
+          asker.now,
+          facts,
+          unsaid,
+        );
+        toParts = [];
+        for (const row of unsaid) {
+          const now = seesNow.get(row.rid)?.given;
+          if (had.get(row.id) !== now) announce(row.id);
+          else if (now !== undefined) toParts.push(row);
         }
-      } else {
-        // Viewer doesn't open this parent kind directly, but an open kind on this page may depend on it.
-        const childKinds = scope.sightParentKinds.get(kindName);
-        if (childKinds && childKinds.size > 0) {
-          const sightFields = sightAffectingFields(c, kindName);
-          const relevantParentRows = group.filter(
-            (row) =>
-              row.op === "reverse" ||
-              changedFieldNames(catalog, kindName, row.became).some((f) => sightFields.has(f)),
-          );
-          if (relevantParentRows.length > 0) {
-            const affected = yield* affectsVisibleChildren(
-              asker.org,
-              c,
-              catalog,
-              names,
-              asker.who,
-              asker.today,
-              asker.now,
-              facts,
-              moment,
-              codes,
-              kindName,
-              relevantParentRows,
-              childKinds,
-            );
-            for (const childKind of affected) visibleKinds.add(childKind);
-          }
-        }
+      }
+      // What the viewer isn't told of itself may still decide which records of an open kind they see.
+      const childKinds = scope.sightParentKinds.get(kindName);
+      if (childKinds && childKinds.size > 0 && toParts.length > 0) {
+        const affected = yield* affectsVisibleChildren(
+          asker.org,
+          c,
+          catalog,
+          names,
+          asker.who,
+          asker.today,
+          asker.now,
+          facts,
+          moment,
+          codes,
+          kindName,
+          toParts,
+          childKinds,
+        );
+        for (const childKind of affected) visibleKinds.add(childKind);
       }
     }
   }
@@ -597,7 +607,12 @@ const evaluateBurst = Effect.fn("SpaceLive.evaluateBurst")(function* (
   if (!definition && kinds.size === 0) return null;
   return {
     _tag: "changed",
-    cursor: params.codec.seal(params.asker.org, params.asker.person.personId, params.upToSeq),
+    cursor: params.codec.seal(
+      params.asker.org,
+      params.asker.person.personId,
+      params.asker.today,
+      params.upToSeq,
+    ),
     kinds: [...kinds],
     records: [...records],
     definition,
@@ -618,6 +633,16 @@ export const makeLiveStream = <E>(params: {
   Stream.unwrap(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const seal = ({ org, person, today }: SpaceAsker, seq: number) =>
+        params.codec.seal(org, person.personId, today, seq);
+      const reload = (asker: SpaceAsker, seq: number): KinEngineLiveEvent => ({
+        _tag: "changed",
+        cursor: seal(asker, seq),
+        kinds: [],
+        records: [],
+        definition: true,
+        reload: true,
+      });
       const initial = yield* params.resolveAsker;
       const company0 = yield* initial.store
         .company(initial.org)
@@ -640,27 +665,20 @@ export const makeLiveStream = <E>(params: {
       if (after === undefined && seq === undefined) {
         opening = {
           _tag: "ready",
-          cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
+          cursor: seal(initial, nowSeq),
         };
       } else {
         const afterSeq =
           after === undefined
             ? seq
-            : params.codec.open(initial.org, initial.person.personId, after);
+            : params.codec.open(initial.org, initial.person.personId, initial.today, after);
         if (afterSeq === undefined) {
-          // Cursor from before a host restart (or invalid): ask client for one clean reload.
-          opening = {
-            _tag: "changed",
-            cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
-            kinds: [],
-            records: [],
-            definition: true,
-            reload: true,
-          };
+          // Cursor from before a host restart or on an earlier day (or invalid): ask client for one clean reload.
+          opening = reload(initial, nowSeq);
         } else if (afterSeq >= nowSeq) {
           opening = {
             _tag: "ready",
-            cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
+            cursor: seal(initial, nowSeq),
           };
         } else {
           const caught = yield* evaluateBurst(params.burstCache, afterSeq, {
@@ -672,7 +690,7 @@ export const makeLiveStream = <E>(params: {
           }).pipe(Effect.mapError(params.onError));
           opening = caught ?? {
             _tag: "ready",
-            cursor: params.codec.seal(initial.org, initial.person.personId, nowSeq),
+            cursor: seal(initial, nowSeq),
           };
         }
       }
@@ -714,7 +732,11 @@ export const makeLiveStream = <E>(params: {
         Stream.filter((event): event is KinEngineLiveEvent => event !== null),
       );
 
-      return Stream.concat(Stream.succeed(opening), updates).pipe(
+      // What is late or due moves with the company's day, though no record did.
+      const turns = dayTurns(ownerZone(initial.orgId)).pipe(
+        Stream.mapEffect(() => Effect.map(params.resolveAsker, (asker) => reload(asker, lastSeq))),
+      );
+      return Stream.concat(Stream.succeed(opening), Stream.merge(updates, turns)).pipe(
         Stream.provideService(SqlClient.SqlClient, sql),
       );
     }),

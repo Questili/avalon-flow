@@ -763,7 +763,8 @@ it.effect("an ask to Rhea at 23:00 posts its card now, and says she is off with 
     assert.notNestedProperty(widget.state, "blocks.status");
     assert.lengthOf(yield* sql`SELECT 1 FROM kin_held_posts`, 0);
     const [row] = yield* asks.waiting(rhea);
-    assert.include(row, { askId: result.askId, status: "Waiting" });
+    assert.include(row, { askId: result.askId });
+    assert.notProperty(row, "status");
     assert.notProperty(row, "toldAt");
     // A retry reads the same, marked as one; an ask in her day is simply posted and holds no ring.
     assert.deepStrictEqual(yield* open({ to: rhea.personId, askerChatId: direct.chatId }), {

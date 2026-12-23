@@ -1,6 +1,6 @@
 import type { KinEngineRoleLine } from "@t3tools/contracts";
 
-import type { C, CGrant, Node } from "../lang.ts";
+import type { C, CGrant } from "../lang.ts";
 import { heldIn } from "../roles.ts";
 import { allReads, givenBy, maySet } from "../sight.ts";
 import { covers, isYesNo, NAMES_THEM, orElse, whichOf, type Which } from "./ruleWords.ts";
@@ -15,8 +15,10 @@ import {
   either,
 } from "./words.ts";
 
-/** Hidden details a line can name before it counts the rest. */
+/** Steps, or the few details shown, that a line can name. */
 const NAMED = 4;
+/** Hidden details a line can name before it counts the rest. */
+const HIDDEN = 5;
 /** What is kept back is one short clause; anything longer waits behind the line. */
 const LONGEST_EXCEPT = 9;
 const quoted = (word: string) => `“${word}”`;
@@ -53,28 +55,53 @@ const briefWords = (some: ReadonlyArray<Which>): string | undefined => {
 
 type Held = { readonly grant: CGrant; readonly which: ReadonlyArray<Which> | "all" | undefined };
 
+const shows = (grant: CGrant, name: string) => !grant.show || grant.show.has(name);
+/** What a record has to tell. A yes or no the Space works out for its own rules is no detail of it. */
+const detailsOf = (c: C, kind: string) => [
+  ...(c.kinds[kind]!.stages.length ? ["stage"] : []),
+  ...Object.keys(c.kinds[kind]!.fields),
+  ...Object.keys(c.kinds[kind]!.values).filter((name) => !isYesNo(typeOf(c, kind, name))),
+];
+/** What none of these grants shows of a kind they open. */
+export const hiddenOn = (c: C, kind: string, grants: ReadonlyArray<CGrant>) => {
+  // A mark the rule itself goes by is no secret: whatever they open answers it.
+  const asked = new Set(
+    grants.flatMap(({ see }) =>
+      see ? allReads(c, see, kind).flatMap((one) => (one.kind === kind ? [one.name] : [])) : [],
+    ),
+  );
+  return detailsOf(c, kind).filter(
+    (name) =>
+      !grants.some((grant) => shows(grant, name)) &&
+      !(asked.has(name) && isYesNo(typeOf(c, kind, name))),
+  );
+};
+
+export const moneyFirst = (c: C, kind: string, names: ReadonlyArray<string>) => {
+  const rank = (name: string) => {
+    const type = typeOf(c, kind, name)?.t;
+    return type === "money" ? 0 : type === "person" || type === "people" ? 1 : 2;
+  };
+  return names.toSorted((a, b) => rank(a) - rank(b));
+};
 /** Hidden details at a glance: money first, then who, then the rest by name or by number. */
-const hiddenWords = (
+export const hiddenWords = (
   c: C,
   kind: string,
-  details: ReadonlyArray<string>,
   hidden: ReadonlyArray<string>,
+  /** What is shown beside them: naming a few of those says a long list sooner. */
+  seen: ReadonlyArray<string>,
 ) => {
-  const typed = (name: string) => typeOf(c, kind, name)?.t;
+  const details = detailsOf(c, kind);
   const named = (names: ReadonlyArray<string>) => names.map((name) => fieldWord(c.def, kind, name));
-  if (hidden.length <= NAMED) return { hides: capital(listed(named(hidden))) };
-  const seen = details.filter((name) => !hidden.includes(name));
-  if (seen.length <= NAMED && seen.length > 0)
+  if (hidden.length > HIDDEN && seen.length <= NAMED && seen.length > 0)
     return { hides: `Everything but ${listed(named(seen))}`, hidden: named(hidden).map(capital) };
-  const money = details.filter((name) => typed(name) === "money");
+  const money = details.filter((name) => typeOf(c, kind, name)?.t === "money");
   const noMoney = money.length > 1 && money.every((name) => hidden.includes(name));
-  const order = [
-    ...hidden.filter((name) => typed(name) === "money"),
-    ...hidden.filter((name) => ["person", "people"].includes(typed(name) ?? "")),
-    ...hidden.filter((name) => !["money", "person", "people"].includes(typed(name) ?? "")),
-  ];
+  const order = moneyFirst(c, kind, hidden);
+  if (hidden.length <= HIDDEN) return { hides: capital(listed(named(order))) };
   const said = noMoney ? order.filter((name) => !money.includes(name)) : order;
-  const room = noMoney ? NAMED - 1 : NAMED;
+  const room = noMoney ? HIDDEN - 1 : HIDDEN;
   // One more name takes no more room than saying there is one more.
   const shown = said.length <= room ? said : said.slice(0, room - 1);
   const rest = said.length - shown.length;
@@ -124,6 +151,12 @@ const actsOf = (c: C, kind: string, acts: Iterable<string>, more: Array<string>)
   };
 };
 
+/** What these acts are on a kind, ending where its name follows. */
+export const doesOn = (c: C, kind: string, acts: Iterable<string>) => {
+  const does = actsOf(c, kind, acts, []);
+  return `${listed(wordsOf(does))}${does.steps.length ? " on" : ""}`;
+};
+
 const sayKind = (
   c: C,
   kind: string,
@@ -168,14 +201,7 @@ const sayKind = (
       : []),
   ].join("");
 
-  const details = [
-    ...Object.keys(c.kinds[kind]!.fields),
-    // A yes or no the Space works out for its own rules is no record's detail.
-    ...Object.keys(c.kinds[kind]!.values).filter((name) => !isYesNo(typeOf(c, kind, name))),
-  ];
-  const namesIn = (node: Node) =>
-    allReads(c, node, kind).flatMap((one) => (one.kind === kind ? [one.name] : []));
-  const shows = (grant: CGrant, name: string) => !grant.show || grant.show.has(name);
+  const details = detailsOf(c, kind);
   const everywhere = wide.length === 1 ? wide[0]! : undefined;
 
   const can: Array<string> = [];
@@ -226,13 +252,7 @@ const sayKind = (
       more.push(`Can: ${capital(doing)}.`);
     }
   }
-  // A mark the rule itself goes by is no secret: whatever they open answers it.
-  const asked = new Set(grants.flatMap((one) => (one.see ? namesIn(one.see) : [])));
-  const hidden = details.filter(
-    (name) =>
-      !held.some((one) => shows(one.grant, name)) &&
-      !(asked.has(name) && isYesNo(typeOf(c, kind, name))),
-  );
+  const hidden = hiddenOn(c, kind, grants);
   // What they see, may change the rest of, and can't change: the plainest way two roles differ.
   const acting = held.filter((one) => one.grant.do.has("edit"));
   const fixed = acting.length
@@ -252,7 +272,14 @@ const sayKind = (
   return {
     sees: `${sees}.`,
     ...(can.length ? { can: `${can.map(capital).join(". ")}.` } : {}),
-    ...(hidden.length ? hiddenWords(c, kind, details, hidden) : {}),
+    ...(hidden.length
+      ? hiddenWords(
+          c,
+          kind,
+          hidden,
+          details.filter((name) => !hidden.includes(name)),
+        )
+      : {}),
     ...(full.length || more.length
       ? {
           more: [
@@ -282,7 +309,7 @@ const narrowed = (
   const left = around.flatMap((which) => which.labels).filter((label) => !reached.has(label));
   const short = left.every((label) => !/^(?:$|whose |where |that have )/.test(label));
   if (left.length > 0 && short && left.length <= reached.size)
-    return `${does}, except ${on}those that are only ${either(left)}`;
+    return `${does}, except ${on}those only ${either(left)}`;
   // What is kept from them was said once already.
   const said = new Set(around.map((which) => which.except));
   const which = one.which.map((group) =>
@@ -327,6 +354,12 @@ export function roleSays(c: C, space: string, role: string): ReadonlyArray<KinEn
   return lines.map(({ many, line }) => ({ of: capital(listed(many)), ...line }));
 }
 
+/** What is hidden as one sentence, on every card alike. */
+export const cantSee = (hides: ReadonlyArray<string>, who?: string) =>
+  `${who === undefined ? "Can't" : `${who} can't`} see ${hides
+    .map((one) => `${one.charAt(0).toLowerCase()}${one.slice(1)}`.replace(/^every/, "any"))
+    .join(", or ")}.`;
+
 /** The same as sentences, for a chat or a card that holds only words. */
 export const roleText = (lines: ReadonlyArray<KinEngineRoleLine>): ReadonlyArray<string> =>
   lines.length === 0
@@ -337,8 +370,6 @@ export const roleText = (lines: ReadonlyArray<KinEngineRoleLine>): ReadonlyArray
           can === undefined
             ? "Can only look."
             : `Can ${can.charAt(0).toLowerCase()}${can.slice(1)}`,
-          ...(hides === undefined
-            ? []
-            : [`Can't see ${hides.charAt(0).toLowerCase()}${hides.slice(1)}.`]),
+          ...(hides === undefined ? [] : [cantSee([hides])]),
         ].join(" "),
       );

@@ -18,6 +18,7 @@ import {
   kinOpenSpaceWaitCount,
   kinOpenSpaceWaits,
   kinOpenSpaceWaitsSummary,
+  kinSpaceWaitRows,
 } from "./waits.ts";
 
 const AS_OF = DateTime.makeUnsafe("2026-12-22T10:00:00.000Z");
@@ -93,6 +94,22 @@ describe("client-runtime engine waits helpers", () => {
     const countsOnly = readWith([a, b], { spaces: { clinic: 1, tasks: 2 } });
     expect(kinOpenDiff(second, countsOnly)).not.toBeNull();
   });
+});
+
+it("folds a long run of the same request, so what comes after it is still in sight", () => {
+  const fees = Array.from({ length: 9 }, (_, i) => item({ recordId: `dues:${i}`, kind: "dues" }));
+  const one = item({ recordId: "problems:1", kind: "problems", space: "support" });
+  const rows = kinSpaceWaitRows([...fees, one], new Set());
+  expect(rows.map((row) => (row._tag === "rest" ? row.count : row.item.recordId))).toEqual([
+    "dues:0",
+    "dues:1",
+    "dues:2",
+    6,
+    "problems:1",
+  ]);
+  const rest = rows.find((row) => row._tag === "rest")!;
+  expect(kinSpaceWaitRows([...fees, one], new Set([rest.key]))).toHaveLength(10);
+  expect(kinSpaceWaitRows(fees.slice(0, 5), new Set())).toHaveLength(5);
 });
 
 it("starts the bar with what waits most, a place counting what it holds, and never moves a held one", () => {

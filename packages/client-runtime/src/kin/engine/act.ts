@@ -5,8 +5,11 @@ import type {
   KinEngineDoable,
 } from "@t3tools/contracts";
 
+import type { M } from "gt-i18n";
+
 import type { AtomCommandResult } from "../../state/runtime.ts";
 import { kinListSend } from "../kinLists.ts";
+import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
 
 export type KinEngineAnswer =
   | KinEngineActResult
@@ -41,6 +44,20 @@ export const kinActLeads = (
   const to = stages.indexOf(act.to ?? "");
   return from < 0 || to < stages.length - 1 || to - from <= 1;
 };
+
+type Adding = Pick<KinEngineDoable, "adds" | "label" | "to">;
+/** What a step that adds one for each of a list would add now: "95 fees". Null for any other. */
+export const kinActAdds = ({ adds }: Adding, m: M): string | null =>
+  adds?.count === undefined ? null : adds.count === 0 ? m(COPY.nothingToAdd) : adds.what;
+/** A step's button, with what it would add: "Make fees · 95 fees". */
+export const kinActLabel = (act: Adding, m: M): string =>
+  [act.label, kinActAdds(act, m)].filter((one) => one !== null).join(" · ");
+/** The same as a sentence, for the question before it. */
+export const kinActSays = ({ adds }: Adding, m: M): string | null =>
+  adds?.count === undefined ? null : m(adds.count === 0 ? COPY.addsNone : COPY.adds(adds.what));
+/** Taking it would leave everything as it is: it adds nothing and its record stays where it is. */
+export const kinActIdle = ({ adds, to }: Adding, stage: string | null | undefined): boolean =>
+  adds?.count === 0 && to === (stage ?? undefined);
 
 export interface KinEngineTap {
   readonly requestId: string;

@@ -472,7 +472,7 @@ export const spaceTriggerTool = Tool.make("space_trigger", {
     SqlClient.SqlClient,
   ],
   description:
-    "For an owner: when a record is added, reaches a step or is late, or a figure crosses a number, tell a person or chat, or wake an agent. Runs with the owner's access. One with `part` comes from its Space's definition: pause it here, change it with the Space.",
+    "For an owner: when a record is added, reaches a step or is late, or a figure crosses a number, tell a person or a chat's people on their Home, or wake an agent. Runs with the owner's access. One with `part` comes from its Space's definition: pause it here, change it with the Space.",
   parameters: SpaceTriggerInput,
   success: SpaceTriggerResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

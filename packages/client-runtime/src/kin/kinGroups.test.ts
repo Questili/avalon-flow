@@ -373,55 +373,6 @@ describe("kinSystemLineText", () => {
     expect(line("access")).toBe("Finance asked the owners to confirm an access change.");
     expect(line("action")).toBe("Finance asked the owners to confirm an action.");
   });
-
-  it("names a lapsed tool's setting as Settings › Connections shows it, in the reader's words", () => {
-    const lapsed = (toolLapsed: Record<string, unknown>) =>
-      kinSystemLineText({
-        message: {
-          toolLapsed: {
-            tool: "list_orders",
-            connection: "Shop",
-            mail: false,
-            mode: true,
-            ownerOnly: false,
-            why: "sendsMail",
-            ...toolLapsed,
-          },
-        } as never,
-        text: "stored English",
-      });
-    expect(lapsed({})).toBe(
-      "list_orders on Shop was set back to Waits for your tap. Its updated description now says it sends mail. You can review it in Settings\u00a0›\u00a0Connections.",
-    );
-    expect(lapsed({ mail: true, ownerOnly: true, why: "sendsMoney" })).toBe(
-      "list_orders on Shop was set back to Ask me first and Owner level only. Its updated description now says it sends money. You can review it in Settings\u00a0›\u00a0Connections.",
-    );
-    expect(lapsed({ mode: false, ownerOnly: true, why: "replaced" })).toBe(
-      "list_orders on Shop was set back to Owner level only. The service replaced it with a different tool under the same name. You can review it in Settings\u00a0›\u00a0Connections.",
-    );
-    const said: Array<string> = [];
-    kinSystemLineText(
-      {
-        message: {
-          toolLapsed: {
-            tool: "t",
-            connection: "c",
-            mail: false,
-            mode: true,
-            ownerOnly: false,
-            why: "riskier",
-          },
-        } as never,
-        text: "x",
-      },
-      ((message: unknown) => {
-        said.push(String(message));
-        return "·";
-      }) as never,
-    );
-    // Every sentence goes through the reader's language; none is the stored English.
-    expect(said.length).toBeGreaterThanOrEqual(4);
-  });
 });
 
 describe("kinGroupPromoteCoordinator and kinGroupFilterItems", () => {

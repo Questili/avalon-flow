@@ -67,6 +67,8 @@ numbered record stops being true. Each count is moved past the numbers that come
 gives one beside them, and again at every publish, since a new pattern may read an old number as its own.
 Undoing the import takes back what it brought in locked, as long as nobody touched it since, and leaves
 the counts where they are.
+A number already on a record the importer can't open stops the whole import and names no row. The check
+before it only warns that this can happen, so numbers can't be tried there for free.
 
 **A Space inside another is only a place to find it.** `holds` groups whole Spaces under one row with
 tabs. It changes no record, role or rule, so an owner moves one without a check. Where a part is
@@ -111,9 +113,22 @@ checked and versioned with everything else, and written out in words on the publ
 - **`needs`** names the kind of connected app an agent can't do without. Until that person or the
   company has it, the automation waits; it doesn't fail or pile up work. What happened while it
   waited is counted in its history and not replayed.
+- **A waiting agent holds no words from the Space.** Between queueing and its turn a chat can gain
+  a reader and a record can change hands, so what happened is read when the turn starts, for whoever
+  is in the chat then (`triggers/wakeNow.ts`). If someone there can't read it, or the record was
+  taken back, there is no turn and the history says why.
+- **Giving an agent a record opens that record, not the giver.** The agent works in Spaces with the
+  giver's rights, but their own mailbox, connections and keys stay closed: they asked for none of
+  those. These turns count towards the hour like any the automation starts.
+- **A repeating record is the one thing it adds by itself.** The next comes once, when `repeats.when`
+  comes to be so: in the save that made it so, whichever record that was, or by the day when it reads
+  `today`. The day is looked at by the same sweep that reminds people (`waits/rounds.ts`), and it is
+  done by the owner who published the Space. Of old ones brought in together only the last goes on,
+  and one somebody added already counts as the next.
 - **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
   When a tapped change would set off an automation that led to it, the chain is cut
-  (`triggers/deliver.ts`). That can't be read off a definition, because it depends on what the agent
+  (`triggers/deliver.ts`). Agents may pass work on to one another; it stops where it comes back to
+  one it already woke. That can't be read off a definition, because it depends on what the agent
   asks for, so the compiler refuses only what is certain: two that do the same, one that repeats the
   app's own reminder, one that watches the parts of a record.
 
@@ -132,7 +147,8 @@ checked and versioned with everything else, and written out in words on the publ
    another Space is refused. When a draft uses a kind from another unpublished draft, both are
    checked and published together as one.
 6. An agent that drafts a second kind for something the company already has is stopped and shown the
-   first. Only a person can keep both.
+   first. It may say they are different things; the card then tells the owner there will be both, and
+   only their tap keeps them.
 7. Several records in several Spaces are saved together or not at all. Rules are checked once, at
    the end.
 
@@ -227,19 +243,23 @@ sampled, and the report discloses this under `unchecked` (`checker/full.ts`, `ch
   each run on a bounded sample of reached states rather than every state explored.
 
 No check can know whether a formula matches the owner's business intent (such as whether a tax rate
-should be 5% or 18%, or a rule nobody mentioned). Two safeguards narrow that gap: every new money
-figure must be pinned by an example, and the publish card asks the owner one example question
-(preferring money) without showing the draft's answer.
+should be 5% or 18%, or a rule nobody mentioned). One safeguard narrows that gap: every new money
+figure must be pinned by an example, which the owner can look at in the draft.
 
 ## Publishing and managing
 
 An agent can draft, check and ask. Only an owner can publish, give or take roles, pause, resume,
 archive or bring a Space back. The publish card (`build/card.ts`) is written by the host from the
-definition and the check, never by the model: who can newly see what, what it adds or stops, what it
-reminds people of, which totals change, and which live records need a look. Five lines at most; when
-there is more to say, who sees it comes first on its own card. The last card ends with what the
-whole Space can do: who sees it, what it does by itself, and what it connects to, with Connect for
-an app that is missing.
+definition and the check, never by the model. It is one card. For a change it says only what people
+will notice, worst first; what doesn't fit is on the draft, and the card says so. Who sees or does
+more is never what is left out, and whatever a role isn't shown on a kind it opens is named or
+counted, never passed over: an owner can't otherwise tell a good draft from one that forgot to hide
+something.
+
+A publish can give roles too, when the owner has said who should have the Space. They are part of
+what the card is sealed to (`sealOf` in `build/drafts.ts`), so a card asked for without them can't
+stand in for one with them, and both are saved in one transaction or neither is. A card closes when
+its draft or anything it was checked against moves on.
 
 The tap publishes only the exact draft rev that passed, by the engine that checked it, over the live
 company definition it was compared with. Going back to an earlier version drafts that version,

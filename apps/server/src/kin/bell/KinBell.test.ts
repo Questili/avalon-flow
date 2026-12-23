@@ -1,0 +1,261 @@
+import { assert, describe, it } from "@effect/vitest";
+import { KinOrgId, KinPersonId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
+import { runKinMigrations } from "../persistence/KinMigrations.ts";
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import { KinPushSender, type KinPushNotification } from "../push/KinPushSender.ts";
+import type { KinPushSettled } from "../push/KinPushTopics.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { readBell, tell, type News } from "./bell.ts";
+import * as KinBell from "./KinBell.ts";
+
+const orgId = KinOrgId.make("org_01");
+const rhea = KinPersonId.make("h_rhea");
+const zoya = KinPersonId.make("h_zoya");
+const NIGHT = Date.parse("2026-12-22T22:30:00Z");
+const MORNING = Date.parse("2026-12-23T08:00:00Z");
+
+const JOBS = `
+space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: item
+    fields:
+      item: { type: text, need: true }
+      holder: { type: person, start: me }
+      due: { type: date }
+      finished: { type: choice, of: ["yes", "no"], start: "'no'" }
+    done: "finished = 'yes'"
+    waits: { on: holder, by: due }
+roles:
+  crew: { jobs: { see: "holder = me", show: [item, holder, due, finished] } }
+`;
+
+/** A company with quiet hours from nine to eight, and what its bell rang, moved and took back. */
+const company = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO kin_orgs (org_id, name, created_at) VALUES (${orgId}, 'Co', '2026-12-01')`;
+  yield* sql`INSERT INTO kin_trigger_settings (org_id, time_zone, morning_brief, evening_summary,
+      dream, full_rebuild_weekday, owner_check_weekday, owner_check, quiet_hours_json)
+    VALUES (${orgId}, 'UTC', '08:00', '18:00', '03:00', 0, 1, '09:00',
+      '{"from":"21:00","to":"08:00"}')`;
+  for (const [id, access] of [
+    [rhea, "owner"],
+    [zoya, null],
+  ] as const)
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES (${id}, ${orgId}, ${id}, ${id}, '2026-12-01', ${access})`;
+  const rang: Array<KinPushNotification> = [];
+  const settled: Array<KinPushSettled> = [];
+  const moved: Array<string> = [];
+  const observer = yield* KinRefreshObserver;
+  // Building it again is a restart: only what the database holds is left.
+  const start = KinBell.KinBell.pipe(
+    Effect.provide(
+      KinBell.layer.pipe(
+        Layer.provide(
+          Layer.succeed(KinPushSender, {
+            status: "ready",
+            statusFor: () => "ready",
+            drainWithdrawals: Effect.void,
+            noteDecision: () => Effect.void,
+            drainDecisions: Effect.void,
+            lostDecisions: Effect.succeed(0),
+            recover: Effect.void,
+            reconcile: () => Effect.succeed({ remove: [], unknown: [], badge: 0 }),
+            notify: (one) =>
+              Effect.sync(() => rang.push(one)).pipe(
+                Effect.andThen(
+                  Effect.forkChild(
+                    Effect.succeed({ status: "ready", sent: 1, suppressed: 0, failed: 0 } as const),
+                  ),
+                ),
+              ),
+            settle: (_, what) => Effect.sync(() => settled.push(what)),
+          }),
+        ),
+        Layer.provide(
+          Layer.succeed(KinRefreshObserver, {
+            ...observer,
+            touch: (_, topic) => Effect.sync(() => moved.push(topic)),
+          }),
+        ),
+      ),
+    ),
+  );
+  const say = (...news: ReadonlyArray<News>) => tell({ orgId, personId: zoya, news });
+  const lines = readBell(orgId, zoya).pipe(
+    Effect.map(({ items }) => items.map((one) => `${one.title} · ${one.line}`)),
+  );
+  return { sql, bell: yield* start, start, rang, settled, moved, say, lines };
+});
+
+const note = (id: string, loud?: News["loud"]): News => ({
+  id,
+  title: id,
+  line: "Said",
+  ...(loud === undefined ? {} : { loud }),
+});
+
+describe("KinBell", () => {
+  it.effect("keeps the night's news for one push, but a security notice rings at once", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NIGHT);
+      const { bell, start, rang, say, lines } = yield* company;
+      yield* say(note("one"), note("two"));
+      yield* say(note("quiet", "silent"));
+      yield* bell.tick;
+      assert.deepStrictEqual(rang, []);
+      // The rows are there at once; only the push waits.
+      assert.deepStrictEqual(yield* lines, ["quiet · Said", "two · Said", "one · Said"]);
+
+      yield* say(note("sign-in", "urgent"));
+      yield* bell.tick;
+      const urgent = { _tag: "bell", orgId, personId: zoya, ring: 4 } as const;
+      assert.deepStrictEqual(rang, [urgent]);
+
+      yield* TestClock.setTime(MORNING);
+      // The host was started again meanwhile, and a teller tried its write again.
+      const restarted = yield* start;
+      yield* say(note("one"), note("sign-in", "urgent"));
+      yield* restarted.tick;
+      yield* restarted.tick;
+      assert.deepStrictEqual(rang, [urgent, { ...urgent, ring: 2 }]);
+      assert.lengthOf(yield* lines, 4);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+
+  it.effect("what was read rings nobody, takes its push back, and a newer one stays unread", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NIGHT);
+      const { bell, rang, settled, moved, say } = yield* company;
+      yield* say(note("one"), note("two"));
+      const [two] = (yield* readBell(orgId, zoya)).items;
+      yield* say(note("three"));
+      yield* bell.markRead(orgId, zoya, two!.seq);
+      assert.deepStrictEqual(moved, ["bell"]);
+      assert.deepStrictEqual(settled, [{ kinds: ["b"], personId: zoya }]);
+      const { items, unread } = yield* readBell(orgId, zoya);
+      assert.deepStrictEqual([unread, items.map((one) => one.unread)], [1, [true, false, false]]);
+      yield* TestClock.setTime(MORNING);
+      yield* bell.tick;
+      assert.deepStrictEqual(rang, [{ _tag: "bell", orgId, personId: zoya, ring: 3 }]);
+      // Reading it again, or someone else's reading, moves nothing.
+      yield* bell.markRead(orgId, zoya, two!.seq);
+      yield* bell.markRead(orgId, rhea, 9);
+      // Its reading, and the bell's own first look.
+      assert.lengthOf(moved, 2);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+
+  it.effect("a newer row about a record replaces the last, and it goes when it is not theirs", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(MORNING);
+      const { sql, bell, say, lines, moved, settled } = yield* company;
+      const store = yield* spaceStore();
+      const published = yield* store.publish(orgId, {
+        sources: [{ space: "jobs", version: 1, body: JOBS }],
+        over: 0,
+        checkId: "check-1",
+        by: rhea,
+      });
+      assert.isTrue(published.ok, JSON.stringify(published));
+      yield* store.setRoles(orgId, { space: "jobs", person: zoya, roles: ["crew"], by: rhea });
+      const act = (commands: Parameters<typeof store.act>[2]["commands"]) =>
+        Effect.gen(function* () {
+          const who = yield* store.who(orgId, { id: rhea, owner: true });
+          const requestId = `jobs-${JSON.stringify(commands)}`;
+          const out = yield* store.act(orgId, who, { requestId, via: "test", commands });
+          return "ok" in out ? out.wrote[0]!.id : assert.fail(JSON.stringify(out));
+        });
+      const job = (item: string) =>
+        act([{ do: "add", kind: "jobs", with: { item, holder: zoya, due: "2026-12-24" } }]);
+      const [logo, deck] = [yield* job("Logo"), yield* job("Deck")];
+      const due = (id: string, day: string): News => ({
+        id: `${id}:${day}`,
+        about: `${id}:waits`,
+        title: "",
+        line: "",
+        records: [id],
+        wait: "waits",
+      });
+      yield* say(due(logo, "eve"), due(deck, "eve"));
+      assert.deepStrictEqual(yield* lines, [
+        "Deck · Jobs · Due tomorrow",
+        "Logo · Jobs · Due tomorrow",
+      ]);
+      yield* bell.tick;
+
+      yield* TestClock.setTime(Date.parse("2026-12-26T09:00:00Z"));
+      yield* say(due(logo, "late"));
+      assert.deepStrictEqual(yield* lines, [
+        "Logo · Jobs · Was due 24 Dec",
+        "Deck · Jobs · Was due 24 Dec",
+      ]);
+      yield* bell.tick;
+      moved.length = 0;
+      settled.length = 0;
+
+      // One is finished; the other, renamed, is given to someone else.
+      yield* act([{ do: "edit", id: logo, with: { finished: "yes" } }]);
+      yield* act([{ do: "edit", id: deck, with: { item: "Pitch deck" } }]);
+      assert.deepStrictEqual(yield* lines, ["Pitch deck · Was due 24 Dec"]);
+      // An automation's own words lead, and the day both rows know is said once.
+      const late = { id: "late", title: "", records: [deck] };
+      yield* say({ ...late, line: "Call the crew. · Return was due 24 Dec" });
+      assert.deepStrictEqual(yield* lines, ["Pitch deck · Call the crew. · Return was due 24 Dec"]);
+      // Where it waits its row says when it is due, so this leaves that out.
+      assert.strictEqual((yield* readBell(orgId, zoya)).items[0]!.said, "Call the crew.");
+      yield* act([{ do: "edit", id: deck, with: { holder: rhea } }]);
+      assert.deepStrictEqual(yield* lines, []);
+      yield* TestClock.adjust("1 minute");
+      yield* bell.tick;
+      assert.deepStrictEqual([moved, settled], [["bell", "bell"], [{ kinds: ["b"] }]]);
+      assert.strictEqual((yield* readBell(orgId, zoya)).unread, 0);
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_bell`, 4);
+
+      // Told and over again before the bell looked at what stands: open screens hear of both.
+      const brief = yield* job("Brief");
+      yield* say(due(brief, "late"));
+      yield* bell.tick;
+      moved.length = 0;
+      settled.length = 0;
+      yield* act([{ do: "edit", id: brief, with: { finished: "yes" } }]);
+      yield* TestClock.adjust("10 seconds");
+      yield* bell.tick;
+      assert.deepStrictEqual([moved, settled], [["bell"], [{ kinds: ["b"] }]]);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+
+  it.effect("K323 hides the lines the bell took over, and leaves what a chat keeps", () =>
+    Effect.gen(function* () {
+      const { sql } = yield* company;
+      yield* sql`INSERT INTO kin_chats (chat_id, org_id, kind, last_seq, created_at)
+        VALUES ('dm', ${orgId}, 'project_group', 6, '2026-12-01')`;
+      const line = (id: string, form: string | null = null) =>
+        sql`INSERT INTO kin_messages (org_id, chat_id, message_id, seq, author_kind, author_role,
+            kind, body, mentions_json, status, created_at, form)
+          VALUES (${orgId}, 'dm', ${id}, (SELECT COUNT(*) + 1 FROM kin_messages), 'system', 'member',
+            'text', 'Words', '[]', 'posted', '2026-12-01', ${form})`;
+      yield* line("kin-holder-due");
+      yield* line("space-trig:abc");
+      yield* line("device-linked:s1:dm");
+      yield* line("kin-holder-morning", "brief");
+      yield* line("kin-run-failed:abc");
+      yield* sql`DROP TABLE kin_bell`;
+      yield* sql`DELETE FROM kin_sql_migrations WHERE migration_id >= 323`;
+      yield* runKinMigrations();
+      assert.deepStrictEqual(
+        yield* sql`SELECT message_id AS id FROM kin_messages WHERE status = 'posted' ORDER BY seq`,
+        [{ id: "kin-holder-morning" }, { id: "kin-run-failed:abc" }],
+      );
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_messages`, 5);
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+});

@@ -76,6 +76,25 @@ export function useEngineActs(send: EngineSend) {
   };
   return {
     busy,
+    /** Reads something about a record before anything is done to it, and says why when it can't. */
+    look: async (
+      id: string,
+      read: () => Promise<
+        | { readonly ok: true; readonly can: KinEngineDoable }
+        | { readonly ok: false; readonly problem: string }
+      >,
+    ): Promise<KinEngineDoable | null> => {
+      if (sending.current) return null;
+      sending.current = true;
+      setBusy(id);
+      setProblem(null);
+      const found = await read();
+      sending.current = false;
+      setBusy(null);
+      if (found.ok) return found.can;
+      setProblem(found.problem);
+      return null;
+    },
     /** The title of the act being saved, so only the button that was tapped shows it. */
     doing,
     problem,
@@ -96,10 +115,10 @@ export function useEngineActs(send: EngineSend) {
   };
 }
 
-/** Asks once before what the same person can't undo. */
+/** Asks once before what has to be meant. */
 export function engineConfirmed(
   doable: KinEngineDoable,
-  words: { readonly title: string; readonly message: string },
+  words: { readonly title: string; readonly message?: string },
   onConfirm: () => void,
 ) {
   if (!doable.confirm) return onConfirm();

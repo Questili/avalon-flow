@@ -63,9 +63,9 @@ examples:
 export const GUIDE = `A Space is one YAML definition. The app stores records, enforces rules and draws screens. Any unlisted key is refused.
 
 Flow
-1. space_map first. Link to existing kinds with \`uses\`; never make a second one. Keep a Space to 2–4 kinds and link Spaces rather than cramming a company into one.
-2. Ask at most 3 questions, only ones that change rules or access, plus 1 short story with numbers to confirm (it becomes an example).
-3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask. Only an owner's tap publishes. Never drop a live kind or stage.
+1. space_map first. Start from a \`ready\` one when it fits. Link to existing kinds with \`uses\`; never make a second one. Keep a Space to 2–4 kinds and link Spaces rather than cramming a company into one.
+2. Draft at once; never ask whether to build it, the publish card does. Ask first (at most 3) only what changes what gets built and can't be guessed. Build what they asked for and what it can't work without; offer any extra in one line instead of adding it.
+3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask, with give if they said who should have it. Only an owner's tap publishes. Never drop a live kind or stage.
 
 icon (top-level, after name): always set the closest of
   ${KIN_ENGINE_ICONS.join(" | ")}
@@ -114,7 +114,8 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
     send: {from: [draft], to: sent, asks: [due], sets: {sent_on: "today"}, tap: true, only_if: {say: "Future only.", is: "due >= today"}}
     done: {from: [planned], to: done, offers: [notes, photos]} # asks must be filled in; offers may stay empty
     reopen: {from: [sent, paid], to: previous, clears: [sent_on]} # previous = the stage it had before
-    bill: {from: [sent], to: sent, makes: {kind: invoices, link: order, once: true, with: {client: client}, parts: {from: order_lines, to: invoice_lines, with: {what: item, amount: amount}}}} # makes that record and copies its parts; once: true refuses a second
+    bill: {from: [sent], to: sent, makes: {kind: invoices, link: order, once: true, with: {client: client}, parts: {from: order_lines, to: invoice_lines, with: {what: item, amount: amount}}}} # makes that record and copies its parts (parts takes a where too); once: true refuses a second
+    fees: {from: [open], to: open, makes: {kind: fees, link: month, once: true, each: {student: students}, where: "stage = 'active'", with: {amount: monthly_fee, due: this.due}}} # each: one for every such record this person opens, linked by that field; where and with read it, this. is the record the step is on. once: again makes only what is missing. Its own rows too: a blank mark for each student, link = their part field
   posted: true                                          # add or reverse only, never edit; no stages or moves
   same: [client, amount, paid_on]                       # asks "is it this one?" and lets a real duplicate through; or {fields: [...], where, say}. On posted kinds use this, NOT unique
   currency: own                                         # or a link (currency: invoice); a record's currency goes in with, not in show
@@ -127,9 +128,9 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save
   apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # no two overlap for one doctor; each: [doctor, room] instead of by: for any one of them. A plain end day stays free, as at a hotel; when it is used up too: to: "last_day + 1". Never write an overlap as a count() rule
   done: "stage = 'paid'"                                # every stage must be able to reach done
-  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or a named map {pay: {...}, sign: {...}}. on: a person field, or a role: everyone who holds it, or the owners when nobody can
+  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or a named map {pay: {...}, sign: {...}}. on: a person field; a role (everyone who holds it until one acts, or the owners when nobody can); or owners
   # Approval: waits: {on: approver, while: "stage = 'asked' and who != me", say: "Approve or refuse"} and only_if "who != me" on the move, so nobody approves their own
-  repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days
+  repeats: {on: due, every: every, when: "owed = 0"} # makes the next one, once, when any save makes \`when\` true; "owed = 0 or due <= today" also brings it on its day, paid or not. every: a choice of week, 2 weeks, month, quarter, year, or a number of days
   follows: client                                       # or [client, project]; hidden from whoever can't open the linked one, so give them a role that opens both
 
 Top-level
@@ -150,7 +151,7 @@ Top-level
       top: {figures: [paid in this_month, paid by month, paid by method]}
       do: {buttons: [add orders]}                       # include add <kind> for starting kinds
       open: {list: orders, where: "stage = 'open'", show: [name, due], as: [rows, board, calendar], by: stage, on: due, sort: due, total: amount}
-      all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # tab beside open; "-" newest or largest first
+      all: {instead_of: open, list: orders, show: [name, stage], sort: -placed_on} # tab beside open; only roles shown all its where reads get a list; "-" newest or largest first
     order:
       of: orders                                        # a record's own screen: record takes a LIST of field names
       info: {record: [name, client, owed, status, due], lead: [owed, status]} # lead: up to 3, shown large
@@ -161,15 +162,16 @@ Top-level
     soon: {when: {due: orders, within: 7}, tell: [me, staff, holder], say: "Keep it or cancel it?"} # me = that owner; a role; a person field
     yours: {when: {given: orders, to: holder}, tell: holder}
   when is one of: {added: k} | {given: k, to: person field} | {moved: k, to: stage} | {late: k, by: 3} | {due: k, within: 7} | {figure: owed, above: 5000, in: this_month}
-  late and due go by the kind's waits (wait: pay picks one). waits already reminds its own people the day before, on the day and once late: automate only to tell others, earlier, or have an agent act.
+  late and due go by the kind's waits (wait: pay picks one). waits already reminds its own people the day before, on the day and once late: automate only to tell others (on their Home), earlier, or have an agent act.
   needs: mail, calendar, or what a connection is called; it waits until that is connected.
 
 Formulas
   Single quotes for text ('open'); + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
   if(test, a, b); round(x) (keeps money type; money that is divided, or multiplied by decimals, needs it); blank(x); days(a, b);
   workdays(first_day, last_day): both ends counted, without days off and holidays; add_workdays(asked_on, 2). In an example: company: {days_off: [sat, sun], holidays: [2026-12-25]};
-  state_of(x): the state a place or tax number is in;
-  sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); first(k.f on d), last(k.f on d): the oldest or newest record's value.
+  workhours(from, to), add_workhours(asked_at, 4): the same in open hours, on time: true fields; waits.by reads it through a value. In an example's company: hours: ["09:00", "18:00"];
+  state_of(x): the state a place or tax number is in, blank for one abroad;
+  sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); max(k.f), min(k.f): blank with none; first(k.f on d), last(k.f on d): the oldest or newest record's value.
   sum(expenses.amount on bought from starts to ends where category = this.category) # both days count; this.x = the record the formula is on
   sum(lines.amount by tax_rate as round(amount * tax_rate / 100)) # worked out once per tax_rate, then added
   "where currency = this.currency" keeps a sum in one currency. Different currencies never add.

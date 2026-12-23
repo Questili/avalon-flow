@@ -1,13 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  StackActions,
-  useIsFocused,
-  useNavigation,
-  type StaticScreenProps,
-} from "@react-navigation/native";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinMadeBy, kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import {
   type KinEngineDoable,
@@ -19,29 +14,28 @@ import { useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { EmptyState } from "../../../components/ui/EmptyState";
-import { useContentBottomInset } from "../../../components/ui/useBarInset";
 import { KinTabChips } from "../components/KinTabChips";
-import { KinTasksUndoToast } from "../components/KinTasksUndoToast";
 import { KinWorkFrame, KinWorkStaleNotice } from "../components/KinWorkPieces";
-import { useKinBottomInset } from "../components/KinScrollView";
 import { useKinListPull } from "../components/useKinListPull";
 import { targetOf } from "../components/KinFormShell";
 import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
+import { EngineDoneToast } from "./EngineDoneToast";
 import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
 import { EngineGoneScreen } from "./govern/EngineArchived";
+import { EngineAskPeople } from "./govern/EngineAskPeople";
 import { useEngineManageMenuItems } from "./govern/useKinEngineGovern";
 import { KinEngineDraftPage } from "./KinEngineDraftPage";
 import { useEngineMayImport } from "./importCalls";
 import { KinEnginePage } from "./KinEnginePage";
 import { EngineWaiting } from "./EngineWaiting";
 import { useEnginePlace } from "./useEnginePlace";
+import type { EngineSend } from "./useEngineActs";
 import { useEngineOpenFile } from "./useEngineOpenFile";
 import {
-  dismissKinEngineDone,
   kinEngineDoneAtom,
   useKinEnginePage,
   useKinEngineSend,
@@ -59,6 +53,8 @@ type Params = {
   readonly draft?: string;
   /** The role a draft's made-up record is seen as. */
   readonly role?: string;
+  /** What just went live from here with nobody but owners in it: this page asks who should have it. */
+  readonly asks?: ReadonlyArray<string> | undefined;
   /** The draft's revision that Settings just made. */
   readonly made?: number;
 };
@@ -125,12 +121,10 @@ function LivePage({ target, params }: PageProps) {
   });
   const spaceOf = useKinEngineSpaceOf(target, space);
   const { zone } = useKinWorkZone(target);
-  const { send } = useKinEngineSend(target, space);
+  const { send, sendStep } = useKinEngineSend(target, space);
+  const done = useAtomValue(kinEngineDoneAtom);
   const link = kinHostLink(useKinHostAt(target.environmentId));
   const pull = useKinListPull(false, refresh);
-  const focused = useIsFocused();
-  const bottom = useKinBottomInset() + useContentBottomInset() + 12;
-  const done = useAtomValue(kinEngineDoneAtom);
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
   const [exporting, setExporting] = useState<{ readonly list: KinExportList | null } | null>(null);
   const mayExport = useEngineMayExport(target.environmentId);
@@ -159,6 +153,8 @@ function LivePage({ target, params }: PageProps) {
     );
   }
   const page = state.value;
+  const doneHere =
+    done?.environmentId === target.environmentId && done.orgId === target.orgId ? done : null;
   const open = (row: Pick<KinEngineRow, "id" | "kind">) =>
     navigation.dispatch(
       StackActions.push("KinEngineRecord", {
@@ -167,6 +163,21 @@ function LivePage({ target, params }: PageProps) {
         record: row.id,
       }),
     );
+  /** A step that only makes a record opens it; any other leaves the reader where they are. */
+  const sendHere: EngineSend = async (commands, before, uploads) => {
+    const [command] = commands;
+    if (command?.do !== "move" || before === undefined) return send(commands, before, uploads);
+    const ran = [
+      ...(page.about?.can ?? []),
+      ...page.blocks.flatMap((block) => (block._tag === "list" ? block.can : [])),
+    ].find((one) => one.kind === before.row.kind && one.id === command.by);
+    if (ran?.adds !== undefined) return sendStep(command);
+    const said = await send(commands, before, uploads);
+    const made = kinMadeBy(ran, said, before.stage);
+    if (made?.alone !== true) return said;
+    open(made);
+    return said;
+  };
   return (
     <>
       <KinEnginePage
@@ -174,9 +185,10 @@ function LivePage({ target, params }: PageProps) {
         zone={zone}
         target={target}
         place={{ record }}
-        send={send}
+        send={sendHere}
         manage={manage}
         bar={bar}
+        landed={doneHere?.added === undefined ? null : { ...doneHere.added, at: doneHere.at }}
         onPrint={setPrinting}
         onExport={mayExport ? (list) => setExporting({ list }) : undefined}
         onImport={
@@ -184,29 +196,33 @@ function LivePage({ target, params }: PageProps) {
             ? (kind) => navigation.navigate("KinEngineImport", { ...target, space, kind })
             : undefined
         }
-        over={
-          done === null ||
-          !focused ||
-          done.environmentId !== target.environmentId ||
-          done.orgId !== target.orgId ? null : (
-            <KinTasksUndoToast
-              key={done.at}
-              text={done.text}
-              bottom={bottom}
-              onUndo={done.back}
-              onDismiss={dismissKinEngineDone}
-            />
-          )
-        }
+        over={<EngineDoneToast target={target} />}
         pull={pull}
         notice={
           state.stale || link === "offline" ? (
             <KinWorkStaleNotice environmentId={target.environmentId} onRetry={refresh} />
+          ) : params.asks?.length ? (
+            <EngineAskPeople
+              target={target}
+              spaces={params.asks}
+              online={link === "connected"}
+              onDone={() => navigation.setParams({ asks: undefined } as never)}
+            />
           ) : undefined
         }
         onBack={() => navigation.goBack()}
         onOpen={open}
         onOpenFile={openFile}
+        onFill={(list, field) =>
+          navigation.navigate("KinEngineColumn", {
+            ...target,
+            ...list,
+            field,
+            space: page.space.space,
+            screen: page.screen.id,
+            ...(record === undefined ? {} : { record }),
+          })
+        }
         onHistory={
           record === undefined
             ? undefined
@@ -226,6 +242,7 @@ function LivePage({ target, params }: PageProps) {
             space: page.space.space,
             doable: formOf(page, doable, only),
             row,
+            today: page.today,
             ...(about === undefined ? {} : { about }),
             ...(stage === undefined ? {} : { stage }),
             ...(became === undefined ? {} : { became }),

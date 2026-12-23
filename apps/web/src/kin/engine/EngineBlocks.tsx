@@ -2,7 +2,7 @@ import { KIN_PINS_COPY } from "@t3tools/client-runtime/kin/kinPins";
 import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinFiguresLook, KinPageLook } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinActEnds } from "@t3tools/client-runtime/kin/engine/act";
+import { kinActEnds, kinActIdle, kinActLabel } from "@t3tools/client-runtime/kin/engine/act";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import {
   kinChartProblem,
@@ -70,6 +70,9 @@ export function EngineBars(props: {
   const m = useMessages();
   const { block } = props;
   const keys = [...new Set(block.series.flatMap((one) => (one.parts ?? []).map(({ key }) => key)))];
+  const names = new Map(
+    block.series.flatMap((one) => (one.parts ?? []).map(({ key, label }) => [key, label] as const)),
+  );
   const currencies = new Set<string | null>();
   for (const { value } of block.series.flatMap((one) => one.parts ?? []))
     if (typeof value === "number") currencies.add(null);
@@ -86,7 +89,7 @@ export function EngineBars(props: {
         : keys.every((key) => DAY.test(key))
           ? "day"
           : "category",
-      labels: keys,
+      labels: keys.map((key) => names.get(key) ?? key),
       series: block.series.map((one) => ({
         name:
           one.from === undefined || one.from === one.label
@@ -189,6 +192,8 @@ export function EngineMore(props: {
   readonly title: string;
   readonly can: ReadonlyArray<KinEngineDoable>;
   readonly row: KinEngineRow | null;
+  /** Where the record stands, when its row doesn't say. */
+  readonly stage?: string | undefined;
   readonly disabled: boolean;
   readonly size?: "icon-xs" | "icon-sm";
   readonly onRun: (can: KinEngineDoable) => void;
@@ -227,10 +232,10 @@ export function EngineMore(props: {
         {calm.map((one) => (
           <MenuItem
             key={`${one.kind}:${one.id}`}
-            disabled={props.disabled}
+            disabled={props.disabled || kinActIdle(one, props.stage)}
             onClick={() => props.onRun(one)}
           >
-            {one.label}
+            {kinActLabel(one, m)}
           </MenuItem>
         ))}
         {calm.length > 0 && reads ? <MenuSeparator /> : null}
@@ -251,10 +256,10 @@ export function EngineMore(props: {
           <MenuItem
             key={`${one.kind}:${one.id}`}
             variant="destructive"
-            disabled={props.disabled}
+            disabled={props.disabled || kinActIdle(one, props.stage)}
             onClick={() => props.onRun(one)}
           >
-            {one.label}
+            {kinActLabel(one, m)}
           </MenuItem>
         ))}
       </MenuPopup>

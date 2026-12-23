@@ -169,13 +169,10 @@ const started = Effect.gen(function* () {
   const putLive = Effect.fnUntraced(function* (space: string) {
     const report = yield* saidBy(space);
     assert.strictEqual(report.result, "passed", JSON.stringify(report.problems));
-    const { draft, cards } = yield* build.askToPublish(rhea, space);
-    for (const card of cards) {
-      const answer = card.question === undefined ? {} : { answer: draft.asked?.answer };
-      const live = yield* build.publish(rhea, { draftId: space, checkId: card.checkId, ...answer });
-      asks.push(live.asks);
-    }
-    return cards.flatMap((card) => card.lines);
+    const { card } = yield* build.askToPublish(rhea, space);
+    const live = yield* build.publish(rhea, { draftId: space, checkId: card.checkId });
+    asks.push(live.asks);
+    return card.lines;
   });
   const publishBody = Effect.fnUntraced(function* (space: string, body: string) {
     const { problems } = yield* build.draftSave(rhea, { space, body });
@@ -551,8 +548,8 @@ it.effect("goes back and forward without losing a payment, and archives and retu
 
     yield* done("rhea", { do: "move", id: signs!, by: "close" });
     assert.deepEqual((yield* goBack(1)).problems, []);
-    const card = yield* putLive("orders");
-    assert.include(card.join(" "), "how on payments", "the card says what is taken away");
+    const said = yield* putLive("orders");
+    assert.include(said.join(" "), "how on payments", "the card says what is taken away");
     assert.include((yield* build.versions(rhea, "orders")).versions[0], { version: 3, backTo: 1 });
     assert.notProperty(yield* cells(first!), "how");
 
@@ -571,10 +568,10 @@ it.effect("goes back and forward without losing a payment, and archives and retu
     // An order packed after the card was made: the tap itself is refused.
     assert.deepEqual((yield* goBack(1)).problems, []);
     assert.strictEqual((yield* saidBy("orders")).result, "passed");
-    const { cards } = yield* build.askToPublish(rhea, "orders");
+    const { card } = yield* build.askToPublish(rhea, "orders");
     yield* done("rhea", { do: "move", id: menus!, by: "pack" });
     const late = yield* Effect.flip(
-      build.publish(rhea, { draftId: "orders", checkId: cards.at(-1)!.checkId }),
+      build.publish(rhea, { draftId: "orders", checkId: card.checkId }),
     );
     assert.include(late.message, "“Menus”");
 
@@ -654,10 +651,30 @@ kinds:
     fields:
       item: {type: text, need: true}
       flat: {type: link, to: flats}
+  snags:
+    title: what
+    words: {one: Snag, many: Snags}
+    fields:
+      what: {type: text, need: true}
+      flat: {type: link, to: flats, need: true}
+  tours:
+    title: day
+    words: {one: Tour, many: Tours}
+    fields:
+      day: {type: date, need: true}
+  stops:
+    title: flat
+    words: {one: Stop, many: Stops}
+    fields:
+      tour: {type: link, to: tours, need: true, part: true}
+      flat: {type: link, to: flats, need: true}
 roles:
   crew:
     visits: {see: "who = me", do: [add, edit]}
     orders: {see: all, do: []}
+  fixer:
+    snags: {see: all, do: [add]}
+    tours: {see: all, do: [edit]}
 screens:
   home:
     all: {list: visits, show: [why, flat, who]}
@@ -721,6 +738,12 @@ screens:
         },
       ],
     );
+
+    // One who sees every snag still can't add one: it must name a flat they can't pick.
+    const fix = { do: "give_role", role: "fixer", person: "zoya" } as const;
+    const snags = yield* build.propose(rhea, "site", fix);
+    assert.include(snags.detail, "Zoya can't open flats yet, so they can't add snags or stops.");
+    assert.deepEqual(snags.beside!.roles, [{ space: "flats", version: 1, role: "team" }]);
 
     // The card says it, and gives neither role before the owner's tap picks which.
     const give = { do: "give_role", role: "crew", person: "zoya" } as const;
@@ -894,5 +917,53 @@ it.effect("one Space holds others: moved, undone, and back on their own when it 
       version,
       "parts keep theirs",
     );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a card says who gets a role back in every Space it publishes", () =>
+  Effect.gen(function* () {
+    const { store, build, saidBy, publishBody } = yield* started;
+    const clients = `${CLIENTS}examples:
+  - say: A client is kept.
+    today: 2026-12-22
+    steps:
+      - {add: clients, as: one, with: {name: Lumen}}
+      - {expect: {one.name: Lumen}}
+`;
+    yield* publishBody("clients", clients);
+    yield* store.setRoles(orgId, {
+      space: "clients",
+      person: "zoya",
+      roles: ["sales"],
+      by: "rhea",
+    });
+    yield* build.archive(rhea, "clients");
+    yield* build.draftSave(rhea, { space: "clients", body: clients });
+    yield* build.draftSave(rhea, {
+      space: "calls",
+      body: `space: calls
+name: Calls
+uses: {clients: {}}
+kinds:
+  calls:
+    title: about
+    fields:
+      about: {type: text, need: true}
+      client: {type: link, to: clients}
+screens:
+  home:
+    all: {list: calls, show: [about, client]}
+examples:
+  - say: A call is kept.
+    today: 2026-12-22
+    steps:
+      - {add: calls, as: one, with: {about: Signs}}
+      - {expect: {one.about: Signs}}
+`,
+    });
+    const report = yield* saidBy("calls");
+    assert.strictEqual(report.result, "passed", JSON.stringify(report.problems));
+    const { card } = yield* build.askToPublish(rhea, "calls");
+    assert.deepEqual(card.lines, ["Owners and Zoya (Sales) can open them."]);
   }).pipe(Effect.provide(layer)),
 );

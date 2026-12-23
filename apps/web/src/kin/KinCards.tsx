@@ -190,6 +190,7 @@ import {
 } from "./KinAskBlocks";
 import { useKinOwnerLevelKnown } from "./useKinOwnerLevel";
 import { useKinBillCardKeep } from "./useKinBills";
+import { useOpenPublished } from "./engine/engineSettingsDraft";
 import { useNowMinuteMs } from "./useKinClock";
 import { cn, randomUUID } from "../lib/utils";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -207,19 +208,19 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinVisual } from "./KinVisual";
 import { kinClient } from "./kinClient";
 import { kinKeepFocus } from "./kinFocus";
-import { kinLazy, KinLazy } from "./KinLazy";
 import { kinHostConnected, useKinHostAt } from "./useKinHost";
 import { KIN_WEB_ONLY } from "./kinWebOnly";
 import { toastManager } from "../components/ui/toast";
 import { useKinModelName } from "./useKinModelName";
 
-const EngineAskFromChat = kinLazy(() =>
-  import("./engine/EngineAskFromChat").then((module) => ({ default: module.EngineAskFromChat })),
-);
 const CANT_ACT_TEXT = KIN_DEVICE_COPY.cantAct("browser", "answer");
 
 // A settled card's buttons go; focus stays on the card, whose name says what became of it.
 const keepCardFocus = kinKeepFocus();
+
+/** A document card's face is what opens it. */
+const DOC_FACE =
+  "flex flex-col gap-1 rounded-md text-start outline-none ring-ring hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset";
 
 export function CardFrame(props: {
   readonly eyebrow?: string;
@@ -749,27 +750,49 @@ function KinDocCard(props: {
   return (
     <CardFrame eyebrow={eyebrow} label={`${eyebrow}: ${doc.title}. ${line.text}`}>
       {file !== null ? (
-        <button
-          type="button"
-          onClick={openPinnedFile}
-          className="flex flex-col gap-1 rounded-md text-start outline-none ring-ring hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset"
-        >
+        <button type="button" onClick={openPinnedFile} className={DOC_FACE}>
           <span className="font-medium text-foreground">{doc.title}</span>
           <span className="text-xs text-muted-foreground">{line.text}</span>
           {fileFacts === null ? null : (
             <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
               <span>{fileFacts.facts}</span>
-              <span className="rounded-full border border-border/60 bg-muted/40 px-1.5 py-px font-medium text-foreground/80">
-                {fileFacts.badge}
-              </span>
+              {fileFacts.badge === null ? null : (
+                <span className="rounded-full border border-border/60 bg-muted/40 px-1.5 py-px font-medium text-foreground/80">
+                  {fileFacts.badge}
+                </span>
+              )}
             </span>
           )}
         </button>
       ) : (
-        <>
-          <p className="font-medium text-foreground">{doc.title}</p>
-          <p className="text-xs text-muted-foreground">{line.text}</p>
-        </>
+        <Link
+          to="/kin/$environmentId/$orgId/files"
+          params={params}
+          search={
+            draft?.long === undefined
+              ? { doc: doc.key }
+              : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
+          }
+          onClick={(event) => {
+            // A made file (an invoice's PDF) opens over the chat; a draft's words open in Files.
+            if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
+            event.preventDefault();
+            void openKinDoc(
+              props,
+              KinRecordKey.make(doc.key),
+              () =>
+                void navigate({
+                  to: "/kin/$environmentId/$orgId/files",
+                  params,
+                  search: { doc: doc.key },
+                }),
+            );
+          }}
+          className={DOC_FACE}
+        >
+          <span className="font-medium text-foreground">{doc.title}</span>
+          <span className="text-xs text-muted-foreground">{line.text}</span>
+        </Link>
       )}
       {draft?.noAccount == null ? null : (
         <p className="text-xs text-muted-foreground">{draft.noAccount}</p>
@@ -794,7 +817,7 @@ function KinDocCard(props: {
           {problem}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {draft === null ? null : (
           <Button size="xs" variant="outline" disabled={copying} onClick={() => copyDraft(draft)}>
             {copying ? KIN_DOCS.copying : KIN_DOCS.copyText}
@@ -807,11 +830,6 @@ function KinDocCard(props: {
         )}
         {file !== null ? (
           <>
-            <Button size="xs" variant="outline" onClick={openPinnedFile}>
-              {isPdf
-                ? gt({ context: "verb, opens a PDF file" })`Open PDF`
-                : gt({ context: "verb, opens a file" })`Open file`}
-            </Button>
             <Button
               size="xs"
               variant="ghost"
@@ -830,40 +848,7 @@ function KinDocCard(props: {
               {m(KIN_DOC_FILE_COPY.download)}
             </Button>
           </>
-        ) : (
-          <Button
-            size="xs"
-            variant="outline"
-            render={
-              <Link
-                to="/kin/$environmentId/$orgId/files"
-                params={params}
-                search={
-                  draft?.long === undefined
-                    ? { doc: doc.key }
-                    : { doc: doc.key, v: draft.long.version, card: doc.widgetId }
-                }
-                onClick={(event) => {
-                  // A made file (an invoice's PDF) opens over the chat; a draft's words open in Files.
-                  if (draft !== null || event.metaKey || event.ctrlKey || event.shiftKey) return;
-                  event.preventDefault();
-                  void openKinDoc(
-                    props,
-                    KinRecordKey.make(doc.key),
-                    () =>
-                      void navigate({
-                        to: "/kin/$environmentId/$orgId/files",
-                        params,
-                        search: { doc: doc.key },
-                      }),
-                  );
-                }}
-              />
-            }
-          >
-            Open
-          </Button>
-        )}
+        ) : null}
         {doc.previousVersion === null || file !== null ? null : (
           <Button
             size="xs"
@@ -1210,6 +1195,15 @@ function KinChoiceCard(props: {
         ticked: setTicked,
       },
     });
+  const openPublished = useOpenPublished({ environmentId, orgId: choice.orgId });
+  const published = lastStatus?.holding === true ? choice.outcome?.space : null;
+  const goThere = useEffectEvent((space: string) =>
+    openPublished(space, choice.outcome?.unheld ?? []),
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- what this reader's tap put live arrives with the chat, not with the tap's own answer
+  useEffect(() => {
+    if (published != null) goThere(published);
+  }, [published]);
   const leave = useEffectEvent(() => {
     if (appAtomRegistry.get(atom).busy !== null) return;
     if (kinSendEditLeaveSaves(shownEdit, editBusy, editable)) void saveEdit(true);
@@ -1423,21 +1417,6 @@ function KinChoiceCard(props: {
             {choice.image === null ? null : (
               <KinChoiceImage environmentId={environmentId} image={choice.image} />
             )}
-            {choice.spaceDraft === null || !openForViewer ? null : (
-              <Button
-                size="xs"
-                variant="outline"
-                className="self-start"
-                render={
-                  <Link
-                    to="/kin/$environmentId/$orgId/engine/$space/draft"
-                    params={{ environmentId, orgId: choice.orgId, space: choice.spaceDraft }}
-                  />
-                }
-              >
-                {gt`Look at it first`}
-              </Button>
-            )}
           </div>
           {sendTapOwner !== null ||
           warnedView.send?.mayHaveGone == null ||
@@ -1600,6 +1579,20 @@ function KinChoiceCard(props: {
                       </Button>
                     </>
                   ) : null}
+                  {choice.spaceDraft === null ? null : (
+                    <Button
+                      size="xs"
+                      variant="ghost-muted"
+                      render={
+                        <Link
+                          to="/kin/$environmentId/$orgId/engine/$space/draft"
+                          params={{ environmentId, orgId: choice.orgId, space: choice.spaceDraft }}
+                        />
+                      }
+                    >
+                      {gt`Look at it first`}
+                    </Button>
+                  )}
                   {dismissible ? (
                     <Button
                       variant="ghost-muted"
@@ -1665,14 +1658,6 @@ function KinChoiceCard(props: {
           )}
         </CardFrame>
       </KinReviewStatusLine>
-      {lastStatus?.holding !== true || (choice.outcome?.unheld.length ?? 0) === 0 ? null : (
-        <KinLazy line fallback={null}>
-          <EngineAskFromChat
-            target={{ environmentId, orgId: choice.orgId }}
-            spaces={choice.outcome!.unheld}
-          />
-        </KinLazy>
-      )}
     </>
   );
 }

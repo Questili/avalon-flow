@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import {
   Pressable,
   StyleSheet,
@@ -40,6 +41,7 @@ export function KinDockBar<Tab extends string = KinPhoneDockTab>(props: {
   readonly height: number;
   readonly style?: StyleProp<ViewStyle>;
 }) {
+  const gt = useGT();
   const { colors } = props;
   const badges = kinDockShownBadges(props.tabs, props.badges);
   // Grows with larger text to the cap the iOS dock used; the pill grows with it. Scaled here, as
@@ -63,7 +65,9 @@ export function KinDockBar<Tab extends string = KinPhoneDockTab>(props: {
             accessibilityRole="tab"
             accessibilityLabel={title}
             accessibilityState={{ selected }}
-            {...(badge === undefined ? {} : { accessibilityValue: { text: badge } })}
+            {...(badge === undefined
+              ? {}
+              : { accessibilityValue: { text: badge === "" ? gt`New` : badge } })}
             {...(colors.ripple === undefined
               ? {}
               : { android_ripple: { color: colors.ripple, borderless: true, radius: 32 } })}
@@ -94,7 +98,19 @@ export function KinDockBar<Tab extends string = KinPhoneDockTab>(props: {
                 type="monochrome"
                 weight="regular"
               />
-              {badge === undefined ? null : (
+              {badge === undefined ? null : badge === "" ? (
+                <View
+                  style={{
+                    position: "absolute",
+                    top: 2,
+                    left: 38,
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: colors.badge,
+                  }}
+                />
+              ) : (
                 <View
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"

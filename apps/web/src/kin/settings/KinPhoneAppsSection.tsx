@@ -8,7 +8,6 @@ import { AsyncResult } from "effect/reactivity";
 import { kinClient } from "../kinClient";
 import {
   KinSettingsEmpty,
-  KinSettingsEnd,
   KinSettingsLoadFailed,
   KinSettingsLoading,
   KinSettingsRow,
@@ -46,7 +45,11 @@ export function KinPhoneAppsSection(props: {
               title={
                 builds.minimumLevel === null ? COPY.anyVersion : COPY.minimum(builds.minimumLevel)
               }
-              detail={`${COPY.iosLink(builds.links.ios)} · ${COPY.androidLink(builds.links.android)}`}
+              detail={
+                [builds.links.ios && COPY.iosLink, builds.links.android && COPY.androidLink]
+                  .filter(Boolean)
+                  .join(" · ") || undefined
+              }
               wrap
             />
             {builds.phones.length === 0 ? (
@@ -75,7 +78,6 @@ export function KinPhoneAppsSection(props: {
           </>
         )}
       </KinSettingsSection>
-      <KinSettingsEnd>{COPY.footer}</KinSettingsEnd>
     </div>
   );
 }

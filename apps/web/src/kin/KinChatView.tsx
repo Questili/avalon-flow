@@ -24,11 +24,9 @@ import {
 import { kinRepinsEnd } from "@t3tools/client-runtime/kin/kinFeedFollow";
 import {
   kinIntroSendsTo,
-  KIN_INTRO_COUNTRY,
   KIN_INTRO_PROMPTS,
   KIN_INTRO_START_HINT,
 } from "@t3tools/client-runtime/kin/kinIntro";
-import { kinIntroSetUpLine } from "@t3tools/client-runtime/kin/kinSetUp";
 import {
   kinHeldCardAgent,
   kinRetiredChatLine,
@@ -61,10 +59,10 @@ import {
 import { kinDocAskPlaceholder, kinPendingRefKey } from "@t3tools/client-runtime/kin/kinDocs";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   KinChatId,
   kinComputerNoticeId,
   kinNoticesOnlyChat,
-  KinOrgId,
   type EnvironmentId,
   type KinAttachment,
   type KinChatPinsResult,
@@ -75,7 +73,7 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { Link, Navigate, useRouter } from "@tanstack/react-router";
-import { useGT, useLocale, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -114,6 +112,7 @@ import {
   EmptyTitle,
 } from "../components/ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { useSidebar } from "../components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { Spinner } from "../components/ui/spinner";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
@@ -183,9 +182,9 @@ import { KIN_COMPOSER_ATTRIBUTE, KinLoadingLine } from "./KinPageLine";
 import { KIN_UNSENT_ATTRIBUTE } from "./KinUpdatedLine";
 import { kinDeadEndCopy } from "./kinTeammateMark";
 import { kinHostKeptTarget, useKinHost, useKinHostAt } from "./useKinHost";
-import { useKinCountryNeeded } from "./useKinCompany";
+import { useKinAgentModels } from "./KinAgentModelPicker";
+import { KinConnectAi } from "./KinFirstAgent";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
-import { useKinWhatWeSellAnswer } from "./useKinDocs";
 import { openKinSettings } from "./kinSettingsAddress";
 import { clearKinDraft, kinDraftAtom, kinDraftKey, restoreDraft } from "./kinDraft";
 import { kinWaiting } from "./kinWaiting";
@@ -203,6 +202,9 @@ import {
 } from "@t3tools/client-runtime/kin/react/useKinChatSession";
 import { makeKinChatFeedStateHooks } from "@t3tools/client-runtime/kin/react/useKinChatFeedState";
 import { useKinChatStops } from "@t3tools/client-runtime/kin/react/useKinChatStops";
+import { useKinSlowRefresh } from "@t3tools/client-runtime/kin/react/useKinSlowRefresh";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { makeKinChatReactionHooks } from "@t3tools/client-runtime/kin/react/useKinChatReactions";
 import {
   useKinChatWorkTrail,
@@ -350,6 +352,7 @@ function Conversation(props: ChatViewProps) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <KinChatHeader
+        chats={{ environmentId: props.environmentId, orgId: props.orgId }}
         title={title}
         avatar={avatar}
         face={session.headerFace ?? undefined}
@@ -476,6 +479,8 @@ function Conversation(props: ChatViewProps) {
 
 /** Who the chat is with, and their open tasks. What the lead is doing right now reads under the feed. */
 function KinChatHeader(props: {
+  /** Whose list Back opens on a narrow window. */
+  readonly chats: { readonly environmentId: EnvironmentId; readonly orgId: string };
   /** Null while a direct chat's agent isn't named yet. */
   readonly title: string | null;
   readonly avatar: KinAvatarView | null;
@@ -489,6 +494,7 @@ function KinChatHeader(props: {
 }) {
   const gt = useGT();
   const backLabel = gt`Back to chats`;
+  const { isMobile } = useSidebar();
   const subtitle = props.tasks;
   const titleId = useId();
   const face =
@@ -505,16 +511,18 @@ function KinChatHeader(props: {
   const open = props.onOpenProfile;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome}>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label={backLabel}
-        title={backLabel}
-        className="[-webkit-app-region:no-drag]"
-        render={<Link to="/kin" />}
-      >
-        <ArrowLeftIcon />
-      </Button>
+      {!isMobile ? null : (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={backLabel}
+          title={backLabel}
+          className="[-webkit-app-region:no-drag]"
+          render={<Link to="/kin/$environmentId/$orgId/chats" params={props.chats} />}
+        >
+          <ArrowLeftIcon />
+        </Button>
+      )}
       {open === null ? face : null}
       {/* The details button sits in the heading, never a heading or a nav in a button. */}
       <WorkspaceBreadcrumb
@@ -1094,9 +1102,22 @@ function KinChatFeed(props: {
                 composerRef.current?.focus();
               })
             }
-            onDiscard={() =>
+            onDiscard={(canUndo) =>
               void kinOutbox.discard(item.entry.clientMessageId).then((body) => {
-                if (body !== null) kinLocalPreviews.forget(item.entry.clientMessageId);
+                if (body === null) return;
+                kinLocalPreviews.forget(item.entry.clientMessageId);
+                if (!canUndo) return;
+                const toast = toastManager.add({
+                  title: lineWords(msg("Message deleted")),
+                  timeout: KIN_UNDO_MS,
+                  actionProps: {
+                    children: lineWords(KIN_FILES.undo),
+                    onClick: () => {
+                      toastManager.close(toast);
+                      restoreDraft(draftKey, body);
+                    },
+                  },
+                });
               })
             }
           />
@@ -1116,9 +1137,10 @@ function KinChatFeed(props: {
     }
   };
 
+  const slow = useKinSlowRefresh(connected && !chat.live);
   const notice =
     kinStaleNotice(
-      { connected, offline: ready.offline, live: chat.live, savedAt: chat.savedAt },
+      { connected, offline: ready.offline, live: chat.live, savedAt: chat.savedAt, slow },
       "idle",
       (date) => offlineTime.format(date),
     )?.message ?? null;
@@ -1127,10 +1149,7 @@ function KinChatFeed(props: {
     showIntro && screen.agentName !== null ? (
       <KinIntro
         environmentId={environmentId}
-        orgId={props.orgId}
         agentName={screen.agentName}
-        charter={screen.charter}
-        setsUp={screen.setsUp}
         onSend={(text) => void sendMessage({ body: text })}
         onStart={(text) => {
           appAtomRegistry.set(kinDraftAtom(draftKey), text);
@@ -1354,7 +1373,7 @@ function KinChatFeed(props: {
         ) : (
           <>
             {paused === null ? null : <KinPausedLine environmentId={environmentId} {...paused} />}
-            {connected && chat.live && trail.steps.length > 0 ? (
+            {connected && chat.live && trail.saysMore ? (
               <ComposerSurface.Shell className="mb-2">
                 <KinWorkTrail
                   environmentId={environmentId}
@@ -1538,65 +1557,34 @@ function KinPresenceLine(props: {
   );
 }
 
-/** First run in the owner's chat with their lead: what it does and a few asks to start with. */
+/** First run in the owner's chat with their lead: a few asks to start with, once it can answer. */
 function KinIntro(props: {
   readonly environmentId: EnvironmentId;
-  readonly orgId: string;
   readonly agentName: string;
-  readonly charter: string | null;
-  readonly setsUp: boolean;
   readonly onSend: (text: string) => void;
   readonly onStart: (text: string) => void;
 }) {
-  const router = useRouter();
-  const countryNeeded = useKinCountryNeeded(props);
-  const ownerLevel = useKinOwnerLevel(props.environmentId);
-  const countryFirst = countryNeeded && ownerLevel;
-  const answer = useKinWhatWeSellAnswer(
-    { environmentId: props.environmentId, orgId: KinOrgId.make(props.orgId) },
-    props.setsUp && ownerLevel,
-  );
+  const { checking, offered } = useKinAgentModels(props.environmentId);
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  if (canSignIn && !checking && offered.length === 0)
+    return <KinConnectAi environmentId={props.environmentId} agentName={props.agentName} />;
   return (
     <Empty size="compact">
       <EmptyHeader>
         <EmptyTitle>{KIN_CHAT_COPY.sayHello(props.agentName)}</EmptyTitle>
-        <EmptyDescription>
-          {props.charter ??
-            `Ask for what you need in plain words. ${props.agentName} replies here, and asks you when a decision is yours.`}
-        </EmptyDescription>
-        {typeof answer === "string" ? (
-          <EmptyDescription>{kinIntroSetUpLine(props.agentName, answer)}</EmptyDescription>
-        ) : null}
       </EmptyHeader>
       <div className="flex flex-wrap justify-center gap-2">
-        {countryFirst ? (
-          <Button size="sm" onClick={() => openKinSettings(router.history, "company")}>
-            {KIN_INTRO_COUNTRY}
+        {KIN_INTRO_PROMPTS.map((prompt) => (
+          <Button
+            key={prompt.text}
+            size="sm"
+            variant="outline"
+            title={prompt.send ? kinIntroSendsTo(props.agentName) : KIN_INTRO_START_HINT}
+            onClick={() => (prompt.send ? props.onSend : props.onStart)(prompt.text)}
+          >
+            {prompt.label}
           </Button>
-        ) : null}
-        {KIN_INTRO_PROMPTS.map((prompt) =>
-          prompt.send ? (
-            <Button
-              key={prompt.text}
-              size="sm"
-              variant="outline"
-              title={kinIntroSendsTo(props.agentName)}
-              onClick={() => props.onSend(prompt.text)}
-            >
-              {prompt.label}
-            </Button>
-          ) : (
-            <Button
-              key={prompt.text}
-              size="sm"
-              variant="outline"
-              title={KIN_INTRO_START_HINT}
-              onClick={() => props.onStart(prompt.text)}
-            >
-              {prompt.label}
-            </Button>
-          ),
-        )}
+        ))}
       </div>
     </Empty>
   );

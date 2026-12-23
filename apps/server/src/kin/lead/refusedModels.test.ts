@@ -8,6 +8,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
+import { allTold } from "../bell/bell.testkit.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -95,9 +96,6 @@ it.effect(
       const direct = yield* chats.createDirect(owner, { orgId: owner.orgId, agentId });
       yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
         VALUES (${agentId}, ${owner.orgId}, 'Chief of staff', 0, '{}', '[]', ${direct.chatId})`;
-      const notices = sql<{ body: string }>`SELECT body FROM kin_messages
-        WHERE org_id = ${owner.orgId} AND chat_id = ${direct.chatId} AND author_kind = 'system'
-        ORDER BY created_at, message_id`;
       const helperOn = (model: string) =>
         Effect.map(settings.getSettings, (current) =>
           helperModelRefusal({
@@ -126,10 +124,8 @@ it.effect(
         modelOrder: [],
         refusedAt: { "invented-wren-4": Date.UTC(2026, 10, 23, 9) },
       });
-      assert.deepStrictEqual(yield* notices, [
-        {
-          body: "Invented Claude on this server doesn't offer Invented Wren 4, so Avalon Flow stopped offering it. If that changes, turn it back on in Settings › Providers.",
-        },
+      assert.deepStrictEqual(yield* allTold, [
+        "kin-default-owner: Invented Wren 4 is off · Invented Claude on this server doesn't offer it. If that changes, turn it back on in Settings › Providers.",
       ]);
       // The next ask is refused before anything starts, and capabilities no longer list it.
       assert.include(
@@ -140,7 +136,7 @@ it.effect(
       assert.isFalse(
         yield* refusals.refused({ orgId: owner.orgId, selection: wren, kind: "provider" }),
       );
-      assert.lengthOf(yield* notices, 1);
+      assert.lengthOf(yield* allTold, 1);
 
       // The owner turns it back on in Settings › Providers: the record goes with the hide.
       yield* settings.updateSettings({
@@ -168,7 +164,7 @@ it.effect(
       assert.isTrue(
         yield* refusals.refused({ orgId: owner.orgId, selection: wren, kind: "provider" }),
       );
-      assert.lengthOf(yield* notices, 2);
+      assert.lengthOf(yield* allTold, 2);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -244,9 +240,6 @@ it.effect(
           },
         },
       });
-      const notices = sql<{ body: string }>`SELECT body FROM kin_messages
-        WHERE org_id = ${owner.orgId} AND chat_id = ${direct.chatId} AND author_kind = 'system'
-        ORDER BY created_at, message_id`;
 
       assert.isTrue(yield* refusals.relisted({ orgId: owner.orgId }));
       const after = (yield* settings.getSettings).providerModelPreferences;
@@ -258,12 +251,12 @@ it.effect(
         "invented-lark-3",
         "invented-quill-5",
       ]);
-      assert.deepStrictEqual((yield* notices).map(({ body }) => body).toSorted(), [
-        "Invented Claude offers Invented Lark 3 again, so it's back on.",
-        "Invented Claude offers Invented Wren 4 again, so it's back on.",
+      assert.deepStrictEqual((yield* allTold).toSorted(), [
+        "kin-default-owner: Invented Lark 3 is back on · Invented Claude offers it again",
+        "kin-default-owner: Invented Wren 4 is back on · Invented Claude offers it again",
       ]);
       assert.isFalse(yield* refusals.relisted({ orgId: owner.orgId }));
-      assert.lengthOf(yield* notices, 2);
+      assert.lengthOf(yield* allTold, 2);
 
       // An un-hide for a list refusal can't reach the owner's own hide or another kind's.
       yield* settings.updateSettings({

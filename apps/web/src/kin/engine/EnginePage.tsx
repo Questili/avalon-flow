@@ -1,9 +1,10 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinActLeads, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
+import { kinActIdle, kinActLabel, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
+import { kinEngineNow } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
-  kinPageTabs,
   kinPageHolds,
+  kinPageTabs,
   kinUnused,
   spaceLook,
   type KinBlockLook,
@@ -11,6 +12,7 @@ import {
   type KinLookContext,
   type KinTabsLook,
 } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { useKinPageTabs, type KinLanded } from "@t3tools/client-runtime/kin/engine/tabHooks";
 import {
   formatKinWhen,
   type KinEngineCard,
@@ -35,7 +37,7 @@ import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
 import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "../space/surfaces";
 import { EngineBars, EngineFigures, EngineHead, EngineMore } from "./EngineBlocks";
 import { useEngineKit, withEngineTick } from "./engineDrawn";
-import type { EngineHost } from "./engineHost";
+import type { EngineHost, EngineOpening } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
 import { EngineNotes } from "./EngineNotes";
 import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
@@ -70,8 +72,10 @@ export function EnginePage(props: {
   /** The one place this Space is part of, or its own pages. */
   readonly place?: EnginePlaceBar | undefined;
 }) {
-  const { state, record, host, place } = props;
+  const { state, record, place } = props;
   const home = state._tag === "ready" ? state.page : null;
+  const { now, zone } = props.host;
+  const host = { ...props.host, now: kinEngineNow(home?.today, now, zone) };
   return (
     <div
       className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)}
@@ -109,14 +113,18 @@ export function EnginePage(props: {
                   <EngineRecordPage
                     key={record.page.about?.row.id ?? ""}
                     page={record.page}
-                    host={host}
+                    host={{
+                      ...host,
+                      open: (row, how) =>
+                        host.open(row, row === null ? how : { over: record.page.screen.title }),
+                    }}
                     main={props.main}
                   />
                 ) : (
                   <div className="flex flex-col gap-4 p-5">
                     {props.main ? null : (
                       <span className="max-lg:hidden">
-                        <CloseRecord onClose={() => host.open(null)} />
+                        <CloseRecord onClose={() => host.open(null, { all: true })} />
                       </span>
                     )}
                     <PageGap state={record} pane />
@@ -181,12 +189,15 @@ function EngineHeader(props: {
   readonly name: string | null;
   readonly loading: boolean;
   /** Set while a record covers the page: always, or only where there is no room beside it. */
-  readonly over?: { readonly always: boolean; readonly back: () => void } | undefined;
+  readonly over?:
+    | { readonly always: boolean; readonly back: () => void; readonly to: string | undefined }
+    | undefined;
   readonly children?: React.ReactNode;
 }) {
   const { over } = props;
   const gt = useGT();
   const label = props.name ?? gt`Space`;
+  const back = over?.to ?? label;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
       {over === undefined ? null : (
@@ -194,8 +205,8 @@ function EngineHeader(props: {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={gt`Back to ${label}`}
-            title={gt`Back to ${label}`}
+            aria-label={gt`Back to ${back}`}
+            title={gt`Back to ${back}`}
             onClick={over.back}
           >
             <ArrowLeftIcon className="rtl:rotate-180" />
@@ -238,8 +249,13 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
     ),
   );
   const kit = useEngineKit(host, openId);
+  const [landed, setLanded] = useState<KinLanded | null>(null);
+  const tabs = useKinPageTabs(look, landed);
+  /** The words typed stay when the reader goes to another of its lists. */
+  const [words, setWords] = useState<{ readonly list: string; readonly start: KinListQuery }>();
   const acts = useEngineActs({
     host,
+    onLanded: (made) => setLanded((held) => ({ ...made, at: (held?.at ?? 0) + 1 })),
     space: page.space.space,
     about: page.about?.row,
     page,
@@ -269,11 +285,7 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
   const buttons = (
     page.about === undefined ? [look.can.main, ...look.can.more] : [look.can.main]
   ).filter((one) => one !== null);
-  const list = (
-    block: KinListLook,
-    narrow: boolean,
-    tabs?: { readonly start: KinListQuery; readonly shown: Omit<EngineTabs, "current"> },
-  ) => (
+  const list = (block: KinListLook, narrow: boolean, beside?: Omit<EngineTabs, "current">) => (
     <host.ListRead
       key={block.id}
       target={host.target}
@@ -284,7 +296,9 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
       }}
       block={block.block}
       seq={page.seq}
-      start={tabs?.start}
+      start={
+        beside === undefined ? undefined : words?.list === block.id ? words.start : KIN_LIST_QUERY
+      }
       saves={host.saves}
     >
       {(read) => (
@@ -299,7 +313,8 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
           narrow={narrow}
           addShown={buttons.some((one) => one.id === "add" && one.kind === block.block.kind)}
           said={said}
-          tabs={tabs === undefined ? undefined : { ...tabs.shown, current: block.id }}
+          tabs={beside === undefined ? undefined : { ...beside, current: block.id }}
+          landed={landed?.id}
         />
       )}
     </host.ListRead>
@@ -327,43 +342,20 @@ function useEngineScreen(page: KinEnginePageView, host: EngineHost, openId: stri
       case "list":
         return list(block, narrow);
       case "tabs":
-        return (
-          <TabbedLists key={block.id} look={block} list={(one, tabs) => list(one, narrow, tabs)} />
-        );
+        return list(tabs.shown(block), narrow, {
+          lists: block.lists.map((one) => ({
+            id: one.id,
+            label: one.label,
+            count: one.block.count,
+          })),
+          pick: (id, { search }) => {
+            tabs.pick(block.id, id);
+            setWords(search === undefined ? undefined : { list: id, start: { search } });
+          },
+        });
     }
   };
-  return { look, acts, draw, context };
-}
-
-/** One of several lists at a time. The words typed stay when the reader goes to another. */
-function TabbedLists(props: {
-  readonly look: KinTabsLook;
-  readonly list: (
-    look: KinListLook,
-    tabs: { readonly start: KinListQuery; readonly shown: Omit<EngineTabs, "current"> },
-  ) => React.ReactNode;
-}) {
-  const { lists, open } = props.look;
-  const [picked, setPicked] = useState<{ readonly id: string; readonly start: KinListQuery }>();
-  // An empty first tab gives way to one that holds something, once: a tab never changes underfoot.
-  const [opened] = useState(() => {
-    const first = lists.find((one) => one.id === open);
-    return (first?.count === 0 ? lists.find((one) => one.count > 0)?.id : undefined) ?? open;
-  });
-  const shown =
-    lists.find((one) => one.id === picked?.id) ??
-    lists.find((one) => one.id === opened) ??
-    lists.find((one) => one.id === open);
-  return shown === undefined
-    ? null
-    : props.list(shown, {
-        start: picked?.start ?? KIN_LIST_QUERY,
-        shown: {
-          lists: lists.map((one) => ({ id: one.id, label: one.label, count: one.block.count })),
-          pick: (id, { search }) =>
-            setPicked({ id, start: search === undefined ? KIN_LIST_QUERY : { search } }),
-        },
-      });
+  return { look, acts, draw, context, can: tabs.can };
 }
 
 function ReadyPage(props: {
@@ -377,9 +369,9 @@ function ReadyPage(props: {
   readonly openId: string | null;
 }) {
   const { page, host } = props;
-  const { look, acts, draw, context } = useEngineScreen(page, host, props.openId);
+  const { look, acts, draw, context, can } = useEngineScreen(page, host, props.openId);
   const unused = kinUnused(page, context);
-  const adds = [look.can.main, ...look.can.more];
+  const adds = [can.main, ...can.more];
   const first = unused?.add ?? null;
   const ordered = adds.filter((one) => first === null || one !== first);
   const entries = ordered.flatMap((one) =>
@@ -403,7 +395,11 @@ function ReadyPage(props: {
         over={
           props.pane === null
             ? undefined
-            : { always: props.main, back: () => closeRecord(host, props.openId) }
+            : {
+                always: props.main,
+                back: () => closeRecord(host, props.openId),
+                to: host.under,
+              }
         }
       >
         {/* A Space nobody has used shows its first button in the page, and a draft its next step. */}
@@ -440,7 +436,7 @@ function ReadyPage(props: {
             {unused === null ? null : (
               <KinWorkNotice
                 title={unused.title}
-                detail={unused.detail}
+                {...(unused.detail === null ? {} : { detail: unused.detail })}
                 action={
                   first === null || host.made === true ? undefined : (
                     <Button
@@ -494,8 +490,8 @@ function PageNotes(props: {
 }
 
 /** Closes the open record and gives the keyboard back to its row. */
-function closeRecord(host: EngineHost, id: string | null) {
-  host.open(null);
+function closeRecord(host: EngineHost, id: string | null, how?: EngineOpening) {
+  host.open(null, how);
   if (id !== null)
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(`[data-kin-row="${CSS.escape(id)}"]`)?.focus(),
@@ -512,6 +508,7 @@ function EngineRecordPage(props: {
 }) {
   const { page, host } = props;
   const gt = useGT();
+  const m = useMessages();
   const row = page.about?.row;
   const { look, acts, draw } = useEngineScreen(page, host, null);
   const { title } = look;
@@ -521,27 +518,21 @@ function EngineRecordPage(props: {
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
   const [pinning, setPinning] = useState(false);
   const run = (one: KinEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
-  const first = look.can.main;
-  const leads =
-    first !== null &&
-    kinActLeads(
-      first,
-      stages.map((one) => one.id),
-      page.about?.stage,
-    );
-  const main = leads ? first : null;
+  const idle = (one: KinEngineDoable) => kinActIdle(one, page.about?.stage);
+  const { main } = look.can;
   const edit = host.made === true ? undefined : look.can.more.find((one) => one.id === "edit");
   const more = look.can.more.filter((one) => one.id !== "edit");
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
-  const beside = [...(first === null || leads ? [] : [first]), ...kinActsBeside(more)];
+  const beside = kinActsBeside(more);
   // With no move to make, the menu sits by the name.
-  const bare = host.made === true || (first === null && more.every((one) => one.id === "reverse"));
+  const bare = host.made === true || (main === null && more.every((one) => one.id === "reverse"));
   const menu = (
     <EngineMore
       title={title}
       can={more.filter((one) => !beside.includes(one))}
       row={row ?? null}
+      stage={page.about?.stage}
       disabled={disabled}
       size="icon-sm"
       onRun={run}
@@ -578,6 +569,18 @@ function EngineRecordPage(props: {
     >
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-2">
+          {props.main || host.under === undefined ? null : (
+            <Button
+              size="icon-sm"
+              variant="ghost-muted"
+              className="max-lg:hidden"
+              aria-label={gt`Back to ${host.under}`}
+              title={gt`Back to ${host.under}`}
+              onClick={close}
+            >
+              <ArrowLeftIcon className="rtl:rotate-180" />
+            </Button>
+          )}
           <h2 className="min-w-0 flex-1 text-xl font-semibold tracking-tight text-foreground wrap-anywhere">
             {title}
           </h2>
@@ -597,7 +600,7 @@ function EngineRecordPage(props: {
           {/* Where the record covers the page, the page's own header leads back. */}
           {props.main ? null : (
             <span className="max-lg:hidden">
-              <CloseRecord onClose={close} />
+              <CloseRecord onClose={() => closeRecord(host, row?.id ?? null, { all: true })} />
             </span>
           )}
         </div>
@@ -605,8 +608,8 @@ function EngineRecordPage(props: {
         {bare ? null : (
           <div className="flex flex-wrap items-center gap-2">
             {main === null ? null : (
-              <Button size="sm" disabled={disabled} onClick={() => run(main)}>
-                {main.label}
+              <Button size="sm" disabled={disabled || idle(main)} onClick={() => run(main)}>
+                {kinActLabel(main, m)}
               </Button>
             )}
             {beside.map((one) => (
@@ -614,10 +617,10 @@ function EngineRecordPage(props: {
                 key={`${one.kind}:${one.id}`}
                 size="sm"
                 variant="outline"
-                disabled={disabled}
+                disabled={disabled || idle(one)}
                 onClick={() => run(one)}
               >
-                {one.label}
+                {kinActLabel(one, m)}
               </Button>
             ))}
             {menu}

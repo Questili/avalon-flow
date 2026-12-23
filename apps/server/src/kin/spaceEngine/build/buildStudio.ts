@@ -15,24 +15,24 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { compileSources } from "../company.ts";
-import { testsIn, type C, type Def, type KindDef } from "../lang.ts";
+import type { C, Def } from "../lang.ts";
 import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
-import { makeMemoryStore } from "../service/memoryStore.ts";
+import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import type { Drawing } from "../service/lists.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
 import type { Cmd, Company, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
-import type { Asker, SpaceBuild } from "./build.ts";
-import { cardLines, type Naming, type Side } from "./card.ts";
-import type { DraftStore, SpaceDraft } from "./drafts.ts";
+import { namedHolders, type Asker, type SpaceBuild } from "./build.ts";
+import { cardLines, sideOf, type Naming, type Side } from "./card.ts";
+import { sealOf, type DraftStore, type SpaceDraft } from "./drafts.ts";
 import type { CompanyPerson } from "./govern.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { playInto, stepsIn } from "./played.ts";
 import { roleSays } from "./roleWords.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
-import { capital, fieldWord, figureSaid, listed, manyOf, roleWord } from "./words.ts";
+import { capital, listed, manyOf, roleWord } from "./words.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
 
 const checkKeyOf = (
@@ -51,17 +51,42 @@ const checkKeyOf = (
 const OWNER_ROLE = "__owner__";
 const MAX_SANDBOXES = 48;
 const MAX_PREV_BODIES = 128;
-/** A card names this many kinds of record, then says there are more. */
 const WATCH_POLL = "1500 millis";
 
+/** What a page is drawn against, from a story's moment. */
+const clockAt = (now: string) => ({ today: now.slice(0, 10), ...(now.length > 10 ? { now } : {}) });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const refuse = (message: string) => new KinChatError({ reason: "not_allowed", message });
 
 const kept = settledAs("Space studio operation failed", NO_SPACES);
 
+/** A Space's own examples played into a store of their own, and the moment its story ends at. */
+const played = Effect.fn("SpaceStudio.played")(function* (
+  orgId: string,
+  sources: ReadonlyArray<Source>,
+  c: C,
+  def: Def,
+  home: string,
+) {
+  // One that only shows other Spaces' records has none of its own to tell.
+  const examples = def.examples?.length
+    ? def.examples
+    : [...defsOf(sources).values()].flatMap((one) =>
+        Object.keys(def.uses ?? {}).some((kind) => one.kinds[kind] !== undefined)
+          ? (one.examples?.slice(0, 1) ?? [])
+          : [],
+      );
+  let now = examples[0]?.today ?? "2026-01-01";
+  const store = makeMemoryStore({ sources, today: () => now, home, c, most: TRIED });
+  yield* playInto(store, orgId, { ...def, examples }, home, (next) => {
+    now = next;
+  });
+  return { store, now };
+});
+
 type SandboxEntry = {
   readonly store: SpaceStore;
-  readonly today: string;
+  readonly now: string;
   readonly home: string;
   readonly samplePeople: ReadonlyMap<string, string>;
   dirty: boolean;
@@ -134,84 +159,9 @@ const rolesForDef = (
   return [ownerRole, ...defined];
 };
 
-const rulesIn = ({ rules, stages }: KindDef): ReadonlyArray<string> => [
-  ...Object.keys(rules ?? {}),
-  ...Object.entries(stages ?? {}).flatMap(([stage, one]) =>
-    testsIn(one?.always, stage).map(([name]) => name),
-  ),
-];
-
-const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<string> => {
+const structuralDiff = (before: Def, after: Def): ReadonlyArray<string> => {
   const lines: string[] = [];
-  if (before === undefined) {
-    const kinds = Object.keys(after.kinds ?? {}).map((k) => manyOf(after, k));
-    if (kinds.length > 0) lines.push(`Adds ${listed(kinds)}.`);
-    const roles = offeredIn(after).map(roleWord);
-    if (roles.length > 0) lines.push(`Includes ${listed(roles)} access rules.`);
-    const figures = Object.keys(after.figures ?? {}).map((f) => figureSaid(after, f));
-    if (figures.length > 0) lines.push(`Calculates ${listed(figures.slice(0, 4))}.`);
-    const screens = Object.keys(after.screens ?? {}).length;
-    if (screens > 1) lines.push(`Organised into ${screens} screens.`);
-    const itself = Object.keys(after.automations ?? {}).length;
-    if (itself > 0) lines.push(`Does ${itself} ${itself === 1 ? "thing" : "things"} by itself.`);
-    return lines;
-  }
   if (before.name !== after.name) lines.push(`Renamed from "${before.name}" to "${after.name}".`);
-  const beforeKinds = before.kinds ?? {};
-  const afterKinds = after.kinds ?? {};
-  for (const kind of Object.keys(afterKinds)) {
-    const label = manyOf(after, kind);
-    const prev = beforeKinds[kind];
-    if (prev === undefined) {
-      lines.push(`Added ${label}.`);
-      continue;
-    }
-    const now = afterKinds[kind]!;
-    const addedFields = Object.keys(now.fields ?? {}).filter((f) => !(f in (prev.fields ?? {})));
-    const removedFields = Object.keys(prev.fields ?? {}).filter((f) => !(f in (now.fields ?? {})));
-    if (addedFields.length > 0)
-      lines.push(
-        `Added ${listed(addedFields.slice(0, 3).map((f) => fieldWord(after, kind, f)))} to ${label}.`,
-      );
-    if (removedFields.length > 0)
-      lines.push(
-        `Removed ${listed(removedFields.slice(0, 3).map((f) => fieldWord(before, kind, f)))} from ${label}.`,
-      );
-    const addedStages = Object.keys(now.stages ?? {}).filter((s) => !(s in (prev.stages ?? {})));
-    const removedStages = Object.keys(prev.stages ?? {}).filter((s) => !(s in (now.stages ?? {})));
-    if (addedStages.length > 0)
-      lines.push(
-        `Added ${listed(addedStages.slice(0, 3).map((s) => s.replaceAll("_", " ")))} step to ${label}.`,
-      );
-    if (removedStages.length > 0)
-      lines.push(
-        `Removed ${listed(removedStages.slice(0, 3).map((s) => s.replaceAll("_", " ")))} step from ${label}.`,
-      );
-    const addedRules = rulesIn(now).filter((r) => !rulesIn(prev).includes(r));
-    const removedRules = rulesIn(prev).filter((r) => !rulesIn(now).includes(r));
-    if (addedRules.length > 0)
-      lines.push(
-        `Added ${addedRules.length} ${addedRules.length === 1 ? "rule" : "rules"} on ${label}.`,
-      );
-    if (removedRules.length > 0)
-      lines.push(
-        `Removed ${removedRules.length} ${removedRules.length === 1 ? "rule" : "rules"} on ${label}.`,
-      );
-  }
-  for (const kind of Object.keys(beforeKinds)) {
-    if (!(kind in afterKinds)) lines.push(`Removed ${manyOf(before, kind)}.`);
-  }
-  const addedRoles = offeredIn(after).filter((r) => !(r in (before.roles ?? {})));
-  const removedRoles = offeredIn(before).filter((r) => !(r in (after.roles ?? {})));
-  if (addedRoles.length > 0) lines.push(`Added ${listed(addedRoles.map(roleWord))} role.`);
-  if (removedRoles.length > 0) lines.push(`Removed ${listed(removedRoles.map(roleWord))} role.`);
-  const addedFigures = Object.keys(after.figures ?? {}).filter(
-    (f) => !(f in (before.figures ?? {})),
-  );
-  if (addedFigures.length > 0)
-    lines.push(
-      `Added ${listed(addedFigures.slice(0, 3).map((f) => figureSaid(after, f)))} figure.`,
-    );
   const addedScreens = Object.keys(after.screens ?? {}).filter(
     (s) => !(s in (before.screens ?? {})),
   );
@@ -223,20 +173,18 @@ const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<stri
 };
 
 const plainChanges = (
-  beforeSide: Side | undefined,
-  afterSide: Side,
-  beforeDef: Def | undefined,
+  held: ReadonlySet<string>,
+  before: Side,
+  after: Side,
+  beforeDef: Def,
   afterDef: Def,
   naming: Naming,
-): ReadonlyArray<string> => {
-  const fromCard =
-    beforeSide !== undefined
-      ? cardLines({ before: beforeSide, after: afterSide, look: [], naming }).flat()
-      : [];
-  const fromStructure = structuralDiff(beforeDef, afterDef);
-  const merged = [...new Set([...fromCard, ...fromStructure])];
-  return merged.slice(0, 8);
-};
+): ReadonlyArray<string> => [
+  ...new Set([
+    ...cardLines({ before, after, look: [], held, naming }).lines,
+    ...structuralDiff(beforeDef, afterDef),
+  ]),
+];
 
 export type BuildStudioDeps = {
   readonly build: SpaceBuild;
@@ -336,14 +284,12 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       sandboxes.set(key, existing);
       return existing;
     }
-    const today = (def.examples?.at(-1)?.today ?? "2026-01-01").slice(0, 10);
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const pretend = makeMemoryStore({ sources, today: () => today, home });
-    yield* playInto(pretend, asker.orgId, def, home);
+    const { store: pretend, now } = yield* played(asker.orgId, sources, c, def, home);
     const sampleList = extractSamplePeople(def, c);
     const entry: SandboxEntry = {
       store: pretend,
-      today,
+      now,
       home,
       samplePeople: new Map(sampleList.map((one) => [one.id, one.name] as const)),
       dirty: false,
@@ -380,7 +326,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     store: sandbox.store,
     org: asker.orgId,
     who,
-    today: sandbox.today,
+    ...clockAt(sandbox.now),
     home: sandbox.home,
     people: (ids) =>
       Effect.succeed(
@@ -458,10 +404,8 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const depsNeeded = neededDrafts([], source, cachedStarters.sources);
     const previewSources: ReadonlyArray<Source> = [...depsNeeded, source];
     const { c } = compileSources(previewSources);
-    const today = (def.examples?.at(-1)?.today ?? "2026-01-01").slice(0, 10);
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const pretend = makeMemoryStore({ sources: previewSources, today: () => today, home });
-    yield* playInto(pretend, asker.orgId, def, home);
+    const { store: pretend, now } = yield* played(asker.orgId, previewSources, c, def, home);
     const samplePeople = extractSamplePeople(def, c);
     const roles = rolesForDef(c, def, samplePeople, asker.personId);
     const who = whoForRole(asker, source.space, def, c, input.role);
@@ -471,7 +415,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
         store: pretend,
         org: asker.orgId,
         who,
-        today,
+        ...clockAt(now),
         home,
         people: (ids) =>
           Effect.succeed(
@@ -539,27 +483,36 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       for (const [id, name] of peopleMap) mergedPeople.set(id, name);
       people = [...mergedPeople.entries()].map(([id, name]) => ({ id, name }));
 
+      const held = new Set(
+        namedHolders(yield* store.held(asker.orgId), yield* deps.people(asker.orgId)).map((one) =>
+          heldIn(one.space, one.role),
+        ),
+      );
       const naming = { home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY };
       const liveSource = company.sources.find((s) => s.space === draft.space);
       const liveDef = liveSource ? readBody(draft.space, liveSource.body).def : undefined;
       const liveCompiled = liveSource !== undefined ? compileSources(company.sources).c : undefined;
-      sinceLive = plainChanges(
-        liveCompiled !== undefined ? { c: liveCompiled, def: liveCompiled.def } : undefined,
-        { c: whole.c, def: whole.c.def },
-        liveDef,
-        whole.def,
-        naming,
-      );
-
-      if (prevBody !== undefined && prevBody !== draft.body) {
-        const prevWhole = readWhole(company.sources, { space: draft.space, body: prevBody });
-        sinceLast = plainChanges(
-          prevWhole.c !== undefined ? { c: prevWhole.c, def: prevWhole.c.def } : undefined,
-          { c: whole.c, def: whole.c.def },
-          prevWhole.def,
+      if (liveCompiled !== undefined && liveDef !== undefined)
+        sinceLive = plainChanges(
+          held,
+          sideOf(liveCompiled, company.sources),
+          sideOf(whole.c, whole.sources),
+          liveDef,
           whole.def,
           naming,
         );
+
+      if (prevBody !== undefined && prevBody !== draft.body) {
+        const prevWhole = readWhole(company.sources, { space: draft.space, body: prevBody });
+        if (prevWhole.c !== undefined && prevWhole.def !== undefined)
+          sinceLast = plainChanges(
+            held,
+            sideOf(prevWhole.c, prevWhole.sources),
+            sideOf(whole.c, whole.sources),
+            prevWhole.def,
+            whole.def,
+            naming,
+          );
       }
     }
 
@@ -702,8 +655,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       draft.check !== undefined &&
       draft.check.rev === draft.rev &&
       draft.check.definition === company.definition &&
-      asked.checkId === draft.check.checkId &&
-      asked.cards.some((card) => !asked.tapped.includes(card.checkId));
+      asked.checkId === sealOf(draft.check.checkId, asked.gives);
     const peopleMap = yield* companyPeopleMap(asker.orgId);
     const savedByName = draft.by ? (peopleMap.get(draft.by) ?? capital(draft.by)) : null;
     const pulse: KinEngineDraftPulse = {

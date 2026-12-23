@@ -45,7 +45,7 @@ describe("phone govern design system and platform icons", () => {
       "ScrollViewInstance",
     ]);
     const FROM =
-      /^(\.\/|\.\.\/(useKinEngine|useEngineBuild|enginePage|EngineCan|EngineRulesByChat|engineIcon)$|\.\.\/\.\.\/(components|state)\/|\.\.\/\.\.\/kinHaptics$|\.\.\/\.\.\/\.\.\/\.\.\/(components\/ui|lib|native|state)\/|@t3tools\/(client-runtime|contracts)|react$|react-native$|gt-react-native$|effect\/|@effect\/atom-react$|@react-navigation\/native$)/;
+      /^(\.\/|\.\.\/(useKinEngine|useEngineBuild|enginePage|EngineNeedRow|EngineRulesByChat|engineIcon)$|\.\.\/\.\.\/(components|state)\/|\.\.\/\.\.\/kinHaptics$|\.\.\/\.\.\/\.\.\/\.\.\/(components\/ui|lib|native|state)\/|@t3tools\/(client-runtime|contracts)|react$|react-native$|gt-react-native$|effect\/|@effect\/atom-react$|@react-navigation\/native$)/;
     const LOOKS = [
       /\b(rounded|shadow|font-(sans|mono|\[)|text-(xs|sm|base|lg|xl|\[))/,
       /\bbg-(?!screen\b)/,

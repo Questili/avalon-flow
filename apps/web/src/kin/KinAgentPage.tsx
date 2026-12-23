@@ -15,7 +15,7 @@ import { kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinRestoreCopy, kinRetiredWhen } from "@t3tools/client-runtime/kin/kinAgentRetire";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinDocMarkdown } from "@t3tools/client-runtime/kin/kinChatFeed";
-import { kinCheckInLine } from "@t3tools/client-runtime/kin/kinCheckIns";
+import { kinCheckInLine, kinCheckInName } from "@t3tools/client-runtime/kin/kinCheckIns";
 import {
   kinAgentArea,
   kinAgentInHand,
@@ -83,10 +83,7 @@ import { useKinWorkDirectory } from "./useKinWork";
 import { useNowMinuteMs } from "./useKinClock";
 import { Skeleton } from "../components/ui/skeleton";
 
-type KinAgentOpenSettings = (
-  section: "check-ins" | "connections" | "memory",
-  find?: string,
-) => void;
+type KinAgentOpenSettings = (section: "connections" | "memory", find?: string) => void;
 
 /** Who the viewer is to an agent's page; the host decides again on every read and write. */
 function useKinAgentPageCan(environmentId: EnvironmentId) {
@@ -389,12 +386,7 @@ function AgentPageBody(props: {
         orgId={orgId}
         onClose={props.onClose}
       />
-      <AgentCheckIns
-        environmentId={environmentId}
-        orgId={orgId}
-        page={page}
-        onOpenSettings={props.onOpenSettings}
-      />
+      <AgentCheckIns environmentId={environmentId} orgId={orgId} page={page} />
       <KinAgentSection
         title={KIN_AGENT_PAGE.reach}
         action={
@@ -783,7 +775,6 @@ function AgentCheckIns(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
   readonly page: KinAgentPage;
-  readonly onOpenSettings: (section: "check-ins") => void;
 }) {
   const { environmentId, orgId, page } = props;
   const result = useAtomValue(kinClient.checkIns({ environmentId, input: { orgId } }));
@@ -794,7 +785,13 @@ function AgentCheckIns(props: {
     <KinAgentSection
       title={KIN_AGENT_PAGE.checkIns}
       action={
-        <Button size="xs" variant="ghost" onClick={() => props.onOpenSettings("check-ins")}>
+        <Button
+          size="xs"
+          variant="ghost"
+          render={
+            <Link to="/kin/$environmentId/$orgId/scheduled" params={{ environmentId, orgId }} />
+          }
+        >
           Change
         </Button>
       }
@@ -806,7 +803,7 @@ function AgentCheckIns(props: {
           {checkIns.map((checkIn) => (
             <li key={checkIn.scheduleId} className="flex flex-col">
               <span className="text-sm text-foreground">
-                {checkIn.title}
+                {kinCheckInName(checkIn)}
                 {checkIn.on ? "" : " (off)"}
               </span>
               <span className="text-xs text-muted-foreground">

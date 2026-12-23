@@ -37,7 +37,7 @@ export interface KinNotificationRoute {
   /** One per delivery and button, so the live listener and the cold-start read act once. */
   readonly responseKey: string;
   readonly environmentId: EnvironmentId;
-  /** Opened in order: the chat, then what the push is about over it, so Back lands in the chat. */
+  /** Opened in order: the chat or bell, then what the push is about over it, so Back lands there. */
   readonly paths: ReadonlyArray<string>;
   readonly act: KinWidgetsActInput | null;
   /** The chat `act` answers in; null without one. */
@@ -92,7 +92,7 @@ type LinkTarget = {
   | { readonly kind: "engine"; readonly space: string }
   | { readonly kind: "engineRecord"; readonly space: string; readonly record: string }
   | { readonly kind: "engineDraft"; readonly draft: string }
-  | { readonly kind: "waiting" | "devices" | "spaces" }
+  | { readonly kind: "bell" | "waiting" | "spaces" }
 );
 
 /** The host a Kin link names, whatever page it is for; null when it isn't this push's company. */
@@ -111,8 +111,8 @@ function linkTarget(data: KinPushData): LinkTarget | null {
   const parts = data.deepLink.split("/");
   const [kind, id] = parts.slice(4).map(decodeSegment);
   const path = (...rest: string[]) => kinPath(environmentId, orgId, ...rest);
-  if (parts.length === 5 && kind === "waiting")
-    return { environmentId, path: path("waiting"), kind: "waiting" };
+  if (parts.length === 5 && (kind === "waiting" || kind === "bell"))
+    return { environmentId, path: path(kind), kind };
   // A push shown before its page moved to Spaces.
   if (kind === "work" || kind === "projects") {
     if (parts.length === 5) return { environmentId, path: path("spaces"), kind: "spaces" };
@@ -121,8 +121,6 @@ function linkTarget(data: KinPushData): LinkTarget | null {
       : null;
   }
   if (!id) return null;
-  if (parts.length === 7 && kind === "people" && parts[6] === "devices")
-    return { environmentId, path: path("people", id, "devices"), kind: "devices" };
   if (kind === "engine" || kind === "app") {
     if (parts.length === 6)
       return { environmentId, path: path("engine", id), kind: "engine", space: id };
@@ -149,39 +147,28 @@ function linkTarget(data: KinPushData): LinkTarget | null {
   return null;
 }
 
-/** Dynamic Space landing sent by newer Space notifications without breaking older builds. */
-function decodeEngineLanding(raw: unknown): {
-  readonly space: string;
-  readonly record?: string;
-  readonly fallback?: { readonly chatId: string; readonly messageId?: string };
-} | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const tag = field(raw, "_tag");
-  if (tag !== "engineRecord" && tag !== "space") return null;
-  const space = field(raw, "space");
-  if (typeof space !== "string" || !validSegment(space)) return null;
-  const recordRaw = field(raw, "record");
-  if (tag === "engineRecord" && (typeof recordRaw !== "string" || !validSegment(recordRaw)))
-    return null;
-  if (recordRaw !== undefined && (typeof recordRaw !== "string" || !validSegment(recordRaw)))
-    return null;
-  const fb = field(raw, "fallback");
-  let fallback: { readonly chatId: string; readonly messageId?: string } | undefined;
-  if (typeof fb === "object" && fb !== null) {
-    const chatId = field(fb, "chatId");
-    const messageId = field(fb, "messageId");
-    if (typeof chatId === "string" && validSegment(chatId)) {
-      fallback = {
-        chatId,
-        ...(typeof messageId === "string" && validSegment(messageId) ? { messageId } : {}),
-      };
-    }
+/** Where what the bell told of is opened. App settings aren't a company's page, so the bell stays. */
+function bellPage(
+  root: (...rest: string[]) => string,
+  to: NonNullable<Extract<KinPushLanding, { readonly _tag: "bell" }>["to"]>,
+): string | null {
+  const page = (...rest: string[]) => (rest.every(validSegment) ? root(...rest) : null);
+  switch (to._tag) {
+    case "chat":
+      return page("chats", to.chatId);
+    case "person":
+      return page("people", to.personId);
+    case "device":
+      return page("people", to.personId, "devices");
+    case "space":
+      return page("engine", to.space);
+    case "record":
+      return to.space !== undefined
+        ? page("engine", to.space, "records", to.key)
+        : page(to.kind === "doc" ? "docs" : "records", to.key);
+    case "settings":
+      return null;
   }
-  return {
-    space,
-    ...(typeof recordRaw === "string" ? { record: recordRaw } : {}),
-    ...(fallback === undefined ? {} : { fallback }),
-  };
 }
 
 /** A recap can retain its newest subject even though it opens at the first unread message. */
@@ -189,9 +176,6 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
   const { data, subject } = read;
   const { environmentId, path } = target;
   const route = (paths: string[], canAct = false) => ({ paths, canAct });
-  // A direct device link already fixes the person. Never redirect it.
-  if (target.kind === "devices") return route([path]);
-
   const root = (...rest: string[]) => kinPath(environmentId, data.orgId, ...rest);
   const fallback =
     target.kind === "engineRecord"
@@ -200,27 +184,16 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
         : [root("engine", target.space), path]
       : [path];
   const chatId = target.kind === "chat" ? target.chatId : data.chatId;
-  const overChat = (page: string) => route(target.kind === "chat" ? [path, page] : [page]);
   const anchor = (chat: string, message?: string | null) => {
     if ((chatId !== undefined && chatId !== chat) || !validSegment(chat)) return null;
     if (message != null && !validSegment(message)) return null;
     return root("chats", chat) + (message ? `?message=${encodeURIComponent(message)}` : "");
   };
-  const engine = decodeEngineLanding(read.landing);
-  if (engine !== null) {
-    const page =
-      engine.record === undefined
-        ? root("engine", engine.space)
-        : root("engine", engine.space, "records", engine.record);
-    if (engine.fallback !== undefined) {
-      const source = anchor(engine.fallback.chatId, engine.fallback.messageId);
-      return route(source === null ? fallback : [source, page]);
-    }
-    if (target.kind === "chat") return route([path, page]);
-    if (engine.record !== undefined) return route([root("engine", engine.space), page]);
-    return route([page]);
-  }
   const to = read.landing === undefined ? null : Option.getOrNull(decodeLanding(read.landing));
+  if (target.kind === "bell") {
+    const page = to?._tag === "bell" && to.to !== undefined ? bellPage(root, to.to) : null;
+    return route(page === null ? [path] : [path, page]);
+  }
   const legacy =
     target.kind === "chat" && data.chatId !== undefined
       ? kinNotificationDestination({ chatId: data.chatId, subject })
@@ -230,17 +203,9 @@ function landing(read: NonNullable<ReturnType<typeof pushData>>, target: LinkTar
     legacy?._tag === "chat" &&
     (subject === undefined ||
       (legacy.messageId !== null && (to?._tag !== "chat" || to.messageId === legacy.messageId)));
-  switch (to?._tag) {
-    case "notice":
-    case "chat": {
-      const source = anchor(to.chatId, to.messageId);
-      if (source === null) return route(fallback);
-      return route([source], to._tag === "chat" && card);
-    }
-    case "device":
-      return target.kind === "chat" && validSegment(to.personId)
-        ? overChat(root("people", to.personId, "devices"))
-        : route(fallback);
+  if (to?._tag === "chat") {
+    const source = anchor(to.chatId, to.messageId);
+    return source === null ? route(fallback) : route([source], card);
   }
 
   if (legacy?._tag !== "chat") return route(fallback);

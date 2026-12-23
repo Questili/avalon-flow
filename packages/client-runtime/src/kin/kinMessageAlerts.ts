@@ -97,6 +97,7 @@ export function kinNoticeAction(
 }
 
 export const kinDesktopNoticeDestination = ({ data }: KinDesktopNotice) => {
+  if (data.landing?._tag === "bell") return data.landing;
   const to = kinNotificationDestination({ chatId: data.chatId, subject: data.subject });
   // A task chat's message names no subject: it lands at itself through `landing`.
   const landing = data.landing;
@@ -115,8 +116,6 @@ export const kinDesktopNoticeDestination = ({ data }: KinDesktopNotice) => {
  */
 export const KIN_MESSAGE_ALERTS = {
   title: "Notifications",
-  purpose:
-    "How Avalon Flow alerts you here, and when it keeps quiet. Your phone's alerts are set on the phone.",
   label: "Message alerts",
   detail: "On this computer, when Avalon Flow isn't in front",
   needsSecure:

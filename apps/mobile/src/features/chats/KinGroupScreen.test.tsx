@@ -269,35 +269,6 @@ describe("the phone's group details", () => {
     expect(offered(group(true), "cole", false)).not.toEqual([]);
   });
 
-  it("offers no Remove on a task chat's holder, and says why where it would be", () => {
-    const base = group(true);
-    const taskChat = {
-      ...base,
-      chat: {
-        ...base.chat,
-        task: {
-          key: "W-1",
-          title: "Launch",
-          state: "doing",
-          holder: { _tag: "person", personId: KinPersonId.make("tess") },
-        },
-      },
-    } as unknown as KinChatMembersResult;
-    const buttons = offered(taskChat, "ana", true);
-    expect(buttons).toContain("Remove Cole Park");
-    expect(buttons).not.toContain("Remove Tess Lin");
-    const html = renderToStaticMarkup(
-      <KinGroupScreen
-        route={
-          { params: { environmentId: "env-1", orgId: "org-1", chatId: "chat-launch" } } as never
-        }
-      />,
-    );
-    expect(html).toContain(
-      "Tess Lin<i>Holds this task, so stays in this chat. Hand the task over first.</i>",
-    );
-  });
-
   it("offers the maker alone on a host that doesn't say", () => {
     expect(offered(group(undefined), "cole", true)).toEqual([]);
     expect(offered(group(undefined), "ana", true)).toHaveLength(all.length + 1);

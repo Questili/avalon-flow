@@ -90,9 +90,6 @@ export const layer = Layer.effectContext(
       draft: Effect.fn("SpaceBuilding.draft")((asker: SpaceAsker, input: Input<"draft">) =>
         build.draft(askerOf(asker), input.draftId),
       ),
-      draftPage: Effect.fn("SpaceBuilding.draftPage")(
-        (asker: SpaceAsker, input: Input<"draftPage">) => build.draftPage(askerOf(asker), input),
-      ),
       drafts: Effect.fn("SpaceBuilding.drafts")((asker: SpaceAsker) =>
         build.draftCards(askerOf(asker)),
       ),

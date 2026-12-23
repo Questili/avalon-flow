@@ -1196,22 +1196,8 @@ ${body}`;
         assert.include(zip.get("README.txt")!.toString(), words);
         assert.include(guide, words);
       }
-      // Each section the zip holds is named in its README and in the app's short form.
-      const shortForm = NodeFS.readFileSync(
-        NodePath.resolve(
-          import.meta.dirname,
-          "../../../../../packages/client-runtime/src/kin/kinCompanyProfile.ts",
-        ),
-        "utf8",
-      );
-      for (const [file, said] of [
-        ["memory.jsonl", "company memory"],
-        ["Spaces/", "your Spaces and their records"],
-      ] as const) {
+      for (const file of ["memory.jsonl", "Spaces/"])
         assert.include(zip.get("README.txt")!.toString(), file);
-        assert.include(shortForm, said);
-      }
-      assert.include(shortForm, "standing rules");
       // No rules saved here, so no file and no line for one.
       assert.notInclude(zip.get("README.txt")!.toString(), "standing-rules.md");
 

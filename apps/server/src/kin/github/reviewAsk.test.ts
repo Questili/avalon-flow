@@ -1,3 +1,4 @@
+import { outsideIn } from "../spaceEngine/build/outside.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -3506,7 +3507,7 @@ it.effect(
   () => {
     const { github, layer } = harness();
     return Effect.gen(function* () {
-      const { orgId, sql, ask, directOf } = yield* ambermill(github);
+      const { orgId, sql, owner, ask, directOf, end } = yield* ambermill(github);
       const store = yield* spaceStore().pipe(Effect.provideService(SqlClient.SqlClient, sql));
       const { definition } = yield* store.company(orgId);
       const live = yield* store.publish(orgId, {
@@ -3554,6 +3555,21 @@ it.effect(
         `https://github.com/${APP}/pull/12`,
         `https://github.com/${SITE}/pull/12`,
       ]);
+      // Linked after the turn read a web page, the record keeps where that came from.
+      const marks = yield* outsideIn(store, orgId, boss, [visible]).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      assert.deepStrictEqual(marks.map(stampKey), ["web"]);
+
+      // A turn its own check-in woke, with nobody asking, leaves the change to a person's tap.
+      yield* end("completed");
+      yield* ask(owner.personId, yield* directOf(owner.personId), "Look at the crates");
+      yield* sql`UPDATE kin_events SET tag = 'pulse'
+        WHERE wakeup_id = (SELECT wakeup_id FROM kin_wakeups WHERE status = 'running')`;
+      const alone = yield* link(hidden, APP);
+      assert.isFalse(alone.ok);
+      assert.include(JSON.stringify(alone.value), "wait for a person's tap");
+      assert.isEmpty((yield* store.record(orgId, boss, hidden))?.cells.pages ?? []);
     }).pipe(Effect.provide(layer));
   },
 );

@@ -14,16 +14,6 @@ import { PlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../../components/ui/dialog";
-import { toastManager } from "../../components/ui/toast";
 import { Toggle } from "../../components/ui/toggle";
 import { KinPeoplePickerButton } from "../KinPeoplePicker";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
@@ -43,8 +33,6 @@ export function EngineAskPeople(props: {
   /** What went live with nobody but owners in it. */
   readonly spaces: ReadonlyArray<string>;
   readonly online: boolean;
-  /** Over the chat it was published from, not on the Space's own page. */
-  readonly over?: boolean;
   readonly onDone: () => void;
 }) {
   const { target, spaces, online } = props;
@@ -58,7 +46,7 @@ export function EngineAskPeople(props: {
     spaces[0]!,
     spaces.slice(1),
   );
-  if (props.over === true && people._tag === "loading") return null;
+  if (people._tag === "loading") return null;
   if (people._tag !== "ready")
     return <ManageGap target={target} state={people} online={online} onRetry={refresh} />;
   const read = people.value;
@@ -69,7 +57,6 @@ export function EngineAskPeople(props: {
   const names = [...new Set(read.roles.flatMap((role) => role.in.map((part) => part.name)))];
   const give = async () => {
     if (!(await setRoles(read, changes))) return;
-    toastManager.add({ type: "success", title: gt`They can open it now.` });
     props.onDone();
   };
   const title =
@@ -172,29 +159,6 @@ export function EngineAskPeople(props: {
       {gt`Only owners for now`}
     </Button>
   );
-  if (props.over === true)
-    return (
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open && !busy) props.onDone();
-        }}
-      >
-        <DialogPopup className="max-w-xl" data-engine-ask-people>
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{note}</DialogDescription>
-          </DialogHeader>
-          <DialogPanel>
-            <div className="flex flex-col gap-4">{roles}</div>
-          </DialogPanel>
-          <DialogFooter>
-            {later}
-            {now}
-          </DialogFooter>
-        </DialogPopup>
-      </Dialog>
-    );
   return (
     <SpaceSurface className="flex flex-col gap-4 px-4 py-4 sm:px-5" data-engine-ask-people>
       <div className="flex flex-col gap-1">

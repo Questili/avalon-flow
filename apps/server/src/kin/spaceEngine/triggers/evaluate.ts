@@ -1,4 +1,3 @@
-import type { NamedKey } from "../../chat/messageLinks.ts";
 import { formatKinMoney, type KinEngineTriggerPeriod } from "@t3tools/contracts";
 
 import { cutLine, oneLine } from "../../text.ts";
@@ -95,12 +94,7 @@ export type FireContext = {
   };
   /** For an agent, when it was many at once: which records. */
   readonly records?: ReadonlyArray<string>;
-  /** Which record each title in the headline means. */
-  readonly names?: ReadonlyArray<NamedKey>;
 };
-
-export const formatNoticeBody = (ctx: FireContext, note?: string) =>
-  [ctx.headline, ...(note?.trim() ? [note.trim()] : [])].join("\n");
 
 /** What one wake may carry (`checkIn.what`). */
 const PROMPT_MAX = 2000;

@@ -549,11 +549,7 @@ export function makeKinEngineBuildHooks<R, ER>(app: KinHookApp<R, ER>) {
     const may = useAtomValue(client.publish.permissionAtom(environmentId));
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    const publish = async (
-      card: KinEnginePublishCard,
-      answer: string | undefined,
-      why?: string | undefined,
-    ) => {
+    const publish = async (card: KinEnginePublishCard, why?: string | undefined) => {
       setBusy(true);
       setProblem(null);
       const trimmedWhy = why?.trim();
@@ -566,7 +562,6 @@ export function makeKinEngineBuildHooks<R, ER>(app: KinHookApp<R, ER>) {
               orgId,
               draftId: card.draftId,
               checkId: card.checkId,
-              ...(answer === undefined ? {} : { answer }),
               ...(trimmedWhy ? { why: trimmedWhy } : {}),
             },
           }),

@@ -1,3 +1,4 @@
+import { kinEngineNow } from "@t3tools/client-runtime/kin/engine/cells";
 import { LegendList } from "@legendapp/list/react-native";
 import {
   StackActions,
@@ -104,7 +105,6 @@ function History(props: {
   const gt = useGT();
   const m = useMessages();
   const locale = engineLocale(useLocale());
-  const now = useNowMinuteMs();
   const focused = useIsFocused();
   const bottomInset = useKinBottomInset() + useContentBottomInset();
   const { zone } = useKinWorkZone(target);
@@ -114,6 +114,7 @@ function History(props: {
   // The record's own page is still held under this one, so its changes bring the history up to date.
   const page = useKinEnginePage(target, { space, record });
   const about = page._tag === "ready" ? page.value : null;
+  const now = kinEngineNow(about?.today, useNowMinuteMs(), zone ?? undefined);
   const gone = page._tag === "gone" || page._tag === "refused";
   const history = useKinEngineHistory(target, {
     record,

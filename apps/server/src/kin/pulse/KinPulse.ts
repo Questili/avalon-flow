@@ -374,15 +374,6 @@ export const read = Effect.fn("KinPulse.read")(function* (input: {
 /** What each org's last tick sensed, hashed: the server's own memory, gone on restart. */
 const lastSensed = new Map<KinOrgId, string>();
 
-const settleNotices = Effect.fn("KinPulse.settleNotices")(function* (
-  orgId: KinOrgId,
-  keys: ReadonlyArray<string>,
-) {
-  const push = yield* Effect.serviceOption(KinPushSender);
-  if (keys.length === 0 || Option.isNone(push)) return;
-  yield* push.value.settle(orgId, { keys: keys.map((key) => `fact:${key}`) });
-});
-
 const readTickStamp = Effect.fnUntraced(function* (orgId: KinOrgId) {
   const sql = yield* SqlClient.SqlClient;
   const [f] = yield* sql<{ s: string }>`SELECT
@@ -455,7 +446,6 @@ export const tick = Effect.fn("KinPulse.tick")(function* (
   const preDiff = diffTickFacts(facts, pre.stored, pre.openKeys);
   const preInsertRows = yield* encodeInserts(preDiff.toInsert);
   if (beforeWrite !== undefined) yield* beforeWrite;
-  let gone: ReadonlyArray<string> = [];
   const result = yield* sql.withTransaction(
     Effect.gen(function* () {
       const raced = pulseEpoch(orgId) !== preEpoch || (yield* readTickStamp(orgId)) !== pre.stamp;
@@ -598,7 +588,6 @@ export const tick = Effect.fn("KinPulse.tick")(function* (
           keepTick(orgId, at, facts);
         }),
       );
-      gone = cleared.map((row) => row.fact_key);
       return {
         facts: facts.length,
         cleared: cleared.length,
@@ -607,7 +596,6 @@ export const tick = Effect.fn("KinPulse.tick")(function* (
       };
     }),
   );
-  yield* settleNotices(orgId, gone);
   return result;
 });
 
@@ -836,7 +824,6 @@ export const handle = Effect.fn("KinPulse.handle")(function* (input: {
       yield* senseAfresh(orgId);
     }),
   );
-  yield* settleNotices(orgId, [fact.key]);
   return yield* current();
 });
 
