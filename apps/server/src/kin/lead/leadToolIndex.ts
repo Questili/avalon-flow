@@ -73,7 +73,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   bill_set: "Set fields a person stated on unkept bills",
   bills_add: "Read sent bill or receipt files into expenses",
   bills_list: "A batch's bills not kept yet",
-  company_profile: "Legal name, address, tax, bank, logo, days off, holidays",
+  company_profile: "Legal name, address, tax, bank, logo, days we're closed",
   delegate_task: "Deep research, comparisons or code in a child thread; its result wakes you",
   device_list: "List simulators and emulators",
   doc_link: "Link a doc to a record or doc",
