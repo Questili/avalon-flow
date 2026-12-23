@@ -369,7 +369,35 @@ const readIndexedFields = (c: C): ReadonlyMap<string, ReadonlySet<string>> => {
       if (agg.on?.op === "field") add(agg.kind, agg.on.name);
     });
   }
+  // A sum over days on a record's own page or row reads every record of a kind but for this.
+  for (const kind of Object.values(c.kinds))
+    for (const { node } of Object.values(kind.values))
+      walkAggs(node, (agg) => {
+        if (agg.link === undefined && agg.on?.op === "field") add(agg.kind, agg.on.name);
+      });
   return byKind;
+};
+
+/**
+ * Links a sum follows to its records and the field it asks to be the reader, as "tasks of this
+ * project that are mine". Who sees a record often hangs on such a count, so it is asked for each.
+ */
+const mineByLink = (c: C): ReadonlyMap<string, ReadonlyArray<readonly [string, string]>> => {
+  const byKind = new Map<string, Map<string, readonly [string, string]>>();
+  const conditions = (n: Node): ReadonlyArray<Node> =>
+    n.op === "and" ? [...conditions(n.a), ...conditions(n.b)] : [n];
+  for (const kind of Object.values(c.kinds))
+    for (const { node } of Object.values(kind.values))
+      walkAggs(node, ({ kind: of, link, where }) => {
+        if (link === undefined || where === undefined || c.kinds[of]!.fields[link]?.d.many) return;
+        for (const one of conditions(where)) {
+          if (one.op !== "cmp" || one.o !== "=" || one.a.op !== "field" || one.b.op !== "me")
+            continue;
+          const had = byKind.get(of) ?? new Map<string, readonly [string, string]>();
+          byKind.set(of, had.set(`${link}.${one.a.name}`, [link, one.a.name]));
+        }
+      });
+  return new Map([...byKind].map(([kind, some]) => [kind, [...some.values()]]));
 };
 
 /** Creates the indexes generated SQL reads, without touching rows. */
@@ -382,6 +410,7 @@ export const ensureIndexes = Effect.fn("SpaceStore.ensureIndexes")(function* (
     `CREATE INDEX IF NOT EXISTS kin_engine_ids_kind_id ON kin_engine_ids (kind, id)`,
   );
   const readFields = readIndexedFields(c);
+  const mine = mineByLink(c);
   for (const k of Object.values(c.kinds)) {
     const table = catalog.get(k.name);
     if (!table) continue;
@@ -400,10 +429,19 @@ export const ensureIndexes = Effect.fn("SpaceStore.ensureIndexes")(function* (
         `CREATE INDEX IF NOT EXISTS ${tName}_eq_${columns.join("_")} ON ${tName} (${columns.join(", ")})`,
       );
     }
-    if (k.stages.length > 0)
+    if (k.stages.length > 0) {
       yield* sql.unsafe(
-        `CREATE INDEX IF NOT EXISTS ${tName}_stage_live ON ${tName} (stage) WHERE gone_at IS NULL`,
+        `CREATE INDEX IF NOT EXISTS ${tName}_stage_since_live ON ${tName} (stage, stage_since) WHERE gone_at IS NULL`,
       );
+      // The one above answers all this one did.
+      yield* sql.unsafe(`DROP INDEX IF EXISTS ${tName}_stage_live`);
+    }
+    for (const fields of mine.get(k.name) ?? []) {
+      const columns = fields.map((name) => columnOf(table.live.get(name)!.field));
+      yield* sql.unsafe(
+        `CREATE INDEX IF NOT EXISTS ${tName}_${columns.join("_")}_live ON ${tName} (${columns.join(", ")}) WHERE gone_at IS NULL`,
+      );
+    }
     for (const field of readFields.get(k.name) ?? []) {
       const column = table.live.get(field);
       if (!column) continue;

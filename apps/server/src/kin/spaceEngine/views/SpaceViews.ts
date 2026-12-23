@@ -65,6 +65,8 @@ const ownersOnly = new KinChatError({
   message: "Only an owner can save or change a view for everyone.",
 });
 
+/** What an export reads at a time. A screen may ask for a tenth of it, as its request says. */
+const MOST = 2000;
 const settled = settledAs("Space views read or write failed");
 
 const canonical = (value: unknown): unknown => {
@@ -110,7 +112,7 @@ const make = Effect.gen(function* () {
         input.group === null
           ? undefined
           : (input.group ?? (spec.views[0] === "board" ? spec.boardBy : undefined));
-      const size = Math.min(200, Math.max(1, Math.trunc(input.size ?? spec.size)));
+      const size = Math.min(MOST, Math.max(1, Math.trunc(input.size ?? spec.size)));
       const answer: ListAnswer = yield* reading(
         Effect.gen(function* () {
           const catalog = yield* readCatalog(asker.org);

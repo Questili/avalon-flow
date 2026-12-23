@@ -36,6 +36,12 @@ const isSaid = (value: unknown): value is { readonly minor: number; readonly cur
   !Array.isArray(value) &&
   "minor" in value &&
   "currency" in value;
+const linksIn = (value: unknown): ReadonlyArray<string> =>
+  typeof value === "string"
+    ? [value]
+    : Array.isArray(value)
+      ? value.filter((one) => typeof one === "string")
+      : [];
 const kindOf = (id: string) => (id.includes(":") ? kindOfId(id) : "");
 
 export const columnsOf = (table: KindTable) =>
@@ -72,6 +78,10 @@ export class Loader {
   readonly #given = new Map<string, Values>();
   readonly #fresh = new Map<string, Fresh>();
   readonly #unknown = new Set<string>();
+  /** What is loaded, by kind, in the order it came. */
+  readonly #kinds = new Map<string, Array<Loaded>>();
+  /** For each link, who holds it to what, as far into its kind's records as was looked. */
+  readonly #holders = new Map<string, { seen: number; readonly to: Map<string, Array<string>> }>();
 
   readonly sql: SqlClient.SqlClient;
   readonly org: string;
@@ -106,8 +116,8 @@ export class Loader {
     );
     return rows.map((row) => {
       const id = row.id as string;
-      if (!this.recs.has(id))
-        this.recs.set(id, {
+      if (!this.recs.has(id)) {
+        const loaded: Loaded = {
           rid: row.rid as number,
           rec: {
             id,
@@ -125,7 +135,12 @@ export class Loader {
             ...(row.repeated ? { repeated: true } : {}),
             ...(row.gone_at === null ? {} : { undone: String(row.gone_at) }),
           },
-        });
+        };
+        this.recs.set(id, loaded);
+        const all = this.#kinds.get(kind);
+        if (all) all.push(loaded);
+        else this.#kinds.set(kind, [loaded]);
+      }
       return id;
     });
   }
@@ -172,10 +187,11 @@ export class Loader {
     yield* this.#fetch(kind, "1", []);
   }
 
-  *everything(): Reads<void> {
+  /** Every record of these kinds. */
+  *whole(kinds: ReadonlySet<string>): Reads<void> {
     // A kind that is only about to be published has no table yet.
-    for (const kind of Object.keys(this.c.kinds))
-      if (this.catalog.has(kind)) yield* this.#all(kind);
+    for (const kind of kinds)
+      if (this.c.kinds[kind] && this.catalog.has(kind)) yield* this.#all(kind);
   }
 
   /** What a field holds or is about to hold, as JSON, so blank and text stay apart. */
@@ -186,23 +202,38 @@ export class Loader {
     return out;
   }
   #links(id: string, field: string): ReadonlyArray<string> {
-    return [...this.#holds(id, field)].flatMap((text) => {
-      const value = JSON.parse(text) as unknown;
-      return (Array.isArray(value) ? value : [value]).filter((one) => typeof one === "string");
-    });
+    const said = this.#fresh.get(id)?.values.get(field) ?? this.#given.get(id)?.get(field);
+    const loaded = this.recs.get(id);
+    return [
+      ...(loaded ? linksIn(loaded.rec.f[field]) : []),
+      ...[...(said ?? [])].flatMap((text) => linksIn(JSON.parse(text) as unknown)),
+    ];
   }
   #linking(kind: string, link: string, ids: Ids): Set<string> {
+    const at = `${kind}.${link}`;
+    let holders = this.#holders.get(at);
+    if (!holders) this.#holders.set(at, (holders = { seen: 0, to: new Map() }));
+    const all = this.#kinds.get(kind) ?? [];
+    for (; holders.seen < all.length; holders.seen++) {
+      const { rec } = all[holders.seen]!;
+      for (const to of linksIn(rec.f[link])) {
+        const had = holders.to.get(to);
+        if (had) had.push(rec.id);
+        else holders.to.set(to, [rec.id]);
+      }
+    }
     const out = new Set<string>();
+    for (const to of ids) for (const id of holders.to.get(to) ?? []) out.add(id);
+    // What is about to be written isn't in that list yet.
     const look = (id: string) => {
-      if (this.#links(id, link).some((to) => ids.has(to))) out.add(id);
+      if (!out.has(id) && this.#links(id, link).some((to) => ids.has(to))) out.add(id);
     };
-    for (const [id, { rec }] of this.recs) if (rec.kind === kind) look(id);
+    for (const id of this.#given.keys()) if (kindOf(id) === kind) look(id);
     for (const [id, one] of this.#fresh) if (one.kind === kind) look(id);
     return out;
   }
   #of(kind: string): Set<string> {
-    const out = new Set<string>();
-    for (const [id, { rec }] of this.recs) if (rec.kind === kind) out.add(id);
+    const out = new Set((this.#kinds.get(kind) ?? []).map(({ rec }) => rec.id));
     for (const [id, one] of this.#fresh) if (one.kind === kind) out.add(id);
     return out;
   }

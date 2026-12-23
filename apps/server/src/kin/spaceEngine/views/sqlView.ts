@@ -104,7 +104,11 @@ export function buildViewListSql(
   const src = q.from(
     kind,
     (a) => [
-      q.live(kind, a, who.owner ? undefined : SHOWN),
+      q.live(kind, a, who.owner ? undefined : SHOWN, !ask.linked),
+      ...q.narrowed(kind, a, {
+        holds: def?.where && listed ? [{ node: def.where, lens: listed.lens }] : [],
+        many: !ask.linked,
+      }),
       ask.linked &&
         fromKind !== undefined &&
         q.linksTo(

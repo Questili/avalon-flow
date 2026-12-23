@@ -69,6 +69,7 @@ import { uuidv4 } from "../../../lib/uuid";
 import { useAssetUrl, useRefreshAssetUrl } from "../../../state/assets";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { KinAddressSentence } from "../components/KinSenderAddress";
+import { EngineAskFromChat } from "../engine/govern/EngineAskPeople";
 import { kinHaptics } from "../kinHaptics";
 import { kinClient } from "../state/kinClient";
 import {
@@ -1166,335 +1167,352 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   };
   const grouped = fromPicker === null && shownEdit === null && choice.draft?.open == null;
   return (
-    <KinReviewStatusLine
-      choice={choice}
-      viewerPersonId={props.viewerPersonId}
-      now={new Date(nowMs)}
-      question={question}
-      outcome={undone ?? ended?.outcome ?? null}
-      undo={undoButton}
-      lesson={lesson}
-      notice={phase === "open" ? null : noticeLine(undoOffer?.notice ?? status?.notice)}
-    >
-      <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
-        <View
-          // Grouped for VoiceOver, except around Change, the editor or a draft's Open: a group hides them.
-          accessible={grouped}
-          accessibilityLabel={kinChoiceAccessibilityLabel(choice, answered?.text ?? null, edited, {
-            message: true,
-          })}
-          className="gap-1.5"
-        >
-          {blocks === null ||
-          !kinAskForShown(
-            blocks.addressedTo,
-            props.viewerPersonId,
-            props.direct === true,
-          ) ? null : (
-            <KinAskFor
-              addressedTo={blocks.addressedTo}
-              environmentId={environmentId}
-              orgId={choice.orgId}
-              viewerPersonId={props.viewerPersonId}
-            />
-          )}
-          {choice.askedBy === null ? null : (
-            <Text textRole="footnote" className="text-foreground-secondary">
-              {choice.askedBy}
-            </Text>
-          )}
-          <KinAddressSentence
-            text={question}
-            textRole="headline"
-            className="font-t3-bold text-foreground"
-          />
-          {blocks !== null ? (
-            <KinAskShows show={blocks.show} fold={cardFold} />
-          ) : choice.send !== null ? (
-            <SendDetail
-              send={choice.send}
-              edited={edited}
-              pickFrom={fromPicker}
-              editor={
-                shownEdit === null ? null : (
-                  <SendEditor
-                    draft={shownEdit.draft}
-                    busy={busy}
-                    problem={shownEdit.problem}
-                    onChange={(draft) => setEditing({ ...shownEdit, draft })}
-                  />
-                )
-              }
-            />
-          ) : choice.draft !== null ? (
-            <ChoiceDraft
-              draft={choice.draft}
-              choice={choice}
-              environmentId={environmentId}
-              onOpen={(open) =>
-                navigation.navigate("KinDoc", {
-                  environmentId: String(environmentId),
-                  orgId: String(choice.orgId),
-                  doc: open.key,
-                  v: String(open.version),
-                })
-              }
-            />
-          ) : choice.detail === null ? null : (
-            <KinFoldText text={choice.detail} fold={cardFold}>
-              {(shown) => (
-                <Text textRole="footnote" className="text-foreground-secondary">
-                  {shown}
-                </Text>
-              )}
-            </KinFoldText>
-          )}
-        </View>
-        {choice.send !== null && shownEdit === null && choice.send.folds ? (
-          <SendFold send={choice.send} />
-        ) : null}
-        {choice.spaceDraft === null || phase !== "open" ? null : (
-          <View className="flex-row">
-            <Button
-              tone="text"
-              size="compact"
-              label={gt`Look at it first`}
-              onPress={() =>
-                navigation.navigate("KinEngine", {
-                  environmentId: String(environmentId),
-                  orgId: String(choice.orgId),
-                  space: choice.spaceDraft!,
-                  draft: choice.spaceDraft!,
-                })
-              }
-            />
-          </View>
-        )}
-        {choice.image === null ? null : (
-          <ChoiceImage environmentId={environmentId} image={choice.image} />
-        )}
-        {sendTapOwner !== null ||
-        warnedView.send?.mayHaveGone == null ||
-        answered !== null ||
-        phase !== "open" ? null : (
-          <SendMayHaveGone
-            line={warnedView.send.mayHaveGone.line}
-            grouped={grouped}
-            checked={checked}
-            disabled={!canAct || pending !== null || editBusy !== null}
-            onChange={tick}
-          />
-        )}
-        {ended !== null || answered !== null || phase !== "open" ? (
-          <>
-            {phase === "open" ? notice : null}
-            <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
-              {ended?.outcome ??
-                answered?.text ??
-                dismissed?.text ??
-                (phase === "expired"
-                  ? kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
-                  : null)}
-            </Text>
-            {phase === "open" ? null : <AuditTime choice={choice} environmentId={environmentId} />}
-          </>
-        ) : sendTapOwner !== null ? (
-          <SendTapOwnerLine
-            personId={sendTapOwner}
-            environmentId={environmentId}
-            orgId={choice.orgId}
-          />
-        ) : !canAct ? (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {KIN_DEVICE_COPY.cantAct("phone", "answer")}
-          </Text>
-        ) : blocks !== null ? (
-          <>
-            {notice}
-            {status?.behind === true ? null : (
-              <>
-                <KinAskInputs
-                  ask={wordsOnTap === null ? blocks.ask : []}
-                  filled={filled}
-                  disabled={pending !== null || !blocks.mayTap}
-                  environmentId={environmentId}
-                  orgId={choice.orgId}
-                  widgetId={choice.widgetId}
-                  onFill={fill}
-                />
-                {files === null ? null : (
-                  <Text
-                    textRole="footnote"
-                    accessibilityLiveRegion="polite"
-                    className={cn(
-                      "px-1",
-                      files === "uploading" ? "text-foreground-muted" : "text-danger-foreground",
-                    )}
-                  >
-                    {files === "uploading"
-                      ? messages(KIN_ASK_FILE_UPLOADING)
-                      : gt`The file didn't upload: ${{ reason: files.failed }} Answering tries it again.`}
-                  </Text>
-                )}
-                {!kinAskSharedShown(props.direct, blocks.mayTap) ? null : (
-                  <Text textRole="footnote" className="px-1 text-foreground-muted">
-                    {messages(KIN_ASK_SHARED_COPY)}
-                  </Text>
-                )}
-                <KinAskButtons
-                  buttons={blocks.buttons}
-                  pending={pending}
-                  disabled={files === "uploading"}
-                  opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
-                  onTap={(button) => {
-                    if (button.id === wordsOnTap?.button.id) return setWordsOpen((open) => !open);
-                    if (button.main) kinHaptics.confirm();
-                    else kinHaptics.selection();
-                    void tapAsk(blocks, button);
-                  }}
-                >
-                  {wordsOnTap === null || !wordsOpen ? null : (
-                    <KinAskWordsBox
-                      label={wordsOnTap.input.label}
-                      value={filled[wordsOnTap.input.id] ?? ""}
-                      sending={pending === wordsOnTap.button.id}
-                      onChange={(value) => fill(wordsOnTap.input.id, value)}
-                      onCancel={() => setWordsOpen(false)}
-                      onSend={() => {
-                        kinHaptics.confirm();
-                        void tapAsk(blocks, wordsOnTap.button);
-                      }}
-                    />
-                  )}
-                </KinAskButtons>
-              </>
+    <>
+      <KinReviewStatusLine
+        choice={choice}
+        viewerPersonId={props.viewerPersonId}
+        now={new Date(nowMs)}
+        question={question}
+        outcome={undone ?? ended?.outcome ?? null}
+        undo={undoButton}
+        lesson={lesson}
+        notice={phase === "open" ? null : noticeLine(undoOffer?.notice ?? status?.notice)}
+      >
+        <View className="w-full gap-3 rounded-[20px] bg-card-alt p-4">
+          <View
+            // Grouped for VoiceOver, except around Change, the editor or a draft's Open: a group hides them.
+            accessible={grouped}
+            accessibilityLabel={kinChoiceAccessibilityLabel(
+              choice,
+              answered?.text ?? null,
+              edited,
+              {
+                message: true,
+              },
             )}
-            {blocks.status === null ? null : (
-              <Text textRole="footnote" className="text-foreground-muted">
-                {blocks.status}
+            className="gap-1.5"
+          >
+            {blocks === null ||
+            !kinAskForShown(
+              blocks.addressedTo,
+              props.viewerPersonId,
+              props.direct === true,
+            ) ? null : (
+              <KinAskFor
+                addressedTo={blocks.addressedTo}
+                environmentId={environmentId}
+                orgId={choice.orgId}
+                viewerPersonId={props.viewerPersonId}
+              />
+            )}
+            {choice.askedBy === null ? null : (
+              <Text textRole="footnote" className="text-foreground-secondary">
+                {choice.askedBy}
               </Text>
             )}
-          </>
-        ) : (
-          <>
-            {notice}
-            {status?.behind ? null : (
-              <View className="flex-row flex-wrap items-center gap-2">
-                {stopOptions.map((option) => {
-                  const confirm = option.id === inline.actions.confirm?.id;
-                  const negative = choice.send !== null && option.id === decline?.id;
-                  if (declining && negative) return null;
-                  return (
-                    <Button
-                      key={option.id}
-                      tone={confirm ? "primary" : "outline"}
-                      size="compact"
-                      label={
-                        confirm && dirty ? messages(KIN_CHOICE_INLINE_COPY.sendEdits) : option.label
-                      }
-                      accessibilityHint={option.action ?? "Sends this as your reply"}
-                      loading={pending === option.id || (confirm && editBusy === "sending")}
-                      disabled={
-                        busy ||
-                        declining ||
-                        (confirm && dirty
-                          ? controls?.send.disabled
-                          : kinSendCheckPending(choice, ticked, option.id))
-                      }
-                      onPress={() => {
-                        if (confirm) kinHaptics.confirm();
-                        else kinHaptics.selection();
-                        choose(option.id);
-                      }}
+            <KinAddressSentence
+              text={question}
+              textRole="headline"
+              className="font-t3-bold text-foreground"
+            />
+            {blocks !== null ? (
+              <KinAskShows show={blocks.show} fold={cardFold} />
+            ) : choice.send !== null ? (
+              <SendDetail
+                send={choice.send}
+                edited={edited}
+                pickFrom={fromPicker}
+                editor={
+                  shownEdit === null ? null : (
+                    <SendEditor
+                      draft={shownEdit.draft}
+                      busy={busy}
+                      problem={shownEdit.problem}
+                      onChange={(draft) => setEditing({ ...shownEdit, draft })}
                     />
-                  );
-                })}
-                {dirty && controls !== null && !declining ? (
-                  <>
-                    <Button
-                      label={controls.save.label}
-                      tone="text"
-                      size="compact"
-                      disabled={busy || controls.save.disabled}
-                      onPress={() => void saveEdit(true)}
-                    />
-                    <Button
-                      label={controls.discard.label}
-                      tone="text"
-                      size="compact"
-                      disabled={busy}
-                      onPress={() => void discardEdit()}
-                    />
-                  </>
-                ) : null}
-              </View>
+                  )
+                }
+              />
+            ) : choice.draft !== null ? (
+              <ChoiceDraft
+                draft={choice.draft}
+                choice={choice}
+                environmentId={environmentId}
+                onOpen={(open) =>
+                  navigation.navigate("KinDoc", {
+                    environmentId: String(environmentId),
+                    orgId: String(choice.orgId),
+                    doc: open.key,
+                    v: String(open.version),
+                  })
+                }
+              />
+            ) : choice.detail === null ? null : (
+              <KinFoldText text={choice.detail} fold={cardFold}>
+                {(shown) => (
+                  <Text textRole="footnote" className="text-foreground-secondary">
+                    {shown}
+                  </Text>
+                )}
+              </KinFoldText>
             )}
-          </>
-        )}
-        {openForViewer && declining ? (
-          <View className="flex-row flex-wrap items-center gap-2">
-            <SendField
-              label={prompt}
-              className="w-full flex-row items-center gap-2 rounded-xl bg-subtle px-3"
-              accessibilityLabel={prompt}
-              value={why ?? ""}
-              editable={!busy}
-              placeholder={messages(KIN_CHOICE_INLINE_COPY.whyHint)}
-              onChangeText={setWhy}
-              onSubmitEditing={submit}
-              returnKeyType="send"
-              maxLength={240}
+          </View>
+          {choice.send !== null && shownEdit === null && choice.send.folds ? (
+            <SendFold send={choice.send} />
+          ) : null}
+          {choice.spaceDraft === null || phase !== "open" ? null : (
+            <View className="flex-row">
+              <Button
+                tone="text"
+                size="compact"
+                label={gt`Look at it first`}
+                onPress={() =>
+                  navigation.navigate("KinEngine", {
+                    environmentId: String(environmentId),
+                    orgId: String(choice.orgId),
+                    space: choice.spaceDraft!,
+                    draft: choice.spaceDraft!,
+                  })
+                }
+              />
+            </View>
+          )}
+          {choice.image === null ? null : (
+            <ChoiceImage environmentId={environmentId} image={choice.image} />
+          )}
+          {sendTapOwner !== null ||
+          warnedView.send?.mayHaveGone == null ||
+          answered !== null ||
+          phase !== "open" ? null : (
+            <SendMayHaveGone
+              line={warnedView.send.mayHaveGone.line}
+              grouped={grouped}
+              checked={checked}
+              disabled={!canAct || pending !== null || editBusy !== null}
+              onChange={tick}
             />
-            <Button
-              label={decline.label}
-              tone="outline"
-              size="compact"
-              loading={pending === decline.id}
-              disabled={busy}
-              onPress={submit}
+          )}
+          {ended !== null || answered !== null || phase !== "open" ? (
+            <>
+              {phase === "open" ? notice : null}
+              <Text textRole="footnote" className="font-t3-medium text-foreground-secondary">
+                {ended?.outcome ??
+                  answered?.text ??
+                  dismissed?.text ??
+                  (phase === "expired"
+                    ? kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs))
+                    : null)}
+              </Text>
+              {phase === "open" ? null : (
+                <AuditTime choice={choice} environmentId={environmentId} />
+              )}
+            </>
+          ) : sendTapOwner !== null ? (
+            <SendTapOwnerLine
+              personId={sendTapOwner}
+              environmentId={environmentId}
+              orgId={choice.orgId}
             />
+          ) : !canAct ? (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {KIN_DEVICE_COPY.cantAct("phone", "answer")}
+            </Text>
+          ) : blocks !== null ? (
+            <>
+              {notice}
+              {status?.behind === true ? null : (
+                <>
+                  <KinAskInputs
+                    ask={wordsOnTap === null ? blocks.ask : []}
+                    filled={filled}
+                    disabled={pending !== null || !blocks.mayTap}
+                    environmentId={environmentId}
+                    orgId={choice.orgId}
+                    widgetId={choice.widgetId}
+                    onFill={fill}
+                  />
+                  {files === null ? null : (
+                    <Text
+                      textRole="footnote"
+                      accessibilityLiveRegion="polite"
+                      className={cn(
+                        "px-1",
+                        files === "uploading" ? "text-foreground-muted" : "text-danger-foreground",
+                      )}
+                    >
+                      {files === "uploading"
+                        ? messages(KIN_ASK_FILE_UPLOADING)
+                        : gt`The file didn't upload: ${{ reason: files.failed }} Answering tries it again.`}
+                    </Text>
+                  )}
+                  {!kinAskSharedShown(props.direct, blocks.mayTap) ? null : (
+                    <Text textRole="footnote" className="px-1 text-foreground-muted">
+                      {messages(KIN_ASK_SHARED_COPY)}
+                    </Text>
+                  )}
+                  <KinAskButtons
+                    buttons={blocks.buttons}
+                    pending={pending}
+                    disabled={files === "uploading"}
+                    opens={wordsOnTap === null ? null : { buttonId: wordsOnTap.button.id }}
+                    onTap={(button) => {
+                      if (button.id === wordsOnTap?.button.id) return setWordsOpen((open) => !open);
+                      if (button.main) kinHaptics.confirm();
+                      else kinHaptics.selection();
+                      void tapAsk(blocks, button);
+                    }}
+                  >
+                    {wordsOnTap === null || !wordsOpen ? null : (
+                      <KinAskWordsBox
+                        label={wordsOnTap.input.label}
+                        value={filled[wordsOnTap.input.id] ?? ""}
+                        sending={pending === wordsOnTap.button.id}
+                        onChange={(value) => fill(wordsOnTap.input.id, value)}
+                        onCancel={() => setWordsOpen(false)}
+                        onSend={() => {
+                          kinHaptics.confirm();
+                          void tapAsk(blocks, wordsOnTap.button);
+                        }}
+                      />
+                    )}
+                  </KinAskButtons>
+                </>
+              )}
+              {blocks.status === null ? null : (
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {blocks.status}
+                </Text>
+              )}
+            </>
+          ) : (
+            <>
+              {notice}
+              {status?.behind ? null : (
+                <View className="flex-row flex-wrap items-center gap-2">
+                  {stopOptions.map((option) => {
+                    const confirm = option.id === inline.actions.confirm?.id;
+                    const negative = choice.send !== null && option.id === decline?.id;
+                    if (declining && negative) return null;
+                    return (
+                      <Button
+                        key={option.id}
+                        tone={confirm ? "primary" : "outline"}
+                        size="compact"
+                        label={
+                          confirm && dirty
+                            ? messages(KIN_CHOICE_INLINE_COPY.sendEdits)
+                            : option.label
+                        }
+                        accessibilityHint={option.action ?? "Sends this as your reply"}
+                        loading={pending === option.id || (confirm && editBusy === "sending")}
+                        disabled={
+                          busy ||
+                          declining ||
+                          (confirm && dirty
+                            ? controls?.send.disabled
+                            : kinSendCheckPending(choice, ticked, option.id))
+                        }
+                        onPress={() => {
+                          if (confirm) kinHaptics.confirm();
+                          else kinHaptics.selection();
+                          choose(option.id);
+                        }}
+                      />
+                    );
+                  })}
+                  {dirty && controls !== null && !declining ? (
+                    <>
+                      <Button
+                        label={controls.save.label}
+                        tone="text"
+                        size="compact"
+                        disabled={busy || controls.save.disabled}
+                        onPress={() => void saveEdit(true)}
+                      />
+                      <Button
+                        label={controls.discard.label}
+                        tone="text"
+                        size="compact"
+                        disabled={busy}
+                        onPress={() => void discardEdit()}
+                      />
+                    </>
+                  ) : null}
+                </View>
+              )}
+            </>
+          )}
+          {openForViewer && declining ? (
+            <View className="flex-row flex-wrap items-center gap-2">
+              <SendField
+                label={prompt}
+                className="w-full flex-row items-center gap-2 rounded-xl bg-subtle px-3"
+                accessibilityLabel={prompt}
+                value={why ?? ""}
+                editable={!busy}
+                placeholder={messages(KIN_CHOICE_INLINE_COPY.whyHint)}
+                onChangeText={setWhy}
+                onSubmitEditing={submit}
+                returnKeyType="send"
+                maxLength={240}
+              />
+              <Button
+                label={decline.label}
+                tone="outline"
+                size="compact"
+                loading={pending === decline.id}
+                disabled={busy}
+                onPress={submit}
+              />
+              <Button
+                label={gt`Back`}
+                tone="text"
+                size="compact"
+                disabled={busy}
+                onPress={() => setWhy(null)}
+              />
+            </View>
+          ) : null}
+          {openForViewer && dismissible ? (
             <Button
-              label={gt`Back`}
+              label={KIN_CHOICE_DISMISS_COPY.dismiss}
+              accessibilityLabel={KIN_CHOICE_DISMISS_COPY.dismissName}
               tone="text"
               size="compact"
+              loading={dismissing}
               disabled={busy}
-              onPress={() => setWhy(null)}
+              onPress={() => void dismiss()}
             />
-          </View>
-        ) : null}
-        {openForViewer && dismissible ? (
-          <Button
-            label={KIN_CHOICE_DISMISS_COPY.dismiss}
-            accessibilityLabel={KIN_CHOICE_DISMISS_COPY.dismissName}
-            tone="text"
-            size="compact"
-            loading={dismissing}
-            disabled={busy}
-            onPress={() => void dismiss()}
-          />
-        ) : null}
-        {decided === null ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {decided}
-          </Text>
-        )}
-        {props.ask?.told == null ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {props.ask.told}
-          </Text>
-        )}
-        {blocks?.status == null || openAsk ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {blocks.status}
-          </Text>
-        )}
-        {undone === null && undoOffer === null ? null : (
-          <Text textRole="footnote" className="text-foreground-muted">
-            {undone ?? undoOffer?.line}
-          </Text>
-        )}
-      </View>
-    </KinReviewStatusLine>
+          ) : null}
+          {decided === null ? null : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {decided}
+            </Text>
+          )}
+          {props.ask?.told == null ? null : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {props.ask.told}
+            </Text>
+          )}
+          {blocks?.status == null || openAsk ? null : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {blocks.status}
+            </Text>
+          )}
+          {undone === null && undoOffer === null ? null : (
+            <Text textRole="footnote" className="text-foreground-muted">
+              {undone ?? undoOffer?.line}
+            </Text>
+          )}
+        </View>
+      </KinReviewStatusLine>
+      {lastStatus?.holding !== true || (choice.outcome?.unheld.length ?? 0) === 0 ? null : (
+        <EngineAskFromChat
+          target={{ environmentId, orgId: choice.orgId }}
+          spaces={choice.outcome!.unheld}
+        />
+      )}
+    </>
   );
 });
 

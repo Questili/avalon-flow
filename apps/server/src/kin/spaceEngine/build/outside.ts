@@ -10,6 +10,7 @@ import {
   outsideSource,
   outsideStamp,
   stampEvent,
+  stampEvents,
   stampReads,
 } from "../../lead/OutsideContent.ts";
 import { isOwnerLevelSql } from "../../people/KinAccess.ts";
@@ -121,7 +122,11 @@ export const sealWords = Effect.fn("SpaceOutside.seal")(function* (act: {
   if (first === undefined) return;
   const road = act.outside ?? (yield* roadStamp(orgId, act.via));
   if (road !== undefined)
-    for (const { rec, seq } of wrote) yield* stampEvent(orgId, changeKey(rec.id, seq), road);
+    yield* stampEvents(
+      orgId,
+      wrote.map(({ rec, seq }) => changeKey(rec.id, seq)),
+      road,
+    );
 
   const back = act.via.startsWith("undo");
   const said = wrote.flatMap(({ rec, seq, became }) => {

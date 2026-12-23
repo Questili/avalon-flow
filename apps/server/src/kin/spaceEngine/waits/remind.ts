@@ -12,7 +12,7 @@ import { timeIn } from "../../work/money.ts";
 import { addDate } from "../reader.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import { waitFact } from "./facts.ts";
-import { EVERYTHING, readSpaceWaits, readWaitHolders, type SpaceWaitItem } from "./query.ts";
+import { readSpaceWaits, readWaitHolders, type SpaceWaitItem, type Waiting } from "./query.ts";
 import { formatDueDay, mayTellNow, type Reachable } from "./tell.ts";
 
 /** "Asha (Clinic) is due tomorrow at 09:30." for an item that has a date. */
@@ -35,12 +35,12 @@ export const reminderLine = (
 export const dueFor = Effect.fn("SpaceWaits.dueFor")(function* (input: {
   readonly orgId: KinOrgId;
   readonly at: number;
-  readonly companyMoment: string;
   readonly person: Reachable;
-  readonly kinds: ReadonlySet<string>;
+  /** What truly waits on them: no more is looked at. */
+  readonly waiting: Waiting;
   readonly locale: string;
 }) {
-  const { orgId, at, person, kinds } = input;
+  const { orgId, at, person, waiting } = input;
   const id = person.personId;
   const store = yield* spaceStore();
   const moment = timeIn(at, person.zone).slice(0, 16);
@@ -52,22 +52,12 @@ export const dueFor = Effect.fn("SpaceWaits.dueFor")(function* (input: {
     moment,
     on: id,
     dueBy: addDate(today, 1, "days") ?? today,
-    kinds,
+    kinds: waiting.kinds,
+    ids: [...waiting.ids],
   });
-  if (seen.length === 0) return [];
-  // Something finished by a record they can't open still looks open to them. Don't ask for it.
-  const truly = new Set(
-    (yield* readSpaceWaits({
-      orgId,
-      who: EVERYTHING,
-      moment: input.companyMoment,
-      on: id,
-      ids: seen.map((item) => item.id),
-      kinds,
-    })).map((item) => `${item.id}\0${item.wait}`),
-  );
   return seen.flatMap((item) => {
-    if (item.by === null || !truly.has(`${item.id}\0${item.wait}`)) return [];
+    // Something finished by a record they can't open still looks open to them. Don't ask for it.
+    if (item.by === null || !waiting.waits.has(`${item.id}\0${item.wait}`)) return [];
     const line = reminderLine({ ...item, by: item.by }, today, input.locale);
     return [{ item, line, fact: waitFact(item, at, person.zone, line) }];
   });
@@ -92,11 +82,11 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
   const holds = yield* liveHolds(orgId, at);
   const locale = yield* textLocale(orgId);
   let reminded = 0;
-  for (const [id, kinds] of yield* readWaitHolders(orgId, input.companyMoment)) {
+  for (const [id, waiting] of yield* readWaitHolders(orgId, input.companyMoment)) {
     const person = input.people.get(id);
     if (person === undefined || !(yield* mayTellNow(orgId, person, at))) continue;
     if (input.pages && (yield* pageComing(orgId, id, person.zone, at))) continue;
-    const due = yield* dueFor({ ...input, person, kinds, locale });
+    const due = yield* dueFor({ ...input, person, waiting, locale });
     if (due.length === 0) continue;
     const keys = due.map(({ fact }) => fact.key);
     const told = yield* toldKeys({ orgId, personId: id, keys, at, zone: person.zone });

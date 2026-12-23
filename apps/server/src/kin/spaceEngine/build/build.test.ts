@@ -487,6 +487,11 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
         assert.isTrue("refused" in (yield* tap(plan, zoya)), "only an owner's tap counts");
       const result = yield* tap(plan);
       assert.strictEqual("refused" in result, !isRight, JSON.stringify(result));
+      // The chat asks whoever tapped who should have it; a refused tap has nothing to give out.
+      assert.deepStrictEqual(
+        "unheld" in result ? result.unheld : null,
+        isRight ? ["visits"] : null,
+      );
     }
     assert.lengthOf((yield* store.company(orgId)).sources, 2);
 

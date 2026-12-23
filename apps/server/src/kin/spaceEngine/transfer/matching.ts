@@ -49,10 +49,11 @@ export type Effort = { left: number; missed: boolean };
  * Finds a typed name among many. A name written just as stored is found at once; anything else is
  * compared with every name, until `effort` runs out. After that only the same words match.
  */
-export const nameFinder = <T extends Named>(names: ReadonlyArray<T>, effort: Effort) => {
+export const nameFinder = <T extends Named>(given: ReadonlyArray<T>, effort: Effort) => {
+  const names = given.map((one) => ({ ...one, folded: fold(one.name) }));
   const byId = new Map(names.map((one) => [one.id, one]));
   const exact = Map.groupBy(names, (one) => one.name.trim());
-  const same = Map.groupBy(names, (one) => fold(one.name));
+  const same = Map.groupBy(names, (one) => one.folded);
   const known = new Map<string, NameMatch<T>>();
   const look = (typed: string): NameMatch<T> => {
     const at = byId.get(typed);

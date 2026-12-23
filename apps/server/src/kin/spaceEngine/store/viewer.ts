@@ -44,23 +44,30 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
   const opens = (kind: string) =>
     c.kinds[kind] !== undefined && catalog.has(kind) && rights.opens(kind);
 
-  /** Whether row `a` stands and some role of theirs shows it. */
-  const seen = (q: Query, kind: string, a: string) =>
-    q.live(kind, a, who.owner ? undefined : { id: "shown", only: new Map() });
+  /** Whether row `a` stands and some role of theirs shows it. `many` when it is asked of hundreds. */
+  const seen = (q: Query, kind: string, a: string, many = false) =>
+    q.live(kind, a, who.owner ? undefined : { id: "shown", only: new Map() }, many);
+  const sameSight = query();
   /** The grants that show them a field: undefined when every row does, none when no row can. */
   const giving = (kind: string, name: string) => {
     if (!rights.reads(kind, name)) return [];
     if (who.owner) return undefined;
     const every = grantsOf(c, who, kind);
     const some = every.filter((grant) => shows(c, grant, kind, name));
-    return some.length === every.length ? undefined : some;
+    return sameSight.showsAll(topKind(c, kind), some) ? undefined : some;
   };
   /** Whether row `a` shows them this field: undefined when every row does, false when none can. */
-  const gate = (q: Query, kind: string, a: string, name: string): string | undefined | false => {
+  const gate = (
+    q: Query,
+    kind: string,
+    a: string,
+    name: string,
+    many = false,
+  ): string | undefined | false => {
     const by = giving(kind, name);
     if (by === undefined) return undefined;
     if (by.length === 0) return false;
-    return q.live(kind, a, { id: `for ${name}`, only: new Map([[topKind(c, kind), by]]) });
+    return q.live(kind, a, { id: `for ${name}`, only: new Map([[topKind(c, kind), by]]) }, many);
   };
   /**
    * The fields among these they may ever read, those shown on the same rows together, so that a
@@ -79,7 +86,7 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
     }
     return [...together.values()].map((some) => ({
       names: some,
-      on: (q: Query, a: string) => gate(q, kind, a, some[0]!) || undefined,
+      on: (q: Query, a: string, many = false) => gate(q, kind, a, some[0]!, many) || undefined,
     }));
   };
 

@@ -872,6 +872,10 @@ export const KinChoiceCardState = Schema.Struct({
           subscriptions: Schema.optionalKey(Schema.Literal(true)),
         }),
       ),
+      /** Spaces the tap put live with nobody but owners in them: whoever tapped is asked who gets them. */
+      unheld: Schema.optionalKey(
+        Schema.Array(KinTrimmedText.check(Schema.isMaxLength(200))).check(Schema.isMaxLength(50)),
+      ),
       /** The tap was refused and did nothing, as the text says: nobody chose anything. */
       refused: Schema.optionalKey(Schema.Literal(true)),
       /** The outcome is all the settled card says: its detail is cleared. */

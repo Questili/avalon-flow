@@ -1,11 +1,12 @@
 import {
+  kinPickedNames,
   kinPickNeeds,
   kinPickRole,
   kinRolePickChanges,
   type KinNeedPicks,
   type KinRolePicks,
 } from "@t3tools/client-runtime/kin/engine/rolePeople";
-import { kinListed } from "@t3tools/client-runtime/kin/kinList";
+import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { kinWorkPrincipalKey } from "@t3tools/client-runtime/kin/kinWork";
 import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
 import { KinPersonId } from "@t3tools/contracts";
@@ -22,6 +23,7 @@ import { Sheet } from "../../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
 import { KinPeoplePicker } from "../../components/KinPeoplePicker";
 import { kinHaptics } from "../../kinHaptics";
+import { useKinHostAt } from "../../state/useKinHost";
 import type { KinWorkTarget } from "../../state/useKinWork";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
 import { EngineRoleNeeds } from "./EngineRoleNeeds";
@@ -40,12 +42,14 @@ export function EngineAskPeople(props: {
   /** What went live with nobody but owners in it. */
   readonly spaces: ReadonlyArray<string>;
   readonly online: boolean;
+  /** Over the chat it was published from, not on the Space's own page. */
+  readonly over?: boolean;
   readonly onDone: () => void;
 }) {
   const { target, spaces, online } = props;
   const gt = useGT();
   const locale = useLocale();
-  const m = useMessages();
+  const resolve = useMessages();
   const [picks, setPicks] = useState<KinRolePicks>({});
   const [needPicks, setNeedPicks] = useState<KinNeedPicks>({});
   const [finding, setFinding] = useState<string | null>(null);
@@ -54,6 +58,7 @@ export function EngineAskPeople(props: {
     spaces[0]!,
     spaces.slice(1),
   );
+  if (props.over === true && people._tag === "loading") return null;
   if (people._tag !== "ready")
     return <GovernGap target={target} state={people} online={online} onRetry={refresh} />;
   const read = people.value;
@@ -65,14 +70,6 @@ export function EngineAskPeople(props: {
   const pickedOf = (role: string) => picks[role] ?? { everyone: false, people: [] };
   const pick = (role: string, person: string | null) =>
     setPicks((was) => kinPickRole(was, role, person));
-  const nameOf = (who: ReadonlyArray<string | null>) =>
-    who.includes(null)
-      ? null
-      : kinListed(
-          read.team.filter((one) => who.includes(one.id)).map((one) => one.name),
-          locale,
-          m,
-        );
   const give = async () => {
     if (await setRoles(read, changes)) {
       kinHaptics.success();
@@ -80,20 +77,17 @@ export function EngineAskPeople(props: {
     } else kinHaptics.error();
   };
   const found = read.roles.find((one) => one.role === finding);
-  return (
-    <View className="gap-5">
-      <View className="gap-1 px-2">
-        <Text textRole="headline" accessibilityRole="header" className="text-foreground">
-          {names.length === 1
-            ? gt`Who should have ${{ name: names[0]! }}?`
-            : gt`Who should have these?`}
-        </Text>
-        <Text textRole="footnote" className="text-foreground-muted">
-          {names.length === 1
-            ? gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`
-            : gt`Only owners can open them now. Everyone means the whole team, and whoever joins later.`}
-        </Text>
-      </View>
+  const title =
+    names.length === 1 ? gt`Who should have ${{ name: names[0]! }}?` : gt`Who should have these?`;
+  const note = (
+    <Text textRole="footnote" className="text-foreground-muted">
+      {names.length === 1
+        ? gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`
+        : gt`Only owners can open them now. Everyone means the whole team, and whoever joins later.`}
+    </Text>
+  );
+  const roles = (
+    <>
       <GovernNotice online={online} may={may} problem={problem} onDismiss={clear} />
       {read.roles.map((role) => {
         const picked = pickedOf(role.role);
@@ -129,7 +123,7 @@ export function EngineAskPeople(props: {
             </ListSection>
             <EngineRoleNeeds
               needs={lacks.map((one) => one.need)}
-              name={nameOf(lacks[0]?.who ?? [])}
+              name={kinPickedNames(read, lacks[0]?.who ?? [], locale, resolve)}
               picks={needPicks}
               disabled={blocked}
               onPick={(space, one) => setNeedPicks((was) => ({ ...was, [space]: one }))}
@@ -137,22 +131,85 @@ export function EngineAskPeople(props: {
           </View>
         );
       })}
+    </>
+  );
+  const now = (
+    <Button
+      fullWidth
+      tone="primary"
+      label={gt({ context: "button, lets the picked people open a Space" })`Give access`}
+      disabled={blocked || changes.length === 0}
+      loading={busy}
+      onPress={() => void give()}
+    />
+  );
+  const later = (
+    <Button
+      fullWidth
+      tone="secondary"
+      label={gt`Only owners for now`}
+      disabled={busy}
+      onPress={props.onDone}
+    />
+  );
+  const picker =
+    found === undefined ? null : (
+      <KinPeoplePicker
+        several
+        choices={kinPeoplePickerChoices(
+          read.team.map((one) => ({ who: principal(one.id), name: one.name })),
+        )}
+        me={null}
+        agentLine={null}
+        picked={pickedOf(found.role).people.map((id) => kinWorkPrincipalKey(principal(id)))}
+        disabled={blocked}
+        onPress={(row) => {
+          const who = read.team.find((one) => kinWorkPrincipalKey(principal(one.id)) === row.key);
+          if (who !== undefined) pick(found.role, who.id);
+        }}
+      />
+    );
+  if (props.over === true)
+    return (
+      <Sheet
+        title={found === undefined ? title : gt`Give ${{ role: found.name }}`}
+        onClose={props.onDone}
+        dismissDisabled={busy}
+      >
+        <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
+          {picker ?? (
+            <>
+              <View className="px-2">{note}</View>
+              {roles}
+            </>
+          )}
+        </SheetScrollView>
+        <View className="border-t border-border px-4 pb-safe-offset-3 pt-3">
+          {found === undefined ? (
+            // One at a time: the sheet opens half high, and closing it leaves only owners too.
+            changes.length === 0 ? (
+              later
+            ) : (
+              now
+            )
+          ) : (
+            <Button fullWidth tone="primary" label={gt`Done`} onPress={() => setFinding(null)} />
+          )}
+        </View>
+      </Sheet>
+    );
+  return (
+    <View className="gap-5">
+      <View className="gap-1 px-2">
+        <Text textRole="headline" accessibilityRole="header" className="text-foreground">
+          {title}
+        </Text>
+        {note}
+      </View>
+      {roles}
       <View className="gap-3">
-        <Button
-          fullWidth
-          tone="primary"
-          label={gt({ context: "button, lets the picked people open a Space" })`Give access`}
-          disabled={blocked || changes.length === 0}
-          loading={busy}
-          onPress={() => void give()}
-        />
-        <Button
-          fullWidth
-          tone="secondary"
-          label={gt`Only owners for now`}
-          disabled={busy}
-          onPress={props.onDone}
-        />
+        {now}
+        {later}
       </View>
       {found === undefined ? null : (
         <Sheet title={gt`Give ${{ role: found.name }}`} open onClose={() => setFinding(null)}>
@@ -161,25 +218,22 @@ export function EngineAskPeople(props: {
             keyboardDismissMode="on-drag"
             contentContainerStyle={SHEET_CONTENT}
           >
-            <KinPeoplePicker
-              several
-              choices={kinPeoplePickerChoices(
-                read.team.map((one) => ({ who: principal(one.id), name: one.name })),
-              )}
-              me={null}
-              agentLine={null}
-              picked={pickedOf(found.role).people.map((id) => kinWorkPrincipalKey(principal(id)))}
-              disabled={blocked}
-              onPress={(row) => {
-                const who = read.team.find(
-                  (one) => kinWorkPrincipalKey(principal(one.id)) === row.key,
-                );
-                if (who !== undefined) pick(found.role, who.id);
-              }}
-            />
+            {picker}
           </SheetScrollView>
         </Sheet>
       )}
     </View>
   );
+}
+
+/** Asks whoever just published from a card who should have it, once, over the chat. */
+export function EngineAskFromChat(props: {
+  readonly target: KinWorkTarget;
+  readonly spaces: ReadonlyArray<string>;
+}) {
+  const [asking, setAsking] = useState(true);
+  const online = kinHostLink(useKinHostAt(props.target.environmentId)) === "connected";
+  return asking ? (
+    <EngineAskPeople {...props} online={online} over onDone={() => setAsking(false)} />
+  ) : null;
 }
