@@ -163,7 +163,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/ownerWork.ts": "KIN_TASK_HISTORY_READ_MAX",
   "work/playbooks.ts": "INDEX_MAX LINE_MAX",
   "work/referenceRates.ts": "MAX_BYTES",
-  "work/statements/bankAlertMailReading.ts": "MAX_TEXT",
   "work/statements/passwordBudget.ts": "TRIES",
   "work/statements/repaidCard.ts": "LABEL_MAX NARRATION_MAX LINE_MAX",
   "work/statements/statementFiles.ts": "STATEMENT_CAPS POINTS_PER_CHARACTER",
@@ -171,7 +170,6 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/statements/statementReader.ts": "READER_LIMITS",
   "work/statements/statementReading.ts": "MAX_ROWS",
   "work/statements/statementTable.ts": "LINE_CAPS",
-  "work/unconfirmedFacts.ts": "SHOWN_MAX",
   "work/workPrompt.ts": "CHANGED_CAP",
   "shell/listSections.ts": "PEOPLE_PER_STATEMENT",
   // Screen layout: one primary add and three more, not a cap on agent calls or changes.

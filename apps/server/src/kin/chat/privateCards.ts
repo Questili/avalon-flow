@@ -127,6 +127,12 @@ const isOwnerOnlyCard = (
   card.addressedTo?.kind === "owner_level" ||
   isMoneyOrMail(card, plans);
 
+// Whole ids only: in the chat of tasks:1, "tasks:10" is another record and stays to be judged.
+const withoutRecordId = (text: string, id: string | undefined) =>
+  id === undefined
+    ? text
+    : text.replace(new RegExp(`\\b${id.replace(/[^\w:]/g, "\\$&")}\\b`, "gi"), "");
+
 // A teammate with no access of their own: the strictest reader anyone later put on a task can be.
 const LATER_TEAMMATE = KinPersonId.make("kin:later-teammate");
 
@@ -168,7 +174,7 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
     input.ask === undefined
       ? []
       : Option.getOrElse(decodeStringsJson(input.ask.aboutJson), () => []);
-  const text = cardVisibleText(input.card, about, input.plans);
+  const text = withoutRecordId(cardVisibleText(input.card, about, input.plans), input.onRecord);
   return (yield* unreadableBy(input.orgId, input.personId, text)) === undefined;
 });
 
@@ -546,11 +552,12 @@ export const canChatAudienceReadOpenCard = Effect.fn("KinPrivateCards.canChatAud
       if ((yield* sensitiveDocs(input.orgId, [meta.key])).size > 0) return "other" as const;
     }
     const { people, onRecord } = yield* nonOwnerReaders(input.orgId, input.chatId);
+    const title = withoutRecordId(input.title, onRecord);
     for (const personId of people) {
       if (meta?.recordId !== undefined && meta.recordId !== onRecord) {
         if (!(yield* openToAll(input.orgId, [personId], meta.recordId))) return "other" as const;
       }
-      if ((yield* unreadableBy(input.orgId, personId, input.title)) !== undefined)
+      if ((yield* unreadableBy(input.orgId, personId, title)) !== undefined)
         return "other" as const;
     }
     return "readable" as const;

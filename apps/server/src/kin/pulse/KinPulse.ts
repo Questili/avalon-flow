@@ -45,7 +45,6 @@ import { isWaitFact, waitOfFact } from "../spaceEngine/waits/facts.ts";
 import { agentQuietUntil } from "../triggers/quietHold.ts";
 import { postCountryAsk } from "../work/countryAsk.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { alertsOnMail } from "../work/statements/alertMail.ts";
 import { handledOf, storedRows, type StoredRow } from "./factState.ts";
 import {
   asideOf,
@@ -975,7 +974,7 @@ export const layer = Layer.effectDiscard(
     const connections = yield* Effect.serviceOption(KinConnections);
     const outside = Option.isNone(connections)
       ? noOutside
-      : fromConnections(connections.value, sql, yield* alertsOnMail(connections.value));
+      : fromConnections(connections.value, sql);
     const polled = new Map<string, number>();
     yield* ticks.register(
       "kin-pulse-outside",

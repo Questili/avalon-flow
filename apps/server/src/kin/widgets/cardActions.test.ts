@@ -48,7 +48,6 @@ import { KinMemoryChanges } from "../memory/MemoryChanges.ts";
 import { LeadMemory } from "../lead/LeadMemory.ts";
 import { handlers as leadHandlers } from "../lead/mcp/handlers.ts";
 import { KinLeadToolkit } from "../lead/mcp/tools.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import { handlers as documentHandlers, KinDocumentToolkit } from "../gendocs/mcp.ts";
 
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -122,13 +121,12 @@ const layer = layerOver(false);
 
 /**
  * Ambermill (invented): Rhea owns it, Meera co-owns it, Dev is a teammate let in by invite. The
- * Chief of staff and Finance each have a chat with Rhea; Work holds a few of Rhea's tasks.
+ * Chief of staff and Finance each have a chat with Rhea.
  */
 const ambermill = Effect.gen(function* () {
   const services = Option.getOrThrow((yield* Kin.KinServer).services);
   const identity = Context.get(services, KinIdentity);
   const chats = Context.get(services, KinChatService);
-  const records = Context.get(services, KinRecords);
   const repo = Context.get(services, KinChatRepository);
   const sql = yield* SqlClient.SqlClient;
   yield* pairSession(AuthSessionId.make("owner"));
@@ -176,23 +174,6 @@ const ambermill = Effect.gen(function* () {
     orgId,
     personId: KinPersonId.make(id),
   });
-  const task = Effect.fn("test.task")(function* (title: string, holder = owner.personId) {
-    const made = yield* records.create(
-      orgId,
-      {
-        actor: { _tag: "person", personId: owner.personId },
-        via: "owner",
-        askedBy: owner.personId,
-      },
-      {
-        title,
-        owner: { _tag: "person", personId: holder },
-        originKey: title,
-        team: true,
-      },
-    );
-    return made.row;
-  });
   /** A turn of `agent`'s, woken on `who`'s message in `chatId`. */
   const turn = Effect.fn("test.turn")(function* (
     agent: string,
@@ -232,28 +213,18 @@ const ambermill = Effect.gen(function* () {
         ),
       ),
     );
-  const stateOf = (key: string) =>
-    records.get(orgId, key).pipe(Effect.map((row) => ({ state: row!.state, rev: row!.rev })));
   return {
     sql,
     chats,
     repo,
-    records,
     owner,
     orgId,
     services,
     chatOf: (id: string) => chatOf.get(id)!,
     person,
-    task,
     turn,
     widget,
     tap,
-    stateOf,
-    settleDeps: {
-      chat: chats,
-      queue: Context.get(services, KinEventQueue.KinEventQueue),
-      records,
-    },
   };
 });
 

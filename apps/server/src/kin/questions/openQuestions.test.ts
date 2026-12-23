@@ -4875,21 +4875,10 @@ it.effect("a co-owner's turn hears an owner-level ask as hers, not as the owner'
           plans: [
             {
               plan: {
-                kind: "bank_alert_record",
-                alertId: "alert",
-                address: "alerts@bank.example",
-                bankName: "Juniper Bank",
-                alert: {
-                  direction: "credit",
-                  amountMinor: 1_840_000,
-                  currency: "INR",
-                  account: "1234",
-                  date: "2026-11-16",
-                  reference: "REF-1",
-                  counterparty: "Nimbus Hosting",
-                  balanceMinor: null,
-                  sentAt: IST_MON_1130,
-                },
+                kind: "bill_duplicate",
+                hash: "bill-hash",
+                signature: "bill-signature",
+                keep: "both",
               },
               label: "Record it",
               line: "Record ₹18,400 against INV-1",

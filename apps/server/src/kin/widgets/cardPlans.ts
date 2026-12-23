@@ -29,8 +29,6 @@ const MAIL_ACTIONS = {
  * and none carries a draw, so no agent's ask can carry one.
  */
 export const KIN_CARD_ACTIONS = {
-  "money.bank_alert_record": "bank_alert_record",
-  "money.bank_alert_dismiss": "bank_alert_dismiss",
   "bills.sender": "bill_sender",
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
@@ -54,8 +52,6 @@ export type ActionName = keyof typeof ASK_ACTIONS;
 export const CARD_HANDOVERS = {
   bill_duplicate: "books",
   bill_sender: "books",
-  bank_alert_record: "books",
-  bank_alert_dismiss: "books",
   leaver: "people",
   connection_note_apply: "connections",
   connection_note_keep: "connections",
@@ -72,8 +68,7 @@ export const cardHandover = (plans: ReadonlyArray<CardPlan>) => {
 };
 
 /** Plans that move or record company money: always asked privately of an owner-level decider. */
-export const isMoneyAskPlan = (plan: CardPlan) =>
-  plan.kind === "bill_duplicate" || plan.kind === "bank_alert_record";
+export const isMoneyAskPlan = (plan: CardPlan) => plan.kind === "bill_duplicate";
 
 /** Plans that send or cancel outbound mail: always asked privately of the decider. */
 export const isMailAskPlan = (plan: CardPlan) =>
@@ -354,32 +349,6 @@ const RuleHeldPlan = Schema.Struct({
 });
 export type RuleHeldPlan = typeof RuleHeldPlan.Type;
 export const isRuleHeld = Schema.is(RuleHeldPlan);
-/**
- * A bank alert set aside (`work/statements/bankAlertCard.ts`): Record writes the figures it read
- * as the bank's entry; Dismiss records nothing.
- */
-const BankAlertPlan = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("bank_alert_dismiss"), alertId: Schema.String }),
-  Schema.Struct({
-    kind: Schema.Literal("bank_alert_record"),
-    alertId: Schema.String,
-    address: Schema.String,
-    bankName: Schema.String,
-    alert: Schema.Struct({
-      direction: Schema.Literals(["debit", "credit"]),
-      amountMinor: Schema.Number,
-      currency: Schema.String,
-      account: Schema.String,
-      date: Schema.String,
-      reference: Schema.String,
-      counterparty: Schema.NullOr(Schema.String),
-      balanceMinor: Schema.NullOr(Schema.Number),
-      sentAt: Schema.Number,
-    }),
-  }),
-]);
-export type BankAlertPlan = typeof BankAlertPlan.Type;
-export const isBankAlertPlan = Schema.is(BankAlertPlan);
 const SpaceActRaw = Schema.Union([
   Schema.String,
   Schema.Number,
@@ -494,7 +463,6 @@ export type SpaceWhichPlan = typeof SpaceWhichPlan.Type;
 
 export const CardPlan = Schema.Union([
   RuleHeldPlan,
-  BankAlertPlan,
   FilingPlan,
   Schema.Struct({
     kind: Schema.Literal("agent_create"),

@@ -34,7 +34,6 @@ import { systemWho } from "../spaceEngine/service/chatRefs.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { run } from "../widgets/cardActions.ts";
 import type { CardDraw } from "../widgets/cardPlans.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import { KinAsks } from "./KinAsks.ts";
 
 export const started = Date.parse("2026-11-27T12:00:00.000Z");
@@ -90,7 +89,6 @@ export const seed = Effect.fn("test.seedAsks")(function* () {
   const chat = yield* KinChatService;
   const asks = yield* KinAsks;
   const queue = yield* KinEventQueue;
-  const records = yield* KinRecords;
   yield* repo.insertOrg({ orgId, name: "Tidewater Freight", createdAt: at });
   for (const [name, access] of [
     ["Rhea", "owner"],
@@ -158,13 +156,12 @@ export const seed = Effect.fn("test.seedAsks")(function* () {
     | KinChatService
     | KinEventQueue
     | KinIdentity
-    | KinRecords
     | SqlClient.SqlClient
   >();
   yield* chat.attachChoiceAnswers((input) =>
     input.plan === undefined
       ? Effect.undefined
-      : run(input, input.plan, { records, chat }).pipe(
+      : run(input, input.plan, { chat }).pipe(
           Effect.provide(Layer.mock(KinConnections)({})),
           Effect.provide(services),
         ),
@@ -214,7 +211,7 @@ export const seed = Effect.fn("test.seedAsks")(function* () {
   const events = sql<{ key: string; agent: string }>`SELECT dedupe_key AS key, agent_id AS agent
     FROM kin_events WHERE org_id = ${orgId} AND dedupe_key LIKE 'ask:%'
       AND dedupe_key NOT LIKE '%:receipt' ORDER BY rowid`;
-  return { sql, repo, chat, asks, open, hosted, events, queue, direct, records };
+  return { sql, repo, chat, asks, open, hosted, events, queue, direct };
 });
 
 export const askTurn = Effect.fn("test.askTurn")(function* (

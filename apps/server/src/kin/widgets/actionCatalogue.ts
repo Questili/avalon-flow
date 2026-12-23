@@ -20,7 +20,6 @@ import { SHARED_REFUSAL, aborted, peopleBehind } from "../lead/Audience.ts";
 import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import * as Handovers from "../people/KinHandovers.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
-import { alertWaits, bankAlertShown, runBankAlertCard } from "../work/statements/bankAlertCard.ts";
 import * as Bills from "../bills/bills.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { leaverShown, runLeaver } from "../people/leaver.ts";
@@ -33,7 +32,6 @@ import {
 import { claimRelay, relayBlocked, relayShown, relayWaits } from "../lead/relayCard.ts";
 import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
 import { KinFiles } from "../files/KinFiles.ts";
-import { KinRecords } from "../work/KinRecords.ts";
 import { TapHandover } from "../work/tapHandover.ts";
 import { type Lead, viewOf } from "../work/leadWork.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -54,7 +52,6 @@ import {
   ASK_ACTIONS,
   CARD_HANDOVERS,
   type ActionName,
-  type BankAlertPlan,
   type BillSenderPlan,
   type DuplicateBillPlan,
   type CardDraw,
@@ -127,7 +124,6 @@ export type ActionTap = {
 /** A person's tap on a sealed plan, inside the tap's transaction. */
 export type TapCtx = {
   readonly tap: ActionTap;
-  readonly records: KinRecords["Service"];
   readonly chat: Pick<
     KinChatService["Service"],
     "closeReplaced" | "reopenClosed" | "notice" | "setDocCardChangesFirst" | "setDocCardChanged"
@@ -272,44 +268,6 @@ const billSenderWaits = Effect.fn("KinActionCatalogue.billSenderWaits")(function
   return row?.state === "candidate" ? row : undefined;
 });
 
-const alertShown = (plan: BankAlertPlan) => {
-  const { label, line } = bankAlertShown(plan);
-  return { button: label, line };
-};
-const bankAlertEntry = (
-  name: "money.bank_alert_record" | "money.bank_alert_dismiss",
-  kind: BankAlertPlan["kind"],
-) =>
-  define({
-    name,
-    kind,
-    protected: true,
-    tapper: CARD_HANDOVERS[kind],
-    sealedBy: "host",
-    input: HostPlan,
-    shown: alertShown,
-    prepare: Effect.fn("KinActionCatalogue.prepareBankAlert")(function* (
-      input: typeof HostPlan.Type,
-      ctx: HostCtx,
-    ) {
-      const { plan } = input;
-      if (plan.kind !== kind) return yield* notTheKind();
-      if (!(yield* alertWaits(ctx.orgId, plan)))
-        return yield* refuse("This alert is no longer waiting.");
-      return { plan, ...alertShown(plan) };
-    }),
-    check: Effect.fn("KinActionCatalogue.checkBankAlert")(function* (
-      plan: BankAlertPlan,
-      ctx: TapCtx,
-    ) {
-      if (!(yield* canTap(ctx, plan)))
-        return yield* notAllowed("Only an owner or whoever keeps the books can answer this.");
-      if (!(yield* alertWaits(ctx.tap.orgId, plan)))
-        return yield* stale("this alert was already recorded or dismissed");
-    }),
-    run: (plan: BankAlertPlan, ctx: TapCtx) => runBankAlertCard(ctx.tap, plan, ctx.records),
-  });
-
 const duplicateBillEntry = define({
   name: "bills.duplicate",
   kind: "bill_duplicate",
@@ -343,7 +301,6 @@ const duplicateBillEntry = define({
   ) {
     // `check` held the tap to the Books handover; inside this answer, holding it is enough.
     return yield* Bills.answerDuplicate(ctx.tap.orgId, ctx.tap.personId, plan).pipe(
-      Effect.provideService(KinRecords, ctx.records),
       Effect.provideService(TapHandover, CARD_HANDOVERS.bill_duplicate),
     );
   }),
@@ -580,8 +537,6 @@ const spaceWhichEntry = define({
 });
 
 const KIN_CARD_ENTRIES = [
-  bankAlertEntry("money.bank_alert_record", "bank_alert_record"),
-  bankAlertEntry("money.bank_alert_dismiss", "bank_alert_dismiss"),
   billSenderEntry,
   duplicateBillEntry,
   leaverEntry,

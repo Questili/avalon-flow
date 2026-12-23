@@ -55,7 +55,7 @@ import { keySentClientId } from "../chat/keySent.ts";
 import { DAY_MS } from "../durations.ts";
 import { closeAboutDone } from "../open/followDone.ts";
 import { laneFor } from "../reply/replyLane.ts";
-import type { BankAlertPlan } from "../widgets/cardPlans.ts";
+import type { DuplicateBillPlan } from "../widgets/cardPlans.ts";
 import {
   answerLine,
   askTurnText,
@@ -94,23 +94,12 @@ const tap = (widget: KinWidget, revision = widget.revision) => ({
   value: "option-1",
   clientActionId: `tap:${widget.widgetId}:${revision}`,
 });
-/** A bank's own mail, waiting for whoever keeps the books: protected, and for the owners. */
-const payment: BankAlertPlan = {
-  kind: "bank_alert_record",
-  alertId: "alert",
-  address: "alerts@bank.example",
-  bankName: "Juniper Bank",
-  alert: {
-    direction: "credit",
-    amountMinor: 200,
-    currency: "USD",
-    account: "1234",
-    date: "2026-11-27",
-    reference: "REF-1",
-    counterparty: "Juniper",
-    balanceMinor: null,
-    sentAt: started,
-  },
+/** A second bill, waiting for whoever keeps the books: protected, and for the owners. */
+const payment: DuplicateBillPlan = {
+  kind: "bill_duplicate",
+  hash: "bill-hash",
+  signature: "bill-signature",
+  keep: "both",
 };
 /** A card Kin asks for itself: made by the host, from no asking chat. */
 const kinCard = (
@@ -2268,7 +2257,7 @@ it.effect(
           {
             id: "option-1",
             label: "Record",
-            does: { action: "money.bank_alert_record" },
+            does: { action: "bills.duplicate" },
             line: "Record 2.00 USD received",
             protected: true,
           },
@@ -2356,7 +2345,7 @@ it.effect(
             {
               id: "option-1",
               label: "Record payment",
-              does: { action: "money.bank_alert_record" },
+              does: { action: "bills.duplicate" },
             },
             { id: "option-2", label: "Send a note", does: "submit" },
           ],
@@ -2399,7 +2388,7 @@ it.effect(
             {
               id: "option-1",
               label: "Record payment",
-              does: { action: "money.bank_alert_record" },
+              does: { action: "bills.duplicate" },
             },
             { id: "option-2", label: "Send a note", does: "submit" },
           ],
@@ -3118,7 +3107,7 @@ it.effect(
         question: "Record 400 USD payment to Juniper?",
         plans: [
           {
-            plan: { ...payment, alert: { ...payment.alert, amountMinor: 40_000 } },
+            plan: payment,
             label: "Record payment",
             line: "Record 400.00 USD",
           },

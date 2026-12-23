@@ -59,7 +59,6 @@ import { spaceStore } from "../service/SpaceRecords.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { CATALOGUE, runTap } from "../../widgets/actionCatalogue.ts";
 import type { SpaceActPlan } from "../../widgets/cardPlans.ts";
-import type { KinRecords } from "../../work/KinRecords.ts";
 import type { Cmd, SpaceStore } from "../types.ts";
 import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
 import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
@@ -337,7 +336,7 @@ const askedBy = Effect.fnUntraced(function* (person: KinPersonId) {
 
 // Other entries of the catalogue use these; a Space's never does.
 const unusedServices = Context.empty() as never as Context.Context<
-  KinChatHub | KinChatRepository | KinChatService | KinRecords
+  KinChatHub | KinChatRepository | KinChatService
 >;
 /** A tap on an act card, by the one path the product has for it. */
 const tapAct = Effect.fnUntraced(function* (
@@ -348,7 +347,6 @@ const tapAct = Effect.fnUntraced(function* (
 ) {
   return yield* runTap(CATALOGUE.get("space.act")!, plan, {
     tap: { orgId, personId, widget: { widgetId } } as never,
-    records: {} as never,
     chat: {} as never,
     owner: yield* ownerLevel(orgId, personId),
     draws: [plan.draw],
