@@ -7,6 +7,7 @@ import {
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   formatKinWhen,
+  type KinEngineTransferCheckInput,
   type KinEngineTransferRun,
   type KinEngineTransferUndone,
 } from "@t3tools/contracts";
@@ -34,14 +35,17 @@ export function EngineImportRuns(props: {
   readonly zone: string | undefined;
   readonly disabled: boolean;
   readonly onUndo: (run: KinEngineTransferRun) => void;
+  /** Absent while another file is being settled. */
+  readonly onAgain: ((check: KinEngineTransferCheckInput) => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const { online } = props;
-  const { earlier, problem, reading, retry, running, runs } = useKinImportRuns(props);
+  const { onAgain, online } = props;
+  const { earlier, lost, problem, reading, retry, running, runs } = useKinImportRuns(props);
 
-  const none = runs === null || (runs.length === 0 && earlier === null && running.length === 0);
+  const none =
+    runs === null || (runs.length + running.length + lost.length === 0 && earlier === null);
   if (problem === null && none) return null;
   return (
     <div className="flex flex-col gap-3" data-engine-import-runs>
@@ -65,6 +69,24 @@ export function EngineImportRuns(props: {
               <SpaceSurface className="flex items-center gap-3 px-4 py-3 text-sm text-foreground">
                 <Spinner className="size-4 shrink-0" />
                 <span className="truncate">{m(KIN_ENGINE_IMPORT_COPY.stillAdding(file))}</span>
+              </SpaceSurface>
+            </li>
+          ))}
+          {lost.map(({ again, batch, file }) => (
+            <li key={batch}>
+              <SpaceSurface className="flex items-center justify-between gap-3 px-4 py-3 text-sm text-foreground">
+                <span className="truncate">{m(KIN_ENGINE_IMPORT_COPY.notAdded(file))}</span>
+                {again === undefined || onAgain === undefined ? null : (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    aria-label={m(KIN_ENGINE_IMPORT_COPY.tryAgainNamed(file))}
+                    disabled={props.disabled}
+                    onClick={() => onAgain(again)}
+                  >
+                    {m(KIN_RETRY)}
+                  </Button>
+                )}
               </SpaceSurface>
             </li>
           ))}

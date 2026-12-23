@@ -55,7 +55,7 @@ import { ownerLevelAsked } from "../people/KinAccess.ts";
 import { followsOutside, KinLeadPrompt, QUOTE_LABELS } from "./LeadPrompt.ts";
 import { encoded, quote } from "./quote.ts";
 import {
-  ASK_FIRST,
+  OUTSIDE_REFUSAL,
   ADDRESS_IN_TITLE,
   inheritOutside,
   markOutside,
@@ -2593,7 +2593,7 @@ it.effect(
             create: { domain: "dispatch", purpose: "Track deliveries." },
           }),
         );
-        assert.include(refused, { reason: "not_allowed", message: ASK_FIRST });
+        assert.include(refused, { reason: "not_allowed", message: OUTSIDE_REFUSAL });
         assert.lengthOf(yield* ownerCard(ctx), 0);
         assert.lengthOf(yield* ownerCard({ ...ctx, owner: mate.meera, chiefChat: mate.direct }), 0);
       }).pipe(Effect.provide(ctx.services)),

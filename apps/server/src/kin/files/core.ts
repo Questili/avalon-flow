@@ -51,7 +51,7 @@ import {
   clearFileOutsideStamp,
   fileOutsideStamps,
   isDirectPersonHandEdit,
-  OUTSIDE_FILES,
+  OUTSIDE_REFUSAL,
   standingTitle,
   outsideStamp,
   renderSource,
@@ -133,7 +133,6 @@ const refused = (message: string) => new KinChatError({ reason: "not_allowed", m
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 export const ASK_OWNER =
   "Only a person can let more people see a file, from their own Avalon Flow app. Ask the owner to do it.";
-export { OUTSIDE_FILES };
 const BY_SPACE = "This is on a record. Change it there.";
 const OWNERS_ONLY = "Only an owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
@@ -877,7 +876,7 @@ export function build(
   ) {
     if (actor._tag !== "agent") return;
     const stamp = yield* readOutsideStamp({ orgId, wakeupId: actor.wakeupId as never });
-    if (stamp !== undefined) return yield* refused(OUTSIDE_FILES);
+    if (stamp !== undefined) return yield* refused(OUTSIDE_REFUSAL);
   });
   /** Whether `actor` is owner-level or holds the Files handover (never opens unseen items). */
   const hasFiles = Effect.fn("KinFiles.hasFiles")(function* (

@@ -147,7 +147,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
   if (csv.rows.length > KIN_ENGINE_TRANSFER_MAX_ROWS) return yield* tooMany(csv.rows.length);
   if (source._tag === "file")
     upload = yield* holdImportFile(asker.orgId, asker.person.personId, bytes, sha256Hex(bytes));
-  return { csv, fileName: source.name ?? "Pasted rows", upload };
+  return { csv, fileName: source.name ?? PASTED, upload };
 });
 
 const canCompare = (kind: CKind, name: string) =>
@@ -1243,5 +1243,6 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
 
 /** What rows an agent sent are called where a file's name would be. */
 export const FROM_CHAT = "Rows from a chat";
+export const PASTED = "Pasted rows";
 
 export const ABOVE_NAMES = "Left out above the column names";

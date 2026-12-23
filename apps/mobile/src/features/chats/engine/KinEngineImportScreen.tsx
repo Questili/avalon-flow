@@ -20,6 +20,7 @@ import {
   formatKinWhen,
   KIN_ENGINE_TRANSFER_MAX_ROWS,
   type KinEngineCard,
+  type KinEngineTransferCheckInput,
   type KinEngineTransferSource,
   type KinEngineTransferUndone,
 } from "@t3tools/contracts";
@@ -368,6 +369,7 @@ function Import(props: {
           zone={zone}
           disabled={blocked}
           onUndo={undo}
+          onAgain={(check) => void importing.again(check)}
         />
       )}
     </KinWorkFrame>
@@ -508,13 +510,15 @@ function Runs(props: {
   readonly zone: string | null;
   readonly disabled: boolean;
   readonly onUndo: (batch: string, label: string) => void;
+  readonly onAgain: (check: KinEngineTransferCheckInput) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = engineLocale(useLocale());
   const { disabled, online } = props;
-  const { earlier, problem, reading, retry, running, runs } = useKinImportRuns(props);
-  const none = runs === null || (runs.length === 0 && earlier === null && running.length === 0);
+  const { earlier, lost, problem, reading, retry, running, runs } = useKinImportRuns(props);
+  const none =
+    runs === null || (runs.length + running.length + lost.length === 0 && earlier === null);
   if (problem === null && none) return null;
   return (
     <ListSection title={gt`Earlier imports`}>
@@ -524,6 +528,20 @@ function Runs(props: {
           icon="clock"
           label={m(KIN_ENGINE_IMPORT_COPY.stillAdding(file))}
         />
+      ))}
+      {lost.map(({ again, batch, file }) => (
+        <View key={batch}>
+          <ListRowLayout icon="doc.text" label={m(KIN_ENGINE_IMPORT_COPY.notAdded(file))} />
+          {again === undefined ? null : (
+            <ListActionRow
+              tone="accent"
+              label={m(KIN_RETRY)}
+              accessibilityLabel={m(KIN_ENGINE_IMPORT_COPY.tryAgainNamed(file))}
+              disabled={disabled}
+              onPress={() => props.onAgain(again)}
+            />
+          )}
+        </View>
       ))}
       {(runs ?? []).map((run) => {
         const label = run.file ?? run.kindLabel;

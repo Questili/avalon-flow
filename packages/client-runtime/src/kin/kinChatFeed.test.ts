@@ -1441,6 +1441,7 @@ describe("message images", () => {
     "Read Statement 2026-12-22 final v2.pdf",
     '<abbr title="2026-12-22">',
     "[plan]: ./plans/a 2026-12-22",
+    "Sent INV 2026-12-22 again",
   ])("leaves the day in %s alone", (text) => {
     expect(kinDatesAsRead(text, "en-US")).toBe(text);
     expect(kinDatesAsRead(`${text}\n\nDue 2026-12-22`, "en-US")).toBe(

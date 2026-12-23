@@ -30,7 +30,7 @@ import {
   KinChoiceCardState,
   decodeKinAskBlocks,
   KinAgentId,
-  type KinAskId,
+  KinAskId,
   KinChatId,
   KinMailRuleCardState,
   KinMemberId,
@@ -99,6 +99,7 @@ import { prepareActCard } from "../spaceEngine/build/actCard.ts";
 import { cardRef, openCardLines } from "../spaceEngine/build/ownCards.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
 import { tappedBuilds } from "../work/ownRequest.ts";
+import { runChange } from "../people/handoverTool.ts";
 
 const decode = Schema.decodeUnknownSync(KinChoiceCardState);
 const tap = (widget: KinWidget, revision = widget.revision) => ({
@@ -4980,6 +4981,60 @@ it.effect("an agent takes back its own Space card before anyone taps it, and no 
     assert.deepStrictEqual(
       yield* openCardLines({ orgId, agentId: KinAgentId.make("other"), chatId: direct.chatId }),
       [],
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("an agent takes back an access card its own turn put up, and no other agent does", () =>
+  Effect.gen(function* () {
+    const { chat, sql, direct } = yield* seed();
+    const lines = (chatId: KinChatId, who = agentId) =>
+      openAskLines({ orgId, agentId: who, chatId });
+    const turn = Effect.fnUntraced(function* (
+      say: string,
+      chatId: KinChatId,
+      who: typeof rhea,
+      to: string,
+    ) {
+      yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE org_id = ${orgId}`;
+      yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId}`;
+      const lead = yield* askTurn(say, chatId, who);
+      yield* runChange(lead, { action: "give", person: to, thing: "books" });
+      return (close: string, answer?: string) => {
+        const input = { close, ...(answer === undefined ? {} : { answer }) };
+        return inAskTurn(lead, "kin_ask", input, (own, here) => askQuestion(own, here, input));
+      };
+    });
+
+    // An owner asked: the card is here, and goes by its words.
+    const close = yield* turn("Let Zoya keep the books.", direct.chatId, rhea, "Zoya");
+    const [line = ""] = yield* lines(direct.chatId);
+    assert.include(line, '"Give Zoya the books?" is waiting on Rhea');
+    assert.deepStrictEqual(yield* lines(direct.chatId, KinAgentId.make("other")), []);
+    assert.include(
+      (yield* Effect.flip(close("Give Zoya the books?", "Yes"))).message,
+      "Only a tap",
+    );
+    const { askId } = yield* close("Give Zoya the books?");
+    assert.isNotNull((yield* chat.readAsk([rhea], askId)).widget.closedAt);
+    assert.deepStrictEqual(yield* lines(direct.chatId), []);
+
+    // A teammate asked: the owners have the card, and the chat it was asked in still knows of it.
+    const theirs = (yield* chat.createDirect(zoya, { orgId, agentId })).chatId;
+    const asked = yield* turn("Can Arjun keep the books?", theirs, zoya, "Arjun");
+    const [waits = ""] = yield* lines(theirs);
+    assert.include(waits, "asked the owners a question");
+    assert.include((yield* lines(direct.chatId)).join(), '"Give Arjun the books?" is waiting on');
+    assert.strictEqual((yield* asked("Give Arjun the books?")).askId, waits.split(":")[0]);
+
+    // Once an owner has tapped, it stays as it was answered.
+    const late = yield* turn("Let Arjun keep them after all.", theirs, zoya, "Arjun");
+    const id = KinAskId.make((yield* lines(theirs))[0]!.split(":")[0]!);
+    yield* chat.act(rhea, tap((yield* chat.readAsk([rhea], id)).widget));
+    assert.include((yield* Effect.flip(late(id))).message, "already ended");
+    assert.lengthOf(
+      yield* sql`SELECT 1 FROM kin_asks WHERE ask_id = ${id} AND ending = 'answered'`,
+      1,
     );
   }).pipe(Effect.provide(layer)),
 );

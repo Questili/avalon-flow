@@ -19,6 +19,9 @@ export const IMPORT_CHANGED =
   "Something here changed since you checked. Check again before importing.";
 export const IMPORT_UNSETTLED = "Some rows still need a fix or a choice before importing.";
 
+export const batchOf = (personId: string, requestId: string) =>
+  `imp-${sha256Hex(`${personId}:${requestId}`).slice(0, 24)}`;
+
 type Ready = {
   readonly batch: string;
   /** The last import there was when this one was looked through. */
@@ -35,7 +38,7 @@ export const readyImport = Effect.fn("SpaceTransfer.ready")(function* (
   asker: SpaceAsker,
   input: ImportInput & Pick<KinEngineTransferApplyInput, "fingerprint" | "requestId">,
 ) {
-  const batch = `imp-${sha256Hex(`${asker.person.personId}:${input.requestId}`).slice(0, 24)}`;
+  const batch = batchOf(asker.person.personId, input.requestId);
   // The answer to a request that was already done, when its first answer never arrived.
   const before = yield* readBatch(asker, batch);
   if (before !== undefined)

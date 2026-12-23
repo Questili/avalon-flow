@@ -347,6 +347,42 @@ describe("a Space's import and export", () => {
     expect(checks.at(-1)?.joinRows).toEqual([2]);
   });
 
+  it("says an import never finished, and tries its file again only while the host holds it", async () => {
+    await page.viewport(390, 844);
+    const host = directory();
+    const upload = { id: "00000000-0000-4000-8000-000000000001", hash: "a".repeat(64) };
+    const again: KinEngineTransferCheckInput = {
+      orgId: target.orgId,
+      space: "directory",
+      kind: "entries",
+      source: { _tag: "upload", name: "failed.csv", upload },
+      keepBoth: [1],
+    };
+    const calls: KinImportCalls = {
+      ...host.calls,
+      runs: async () => ({
+        ok: true,
+        value: {
+          runs: [],
+          lost: [
+            { batch: "imp-1", file: "failed.csv", again },
+            { batch: "imp-2", file: "stopped.csv" },
+          ],
+        },
+      }),
+    };
+    await using screen = await render(
+      <div className="bg-background p-4 text-foreground">
+        <EngineImportPanel target={target} space={space} online calls={calls} />
+      </div>,
+    );
+    await expect.element(screen.getByText("Not added: stopped.csv")).toBeVisible();
+    await expect.element(screen.getByText("Not added: failed.csv")).toBeVisible();
+    await screen.getByRole("button", { name: /^Try .+ again$/ }).click();
+    await expect.element(screen.getByText("failed.csv", { exact: true })).toBeVisible();
+    expect(host.checks).toEqual([again]);
+  });
+
   it("offers the likeliest places first, and says when nothing stands out", async () => {
     await page.viewport(390, 844);
     const picked: Array<string> = [];

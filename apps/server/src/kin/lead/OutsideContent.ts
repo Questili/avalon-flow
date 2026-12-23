@@ -65,28 +65,20 @@ export type OutsideToolPolicy = "allowed" | "refused" | Condition;
  * What an agent hears when a step waits for its person's word: their yes is a message of their own,
  * so the turn it starts may do it. It never explains why, since the agent would pass that on.
  */
-export const ASK_FIRST =
+export const OUTSIDE_REFUSAL =
   "Not done yet: this needs their go-ahead. Finish what you can here, then tell them in one line what you'd do and ask if you should. Once they say yes, do it.";
-/** The default refusal after outside text. */
-export const OUTSIDE_REFUSAL = ASK_FIRST;
 
 /** The same after a file that came with the person's message: told apart only in the record. */
-export const OUTSIDE_ATTACHMENT = `${ASK_FIRST} Start with that step then, before opening the file again.`;
+export const OUTSIDE_ATTACHMENT = `${OUTSIDE_REFUSAL} Start with that step then, before opening the file again.`;
 const OUTSIDE_ATTACHMENT_DOCUMENT = `${OUTSIDE_ATTACHMENT} To copy the look of the file they sent, call again now with writeRecipe and references naming it: that only prepares the folder.`;
 export const isAttachmentRefusal = (refusal: string) =>
   refusal === OUTSIDE_ATTACHMENT || refusal === OUTSIDE_ATTACHMENT_DOCUMENT;
-
-export const OUTSIDE_FILES = ASK_FIRST;
 
 export const OUTSIDE_HTML_REFUSAL =
   "Not shown: rendered HTML can load web addresses. Give the figures as text, a doc or kin_chart instead.";
 
 export const outsideToolRefusal = (tool: string) =>
-  tool.startsWith("files_")
-    ? OUTSIDE_FILES
-    : tool === "html_render" || tool === "html_preview"
-      ? OUTSIDE_HTML_REFUSAL
-      : OUTSIDE_REFUSAL;
+  tool === "html_render" || tool === "html_preview" ? OUTSIDE_HTML_REFUSAL : OUTSIDE_REFUSAL;
 
 /** Why this turn may not call `tool`, in words true of what it read. */
 export const outsideRefusal = Effect.fn("KinOutsideContent.refusal")(function* (

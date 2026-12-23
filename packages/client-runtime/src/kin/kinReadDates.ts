@@ -13,6 +13,8 @@ const LINK_TARGET = /^ {0,3}\[[^\]\n]+\]:[^\n]*$/gm;
 /** What follows a day in a file's name of several words: "2026-12-22 final v2.pdf". */
 const IN_FILE_NAME =
   /^(?:[ _-]+[\p{L}\p{N}_-]+){0,6}\.(?:pdf|csv|tsv|xlsx?|docx?|pptx?|txt|md|html?|json|xml|zip|png|jpe?g|gif|webp|heic|svg|eml|ics|mp4|mov)(?![\p{L}\p{N}])/iu;
+/** Ends just before a day that is part of a record's number: "INV 2026-12-22". */
+const NUMBER_PREFIX = /(?<![\p{L}\p{N}])\p{Lu}{2,4}[ \u00a0]$/u;
 
 /** Where a text holds code, a link or an address: words nothing may be written into. */
 export const kinShutParts = (text: string) =>
@@ -38,6 +40,8 @@ export function kinDatesAsRead(text: string, locale?: string): string {
   ];
   return text.replace(ISO, (written, day: string, time: string | undefined, at: number) => {
     if (!isCalendarDay(day) || shut.some((one) => at < one.end && at + written.length > one.at))
+      return written;
+    if (time === undefined && NUMBER_PREFIX.test(text.slice(Math.max(0, at - 6), at)))
       return written;
     const after = at + written.length;
     if (IN_FILE_NAME.test(text.slice(after, after + 200))) return written;
