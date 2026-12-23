@@ -156,7 +156,11 @@ export function EngineAskPeople(props: {
       </View>
       {found === undefined ? null : (
         <Sheet title={gt`Give ${{ role: found.name }}`} open onClose={() => setFinding(null)}>
-          <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
+          <SheetScrollView
+            keyboardShouldPersistTaps="always"
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={SHEET_CONTENT}
+          >
             <KinPeoplePicker
               several
               choices={kinPeoplePickerChoices(

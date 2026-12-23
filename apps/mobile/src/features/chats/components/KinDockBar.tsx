@@ -1,4 +1,11 @@
-import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -35,6 +42,9 @@ export function KinDockBar<Tab extends string = KinPhoneDockTab>(props: {
 }) {
   const { colors } = props;
   const badges = kinDockShownBadges(props.tabs, props.badges);
+  // Grows with larger text to the cap the iOS dock used; the pill grows with it. Scaled here, as
+  // Android's own cap leaves the line height out.
+  const badgeScale = Math.min(useWindowDimensions().fontScale, 1.3);
   return (
     <View
       accessibilityRole="tablist"
@@ -64,12 +74,19 @@ export function KinDockBar<Tab extends string = KinPhoneDockTab>(props: {
               style={{
                 width: 64,
                 height: 32,
-                borderRadius: 16,
                 alignItems: "center",
                 justifyContent: "center",
-                backgroundColor: selected ? colors.indicator : "transparent",
               }}
             >
+              {selected ? (
+                // Android squares a view's corners when its colour comes later, so it is drawn anew.
+                <View
+                  style={[
+                    StyleSheet.absoluteFill,
+                    { borderRadius: 16, backgroundColor: colors.indicator },
+                  ]}
+                />
+              ) : null}
               <SymbolView
                 name={kinPhoneDockSymbol(tab, props.icons)}
                 size={24}
@@ -95,13 +112,12 @@ export function KinDockBar<Tab extends string = KinPhoneDockTab>(props: {
                   }}
                 >
                   <AppText
-                    // Grows with larger text to the cap the iOS dock used; the pill grows with it.
-                    maxFontSizeMultiplier={1.3}
+                    allowFontScaling={false}
                     numberOfLines={1}
                     style={{
                       color: colors.badgeText,
-                      fontSize: 11,
-                      lineHeight: 14,
+                      fontSize: 11 * badgeScale,
+                      lineHeight: 14 * badgeScale,
                       fontWeight: "600",
                       fontVariant: ["tabular-nums"],
                     }}

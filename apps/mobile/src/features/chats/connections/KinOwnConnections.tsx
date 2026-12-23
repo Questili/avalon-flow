@@ -84,18 +84,23 @@ export function KinOwnConnectionsSection(props: {
     if (!AsyncResult.isSuccess(done)) setProblem(kinFailureText(done, doing, undefined, m));
   };
   const confirmRemove = (connection: KinOwnKeyConnection) =>
-    Dialog.alert(kinOwnConnectionRemoveTitle(connection.label, m), m(COPY.removeDetail), [
-      { text: m(COPY.cancel), style: "cancel" },
-      {
-        text: m(COPY.remove),
-        style: "destructive",
-        onPress: () =>
-          void run(
-            remove({ environmentId, input: { orgId, connectionId: connection.connectionId } }),
-            "remove it",
-          ),
-      },
-    ]);
+    Dialog.alert(
+      kinOwnConnectionRemoveTitle(connection.label, m),
+      m(COPY.removeDetail),
+      [
+        { text: m(COPY.cancel), style: "cancel" },
+        {
+          text: m(COPY.remove),
+          style: "destructive",
+          onPress: () =>
+            void run(
+              remove({ environmentId, input: { orgId, connectionId: connection.connectionId } }),
+              "remove it",
+            ),
+        },
+      ],
+      { cancelable: true },
+    );
   return (
     <>
       {problem === null ? null : <ErrorBanner message={problem} />}
@@ -172,14 +177,19 @@ export function KinTeammatesConnectionsSection(props: {
   };
   const choose = (connection: KinPersonKeyConnection) => {
     const ref = { orgId, connectionId: connection.connectionId };
-    Dialog.alert(kinOwnConnectionRemoveTitle(connection.label, m), m(COPY.theirsRemoveDetail), [
-      { text: m(COPY.cancel), style: "cancel" },
-      {
-        text: m(COPY.remove),
-        style: "destructive" as const,
-        onPress: () => void run(remove({ environmentId, input: ref }), "remove it"),
-      },
-    ]);
+    Dialog.alert(
+      kinOwnConnectionRemoveTitle(connection.label, m),
+      m(COPY.theirsRemoveDetail),
+      [
+        { text: m(COPY.cancel), style: "cancel" },
+        {
+          text: m(COPY.remove),
+          style: "destructive" as const,
+          onPress: () => void run(remove({ environmentId, input: ref }), "remove it"),
+        },
+      ],
+      { cancelable: true },
+    );
   };
   return (
     <>

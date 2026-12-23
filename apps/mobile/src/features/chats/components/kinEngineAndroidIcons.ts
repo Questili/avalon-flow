@@ -1,3 +1,4 @@
+import IconArrowsSort from "@tabler/icons-react-native/IconArrowsSort";
 import IconBarbell from "@tabler/icons-react-native/IconBarbell";
 import IconBed from "@tabler/icons-react-native/IconBed";
 import IconBook from "@tabler/icons-react-native/IconBook";
@@ -20,12 +21,14 @@ import IconMusic from "@tabler/icons-react-native/IconMusic";
 import IconPackage from "@tabler/icons-react-native/IconPackage";
 import IconPaw from "@tabler/icons-react-native/IconPaw";
 import IconPlane from "@tabler/icons-react-native/IconPlane";
+import IconPlayerPlay from "@tabler/icons-react-native/IconPlayerPlay";
+import IconPlusMinus from "@tabler/icons-react-native/IconPlusMinus";
 import IconSchool from "@tabler/icons-react-native/IconSchool";
 import IconShoppingCart from "@tabler/icons-react-native/IconShoppingCart";
 import IconToolsKitchen2 from "@tabler/icons-react-native/IconToolsKitchen2";
 import IconTruck from "@tabler/icons-react-native/IconTruck";
 
-/** Android's drawings for the Space icons T3's own table has none for, by SF Symbol. */
+/** Android's drawings for the Space and menu icons T3's own table has none for, by SF Symbol. */
 export const ENGINE_ANDROID_ICONS = {
   briefcase: IconBriefcase,
   "building.2": IconBuilding,
@@ -53,4 +56,7 @@ export const ENGINE_ANDROID_ICONS = {
   "bed.double": IconBed,
   dumbbell: IconBarbell,
   lightbulb: IconBulb,
+  "arrow.up.arrow.down": IconArrowsSort,
+  "play.circle": IconPlayerPlay,
+  "plus.forwardslash.minus": IconPlusMinus,
 };

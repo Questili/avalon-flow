@@ -475,10 +475,19 @@ function MailRuleRequestEditor(
   useKinAskBeforeDiscard(typed);
   const cancel = () => {
     if (!typed) return props.onClose(null);
-    Dialog.alert(KIN_FORM_DISCARD.title, undefined, [
-      { text: KIN_FORM_DISCARD.keep, style: "cancel" },
-      { text: KIN_FORM_DISCARD.discard, style: "destructive", onPress: () => props.onClose(null) },
-    ]);
+    Dialog.alert(
+      KIN_FORM_DISCARD.title,
+      undefined,
+      [
+        { text: KIN_FORM_DISCARD.keep, style: "cancel" },
+        {
+          text: KIN_FORM_DISCARD.discard,
+          style: "destructive",
+          onPress: () => props.onClose(null),
+        },
+      ],
+      { cancelable: true },
+    );
   };
   return (
     <>

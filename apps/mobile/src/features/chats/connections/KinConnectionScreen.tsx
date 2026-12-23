@@ -188,18 +188,23 @@ function ConnectionRecord(props: {
     else if (done !== null && !done.ok) setProblem(done.problem);
   };
   const confirmRemove = () =>
-    Dialog.alert(COPY.removeTitle(connection.label, m), m(COPY.removeDetail), [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: m(COPY.removeConfirm),
-        style: "destructive",
-        onPress: () =>
-          void actions.remove(props.connectionId).then((outcome) => {
-            if (outcome.ok) navigation.goBack();
-            else setProblem(outcome.problem);
-          }),
-      },
-    ]);
+    Dialog.alert(
+      COPY.removeTitle(connection.label, m),
+      m(COPY.removeDetail),
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: m(COPY.removeConfirm),
+          style: "destructive",
+          onPress: () =>
+            void actions.remove(props.connectionId).then((outcome) => {
+              if (outcome.ok) navigation.goBack();
+              else setProblem(outcome.problem);
+            }),
+        },
+      ],
+      { cancelable: true },
+    );
 
   // iOS cuts an alert title after two lines, so a long address goes in the message.
   const confirmTake = () =>
@@ -220,6 +225,7 @@ function ConnectionRecord(props: {
             }),
         },
       ],
+      { cancelable: true },
     );
 
   return (
