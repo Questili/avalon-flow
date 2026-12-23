@@ -69,6 +69,7 @@ export const KIN_ENGINE_COPY = {
   addFirst: msg("Add the first one to start using this Space."),
   noneAdded: msg("They show here once someone adds one."),
   moreDetails: msg("More details"),
+  addAnother: msg("Save and add another"),
   several: msg("Separate them with commas."),
   notNegative: msg("This can't be less than zero."),
 };

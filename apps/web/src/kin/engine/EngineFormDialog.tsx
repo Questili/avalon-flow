@@ -93,6 +93,10 @@ export function EngineFormDialog(props: {
   const [adding, setAdding] = useState<Adding | null>(null);
   const { uploading, onUploading } = useEngineUploading();
   const body = useRef<HTMLDivElement>(null);
+  /** Rows of an open record come one after another: the form stays for the next. */
+  const again = useRef(false);
+  const [count, setCount] = useState(0);
+  const rows = can.id === "add" && onChoose === undefined && props.about !== undefined;
   const made = kinFormCommand(can, draft, row, { currency: props.currency, m });
   const unseen = useKinEngineUnseen(host.target, can, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
@@ -118,15 +122,25 @@ export function EngineFormDialog(props: {
     const next = await host.act(commands, made.ok ? made.uploads : []);
     setBusy(false);
     if (next._tag === "done") {
-      props.onDone(next, commands);
-      return props.onClose();
+      if (!again.current) {
+        props.onDone(next, commands);
+        return props.onClose();
+      }
+      // The form says so itself: a toast would lie over its buttons on a phone.
+      setCount((held) => held + 1);
+      setTyped({});
+      setTried(false);
+      setAnswer(null);
+      return requestAnimationFrame(() => focus(begin?.name ?? can.asks[0]?.name ?? ""));
     }
     setAnswer(next);
     const field = next._tag === "refused" ? kinRefusal(next, can, m).field : null;
     // The control was off while it was sent; it takes the keyboard once it is back.
     if (field !== null) requestAnimationFrame(() => focus(field));
   };
-  const submit = () => {
+  const submit = (more = false) => {
+    // Saving what looks the same is still the save that was asked for.
+    if (same === null) again.current = more;
     setTried(true);
     if (!made.ok) {
       const wrong = can.asks.find((field) => made.problems[field.name] !== undefined);
@@ -181,7 +195,19 @@ export function EngineFormDialog(props: {
       }
       problem={answer?._tag === "unsent" ? answer.say : null}
       typed={Object.keys(typed).length > 0}
-      onSubmit={submit}
+      onSubmit={() => submit()}
+      secondary={
+        !rows || same !== null ? undefined : (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || uploading || !host.online || !host.may}
+            onClick={() => submit(true)}
+          >
+            {m(KIN_ENGINE_COPY.addAnother)}
+          </Button>
+        )
+      }
       onClose={props.onClose}
       over={
         adding === null ? null : (
@@ -203,6 +229,9 @@ export function EngineFormDialog(props: {
         )
       }
     >
+      {count === 0 ? null : (
+        <p role="status" className="text-xs text-muted-foreground">{gt`Added so far: ${count}`}</p>
+      )}
       <div ref={body} className="flex flex-col gap-3 empty:hidden">
         {shown.map((field, at) => (
           <EngineField
