@@ -60,6 +60,21 @@ const styleOf = (pattern: string) => {
   return had;
 };
 
+/** A number written one way as it reads in another, where all the other says is known from it. */
+export const rewritten = (from: string, to: string, text: string): string | undefined => {
+  const { company, year, n } = styleOf(from).exec(alikeText(text))?.groups ?? {};
+  if (
+    n === undefined ||
+    (company === undefined && to.includes(COMPANY_YEAR)) ||
+    (year === undefined && to.includes(YEAR))
+  )
+    return undefined;
+  return to
+    .replace(COMPANY_YEAR, company ?? "")
+    .replace(YEAR, year ?? "")
+    .replace(COUNT, (_, zeros: string) => String(Number(n)).padStart(zeros.length, "0"));
+};
+
 /** Whether the app itself could have written this one. */
 export const isOurs = (pattern: string, text: string) => styleOf(pattern).test(alikeText(text));
 /** The count a number belongs to and how far it is, or nothing where the app will never write it. */

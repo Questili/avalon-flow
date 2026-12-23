@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 
 import { LANE_GAP, LANE_MARGIN, laneWidth, type BoardLanesProps } from "./BoardLanes.types";
@@ -9,9 +10,11 @@ export type { BoardLane, BoardLanesProps } from "./BoardLanes.types";
 export function BoardLanes(props: BoardLanesProps) {
   const { width, fontScale } = useWindowDimensions();
   const lane = laneWidth(width, fontScale);
+  const [contentOffset] = useState({ x: (props.startAt ?? 0) * (lane + LANE_GAP), y: 0 });
   return (
     <ScrollView
       horizontal
+      contentOffset={contentOffset}
       accessibilityLabel={props.accessibilityLabel}
       showsHorizontalScrollIndicator={false}
       decelerationRate="fast"

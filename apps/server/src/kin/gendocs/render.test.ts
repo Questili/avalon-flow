@@ -29,7 +29,7 @@ const toolchain = Layer.succeed(KinToolchain, {
       ? Effect.fail(new KinChatError({ reason: "unavailable", message: "no Typst here" }))
       : Effect.succeed(typst),
   present: () => Effect.succeed(typst),
-  fonts: () => Effect.undefined,
+  fonts: () => Effect.succeed([]),
 });
 const layerOf = (limits = Render.RENDER_LIMITS) =>
   Render.makeLayer(limits).pipe(

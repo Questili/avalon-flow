@@ -1,5 +1,5 @@
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   KinChatError,
   type KinEngineColumn,
   type KinEngineListBlock,
@@ -173,7 +173,7 @@ export const lookupFor = Effect.fnUntraced(function* (
     titles: yield* asker.store.titles(asker.org, asker.who, [...ids.records]),
     people: yield* asker.people([...ids.people]),
     files: yield* asker.store.files(asker.org, [...ids.files]),
-    home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY,
+    home: asker.home ?? KIN_NO_CURRENCY,
   };
   return lookup;
 });

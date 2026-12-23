@@ -2709,7 +2709,7 @@ it.effect("hands the turn the files on its messages and only names an older mess
     const events = [event("current")];
     yield* stored(input.wakeupId, events);
     expect(yield* prompt.attachments({ ...input, events })).toEqual([current]);
-    expect(stampReads((yield* outsideStamp(input))!)).toEqual([{ k: "attachment" }]);
+    expect(stampReads((yield* outsideStamp(input))!)).toEqual([{ k: "attachment", own: personId }]);
     const built = yield* prompt.build({ ...input, events, lane: { chatId, mode: "reply" } });
     expect(built.split("> BEGIN QUOTE: owner message")[1]).toContain('"whiteboard.png"');
     expect(built.split("# Recent chat")[1]).toContain(

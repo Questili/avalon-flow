@@ -257,7 +257,7 @@ function kinIsBreakoutChat(row: KinChatListRow): boolean {
 
 /**
  * The few chats on top and the rest settled. A chat stays up while unread, waiting, working,
- * younger than `settleAfterHours`, or in `keptUp` (so nothing moves under a finger); an open
+ * younger than `settleAfterHours` (a new one too), or in `keptUp` (so nothing moves under a finger); an open
  * task's chat too, so one just written in doesn't vanish, while a done task's settles at once. The main
  * agent is the host's `teamAgentId`, never matched by name.
  */
@@ -286,8 +286,9 @@ export function kinChatListFold(
     .sort((a, b) => a.at.localeCompare(b.at))
     .map(({ row }) => row);
   const recent = (row: KinChatListRow) => {
-    if (settleWindowMs <= 0 || row.view.sentAt === null) return false;
-    const sentMs = Date.parse(row.view.sentAt);
+    if (settleWindowMs <= 0) return false;
+    // A chat nobody has written in counts from its making, so a new agent can be found.
+    const sentMs = Date.parse(row.view.sentAt ?? row.chat.createdAt);
     return !Number.isNaN(sentMs) && now - sentMs < settleWindowMs;
   };
   const taskSettled = (row: KinChatListRow) => {

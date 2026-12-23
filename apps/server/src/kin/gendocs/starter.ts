@@ -21,13 +21,14 @@ RECIPE.md starts with front matter between --- lines:
 - description: one line on what it makes and when to use it.
 - sensitive (optional): Avalon Flow labels a document confidential by where its inputs come from; true
   labels it so anyway.
-- inputs: each input's type (text, integer, decimal, money, date, month, boolean, code for a
-  SAC or HSN code of 4 to 8 digits, or table with columns), whether it is required, a
+- inputs: each input's type (text, integer, decimal, money, date, month, boolean, code for an
+  item code of 4 to 8 digits, or table with columns), whether it is required, a
   description, and from:
   - nothing, for a value the agent gives;
-  - company.legalName, company.tradeName, company.address, company.gstin, company.pan,
-    company.placeOfSupply, company.sac, company.lutNumber, company.lutDate,
-    company.bank.<accountName|accountNumber|ifsc|bankName|branch|upi>;
+  - company.legalName, company.tradeName, company.address,
+    company.taxNumber, company.sac, company.bank.<accountName|accountNumber|code|swift|bankName|branch>;
+    company.paper, the paper size its country uses, as Typst names it;
+    in India also company.pan, placeOfSupply, lutNumber, lutDate and company.bank.<ifsc|upi>;
   - company.logo: the logo's path in the render folder, such as /brand/logo.png, or null;
     company.brand.<primaryColor|secondaryColor|font|footer>: the company's look, each may be null;
   - system.today.
@@ -48,8 +49,8 @@ The body is notes for the agent.
 ## How a document is made
 
 Avalon Flow reads the declared inputs, works out the computed fields in exact integers, and writes them
-to /inputs.json beside a copy of the recipe: money as { "minor": 11800000, "currency": "INR",
-"text": "₹1,18,000.00" }, days as 2026-11-12. template.typ reads json("/inputs.json") and lays
+to /inputs.json beside a copy of the recipe: money as { "minor": 118000, "currency": "USD",
+"text": "$1,180.00" }, days as 2026-11-12. template.typ reads json("/inputs.json") and lays
 it out; sys.inputs.output names the PDF being made. It never adds up money itself.
 
 Typst 0.15 runs with only this recipe's files, the inputs and the company logo when an input
@@ -72,6 +73,7 @@ inputs:
   logo: { type: text, from: company.logo, required: false }
   brandPrimary: { type: text, from: company.brand.primaryColor, required: false }
   brandFont: { type: text, from: company.brand.font, required: false }
+  paper: { type: text, from: company.paper, required: false }
   charts:
     type: table
     required: false
@@ -91,7 +93,7 @@ a line [chart: name] for each chart in charts. Values are drawn as given, never 
 #let palette = (accent, rgb("#f59e0b"), rgb("#10b981"), rgb("#ef4444"), rgb("#8b5cf6"), rgb("#0891b2"))
 
 #set document(title: d.title)
-#set page(paper: "a4", margin: (x: 20mm, y: 20mm), footer: context align(center, text(size: 8pt, fill: luma(120), counter(page).display("1"))))
+#set page(paper: if d.paper != none { d.paper } else { "a4" }, margin: (x: 20mm, y: 20mm), footer: context align(center, text(size: 8pt, fill: luma(120), counter(page).display("1"))))
 #set text(font: if d.brandFont != none { (d.brandFont, "Libertinus Serif") } else { "Libertinus Serif" }, size: 10.5pt)
 #set par(justify: true, leading: 0.6em)
 #show heading.where(level: 1): set text(size: 15pt)

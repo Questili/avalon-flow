@@ -1,4 +1,5 @@
 import {
+  KIN_OWNER_NAME_UNSET,
   KIN_PROFILE_NAME_MAX,
   KIN_PROFILE_SKILLS_MAX,
   KIN_PROFILE_TALK_MAX,
@@ -6,6 +7,7 @@ import {
   KinGithubLogin,
   type KinAgentId,
   type KinLeadProfile,
+  type KinPeopleProfilesResult,
   type KinPersonProfile,
   type KinPersonQuietHours,
   type KinWorkHours,
@@ -177,6 +179,23 @@ export function kinMayEditProfile(input: {
     input.viewerPersonId !== null &&
     (input.viewerPersonId === input.personId || input.viewerPersonId === input.ownerPersonId)
   );
+}
+
+/**
+ * The viewer's own profile while they own the company and nobody has said their name, so everyone
+ * reads "Owner" for them; else null. They are asked for it once, on web and phone.
+ */
+export function kinOwnerToName(
+  held: Pick<KinPeopleProfilesResult, "profiles" | "ownerPersonId"> | null,
+  viewerPersonId: string | null,
+): KinPersonProfile | null {
+  if (held === null || held.ownerPersonId !== viewerPersonId) return null;
+  const mine = held.profiles.find((profile) => profile.personId === viewerPersonId);
+  return mine !== undefined &&
+    mine.displayName === KIN_OWNER_NAME_UNSET &&
+    kinMayEditProfile({ ...held, viewerPersonId, personId: mine.personId, canEdit: mine.canEdit })
+    ? mine
+    : null;
 }
 
 /** A teammate's profile offers Message while they're on the team; never on your own. */

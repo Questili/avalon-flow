@@ -14,6 +14,7 @@ export const {
   useKinBillSenders,
   useKinHomeCurrency,
   useKinCountryNeeded,
+  useKinCountryFirst,
   useKinCompanyCountry,
 } = makeKinCompanyHooks(kinHookApp, { useKinOpenChat });
 

@@ -8,6 +8,7 @@ import {
   decodeKinAskBlocks,
   KinChoiceCardState,
   KinChatError,
+  type KinConnectionDetail,
   KinMessageId,
   type KinWidget,
   KinWidgetId,
@@ -252,6 +253,29 @@ const KIN_CARD_FIXTURES = {
         WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`,
     };
   }),
+  "connections.reach": Effect.fn("test.serviceReach")(function* (env: Env) {
+    yield* env.sql`INSERT INTO kin_connections (org_id, connection_id, preset, label, kind,
+        url, url_host, auth, reach, state, created_at, updated_at)
+      VALUES (${orgId}, 'conn-courier', 'posthog', 'Courier', 'remote', 'https://courier.example/mcp',
+        'courier.example', 'key', 'closed', 'active', 0, 0) ON CONFLICT DO NOTHING`;
+    yield* env.sql`UPDATE kin_connections SET reach = 'closed' WHERE connection_id = 'conn-courier'`;
+    const removed = (at: number | null) =>
+      env.sql`UPDATE kin_connections SET removed_at = ${at} WHERE connection_id = 'conn-courier'`;
+    const input = {
+      plan: {
+        kind: "service_reach" as const,
+        open: true,
+        connectionId: "conn-courier",
+        service: "Courier",
+      },
+    };
+    return {
+      ready: { input, ctx: hostCtx },
+      change: removed(started),
+      again: removed(null).pipe(Effect.as({ input, ctx: hostCtx })),
+      witness: env.sql`SELECT reach FROM kin_connections WHERE connection_id = 'conn-courier'`,
+    };
+  }),
   "relay.send": (env: Env) => {
     const plan = {
       kind: "relay_send" as const,
@@ -321,6 +345,12 @@ const mailFixture = Effect.fn("test.mailFixture")(function* (env: Env, name: Act
 const connectionsStub = Layer.unwrap(
   Effect.map(SqlClient.SqlClient, (sql) =>
     Layer.mock(KinConnections)({
+      setReach: (_, input) =>
+        sql`UPDATE kin_connections SET reach = ${input.reach}
+          WHERE connection_id = ${input.connectionId}`.pipe(
+          Effect.orDie,
+          Effect.as({} as KinConnectionDetail),
+        ),
       answerAsk: (input) =>
         sql<{ askId: string }>`UPDATE kin_connection_asks
             SET state = ${input.confirmed ? "sending" : "declined"}, decided_by = ${input.personId}
@@ -546,6 +576,7 @@ it("each action names its handover, owner level or the turn’s people", () => {
       "files.filing": ["files", true],
       // Giving or taking back a handover is never itself handed over.
       "people.handover": ["owner_level", true],
+      "connections.reach": ["owner_level", true],
       "relay.send": ["turn_people", false],
       "mail.read": ["turn_people", false],
       "mail.send": ["owner_level", true],

@@ -1,4 +1,3 @@
-import { KIN_SCREEN_COPY } from "@t3tools/client-runtime/kin/kinScreenCopy";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "../components/KinFold";
@@ -795,7 +794,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   readonly chatId?: KinChatId | null | undefined;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const messages = useMessages();
   const { choice, environmentId } = props;
   // A Stop on a card follows the one stopping rule: the group's answer says whether to offer it.
@@ -1119,10 +1117,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                 : sentLabel !== null && props.viewerPersonId !== null
                   ? { label: sentLabel, personId: props.viewerPersonId }
                   : null,
-            outcome:
-              choice.outcome === null
-                ? null
-                : { text: choice.outcome.text, refused: choice.outcome.refused },
+            outcome: choice.outcome,
             closedLine: kinChoiceClosedLine(choice, props.viewerPersonId, new Date(nowMs)),
           },
           messages,
@@ -1143,7 +1138,8 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
         viewerPersonId={props.viewerPersonId}
         now={new Date(nowMs)}
         question={question}
-        outcome={undone ?? ended?.outcome ?? null}
+        ended={ended?.outcome ?? null}
+        undone={undone ?? null}
         undo={undoButton}
         notice={phase === "open" ? null : noticeLine(undoOffer?.notice ?? status?.notice)}
       >
@@ -1229,23 +1225,6 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
           {choice.send !== null && shownEdit === null && choice.send.folds ? (
             <SendFold send={choice.send} />
           ) : null}
-          {choice.spaceDraft === null || phase !== "open" ? null : (
-            <View className="flex-row">
-              <Button
-                tone="text"
-                size="compact"
-                label={m(KIN_SCREEN_COPY.lookAtItFirst)}
-                onPress={() =>
-                  navigation.navigate("KinEngine", {
-                    environmentId: String(environmentId),
-                    orgId: String(choice.orgId),
-                    space: choice.spaceDraft!,
-                    draft: choice.spaceDraft!,
-                  })
-                }
-              />
-            </View>
-          )}
           {choice.image === null ? null : (
             <ChoiceImage environmentId={environmentId} image={choice.image} />
           )}
@@ -1404,6 +1383,21 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
                       />
                     </>
                   ) : null}
+                  {choice.spaceDraft === null ? null : (
+                    <Button
+                      tone="text"
+                      size="compact"
+                      label={gt`Look at it first`}
+                      onPress={() =>
+                        navigation.navigate("KinEngine", {
+                          environmentId: String(environmentId),
+                          orgId: String(choice.orgId),
+                          space: choice.spaceDraft!,
+                          draft: choice.spaceDraft!,
+                        })
+                      }
+                    />
+                  )}
                 </View>
               )}
             </>

@@ -200,7 +200,7 @@ describe("kinAskView", () => {
     const chose = (viewer: KinAskViewer) =>
       kinAskEnded(blocksOf(kinAskView(tapped, viewer, toOwners)), viewer.personId, {
         answer: { label: "Record it", personId: "meera" as KinPersonId },
-        outcome: { text: "Record it", refused: false },
+        outcome: { text: "Record it" },
         closedLine: "Expired",
       });
     expect(chose(rhea)).toEqual({
@@ -209,13 +209,13 @@ describe("kinAskView", () => {
     });
     expect(chose(meera).outcome).toBe("You chose “Record it”.");
 
-    // A plan's own outcome follows the choice; words are the person's own, as Kin took them.
+    // A plan's own outcome says it all; words are the person's own, as Kin took them.
     const ran = kinAskEnded(blocksOf(kinAskView(tapped, rhea, toOwners)), rhea.personId, {
       answer: { label: "Record it", personId: "meera" as KinPersonId },
-      outcome: { text: "Recorded 25,000 against INV-7.", refused: false },
+      outcome: { text: "Recorded 25,000 against INV-7." },
       closedLine: "Expired",
     });
-    expect(ran.outcome).toBe("Meera chose “Record it”. Recorded 25,000 against INV-7.");
+    expect(ran.outcome).toBe("Recorded 25,000 against INV-7.");
     const words = card(payment, {
       decidedBy: { personId: "rhea", name: "Rhea" },
       answerWords: "Friday works, after the audit.",
@@ -245,7 +245,7 @@ describe("kinAskView", () => {
     const said = (state: KinChoiceCardState, label: string, viewer: KinAskViewer) =>
       kinAskEnded(blocksOf(kinAskView(state, viewer, to("rhea"))), viewer.personId, {
         answer: { label, personId: "rhea" as KinPersonId },
-        outcome: { text: state.outcome?.text ?? label, refused: false },
+        outcome: { text: state.outcome?.text ?? label },
         closedLine: "Expired",
       }).outcome;
     const dismissed = by(KIN_CHOICE_DISMISS_ACTION, {

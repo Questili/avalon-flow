@@ -1,6 +1,6 @@
 import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { kinRangeRead, kinRangeText } from "@t3tools/client-runtime/kin/engine/viewLook";
-import type { KinEngineColumn, KinEngineSavedView } from "@t3tools/contracts";
+import { KIN_NO_CURRENCY, type KinEngineColumn, type KinEngineSavedView } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
@@ -178,7 +178,10 @@ export function EngineFilterSheet(props: {
     props.onClose();
   };
   return (
-    <Sheet title={currency === null ? label : `${label} (${currency})`} onClose={props.onClose}>
+    <Sheet
+      title={currency === null || currency === KIN_NO_CURRENCY ? label : `${label} (${currency})`}
+      onClose={props.onClose}
+    >
       <SheetScrollView contentContainerStyle={SHEET_CONTENT} {...TYPING}>
         <ListSection>
           {type._tag === "date" ? (

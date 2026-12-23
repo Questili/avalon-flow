@@ -44,9 +44,10 @@ const BASE_STUDIO: KinEngineDraftStudio = {
 };
 
 describe("EngineDraftFrame and DraftRoleBar", () => {
-  it("shows presence, plain-word diff, translated problem places and per-problem fix asks", async () => {
+  it("shows presence, plain-word diff, translated problem places, fix asks and Discard", async () => {
     const onFixOne = vi.fn();
     const onFixAll = vi.fn();
+    const onDiscard = vi.fn();
     const problems = [
       {
         place: "kinds.visits.rules.no_overlap",
@@ -76,6 +77,7 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
           onOpenLive={() => undefined}
           onConnect={vi.fn()}
           onPublish={() => undefined}
+          onDiscard={onDiscard}
         />
       </div>,
     );
@@ -95,6 +97,13 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Ask to fix this" }));
     expect(onFixAll).toHaveBeenCalledOnce();
+
+    // Thrown away only once they said so.
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    const ask = screen.getByRole("alertdialog", { name: "Discard these changes?" });
+    expect(onDiscard).not.toHaveBeenCalled();
+    await userEvent.click(ask.getByRole("button", { name: "Discard" }));
+    expect(onDiscard).toHaveBeenCalledOnce();
   });
 
   it("says what an update changes, links what it needs, and sends the note with one tap", async () => {

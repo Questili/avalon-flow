@@ -33,6 +33,7 @@ export * from "./kinWire.ts";
 export * from "./kinWorkMove.ts";
 export * from "./kinFinance.ts";
 export * from "./kinPlaces.ts";
+export * from "./kinRegion.ts";
 export * from "./kinMoneyAnswers.ts";
 export * from "./kinStatements.ts";
 export * from "./kinSecretRequest.ts";

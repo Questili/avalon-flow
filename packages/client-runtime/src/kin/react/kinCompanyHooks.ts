@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { KinBillSendersResult, KinCompanyProfile, KinMessageRef } from "@t3tools/contracts";
+import {
+  KIN_NO_CURRENCY,
+  type KinBillSendersResult,
+  type KinCompanyProfile,
+  type KinMessageRef,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -23,6 +28,13 @@ export interface KinPreviewFile {
   readonly name: string;
   readonly mimeType: string;
   readonly base64: string;
+}
+
+export interface KinCountryFirst {
+  /** Null for someone who can't choose it: they read who can. */
+  readonly choose: ((country: string) => Promise<void>) | null;
+  readonly busy: boolean;
+  readonly problem: string | null;
 }
 
 /** The company's details, currency, bill senders and document templates, on one app's client. */
@@ -82,7 +94,8 @@ export function makeKinCompanyHooks<R, ER>(
 
   /** The company's home currency, which a form starts amounts in: every member reads it, rates or not. */
   function useKinHomeCurrency(target: KinScreenTarget) {
-    return useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.homeCurrency;
+    const home = useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.homeCurrency;
+    return home === KIN_NO_CURRENCY ? undefined : home;
   }
 
   /** Whether the company was made new and its country is not chosen: no money is recorded until it is. */
@@ -90,7 +103,46 @@ export function makeKinCompanyHooks<R, ER>(
     return useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.countryNeeded === true;
   }
 
-  /** The company's country, which decides whether forms ask for India's tax fields. */
+  /**
+   * The one question an amount waits on in a new company, or null once its country is chosen.
+   * Saving it moves the company's currency too, so the amount is then read in that.
+   */
+  function useKinCountryFirst(target: KinScreenTarget): KinCountryFirst | null {
+    const { environmentId, orgId } = target;
+    const needed = useKinCountryNeeded(target);
+    const mayChoose = useAtomValue(kinClient.companyProfileSet.permissionAtom(environmentId));
+    const { state, refresh } = useKinCompanyProfile(target, needed && mayChoose);
+    const set = useAtomCommand(kinClient.companyProfileSet, { reportFailure: false });
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    if (!needed) return null;
+    return {
+      choose:
+        !mayChoose || state._tag === "refused"
+          ? null
+          : async (country) => {
+              if (busy) return;
+              setBusy(true);
+              setProblem(null);
+              const outcome = await kinListSend({
+                online: () => kinHostConnected(environmentId),
+                send: () =>
+                  set({
+                    environmentId,
+                    input: { orgId, country, rev: state._tag === "ready" ? state.value.rev : 0 },
+                  }),
+              });
+              setBusy(false);
+              if (outcome.ok) return;
+              refresh();
+              setProblem(outcome.problem);
+            },
+      busy,
+      problem,
+    };
+  }
+
+  /** The company's country, which decides the tax fields its forms ask for. */
   function useKinCompanyCountry(target: KinScreenTarget) {
     return useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.country;
   }
@@ -142,6 +194,7 @@ export function makeKinCompanyHooks<R, ER>(
     useKinBillSenders,
     useKinHomeCurrency,
     useKinCountryNeeded,
+    useKinCountryFirst,
     useKinCompanyCountry,
     useKinRecipes,
     useKinTemplatePreview,

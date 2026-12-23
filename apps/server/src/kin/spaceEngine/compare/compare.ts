@@ -13,7 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Crm from "../movein/old/crm.ts";
 import * as Deals from "../movein/old/deals.ts";
 import { fieldList, fieldText, isMoney, parseFields } from "../movein/old/lists.ts";
-import { dayIn } from "../../work/money.ts";
+import { currencyDigits, dayIn } from "../../work/money.ts";
 import { moneySummary } from "../movein/old/moneyViews.ts";
 import { partnersOwed } from "../movein/old/partnersOwed.ts";
 import * as ProjectSpine from "../movein/old/projectSpine.ts";
@@ -158,6 +158,11 @@ const purse = (amounts: ReadonlyArray<readonly [string, number]>) => {
     .map(([currency, minor]) => `${currency} ${minor}`)
     .join(" + ");
   return text === "" ? "nothing" : text;
+};
+/** Rounded to a whole unit, half away from zero, as `aboutTotal` rounds today's. */
+const wholeUnits = (minor: number, currency: string) => {
+  const unit = 10 ** currencyDigits(currency);
+  return Math.sign(minor) * Math.round(Math.abs(minor) / unit) * unit;
 };
 const moneyIn = (money: KinMoney | null | undefined): ReadonlyArray<readonly [string, number]> =>
   money == null ? [] : [[money.currency, money.minor]];
@@ -419,7 +424,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
             supplier: filed.client,
             project: filed.project,
             paid_with:
-              { bank: "bank transfer", upi: "UPI" }[fieldText(fields, "paidWith") ?? ""] ??
+              { bank: "bank transfer", upi: "payment app" }[fieldText(fields, "paidWith") ?? ""] ??
               fieldText(fields, "paidWith"),
             paid_by: fieldText(fields, "paidBy")?.replace("person:", ""),
             tax:
@@ -783,6 +788,7 @@ const engineFor = (
     name: string,
     period?: { readonly from: string; readonly to: string },
     more: Amounts | number = [],
+    whole = false,
   ) => {
     const { node } = c.figures[name]!;
     const x = sight.mine(node, "");
@@ -791,7 +797,8 @@ const engineFor = (
     if (typeof value === "number" && node.ty.t !== "money")
       return String(value + (typeof more === "number" ? more : 0));
     if (typeof more === "number") return bag(value);
-    if (typeof value === "number") return purse([[home, value], ...more]);
+    if (typeof value === "number")
+      return purse([[home, whole ? wholeUnits(value, home) : value], ...more]);
     return typeof value === "object" && value !== null
       ? purse([...Object.entries(value as Record<string, number>), ...more])
       : bag(value);
@@ -965,11 +972,13 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
         today: [],
         now: [],
       },
+      whole = false,
     ) => {
       const now = engine.figure(
         asked,
         month === undefined ? undefined : { from: `${month}-01`, to: `${nextMonth(month)}-01` },
         typeof value === "number" ? (0 in odd ? odd[0] : 0) : 0 in odd ? [] : odd.today,
+        whole,
       );
       if (readsLess(asked.startsWith("invoices") ? "invoices" : "expenses")) return;
       // Nothing they could add up is nothing they lose.
@@ -1049,9 +1058,17 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
           ]),
           groupsText([...engine.paidIn(month), ...spentOld(month)]),
         );
-        // Without a rate in it, today's one-currency total is what reached the bank.
+        // Without a rate in it, today's one-currency total is what reached the bank. It is rounded
+        // to a whole unit and the Space's isn't, so the Space's is rounded the same way first.
         if (arrived !== undefined && arrived.basis === undefined && arrived.missing.length === 0)
-          figure("Reached the bank", [arrived.total], "invoices__reached_bank", month);
+          figure(
+            "Reached the bank",
+            [arrived.total],
+            "invoices__reached_bank",
+            month,
+            undefined,
+            true,
+          );
       }
       same(
         "money: partners",

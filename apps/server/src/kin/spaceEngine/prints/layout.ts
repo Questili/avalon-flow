@@ -4,9 +4,9 @@ import type {
   KinEnginePrintMailHint,
   KinEnginePrintOption,
 } from "@t3tools/contracts";
+import { paperOf, regionOf, regionWords } from "@t3tools/contracts";
 
 import { amountInWords } from "../../gendocs/compute.ts";
-import { regionOf } from "../../work/region.ts";
 import { companyDetailValue, type CompanyDetails } from "../companyDetails.ts";
 import type { C, CKind } from "../lang.ts";
 import type { SpaceOutline } from "../service/compose.ts";
@@ -97,7 +97,7 @@ export interface PrintBody {
   readonly facts: ReadonlyArray<PrintItem>;
   readonly tables: ReadonlyArray<PrintTable>;
   readonly totals: ReadonlyArray<PrintTotal>;
-  readonly inWords: string | null;
+  readonly inWords: PrintItem | null;
   /** Lists that stand below the totals. */
   readonly below: ReadonlyArray<PrintTable>;
   readonly notes: ReadonlyArray<PrintItem>;
@@ -121,6 +121,7 @@ export interface PrintDocumentData extends PrintBody {
   readonly pay: ReadonlyArray<string>;
   /** Whom someone signs for, with room above the line. */
   readonly sign: string | null;
+  readonly paper: string;
 }
 
 /** Safe PDF filename derived from the record's serial or title. */
@@ -289,7 +290,10 @@ const said = (page: Printing, print: PrintDef): PrintBody => {
         : line.words === undefined
           ? partLabel(of, line.show)
           : labelOf(line.show, line);
-    return line.at === undefined || at.isEmpty(line.at) ? name : `${name} at ${at.say(line.at)}`;
+    // No rate for the whole says nothing; one of several is a rate, also when it is 0%.
+    return line.at === undefined || (of === kind && at.isEmpty(line.at))
+      ? name
+      : `${name} at ${at.say(line.at)}`;
   };
   const label = (line: PrintLine) => told(own, line);
   const items = (lines: ReadonlyArray<PrintLineDef> | undefined): ReadonlyArray<PrintItem> =>
@@ -345,13 +349,17 @@ const said = (page: Printing, print: PrintDef): PrintBody => {
     }
   }
 
-  const spelled = (print.in_words ?? []).flatMap((name) => {
+  const spelled = (print.in_words ?? []).map(lineOf).flatMap((line) => {
+    if ("words" in line && line.words === undefined) return [];
+    const name = line.show;
     const type = typeIn(kind, name);
     if (type === undefined || !page.reads(name) || isEmpty(name)) return [];
     const cell = cellOf(type, row.cells[name], row.currency, ctx.lookup);
     const amounts =
       typeof cell === "object" && cell !== null && cell._tag === "money" ? cell.amounts : [];
-    return amounts.length === 1 ? [amountInWords(amounts[0]!)] : [];
+    return amounts.length === 1
+      ? [{ label: labelOf("Amount in words", line), value: amountInWords(amounts[0]!) }]
+      : [];
   });
 
   const tables = ctx.lists.map(page.table);
@@ -391,20 +399,23 @@ const said = (page: Printing, print: PrintDef): PrintBody => {
 const companyOf = (
   { name, profile, details, logoFileName }: PrintContext["company"],
   carries: ReadonlySet<string>,
-): Pick<PrintDocumentData, "company" | "pay" | "sign"> => {
+): Pick<PrintDocumentData, "company" | "pay" | "sign" | "paper"> => {
   const legal = profile.legalName?.trim() || null;
   const trade = profile.tradeName?.trim() || null;
   const called = legal ?? trade ?? name;
+  const region = regionOf(profile.country);
+  const words = regionWords(profile.country);
+  const { bank, secondTax } = profile;
+  const code = region?.byState ? bank.ifsc : bank.code;
   const ids = [
-    profile.gstin
-      ? `${regionOf(profile.country)?.taxIdLabel ?? "Tax number"} ${profile.gstin}`
-      : "",
-    profile.pan ? `PAN ${profile.pan}` : "",
+    details.tax_number ? `${region?.taxIdLabel ?? words.taxNumber} ${details.tax_number}` : "",
+    secondTax?.number ? `${secondTax.name} number ${secondTax.number}` : "",
+    region?.byState && profile.pan ? `PAN ${profile.pan}` : "",
   ].filter((one) => one !== "");
-  const { bank } = profile;
   const account = [
-    bank.accountNumber ? `A/c ${bank.accountNumber}` : "",
-    bank.accountNumber && bank.ifsc ? `IFSC ${bank.ifsc}` : "",
+    bank.accountNumber ? `${words.accountNumber} ${bank.accountNumber}` : "",
+    bank.accountNumber && code ? `${region?.bankCode?.label ?? words.bankCode} ${code}` : "",
+    bank.accountNumber && bank.swift ? `SWIFT ${bank.swift}` : "",
   ].filter((one) => one !== "");
   const branch = [bank.bankName, bank.branch].filter((one) => one !== null);
   return {
@@ -432,9 +443,10 @@ const companyOf = (
             ...(branch.length > 0 ? [branch.join(", ")] : []),
           ]
         : []),
-      ...(carries.has("upi") && bank.upi ? [`UPI ${bank.upi}`] : []),
+      ...(carries.has("upi") && region?.byState && bank.upi ? [`UPI ${bank.upi}`] : []),
     ],
     sign: carries.has("signature") ? called : null,
+    paper: paperOf(profile.country),
   };
 };
 

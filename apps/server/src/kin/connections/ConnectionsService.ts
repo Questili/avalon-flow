@@ -565,7 +565,7 @@ export const isNotChecked = (error: unknown) =>
   isChatError(error) && error.reason === "conflict" && error.message === NOT_CHECKED;
 // Every unknown-delivery reason says this, the deployed build's included: a row from before the
 // marker reads as may-have-gone by it.
-const UNKNOWN_DELIVERY = "This may or may not have gone.";
+const UNKNOWN_DELIVERY = "It may still have gone through.";
 /** A stored definition: Kin wrote it, so it parses; a bad row reads as empty. */
 const stored = (json: string): unknown => Option.getOrUndefined(fromJson(json));
 /** JSON with every object's keys in order: the same arguments, however the agent ordered them. */
@@ -816,7 +816,7 @@ type AskRow = {
   readonly outsideFrom: string | null;
   /** Held because a teammate asked (1): an owner's Confirm runs it even if the tool is Allowed. */
   readonly teammateHeld: number;
-  /** Held because others read the chat an owner asked in (1): it runs on Confirm even if Allowed. */
+  /** An owner's call on a service (1): its result goes to the confirmer's own chat with the agent. */
   readonly sharedHeld: number;
   /** The people below owner level the held ask was for, as a JSON list of person ids. */
   readonly askedBy: string | null;
@@ -6518,7 +6518,7 @@ const make = Effect.gen(function* () {
     precomputed?: { readonly prepared: Prepared; readonly picked: string | null },
     ownerAsker = true,
     /** An owner's ask held only because others read the chat: it runs on Confirm even if Allowed. */
-    sharedHeld = false,
+    heldForReaders = false,
   ) {
     const provider = mailProviderOf(row);
     if (yield* sendSignInNeeded(row))
@@ -6602,6 +6602,9 @@ const make = Effect.gen(function* () {
       return yield* refuse(turn, entry, fail("not_allowed", "This turn has no chat to ask in."));
     // A teammate's ask on a company connection: held for an owner or co-owner, who sees who asked.
     const teammateHeld = !ownerAsker && row.personId == null;
+    // An owner's call on a service: what it returns comes back to the confirmer's own chat.
+    const sharedHeld =
+      heldForReaders || (ownerAsker && row.kind === "remote" && prepared._tag === "call");
     // Everyone below owner level it is for, schedule setters too: each is checked again at Confirm.
     const askers = teammateHeld ? yield* turnHeldAskers(turn).pipe(provideSql) : [];
     const askedBy = askers.length === 0 ? null : toJson(askers);
@@ -8600,8 +8603,8 @@ const make = Effect.gen(function* () {
               : prepared._tag === "eventDecline"
                 ? `${where} gave no clear answer, so the event may or may not be declined. Check the calendar before asking to decline it again.`
                 : toolFailed !== undefined
-                  ? `${where} answered that ${row.toolName} failed. ${UNKNOWN_DELIVERY} Check before sending again.`
-                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY}${draftLeft} Check before sending again.`,
+                  ? `${where} couldn't do this. ${UNKNOWN_DELIVERY} Check before trying again.`
+                  : `${where} gave no clear answer. ${UNKNOWN_DELIVERY}${draftLeft} Check before trying again.`,
           toolFailed !== undefined && (row.teammateHeld === 1 || row.sharedHeld === 1)
             ? { ...MAY_HAVE_GONE, quoted: toolFailed }
             : MAY_HAVE_GONE,
@@ -8965,7 +8968,7 @@ const make = Effect.gen(function* () {
                   } ${
                     email
                       ? "Check the account's sent mail before you confirm the same mail below."
-                      : "Check before sending again."
+                      : "Check before trying again."
                   }`;
         const [moved] = yield* sql.withTransaction(
           sql`UPDATE kin_connection_asks
@@ -8988,6 +8991,8 @@ const make = Effect.gen(function* () {
         );
         if (moved === undefined || row.widgetId === null) continue;
         if (row.teammateHeld === 1) yield* tellAsker(orgId, row.widgetId, now, undefined);
+        else if (row.sharedHeld === 1 && row.decidedBy !== null)
+          yield* tellAsker(orgId, row.widgetId, now, undefined, KinPersonId.make(row.decidedBy));
         outcomes.push({
           widgetId: row.widgetId,
           state: "failed",

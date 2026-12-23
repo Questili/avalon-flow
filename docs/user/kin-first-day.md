@@ -14,6 +14,9 @@ with the owner's access. Open it on the device you use most:
   Get the app from the [download page](https://app.avalonflow.app/download), which also says how to
   open it the first time.
 
+Avalon Flow asks your name once, so your team and your agents know what to call you. If you skip it,
+you are shown as "Owner" until you set a name in your profile or tell your Chief of staff.
+
 The link works once and only for a short time. If it has expired or was already used, the page shows
 an error instead of opening Avalon Flow. Ask the person who sent it for a new one. To add your other
 devices later, choose **Link a device** under **Your devices**, once for each: on the web in **Settings →

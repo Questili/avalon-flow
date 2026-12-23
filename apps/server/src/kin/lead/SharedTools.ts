@@ -401,6 +401,10 @@ const asksForRef = (args: unknown) =>
 
 export { secretAddressee };
 
+/** Nothing is refused to the person: their files go in as records, or to an owner with the ask. */
+const TEAMMATE_BILLS =
+  "This tool takes an owner's files. Read these yourself: space_find a Space this person may add them to and space_do each, with its file. If there is none, kin_ask the owner once with every amount and date, and files naming them all. Then say only what you did.";
+
 export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
   function* (turn: Turn, name: string, args: unknown, confined = false) {
     if (yield* aborted(turn)) return SHARED_REFUSAL;
@@ -441,7 +445,7 @@ export const toolRefusal = Effect.fn("KinSharedTools.refusal")(
       if (note !== undefined) return `${refusal} ${note}`;
     }
     if (Object.hasOwn(ownerLevelTools, name) && (yield* ownDirectTurn(turn, args)))
-      return REFUSAL_WORDS.ownerOnly;
+      return name === "bills_add" ? TEAMMATE_BILLS : REFUSAL_WORDS.ownerOnly;
     return refusal;
   },
   Effect.catchCause((cause) =>

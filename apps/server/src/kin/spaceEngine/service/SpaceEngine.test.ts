@@ -17,7 +17,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
-import { setProfile } from "../../work/companyProfile.ts";
+import { newCompanyProfileJson, setProfile } from "../../work/companyProfile.ts";
 import budget from "../../kinWireBudget.json" with { type: "json" };
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { wireBytes } from "../../wireBudget.testkit.ts";
@@ -1193,4 +1193,33 @@ roles:
       const undone = yield* act("dev", [{ do: "reverse", id: made!.id }]);
       assert.strictEqual(undone._tag, "done");
     }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("saves no amount before a new company's country is chosen, and everything else", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const at = `${TODAY}T00:00:00.000Z`;
+    yield* sql`INSERT INTO kin_orgs VALUES (${orgId}, 'Invented Ambermill', ${at})`;
+    yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+      VALUES ('rhea', ${orgId}, 'rhea', 'Rhea', ${at}, 'owner')`;
+    yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at,
+        updated_by_kind, updated_by_id)
+      VALUES (${orgId}, ${yield* newCompanyProfileJson}, 1, 0, 'person', 'rhea')`;
+    yield* store.publish(orgId, { sources, over: 0, checkId: "check", by: "rhea" });
+    const invoice = (typed?: { readonly minor: number; readonly currency: string }) =>
+      act("rhea", [
+        {
+          do: "add",
+          kind: "invoices",
+          with: { what: "Rebrand", ...(typed ? { typed_total: typed } : {}) },
+        },
+      ]);
+    const fee = { minor: 500_000, currency: "INR" };
+    assert.include((yield* Effect.flip(invoice(fee))).message, "country isn't chosen yet");
+    assert.strictEqual((yield* invoice())._tag, "done");
+    const by = { _tag: "person", personId: KinPersonId.make("rhea") } as const;
+    yield* setProfile(orgId, by, { country: "IN" }, undefined);
+    assert.strictEqual((yield* invoice(fee))._tag, "done");
+  }).pipe(Effect.provide(STORES.database)),
 );

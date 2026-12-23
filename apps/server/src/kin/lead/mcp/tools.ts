@@ -143,7 +143,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("away_set", {
     ...agentChange,
     description:
-      "Set the away date of the person talking with you, when they say they themselves are away, in their own chat with you. What can wait is held until they are back; mention the tasks due meanwhile that the answer lists. Leave until out when they say they are back. A refusal says why: tell them in one line.",
+      "Save the days the person talking with you is away, when they say so in their own chat with you: from is the first (today if left out), until the last. It starts by itself, so set no reminder. Leave both out when they are back or cancel. Answer in one line: the days, tasks due meanwhile, or the refusal.",
     parameters: AwaySet.AwaySetInput,
     success: AwaySet.AwaySetResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -180,7 +180,7 @@ export const KinLeadToolkit = turnEventToolkit(
     ...chat,
     dependencies: [...chat.dependencies, KinAsks, KinChatService, KinEventQueue],
     description:
-      'Ask one person on a card (to; omitted: who you\'re answering). In a group, work approvals for a member post in the group (only they can tap); otherwise in their chat with you. Group-wide questions are messages. 2+ answers, as few as fit, or 1+ fill fields. draft: teammate draft (detail) up to owner (to). about: record keys; a new ask on one replaces yours. by: wake day; ends 7 days on. Answers wake you where the card lives; other chats hear only it ended. Result gives where, id, buttons: name only those. close: id, about key or exact question; answer if replied in words (draft: Changes first). A change to a record is space_do, not an ask. Answers show on the card; a password, PIN, code or key: request_secret, delivery "file". Refusal asked nothing.',
+      "Ask one person on a card (to; omitted: who you're answering); reply after it, once. In a group, a member's work approval posts there (only they can tap); else in their chat with you. 2+ answers, as few as fit, or 1+ fill fields. draft: teammate draft (detail) up to owner (to). files: names of files they sent here, shown too. about: record keys; a new ask on one replaces yours. by: wake day; ends 7 days on. Answers wake you where the card lives. Name only the where, id, buttons it returns. close: id, about key or exact question; answer if replied in words (draft: Changes first). Record changes: space_do. Answers show on the card; a password, PIN, code or key: request_secret, delivery \"file\".",
     parameters: ChoiceCard.LeadAskInput,
     success: ChoiceCard.AskResult,
   })

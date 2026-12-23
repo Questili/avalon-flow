@@ -2129,6 +2129,7 @@ const copier = () => {
     storePage: unused,
     storeFile: unused,
     storeImage: unused,
+    copy: unused,
     stored: unused,
     storeUpload: (input) =>
       Effect.sync(() => {

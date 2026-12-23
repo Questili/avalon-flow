@@ -488,7 +488,7 @@ export function KinMessageRow(props: {
           ) : null}
         </div>
         {inPlace.kind === "card" && !deleted ? (
-          <div className="min-w-0 w-full">
+          <div className="min-w-0 w-full pe-8 sm:pe-7">
             <KinAskInPlaceCard
               askId={inPlace.askId}
               ended={message.askRef?.ended?.ending ?? null}
@@ -503,7 +503,10 @@ export function KinMessageRow(props: {
         {hasCard && !onPage ? (
           <div className="flex w-full items-start gap-1">
             <div className="min-w-0 flex-1">{card}</div>
-            {canReact && !hasBubble ? <KinReactMenu mine={mine} onReact={onReact} /> : null}
+            {/* Kept without the menu too, so cards one under another share one width. */}
+            <div className="w-7 shrink-0 sm:w-6">
+              {canReact && !hasBubble ? <KinReactMenu mine={mine} onReact={onReact} /> : null}
+            </div>
           </div>
         ) : null}
         {row.footerInFeed === true ? null : (

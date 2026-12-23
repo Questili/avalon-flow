@@ -4,6 +4,7 @@ import { kinActSays, type KinEngineAnswer } from "@t3tools/client-runtime/kin/en
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
 import {
+  kinFormAmount,
   kinFormCommand,
   kinFormMark,
   kinFormParts,
@@ -38,7 +39,9 @@ import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import { KinSettingsFormDialog } from "../settings/KinSettingsControls";
+import { useKinCountryFirst } from "../useKinCompany";
 import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surfaces";
+import { EngineCountryFirst } from "./EngineCountryFirst";
 import { engineFileStray, useEngineUploading } from "./EngineFiles";
 import { EngineField } from "./EngineForm";
 import type { EngineHost } from "./engineHost";
@@ -100,6 +103,8 @@ export function EngineFormDialog(props: {
   const [sent, setSent] = useState<ReadonlyArray<KinEngineCommand>>([]);
   const [adding, setAdding] = useState<Adding | null>(null);
   const { uploading, onUploading } = useEngineUploading();
+  const country = useKinCountryFirst(host.target);
+  const amount = country === null ? null : kinFormAmount(can, draft);
   const body = useRef<HTMLDivElement>(null);
   /** Rows of an open record come one after another: the form stays for the next. */
   const again = useRef(false);
@@ -221,7 +226,7 @@ export function EngineFormDialog(props: {
             ? gt`You can't change this from this device.`
             : uploading
               ? m(KIN_ENGINE_FILES.waits)
-              : props.idle === true
+              : props.idle === true || amount !== null
                 ? ""
                 : null
       }
@@ -268,12 +273,16 @@ export function EngineFormDialog(props: {
         {shown.map((field, at) => (
           <EngineField
             key={field.name}
+            {...(country !== null && amount === field.name
+              ? { ask: <EngineCountryFirst country={country} /> }
+              : {})}
             field={field}
             draft={draft[field.name]}
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
             note={field.type._tag === "person" ? unseen(field.name, m) : null}
             mark={markOf(field)}
-            currency={amountCurrency(field)}
+            // Until the country is chosen nobody knows what the amount is in.
+            currency={country === null ? amountCurrency(field) : undefined}
             country={host.country}
             today={kinEngineToday(host)}
             busy={busy}

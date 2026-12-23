@@ -66,7 +66,7 @@ const leadT3Set: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
  */
 export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   agent_update: "Add an agent, or change its model or effort",
-  away_set: "Mark this person away or back",
+  away_set: "Set this person's days away",
   bill_cut: "Split a photo or PDF of several bills",
   bill_read: "Send back what this turn's bills say",
   bill_recut: "Cut a bill photo again as the person says",
@@ -83,6 +83,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   files_list: "List or search Files, or the bin",
   files_make_folder: "Make a folder",
   files_move: "Move a file or folder",
+  files_read: "Read a file by id, path or name",
   files_rename: "Rename a file or folder",
   files_save: "Save .txt, .md or PDF in Files or on a record",
   files_trash: "Bin a file or folder for 30 days",
@@ -137,8 +138,8 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   space_check: "Test a drafted Space",
   space_draft: "Build or change a Space to keep track of something",
   space_guide: "How to write a Space",
-  space_import: "Bring in a list or file: register, sheet, past records",
-  space_manage_ask: "Ask an owner to change a Space's roles, tab, pause or archive",
+  space_import: "Bring in a list or file, or take one back",
+  space_manage_ask: "Ask an owner to share, move, pause or archive a Space",
   space_publish_ask: "Ask an owner to publish a checked draft",
   space_trigger: "Set up, pause, remove or check Space triggers",
   t3_attachment_prepare_upload: "Get an upload URL for a file",

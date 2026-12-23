@@ -1,5 +1,5 @@
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   KIN_ENGINE_TRANSFER_MAX_ROWS,
   KinChatError,
   type KinEngineTransferApplyInput,
@@ -31,6 +31,7 @@ import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
 import { alikeText, compared, cx, empty, givers, NUMBER_USED, run, type Rec } from "../engine.ts";
 import { numberFields } from "../serials.ts";
+import { countryBeforeAmounts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -75,7 +76,7 @@ const TURN = 200;
 /** 1.234 is one and a bit in one file and over a thousand in another. */
 const TWO_WAYS = /^[^\d.,]*\d{1,3}\.\d{3}[^\d.,]*$/;
 
-const NO_CURRENCY = { say: "Use a three-letter currency code, such as INR or USD." };
+const NO_CURRENCY = { say: "Use a three-letter currency code, such as USD or EUR." };
 /** Names listed of what a link would add. */
 const NAMED = 20;
 
@@ -126,7 +127,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
       headers: source.headers,
       rows: source.rows.map((cells, at) => ({ cells, line: at + 1 })),
     };
-    return { csv, fileName: source.name ?? "Rows from a chat", upload: undefined };
+    return { csv, fileName: source.name ?? FROM_CHAT, upload: undefined };
   }
   let bytes: Uint8Array;
   let upload: KinImportUpload | undefined;
@@ -223,7 +224,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
 
   const { csv, fileName, upload } = yield* readSource(asker, input.source);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
-  const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
+  const home = asker.home ?? KIN_NO_CURRENCY;
   const { country, team, people, fitsIn } = yield* cellFits(asker, c, home);
   const peopleNames = new Map(team.map((one) => [one.id, one.name]));
   const names = new Map<string, ReadonlyArray<Named>>();
@@ -567,6 +568,20 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       });
       return `$${as}`;
     };
+    /** Whether this is all of a name, or a part that is the record's own: its number, not its client. */
+    const isCalled = (name: string, typed: string) => {
+      const held = to === undefined ? undefined : c.kinds[to]!;
+      const titles = held?.title ?? [];
+      const parts = name.split(" · ");
+      const own = parts.filter(
+        (_, at) =>
+          parts.length === titles.length &&
+          !["link", "links", "person", "people"].includes(
+            held?.fields[titles[at]!]?.ty.t ?? "text",
+          ),
+      );
+      return [name, ...own].some((said) => fold(said) === fold(typed));
+    };
     const one =
       to === undefined
         ? "record"
@@ -587,7 +602,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
           const { id, name } = match.item;
           ids.push(id);
           linked.set(id, name);
-          if (fold(name) !== fold(typed) && id !== typed) readAs.set(typed, name);
+          if (!isCalled(name, typed) && id !== typed) readAs.set(typed, name);
           continue;
         }
         const made = match._tag === "none" ? added(typed, at) : undefined;
@@ -1200,6 +1215,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   return { check, commands, numbers: brought, fileName, upload, kindLabel, rows: csv.rows };
 });
 
+/** What rows an agent sent are called where a file's name would be. */
+export const FROM_CHAT = "Rows from a chat";
+
 export const ABOVE_NAMES = "Left out above the column names";
 export const IMPORT_CHANGED =
   "Something here changed since you checked. Check again before importing.";
@@ -1240,6 +1258,8 @@ export const readyImport = Effect.fn("SpaceTransfer.ready")(function* (
   const plan = yield* planImport(asker, asked, true);
   if (plan.check.fingerprint !== fingerprint) return yield* invalid(IMPORT_CHANGED);
   if (!plan.check.ready) return yield* invalid(IMPORT_UNSETTLED);
+  const { c } = yield* asker.store.company(asker.org);
+  yield* countryBeforeAmounts(asker.orgId, c, plan.commands);
   const ahead = yield* asker.store.ahead(asker.org, asker.who, plan.commands, plan.numbers);
   return { batch, plan, ahead } satisfies Ready;
 });

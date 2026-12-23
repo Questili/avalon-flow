@@ -65,7 +65,7 @@ export const GUIDE = `A Space is one YAML definition. Any unlisted key is refuse
 Flow
 1. space_map first. Start from a \`ready\` one when it fits. Link to existing kinds with \`uses\`; never make a second one. Keep a Space to 2–4 kinds.
 2. Draft at once; the publish card asks whether to build it. Ask first (at most 3) only what changes what gets built and can't be guessed. Build what they asked for and what it can't work without; offer extras in one line.
-3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask, with give: [{role, person}] if they said who should have it. Only an owner's tap publishes. Never drop a live kind or stage. Once live, a list or file they already keep goes in with space_import; if its rows bring numbers of their own, give that serial their pattern before publishing.
+3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask, with give: [{role, person}] if they said who should have it. Only an owner's tap publishes. Discard drafts you only made to try something: version: 0. Never drop a live kind or stage. Once live, a list or file they already keep goes in with space_import; if its rows bring numbers of their own, give that serial their pattern before publishing.
 
 icon (top-level, after name): always set the closest of
   ${KIN_ENGINE_ICONS.join(" | ")}
@@ -143,7 +143,7 @@ Top-level
     clients: {fields: {tier: {type: text}}, values: {owed: "sum(invoices.owed)"}} # or just {}; never need: true; can't alter home rules or roles
   figures:
     paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" BEFORE "where"; allows "in 2026-12" and "by month"
-  roles: # unlisted kinds and fields are hidden; owners see and do all
+  roles: # for people; an agent reads and writes as whoever asked it. Unlisted kinds and fields are hidden; owners see and do all
     staff:
       orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all, show: all; in_full: a total over every record, also ones they can't open; fixed: shown, never set by this role
     crew: # a list gives more on some records
@@ -181,7 +181,7 @@ Formulas
   "where currency = this.currency" keeps a sum in one currency. Different currencies never add.
   today, now, me, added_by, added_at, changed_at, stage_since.
   company.state, .country, .tax_registered, .tax_rate, .year_start, .year_end (its last day), .three_months_ago, .last_month_end, .home_currency, .name,
-    .tax_number, .tax_id_name (GSTIN, VAT number), .tax_name (GST, VAT), .state_tax_name (SGST), .tax_code (usual HSN or SAC), .export_undertaking, .prices_include_tax (yes or no). Any may be blank.
+    .tax_number, .tax_id_name, .tax_name, .second_tax_name, .second_tax_rate, .tax_code, .invoice_name, .prices_include_tax (yes or no). Any may be blank. words: company.tax_name shows it.
   One hop through a link (item.name). Blank != 0, and a test on a blank is neither yes nor no: put not blank(x) and ... first.
   Money formulas use only 0 or another money field: keep thresholds and fees as a money field on a record.
 

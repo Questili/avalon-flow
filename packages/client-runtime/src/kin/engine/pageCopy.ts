@@ -2,6 +2,8 @@ import { msg } from "gt-i18n";
 
 /** What the web and the phone say alike here; each renders it with its own `useMessages`. */
 export const KIN_ENGINE_PAGE_COPY = {
+  moreIn: (space: string) => msg`Show more in ${{ space }}`,
+  countMoreIn: (count: number, space: string) => msg`Show ${{ count }} more in ${{ space }}`,
   thisIsLive: msg("This is live"),
   goBackToOf: (version: number, name: string) =>
     msg`Go back to version ${{ version }} of ${{ name }}?`,

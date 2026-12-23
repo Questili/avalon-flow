@@ -38,7 +38,7 @@ import { fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost } from "./build.ts";
 import { currencyOf } from "./records.ts";
-import { capital, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
+import { capital, didWord, listed, manyOf, moveWord, oneOf, typeOf } from "./words.ts";
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const notAllowed = (message: string) => new KinChatError({ reason: "not_allowed", message });
@@ -372,11 +372,13 @@ const textBlock = (text: string, heading?: true): KinAskBlock => ({
 
 const detailOf = (sections: ReadonlyArray<Section>) =>
   sections
-    .flatMap((section) => [
-      ...(sections.length > 1 || section.lines.length === 0 ? [section.heading] : []),
-      ...section.lines.map(lineText),
-    ])
-    .join("\n");
+    .map((section) =>
+      [
+        ...(sections.length > 1 || section.lines.length === 0 ? [section.heading] : []),
+        ...section.lines.map(lineText),
+      ].join("\n"),
+    )
+    .join("\n\n");
 
 /** What fits a card's table is a table. What doesn't is written out: a person agrees to all of it. */
 const blocksOf = (sections: ReadonlyArray<Section>): ReadonlyArray<KinAskBlock> => {
@@ -560,8 +562,15 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     ]),
   };
 
+  const reworded = rewordedIn(c, commands);
   const doings: Array<Doing> = [];
-  const said: Array<{ readonly verbs: string; readonly noun: string; readonly title: string }> = [];
+  const said: Array<{
+    readonly verbs: string;
+    /** The same verbs once done; undefined where a step's own word has no past here. */
+    readonly did: string | undefined;
+    readonly noun: string;
+    readonly title: string;
+  }> = [];
   for (const [at, one] of groups.entries()) {
     const held = c.kinds[one.kind]!;
     const { row, typed } = rows[at]!;
@@ -612,7 +621,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
         else lines.push({ label, was: value(name, prior), value: value(name, next, "Cleared") });
       }
     }
-    if (!one.reversed)
+    if (!one.reversed && !(before !== undefined && reworded.has(before.id)))
       for (const name of leadAmounts(c, one.kind)) {
         const amount = cells[name];
         const label = fieldLabel(held, name);
@@ -623,7 +632,13 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       lines.push({ label: "Change", value: "Nothing. It already says this." });
     const verbs = capital(listed(one.verbs));
     const noun = oneOf(c.def, one.kind);
-    said.push({ verbs, noun, title });
+    const did = one.verbs.map(didWord);
+    said.push({
+      verbs,
+      did: did.every((word) => word !== undefined) ? capital(listed(did)) : undefined,
+      noun,
+      title,
+    });
     doings.push({ verbs, kind: one.kind, title, removes: one.reversed, lines });
   }
   const sections = sectionsOf(c, doings);
@@ -656,12 +671,15 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     title: titles.get(row.id) || capital(oneOf(c.def, row.kind)),
     stage: row.stage,
     target: targets.has(row.id),
-    cells: { ...row.cells },
+    cells: agreedOf(c, row),
   }));
   const spaces = sealedSpacesFor(company, kindsOf({ commands, revs }));
 
-  const summary = said.map(({ verbs, noun, title }) =>
-    title ? `${verbs} ${noun} “${title}”` : `${verbs} ${noun}`,
+  const naming = (verbs: string, { noun, title }: (typeof said)[number]) =>
+    title ? `${verbs} ${noun} “${title}”` : `${verbs} ${noun}`;
+  const summary = said.map((one) => naming(one.verbs, one));
+  const summaryDid = said.map((one) =>
+    one.did === undefined ? `Done: ${naming(one.verbs, one)}` : naming(one.did, one),
   );
   const [first, ...others] = said;
   const parts = groups.slice(1);
@@ -676,16 +694,24 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
   const written = new Set(groups.map((one) => c.kinds[one.kind]!.space));
   const names = spaces.filter((one) => written.has(one.space)).map((one) => one.name);
   let question = `Make ${groups.length} changes in ${listed(names)}?`;
+  let title = `Made ${groups.length} changes in ${listed(names)}`;
   if (sections.length === 1 && doings.length > 1) {
     button = cutText(sections[0]!.heading, 40);
     question = `${sections[0]!.heading} in ${listed(names)}?`;
+    const { did, verbs } = said[0]!;
+    title =
+      did === undefined
+        ? `Done: ${sections[0]!.heading}`
+        : `${did}${sections[0]!.heading.slice(verbs.length)}`;
   }
   if (first !== undefined && (others.length === 0 || addsParts)) {
-    button = cutText(`${first.verbs} ${addsParts || !first.title ? first.noun : first.title}`, 40);
+    button = cutText(`${first.verbs} ${first.noun}`, 40);
     const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
-    question = !addsParts
-      ? `${summary[0]}?`
-      : `${summary[0]} with ${parts.length} ${partKinds.size === 1 ? count : "parts"}?`;
+    const withParts = addsParts
+      ? ` with ${parts.length} ${partKinds.size === 1 ? count : "parts"}`
+      : "";
+    question = `${summary[0]}${withParts}?`;
+    title = `${summaryDid[0]}${withParts}`;
   }
   const lineOf = doings.length === 1 ? sections[0]!.lines.map(lineText).join(", ") : "";
   const plan: SpaceActPlan = {
@@ -697,6 +723,10 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     ...(files.length === 0 ? {} : { files }),
     button,
     line: cutText(lineOf ? `${summary[0]} (${lineOf})` : summary.join("; "), 200),
+    did: {
+      title: cutText(title, 160),
+      text: cutText(lineOf ? `${summaryDid[0]} (${lineOf})` : summaryDid.join("; "), 200),
+    },
     agentName: yield* agentDisplayName(orgId, input.draw.agentId),
     draw: input.draw,
   };
@@ -710,6 +740,53 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
   } satisfies PreparedActCard;
 });
 
+/**
+ * The records a card only rewords, each with the text fields it sets: nothing is worked out from
+ * them, so a change elsewhere on the record leaves what the person agreed to as it was.
+ */
+const rewordedIn = (c: C, commands: ReadonlyArray<SpaceActCmd>) => {
+  const fields = new Map<string, Set<string>>();
+  const others = new Set<string>();
+  for (const cmd of commands) {
+    if (cmd.do === "add") continue;
+    const kind = c.kinds[kindOfId(cmd.id)];
+    const names = cmd.do === "edit" ? Object.keys(cmd.with ?? {}) : [];
+    if (names.length > 0 && names.every((name) => kind?.fields[name]?.ty.t === "text"))
+      fields.set(cmd.id, new Set([...(fields.get(cmd.id) ?? []), ...names]));
+    else others.add(cmd.id);
+  }
+  for (const id of others) fields.delete(id);
+  return fields;
+};
+/** The commands as they run now: one that only rewords goes on from the record as it is. */
+const onNow = (
+  c: C,
+  commands: ReadonlyArray<SpaceActCmd>,
+  now: ReadonlyMap<string, { readonly rev: number }>,
+) => {
+  const reworded = rewordedIn(c, commands);
+  return commands.map((cmd) =>
+    cmd.do === "edit" && reworded.has(cmd.id) && now.has(cmd.id)
+      ? { ...cmd, rev: now.get(cmd.id)!.rev }
+      : cmd,
+  );
+};
+
+/** What a tap agrees to: what is kept, and the amounts it leads with, or all of them. The rest follows from it. */
+const agreedOf = (c: C, row: RawRow) => {
+  const held = c.kinds[row.kind]!;
+  const own = leadAmounts(c, row.kind);
+  const leads =
+    own.length > 0
+      ? own
+      : Object.keys(held.values).filter((name) => typeOf(c, row.kind, name)?.t === "money");
+  return Object.fromEntries(
+    Object.entries(row.cells).filter(
+      ([name]) => !Object.hasOwn(held.values, name) || leads.includes(name),
+    ),
+  );
+};
+
 const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
   store: SpaceStore,
   orgId: KinOrgId,
@@ -717,6 +794,7 @@ const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
   c: C,
   sealed: SpaceActPlan["revs"][number],
   live: RawRow,
+  only?: ReadonlySet<string>,
 ) {
   const held = c.kinds[sealed.kind];
   if (held === undefined) return ["it changed"];
@@ -726,6 +804,7 @@ const describeRecordDiff = Effect.fn("SpaceActCard.diff")(function* (
     (name) =>
       !Object.hasOwn(held.facts, name) &&
       Object.hasOwn(sealed.cells, name) &&
+      (only?.has(name) ?? true) &&
       !sameRaw(sealed.cells[name], live.cells[name]),
   );
   if (changed.length === 0) return [];
@@ -818,10 +897,12 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
       } added)`,
       details,
     );
+  const reworded = rewordedIn(company.c, plan.commands);
   for (const sealed of plan.revs) {
     const live = now.get(sealed.id)!;
-    const diffs = yield* describeRecordDiff(store, orgId, who, company.c, sealed, live);
-    if (live.rev !== sealed.rev || diffs.length > 0)
+    const only = reworded.get(sealed.id);
+    const diffs = yield* describeRecordDiff(store, orgId, who, company.c, sealed, live, only);
+    if ((only === undefined && live.rev !== sealed.rev) || diffs.length > 0)
       return offered(
         diffs.length > 0
           ? `${sealed.title} changed (${diffs.join("; ")})`
@@ -834,7 +915,7 @@ export const checkActPlan = Effect.fn("SpaceActCard.check")(function* (
   const dry = yield* store.act(orgId, who, {
     requestId: `dry:${shortHash(toJson([who.id, plan.commands]), 16)}`,
     via: "dry",
-    commands: plan.commands,
+    commands: onNow(company.c, plan.commands, now),
     dry: true,
     newFiles: new Set((plan.files ?? []).map((one) => one.key)),
   });
@@ -862,10 +943,16 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
 ) {
   const store = yield* resolveSpaceStore;
   const who = yield* store.who(tap.orgId, { id: tap.personId, owner: tap.owner });
+  const { c } = yield* store.company(tap.orgId);
+  const now = new Map<string, RawRow>();
+  for (const id of rewordedIn(c, plan.commands).keys()) {
+    const row = yield* store.record(tap.orgId, who, id);
+    if (row !== undefined) now.set(id, row);
+  }
   const act = {
     requestId: actCardRequestId(tap.widgetId, plan.commands),
     via: actCardVia(plan.draw.wakeupId, plan.draw.agentId, plan.agentName),
-    commands: plan.commands,
+    commands: onNow(c, plan.commands, now),
   };
   const { agentId, wakeupId } = plan.draw;
   const outcome =
@@ -881,11 +968,13 @@ export const runActPlan = Effect.fn("SpaceActCard.run")(function* (
         });
   if ("ok" in outcome) {
     const count = outcome.wrote.length;
+    // A card posted before its plan said this has only the words it asked with.
+    const did = plan.did ?? { title: `Done: ${plan.button}`, text: plan.line };
     return {
       stale: false as const,
       outcome: {
-        title: "Done",
-        text: count === 1 ? `${plan.line}.` : `${plan.line} (${count} records saved).`,
+        title: did.title,
+        text: count === 1 ? `${did.text}.` : `${did.text} (${count} records saved).`,
       } satisfies KinChoiceOutcome,
     };
   }

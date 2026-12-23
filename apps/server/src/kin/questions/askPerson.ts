@@ -36,7 +36,8 @@ import { holdFor } from "../triggers/quietHold.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import { directKey } from "../lead/LeadAccess.ts";
 import type { KinLevelGate } from "../lead/LevelGate.ts";
-import { OUTSIDE_ASK, outsideStamp } from "../lead/OutsideContent.ts";
+import { OUTSIDE_ASK, outsideStamp, stampEvent } from "../lead/OutsideContent.ts";
+import { outsideBar } from "../lead/ownFiles.ts";
 import { OUTSIDE_WORDS_REFUSAL } from "./answerFromWords.ts";
 import * as Reach from "../lead/Reach.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -161,7 +162,7 @@ export const askPerson = Effect.fn("KinQuestions.askPerson")(function* (
   deps: AskDeps,
 ) {
   // Refused before a redraft's card is looked for, let alone closed.
-  if ((yield* outsideStamp(lead)) !== undefined) return yield* outsideAsk;
+  if ((yield* outsideBar(lead)) !== undefined) return yield* outsideAsk;
   const of =
     input.draft === undefined
       ? undefined
@@ -480,10 +481,13 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
       const turn = from._tag === "press" ? null : { orgId, agentId, wakeupId: from.lead.wakeupId };
       const press = from._tag === "press" ? from : null;
       const redone = from._tag === "redo" ? { ...from.of, wakeupId: from.lead.wakeupId } : null;
-      // Someone else in another chat never hears what a turn read outside, nor a card it wrote.
-      const wrote =
-        turn ?? (press?.madeIn === undefined ? null : { orgId, wakeupId: press.madeIn });
-      if (wrote !== null && (yield* outsideStamp(wrote)) !== undefined) return yield* outsideAsk;
+      // An agent tells no one in another chat what its turn read outside. A person may: they read
+      // the card before sending it up, and the ask keeps the mark for whatever answers it.
+      if (turn !== null && (yield* outsideBar(turn)) !== undefined) return yield* outsideAsk;
+      // What was read is kept on the question either way: a turn's own files, or what its card was made from.
+      const madeIn = turn?.wakeupId ?? press?.madeIn;
+      const cardStamp =
+        madeIn === undefined ? undefined : yield* outsideStamp({ orgId, wakeupId: madeIn });
       if (press !== null) yield* press.mayPost;
       // A redraft goes to her chat only while she is still a member who may write there.
       if (redone !== null) {
@@ -835,6 +839,7 @@ const ask = Effect.fn("KinQuestions.ask")(function* (
         },
         (widget) => store(widget === null ? null : widget.widgetId),
       );
+      yield* stampEvent(orgId, questionId, cardStamp);
       // Her card that sent the first one up reads sent again.
       const herCards =
         redone === null ? [] : yield* draftCardsAbout(orgId, here.chatId, about, "changesFirst");

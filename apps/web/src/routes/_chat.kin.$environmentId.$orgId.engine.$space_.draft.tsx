@@ -38,6 +38,13 @@ function KinEngineDraftRoute() {
           state: { kinEngineAsks },
         })
       }
+      onLeave={() =>
+        void navigate({
+          to: "/kin/$environmentId/$orgId",
+          params: { environmentId, orgId },
+          replace: true,
+        })
+      }
       made={made}
       onSettings={() =>
         void navigate({

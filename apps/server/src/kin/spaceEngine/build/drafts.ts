@@ -17,7 +17,7 @@ export type DraftCheck = {
   /** `Company.definition` underneath when it ran. */
   readonly definition: number;
   readonly engine: string;
-  /** The drafts checked with it, as they were: `space@rev`. */
+  /** The drafts checked with it, as they were: `markOf` each. */
   readonly beside: ReadonlyArray<string>;
   readonly report: KinEngineCheckReport;
 };
@@ -40,6 +40,8 @@ export type SpaceDraft = {
   readonly rev: number;
   readonly body: string;
   readonly by: string;
+  /** The agent's turn that saved it; another turn, even for the same person, names the rev it read. */
+  readonly turn?: string;
   readonly at: number;
   /** Kinds said to be something else than a similar one there is. The card tells the owner. */
   readonly keepBoth: ReadonlyArray<string>;
@@ -60,6 +62,15 @@ export type SpaceDraft = {
   };
 };
 
+/** One save of a draft. Its rev alone won't do: a draft made after one was discarded counts from 1. */
+export const markOf = ({ space, rev, at }: SpaceDraft) => `${space}@${rev}@${at}`;
+/** What a check that is running is a check of. */
+export const checkKeyOf = (
+  definition: number,
+  draft: SpaceDraft,
+  beside: ReadonlyArray<SpaceDraft>,
+) => JSON.stringify([draft.orgId, definition, markOf(draft), ...beside.map(markOf)]);
+
 export interface DraftStore {
   readonly get: (orgId: string, space: string) => Effect.Effect<SpaceDraft | undefined, SqlError>;
   readonly all: (orgId: string) => Effect.Effect<ReadonlyArray<SpaceDraft>, SqlError>;
@@ -71,7 +82,9 @@ export interface DraftStore {
     draft: SpaceDraft,
     was: SpaceDraft | undefined,
   ) => Effect.Effect<boolean, SqlError>;
-  /** The company of each draft as it is saved. */
+  /** Deletes the draft exactly as it was read; false when anyone saved anything in between. */
+  readonly drop: (draft: SpaceDraft) => Effect.Effect<boolean, SqlError>;
+  /** The company of each draft as it is saved or dropped. */
   readonly moved?: Stream.Stream<string>;
 }
 
@@ -90,6 +103,12 @@ export const memoryDrafts = (): DraftStore => {
         if ((now && written(now)) !== (was && written(was))) return false;
         kept.set(at, draft);
         return true;
+      }),
+    drop: (draft) =>
+      Effect.sync(() => {
+        const at = key(draft.orgId, draft.space);
+        const now = kept.get(at);
+        return now !== undefined && written(now) === written(draft) && kept.delete(at);
       }),
   };
 };
@@ -122,6 +141,14 @@ export const sqlDrafts = Effect.gen(function* () {
             SET rev = ${draft.rev}, json = ${written(draft)}, saved_at = ${draft.at}
             WHERE org_id = ${draft.orgId} AND space = ${draft.space} AND json = ${written(was)}
             RETURNING rev`;
+      if (rows.length === 0) return false;
+      yield* sql.afterCommit(Effect.asVoid(PubSub.publish(moved, draft.orgId)));
+      return true;
+    }),
+    drop: Effect.fn("SpaceDrafts.drop")(function* (draft) {
+      const rows = yield* sql`DELETE FROM kin_engine_drafts
+        WHERE org_id = ${draft.orgId} AND space = ${draft.space} AND json = ${written(draft)}
+        RETURNING rev`;
       if (rows.length === 0) return false;
       yield* sql.afterCommit(Effect.asVoid(PubSub.publish(moved, draft.orgId)));
       return true;

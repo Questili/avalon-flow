@@ -138,7 +138,7 @@ export type FieldDef = {
   lasts?: string;
   /** The date that ends the stay this one starts, itself included. */
   until?: string;
-  /** The choices of another field it goes with. Pages leave it out for others; nothing refuses it. */
+  /** The choices of another field, or a yes or no of the company's, it goes with. Pages leave it out for others; nothing refuses it. */
   applies?: Record<string, string[]>;
   currency?: string;
   pattern?: string;
@@ -199,6 +199,7 @@ export type KindDef = {
       /** A record this move creates from the current one, optionally copying its parts. */
       makes?: MakesDef;
       tap?: boolean;
+      /** What makes it by itself: `sent`, or its pull request `merged`, `closed` or `review_asked`. */
       on?: string;
       words?: Words;
       only_if?: OnlyIf | Record<string, OnlyIf>;
@@ -326,6 +327,8 @@ export type Field = {
   until?: string;
   /** The choices of other fields it goes with, all of them to hold. */
   applies?: ReadonlyArray<{ readonly field: string; readonly is: ReadonlyArray<string> }>;
+  /** The company details it goes with: a company with others never meets it. */
+  only?: ReadonlyArray<{ readonly detail: CompanyDetailName; readonly is: ReadonlyArray<string> }>;
   from?: string;
 };
 /** The fields that say who last changed one of these. */
@@ -1545,8 +1548,18 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   };
   const checkWords = (w: unknown, place: string) => {
     const ok = (x: unknown) => typeof x === "string" && !!x.trim() && x.length <= 80;
+    const details = [w, ...(w && typeof w === "object" ? Object.values(w) : [])].filter(
+      (one): one is string => typeof one === "string" && one.startsWith("company."),
+    );
+    for (const one of details)
+      if (COMPANY_DETAIL_TYPES[one.slice(8) as CompanyDetailName]?.t !== "text")
+        problems.push(new Problem(place, `Company has no name in words called "${one.slice(8)}".`));
     if (w === undefined || ok(w)) return;
-    if (w && typeof w === "object" && Object.values(w).length && Object.values(w).every(ok)) return;
+    const each = w && typeof w === "object" ? Object.entries(w) : [];
+    const isOptions = (x: unknown) =>
+      !!x && typeof x === "object" && Object.values(x).length > 0 && Object.values(x).every(ok);
+    if (each.length && each.every(([key, one]) => ok(one) || (key === "options" && isOptions(one))))
+      return;
     problems.push(
       new Problem(
         place,
@@ -1874,7 +1887,19 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             [],
           );
         const isChoice = (name: string) => name !== f.name && ck.fields[name]?.ty.t === "choice";
-        f.applies = Object.entries(applies).map(([name, some]) => {
+        const ofOurs = Object.entries(applies).filter(([name]) => name.startsWith("company."));
+        if (ofOurs.length > 0)
+          f.only = ofOurs.map(([name, some]) => {
+            const detail = name.slice(8) as CompanyDetailName;
+            const ty = COMPANY_DETAIL_TYPES[detail];
+            const is = some.map(String);
+            if (ty?.t !== "choice" || is.some((one) => !ty.of.includes(one)))
+              throw new Problem(p, `"${name}" is no yes or no of the company's.`);
+            return { detail, is };
+          });
+        const ofFields = Object.entries(applies).filter(([name]) => !name.startsWith("company."));
+        if (ofFields.length === 0) return;
+        f.applies = ofFields.map(([name, some]) => {
           const ty = ck.fields[name]?.ty;
           if (ty?.t !== "choice" || !isChoice(name))
             throw new Problem(

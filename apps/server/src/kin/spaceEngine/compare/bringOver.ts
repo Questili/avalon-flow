@@ -152,7 +152,10 @@ type Touch = {
 const CREDIT_NOTE = "credit_note:";
 const FROM_RECEIPT = "receipt:";
 const FOR_PAYMENT = "receipt:payment:";
-const PAID_WITH = ["bank transfer", "UPI", "card", "cash", "cheque", "other"];
+const PAID_WITH = ["bank transfer", "payment app", "card", "cash", "cheque", "other"];
+/** What the old app called a filing, in the starters' words; another keeps its own. */
+const filingSort = (said: string): string =>
+  ({ gst: "sales tax", tds: "tax withheld" })[said.toLowerCase()] ?? said;
 const BANK_SORTS = new Set([
   "payment received",
   "expense",
@@ -781,7 +784,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       if ((prefix !== "" && prefix !== rule.prefix) || yearly === (year === "running")) {
         leave("number_style", {
           id: `${kind}|${series}`,
-          name: `${list?.name ?? kind}: ${prefix === "" ? rule.prefix : prefix}, up to ${seq}`,
+          name: `${list?.name ?? kind}: ${prefix === "" ? rule.prefix : prefix}, last number ${seq}`,
         });
         return;
       }
@@ -789,13 +792,21 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       serialCounters[name] = Math.max(serialCounters[name] ?? 0, seq);
     };
     for (const one of numberSeries) if (one.registerId === kind) given(one.series, one.lastSeq);
+    const numbered = new Map<string, number>();
     for (const row of kept) {
       if (row.registerId !== kind) continue;
       const number = fieldText(fieldsOf(row), "number") ?? issuedNumbers.get(row.recordId)?.number;
       if (number == null) continue;
+      numbered.set(number, (numbered.get(number) ?? 0) + 1);
       const at = seriesOf(rule, number, startMonth);
       given(at.series, at.seq);
     }
+    for (const [number, times] of numbered)
+      if (times > 1)
+        leave("same_number", {
+          id: `${kind}|${number}`,
+          name: `${list?.name ?? kind}: ${number}, ${times} times`,
+        });
   }
   // A list renamed or given fields of its own keeps its name and those fields, used or not.
   for (const [register, kind] of Object.entries(KIND)) {
@@ -1078,7 +1089,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
   const paidWithOf = (row: RecordRow, fields: FieldValues, name: "paidWith" | "mode") => {
     const said = fieldText(fields, name);
     if (said === null) return null;
-    const plain = said.toLowerCase() === "bank" ? "bank transfer" : said.toLowerCase();
+    const plain =
+      { bank: "bank transfer", upi: "payment app" }[said.toLowerCase()] ?? said.toLowerCase();
     const choice = PAID_WITH.find((one) => one.toLowerCase() === plain);
     if (choice !== undefined) return choice;
     if (name === "paidWith") fit.choice(kindOf(row)!, "paid_with", said);
@@ -1831,13 +1843,14 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       case "dates": {
         const every = repeats(row, false);
         if (every === undefined) everyFewDays(row);
-        if (row.category !== null) fit.choice("dates", "sort", row.category);
+        const sort = row.category === null ? null : filingSort(row.category);
+        if (sort !== null) fit.choice("dates", "sort", sort);
         add(
           row,
           stageNow("dates", row.state),
           {
             what: row.title,
-            sort: row.category,
+            sort,
             form: fieldText(fields, "form"),
             period: fieldText(fields, "period"),
             due: day(row.dueAt),

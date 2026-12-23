@@ -12,9 +12,26 @@ export type KinQuietHours = { readonly from: string; readonly to: string };
  */
 export const KIN_NO_QUIET_HOURS: KinQuietHours = { from: "00:00", to: "00:00" };
 
-/** Whether someone away until `day` (their calendar) still is at `now`, on their clock. */
-export const stillAway = (day: string | null | undefined, zone: string, now: number) =>
-  day != null && day > DateTime.formatIsoDate(DateTime.makeZonedUnsafe(now, { timeZone: zone }));
+/** A person's leave, in days of their own calendar, as `kin_people` keeps it. */
+export interface Leave {
+  /** Their first day away; null is from the moment it was set. */
+  readonly awayFrom: string | null;
+  /** The day they are back; null is no leave. */
+  readonly away: string | null;
+}
+const dayAt = (zone: string, now: number) =>
+  DateTime.formatIsoDate(DateTime.makeZonedUnsafe(now, { timeZone: zone }));
+
+/** Whether they are away at `now`, on their clock: neither before the first day nor on the day back. */
+export const awayAt = ({ awayFrom, away }: Leave, zone: string, now: number) => {
+  if (away === null) return false;
+  const today = dayAt(zone, now);
+  return away > today && (awayFrom === null || awayFrom <= today);
+};
+
+/** Whether their leave is still ahead at `now`: planned, and holding nothing yet. */
+export const leaveAhead = ({ awayFrom, away }: Leave, zone: string, now: number) =>
+  away !== null && awayFrom !== null && awayFrom > dayAt(zone, now);
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));

@@ -18,12 +18,15 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   accounts: "Bank accounts",
   statements: "Bank statements",
   bank_lines: "Bank lines",
-  explanations: "What bank lines were",
+  explanations: "What a bank line was for",
 };
 const labelOf = (kind: string) => {
   const words = KIND_LABELS[kind] ?? kind.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
+/** A record that arrives stuck is often why other checks differ too, so it isn't a fault yet. */
+const STUCK_FIRST =
+  "Some of these lines say what to put right in the version you use today. Do that, then rehearse again: the others often come from the same things. If any are still here after that, the move itself needs a fix. Then go on with the version you use today, and send these lines to whoever looks after Avalon Flow for you.";
 const SHOWN = 40;
 /** More names than this are one line: the first few, then how many more. */
 const FEW = 6;
@@ -148,7 +151,8 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
       "",
       "Nobody may read more after the move than before. For each one of these, mark it for owners only in the version you use today, or let that person open what it belongs to. Then rehearse again.",
     );
-  if (failed.some((name) => name !== SIGHT && name !== STUCK)) lines.push("", NEEDS_A_FIX);
+  if (failed.some((name) => name !== SIGHT && name !== STUCK))
+    lines.push("", failed.includes(STUCK) ? STUCK_FIRST : NEEDS_A_FIX);
   if (result.dryRun && verification.ok)
     lines.push(
       "",
@@ -156,7 +160,7 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
       ...(result.code === ""
         ? []
         : [
-            "That code says yes to the list above. More of the same doesn't change it. Something new to do first, a new kind of difference, or anyone reading or changing more or less than it says does.",
+            "That code says yes to the list above. More of the same doesn't change it. Something new to do first, a new kind of difference, another invoice that will owe a different amount, or anyone reading or changing more or less than it says does.",
           ]),
     );
   return lines.join("\n");

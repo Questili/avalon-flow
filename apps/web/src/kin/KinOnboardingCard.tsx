@@ -6,7 +6,6 @@ import {
   kinHasActiveConnection,
   kinOnboardingDismissKey,
   kinOwnerSetupChecklist,
-  kinTeammateWelcomeActions,
   type KinSetupStepAction,
 } from "@t3tools/client-runtime/kin/kinOnboarding";
 import { kinDirectory, kinMeIn } from "@t3tools/client-runtime/kin/kinScreenState";
@@ -14,14 +13,7 @@ import { useRouter } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { useMessages } from "gt-react";
-import {
-  BellIcon,
-  BookOpenIcon,
-  CheckCircle2Icon,
-  CircleIcon,
-  MessageSquareIcon,
-  XIcon,
-} from "lucide-react";
+import { CheckCircle2Icon, CircleIcon, MessageSquareIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -29,6 +21,7 @@ import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
 import { kinClient } from "./kinClient";
+import { isDismissedLocally, setDismissedLocally } from "./kinOnboardingDismissed";
 import { openKinSettings } from "./kinSettingsAddress";
 import { SPACE_HAIRLINE, SPACE_RAISED } from "./space/surfaces";
 import { useKinHost, useKinInbox } from "./useKinHost";
@@ -36,33 +29,9 @@ import { useKinOpenAgentChat, useKinOpenChat } from "./useKinOpenChat";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkTarget } from "./useKinWork";
 
-const DISMISS_STORAGE_PREFIX = "kin:onboarding-dismissed:";
 const noInvitesAtom = Atom.make(AsyncResult.initial());
 const noConnectionsAtom = Atom.make(AsyncResult.initial());
 const noGithubAtom = Atom.make(AsyncResult.initial());
-
-function isDismissedLocally(key: string): boolean {
-  try {
-    return window.localStorage.getItem(`${DISMISS_STORAGE_PREFIX}${key}`) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function setDismissedLocally(key: string): void {
-  try {
-    window.localStorage.setItem(`${DISMISS_STORAGE_PREFIX}${key}`, "1");
-  } catch {
-    // Ignore storage quota / privacy mode errors.
-  }
-}
-
-function useReachableChiefAgent(target: KinWorkTarget) {
-  const leadsResult = useAtomValue(
-    kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
-  );
-  return kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leadsResult)));
-}
 
 /**
  * Live Owner Setup Checklist shared between the Home onboarding card and the Guides hub. It waits
@@ -231,40 +200,30 @@ export function KinOwnerSetupChecklist(props: {
   );
 }
 
-/** Compact role-aware welcome card for non-owner teammates on Home. */
-function KinTeammateWelcomeCard(props: {
+/** A new teammate's one first step, gone once they have written to the Chief of staff. */
+function KinTeammateFirstStep(props: {
   readonly target: KinWorkTarget;
   readonly onDismiss: () => void;
 }) {
-  const { target } = props;
+  const { environmentId, orgId } = props.target;
   const m = useMessages();
-  const router = useRouter();
   const openChat = useKinOpenChat();
   const openAgentChat = useKinOpenAgentChat();
-  const chiefAgent = useReachableChiefAgent(target);
-  const actions = kinTeammateWelcomeActions({ hasChief: chiefAgent !== null });
+  const inbox = useKinInbox();
+  const leads = useAtomValue(kinClient.leads({ environmentId, input: { orgId } }));
+  const chief = kinReachableMainAgent(Option.getOrNull(AsyncResult.value(leads)));
+  if (chief === null || inbox.state._tag !== "ready") return null;
+  const chatted = kinChiefChatted(inbox.state.inbox.value.chats, {
+    orgId,
+    agentId: chief.agentId,
+    me: kinDirectory(inbox.host).me,
+  });
+  if (chatted) return null;
 
-  const runAction = (id: "chief" | "notifications") => {
-    if (id === "notifications") {
-      openKinSettings(router.history, "notifications");
-      return;
-    }
-    if (chiefAgent === null) return;
-    if (chiefAgent.chatId !== null) {
-      openChat(
-        target.environmentId,
-        target.orgId,
-        chiefAgent.chatId,
-        m(KIN_ONBOARDING_COPY.chiefStarterPrompt),
-      );
-      return;
-    }
-    void openAgentChat(
-      target.environmentId,
-      target.orgId,
-      chiefAgent.agentId,
-      m(KIN_ONBOARDING_COPY.chiefStarterPrompt),
-    ).then((problem) => {
+  const open = () => {
+    const prompt = m(KIN_ONBOARDING_COPY.chiefStarterPrompt);
+    if (chief.chatId !== null) return openChat(environmentId, orgId, chief.chatId, prompt);
+    void openAgentChat(environmentId, orgId, chief.agentId, prompt).then((problem) => {
       if (problem !== null) toastManager.add({ type: "error", title: problem });
     });
   };
@@ -272,65 +231,40 @@ function KinTeammateWelcomeCard(props: {
   return (
     <section
       aria-label={m(KIN_ONBOARDING_COPY.teammateTitle)}
-      className={cn("overflow-hidden rounded-xl", SPACE_RAISED)}
+      data-kin-setup=""
+      className={cn("flex items-center overflow-hidden rounded-xl pe-3", SPACE_RAISED)}
     >
-      <div className="flex items-start justify-between gap-3 px-4 pt-3.5 pb-2.5">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-foreground">
-            {m(KIN_ONBOARDING_COPY.teammateTitle)}
-          </h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {m(KIN_ONBOARDING_COPY.teammateSubtitle)}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => openKinSettings(router.history, "guides")}
-          >
-            <BookOpenIcon />
-            <span className="max-sm:sr-only">{m(KIN_ONBOARDING_COPY.openGuides)}</span>
-          </Button>
-          <Button size="xs" variant="ghost" onClick={props.onDismiss}>
-            {m(KIN_ONBOARDING_COPY.teammateDismiss)}
-          </Button>
-        </div>
-      </div>
-      <div
-        className={cn(
-          "grid gap-2 border-t p-3",
-          actions.length === 1
-            ? "sm:grid-cols-1"
-            : actions.length === 2
-              ? "sm:grid-cols-2"
-              : "sm:grid-cols-3",
-          SPACE_HAIRLINE,
-        )}
+      <button
+        type="button"
+        onClick={open}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-4 py-3 text-start outline-none ring-ring transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset"
       >
-        {actions.map((action) => {
-          const Icon = action.id === "chief" ? MessageSquareIcon : BellIcon;
-          return (
-            <button
-              key={action.id}
-              type="button"
-              onClick={() => runAction(action.id)}
-              className="flex flex-col items-start gap-1 rounded-lg border border-border/70 bg-background/60 p-3 text-start transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            >
-              <Icon aria-hidden className="size-4 text-muted-foreground" />
-              <span className="text-xs font-semibold text-foreground">{m(action.title)}</span>
-              <span className="text-xs text-muted-foreground">{m(action.detail)}</span>
-            </button>
-          );
-        })}
-      </div>
+        <MessageSquareIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="flex min-w-0 flex-col">
+          <span className="text-sm font-medium text-foreground">
+            {m(KIN_ONBOARDING_COPY.teammateTitle)}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {m(KIN_ONBOARDING_COPY.teammateDetail)}
+          </span>
+        </span>
+      </button>
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        className="ms-2"
+        aria-label={m(KIN_ONBOARDING_COPY.hideFromHome)}
+        onClick={props.onDismiss}
+      >
+        <XIcon />
+      </Button>
     </section>
   );
 }
 
 /**
- * First-run card on Kin Home: live setup checklist for owners, compact welcome for teammates.
- * Dismissible per person & company; always reopenable inside Guides.
+ * First-run card on Kin Home: live setup checklist for owners, one first step for teammates.
+ * Dismissible per person & company; the checklist is always reopenable inside Guides.
  */
 export function KinOnboardingCard(props: KinWorkTarget) {
   const host = useKinHost();
@@ -353,6 +287,6 @@ export function KinOnboardingCard(props: KinWorkTarget) {
   return ownerLevel ? (
     <KinOwnerSetupChecklist target={props} onDismiss={dismiss} />
   ) : (
-    <KinTeammateWelcomeCard target={props} onDismiss={dismiss} />
+    <KinTeammateFirstStep target={props} onDismiss={dismiss} />
   );
 }

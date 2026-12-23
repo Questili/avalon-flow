@@ -226,7 +226,7 @@ const toolchain = Layer.succeed(KinToolchain, {
   ensure: () =>
     Effect.fail(new KinChatError({ reason: "unavailable", message: "no Typst in these tests" })),
   present: () => Effect.undefined,
-  fonts: () => Effect.undefined,
+  fonts: () => Effect.succeed([]),
 });
 const makeLayer = (
   baseDirOrPrefix: string | { readonly prefix: string } = { prefix: "kin-documents-" },

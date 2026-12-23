@@ -1,7 +1,7 @@
 /**
  * What a country decides for a statement from it: the ways an expense is paid, how a numeric date
  * is ordered, which currency an unlabelled statement is in, the banks it may name and the payment
- * rails its narrations start with. What it decides for a company in it is `work/region.ts`.
+ * rails its narrations start with. What it decides for a company in it is the region table, contracts' `kinRegion.ts`.
  */
 
 export type DateOrder = "dmy" | "mdy";
@@ -120,7 +120,7 @@ export const statementRegion = (text: string, home: string): StatementRegion =>
 
 /** The currencies offered when a statement proves none, the home one first. */
 export const likelyCurrencies = (home: string) => [
-  ...new Set([home, ...STATEMENT_REGIONS.map((region) => region.currency), "EUR", "AED", "SGD"]),
+  ...new Set([home, "USD", "EUR", "GBP", ...STATEMENT_REGIONS.map((region) => region.currency)]),
 ];
 
 const NUMERIC = /^(\d{1,2})[/.-](\d{1,2})[/.-](?:\d{4}|\d{2})(?:$|[\s|,T])/;

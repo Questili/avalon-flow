@@ -89,6 +89,8 @@ export type AddedRecord = { readonly id: string; readonly rev: number };
 export type Stayed = {
   readonly id: string;
   readonly why: "locked" | "changed" | "linked" | "rule" | "not allowed";
+  /** What links to it, where the asker can see that. */
+  readonly from?: ReadonlyArray<string>;
 };
 
 /** Which of many changes go in together. Each is named by its place in what was asked. */
@@ -201,6 +203,8 @@ export type Company = {
   readonly asleep: ReadonlySet<string>;
   /** The newest change in this company, so a page can say what it has seen. */
   readonly seq?: number;
+  /** What the company's own details are: `c` is in its words. */
+  readonly details?: CompanyDetails | undefined;
 };
 
 /** What someone did to a Space itself, for its owners to read back. Never edited afterwards. */
@@ -340,7 +344,16 @@ export interface SpaceStore {
    */
   readonly holding: (org: string) => Io<ReadonlyMap<string, ReadonlyArray<string>>>;
   readonly record: (org: string, who: Who, id: string) => Io<RawRow | undefined>;
-  readonly list: (org: string, who: Who, ask: ListAsk) => Io<ListAnswer | undefined>;
+  readonly list: (
+    org: string,
+    who: Who,
+    ask: ListAsk,
+    /**
+     * Others who read the answer: it finds, counts, orders and shows only what each of them would
+     * be given alone. Not for a list on a screen, its groups or its total.
+     */
+    others?: ReadonlyArray<Who>,
+  ) => Io<ListAnswer | undefined>;
   readonly figure: (org: string, who: Who, ask: FigureAsk) => Io<FigureAnswer | undefined>;
   /** Titles of the records among these that the asker can open. */
   readonly titles: (
@@ -387,7 +400,12 @@ export interface SpaceStore {
   readonly takeBack: (
     org: string,
     who: Who,
-    ask: { readonly via: string; readonly records: ReadonlyArray<AddedRecord> },
+    ask: {
+      readonly via: string;
+      readonly records: ReadonlyArray<AddedRecord>;
+      /** Only says what would go. */
+      readonly dry?: boolean | undefined;
+    },
   ) => Io<
     | {
         readonly gone: ReadonlyArray<string>;

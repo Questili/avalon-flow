@@ -46,6 +46,7 @@ import { storedWorkHours } from "../triggers/quietHours.ts";
 import { type AnsweredPlan, sealPlans, sealedOptions } from "../widgets/cardPlans.ts";
 import { holdOverAbout, refusalText } from "../pulse/holds.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
+import { workingDays } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { unreadableBy } from "../work/teamView.ts";
@@ -172,7 +173,13 @@ export const personClock = Effect.fn("KinQuestions.personClock")(function* (
     SELECT time_zone AS zone, work_hours_json AS hours
     FROM kin_people p WHERE org_id = ${orgId} AND person_id = ${personId} ORDER BY person_id`;
   const zone = validZone(person?.zone) ?? (yield* ownerZone(orgId));
-  return { zone, work: storedWorkHours(person?.hours) };
+  const own = storedWorkHours(person?.hours);
+  // Hours of no minutes keep the usual ones, on the days the company works.
+  const work =
+    own !== undefined && own.days.length > 0
+      ? own
+      : { start: "", end: "", ...own, days: yield* workingDays(orgId) };
+  return { zone, work };
 });
 
 /** The one person in a direct chat; questions are stored only where one person is asked. */

@@ -131,6 +131,11 @@ const blank = (value: KinDraftValue | undefined) => {
   return typeof value === "string" ? value.trim() === "" : value.length === 0;
 };
 
+/** The first amount somebody filled in, which a company without a currency has to ask about. */
+export const kinFormAmount = (doable: KinEngineDoable, draft: KinEngineDraft): string | null =>
+  doable.asks.find((field) => field.type._tag === "money" && !blank(draft[field.name]))?.name ??
+  null;
+
 const pickedOn = (draft: KinEngineDraft, link: string) => {
   const held = draft[link];
   return typeof held === "object" ? (held[0]?.id ?? null) : null;
@@ -305,7 +310,8 @@ export function kinFieldSent(
       const held = currencyOf(field.start);
       const currency = held ?? context.currency;
       const read = parseKinMoney(size, currency ?? "");
-      if ("error" in read) return problem(COPY.badAmount);
+      if ("error" in read)
+        return problem(currency === undefined ? COPY.noCurrency : COPY.badAmount);
       const { minor, currency: typed } = read.money;
       // A guess may be wrong: then what the person typed goes, and the host says if it can't be.
       const sure = held !== undefined || context.sure === true;

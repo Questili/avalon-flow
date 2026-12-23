@@ -109,6 +109,9 @@ export const ownersInstruction = (name: string, say: string) =>
 /** What an agent is asked when a person gives it a record. */
 export const GIVEN =
   "Do what this asks, with your tools, and put a short result in the message itself. If it needs nothing from you yet, send nothing.";
+/** What an agent is asked when a record it was given becomes late. */
+export const LATE =
+  "You were given this and it is late. Finish it now, with your tools, and put a short result in the message itself. If you can't, say what is in the way.";
 export const formatAgentPrompt = (instruction: string, ctx: FireContext) => {
   const lines = [
     instruction,

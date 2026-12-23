@@ -1,11 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
-import { KinChatError, KinPersonId } from "@t3tools/contracts";
+import { KIN_OWNER_NAME_UNSET, KinChatError, KinPersonId } from "@t3tools/contracts";
 
 import {
   KIN_GITHUB_LOGIN,
   kinGithubLoginFailure,
   kinGithubLoginInput,
   kinHoursLine,
+  kinOwnerToName,
   kinParseRoleTags,
   kinProfileChanges,
   kinProfileDraft,
@@ -153,6 +154,18 @@ describe("a GitHub username", () => {
   it("tells someone whose own username waits who confirms it, the same on web and phone", () => {
     expect(KIN_GITHUB_LOGIN.waiting).toBe("Waiting for an owner to confirm it");
     expect(KIN_GITHUB_LOGIN.confirmedBy).toContain("An owner confirms it in Team");
+  });
+});
+
+describe("kinOwnerToName", () => {
+  it("asks only the owner, and only while nobody has said their name", () => {
+    const asha = profile.personId;
+    const unnamed = { ...profile, displayName: KIN_OWNER_NAME_UNSET };
+    const held = { profiles: [unnamed], ownerPersonId: asha };
+    expect(kinOwnerToName(held, asha)).toBe(unnamed);
+    expect(kinOwnerToName({ ...held, profiles: [profile] }, asha)).toBeNull();
+    expect(kinOwnerToName({ ...held, ownerPersonId: KinPersonId.make("rhea") }, asha)).toBeNull();
+    expect(kinOwnerToName(null, asha)).toBeNull();
   });
 });
 

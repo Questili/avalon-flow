@@ -16,6 +16,7 @@ import {
   kinRemoveAccessCopy,
   kinTeamShareContext,
   kinTeamView,
+  kinTeammateAt,
   KIN_ACCESS_CHOICES,
   KIN_HANDOVER_COPY,
   KIN_HANDOVER_SWITCHES,
@@ -215,7 +216,7 @@ function KinTeamBody(props: KinTeamTarget) {
   const gt = useGT();
   const m = useMessages();
   const rows = list === null ? null : kinTeamView(list, edits, team.ownerPersonId, m);
-  const open = rows?.find((row) => row.key === openKey) ?? null;
+  const open = kinTeammateAt(rows ?? [], openKey);
   const alone = rows !== null && rows.every((row) => row.state === "you");
   const grouped = kinTeamGroups(rows ?? []);
   const githubToConfirm = (personId: KinPersonId | null) =>
@@ -246,6 +247,8 @@ function KinTeamBody(props: KinTeamTarget) {
           if (row.state === "you" && row.personId !== null)
             openKinProfile({ environmentId, orgId, personId: row.personId });
           else setOpenKey(row.key);
+          // They may have joined since this was read; their page then opens as their own.
+          if (row.personId === null) team.refresh();
         }}
       />
     );

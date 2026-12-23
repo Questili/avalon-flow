@@ -1,8 +1,8 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import type { KinEngineWaitItem } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import type { KinOpenSpaceWaitsSummary } from "../engine/waits.ts";
 import type { KinBellClient } from "../kinBellClient.ts";
 import { kinHomeParts } from "../kinHome.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
@@ -23,7 +23,7 @@ export function useKinHome(
   client: KinBellClient,
   target: KinScreenTarget | null,
   input: {
-    readonly waits: ReadonlyArray<KinEngineWaitItem>;
+    readonly waits: Pick<KinOpenSpaceWaitsSummary, "items" | "bySpace">;
     readonly looking: boolean;
     readonly read: (upTo: number) => void;
   },
@@ -48,7 +48,7 @@ export function useKinHome(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a phone's tab stays mounted once left, so leaving it is only heard of here
   useEffect(() => () => setFresh(NOBODY), []);
   return {
-    ...kinHomeParts(input.waits, open, shown.items ?? []),
+    ...kinHomeParts(input.waits.items, open, shown.items ?? [], input.waits.bySpace),
     end: shown.end,
     isFresh: (seq: number) => fresh.has(seq),
     /** Shows a fold's rows too. */

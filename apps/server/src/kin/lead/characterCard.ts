@@ -27,7 +27,7 @@ import { renderSource } from "./OutsideContent.ts";
 
 /*
  * An agent's change to a character is written only by a holder's Apply, as their own.
- * Keep as it is, or no answer, leaves the character as it was.
+ * Not now, or no answer, leaves the character as it was.
  * A person's own instructions for an agent (`agentInstructions.ts`) take the same card, theirs
  * alone to answer.
  */
@@ -39,10 +39,14 @@ const characterShown = (plan: CharacterPlan) =>
   plan.forPerson !== undefined
     ? plan.kind === "character_apply"
       ? { label: "Apply", line: `Your instructions for ${plan.name} take the new words` }
-      : { label: "Keep as they are", line: `Your instructions for ${plan.name} stay as they are` }
+      : { label: "Not now", line: `Your instructions for ${plan.name} stay as they are` }
     : plan.kind === "character_apply"
       ? { label: "Apply", line: `${plan.name}'s character takes the new words` }
-      : { label: "Keep as it is", line: `${plan.name}'s character stays as it is` };
+      : { label: "Not now", line: `${plan.name}'s character stays as it is` };
+
+/** Whose words these may be, said first on a card whose title says what changes. */
+export const afterReading = (by: string, read: string) =>
+  `${by} wants this after reading ${read}. Words from outside can carry someone else's instructions.\n\n`;
 
 /**
  * The whole change in a person's terms: the lines it adds, the lines it takes out, and the lines
@@ -194,7 +198,8 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
       : held.after === null
         ? "someone's private mail"
         : renderSource(held.after, true, undefined);
-  const wants = `${by === name ? `${name} wants to change its` : `${by} wants to change ${name}'s`} character`;
+  const why =
+    read !== undefined ? afterReading(by, read) : by === name ? "" : `${by} wants this.\n\n`;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const plans = (["character_apply", "character_keep"] as const).map((kind): CharacterPlan => ({
@@ -212,7 +217,7 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
       return yield* askAgentCard(lead, to, {
         clientMessageId: `kin-character-held:${lead.wakeupId}:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
         question: `Change how ${name} sounds?`,
-        detail: `${read === undefined ? `${wants}. It only changes if you apply it.` : `${wants} after reading ${read}. Words from outside can carry someone else's instructions, so it only changes if you apply it.`}\n\n${draft}`,
+        detail: `${why}${draft}`,
         whileOpen: `Until you choose, ${name} sounds as it does now.`,
         draft,
         plans,
@@ -286,7 +291,7 @@ export const holdInstructionsCard = Effect.fn("KinCharacterCard.postInstructions
           chatId,
           clientMessageId: `kin-instructions-held:${lead.wakeupId}:${agentId}:${personId}:${current?.updatedAt ?? 0}:${shortHash(held.body, 16)}`,
           question: `Change your instructions for ${name}?`,
-          detail: `${name} wants to change your instructions for it after reading ${read}. Words from outside can carry someone else's instructions, so they only change if you apply them.\n\n${draft}`,
+          detail: `${afterReading(name, read)}${draft}`,
           whileOpen: `Until you choose, ${name} follows your instructions as they are.`,
           draft,
           options: actions.map(({ label }) => ({ label })),

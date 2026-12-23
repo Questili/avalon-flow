@@ -3,6 +3,7 @@ import { sha256Hex } from "../shortHash.ts";
 import { cutText } from "../text.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
+  KIN_OWNER_NAME_UNSET,
   KinOrgId,
   type KinAttachment,
   type KinMemoryItemId,
@@ -1633,7 +1634,7 @@ export class KinLeadPrompt extends Context.Service<
               .slice(0, 80)
               .join("");
           const ownerName = nameOf(theOwner);
-          const ownerUnnamed = ownerName === "" || ownerName === UNSET_OWNER_NAME;
+          const ownerUnnamed = ownerName === "" || ownerName === KIN_OWNER_NAME_UNSET;
           const named = [...asked].toSorted().map((personId) => {
             if (theOwner === personId)
               return ownerUnnamed
@@ -1929,8 +1930,15 @@ export class KinLeadPrompt extends Context.Service<
                 ...(reactions.get(reaction.messageId) ?? []),
                 `${roles.get(reaction.memberId) ?? "member"} ${reaction.emoji}`,
               ]);
+            const undone = yield* tapsUndone(
+              orgId,
+              chatId,
+              messages.flatMap((one) =>
+                one.kind === "widget_action" && one.widgetId !== null ? [one.widgetId] : [],
+              ),
+            ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
             return messages.map((message) => ({
-              message,
+              message: withOutcome(message, undone),
               reactions: reactions.get(message.messageId)?.toSorted() ?? [],
             }));
           });
@@ -2370,8 +2378,6 @@ export class KinLeadPrompt extends Context.Service<
 }
 
 const decodeRoleTags = Schema.decodeUnknownOption(Schema.fromJsonString(KinRoleTags));
-/** The owner's display name until they set one (`KIN_OWNER_DISPLAY_NAME`'s default). */
-const UNSET_OWNER_NAME = "Owner";
 const OWNER_NAME_UNSET =
   " If the owner tells you their name, save it with people_update and use it from then on.";
 const SCHEDULED_AFTER_OUTSIDE =
@@ -2857,6 +2863,32 @@ const spoken = (message: KinMessage) =>
         onSome: (tap) => tap.text,
       })
     : message.body;
+
+/** Why a card's button did nothing: its card says so, and no tool result tells the lead. */
+const tapsUndone = Effect.fnUntraced(function* (
+  orgId: KinOrgId,
+  chatId: KinChatId,
+  widgetIds: ReadonlyArray<string>,
+) {
+  if (widgetIds.length === 0) return new Map<string, string>();
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ id: string; says: string }>`SELECT widget_id AS id,
+      json_extract(state_json, '$.outcome.title') || ': '
+        || json_extract(state_json, '$.outcome.text') AS says
+    FROM kin_widgets WHERE org_id = ${orgId} AND chat_id = ${chatId}
+      AND ${sql.in("widget_id", widgetIds)}
+      AND json_extract(state_json, '$.outcome.title') LIKE 'Nothing was %'`;
+  return new Map(rows.map((row) => [row.id, row.says]));
+});
+const withOutcome = (message: KinMessage, undone: ReadonlyMap<string, string>): KinMessage => {
+  const says =
+    message.kind === "widget_action" && message.widgetId !== null
+      ? undone.get(message.widgetId)
+      : undefined;
+  return says === undefined
+    ? message
+    : { ...message, body: JSON.stringify({ text: `${spoken(message)}. ${says}` }) };
+};
 
 const ATTACHED_NAME_LIMIT = 80;
 /** The names of a message's files: the model's only trace of one it is not handed. */

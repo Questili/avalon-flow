@@ -1,5 +1,6 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
+import { KIN_NO_CURRENCY } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import { companyYearOf } from "./companyDetails.ts";
 import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
@@ -640,7 +641,7 @@ export function draft(
     if (currency !== undefined && k.cur !== "@")
       return no("This takes its currency from elsewhere.", "type", "currency");
     if (currency !== undefined && !Object.hasOwn(DECIMALS, String(currency)))
-      return no("This needs a currency's three letters, such as INR.", "type", "currency");
+      return no("This needs a currency's three letters, such as USD.", "type", "currency");
     now = {
       id: `${kind}:${(s.n[kind] ?? 0) + 1}`,
       kind,
@@ -940,19 +941,31 @@ function repeating(c: C, s0: State, s1: State, written: ReadonlyArray<Rec>): Set
   }
   return out;
 }
-/** Whether somebody added the next of this one already: on its day, and otherwise saying the same but for amounts. */
-function hasNext(c: C, s: State, rec: Rec): boolean {
-  const k = c.kinds[rec.kind]!;
+/** The day the next of a repeating record falls on. */
+export const nextDay = (k: CKind, rec: Pick<Rec, "f" | "anchorDay">) => {
   const { on, every } = k.repeat!;
   const [day, often] = [rec.f[on], rec.f[every!]];
-  if (typeof day !== "string" || (typeof often !== "string" && typeof often !== "number"))
-    return false;
-  const next = nextRepeatDate(day, often, rec.anchorDay ?? dayOfMonth(day));
+  return typeof day === "string" && (typeof often === "string" || typeof often === "number")
+    ? nextRepeatDate(day, often, rec.anchorDay ?? dayOfMonth(day))
+    : undefined;
+};
+/** Asks of a record whether it is the next of this one: on its day, and otherwise saying the same but for amounts. */
+export function nextTo(
+  k: CKind,
+  rec: Pick<Rec, "f" | "anchorDay">,
+): (other: Pick<Rec, "f">) => boolean {
+  const next = nextDay(k, rec);
   const same = nextLike(k);
-  return s.by[k.name]!.some(
-    (o) => !o.undone && o.f[on] === next && same.every((f) => !differs(o.f[f], rec.f[f])),
-  );
+  return (other) =>
+    next !== undefined &&
+    other.f[k.repeat!.on] === next &&
+    same.every((f) => !differs(other.f[f], rec.f[f]));
 }
+/** Whether somebody added the next of this one already. */
+const hasNext = (c: C, s: State, rec: Rec): boolean => {
+  const isNext = nextTo(c.kinds[rec.kind]!, rec);
+  return s.by[rec.kind]!.some((other) => !other.undone && isNext(other));
+};
 /** What the next one says just as this one does, whoever adds it. */
 export const nextLike = (k: CKind): string[] =>
   Object.values(k.fields).flatMap((f) =>
@@ -1103,6 +1116,16 @@ export function* decideInTurns(
     const { see } = eye;
     if (its) broughtBy.set(now.id, its);
     const k = c.kinds[now.kind]!;
+    for (const [field, value] of Object.entries("with" in cmd ? (cmd.with ?? {}) : {})) {
+      const ty = k.fields[field]?.ty;
+      if (value === null || ty?.t !== "money") continue;
+      if ((ty.cur === "home" ? homeOf(d.s1) : curAt(d.s1, now, ty.cur)) === KIN_NO_CURRENCY)
+        return refusal(step, {
+          no: "Choose your company's country first, in Company details. Then amounts have a currency.",
+          rule: "currency",
+          field,
+        });
+    }
     for (const [field, currency] of said) {
       const ty = k.fields[field]!.ty;
       if (ty.t !== "money")
@@ -1306,6 +1329,17 @@ export function* decideInTurns(
       const next = comeAgain(step, after, as);
       if (next && "no" in next) return next;
     }
+  }
+  // Changed along with its next one going away, a record brings another when it is done again.
+  for (const one of sent.values()) {
+    const { rec } = one;
+    if (!rec.repeated || rec.undone || made.has(rec.id)) continue;
+    const isNext = nextTo(c.kinds[rec.kind]!, rec);
+    if (![...sent.values()].some(({ rec: o }) => o.undone && o.kind === rec.kind && isNext(o)))
+      continue;
+    const again: Rec = { ...rec, repeated: undefined };
+    s = put(s, again, false);
+    sent.set(rec.id, { ...one, rec: again });
   }
   let last = round && find(s, round.id);
   const from = last && round && last.changed > round.since ? last.changed : (round?.since ?? "");

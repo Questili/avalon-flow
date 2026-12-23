@@ -1,6 +1,7 @@
 import {
   EnvironmentAuthorizationError,
   type KinAskBlock,
+  KinConnectionId,
   type KinHandoverThing,
   KinChatError,
   type KinChoiceOutcome,
@@ -27,6 +28,8 @@ import {
   HANDOVER_OWNERS_ONLY,
   handoverGone,
   handoverShown,
+  serviceReachGone,
+  serviceReachShown,
   runHandover,
 } from "../people/handoverCard.ts";
 import { claimRelay, relayBlocked, relayShown, relayWaits } from "../lead/relayCard.ts";
@@ -58,6 +61,7 @@ import {
   CardPlan,
   type FilingPlan,
   type HandoverPlan,
+  type ServiceReachPlan,
   type LeaverPlan,
   type RelayPlan,
   type MailPlan,
@@ -461,10 +465,52 @@ const handoverEntry = define({
   }),
 });
 
+const serviceReachEntry = define({
+  name: "connections.reach",
+  kind: "service_reach",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: ServiceReachPlan) => serviceReachShown(plan),
+  prepare: Effect.fn("KinActionCatalogue.prepareServiceReach")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "service_reach") return yield* notTheKind();
+    const gone = yield* serviceReachGone(ctx.orgId, plan);
+    if (gone !== undefined) return yield* refuse(`${gone}.`);
+    return { plan, ...serviceReachShown(plan) };
+  }),
+  check: Effect.fn("KinActionCatalogue.checkServiceReach")(function* (
+    plan: ServiceReachPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner) return yield* HANDOVER_OWNERS_ONLY;
+    const gone = yield* serviceReachGone(ctx.tap.orgId, plan);
+    if (gone !== undefined) return yield* stale(gone);
+  }),
+  run: Effect.fn("KinActionCatalogue.runServiceReach")(function* (
+    plan: ServiceReachPlan,
+    ctx: TapCtx,
+  ) {
+    const { orgId, personId } = ctx.tap;
+    yield* (yield* connectionsNow).setReach([{ _tag: "person", orgId, personId }], {
+      orgId,
+      connectionId: KinConnectionId.make(plan.connectionId),
+      reach: plan.open ? "open" : "closed",
+    });
+    return plan.open
+      ? { title: "Done", text: `Teammates can use ${plan.service} now.` }
+      : { title: "Done", text: `Only owners can use ${plan.service} now.` };
+  }),
+});
+
 const filingShown = (plan: FilingPlan) =>
   plan.apply
     ? { button: "Apply", line: "Make the changes shown in Files" }
-    : { button: "Leave as is", line: "Keep the files where they are" };
+    : { button: "Not now", line: "Keep the files where they are" };
 const filingEntry = define({
   name: "files.filing",
   kind: "filing",
@@ -542,6 +588,7 @@ const KIN_CARD_ENTRIES = [
   leaverEntry,
   filingEntry,
   handoverEntry,
+  serviceReachEntry,
   relayEntry,
   spaceWhichEntry,
 ] as const;
@@ -713,7 +760,7 @@ const spaceActEntry = define({
     const readers = [...new Set([...ctx.turn.drawn.people, ...ctx.turn.teammates])];
     if (readers.length > 1)
       return yield* notAllowed(
-        "Others read this chat, and each person sees different records. Ask me again in your own chat with me.",
+        "Others read this chat, and this is the asker's alone. Call kin_take_private, then say here only: I'll do this with you privately, not everyone here can see it.",
       );
     const asker = ctx.turn.drawn.askers[0] ?? ctx.turn.drawn.people[0];
     if (asker === undefined)

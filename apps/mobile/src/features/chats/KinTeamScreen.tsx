@@ -117,11 +117,14 @@ function KinTeamBody(target: KinTeamTarget) {
   const grouped = kinTeamGroups(rows);
   const alone = list !== null && rows.every((row) => row.state === "you");
   const [invitesOpen, setInvitesOpen] = useState(false);
-  const open = (row: KinTeammate) =>
+  const open = (row: KinTeammate) => {
+    // They may have joined since this was read; their page then opens as their own.
+    if (row.personId === null) void refreshKinTeam(target);
     // Your own row is your profile; there is no access of yours to manage.
-    row.state === "you" && row.personId !== null
-      ? navigation.navigate("KinProfile", { ...target, personId: row.personId })
-      : navigation.navigate("KinTeammate", { ...target, teammate: row.key });
+    if (row.state === "you" && row.personId !== null)
+      navigation.navigate("KinProfile", { ...target, personId: row.personId });
+    else navigation.navigate("KinTeammate", { ...target, teammate: row.key });
+  };
   const teamRows = (list: ReadonlyArray<KinTeammate>) =>
     list.map((row, index) => (
       <View key={row.key} className={index === 0 ? undefined : "border-t border-border-subtle"}>

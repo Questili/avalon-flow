@@ -23,6 +23,7 @@ import {
 } from "./deliver.ts";
 import { figureNumber, formatAgentPrompt } from "./evaluate.ts";
 import { decodeFacts, type Fact } from "./facts.ts";
+import { readLate } from "./late.ts";
 import { momentOf } from "./moment.ts";
 import { makerNow, TRIGGER_WAKE } from "./wake.ts";
 
@@ -39,6 +40,8 @@ const asItIs = Effect.fn("SpaceTriggers.asItIs")(function* (
   maker: KinPersonId,
   agentId: string,
   fact: Fact,
+  /** It was woken for something a person gave it, just now or once that was late. */
+  gave: boolean,
 ) {
   if (fact._tag === "figure") {
     const who = yield* store.who(orgId, { id: maker, owner: yield* ownerLevel(orgId, maker) });
@@ -48,6 +51,12 @@ const asItIs = Effect.fn("SpaceTriggers.asItIs")(function* (
     return value === undefined ? undefined : { ...fact, value };
   }
   const { when, given } = fact;
+  if (when._tag === "late" && gave) {
+    const { recordId, due } = fact;
+    const now = yield* momentOf(orgId);
+    const hits = yield* readLate({ ...when, orgId, who: EVERYTHING, now, recordId });
+    return hits.some((hit) => hit.due === due && hit.holders.includes(agentId)) ? fact : undefined;
+  }
   if (when._tag !== "given" || given?.to.includes(agentId) !== true) return fact;
   if (company.c.kinds[when.kind]?.fields[when.field] === undefined) return undefined;
   const row = yield* store.record(orgId, EVERYTHING, fact.recordId);
@@ -96,17 +105,21 @@ export const wakeNow = Effect.fn("SpaceTriggers.wakeNow")(function* <E extends W
 
   const facts: Array<FireCandidate> = [];
   for (const [at, was] of (yield* decodeFacts(row.facts)).entries()) {
-    const fact = yield* asItIs(store, orgId, company, maker, agentId, was);
+    const fact = yield* asItIs(store, orgId, company, maker, agentId, was, row.gave === 1);
     if (fact !== undefined) facts.push({ fireKey: String(at), fact, chain: emptyChain });
   }
   if (facts.length === 0)
-    return yield* drop(row.gave === 1 ? "it was taken back" : "there is nothing left to read");
+    return yield* drop(
+      row.gave === 1 ? "it was done, moved or taken back" : "there is nothing left to read",
+    );
   const moment = yield* momentOf(orgId);
   const alike = yield* readAlike(store, orgId, company, readers, facts, moment);
   if (typeof alike === "string") return yield* drop(`someone in that chat ${alike}`);
   const { open, seen } = alike;
   const giver =
-    row.gave === 1 ? ((yield* peopleNames(orgId, [maker])).get(maker) ?? "Someone") : undefined;
+    row.gave === 1 && facts[0]!.fact.when._tag === "given"
+      ? ((yield* peopleNames(orgId, [maker])).get(maker) ?? "Someone")
+      : undefined;
   const about = yield* contextFor(orgId, company, outline.name, open, seen, moment, giver);
 
   // The turn it starts holds other people's words, and is held to what such a turn may do.

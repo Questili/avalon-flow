@@ -1,11 +1,16 @@
-const CURRENCY_WORD = "(?:rupees?|dollars?|euros?|pounds?|bucks|rs\\.?|inr|usd|eur|gbp)";
+import { KIN_MONEY_MARK, KIN_MONEY_WORD } from "@t3tools/contracts";
 
+const CURRENCY_WORD = `(?<![\\p{L}\\p{N}_])${KIN_MONEY_WORD}(?![\\p{L}_])`;
+const SIZE_WORD = "(?:lakhs?|lacs?|crores?|cr)";
+
+// Thousands are parted by commas, dots, apostrophes or, before three digits more, a space.
+const DIGITS = "\\d(?:[\\d,.'’]|[ \\u00a0\\u202f](?=\\d{3}(?!\\d)))*";
 // A figure starts a word: the digits inside a token ("ab3k", "W-3") are no figure of their own.
-const FIGURE = "(?<![\\p{L}\\p{N}_.])\\d[\\d,.]*";
+const FIGURE = `(?<![\\p{L}\\p{N}_.])${DIGITS}`;
 
 // A currency's symbol or word on either side of a figure, or lakh and crore after one.
 const AMOUNT = new RegExp(
-  `[₹$€£]\\s?\\d[\\d,.]*|${FIGURE}\\s?[₹$€£]|\\b${CURRENCY_WORD}\\s?\\d[\\d,.]*|${FIGURE}\\s?(?:lakhs?|lacs?|crores?|cr|${CURRENCY_WORD})\\b`,
+  `${KIN_MONEY_MARK}\\s?${DIGITS}|${FIGURE}\\s?(?:${KIN_MONEY_MARK}|${KIN_MONEY_WORD}(?![\\p{L}_])|${SIZE_WORD}\\b)|${CURRENCY_WORD}\\s?${DIGITS}`,
   "iu",
 );
 
@@ -13,21 +18,23 @@ const AMOUNT = new RegExp(
 const THOUSANDS = new RegExp(`${FIGURE}\\s?k\\b`, "iu");
 
 const MONEY_CONTEXT =
-  /\b(?:rupees?|dollars?|euros?|pounds?|bucks|inr|usd|eur|gbp|budget|cost|costs|price|priced|pay|pays|paid|payment|fee|fees|invoice|invoiced|quote|quoted|salary|rate|owe|owed|owes|spend|spent|charge|charged|bill|billed|refund|deposit|advance|revenue|profit|loss|discount|money|amount|cash)\b/i;
+  /\b(?:budget|cost|costs|price|priced|pay|pays|paid|payment|fee|fees|invoice|invoiced|quote|quoted|salary|rate|owe|owed|owes|spend|spent|charge|charged|bill|billed|refund|deposit|advance|revenue|profit|loss|discount|money|amount|cash)\b/i;
 
 const NUMBER_WORD =
   "(?:a|half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)";
 
 // "forty thousand rupees", "five lakh", "Rupees fifty thousand": an amount in words is an amount.
 const AMOUNT_WORDS = new RegExp(
-  `\\b${NUMBER_WORD}(?:[\\s-]+(?:and[\\s-]+)?${NUMBER_WORD})*[\\s-]+(?:lakhs?|lacs?|crores?|${CURRENCY_WORD})\\b|\\b${CURRENCY_WORD}[\\s-]+(?!a\\b)${NUMBER_WORD}\\b`,
-  "i",
+  `\\b${NUMBER_WORD}(?:[\\s-]+(?:and[\\s-]+)?${NUMBER_WORD})*[\\s-]+(?:${SIZE_WORD}\\b|${CURRENCY_WORD})|${CURRENCY_WORD}[\\s-]+(?!a\\b)${NUMBER_WORD}\\b`,
+  "iu",
 );
 
 const MONEY_NUMBER = /\b[A-Z]{2,5}\/\d{2}-\d{2}\/\d+\b/;
 
-// "987.654,00": thousands by dots and a decimal comma is a sum of money, not a count.
-const EURO_FIGURE = /\b\d{1,3}(?:\.\d{3})+,\d{1,2}\b/;
+// "987.654,00", "1 234,56", "1'234.56": thousands with cents after them are a sum of money, not a count.
+const EURO_FIGURE = /\b\d{1,3}(?:(?:[.\s]\d{3})+,|(?:['’]\d{3})+\.)\d{1,2}\b/;
+
+const FIGURE_RUN = /\d(?:(?:[\d.,'’]|[ \u00a0\u202f](?=\d{3}(?!\d)))*\d)?/g;
 
 const SMALL: Readonly<Record<string, number>> = Object.fromEntries([
   ..."zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
@@ -66,7 +73,7 @@ export const figuresIn = (text: string) => {
   const keep = (n: number) => {
     if (Number.isSafeInteger(n) && n >= 1000) found.add(n);
   };
-  for (const [run] of text.matchAll(/\d(?:[\d.,'’]*\d)?/g)) {
+  for (const [run] of text.matchAll(FIGURE_RUN)) {
     keep(Number(run.replace(/\D/g, "")));
     keep(Number(run.replace(/[.,]\d{1,2}$/, "").replace(/\D/g, "")));
   }
@@ -92,8 +99,6 @@ export const figuresIn = (text: string) => {
   end();
   return [...found];
 };
-
-const FIGURE_RUN = /\d(?:[\d.,'’]*\d)?/g;
 
 const digitsOf = (run: string) => run.replace(/[.,]00?$/, "").replace(/\D/g, "");
 

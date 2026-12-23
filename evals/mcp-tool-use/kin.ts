@@ -54,6 +54,7 @@ import { CODING_T3_TOOLS, LEAD_T3_TOOLS } from "../../apps/server/src/kin/lead/t
 import { leftNote } from "../../apps/server/src/kin/lead/Handoff.ts";
 import { dayIn } from "../../apps/server/src/kin/work/money.ts";
 import { formatWaitLine } from "../../apps/server/src/kin/spaceEngine/brief/brief.ts";
+import { definitionRead } from "../../apps/server/src/kin/spaceEngine/build/body.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "../../apps/server/src/kin/spaceEngine/build/guide.ts";
 import {
   drafted,
@@ -1448,7 +1449,12 @@ const BILL_CATEGORIES = (() => {
 
 const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   // space_map for an owner, and for an owner's own coding agent with `key`.
-  spaceMap: (input: { company: "starting" | "empty"; space?: string | null; key?: boolean }) => {
+  spaceMap: (input: {
+    company: "starting" | "empty";
+    space?: string | null;
+    at?: ReadonlyArray<string> | null;
+    key?: boolean;
+  }) => {
     const company = spacesOf(input.company);
     const owner = rightsOf(company.c, { id: "person-rhea", owner: true, roles: [] });
     const named = [...company.sources, ...readyMade(company)].find(
@@ -1463,7 +1469,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
           }
         : named === undefined
           ? {}
-          : { definition: named.body }),
+          : { definition: "", ...definitionRead(named.body, input.at ?? undefined) }),
       ...(input.key ? { material: MATERIAL } : {}),
     };
   },

@@ -1877,7 +1877,8 @@ export const KIN_PLACES = [
     "synonyms": [
       "Space draft",
       "Publish a Space",
-      "Build a Space"
+      "Build a Space",
+      "Discard a draft"
     ],
     "web": [
       "home",
@@ -1893,7 +1894,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it.",
+    "note": "An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it. Until then they, or their agent, can discard it for good.",
     "form": false
   },
   {
@@ -2109,7 +2110,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Only the person sets how they like to be spoken to, their quiet hours, and whether Avalon Flow holds non-urgent messages outside their working hours; others see these read-only. Their own away date they also set by saying so in their own chat with an agent.",
+    "note": "Only the person sets how they like to be spoken to, their quiet hours, and whether Avalon Flow holds non-urgent messages outside their working hours; others see these read-only. The first and last day they are away, now or ahead, they also set by saying so in their own chat with an agent.",
     "form": false
   },
   {

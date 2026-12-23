@@ -441,6 +441,11 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
         : client.engineDraft({ environmentId, input: { orgId, draftId, viewer } });
     const draft = kinWorkReadState(useAtomValue(draftAtom));
     const refresh = useAtomRefresh(draftAtom);
+    const shownRead: Read<unknown> =
+      viewer === null ? scope.atom : live.spaces({ environmentId, input: { orgId, viewer } });
+    const refreshShown = useAtomRefresh(shownRead);
+    const mayDiscard = useAtomValue(client.engineDraftDiscard.permissionAtom(environmentId));
+    const [discarding, setDiscarding] = useState(false);
     const view = draft._tag === "ready" ? draft.value : null;
     const wanted = asked !== null && asked.rev === view?.rev ? asked.ask : 0;
     const listens = viewer !== null && view !== null && (wanted > 0 || view.checking === true);
@@ -468,6 +473,30 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
       checking: listens && !failed && progress?._tag !== "finished",
       problem: failure,
       check: () => setAsked({ rev: view?.rev ?? 0, ask: (asked?.ask ?? 0) + 1 }),
+      /** Reads again which Spaces and drafts there are. */
+      refreshShown,
+      mayDiscard,
+      /** Stays true once it is gone: whoever discarded it is on their way out. */
+      discarding,
+      /** Resolves to why it is still there, or null once it is gone. */
+      discard: async (rev: number) => {
+        setDiscarding(true);
+        const result = await kinListSend({
+          online: () => app.kinHostConnected(environmentId),
+          send: () =>
+            runKinCommand(app.registry, client.engineDraftDiscard, {
+              environmentId,
+              input: { orgId, draftId, rev },
+            }),
+        });
+        if (result.ok) {
+          refreshShown();
+          return null;
+        }
+        setDiscarding(false);
+        refresh();
+        return result.problem;
+      },
     };
   }
 

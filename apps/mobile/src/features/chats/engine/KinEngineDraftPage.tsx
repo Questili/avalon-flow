@@ -2,8 +2,10 @@ import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCop
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useKinCheckOnArrival } from "@t3tools/client-runtime/kin/engine/adjustForm";
 import {
+  KIN_DRAFT_DISCARD,
   KIN_DRAFT_OWNER,
   kinDraftChanged,
+  useKinDraftGone,
   useKinDraftMoves,
 } from "@t3tools/client-runtime/kin/engine/drafts";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
@@ -12,6 +14,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
+import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
 import { KinLoadFailed } from "../components/KinLoadFailed";
@@ -67,7 +70,10 @@ export function KinEngineDraftPage(props: {
   const rev = view?.rev ?? null;
   const { refresh: refreshStudio, ...read } = useKinEngineDraftStudio(target, { draftId, rev });
   const studio = read._tag === "ready" ? read.value : null;
-  const pulse = useKinEngineDraftWatch(target, draftId, owner && draft._tag !== "refused");
+  const watch = useKinEngineDraftWatch(target, draftId, owner && draft._tag !== "refused");
+  const pulse = watch._tag === "ready" ? watch.value : null;
+  const gone = !held.discarding && (draft._tag === "gone" || watch._tag === "gone");
+  useKinDraftGone(gone, held.refreshShown);
   const page = useKinEngineDraftTryPage(target, {
     draftId,
     rev,
@@ -118,6 +124,12 @@ export function KinEngineDraftPage(props: {
         />
       </KinWorkFrame>
     );
+  if (gone)
+    return (
+      <KinWorkFrame title={gt`Draft`} onBack={back}>
+        <Notice icon="trash" message={m(KIN_DRAFT_DISCARD.gone)} />
+      </KinWorkFrame>
+    );
   if (draft._tag !== "ready")
     return <EngineWaiting state={draft} title={gt`Draft`} onRetry={held.refresh} />;
   const { value } = draft;
@@ -138,7 +150,7 @@ export function KinEngineDraftPage(props: {
           onChangedRead={() => setChanged(null)}
           progress={held.progress}
           checking={held.checking || pulse?.checking === true}
-          busy={publish.busy}
+          busy={publish.busy || held.discarding}
           online={online}
           mayPublish={publish.may}
           problem={publish.problem ?? held.problem}
@@ -157,6 +169,20 @@ export function KinEngineDraftPage(props: {
           }
           onConnect={() => navigation.navigate("KinConnections", { ...target })}
           onOpenLive={() => openLive(value.space)}
+          onDiscard={
+            held.mayDiscard
+              ? () =>
+                  void held.discard(value.rev).then((problem) => {
+                    if (problem !== null) {
+                      kinHaptics.error();
+                      return Dialog.alert(problem);
+                    }
+                    kinHaptics.success();
+                    if (value.over !== null) return openLive(value.space);
+                    navigation.dispatch(StackActions.popTo("KinAllSpaces", target));
+                  })
+              : null
+          }
         />
         {value.live === true || value.problems.length > 0 || studio === null ? null : (
           <>

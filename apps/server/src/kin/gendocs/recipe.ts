@@ -103,7 +103,9 @@ export type Recipe = {
 const COMPANY_KEYS = [
   "legalName",
   "tradeName",
+  "paper",
   "address",
+  "taxNumber",
   "gstin",
   "pan",
   "placeOfSupply",
@@ -111,7 +113,16 @@ const COMPANY_KEYS = [
   "lutNumber",
   "lutDate",
 ];
-const BANK_KEYS = ["accountName", "accountNumber", "ifsc", "bankName", "branch", "upi"];
+const BANK_KEYS = [
+  "accountName",
+  "accountNumber",
+  "ifsc",
+  "code",
+  "swift",
+  "bankName",
+  "branch",
+  "upi",
+];
 const BRAND_KEYS = ["primaryColor", "secondaryColor", "font", "footer"];
 
 /** Where a value comes from, parsed; `undefined` for a `from` this server doesn't read. */
@@ -271,9 +282,9 @@ const agentValue = (
     case "money": {
       if (exact && isExactMoney(value)) return { minor: value.minor, currency: value.currency };
       if (typeof value !== "string" && typeof value !== "number")
-        return { error: 'an amount as said, such as "₹1,200"' };
+        return { error: 'an amount as said, such as "1,200"' };
       const parsed = parseAmount(String(value), currency);
-      return "error" in parsed ? { error: 'an amount as said, such as "₹1,200"' } : parsed.money;
+      return "error" in parsed ? { error: 'an amount as said, such as "1,200"' } : parsed.money;
     }
     case "date":
       return typeof value === "string" && isCalendarDay(value)

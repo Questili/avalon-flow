@@ -63,6 +63,7 @@ import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { readBell } from "../../bell/bell.ts";
 import * as SpaceTriggers from "./SpaceTriggers.ts";
 import { spaceTriggerHandlers, spaceTriggerTool, TRIGGER_OWNER_REFUSED } from "./tools.ts";
+import { LATE } from "./evaluate.ts";
 import { triggerMaker } from "./wake.ts";
 import { mailboxPerson, readingPerson, workingFor } from "../../connections/turnMailbox.ts";
 import { isTriggerWake, wakeNow } from "./wakeNow.ts";
@@ -1509,6 +1510,111 @@ describe("SpaceTriggers", () => {
       const rest = (yield* queuedEvents()).slice(20);
       assert.lengthOf(rest, 1);
       assert.include(yield* asItRuns(rest[0]), "Zoya gave you 6 loans");
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
+  const FOR_AGENTS = LOANS_YAML.replace(
+    "type: person, start: me",
+    "type: person, agents: true, start: me",
+  );
+  const GIVES = "  yours: { when: { given: loans, to: holder }, tell: holder }\n";
+  const at = (moment: string) => TestClock.setTime(Date.parse(`${moment}:00.000Z`));
+
+  it.effect("an agent is woken once when what it was given is late, for whoever gave it", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      yield* publishLoans(2, GIVES, rhea, FOR_AGENTS);
+      yield* triggers.tickOrg(orgId);
+      const give = (item: string, due: string, holder: string = lead) =>
+        writeLoan(zoya, false, [{ do: "add", kind: "loans", with: { item, due, holder } }]).pipe(
+          Effect.map((out) => out.wrote[0]!.id),
+        );
+      const crane = yield* give("Crane", DAY_1);
+      yield* give("Dolly", DAY_1, zoya);
+      yield* give("Easel", "2026-12-20");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 1);
+      yield* sql`DELETE FROM kin_events WHERE state = 'queued'`;
+
+      // Not at midnight, not for a person's own, and not for what was late when it was given.
+      yield* at("2026-12-23T01:00");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 0);
+      yield* at("2026-12-23T10:00");
+      yield* triggers.tickOrg(orgId);
+      yield* at("2026-12-24T10:00");
+      yield* triggers.tickOrg(orgId);
+      const [event, ...more] = yield* queuedEvents();
+      assert.lengthOf(more, 0);
+      const { chatId, origin } = JSON.parse(event!.json) as {
+        chatId: string;
+        origin: { personId: string };
+      };
+      assert.deepStrictEqual([chatId, origin.personId], [zoyaChat, zoya]);
+      const what = yield* asItRuns(event);
+      assert.include(what, LATE);
+      assert.include(what, "loan “Crane” is 2 days late (due 22 Dec)");
+      assert.include(what, crane);
+
+      // Given to someone else before its turn, there is nothing left to do.
+      const edit = (given: Record<string, string>) =>
+        writeLoan(zoya, false, [{ do: "edit", id: crane, with: given }]);
+      yield* edit({ holder: rhea });
+      assert.isUndefined(yield* asItRuns(event));
+      yield* edit({ holder: lead });
+      assert.isDefined(yield* asItRuns(event));
+
+      // Another date is another lateness, unless its own late turn is what moved it.
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+        VALUES ('wake-l', ${orgId}, ${lead}, ${leadThreadId}, 'test', 0, 'running', ${JSON.stringify([event!.eventId])}, 'shared')`;
+      yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'wake-l' WHERE event_id = ${event!.eventId}`;
+      yield* triggers.tickOrg(orgId);
+      yield* sql`DELETE FROM kin_events WHERE state = 'queued'`;
+      yield* edit({ due: "2026-12-24" });
+      yield* at("2026-12-25T10:00");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 2);
+      yield* writeLoan(
+        zoya,
+        false,
+        [{ do: "edit", id: crane, with: { due: "2026-12-25" } }],
+        "card:wake-l:1",
+      );
+      yield* at("2026-12-26T10:00");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 2);
+      assert.deepStrictEqual(yield* bellOf(zoya), [
+        "Crane · Equipment Loans · Chief couldn't take it up · Was due 25 Dec",
+      ]);
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
+  it.effect("whoever gave a paused agent something late hears it instead, once", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      yield* publishLoans(2, GIVES, rhea, FOR_AGENTS);
+      yield* triggers.tickOrg(orgId);
+      yield* writeLoan(zoya, false, [
+        { do: "add", kind: "loans", with: { item: "Crane", due: DAY_1, holder: lead } },
+      ]);
+      yield* triggers.tickOrg(orgId);
+      yield* sql`DELETE FROM kin_events`;
+      yield* sql`UPDATE kin_agents SET paused_at = ${`${DAY_1}T12:00:00.000Z`} WHERE agent_id = ${lead}`;
+      yield* at("2026-12-23T10:00");
+      yield* triggers.tickOrg(orgId);
+      yield* sql`UPDATE kin_agents SET paused_at = NULL WHERE agent_id = ${lead}`;
+      yield* at("2026-12-23T11:00");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 0);
+      assert.lengthOf(yield* toldTo(rhea), 0);
+      assert.lengthOf(yield* toldTo(zoya), 1);
+      assert.deepStrictEqual(yield* bellOf(zoya), [
+        "Crane · Equipment Loans · Chief is paused · Was due 22 Dec",
+      ]);
     }).pipe(Effect.provide(baseLayer)),
   );
 

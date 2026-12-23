@@ -45,6 +45,7 @@ import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING, readDone } from "../waits/query.ts";
 import { inTheDay } from "../waits/tell.ts";
 import {
+  activePerson,
   deliverFire,
   emptyChain,
   MAX_AGENT_TURNS_PER_HOUR,
@@ -61,6 +62,7 @@ import {
 import { momentOf } from "./moment.ts";
 import { figureKeyOf, figureNumber, isCrossed, kindHasLateWait, periodRange } from "./evaluate.ts";
 import { lastDueDay, readLate, type LateHit } from "./late.ts";
+import { agentsHere, givenBy, isLateAgent, lateAgents } from "./lateAgent.ts";
 import { readNeeds } from "./needs.ts";
 import { automationSays, whenSays, wireAction, wireWhen } from "./say.ts";
 import {
@@ -161,6 +163,9 @@ const together = (
   return all.length > ONE_BY_ONE ? [all] : all.map((one) => [one]);
 };
 
+/** What a company's Spaces do by themselves: what their definitions name, and what all of them do. */
+const everyAutomation = ({ c }: Company) => [...c.automations, ...lateAgents(c)];
+
 const isPersonField = (
   { c }: Company,
   { kind, field }: Extract<KinEngineTriggerWhen, { readonly _tag: "given" }>,
@@ -235,7 +240,7 @@ const make = Effect.gen(function* () {
       lastRanAt: row.lastRanAt,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      ...(row.part === null ? {} : { part: row.part }),
+      ...(row.part === null ? {} : { part: isLateAgent(row) ? "late_agent" : row.part }),
       needs,
     } satisfies KinEngineTrigger;
   });
@@ -298,13 +303,28 @@ const make = Effect.gen(function* () {
       at,
     });
 
+  /** What is late for a trigger and not dealt with yet. */
+  const lateFor = Effect.fn("SpaceTriggers.lateFor")(function* (
+    orgId: KinOrgId,
+    trigger: Pick<DecodedTrigger, "triggerId" | "part">,
+    when: Extract<KinEngineTriggerWhen, { readonly _tag: "late" }>,
+    who: Who,
+    now: string,
+  ) {
+    const { kind, wait, days } = when;
+    const hits = yield* readLate({ orgId, who, kind, wait, days, now, unfired: trigger.triggerId });
+    if (!isLateAgent(trigger) || hits.length === 0) return hits;
+    const agents = yield* agentsHere(orgId);
+    return hits.filter((hit) => hit.holders.some((holder) => agents.has(holder)));
+  });
+
   /**
    * Starts a trigger from what is true now: what is already late or past its limit is old news, and
    * is not told. Returns how much of it became so since the trigger last looked.
    */
   const startFromNow = Effect.fn("SpaceTriggers.startFromNow")(function* (
     orgId: KinOrgId,
-    trigger: Pick<DecodedTrigger, "triggerId" | "space" | "when" | "crossed">,
+    trigger: Pick<DecodedTrigger, "triggerId" | "part" | "space" | "when" | "crossed">,
     who: Who,
     at: number,
   ) {
@@ -318,15 +338,7 @@ const make = Effect.gen(function* () {
     }
     if (when._tag !== "late") return 0;
     const now = yield* momentOf(orgId);
-    const hits = yield* readLate({
-      orgId,
-      who,
-      kind: when.kind,
-      wait: when.wait,
-      days: when.days,
-      now,
-      unfired: triggerId,
-    });
+    const hits = yield* lateFor(orgId, trigger, when, who, now);
     for (const hit of hits) yield* oldNews(orgId, triggerId, hit, at);
     return hits.length;
   });
@@ -444,7 +456,7 @@ const make = Effect.gen(function* () {
     trigger: Pick<DecodedTrigger, "space" | "part" | "name">,
     maker: KinPersonId,
   ) {
-    const automation = company.c.automations.find(
+    const automation = everyAutomation(company).find(
       (one) => one.space === trigger.space && one.name === trigger.part,
     );
     if (automation === undefined) return trigger.name;
@@ -481,7 +493,7 @@ const make = Effect.gen(function* () {
               AND json_extract(became, '$.beside') IS NULL
             ORDER BY seq DESC LIMIT 1`;
           if (live === undefined) continue;
-          for (const automation of company.c.automations) {
+          for (const automation of everyAutomation(company)) {
             if (automation.space !== space) continue;
             const part = automation.name;
             const triggerId = `trg_${shortHash(`${orgId}\0${space}\0${part}`, 16)}`;
@@ -527,7 +539,7 @@ const make = Effect.gen(function* () {
             const who = yield* store.who(orgId, { id: maker, owner: true });
             yield* startFromNow(
               orgId,
-              { triggerId, space, when, crossed: row?.crossed === 1 },
+              { triggerId, part, space, when, crossed: row?.crossed === 1 },
               who,
               now,
             );
@@ -597,7 +609,7 @@ const make = Effect.gen(function* () {
              ${now}, ${now}, ${now})`;
           yield* startFromNow(
             input.orgId,
-            { triggerId, space: input.space, when: input.when, crossed: false },
+            { triggerId, part: null, space: input.space, when: input.when, crossed: false },
             who,
             now,
           );
@@ -1028,19 +1040,11 @@ const make = Effect.gen(function* () {
     run: Run,
     when: Extract<KinEngineTriggerWhen, { readonly _tag: "late" }>,
   ) {
-    const { orgId, trigger, who, now } = run;
+    const { orgId, company, trigger, who, now } = run;
     // A date passes at midnight, and nobody needs to hear it then.
     if (!inTheDay(now.slice(11, 16))) return false;
     const zone = yield* ownerZone(orgId);
-    const hits = yield* readLate({
-      orgId,
-      who,
-      kind: when.kind,
-      wait: when.wait,
-      days: when.days,
-      now,
-      unfired: trigger.triggerId,
-    });
+    const hits = yield* lateFor(orgId, trigger, when, who, now);
     const candidates: Array<FireCandidate> = [];
     for (const hit of hits) {
       const { recordId, due, holders, wait, fireKey } = hit;
@@ -1060,7 +1064,24 @@ const make = Effect.gen(function* () {
       }
       const chain = yield* traceChain(orgId, latest?.via);
       const fact = { _tag: "record", recordId, when, due, holders, wait } as const;
-      candidates.push({ fireKey, fact, chain });
+      const [agentId] = holders;
+      if (!isLateAgent(trigger) || agentId === undefined) {
+        candidates.push({ fireKey, fact, chain });
+        continue;
+      }
+      const kind = company.c.kinds[when.kind]!;
+      const given = yield* givenBy(orgId, company.c, kind, when.wait, recordId, agentId);
+      // Late when it was given: being given it is what asked for it.
+      const from = given === undefined ? now : timeIn(given.at, zone);
+      if (given?.wakes === true && due < from.slice(0, due.length)) {
+        yield* oldNews(orgId, trigger.triggerId, hit, given.at);
+        continue;
+      }
+      const by =
+        given !== undefined && (yield* activePerson(orgId, KinPersonId.make(given.by)))
+          ? given.by
+          : trigger.madeBy;
+      candidates.push({ fireKey, fact: { ...fact, by }, chain, save: `${by}\0${agentId}` });
     }
     return yield* fire(run, candidates);
   });
@@ -1172,7 +1193,8 @@ const make = Effect.gen(function* () {
       if (rows.length === 0) return;
       const now = yield* momentOf(orgId);
       const seq = yield* maxSeq(orgId);
-      for (const row of rows)
+      // Last, so its row in a bell, which also says why, is the one that stays.
+      for (const row of rows.toSorted((a, b) => Number(isLateAgent(a)) - Number(isLateAgent(b))))
         yield* Effect.flatMap(decodeRow(row), (trigger) =>
           runOne(orgId, company, trigger, now, seq),
         ).pipe(

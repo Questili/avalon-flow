@@ -5,7 +5,7 @@
     "owner": 9932,
     "confined": 9921
   },
-  "kinSharedInstructionsHash": "2cd68ade0f27dc75e145b8d921d37084a490c3b59af0fe2ce4f13aac1683c72e",
+  "kinSharedInstructionsHash": "7da532af0f7266c639f85504db746575c46d36ebd0dfa77e137b090d93659a3f",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -14,7 +14,7 @@
     },
     "handover": {
       "desc": 325,
-      "schema": 402
+      "schema": 507
     },
     "away_set": {
       "desc": 303,
@@ -117,8 +117,8 @@
       "schema": 170
     },
     "kin_ask": {
-      "desc": 757,
-      "schema": 733
+      "desc": 703,
+      "schema": 784
     },
     "kin_cancel": {
       "desc": 255,
@@ -334,15 +334,15 @@
     },
     "space_map": {
       "desc": 148,
-      "schema": 141
+      "schema": 249
     },
     "space_import": {
       "desc": 200,
-      "schema": 1837
+      "schema": 2074
     },
     "space_manage_ask": {
       "desc": 180,
-      "schema": 535
+      "schema": 818
     },
     "space_publish_ask": {
       "desc": 111,

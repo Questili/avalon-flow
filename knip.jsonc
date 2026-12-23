@@ -69,6 +69,8 @@
         // The one-time move out of the old company pages keeps its own copy of their readers whole,
         // and goes in one piece once every company has moved.
         "src/kin/spaceEngine/movein/**/*.ts",
+        // Run by hand when a starter Space changes; its answers are passes.json.
+        "src/kin/spaceEngine/starters/makePasses.ts",
         "scripts/cli.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/kin-fake-mail.ts",

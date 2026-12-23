@@ -253,9 +253,14 @@ export const LEFT = {
     "Numbers given in another style than your present one",
     "They stay on their records. New ones go on in the present style.",
   ),
+  same_number: say(
+    "changed",
+    "Numbers used more than once",
+    "Each came over with the number it had. Check which one was sent.",
+  ),
   old_words: say(
     "changed",
-    "Kinds of old change whose wording the history can't show",
+    "Old changes the history can't put into words",
     "The history still says who made each one and when.",
   ),
   outside_comments: say(

@@ -29,7 +29,7 @@ import { kinWorkRefused } from "@t3tools/client-runtime/kin/kinWork";
 import { KIN_CHAT_PHOTO_MAX_EDGE } from "@t3tools/client-runtime/kin/kinPhotoFit";
 import {
   EnvironmentId,
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   type KinFileRef,
 } from "@t3tools/contracts";
@@ -378,7 +378,7 @@ function Review(props: KinWorkTarget & { readonly batchId: string }) {
   const { environmentId, orgId } = props;
   const { state, rows, batch, refresh } = useKinBillBatch(props, props.batchId);
   const actions = useKinBillActions(props, props.batchId, refresh);
-  const home = useKinHomeCurrency(props) ?? KIN_DEFAULT_HOME_CURRENCY;
+  const home = useKinHomeCurrency(props) ?? KIN_NO_CURRENCY;
   const now = new Date(useNowMinuteMs());
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const skipped = actions.kept?.skipped;

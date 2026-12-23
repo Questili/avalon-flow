@@ -61,7 +61,7 @@ kinds:
         mistake: { words: Recorded by mistake },
       }
     moves:
-      put_back: { words: Put back, from: [doing, waiting], to: open }
+      put_back: { words: Put back, from: [doing, waiting], to: open, on: closed }
       keep:
         {
           words: Keep,
@@ -71,7 +71,7 @@ kinds:
           only_if: { say: "This is already kept.", is: "suggested = 'yes'" },
         }
       start: { words: Start, from: [open, waiting], to: doing }
-      wait: { words: Waiting, from: [open, doing], to: waiting }
+      wait: { words: Waiting, from: [open, doing], to: waiting, on: review_asked }
       finish: { words: Mark done, from: [open, doing, waiting], to: done, on: merged }
       drop: { words: Drop, from: [open, doing, waiting], to: dropped }
       # One for each step it can be at, so it stays there. Whoever did it can still open it and put it back.
@@ -579,7 +579,8 @@ examples:
           as: left,
           with: { what: Five, marked_by: rhea, owner: zoya, asked_by: zoya, project: hers },
         }
-      # Rhea gave it as she added it; this is one Zoya gave.
+      # Rhea gave them as she added them; these are two Zoya gave.
+      - { edit: ours, with: { given_by: zoya } }
       - { edit: left, with: { given_by: zoya } }
       - { add: tasks, as: other, with: { what: Six, marked_by: zoya } }
       - { add: tasks, as: work, with: { what: Seven, marked_by: rhea, deal: dark } }

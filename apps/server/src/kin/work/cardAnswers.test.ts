@@ -171,7 +171,7 @@ const withCardDecisionEnv = <A, E, R>(
         ensure: () =>
           Effect.fail(new KinChatError({ reason: "unavailable", message: "no Typst here" })),
         present: () => Effect.undefined,
-        fonts: () => Effect.undefined,
+        fonts: () => Effect.succeed([]),
       });
       const docs = docRendererLayer.pipe(
         Layer.provideMerge(toolchain),

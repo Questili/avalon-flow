@@ -1,5 +1,5 @@
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   KinChatError,
   type KinEngineCheckProgress,
   type KinEngineCheckReport,
@@ -19,7 +19,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { migrationNeedsLook, movingFor, onceMoved, type AdjustPlan } from "../adjust/migrate.ts";
 import { makeSpaceAdjust } from "../adjust/service.ts";
-import { awakeSources, withAsleep } from "../asleep.ts";
+import { awakeSources, asMet } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
@@ -42,6 +42,8 @@ import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
 import {
+  checkKeyOf,
+  markOf,
   sealOf,
   type DraftCheck,
   type DraftStore,
@@ -62,6 +64,8 @@ export type Asker = {
   readonly orgId: string;
   readonly personId: string;
   readonly owner: boolean;
+  /** The agent's turn acting for them. */
+  readonly turn?: string;
   /** The currency the company keeps its books in. */
   readonly home?: string;
   /** Its own day; a tool's answers name none, so there it isn't said. */
@@ -88,7 +92,7 @@ export type BuildDeps = {
     SqlError
   >;
   /** Runs in its own process. The last item is always the report. */
-  readonly check: (ask: CheckAsk) => Stream.Stream<KinEngineCheckProgress>;
+  readonly check: (ask: CheckAsk, orgId: string) => Stream.Stream<KinEngineCheckProgress>;
   /** Changes whenever the engine or the checker does. */
   readonly engine: string;
   readonly opened?: TellOpened;
@@ -100,12 +104,17 @@ const refuse = (message: string) => new KinChatError({ reason: "not_allowed", me
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const kept = settledAs("Building a Space failed", NO_SPACES);
 
-const revsOf = (beside: ReadonlyArray<SpaceDraft>) =>
-  beside.map(({ space, rev }) => `${space}@${rev}`);
 const NOT_YOURS = "Only an owner or co-owner can build or change a Space.";
-const NO_DRAFT = "There is no draft of that Space.";
+export const noDraft = new KinChatError({
+  reason: "not_found",
+  message: "There is no draft of that Space.",
+});
 const MOVED =
   "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
+
+/** Saved by this person, and by this very turn when an agent acts for them. */
+const sameHand = (asker: Asker, was: SpaceDraft) =>
+  was.by === asker.personId && (asker.turn === undefined || was.turn === asker.turn);
 
 type DraftSave = {
   readonly space: string;
@@ -274,7 +283,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const loaded = Effect.fn("SpaceBuild.loaded")(function* (asker: Asker, space: string) {
     yield* owners(asker);
     const draft = yield* drafts.get(asker.orgId, space);
-    if (draft === undefined) return yield* invalid(NO_DRAFT);
+    if (draft === undefined) return yield* noDraft;
     return yield* stateOf(draft);
   });
 
@@ -283,7 +292,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     check.rev === state.draft.rev &&
     check.definition === state.company.definition &&
     check.engine === deps.engine &&
-    check.beside.join() === revsOf(state.beside).join();
+    check.beside.join() === state.beside.map(markOf).join();
   const askedNow = (state: DraftState) => {
     const { asked, check } = state.draft;
     return asked !== undefined &&
@@ -298,7 +307,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     return new Set(sources.flatMap((one) => (met.has(one.space) ? [] : [one.space])));
   };
   /** The company as people will meet it. */
-  const seenIn = ({ c, asleep }: DraftState) => c && withAsleep(c, asleep);
+  const seenIn = ({ c, asleep, company }: DraftState) => c && asMet(c, asleep, company.details);
   const isNewIn = ({ met }: DraftState, space: string) => met.includes(space);
   const isLive = (company: Company, draft: SpaceDraft) =>
     awakeSources(company).some((one) => one.space === draft.space && one.body === draft.body);
@@ -313,12 +322,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   const iconIn = (draft: SpaceDraft) =>
     iconPart(readBody(draft.space, draft.body).def ?? { space: draft.space, name: draft.space });
   const checkKey = ({ draft, company, beside }: DraftState) =>
-    JSON.stringify([
-      draft.orgId,
-      company.definition,
-      `${draft.space}@${draft.rev}`,
-      ...revsOf(beside),
-    ]);
+    checkKeyOf(company.definition, draft, beside);
   const view = (state: DraftState): KinEngineDraftView => {
     const asked = askedNow(state);
     const { draft, company } = state;
@@ -359,7 +363,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         return yield* invalid(
           `Someone changed this draft; it is at rev ${was?.rev ?? 0}. Read it again first.`,
         );
-      if (input.rev === undefined && was && !was.brought && was.by !== asker.personId)
+      if (input.rev === undefined && was && !was.brought && !sameHand(asker, was))
         return yield* invalid(
           `Someone else is working on this draft; it is at rev ${was.rev}. Read it first, then save with that rev.`,
         );
@@ -369,6 +373,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         body: input.body,
         rev: (was?.rev ?? 0) + 1,
         by: asker.personId,
+        ...(asker.turn === undefined ? {} : { turn: asker.turn }),
         at: yield* Clock.currentTimeMillis,
         keepBoth: [...new Set([...(was?.keepBoth ?? []), ...(input.keepBoth ?? [])])],
         ...(input.back === undefined ? {} : { back: input.back }),
@@ -378,6 +383,47 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       if (yield* drafts.save(draft, was)) return yield* stateOf(draft);
       // A check or a tap was written down meanwhile, which this replaces, or somebody's own words.
       return yield* save(asker, { ...input, rev: was?.rev ?? 0 });
+    },
+  );
+
+  /** Throws the draft away, with what was only drafted for it. What is live stays as it is. */
+  const discard: (
+    asker: Asker,
+    input: { readonly space: string; readonly rev?: number | undefined },
+  ) => Effect.Effect<void, KinChatError | SqlError> = Effect.fn("SpaceBuild.discard")(
+    function* (asker, input) {
+      yield* owners(asker);
+      const { orgId, personId } = asker;
+      const company = yield* store.company(orgId);
+      const was = yield* drafts.get(orgId, input.space);
+      if (was === undefined || was.brought || isLive(company, was)) return yield* noDraft;
+      if (input.rev === undefined ? !sameHand(asker, was) : input.rev !== was.rev)
+        return yield* invalid("Someone else changed this draft. Read it again first.");
+      // A check or a card was written down meanwhile, or somebody's own words, which stay.
+      if (!(yield* drafts.drop(was))) return yield* discard(asker, { ...input, rev: was.rev });
+      const left = yield* drafts.all(orgId);
+      const ours = starterSources().filter(({ space }) => space === was.space);
+      const needed = new Set(
+        left.flatMap((one) =>
+          one.brought
+            ? []
+            : neededDrafts(company.sources, one, [...left, ...ours]).map(({ space }) => space),
+        ),
+      );
+      // Another draft can't be read without it, so it is there again as it came with that one.
+      for (const { space, body } of ours)
+        if (needed.has(space)) {
+          const at = yield* Clock.currentTimeMillis;
+          const again = { orgId, space, body, rev: 1, by: personId, at, keepBoth: [] };
+          yield* drafts.save({ ...again, brought: true }, undefined);
+        }
+      for (const one of left)
+        if (
+          one.brought &&
+          !needed.has(one.space) &&
+          !company.sources.some(({ space }) => space === one.space)
+        )
+          yield* drafts.drop(one);
     },
   );
 
@@ -464,14 +510,14 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       const live = yield* store.company(state.draft.orgId);
       if (live.definition !== state.company.definition) return;
       const now = yield* drafts.get(state.draft.orgId, state.draft.space);
-      if (now === undefined || now.rev !== state.draft.rev) return;
+      if (now === undefined || markOf(now) !== markOf(state.draft)) return;
       const beside = besideOf(
         live,
         now,
         yield* drafts.all(state.draft.orgId),
         yield* store.kept(state.draft.orgId),
       );
-      if (revsOf(beside).join() !== revsOf(state.beside).join()) return;
+      if (beside.map(markOf).join() !== state.beside.map(markOf).join()) return;
       if (now.check !== undefined && now.check.definition > state.company.definition) return;
       if (now.asked !== undefined && now.asked.checkId === sealOf(checkId, now.asked.gives)) return;
       const { asked: _old, ...draft } = now;
@@ -483,7 +529,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
             rev: draft.rev,
             definition: state.company.definition,
             engine: report.engine,
-            beside: revsOf(state.beside),
+            beside: state.beside.map(markOf),
             report,
           },
         },
@@ -548,17 +594,20 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
               : onceMoved(company, state.draft.space, state.draft.adjust);
           if (before.problems.length) return Stream.make(failed(state, before.problems));
           const asking = deps
-            .check({
-              sources: state.sources,
-              // An earlier version is held to today's records directly, looked at above.
-              before:
-                state.draft.back !== undefined
-                  ? withoutSpace(company.sources, state.draft.space)
-                  : state.draft.adjust === undefined
-                    ? state.against
-                    : before.sources,
-              depth: "full",
-            })
+            .check(
+              {
+                sources: state.sources,
+                // An earlier version is held to today's records directly, looked at above.
+                before:
+                  state.draft.back !== undefined
+                    ? withoutSpace(company.sources, state.draft.space)
+                    : state.draft.adjust === undefined
+                      ? state.against
+                      : before.sources,
+                depth: "full",
+              },
+              asker.orgId,
+            )
             .pipe(
               Stream.map(inOwnWords),
               Stream.tap((step) =>
@@ -710,9 +759,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const fresh = state.met;
     const spaces = [...new Set([draft.space, ...fresh])];
     const isNew = fresh.includes(draft.space);
-    const c = withAsleep(sides.c, state.asleep);
+    const c = asMet(sides.c, state.asleep, company.details);
     const awake = awakeSources(state);
-    const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
+    const home = asker.home ?? KIN_NO_CURRENCY;
     const { needs, agent } = yield* powersOf(
       asker,
       needsOf(c.automations.filter((one) => spaces.includes(one.space))),
@@ -742,7 +791,10 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const unshared = fresh.filter((space) => space !== draft.space || given.length === 0);
     const { lines, brief } = cardLines({
       // Compiled as the new side is, whose roles go by the names their author gave them.
-      before: sideOf(withAsleep(was, unmet(company, state.against)), awakeSources(company)),
+      before: sideOf(
+        asMet(was, unmet(company, state.against), company.details),
+        awakeSources(company),
+      ),
       after: sideOf(c, awake),
       numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),
@@ -1079,18 +1131,23 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     patch: (...args: Parameters<typeof patch>) => kept(patch(...args)),
     startReady: (...args: Parameters<typeof startReady>) => kept(startReady(...args)),
     askToPublish: (...args: Parameters<typeof askToPublish>) => kept(askToPublish(...args)),
-    /** Whether a publish card would still publish, and if not, whether its draft is live already. */
+    /** `kin.engine.draftDiscard` */
+    discard: (...args: Parameters<typeof discard>) => kept(discard(...args)),
+    /** Whether a publish card would still publish, and if not, what became of its draft. */
     cardStands: (orgId: string, draftId: string, checkId: string) =>
       kept(
         Effect.gen(function* () {
           const draft = yield* drafts.get(orgId, draftId);
-          if (draft === undefined) return "stale" as const;
+          if (draft === undefined) return "gone" as const;
           const state = yield* stateOf(draft);
           if (isLive(state.company, draft)) return "live" as const;
-          return askedNow(state)?.checkId === checkId ? ("open" as const) : ("stale" as const);
+          if (askedNow(state)?.checkId === checkId) return "open" as const;
+          return draft.asked?.checkId === checkId && draft.check?.rev === draft.rev
+            ? ("overtaken" as const)
+            : ("stale" as const);
         }),
       ),
-    /** The company of each draft as it is saved. */
+    /** The company of each draft as it is saved or discarded. */
     draftsMoved: drafts.moved ?? Stream.never,
     /** Saves a draft's text for the person asking; `keep` names kinds this person wants beside a similar one. */
     draftSave: (
@@ -1115,7 +1172,13 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       ),
     /** `kin.engine.draft` */
     draft: (asker: Asker, draftId: string) =>
-      kept(Effect.flatMap(loaded(asker, draftId), (state) => viewNow(asker, state))),
+      kept(
+        Effect.gen(function* () {
+          const state = yield* loaded(asker, draftId);
+          if (state.draft.brought) return yield* noDraft;
+          return yield* viewNow(asker, state);
+        }),
+      ),
     /** `kin.engine.check` */
     check,
     /** `kin.engine.publish` */

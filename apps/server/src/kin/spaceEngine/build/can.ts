@@ -89,8 +89,10 @@ export function itselfSays(input: {
     readonly c: C;
     readonly holds: (role: string, space: string) => boolean;
   };
+  /** How many words of what an agent is asked to say. */
+  readonly most?: number | undefined;
 }): ReadonlyArray<string> {
-  const { c, was, home, agent } = input;
+  const { c, was, home, agent, most } = input;
   const mine = new Set(input.spaces);
   const kinds = Object.values(c.kinds).filter((kind) => mine.has(kind.space));
   const dated = kinds.filter((kind) => isDated(kind) && !isDated(was?.c.kinds[kind.name]));
@@ -128,14 +130,14 @@ export function itselfSays(input: {
     ),
     ...again.map((kind) => addsNext(c, kind)),
     ...automations.map((one) => {
-      const line = automationLine(c, one, home, agent);
+      const line = automationLine(c, one, home, agent, most);
       return had.some((old) => same(old, one))
         ? `Now ${line.charAt(0).toLowerCase()}${line.slice(1)}`
         : line;
     }),
     ...(was === undefined
       ? []
-      : gone.map((one) => `Stops: ${automationLine(was.c, one, home, agent)}`)),
+      : gone.map((one) => `Stops: ${automationLine(was.c, one, home, agent, most)}`)),
     ...(was === undefined && automations.some(({ does }) => "agent" in does) ? [WAITS] : []),
   ];
 }

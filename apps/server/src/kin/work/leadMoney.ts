@@ -9,11 +9,11 @@ import {
   KinCompanyBank,
   KinCompanyBrand,
   KinCompanyProfileSetInput,
-  KinGstin,
   KinPersonId,
   KinChatId,
   KinSacCode,
   KinWakeupId,
+  regionOf,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
@@ -113,10 +113,8 @@ export const ProfileInput = Schema.Struct({
       legalName: Schema.optional(ProfileText),
       tradeName: Schema.optional(ProfileText),
       address: Schema.optional(ProfileText),
-      gstin: Schema.optional(Schema.NullOr(KinGstin)),
-      pan: Schema.optional(
-        Schema.NullOr(Schema.String.check(Schema.isPattern(/^[A-Z]{5}\d{4}[A-Z]$/))),
-      ),
+      taxId: Schema.optional(ProfileText),
+      pan: Schema.optional(ProfileText),
       placeOfSupply: Schema.optional(ProfileText),
       sac: Schema.optional(Schema.NullOr(KinSacCode)),
       lutNumber: KinCompanyProfileSetInput.fields.lutNumber,
@@ -125,7 +123,7 @@ export const ProfileInput = Schema.Struct({
         Schema.Struct({
           accountName: Schema.optional(KinCompanyBank.fields.accountName),
           accountNumber: Schema.optional(KinCompanyBank.fields.accountNumber),
-          ifsc: Schema.optional(KinCompanyBank.fields.ifsc),
+          code: Schema.optional(ProfileText),
           bankName: Schema.optional(KinCompanyBank.fields.bankName),
           branch: Schema.optional(KinCompanyBank.fields.branch),
           upi: Schema.optional(KinCompanyBank.fields.upi),
@@ -159,6 +157,54 @@ export const ProfileResult = Schema.Struct({
   sensitive: Schema.Literal(true),
 });
 
+const PAN = {
+  like: "[A-Z]{5}[0-9]{4}[A-Z]",
+  say: "That isn't a PAN. It has 5 letters, 4 digits and a letter.",
+};
+/** No country's own bank codes are written like one, so an agent gives either as the bank's code. */
+const SWIFT = /^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
+
+/** The tax number and bank code an agent gives, checked as the country writes them, in the fields that keep them. */
+const written = Effect.fnUntraced(function* (
+  country: string | null | undefined,
+  { taxId, pan, bank, ...rest }: Omit<NonNullable<(typeof ProfileInput.Type)["set"]>, "logo">,
+) {
+  const region = regionOf(country);
+  const isIndia = region?.byState !== undefined;
+  const fits = Effect.fnUntraced(function* (
+    said: string | null | undefined,
+    as: { readonly like: string; readonly say: string } | undefined,
+  ) {
+    const value = said?.replace(/[\s-]/g, "").toUpperCase();
+    if (value !== undefined && as !== undefined && !new RegExp(`^(?:${as.like})$`).test(value))
+      return yield* invalid(`${as.say} Nothing changed.`);
+    return as === undefined ? said : said === null ? null : value;
+  });
+  const ownPan = yield* fits(pan, PAN);
+  const number = yield* fits(taxId, region?.ownTaxNumber);
+  const { code: given, ...account } = bank ?? {};
+  const asSwift = given?.replace(/\s/g, "").toUpperCase();
+  const bic = asSwift !== undefined && SWIFT.test(asSwift) ? asSwift : undefined;
+  const bankCode = yield* fits(
+    bic === undefined ? given : undefined,
+    region?.bankCode ?? { like: "[0-9A-Z]{3,20}", say: "That isn't a bank code." },
+  );
+  return {
+    ...rest,
+    ...(ownPan === undefined ? {} : { pan: ownPan }),
+    ...(number === undefined ? {} : isIndia ? { gstin: number } : { taxNumber: number }),
+    ...(bank === undefined
+      ? {}
+      : {
+          bank: {
+            ...account,
+            ...(bic === undefined ? {} : { swift: bic }),
+            ...(bankCode === undefined ? {} : isIndia ? { ifsc: bankCode } : { code: bankCode }),
+          },
+        }),
+  };
+});
+
 const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof ProfileInput.Type) {
   yield* admitted(lead, "company_profile", input);
   const {
@@ -172,7 +218,8 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
     if (input.sourceEventId === undefined)
       return yield* invalid("Pass this turn's sourceEventId to change the profile.");
     yield* sourceOf(lead, input.sourceEventId);
-    const { logo: logoId, ...fields } = input.set;
+    const { logo: logoId, ...said } = input.set;
+    const fields = yield* written(current.country, said);
     // The logo is an image the owner sent in this chat, copied now so clearing the chat keeps it.
     const taken =
       typeof logoId === "string"
@@ -258,10 +305,18 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
   const { rev, updatedAt: _updatedAt, bank, ...rest } = after?.shown ?? before;
   const kept = (value: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(value).filter(([, one]) => one !== null));
-  const shownBank = kept(bank);
+  const { gstin, taxNumber, ...others } = rest;
+  const { ifsc, code, ...account } = bank;
+  const region = regionOf(current.country);
+  const shownBank = kept({ ...account, code: ifsc ?? code ?? null });
+  const number = gstin ?? taxNumber;
   const taxNote = notRegisteredFact(after?.profile ?? current);
   return {
-    profile: { ...kept(rest), ...(Object.keys(shownBank).length === 0 ? {} : { bank: shownBank }) },
+    profile: {
+      ...kept(others),
+      ...(number ? { taxId: number, taxIdCalled: region?.taxIdLabel } : {}),
+      ...(Object.keys(shownBank).length === 0 ? {} : { bank: shownBank }),
+    },
     rev,
     ...(proposed === undefined
       ? {}

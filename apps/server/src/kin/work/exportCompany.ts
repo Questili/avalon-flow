@@ -1,3 +1,4 @@
+import { regionOf, regionWords } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { PersonIdentity } from "../chat/KinIdentity.ts";
@@ -17,6 +18,7 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     country,
     placeOfSupply,
     gstin,
+    taxNumber,
     pan,
     sac,
     lutNumber,
@@ -24,6 +26,7 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     homeCurrency,
     financialYearStartMonth,
     tax,
+    secondTax,
     taxRegistered,
     daysOff,
     holidays = [],
@@ -40,6 +43,7 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     country,
     placeOfSupply,
     gstin,
+    taxNumber,
     pan,
     sac,
     lutNumber,
@@ -47,6 +51,7 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     homeCurrency,
     financialYearStartMonth,
     tax,
+    secondTax,
     taxRegistered,
     daysOff,
     holidays,
@@ -64,11 +69,13 @@ export const companyFor = Effect.fn("KinExport.company")(function* (
     `Home currency: ${homeCurrency}`,
     financialYearStartMonth && `Financial year starts in month ${financialYearStartMonth}`,
     placeOfSupply && `Place of supply: ${placeOfSupply}`,
-    gstin && `GSTIN: ${gstin}`,
+    (gstin ?? taxNumber) &&
+      `${regionOf(country)?.taxIdLabel ?? "Tax number"}: ${gstin ?? taxNumber}`,
     pan && `PAN: ${pan}`,
-    sac && `SAC: ${sac}`,
+    sac && `${regionWords(country).itemCode}: ${sac}`,
     lutNumber && `LUT: ${lutNumber} ${lutDate ?? ""}`,
     tax && `${tax.name}: ${tax.rate === null ? "not set" : tax.rate + "%"}`,
+    secondTax && `${secondTax.name}: ${secondTax.rate ?? "not set"}% ${secondTax.number ?? ""}`,
     taxRegistered === false && "Not registered for tax",
     openHours && `Open: ${openHours.from} to ${openHours.to}`,
     ...holidays.map(({ day, name: called }) => `Holiday: ${day} ${called}`),

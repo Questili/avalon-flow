@@ -98,7 +98,9 @@ export const guessed = (page: Printing): PrintBody => {
     const type = typeIn(kind, name);
     if (name === "stage" || type?.t === "bool") return true;
     if (type?.t !== "choice") return false;
-    return kind.values[name] !== undefined || row.cells[name] === "no";
+    // One the Space keeps by itself is its own mark, and nobody on paper asked for it.
+    const isKept = kind.values[name] !== undefined || kind.fields[name]?.d.auto === true;
+    return isKept || row.cells[name] === "no";
   };
   const names = (onScreen.length > 0 ? onScreen : all.filter((name) => !helpers.has(name))).filter(
     (name) => reads(name) && !isState(name),

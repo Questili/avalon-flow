@@ -1322,6 +1322,10 @@ export const hasLiveTeamSession = Effect.fn("KinTeamView.hasLiveTeamSession")(fu
   return member.length > 0;
 });
 
+/** Any number of ids as one value: SQLite takes 32,766 to a statement, and a company has more records. */
+export const idsIn = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =>
+  sql`(SELECT value FROM json_each(${JSON.stringify([...new Set(ids)])}))`;
+
 /** What `teamRule` decides these entries' writes on: read once, inside the write's transaction. */
 const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
   orgId: KinOrgId,
@@ -1335,6 +1339,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
   const files = yield* holds(orgId, personId, "files");
   const on = new Set((yield* projectsOn(orgId, personId)).map((project) => project.recordId));
   const { money } = yield* placesOf(orgId, personId);
+  const asked = idsIn(sql, recordIds);
   const seen =
     recordIds.length === 0
       ? []
@@ -1370,7 +1375,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
           ${projectWrites(sql, personId)} AS inProject,
           COALESCE(r.marked_by_person_id = ${personId}, 0) AS marked, r.register_id AS "registerId"
         FROM kin_records r WHERE r.org_id = ${stableBinding(sql, orgId)}
-          AND r.record_id IN ${sql.in([...new Set(recordIds)])} AND ${personSees(sql, personId)}
+          AND r.record_id IN ${asked} AND ${personSees(sql, personId)}
         UNION ALL
         SELECT
           r.record_id AS "recordId",
@@ -1388,7 +1393,7 @@ const teamFactsOf = Effect.fn("KinTeamView.facts")(function* (
           (r.sensitive = 0 AND r.project_id IS NOT NULL AND ${projectPerson(sql, personId)}) AS inProject,
           COALESCE(r.marked_by_person_id = ${personId}, 0) AS marked, 'docs' AS "registerId"
         FROM kin_docs r WHERE r.org_id = ${stableBinding(sql, orgId)}
-          AND r.record_id IN ${sql.in([...new Set(recordIds)])} AND ${kinDocOpen(sql, personId)}
+          AND r.record_id IN ${asked} AND ${kinDocOpen(sql, personId)}
         ORDER BY 1`;
   const byId = new Map(seen.map((row) => [row.recordId, row]));
   const clients = {

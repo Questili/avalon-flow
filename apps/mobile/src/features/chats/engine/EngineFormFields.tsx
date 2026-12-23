@@ -213,6 +213,8 @@ export function EngineFormField({
   readonly problem: string | undefined;
   /** Worth knowing about what is picked, and no reason not to. */
   readonly note?: string | null;
+  /** Something to settle before what was typed here can be saved. */
+  readonly ask?: React.ReactNode;
   /** What it says while it is blank: that it must be filled in, or may be left. */
   readonly mark?: string | null;
   readonly currency: string | undefined;
@@ -389,6 +391,7 @@ export function EngineFormField({
           {props.problem}
         </Text>
       )}
+      {props.ask}
       {props.note == null ? null : (
         <Text
           textRole="footnote"

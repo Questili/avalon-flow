@@ -175,9 +175,9 @@
     ],
     "regionExempt": [
       "apps/server/src/kin/work/countryCurrency.ts",
-      "apps/server/src/kin/work/region.ts",
       "apps/server/src/kin/work/statements/statementRegion.ts",
-      "packages/contracts/src/kinCurrency.ts"
+      "packages/contracts/src/kinCurrency.ts",
+      "packages/contracts/src/kinRegion.ts"
     ],
     "regionTerms": [
       "EUR",

@@ -102,6 +102,7 @@ type Plan = {
   readonly docOrigin: string;
   readonly logo: { readonly bytes: Uint8Array; readonly extension: string } | null;
   readonly tax: TaxRegime;
+  readonly country: string | null | undefined;
 };
 
 /** The doc's latest text as the body (and its title as the title) of a recipe that lays out Markdown. */
@@ -162,6 +163,7 @@ const plan = Effect.fn("KinDocMaker.plan")(function* (request: MakeRequest, reci
     docOrigin: `recipe:${recipe.name}:${inputsHash}`,
     logo: gathered.logo,
     tax: gathered.tax,
+    country: gathered.country,
   } satisfies Plan;
 });
 
@@ -237,6 +239,7 @@ export const makeDocument = Effect.fn("KinDocMaker.make")(function* (request: Ma
     day,
     logo: first.logo,
     tax: first.tax,
+    country: first.country,
   });
   if (rendered._tag === "failed")
     return yield* invalid(

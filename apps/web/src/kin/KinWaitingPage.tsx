@@ -117,7 +117,7 @@ function useKinWaitingView(
   const mayRead = useAtomValue(kinBell.listRead.permissionAtom(environmentId));
   const readNews = useAtomCommand(kinBell.read, { reportFailure: false });
   const home = useKinHome(kinBell, mayRead ? props : null, {
-    waits: spaceWaits.items,
+    waits: spaceWaits,
     // A window left open on Home reads nothing: what is read rings no phone.
     looking: useSyncExternalStore(subscribeDocumentActivity, readLooking),
     read: (upTo) => void readNews({ environmentId, input: { orgId, upTo } }),

@@ -1,5 +1,6 @@
 import type { KinChoiceOutcome } from "@t3tools/contracts";
 import {
+  KinAgentId,
   type KinChatId,
   KinDay,
   KinLeadCreateInput,
@@ -33,6 +34,7 @@ export const KIN_CARD_ACTIONS = {
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
   "people.handover": "handover",
+  "connections.reach": "service_reach",
   "relay.send": "relay_send",
   "files.filing": "filing",
   "space.which": "space_which",
@@ -194,6 +196,14 @@ const HandoverPlan = Schema.Struct({
   thingName: Schema.String,
 });
 export type HandoverPlan = typeof HandoverPlan.Type;
+/** Opens a connected service to every teammate, or closes it: the owner level's tap, once. */
+const ServiceReachPlan = Schema.Struct({
+  kind: Schema.Literal("service_reach"),
+  open: Schema.Boolean,
+  connectionId: Schema.String,
+  service: Schema.String,
+});
+export type ServiceReachPlan = typeof ServiceReachPlan.Type;
 
 /**
  * Kin's own card for a `kin_relay` a turn wrote after reading outside text (`lead/relayCard.ts`):
@@ -256,7 +266,7 @@ export const isCharacterPlan = Schema.is(CharacterPlan);
 /**
  * A person's profile edit or away date, held after outside text (`peopleUpdate.ts`, `awaySet.ts`):
  * Apply writes on that person's tap, or on `asker`'s (still owner-level) tap for edits to someone
- * else's profile, while `profile_updated_at` (or `away_until` when `baseAway` is set) still matches.
+ * else's profile, while `profile_updated_at` (or their leave when `baseAway` is set) still matches.
  */
 const ProfilePlan = Schema.Struct({
   kind: Schema.Literals(["profile_apply", "profile_keep"]),
@@ -266,6 +276,9 @@ const ProfilePlan = Schema.Struct({
   slot: Schema.Literals(["profile", "away"]),
   baseUpdatedAt: Schema.NullOr(Schema.Number),
   baseAway: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  baseAwayFrom: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** The agent they told of their leave: its owner hears of it once Apply is tapped. */
+  toldTo: Schema.optionalKey(KinAgentId),
   patch: Schema.Struct({
     displayName: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.displayName),
     roleTags: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.roleTags),
@@ -274,6 +287,7 @@ const ProfilePlan = Schema.Struct({
     workHours: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.workHours),
     talkStyle: Schema.optionalKey(KinPeopleUpdateProfileInput.fields.talkStyle),
     awayUntil: Schema.optionalKey(Schema.NullOr(KinDay)),
+    awayFrom: Schema.optionalKey(Schema.NullOr(KinDay)),
   }),
   summary: Schema.String,
 });
@@ -427,6 +441,8 @@ export const SpaceActPlan = Schema.Struct({
   more: Schema.optionalKey(Schema.Literal(true)),
   button: Schema.String,
   line: Schema.String,
+  /** What the card says once it is done. */
+  did: Schema.optionalKey(Schema.Struct({ title: Schema.String, text: Schema.String })),
   agentName: Schema.String,
   draw: CardDraw,
 });
@@ -470,6 +486,10 @@ const ImportPlan = Schema.Struct({
   ask: Schema.String,
   /** What they came to when the card was made: a tap that comes to anything else adds nothing. */
   fingerprint: Schema.String,
+  /** The imports to take back, newest first, instead of adding any. */
+  undo: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Records added since that go with them. */
+  also: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Its agent has more to do once they are in, so the tap wakes it. */
   more: Schema.optionalKey(Schema.Literal(true)),
 });
@@ -533,6 +553,7 @@ export const CardPlan = Schema.Union([
   AnsweredPlan,
   LeaverPlan,
   HandoverPlan,
+  ServiceReachPlan,
   RelayPlan,
   QuietPlan,
   CharacterPlan,
@@ -581,14 +602,23 @@ export const sealPlans = Effect.fn("KinCardPlans.seal")(function* (input: {
   readonly widgetId: KinWidgetId;
   readonly plans: ReadonlyArray<{ readonly optionId: string; readonly plan: CardPlan }>;
   readonly now: number;
+  /** The same card posted again: its plan is taken as it is now, unless it was tapped already. */
+  readonly again?: true;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  for (const one of input.plans)
+  for (const one of input.plans) {
+    const json = yield* encodePlan(one.plan).pipe(Effect.orDie);
     yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json,
         created_at)
-      VALUES (${input.orgId}, ${input.widgetId}, ${one.optionId}, ${input.chatId},
-        ${yield* encodePlan(one.plan).pipe(Effect.orDie)}, ${input.now})
+      VALUES (${input.orgId}, ${input.widgetId}, ${one.optionId}, ${input.chatId}, ${json},
+        ${input.now})
       ON CONFLICT (org_id, widget_id, option_id) DO NOTHING`;
+    if (input.again)
+      yield* sql`UPDATE kin_card_plans SET plan_json = ${json}
+        WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId}
+          AND option_id = ${one.optionId} AND chat_id = ${input.chatId}
+          AND ran_message_id IS NULL`;
+  }
 });
 
 /** The plan an option runs, and the message of the tap that ran it; undefined for a plain option. */

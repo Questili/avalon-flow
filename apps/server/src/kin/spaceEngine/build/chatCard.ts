@@ -21,10 +21,12 @@ import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { sealPlans, type SpaceActFile } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
+import { unreadableBy } from "../../work/teamView.ts";
 import type { Cmd } from "../types.ts";
 import { prepareActCard } from "./actCard.ts";
 import { SpaceBuildHost } from "./build.ts";
 import type { ManageChange, Proposed } from "./govern.ts";
+import { listed } from "./words.ts";
 
 /** Publish cards of one draft nobody has answered yet: a new ask replaces them. */
 const unanswered = Effect.fn("SpacePublishCard.unanswered")(function* (
@@ -150,7 +152,7 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   );
 });
 
-/** Closes every publish card whose tap would now publish nothing: its draft moved on or is live. */
+/** Closes every publish card whose tap would now publish nothing: its draft moved on, is live or is gone. */
 const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
   orgId: KinOrgId,
   chat: Pick<KinChatService["Service"], "closeReplaced">,
@@ -173,12 +175,17 @@ const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
       outcome:
         stands === "live"
           ? { title: "Published", text: "Published from its draft." }
-          : { title: "Out of date", text: "The draft changed after this card." },
+          : stands === "gone"
+            ? { title: "Discarded", text: "The draft was discarded." }
+            : {
+                title: "Out of date",
+                text: `${stands === "overtaken" ? "Another Space" : "Its draft"} changed after this card. Open the draft under Spaces to check it again.`,
+              },
     });
   }
 });
 
-/** Runs it once now, then after every draft saved and every change to a Space. */
+/** Runs it once now, then after every draft saved or discarded and every change to a Space. */
 export const followPublishCards = Effect.fn("SpacePublishCard.follow")(function* (
   orgId: KinOrgId,
   chat: Pick<KinChatService["Service"], "closeReplaced">,
@@ -291,6 +298,15 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     files,
   });
   const { question, detail, button, line } = prepared;
+  // The chat would hide this card from the one person it waits for (`canPersonReadCard`).
+  if (!owner) {
+    const shut = yield* unreadableBy(orgId, askerId, [question, detail, line].join("\n"));
+    if (shut !== undefined)
+      return yield* new KinChatError({
+        reason: "invalid_state",
+        message: `Nothing was saved, and no card was posted: ${shut} in a chat. Save the rest without it, and ask them to add this one themselves with the buttons in ${listed(prepared.plan.spaces.map((one) => one.name))}.`,
+      });
+  }
   const plan = more === true ? { ...prepared.plan, more } : prepared.plan;
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* KinLevelGate;
@@ -324,6 +340,7 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
           widgetId: KinWidgetId.make(posted.widgetId),
           now,
           plans: [{ optionId: "option-1", plan }],
+          ...(more === true ? { again: true as const } : {}),
         }),
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
   );

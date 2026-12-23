@@ -11,6 +11,8 @@ export interface BoardLane {
 
 export interface BoardLanesProps {
   readonly lanes: ReadonlyArray<BoardLane>;
+  /** The lane it opens on; the reader's own scrolling is never moved after that. */
+  readonly startAt?: number | undefined;
   readonly accessibilityLabel: string;
 }
 

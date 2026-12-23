@@ -43,6 +43,9 @@ draft over the live version it was checked against. If a draft depends on anothe
 both are checked and published together. A card closes by itself once its draft changes or goes live
 another way.
 
+Don't want it? **Discard** on the draft throws it away for good, or ask your Chief of staff to. What is
+live stays as it is.
+
 A ready-made Space comes with only what it can't do without: Invoices brings Clients. Start another
 later, such as Projects, and its links appear in the ones you have, like a project on an invoice.
 
@@ -76,8 +79,11 @@ key); press and hold a row on a phone for quick moves.
   ask you to confirm first.
 - **Through an agent:** ask any agent in your own direct chat to find records, read a figure, or
   add, edit or move records in Spaces you can open, using your access only. Uneditable entries (such
-  as payments or stock counts) and tap-only steps still wait for you in the Space. Agents don't read
-  or change these Spaces in group chats, because each person sees different records.
+  as payments or stock counts) and tap-only steps still wait for you in the Space.
+- **In a group chat:** an agent answers from a Space with only what everyone in that chat can see. It
+  makes changes, and answers anything more, in your own chat with it.
+- **Handing something in:** send your agent photos or files, such as receipts. It adds them to a Space
+  you can add to, or asks the owner on a card that shows your files.
 
 ## Files on a record
 
@@ -118,6 +124,12 @@ or is late, or when a figure passes a limit, it tells the people you name or ask
 something. Say it when you ask for the Space ("tell me two weeks before a contract renews"), or
 later. The starting Spaces already watch late invoices, renewals and late tasks, and tell people
 when a task or project is given to them.
+
+An agent that has something late starts on it by itself, once for each due date. If it is paused or
+can't start, whoever gave it the work is told instead.
+
+A task linked to a pull request on GitHub follows it: **Waiting** once a review is asked, **Done**
+when it is merged, and back to **Not started** when it is closed without a merge.
 
 A record can also wait on a role, such as everyone who approves time off. Each of them finds it on
 **Home** until one answers. An approval can leave out whoever asked, and when nobody with the role

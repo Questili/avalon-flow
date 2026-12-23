@@ -21,7 +21,7 @@ import type { WriteAudience } from "../chat/KinChatRepository.ts";
 import { turnChat } from "../lead/Audience.ts";
 import { isInQuietHours, validZone } from "../runtime/NotificationPolicy.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { stillAway, storedWorkHours, workingAt } from "./quietHours.ts";
+import { awayAt, storedWorkHours, workingAt } from "./quietHours.ts";
 import { MINUTE_MS } from "../durations.ts";
 
 export { validZone };
@@ -46,9 +46,10 @@ const personQuietSettings = Effect.fn("KinQuiet.config")(function* (
     quiet: string | null;
     workHours: string | null;
     away: string | null;
+    awayFrom: string | null;
   }>`
     SELECT time_zone AS zone, quiet_hours_json AS quiet, work_hours_json AS "workHours",
-      away_until AS away, EXISTS (SELECT 1 FROM kin_agents a
+      away_until AS away, away_from AS "awayFrom", EXISTS (SELECT 1 FROM kin_agents a
         WHERE a.org_id = p.org_id AND a.owner_person_id = p.person_id) AS owner
     FROM kin_people p WHERE org_id = ${orgId} AND person_id = ${personId} ORDER BY person_id`;
   const [settings] = yield* sql<{ hours: string }>`SELECT quiet_hours_json AS hours
@@ -68,7 +69,7 @@ const personQuietSettings = Effect.fn("KinQuiet.config")(function* (
     own,
     quiet,
     workHours: storedWorkHours(person?.workHours ?? null),
-    away: person?.away ?? null,
+    leave: { away: person?.away ?? null, awayFrom: person?.awayFrom ?? null },
   };
 });
 
@@ -103,12 +104,8 @@ export const awayBackOn = Effect.fn("KinQuiet.awayBackOn")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  const [person] = yield* sql<{ away: string | null }>`SELECT away_until AS away FROM kin_people
-    WHERE org_id = ${orgId} AND person_id = ${personId}`;
-  if (person?.away == null) return undefined;
-  const { own } = yield* personQuietSettings(orgId, personId);
-  return stillAway(person.away, own, yield* Clock.currentTimeMillis) ? person.away : undefined;
+  const { own, leave } = yield* personQuietSettings(orgId, personId);
+  return awayAt(leave, own, yield* Clock.currentTimeMillis) ? (leave.away ?? undefined) : undefined;
 });
 
 /**
@@ -120,11 +117,11 @@ export const personHoldNow = Effect.fn("KinQuiet.holdNow")(function* (
   personId: KinPersonId,
   at?: number,
 ) {
-  const { zone, own, quiet, workHours, away } = yield* personQuietSettings(orgId, personId);
+  const { zone, own, quiet, workHours, leave } = yield* personQuietSettings(orgId, personId);
   const now = at ?? (yield* Clock.currentTimeMillis);
   // Away and off hours still let people and requested replies ring; quiet hours do not.
   if (quiet !== undefined && isInQuietHours(now, zone, quiet)) return "quiet" as const;
-  if (away !== null && stillAway(away, own, now)) return "away" as const;
+  if (awayAt(leave, own, now)) return "away" as const;
   if (workHours !== undefined && !workingAt(workHours, own, now)) return "off" as const;
   return undefined;
 });

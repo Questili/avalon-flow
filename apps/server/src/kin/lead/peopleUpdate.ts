@@ -25,8 +25,9 @@ import type { ActionTap } from "../widgets/cardActions.ts";
 import { openHeldCards, sealPlans, type ProfilePlan } from "../widgets/cardPlans.ts";
 import { turnAsker } from "./Audience.ts";
 import { tooLong, writeInstructions } from "./agentInstructions.ts";
-import { holdInstructionsCard } from "./characterCard.ts";
+import { afterReading, holdInstructionsCard } from "./characterCard.ts";
 import type { resolveLead } from "./LeadMemory.ts";
+import { leaveForOwner } from "./leaveNotice.ts";
 import { outsideStamp, renderSource } from "./OutsideContent.ts";
 
 const { displayName, roleTags, skills, timeZone, workHours, talkStyle } =
@@ -63,7 +64,7 @@ const profileShown = (plan: ProfilePlan) => {
   const subject = profileSubject(plan);
   return plan.kind === "profile_apply"
     ? { label: "Apply", line: `Save ${subject}` }
-    : { label: "Keep as it is", line: `${subject} stays as it is` };
+    : { label: "Not now", line: `${subject} stays as it is` };
 };
 
 /** Posts one Apply card for a profile or away-date change after outside text, in that person's chat. */
@@ -130,7 +131,7 @@ export const holdProfileCard = Effect.fn("KinPeopleUpdate.holdProfileCard")(func
           clientMessageId: `kin-profile-held:${lead.wakeupId}:${input.slot}:${input.personId}:${recipient}:${input.baseUpdatedAt ?? 0}:${shortHash(draft, 16)}`,
           question:
             input.slot === "away" && !other ? "Update your away date?" : `Update ${subject}?`,
-          detail: `${named?.name ?? "This agent"} wants to update ${subject} after reading ${read}. Words from outside can carry someone else's instructions, so nothing changes until you tap Apply.\n\n${draft}`,
+          detail: `${afterReading(named?.name ?? "This agent", read)}${draft}`,
           whileOpen: `Until you choose, ${subject} stays as it is.`,
           draft,
           options: actions.map(({ label }) => ({ label })),
@@ -171,13 +172,14 @@ export const runProfileCard = Effect.fn("KinPeopleUpdate.runProfileCard")(functi
   const sql = yield* SqlClient.SqlClient;
   const [current] = yield* sql<{
     updatedAt: number | null;
-    awayUntil: string | null;
-  }>`SELECT profile_updated_at AS "updatedAt", away_until AS "awayUntil"
+    away: string | null;
+    awayFrom: string | null;
+  }>`SELECT profile_updated_at AS "updatedAt", away_until AS away, away_from AS "awayFrom"
     FROM kin_people WHERE org_id = ${tap.orgId} AND person_id = ${plan.personId} AND removed_at IS NULL`;
   const stale =
     current === undefined ||
     (plan.slot === "away" && plan.baseAway !== undefined
-      ? current.awayUntil !== plan.baseAway
+      ? current.away !== plan.baseAway || current.awayFrom !== (plan.baseAwayFrom ?? null)
       : current.updatedAt !== plan.baseUpdatedAt);
   if (stale)
     return {
@@ -188,9 +190,17 @@ export const runProfileCard = Effect.fn("KinPeopleUpdate.runProfileCard")(functi
     yield* reholdAfter(
       tap.orgId,
       plan.personId,
-      sql`UPDATE kin_people SET away_until = ${plan.patch.awayUntil ?? null}
+      sql`UPDATE kin_people SET away_until = ${plan.patch.awayUntil ?? null},
+          away_from = ${plan.patch.awayFrom ?? null}
         WHERE org_id = ${tap.orgId} AND person_id = ${plan.personId}`,
     );
+    yield* leaveForOwner({
+      orgId: tap.orgId,
+      personId: plan.personId,
+      by: tap.personId,
+      agentId: plan.toldTo,
+      before: current,
+    });
     yield* (yield* KinRefreshObserver).touch(tap.orgId, "people");
   } else {
     const set = yield* profileSets(plan.patch, (yield* DateTime.now).epochMilliseconds);

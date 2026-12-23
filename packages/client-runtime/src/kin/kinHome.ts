@@ -21,12 +21,14 @@ export function kinHomeParts(
   waits: ReadonlyArray<KinEngineWaitItem>,
   open: ReadonlySet<string>,
   told: ReadonlyArray<KinBellItem>,
+  /** How many wait in each Space, sent or not. */
+  bySpace: Readonly<Record<string, number>>,
 ): {
   readonly waits: ReadonlyArray<KinSpaceWaitRow>;
   readonly news: ReadonlyArray<KinBellItem>;
 } {
   const recordOf = (item: KinBellItem) => (item.to?._tag === "record" ? item.to.key : null);
-  const rows = kinSpaceWaitRows(waits, open);
+  const rows = kinSpaceWaitRows(waits, open, bySpace);
   // One folded away keeps its news below: nothing above says it.
   const shown = new Set(rows.flatMap((row) => (row._tag === "wait" ? [row.item.recordId] : [])));
   return {

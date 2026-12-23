@@ -1,5 +1,6 @@
 import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import {
+  KIN_DRAFT_DISCARD,
   kinDraftChanges,
   kinDraftFixAll,
   kinDraftFixOne,
@@ -20,6 +21,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
+import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
@@ -58,6 +60,8 @@ export interface EngineDraftProps {
   readonly onOpenLive: () => void;
   /** Opens Connections, for an app this Space needs. */
   readonly onConnect: () => void;
+  /** Throws the draft away; null where this phone may not. */
+  readonly onDiscard: (() => void) | null;
 }
 
 /**
@@ -79,6 +83,7 @@ export function EngineDraft(props: EngineDraftProps) {
       />
     );
   const blocked = props.busy || !props.online;
+  const { onDiscard } = props;
   const passed = report?.result === "passed";
   const again = report?.result === "unfinished";
   const [viewer] = viewers;
@@ -171,6 +176,27 @@ export function EngineDraft(props: EngineDraftProps) {
         </>
       )}
       <EngineRulesByChat name={draft.name ?? gt`Draft`} draft chief={chief} online={props.online} />
+      {onDiscard === null ? null : (
+        <ListSection>
+          <ListActionRow
+            icon="trash"
+            tone="danger"
+            label={m(KIN_DRAFT_DISCARD.action)}
+            disabled={blocked}
+            onPress={() =>
+              void Dialog.confirm({
+                title: m(
+                  draft.over === null ? KIN_DRAFT_DISCARD.title : KIN_DRAFT_DISCARD.titleChanges,
+                ),
+                message: m(KIN_DRAFT_DISCARD.detail),
+                confirmText: m(KIN_DRAFT_DISCARD.action),
+                destructive: true,
+                onConfirm: onDiscard,
+              })
+            }
+          />
+        </ListSection>
+      )}
     </View>
   );
 }

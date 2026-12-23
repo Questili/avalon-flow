@@ -1,5 +1,11 @@
 import * as Schema from "effect/Schema";
 
+import {
+  KIN_CURRENCY_CODES,
+  KIN_MONEY_MARK,
+  KIN_SPOKEN_CURRENCIES,
+  kinMarkedCurrency,
+} from "@t3tools/contracts";
 import { currencyDigits, formatMoney, isCurrency } from "../money.ts";
 import {
   bankIn,
@@ -97,13 +103,34 @@ type Role =
 
 const words = (text: string) =>
   text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
+/** Headings banks print in other languages, whole and without their accents. */
+const ABROAD = new Map<string, Role>(
+  Object.entries({
+    date: "buchungstag|buchungsdatum|buchung|datum|fecha|fecha operacion|data|data operazione|date operation|日付|取引日",
+    valueDate: "wertstellung|valuta|valutadatum|date de valeur|fecha valor|data valor|data valuta",
+    description:
+      "verwendungszweck|buchungstext|libelle|concepto|descripcion|descricao|historico|descrizione|causale|omschrijving|摘要|お取引内容",
+    debit: "soll|lastschrift|cargo|cargos|debito|debitos|addebiti|dare|お引出し|出金|お支払金額",
+    credit:
+      "haben|gutschrift|abono|abonos|credito|creditos|accrediti|avere|お預入れ|入金|お預り金額",
+    amount: "betrag|umsatz|montant|importe|valor|importo|bedrag|金額",
+    balance: "saldo|solde|残高|差引残高",
+  } satisfies Partial<Record<Role, string>>).flatMap(([role, said]) =>
+    said.split("|").map((one) => [one, role as Role] as const),
+  ),
+);
+
 /** What a header cell names. Order matters: "Value Dt" is not the date, "Debit/Credit" not a debit. */
 const roleOf = (text: string): Role | undefined => {
   const said = words(text);
+  const abroad = ABROAD.get(said === "" ? text.replace(/\s/g, "") : said);
+  if (abroad !== undefined) return abroad;
   if (said === "" || said.length > 40) return undefined;
   if (/\bbal(ance)?\b/.test(said)) return "balance";
   if (/^value (dt|date)\b/.test(said)) return "valueDate";
@@ -189,8 +216,13 @@ export type ParsedAmount = {
   readonly marker: Direction | null;
   readonly conflictingSign?: true;
 };
-const AMOUNT =
-  /^(?<pre>[+-]|\()?\s*(?:₹|rs\.?|inr|[$€£¥]|c)?\s*(?<sign>[+-])?\s*(?<num>\d{1,3}(?:,\d{2,3})*(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?)\s*(?<post>\)|-)?\s*(?<mark>cr|dr|c|d)?\.?$/i;
+const MARK = `(?:r\\$|${KIN_MONEY_MARK}|rs\\.?|kr\\.?|zł|kč|${[...KIN_CURRENCY_CODES].join("|")})`;
+const AMOUNT = new RegExp(
+  String.raw`^(?<pre>[+-]|\()?\s*(?:${MARK}|c)?\s*(?<sign>[+-])?\s*(?<num>\d{1,3}(?:,\d{2,3})*(?:\.\d{1,3})?|\d+(?:\.\d{1,3})?)\s*(?:${MARK}\s*)?(?<post>\)|-)?\s*(?<mark>cr|dr|c|d)?\.?$`,
+  "iu",
+);
+/** Thousands parted by a space or an apostrophe: "1 234,56", "1'234.56". */
+const PARTED = /(?<=^\D{0,6}\d{1,3}(?:[ '’]\d{3})*)[ '’](?=\d{3}(?!\d))/gu;
 
 /**
  * A decimal comma as `AMOUNT` reads it, a point: one comma and one or two digits ("12,00"), or
@@ -198,12 +230,14 @@ const AMOUNT =
  */
 const pointDecimal = (text: string, digits: number) =>
   digits === 0
-    ? text
-    : text.replace(/\d[\d.,]*\d/g, (num) =>
-        /^(?:\d+,\d{1,2}|\d{1,3}(?:\.\d{3})+,\d+)$/.test(num)
-          ? num.replaceAll(".", "").replace(",", ".")
-          : num,
-      );
+    ? text.replace(PARTED, "")
+    : text
+        .replace(PARTED, "")
+        .replace(/\d[\d.,]*\d/g, (num) =>
+          /^(?:\d+,\d{1,2}|\d{1,3}(?:\.\d{3})+,\d+)$/.test(num)
+            ? num.replaceAll(".", "").replace(",", ".")
+            : num,
+        );
 
 /**
  * An amount as statements print it, in minor units of a currency with `digits` of them:
@@ -214,7 +248,10 @@ export const parseAmount = (
   digits = 2,
   kind: Statement["kind"] = "account",
 ): ParsedAmount | undefined => {
-  const said = text.trim().replace(/ /g, " ");
+  const said = text
+    .trim()
+    .replace(/[\u00a0\u202f]/g, " ")
+    .replaceAll("\u2212", "-");
   if (said === "" || said.length > 40) return undefined;
   const found = AMOUNT.exec(pointDecimal(said, digits));
   if (found?.groups === undefined) return undefined;
@@ -257,6 +294,11 @@ const UNAMBIGUOUS: ReadonlyArray<readonly [RegExp, string]> = [
   [/₹/u, "INR"],
   [/€/u, "EUR"],
   [/£/u, "GBP"],
+  [/R\$/u, "BRL"],
+  [/₩/u, "KRW"],
+  [/₪/u, "ILS"],
+  [/₱/u, "PHP"],
+  [/₫/u, "VND"],
 ];
 /** Symbols more than one currency prints: evidence of the family, never of one of them. */
 const AMBIGUOUS: ReadonlyArray<readonly [RegExp, ReadonlyArray<string>]> = [
@@ -292,7 +334,12 @@ export const currencyIn = (text: string, home: string, proposed?: string): Curre
       if (isCurrency(code)) found.add(code);
     }
     for (const [symbol, code] of UNAMBIGUOUS) if (symbol.test(line)) found.add(code);
-    for (const [symbol, codes] of AMBIGUOUS) if (symbol.test(line)) families.push(codes);
+    // "Rs", "$" and "¥" are left to the lists here: many countries write them.
+    for (const [mark, code] of KIN_SPOKEN_CURRENCIES)
+      for (const [said] of line.matchAll(mark)) if (!/^(?:rs|[¥￥])/iu.test(said)) found.add(code);
+    for (const [symbol, codes] of AMBIGUOUS)
+      if (symbol.test(line))
+        families.push(kinMarkedCurrency(codes[0]!, "$", home) === home ? [...codes, home] : codes);
   }
   const fitting = families.filter((codes) => ![...found].some((code) => codes.includes(code)));
   if (found.size === 1 && fitting.length === 0) {
@@ -605,7 +652,7 @@ const FORWARD_LABEL = new RegExp(
 const statedBalances = (lines: ReadonlyArray<Line>, digits: number, kind: Statement["kind"]) => {
   const inline = (labels: string) =>
     new RegExp(
-      String.raw`(${labels})\s*(?::|-\s)?\s*(?:([a-z]{3})\s+)?([+-]?\s*(?:₹|rs\.?|inr|[$€£¥])?\s*[+-]?${digits === 0 ? String.raw`[\d,]+` : String.raw`(?:(?:\d{1,3}(?:\.\d{3})+${digits > 2 ? "" : String.raw`|\d+`}),\d{${digits}}(?!\d|[.,]\d)|[\d,]+\.\d{${digits}})`}\s*(?:cr|dr)?)`,
+      String.raw`(${labels})\s*(?::|-\s)?\s*(?:([a-z]{3})\s+)?([+-]?\s*(?:₹|rs\.?|inr|r\$|[$€£¥])?\s*[+-]?${digits === 0 ? String.raw`[\d,]+` : String.raw`(?:(?:\d{1,3}(?:\.\d{3})+${digits > 2 ? "" : String.raw`|\d+`}),\d{${digits}}(?!\d|[.,]\d)|[\d,]+\.\d{${digits}})`}\s*(?:cr|dr)?)`,
       "gi",
     );
   const stated = inline(

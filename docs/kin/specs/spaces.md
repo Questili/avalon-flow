@@ -102,6 +102,9 @@ One rule: **everything a Space does is done by a person, with that person's acce
 
 - People act by their role in the definition. Owners see and may do everything.
 - An agent acts for the person it is working for, and never sees or does more than they may.
+  In a chat others read, it answers with only what each of them may see: a record all may open, a
+  field all may read, a figure that comes out the same for all. An answer says when it may be
+  narrowed, whether or not it was. Changes and drafts stay in the person's own chat.
 - An automation acts as whoever switched it on: the owner who published the version it came with,
   or the owner who switched it on again since. Moving a Space into another or out of it changes
   nothing here. If they stop being an owner, it stops and says so.
@@ -179,6 +182,12 @@ changes records.
 9. Several records in several Spaces are saved together or not at all. Rules are checked once, at
    the end.
 
+A definition never lists countries. Where a country has its own word for something, the definition
+names a company detail (`words: company.tax_id_name`), and a field only some companies use says which
+(`applies: { company.has_second_tax: [yes] }`). What each country calls and does is one row of the
+table in contracts' `kinRegion.ts`. Until a new company's country is chosen it has no currency, and
+an amount typed then is refused rather than saved as somebody else's money.
+
 ## Before a Space goes live
 
 All checking happens while a Space is being built or changed. The live version carries on untouched,
@@ -198,6 +207,25 @@ check at a time, with time and memory caps, streaming progress as it goes.
 When updating a live company, `touchedBy` (`checker/touched.ts`) narrows the check to the kinds,
 figures, lists and roles that changed: unchanged kinds are tried only where they interact with what
 changed, and planted mistakes are asked only of touched places.
+
+### The same question is searched once
+
+The search looks at what Spaces do and never at what they call it. So a pass is kept under a key of
+what they do (`checker/behaviour.ts`), beside what was live and which parts were narrowed to, and
+answers the next check with the same key (`checker/passes.ts`).
+
+- **Left out of the key:** what kinds, steps, fields, values, figures and the Space are called, its
+  icon, what a wait and an example say, what a printed page holds, and the letters of a number's
+  pattern. A refusal can name a field or a step, and two that read alike pass for one, so which of
+  those labels are the same stays in. So does the whole pattern when a formula, a uniqueness rule or
+  another number could tell it by its letters. When unsure, it stays in.
+- **Always looked at:** that it reads, its own examples, what differs from the live version, live
+  records, and its pages. Words can break those.
+- **Where passes come from:** the company's own last checks, and `starters/passes.json` for every
+  company of unchanged ready-made Spaces. A live Space whose words alone changed needs none but its own.
+- **A pass is only as good as its search.** It carries a fingerprint of the files a search runs, so
+  one from another search is never read. After changing those files or a ready-made Space, run
+  `node apps/server/src/kin/spaceEngine/starters/makePasses.ts`; a test fails until you do.
 
 ### Role proof
 
@@ -243,7 +271,7 @@ and memory caps are only hard stops against a hang or runaway memory, and trippi
 
 **`unfinished` is never `passed`, and cannot be published.** Everything left out is listed under
 `unchecked`. A quick check always returns `unfinished`. A new engine fingerprint (`ENGINE_ID`) makes
-earlier checks stale.
+earlier checks stale; its second part names the search alone, and passes hold for as long as that does.
 
 ### What is sampled
 

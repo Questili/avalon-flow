@@ -628,6 +628,8 @@ export type KinChatServiceShape = {
       readonly personId: KinPersonId;
       readonly state: KinChoiceCardState;
       readonly clientMessageId: string;
+      /** Stored for this card alone; they show above it. */
+      readonly files?: ReadonlyArray<KinAttachment>;
       /** Group-hosted work approval: visible to every member in the group. */
       readonly forChat?: true;
       /** Kin's own unprompted card: it waits in Needs you but never rings. */
@@ -3368,6 +3370,7 @@ const make = Effect.gen(function* () {
       readonly state: Effect.Effect<unknown, KinChatError>;
       /** A stored file the card draws; read under the same rule as the message. */
       readonly file?: string;
+      readonly files?: ReadonlyArray<KinAttachment> | undefined;
       readonly askPersonId?: KinPersonId;
       readonly forChat?: true;
       readonly silent?: true | undefined;
@@ -3425,6 +3428,7 @@ const make = Effect.gen(function* () {
     const message = yield* post(identity, member, {
       chatId: input.chatId,
       body: "",
+      attachments: input.files,
       intent: input.intent,
       kind: "text",
       mentions: [],
@@ -5938,6 +5942,7 @@ const make = Effect.gen(function* () {
         chatId: input.chatId,
         clientMessageId: input.clientMessageId,
         askPersonId: input.personId,
+        files: input.files,
         ...(input.forChat === true ? { forChat: true as const } : {}),
         silent: input.silent,
         type: "choice",

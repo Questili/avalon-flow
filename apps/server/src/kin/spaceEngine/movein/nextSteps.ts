@@ -13,6 +13,7 @@ import {
   type State,
 } from "../engine.ts";
 import type { C, Field } from "../lang.ts";
+import { partLabel } from "../service/words.ts";
 import type { OldWorld, Want } from "./readOld.ts";
 import type { Back, Checked } from "./readBack.ts";
 
@@ -105,6 +106,11 @@ export const tryNextSteps = (input: {
   const { c, ownerId, state, old, back } = input;
   const wants = new Map(old.wants.map((want) => [back.idOf(want), want] as const));
   const nameOf = (rec: Rec) => wants.get(rec.id)?.name ?? rec.id;
+  /** A payment's own name is an amount and a day, so it is said with the invoice it is on. */
+  const nameIn = (rec: Rec) => {
+    const on = wants.get(rec.id)?.parent;
+    return on == null ? nameOf(rec) : `${nameOf(rec)}, on ${on.name}`;
+  };
   const told = new Set(input.leftOut.flatMap((one) => (KNOWN.has(one.topic) ? one.ids : [])));
   /** Whether the owner reads about this entry, or one it is paid or credited on, in the list. */
   const isTold = (rec: Rec): boolean => {
@@ -113,7 +119,6 @@ export const tryNextSteps = (input: {
   };
   const who = { id: ownerId, owner: true, roles: [] };
   const many = (kind: string) => String(c.kinds[kind]!.d.words?.many ?? kind).toLowerCase();
-  const wordsOf = (field: Field) => String(field.d.words ?? field.name);
   let checked = 0;
   const wrong: Array<string> = [];
   const stuck: Array<string> = [];
@@ -136,7 +141,7 @@ export const tryNextSteps = (input: {
       if (bare.length === 0) continue;
       for (const rec of bare) lacking.add(rec.id);
       const theirs = bare.every((rec) => fillable(wants.get(rec.id), field.name));
-      const said = `${bare.length} ${many(kind.name)} came over without "${wordsOf(field)}", and no step can be taken on them until it is there: ${named(bare.map(nameOf))}.`;
+      const said = `${bare.length} ${many(kind.name)} came over without "${partLabel(kind, field.name)}", and no step can be taken on them until it is there: ${named(bare.map(nameOf))}.`;
       if (theirs)
         stuck.push(`${said} Fill it in on each in the version you use today, then rehearse again.`);
       else wrong.push(said);
@@ -167,7 +172,7 @@ export const tryNextSteps = (input: {
     const closed = bad.filter((rec) => !open.includes(rec) && !lacking.has(rec.id));
     if (closed.length > 0)
       stuck.push(
-        `${closed.length} ${many(check.kind)} can't be changed after the move and would break a rule already ("${check.say}"): ${named(closed.map(nameOf))}. Put them right in the version you use today, then rehearse again.`,
+        `${closed.length} ${many(check.kind)} can't be changed after the move and would break a rule already ("${check.say}"): ${named(closed.map(nameIn))}. Put them right in the version you use today, then rehearse again.`,
       );
   }
 

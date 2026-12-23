@@ -51,7 +51,7 @@ import {
   listEntryFor,
   stateLabel,
 } from "./registers.ts";
-import { listMoneySeenBy, seenBy, type KinViewer } from "./teamView.ts";
+import { idsIn, listMoneySeenBy, seenBy, type KinViewer } from "./teamView.ts";
 import { DAY_MS } from "../../../durations.ts";
 
 /**
@@ -290,15 +290,15 @@ export const chargedAtBank = Effect.fn("KinMoneyViews.chargedAtBank")(function* 
       JOIN kin_bank_statements s ON s.org_id = e.org_id AND s.statement_id = e.statement_id
       WHERE e.org_id = ${orgId} AND e.action IN ('expense_paid', 'expense_linked')
         AND s.applied_at IS NOT NULL AND s.undone_at IS NULL
-        AND (e.target_record_id IN ${sql.in(expenseIds)} OR e.bank_record_id IN (
+        AND (e.target_record_id IN ${idsIn(sql, expenseIds)} OR e.bank_record_id IN (
           SELECT o.bank_record_id FROM kin_bank_statement_entries o
-          WHERE o.org_id = ${orgId} AND o.target_record_id IN ${sql.in(expenseIds)}))
+          WHERE o.org_id = ${orgId} AND o.target_record_id IN ${idsIn(sql, expenseIds)}))
     )
     SELECT m.id, MAX(CASE WHEN x.amount_minor < 0 THEN -ABS(r.amount_minor) ELSE ABS(r.amount_minor) END) AS minor
     FROM m
     JOIN kin_records x ON x.org_id = ${orgId} AND x.record_id = m.id
     JOIN kin_records r ON r.org_id = ${orgId} AND r.record_id = m.bank
-    WHERE m.id IN ${sql.in(expenseIds)}
+    WHERE m.id IN ${idsIn(sql, expenseIds)}
       AND (SELECT COUNT(DISTINCT o.bank) FROM m o WHERE o.id = m.id) = 1
       AND (SELECT COUNT(DISTINCT o.id) FROM m o WHERE o.bank = m.bank) = 1
       AND EXISTS (SELECT 1 FROM kin_record_links l WHERE l.org_id = ${orgId}

@@ -8,12 +8,14 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Scheduler from "../../scheduling/Scheduler.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { KinPushSender } from "../push/KinPushSenderService.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { settledAs } from "../spaceEngine/settled.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { markBellRead, readBell, unreadBell } from "./bell.ts";
@@ -45,6 +47,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const push = yield* KinPushSender;
   const { touch } = yield* KinRefreshObserver;
+  const scope = yield* Effect.scope;
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
   const looks = new Map<
     KinOrgId,
@@ -80,6 +83,22 @@ const make = Effect.gen(function* () {
     yield* push.notify({ _tag: "bell", orgId, personId, ring: newest.seq });
   });
 
+  /** A record that goes takes its lines with it, read or not, on screens that are open now. */
+  const follow = Effect.fn("KinBell.follow")(function* (orgId: KinOrgId, after: number) {
+    const store = yield* spaceStore();
+    let seen = after;
+    yield* store.changes(orgId, after).pipe(
+      Stream.runForEach(({ seq }) =>
+        Effect.gen(function* () {
+          const gone = yield* sql`SELECT 1 FROM kin_engine_changes
+            WHERE org_id = ${orgId} AND seq > ${seen} AND op = 'reverse' LIMIT 1`;
+          seen = Math.max(seen, seq);
+          if (gone.length > 0) yield* touch(orgId, "bell");
+        }),
+      ),
+    );
+  }, withSql);
+
   const tickOrg = Effect.fn("KinBell.tickOrg")(function* (orgId: KinOrgId, told: number) {
     const now = yield* Clock.currentTimeMillis;
     const before = looks.get(orgId);
@@ -87,6 +106,13 @@ const make = Effect.gen(function* () {
       FROM kin_engine_changes WHERE org_id = ${orgId}`;
     const changed = last?.seq ?? 0;
     for (const personId of yield* peopleWith(orgId, true)) yield* ring(orgId, personId);
+    if (before === undefined)
+      yield* follow(orgId, changed).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Kin's bell stopped hearing of records", { orgId, cause }),
+        ),
+        Effect.forkIn(scope),
+      );
     // The first look too: what it finds may be the first this company was ever told.
     if (before?.told !== told) yield* touch(orgId, "bell");
     const rest = before === undefined ? 0 : now - before.at;

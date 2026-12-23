@@ -21,7 +21,8 @@ import { mayReadChat, SHARED_REFUSAL, turnAsker } from "../lead/Audience.ts";
 import { KinEventQueue } from "../lead/KinEventQueue.ts";
 import type { resolveLead } from "../lead/LeadMemory.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import { outsideStamp } from "../lead/OutsideContent.ts";
+import { markChatAttachments, outsideStamp } from "../lead/OutsideContent.ts";
+import { outsideBar, ownFilesNamed } from "../lead/ownFiles.ts";
 import { refuseOutsideWords } from "./answerFromWords.ts";
 import * as Reach from "../lead/Reach.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
@@ -122,7 +123,7 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
   const source = yield* outsideStamp(lead);
   const privatePerson = yield* privateTo(lead);
   const asker = yield* confinedAsker(lead, direct);
-  const confined = source !== undefined || privatePerson !== null;
+  const confined = (yield* outsideBar(lead)) !== undefined || privatePerson !== null;
 
   let target: Recipient;
   if (to === undefined) {
@@ -164,7 +165,9 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
     return yield* denied(
       name === undefined
         ? "This turn read outside text, so ask in the person's own chat when they message you."
-        : "This turn read outside text, so it can only ask " + name + " here.",
+        : "This turn read outside text, so it can only ask " +
+            name +
+            " here. Tell them in one line to send you the request again on its own; don't call it refused.",
     );
   }
   if (typeof target === "string") {
@@ -183,7 +186,7 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
 });
 
 type Receipt = Omit<Effect.Success<ReturnType<KinAsks["Service"]["open"]>>, "toldAt">;
-export const askReceipt = (opened: Receipt): typeof AskResult.Type => {
+export const askReceipt = (opened: Receipt, files = 0): typeof AskResult.Type => {
   const to = opened.where.personName;
   const owners = opened.where.ownerLevel;
   const inGroup = opened.where.inGroup;
@@ -200,7 +203,9 @@ export const askReceipt = (opened: Receipt): typeof AskResult.Type => {
     note:
       (opened.retry ? "Already asked, unchanged: " : "Asked ") +
       to +
-      " on a card, posted in " +
+      " on a card" +
+      (files === 0 ? "" : " with their " + (files === 1 ? "file" : files + " files")) +
+      ", posted in " +
       where +
       (opened.buttons.length > 0 ? ". Its buttons: " + opened.buttons.join(", ") : "") +
       ". Its id: " +
@@ -332,6 +337,8 @@ const validate = (input: Input) => {
     return "Choose one: answers, fill, or draft.";
   if (input.other && (input.fill !== undefined || input.draft !== undefined))
     return "Use other only with a question or answers.";
+  if (input.files !== undefined && input.draft !== undefined)
+    return "Send files with a question, not a draft.";
   if (input.draft !== undefined && input.to === undefined)
     return "Name the owner in to to send a draft up.";
   if (input.answers?.length === 1) return "Give the card two or more answers.";
@@ -464,8 +471,14 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
     if ("refused" in due) return yield* refuseAsk(due.refused);
     dueAt = due.at;
   }
+  const files = input.files?.length
+    ? yield* ownFilesNamed(lead, chatId, yield* turnAsker(lead), input.files)
+    : [];
+  // Sent in an earlier message, they are outside words this turn passes on all the same.
+  yield* markChatAttachments(lead, files);
   const opened = yield* asks.open({
     ...request,
+    files,
     question: card.question,
     options,
     detail,
@@ -476,5 +489,5 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
   });
   if (!opened.retry)
     yield* reopenAsked({ ...lead, personId: target, about: [...new Set([...about, ...taskKeys])] });
-  return askReceipt(opened);
+  return askReceipt(opened, files.length);
 });

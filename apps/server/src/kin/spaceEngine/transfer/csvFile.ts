@@ -8,6 +8,7 @@ import {
   KIN_TEXT_LOCALE,
   KinChatError,
   kinCurrency,
+  kinMarkedCurrency,
   kinGroupDigits,
   type KinImportDateFormat,
   type KinImportMapping,
@@ -195,9 +196,10 @@ const moneyReadings = (raw: string) => {
   // Nor is the "/-" that says there are no paise.
   let text = raw.trim().replace(/^'\s*|\s*\/-$/g, "");
   let currency: string | undefined;
+  let said: string | undefined;
   for (const [word, named] of KIN_SPOKEN_CURRENCIES) {
     const without = text.replace(word, "").trim();
-    if (without !== text) currency = named;
+    if (without !== text) [currency, said] = [named, text.match(word)?.[0]];
     text = without;
   }
   if (text === "") return undefined;
@@ -219,17 +221,23 @@ const moneyReadings = (raw: string) => {
   text = text.replace(/[$¥\s']/g, "");
   const mark = /^[1-9]\d{0,2}([.,])\d{3}$/.exec(text)?.[1];
   if (mark === "." || mark === ",")
-    return { currency, mark, decimal: text.replace(",", "."), grouped: text.replace(mark, "") };
+    return {
+      currency,
+      said,
+      mark,
+      decimal: text.replace(",", "."),
+      grouped: text.replace(mark, ""),
+    };
 
   if (!/^\d[\d.,]*$/.test(text)) return undefined;
   const dot = amountReading(text, ".");
   const comma = amountReading(text, ",");
   if (dot === undefined && comma === undefined) return undefined;
-  if (dot === comma) return { currency, amount: dot };
+  if (dot === comma) return { currency, said, amount: dot };
   // A leading zero reads both ways; only the reading with a fraction is an amount.
   if (dot !== undefined && (comma === undefined || dot.includes(".")))
-    return { currency, amount: dot, evidence: "." as const };
-  return { currency, amount: comma, evidence: "," as const };
+    return { currency, said, amount: dot, evidence: "." as const };
+  return { currency, said, amount: comma, evidence: "," as const };
 };
 
 type MoneyOptions = Pick<KinImportMapping, "currency" | "decimalMark">;
@@ -240,7 +248,11 @@ const readMoney = (
   options: MoneyOptions,
 ) => {
   if (!readings) return undefined;
-  const currency = readings.currency ?? options.currency;
+  // "Rs" is each of several countries' money: the one the column would be in anyway.
+  const currency =
+    readings.currency === undefined || readings.said === undefined
+      ? (readings.currency ?? options.currency)
+      : kinMarkedCurrency(readings.currency, readings.said, options.currency ?? "");
   if (!readings.mark) return { amount: readings.amount, currency };
   const { mark, decimal, grouped } = readings;
   if (column === "mixed") return "conflict" as const;

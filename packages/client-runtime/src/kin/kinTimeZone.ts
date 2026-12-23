@@ -13,6 +13,7 @@ import { runKinCommand } from "./kinRunCommand.ts";
 import type * as EnvironmentRegistry from "../connection/registry.ts";
 import type { AtomCommandResult } from "../state/runtime.ts";
 import { createKinRpcCommand } from "./kinAccess.ts";
+import { kinSureDeviceRegion } from "./kinCompanyProfile.ts";
 import { kinNowMs } from "./kinNow.ts";
 
 export const KIN_TIME_ZONE_PLACEHOLDER = "City or region";
@@ -112,6 +113,7 @@ const answered = (result: AtomCommandResult<unknown, unknown>) => {
 /**
  * The owner's own device keeps the company's zone: once per app run and org, when none was set
  * (the host's stands in) or it differs, this device's zone is stored. A co-owner's never is.
+ * A new company takes this device's country too, where nothing about it is in doubt.
  */
 export function createKinOwnerTimeZoneSync<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
@@ -127,6 +129,10 @@ export function createKinOwnerTimeZoneSync<R, ER>(
   const set = createKinRpcCommand(runtime, {
     label: "kin:time-zone:set",
     tag: "kin.triggers.setTimeZone",
+  });
+  const setProfile = createKinRpcCommand(runtime, {
+    label: "kin:country:set",
+    tag: "kin.work.setCompanyProfile",
   });
   // Running or settled. The calls authorize themselves, waiting for the session to load.
   const started = new Set<string>();
@@ -148,6 +154,12 @@ export function createKinOwnerTimeZoneSync<R, ER>(
       const me = await runKinCommand(registry, accessRead, target);
       if (me._tag !== "Success") return settled(me);
       if (me.value.access !== "owner") return;
+      const country = me.value.countryNeeded === true ? kinSureDeviceRegion() : null;
+      if (country !== null)
+        await runKinCommand(registry, setProfile, {
+          environmentId,
+          input: { orgId, rev: 0, country },
+        });
       const stored = await runKinCommand(registry, read, target);
       if (stored._tag !== "Success") return settled(stored);
       if (stored.value.fromHost !== true && kinSameTimeZone(stored.value.timeZone, device)) return;

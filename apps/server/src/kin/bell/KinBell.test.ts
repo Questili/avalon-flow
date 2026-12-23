@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import { KinOrgId, KinPersonId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -55,48 +57,51 @@ const company = Effect.gen(function* () {
   const rang: Array<KinPushNotification> = [];
   const settled: Array<KinPushSettled> = [];
   const moved: Array<string> = [];
+  const moves = yield* Queue.unbounded<string>();
   const observer = yield* KinRefreshObserver;
   // Building it again is a restart: only what the database holds is left.
-  const start = KinBell.KinBell.pipe(
-    Effect.provide(
-      KinBell.layer.pipe(
-        Layer.provide(
-          Layer.succeed(KinPushSender, {
-            status: "ready",
-            statusFor: () => "ready",
-            drainWithdrawals: Effect.void,
-            noteDecision: () => Effect.void,
-            drainDecisions: Effect.void,
-            lostDecisions: Effect.succeed(0),
-            recover: Effect.void,
-            reconcile: () => Effect.succeed({ remove: [], unknown: [], badge: 0 }),
-            notify: (one) =>
-              Effect.sync(() => rang.push(one)).pipe(
-                Effect.andThen(
-                  Effect.forkChild(
-                    Effect.succeed({ status: "ready", sent: 1, suppressed: 0, failed: 0 } as const),
-                  ),
+  const start = Layer.build(
+    KinBell.layer.pipe(
+      Layer.provide(
+        Layer.succeed(KinPushSender, {
+          status: "ready",
+          statusFor: () => "ready",
+          drainWithdrawals: Effect.void,
+          noteDecision: () => Effect.void,
+          drainDecisions: Effect.void,
+          lostDecisions: Effect.succeed(0),
+          recover: Effect.void,
+          reconcile: () => Effect.succeed({ remove: [], unknown: [], badge: 0 }),
+          notify: (one) =>
+            Effect.sync(() => rang.push(one)).pipe(
+              Effect.andThen(
+                Effect.forkChild(
+                  Effect.succeed({ status: "ready", sent: 1, suppressed: 0, failed: 0 } as const),
                 ),
               ),
-            settle: (_, what) => Effect.sync(() => settled.push(what)),
-          }),
-        ),
-        // The tests tick it themselves.
-        Layer.provide(Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void })),
-        Layer.provide(
-          Layer.succeed(KinRefreshObserver, {
-            ...observer,
-            touch: (_, topic) => Effect.sync(() => moved.push(topic)),
-          }),
-        ),
+            ),
+          settle: (_, what) => Effect.sync(() => settled.push(what)),
+        }),
+      ),
+      // The tests tick it themselves.
+      Layer.provide(Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void })),
+      Layer.provide(
+        Layer.succeed(KinRefreshObserver, {
+          ...observer,
+          touch: (_, topic) =>
+            Effect.sync(() => {
+              moved.push(topic);
+              Queue.offerUnsafe(moves, topic);
+            }),
+        }),
       ),
     ),
-  );
+  ).pipe(Effect.map((built) => Context.get(built, KinBell.KinBell)));
   const say = (...news: ReadonlyArray<News>) => tell({ orgId, personId: zoya, news });
   const lines = readBell(orgId, zoya).pipe(
     Effect.map(({ items }) => items.map((one) => `${one.title} · ${one.line}`)),
   );
-  return { sql, bell: yield* start, start, rang, settled, moved, say, lines };
+  return { sql, bell: yield* start, start, rang, settled, moved, moves, say, lines };
 });
 
 const note = (id: string, loud?: News["loud"]): News => ({
@@ -160,7 +165,7 @@ describe("KinBell", () => {
   it.effect("a newer row about a record replaces the last, and it goes when it is not theirs", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(MORNING);
-      const { sql, bell, say, lines, moved, settled } = yield* company;
+      const { sql, bell, say, lines, moved, moves, settled } = yield* company;
       const store = yield* spaceStore();
       const published = yield* store.publish(orgId, {
         sources: [{ space: "jobs", version: 1, body: JOBS }],
@@ -233,6 +238,18 @@ describe("KinBell", () => {
       yield* TestClock.adjust("10 seconds");
       yield* bell.tick;
       assert.deepStrictEqual([moved, settled], [["bell"], [{ kinds: ["b"] }]]);
+
+      // Read already, a line leaves open screens as soon as its record is removed.
+      const poster = yield* job("Poster");
+      yield* say({ id: "poster", title: "", line: "Rhea gave it to you", records: [poster] });
+      yield* bell.markRead(orgId, zoya, Number.MAX_SAFE_INTEGER);
+      yield* Queue.clear(moves);
+      yield* act([{ do: "reverse", id: poster }]);
+      assert.strictEqual(yield* Queue.take(moves), "bell");
+      assert.deepStrictEqual(
+        (yield* readBell(orgId, zoya)).items.filter((one) => one.title === "Poster"),
+        [],
+      );
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 

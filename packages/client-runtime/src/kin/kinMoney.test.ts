@@ -177,8 +177,8 @@ describe("company details", () => {
     expect(
       kinCompanyInput("org" as never, profile, {
         ...draft,
-        gstin: "29abcde1234f1z5 ",
-        ifsc: "",
+        taxNumber: "29abcde1234f1z5 ",
+        bankCode: "",
         upi: "invented@hdfcbank",
       }),
     ).toEqual({
@@ -195,16 +195,16 @@ describe("company details", () => {
       problems: { pan: "A PAN is 10 characters, like ABCDE1234F." },
     }); // "Not registered" clears the GSTIN, a GSTIN typed unsays it, and the way back sends null.
     const unregistered = kinCompanyDraftEdit(
-      { ...draft, gstin: "29ABCDE1234F1Z5" },
+      { ...draft, taxNumber: "29ABCDE1234F1Z5" },
       "notRegistered",
       true,
     );
-    expect([unregistered.gstin, unregistered.notRegistered]).toEqual(["", "yes"]);
+    expect([unregistered.taxNumber, unregistered.notRegistered]).toEqual(["", "yes"]);
     expect(kinCompanyInput("org" as never, profile, unregistered)).toEqual({
       ok: true,
       input: { orgId: "org", rev: 4, taxRegistered: false },
     });
-    expect(kinCompanyDraftEdit(unregistered, "gstin", "29").notRegistered).toBe("");
+    expect(kinCompanyDraftEdit(unregistered, "taxNumber", "29").notRegistered).toBe("");
     const said = { ...(profile as object), taxRegistered: false } as never;
     expect(kinCompanyDraftOf(said).notRegistered).toBe("yes");
     expect(
@@ -218,8 +218,10 @@ describe("company details", () => {
     expect(
       kinCompanyRead(said)
         .flatMap((one) => one.rows)
-        .filter((row) => row.id === "gstin" || row.id === "notRegistered"),
-    ).toEqual([{ id: "gstin", label: "GSTIN", value: "Not registered for GST", missing: false }]);
+        .filter((row) => row.id === "taxNumber" || row.id === "notRegistered"),
+    ).toEqual([
+      { id: "taxNumber", label: "GSTIN", value: "Not registered for GST", missing: false },
+    ]);
     // What only a registered company fills is no gap to read and no field to fill.
     const bare = { ...(profile as object), taxRegistered: false, placeOfSupply: null } as never;
     expect(
@@ -235,10 +237,61 @@ describe("company details", () => {
       expect(offered).not.toContain(id);
   });
 
+  it("asks in each country's own words, and keeps a second tax only where there is one", () => {
+    const at = (country: string) =>
+      ({ ...(profile as object), country, tax: null, homeCurrency: "XXX" }) as never;
+    const words = (country: string) =>
+      kinCompanyEditSections(at(country), kinCompanyDraftOf(at(country)))
+        .flatMap((section) => section.fields)
+        .filter((field) =>
+          ["taxNumber", "notRegistered", "bankCode", "accountNumber", "secondTaxName"].includes(
+            field.id,
+          ),
+        )
+        .map((field) => field.label);
+    expect(words("US")).toEqual([
+      "EIN",
+      "Not registered for Sales tax",
+      "Account number",
+      "Routing number",
+    ]);
+    expect(words("DE")).toEqual(["VAT number", "Not registered for VAT", "IBAN"]);
+    expect(words("KW")).toEqual(["Tax number", "IBAN"]);
+    expect(words("CA")).toContain("Second tax");
+    const save = (country: string, change: object) =>
+      kinCompanyInput("org" as never, at(country), {
+        ...kinCompanyDraftOf(at(country)),
+        ...change,
+      });
+    expect(
+      save("CA", { taxRate: "5", secondTaxName: "QST", secondTaxRate: "9.975" }),
+    ).toMatchObject({
+      input: {
+        tax: { name: "GST/HST", rate: "5" },
+        secondTax: { name: "QST", rate: "9.975", number: null },
+      },
+    });
+    expect(save("JP", { taxNumber: "T1234567890123" })).toMatchObject({
+      input: { taxNumber: "T1234567890123" },
+    });
+    expect(save("JP", { taxNumber: "1234" })).toMatchObject({ ok: false });
+    // Another country's number stays behind when the company moves.
+    expect(
+      kinCompanyInput(
+        "org" as never,
+        { ...(at("IN") as object), gstin: "29ABCDE1234F1Z5" } as never,
+        {
+          ...kinCompanyDraftOf({ ...(at("IN") as object), gstin: "29ABCDE1234F1Z5" } as never),
+          country: "Germany",
+        },
+      ),
+    ).toEqual({ ok: true, input: { orgId: "org", rev: 4, country: "DE" } });
+  });
+
   it("asks for India's tax ids only in India, and for its own tax anywhere else", () => {
     const fields = (sections: ReturnType<typeof kinCompanyEditSections>) =>
       sections.flatMap((section) => section.fields.map((field) => field.id));
-    const india = ["gstin", "pan", "placeOfSupply", "sac", "lutNumber", "lutDate", "ifsc", "upi"];
+    const india = ["pan", "placeOfSupply", "sac", "lutNumber", "lutDate", "upi"];
     const uk = {
       ...(profile as object),
       country: "GB",
@@ -247,7 +300,6 @@ describe("company details", () => {
       homeCurrency: "GBP",
     } as never;
     const ukDraft = kinCompanyDraftOf(uk);
-    expect(fields(kinCompanyEditSections(uk, ukDraft))).not.toContain("gstin");
     expect(fields(kinCompanyEditSections(uk, ukDraft))).toContain("taxRate");
     for (const id of india) expect(fields(kinCompanyEditSections(uk, ukDraft))).not.toContain(id);
     // The LUT's day reads as a day, as it does everywhere else, and is still edited as stored.
@@ -268,7 +320,7 @@ describe("company details", () => {
     expect(read(profile)).toEqual([
       "address",
       "country",
-      "gstin",
+      "taxNumber",
       "placeOfSupply",
       "accountName",
       "accountNumber",
@@ -278,19 +330,21 @@ describe("company details", () => {
       ...(profile as { bank: object }),
       bank: { ...(profile as { bank: object }).bank, upi: "invented@hdfcbank" },
     };
-    expect(read(upi)).toEqual(["address", "country", "gstin", "placeOfSupply"]);
+    expect(read(upi)).toEqual(["address", "country", "taxNumber", "placeOfSupply"]);
     expect(
       kinCompanyRead(profile)
         .flatMap((one) => one.rows)
-        .find((row) => row.id === "gstin")?.value,
+        .find((row) => row.id === "taxNumber")?.value,
     ).toBe(KIN_COMPANY.notSet);
     // An IFSC kept from before shows only while the company is in India.
-    expect(kinCompanyRead(uk).flatMap((one) => one.rows.map((row) => row.id))).not.toContain(
-      "ifsc",
-    );
+    expect(
+      kinCompanyRead(uk)
+        .flatMap((one) => one.rows)
+        .find((row) => row.id === "bankCode"),
+    ).toMatchObject({ label: "Sort code", missing: true });
     // Typing India brings its ids back; a host too old to say keeps them, as before.
-    expect(fields(kinCompanyEditSections(uk, { ...ukDraft, country: "in" }))).toContain("gstin");
-    expect(fields(kinCompanyEditSections(profile, kinCompanyDraftOf(profile)))).toContain("gstin");
+    expect(fields(kinCompanyEditSections(uk, { ...ukDraft, country: "in" }))).toContain("pan");
+    expect(fields(kinCompanyEditSections(profile, kinCompanyDraftOf(profile)))).toContain("pan");
     expect(fields(kinCompanyEditSections(profile, kinCompanyDraftOf(profile)))).not.toContain(
       "taxRate",
     );
@@ -309,9 +363,8 @@ describe("company details", () => {
         tax: { name: "VAT", rate: "17.5", pricesInclude: null },
       },
     });
-    expect(kinCompanyInput("org" as never, uk, { ...ukDraft, taxName: "" })).toEqual({
-      ok: false,
-      problems: { taxName: "Name the tax this rate is for, like VAT." },
+    expect(kinCompanyInput("org" as never, uk, { ...ukDraft, taxName: "" })).toMatchObject({
+      input: { tax: { name: "VAT", rate: "20" } },
     });
     // A company that never saved its details is offered this device's country, and only it.
     const unsaved = { ...(uk as object), rev: 0 } as never;
@@ -340,7 +393,7 @@ describe("company details", () => {
       ok: true,
       input: { orgId: "org", rev: 4, country: "CI" },
     });
-    expect(fields(kinCompanyEditSections(uk, { ...ukDraft, country: "India" }))).toContain("gstin");
+    expect(fields(kinCompanyEditSections(uk, { ...ukDraft, country: "India" }))).toContain("pan");
     for (const bad of ["ZZ", "EU", "UN", "XA", "XB", "Atlantis"])
       expect(kinCompanyInput("org" as never, uk, { ...ukDraft, country: bad })).toEqual({
         ok: false,

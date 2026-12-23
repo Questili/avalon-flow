@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { KIN_BILLS } from "@t3tools/client-runtime/kin/kinBills";
 import {
   type KinOpenBillBatch,
@@ -5,7 +6,7 @@ import {
   type KinSpaceWaitRow,
 } from "@t3tools/client-runtime/kin/engine/waits";
 import type { EnvironmentId, KinOrgId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useMessages } from "gt-react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListRow } from "../../../components/ui/ListRow";
@@ -22,7 +23,7 @@ export function EngineWaitsList(props: {
   readonly onOpen: (space: string, recordId: string) => void;
   readonly onOpenBatch: (batchId: string) => void;
 }) {
-  const gt = useGT();
+  const m = useMessages();
   if (props.rows.length === 0 && props.batches.length === 0) return null;
   const now = new Date(props.nowMs);
   return (
@@ -39,7 +40,11 @@ export function EngineWaitsList(props: {
                 type="monochrome"
               />
             }
-            label={gt`Show ${{ count: row.count }} more in ${{ space: row.spaceName }}`}
+            label={
+              row.count === null
+                ? m(KIN_ENGINE_PAGE_COPY.moreIn(row.spaceName))
+                : m(KIN_ENGINE_PAGE_COPY.countMoreIn(row.count, row.spaceName))
+            }
             onPress={() => props.onUnfold(row.key)}
           />
         ) : (
