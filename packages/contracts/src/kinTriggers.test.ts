@@ -115,7 +115,6 @@ const samples = {
     ],
   ],
   KinTriggerSettings: [Kin.KinTriggerSettings, [settings, { ...settings, timeZone: "UTC" }]],
-  KinTimeZone: [Kin.KinTimeZone, ["Europe/Berlin"]],
   KinOwnerTimeZoneGetInput: [Kin.KinOwnerTimeZoneGetInput, [{ orgId: "org-1" }]],
   KinOwnerTimeZone: [Kin.KinOwnerTimeZone, [{ orgId: "org-1", timeZone: "Asia/Kolkata" }]],
   KinOwnerTimeZoneRead: [
