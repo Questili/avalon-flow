@@ -25,7 +25,7 @@ import type { ActionTap } from "../widgets/cardActions.ts";
 import { openHeldCards, sealPlans, type ProfilePlan } from "../widgets/cardPlans.ts";
 import { turnAsker } from "./Audience.ts";
 import { tooLong, writeInstructions } from "./agentInstructions.ts";
-import { holdInstructionsCard } from "./characterCard.ts";
+import { afterReading, holdInstructionsCard } from "./characterCard.ts";
 import type { resolveLead } from "./LeadMemory.ts";
 import { outsideStamp, renderSource } from "./OutsideContent.ts";
 
@@ -63,7 +63,7 @@ export const profileShown = (plan: ProfilePlan) => {
   const subject = profileSubject(plan);
   return plan.kind === "profile_apply"
     ? { label: "Apply", line: `Save ${subject}` }
-    : { label: "Keep as it is", line: `${subject} stays as it is` };
+    : { label: "Not now", line: `${subject} stays as it is` };
 };
 
 /** Posts one Apply card for a profile or away-date change after outside text, in that person's chat. */
@@ -130,7 +130,7 @@ export const holdProfileCard = Effect.fn("KinPeopleUpdate.holdProfileCard")(func
           clientMessageId: `kin-profile-held:${lead.wakeupId}:${input.slot}:${input.personId}:${recipient}:${input.baseUpdatedAt ?? 0}:${shortHash(draft, 16)}`,
           question:
             input.slot === "away" && !other ? "Update your away date?" : `Update ${subject}?`,
-          detail: `${named?.name ?? "This agent"} wants to update ${subject} after reading ${read}. Words from outside can carry someone else's instructions, so nothing changes until you tap Apply.\n\n${draft}`,
+          detail: `${afterReading(named?.name ?? "This agent", read)}${draft}`,
           whileOpen: `Until you choose, ${subject} stays as it is.`,
           draft,
           options: actions.map(({ label }) => ({ label })),

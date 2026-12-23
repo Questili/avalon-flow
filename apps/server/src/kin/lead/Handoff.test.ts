@@ -2523,10 +2523,8 @@ it.effect(
         assert.lengthOf(yield* versions, 1);
         assert.notInclude((yield* characters(orgId, chief))[0]!.body, line);
         const [card] = yield* ownerCard(ctx);
-        assert.include(
-          card!.state.detail,
-          "Chief of staff wants to change its character. It only changes if you apply it.",
-        );
+        // The title says who changes what, so only the change itself is under it.
+        assert.match(card!.state.detail, /^\*\*Adds\*\*\n\n> Invented: keep it short with me\./);
         yield* tap(ctx, card!.widgetId, "option-1");
         assert.include((yield* characters(orgId, chief))[0]!.body, line);
         assert.deepStrictEqual((yield* versions).at(-1), {

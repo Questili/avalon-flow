@@ -568,6 +568,20 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       });
       return `$${as}`;
     };
+    /** Whether this is all of a name, or a part that is the record's own: its number, not its client. */
+    const isCalled = (name: string, typed: string) => {
+      const held = to === undefined ? undefined : c.kinds[to]!;
+      const titles = held?.title ?? [];
+      const parts = name.split(" · ");
+      const own = parts.filter(
+        (_, at) =>
+          parts.length === titles.length &&
+          !["link", "links", "person", "people"].includes(
+            held?.fields[titles[at]!]?.ty.t ?? "text",
+          ),
+      );
+      return [name, ...own].some((said) => fold(said) === fold(typed));
+    };
     const one =
       to === undefined
         ? "record"
@@ -588,7 +602,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
           const { id, name } = match.item;
           ids.push(id);
           linked.set(id, name);
-          if (fold(name) !== fold(typed) && id !== typed) readAs.set(typed, name);
+          if (!isCalled(name, typed) && id !== typed) readAs.set(typed, name);
           continue;
         }
         const made = match._tag === "none" ? added(typed, at) : undefined;
