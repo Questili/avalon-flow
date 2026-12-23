@@ -250,22 +250,33 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   };
   // The proofs hold for any company. What people could do is tried in one, so the owner is told which details that rests on.
   const details = new Set<string>();
-  const scan = (n: Node | undefined) => {
-    if (n)
-      walk(n, (m) => {
-        if (m.op === "company") details.add(m.name);
-        if (restsOn(m)) details.add("days off").add("holidays");
-      });
+  // An import gives a number where the app would, so only what a formula makes of its words can differ.
+  let comparesNumbers = false;
+  const scan = (n: Node | undefined, kind: string) => {
+    if (!n) return;
+    let compares = false;
+    walk(n, (m) => {
+      if (m.op === "company") details.add(m.name);
+      if (restsOn(m)) details.add("days off").add("holidays");
+      compares ||= (m.op === "cmp" || m.op === "in") && m.a.ty.t === "text";
+    });
+    comparesNumbers ||=
+      compares &&
+      allReads(c, n, kind).some((r) => c.kinds[r.kind]?.fields[r.name]?.d.type === "serial");
   };
   for (const k of Object.values(c.kinds)) {
-    for (const r of [...k.rules, ...Object.values(k.only).flat()]) scan(r.node);
-    for (const n of [k.done, k.unique?.where, k.same?.where, k.apart?.where]) scan(n);
-    for (const v of Object.values(k.values)) scan(v.node);
-    for (const f of Object.values(k.fields)) scan(f.start);
+    for (const r of [...k.rules, ...Object.values(k.only).flat()]) scan(r.node, k.name);
+    for (const n of [k.done, k.unique?.where, k.same?.where, k.apart?.where]) scan(n, k.name);
+    for (const v of Object.values(k.values)) scan(v.node, k.name);
+    for (const f of Object.values(k.fields)) scan(f.start, k.name);
   }
-  for (const f of Object.values(c.figures)) scan(f.node);
+  for (const f of Object.values(c.figures)) scan(f.node, "");
   for (const grants of Object.values(c.roles))
-    for (const g of Object.values(grants).flat()) scan(g.see);
+    for (const [kind, some] of Object.entries(grants)) for (const g of some) scan(g.see, kind);
+  if (comparesNumbers)
+    out.sampled.push(
+      "A formula compares a number the app gives. It was tried with the app's own numbers, not with ones an import brings.",
+    );
   if (details.size)
     out.sampled.push(
       `What people could do was tried with one setting of these company details: ${[...details].join(", ")}.`,

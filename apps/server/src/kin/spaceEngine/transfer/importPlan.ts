@@ -26,7 +26,8 @@ import { heldImportFile, holdImportFile, releaseImportFile } from "../../work/im
 import { isCurrency } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
-import { compared, cx, empty, run, type Rec } from "../engine.ts";
+import { alikeText, compared, cx, empty, NUMBER_USED, PLAIN, run, type Rec } from "../engine.ts";
+import { numberFields } from "../serials.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
@@ -44,12 +45,14 @@ import {
   loadNames,
   loadSame,
   nameFinder,
+  numbersHere,
   type Effort,
   type Named,
 } from "./matching.ts";
 import { choiceIn, choicesOf, readCell, splitMany, type Unfit } from "./readCell.ts";
 import { guessLinks } from "./guessLinks.ts";
 import { fieldOf, guessTargets, inSide, sidesOf, splitTarget, type Side } from "./sides.ts";
+import { wayTo } from "./ways.ts";
 
 /** How many of each are listed at once. The check says how many more there are. */
 const SHOWN = 200;
@@ -113,16 +116,6 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
   return { csv, fileName: source.name ?? "Pasted rows", upload };
 });
 
-/** The move that takes a new record straight to this step, if this person has one that asks nothing. */
-const moveInto = (kind: CKind, stage: string, may: (move: string) => boolean) =>
-  Object.entries(kind.d.moves ?? {}).find(
-    ([name, move]) =>
-      move.from.includes(kind.stages[0]!) &&
-      move.to === stage &&
-      (move.asks ?? []).length === 0 &&
-      may(name),
-  )?.[0];
-
 const canCompare = (kind: CKind, name: string) =>
   name === "stage" || (kind.fields[name] !== undefined && kind.fields[name].ty.t !== "money");
 /** A row's values with what its blanks start as, or undefined when that takes the engine to say. */
@@ -149,7 +142,8 @@ type Reading = {
   readonly values: Record<string, unknown>;
   /** The kinds it holds a record of beside its own. */
   readonly holds: ReadonlySet<string>;
-  move?: string;
+  /** What takes it from its first step to the one it starts at. */
+  moves: ReadonlyArray<string>;
   /** A problem or an open question keeps the row out until someone answers. */
   state: "ok" | "problem" | "ask" | "skipped";
 };
@@ -157,6 +151,8 @@ type Reading = {
 export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   asker: SpaceAsker,
   input: KinEngineTransferCheckInput,
+  /** Whether its records may bring the numbers they already had: only where a person imports them. */
+  numbered = false,
 ) {
   const company = yield* asker.store.company(asker.org);
   const outline = outlinesFor(company).find((one) => one.space === input.space);
@@ -171,7 +167,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     );
   const kind = c.kinds[input.kind]!;
   if (!rights.may(input.kind, "add")) return yield* notAllowed("You can't add records here.");
-  const ownFields = transferFields(c, rights, input.kind);
+  const ownFields = transferFields(c, rights, input.kind, numbered);
   const sides = sidesOf(c, rights, outline.kinds, input.kind);
   const allFields = [...ownFields, ...sides.flatMap((side) => side.fields)];
   const defOf = (name: string) => fieldOf(c, input.kind, name);
@@ -233,12 +229,32 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const fields = [...ownFields, ...usedSides.flatMap((side) => side.fields)];
   const isOwn = (name: string) => splitTarget(name).side === undefined;
 
+  const numbers = numberFields(kind).filter(({ name }) => fieldByName.has(name));
+  const isNumber = (name: string) => numbers.some((one) => one.name === name);
+  const may = (move: string) => rights.may(input.kind, move);
+  /** What a number can't be without: the fields asked for, or needed, where it is given. */
+  const neededWith = new Map<string, Array<string>>();
+  for (const { name, d } of numbers) {
+    const move = d.at === undefined ? undefined : kind.d.moves?.[d.at];
+    if (move === undefined) continue;
+    const filledIn = (kind.sets[d.at!] ?? []).map((one) => one.name);
+    for (const field of ownFields)
+      if (
+        !field.hasStart &&
+        !filledIn.includes(field.name) &&
+        (move.asks?.includes(field.name) || kind.fields[field.name]?.d.need_at?.includes(move.to))
+      )
+        neededWith.set(field.name, [...(neededWith.get(field.name) ?? []), name]);
+  }
+
   // A record said over several rows, with something beside it on each, is one record.
-  const [nameField] = kind.title;
+  const [numberColumn] = numbers.filter(({ name }) => mapped(name));
+  const [nameField] = kind.title.filter((name) => kind.fields[name]?.d.type !== "serial");
   const nameIn = (one: GroupRow) =>
     kind.title.flatMap((name) => saidIn(one, name) || []).join(" · ");
-  const numbered = csv.headers.findIndex(
+  const keyColumn = csv.headers.findIndex(
     (header, index) =>
+      numberColumn === undefined &&
       targets[index] === "skip" &&
       numbersRecord(header, kindWords(input.kind, kind.d as { words?: unknown })),
   );
@@ -251,10 +267,15 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     );
   const named = nameField !== undefined && mapped(nameField);
   const { headOf, clashes, skipped } =
-    usedSides.length === 0 || (numbered < 0 && !named)
+    usedSides.length === 0 || (keyColumn < 0 && numberColumn === undefined && !named)
       ? { headOf: new Map<number, number>(), clashes: [], skipped: new Set(input.skipRows) }
       : groupRows(rows, {
-          key: (one) => (numbered >= 0 ? (one.cells[numbered] ?? "").trim() : nameIn(one)),
+          key: (one) =>
+            numberColumn !== undefined
+              ? saidIn(one, numberColumn.name)
+              : keyColumn >= 0
+                ? (one.cells[keyColumn] ?? "").trim()
+                : nameIn(one),
           text: saidIn,
           fields: ownFields.flatMap(({ name }) => (mapped(name) ? [name] : [])),
           hasBeside: (one) => holdsOf(one).size > 0,
@@ -265,6 +286,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const readings = rows.map((one): Reading => ({
     ...one,
     values: {},
+    moves: [],
     holds: holdsOf(one),
     state: skipped.has(one.row) ? "skipped" : "ok",
   }));
@@ -364,10 +386,10 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       Object.keys(row),
     ),
   );
+  const isSaid = (name: string) => mapped(name) || settledByRow.has(name);
   const nowhere = new Set(
     fields.flatMap(({ name, need, hasStart }) =>
-      need &&
-      !hasStart &&
+      ((need && !hasStart) || neededWith.get(name)?.some(isSaid)) &&
       !mapped(name) &&
       !borrowed.has(name) &&
       !settledByRow.has(name) &&
@@ -376,15 +398,20 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         : [],
     ),
   );
+  /** The moves that give the numbers this row brings. */
+  const givingOf = (at: Reading) =>
+    numbers.flatMap(({ name, d }) => (d.at !== undefined && textOf(at, name) !== "" ? [d.at] : []));
+  const needs = (at: Reading, { name, need, hasStart }: KinEngineTransferField) =>
+    (need && !hasStart) || neededWith.get(name)?.some((number) => textOf(at, number) !== "");
   /** This field's words on each row that has any. A blank one that is needed is a problem. */
   const filled = function* (field: KinEngineTransferField) {
     for (const at of rowsFor(field.name)) {
       const raw = textOf(at, field.name);
       if (raw !== "") yield [at, raw] as const;
+      else if (!needs(at, field)) continue;
       else if (nowhere.has(field.name)) {
         if (at.state === "ok") at.state = "ask";
-      } else if (field.need && !field.hasStart)
-        refuse(at, field.name, "", { say: `Fill in ${field.label.toLowerCase()} first.` });
+      } else refuse(at, field.name, "", { say: `Fill in ${field.label.toLowerCase()} first.` });
     }
   };
 
@@ -527,22 +554,29 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const asksDates = givenDates === undefined && dates.formats.length > 1;
   let asksMark = decimalMark !== undefined;
 
+  for (const at of rowsFor("stage")) at.moves = wayTo(kind, may, undefined, givingOf(at)) ?? [];
   for (const field of fields) {
     if (field.kind === "link" || field.kind === "links" || field.kind === "currency") continue;
     for (const [at, raw] of filled(field)) {
       yield* turn;
       if (field.name === "stage") {
+        const giving = givingOf(at);
+        const choices = (field.choices ?? []).filter((one) => wayTo(kind, may, one.id, giving));
         const stage = choiceIn(field, raw, headerOf(field.name));
-        if (stage === undefined) refuse(at, field.name, raw, choicesOf(field));
-        else if (stage.id !== kind.stages[0]) {
-          const move = moveInto(kind, stage.id, (one) => rights.may(input.kind, one));
-          if (move === undefined)
-            refuse(at, field.name, raw, {
-              ...choicesOf(field),
-              say: `New records can't start in "${stage.label}".`,
-            });
-          else at.move = move;
-        }
+        const moves = stage && wayTo(kind, may, stage.id, giving);
+        if (moves !== undefined) at.moves = moves;
+        else
+          refuse(at, field.name, raw, {
+            ...choicesOf({ ...field, choices }),
+            ...(stage === undefined
+              ? {}
+              : {
+                  say:
+                    giving.length > 0
+                      ? `One with a number can't start in "${stage.label}".`
+                      : `Only one with a number can start in "${stage.label}".`,
+                }),
+          });
         continue;
       }
       if (asksDates && (field.kind === "date" || field.kind === "datetime")) {
@@ -587,7 +621,31 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     }
   }
 
+  // A number twice in the file, or here already. The engine has the last word.
+  for (const { name } of numbers) {
+    const having = rowsFor(name).filter((at) => typeof at.values[name] === "string");
+    const here = yield* numbersHere(
+      asker,
+      kind.name,
+      name,
+      having.map((at) => at.values[name] as string),
+    );
+    const first = new Map<string, number>();
+    for (const at of having) {
+      const alike = alikeText(at.values[name] as string);
+      const before = first.get(alike);
+      const used = here.get(alike);
+      if (before === undefined) first.set(alike, at.row);
+      if (before === undefined && used === undefined) continue;
+      const taken = used === false ? PLAIN : NUMBER_USED;
+      const say = before === undefined ? taken : `Row ${before} has this number too.`;
+      refuse(at, name, textOf(at, name), { say }, true);
+    }
+  }
+
   // What is here already, and what the file says twice. The engine has the last word on both.
+  const endOf = (moves: ReadonlyArray<string>) =>
+    (moves.length > 0 && kind.d.moves?.[moves.at(-1)!]?.to) || (kind.stages[0] ?? "");
   const keep = new Set(input.keepBoth);
   /** The records whose every row is settled so far. */
   const open = () =>
@@ -595,8 +653,15 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       (one) =>
         headFor(one) === one && members.get(one.row)!.every((member) => member.state === "ok"),
     );
+  // Said the same whether the currency was taken for granted or answered, so the check still stands.
+  const plainly = (values: ReadonlyArray<readonly [string, unknown]>) =>
+    Object.fromEntries(
+      values
+        .filter(([name, value]) => name !== "currency" || value !== home)
+        .toSorted(([a], [b]) => (a < b ? -1 : 1)),
+    );
   const sideless = (values: Readonly<Record<string, unknown>>) =>
-    Object.fromEntries(Object.entries(values).filter(([name]) => isOwn(name)));
+    plainly(Object.entries(values).filter(([name]) => isOwn(name) && !isNumber(name)));
   const askAbout = (
     at: Reading,
     reason: string,
@@ -641,11 +706,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         changed: "",
         since: "",
       }) === true;
-    const start = kind.stages[0] ?? "";
     const rows = open().flatMap((at) => {
       const f = startsKnown(kind, at.values, unique.reads);
-      const stage = (at.move && kind.d.moves?.[at.move]?.to) || start;
-      return f === undefined || by.some((one) => blank(f[one])) || !counts(stage, f)
+      return f === undefined || by.some((one) => blank(f[one])) || !counts(endOf(at.moves), f)
         ? []
         : [{ at, f }];
     });
@@ -700,7 +763,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const { title } = kind;
   if (
     title.length > 0 &&
-    title.every((name) => mapped(name) && kind.fields[name]?.ty.t === "text")
+    title.every((name) => mapped(name) && kind.fields[name]?.ty.t === "text" && !isNumber(name))
   ) {
     const finder = yield* finderOf(input.kind);
     for (const at of open()) {
@@ -729,7 +792,13 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       row: at.row,
       line: at.line,
       values: sideless(at.values),
-      ...(at.move === undefined ? {} : { move: at.move }),
+      numbers: Object.fromEntries(
+        numbers.flatMap(({ name }) => {
+          const number = at.values[name];
+          return typeof number === "string" ? [[name, number]] : [];
+        }),
+      ),
+      moves: at.moves,
       sides: members.get(at.row)!.flatMap((one) =>
         usedSides.flatMap((side) =>
           one.holds.has(side.kind)
@@ -738,9 +807,11 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
                   row: one.row,
                   kind: side.kind,
                   link: side.link,
-                  values: Object.fromEntries(
+                  values: plainly(
                     side.fields.flatMap(({ name }) =>
-                      name in one.values ? [[splitTarget(name).field, one.values[name]]] : [],
+                      name in one.values
+                        ? [[splitTarget(name).field, one.values[name]] as const]
+                        : [],
                     ),
                   ),
                   keep: keep.has(one.row),
@@ -767,10 +838,6 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const wrongs = [...problems.values()].toSorted((a, b) => a.row - b.row);
   lookAlikes.sort((a, b) => a.row - b.row);
 
-  const locking = judged.rows.filter((one) => {
-    const to = one.move === undefined ? kind.stages[0] : kind.d.moves?.[one.move]?.to;
-    return to !== undefined && kind.d.stages?.[to]?.locks === true && !kind.d.posted;
-  }).length;
   const oneWord = kindWords(input.kind, kind.d as { words?: unknown }).one.toLowerCase();
   const joined = reading.filter((one) => headFor(one) !== one).map((one) => one.row);
   const unnamed = usedSides.filter(
@@ -806,13 +873,6 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
           "There are too many names to compare them all, so only the same names were noticed, not close ones.",
         ]
       : []),
-    ...(locking > 0
-      ? [
-          locking === 1
-            ? "One of these starts out locked, so undoing this import would leave it."
-            : `${locking} of these start out locked, so undoing this import would leave them.`,
-        ]
-      : []),
   ];
   const mapping: KinEngineTransferMapping = {
     columns: targets,
@@ -821,7 +881,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     ...(givenDates === undefined ? {} : { dateFormat: givenDates }),
     ...(same === undefined ? {} : { same }),
   };
-  const { commands } = commandsFor(input.kind, judged.rows);
+  const { commands, numbers: brought } = commandsFor(input.kind, judged.rows);
   const previewed = fields
     .filter((one) => mapped(one.name) || (one.need && !one.hasStart))
     .slice(0, PREVIEW_FIELDS);
@@ -855,9 +915,11 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     rows: csv.rows.length,
     ...(upload === undefined ? {} : { upload }),
     fields: allFields.map((field) =>
-      isOwn(field.name) || (fields.includes(field) && !borrowed.has(field.name))
-        ? field
-        : { ...field, need: false },
+      neededWith.get(field.name)?.some(isSaid)
+        ? { ...field, need: true }
+        : isOwn(field.name) || (fields.includes(field) && !borrowed.has(field.name))
+          ? field
+          : { ...field, need: false },
     ),
     columns: guessed.map((one, index) => ({
       ...one,
@@ -903,9 +965,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         ]),
       ),
     })),
-    fingerprint: sha256Hex(keyOf([company.definition, input.space, commands])),
+    fingerprint: sha256Hex(keyOf([company.definition, input.space, commands, brought])),
   };
-  return { check, commands, fileName, upload, kindLabel };
+  return { check, commands, numbers: brought, fileName, upload, kindLabel };
 });
 
 export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
@@ -930,7 +992,11 @@ export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
     };
 
   const { fingerprint, requestId: _, ...asked } = input;
-  const { check, commands, fileName, upload, kindLabel } = yield* planImport(asker, asked);
+  const { check, commands, numbers, fileName, upload, kindLabel } = yield* planImport(
+    asker,
+    asked,
+    true,
+  );
   if (check.fingerprint !== fingerprint)
     return yield* invalid(
       "Something here changed since you checked. Check again before importing.",
@@ -938,7 +1004,7 @@ export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
   if (!check.ready)
     return yield* invalid("Some rows still need a fix or a choice before importing.");
 
-  const ahead = yield* asker.store.ahead(asker.org, asker.who, commands);
+  const ahead = yield* asker.store.ahead(asker.org, asker.who, commands, numbers);
   const done = yield* sql.withTransaction(
     Effect.gen(function* () {
       const outcome = yield* asker.store.act(asker.org, asker.who, {
@@ -946,6 +1012,7 @@ export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
         via: `import:${batch}`,
         commands,
         ahead,
+        numbers,
       });
       if ("ask" in outcome)
         return yield* invalid("A record like one of these was just added. Check again first.");

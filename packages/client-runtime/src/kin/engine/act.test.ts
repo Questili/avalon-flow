@@ -16,7 +16,14 @@ import {
   kinUndo,
 } from "./forms.ts";
 import { kinUploadPart } from "./files.ts";
-import { kinPickAdded, kinPickAddForm, kinPickAddLabel, kinPicked } from "./picks.ts";
+import {
+  kinPickAdded,
+  kinPickAddForm,
+  kinPickAddLabel,
+  kinPicked,
+  kinPickNear,
+  kinPickRead,
+} from "./picks.ts";
 import { KIN_ENGINE_SAMPLES } from "./samples.ts";
 
 const pay: ReadonlyArray<KinEngineCommand> = [
@@ -298,6 +305,31 @@ describe("adding what a field points at", () => {
       { id: "boats:1", name: "Marlin", beside: "Asha" },
       { id: "boats:2", name: "Marlin" },
     ]);
+  });
+
+  it("offers first what goes with the record picked in another field", async () => {
+    const link = { _tag: "link", kind: "people", many: false } as const;
+    const owner = { name: "owner", label: "Owner", type: link, worked: false, editable: true };
+    const [marlin] = boats.rows;
+    const all = {
+      ...boats,
+      columns: [...boats.columns, owner],
+      rows: [marlin!, { ...marlin!, id: "boats:2", title: "Heron" }],
+    };
+    const near = kinPickNear(
+      [
+        { ...owner, need: true },
+        { ...name, name: "boat", type: { ...link, kind: "boats" } },
+      ],
+      { owner: [{ id: "people:7", text: "Asha" }], boat: [{ id: "boats:1", text: "Marlin" }] },
+      "boat",
+    );
+    const read = await kinPickRead(async ({ filters }) => {
+      if (filters === undefined) return { ok: true, value: all };
+      expect(filters).toEqual([{ name: "owner", is: ["people:7"] }]);
+      return { ok: true, value: { ...all, rows: [all.rows[1]!] } };
+    }, near);
+    expect(read.ok && read.value.rows.map((one) => one.id)).toEqual(["boats:2", "boats:1"]);
   });
 
   it("offers nothing to someone who may not add one", () => {

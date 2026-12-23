@@ -732,6 +732,8 @@ function askings(
   const made = new Map<string, { kind: string; with: Record<string, unknown> }>();
   const numbers = new Set<number>();
   const facts: string[] = [];
+  // Whether something is late, or falls in this month, can't be told without the story's own day.
+  let dated = false;
   const nameOf = (as: string): string => {
     const record = made.get(as);
     if (record === undefined) return as;
@@ -745,6 +747,7 @@ function askings(
   };
   for (const step of steps) {
     if (step.day !== undefined) {
+      dated = true;
       facts.push(`It is now ${dayText(String(step.day).slice(0, 10))}.`);
       continue;
     }
@@ -763,6 +766,7 @@ function askings(
           const title = nameOf(value);
           return title.startsWith("the ") ? [] : [`${word} ${title}`];
         }
+        if (type === "date") dated = true;
         if (typeof value !== "number")
           return type === "date"
             ? [`${word} ${dayText(String(value).slice(0, 10))}`]
@@ -803,7 +807,11 @@ function askings(
         ask: [
           // The story itself runs past this point, so it is told only when nothing has happened yet.
           ...(facts.length
-            ? ["Say this happens:", ...facts.map((fact) => `- ${fact}`)]
+            ? [
+                "Say this happens:",
+                ...(dated ? [`- Today is ${dayText(example.today.slice(0, 10))}.`] : []),
+                ...facts.map((fact) => `- ${fact}`),
+              ]
             : [capital(example.say.trim())]),
           `What should ${label} say then?`,
         ].join("\n"),

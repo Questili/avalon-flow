@@ -16,6 +16,7 @@ import {
   type KinManySaved,
   type KinManyWay,
 } from "@t3tools/client-runtime/kin/engine/many";
+import { kinPickNear } from "@t3tools/client-runtime/kin/engine/picks";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import type { KinEngineManyPick } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
@@ -265,7 +266,8 @@ export function EngineManySheet(props: {
                   context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
                   // Adding a record belongs to that record's own form, not to a change to many.
                   choices={async (asked, text) => {
-                    const found = await choices(asked, text);
+                    const near = kinPickNear(way.asks, form.draft, asked.name);
+                    const found = await choices(asked, text, near);
                     return found === null ? null : { ...found, add: null };
                   }}
                   onAdd={() => undefined}

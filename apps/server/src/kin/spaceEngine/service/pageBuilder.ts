@@ -8,11 +8,13 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { addDate, nextMonth, topAggs } from "../engine.ts";
+import { walk, type Node } from "../lang.ts";
 import { CurrentReadSession } from "../store/readSession.ts";
 import type { ListAnswer, ListAsk, Raw, RawRow } from "../types.ts";
 import { type SpaceOutline } from "./compose.ts";
 import { printOptionsOf } from "../prints/words.ts";
 import {
+  answering,
   addDoable,
   cellOf,
   columnOf,
@@ -21,14 +23,16 @@ import {
   fitting,
   isPast,
   mentionsMe,
+  PRIVATE,
   recordDoables,
   saysLate,
+  stageLabels,
   titleOf,
   typeIn,
   valueType,
   type Lookup,
 } from "./shapes.ts";
-import { figureLabel, labelOf, readable } from "./words.ts";
+import { figureLabel, labelOf, optionLabel, partLabel, readable } from "./words.ts";
 import { pickNone } from "./pickNone.ts";
 import {
   type Drawing,
@@ -141,6 +145,50 @@ const readList = Effect.fnUntraced(function* (
   return listBlock(room, spec, about, { show, views, by, on, group }, answer);
 });
 
+/** The kind a figure counts or adds up. */
+const countedIn = (room: Room, node: Node) => {
+  const kinds: Array<string> = [];
+  walk(node, (one) => {
+    if (one.op === "agg") kinds.push(one.kind);
+  });
+  return room.c.kinds[kinds[0] ?? ""];
+};
+/** What splits a figure, in the middle of a sentence: "month", "part of the product". */
+const splitWord = (room: Room, space: string, written: string) => {
+  const { key, period: by } = figureRef(space, written);
+  const node = room.c.figures[key]?.node;
+  const kind = node && countedIn(room, node);
+  const isField = kind !== undefined && by !== undefined && by !== "month" && by !== "stage";
+  return (isField ? partLabel(kind, by) : readable(by ?? "")).toLowerCase();
+};
+/** What the parts of a figure split by a choice, a person or a record are called. */
+const partNames = Effect.fnUntraced(function* (
+  room: Room,
+  node: Node,
+  by: string | undefined,
+  keys: ReadonlyArray<string>,
+) {
+  const kind = countedIn(room, node);
+  const type = kind && by !== undefined ? typeIn(kind, by) : undefined;
+  if (kind === undefined || by === undefined || type === undefined || keys.length === 0)
+    return (): string | undefined => undefined;
+  if (by === "stage") {
+    const steps = new Map(stageLabels(kind).map((one) => [one.id, one.label]));
+    return (key: string) => steps.get(key);
+  }
+  if (type.t === "choice")
+    return (key: string) => optionLabel(key, kind.d.fields[by] as { words?: unknown } | undefined);
+  if (type.t === "link") {
+    const titles = yield* room.store.titles(room.org, room.who, keys);
+    return (key: string) => titles.get(key) ?? PRIVATE;
+  }
+  if (type.t === "person") {
+    const people = yield* room.people(keys);
+    return (key: string) => people.get(key) ?? "Someone";
+  }
+  return () => undefined;
+});
+
 const readFigure = Effect.fnUntraced(function* (room: Room, space: string, written: string) {
   const { fromSpace, key, how, period } = figureRef(space, written);
   const figure = room.c.figures[key];
@@ -167,6 +215,12 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     fromSpace === space
       ? undefined
       : room.outlines.find((outline) => outline.space === fromSpace)?.name;
+  const names = yield* partNames(
+    room,
+    figure.node,
+    how === "by" ? period : undefined,
+    (answer.parts ?? []).map((part) => part.key),
+  );
   const drawn: KinEngineFigure = {
     name: written,
     label: figureLabel(room.c, key),
@@ -177,7 +231,12 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
     ...(partly ? { partly } : {}),
     ...(how === "in" ? { period: readable(period) } : {}),
     ...(answer.parts
-      ? { parts: answer.parts.map((part) => ({ key: part.key, value: cell(part.value) })) }
+      ? {
+          parts: answer.parts.map(({ key, value }) => {
+            const label = names(key);
+            return { key, ...(label === undefined ? {} : { label }), value: cell(value) };
+          }),
+        }
       : {}),
   };
   return drawn;
@@ -208,7 +267,12 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
     : [...adds, ...own.filter((one) => fits.includes(one.id))].toSorted(
         (a, b) => place(a) - place(b),
       );
-  const facts = factsOf(c, rights, about.kind);
+  const facts = factsOf(
+    c,
+    rights,
+    about.kind,
+    answering(c, about, room.who.id, room.now ?? `${room.today}T00:00`),
+  );
   const prints = printOptionsOf(kind, rights);
   return {
     row: rowView(room, about, factCells(facts), can, lookup),
@@ -227,8 +291,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const room = yield* begin(drawing);
   const opened = yield* openPage(room, input);
   if (opened === undefined) return;
-  const { outline, screen, about } = opened;
-  const held = blocksOf(room, outline, screen);
+  const { outline, screen, about, held } = opened;
   const written = held.flatMap((one) => specOf(room, outline, one, about) ?? []);
   const lead =
     written.find((spec) => mentionsMe(spec.list?.where)) ??
@@ -281,16 +344,30 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
       const figure = yield* readFigure(room, outline.space, asked);
       if (figure) items.push(figure);
     }
-    if (items.length === 0) continue;
-    const bars = block.as === "bars";
-    blocks.push({
-      rank: bars ? RANK.bars : RANK.figures,
-      rows: [],
-      draw: () =>
-        bars
-          ? { _tag: "bars", id, label: labelOf(name, block), series: items }
-          : { _tag: "figures", id, items },
-    });
+    // A total split by month or by a choice is always bars: as one number it would lose the split.
+    const split = items.filter((one) => block.as === "bars" || one.parts !== undefined);
+    const whole = items.filter((one) => !split.includes(one));
+    if (whole.length > 0)
+      blocks.push({
+        rank: RANK.figures,
+        rows: [],
+        draw: () => ({ _tag: "figures", id, items: whole }),
+      });
+    // Each has its own months, people or choices along the bottom, so only like goes with like.
+    for (const [by, series] of Map.groupBy(split, (one) => one.name.split(" by ")[1] ?? ""))
+      blocks.push({
+        rank: RANK.bars,
+        rows: [],
+        draw: () => ({
+          _tag: "bars",
+          id: whole.length === 0 && series.length === split.length ? id : `${id}.${by}`,
+          label:
+            block.as === "bars" && series.length === split.length
+              ? labelOf(name, block)
+              : `${series.map((one) => one.label).join(", ")} by ${splitWord(room, outline.space, series[0]!.name)}`,
+          series,
+        }),
+      });
   }
 
   // Lists that leave some out can all be empty in a Space that is in use.

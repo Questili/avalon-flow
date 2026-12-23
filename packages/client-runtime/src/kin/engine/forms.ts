@@ -13,6 +13,7 @@ import {
 import { mSource, type M } from "gt-i18n";
 
 import { kinMoneyDraft } from "../kinLists.ts";
+import type { KinEngineAnswer } from "./act.ts";
 import { KIN_ENGINE_COPY as COPY } from "./copy.ts";
 import { kinDraftUploads, kinFilePart } from "./files.ts";
 import type { KinCellPart, KinLaneLook, KinListLook, KinRowLook } from "./lookTypes.ts";
@@ -449,6 +450,20 @@ function backPath(
   return null;
 }
 
+/**
+ * What a step added beside changing its record. When the record stayed at the stage it was in,
+ * adding it is all the step did, so the app opens it.
+ */
+export const kinMadeBy = (
+  ran: KinEngineDoable | undefined,
+  answer: KinEngineAnswer,
+  stage: string | undefined,
+): { readonly id: string; readonly kind: string; readonly alone: boolean } | undefined => {
+  if (ran?.makes === undefined || answer._tag !== "done") return undefined;
+  const made = answer.wrote.find((one) => one.kind === ran.makes);
+  return made && { id: made.id, kind: made.kind, alone: ran.to === stage };
+};
+
 /** How a saved move or change is taken back, or null when this person has no way to. */
 export function kinUndo(input: {
   readonly command: KinEngineCommand;
@@ -538,6 +553,18 @@ export interface KinRefusal {
   }>;
 }
 
+/** A receipt called what its bill is called says nothing beside that bill. */
+const namedByOther = (row: KinEngineRow, rows: ReadonlyArray<KinEngineRow>) =>
+  Object.values(row.cells).some(
+    (cell) =>
+      cell !== null &&
+      typeof cell === "object" &&
+      "to" in cell &&
+      cell.to.some(({ id }) =>
+        rows.some((one) => one !== row && one.id === id && one.title === row.title),
+      ),
+  );
+
 export const kinRefusal = (
   answer: Extract<KinEngineActResult, { readonly _tag: "refused" }>,
   doable?: KinEngineDoable,
@@ -551,6 +578,6 @@ export const kinRefusal = (
       ? null
       : (answer.field ?? null),
   fix: answer.fix
-    .filter((row) => row.id !== about)
+    .filter((row) => row.id !== about && !namedByOther(row, answer.fix))
     .map((row) => ({ id: row.id, title: row.title.trim() || m(COPY.untitled), row })),
 });

@@ -34,6 +34,7 @@ import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
+import { WITH_NUMBER } from "../serials.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import type { Company, Who } from "../types.ts";
@@ -1022,7 +1023,7 @@ const make = Effect.gen(function* () {
         found.push({
           fireKey: `given:${recordId}:${step.seq}`,
           fact: { _tag: "record", recordId, when, by: step.by, given: { to, back } },
-          save: `${step.by}\0${step.via}\0${step.at}`,
+          save: `${step.by}\0${step.via.replace(WITH_NUMBER, "")}\0${step.at}`,
           via: step.via,
         });
       }

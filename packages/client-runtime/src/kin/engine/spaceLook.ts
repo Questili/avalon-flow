@@ -288,6 +288,18 @@ const saysNothing = (cell: KinCellLook, value: KinEngineRow["cells"][string] | u
 const labelled = (cell: KinCellLook) =>
   bare(cell) ? `${cell.label} ${cell.text}` : (cell.text ?? "");
 
+/**
+ * What a definition calls the thing it marks: a choice such as "Overdue", the name of what is a
+ * "Yes", or a count with its name. Nothing when what it marks is a day, which "Late" says.
+ */
+function markWord(cells: ReadonlyArray<KinCellLook>, marks: ReadonlySet<string>) {
+  const said = cells.filter((one) => marks.has(one.name));
+  const choice = said.find((one) => one.column.type._tag === "choice");
+  if (choice) return isYesNo(choice) ? choice.label : (choice.text ?? undefined);
+  const count = said.find((one) => one.column.type._tag === "number");
+  return count && labelled(count);
+}
+
 function rowTitle(plan: ListPlan, row: KinEngineRow, cells: ReadonlyArray<KinCellLook>): string {
   const m = resolver(plan.context);
   const { titleColumn } = plan;
@@ -368,9 +380,7 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
       ? { ...cell, text: null, tone: "quiet" as const }
       : cell;
   });
-  // A choice such as "Overdue" is the word for it, and so is the name of what is a "Yes".
-  const marked = cells.find((one) => saysSo.has(one.name) && one.column.type._tag === "choice");
-  const word = marked && isYesNo(marked) ? marked.label : marked?.text;
+  const word = markWord(cells, saysSo);
   const late = isLate ? (word ?? m(COPY.late)) : null;
   const title = rowTitle(plan, row, cells);
   // A row whose own amount is blank, or works out to nothing, says another it does have.
@@ -398,7 +408,8 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     one.column.type._tag === "date" &&
     one.column.worked &&
     ![due, block.on, plan.leadColumn?.name].includes(one.name);
-  const isLateWord = (one: KinCellLook) => late !== null && isYesNo(one) && one.label === late;
+  const isLateWord = (one: KinCellLook) =>
+    late !== null && (isYesNo(one) ? one.label : labelled(one)) === late;
   // Beside a warning, none left is what it is about.
   const isNoneLeft = (one: KinCellLook) =>
     late !== null && one.column.type._tag === "number" && row.cells[one.name] === 0;
@@ -668,21 +679,20 @@ export function kinFigureLook(figure: KinEngineFigure, context: KinLookContext):
   const text = kinCellText(type, figure.value, context);
   const amounts = kinAmountTexts(figure.value, context);
   // Split by month and drawn as one number, it is the sum of all of them.
-  const inAll = figure.period ?? (figure.parts ? resolver(context)(COPY.inAll) : null);
   const partly = figure.partly ? resolver(context)(COPY.someHidden) : null;
   return {
     name: figure.name,
     label: figure.label,
     text,
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
-    period: inAll,
+    period: figure.period ?? null,
     partly,
     from: figure.from ?? null,
     late: figure.late === true,
     spoken: [
       figure.from,
       figure.label,
-      inAll,
+      figure.period,
       text ?? resolver(context)(COPY.none),
       partly ?? undefined,
       figure.late ? resolver(context)(COPY.late) : undefined,
@@ -708,7 +718,7 @@ function barsLook(
     );
     const scales: ReadonlyArray<string | null> = currencies.size === 0 ? [null] : [...currencies];
     return scales.map((currency) => {
-      const sizes = parts.map(({ key, value }) => {
+      const sizes = parts.map(({ key, label, value }) => {
         const size =
           value !== null && typeof value === "object" && value._tag === "money"
             ? (value.amounts.find((one) => one.currency === currency)?.minor ?? 0)
@@ -719,7 +729,7 @@ function barsLook(
           currency === null
             ? size
             : { _tag: "money" as const, amounts: [{ minor: size, currency }] };
-        return { key, size, text: kinCellText(figure.type, cell, context) ?? "" };
+        return { key, label, size, text: kinCellText(figure.type, cell, context) ?? "" };
       });
       const most = Math.max(...sizes.map((one) => Math.abs(one.size)), 0);
       const base =
@@ -731,7 +741,7 @@ function barsLook(
         label: scales.length > 1 && currency !== null ? `${base}, ${currency}` : base,
         total: kinCellText(figure.type, figure.value, context),
         bars: sizes.map((one) => {
-          const label = MONTH.test(one.key) ? kinMonthLabel(one.key, true) : one.key;
+          const label = one.label ?? (MONTH.test(one.key) ? kinMonthLabel(one.key, true) : one.key);
           return {
             key: one.key,
             label,
@@ -877,6 +887,14 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
   const days = isLate && typeof due === "string" ? kinDaysFrom(due, kinEngineToday(context)) : 0;
   const m = resolver(context);
   if (lead._tag === "none" && !isLate && key.length === 0) return null;
+  const said = markWord(
+    columns.map((one) => kinCellLook(one, row.cells[one.name], context, "late")),
+    saysSo,
+  );
+  // The step's place or a number at the top already says it, in red.
+  const isSaid =
+    (said !== undefined && lead._tag === "stage" && lead.text === said) ||
+    key.some((one) => saysSo.has(one.name) && !isYesNo(one) && one !== status);
   return {
     lead,
     key: key.filter(
@@ -885,7 +903,13 @@ function headOf(page: KinEnginePageView, context: KinLookContext): KinPageLook["
         !(isYesNo(one) && saysNothing(one, row.cells[one.name])),
     ),
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
-    late: !isLate ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
+    late: !isLate
+      ? null
+      : days > 0
+        ? m(COPY.daysLate(days))
+        : isSaid
+          ? null
+          : (said ?? m(COPY.late)),
   };
 }
 
@@ -918,6 +942,7 @@ function needsFirst(
 /**
  * A Space nobody has used yet says so, and leads to the first record. Null when it holds any.
  * What its first list shows comes first: other records often need one of those.
+ * A page whose lists are all closed to the reader says that instead.
  */
 export function kinUnused(
   page: KinEnginePageView,
@@ -927,8 +952,12 @@ export function kinUnused(
   readonly detail: string;
   readonly add: KinEngineDoable | null;
 } | null {
-  if (page.unused !== true) return null;
   const m = resolver(context);
+  // Every list and number this page has is closed to them, and a blank page would look broken.
+  if (page.unused !== true)
+    return page.about === undefined && page.blocks.every((one) => one._tag === "buttons")
+      ? { title: m(COPY.pageClosed), detail: m(COPY.pageClosedAsk), add: null }
+      : null;
   const { main, more } = pageActions(page);
   const adds = [main, ...more].filter((one) => one !== null && one.id === "add");
   const kinds = page.blocks.flatMap((one) => (one._tag === "list" ? [one.kind] : []));
@@ -1005,8 +1034,11 @@ export function spaceLook(page: KinEnginePageView, context: KinLookContext): Kin
         return [];
       case "record":
         return [recordLook(page, block, context)];
-      case "list":
-        return [kinListLook(block, context, { about })];
+      case "list": {
+        const look = kinListLook(block, context, { about });
+        // A list from the Space the reader is already in doesn't name it.
+        return [look.from === page.space.name ? { ...look, from: null } : look];
+      }
     }
   });
   return {

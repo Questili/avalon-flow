@@ -7,7 +7,7 @@ import {
 } from "@react-navigation/native";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
+import { kinMadeBy, kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
 import type { KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import {
   type KinEngineDoable,
@@ -39,6 +39,7 @@ import { useEngineMayImport } from "./importCalls";
 import { KinEnginePage } from "./KinEnginePage";
 import { EngineWaiting } from "./EngineWaiting";
 import { useEnginePlace } from "./useEnginePlace";
+import type { EngineSend } from "./useEngineActs";
 import { useEngineOpenFile } from "./useEngineOpenFile";
 import {
   dismissKinEngineDone,
@@ -125,7 +126,7 @@ function LivePage({ target, params }: PageProps) {
   });
   const spaceOf = useKinEngineSpaceOf(target, space);
   const { zone } = useKinWorkZone(target);
-  const { send } = useKinEngineSend(target, space);
+  const { send, sayAdded } = useKinEngineSend(target, space);
   const link = kinHostLink(useKinHostAt(target.environmentId));
   const pull = useKinListPull(false, refresh);
   const focused = useIsFocused();
@@ -167,6 +168,21 @@ function LivePage({ target, params }: PageProps) {
         record: row.id,
       }),
     );
+  /** A step that only makes a record opens it; any other leaves the reader where they are. */
+  const sendHere: EngineSend = async (commands, before, uploads) => {
+    const said = await send(commands, before, uploads);
+    const [command] = commands;
+    if (command?.do !== "move" || before === undefined) return said;
+    const ran = [
+      ...(page.about?.can ?? []),
+      ...page.blocks.flatMap((block) => (block._tag === "list" ? block.can : [])),
+    ].find((one) => one.kind === before.row.kind && one.id === command.by);
+    const made = kinMadeBy(ran, said, before.stage);
+    if (made?.alone !== true) return said;
+    sayAdded(made.kind, said, ran?.confirm !== true);
+    open(made);
+    return said;
+  };
   return (
     <>
       <KinEnginePage
@@ -174,7 +190,7 @@ function LivePage({ target, params }: PageProps) {
         zone={zone}
         target={target}
         place={{ record }}
-        send={send}
+        send={sendHere}
         manage={manage}
         bar={bar}
         onPrint={setPrinting}

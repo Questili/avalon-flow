@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 
 import type { C, CKind, T } from "../lang.ts";
+import { WITH_NUMBER } from "../serials.ts";
 import { rightsOf } from "../service/rights.ts";
 import {
   isLong,
@@ -403,7 +404,12 @@ export const buildHistoryEntry = (input: {
         : `Undid move on ${targetRef}, back to ${stageChange.to}`;
     else summary = own ? "Undid last change" : `Undid a change on ${targetRef}`;
   } else if (change.op === "add") {
-    summary = own ? `Added this ${oneLower}` : `Added ${targetRef}`;
+    const number = change.via.endsWith(WITH_NUMBER)
+      ? changes.find((one) => kind?.fields[one.field]?.d.type === "serial")?.to
+      : undefined;
+    summary =
+      (own ? `Added this ${oneLower}` : `Added ${targetRef}`) +
+      (number ? ` with its old number${own ? ` ${number}` : ""}` : "");
   } else if (change.op === "reverse") {
     summary = own ? `Removed this ${oneLower}` : `Removed ${targetRef}`;
   } else if (change.op === "move" && stageChange?.to) {

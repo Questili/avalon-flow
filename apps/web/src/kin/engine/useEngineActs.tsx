@@ -1,6 +1,7 @@
 import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import {
   kinFormCommand,
+  kinMadeBy,
   kinRefusal,
   kinRowCurrency,
   kinUndo,
@@ -72,14 +73,31 @@ export function useEngineActs(input: {
       const said = await host.act(undo);
       return said._tag === "refused" || said._tag === "unsent" ? said.say : null;
     };
-    if (command.do === "add") {
-      const made = answer.wrote.find((one) => one.kind === command.kind);
+    const stood =
+      row === undefined
+        ? undefined
+        : ((page.about?.row.id === row.id ? page.about.stage : undefined) ??
+          row.stage ??
+          row.cells.stage);
+    const added = kinMadeBy(ran, answer, typeof stood === "string" ? stood : undefined);
+    const alone = added?.alone === true ? added : undefined;
+    if (command.do === "add" || alone !== undefined) {
+      const made =
+        command.do === "add" ? answer.wrote.find((one) => one.kind === command.kind) : alone;
       if (made === undefined) return;
+      if (alone !== undefined) host.open(alone);
       toastKinUndo({
         title: gt`Added`,
         timeout: UNDO_FOR,
         undone: gt`Removed`,
-        undo: () => back([{ do: "reverse", id: made.id }]),
+        undo:
+          ran?.confirm === true && alone !== undefined
+            ? null
+            : async () => {
+                const said = await back([{ do: "reverse", id: made.id }]);
+                if (said === null) host.leave?.(made.id);
+                return said;
+              },
       });
       return;
     }
@@ -111,14 +129,21 @@ export function useEngineActs(input: {
         form?.asks.map((one) => ({ ...one, start: one.start ?? null })) ??
         input.columns(row.kind).filter((one) => one.editable),
     });
-    const stage = page.space.kinds
-      .find((one) => one.kind === row.kind)
-      ?.stages.find((one) => one.id === move?.to)?.label;
+    // A step that leaves it where it was has only been saved: naming the stage would say nothing.
+    const stage =
+      move?.to === undefined || move.to === stood
+        ? undefined
+        : page.space.kinds
+            .find((one) => one.kind === row.kind)
+            ?.stages.find((one) => one.id === move.to)?.label;
     toastKinUndo({
       title: stage === undefined ? gt`Saved` : `${stage}: ${row.title}`,
       timeout: UNDO_FOR,
       undone: gt`Put back`,
-      undo: undo === null ? null : () => back(undo),
+      undo:
+        undo === null
+          ? null
+          : () => back(added === undefined ? undo : [...undo, { do: "reverse", id: added.id }]),
     });
   };
   const send = async (

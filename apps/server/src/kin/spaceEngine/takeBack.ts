@@ -15,8 +15,9 @@ export type TakenBack = {
 };
 
 /**
- * A record goes only as it was added: nobody changed it, it isn't locked, nothing that stays links to
- * it, and every rule still holds without it. Records that break a rule together stay together.
+ * A record goes only as it was added: nobody changed it, nothing that stays links to it, and every rule
+ * still holds without it. Records that break a rule together stay together. One that came in locked may
+ * go again; what it is part of holds it only when that stays.
  */
 export function takeBack(
   c: C,
@@ -32,8 +33,7 @@ export function takeBack(
   const e = eyes(c, state, who);
   const sees = (rec: Rec) => e.see === undefined || e.see(rec);
   // A posted record is never locked: it can always be reversed.
-  const locked = (rec: Rec) =>
-    !c.kinds[rec.kind]!.d.posted && lockedBy(c, state, rec) !== undefined;
+  const lockOf = (rec: Rec) => (c.kinds[rec.kind]!.d.posted ? undefined : lockedBy(c, state, rec));
   const may = (rec: Rec) => {
     if (who.owner) return true;
     const k = c.kinds[rec.kind]!;
@@ -48,8 +48,7 @@ export function takeBack(
     const rec = all.get(id);
     if (rec === undefined || rec.undone) continue;
     if (!sees(rec)) hidden += 1;
-    else if (locked(rec)) stayed.set(id, "locked");
-    else if (rec.rev !== rev) stayed.set(id, "changed");
+    else if (rec.rev !== rev) stayed.set(id, lockOf(rec) ? "locked" : "changed");
     else if (!may(rec)) stayed.set(id, "not allowed");
     else going.add(id);
   }
@@ -73,7 +72,9 @@ export function takeBack(
     const keep = new Map<string, Stayed["why"]>();
     for (const id of going) {
       const from = (linkedFrom.get(id) ?? []).filter((rec) => !going.has(rec.id));
-      if (from.length > 0) keep.set(id, from.some(sees) ? "linked" : "rule");
+      const lock = lockOf(all.get(id)!);
+      if (lock && !going.has(lock.id)) keep.set(id, "locked");
+      else if (from.length > 0) keep.set(id, from.some(sees) ? "linked" : "rule");
     }
     const gone = new Map(
       [...going].map((id) => {

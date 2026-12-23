@@ -18,6 +18,7 @@ import type {
   KinPersonId,
   KinSendTry,
 } from "@t3tools/contracts";
+import { formatKinWhen } from "@t3tools/contracts";
 import { Image as ExpoImage } from "expo-image";
 import {
   clearKinAsk,
@@ -1534,7 +1535,7 @@ function AuditTime({
     (choice.answer !== null || choice.closed ? widget?.updatedAt : choice.expiresAtMs);
   return at == null || at === Number.POSITIVE_INFINITY ? null : (
     <Text textRole="footnote" className="text-foreground-muted">
-      {new Date(at).toLocaleString()}
+      {formatKinWhen(new Date(at), "dayTime")}
     </Text>
   );
 }

@@ -39,6 +39,12 @@ export type Cmd =
     }
   | { readonly do: "reverse"; readonly id: string };
 
+/**
+ * Numbers records already had, for the ones a request adds: by the name it gives each (`as`), then by
+ * field. No command can carry one, so whatever anybody sends, only an import brings them.
+ */
+export type Numbers = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
 /** Changes to live records that a new version needs, made under the rules of the one before it. */
 export type Moving = {
   readonly who: Who;
@@ -328,13 +334,19 @@ export interface SpaceStore {
       readonly newFiles?: ReadonlySet<string>;
       /** What `ahead` said of these same commands. It counts only while nothing has changed since. */
       readonly ahead?: Ahead | undefined;
+      readonly numbers?: Numbers;
     },
   ) => Io<Outcome>;
   /**
    * Works out what `act` would decide, before it takes the lock that keeps everyone else from
    * writing. Worth it for hundreds of records at once.
    */
-  readonly ahead: (org: string, who: Who, commands: ReadonlyArray<Cmd>) => Io<Ahead>;
+  readonly ahead: (
+    org: string,
+    who: Who,
+    commands: ReadonlyArray<Cmd>,
+    numbers?: Numbers,
+  ) => Io<Ahead>;
   /** Takes back records just as they were added, each one that can go, and says why the others stay. */
   readonly takeBack: (
     org: string,

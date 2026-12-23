@@ -95,6 +95,15 @@ describe("spaceLook", () => {
     );
   });
 
+  it("says a page is closed to its reader rather than standing blank", () => {
+    const page = { ...KIN_ENGINE_SAMPLES.invoiceList, unused: false };
+    expect(kinUnused(page, context)).toBeNull();
+    const closed = page.blocks.filter((one) => one._tag === "buttons");
+    expect(kinUnused({ ...page, blocks: closed }, context)?.title).toBe(
+      "You can't see what's on this page",
+    );
+  });
+
   it("doesn't repeat the page's own record or a value every row shares", () => {
     const [packages, visits] = listsOf("clinicPatient");
     expect(rowsOf(packages)).toEqual([
@@ -223,6 +232,27 @@ describe("spaceLook", () => {
       ["Left 0"],
       ["Left 3"],
     ]);
+  });
+
+  it("calls a count that is marked by its own name, never Late", () => {
+    const [list] = KIN_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const over = {
+      name: "over",
+      label: "Over estimate",
+      type: { _tag: "number" as const },
+      worked: true,
+      editable: false,
+      late: true as const,
+    };
+    const name = { ...over, name: "name", label: "Name", type: { _tag: "text" as const } };
+    const { late: _, ...plain } = name;
+    const { done: __, late: ___, ...row } = list!.rows[0]!;
+    const rows = [{ ...row, id: "a", title: "Hill", cells: { name: "Hill", over: 2 } }];
+    const look = kinListLook(
+      { ...list!, columns: [plain, over], rows, count: 1, facts: {} },
+      context,
+    );
+    expect([look.rows[0]?.late, look.rows[0]?.second]).toEqual(["Over estimate 2", []]);
   });
 
   it("heads a late record with what is late, never with Yes", () => {

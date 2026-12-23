@@ -20,6 +20,7 @@ import { filesNamed } from "../store/held.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
 import type { Company } from "../types.ts";
 import { hasKeysTable, normalizeKey, prefixEnd, shortKeyOf } from "./keys.ts";
+import { ringsIn } from "./phones.ts";
 import {
   matchedWordsForPerson,
   parseSearchQuery,
@@ -164,7 +165,19 @@ const matchesIn = (
     sets.length === 0 ? "0" : `${a}.rid IN (${sets.join(" UNION ALL ")})`;
 
   const every = query.words.map((_, word) => [...inText(word), ...byPerson(word)]);
-  if (every.length === 0 || every.some((sets) => sets.length === 0)) return undefined;
+  const worded = every.length > 0 && every.every((sets) => sets.length > 0);
+  const { phone } = query;
+  const rings =
+    phone === undefined
+      ? []
+      : texts.flatMap(({ field, gateOn }) => {
+          if (field.d.as !== "phone") return [];
+          return [
+            `(${both([ringsIn(`${a}.${names.column(kind, field.name)}`, q.bind(phone)), gateOn(a)])})`,
+          ];
+        });
+  if (!worded && rings.length === 0) return undefined;
+  const holds = [...(worded ? [`(${both(every.map(isIn))})`] : []), ...rings].join(" OR ");
 
   const raw = q.bind(query.raw);
   const shown = (name: string) => {
@@ -207,7 +220,7 @@ const matchesIn = (
       ? undefined
       : `(${[`NOT ${done}`, ...serials.map((text) => `${text} = lower(${raw})`)].join(" OR ")})`;
   return `SELECT * FROM (SELECT ${number} AS kind, ${a}.rid AS rid FROM ${table} ${a} WHERE ${both([
-    ...every.map(isIn),
+    `(${holds})`,
     viewer.seen(q, kind, a, many),
     open,
   ])} ORDER BY ${[rank, done, `${a}.rid DESC`].filter((by) => by !== undefined).join(", ")} LIMIT ${q.bind(most)})`;

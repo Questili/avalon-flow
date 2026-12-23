@@ -654,10 +654,30 @@ kinds:
     fields:
       item: {type: text, need: true}
       flat: {type: link, to: flats}
+  snags:
+    title: what
+    words: {one: Snag, many: Snags}
+    fields:
+      what: {type: text, need: true}
+      flat: {type: link, to: flats, need: true}
+  tours:
+    title: day
+    words: {one: Tour, many: Tours}
+    fields:
+      day: {type: date, need: true}
+  stops:
+    title: flat
+    words: {one: Stop, many: Stops}
+    fields:
+      tour: {type: link, to: tours, need: true, part: true}
+      flat: {type: link, to: flats, need: true}
 roles:
   crew:
     visits: {see: "who = me", do: [add, edit]}
     orders: {see: all, do: []}
+  fixer:
+    snags: {see: all, do: [add]}
+    tours: {see: all, do: [edit]}
 screens:
   home:
     all: {list: visits, show: [why, flat, who]}
@@ -721,6 +741,12 @@ screens:
         },
       ],
     );
+
+    // One who sees every snag still can't add one: it must name a flat they can't pick.
+    const fix = { do: "give_role", role: "fixer", person: "zoya" } as const;
+    const snags = yield* build.propose(rhea, "site", fix);
+    assert.include(snags.detail, "Zoya can't open flats yet, so they can't add snags or stops.");
+    assert.deepEqual(snags.beside!.roles, [{ space: "flats", version: 1, role: "team" }]);
 
     // The card says it, and gives neither role before the owner's tap picks which.
     const give = { do: "give_role", role: "crew", person: "zoya" } as const;

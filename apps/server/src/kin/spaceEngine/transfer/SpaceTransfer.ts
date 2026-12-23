@@ -71,7 +71,7 @@ const make = Effect.gen(function* () {
   const check = Effect.fn("SpaceTransfer.check")(
     function* (people: People, input: KinEngineTransferCheckInput) {
       const asker = yield* engine.asker(people, input.orgId);
-      return (yield* planImport(asker, input)).check;
+      return (yield* planImport(asker, input, true)).check;
     },
     settled,
     withSql,
