@@ -67,8 +67,10 @@ import {
   writerFor,
 } from "../work/leadWork.ts";
 import { DRAFT_OWN_CHAT_ONLY, TEAM_REFUSED } from "./guard.ts";
+import { KinFiles } from "../files/KinFiles.ts";
+import { filesForTurn } from "../files/turnFiles.ts";
 import { recordNamed, recordsOpen } from "./homes.ts";
-import { searchDocs } from "./search.ts";
+import { searchDocs, wordsOf } from "./search.ts";
 import { iso, type RecordRow, unavailable } from "../work/recordRows.ts";
 import { docCardId, draftCardOf } from "../work/draftCards.ts";
 import { holdCharacterCard } from "../lead/characterCard.ts";
@@ -268,10 +270,13 @@ export const SearchInput = Schema.Struct({
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(20)),
   ),
 });
+const FILES_FOUND = 5;
 const WIDENED = "Nothing has every word, so these have some of them.";
 export const SearchResult = Schema.Struct({
   /** Said when no doc has every word and the hits share only some. */
   widened: Schema.optional(Schema.String),
+  /** Files that say these words, to read with files_read. */
+  files: Schema.optional(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String }))),
   hits: Schema.Array(
     Schema.Struct({
       key: Schema.String,
@@ -1153,8 +1158,18 @@ const runSearch = Effect.fnUntraced(function* (lead: Lead, input: typeof SearchI
         );
     }
   }
+  const kinFiles = yield* Effect.serviceOption(KinFiles);
+  const inFiles = Option.isNone(kinFiles)
+    ? []
+    : yield* filesForTurn(lead).pipe(
+        Effect.provideService(KinFiles, kinFiles.value),
+        Effect.flatMap(({ files, actor }) =>
+          files.searchText(lead.orgId, actor, wordsOf(input.text), FILES_FOUND),
+        ),
+      );
   return {
     ...(widened ? { widened: WIDENED } : {}),
+    ...(inFiles.length === 0 ? {} : { files: inFiles }),
     hits: hits.map((hit) => {
       const afterReading = docOutside.get(hit.recordId);
       return {

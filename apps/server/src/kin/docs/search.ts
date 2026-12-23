@@ -114,7 +114,7 @@ type DocSearchRow = {
   readonly body: string | null;
 };
 
-const wordsOf = (text: string) =>
+export const wordsOf = (text: string) =>
   text
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)

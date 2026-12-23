@@ -2086,6 +2086,58 @@ export function build(
     return undefined;
   });
 
+  // What each stored text says, folded for looking through; as with the hosts, those bytes never change.
+  const foldedTexts = new Map<string, string>();
+  const FOLDED_KEPT = 200;
+  const FOLDED_CHARS = 200_000;
+  const SEARCHED = 200;
+  const SEARCH_MS = 3_000;
+  /**
+   * Live files `actor` may open whose text has every one of these words, newest first. Only their
+   * names: whoever reads one does it through `readForAgent`, which says whose text it is.
+   */
+  const searchText = Effect.fn("KinFiles.searchText")(function* (
+    orgId: KinOrgId,
+    actor: Extract<FilesActor, { readonly _tag: "agent" }>,
+    words: ReadonlyArray<string>,
+    limit: number,
+  ) {
+    if (words.length === 0) return [];
+    const until = (yield* Clock.currentTimeMillis) + SEARCH_MS;
+    // A doc's own text is searched where docs are.
+    const rows = yield* sql<{ fileId: string; sha256: string; mimeType: string | null }>`SELECT
+        file_id AS "fileId", sha256, mime_type AS "mimeType" FROM kin_files
+      WHERE org_id = ${orgId} AND kind = 'file' AND trashed_at IS NULL AND sha256 IS NOT NULL
+        AND record_id IS NULL
+      ORDER BY changed_at DESC, serial DESC LIMIT ${SEARCHED}`;
+    const readable = rows.filter((row) => isReadableFileMime(row.mimeType));
+    if (readable.length === 0) return [];
+    const viewer = yield* viewerOf(orgId, actor);
+    const shown = yield* visible(
+      orgId,
+      viewer,
+      readable.map((row) => row.fileId),
+    );
+    const found: Array<{ readonly id: string; readonly name: string }> = [];
+    for (const row of readable) {
+      if (found.length >= limit || (yield* Clock.currentTimeMillis) > until) break;
+      const chain = shown.get(row.fileId);
+      if (chain === undefined || trashedIn(chain)) continue;
+      const key = hostsKeyOf(row.sha256, row.mimeType);
+      let text = foldedTexts.get(key);
+      if (text === undefined) {
+        const copy = yield* verifiedCopyOf(orgId, row.sha256);
+        const read = copy === undefined ? undefined : yield* textOf(copy, row.mimeType);
+        text = (read ?? "").slice(0, FOLDED_CHARS).toLowerCase();
+        if (foldedTexts.size >= FOLDED_KEPT) foldedTexts.delete(foldedTexts.keys().next().value!);
+        foldedTexts.set(key, text);
+      }
+      if (words.every((word) => text.includes(word)))
+        found.push({ id: row.fileId, name: chain.at(-1)!.name });
+    }
+    return found;
+  });
+
   const changed = (
     batchId: string,
     items: ReadonlyArray<KinFileItem>,
@@ -4228,6 +4280,7 @@ export function build(
     exportPage,
     exportActivity,
     findWebAddress,
+    searchText,
     agentWroteOutsideRule,
     filing,
     newFolderId: (orgId: KinOrgId) => freshId(draftOf(orgId)),
