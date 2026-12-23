@@ -299,7 +299,7 @@ describe("avalonInviteLink", () => {
   it("is the link the phone app and the browser both redeem", () => {
     const secret = `${STORED_ID.defaultOrg}.0b6f.AbC_d-9`;
     const link = avalonInviteLink("https://avalon.example.test:8443/", secret);
-    expect(link).toBe(`https://avalon.example.test:8443/avalon/invite#${secret}`);
+    expect(link).toBe(`https://avalon.example.test:8443/kin/invite#${secret}`);
     expect(resolveAvalonInviteTarget(link)).toMatchObject({
       credential: secret,
       httpBaseUrl: "https://avalon.example.test:8443/",
@@ -359,7 +359,7 @@ describe("avalonShareLink", () => {
     ] as const;
     for (const [publicUrl, httpBaseUrl, base, note] of cases)
       expect(avalonShareLink({ publicUrl, httpBaseUrl }, secret)).toEqual({
-        link: `${base}avalon/invite#${secret}`,
+        link: `${base}kin/invite#${secret}`,
         note,
         scannable: note === null,
       });

@@ -2,7 +2,7 @@
 export interface AvalonJoinAttempt {
   readonly generation: number;
   readonly origin: string;
-  /** The link's own page on the host (`/avalon/invite`, `/pair`). */
+  /** The link's own page on the host (`/kin/invite`, `/avalon/invite`, `/pair`). */
   readonly page: string;
   /** The host routes whose answer says whether this link signed the computer in. */
   readonly redeemRoutes: ReadonlyArray<string>;
@@ -64,7 +64,11 @@ export function makeAvalonShellTransitions(remembered: string | null) {
       if (attempt?.generation !== seen || url.origin !== attempt.origin) return;
       if (url.pathname === attempt.page) {
         attempt = { ...attempt, committed: true };
-      } else if (attempt.committed && attempt.origin === team && url.pathname === "/avalon") {
+      } else if (
+        attempt.committed &&
+        attempt.origin === team &&
+        /^\/(?:avalon|kin)$/.test(url.pathname)
+      ) {
         // “Open chats” on an already signed-in invite never posts a redemption result.
         attempt = null;
         generation++;

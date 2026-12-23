@@ -78,10 +78,13 @@ fetch_deploy_ref() {
   echo "$ref"
 }
 
-# fast_forward <commit>: brings the clone to it, or leaves a clone that is ahead alone. A run cut off here
-# leaves half the new files, which git then takes for somebody's changes; the note says they are ours.
+# fast_forward <commit> [another git command for it]: brings the clone to it, or leaves a clone that is
+# ahead alone. A run cut off here leaves half the new files, which git then takes for somebody's changes;
+# the note says they are ours.
 fast_forward() {
-  local note
+  local note to="$1"
+  shift
+  [ $# -gt 0 ] || set -- merge -q --ff-only
   note="$(git -C "$REPO" rev-parse --absolute-git-dir)/avalon-update-merging"
   if [ -e "$note" ]; then
     rm -f "$(dirname "$note")/index.lock"
@@ -89,9 +92,9 @@ fast_forward() {
   elif [ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]; then
     : >"$note" || return 1
   fi
-  if ! git -C "$REPO" merge -q --ff-only "$1"; then
+  if ! git -C "$REPO" "$@" "$to"; then
     if [ -e "$note" ]; then
-      say "couldn't bring $REPO to $1. Nothing else changed. Put right what git says above, then run this again."
+      say "couldn't bring $REPO to $to. Nothing else changed. Put right what git says above, then run this again."
     else
       say "$REPO has changes that aren't from a release. Nothing changed. Put them away with: git -C $REPO stash. Then run this again."
     fi
@@ -170,8 +173,10 @@ running_work() {
 }
 
 # Waits up to TURN_WAIT seconds for running agent turns and dreams to end, saying what it waits for.
+# What the database shows running while no server is, was cut off and won't end.
 wait_for_turns() {
   local running waited=0
+  systemctl --user --quiet is-active avalon-server || systemctl --user --quiet is-active kin-server || return 0
   running="$(running_work)"
   [ "$running" -gt 0 ] || return 0
   say "waiting for $running running agent turn(s) or dream to finish before stopping the server (up to ${TURN_WAIT}s)."
@@ -673,6 +678,22 @@ node_version_of() {
   sed -n '/"engines"/,/}/s/.*"node": *"\([^"]*\)".*/\1/p' "$1/package.json" | head -n1
 }
 
+# Whether the build that runs is from before the rename: it writes agents' files in the old sandbox, so
+# only adopt-kin-host.sh, which can copy them, may put a new build in its place.
+before_rename() {
+  if [ -L "$HOME/kin-current" ]; then return 0; fi
+  [[ "$(readlink "$HOME/avalon-current" 2>/dev/null)" == */kin-builds/* ]]
+}
+
+# The oldest sqlite3 that opens the database once this version has used it, and the one here when that
+# is older.
+SQLITE_NEEDED=3.44
+sqlite_too_old() {
+  local have
+  have="$(sqlite3 --version 2>/dev/null | cut -d' ' -f1)" || true
+  if [ "$(printf '%s\n%s\n' "$SQLITE_NEEDED" "${have:-0}" | sort -V | head -n1)" != "$SQLITE_NEEDED" ]; then echo "${have:-missing}"; fi
+}
+
 # undo_move: back to the lists, the settings and the build from right before the move to Spaces. What was
 # written since is lost to the app; the database that has it is kept beside the restored one. Cut off
 # anywhere, it can be run again: it never puts the copy over a database that is back already.
@@ -732,6 +753,9 @@ undo_move() {
   fi
   say "you are back on the version from before the move, with the lists, files and settings of that moment. It is running and healthy."
   [ -z "$kept" ] || say "what was written after the move is only in $kept. Nothing deletes that file."
+  if before_rename && [ -d "$AGENT_TOOLS_DIR" ]; then
+    say "what sandboxed agents wrote in their folders after the move stays in ${AGENT_TOOLS_DIR%/tools}/work. Nothing deletes it, and it is there again if you move again."
+  fi
 }
 
 # What the owner is told once the lists are in Spaces, also by a run that finds it all done.
@@ -861,14 +885,15 @@ deploy() {
 
 main() {
   set -euo pipefail
-  # A host that still has its old names: adopt-kin-host.sh changes them in the same stop as the move.
-  # Until then only what stops nothing runs here.
-  local old_names=""
-  if [ -L "$HOME/kin-current" ]; then
-    old_names=1
-    case "${1:-} ${2:-}" in
-      "--sync-tools "* | *" --rehearse") CURRENT="$HOME/kin-current"; ENV_FILE="$HOME/.config/kin/kin-server.env" ;;
-      *) say "this host still has its old names. As root, run $ADOPT --rehearse. Nothing changed."; exit 1 ;;
+  # On a host with a build from before the rename, adopt-kin-host.sh does the move, in one stop with all
+  # that only root can do. Until then only what stops nothing, or goes back, runs here.
+  local old_build=""
+  if before_rename; then
+    old_build=1
+    if [ -L "$HOME/kin-current" ]; then CURRENT="$HOME/kin-current"; ENV_FILE="$HOME/.config/kin/kin-server.env"; fi
+    case "${AVALON_ADOPTING:-} ${1:-} ${2:-}" in
+      "1 "* | " --sync-tools "* | " --undo-move "* | *" --rehearse") ;;
+      *) say "this host still runs the version from before the rename. As root, run $ADOPT --rehearse. Nothing changed."; exit 1 ;;
     esac
   fi
   case "$(id -un)" in
@@ -909,8 +934,8 @@ main() {
     say "not enough disk space: $short. Nothing changed."
     exit 1
   fi
-  if [ "${2:-}" = --agreed ] && [ -f "$BUILDS/$1/apps/server/dist/.built" ]; then
-    # The rehearsal fetched and built it, so a network that is down can't stop this halfway.
+  if [ -n "${2:-}" ] && [ -f "$BUILDS/$1/apps/server/dist/.built" ]; then
+    # A rehearsal fetched and built it, so a network that is down can't stop this halfway.
     DEPLOY_REF=refs/remotes/origin/main
   else
     DEPLOY_REF="$(fetch_deploy_ref)"
@@ -928,6 +953,11 @@ main() {
   local rehearse="" where spaces=""
   where="$(lists)"
   if git -C "$REPO" cat-file -e "$SHA:apps/server/src/avalon/spaceEngine/movein/command.ts" 2>/dev/null; then spaces=1; fi
+  short="$(sqlite_too_old)"
+  if [ -n "$spaces" ] && [ -n "$short" ]; then
+    say "this host's sqlite3 is $short, and this version needs $SQLITE_NEEDED or newer to check, back up and go back. Nothing changed. Put a newer one from https://sqlite.org/download.html at /usr/local/bin/sqlite3, then run this again."
+    exit 1
+  fi
   if [ -n "$spaces" ] && [ "$where" = unreadable ]; then
     say "couldn't read $DB, so nothing changed: $(sqlite3 -readonly "$DB" 'SELECT count(*) FROM sqlite_schema;' 2>&1 | tail -n1)"
     exit 1
@@ -940,6 +970,10 @@ main() {
       fi ;;
     --rehearse)
       rehearse=1
+      if [ "$where" = moved ] && [ -n "$PREVIOUS" ] && ! shows_spaces "$PREVIOUS"; then
+        say "the lists have moved already, in a run that was cut off. Nothing changed now. Finish it with: $(if [ -n "$old_build" ]; then echo "sudo $ADOPT"; else echo "$SELF $SHA"; fi) --agreed $(cat "$BUILD/.rehearsed" 2>/dev/null)"
+        exit 1
+      fi
       if [ "$where" = moved ]; then say_way_back; say "nothing is left to rehearse. Nothing changed."; exit 0; fi ;;
     --agreed)
       [ -n "${3:-}" ] || { say "add the code the rehearsal printed: $SELF $SHA --agreed <code>. Nothing changed."; exit 1; }
@@ -1032,17 +1066,16 @@ main() {
   fi
 
   if [ -n "$rehearse" ]; then
-    rm -f "$BUILD/.rehearsed"
     if [ "$where" = none ]; then
       say "this company has no lists to move. Nothing stopped."
       AGREE=none AWAY="about a minute"
     else
       movein "$BUILD" "$node_version" "${@:3}" || { say "nothing changed; the server still runs ${PREVIOUS:-nothing}."; exit 1; }
     fi
-    printf '%s\n' "${AGREE:=none}" >"$BUILD/.rehearsed"
+    printf '%s\n' "${AGREE:=none}" >"$BUILD/.rehearsed.new" && mv -f "$BUILD/.rehearsed.new" "$BUILD/.rehearsed"
     say "nothing changed yet, and nothing stopped. $AGREE is the code for the list above."
     say "to say yes to it, run this. The server is away for ${AWAY:-a few minutes} while it runs:"
-    if [ -n "$old_names" ]; then
+    if [ -n "$old_build" ]; then
       say "  sudo $ADOPT --agreed $AGREE${3:+ ${*:3}}"
     else
       say "  $SELF $SHA --agreed $AGREE${3:+ ${*:3}}"

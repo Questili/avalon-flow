@@ -894,11 +894,11 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
       [["GET /api/avalon/visual-lib/*", "GET /api/assets/avalon-fonts/*"], "public files, no data"],
       [["GET /api/avalon/invites/app"], "public: names the app's link scheme, nothing else"],
       [
-        ["POST /avalon/invites/accept", "POST /api/kin/invites/accept"],
+        ["POST /avalon/invites/accept", "POST /kin/invites/accept", "POST /api/kin/invites/accept"],
         "an invite's one-time secret; the browser one also checks the origin",
       ],
       [
-        ["POST /api/avalon/recovery/redeem"],
+        ["POST /api/avalon/recovery/redeem", "POST /api/kin/recovery/redeem"],
         "a recovery code, by hash only, under a host-wide failure lock; answers a one-time credential",
       ],
       [["GET /api/avalon/export/*"], "a signed link, its session still live and still the owner's"],
@@ -915,7 +915,7 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
         "the GitHub App setup's one-time state",
       ],
       [["* /avalon/github/hook", "* /kin/github/hook"], "GitHub's signature over the body"],
-      [["* /kin", "* /kin/*", "* /api/kin/*"], "only a redirect to the same path under /avalon"],
+      [["* /kin/*", "* /api/kin/*"], "only a redirect to the same path under /avalon"],
       [
         [
           "GET /api/links/thread/stream",
@@ -963,7 +963,7 @@ const RAW_ROUTES: Record<string, string> = Object.fromEntries(
         ],
         "a person's tasks key, for their own coding agent",
       ],
-      [["GET *"], "the web app's static files, no data"],
+      [["GET *", "GET /kin", "GET /kin/invite"], "the web app's static files, no data"],
     ] as const
   ).flatMap(([routes, credential]) => routes.map((route) => [route, credential])),
 );

@@ -42,6 +42,8 @@ import { AvalonLegalLinks } from "../avalon/AvalonLegalLinks";
 import { avalonInviteLocale } from "../avalon/avalonInviteLanguage";
 
 const SESSION_STATE_ROUTE = "/api/auth/session";
+// The installed desktop app knows only this address as the chats, and holds downloads until it sees it.
+const OPEN_CHATS = "/kin";
 const BrowserSessionStanding = Schema.Struct({
   authenticated: Schema.Boolean,
   scopes: Schema.optional(AuthEnvironmentScopes),
@@ -235,7 +237,7 @@ function AvalonInviteView() {
             description={m(standingCopy.fullAccessDetail)}
           />
           <div className="mt-6 flex flex-wrap gap-2">
-            <Button render={<a href="/avalon" />}>{m(standingCopy.openChats)}</Button>
+            <Button render={<a href={OPEN_CHATS} />}>{m(standingCopy.openChats)}</Button>
           </div>
         </>
       ) : step === "member" ? (
@@ -246,7 +248,7 @@ function AvalonInviteView() {
             description={m(switchCopy.already)}
           />
           <div className="mt-6 flex flex-wrap gap-2">
-            <Button render={<a href="/avalon" />}>{m(standingCopy.openChats)}</Button>
+            <Button render={<a href={OPEN_CHATS} />}>{m(standingCopy.openChats)}</Button>
             <Button variant="outline" disabled={joining} onClick={() => setConfirmSwitch(true)}>
               {m(standingCopy.signInInstead)}
             </Button>
@@ -286,7 +288,7 @@ function AvalonInviteView() {
             description={m(standingCopy.conflictDetail)}
           />
           <div className="mt-6 flex flex-wrap gap-2">
-            <Button render={<a href="/avalon" />}>{m(standingCopy.openChats)}</Button>
+            <Button render={<a href={OPEN_CHATS} />}>{m(standingCopy.openChats)}</Button>
           </div>
         </>
       ) : step === "insecure" ||
