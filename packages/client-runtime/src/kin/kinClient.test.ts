@@ -357,7 +357,7 @@ describe("createKinOwnerTimeZoneSync", () => {
   const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const zoneHost = (
     access: () => Effect.Effect<unknown, HostRefused>,
-    stored: Omit<KinOwnerTimeZoneRead, "orgId"> = { timeZone: "Etc/GMT+13" },
+    stored: Omit<KinOwnerTimeZoneRead, "orgId"> = { timeZone: "Etc/GMT+13", fromHost: true },
   ) =>
     Effect.gen(function* () {
       const host = yield* fakeHost({
@@ -390,6 +390,18 @@ describe("createKinOwnerTimeZoneSync", () => {
         });
         yield* run;
         expect(setTo()).toEqual([device]);
+      }),
+    ),
+  );
+
+  it.effect("leaves the company's zone alone when the owner opens the app somewhere else", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { run, setTo } = yield* zoneHost(() => Effect.succeed({ access: "owner" }), {
+          timeZone: "Etc/GMT+13",
+        });
+        yield* run;
+        expect(setTo()).toEqual([]);
       }),
     ),
   );
@@ -447,7 +459,8 @@ describe("createKinOwnerTimeZoneSync", () => {
       Effect.gen(function* () {
         const host = yield* fakeHost({
           "kin.access.me": () => Effect.succeed({ access: "owner" }),
-          "kin.triggers.getTimeZone": () => Effect.succeed({ orgId: org, timeZone: "Etc/GMT+13" }),
+          "kin.triggers.getTimeZone": () =>
+            Effect.succeed({ orgId: org, timeZone: "Etc/GMT+13", fromHost: true }),
           "kin.triggers.setTimeZone": () =>
             Effect.fail(new KinChatError({ reason: "invalid_state", message: "Invalid zone." })),
         } as unknown as Answers);

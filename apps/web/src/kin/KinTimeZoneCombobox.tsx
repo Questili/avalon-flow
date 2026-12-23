@@ -16,9 +16,11 @@ import {
 
 const zoneLabel = (zone: string) => zone.replace(/_/g, " ");
 
-/** A person's time zone, found by typing a city or region and picking from the matches. */
+/** A time zone, found by typing a city or region and picking from the matches. */
 export function KinTimeZoneCombobox(props: {
   readonly id: string;
+  /** Read out where no label element names it; a zone that must stay set then can't be cleared. */
+  readonly label?: string;
   readonly value: string;
   readonly onChange: (timeZone: string) => void;
 }) {
@@ -46,7 +48,8 @@ export function KinTimeZoneCombobox(props: {
       <ComboboxInput
         id={props.id}
         placeholder={KIN_TIME_ZONE_PLACEHOLDER}
-        showClear={props.value !== ""}
+        aria-label={props.label}
+        showClear={props.label === undefined && props.value !== ""}
       />
       <ComboboxPopup>
         <ComboboxEmpty>{KIN_TIME_ZONE_NO_MATCH}</ComboboxEmpty>

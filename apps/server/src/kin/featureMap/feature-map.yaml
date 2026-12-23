@@ -963,9 +963,25 @@ features:
       - apps/server/src/kin/hostBackup.test.ts
       - apps/server/src/kin/lead/WakeupRunner.test.ts
 
+  - id: company-time-zone
+    name: The company's time zone
+    synonyms: [Company time zone, Change the company time zone]
+    tab: settings
+    web: [settings, section:Company details, section:Time zone]
+    phone: [SettingsKin, KinCompany, section:Time zone]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    tools: [company_profile]
+    note: >-
+      A new company takes it from its owner's first device. After that only a person changes it,
+      here or by asking an agent; opening the app somewhere else never does.
+    proof:
+      - apps/server/src/kin/triggers/routines.test.ts
+      - packages/client-runtime/src/kin/kinClient.test.ts
+    shared: [web, phone]
+
   - id: daily-limit
-    name: Time zone and the daily spending limit
-    synonyms: [Set the daily limit, Company time zone, Change the company time zone]
+    name: The daily spending limit
+    synonyms: [Set the daily limit]
     tab: settings
     web: [settings, section:Company details, section:Daily limit]
     roles: { owner: web, co_owner: web, lead: none, member: none }

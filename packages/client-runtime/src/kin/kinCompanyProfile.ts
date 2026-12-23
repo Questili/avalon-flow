@@ -39,11 +39,8 @@ export const KIN_COMPANY = {
   notRegistered: (tax: string) => `Not registered for ${tax}`,
   timeZone: "Time zone",
   timeZoneUse: "Check-ins, due days and your agents' times follow it.",
-  /** How it changes: the owner's device sets it once per app run (`createKinOwnerTimeZoneSync`). */
-  timeZoneFollows:
-    "It follows the time zone of the phone or computer the owner last opened Avalon Flow on.",
-  timeZoneFromHost:
-    "None set yet, so Avalon Flow uses the computer's. Open Avalon Flow on your phone to set yours.",
+  timeZoneStays: msg("It stays the same when you travel."),
+  timeZoneFromHost: msg("None set yet, so Avalon Flow uses the computer's."),
   empty: "Nothing here yet. Add what goes on your invoices.",
   /** A new company's suggested country, the device's, which it takes only with a tap. */
   useCountry: (name: string) => `Use ${name}?`,
@@ -90,9 +87,7 @@ export const KIN_COMPANY_SETTINGS = {
   exportDetail: "A copy of your company's work in Avalon Flow, in one zip.",
   timeAndLimits: "Time and limits",
   timeZoneDetail: (zone: string) => `${zone} · check-ins and due days follow it`,
-  timeZoneFromHost: (zone: string) => `${zone}, this computer's · none set yet`,
   timeZoneFailed: "Couldn't change the time zone.",
-  takeZone: (zone: string) => `Use ${zone}`,
 };
 
 export type KinCompanyFieldId =

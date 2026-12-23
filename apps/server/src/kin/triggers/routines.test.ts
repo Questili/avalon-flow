@@ -71,7 +71,8 @@ it.effect("the owner's time zone reschedules the company's triggers; only he set
     const memberId = KinPersonId.make("member-a");
     yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at) VALUES (${memberId}, ${orgA}, 'member', 'Member', '2026-11-07T00:00:00.000Z')`;
     const member = [{ _tag: "person", orgId: orgA, personId: memberId }] as const;
-    const input = { orgId: orgA, timeZone: "Asia/Kolkata" };
+    const zone = { orgId: orgA, timeZone: "Asia/Kolkata" };
+    const input = { ...zone, chosen: true as const };
 
     assert.deepEqual(yield* zones.get(owner, input), { orgId: orgA, timeZone: "UTC" });
     assert.include(yield* zones.set(member, input).pipe(Effect.flip), { reason: "not_allowed" });
@@ -82,8 +83,8 @@ it.effect("the owner's time zone reschedules the company's triggers; only he set
     );
     assert.equal((yield* store.get(orgA, dream))?.timeZone, "UTC");
 
-    assert.deepEqual(yield* zones.set(owner, input), input);
-    assert.deepEqual(yield* zones.get(owner, input), input);
+    assert.deepEqual(yield* zones.set(owner, input), zone);
+    assert.deepEqual(yield* zones.get(owner, input), zone);
     // 03:00 in Kolkata: today's slot has passed there.
     assert.equal((yield* store.get(orgA, dream))?.nextRunAt, "2026-11-09T21:30:00.000Z");
     const [row] = yield* sql<{
@@ -95,6 +96,29 @@ it.effect("the owner's time zone reschedules the company's triggers; only he set
       quiet_hours_json: '{"from":"21:00","to":"08:00"}',
     });
   }).pipe(Effect.provide(OwnerTimeZone.layer.pipe(Layer.provideMerge(fixture())))),
+);
+
+it.effect(
+  "a device's own report never moves a company that has a zone; a person's choice does",
+  () =>
+    Effect.gen(function* () {
+      yield* seed();
+      const zones = yield* OwnerTimeZone.KinOwnerTimeZone;
+      yield* zones.attach(yield* Routines.KinRoutines);
+      const owner = [
+        { _tag: "person", orgId: orgA, personId: KinPersonId.make("owner-a") },
+      ] as const;
+      const at = (timeZone: string) => ({ orgId: orgA, timeZone });
+      // None stored: the first device to open the app gives it.
+      assert.deepEqual(yield* zones.set(owner, at("America/New_York")), at("America/New_York"));
+      // The owner lands in London, or another owner opens the app in India.
+      for (const zone of ["Europe/London", "Asia/Kolkata"])
+        assert.deepEqual(yield* zones.set(owner, at(zone)), at("America/New_York"));
+      assert.deepEqual(
+        yield* zones.set(owner, { ...at("America/Chicago"), chosen: true }),
+        at("America/Chicago"),
+      );
+    }).pipe(Effect.provide(OwnerTimeZone.layer.pipe(Layer.provideMerge(fixture())))),
 );
 
 it.effect("an invalid saved company zone reads as unset and the owner can replace it", () =>

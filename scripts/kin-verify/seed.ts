@@ -202,7 +202,7 @@ export async function seed(
       return { name, seededAt: new Date().toISOString(), people, agents, environmentId };
     await owner.call("kin.people.setOwnerName", { orgId: ORG, displayName: "Rhea Kapoor" });
     const zone = daytimeZone();
-    await owner.call("kin.triggers.setTimeZone", { orgId: ORG, timeZone: zone });
+    await owner.call("kin.triggers.setTimeZone", { orgId: ORG, timeZone: zone, chosen: true });
     const profile = (await owner.call("kin.work.companyProfile", { orgId: ORG })) as {
       rev: number;
     };

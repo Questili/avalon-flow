@@ -7,6 +7,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import * as KinTriggerScheduler from "./KinTriggerScheduler.ts";
+import * as KinTriggerStore from "./KinTriggerStore.ts";
 import { reholdEveryoneAfter } from "./quietHold.ts";
 import { KIN_NO_QUIET_HOURS } from "./quietHours.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
@@ -46,12 +47,16 @@ export class KinRoutines extends Context.Service<
   }
 >()("t3/kin/triggers/routines/KinRoutines") {}
 
+const wrap = <A, E, R>(orgId: KinOrgId, effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.mapError((cause) => new KinRoutinesError({ orgId, cause })));
 const isRoutinesError = Schema.is(KinRoutinesError);
 
-const make = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const refresh = yield* KinRefreshObserver;
-  const scheduler = yield* KinTriggerScheduler.KinTriggerScheduler;
+/** Saves the company's clock and moves its triggers with it, in one transaction. */
+const clockWriter = (
+  sql: SqlClient.SqlClient,
+  refresh: Effect.Success<typeof KinRefreshObserver>,
+  recompute: KinTriggerScheduler.KinTriggerScheduler["Service"]["recompute"],
+) => {
   const settingsFor = Effect.fn("KinRoutines.settingsFor")(function* (
     orgId: KinOrgId,
     timeZone: string,
@@ -91,8 +96,6 @@ const make = Effect.gen(function* () {
           },
     );
   });
-  const wrap = <A, E, R>(orgId: KinOrgId, effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(Effect.mapError((cause) => new KinRoutinesError({ orgId, cause })));
   const configure = Effect.fn("KinRoutines.configure")((input: KinTriggerSettings) =>
     wrap(
       input.orgId,
@@ -115,7 +118,7 @@ const make = Effect.gen(function* () {
               yield* refresh.touch(settings.orgId, "pulse");
               yield* refresh.touch(settings.orgId, "moneyStatements");
             }
-            yield* scheduler.recompute(settings);
+            yield* recompute(settings);
           }),
         )
         .pipe(
@@ -138,6 +141,32 @@ const make = Effect.gen(function* () {
           isRoutinesError(cause) ? cause : new KinRoutinesError({ orgId, cause }),
         ),
       ),
+  );
+  return { configure, setTimeZone };
+};
+
+/** The company's zone, as a person asked for it on a card or in words: needs no running lead. */
+export const setCompanyZone = Effect.fn("KinRoutines.setCompanyZone")(function* (
+  orgId: KinOrgId,
+  timeZone: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* KinTriggerStore.make;
+  yield* clockWriter(sql, yield* KinRefreshObserver, (settings) =>
+    KinTriggerScheduler.recompute(settings).pipe(
+      Effect.provideService(KinTriggerStore.KinTriggerStore, store),
+      Effect.provideService(SqlClient.SqlClient, sql),
+    ),
+  ).setTimeZone(orgId, timeZone);
+});
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const scheduler = yield* KinTriggerScheduler.KinTriggerScheduler;
+  const { configure, setTimeZone } = clockWriter(
+    sql,
+    yield* KinRefreshObserver,
+    scheduler.recompute,
   );
   const pause = Effect.fn("KinRoutines.pause")((orgId: KinOrgId, paused: boolean) =>
     wrap(

@@ -84,6 +84,64 @@ const decodeSettings = Schema.decodeEffect(KinTriggerSettings);
 const isDecodeError = Schema.is(PersistenceDecodeError);
 const isSqlError = Schema.is(PersistenceSqlError);
 
+/** Moves the company's triggers to its settings' zone and times. Only the database is needed. */
+export const recompute = Effect.fn("KinTriggerScheduler.recomputeFrom")(function* (
+  input: KinTriggerSettings,
+) {
+  const store = yield* KinTriggerStore.KinTriggerStore;
+  const sql = yield* SqlClient.SqlClient;
+  const settings = yield* decodeSettings(input).pipe(
+    Effect.mapError((cause) =>
+      PersistenceDecodeError.fromSchemaError("KinTriggerScheduler.recompute", cause),
+    ),
+  );
+  const timeZone = canonicalTimeZone(settings.timeZone);
+  const now = yield* Clock.currentTimeMillis;
+  yield* sql
+    .withTransaction(
+      Effect.gen(function* () {
+        for (const trigger of yield* store.list(settings.orgId)) {
+          const updated = {
+            ...trigger,
+            timeZone,
+            schedule: routineSchedule(trigger, settings),
+          };
+          const next = !updated.enabled
+            ? null
+            : updated.schedule.type === "interval"
+              ? (trigger.nextRunAt ?? nextRunAt(updated, now))
+              : updated.schedule.type === "once" ||
+                  (trigger.nextRunAt !== null &&
+                    DateTime.toEpochMillis(DateTime.makeUnsafe(trigger.nextRunAt)) <= now)
+                ? trigger.nextRunAt
+                : nextRunAt(updated, now);
+          if (
+            updated.timeZone === trigger.timeZone &&
+            isSameSchedule(updated.schedule, trigger.schedule) &&
+            next === trigger.nextRunAt
+          )
+            continue;
+          yield* store.put({
+            ...updated,
+            nextRunAt: next,
+            updatedAt: DateTime.formatIso(
+              DateTime.makeUnsafe(
+                Math.max(now, DateTime.toEpochMillis(DateTime.makeUnsafe(trigger.updatedAt))),
+              ),
+            ),
+          });
+        }
+      }),
+    )
+    .pipe(
+      Effect.mapError((cause) =>
+        isDecodeError(cause) || isSqlError(cause)
+          ? cause
+          : toPersistenceSqlError("KinTriggerScheduler.recompute")(cause),
+      ),
+    );
+});
+
 const make = Effect.gen(function* () {
   const store = yield* KinTriggerStore.KinTriggerStore;
   const scheduler = yield* Scheduler.Scheduler;
@@ -168,62 +226,16 @@ const make = Effect.gen(function* () {
         : Effect.logWarning("Kin trigger tick failed", { cause }),
     ),
   );
-  const recompute = Effect.fn("KinTriggerScheduler.recompute")(function* (
-    input: KinTriggerSettings,
-  ) {
-    const settings = yield* decodeSettings(input).pipe(
-      Effect.mapError((cause) =>
-        PersistenceDecodeError.fromSchemaError("KinTriggerScheduler.recompute", cause),
-      ),
-    );
-    const timeZone = canonicalTimeZone(settings.timeZone);
-    const now = yield* Clock.currentTimeMillis;
-    yield* sql
-      .withTransaction(
-        Effect.gen(function* () {
-          for (const trigger of yield* store.list(settings.orgId)) {
-            const updated = {
-              ...trigger,
-              timeZone,
-              schedule: routineSchedule(trigger, settings),
-            };
-            const next = !updated.enabled
-              ? null
-              : updated.schedule.type === "interval"
-                ? (trigger.nextRunAt ?? nextRunAt(updated, now))
-                : updated.schedule.type === "once" ||
-                    (trigger.nextRunAt !== null &&
-                      DateTime.toEpochMillis(DateTime.makeUnsafe(trigger.nextRunAt)) <= now)
-                  ? trigger.nextRunAt
-                  : nextRunAt(updated, now);
-            if (
-              updated.timeZone === trigger.timeZone &&
-              isSameSchedule(updated.schedule, trigger.schedule) &&
-              next === trigger.nextRunAt
-            )
-              continue;
-            yield* store.put({
-              ...updated,
-              nextRunAt: next,
-              updatedAt: DateTime.formatIso(
-                DateTime.makeUnsafe(
-                  Math.max(now, DateTime.toEpochMillis(DateTime.makeUnsafe(trigger.updatedAt))),
-                ),
-              ),
-            });
-          }
-        }),
-      )
-      .pipe(
-        Effect.mapError((cause) =>
-          isDecodeError(cause) || isSqlError(cause)
-            ? cause
-            : toPersistenceSqlError("KinTriggerScheduler.recompute")(cause),
-        ),
-      );
-  });
   yield* scheduler.register("kin-triggers", runDue());
-  return KinTriggerScheduler.of({ runDue, recompute });
+  return KinTriggerScheduler.of({
+    runDue,
+    recompute: Effect.fn("KinTriggerScheduler.recompute")((settings) =>
+      recompute(settings).pipe(
+        Effect.provideService(KinTriggerStore.KinTriggerStore, store),
+        Effect.provideService(SqlClient.SqlClient, sql),
+      ),
+    ),
+  });
 });
 
 export const layer = Layer.effect(KinTriggerScheduler, make);
