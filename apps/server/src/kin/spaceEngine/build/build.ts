@@ -206,14 +206,20 @@ const spaceCard = Effect.fn("SpaceBuild.card")(function* (
 });
 
 /** What was given to people still here, by the name a card gives them. Owners hold no role. */
+type Holder = Pick<HeldRole, "space" | "role" | "person"> & {
+  readonly name: string;
+  readonly everyone: boolean;
+};
 export const namedHolders = (
   held: ReadonlyArray<Pick<HeldRole, "space" | "role" | "person">>,
   everyone: ReadonlyArray<CompanyPerson>,
 ) =>
-  held.flatMap(({ space, role, person }) => {
-    if (person === null) return [{ space, role, name: "everyone", everyone: true }];
-    const them = everyone.find((one) => one.id === person);
-    return them?.here && !them.owner ? [{ space, role, name: them.name, everyone: false }] : [];
+  held.flatMap(({ space, role, person }): ReadonlyArray<Holder> => {
+    if (person === null) return [{ space, role, person, name: "everyone", everyone: true }];
+    const them = everyone.find(({ id }) => id === person);
+    return them?.here && !them.owner
+      ? [{ space, role, person, name: them.name, everyone: false }]
+      : [];
   });
 
 export const makeSpaceBuild = (deps: BuildDeps) => {
@@ -792,7 +798,14 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const given = namedHolders(
       gives.map((one) => ({ ...one, space: draft.space })),
       everyone,
-    );
+    ).map((one) => ({
+      ...one,
+      has: holders.flatMap((held) =>
+        held.space === draft.space && (held.everyone || held.person === one.person)
+          ? [held.role]
+          : [],
+      ),
+    }));
     const was = compileSources(state.against).c;
     const numbers = yield* Effect.forEach(
       Object.values(c.kinds).flatMap((kind) =>

@@ -93,11 +93,24 @@ type Holds = (role: string, kind: string) => boolean;
 /** People as a line about them starts. */
 type Given = ReadonlyMap<
   string,
-  ReadonlyArray<{ readonly name: string; readonly everyone: boolean }>
+  ReadonlyArray<{
+    readonly name: string;
+    readonly everyone: boolean;
+    /** The roles they have there already, by name. */
+    readonly has?: ReadonlyArray<string>;
+  }>
 >;
 /** How a line names what the definition leaves open: the company's currency and its agent. */
 export type Naming = { readonly home: string; readonly agent?: string | undefined };
 
+/** One side with a single role that gives all that `roles` do. */
+const asOneRole = (side: Side, role: string, roles: ReadonlyArray<string>): Side => {
+  const grants: Record<string, Side["c"]["roles"][string][string]> = {};
+  for (const one of roles)
+    for (const [kind, held] of Object.entries(side.c.roles[one] ?? {}))
+      grants[kind] = [...(grants[kind] ?? []), ...held];
+  return { ...side, c: { ...side.c, roles: { [role]: grants } } };
+};
 /** What a role gives on a kind, all its grants together. */
 const givenOn = (side: Side | undefined, role: string, kind: string) => {
   const grants = side?.c.roles[role]?.[kind];
@@ -919,15 +932,17 @@ export function cardLines(input: {
     return home !== undefined && !isNew(kind) && input.held.has(heldIn(home, role));
   };
   const access = [
-    // To whoever is given a role now, all of it is new.
+    // To whoever is given a role now, all of it is new but what they could do there already.
     ...[...(input.gives?.to ?? [])].flatMap(([given, some]): ReadonlyArray<Access> => {
       const who = some.some((one) => one.everyone)
         ? "Everyone, now and later,"
         : named(some.map((one) => one.name));
-      const none = { ...before, c: { ...before.c, roles: {} } };
+      const had = (some[0]?.has ?? []).filter((role) =>
+        some.every((one) => one.has?.includes(role)),
+      );
       const opens = accessOf(
-        none,
-        after,
+        asOneRole(before, given, had),
+        asOneRole(after, given, [given, ...had]),
         (role, kind) => role === given && after.c.kinds[kind]?.space === input.gives?.space,
         who,
       );

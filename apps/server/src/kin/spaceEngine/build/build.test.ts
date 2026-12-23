@@ -1139,6 +1139,27 @@ ${viewer}`;
   assert.deepStrictEqual(said(good, hiring(sees("all"))).lines, [
     "Hiring viewer will see pay offered, interview notes, why turned down and notes on candidates.",
   ]);
+  // Given to someone who opens them already, a second role says only what it adds.
+  const rates = `${good}  rates:
+    candidates: {see: all, show: [name, stage, pay], do: []}
+`;
+  const given = (has: ReadonlyArray<string>) =>
+    cardLines({
+      before: side(good),
+      after: side(rates),
+      look: [],
+      held: new Set(["hiring/hiring_viewer"]),
+      gives: {
+        space: "hiring",
+        to: new Map([["rates", [{ name: "Zoya", everyone: false, has }]]]),
+      },
+      naming: { home: "INR" },
+    }).lines[0];
+  assert.strictEqual(given(["hiring_viewer"]), "Zoya will see pay offered on candidates.");
+  assert.strictEqual(
+    given([]),
+    "Zoya will see all candidates. Can't see interview notes, why turned down and notes on candidates.",
+  );
   assert.deepStrictEqual(said(hiring(sees("all")), good).lines, [
     "Hiring viewer will no longer see pay offered, interview notes, why turned down and notes on candidates.",
   ]);
