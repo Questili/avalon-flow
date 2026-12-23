@@ -76,6 +76,10 @@ function WorkdaysDialog(props: Props & { readonly onClose: () => void }) {
   const [draft, setDraft] = useState(opened);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const change = (typed: Partial<typeof draft>) => {
+    setDraft({ ...draft, ...typed });
+    setProblem(null);
+  };
   const save = async () => {
     const checked = kinWorkdaysInput(orgId, profile, draft, m);
     setProblem(checked.ok ? null : checked.problem);
@@ -114,7 +118,7 @@ function WorkdaysDialog(props: Props & { readonly onClose: () => void }) {
             disabled={saving}
             value={draft.daysOff.map(String)}
             onValueChange={(values) =>
-              setDraft({ ...draft, daysOff: values.map(Number).toSorted((a, b) => a - b) })
+              change({ daysOff: values.map(Number).toSorted((a, b) => a - b) })
             }
           >
             {KIN_WEEKDAYS.map(({ day, short, long }) => (
@@ -137,7 +141,7 @@ function WorkdaysDialog(props: Props & { readonly onClose: () => void }) {
             placeholder={m(KIN_WORKDAYS.example)}
             disabled={saving}
             spellCheck={false}
-            onChange={(event) => setDraft({ ...draft, holidays: event.target.value })}
+            onChange={(event) => change({ holidays: event.target.value })}
           />
         )}
       </KinSettingsField>

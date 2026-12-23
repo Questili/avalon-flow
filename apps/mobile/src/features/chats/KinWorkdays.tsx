@@ -146,9 +146,12 @@ function WorkdaysForm(
     leave();
     navigation.goBack();
   };
+  const change = (typed: Partial<typeof draft>) => {
+    setDraft({ ...draft, ...typed });
+    setProblem(null);
+  };
   const toggle = (day: number) =>
-    setDraft({
-      ...draft,
+    change({
       daysOff: draft.daysOff.includes(day)
         ? draft.daysOff.filter((one) => one !== day)
         : [...draft.daysOff, day].sort((a, b) => a - b),
@@ -184,7 +187,7 @@ function WorkdaysForm(
           placeholder={m(KIN_WORKDAYS.example)}
           multiline
           disabled={saving}
-          onChangeText={(holidays) => setDraft({ ...draft, holidays })}
+          onChangeText={(holidays) => change({ holidays })}
         />
       </ListSection>
     </FormShell>
