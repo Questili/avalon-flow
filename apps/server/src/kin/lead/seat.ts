@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { cutLine } from "../text.ts";
-import { characterForTurn, characters, colleagueLine } from "./characters.ts";
+import { characterForTurn, characters, colleagueLine, ownersWords } from "./characters.ts";
 import { instructionsForTurn, instructionsOf } from "./agentInstructions.ts";
 import { aloneWith } from "../connections/turnMailbox.ts";
 import { validZone } from "../triggers/quietHold.ts";
@@ -50,6 +50,8 @@ const linked = (
 export type Seat = {
   /** The agent's own character, as this turn may carry it; undefined when it has none. */
   readonly character: string | undefined;
+  /** What the owner, then this turn's one person, told it about how to answer; both are in `character`. */
+  readonly ownWords: ReadonlyArray<string>;
   /** One line per other live agent. */
   readonly colleagues: ReadonlyArray<string>;
   /** The agent's own seat; owner-only turns alone. */
@@ -246,6 +248,7 @@ export const buildSeat = Effect.fn("KinLeadPrompt.seat")(function* (input: {
   }
   return {
     character,
+    ownWords: [own === undefined ? "" : ownersWords(own, ownerOnly), mine?.body ?? ""],
     colleagues: colleagues.map((line) => line.text),
     seat: seat.map((line) => line.text),
     team: team.map((line) => line.text),

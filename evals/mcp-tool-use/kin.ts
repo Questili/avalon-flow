@@ -170,7 +170,7 @@ import {
   UNREAD_RULE,
   REMINDER_DUE,
   sendHeader,
-  REPLY_SHAPE,
+  replyShape,
   SHARED_TURN_LINE,
   ownMailboxLine,
   QUOTE_LABELS,
@@ -1245,7 +1245,10 @@ export const fillKinRules = (prompt: string, world?: McpToolUseCase["setup"]["wo
     .replace(/\{\{SALES_RULES:([a-z-]+)\}\}/g, (_, domain: string) =>
       salesRulesFor(domain).join("\n\n"),
     )
-    .replaceAll("{{REPLY_SHAPE}}", REPLY_SHAPE)
+    // The turn's last line says the owner's part of the character again, as the prompt builder does.
+    .replaceAll("{{REPLY_SHAPE}}", () =>
+      replyShape([/\{\{CHARACTER:[a-z-]+\|([^}]*)\}\}/.exec(prompt)?.[1] ?? ""]),
+    )
     .replaceAll("{{SET_UP}}", CHIEF_OF_STAFF_SET_UP)
     .replaceAll("{{STARTED_RULE}}", STARTED_RULE)
     .replaceAll("{{DECLINED_RULE}}", DECLINED_RULE)
