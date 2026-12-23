@@ -522,12 +522,13 @@ export const hiddenInText = Effect.fn("SpaceChatRefs.hiddenInText")(function* (
           );
     for (const { field } of unread) {
       const said = `lower(replace(replace(t.${columnOf(field)}, char(13), ''), char(10), ' '))`;
-      const rows = yield* sql.unsafe<{ body: string; repeated: number }>(
-        `SELECT t.${columnOf(field)} AS body, length(${said}) >= 10 AND instr(?, ${said}) > 0 AS repeated
-         ${from} AND (repeated OR (? AND ${said} GLOB '*[0-9]*'))`,
+      // Not `repeated`: every kind's table has that column, and SQLite would read it instead.
+      const rows = yield* sql.unsafe<{ body: string; quoted: number }>(
+        `SELECT t.${columnOf(field)} AS body, length(${said}) >= 10 AND instr(?, ${said}) > 0 AS quoted
+         ${from} AND (quoted OR (? AND ${said} GLOB '*[0-9]*'))`,
         [folded, orgId, figures.length > 0 ? 1 : 0],
       );
-      if (rows.some((row) => row.repeated === 1)) return "it repeats a field they can't see";
+      if (rows.some((row) => row.quoted === 1)) return "it repeats a field they can't see";
       if (rows.some((row) => figuresIn(row.body).some((n) => figures.includes(n))))
         return "it carries a figure from a field they can't see";
     }

@@ -110,7 +110,7 @@ kinds:
         {
           on: "if(blank(looks_after), added_by, looks_after)",
           while: "owed_back != 0",
-          say: "Pay partner back",
+          say: "Pay them back",
         }
     repeats: due
     takes:
@@ -162,7 +162,7 @@ kinds:
     rules:
       right_way:
         {
-          say: "Pay a partner back only for what they paid and are owed.",
+          say: "Pay someone back only for what they paid and are owed.",
           is: "if(blank(expense.funded_by), how = 'company paid', how = 'paid back' and expense.payback = 'owed')",
         }
       open_expense: { say: "This expense is void.", is: "expense.stage = 'open'" }
@@ -211,7 +211,7 @@ figures:
   bills_to_pay: "count(expenses where to_pay != 0)"
   bills_late: { is: "count(expenses where late = 'yes')", late: true }
   due_soon: "sum(expenses.to_pay where pay_on <= today + 6)"
-  owed_to_partners: "sum(expenses.owed_back)"
+  owed_to_partners: { is: "sum(expenses.owed_back)", words: To pay back }
   subscriptions_a_month: "sum(subscriptions.a_month)"
   subscriptions_a_year: "sum(subscriptions.a_year)"
   renewing: "sum(subscriptions.next_charge on renews where not blank(renews))"
@@ -305,7 +305,7 @@ screens:
       }
     partners:
       {
-        words: Owed to partners,
+        words: To pay back,
         list: expenses,
         where: "owed_back != 0",
         show: [funded_by, what, bought, owed_back],

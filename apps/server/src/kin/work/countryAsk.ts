@@ -151,9 +151,7 @@ const postCard = Effect.fn("KinCountryAsk.postCard")(function* (
   profile: Effect.Success<ReturnType<typeof countryAskProfile>>,
   round: 1 | 2,
 ) {
-  const name = yield* companyName(agent.orgId);
-  if (name === undefined) return false;
-  const company = kinCompanySaid(name);
+  const company = (yield* companyName(agent.orgId)) ?? "your company";
   const fits = recordsFit(profile);
   const state = {
     company,
