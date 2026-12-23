@@ -175,7 +175,12 @@ export const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function
           ? { title: "Published", text: "Published from its draft." }
           : stands === "gone"
             ? { title: "Discarded", text: "The draft was discarded." }
-            : { title: "Out of date", text: "The draft changed after this card." },
+            : stands === "overtaken"
+              ? {
+                  title: "Out of date",
+                  text: "Another Space changed after this card. Ask for it again.",
+                }
+              : { title: "Out of date", text: "The draft changed after this card." },
     });
   }
 });
