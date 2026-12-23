@@ -12,7 +12,7 @@ import { useKinOpenNotice } from "./useKinOpenNotice";
 import { kinClient } from "./kinClient";
 import { hasDesktopWindowChrome, revealKinDesktopWindow } from "./kinDesktopWindow";
 import { kinMessageHeardAtom, lookingAtKin } from "./KinNotifications";
-import { keepKinAlert, kinAlertTag } from "./kinSystemAlerts";
+import { keepKinAlert, keepKinBellAlert, kinAlertTag } from "./kinSystemAlerts";
 import { useKinHost, useKinHostAt } from "./useKinHost";
 
 export function KinDesktopAlerts() {
@@ -103,13 +103,16 @@ function show(
     Notification.permission !== "granted"
   )
     return;
-  const { chatId } = notice.data;
+  const { chatId, landing } = notice.data;
+  const bell = landing?._tag === "bell";
+  const about = bell ? "bell" : chatId;
   const alert = new Notification(notice.title, {
     body: notice.body,
     silent: true,
-    ...(chatId === undefined ? {} : { tag: kinAlertTag(environmentId, chatId) }),
+    ...(about === undefined ? {} : { tag: kinAlertTag(environmentId, about) }),
   });
-  if (chatId !== undefined) keepKinAlert(environmentId, chatId, alert);
+  if (bell) keepKinBellAlert(environmentId, alert);
+  else if (chatId !== undefined) keepKinAlert(environmentId, chatId, alert);
   alert.onclick = () => {
     alert.close();
     void settlePromise(async () => {
