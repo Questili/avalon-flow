@@ -548,7 +548,12 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     const { before } = one;
     const cells = (one.reversed ? before : undefined)?.cells ?? row.cells;
     const title =
-      before !== undefined ? (lookup.titles.get(before.id) ?? "") : ownTitle(held, cells);
+      before !== undefined
+        ? (lookup.titles.get(before.id) ?? "")
+        : // Known by its day alone, as a payment is, it has no name: the day is on a line below.
+          held.title.every((name) => typeOf(c, one.kind, name)?.t === "date")
+          ? ""
+          : ownTitle(held, cells);
     const value = (name: string, of: Raw | undefined, blank?: string) =>
       formatValue(lookup, row, name, of, blank);
     const lines: Array<Line> = [];
