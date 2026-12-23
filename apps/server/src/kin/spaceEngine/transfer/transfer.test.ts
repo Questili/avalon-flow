@@ -7,6 +7,7 @@ import {
   type KinEngineCommand,
   type KinEngineTransferCheckInput,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -1110,6 +1111,64 @@ describe("SpaceTransfer", () => {
           [after.running, after.runs.map((run) => run.added)],
           [undefined, [40]],
         );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "says an import never finished, and lets its file be tried again while it is held",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const transfer = yield* SpaceTransfer.SpaceTransfer;
+        const into = { orgId, space: "shelf", kind: "crates" };
+        const ask = Effect.fnUntraced(function* (
+          name: string,
+          by: SpaceTransfer.SpaceTransfer["Service"],
+          fingerprint?: string,
+        ) {
+          const source = { _tag: "paste" as const, text: `Name\nCrate of ${name}`, name };
+          const checked = yield* transfer.check(as("rhea"), { ...into, source });
+          return by.apply(as("rhea"), {
+            ...into,
+            source,
+            mapping: checked.mapping,
+            fingerprint: fingerprint ?? checked.fingerprint,
+            requestId: nextReq(),
+          });
+        });
+        // A host that stops in the middle of one: what it held is gone with it.
+        const asked = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const stopped = Context.get(
+              yield* Layer.build(Layer.fresh(SpaceTransfer.layer)),
+              SpaceTransfer.SpaceTransfer,
+            );
+            yield* Effect.forkChild(yield* ask("stopped.csv", stopped), { startImmediately: true });
+            return (yield* stopped.runs(as("rhea"), into)).running;
+          }),
+        );
+        assert.deepStrictEqual(asked, ["stopped.csv"]);
+        yield* Effect.flip(yield* ask("failed.csv", transfer, "another"));
+
+        const { lost = [], runs } = yield* transfer.runs(as("rhea"), into);
+        assert.deepStrictEqual(runs, []);
+        assert.sameMembers(
+          lost.map((one) => `${one.file} ${one.again === undefined ? "gone" : "held"}`),
+          ["stopped.csv gone", "failed.csv held"],
+        );
+        assert.isUndefined((yield* transfer.runs(as("dev"), into)).lost);
+
+        const again = lost.find((one) => one.again !== undefined)!.again!;
+        const { fingerprint, mapping } = yield* transfer.check(as("rhea"), again);
+        const done = { ...again, mapping, fingerprint, requestId: nextReq() };
+        assert.strictEqual((yield* transfer.apply(as("rhea"), done)).added, 1);
+        const left = yield* transfer.runs(as("rhea"), into);
+        assert.deepStrictEqual(
+          left.lost?.map((one) => one.file),
+          ["stopped.csv"],
+        );
+        yield* TestClock.adjust("8 days");
+        assert.isUndefined((yield* transfer.runs(as("rhea"), into)).lost);
       }).pipe(Effect.provide(testLayer)),
   );
 

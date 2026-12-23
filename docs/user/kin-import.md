@@ -48,8 +48,8 @@ What belongs to a row can come in beside it as well: match a column to **Payment
 row's payment is added with its invoice.
 
 Nothing is added until every row fits or is skipped. Then all the rows go in together. You can leave
-the page meanwhile: it goes on, and shows under **Earlier imports** when it is done. What was
-already late in the file reminds nobody; what comes due later does.
+the page meanwhile: it goes on, and shows under **Earlier imports** when it is done, or as **Not
+added** if it couldn't finish. What was already late in the file reminds nobody; what comes due later does.
 
 ## A bank or card statement
 
