@@ -52,7 +52,7 @@ export const SpaceImportInput = Schema.Struct({
   }),
   dates: Schema.optional(Schema.Literals(["dmy", "mdy", "ymd"])),
   decimal: Schema.optional(Schema.Literals([".", ","])),
-  note: Schema.optional(Schema.String.check(Schema.isMaxLength(400))).annotate({
+  note: Schema.optional(Schema.String).annotate({
     description: "For the card: what you left out or settled yourself, and why.",
   }),
   more: Schema.optional(Schema.Literal(true)).annotate({

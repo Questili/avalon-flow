@@ -1451,6 +1451,9 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   spaceMap: (input: { company: "starting" | "empty"; space?: string | null; key?: boolean }) => {
     const company = spacesOf(input.company);
     const owner = rightsOf(company.c, { id: "person-rhea", owner: true, roles: [] });
+    const named = [...company.sources, ...readyMade(company.sources)].find(
+      (one) => one.space === input.space,
+    );
     return {
       ...mapOf(company, owner, input.space ?? undefined),
       ...(input.space == null
@@ -1458,11 +1461,9 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
             ...readyOf(company),
             next: mapNext(company.sources.length > 0, readyOf(company).ready !== undefined),
           }
-        : {
-            definition: [...company.sources, ...readyMade(company.sources)].find(
-              (one) => one.space === input.space,
-            )?.body,
-          }),
+        : named === undefined
+          ? {}
+          : { definition: named.body }),
       ...(input.key ? { material: MATERIAL } : {}),
     };
   },

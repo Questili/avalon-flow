@@ -157,7 +157,7 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
     target === "skip" && header !== "" && sample !== "" ? [header] : [],
   );
   if (unread.length > 0) beside.push(`Columns not brought in: ${andMore(unread, COLUMNS_SAID)}`);
-  if (note !== undefined) beside.push(`Note: ${cutText(note, 400)}`);
+  if (note !== undefined) beside.push(`Note: ${cutText(note, 600)}`);
   // A sheet's own title is no news to whoever keeps it.
   beside.push(...check.notices.filter((one) => !one.startsWith(ABOVE_NAMES)));
   return {
