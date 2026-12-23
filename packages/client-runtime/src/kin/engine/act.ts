@@ -1,4 +1,9 @@
-import type { KinAttachment, KinEngineActResult, KinEngineCommand } from "@t3tools/contracts";
+import type {
+  KinAttachment,
+  KinEngineActResult,
+  KinEngineCommand,
+  KinEngineDoable,
+} from "@t3tools/contracts";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";
 import { kinListSend } from "../kinLists.ts";
@@ -7,6 +12,10 @@ export type KinEngineAnswer =
   | KinEngineActResult
   /** No answer came, so it may or may not have been saved. Running the same tap again is safe. */
   | { readonly _tag: "unsent"; readonly say: string; readonly retry: boolean };
+
+/** What takes a record away or ends it for good, which a menu keeps apart, last and in red. */
+export const kinActEnds = (act: KinEngineDoable, lastStage: string | undefined): boolean =>
+  act.id === "reverse" || (act.confirm && act.to !== undefined && act.to === lastStage);
 
 export interface KinEngineTap {
   readonly requestId: string;

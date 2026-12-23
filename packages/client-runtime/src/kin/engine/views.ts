@@ -313,6 +313,8 @@ export function makeKinEngineViewsHooks<R, ER>(app: KinHookApp<R, ER>) {
       place?.screen,
       place?.record,
       base.id,
+      // A page kept on the device shows before its host answers; the host's own read asks again.
+      base,
       seq,
     ]);
 

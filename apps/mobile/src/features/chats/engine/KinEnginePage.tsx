@@ -1,4 +1,5 @@
 import { LegendList } from "@legendapp/list/react-native";
+import { kinActEnds } from "@t3tools/client-runtime/kin/engine/act";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinExportList, type KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
@@ -262,9 +263,13 @@ function Page(
   const pageRow = (doable: KinEngineDoable) =>
     about !== null && doable.id !== "add" && doable.kind === about.row.kind ? about.row : null;
   const isAdd = (doable: KinEngineDoable) => doable.id === "add";
+  const lastStage = (kind: string) =>
+    page.space.kinds.find((one) => one.kind === kind)?.stages.at(-1)?.id;
+  const ends = (doable: KinEngineDoable) => kinActEnds(doable, lastStage(doable.kind));
   const menuItem = (doable: KinEngineDoable) => ({
     id: `${doable.id}:${doable.kind}`,
     title: doable.label,
+    destructive: ends(doable),
     onPress: () => act(doable, pageRow(doable)),
   });
   // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
@@ -296,6 +301,7 @@ function Page(
   const printItems = printOptions.map((option) => ({
     id: `print:${option.id}`,
     title: kinPrintLabel(option, printOptions.length === 1, kindLabel, m),
+    icon: "doc.text",
     onPress: () => props.onPrint?.(option),
   }));
   const { onExport, place } = props;
@@ -331,8 +337,9 @@ function Page(
               ]
             : []),
         ];
+  const grave = more.filter(ends);
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
-    ...more.map(menuItem),
+    ...more.filter((doable) => !ends(doable)).map(menuItem),
     ...printItems,
     ...(exportItems.length === 0
       ? []
@@ -342,6 +349,7 @@ function Page(
         ? [{ id: "govern:group", inline: true, items: props.manage }]
         : props.manage
       : []),
+    ...(grave.length > 0 ? [{ id: "ends", inline: true, items: grave.map(menuItem) }] : []),
   ];
   const menus: ReadonlyArray<AppBarMenu> = [
     ...(adds.length > 1
@@ -704,6 +712,7 @@ function Page(
         <EngineMovesSheet
           list={holding[0]}
           row={holding[1]}
+          lastStage={lastStage(holding[1].row.kind)}
           onClose={() => setHolding(null)}
           onPick={(move) => pick(holding[1], move)}
         />

@@ -361,8 +361,14 @@ export function EngineListHead(props: {
           (column) => !board || kinBoardLane(block, column.name, undefined) !== undefined,
         );
   const groupItems = [
-    { id: "group:usual", title: gt`Usual groups`, group: undefined },
-    ...(board ? [] : [{ id: "group:none", title: gt`No groups`, group: null }]),
+    {
+      id: "group:usual",
+      title: block.by === undefined ? gt`No groups` : gt`Usual groups`,
+      group: undefined,
+    },
+    ...(board || block.by === undefined
+      ? []
+      : [{ id: "group:none", title: gt`No groups`, group: null }]),
     ...groups.map((column) => ({
       id: `group:${column.name}`,
       title: column.label,
@@ -392,7 +398,14 @@ export function EngineListHead(props: {
         ]
       : []),
     ...(filters.length > 0
-      ? [{ id: "filters", inline: true, items: filters.map((one) => one.item) }]
+      ? [
+          {
+            id: "filters",
+            title: gt`Filter by`,
+            icon: "line.3.horizontal.decrease",
+            items: filters.map((one) => one.item),
+          },
+        ]
       : []),
     ...(narrows && sortItems.length > 0
       ? [{ id: "sort", title: gt`Sort by`, icon: "arrow.up.arrow.down", items: sortItems }]
@@ -411,17 +424,7 @@ export function EngineListHead(props: {
         ]
       : []),
   ];
-  const { activeView } = state;
-  const chosen = [
-    ...(activeView === null
-      ? []
-      : [
-          {
-            id: "saved",
-            label: state.dirty ? gt`${{ view: activeView.name }}, changed` : activeView.name,
-            off: () => state.applyView(null),
-          },
-        ]),
+  const narrowings = [
     ...filters.flatMap(({ item, on }) =>
       on === null
         ? []
@@ -452,6 +455,19 @@ export function EngineListHead(props: {
           },
         ]),
   ];
+  const { activeView } = state;
+  // An unchanged view's name already says what it narrows to.
+  const chosen =
+    activeView === null
+      ? narrowings
+      : [
+          {
+            id: "saved",
+            label: state.dirty ? gt`${{ view: activeView.name }}, changed` : activeView.name,
+            off: () => state.applyView(null),
+          },
+          ...(state.dirty ? narrowings : []),
+        ];
   const home = list.from === null || list.from === list.label ? null : list.from;
   // The tab above already says its name and count.
   const title =
