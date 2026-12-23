@@ -39,6 +39,7 @@ import {
 import { admitted, type Lead, leadTool, retryKey, sourceOf, writerFor } from "./leadWork.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
 import { ownTypedTurn } from "../lead/awaySet.ts";
+import { WEEK } from "../spaceEngine/workdays.ts";
 
 /** The lead tools for lists and money. Model-facing text lives in `mcp/tools.ts`. */
 
@@ -119,6 +120,9 @@ export const ProfileInput = Schema.Struct({
       sac: Schema.optional(Schema.NullOr(KinSacCode)),
       lutNumber: KinCompanyProfileSetInput.fields.lutNumber,
       lutDate: KinCompanyProfileSetInput.fields.lutDate,
+      daysOff: Schema.optional(Schema.Array(Schema.Literals(WEEK)).check(Schema.isMaxLength(6))),
+      openHours: KinCompanyProfileSetInput.fields.openHours,
+      holidays: KinCompanyProfileSetInput.fields.holidays,
       bank: Schema.optional(
         Schema.Struct({
           accountName: Schema.optional(KinCompanyBank.fields.accountName),
@@ -167,7 +171,14 @@ const SWIFT = /^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/;
 /** The tax number and bank code an agent gives, checked as the country writes them, in the fields that keep them. */
 const written = Effect.fnUntraced(function* (
   country: string | null | undefined,
-  { taxId, pan, bank, ...rest }: Omit<NonNullable<(typeof ProfileInput.Type)["set"]>, "logo">,
+  {
+    taxId,
+    pan,
+    bank,
+    daysOff,
+    holidays,
+    ...rest
+  }: Omit<NonNullable<(typeof ProfileInput.Type)["set"]>, "logo">,
 ) {
   const region = regionOf(country);
   const isIndia = region?.byState !== undefined;
@@ -191,6 +202,12 @@ const written = Effect.fnUntraced(function* (
   );
   return {
     ...rest,
+    ...(daysOff === undefined
+      ? {}
+      : { daysOff: WEEK.flatMap((name, day) => (daysOff.includes(name) ? [day] : [])) }),
+    ...(holidays === undefined
+      ? {}
+      : { holidays: holidays.toSorted((a, b) => (a.day < b.day ? -1 : 1)) }),
     ...(ownPan === undefined ? {} : { pan: ownPan }),
     ...(number === undefined ? {} : isIndia ? { gstin: number } : { taxNumber: number }),
     ...(bank === undefined
@@ -305,7 +322,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
   const { rev, updatedAt: _updatedAt, bank, ...rest } = after?.shown ?? before;
   const kept = (value: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(value).filter(([, one]) => one !== null));
-  const { gstin, taxNumber, ...others } = rest;
+  const { gstin, taxNumber, daysOff, ...others } = rest;
   const { ifsc, code, ...account } = bank;
   const region = regionOf(current.country);
   const shownBank = kept({ ...account, code: ifsc ?? code ?? null });
@@ -314,6 +331,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
   return {
     profile: {
       ...kept(others),
+      ...(daysOff === undefined ? {} : { daysOff: daysOff.map((day) => WEEK[day]!) }),
       ...(number ? { taxId: number, taxIdCalled: region?.taxIdLabel } : {}),
       ...(Object.keys(shownBank).length === 0 ? {} : { bank: shownBank }),
     },
