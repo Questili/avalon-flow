@@ -4,9 +4,9 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import type { KinScopeActor, KinScopeTransfer } from "./KinScopes.ts";
 
-// What the writes to people, entries and chats ask of `KinScopes`, inside their own transactions.
-// `KinScopes` names an entry's scope from Work's own facts, so it loads Work; Work's writers load
-// this instead, and `KinScopes` only when one of them first writes.
+// What the writes to people, docs, chats and Spaces ask of `KinScopes`, inside their own
+// transactions. `KinScopes` asks the Spaces who opens a record, so it loads them; those writers
+// load this instead, and `KinScopes` only when one of them first writes.
 
 const over = (sql: SqlClient.SqlClient) =>
   Effect.map(
@@ -18,12 +18,15 @@ export const liveScopes = (sql: SqlClient.SqlClient) => ({
   /** `KinScopes.syncMemberships`: who is in which scope, after a change to people or projects. */
   syncMemberships: (orgId: KinOrgId) =>
     Effect.flatMap(over(sql), (scopes) => scopes.syncMemberships(orgId)),
-  /** `KinScopes.followRecordFacts`: these entries are in the scope they have by what they are now. */
-  followRecordFacts: (orgId: KinOrgId, recordIds: ReadonlyArray<string>) =>
-    Effect.flatMap(over(sql), (scopes) => scopes.followRecordFacts(orgId, recordIds)),
-  /** `KinScopes.followListFacts`: the same for every entry of these lists, or of the company. */
-  followListFacts: (orgId: KinOrgId, lists?: ReadonlyArray<string>) =>
-    Effect.flatMap(over(sql), (scopes) => scopes.followListFacts(orgId, lists)),
+  /** `KinScopes.followDocFacts`: these docs are in the scope they have by what they are now. */
+  followDocFacts: (orgId: KinOrgId, recordIds: ReadonlyArray<string>) =>
+    Effect.flatMap(over(sql), (scopes) => scopes.followDocFacts(orgId, recordIds)),
+  /** `KinScopes.followRecords`: who opens these records of a Space, or every one filed under. */
+  followRecords: (orgId: KinOrgId, records?: ReadonlyArray<string>) =>
+    Effect.flatMap(over(sql), (scopes) => scopes.followRecords(orgId, records)),
+  /** `KinScopes.openWithRecord`: a folder is made for this record, so its scope says who opens it. */
+  openWithRecord: (orgId: KinOrgId, record: string) =>
+    Effect.flatMap(over(sql), (scopes) => scopes.openWithRecord(orgId, record)),
   /** `KinScopes.turnReach`: the scopes a turn reads by, and who else reads where it answers. */
   turnReach: (
     orgId: KinOrgId,

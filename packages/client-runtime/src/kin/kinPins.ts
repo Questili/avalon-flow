@@ -1,12 +1,9 @@
 import {
   KIN_TASK_STATE_WORDS,
-  formatKinWhen,
   type KinChatId,
   type KinChatMember,
   type KinChatPin,
-  type KinGoal,
   type KinOrgId,
-  type KinRecordKey,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
@@ -16,7 +13,7 @@ import { kinChatListRows } from "./kinChatListRows.ts";
 import { kinCount } from "./kinCount.ts";
 import type { KinInboxView } from "./kinInboxModel.ts";
 import type { KinAvatarView, KinDirectory } from "./kinScreenState.ts";
-import { kinWorkDueDays, kinWorkDueZone, type KinWorkNames } from "./kinWork.ts";
+import { kinWorkDueDays, type KinWorkNames } from "./kinWork.ts";
 
 export type KinPinZones = Pick<KinWorkNames, "zone" | "readerZone">;
 
@@ -24,7 +21,8 @@ export interface KinPinView {
   readonly title: string;
   readonly line: string | null;
   readonly tone: "normal" | "late" | "muted";
-  readonly opens: { readonly kind: "task" | "project" | "goal"; readonly key: KinRecordKey } | null;
+  /** The record it opens, in its Space. */
+  readonly opens: { readonly key: string; readonly space: string } | null;
 }
 
 export interface KinPinItem {
@@ -74,15 +72,6 @@ const lateText = (days: number) => `${daysText(days)} late`;
 
 const taskDue = (days: number) =>
   days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due in ${daysText(days)}`;
-const projectDue = (days: number) =>
-  days === 0 ? "ends today" : days === 1 ? "ends tomorrow" : `ends in ${daysText(days)}`;
-
-const weekday = (at: string, zone: string | null) =>
-  formatKinWhen(DateTime.toEpochMillis(DateTime.makeUnsafe(at)), "weekdayShort", {
-    zone: zone ?? undefined,
-  });
-
-const figures = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 
 export const kinPinView = (pin: KinChatPin, now: Date, names: KinPinZones): KinPinView => {
   if (pin._tag === "gone")
@@ -90,51 +79,15 @@ export const kinPinView = (pin: KinChatPin, now: Date, names: KinPinZones): KinP
   if (pin._tag === "hidden")
     return { title: "A pin you can't open", line: null, tone: "muted", opens: null };
 
-  const title = pin._tag === "project" ? pin.name : pin.title;
-  const opens = { kind: pin._tag, key: pin.key };
+  const { title } = pin;
+  const opens = { key: pin.key, space: pin.space };
   if (pin.state === "done" || pin.state === "dropped")
     return { title, line: KIN_TASK_STATE_WORDS[pin.state], tone: "muted", opens };
-
-  if (pin._tag === "goal") {
-    const unit =
-      pin.unit ?? { clients_won: "clients", tasks_done: "tasks", manual: "" }[pin.measure];
-    const count = `${figures.format(pin.current)} of ${figures.format(pin.target)}`;
-    const progress = unit.length === 0 ? count : `${count} ${unit}`;
-    return {
-      title,
-      line: pin.behind ? `${progress} · behind` : progress,
-      tone: pin.behind ? "late" : "normal",
-      opens,
-    };
-  }
-  if (pin._tag === "project") {
-    const days = kinWorkDueDays({ dueAt: pin.targetAt, dueAllDay: pin.targetAllDay }, names, now);
-    const parts = [`${pin.done} of ${pin.total} done`];
-    if (pin.late > 0) parts.push(`${pin.late} late`);
-    if (days !== null) parts.push(days < 0 ? lateText(-days) : projectDue(days));
-    return {
-      title,
-      line: parts.join(" · "),
-      tone: pin.late > 0 || (days !== null && days < 0) ? "late" : "normal",
-      opens,
-    };
-  }
-
   const days = kinWorkDueDays(pin, names, now);
-  const parts = [];
-  if (pin.steps !== undefined) parts.push(`${pin.steps.done} of ${pin.steps.total} steps`);
-  if (days !== null) {
-    const due =
-      days < 0
-        ? lateText(-days)
-        : pin.steps !== undefined && pin.dueAt !== null && days >= 2 && days <= 7
-          ? `Due ${weekday(pin.dueAt, kinWorkDueZone(pin.dueAllDay, names))}`
-          : taskDue(days);
-    parts.push(parts.length === 0 ? due : due.replace(/^Due/, "due"));
-  }
   return {
     title,
-    line: parts.length === 0 ? KIN_TASK_STATE_WORDS[pin.state] : parts.join(" · "),
+    line:
+      days === null ? KIN_TASK_STATE_WORDS[pin.state] : days < 0 ? lateText(-days) : taskDue(days),
     tone: pin.late || (days !== null && days < 0) ? "late" : "normal",
     opens,
   };
@@ -168,10 +121,6 @@ export function kinChatMayWritePins(
   );
 }
 
-/** Money goals can't be pinned in a chat; non-Money goals can. */
-export const kinGoalPinnable = (goal: Pick<KinGoal, "measure" | "currency">): boolean =>
-  goal.measure !== "revenue_received" && goal.currency === undefined;
-
 /** Shapes a chat's pinned list into the strip and popover/sheet model shared by web and phone. */
 export function kinPinStrip(
   pins: ReadonlyArray<KinChatPin>,
@@ -179,18 +128,13 @@ export function kinPinStrip(
   options: {
     readonly canUnpin: boolean;
     readonly writable: boolean;
-    /** Goals live inside Money on web and phone; without Money a pinned goal is a glance only. */
-    readonly hasMoney?: boolean;
   },
 ): KinPinStrip {
-  const canOpenGoal = options.hasMoney !== false;
   const items: Array<KinPinItem> = [];
   for (let index = 0; index < pins.length; index += 1) {
     const pin = pins[index];
-    const rawView = views[index];
-    if (pin === undefined || rawView === undefined) continue;
-    const view =
-      !canOpenGoal && rawView.opens?.kind === "goal" ? { ...rawView, opens: null } : rawView;
+    const view = views[index];
+    if (pin === undefined || view === undefined) continue;
     items.push({
       pin,
       view,

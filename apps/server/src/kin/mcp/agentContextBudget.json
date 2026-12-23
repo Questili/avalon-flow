@@ -1,11 +1,11 @@
 {
-  "mcpToolListJsonBytes": 73213,
-  "kinToolListJsonBytes": 3572,
+  "mcpToolListJsonBytes": 73227,
+  "kinToolListJsonBytes": 3586,
   "kinInstructionsBytes": {
     "owner": 11950,
     "confined": 11939
   },
-  "kinSharedInstructionsHash": "7a891d3ec98fd75db76ef50eb76f5767d7c5c1edcb4e7032929c1ebaebd34640",
+  "kinSharedInstructionsHash": "4d56c48b119c913ce3baa4649aa098039dab7e3a6f3070891d0624fccb878055",
   "kinLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "kinLeadToolBytes": {
     "agent_update": {
@@ -44,33 +44,13 @@
       "desc": 271,
       "schema": 135
     },
-    "budget_set": {
-      "desc": 392,
-      "schema": 398
-    },
-    "client_read": {
-      "desc": 544,
-      "schema": 75
-    },
     "company_profile": {
       "desc": 1088,
       "schema": 836
     },
-    "company_sections": {
-      "desc": 568,
-      "schema": 625
-    },
-    "dates_query": {
-      "desc": 311,
-      "schema": 278
-    },
-    "deal_stages": {
-      "desc": 158,
-      "schema": 46
-    },
     "doc_create": {
       "desc": 1097,
-      "schema": 1541
+      "schema": 1420
     },
     "doc_edit": {
       "desc": 770,
@@ -85,22 +65,37 @@
       "schema": 232
     },
     "doc_move": {
-      "desc": 350,
+      "desc": 349,
       "schema": 820
     },
     "files_list": {
-      "desc": 315,
+      "desc": 261,
       "schema": 157
     },
     "files_read": {
       "desc": 186,
       "schema": 108
     },
-    "files_make_folder": { "desc": 66, "schema": 117 },
-    "files_rename": { "desc": 50, "schema": 105 },
-    "files_move": { "desc": 76, "schema": 105 },
-    "files_trash": { "desc": 59, "schema": 73 },
-    "files_restore": { "desc": 79, "schema": 73 },
+    "files_make_folder": {
+      "desc": 66,
+      "schema": 117
+    },
+    "files_rename": {
+      "desc": 50,
+      "schema": 105
+    },
+    "files_move": {
+      "desc": 76,
+      "schema": 105
+    },
+    "files_trash": {
+      "desc": 53,
+      "schema": 73
+    },
+    "files_restore": {
+      "desc": 79,
+      "schema": 73
+    },
     "files_save": {
       "desc": 530,
       "schema": 597
@@ -118,15 +113,15 @@
       "schema": 467
     },
     "docs_search": {
-      "desc": 300,
-      "schema": 422
+      "desc": 279,
+      "schema": 170
     },
     "kin_ask": {
-      "desc": 793,
-      "schema": 800
+      "desc": 757,
+      "schema": 733
     },
     "kin_cancel": {
-      "desc": 297,
+      "desc": 256,
       "schema": 81
     },
     "kin_chart": {
@@ -134,11 +129,11 @@
       "schema": 2080
     },
     "kin_chat_post": {
-      "desc": 547,
-      "schema": 346
+      "desc": 391,
+      "schema": 292
     },
     "kin_chat_read": {
-      "desc": 280,
+      "desc": 283,
       "schema": 271
     },
     "kin_chat_search": {
@@ -154,7 +149,7 @@
       "schema": 231
     },
     "kin_connection_call": {
-      "desc": 1008,
+      "desc": 980,
       "schema": 178
     },
     "kin_connection_key": {
@@ -170,12 +165,12 @@
       "schema": 83
     },
     "kin_connection_tools": {
-      "desc": 994,
+      "desc": 882,
       "schema": 88
     },
     "kin_defer": {
-      "desc": 640,
-      "schema": 851
+      "desc": 480,
+      "schema": 847
     },
     "kin_document": {
       "desc": 1315,
@@ -183,15 +178,15 @@
     },
     "kin_github_comment": {
       "desc": 356,
-      "schema": 269
+      "schema": 243
     },
     "kin_github_diff": {
       "desc": 147,
       "schema": 146
     },
     "kin_github_link": {
-      "desc": 172,
-      "schema": 161
+      "desc": 207,
+      "schema": 210
     },
     "kin_github_read": {
       "desc": 679,
@@ -202,20 +197,16 @@
       "schema": 451
     },
     "kin_github_review_ask": {
-      "desc": 770,
+      "desc": 755,
       "schema": 134
     },
     "kin_github_watch": {
-      "desc": 344,
+      "desc": 210,
       "schema": 302
     },
     "kin_hand_off": {
-      "desc": 1622,
+      "desc": 1611,
       "schema": 738
-    },
-    "kin_issue": {
-      "desc": 1406,
-      "schema": 405
     },
     "kin_journal": {
       "desc": 130,
@@ -230,12 +221,8 @@
       "schema": 171
     },
     "kin_react": {
-      "desc": 317,
+      "desc": 235,
       "schema": 221
-    },
-    "kin_receipt": {
-      "desc": 1099,
-      "schema": 817
     },
     "kin_recipe_undo": {
       "desc": 223,
@@ -250,10 +237,13 @@
       "schema": 768
     },
     "kin_schedule": {
-      "desc": 859,
+      "desc": 844,
       "schema": 959
     },
-    "kin_schedule_control": { "desc": 137, "schema": 152 },
+    "kin_schedule_control": {
+      "desc": 107,
+      "schema": 152
+    },
     "kin_send": {
       "desc": 93,
       "schema": 927
@@ -267,23 +257,19 @@
       "schema": 176
     },
     "kin_ui": {
-      "desc": 1917,
+      "desc": 1585,
       "schema": 68
     },
     "kin_visual": {
-      "desc": 2429,
-      "schema": 190
+      "desc": 2137,
+      "schema": 138
     },
     "kin_widget_upsert": {
       "desc": 266,
       "schema": 1307
     },
-    "list_define": {
-      "desc": 651,
-      "schema": 5312
-    },
     "mail_rule": {
-      "desc": 446,
+      "desc": 439,
       "schema": 960
     },
     "memory_label": {
@@ -299,8 +285,8 @@
       "schema": 510
     },
     "memory_write": {
-      "desc": 1769,
-      "schema": 1896
+      "desc": 1758,
+      "schema": 1843
     },
     "message_replace": {
       "desc": 593,
@@ -310,113 +296,41 @@
       "desc": 669,
       "schema": 117
     },
-    "money_in_check": {
-      "desc": 774,
-      "schema": 288
-    },
-    "money_propose": {
-      "desc": 1122,
-      "schema": 292
-    },
-    "money_query": {
-      "desc": 1092,
-      "schema": 579
-    },
-    "money_summary": {
-      "desc": 432,
-      "schema": 46
-    },
-    "number_record": {
-      "desc": 250,
-      "schema": 360
-    },
-    "numbers_read": {
-      "desc": 289,
-      "schema": 133
-    },
-    "numbers_watch": {
-      "desc": 398,
-      "schema": 1196
-    },
-    "payment_record": {
-      "desc": 1268,
-      "schema": 858
-    },
     "people_read": {
       "desc": 278,
       "schema": 46
     },
     "people_update": {
-      "desc": 339,
+      "desc": 326,
       "schema": 866
     },
-    "pipeline_read": {
-      "desc": 723,
-      "schema": 93
-    },
-    "project_note": {
-      "desc": 191,
-      "schema": 135
-    },
     "pulse_handle": {
-      "desc": 855,
-      "schema": 1014
+      "desc": 801,
+      "schema": 928
     },
     "pulse_nudge": {
-      "desc": 291,
-      "schema": 446
+      "desc": 284,
+      "schema": 450
     },
     "pulse_read": {
-      "desc": 283,
-      "schema": 529
-    },
-    "record_assign": {
-      "desc": 558,
-      "schema": 943
-    },
-    "record_comment": {
-      "desc": 343,
-      "schema": 208
-    },
-    "record_create": {
-      "desc": 3005,
-      "schema": 4452
-    },
-    "record_get": {
-      "desc": 230,
-      "schema": 183
-    },
-    "record_hand_back": {
-      "desc": 324,
-      "schema": 254
-    },
-    "record_link": {
-      "desc": 162,
-      "schema": 158
-    },
-    "record_update": {
-      "desc": 1454,
-      "schema": 4028
-    },
-    "records_query": {
-      "desc": 1021,
-      "schema": 1501
+      "desc": 305,
+      "schema": 336
     },
     "space_check": {
       "desc": 176,
       "schema": 155
     },
     "space_do": {
-      "desc": 240,
-      "schema": 1019
+      "desc": 174,
+      "schema": 955
     },
     "space_draft": {
       "desc": 271,
       "schema": 851
     },
     "space_find": {
-      "desc": 148,
-      "schema": 1064
+      "desc": 124,
+      "schema": 1041
     },
     "space_guide": {
       "desc": 110,
@@ -427,40 +341,20 @@
       "schema": 148
     },
     "space_manage_ask": {
-      "desc": 182,
-      "schema": 460
+      "desc": 228,
+      "schema": 571
     },
     "space_publish_ask": {
       "desc": 125,
       "schema": 155
     },
-    "space_catalogue": {
-      "desc": 310,
-      "schema": 149
-    },
-    "space_read": {
-      "desc": 408,
-      "schema": 409
-    },
-    "space_shape": {
-      "desc": 1277,
-      "schema": 4916
-    },
-    "statement_read": {
-      "desc": 1389,
-      "schema": 2068
-    },
-    "statement_rows": {
-      "desc": 667,
-      "schema": 502
-    },
-    "touch_log": {
-      "desc": 362,
-      "schema": 581
-    },
     "web_page": {
-      "desc": 549,
+      "desc": 535,
       "schema": 108
+    },
+    "space_trigger": {
+      "desc": 363,
+      "schema": 1503
     }
   },
   "kinLeadPromptBytes": {

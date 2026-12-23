@@ -102,10 +102,10 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const NAME_MAX = 40;
 const MARKDOWN_MARK = /[\\`*_~<>[\]]/g;
 
-/** What a link reads as: an entry's name in place of its key, cut to a readable length. */
+/** What a link reads as: a record's name in place of its key, cut to a readable length. */
 const linkLabel = (link: KinMessageLink, written: string) => {
   const name = link.name?.replace(/\s+/g, " ").trim();
-  if (name === undefined || name === "" || link.to._tag !== "record" || written !== link.to.key)
+  if (name === undefined || name === "" || link.to._tag !== "record" || written !== link.text)
     return written;
   const cut = name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1).trimEnd()}…` : name;
   return cut.replace(MARKDOWN_MARK, (mark) => `\\${mark}`);
@@ -158,7 +158,8 @@ function placeLinks(body: string, links: ReadonlyArray<KinMessageLink>) {
     .sort((a, b) => b.link.text.length - a.link.text.length);
   for (const { link, index } of order) {
     const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escape(link.text)}(?![\\p{L}\\p{N}])`, "gu");
-    const all = link.to._tag === "record" && link.text === link.to.key;
+    // A key or a number means one record wherever it is written; a title may be plain words later.
+    const all = link.to._tag === "record" && /^(?=.*\d)\S+$/.test(link.text);
     for (const match of body.matchAll(pattern)) {
       const end = match.index + link.text.length;
       // `@Name` is one thing: the link takes its `@` too, so both read in one style.

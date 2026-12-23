@@ -6,6 +6,7 @@ import { assert, describe } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
+import { addRecord, openStudio } from "../access/studio.testkit.ts";
 import { ASK_OWNER, OWNERS_ALWAYS } from "./KinFiles.ts";
 import {
   agent,
@@ -29,14 +30,10 @@ const test = filesTest();
 /** A client the teammate can't see, with its folder under Clients and a file in it. */
 const hiddenClient = Effect.gen(function* () {
   const context = yield* setup;
-  const { sql, files } = context;
-  yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'clients', 'Clients', 'C', 1)`;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, created_by_kind, origin_key, created_at, updated_at, sensitive)
-    VALUES (${orgId}, 'c1', 'clients', 'C-1', 'Harbourline', 'person', ${rhea}, 'person', 'seed:c1',
-      1, 1, 1)`;
-  const folder = yield* files.folderFor(orgId, "client:c1");
+  const { files } = context;
+  yield* openStudio(orgId, "team");
+  yield* addRecord(orgId, "clients", { name: "Harbourline", kept: "yes" });
+  const folder = yield* files.folderFor(orgId, "client:clients:1");
   const brief = yield* context.upload(owner, folder, "Brief.txt", "brief");
   return { ...context, folder, brief };
 });

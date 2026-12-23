@@ -26,6 +26,9 @@ import {
   roleRecord,
   type Row,
 } from "./visibility.ts";
+import { linksFrom } from "../access/recordLinks.ts";
+import { recordsOpen } from "../docs/homes.ts";
+import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { adoptFiles } from "../spaceEngine/files/adopt.ts";
 import { checkName, fileNameOf } from "./names.ts";
 
@@ -39,6 +42,8 @@ import { checkName, fileNameOf } from "./names.ts";
 /** The design's stat sweep. */
 const SWEEP_EVERY = Duration.minutes(10);
 const decodeDocFile = Schema.decodeUnknownOption(Schema.fromJsonString(KinDocFile));
+
+const asJson = (value: unknown) => JSON.stringify(value);
 
 export const withUpkeep = (core: FilesCore) => {
   const {
@@ -80,23 +85,30 @@ export const withUpkeep = (core: FilesCore) => {
     }
     const record = roleRecord(role);
     if (record !== undefined) {
-      const [entry] = yield* sql<{
-        key: string;
-        title: string;
-        partyId: string | null;
-      }>`SELECT r.key, r.title, r.party_id AS "partyId"
-        FROM kin_records r
-        WHERE r.org_id = ${orgId} AND r.record_id = ${record}`;
-      if (entry === undefined) return yield* folderFor(orgId, "unfiled");
-      const parent = role.startsWith("task:")
-        ? yield* folderFor(orgId, "unfiled")
-        : role.startsWith("project:") && entry.partyId !== null
-          ? yield* folderFor(orgId, `client:${entry.partyId}`)
-          : yield* folderFor(orgId, "clients");
-      const name = role.startsWith("task:") ? `${entry.key} ${entry.title}` : entry.title;
-      // Who sees the task sees its folder (`gateRecordSeen`); a label of Kin's own would lock
-      // out the holder who marked it sensitive.
-      return yield* ensureFolder(orgId, role, name, parent, null);
+      const title = (yield* recordsOpen(orgId, KIN_OWNER_LEVEL, [record]).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      )).get(record);
+      if (title === undefined) return yield* folderFor(orgId, "unfiled");
+      // A project's folder goes in that of a record it links to which docs are filed under too.
+      const links = role.startsWith("project:")
+        ? yield* linksFrom(orgId, [record]).pipe(Effect.provideService(SqlClient.SqlClient, sql))
+        : [];
+      const [above] = yield* sql<{ id: string }>`SELECT l.value AS id
+        FROM json_each(${asJson(links.map((link) => link.to))}) l
+        WHERE EXISTS (SELECT 1 FROM kin_docs d WHERE d.org_id = ${orgId} AND d.party_id = l.value)
+          OR EXISTS (SELECT 1 FROM kin_files n WHERE n.org_id = ${orgId}
+            AND n.role = 'client:' || l.value) ORDER BY l.key LIMIT 1`;
+      const parent = yield* folderFor(
+        orgId,
+        above !== undefined
+          ? `client:${above.id}`
+          : role.startsWith("task:")
+            ? "unfiled"
+            : "clients",
+      );
+      // Its Space says who opens it (`fileChainOpen`); a mark of Kin's own would lock out people
+      // the Space lets in.
+      return yield* ensureFolder(orgId, role, title === "" ? record : title, parent, null);
     }
     const month = /^(money\.(?:invoices|quotes|bills)):(\d{4}-\d{2})$/.exec(role);
     if (month !== null) {

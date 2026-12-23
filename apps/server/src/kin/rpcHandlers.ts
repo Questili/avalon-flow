@@ -44,21 +44,17 @@ import { accessOf } from "./people/KinAccess.ts";
 import { heldHandovers } from "./people/handoverRows.ts";
 import { makeKinPushHandlers } from "./push/rpcHandlers.ts";
 import { KIN_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
+import { retiredRpcs } from "./retiredRpcs.ts";
 import { makeKinLevelAndAuditHandlers } from "./levelAndAuditHandlers.ts";
-import { BankAlertReader } from "./work/statements/BankAlertReader.ts";
 import { KinDecisionModel } from "./connections/marking.ts";
 import { makeKinBillSenderHandlers } from "./bills/billMail/rpcHandlers.ts";
-import { makeKinBankSenderHandlers } from "./work/statements/bankSenderRpcHandlers.ts";
 import { makeKinHostHandlers } from "./host/rpcHandlers.ts";
 import { makeKinWorkHandlers } from "./work/rpcHandlers.ts";
 import { makeKinFilesHandlers } from "./files/rpcHandlers.ts";
 import { makeKinTasksKeyHandlers } from "./tasksKey/rpcHandlers.ts";
 import { makeKinCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts";
-import { makeKinShellHandlers } from "./shell/rpcHandlers.ts";
-import { makeKinSpaceHandlers } from "./spaces/rpcHandlers.ts";
 import { makeKinEngineHandlers } from "./spaceEngine/service/rpcHandlers.ts";
 import { makeKinEngineLiveHandlers } from "./spaceEngine/live/rpcHandlers.ts";
-import { makeKinUiHandlers } from "./ui/rpcHandlers.ts";
 import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts";
 import { REFUSAL_WORDS } from "./refusalWords.ts";
 
@@ -190,22 +186,19 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
 ) {
   const kin = yield* Effect.serviceOption(KinServer);
   const sessions = yield* Effect.serviceOption(SessionStore);
-  const bankReader = yield* Effect.serviceOption(BankAlertReader);
   const decisionModel = yield* Effect.serviceOption(KinDecisionModel);
   const services = Option.flatMap(kin, (kin) => kin.services);
   const touchMemberSession = makeMemberSessionTouch(session, Option.getOrUndefined(sessions));
   const handlers = group.of({
     ...(yield* makeKinPeopleHandlers(session)),
-    ...(yield* makeKinShellHandlers(session)),
-    ...(yield* makeKinSpaceHandlers(session)),
     ...(yield* makeKinEngineHandlers(session)),
     ...(yield* makeKinEngineLiveHandlers(session)),
-    ...(yield* makeKinUiHandlers(session)),
     ...(yield* makeKinCompanySettingsHandlers(session)),
     ...(yield* makeKinTasksKeyHandlers(session)),
     ...(yield* makeKinChatHandlers(session)),
     ...(yield* makeKinLevelAndAuditHandlers(session)),
     ...(yield* makeKinMemoryHandlers(session)),
+    ...retiredRpcs,
     ...(yield* makeKinWorkHandlers(session)),
     ...(yield* makeKinFilesHandlers(session)),
     ...(yield* makeKinScheduledHandlers(session)),
@@ -213,7 +206,6 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
     ...(yield* makeKinConnectionHandlers(session)),
     ...(yield* makeKinMailRuleHandlers(session)),
     ...(yield* makeKinOutsideMediaHandlers(session)),
-    ...(yield* makeKinBankSenderHandlers(session)),
     ...(yield* makeKinBillSenderHandlers(session)),
     ...(yield* makeKinHostHandlers(session, usage)),
     ...(yield* makeKinAppHandlers(app)),
@@ -257,19 +249,9 @@ export const makeKinHandlers = Effect.fn("makeKinHandlers")(function* (
           );
           if (reads) return Effect.andThen(check, NodeSqliteClient.readOnly(effect));
           const authorized = Effect.andThen(check, effect);
-          let provided = authorized;
-          if (
-            Option.isSome(bankReader) &&
-            (tag === "kin.widgets.act" ||
-              tag === "kin.bankSenders.add" ||
-              tag === "kin.bankSenders.approve")
-          ) {
-            provided = Effect.provideService(provided, BankAlertReader, bankReader.value);
-          }
-          if (Option.isSome(decisionModel) && tag.startsWith("kin.connections.")) {
-            provided = Effect.provideService(provided, KinDecisionModel, decisionModel.value);
-          }
-          return provided;
+          return Option.isSome(decisionModel) && tag.startsWith("kin.connections.")
+            ? Effect.provideService(authorized, KinDecisionModel, decisionModel.value)
+            : authorized;
         };
   }
   // Every entry keeps its handler's signature; only a refusal is added, typed as the group's error.

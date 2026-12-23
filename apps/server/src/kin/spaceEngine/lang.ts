@@ -789,6 +789,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             s.place,
             `"${r.parts.join(".")}" takes two steps. Add a value on the record in between.`,
           );
+        const own = s.kind === undefined ? undefined : def.kinds[s.kind];
+        if (!b && ["today", "now", "me"].includes(a) && (own?.fields[a] ?? own?.values?.[a]))
+          throw new Problem(
+            s.place,
+            `Here "${a}" could be ${a === "me" ? "whoever is asking" : "the time it is"} or this record's own "${a}". Give yours another name, and set its \`words\` to what people should read.`,
+          );
         if (!b && a === "today") return { op: "today", ty: { t: "date", time: false } };
         if (!b && a === "now") return { op: "now", ty: { t: "date", time: true } };
         if (!b && a === "me") return { op: "me", ty: { t: "person" } };
@@ -1337,10 +1343,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             throw new Problem(place, "Only a field people fill in, with no `start`, has one.");
           const node = filling(f, suggest, place);
           const { op } = node.op === "via" ? node.x : node;
-          if (!["lit", "me", "today", "now", "field", "value"].includes(op))
+          if (!["lit", "me", "today", "now", "company", "field", "value"].includes(op))
             throw new Problem(
               place,
-              "This is a word such as `today` or `me`, a set answer, or one thing a linked record says, such as `invoice.owed`.",
+              "This is a word such as `today` or `me`, a set answer, a company detail such as `company.year_start`, or one thing a linked record says, such as `invoice.owed`. For a sum use `start`, which fills it in when it is left blank.",
             );
           f.suggest = node;
         });

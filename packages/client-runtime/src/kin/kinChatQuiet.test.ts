@@ -203,6 +203,7 @@ describe("kinChatQuiet", () => {
     const registry = AtomRegistry.make();
     const taskA: KinChatTaskRef = {
       key: "K1",
+      space: "tasks",
       title: "Ship mobile isolation",
       state: "open",
       dueAt: null,

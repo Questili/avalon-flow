@@ -43,7 +43,6 @@ import * as Stream from "effect/Stream";
 
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { isOwnerLevelSql, ownerLevel } from "../../people/KinAccess.ts";
-import { personIn } from "../../spaces/KinSpaces.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
@@ -63,6 +62,7 @@ import { fieldWord } from "../build/words.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
 import { unseenBy } from "./unseen.ts";
 import { settledAs } from "../settled.ts";
+import { activePersonIn } from "./chatRefs.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -272,7 +272,7 @@ const make = Effect.gen(function* () {
 
   const asker = Effect.fn("SpaceEngine.asker")(
     function* (people: People, orgId: KinOrgId) {
-      const person = yield* personIn(people, orgId);
+      const person = yield* activePersonIn(people, orgId);
       const owner = yield* ownerLevel(orgId, person.personId);
       const who = yield* store.who(orgId, { id: person.personId, owner });
       const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);

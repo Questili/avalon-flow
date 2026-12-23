@@ -1,5 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { KinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
 import {
   KIN_PINS_COPY,
   kinChatMayWritePins,
@@ -18,7 +16,7 @@ import type {
   KinOrgId,
 } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
@@ -27,7 +25,6 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { Button } from "../../../components/ui/Button";
 import { Sheet } from "../../../components/ui/Sheet";
 import { cn } from "../../../lib/cn";
-import { kinPlacesAtom } from "../state/kinChatOnly";
 import {
   subscribeKinPinsForeground,
   useKinPinActions,
@@ -37,7 +34,6 @@ import {
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
 
 const LARGE_TEXT_SCALE = 1.5;
-const noPlacesAtom = Atom.make<KinPlaces>({ destinations: [], answered: false });
 
 export interface KinChatPinsController {
   readonly visible: boolean;
@@ -67,7 +63,6 @@ export function useKinChatPins(props: {
     subscribeForeground: subscribeKinPinsForeground,
   });
   const actions = useKinPinActions({ environmentId, orgId });
-  const places = useAtomValue(enabled ? kinPlacesAtom({ environmentId, orgId }) : noPlacesAtom);
   const [open, setOpen] = useState(false);
   const [unpinning, setUnpinning] = useState<KinChatPinId | null>(null);
   const [problem, setProblem] = useState<{
@@ -79,22 +74,17 @@ export function useKinChatPins(props: {
   const strip = kinPinStrip(pins, views, {
     canUnpin: actions.canUnpin,
     writable,
-    hasMoney: places.destinations.includes("money"),
   });
   const visible = enabled && supported && strip.count > 0 && strip.first !== null;
 
   const openSource = (opens: NonNullable<KinPinView["opens"]>) => {
     setOpen(false);
-    const target = { environmentId: String(environmentId), orgId: String(orgId) };
-    if (opens.kind === "project") {
-      navigation.navigate("KinProject", { ...target, project: opens.key });
-      return;
-    }
-    if (opens.kind === "goal") {
-      navigation.navigate("KinWork", { ...target, show: "money" });
-      return;
-    }
-    navigation.navigate("KinWorkItem", { ...target, task: opens.key });
+    navigation.navigate("KinEngineRecord", {
+      environmentId: String(environmentId),
+      orgId: String(orgId),
+      space: opens.space,
+      record: opens.key,
+    });
   };
 
   const unpin = async (pinId: KinChatPinId) => {

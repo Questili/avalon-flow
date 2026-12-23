@@ -3,44 +3,26 @@ import {
   AuthAdministrativeClientScopes,
   AuthKinChatScope,
   AuthSessionId,
-  EnvironmentId,
   KinAgentId,
   KinChatError,
-  KinChatId,
-  KinMemberId,
   KinOrgId,
   KinPersonId,
-  KinWidgetId,
-  ProviderInstanceId,
-  ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 
 import { ServerConfig } from "../../config.ts";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
-import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Sqlite from "../../persistence/Sqlite.ts";
 import * as KinAttachmentStore from "../chat/KinAttachmentStore.ts";
 import { KinIdentity, KinIdentityConfig } from "../chat/KinIdentity.ts";
-import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import * as KinChatLayer from "../chat/layer.ts";
-import { KinServer, type Services } from "../KinServer.ts";
-import { KinConnections } from "../connections/ConnectionsService.ts";
-import * as KinShell from "../shell/KinShell.ts";
-import { makeKinWorkHandlers } from "../work/rpcHandlers.ts";
-import * as Work from "../work/ownerWork.ts";
-import * as LeadWork from "../work/leadWork.ts";
-import { KinRecords } from "../work/KinRecords.ts";
-import * as ActionCatalogue from "../widgets/actionCatalogue.ts";
-import * as CardActions from "../widgets/cardActions.ts";
 import * as Operations from "./Operations.ts";
 
 const at = "2026-11-15T09:00:00.000Z";
@@ -57,7 +39,7 @@ const memberSession: AuthenticatedSession = {
   scopes: [AuthKinChatScope],
 };
 
-const baseLayer = Layer.mergeAll(Operations.layer, KinShell.layer).pipe(
+const baseLayer = Operations.layer.pipe(
   Layer.provideMerge(KinChatLayer.layerWithWork),
   Layer.provideMerge(
     KinAttachmentStore.layer.pipe(
@@ -161,130 +143,6 @@ const seedPeopleAndAgent = Effect.fn("OperationsTest.seed")(function* () {
 });
 
 describe("Operations runner", () => {
-  it.effect(
-    "records task state changes through every door: RPC, agent record_update, and card tap",
-    () =>
-      Effect.gen(function* () {
-        const { orgId, ownerId, agentId } = yield* seedPeopleAndAgent();
-        const identity = yield* KinIdentity;
-        const owner = [identity.owner];
-        const task = yield* Work.create(owner, {
-          orgId,
-          clientRequestId: "ops-task-1",
-          title: "Verify operations runner doors",
-        });
-
-        // 1. Agent task tool: record_update (before a person sets state by hand)
-        const leadScope: McpInvocationScope = {
-          environmentId: EnvironmentId.make("test"),
-          requestNamespace: "test",
-          issuedAt: 0,
-          capabilities: new Set(),
-          client: undefined,
-          thread: {
-            threadId: ThreadId.make("chief-thread"),
-            providerSessionId: "test",
-            providerInstanceId: ProviderInstanceId.make("claude"),
-          },
-        };
-        const afterAgent = yield* LeadWork.update(leadScope, {
-          key: task.key,
-          state: "doing",
-          sourceEventId: "evt-1",
-        });
-        assert.strictEqual(afterAgent.state, "doing");
-
-        // 2. Screen RPC: kin.work.update
-        const ctx = yield* Effect.context<
-          | Operations.Operations
-          | KinIdentity
-          | KinRecords
-          | KinShell.KinShell
-          | KinChatService
-          | SqlClient.SqlClient
-        >();
-        const kinServer = Layer.succeed(KinServer, {
-          taskCardUpdater: Layer.empty,
-          services: Option.some(ctx as unknown as import("effect/Context").Context<Services>),
-          subscribeForViewer: Option.none(),
-        });
-        const workRpc = yield* makeKinWorkHandlers(ownerSession).pipe(Effect.provide(kinServer));
-        const afterRpc = yield* workRpc["kin.work.update"]({
-          orgId,
-          key: task.key,
-          rev: afterAgent.rev,
-          state: "open",
-        });
-        assert.strictEqual(afterRpc.state, "open");
-
-        // 3. Card tap: task.done
-        const latest = yield* Work.get(owner, { orgId, key: task.key });
-        const prepared = yield* ActionCatalogue.prepareForCall(
-          {
-            _tag: "agent",
-            orgId,
-            agentId,
-            ownerPersonId: ownerId,
-            threadId: ThreadId.make("chief-thread"),
-            wakeupId: "wake-1",
-            startedAt: 0,
-          },
-          KinChatId.make("owner-chat"),
-          "task.done",
-          { target: task.key },
-        );
-        const cardRes = yield* CardActions.run(
-          {
-            orgId,
-            personId: ownerId,
-            memberId: KinMemberId.make("cm-owner"),
-            now: 1_000,
-            widget: {
-              widgetId: KinWidgetId.make("wid-task-done"),
-              chatId: KinChatId.make("owner-chat"),
-              messageId: "msg-1" as never,
-              type: "choice",
-              state: { question: "Mark done?", options: [], answer: null },
-            } as never,
-          },
-          prepared.plan,
-          { records: yield* KinRecords, chat: yield* KinChatService },
-        ).pipe(Effect.provide(Layer.mock(KinConnections)({})));
-        assert.strictEqual(cardRes?.title, "Done");
-        assert.strictEqual((yield* Work.get(owner, { orgId, key: task.key })).state, "done");
-        assert.isAbove(latest.rev, 0);
-
-        const rows = yield* readOps(orgId);
-        assert.strictEqual(rows.length, 3);
-        assert.deepStrictEqual(
-          rows.map((r) => [
-            r.operation,
-            r.mark,
-            r.actorKind,
-            r.actorId,
-            r.via,
-            r.target,
-            r.status,
-            r.tappedBy,
-          ]),
-          [
-            ["work.update", "change", "agent", agentId, "turn:wake-1", task.key, "ok", null],
-            ["work.update", "change", "person", ownerId, "rpc", task.key, "ok", null],
-            [
-              "work.update",
-              "change",
-              "person",
-              ownerId,
-              "card:wid-task-done",
-              task.key,
-              "ok",
-              ownerId,
-            ],
-          ],
-        );
-      }).pipe(Effect.scoped, Effect.provide(baseLayer)),
-  );
-
   it.effect(
     "refuses a member on owner-level actions across RPC, agent, and programmatic-key doors, and blocks agent taps",
     () =>

@@ -12,8 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { dayIn } from "../work/money.ts";
 import { isDeclineKey } from "./declines.ts";
 import { isLeftKey, LEFT, settleLeft } from "./leftForCheckIn.ts";
-import { BANK_SENDER_WAITING, bankBriefLine, UNREADABLE_BANK_ALERTS_KEY } from "./senses/bank.ts";
-import { HOUR_MS, DAY_MS } from "./thresholds.ts";
+import { HOUR_MS, DAY_MS } from "../durations.ts";
 
 const MAX_FAILED_ATTEMPTS = 3;
 
@@ -146,12 +145,8 @@ export const untold = Effect.fn("KinPulse.untold")(function* (input: {
         continue;
       }
       if (row.delivered === 1 && !row.sig.startsWith("handled:")) heardLate.add(row.key);
-      // The unreadable count can go down and back up while the same fact stays open.
-      if (
-        (row.key === UNREADABLE_BANK_ALERTS_KEY || row.key.startsWith("sense_overflow:")) &&
-        told.has(row.key)
-      )
-        continue;
+      // The count can go down and back up while the same fact stays open.
+      if (row.key.startsWith("sense_overflow:") && told.has(row.key)) continue;
       told.set(row.key, (told.get(row.key) ?? new Set()).add(row.sig));
     }
   }
@@ -318,7 +313,7 @@ const checkInSaid = (
       CROSS JOIN json_each(n.names_json) name
       ORDER BY text`;
 
-/** Which of `facts` a turn's posts name: by key, a title of four letters or more, or client. */
+/** Which of `facts` a turn's posts name: by key, or a title of four letters or more. */
 const namedIn = (
   facts: ReadonlyArray<KinPulseFact>,
   texts: ReadonlyArray<{ readonly text: string; readonly automated: number }>,
@@ -332,26 +327,7 @@ const namedIn = (
     const key = RegExp.escape(fact.subject.key.toLowerCase());
     const mentioned = new RegExp(`(?<![\\p{L}\\p{N}_])${key}(?![\\p{L}\\p{N}_])`, "u");
     const title = fact.subject.title.trim().toLowerCase();
-    const client = fact.scope.clientTitle?.trim().toLowerCase();
-    const bankLine = bankBriefLine(fact);
-    const waitingLine =
-      fact.sense === BANK_SENDER_WAITING
-        ? new RegExp(
-            `Avalon Flow is holding [0-9]+ mails? from ${RegExp.escape(fact.subject.key)} until you say whether it is `,
-          )
-        : undefined;
-    const automatedBankLine =
-      bankLine !== undefined &&
-      texts.some(
-        ({ automated, text }) => automated && (waitingLine?.test(text) ?? text.includes(bankLine)),
-      );
-    if (
-      automatedBankLine ||
-      (fact.sense !== BANK_SENDER_WAITING &&
-        (mentioned.test(spoken) ||
-          (title.length >= 4 && spoken.includes(title)) ||
-          (client && spoken.includes(client))))
-    )
+    if (mentioned.test(spoken) || (title.length >= 4 && spoken.includes(title)))
       named.add(fact.key);
   }
   return named;

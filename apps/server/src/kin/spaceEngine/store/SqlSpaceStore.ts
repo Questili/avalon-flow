@@ -1094,6 +1094,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
 
   return {
     company: (org) => reading(committed(org)),
+    details: options.company,
     who: (org, person) =>
       reading(Effect.flatMap(committed(org), ({ c }) => provide(rolesOf(org, person.id, c)))).pipe(
         Effect.map((roles) => ({ ...person, roles })),

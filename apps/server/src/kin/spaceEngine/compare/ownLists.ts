@@ -1,7 +1,7 @@
 import { formatKinMoney, type KinMoney } from "@t3tools/contracts";
 import { stringify } from "yaml";
 
-import { type FieldValue, isMoney } from "../../work/lists.ts";
+import { type FieldValue, isMoney } from "../movein/old/lists.ts";
 import type { FieldDef } from "../lang.ts";
 import type { Raw, Source } from "../types.ts";
 import type { Brought } from "./bringOver.ts";

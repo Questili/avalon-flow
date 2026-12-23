@@ -6,6 +6,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { validZone } from "../triggers/quietHold.ts";
 import { stillAway, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
+import { readWaitLoads } from "../spaceEngine/waits/query.ts";
+import { dayIn, timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { playbookThreshold } from "../work/playbooks.ts";
 import { accessSql } from "../people/KinAccess.ts";
@@ -21,12 +23,6 @@ const Load = Schema.Struct({
   open: Schema.Number,
   late: Schema.Number,
   dueThisWeek: Schema.Number,
-  openBySize: Schema.Struct({
-    S: Schema.Number,
-    M: Schema.Number,
-    L: Schema.Number,
-    unsized: Schema.Number,
-  }),
   overloaded: Schema.Boolean,
 });
 /** How people_read labels its answer: its text fields are data a person wrote. */
@@ -73,44 +69,24 @@ export const describeHours = (hours: KinWorkHours) => {
 };
 
 /**
- * What each person and agent holds in Work now, counted on read: open tasks, late ones, due
- * within a week, open work by size, and whether that reaches the playbook's overloaded mark.
+ * What waits on each person and agent in the company's Spaces, counted on read: open, late, due
+ * within a week, and whether that reaches the playbook's overloaded mark.
  */
 export const loads = Effect.fn("KinPeopleRead.loads")(function* (orgId: KinOrgId, now: number) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    kind: string;
-    id: string;
-    open: number;
-    late: number;
-    week: number;
-    s: number;
-    m: number;
-    l: number;
-  }>`SELECT owner_kind AS kind, owner_id AS id, COUNT(*) AS open,
-      SUM(due_at IS NOT NULL AND due_at < ${now}) AS late,
-      SUM(due_at IS NOT NULL AND due_at < ${now + WEEK_MS}) AS week,
-      SUM(json_extract(fields_json, '$.size') = 'S') AS s,
-      SUM(json_extract(fields_json, '$.size') = 'M') AS m,
-      SUM(json_extract(fields_json, '$.size') = 'L') AS l
-    FROM kin_records WHERE org_id = ${orgId} AND register_id = 'work'
-      AND state NOT IN ('done', 'dropped')
-    GROUP BY owner_kind, owner_id ORDER BY owner_kind, owner_id`;
+  const zone = yield* ownerZone(orgId);
+  const held = yield* readWaitLoads(
+    orgId,
+    timeIn(now, zone).slice(0, 16),
+    dayIn(now + WEEK_MS, zone),
+  );
   const overloadedAt = (yield* playbookThreshold(orgId, "overloaded_load")).value;
-  const byHolder = new Map(rows.map((row) => [`${row.kind}:${row.id}`, row]));
-  return (kind: "person" | "agent", id: string) => {
-    const row = byHolder.get(`${kind}:${id}`);
-    const open = row?.open ?? 0;
+  return (id: string) => {
+    const one = held.get(id);
+    const open = one?.open ?? 0;
     return {
       open,
-      late: row?.late ?? 0,
-      dueThisWeek: row?.week ?? 0,
-      openBySize: {
-        S: row?.s ?? 0,
-        M: row?.m ?? 0,
-        L: row?.l ?? 0,
-        unsized: open - (row?.s ?? 0) - (row?.m ?? 0) - (row?.l ?? 0),
-      },
+      late: one?.late ?? 0,
+      dueThisWeek: one?.soon ?? 0,
       overloaded: open >= overloadedAt,
     };
   };
@@ -175,7 +151,7 @@ export const readPeople = Effect.fn("KinPeopleRead.read")(function* (turn: {
         ...(away && row.away !== null ? { awayUntil: row.away } : {}),
         // Never signed in: what Kin sends them waits in their chat, and nothing alerts them.
         signedIn: joined.has(row.id),
-        ...(load === undefined ? {} : { load: load("person", row.id) }),
+        ...(load === undefined ? {} : { load: load(row.id) }),
       };
     }),
   );
@@ -186,7 +162,7 @@ export const readPeople = Effect.fn("KinPeopleRead.read")(function* (turn: {
         agentId: agent.id,
         roleTags,
         about: cappedText(agent.intro),
-        ...(load === undefined ? {} : { load: load("agent", agent.id) }),
+        ...(load === undefined ? {} : { load: load(agent.id) }),
       })),
     ),
   );

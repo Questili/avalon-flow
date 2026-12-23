@@ -359,10 +359,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   const remaining = outside.filter(
     (line) => line.source !== "mail" || !handled.has(outsideKey(line)),
   );
-  const matched = yield* matchLines(
-    orgId,
-    remaining.filter((line) => line.source === "calendar"),
-  );
+  const matched = yield* matchLines(orgId, agent.owner, remaining);
   const byId = new Map(remaining.map((line) => [outsideKey(line), line]));
   for (const { line } of matched) byId.set(outsideKey(line), line);
   const marked = yield* markMailLines(orgId, byId.values(), given.mailThreads);

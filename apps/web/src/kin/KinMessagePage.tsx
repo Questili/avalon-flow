@@ -28,7 +28,7 @@ import { KinMarkdown } from "./KinMarkdown";
 import { cn } from "../lib/utils";
 import { KinEmbedView } from "./KinEmbedView";
 import { openKinProfile } from "./kinProfileState";
-import { kinRecordPlace } from "./kinPlaces";
+import { kinChatRecordPlace } from "./kinPlaces";
 import { useKinChatOpen } from "./KinSidePanel";
 import { openKinSettings } from "./kinSettingsAddress";
 import { kinProfileRequestAtom } from "./kinTeamForm";
@@ -90,11 +90,12 @@ function KinInAppLink(props: Where & { readonly link: KinMessageLink; readonly l
         </button>
       );
     case "record": {
-      const place = kinRecordPlace(to);
+      const place = kinChatRecordPlace(to);
+      if (place === null) return <span>{label}</span>;
       return (
         <Link
           to={place.to}
-          params={params}
+          params={{ ...params, ...place.params }}
           search={place.search}
           title={title}
           onClick={(event) => open(to, label, event)}

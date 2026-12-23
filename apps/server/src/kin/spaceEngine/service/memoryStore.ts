@@ -347,6 +347,7 @@ export const makeMemoryStore = (options: {
   };
 
   const store: SpaceStore = {
+    details: options.company && (() => Effect.sync(options.company!)),
     company: (org) =>
       Effect.sync(() => {
         const room = roomOf(org);

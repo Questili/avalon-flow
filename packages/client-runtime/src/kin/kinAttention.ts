@@ -156,15 +156,9 @@ const CLIENT_MATTERS = new Set<KinPulseFact["sense"]>([
   ...KIN_PROMISE_SENSES,
 ]);
 
-/** The host's filter for a scope: what it sends covers what `inScope` keeps. */
+/** The host's filter for a scope: what it sends holds what `inScope` keeps. */
 export const kinPulseScopeOf = (scope: KinAttentionScope): KinPulseScope =>
-  scope.type === "project"
-    ? { project: scope.key }
-    : scope.type === "client"
-      ? { client: scope.key }
-      : scope.type === "money"
-        ? { family: "money" }
-        : {};
+  scope.type === "money" ? { family: "money" } : {};
 
 const inScope = (fact: KinPulseFact, scope: KinAttentionScope) => {
   switch (scope.type) {

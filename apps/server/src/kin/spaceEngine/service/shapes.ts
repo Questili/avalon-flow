@@ -23,6 +23,7 @@ import {
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import type { Rights } from "./rights.ts";
+import type { CompanyDetailName } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
 
 /** Names for the ids in a page: records this person can open, and people. */
@@ -224,7 +225,7 @@ export const saysLate = (late: Late | undefined, value: Raw): boolean => {
   return value === true || value === "yes" || (typeof value === "number" && value > 0);
 };
 
-const startsWith = (node: Node | undefined, { me, today, now }: Asking): Raw => {
+const startsWith = (node: Node | undefined, { me, today, now, company }: Asking): Raw => {
   switch (node?.op) {
     case "lit":
       return node.v;
@@ -234,6 +235,8 @@ const startsWith = (node: Node | undefined, { me, today, now }: Asking): Raw => 
       return today;
     case "now":
       return now ?? null;
+    case "company":
+      return company?.(node.name) ?? null;
     default:
       return null;
   }
@@ -251,6 +254,7 @@ type Asking = {
   readonly today: string;
   /** The minute it is, when whoever asks knows it. */
   readonly now?: string | undefined;
+  readonly company?: (name: CompanyDetailName) => Raw;
   readonly lookup: Lookup;
 };
 const formField = (

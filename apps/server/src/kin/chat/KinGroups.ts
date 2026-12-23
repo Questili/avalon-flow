@@ -1,16 +1,9 @@
 import { canManageGroup, teammateWipeBlock } from "./sharing.ts";
 import { kinStopRule } from "../lead/groupStop.ts";
-import {
-  discussionRecordId,
-  personCanReadChat,
-  RECORD_CHAT_PREFIX,
-  sightOf,
-  taskChatRoleFor,
-} from "./memberAccess.ts";
+import { discussionRecordId, personCanReadChat, sightOf, taskChatRoleFor } from "./memberAccess.ts";
 import { afterPersonLeft } from "./groupOwner.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
-  KIN_INVOICE_CHAT_TEAM_PREFIX,
   kinInvoiceChatRecordId,
   KinAgentId,
   KinChatError,
@@ -36,8 +29,6 @@ import {
   type KinOrgId,
   type KinPersonId,
   type KinPrincipal,
-  type KinWorkDiscussInput,
-  type KinWorkDiscussResult,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -49,7 +40,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
-import { shortHash } from "../shortHash.ts";
 import { cutText, oneLine } from "../text.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import {
@@ -59,9 +49,8 @@ import {
   settleCards,
 } from "../lead/ChatSharing.ts";
 import { KinStop } from "../lead/KinStop.ts";
-import { liveLead } from "../lead/orgLeads.ts";
-import { invoiceReaders } from "../work/teamView.ts";
-import { KinRecords } from "../work/KinRecords.ts";
+import { openAmong } from "../spaceEngine/service/chatRefs.ts";
+import { chatRefsFor, recordRefOf } from "./recordChat.ts";
 import { putOnTask, syncTaskChatHistoryFloor } from "../work/taskDiscuss.ts";
 import * as Reach from "../lead/Reach.ts";
 import { holds } from "../people/handoverRows.ts";
@@ -82,14 +71,6 @@ type GroupError = Repository.RepositoryError;
 export class KinGroups extends Context.Service<
   KinGroups,
   {
-    readonly discussRecord: (
-      caller: Viewers,
-      input: KinWorkDiscussInput,
-    ) => Effect.Effect<Extract<KinWorkDiscussResult, { _tag: "chat" }>, GroupError>;
-    readonly discussInvoice: (
-      caller: Viewers,
-      input: KinWorkDiscussInput,
-    ) => Effect.Effect<Extract<KinWorkDiscussResult, { _tag: "chat" }>, GroupError>;
     readonly create: (
       caller: Viewers,
       input: KinChatsCreateGroupInput,
@@ -216,7 +197,6 @@ const make = Effect.gen(function* () {
   const { owner } = identity;
   const presence = yield* Effect.serviceOption(KinPresence);
   const stop = yield* Effect.serviceOption(KinStop);
-  const records = yield* Effect.serviceOption(KinRecords);
   const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
   const transaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     sql
@@ -261,10 +241,11 @@ const make = Effect.gen(function* () {
       if (Option.isNone(member)) continue;
       const recordId = discussionRecordId(chat.value.teamId);
       if (recordId === null) return { person, chat: chat.value, member: member.value };
-      if (Option.isNone(records)) return yield* notFound;
-      const row = yield* records.value.getById(person.orgId, recordId);
-      if (!row) return yield* notFound;
-      const recordRef = { registerId: row.registerId, key: row.key, title: row.title };
+      const about = (yield* query("KinGroups.recordRef")(
+        chatRefsFor(person.orgId, [recordId]).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+      )).get(recordId);
+      if (about === undefined) return yield* notFound;
+      const recordRef = recordRefOf(about);
       return { person, chat: { ...chat.value, recordRef }, member: member.value };
     }
     return yield* notFound;
@@ -510,14 +491,11 @@ const make = Effect.gen(function* () {
           });
     if (putOn !== undefined) {
       const task = chat.task;
-      if (by === undefined || Option.isNone(records) || task === undefined)
+      if (by === undefined || task === undefined)
         return yield* new KinChatError({
           reason: "unavailable",
           message: "Avalon Flow is unavailable.",
         });
-      const recordsService = records.value;
-      const row = yield* recordsService.get(chat.orgId, task.key);
-      if (row === undefined) return yield* notFound;
       yield* syncTaskChatHistoryFloor(sql, {
         orgId: chat.orgId,
         chatId: chat.chatId,
@@ -530,10 +508,8 @@ const make = Effect.gen(function* () {
             : cause,
         ),
       );
-      yield* putOnTask(by, chat.orgId, row, putOn).pipe(
-        Effect.provideService(KinRecords, recordsService),
+      yield* putOnTask(by, chat.orgId, task.key, putOn).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.provideService(KinIdentity, identity),
       );
     }
     if (principal._tag === "person") yield* shareWith(chat, principal.personId);
@@ -663,108 +639,22 @@ const make = Effect.gen(function* () {
     return chat;
   }, transaction);
 
-  const readers = (orgId: KinOrgId, recordId: string, personId?: KinPersonId) =>
-    query("KinGroups.invoiceReaders")(
-      invoiceReaders(orgId, [recordId], personId).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      ),
-    );
+  /** Everyone here who may open the record a chat is about. */
+  const readers = Effect.fn("KinGroups.recordReaders")(
+    function* (orgId: KinOrgId, recordId: string) {
+      const people = yield* sql<{ id: KinPersonId }>`SELECT person_id AS id FROM kin_people
+        WHERE org_id = ${orgId} AND removed_at IS NULL ORDER BY person_id`;
+      return yield* Effect.filter(
+        people.map((row) => row.id),
+        (id) => Effect.map(openAmong(orgId, id, [recordId]), (open) => open.has(recordId)),
+      );
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+    Effect.mapError(toPersistenceSqlError("KinGroups.recordReaders")),
+  );
 
   return KinGroups.of({
     create,
-
-    discussRecord: Effect.fn("KinGroups.discussRecord")(function* (caller, input) {
-      const { orgId, key, registerId } = input;
-      const person = caller.find((entry) => entry.orgId === orgId);
-      if (!person || !registerId || input.direct || input.invoice || Option.isNone(records))
-        return yield* notFound;
-      const row = yield* records.value.get(orgId, key);
-      if (!row || row.registerId !== registerId) return yield* notFound;
-      const teamId = RECORD_CHAT_PREFIX + row.recordId;
-      if (
-        !(yield* sightOf(person, teamId, null).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        ))
-      )
-        return yield* notFound;
-      const chatId = KinChatId.make(`record-chat-${shortHash(`${orgId}:${row.recordId}`, 24)}`);
-      const before = yield* repo.getChat({ orgId, chatId });
-      const stored = Option.isSome(before)
-        ? before.value
-        : yield* repo.createChat({
-            orgId,
-            chatId,
-            teamId,
-            kind: "team_group",
-            title: row.title.trim().slice(0, 120) || key,
-            directKey: null,
-            lastMessageAt: null,
-            createdAt: yield* now,
-            archivedAt: null,
-            leadAgentId: null,
-            defaultAnswerer: false,
-          });
-      if (stored.teamId !== teamId) return yield* notFound;
-      if (stored.archivedAt !== null)
-        yield* query("KinGroups.reopenRecord")(
-          sql`UPDATE kin_chats SET archived_at = NULL WHERE org_id = ${orgId} AND chat_id = ${chatId}`,
-        );
-      const chat = {
-        ...stored,
-        archivedAt: null,
-        recordRef: { registerId, key, title: row.title },
-      };
-      const created = Option.isNone(before);
-      if (created || stored.archivedAt !== null)
-        yield* sql.afterCommit(hub.publish({ type: "chat.created", orgId, chat }));
-      yield* admit(chat, { _tag: "person", personId: person.personId }, false, caller);
-      if (input.withPersonId && input.withPersonId !== person.personId)
-        yield* admit(chat, { _tag: "person", personId: input.withPersonId }, false, caller);
-      return { _tag: "chat" as const, chat, created };
-    }, transaction),
-
-    discussInvoice: Effect.fn("KinGroups.discussInvoice")(function* (caller, input) {
-      const { orgId, key } = input;
-      const person = caller.find((entry) => entry.orgId === orgId);
-      if (person === undefined || Option.isNone(records)) return yield* notFound;
-      const row = yield* records.value.get(orgId, key);
-      if (
-        row?.registerId !== "invoices" ||
-        (yield* readers(orgId, row.recordId, person.personId)).length === 0
-      )
-        return yield* notFound;
-      if (input.withPersonId !== undefined || input.registerId !== undefined)
-        return yield* invalid("Invite invoice readers from the discussion after opening it.");
-      // Another reader can start their own discussion but never discover or enter this one.
-      const teamId = KIN_INVOICE_CHAT_TEAM_PREFIX + row.recordId;
-      const [held] = yield* query("KinGroups.invoiceDiscussion")(sql<{ chatId: KinChatId }>`
-        SELECT c.chat_id AS "chatId" FROM kin_chats c
-        JOIN kin_chat_members m ON m.org_id = c.org_id AND m.chat_id = c.chat_id
-        WHERE c.org_id = ${orgId} AND c.kind = 'team_group' AND c.team_id = ${teamId}
-          AND c.archived_at IS NULL AND m.person_id = ${person.personId} AND m.left_at IS NULL
-        ORDER BY m.role = 'owner' DESC, c.created_at DESC, c.chat_id LIMIT 1`);
-      if (held !== undefined) {
-        const chat = yield* repo.getChat({ orgId, chatId: held.chatId });
-        if (Option.isNone(chat)) return yield* notFound;
-        return { _tag: "chat" as const, chat: chat.value, created: false };
-      }
-      const finance = yield* query("KinGroups.finance")(
-        liveLead(sql, orgId, { prefer: "finance" }),
-      );
-      if (finance?.domain !== "finance")
-        return yield* invalid("Add Finance to the team to discuss this invoice.");
-      const chat = yield* create(
-        caller,
-        {
-          orgId,
-          title: `Invoice ${key}`,
-          agentIds: [finance.agentId],
-          personIds: [],
-        },
-        teamId,
-      );
-      return { _tag: "chat" as const, chat, created: true };
-    }, transaction),
 
     withPerson: Effect.fn("KinGroups.withPerson")(function* (caller, input) {
       const person = caller.find((entry) => entry.orgId === input.orgId);
@@ -1025,9 +915,7 @@ const make = Effect.gen(function* () {
         ...(invoiceId === null
           ? {}
           : {
-              invoiceReaders: canManage
-                ? (yield* readers(chat.orgId, invoiceId)).map((entry) => entry.personId)
-                : [],
+              invoiceReaders: canManage ? yield* readers(chat.orgId, invoiceId) : [],
             }),
         canManage,
         canClear,
@@ -1057,7 +945,7 @@ const make = Effect.gen(function* () {
       if (invoiceId !== null) {
         if (
           input.principal._tag !== "person" ||
-          (yield* readers(chat.orgId, invoiceId, input.principal.personId)).length === 0
+          !(yield* readers(chat.orgId, invoiceId)).includes(input.principal.personId)
         )
           return yield* new KinChatError({
             reason: "not_allowed",
@@ -1091,13 +979,12 @@ const make = Effect.gen(function* () {
         });
       if (chat.task !== undefined) {
         const { principal } = member.value;
-        const held = yield* query("KinGroups.holdsTask")(sql`SELECT 1 FROM kin_chats c
-          JOIN kin_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id
-          WHERE c.org_id = ${chat.orgId} AND c.chat_id = ${chat.chatId}
-            AND r.owner_kind = ${principal._tag}
-            AND r.owner_id = ${principal._tag === "person" ? principal.personId : principal.agentId}
-          LIMIT 1`);
-        if (held.length > 0)
+        const { holder } = chat.task;
+        const holds =
+          principal._tag === "person"
+            ? holder?._tag === "person" && holder.personId === principal.personId
+            : holder?._tag === "agent" && holder.agentId === principal.agentId;
+        if (holds)
           return yield* new KinChatError({
             reason: "not_allowed",
             message: "They hold this task, so they stay in its chat. Hand the task over first.",

@@ -1066,6 +1066,24 @@ roles:
     for (const currency of ["constructor", "__proto__", "toString", "XXX"])
       expect(addOne({ currency })).toContain("three letters");
   });
+  it("reads a field called from or to inside a sum, and won't guess what a bare today means", () => {
+    const body = (field: string, sum: string) => `
+space: rooms
+name: Rooms
+kinds:
+  nights: { title: t, fields: { t: { type: text }, on: { type: date }, n: { type: number } } }
+  stays:
+    title: t
+    fields: { t: { type: text }, ${field}: { type: date }, to: { type: date } }
+    values: { x: "${sum}" }
+`;
+    const said = (field: string, sum: string) =>
+      compileSources([{ space: "rooms", body: body(field, sum) }]).problems.map((p) => p.message);
+    expect(said("from", "sum(nights.n on on from from to to where n > 1)")).toEqual([]);
+    expect(said("from", "sum(nights.n on on from to to)")[0]).toContain("an end date");
+    expect(said("today", "if(today < now, 1, 0)")[0]).toContain('Here "today" could be');
+    expect(said("now", "if(to < today, 1, 0)")).toEqual([]);
+  });
   it("refuses names every object has, like any other unknown name", () => {
     for (const name of ["constructor", "toString", "valueOf", "__proto__"]) {
       const odd = Object.fromEntries([[name, "x"]]);

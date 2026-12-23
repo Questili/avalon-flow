@@ -225,7 +225,9 @@ type SchemaName = {
 }[keyof typeof Kin];
 
 const turnChange = {
-  key: "W-25",
+  key: "tasks:25",
+  kind: "record" as const,
+  space: "tasks",
   title: "Invented pricing page",
   what: "given to Finance",
   change: { agentId: "agent-1", seq: 12 },
@@ -238,39 +240,14 @@ const pinMeta = { pinId, pinnedAt: at, pinnedBy: "Rhea" };
 const livePins = [
   {
     ...pinMeta,
-    _tag: "task",
-    key: "W-142",
+    _tag: "record",
+    key: "tasks:142",
+    space: "tasks",
     title: "Check the cold room",
     state: "open",
     dueAt: at,
     dueAllDay: true,
-    steps: { done: 2, total: 5 },
     late: false,
-  },
-  {
-    ...pinMeta,
-    _tag: "project",
-    key: "P-73",
-    name: "Tidewater Freight",
-    state: "doing",
-    targetAt: at,
-    targetAllDay: false,
-    done: 7,
-    total: 12,
-    late: 2,
-  },
-  {
-    ...pinMeta,
-    _tag: "goal",
-    key: "G-22",
-    title: "Juniper Cold Chain rollouts",
-    state: "open",
-    measure: "manual",
-    unit: "rollouts",
-    current: 62,
-    target: 100,
-    dueOn: "2026-11-20",
-    behind: true,
   },
 ];
 const samples = {
@@ -617,7 +594,7 @@ const samples = {
     { _tag: "hidden", pinId },
   ],
   KinChatPinsInput: [pinsInput],
-  KinChatPinInput: [{ ...pinsInput, key: "P-73" }],
+  KinChatPinInput: [{ ...pinsInput, key: "projects:73" }],
   KinChatUnpinInput: [{ ...pinsInput, pinId }],
   KinChatPinsResult: [{ pins: [] }, { pins: livePins }],
   KinChatHistoryInput: [{ chatId: "chat-1", beforeSeq: 2, limit: 100 }],
@@ -767,7 +744,8 @@ const samples = {
   KinChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
   KinChatTaskRef: [
     {
-      key: "W-12",
+      key: "tasks:12",
+      space: "tasks",
       title: "Fix deploy",
       state: "open",
       dueAt: at,
@@ -777,7 +755,8 @@ const samples = {
       steps: { done: 1, total: 3 },
     },
     {
-      key: "W-12",
+      key: "tasks:12",
+      space: "tasks",
       title: "Fix deploy",
       state: "open",
       dueAt: at,
@@ -789,7 +768,7 @@ const samples = {
       nextStep: "Roll back the cache",
     },
   ],
-  KinChatRecordRef: [{ registerId: "purchase_orders", key: "PO-1", title: "Spring order" }],
+  KinChatRecordRef: [{ space: "stock", key: "orders:1", title: "Spring order" }],
   KinDocMessageRefInput: [
     { _tag: "doc", key: "D-12", version: 1, section: null },
     { _tag: "doc", key: "D-12", version: 2, section: "terms" },
@@ -817,6 +796,7 @@ const samples = {
       sectionTitle: "Payment terms",
     },
   ],
+  KinRecordName: ["D-12", "task:12"],
   KinRecordMessageRef: [
     { _tag: "record", key: "W-4", title: "Send revised brief", kind: "task" },
     {

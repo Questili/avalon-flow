@@ -10,32 +10,32 @@ import * as Schema from "effect/Schema";
 import { clientPlace, companyFacts } from "../service/companyFacts.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Crm from "../../work/crm.ts";
-import * as Deals from "../../work/deals.ts";
-import { fieldList, fieldText, isMoney, parseFields } from "../../work/lists.ts";
+import * as Crm from "../movein/old/crm.ts";
+import * as Deals from "../movein/old/deals.ts";
+import { fieldList, fieldText, isMoney, parseFields } from "../movein/old/lists.ts";
 import { dayIn } from "../../work/money.ts";
-import { moneySummary } from "../../work/moneyViews.ts";
-import { partnersOwed } from "../../work/partnersOwed.ts";
-import * as ProjectSpine from "../../work/projectSpine.ts";
+import { moneySummary } from "../movein/old/moneyViews.ts";
+import { partnersOwed } from "../movein/old/partnersOwed.ts";
+import * as ProjectSpine from "../movein/old/projectSpine.ts";
 import {
   owedInvoices,
   type RecordRow,
   repeatOf,
   selectRecords,
   toRecord,
-} from "../../work/recordRows.ts";
+} from "../movein/old/recordRows.ts";
 import {
   crmSeenBy,
   KIN_OWNER_LEVEL,
   type KinViewer,
   seenBy,
   viewerOfPeople,
-} from "../../work/teamView.ts";
+} from "../movein/old/teamView.ts";
 import type { C } from "../lang.ts";
 import { type Cell, cx, empty, type Rec, run, type State } from "../reader.ts";
 import { eyes, fieldFor } from "../sight.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
-import { fundingOf } from "../../work/reimbursement.ts";
+import { fundingOf } from "../movein/old/reimbursement.ts";
 import { type Brought, type BroughtOver, momentIn } from "./bringOver.ts";
 import type { LeftOut, Topic } from "./left.ts";
 import type { Opened, RoleGiven } from "./members.ts";

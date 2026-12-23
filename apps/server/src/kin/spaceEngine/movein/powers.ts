@@ -3,9 +3,9 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import { parse } from "yaml";
 
-import { allowedNextStates } from "../../work/listMoves.ts";
-import { listDef } from "../../work/registers.ts";
-import { allSeeClients, projectsOn, teamCan, teamLists } from "../../work/teamView.ts";
+import { allowedNextStates } from "./old/listMoves.ts";
+import { listDef } from "./old/registers.ts";
+import { allSeeClients, projectsOn, teamCan, teamLists } from "./old/teamView.ts";
 import { type LeftOut, leftovers } from "../compare/left.ts";
 import type { Member, Opened } from "../compare/members.ts";
 import type { C, Def } from "../lang.ts";

@@ -15,8 +15,9 @@ import type * as Statement from "effect/sql/Statement";
 import { DAY_MS } from "../durations.ts";
 import { isOwnerLevelSql } from "../people/KinAccess.ts";
 import { docOwnSeen } from "../docs/docRules.ts";
-import { fileOpen, gateRecordSeen } from "../work/teamView.ts";
+import { recordOpen } from "../access/recordSight.ts";
 import { filesThroughRecords, spacesOpen } from "../spaceEngine/store/held.ts";
+import { fileOpen } from "./fileSight.ts";
 import { OFFERINGS_ORIGIN } from "../work/offerings.ts";
 import { MAX_CHAIN, MAX_DEPTH } from "./names.ts";
 
@@ -238,7 +239,7 @@ export const viewerOf = Effect.fn("KinFiles.viewerOf")(function* (
 });
 /**
  * Which entries each person sees, for judging a chain a change would leave (`sees`): the client,
- * project or task behind each role folder by the one gate (`gateRecordSeen`), and each doc's
+ * project or task behind each role folder as its Space opens it, and each doc's
  * file by the one doc rule now (the doc and its latest version). Stored items are judged by
  * `visible`, which asks `fileOpen` itself; the two are held equal by `fileRule.test.ts`.
  */
@@ -267,18 +268,18 @@ export const recordsSeen = Effect.fn("KinFiles.recordsSeen")(function* (
   return seen;
 });
 /**
- * What gates a chain: the client, project or task behind each role folder in it, and each
+ * What gates a chain: the client, project or task behind the nearest such folder in it, and each
  * doc's file at the version Files holds. A doc is open only when that version is the latest and
  * the person reads it in Docs now: while Files is behind Docs, it is closed below the owner level.
  */
-const gatesOf = (chain: ReadonlyArray<Row>) =>
-  chain.flatMap((node) => {
-    const record = roleRecord(node.role);
-    if (record !== undefined) return [record];
+const gatesOf = (chain: ReadonlyArray<Row>) => [
+  ...chain.flatMap((node) => roleRecord(node.role) ?? []).slice(-1),
+  ...chain.flatMap((node) => {
     const space = roleSpace(node.role);
     if (space !== undefined) return [`space:${space}`];
     return node.recordId === null ? [] : [`${node.recordId}@${node.docVersion ?? 0}`];
-  });
+  }),
+];
 /**
  * A chain's reach as structure, the same whoever is on the team today. Kin's own owners-only mark
  * (`ownersOnly`) under Money (`money`) opens to people with Money; a person's "owners only"
@@ -346,7 +347,8 @@ export const exceeds = (after: Reach, before: Reach) =>
     (before.owners ||
       (before.money === true && after.money !== true) ||
       before.gates.some((gate) => !after.gates.includes(gate))));
-/** Of these clients, projects and tasks, the ones whose folder this person may open. */
+/** Of these records, the ones this person may open in their Space. */
+const asJson = (value: unknown) => JSON.stringify(value);
 const gatesSeen = Effect.fn("KinFiles.gatesSeen")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
@@ -354,9 +356,9 @@ const gatesSeen = Effect.fn("KinFiles.gatesSeen")(function* (
 ) {
   if (recordIds.length === 0) return [];
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ recordId: string }>`SELECT r.record_id AS "recordId" FROM kin_records r
-    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in(recordIds)}
-      AND ${gateRecordSeen(sql, personId)}`;
+  const rows = yield* sql<{ recordId: string }>`SELECT r.value AS "recordId"
+    FROM json_each(${asJson(recordIds)}) r
+    WHERE ${recordOpen(sql, orgId, sql`r.value`, personId)}`;
   return rows.map((row) => row.recordId);
 });
 const docsSeen = Effect.fn("KinFiles.docsSeen")(function* (

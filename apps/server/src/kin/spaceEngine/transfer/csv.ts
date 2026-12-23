@@ -6,7 +6,7 @@ import {
   type KinImportDateFormat,
 } from "@t3tools/contracts";
 
-import { parseDayCell, parseMoneyCell } from "../../work/importFile.ts";
+import { parseDayCell, parseMoneyCell } from "./csvFile.ts";
 
 const BIGGEST = 10 ** 15;
 const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/;

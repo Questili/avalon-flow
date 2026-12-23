@@ -1,5 +1,4 @@
 import { KIN_CONTACT_DETAILS_MAX, KinChatError, kinEmailOk } from "@t3tools/contracts";
-
 import type { FieldValue, FieldValues } from "./lists.ts";
 
 /**
@@ -76,7 +75,3 @@ export const contactFields = (
   }
   return out;
 };
-
-/** The sensitive fields a contact has: `emails` and `phones` only where it holds several. */
-export const contactSensitive = (keys: ReadonlyArray<string>, fields: FieldValues) =>
-  keys.filter((key) => (key !== "emails" && key !== "phones") || fields[key] !== undefined);

@@ -15,6 +15,7 @@ import {
   KinMessageId,
   KinOrgId,
   KinPersonId,
+  KinRecordName,
   KinText,
   KinTrimmedText,
   KinWidgetId,
@@ -277,9 +278,9 @@ export type KinDocDetail = typeof KinDocDetail.Type;
 export const KinDocsListInput = Schema.Struct({
   orgId: KinOrgId,
   owner: Schema.optional(KinWorkPrincipal),
-  /** A client's or vendor's key. */
-  party: Schema.optional(KinRecordKey),
-  project: Schema.optional(KinRecordKey),
+  /** The record it is filed under, by its id. */
+  party: Schema.optional(KinRecordName),
+  project: Schema.optional(KinRecordName),
   archived: Schema.optional(Schema.Boolean),
   /** Case-insensitive match on the title and the latest version's text. */
   text: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
@@ -461,7 +462,7 @@ export const KinDocRenderInput = Schema.Struct({
   orgId: KinOrgId,
   recipe: TrimmedNonEmptyString.check(Schema.isPattern(/^[a-z][a-z0-9-]{1,39}$/)),
   /** The entry it is for, when the recipe reads one. */
-  entry: Schema.optional(KinRecordKey),
+  entry: Schema.optional(KinRecordName),
   /** Only the recipe's inputs that aren't read from stored rows, such as `month`. */
   inputs: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   /** A doc whose text the recipe lays out, such as a PRD as a PDF with `report`. */
@@ -638,7 +639,9 @@ export const KinDocCardDraft = Schema.Struct({
   /** For a post: where it goes. */
   on: Schema.optional(KinTrimmedText),
   /** The client it was filed for; Send to sends it for this client only. */
-  client: Schema.optional(KinRecordRef),
+  client: Schema.optional(
+    Schema.Struct({ recordId: KinRecordId, key: KinRecordName, title: KinTrimmedText }),
+  ),
   /** Who "Send to" sends it up to: set only in a teammate's own chat with the agent. */
   sendTo: Schema.optional(KinNamedPerson),
   /** Sent up: to whom, and when; `held` while it waits for them to be back. */

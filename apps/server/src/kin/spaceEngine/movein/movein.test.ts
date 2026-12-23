@@ -8,44 +8,32 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  KinAgentId,
-  KinChatId,
-  KinOrgId,
-  KinPersonId,
-  KinRecordId,
-  KinStatementReviewCard,
-  type KinWorkPrincipal,
-} from "@t3tools/contracts";
+import { KinOrgId, KinPersonId, KinRecordId, type KinWorkPrincipal } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { parse } from "yaml";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../../../config.ts";
-import { scopesNamed } from "../../access/KinScopes.testkit.ts";
-import * as KinChatHub from "../../chat/KinChatHub.ts";
+import { oldScopesNamed } from "./old/oldScopes.testkit.ts";
 import * as KinChatRepository from "../../chat/KinChatRepository.ts";
 import { KinIdentity, KinIdentityConfig } from "../../chat/KinIdentity.ts";
 import { withFixtureClock } from "../../fixtureClock.testkit.ts";
-import { receiptsList, setAgainst } from "../../gendocs/receipts.ts";
-import * as KinFloor from "../../floor/KinFloor.ts";
+import { receiptsList, setAgainst } from "./old/receipts.testkit.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
-import * as KinShell from "../../shell/KinShell.ts";
+import * as KinShell from "./old/KinShell.ts";
 import { readProfile } from "../../work/companyProfile.ts";
-import * as KinImport from "../../work/KinImport.ts";
-import * as KinRecords from "../../work/KinRecords.ts";
-import * as Goals from "../../work/goals.ts";
-import * as OwnerStatements from "../../work/ownerStatements.ts";
-import { buildReview, saveRead, statementIdFor } from "../../work/statements/statementReview.ts";
+import * as KinImport from "./old/KinImport.testkit.ts";
+import * as KinRecords from "./old/KinRecords.ts";
+import { logTouch } from "./old/touches.ts";
+import { originKeyOf, rowFingerprints } from "./old/bankList.ts";
+import { ensureBankList, rowFields, rowTitle } from "../../work/statements/bankList.ts";
 import type { Statement } from "../../work/statements/statementTable.ts";
-import { logTouch } from "../../work/touches.ts";
 import { outsideIn } from "../build/outside.ts";
 import { check } from "../check.ts";
 import type { Brought } from "../compare/bringOver.ts";
@@ -57,7 +45,7 @@ import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import * as KinChat from "../../chat/layer.ts";
 import { heldFiles } from "../../chat/keptFiles.ts";
 import * as KinPulse from "../../pulse/KinPulse.ts";
-import { liveHolds, setHold } from "../../pulse/holds.ts";
+import { liveHolds } from "../../pulse/holds.ts";
 import { untold } from "../../pulse/told.ts";
 import { sweepOrg } from "../waits/sweep.ts";
 import { backupDiffers, copyDatabase, withBackup } from "./backup.ts";
@@ -79,16 +67,13 @@ const ownerId = KinPersonId.make("kin-default-owner");
 const at = "2026-04-01T00:00:00.000Z";
 const NOW = Date.parse("2026-12-22T06:00:00.000Z");
 const DAY = 86_400_000;
-const decodeReview = Schema.decodeUnknownSync(KinStatementReviewCard);
 const person = (id: string): KinWorkPrincipal => ({
   _tag: "person",
   personId: KinPersonId.make(id),
 });
 
 const seedLayer = KinImport.layer.pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(KinRecords.layer, KinShell.layer, KinChatHub.layer, KinFloor.layer),
-  ),
+  Layer.provideMerge(Layer.mergeAll(KinRecords.layer, KinShell.layer)),
   Layer.provideMerge(
     KinIdentity.layer.pipe(
       Layer.provide(
@@ -274,7 +259,7 @@ const seedCompany = Effect.gen(function* () {
     VALUES ('zoya', ${orgId}, 'zoya', 'Zoya', ${at}, 'member'),
       ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member'),
       ('arjun', ${orgId}, 'arjun', 'Arjun', ${at}, 'member')`;
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
   yield* sql`UPDATE kin_people SET sees_clients = (person_id = 'zoya'),
       sees_money = (person_id IN ('dev', 'arjun')) WHERE access = 'member'`;
   yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
@@ -326,17 +311,10 @@ const seedCompany = Effect.gen(function* () {
   yield* records.update(orgId, writer, privTaskRow.key, { sensitive: true });
   yield* setAgainst(orgId, writer, advRow.key, invRow.key, false);
   const heldRow = yield* rowOf("Quiet retainer");
-  yield* setHold({
-    orgId,
-    at: NOW - 86_400_000,
-    recordKey: heldRow.key,
-    forPersonId: ownerId,
-    until: null,
-    by: { _tag: "person", personId: ownerId },
-    onWordOf: null,
-    note: null,
-    covered: () => [],
-  });
+  yield* sql`INSERT INTO kin_holds (hold_id, org_id, record_id, set_by_kind, set_by_id,
+      for_person_id, set_at)
+    VALUES ('hold-old', ${orgId}, ${heldRow.recordId}, 'person', ${ownerId}, ${ownerId},
+      ${NOW - DAY})`;
 
   yield* logTouch(orgId, {
     partyId: clientRow.recordId,
@@ -421,7 +399,7 @@ const seedCompany = Effect.gen(function* () {
       ${JSON.stringify({ recordId: invRow.recordId, key: invRow.key, title: "Packaging design" })},
       '[]', ${NOW}
     )`;
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
   yield* seedWhatIsEasyToLose({ taskRow, invRow, projRow, privTaskRow, expRow });
   return { taskRow, invRow, clientRow, projRow, privTaskRow };
 });
@@ -681,7 +659,7 @@ type BankRow = readonly [
   minor: number,
   dollars?: number,
 ];
-/** A bank's file, read, kept and confirmed by the owner through today's own services. */
+/** A bank's file as the app kept it once the owner had confirmed what it matched. */
 const bankFile = Effect.fnUntraced(function* (
   name: string,
   {
@@ -691,6 +669,7 @@ const bankFile = Effect.fnUntraced(function* (
     opening,
     first = 0,
     rows,
+    answer,
   }: {
     readonly account: string;
     readonly from: string;
@@ -699,9 +678,18 @@ const bankFile = Effect.fnUntraced(function* (
     /** How many of the account's lines came before, where the bank numbers them on. */
     readonly first?: number;
     readonly rows: ReadonlyArray<BankRow>;
+    /** What the first line turned out to be. */
+    readonly answer?: {
+      readonly action: "payment" | "expense_linked";
+      readonly category: string;
+      readonly entry: string;
+      readonly payment?: string;
+    };
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const records = yield* KinRecords.KinRecords;
+  const writer = { actor: person(ownerId), via: "owner" } as const;
   const kind = account.startsWith("Card") ? ("card" as const) : ("account" as const);
   let left = opening;
   const read = rows.map(([date, description, direction, amountMinor, dollars], index) => {
@@ -717,7 +705,7 @@ const bankFile = Effect.fnUntraced(function* (
       foreign: dollars === undefined ? null : { currency: "USD", amountMinor: dollars },
     };
   });
-  const statement = {
+  const statement: Statement = {
     kind,
     bank: "HDFC Bank",
     account: account.slice(-4),
@@ -730,35 +718,74 @@ const bankFile = Effect.fnUntraced(function* (
     balanceStep: 1,
     rows: read,
     check: { status: "adds_up", line: "Adds up" },
-  } satisfies Statement;
-  const statementId = statementIdFor(orgId, `att_${name}`);
-  const [before] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_bank_statements`;
-  yield* sql`INSERT INTO kin_bank_statements (org_id, statement_id, attachment_id, file_name, chat_id,
-      agent_id, wakeup_id, status, created_at)
-    VALUES (${orgId}, ${statementId}, ${`att_${name}`}, ${name}, 'lead-chat', 'lead', 'wake-bank',
-      'unreadable', ${NOW - DAY + before!.n * 60_000})`;
-  const review = yield* buildReview(orgId, statement, "csv", "file", statementId);
-  yield* sql.withTransaction(
-    saveRead({
-      orgId,
-      statementId,
-      agentId: KinAgentId.make("lead"),
-      chatId: KinChatId.make("lead-chat"),
-      review,
-      now: NOW,
-    }),
-  );
-  const [row] = yield* sql<{ state: string }>`SELECT w.state_json AS state FROM kin_widgets w
-    JOIN kin_bank_statements s ON s.org_id = w.org_id AND s.review_widget_id = w.widget_id
-    WHERE s.statement_id = ${statementId}`;
-  const card = decodeReview(JSON.parse(row!.state));
-  const people = [{ _tag: "person" as const, orgId, personId: ownerId }];
-  const on = { orgId, statementId: card.statementId, hash: card.hash };
-  const ticked = yield* OwnerStatements.select(people, {
-    ...on,
-    change: { _tag: "tickAll", ticked: true },
+  };
+  const list = yield* ensureBankList(orgId, NOW);
+  const statementId = `st_${name}`;
+  const known: Array<readonly [number, unknown]> = [];
+  const lines: Array<{ readonly recordId: string; readonly key: string }> = [];
+  for (const [index, print] of rowFingerprints(statement, statementId).entries()) {
+    const line = read[index]!;
+    const { created, row } = yield* records.create(orgId, writer, {
+      list: list.id,
+      title: rowTitle(line),
+      owner: person(ownerId),
+      originKey: originKeyOf(print),
+      amount: { minor: line.amountMinor, currency: "INR" },
+      dateAt: Date.parse(`${line.date}T18:29:59.999Z`),
+      dateAllDay: true,
+      fields: rowFields(list, statement, line),
+    });
+    if (!created) known.push([index, { recordId: row.recordId, key: row.key, state: row.state }]);
+    lines.push(row);
+  }
+  yield* sql`INSERT INTO kin_bank_statements ${sql.insert({
+    org_id: orgId,
+    statement_id: statementId,
+    attachment_id: `att_${name}`,
+    file_name: name,
+    chat_id: "lead-chat",
+    agent_id: "lead",
+    wakeup_id: "wake-bank",
+    status: "read",
+    source: "file",
+    account: statement.account,
+    review_json: JSON.stringify({ statement, format: "csv", source: "file", known, matches: [] }),
+    created_at: NOW - DAY,
+    read_at: NOW,
+    applied_at: NOW,
+    applied_by: ownerId,
+  })}`;
+  if (answer === undefined) return;
+  const line = lines[0]!;
+  const [entry] = yield* sql<{ id: string; key: string }>`SELECT record_id AS id, key
+    FROM kin_records WHERE org_id = ${orgId} AND title = ${answer.entry}`;
+  yield* records.update(orgId, writer, line.key, { state: "done", category: answer.category });
+  yield* records.link(orgId, writer, line.recordId, {
+    kind: "record",
+    target: entry!.id,
+    relation: "relates",
+    label: entry!.key,
   });
-  yield* OwnerStatements.apply(people, { ...on, revision: ticked.card.selection!.revision });
+  yield* records.link(orgId, writer, entry!.id, {
+    kind: "record",
+    target: line.recordId,
+    relation: "evidence",
+    label: `HDFC Bank ••${statement.account} · ${read[0]!.date} · ${line.key}`,
+  });
+  yield* sql`INSERT INTO kin_bank_statement_entries ${sql.insert({
+    org_id: orgId,
+    statement_id: statementId,
+    seq: 1,
+    row_index: 0,
+    bank_record_id: line.recordId,
+    action: answer.action,
+    target_record_id: entry!.id,
+    prior_json: JSON.stringify({
+      bank: { state: "open", category: null },
+      ...(answer.payment === undefined ? {} : { matched: answer.payment }),
+    }),
+    after_json: "{}",
+  })}`;
 });
 
 /** What a company does with the app in a year, each by the path people really take. */
@@ -830,18 +857,17 @@ const seedEveryday = Effect.gen(function* () {
     dueAllDay: true,
     fields: { billingCycle: "yearly", vendor: "Registrar" },
   });
-  yield* Goals.save([{ _tag: "person", orgId, personId: ownerId }], {
-    orgId,
-    clientRequestId: "goal-clients",
-    title: "Six new clients",
-    measure: "clients_won",
-    target: "6",
-    startsOn: "2026-04-01",
-    dueOn: "2027-03-31",
+  yield* make("Six new clients", {
+    list: "goals",
+    dueAt: Date.parse("2027-03-31T18:29:59.999Z"),
+    dueAllDay: true,
+    fields: { measure: "clients_won", target: "6", startsOn: "2026-04-01" },
   });
   // Whoever keeps the company's details sets its goals as well.
   yield* sql`INSERT INTO kin_handovers (org_id, person_id, thing, scope, given_by, given_at)
     VALUES (${orgId}, 'zoya', 'company', '', ${ownerId}, ${NOW})`;
+  const [paid] = yield* sql<{ id: string }>`SELECT payment_id AS id FROM kin_record_payments
+    WHERE amount_minor = 4000000 AND withheld = 0`;
   // The later file first, as they are sent; one line of each is left for another day.
   yield* bankFile("hdfc-dec.csv", {
     account: "Current 4821",
@@ -853,6 +879,12 @@ const seedEveryday = Effect.gen(function* () {
       ["2026-12-08", "NEFT KAVERI FOODS INV 007", "credit", 4_000_000],
       ["2026-12-19", "UPI UNKNOWN 9812", "debit", 45_000],
     ],
+    answer: {
+      action: "payment",
+      category: "payment received",
+      entry: "Packaging design",
+      payment: paid!.id,
+    },
   });
   yield* bankFile("hdfc-nov.csv", {
     account: "Current 4821",
@@ -886,11 +918,12 @@ const seedEveryday = Effect.gen(function* () {
       ["2026-11-07", "CLOUDMILL USD 60.00", "debit", 512_345, 6_000],
       ["2026-11-21", "INDIGO AIR", "debit", 880_000],
     ],
+    answer: { action: "expense_linked", category: "expense", entry: "Cloud bill" },
   });
   // A company's bank list in its own words.
   yield* sql`UPDATE kin_records SET fields_json = json_set(fields_json, '$.direction', 'Deposit')
     WHERE org_id = ${orgId} AND title LIKE '%CASH COUNTER%'`;
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
 });
 
 /** More of what a company holds, so that every mistake below has something to damage. */
@@ -1046,7 +1079,7 @@ const seedForMistakes = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_record_links (org_id, record_id, kind, target, relation, label, created_at)
     VALUES (${orgId}, ${idOf("INV-70")}, 'record', 'rec_docpdf', 'relates', '', ${NOW}),
       (${orgId}, ${idOf("W-70")}, 'record', 'rec_docbrief', 'source', '', ${NOW})`;
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
 });
 
 type Loose<T> = { -readonly [K in keyof T]: T[K] };

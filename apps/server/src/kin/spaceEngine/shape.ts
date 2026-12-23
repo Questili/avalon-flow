@@ -355,7 +355,13 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
       say(`There is nothing called "${k}" here.`, near(k, known));
     else look(v, inner, under(k), out);
   }
-  for (const k of shape.need ?? []) if (!(k in x)) say(`This needs \`${k}\`.`);
+  for (const k of shape.need ?? [])
+    if (!(k in x))
+      say(
+        k === "see"
+          ? 'Say which ones they open: `see: all`, or a test such as `see: "holder = me"`.'
+          : `This needs \`${k}\`.`,
+      );
 }
 /** What is wrong with how a definition is written, before any name in it is looked up. */
 export const shapeProblems = (def: unknown, alone: boolean): Problem[] => {

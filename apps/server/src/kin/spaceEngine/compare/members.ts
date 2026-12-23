@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { goalsNow } from "../../work/goals.ts";
-import { allSeeClients, listMoneySeenBy, seenBy, viewerOfPeople } from "../../work/teamView.ts";
+import { allSeeClients, listMoneySeenBy, seenBy, viewerOfPeople } from "../movein/old/teamView.ts";
 import type { C } from "../lang.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
 

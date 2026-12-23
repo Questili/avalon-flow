@@ -2,13 +2,13 @@ import { formatKinMoney, type KinMoney, type KinOrgId } from "@t3tools/contracts
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { budgetsView } from "../../work/budgets.ts";
+import { budgetsView } from "../movein/old/budgets.ts";
 import { goalsNow } from "../../work/goals.ts";
 import { dayIn } from "../../work/money.ts";
-import { cashPosition, outlook } from "../../work/moneyAnswers.ts";
-import { moneySummary } from "../../work/moneyViews.ts";
-import * as ProjectSpine from "../../work/projectSpine.ts";
-import { KIN_OWNER_LEVEL } from "../../work/teamView.ts";
+import { cashPosition, outlook } from "../movein/old/moneyAnswers.ts";
+import { moneySummary } from "../movein/old/moneyViews.ts";
+import * as ProjectSpine from "../movein/old/projectSpine.ts";
+import { KIN_OWNER_LEVEL } from "../movein/old/teamView.ts";
 import type { C } from "../lang.ts";
 import { cx, run } from "../reader.ts";
 import { eyes, fieldFor } from "../sight.ts";

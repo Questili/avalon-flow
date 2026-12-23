@@ -41,7 +41,6 @@ export const {
   kinWorkAnswersOf,
   useKinWorkAnswer,
   useKinWorkChanges,
-  useKinTaskPinToggle,
   useKinMilestoneSetting,
   useKinMilestoneLinks,
 } = makeKinWorkHooks(kinHookApp, {

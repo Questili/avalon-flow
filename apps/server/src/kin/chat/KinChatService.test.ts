@@ -1,4 +1,3 @@
-import * as ChatPromises from "../work/chatPromises.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- prepares attachment fixtures on the real filesystem.
 import * as NodeFS from "node:fs";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
@@ -23,8 +22,6 @@ import { billPhotoPreviewId } from "../bills/billPhotoForModel.ts";
 import { environment } from "./TaskCard.testkit.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
 import { CommandId } from "@t3tools/contracts";
-import { bindShellChange } from "../shell/changes.ts";
-import * as KinShell from "../shell/KinShell.ts";
 import { startWakeupRun, authorityLayer, startAgentWakeup } from "./WakeupAuthority.testkit.ts";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -84,21 +81,18 @@ import * as Identity from "./KinIdentity.ts";
 import * as Service from "./KinChatService.ts";
 import archiveTeamRoom from "../persistence/migrations/K317_ArchiveTeamRoom.ts";
 import { visibleChatsForPerson } from "./memberAccess.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { addTask, publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { withLinks } from "./messageLinks.ts";
 import * as VisualHosts from "./KinVisualHosts.ts";
 import * as VisualOutside from "./visualOutside.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
-import { KIN_VISUAL_OPEN, kinVisualContentSecurityPolicy } from "@t3tools/shared/kinVisual";
+import { KIN_VISUAL_OPEN } from "@t3tools/shared/kinVisual";
 import * as Presence from "../reply/KinPresence.ts";
 import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
-import { addRegister, recruiting, registerProgram } from "../ui/KinUi.testkit.ts";
-import { compileUi } from "../ui/compile.ts";
-import { snapshot as uiSnapshot } from "../ui/bind.ts";
-import * as Work from "../work/ownerWork.ts";
-import * as KinRecords from "../work/KinRecords.ts";
 import { attachChangeCard, proposeChange, readProfile } from "../work/companyProfile.ts";
 
 const decodeKinOrgId = Schema.decodeSync(KinOrgId);
@@ -329,110 +323,6 @@ const seed = Effect.fn("test.seed")(function* (
   return { repo, service, identity, person, agent, chat };
 });
 
-it.effect("inline promise pages keep separate cursors and author checks for a batch", () =>
-  Effect.gen(function* () {
-    const { service, person, chat } = yield* seed();
-    const { orgId } = person;
-    const send = (id: string, count: number) =>
-      service.send(person, {
-        chatId: chat.chatId,
-        body: Array.from({ length: count }, (_, i) => `I'll send file ${i}.`).join(" "),
-        clientMessageId: id,
-      });
-    const first = yield* send("first", 22);
-    const second = yield* send("second", 1);
-    const input = {
-      orgId,
-      result: "open" as const,
-      messageId: first.messageId,
-      additional: [second.messageId],
-    };
-    const batch = yield* ChatPromises.list([person], input);
-    assert.lengthOf(batch.promises, 20);
-    assert.isDefined(batch.next);
-    assert.isTrue(batch.promises.every((one) => one.messageId === first.messageId));
-    assert.deepStrictEqual("additional" in batch && batch.additional, [
-      yield* ChatPromises.list([person], { orgId, result: "open", messageId: second.messageId }),
-    ]);
-    const older = yield* ChatPromises.list([person], {
-      orgId,
-      result: "open",
-      messageId: first.messageId,
-      before: batch.next,
-    });
-    assert.lengthOf(older.promises, 2);
-    const other = { ...person, personId: KinPersonId.make("other") };
-    assert.deepStrictEqual(yield* ChatPromises.list([other], input), {
-      promises: [],
-      additional: [{ promises: [] }],
-    });
-  }).pipe(Effect.provide(layer)),
-);
-
-it.effect(
-  "records clear promises only in an authorized chat and never exposes them to a wider Space",
-  () =>
-    Effect.gen(function* () {
-      const { service, person, chat, repo } = yield* seed();
-      const sql = yield* SqlClient.SqlClient;
-      const { orgId } = person;
-      const body =
-        "I’ll send the proof Friday. Willow will send the logos Monday. We might do a second cover.";
-      const request = { chatId: chat.chatId, body, clientMessageId: "agreed" };
-      const message = yield* service.send(person, request);
-      yield* service.send(person, request);
-      const list = (result: "open" | "both" | "mistake" | "dropped") =>
-        ChatPromises.list([person], { orgId, result });
-      const { promises } = yield* list("open");
-      assert.deepStrictEqual(promises.map((one) => one.title).toSorted(), [
-        "I’ll send the proof Friday",
-        "Willow will send the logos Monday",
-      ]);
-      assert.strictEqual(promises[0]?.messageId, message.messageId);
-      assert.lengthOf(
-        yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} AND category = 'obligation'`,
-        0,
-      );
-      const other = { ...person, personId: KinPersonId.make("other") };
-      yield* repo.insertPerson({
-        orgId,
-        personId: other.personId,
-        handle: "other",
-        displayName: "Other",
-        githubLogin: null,
-        createdAt: timestamp,
-      });
-      assert.lengthOf((yield* ChatPromises.list([other], { orgId, result: "open" })).promises, 0);
-      const undo = { orgId, ...promises[0]!, state: "mistake" as const };
-      yield* ChatPromises.change([other], undo).pipe(Effect.flip);
-      yield* ChatPromises.change([person], undo);
-      assert.include(yield* Effect.flip(ChatPromises.change([person], undo)), {
-        reason: "conflict",
-      });
-      assert.include(yield* Effect.flip(ChatPromises.change([other], undo)), {
-        reason: "not_found",
-      });
-      assert.lengthOf((yield* list("mistake")).promises, 1);
-      assert.lengthOf((yield* list("both")).promises, 0);
-      yield* ChatPromises.change([person], {
-        orgId,
-        ...promises[1]!,
-        state: "open",
-        title: "Correction",
-      });
-      const corrected = (yield* list("open")).promises[0]!;
-      assert.strictEqual(corrected.title, "Correction");
-      yield* ChatPromises.change([person], { orgId, ...corrected, state: "dropped" });
-      assert.lengthOf((yield* list("both")).promises, 1);
-      assert.lengthOf((yield* list("dropped")).promises, 1);
-      yield* sql`UPDATE kin_chat_members SET left_at = ${timestamp} WHERE chat_id = ${chat.chatId} AND person_id = ${person.personId}`;
-      assert.lengthOf((yield* list("mistake")).promises, 0);
-      assert.lengthOf((yield* list("both")).promises, 0);
-      yield* sql`UPDATE kin_messages SET status = 'deleted' WHERE message_id = ${message.messageId}`;
-      assert.lengthOf(yield* sql`SELECT 1 FROM kin_chat_promises`, 0);
-    }).pipe(Effect.provide(layer)),
-);
-
 it.effect("reopening a former reader's direct chat ends its old thread", () =>
   Effect.gen(function* () {
     const { repo, service, identity, person } = yield* seed();
@@ -583,6 +473,8 @@ it.effect("opens large chat lists with a fixed number of statements", () =>
         );
       });
     const counts = [];
+    // The company's Spaces are read once and kept.
+    yield* open(person, true);
     for (const [first, size] of [
       [1, 50],
       [50, 300],
@@ -1985,259 +1877,6 @@ describe("KinChatService", () => {
           { reason: "invalid_state" },
         );
       }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "keeps a visual's page as a file of its chat, once per retry, readable only as the chat is, and refuses a bad one with the fix",
-    () =>
-      Effect.gen(function* () {
-        const { repo, service, person, agent, chat } = yield* seed();
-        const sql = yield* SqlClient.SqlClient;
-        const photo = (yield* service.send(person, {
-          chatId: chat.chatId,
-          body: "",
-          clientMessageId: "photo",
-          attachments: [yield* uploadPhoto("logo.png")],
-          uploader: TEST_UPLOAD_OWNER,
-        })).attachments![0]!.id;
-        const input = {
-          chatId: chat.chatId,
-          clientMessageId: "visual-1",
-          intent: "answer" as const,
-          title: "  Signup\nfunnel ",
-          html: `<h1>Funnel</h1><img src="kin-file:${photo}"><script>fetch("https://example.com")</script>`,
-        };
-        const card = yield* service.visual(agent, input);
-        if ("figure" in card) return assert.fail("Expected a standalone visual");
-        assert.include(card, { type: "visual", revision: 1 });
-        assert.strictEqual(String(card.widgetId), `visual:${card.messageId}`);
-        assert.deepStrictEqual(card.awaiting, []);
-        const state = card.state as { attachmentId: string };
-        assert.deepInclude(card.state, { title: "Signup funnel", height: 360 });
-        assert.match(state.attachmentId, /^kin-chat-[0-9a-f-]+-html$/);
-        // Stored as written: nothing in the page is judged, the frame it is served in seals it.
-        const config = yield* ServerConfig.ServerConfig;
-        const stored = NodePath.join(config.attachmentsDir, `${state.attachmentId}.html`);
-        assert.strictEqual(NodeFS.readFileSync(stored, "utf8"), input.html);
-        assert.deepStrictEqual(
-          yield* sql`SELECT chat_id, message_id FROM kin_message_attachments WHERE attachment_id = ${state.attachmentId}`,
-          [{ chat_id: chat.chatId, message_id: card.messageId }],
-        );
-        // A retry returns the same card and leaves no second file behind.
-        assert.deepStrictEqual(yield* service.visual(agent, input), card);
-        assert.lengthOf(
-          (yield* storedFiles).filter((name) => name.endsWith(".html")),
-          1,
-        );
-        assert.isTrue(yield* service.attachmentReadable(person, state.attachmentId));
-        assert.deepStrictEqual(
-          Option.getOrThrow(yield* service.visualSources(state.attachmentId)),
-          {
-            orgId: person.orgId,
-            files: [{ attachmentId: photo, mimeType: "image/png" }],
-          },
-        );
-        // A doc's page and image: the org's owner reads them, anyone else is refused, and the
-        // page may show only that doc's files.
-        yield* sql`INSERT INTO kin_doc_files (org_id, record_id, attachment_id, mime_type, page_sha256, created_at)
-          VALUES (${person.orgId}, 'invented-doc', 'kin-chat-doc-page-html', 'text/html', 'sha', 0),
-            (${person.orgId}, 'invented-doc', 'kin-chat-doc-image', 'image/png', NULL, 0),
-            (${person.orgId}, 'other-doc', 'kin-chat-other-image', 'image/png', NULL, 0)`;
-        assert.isTrue(yield* service.attachmentReadable(person, "kin-chat-doc-page-html"));
-        const stranger = { ...person, personId: KinPersonId.make("invented-stranger") };
-        assert.isFalse(yield* service.attachmentReadable(stranger, "kin-chat-doc-page-html"));
-        assert.isFalse(yield* service.attachmentReadable(stranger, photo));
-        // The company logo: its owner reads Kin's copy to show it; nobody else does.
-        yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at, updated_by_kind, updated_by_id)
-          VALUES (${person.orgId}, '{"logo":{"attachmentId":"kin-chat-logo-png"}}', 1, 0, 'person', ${person.personId})`;
-        assert.isTrue(yield* service.attachmentReadable(person, "kin-chat-logo-png"));
-        assert.isFalse(yield* service.attachmentReadable(stranger, "kin-chat-logo-png"));
-        assert.isFalse(yield* service.attachmentReadable(person, "kin-chat-not-the-logo-png"));
-        assert.deepStrictEqual(
-          Option.getOrThrow(yield* service.visualSources("kin-chat-doc-page-html")),
-          {
-            orgId: person.orgId,
-            files: [{ attachmentId: "kin-chat-doc-image", mimeType: "image/png" }],
-          },
-        );
-
-        const refusal = (change: object) =>
-          service
-            .visual(agent, { ...input, clientMessageId: "visual-2", ...change })
-            .pipe(Effect.flip);
-        for (const [change, fix] of [
-          [{ title: " " }, "needs a title"],
-          [{ title: "x".repeat(121) }, "120 or fewer"],
-          [{ html: "<button><strong>Confirm</strong></button>" }, "Avalon Flow shows those itself"],
-          [{ html: "<input type=submit value=Pay>" }, "Avalon Flow shows those itself"],
-          [{ html: "  " }, "page is empty"],
-          [{ html: "x".repeat(5 * 1024 * 1024 + 1) }, "the limit is 5 MiB"],
-          [{ html: '<img src="kin-file:kin-chat-not-here">' }, "is not a file in this chat"],
-        ] as const) {
-          const refused = yield* refusal(change);
-          assert.include(refused, { reason: "invalid_state" });
-          assert.include(String(refused.message), fix);
-        }
-        assert.lengthOf(
-          (yield* storedFiles).filter((name) => name.endsWith(".html")),
-          1,
-        );
-
-        assert.include(
-          yield* service
-            .upsertWidget(agent, {
-              chatId: chat.chatId,
-              widgetId: card.widgetId,
-              revision: 1,
-              type: "visual",
-              state: card.state,
-            })
-            .pipe(Effect.flip),
-          { reason: "not_allowed" },
-        );
-        assert.include(
-          yield* service
-            .act(person, {
-              widgetId: card.widgetId,
-              revision: 1,
-              actionId: "open",
-              clientActionId: "tap-visual",
-            })
-            .pipe(Effect.flip),
-          { reason: "invalid_state" },
-        );
-        assert.deepStrictEqual(yield* repo.listOpenWaiting(person), []);
-        // A turn that was shown something sensitive labels its visual, as it would a doc it wrote.
-        const [turn] = yield* sql<{ wakeupId: string }>`SELECT wakeup_id AS "wakeupId"
-          FROM kin_wakeups WHERE org_id = ${person.orgId} AND status = 'running'`;
-        const inTurn = { ...agent, wakeupId: KinWakeupId.make(turn!.wakeupId) };
-        const plain = yield* service.visual(inTurn, { ...input, clientMessageId: "visual-plain" });
-        if (!("figure" in plain)) return assert.fail("Expected a staged visual");
-        assert.match(plain.figure, /kin-figure:f_[A-Za-z0-9_-]{10}/);
-        assert.notProperty(card.state, "sensitive");
-        yield* sql`INSERT INTO kin_wakeup_sensitive_reads (org_id, wakeup_id, read_at)
-          VALUES (${person.orgId}, ${turn!.wakeupId}, 0)`;
-        const labelled = yield* service.visual(inTurn, {
-          ...input,
-          clientMessageId: "visual-sensitive",
-        });
-        if (!("figure" in labelled)) return assert.fail("Expected a staged visual");
-        const reply = yield* service.send(inTurn, {
-          chatId: chat.chatId,
-          body: `Signups picked up.\n\n${labelled.figure}`,
-          clientMessageId: "visual-reply",
-          placeReplyFigures: true,
-          intent: "answer",
-        });
-        assert.lengthOf(reply.embeds ?? [], 2);
-        assert.deepInclude(reply.embeds?.[0], { _tag: "visual", sensitive: true });
-        assert.notProperty(reply.embeds?.[1], "sensitive");
-        assert.deepStrictEqual(
-          yield* service.visual(inTurn, { ...input, clientMessageId: "visual-plain" }),
-          plain,
-        );
-        // A figure and a page in one reply: the page keeps its place among the doc blocks, and
-        // the figure travels only as its reference, never its program or rows.
-        yield* addRegister(person, recruiting);
-        const candidate = yield* Work.create([person], {
-          orgId: person.orgId,
-          list: "candidates",
-          title: "Invented candidate",
-          clientRequestId: "candidate",
-        });
-        const plan = registerProgram(recruiting, ["title"]);
-        const ui = yield* service.stageUi(inTurn, {
-          chatId: chat.chatId,
-          clientMessageId: "ui-1",
-          program: (yield* compileUi({
-            ...plan,
-            data: [
-              ...plan.data,
-              { id: "plan", source: "static", columns: ["step"], rows: [["Invented cell"]] },
-            ],
-            root: "both",
-            nodes: [
-              ...plan.nodes,
-              { id: "both", kind: "stack", children: ["main", "steps"] },
-              {
-                id: "steps",
-                kind: "table",
-                data: "plan",
-                columns: [{ field: "step", label: "Step" }],
-              },
-            ],
-          })).program,
-        });
-        const hosts = yield* VisualHosts.KinVisualHosts;
-        yield* hosts.seal([person], { orgId: person.orgId, sealed: true });
-        const diagram = '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="12"/></svg>';
-        const page = yield* service.visual(inTurn, {
-          ...input,
-          html: diagram,
-          clientMessageId: "visual-mixed",
-        });
-        if (!("figure" in page)) return assert.fail("Expected a staged visual");
-        const mixed = yield* service.send(inTurn, {
-          chatId: chat.chatId,
-          body: `Both.\n\n${ui.figure}\n\n${page.figure}\n\n\`\`\`kin_ui Typed\nf_typedtyped\n\`\`\``,
-          clientMessageId: "mixed-reply",
-          placeReplyFigures: true,
-          intent: "answer",
-        });
-        assert.lengthOf(mixed.embeds ?? [], 1);
-        assert.deepInclude(mixed.embeds?.[0], { _tag: "visual" });
-        assert.deepStrictEqual(
-          mixed.ui?.map((one) => [one._tag, one.title]),
-          [["ui", "Plan"]],
-        );
-        assert.notInclude(JSON.stringify(mixed), "Invented cell");
-        assert.notInclude(JSON.stringify(mixed), "Invented candidate");
-        // The figure's stored program now belongs to this message, where its readers look it up.
-        const [kept] = yield* sql<{ messageId: string | null }>`SELECT message_id AS "messageId"
-          FROM kin_turn_figures WHERE org_id = ${person.orgId} AND figure_id = ${mixed.ui?.[0]?.figureId ?? ""}`;
-        assert.strictEqual(kept?.messageId, mixed.messageId);
-        assert.notInclude(mixed.body, "```kin_ui Typed");
-        const live = yield* uiSnapshot([person], {
-          orgId: person.orgId,
-          chatId: chat.chatId,
-          messageId: mixed.messageId,
-          figureId: mixed.ui![0]!.figureId,
-        });
-        if (live._tag !== "ready") return assert.fail("Missing figure");
-        assert.deepInclude(live.data[0], {
-          columns: ["title"],
-          rows: [
-            {
-              key: candidate.key,
-              rev: candidate.rev,
-              cells: ["Invented candidate"],
-              editable: true,
-            },
-          ],
-        });
-        const visual = mixed.embeds?.[0];
-        if (visual?._tag !== "visual") return assert.fail("Missing diagram");
-        assert.isTrue(yield* service.attachmentReadable(person, visual.attachmentId));
-        const sources = Option.getOrThrow(yield* service.visualSources(visual.attachmentId));
-        const policy = kinVisualContentSecurityPolicy("page", yield* hosts.served(sources.orgId));
-        assert.include(policy, "connect-src 'none'");
-        assert.notInclude(policy, "https:");
-        assert.include(
-          NodeFS.readFileSync(
-            NodePath.join(config.attachmentsDir, `${visual.attachmentId}.html`),
-            "utf8",
-          ),
-          diagram,
-        );
-      }).pipe(
-        Effect.provide(
-          Layer.merge(KinRecords.layer, VisualHosts.layer).pipe(
-            Layer.provideMerge(KinEventQueue.layer),
-            Layer.provideMerge(identityLayer),
-            Layer.provideMerge(attachmentLayer),
-          ),
-        ),
-      ),
   );
 
   it.effect(
@@ -4070,11 +3709,9 @@ describe("KinChatService", () => {
       });
       // Per chat: the chat, the viewer's member row, the last messages and their cards.
       assert.isAtMost(many.count - few.count, 6 * 4);
-      // What a row may link to (every client, project and deal the viewer sees) is read once a list.
+      // What the rows may link to is looked for once a list.
       assert.strictEqual(
-        statements.filter((query) =>
-          query.includes("register_id IN ('clients', 'projects', 'deals')"),
-        ).length,
+        statements.filter((query) => query.includes("instr(?, lower(trim(r.title)))")).length,
         1,
       );
     }).pipe(Effect.provide(layer)),
@@ -4690,23 +4327,7 @@ describe("KinChatService", () => {
           'person', ${zoya.personId}, 'member', ${timestamp})`;
         yield* sql`UPDATE kin_chats SET shared_at = ${timestamp}, shared_from_seq = 1
           WHERE org_id = ${orgId} AND chat_id = ${chat.chatId}`;
-        yield* sql`INSERT INTO kin_registers
-          (org_id, register_id, name, key_prefix, built_in, created_at, definition_json) VALUES
-          (${orgId}, 'work', 'Work', 'W', 1, 0, '{}'),
-          (${orgId}, 'projects', 'Projects', 'P', 1, 0, '{}'),
-          (${orgId}, 'clients', 'Clients', 'C', 1, 0, '{}'),
-          (${orgId}, 'docs', 'Docs', 'D', 1, 0, '{}'),
-          (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0, '{}'),
-          (${orgId}, 'orders', 'Orders', 'ORD', 0, 0, '{"fields":[{"key":"number","sensitive":true}]}')`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, project_id, party_id, team_shared)
-        VALUES (${orgId}, 'project', 'projects', 'P-1', 'Stage', 'person', ${rhea.personId}, 'person',
-            'project', 0, 0, '{}', NULL, 'client', 0),
-          (${orgId}, 'client', 'clients', 'C-1', 'Ambermill', 'person', ${rhea.personId}, 'person',
-            'client', 0, 0, '{}', NULL, NULL, 0),
-          (${orgId}, 'work', 'work', 'W-1', 'Draw the stage', 'person', ${rhea.personId}, 'person',
-            'work', 0, 0, '{}', 'project', NULL, 0),
-          (${orgId}, 'order', 'orders', 'ORD-1', 'Stage order', 'person', ${rhea.personId}, 'person',
-            'order', 0, 0, '{"number":"ORD/26/001"}', NULL, NULL, 1)`;
+        yield* publishStarters(orgId, rhea.personId);
         yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, project_id, party_id, team_shared)
         VALUES (${orgId}, 'project-doc', 'D-1', 'The stage plan', 'person', ${rhea.personId}, 'person', 'project-doc', 0, 0, '{}', 'project', NULL, 0),
           (${orgId}, 'company-doc', 'D-2', 'Company calendar', 'person', ${rhea.personId}, 'person', 'company-doc', 0, 0, '{"home":"company"}', NULL, NULL, 0),
@@ -4737,49 +4358,34 @@ describe("KinChatService", () => {
           service.subscribe(rhea, { chatId: chat.chatId, afterSeq: 1 }),
         ).pipe(Effect.map(Option.getOrThrow), Effect.map(stampOf));
         const ownerBefore = yield* ownerStamp;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, created_by_kind, origin_key, created_at, updated_at)
-          VALUES (${orgId}, 'invoice-40', 'invoices', 'INV-40', 'Tidewater Freight', 'person',
-            ${rhea.personId}, 'person', 'invoice-40', 0, 0)`;
-        assert.strictEqual(yield* ownerStamp, ownerBefore, "creating INV-40");
-        assert.strictEqual(yield* stamp, original, "creating INV-40");
-
-        yield* sql`UPDATE kin_records SET title = 'Tidewater Freight November', state = 'dropped'
-          WHERE org_id = ${orgId} AND record_id = 'invoice-40'`;
-        assert.strictEqual(yield* ownerStamp, ownerBefore, "editing INV-40");
-        assert.strictEqual(yield* stamp, original, "editing INV-40");
+        const task = yield* addTask(orgId, rhea.personId, { title: "Draw the stage" });
+        assert.strictEqual(yield* ownerStamp, ownerBefore, "adding a task");
+        assert.strictEqual(yield* stamp, original, "adding a task");
+        yield* writeAs(orgId, rhea.personId, [
+          { do: "edit", id: task, with: { what: "Draw the big stage" } },
+        ]);
+        assert.strictEqual(yield* ownerStamp, ownerBefore, "editing a task");
+        assert.strictEqual(yield* stamp, original, "editing a task");
 
         const personAccess = (personId: KinPersonId, access: "member" | "co_owner") =>
           sql`UPDATE kin_people SET access = ${access}
             WHERE org_id = ${orgId} AND person_id = ${personId}`;
-        const recordFields = (recordId: string, fields: object) =>
-          sql`UPDATE kin_records SET fields_json = ${JSON.stringify(fields)}
-            WHERE org_id = ${orgId} AND record_id = ${recordId}`;
-        const recordOwner = (recordId: string, ownerId: KinPersonId) =>
-          sql`UPDATE kin_records SET owner_id = ${ownerId}
-            WHERE org_id = ${orgId} AND record_id = ${recordId}`;
         const places = (clients: number, docs: number, money: number) =>
           sql`UPDATE kin_people SET sees_clients = ${clients}, sees_docs = ${docs}, sees_money = ${money}
             WHERE org_id = ${orgId} AND person_id = ${zoya.personId}`;
-        const teamList = (team: boolean, sensitiveNumber: boolean, teamSince = 0) => {
-          const definition = {
-            team,
-            teamSince,
-            sensitive: false,
-            payments: true,
-            fields: [{ key: "number", sensitive: sensitiveNumber }],
-          };
-          return sql`UPDATE kin_registers SET definition_json = ${JSON.stringify(definition)}
-            WHERE org_id = ${orgId} AND register_id = 'orders'`;
-        };
+        const spaceRoles = (roles: ReadonlyArray<string>) =>
+          Effect.flatMap(spaceStore(), (store) =>
+            store.setRoles(orgId, {
+              space: "tasks",
+              person: zoya.personId,
+              roles,
+              by: rhea.personId,
+            }),
+          );
         const sectionSwitch = (id: "clients" | "deals" | "money", on: boolean) =>
           sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_at)
             VALUES (${orgId}, ${JSON.stringify([{ id, on }])}, 1, 0)
             ON CONFLICT (org_id) DO UPDATE SET shell_json = excluded.shell_json`;
-        const listDefaultLabel = (sensitive: boolean) =>
-          sql`UPDATE kin_registers SET definition_json = json_set(definition_json,
-            '$.sensitive', json(${JSON.stringify(sensitive)}))
-            WHERE org_id = ${orgId} AND register_id = 'orders'`;
         const docLabel = (sensitive: number) =>
           sql`UPDATE kin_docs SET sensitive = ${sensitive}
             WHERE org_id = ${orgId} AND record_id = 'company-doc'`;
@@ -4799,30 +4405,8 @@ describe("KinChatService", () => {
           [places(0, 0, 1), places(0, 0, 0), "Money"],
           [sectionSwitch("clients", false), sectionSwitch("clients", true), "Clients section"],
           [sectionSwitch("deals", false), sectionSwitch("deals", true), "Deals section"],
-          [listDefaultLabel(true), listDefaultLabel(false), "list default privacy"],
-          [
-            recordFields("project", { members: ["person:zoya"] }),
-            recordFields("project", {}),
-            "project membership",
-          ],
-          [
-            recordOwner("project", zoya.personId),
-            recordOwner("project", rhea.personId),
-            "project lead",
-          ],
-          [recordOwner("work", zoya.personId), recordOwner("work", rhea.personId), "task holder"],
-          [
-            recordFields("work", { alsoOn: ["person:zoya"] }),
-            recordFields("work", {}),
-            "task teammate",
-          ],
-          [
-            recordFields("work", { attendees: ["person:zoya"] }),
-            recordFields("work", {}),
-            "task attendee",
-          ],
+          [spaceRoles(["team"]), spaceRoles([]), "Space roles"],
           [draftFor(zoya.personId), draftFor(null), "document draft"],
-          [teamList(true, true), teamList(false, true), "team list"],
           [chatAgentRetirement(timestamp), chatAgentRetirement(null), "direct agent chat"],
         ] as const) {
           yield* grant;
@@ -4838,21 +4422,10 @@ describe("KinChatService", () => {
         assert.strictEqual(yield* stamp, docs);
         yield* places(0, 0, 0);
 
-        yield* teamList(true, true);
-        const shared = yield* stamp;
-        yield* teamList(true, true, 1);
-        assert.notStrictEqual(yield* stamp, shared, "team list cutoff");
-        yield* teamList(true, true);
-        assert.strictEqual(yield* stamp, shared);
-        yield* teamList(true, false);
-        assert.notStrictEqual(yield* stamp, shared, "printed number");
-        yield* teamList(true, true);
-        assert.strictEqual(yield* stamp, shared);
         yield* sectionSwitch("money", false);
-        assert.notStrictEqual(yield* stamp, shared, "Money section");
+        assert.notStrictEqual(yield* stamp, original, "Money section");
         yield* sectionSwitch("money", true);
-        assert.strictEqual(yield* stamp, shared);
-        yield* teamList(false, true);
+        assert.strictEqual(yield* stamp, original);
 
         yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, last_seq, created_at)
           VALUES (${orgId}, 'stage-group', 'project_group', 0, ${timestamp})`;
@@ -4982,99 +4555,6 @@ describe("KinChatService", () => {
           1,
         );
       }).pipe(Effect.provide(layer)),
-  );
-
-  it.effect(
-    "a sections card applies once through the real tap, for the owner and for a co-owner",
-    () => {
-      let announcements = 0;
-      return Effect.gen(function* () {
-        const { service, person, agent, chat } = yield* seed();
-        const sql = yield* SqlClient.SqlClient;
-        const gate = yield* LevelGate.KinLevelGate;
-        const coOwner = { ...person, personId: KinPersonId.make("probe-co-owner") };
-        yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
-          VALUES (${coOwner.personId}, ${person.orgId}, 'zoya', 'Zoya', ${timestamp}, 'co_owner')`;
-        yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
-            person_id, role, joined_at)
-          VALUES ('probe-co-owner-member', ${person.orgId}, ${chat.chatId}, 'person',
-            ${coOwner.personId}, 'member', ${timestamp})`;
-        const card = (changeId: string, on: boolean) =>
-          Effect.gen(function* () {
-            const shell = yield* KinShell.get(person.orgId);
-            const after = shell.sections.map((one) => (one.id === "deals" ? { ...one, on } : one));
-            return yield* gate.ask(
-              agent,
-              {
-                chatId: chat.chatId,
-                clientMessageId: `kin-shell:${changeId}`,
-                question: "Change how Avalon Flow is set up for this company?",
-                detail: on ? "Turn on Deals" : "Turn off Deals",
-                options: [
-                  { label: "Confirm", kind: "yes" as const },
-                  { label: "Cancel", kind: "no" as const },
-                ],
-              },
-              (widget) =>
-                bindShellChange({
-                  orgId: person.orgId,
-                  changeId,
-                  agentId,
-                  wakeupId: "probe",
-                  before: shell.sections,
-                  after,
-                  baseRev: shell.rev,
-                  widgetId: widget.widgetId,
-                  now: 0,
-                }).pipe(Effect.asVoid, Effect.provideService(SqlClient.SqlClient, sql)),
-            );
-          });
-        const tap = (
-          who: typeof person,
-          widget: { widgetId: KinWidgetId; revision: number },
-          id: string,
-        ) =>
-          service
-            .act(who, {
-              widgetId: widget.widgetId,
-              revision: widget.revision,
-              actionId: "choose",
-              value: "option-1",
-              clientActionId: id,
-            })
-            .pipe(
-              Effect.provideService(RefreshHub.KinRefreshObserver, { touch: () => Effect.void }),
-            );
-        // Two Confirms at once: one applies, the other finds the card answered.
-        const off = yield* card("sc_probe_off", false);
-        const taps = yield* Effect.forEach(
-          [
-            [person, "tap-a"],
-            [coOwner, "tap-b"],
-          ] as const,
-          ([who, id]) => Effect.exit(tap(who, off, id)),
-          { concurrency: "unbounded" },
-        );
-        assert.strictEqual(taps.filter(Exit.isSuccess).length, 1);
-        const once = yield* KinShell.get(person.orgId);
-        assert.strictEqual(once.rev, 1);
-        assert.strictEqual(announcements, 1);
-        assert.isFalse(once.sections.find((one) => one.id === "deals")!.on);
-        // A co-owner's Confirm applies too.
-        yield* tap(coOwner, yield* card("sc_probe_on", true), "tap-c");
-        const back = yield* KinShell.get(person.orgId);
-        assert.strictEqual(back.rev, 2);
-        assert.strictEqual(announcements, 2);
-        assert.isTrue(back.sections.find((one) => one.id === "deals")!.on);
-      }).pipe(
-        Effect.provide(Layer.provideMerge(LevelGate.layer, layer)),
-        Effect.provideService(RefreshHub.KinWorkRefresh, () =>
-          Effect.sync(() => {
-            announcements += 1;
-          }),
-        ),
-      );
-    },
   );
 
   it.effect(
@@ -5421,26 +4901,4 @@ it.effect(
         assert.notInclude(row.lastMessage.body, `Owner only question ${i}`);
       }
     }).pipe(Effect.provide(layer)),
-);
-
-it.effect("a redaction removes even resolved promises without recapturing the replacement", () =>
-  Effect.gen(function* () {
-    const { service, person, chat } = yield* seed();
-    const sql = yield* SqlClient.SqlClient;
-    const { orgId } = person;
-    const message = yield* service.send(person, {
-      chatId: chat.chatId,
-      body: "I’ll send the proof Friday.",
-      clientMessageId: "redacted-promise",
-    });
-    const { promises } = yield* ChatPromises.list([person], { orgId, result: "open" });
-    assert.lengthOf(promises, 1);
-    yield* ChatPromises.change([person], { orgId, ...promises[0]!, state: "done" });
-    const rows = sql`SELECT state FROM kin_chat_promises WHERE org_id = ${orgId}
-      AND message_id = ${message.messageId}`;
-    yield* sql`UPDATE kin_messages SET body = body WHERE message_id = ${message.messageId}`;
-    assert.deepStrictEqual(yield* rows, [{ state: "done" }]);
-    yield* sql`UPDATE kin_messages SET body = 'I’ll send it Monday.' WHERE message_id = ${message.messageId}`;
-    assert.lengthOf(yield* rows, 0);
-  }).pipe(Effect.provide(layer)),
 );

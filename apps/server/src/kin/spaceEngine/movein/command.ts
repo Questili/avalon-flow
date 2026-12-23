@@ -17,7 +17,7 @@ import { chooseOrg, requireCurrentSchema } from "../../cli/chatsCommand.ts";
 import * as KinEnabled from "../../KinEnabled.ts";
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import { isOrgOwner } from "../../lead/orgState.ts";
-import * as KinRecords from "../../work/KinRecords.ts";
+import * as KinRecords from "./old/KinRecords.ts";
 import { describeTransfer } from "./report.ts";
 import { applyTransfer, rehearseTransfer } from "./transfer.ts";
 

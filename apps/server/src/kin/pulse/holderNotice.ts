@@ -13,25 +13,9 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import * as LeadAccess from "../lead/LeadAccess.ts";
 import * as Reach from "../lead/Reach.ts";
 import { queuePersonPush } from "../push/personPost.ts";
-import { HELD_ID } from "../triggers/heldDelivery.ts";
 import { holdFor, holdLine } from "../triggers/quietHold.ts";
 
 const HOLDER_ID = "kin-holder-";
-
-/** Whether `messageId` is a holder notice, posted now or after being held (`deliverHeld`). */
-export const isHolderNotice = Effect.fn("KinPulse.isHolderNotice")(function* (
-  orgId: KinOrgId,
-  messageId: KinMessageId,
-) {
-  if (messageId.startsWith(HOLDER_ID)) return true;
-  if (!messageId.startsWith(HELD_ID)) return false;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql`SELECT 1 FROM kin_held_posts
-    WHERE org_id = ${orgId} AND hold_id = ${messageId.slice(HELD_ID.length)}
-      AND substr(kind, 1, ${HOLDER_ID.length}) = ${HOLDER_ID}
-    LIMIT 1`;
-  return rows.length > 0;
-});
 
 /**
  * Posts `body` as Kin's notice to a holder, in their direct chat with `agentId` (else the team

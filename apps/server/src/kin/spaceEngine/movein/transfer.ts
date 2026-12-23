@@ -11,7 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import * as KinEventQueue from "../../lead/KinEventQueue.ts";
-import * as KinRecords from "../../work/KinRecords.ts";
+import * as KinRecords from "./old/KinRecords.ts";
 import { bringOver, momentIn, type Brought, type BroughtOver } from "../compare/bringOver.ts";
 import type { LeftOut } from "../compare/left.ts";
 import { todaysFigures } from "../compare/figures.ts";

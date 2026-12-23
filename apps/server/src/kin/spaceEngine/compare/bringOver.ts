@@ -15,25 +15,25 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { entryInputs } from "../../gendocs/entryInputs.ts";
-import { waitingSince } from "../../work/crm.ts";
-import { seriesOf } from "../../gendocs/numbering.ts";
+import { entryInputs } from "../movein/old/entryInputs.ts";
+import { waitingSince } from "../movein/old/crm.ts";
+import { seriesOf } from "../movein/old/numbering.testkit.ts";
 import { companyMoney, homeCurrency } from "../../work/companyProfile.ts";
+import { stagesOf } from "../movein/old/dealStages.ts";
 import { clientPlace, companyFacts } from "../service/companyFacts.ts";
-import { stagesOf } from "../../work/dealStages.ts";
 import {
   type FieldValue,
   type FieldValues,
   fieldList,
   fieldText,
   isMoney,
-} from "../../work/lists.ts";
-import { allLists, listDef, numberingOf, PRESETS } from "../../work/registers.ts";
+} from "../movein/old/lists.ts";
+import { allLists, listDef, numberingOf, PRESETS } from "../movein/old/registers.ts";
 import { dayIn, parseAmount } from "../../work/money.ts";
-import { closingOf } from "../../work/moneyAnswers.ts";
-import { chargedAtBank } from "../../work/moneyViews.ts";
+import { closingOf } from "../movein/old/moneyAnswers.ts";
+import { chargedAtBank } from "../movein/old/moneyViews.ts";
 import { playbookClientValues } from "../../work/playbooks.ts";
-import { projectNoteOf } from "../../work/recordComments.ts";
+import { projectNoteOf } from "../movein/old/recordComments.ts";
 import {
   ownerZone,
   type RecordRow,
@@ -41,18 +41,18 @@ import {
   selectRecords,
   stepsOf,
   termsDays,
-} from "../../work/recordRows.ts";
-import { fundingOf } from "../../work/reimbursement.ts";
+} from "../movein/old/recordRows.ts";
+import { fundingOf } from "../movein/old/reimbursement.ts";
 import {
   type AccountRead,
   chronologicalRows,
   openingOf,
   sameAccounts,
-} from "../../work/statements/bankAccounts.ts";
-import { knownRows, last4 } from "../../work/statements/bankList.ts";
-import { reviewOf } from "../../work/statements/statementReview.ts";
+} from "../movein/old/bankAccounts.ts";
+import { knownRows, last4 } from "../movein/old/bankList.ts";
+import { reviewOf } from "../movein/old/statementReview.ts";
 import type { Statement } from "../../work/statements/statementTable.ts";
-import { KIN_OWNER_LEVEL, seenBy, teamLists } from "../../work/teamView.ts";
+import { KIN_OWNER_LEVEL, seenBy, teamLists } from "../movein/old/teamView.ts";
 import { STARTERS, starterSources } from "../starters/starters.ts";
 import type { Raw, Source } from "../types.ts";
 import { openFit } from "./fit.ts";

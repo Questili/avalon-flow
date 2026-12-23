@@ -13,7 +13,6 @@ import {
   type KinOrgId,
   KinPersonId,
   KinRecordId,
-  KinRecordKey,
   type KinWidget,
   KinWidgetId,
   ThreadId,
@@ -42,20 +41,11 @@ import {
 } from "../lead/OutsideContent.ts";
 import { ownerLevel, ownerLevelSql } from "../people/KinAccess.ts";
 import { signedIn } from "../people/signedIn.ts";
-import { holdFor, validZone } from "../triggers/quietHold.ts";
+import { holdFor, holdLine, validZone } from "../triggers/quietHold.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
-import type * as CardActions from "../widgets/cardActions.ts";
-import {
-  type AnsweredPlan,
-  type CardPlan,
-  plansOf,
-  sealPlans,
-  sealedOptions,
-  takesAsDefault,
-} from "../widgets/cardPlans.ts";
+import { type AnsweredPlan, sealPlans, sealedOptions } from "../widgets/cardPlans.ts";
 import { holdOverAbout, refusalText } from "../pulse/holds.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
-import type { KinRecords } from "../work/KinRecords.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { readableBy } from "../chat/sharing.ts";
 import { unreadableBy } from "../work/teamView.ts";
@@ -80,7 +70,6 @@ import {
   raiseAt,
   repeats,
 } from "./rules.ts";
-import { TAKEN_KEY, tellDeclined, tellTaken, tellWithdrawn } from "./defaultTaken.ts";
 import {
   answeredEventId,
   approvalDedupeKey,
@@ -109,13 +98,7 @@ export const OPEN_QUESTION_HEADINGS = {
 export const openQuestionsHeading = (who: string) =>
   `# Open questions to ${who} (already asked; don't ask or repeat them)`;
 
-export type QuestionState =
-  | "open"
-  | "answered"
-  | "default_taken"
-  | "withdrawn"
-  | "dismissed"
-  | "lapsed";
+export type QuestionState = "open" | "answered" | "withdrawn" | "dismissed" | "lapsed";
 export type QuestionRow = {
   readonly questionId: string;
   readonly agentId: KinAgentId;
@@ -129,7 +112,6 @@ export type QuestionRow = {
   readonly question: string;
   readonly options: ReadonlyArray<{ readonly optionId: string; readonly label: string }>;
   readonly defaultLabel: string | null;
-  readonly safe: boolean;
   readonly about: ReadonlyArray<string>;
   readonly intent: string;
   readonly askedAt: number;
@@ -161,23 +143,21 @@ const refuse = (message: string) => new KinChatError({ reason: "invalid_state", 
 const COLUMNS = `q.question_id AS "questionId", q.agent_id AS "agentId",
   COALESCE(l.name, a.display_name, q.agent_id) AS "agentName", q.person_id AS "personId",
   q.chat_id AS "chatId", q.kind, q.message_id AS "messageId", q.widget_id AS "widgetId", q.raise_widget_id AS "raiseWidgetId",
-  q.question, q.options_json AS "options", q.default_label AS "defaultLabel", q.safe, q.about,
+  q.question, q.options_json AS "options", q.default_label AS "defaultLabel", q.about,
   q.intent, q.asked_at AS "askedAt", q.due_at AS "dueAt", q.act_at AS "actAt", q.state,
   q.raised_at AS "raisedAt", q.answer, q.for_chat_id AS "forChatId",
   q.for_person_id AS "forPersonId", q.draft_json AS "draft"`;
 const FROM = `FROM kin_questions q
   LEFT JOIN kin_leads l ON l.org_id = q.org_id AND l.agent_id = q.agent_id
   LEFT JOIN kin_agents a ON a.org_id = q.org_id AND a.agent_id = q.agent_id`;
-type Raw = Omit<QuestionRow, "options" | "safe" | "about" | "draft"> & {
+type Raw = Omit<QuestionRow, "options" | "about" | "draft"> & {
   readonly options: string | null;
-  readonly safe: number;
   readonly about: string;
   readonly draft: string | null;
 };
 const toRow = (raw: Raw): QuestionRow => ({
   ...raw,
   options: raw.options === null ? [] : Option.getOrElse(decodeOptions(raw.options), () => []),
-  safe: raw.safe === 1,
   about: raw.about === "" ? [] : raw.about.split(" "),
   draft: raw.draft === null ? null : Option.getOrNull(decodeStoredDraft(raw.draft)),
 });
@@ -244,20 +224,14 @@ const aboutMoney = Effect.fn("KinQuestions.aboutMoney")(function* (
   return false;
 });
 
-/** "already asked by Finance on Monday: “…”. Default “Draft it” on Wednesday." */
+/** "Already asked by Finance on Monday: “…”. It waits for their answer." */
 const alreadyAsked = (open: QuestionRow, now: number, zone: string, outside?: string) =>
   `Already asked by ${open.agentName} ${dayWord(open.askedAt, now, zone)}: ${
     outside === undefined ? `“${open.question}”` : hiddenQuestionText(outside)
-  }. ${
-    open.defaultLabel !== null && open.safe
-      ? outside === undefined
-        ? `Default “${open.defaultLabel}” ${dayWord(open.dueAt, now, zone)}`
-        : `Default set ${dayWord(open.dueAt, now, zone)}`
-      : "It has no safe default, so it waits for them"
-  }. It is in their Waiting on you; don't ask it again.`;
+  }. It waits for their answer. It is in their Waiting on you; don't ask it again.`;
 
 /** Why a question's default waits for its person, including what its wording suggests. */
-export type Untaken = "none" | "money" | "leaves" | "action" | "repeats" | "handed_back";
+export type Untaken = "none" | "money" | "leaves" | "action";
 export type AskPlan = {
   readonly questionId: string;
   readonly orgId: KinOrgId;
@@ -266,16 +240,15 @@ export type AskPlan = {
   readonly chatId: KinChatId;
   readonly question: string;
   readonly defaultLabel: string | null;
-  readonly safe: boolean;
   readonly about: ReadonlyArray<string>;
   readonly intent: string;
   readonly askedAt: number;
   readonly dueAt: number;
   readonly actAt: number;
   /** Why Kin won't take the default on its own, when it won't. */
-  readonly untaken?: Untaken | undefined;
+  readonly untaken: Untaken;
   /** What the asker is told when Kin won't take the default on its own. */
-  readonly note?: string | undefined;
+  readonly note: string;
   /** An identical call already recorded it: the retry answers with the same card. */
   readonly retry: boolean;
 };
@@ -297,10 +270,6 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
   readonly about?: ReadonlyArray<string> | undefined;
   readonly intent?: string | undefined;
   readonly now: number;
-  /** The default's sealed action: only one `takesAsDefault` allows is taken at its day. */
-  readonly acts?: CardPlan | undefined;
-  /** Why that done or drop won't be taken at its day (`untakenAtDay`). */
-  readonly held?: "repeats" | "handed_back" | undefined;
   /** Woken by an owner-level person's own message: they may be asked about what is set aside. */
   readonly ownerLevelAsked?: boolean | undefined;
   /** The asking turn and the card's other words, checked for a value a person said no to. */
@@ -313,7 +282,7 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
     wanted === "none" ? null : input.labels.find((one) => one.trim().toLowerCase() === wanted);
   if (label === undefined)
     return yield* refuse(
-      `default is the label of a done or drop action Avalon Flow may run if they haven't answered (one of ${input.labels
+      `default is the label you suggest (one of ${input.labels
         .map((one) => `“${one}”`)
         .join(", ")}), or "none" to wait for their answer.`,
     );
@@ -341,14 +310,7 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
         refusalText(hold, yield* leadNamer(input.orgId, input.agentId), clock.zone),
       );
   }
-  const held =
-    label === null
-      ? "none"
-      : input.acts !== undefined && takesAsDefault(input.acts)
-        ? input.held
-        : "action";
-  const safe = held === undefined;
-  const actAt = safe ? dueAt : raiseAt(dueAt, clock.zone, clock.work);
+  const actAt = raiseAt(dueAt, clock.zone, clock.work);
   const intent = normaliseIntent(input.intent);
   if (seen === undefined) {
     for (const open of yield* openFor(input.orgId, personId))
@@ -366,14 +328,13 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
       if (text !== undefined) return yield* refuse(text);
     }
   }
-  const plain = label !== null && input.acts === undefined;
-  const wording = plain
-    ? plainDefaultReason(label, input.question, {
-        labels: input.labels,
-        aboutMoney: yield* aboutMoney(input.orgId, about),
-      })
-    : undefined;
-  const untaken: Untaken | undefined = wording ?? held;
+  const untaken: Untaken =
+    label === null
+      ? "none"
+      : (plainDefaultReason(label, input.question, {
+          labels: input.labels,
+          aboutMoney: yield* aboutMoney(input.orgId, about),
+        }) ?? "action");
   return {
     questionId,
     orgId: input.orgId,
@@ -382,18 +343,13 @@ export const planAsk = Effect.fn("KinQuestions.planAsk")(function* (input: {
     chatId: input.chatId,
     question: cutLine(input.question, 240),
     defaultLabel: label,
-    safe,
     untaken,
     about,
     intent,
     askedAt: input.now,
     dueAt,
     actAt,
-    ...(untaken === undefined
-      ? {}
-      : {
-          note: untaken === "action" && plain ? WAITS_FOR_ANSWER : untakenNote(label, untaken),
-        }),
+    note: untaken === "action" ? WAITS_FOR_ANSWER : untakenNote(label, untaken),
     retry: seen !== undefined,
   } satisfies AskPlan;
 });
@@ -404,11 +360,8 @@ const UNTAKEN_WHY: Record<Exclude<Untaken, "none">, string> = {
   money: "the card mentions an amount or a percentage, or is about a money record",
   leaves: "the wording suggests sending something out or moving money",
   action: "only a tap runs that option's action",
-  repeats:
-    "its task repeats. It stays as it is until they answer; say so, and set nothing to take it later",
-  handed_back: "its task was handed back",
 };
-/** What Kin won't do with the default, and the rule that says so; only a repeating task's says what comes next. */
+/** What Kin won't do with the default, and the rule that says so. */
 const untakenNote = (label: string | null, why: Untaken) =>
   why === "none" || label === null
     ? "Avalon Flow won't take any answer on its own: no default was set."
@@ -429,7 +382,7 @@ export const recordAsk = Effect.fn("KinQuestions.recordAsk")(function* (
       act_at, state)
     VALUES (${plan.questionId}, ${plan.orgId}, ${plan.agentId}, ${plan.personId}, ${plan.chatId},
       'card', ${card.widgetId}, ${plan.question}, ${options},
-      ${plan.defaultLabel}, ${plan.safe ? 1 : 0}, ${plan.about.join(" ")}, ${plan.intent},
+      ${plan.defaultLabel}, 0, ${plan.about.join(" ")}, ${plan.intent},
       ${plan.askedAt}, ${plan.dueAt}, ${plan.actAt}, 'open')
     ON CONFLICT (question_id) DO NOTHING`;
 });
@@ -627,7 +580,7 @@ const approvedTooLate = Effect.fn("KinQuestions.approvedTooLate")(function* (
     title: doc.title,
     client: party && {
       recordId: KinRecordId.make(party.id),
-      key: KinRecordKey.make(party.id),
+      key: party.id,
       title: recordTitle(party.cKind, party.row),
     },
   };
@@ -1541,8 +1494,10 @@ export const closeQuestionsAbout = Effect.fn("KinQuestions.closeAbout")(function
     readonly sparing: ReadonlyArray<string>;
     readonly text: string;
     readonly closedAt: number;
-    /** The card's outcome title: a task's says it closed with its task. */
+    /** The card's outcome title. */
     readonly title?: string;
+    /** Only what was asked by then. */
+    readonly before?: number;
   },
   chat: Pick<KinChatService["Service"], "closeReplaced" | "dismissArrival"> &
     Partial<Pick<KinChatService["Service"], "notice">>,
@@ -1555,6 +1510,7 @@ export const closeQuestionsAbout = Effect.fn("KinQuestions.closeAbout")(function
   const rows = (yield* sql<Raw>`SELECT ${sql.literal(COLUMNS)} ${sql.literal(FROM)}
     WHERE q.org_id = ${input.orgId} AND q.state = 'open'
       AND (instr(' ' || q.about || ' ', ${` ${input.key} `}) > 0 OR ${onCards})
+      ${input.before === undefined ? sql`` : sql`AND q.asked_at <= ${input.before}`}
     ORDER BY q.asked_at, q.question_id`)
     .map(toRow)
     .filter((row) => !input.sparing.some((id) => id === row.widgetId || id === row.raiseWidgetId));
@@ -1574,17 +1530,16 @@ export const reopenRetiredQuestions = Effect.fn("KinQuestions.reopenRetired")(fu
   readonly now: number;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ questionId: string; personId: string; safe: number }>`SELECT
-      question_id AS "questionId", person_id AS "personId", safe FROM kin_questions
+  const rows = yield* sql<{ questionId: string; personId: string }>`SELECT
+      question_id AS "questionId", person_id AS "personId" FROM kin_questions
     WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND state = 'withdrawn'
       AND closed_at = ${input.retiredAt}
     ORDER BY asked_at, question_id`;
   for (const row of rows) {
     const clock = yield* personClock(input.orgId, row.personId);
     const dueAt = defaultDue(input.now, clock.zone, clock.work);
-    const actAt = row.safe === 1 ? dueAt : raiseAt(dueAt, clock.zone, clock.work);
     yield* sql`UPDATE kin_questions SET state = 'open', closed_at = NULL, raised_at = NULL,
-        due_at = ${dueAt}, act_at = ${actAt}
+        due_at = ${dueAt}, act_at = ${raiseAt(dueAt, clock.zone, clock.work)}
       WHERE org_id = ${input.orgId} AND question_id = ${row.questionId} AND state = 'withdrawn'`;
   }
   return rows.length;
@@ -1596,13 +1551,11 @@ type SettleDeps = {
     "closeReplaced" | "ask" | "notice" | "dismissArrival" | "markLapsedQuestion"
   >;
   readonly queue: Pick<KinEventQueue.KinEventQueue["Service"], "enqueue">;
-  /** Runs a default's own action; without it such a default waits for its person. */
-  readonly records?: KinRecords["Service"] | undefined;
 };
 
 /**
- * Settles each question whose day came, once (conditional updates): a safe default is taken, one
- * with none is raised once more, a text question lapses, and one asked for another chat lapses at
+ * Settles each question whose day came, once (conditional updates): a card is
+ * raised once more, a text question lapses, and one asked for another chat lapses at
  * its raise's day or, its person never signed in, instead of a raise (`lapseAsked`).
  */
 export const settleDue = Effect.fn("KinQuestions.settleDue")(function* (
@@ -1616,7 +1569,7 @@ export const settleDue = Effect.fn("KinQuestions.settleDue")(function* (
     ? []
     : (yield* sql<Raw>`SELECT ${sql.literal(COLUMNS)} ${sql.literal(FROM)}
         WHERE q.org_id = ${orgId} AND q.state = 'open' AND q.act_at <= ${now}
-          AND (q.safe = 1 OR q.raised_at IS NULL
+          AND (q.raised_at IS NULL
             OR (q.for_chat_id IS NOT NULL AND q.draft_json IS NULL)) AND a.paused_at IS NULL
           AND NOT (q.for_chat_id IS NOT NULL AND q.widget_id IS NULL)
         ORDER BY q.act_at, q.question_id LIMIT 50`).map(toRow);
@@ -1624,11 +1577,7 @@ export const settleDue = Effect.fn("KinQuestions.settleDue")(function* (
   for (const row of due) {
     const done = yield* sql
       .withTransaction(
-        row.kind === "text"
-          ? lapse(orgId, row, now, deps.chat)
-          : row.safe
-            ? takeDefault(orgId, row, now, deps)
-            : raise(orgId, row, now, deps),
+        row.kind === "text" ? lapse(orgId, row, now, deps.chat) : raise(orgId, row, now, deps),
       )
       .pipe(
         Effect.catch((cause) =>
@@ -1642,7 +1591,6 @@ export const settleDue = Effect.fn("KinQuestions.settleDue")(function* (
     if (done) settled += 1;
   }
   yield* postHeld(orgId, now, deps.chat);
-  yield* tellDue(orgId, now, deps.chat);
   return settled;
 });
 
@@ -1775,63 +1723,6 @@ const pairRestricted = Effect.fn("KinQuestions.pairRestricted")(function* (
 /** Notices told in one pass; ones held for someone away or in quiet hours don't count. */
 const TELL_PER_PASS = 50;
 
-/**
- * Each default taken since this was built (`raised_at` marks it owed) whose person, still in its
- * chat, hasn't been told: told now, unless their quiet hours or an away day hold it, when a later
- * pass tells them. Owed until told, however long they are away.
- */
-const tellDue = Effect.fn("KinQuestions.tellDue")(function* (
-  orgId: KinOrgId,
-  now: number,
-  chat: SettleDeps["chat"],
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const owed = (yield* sql<Raw>`SELECT ${sql.literal(COLUMNS)} ${sql.literal(FROM)}
-    WHERE q.org_id = ${orgId} AND q.state = 'default_taken'
-      AND q.raised_at IS NOT NULL AND q.default_label IS NOT NULL AND NOT EXISTS (SELECT 1 FROM kin_pulse_told t
-        WHERE t.org_id = q.org_id AND t.person_id = q.person_id
-          AND t.fact_key = ${TAKEN_KEY} || q.question_id)
-      AND EXISTS (SELECT 1 FROM kin_chat_members m WHERE m.org_id = q.org_id
-        AND m.chat_id = q.chat_id AND m.principal_kind = 'person' AND m.person_id = q.person_id
-        AND m.left_at IS NULL)
-    ORDER BY q.raised_at, q.question_id`).map(toRow);
-  let tried = 0;
-  for (const row of owed) {
-    if (tried >= TELL_PER_PASS) break;
-    if ((yield* holdFor({ orgId, personId: row.personId, chatId: row.chatId })) !== undefined)
-      continue;
-    tried += 1;
-    yield* sql
-      .withTransaction(
-        tellTaken(
-          {
-            orgId,
-            questionId: row.questionId,
-            agentId: row.agentId,
-            personId: row.personId,
-            chatId: row.chatId,
-            label: row.defaultLabel!,
-            question: row.question,
-            about: row.about,
-            dueAt: row.dueAt,
-            zone: (yield* personClock(orgId, row.personId)).zone,
-            now,
-          },
-          chat,
-        ),
-      )
-      .pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Kin couldn't say a default was taken", {
-            orgId,
-            questionId: row.questionId,
-            cause,
-          }),
-        ),
-      );
-  }
-});
-
 const lapse = Effect.fn("KinQuestions.lapse")(function* (
   orgId: KinOrgId,
   row: QuestionRow,
@@ -1855,62 +1746,50 @@ const lapse = Effect.fn("KinQuestions.lapse")(function* (
   return true;
 });
 
-/** The pauses the runner keeps to: the company's (`isOrgPaused`) and the agent's own. */
-const pausedFor = Effect.fn("KinQuestions.pausedFor")(function* (orgId: KinOrgId, agentId: string) {
-  if (yield* isOrgPaused(orgId)) return true;
-  const sql = yield* SqlClient.SqlClient;
-  const paused = yield* sql`SELECT 1 FROM kin_agents
-    WHERE org_id = ${orgId} AND agent_id = ${agentId} AND paused_at IS NOT NULL`;
-  return paused.length > 0;
+const askerSays = Effect.fn("KinQuestions.askerSays")(function* (
+  input: {
+    readonly orgId: KinOrgId;
+    readonly agentId: KinAgentId;
+    readonly personId: KinPersonId;
+    readonly chatId: KinChatId;
+    readonly messageId: KinMessageId;
+    readonly body: string;
+  },
+  chat: Pick<KinChatService["Service"], "notice">,
+) {
+  const { orgId, personId, chatId, messageId, body } = input;
+  const held = yield* holdFor({ orgId, personId, chatId });
+  if (held !== undefined)
+    return yield* holdLine({
+      orgId,
+      chatId,
+      personId,
+      key: messageId,
+      body,
+      audience: "chat",
+      at: held.at,
+      quiet: held.why,
+      agentId: input.agentId,
+    });
+  yield* chat.notice({ orgId, chatId, messageId, audience: "chat", body, from: input.agentId });
 });
 
-const takeDefault = Effect.fn("KinQuestions.takeDefault")(function* (
-  orgId: KinOrgId,
-  row: QuestionRow,
-  now: number,
-  deps: SettleDeps,
+const tellWithdrawn = Effect.fn("KinQuestions.tellWithdrawn")(function* (
+  input: {
+    readonly orgId: KinOrgId;
+    readonly questionId: string;
+    readonly agentId: KinAgentId;
+    readonly personId: KinPersonId;
+    readonly chatId: KinChatId;
+    readonly question: string;
+  },
+  chat: Pick<KinChatService["Service"], "notice">,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-  // Paused, Kin or its asker, it stays due: the first pass after resume takes it.
-  if (yield* pausedFor(orgId, row.agentId)) return false;
-  // Never before its day, and at most once: only an open row past its day moves. `raised_at`
-  // marks its person as owed the news (`tellDue`).
-  const moved = yield* sql`UPDATE kin_questions SET state = 'default_taken', closed_at = ${now},
-      raised_at = ${now}
-    WHERE org_id = ${orgId} AND question_id = ${row.questionId} AND state = 'open'
-      AND safe = 1 AND due_at <= ${now}
-    RETURNING question_id`;
-  if (moved.length === 0) return false;
-  const option = row.options.find((one) => one.label === row.defaultLabel);
-  const plan =
-    row.widgetId === null || option === undefined
-      ? undefined
-      : (yield* plansOf(orgId, row.widgetId)).get(option.optionId);
-  // Older plain defaults can have safe = 1. Require the chosen option's own plan on the day.
-  const { takeAtDay } = yield* Effect.promise(() => import("../widgets/cardActions.ts"));
-  const ran =
-    plan !== undefined &&
-    deps.records !== undefined &&
-    (yield* takeAtDay(orgId, plan, row, deps.records));
-  if (!ran) {
-    const clock = yield* personClock(orgId, row.personId);
-    yield* sql`UPDATE kin_questions SET state = 'open', closed_at = NULL, raised_at = NULL,
-        safe = 0, act_at = ${raiseAt(row.dueAt, clock.zone, clock.work)}
-      WHERE org_id = ${orgId} AND question_id = ${row.questionId}`;
-    return true;
-  }
-  // The person's own notice says nobody answered (`tellTaken`): the card only reads as closed.
-  const went = `Went with “${row.defaultLabel ?? ""}”`;
-  for (const widgetId of cardIds(row))
-    yield* deps.chat.closeReplaced({
-      orgId,
-      widgetId: KinWidgetId.make(widgetId),
-      outcome: {
-        title: went,
-        text: `${went}.`,
-      },
-    });
-  return true;
+  const body = `I've closed my question ${quoteLine(input.question, 80)}: its choices changed since I asked. Tell me what you'd like.`;
+  yield* askerSays(
+    { ...input, messageId: KinMessageId.make(`kin-question-withdrawn:${input.questionId}`), body },
+    chat,
+  );
 });
 
 const raise = Effect.fn("KinQuestions.raise")(function* (
@@ -1963,33 +1842,18 @@ const raise = Effect.fn("KinQuestions.raise")(function* (
     RETURNING question_id`;
   if (moved.length === 0 || row.options.length < 2) return moved.length > 0;
   if (agent === undefined || agent.threadId === null) return true;
-  // An option that runs an action is drawn again, as a new card's; one that no longer holds is
-  // left off, and a default left off leaves the raised card with none. The stored options are
-  // the last card's, so their seals are too.
+  // An option that runs an action is left off: only the card it was sealed on runs it.
   const last = row.raiseWidgetId ?? row.widgetId;
-  const sealed = last === null ? new Map<string, CardPlan>() : yield* plansOf(orgId, last);
   const acting = last === null ? new Set<string>() : yield* sealedOptions(orgId, last);
-  const offered: Array<{
-    readonly label: string;
-    readonly drawn?: Effect.Success<ReturnType<typeof CardActions.redraw>>;
-  }> = [];
-  let defaultLabel: string | null = null;
-  // Loaded here: cardActions reaches KinChatService, which imports this module.
-  const { redraw } = yield* Effect.promise(() => import("../widgets/cardActions.ts"));
-  for (const option of row.options) {
-    const plan = sealed.get(option.optionId);
-    const drawn = plan === undefined ? undefined : yield* redraw(orgId, row.chatId, plan);
-    if (acting.has(option.optionId) && drawn === undefined) continue;
-    const label = drawn?.label ?? option.label;
-    if (option.label === row.defaultLabel) defaultLabel = label;
-    offered.push({ label, drawn });
-  }
+  const offered = row.options.filter((option) => !acting.has(option.optionId));
+  const defaultLabel = offered.some((one) => one.label === row.defaultLabel)
+    ? row.defaultLabel
+    : null;
   if (defaultLabel !== row.defaultLabel)
-    yield* sql`UPDATE kin_questions SET default_label = ${defaultLabel}
+    yield* sql`UPDATE kin_questions SET default_label = NULL
       WHERE org_id = ${orgId} AND question_id = ${row.questionId}`;
-  // Too few left for a card: the last card stays open, each tap on it checked as it runs. A
-  // default left off is said once, so it is raised only once its person has heard. With no card
-  // open (a retirement closed it), nothing is left to tap: the question closes, saying why.
+  // Too few left for a card: the last card stays open, each tap on it checked as it runs. With no
+  // card open (a retirement closed it), nothing is left to tap: the question closes, saying why.
   if (offered.length < 2) {
     const [open] =
       last === null
@@ -2011,22 +1875,6 @@ const raise = Effect.fn("KinQuestions.raise")(function* (
         chat,
       );
       return true;
-    }
-    if (row.defaultLabel !== null && defaultLabel === null) {
-      const option = row.options.find((one) => one.label === row.defaultLabel);
-      const plan = option === undefined ? undefined : sealed.get(option.optionId);
-      yield* tellDeclined(
-        {
-          orgId,
-          questionId: row.questionId,
-          agentId: row.agentId,
-          personId: row.personId,
-          chatId: row.chatId,
-          label: row.defaultLabel,
-          recordId: plan !== undefined && "recordId" in plan ? plan.recordId : undefined,
-        },
-        chat,
-      );
     }
     return true;
   }
@@ -2056,10 +1904,7 @@ const raise = Effect.fn("KinQuestions.raise")(function* (
       row.draft !== null
         ? DRAFT_OPTIONS.map((one) => ({ ...one }))
         : offered.map((option) => ({ label: option.label })),
-    actions:
-      row.draft !== null
-        ? DRAFT_OPTIONS.map(() => undefined)
-        : offered.map((option) => option.drawn),
+    actions: row.draft !== null ? DRAFT_OPTIONS.map(() => undefined) : offered.map(() => undefined),
     untilAnswered: true as const,
   };
   const card = yield* chat.ask(
@@ -2083,17 +1928,6 @@ const raise = Effect.fn("KinQuestions.raise")(function* (
     optionId,
     label,
   }));
-  yield* sealPlans({
-    orgId,
-    chatId: row.chatId,
-    widgetId: card.widgetId,
-    plans: offered.flatMap((option, index) =>
-      option.drawn === undefined
-        ? []
-        : [{ optionId: options[index]!.optionId, plan: option.drawn.plan }],
-    ),
-    now,
-  });
   yield* sql`UPDATE kin_questions SET raise_widget_id = ${card.widgetId},
       options_json = ${yield* encodeOptions(options).pipe(Effect.orDie)}
     WHERE org_id = ${orgId} AND question_id = ${row.questionId}`;
@@ -2249,51 +2083,21 @@ const personName = Effect.fn("KinQuestions.personName")(function* (
   return row?.name ?? "them";
 });
 
-/** What the turn that takes a question's default is told; undefined when there is nothing to take. */
-export const dueTurnText = Effect.fn("KinQuestions.dueTurnText")(function* (
-  orgId: KinOrgId,
-  questionId: string,
-  now: number,
-) {
-  const row = yield* readQuestion(orgId, questionId);
-  if (row === undefined || row.state !== "default_taken" || row.defaultLabel === null)
-    return undefined;
-  const clock = yield* personClock(orgId, row.personId);
-  const who = yield* personName(orgId, row.personId);
-  return {
-    text: `Your question to ${who}, asked ${dayWord(row.askedAt, now, clock.zone)}, got no answer by its day, and its card now says you went with your default. Do “${row.defaultLabel}” now with your tools, inside the company only: anything that would send, post or move money stays on its Confirm card. Avalon Flow tells ${who} it went with “${row.defaultLabel}”, so don't say that again. Don't ask it again.`,
-    data: {
-      question: row.question,
-      options: row.options.map((option) => option.label),
-      default: row.defaultLabel,
-      ...(row.about.length === 0 ? {} : { about: row.about }),
-    },
-  };
-});
-
-/**
- * What the asker's turn is told when its person undid what was taken: a default Kin took, or
- * (`words`) the answer the asker took from their words. Undefined when there is nothing to say.
- */
+/** What the asker's turn is told when its person undid the answer it took from their words. */
 export const undoneTurnText = Effect.fn("KinQuestions.undoneTurnText")(function* (
   orgId: KinOrgId,
-  subject: { readonly questionId: string; readonly words?: true | undefined },
+  questionId: string,
 ) {
-  const row = yield* readQuestion(orgId, subject.questionId);
+  const row = yield* readQuestion(orgId, questionId);
   if (row === undefined) return undefined;
-  // Which was undone is the event's, never read off the row: it may have moved on since.
-  if (subject.words === true) {
-    const who = yield* personName(orgId, row.personId);
-    const now =
-      row.state === "open"
-        ? "It is open again on its card, waiting for their answer with no default. Don't act on that answer or ask again; wait for theirs."
-        : row.state === "answered"
-          ? `It has since been answered${row.answer === null ? "" : `: “${row.answer}”`}. Don't act on the undone answer, and don't ask again.`
-          : "It has since been closed, so don't act on the undone answer or ask again.";
-    return `Your question to ${who}, “${row.question}”: ${who} undid the answer you took from their words. ${now}`;
-  }
-  if (row.state !== "default_taken" || row.defaultLabel === null) return undefined;
-  return `Your question to ${yield* personName(orgId, row.personId)}, “${row.question}”, got no answer, so Avalon Flow took your default “${row.defaultLabel}”. It has now been undone: what it changed is back as it was. Don't do it again or ask the same again; ask anew only if it still needs deciding.`;
+  const who = yield* personName(orgId, row.personId);
+  const now =
+    row.state === "open"
+      ? "It is open again on its card, waiting for their answer. Don't act on that answer or ask again; wait for theirs."
+      : row.state === "answered"
+        ? `It has since been answered${row.answer === null ? "" : `: “${row.answer}”`}. Don't act on the undone answer, and don't ask again.`
+        : "It has since been closed, so don't act on the undone answer or ask again.";
+  return `Your question to ${who}, “${row.question}”: ${who} undid the answer you took from their words. ${now}`;
 });
 
 /**
@@ -2437,17 +2241,13 @@ export const openQuestionsSection = Effect.fn("KinQuestions.section")(function* 
     const tail =
       row.kind === "text"
         ? "asked in text: their next message in that chat answers it"
-        : row.defaultLabel !== null && row.safe
-          ? outside === undefined
-            ? `default “${row.defaultLabel}” ${dayWord(row.dueAt, input.now, clock.zone)}`
-            : `default set ${dayWord(row.dueAt, input.now, clock.zone)}`
-          : row.forChatId !== null && row.draft === null
-            ? row.raisedAt === null && signed
-              ? `no safe default: raised once more ${dayWord(row.actAt, input.now, clock.zone)}, then it lapses`
-              : `no safe default: lapses ${dayWord(row.actAt, input.now, clock.zone)} unanswered`
-            : row.raisedAt === null
-              ? `no safe default: raised once more ${dayWord(row.actAt, input.now, clock.zone)}, then it waits for them`
-              : "no safe default: waits for them";
+        : row.forChatId !== null && row.draft === null
+          ? row.raisedAt === null && signed
+            ? `raised once more ${dayWord(row.actAt, input.now, clock.zone)}, then it lapses`
+            : `lapses ${dayWord(row.actAt, input.now, clock.zone)} unanswered`
+          : row.raisedAt === null
+            ? `raised once more ${dayWord(row.actAt, input.now, clock.zone)}, then it waits for them`
+            : "waits for them";
     const about =
       outside === undefined && input.ownerOnly && row.about.length > 0
         ? ` (about ${row.about.join(", ")})`
@@ -2524,7 +2324,7 @@ export const redraftsSection = Effect.fn("KinQuestions.redraftsSection")(functio
     heading: OPEN_QUESTION_HEADINGS.draftsBack,
     body: waiting
       .map(({ draft }) => {
-        const party = draft.for === null ? "" : ` for ${draft.for.title} (${draft.for.key})`;
+        const party = draft.for === null ? "" : ` for ${draft.for.title} (${draft.for.recordId})`;
         return `- ${draft.names.asker}'s ${DRAFT_WORDS[draft.kind]}${party}: its new draft goes up with kin_ask and draft, or doc_create with draft; Avalon Flow puts it back on ${draft.names.owner}'s Approve card and tells ${draft.names.asker} itself, so nothing needs relaying to ${draft.names.asker}.`;
       })
       .join("\n"),

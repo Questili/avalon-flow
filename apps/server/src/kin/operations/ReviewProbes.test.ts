@@ -55,7 +55,6 @@ import { guarded } from "../connections/EgressGuard.ts";
 import * as McpGateway from "../connections/McpGateway.ts";
 import { DecisionModelError, KinDecisionModel, toolHold } from "../connections/marking.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import * as KinShell from "../shell/KinShell.ts";
 import * as Operations from "./Operations.ts";
 import K268Operations from "../persistence/migrations/K268_Operations.ts";
 
@@ -172,7 +171,7 @@ const makeLayer = (fetch: typeof globalThis.fetch, decisionModel?: KinDecisionMo
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
   );
-  const core = Layer.mergeAll(Operations.layer, KinShell.layer).pipe(
+  const core = Operations.layer.pipe(
     Layer.provideMerge(KinChatLayer.layerWithWork),
     Layer.provideMerge(
       KinAttachmentStore.layer.pipe(

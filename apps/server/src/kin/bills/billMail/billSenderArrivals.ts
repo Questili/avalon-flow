@@ -7,7 +7,6 @@ import { KinRefreshObserver } from "../../chat/KinRefreshHub.ts";
 import type { MailArrival } from "../../connections/MailProvider.ts";
 import { billingHint, billingSenderOf } from "../../connections/MailSignals.ts";
 import { DAY_MS } from "../../durations.ts";
-import { sectionOnFor } from "../../shell/KinShell.ts";
 
 const HOLD_MS = 30 * DAY_MS;
 
@@ -17,10 +16,8 @@ export const billsOnMail = Effect.fn("KinBillSenders.onMail")(function* (input: 
   readonly connectionId: string;
   readonly mail: MailArrival;
   readonly now: number;
-  readonly moneyOn: boolean;
   readonly candidateAllowed?: boolean;
 }) {
-  if (!input.moneyOn) return;
   const { orgId, connectionId, mail, now } = input;
   const sender = billingSenderOf(mail);
   if (sender === undefined) return;
@@ -83,7 +80,6 @@ export const queueHeld = Effect.fn("KinBillSenders.queueHeld")(function* (
   address: string,
   now: number,
 ) {
-  if (!(yield* sectionOnFor(orgId, "money"))) return false;
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_bill_mail
       (org_id, connection_id, message_id, thread_id, address, received_at, state, next_at, queued_at)

@@ -11,10 +11,8 @@ import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import { vi } from "vite-plus/test";
 
-import { defaultSelection } from "./statementCard.ts";
 import { readStatementFile, TOO_LARGE } from "./statementFiles.ts";
 import { pdf, threePageStatement } from "./statementPdf.testkit.ts";
-import { provenTable } from "./statementReading.ts";
 import { READER_LIMITS, readerEnv, readIsolated, runReader } from "./statementReader.ts";
 import { checkBalances, currencyIn, parseAmount, parseDay, readTable } from "./statementTable.ts";
 
@@ -1384,13 +1382,6 @@ describe("statement files", () => {
         opening: statement.openingMinor,
         closing: statement.closingMinor,
         check: statement.check.status,
-        ticked: defaultSelection({
-          statement,
-          format: read.format,
-          source: "file",
-          known: new Map(),
-          matches: new Map(),
-        }).ticked,
       };
     };
 
@@ -1400,7 +1391,6 @@ describe("statement files", () => {
         opening: 10_000,
         closing: 8_800,
         check: "adds_up",
-        ticked: "all",
       });
       assert.deepInclude(
         await outcome(
@@ -1488,7 +1478,6 @@ describe("statement files", () => {
         opening: 100_000,
         closing: 88_000,
         check: "adds_up",
-        ticked: "all",
       });
       // A memo's comma says nothing of another row's amount.
       for (const [rent, minor] of [
@@ -1545,10 +1534,6 @@ describe("statement files", () => {
             assert.deepStrictEqual(
               read.statement.rows.map((row) => row.amountMinor),
               [1_200, 123_456],
-            );
-            assert.strictEqual(
-              provenTable(read.statement, read.pages ?? [])?.check.status,
-              "adds_up",
             );
           }
         }),

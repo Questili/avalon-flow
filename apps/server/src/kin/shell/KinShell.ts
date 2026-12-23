@@ -1,23 +1,16 @@
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import {
   KinChatError,
   KinShell as Shell,
   KinShellSection,
   type KinOrgId,
-  type KinPersonId,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { liveScopes } from "../access/liveScopes.ts";
-import * as SqlClient from "effect/sql/SqlClient";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
-
-import { KinRefreshObserver, KinWorkRefresh } from "../chat/KinRefreshHub.ts";
-import { isOwnerLevelSql } from "../people/KinAccess.ts";
-import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { listSectionRefused, type SectionId } from "./sections.ts";
 
 const BUILT_INS = [
@@ -27,19 +20,23 @@ const BUILT_INS = [
   "invoices",
   "docs",
 ] as const satisfies readonly SectionId[];
+
 const BUILT_IN_DOCK_SECTIONS = ["docs", "money", "clients"] as const satisfies readonly SectionId[];
-export const canDockBuiltIn = (id: string) => BUILT_IN_DOCK_SECTIONS.some((one) => one === id);
 
 export const defaultShell = (): Shell => ({
   rev: 0,
   sections: BUILT_INS.map((id) => ({ id, on: true })),
 });
+
 const SectionsJson = Schema.fromJsonString(Schema.Array(KinShellSection));
+
 const decode = Schema.decodeUnknownEffect(SectionsJson);
+
 const encode = Schema.encodeEffect(SectionsJson);
 
 /** A company list shown as a section of its own: `list:<its id>`. */
 export const listSectionId = (listId: string): `list:${string}` => `list:${listId}`;
+
 /** The list a section id names, or undefined for a built-in or unknown id. */
 export const listOfSection = (id: string) =>
   /^list:[a-z][a-z0-9_]{1,39}$/.test(id) ? id.slice(5) : undefined;
@@ -56,13 +53,6 @@ const ordered = (sections: readonly KinShellSection[]) => [
 
 const storedOn = (shell: Pick<Shell, "sections">, id: SectionId) =>
   shell.sections.find((section) => section.id === id)?.on !== false;
-
-/** Every built-in section switched on: no tool or record is kept from an agent by the shell. */
-export const builtInsOn = (shell: Shell) => BUILT_INS.every((id) => storedOn(shell, id));
-
-/** A list is a section only while the shell names it and its switch is on. */
-export const listSectionOn = (shell: Shell, listId: string) =>
-  shell.sections.some((section) => section.id === listSectionId(listId) && section.on);
 
 export const sectionOn = (shell: Shell, id: SectionId) =>
   storedOn(shell, id) &&
@@ -81,7 +71,7 @@ export const sectionName = (shell: Shell, id: SectionId) =>
 
 // One line of plain text: no line breaks, controls, or direction and other format marks.
 const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
-const hasControl = (label: string) => label.search(UNSAFE) >= 0;
+
 /** An older stored label is shown with what a label may not hold removed. */
 const cleanLabel = (label: string | undefined) => label?.replace(UNSAFE, "").trim() || undefined;
 
@@ -99,6 +89,7 @@ const labelsOf = ({ id, on, name, noun, dock }: KinShellSection): KinShellSectio
 
 // Share each database's latest revision across readers, never across database instances.
 const caches = new WeakMap<SqlClient.SqlClient, Map<KinOrgId, { shell?: Shell }>>();
+
 const cacheFor = (sql: SqlClient.SqlClient) => {
   const cache = caches.get(sql) ?? new Map<KinOrgId, { shell?: Shell }>();
   caches.set(sql, cache);
@@ -145,28 +136,6 @@ export const get = Effect.fn("KinShell.get")(function* (orgId: KinOrgId) {
   return shell;
 });
 
-export const getForDisplay = Effect.fn("KinShell.getForDisplay")(function* (orgId: KinOrgId) {
-  return yield* get(orgId).pipe(
-    Effect.catch(
-      Effect.fnUntraced(function* (error) {
-        yield* Effect.logWarning("Kin couldn't read the company shell; using defaults.", { orgId });
-        if (error.reason._tag !== "UnknownError" || error.reason.message !== INVALID_SHELL_MESSAGE)
-          return defaultShell();
-        const sql = yield* SqlClient.SqlClient;
-        const rev = yield* sql<{
-          rev: number;
-        }>`SELECT rev FROM kin_company_shell WHERE org_id = ${orgId}`.pipe(
-          Effect.map(([row]) =>
-            typeof row?.rev === "number" && Number.isInteger(row.rev) && row.rev >= 0 ? row.rev : 0,
-          ),
-          Effect.orElseSucceed(() => 0),
-        );
-        return { ...defaultShell(), rev };
-      }),
-    ),
-  );
-});
-
 export const sectionOnFor = Effect.fn("KinShell.sectionOn")(function* (
   orgId: KinOrgId,
   id: SectionId,
@@ -175,30 +144,6 @@ export const sectionOnFor = Effect.fn("KinShell.sectionOn")(function* (
 });
 
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
-const conflict = new KinChatError({
-  reason: "conflict",
-  message:
-    "Someone else changed the sections just now, so nothing was saved. Check them and save again.",
-});
-/**
- * Why the setter refuses a section change, in its own words. An agent's proposal checks
- * the same rules before making its card.
- */
-export const shellRefusal = (input: readonly KinShellSection[]): string | undefined => {
-  for (const { id, on, name, noun, dock } of ordered(input)) {
-    if (input.filter((section) => section.id === id).length > 1)
-      return "A section can only be set once.";
-    if (id === "docs" && !on) return "Docs can't be turned off.";
-    if (dock !== undefined && listOfSection(id) === undefined && !canDockBuiltIn(id))
-      return "Only Money, Clients and Docs have a place in the dock.";
-    for (const label of [name, noun]) {
-      if (label === undefined) continue;
-      if (hasControl(label)) return "A name is one line of plain text.";
-      if (label.trim().length > 40) return "A name can be at most 40 characters.";
-    }
-  }
-  return undefined;
-};
 
 const dockRefusal = (sections: readonly KinShellSection[], held: readonly KinShellSection[]) => {
   const docked = (section: KinShellSection) =>
@@ -252,43 +197,6 @@ export const listSectionsRefusal = Effect.fn("KinShell.listSectionsRefusal")(fun
 });
 
 /**
- * The setter's sections with those it wasn't shown put back where they were: a put-away list's
- * section is in nobody's shell (`shellFor`), so a save without it is no ask to take it out.
- */
-const withPutAway = Effect.fn("KinShell.withPutAway")(function* (
-  orgId: KinOrgId,
-  previous: readonly KinShellSection[],
-  input: readonly KinShellSection[],
-) {
-  const missing = previous.flatMap((section) => {
-    const list = listOfSection(section.id);
-    return list === undefined || input.some((one) => one.id === section.id) ? [] : [list];
-  });
-  if (missing.length === 0) return input;
-  const sql = yield* SqlClient.SqlClient;
-  const away = new Set<string>(
-    (yield* sql<{ id: string }>`SELECT register_id AS id FROM kin_registers
-      WHERE org_id = ${orgId} AND built_in = 0 AND archived_at IS NOT NULL
-        AND register_id IN ${sql.in(missing)} ORDER BY register_id`).map((row) =>
-      listSectionId(row.id),
-    ),
-  );
-  const out = [...input];
-  previous.forEach((section, index) => {
-    if (!away.has(section.id)) return;
-    const before = previous
-      .slice(0, index)
-      .findLast((one) => out.some((kept) => kept.id === one.id));
-    out.splice(
-      before === undefined ? 0 : out.findIndex((kept) => kept.id === before.id) + 1,
-      0,
-      section,
-    );
-  });
-  return out;
-});
-
-/**
  * Writes the next revision over `before` in the caller's transaction, for every reader after it
  * commits. Open Work pages restart only when a built-in switch takes effect: a list section gates
  * no Work row, so it moves the shell and pulse topics alone, as a rename does.
@@ -303,7 +211,6 @@ const save = Effect.fn("KinShell.save")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const refresh = yield* KinRefreshObserver;
-  const refreshWork = yield* KinWorkRefresh;
   const next = before.rev + 1;
   const after = { rev: next, sections };
   yield* sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_by, set_at)
@@ -315,10 +222,6 @@ const save = Effect.fn("KinShell.save")(function* (
   // The open attention stream has its own counter, even though the sensed rows haven't moved.
   yield* refresh.touch(orgId, "pulse");
   if (BUILT_INS.some((id) => sectionOn(before, id) !== sectionOn(after, id))) {
-    // A section off closes its team lists and the promises on its deals: their entries are
-    // where that leaves them before Work reads again.
-    yield* liveScopes(sql).followListFacts(orgId);
-    yield* refreshWork(orgId);
   }
   // Deals or Clients off hides promises on deals: their task chats drop whoever no longer sees them.
   if (HIDES_PROMISES.some((id) => sectionOn(before, id) && !sectionOn(after, id))) {
@@ -342,15 +245,6 @@ const withListShown = (
     : [...current, shown];
 };
 
-export const listDockRefusal = Effect.fn("KinShell.listDockRefusal")(function* (
-  orgId: KinOrgId,
-  listId: string,
-  dock: boolean | undefined,
-) {
-  const { sections } = yield* get(orgId);
-  return dockRefusal(withListShown(sections, listId, dock), sections);
-});
-
 /**
  * Shows a list as a section, switched on, in the caller's transaction: the owner-level answer on
  * the list's own card (`registers.defineList`) is who set it. `dock` given sets its dock switch.
@@ -367,105 +261,3 @@ export const showList = Effect.fn("KinShell.showList")(function* (
   if (refusal !== undefined) return yield* invalid(refusal);
   return yield* save(orgId, personId, current, sections.map(labelsOf));
 });
-
-export const set = Effect.fn("KinShell.set")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  rev: number,
-  input: readonly KinShellSection[],
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql
-    .withTransaction(
-      Effect.gen(function* () {
-        const [allowed] = yield* sql`SELECT 1 FROM kin_people p WHERE p.org_id = ${orgId}
-      AND p.person_id = ${personId} AND p.removed_at IS NULL AND ${sql.literal(isOwnerLevelSql("p"))}`;
-        if (allowed === undefined)
-          return yield* new KinChatError({
-            reason: "not_allowed",
-            message: REFUSAL_WORDS.ownerOnly,
-          });
-        const [stored] = yield* sql<{
-          rev: number;
-          shellJson: string;
-        }>`SELECT rev, shell_json AS "shellJson" FROM kin_company_shell WHERE org_id = ${orgId}`;
-        if (rev !== (stored?.rev ?? 0)) return yield* conflict;
-        const previous =
-          stored === undefined
-            ? undefined
-            : Option.getOrUndefined(yield* Effect.option(decode(stored.shellJson)));
-        const refusal = shellRefusal(input);
-        if (refusal !== undefined) return yield* invalid(refusal);
-        const sections = ordered(yield* withPutAway(orgId, previous ?? [], input)).map(labelsOf);
-        const lists = yield* listSectionsRefusal(orgId, sections, previous);
-        if (lists !== undefined) return yield* invalid(lists);
-        return yield* save(orgId, personId, { rev, sections: previous ?? [] }, sections);
-      }),
-    )
-    .pipe(
-      Effect.catchTags({
-        SqlError: () =>
-          Effect.fail(
-            new KinChatError({
-              reason: "unavailable",
-              message: "Avalon Flow couldn't save this company's sections.",
-            }),
-          ),
-        SchemaError: () =>
-          Effect.fail(invalid("Use a name and singular name of at most 40 characters.")),
-      }),
-    );
-});
-
-export class KinShell extends Context.Service<
-  KinShell,
-  {
-    readonly get: (orgId: KinOrgId) => Effect.Effect<Shell, Effect.Error<ReturnType<typeof get>>>;
-    readonly set: (
-      orgId: KinOrgId,
-      personId: KinPersonId,
-      rev: number,
-      sections: readonly KinShellSection[],
-    ) => Effect.Effect<Shell, KinChatError>;
-    readonly sectionOn: (
-      orgId: KinOrgId,
-      id: SectionId,
-    ) => Effect.Effect<boolean, Effect.Error<ReturnType<typeof get>>>;
-  }
->()("t3/kin/shell/KinShell") {}
-
-const make = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const refresh = yield* KinRefreshObserver;
-  const refreshWork = yield* KinWorkRefresh;
-  // Chat sits above the shell's modules; loaded here, not at module init, to keep them acyclic.
-  const { KinChatRepository } = yield* Effect.promise(() => import("../chat/KinChatRepository.ts"));
-  const { KinChatHub } = yield* Effect.promise(() => import("../chat/KinChatHub.ts"));
-  const chatRepo = yield* Effect.serviceOption(KinChatRepository);
-  const chatHub = yield* Effect.serviceOption(KinChatHub);
-  const withChat = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Option.isSome(chatRepo) && Option.isSome(chatHub)
-      ? effect.pipe(
-          Effect.provideService(KinChatRepository, chatRepo.value),
-          Effect.provideService(KinChatHub, chatHub.value),
-        )
-      : effect;
-  // These wrappers supply the database and observer; the operations own the spans.
-  return KinShell.of({
-    get: Effect.fnUntraced(function* (orgId) {
-      return yield* get(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    }),
-    set: Effect.fnUntraced(function* (orgId, personId, rev, sections) {
-      return yield* set(orgId, personId, rev, sections).pipe(
-        withChat,
-        Effect.provideService(SqlClient.SqlClient, sql),
-        Effect.provideService(KinRefreshObserver, refresh),
-        Effect.provideService(KinWorkRefresh, refreshWork),
-      );
-    }),
-    sectionOn: Effect.fnUntraced(function* (orgId, id) {
-      return yield* sectionOnFor(orgId, id).pipe(Effect.provideService(SqlClient.SqlClient, sql));
-    }),
-  });
-});
-export const layer = Layer.effect(KinShell, make);
