@@ -1,4 +1,5 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
+import { kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
   kinPageTabs,
@@ -522,15 +523,13 @@ function EngineRecordPage(props: {
   const more = look.can.more.filter((one) => one.id !== "edit");
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
-  // Taking a record away is never a button of its own.
-  const moves = more.filter((one) => one.id !== "reverse");
-  // One or two others stand as buttons, so an answer is as easy to refuse as to give; with none, the menu sits by the name.
-  const spread = moves.length > 0 && moves.length <= 2;
-  const bare = host.made === true || (main === null && moves.length === 0);
+  const beside = kinActsBeside(more);
+  // With no move to make, the menu sits by the name.
+  const bare = host.made === true || (main === null && more.every((one) => one.id === "reverse"));
   const menu = (
     <EngineMore
       title={title}
-      can={spread ? more.filter((one) => one.id === "reverse") : more}
+      can={more.filter((one) => !beside.includes(one))}
       row={row ?? null}
       disabled={disabled}
       size="icon-sm"
@@ -596,19 +595,17 @@ function EngineRecordPage(props: {
                 {main.label}
               </Button>
             )}
-            {spread
-              ? moves.map((one) => (
-                  <Button
-                    key={`${one.kind}:${one.id}`}
-                    size="sm"
-                    variant="outline"
-                    disabled={disabled}
-                    onClick={() => run(one)}
-                  >
-                    {one.label}
-                  </Button>
-                ))
-              : null}
+            {beside.map((one) => (
+              <Button
+                key={`${one.kind}:${one.id}`}
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => run(one)}
+              >
+                {one.label}
+              </Button>
+            ))}
             {menu}
           </div>
         )}

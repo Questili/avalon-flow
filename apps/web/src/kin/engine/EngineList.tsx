@@ -1,22 +1,11 @@
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinWorkDueLabel } from "@t3tools/client-runtime/kin/kinWork";
-import { kinCellText } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_ENGINE_SEARCH_MAX } from "@t3tools/client-runtime/kin/engine/search";
-import {
-  kinListLook,
-  type KinLaneLook,
-  type KinLookContext,
-  type KinRowLook,
-} from "@t3tools/client-runtime/kin/engine/spaceLook";
+import type { KinLookContext, KinRowLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import { kinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
+import { kinViewLook } from "@t3tools/client-runtime/kin/engine/viewLook";
 import { kinBoardDrop, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
-import type {
-  KinEngineCard,
-  KinEngineListBlock,
-  KinEngineRow,
-  KinEngineViewMode,
-} from "@t3tools/contracts";
+import type { KinEngineCard, KinEngineRow, KinEngineViewMode } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
@@ -44,7 +33,6 @@ import type { EngineActs } from "./useEngineActs";
 
 /** This many rows are read at a glance, on a page and on a record's page. */
 const GLANCE = { page: 5, record: 8 };
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The lists this one shares its place with. */
 export interface EngineTabs {
@@ -105,56 +93,15 @@ export function EngineList(props: {
   const hold = views.live ? views.hold : state.hold;
 
   const shape: EngineShape = views.view;
-  const boardBy =
-    shape === "board"
-      ? typeof ask.group === "string" && isSettableLane(block, ask.group)
-        ? ask.group
-        : views.boardBy
-      : block.by;
-  const calendarOn = shape === "calendar" ? (views.calendarOn ?? block.on) : block.on;
-  const group =
-    shape === "board"
-      ? boardBy
-      : ask.group === null
-        ? undefined
-        : (ask.group ?? (shape === "calendar" ? undefined : block.by));
-
-  // Supply effective by/on/views so kinListLook and ListBoard/ListCalendar support all four views.
-  const blockViews = views.views.filter(
-    (one): one is "rows" | "board" | "calendar" => one !== "table",
-  );
-  const effectiveBlock: KinEngineListBlock = {
-    ...block,
-    views: blockViews.length === 0 ? ["rows"] : blockViews,
-    ...(boardBy === undefined ? {} : { by: boardBy }),
-    ...(calendarOn === undefined ? {} : { on: calendarOn }),
-  };
-
-  const rawLook = kinListLook(effectiveBlock, props.context, {
-    about: props.about,
+  const {
+    block: effectiveBlock,
+    boardBy,
     group,
-    view: shape === "table" ? "rows" : shape,
+    look,
+  } = kinViewLook({ ...views, block }, props.context, {
+    about: props.about,
+    undated: gt`No date`,
   });
-  // When grouping by a date column, match rows by their YYYY-MM-DD day and show friendly day labels.
-  const groupColumn =
-    group === undefined ? undefined : effectiveBlock.columns.find((c) => c.name === group);
-  const look =
-    group !== undefined && groupColumn?.type._tag === "date"
-      ? {
-          ...rawLook,
-          lanes: dateLanesOf(
-            rawLook.rows,
-            effectiveBlock,
-            group,
-            props.context,
-            host.now,
-            host.zone,
-            gt`No date`,
-          ),
-        }
-      : ask.group === null && shape !== "board"
-        ? { ...rawLook, lanes: [] }
-        : rawLook;
 
   const folded = look.lanes.filter((lane) => lane.folded && lane.count > 0);
   const lastOpen = look.lanes.findLast((lane) => !lane.folded);
@@ -508,15 +455,6 @@ export function EngineList(props: {
   );
 }
 
-function isSettableLane(block: KinEngineListBlock, name: string): boolean {
-  const column = block.columns.find((one) => one.name === name);
-  if (column === undefined) return false;
-  if (name === "stage") return block.can.some((one) => one.to !== undefined);
-  if (!column.editable) return false;
-  const { type } = column;
-  return type._tag === "choice" || ((type._tag === "person" || type._tag === "link") && !type.many);
-}
-
 function boardLaneValue(row: KinRowLook, by: string): string | null {
   const raw = row.row.cells[by];
   if (raw === null || raw === undefined) return null;
@@ -526,42 +464,4 @@ function boardLaneValue(row: KinRowLook, by: string): string | null {
     if (raw._tag === "links") return raw.to[0]?.id ?? null;
   }
   return null;
-}
-
-function dateLanesOf(
-  rows: ReadonlyArray<KinRowLook>,
-  block: KinEngineListBlock,
-  field: string,
-  context: KinLookContext,
-  now: number,
-  zone: string | undefined,
-  noDateLabel: string,
-): ReadonlyArray<KinLaneLook> {
-  const byDay = new Map<string, Array<KinRowLook>>();
-  for (const row of rows) {
-    const raw = row.row.cells[field];
-    const day = typeof raw === "string" && raw.length >= 10 ? raw.slice(0, 10) : "";
-    byDay.set(day, [...(byDay.get(day) ?? []), row]);
-  }
-  const format = (value: string) =>
-    value === ""
-      ? noDateLabel
-      : ISO_DAY.test(value)
-        ? kinWorkDueLabel(value, new Date(now), zone ?? null)
-        : value;
-  const serverGroups = block.groups ?? [];
-  const keys =
-    serverGroups.length > 0
-      ? serverGroups.map((g) => ({ value: g.value, count: g.count, total: g.total }))
-      : [...byDay.keys()]
-          .toSorted((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
-          .map((value) => ({ value, count: byDay.get(value)?.length ?? 0, total: undefined }));
-  return keys.map(({ value, count, total }) => ({
-    value: value === "" ? null : value,
-    label: format(value),
-    count,
-    total: total === undefined ? null : kinCellText({ _tag: "money" }, total, context),
-    rows: byDay.get(value) ?? [],
-    folded: false,
-  }));
 }

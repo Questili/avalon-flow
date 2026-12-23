@@ -1,17 +1,19 @@
 import { LegendList } from "@legendapp/list/react-native";
+import { kinActEnds, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
 import { kinExportList, type KinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import type {
-  KinListView,
   KinLookContext,
   KinPageLook,
   KinRowLook,
 } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinListLook, kinUnused, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { kinUnused, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
+import { kinViewLook } from "@t3tools/client-runtime/kin/engine/viewLook";
 import {
+  KIN_DEFAULT_HOME_CURRENCY,
   kinWhenParts,
   type KinEngineDoable,
   type KinEnginePageView,
@@ -26,6 +28,7 @@ import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../../componen
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
@@ -42,7 +45,8 @@ import { useKinBottomInset } from "../components/KinScrollView";
 import { kinTabActions, kinTabFoot, useKinTab } from "../components/KinTab";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
-import { EngineListHead } from "./EngineListHead";
+import { EngineListHead, type EngineListAsk } from "./EngineListHead";
+import { EngineFilterSheet, EngineViewSheet } from "./EngineListSheets";
 import { EngineListStates, type EngineLists, type EnginePlace } from "./EngineLists";
 import { EngineNotes } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
@@ -56,6 +60,8 @@ import {
 } from "./enginePage";
 import { engineStageOf, type EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import { useKinHomeCurrency } from "../state/useKinMoney";
+import { useKinWorkDirectory, type KinWorkTarget } from "../state/useKinWork";
 import type { EnginePlaceBar } from "./useEnginePlace";
 import { useEngineSearch } from "./useEngineSearch";
 
@@ -63,6 +69,7 @@ export interface KinEnginePageProps {
   readonly page: KinEnginePageView;
   readonly zone: string | null;
   readonly onBack?: (() => void) | undefined;
+  readonly target: KinWorkTarget;
   /** Where its lists are narrowed and read on; null for a draft. */
   readonly place: EnginePlace | null;
   readonly send: EngineSend;
@@ -76,6 +83,8 @@ export interface KinEnginePageProps {
   readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
   /** Takes out a list as it is narrowed now, or everything here when it names none. */
   readonly onExport?: ((list: KinExportList | null) => void) | undefined;
+  /** Opens what happened to the record this page is about. */
+  readonly onHistory?: (() => void) | undefined;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
@@ -89,14 +98,28 @@ export interface KinEnginePageProps {
 
 /** One person's page of a Space, whatever the Space is for. */
 export function KinEnginePage(props: KinEnginePageProps) {
+  const { names } = useKinWorkDirectory(props.target, props.place !== null);
+  const currency = useKinHomeCurrency(props.target) ?? KIN_DEFAULT_HOME_CURRENCY;
   return (
-    <EngineListStates page={props.page} place={props.place}>
-      {(lists) => <Page {...props} lists={lists} />}
+    <EngineListStates
+      page={props.page}
+      target={props.target}
+      me={names.me ?? ""}
+      place={props.place}
+    >
+      {(lists) => <Page {...props} lists={lists} people={names.people} currency={currency} />}
     </EngineListStates>
   );
 }
 
-function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
+function Page(
+  props: KinEnginePageProps & {
+    readonly lists: EngineLists;
+    readonly people: ReadonlyMap<string, string>;
+    /** What an amount without a currency is in. */
+    readonly currency: string;
+  },
+) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
@@ -109,7 +132,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     return said;
   });
   const [holding, setHolding] = useState<Parameters<EngineRowActs["onHold"]> | null>(null);
-  const [views, setViews] = useState<Readonly<Record<string, KinListView>>>({});
+  const [asking, setAsking] = useState<readonly [list: string, ask: EngineListAsk] | null>(null);
   const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
   const bottomInset = useKinBottomInset() + useContentBottomInset();
   const tab = useKinTab();
@@ -150,10 +173,10 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const look: KinPageLook = {
     ...base,
     blocks: base.blocks.map((block) => {
-      const view = block._tag === "list" ? views[block.id] : undefined;
-      return block._tag !== "list" || view === undefined || view === block.view
+      const state = block._tag === "list" ? lists.get(block.id) : undefined;
+      return state === undefined
         ? block
-        : kinListLook(block.block, context, { about: page.about?.row, view });
+        : kinViewLook(state, context, { about: page.about?.row, undated: gt`No date` }).look;
     }),
   };
   const clock = kinWhenParts(now, zone ?? "UTC");
@@ -240,19 +263,24 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const pageRow = (doable: KinEngineDoable) =>
     about !== null && doable.id !== "add" && doable.kind === about.row.kind ? about.row : null;
   const isAdd = (doable: KinEngineDoable) => doable.id === "add";
+  const lastStage = (kind: string) =>
+    page.space.kinds.find((one) => one.kind === kind)?.stages.at(-1)?.id;
+  const ends = (doable: KinEngineDoable) => kinActEnds(doable, lastStage(doable.kind));
   const menuItem = (doable: KinEngineDoable) => ({
     id: `${doable.id}:${doable.kind}`,
     title: doable.label,
+    destructive: ends(doable),
     onPress: () => act(doable, pageRow(doable)),
   });
   // A Space's own page adds from its bar, as every other Space does; a record's page leads with its
   // next step under the title.
   const adds = about === null && !fixed ? engineActs(look.can).filter(isAdd) : [];
+  const beside = fixed || about === null ? [] : kinActsBeside(look.can.more);
   const more = fixed
     ? []
     : about === null
       ? engineActs(look.can).filter((doable) => !isAdd(doable))
-      : look.can.more;
+      : look.can.more.filter((doable) => !beside.includes(doable));
   const [add] = adds;
   const actions: ReadonlyArray<AppBarAction> =
     add === undefined || adds.length > 1
@@ -274,6 +302,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
   const printItems = printOptions.map((option) => ({
     id: `print:${option.id}`,
     title: kinPrintLabel(option, printOptions.length === 1, kindLabel, m),
+    icon: "doc.text",
     onPress: () => props.onPrint?.(option),
   }));
   const { onExport, place } = props;
@@ -309,8 +338,9 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
               ]
             : []),
         ];
+  const grave = more.filter(ends);
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
-    ...more.map(menuItem),
+    ...more.filter((doable) => !ends(doable)).map(menuItem),
     ...printItems,
     ...(exportItems.length === 0
       ? []
@@ -320,6 +350,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
         ? [{ id: "govern:group", inline: true, items: props.manage }]
         : props.manage
       : []),
+    ...(grave.length > 0 ? [{ id: "ends", inline: true, items: grave.map(menuItem) }] : []),
   ];
   const menus: ReadonlyArray<AppBarMenu> = [
     ...(adds.length > 1
@@ -336,6 +367,17 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
     page.blocks.some((block) => block._tag === "list");
   const bar = useEngineSearch(page.space.name, typed, search);
 
+  const headButton = (doable: KinEngineDoable) => {
+    const loading = acts.busy !== null && acts.doing === doable.label;
+    return {
+      id: `${doable.id}:${doable.kind}`,
+      label: doable.label,
+      loading,
+      disabled: acts.busy !== null && !loading,
+      onPress: () => act(doable, pageRow(doable)),
+    };
+  };
+
   const draw = (item: EngineItem) => {
     switch (item.kind) {
       case "headline":
@@ -343,15 +385,8 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           <EngineHead
             title={about === null ? null : look.title}
             head={look.head}
-            next={
-              about === null || main === null || fixed
-                ? null
-                : {
-                    label: main.label,
-                    busy: acts.busy === about.row.id,
-                    onPress: () => act(main, pageRow(main)),
-                  }
-            }
+            next={about === null || main === null || fixed ? null : headButton(main)}
+            beside={beside.map(headButton)}
           />
         );
       case "block": {
@@ -372,7 +407,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           <EngineRecord
             record={block}
             acts={{
-              target: draft === undefined ? (props.place?.target ?? null) : null,
+              target: draft === undefined ? props.target : null,
               busy: acts.busy !== null,
               onSet:
                 edit === undefined
@@ -394,7 +429,9 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
             tabs={item.tabs}
             onTab={(place, list) => setTabs((all) => ({ ...all, [place]: list }))}
             state={state}
-            onView={(view) => setViews((all) => ({ ...all, [item.list.id]: view }))}
+            people={props.people}
+            currency={props.currency}
+            onAsk={(ask) => setAsking([item.list.id, ask])}
             now={new Date(now)}
             zone={zone}
             today={clock.isoDay}
@@ -427,7 +464,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           <EngineBoard
             list={item.list}
             acts={rowActs}
-            onShowList={() => setViews((all) => ({ ...all, [item.list.id]: "rows" }))}
+            onShowList={() => lists.get(item.list.id)?.setView("rows")}
           />
         );
       case "empty": {
@@ -454,7 +491,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
                 label={gt`Clear`}
                 onPress={() => {
                   search("");
-                  state.setQuery({});
+                  state.clearNarrowing();
                 }}
               />
             }
@@ -534,6 +571,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
         ? items.at(-2)
         : undefined;
   const { answer } = acts;
+  const asked = asking === null ? undefined : lists.get(asking[0]);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
       <AppBar
@@ -562,7 +600,7 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           data={unused === null ? items : NOTHING_YET}
           keyExtractor={(item) => item.id}
           getItemType={(item) => item.kind}
-          extraData={{ page, busy: acts.busy, views, tabs, locale }}
+          extraData={{ page, busy: acts.busy, tabs, locale }}
           estimatedItemSize={64}
           onEndReached={() => {
             if (trailingFoot?.kind !== "foot") return;
@@ -624,9 +662,14 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           )}
           ListFooterComponent={
             about === null || draft !== undefined || props.place === null ? null : (
-              <View className="px-4 pt-6">
+              <View className="gap-6 px-4 pt-6">
+                {props.onHistory === undefined ? null : (
+                  <ListSection>
+                    <ListRow icon="clock" label={gt`What happened`} onPress={props.onHistory} />
+                  </ListSection>
+                )}
                 <EngineNotes
-                  target={props.place.target}
+                  target={props.target}
                   record={about.row}
                   space={page.space}
                   zone={zone}
@@ -658,10 +701,23 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           onKeepBoth={() => void acts.keepBoth()}
         />
       )}
+      {asking === null || asked === undefined ? null : asking[1].kind === "view" ? (
+        <EngineViewSheet state={asked} view={asking[1].view} onClose={() => setAsking(null)} />
+      ) : (
+        <EngineFilterSheet
+          state={asked}
+          column={asking[1].column}
+          currency={props.currency}
+          now={new Date(now)}
+          zone={zone}
+          onClose={() => setAsking(null)}
+        />
+      )}
       {holding === null ? null : (
         <EngineMovesSheet
           list={holding[0]}
           row={holding[1]}
+          lastStage={lastStage(holding[1].row.kind)}
           onClose={() => setHolding(null)}
           onPick={(move) => pick(holding[1], move)}
         />

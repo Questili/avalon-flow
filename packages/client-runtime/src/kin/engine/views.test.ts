@@ -10,6 +10,7 @@ import {
   kinViewNarrowed,
   kinViewQuery,
 } from "./lists.ts";
+import { kinRangeRead, kinRangeText, kinViewLook } from "./viewLook.ts";
 
 const makeBlock = (over: Partial<KinEngineListBlock> = {}): KinEngineListBlock => ({
   _tag: "list",
@@ -204,5 +205,46 @@ describe("lists & views helpers", () => {
     });
     expect(kinPagesHeld(held, { read: "asked at 8", pages: 2 })).toEqual({ block: null, pages: 0 });
     expect(kinPagesHeld(held, { read: "asked at 7", pages: 1 })).toEqual({ block: null, pages: 0 });
+  });
+
+  it("draws the groups a reader asked for, and gives a board only lanes a card can move along", () => {
+    const row = (id: string, due: string | null): KinEngineRow => ({
+      id,
+      kind: "tasks",
+      rev: 1,
+      title: id,
+      cells: { stage: "open", due },
+      can: [],
+    });
+    const list = {
+      block: makeBlock({
+        by: "stage",
+        rows: [row("later", "2026-12-20"), row("someday", null), row("first", "2026-12-18")],
+        count: 3,
+      }),
+      views: ["rows", "board", "table"] as const,
+      boardBy: "stage",
+      calendarOn: "due",
+    };
+    const at = { now: Date.parse("2026-12-18T06:00:00Z"), zone: "Asia/Kolkata" };
+    const lanes = (view: "rows" | "board" | "table", group?: string | null) =>
+      kinViewLook({ ...list, view, query: group === undefined ? {} : { group } }, at, {
+        undated: "No date",
+      }).look.lanes.map((lane) => [lane.label, lane.rows.map((one) => one.id)]);
+    expect(lanes("rows", "due")).toEqual([
+      ["Today", ["first"]],
+      ["Sun, Dec 20", ["later"]],
+      ["No date", ["someday"]],
+    ]);
+    expect(lanes("rows", null)).toEqual([]);
+    expect(lanes("table")).toEqual(lanes("rows"));
+    // Nobody can drag a card to another day here, so the board keeps its steps.
+    expect(lanes("board", "due")).toEqual(lanes("board"));
+    expect(lanes("board").map(([label]) => label)).toEqual(["Not started", "In progress", "Done"]);
+
+    expect(kinRangeRead("1,50,000", "INR")).toBe(15_000_000);
+    expect(kinRangeRead("1,500", null)).toBe(1500);
+    expect(kinRangeRead("lots", null)).toBeUndefined();
+    expect(kinRangeText(15_000_000, "INR")).toBe("150000");
   });
 });
