@@ -14,20 +14,24 @@ const host = vi.hoisted(() => ({
   members: null as unknown,
   refuse: null as string | null,
   added: [] as Array<unknown>,
+  leads: null as unknown,
+  people: null as unknown,
 }));
 
 vi.mock("./KinAvatar", () => ({ KinAvatar: () => null }));
-vi.mock("./useKinHost", () => ({ useKinHostAt: () => ({ _tag: "none" }) }));
-vi.mock("./useKinWork", () => ({ useKinReinvited: () => [] }));
+vi.mock("./useKinHost", () => ({
+  useKinHostAt: () => ({
+    _tag: "host",
+    probe: { _tag: "ready", orgs: { me: [{ orgId: "org-1", personId: "rhea" }] } },
+  }),
+}));
+vi.mock("./useKinWork", () => ({ useKinReinvited: () => ["anu"] }));
 vi.mock("./kinClient", async (importOriginal) => {
   const real = await importOriginal<typeof import("./kinClient")>();
   const { AsyncResult, Atom } = await import("effect/reactivity");
-  const ok = (value: unknown) => Atom.make(() => AsyncResult.success(value));
-  const leads = ok({ leads: [] });
-  const people = ok({
-    people: [{ personId: "priya", displayName: "Priya" }],
-    joined: ["priya"],
-  });
+  const read = (value: () => unknown) => Atom.make(() => AsyncResult.success(value()));
+  const leads = read(() => host.leads);
+  const people = read(() => host.people);
   const members = Atom.make(() => AsyncResult.success(host.members));
   return {
     ...real,
@@ -50,7 +54,7 @@ vi.mock("../state/use-atom-command", async () => {
           Cause.fail(new KinChatError({ reason: "not_allowed", message: host.refuse })),
         );
       host.added.push(value.input);
-      return AsyncResult.success({});
+      return AsyncResult.success({ chatId: "chat-new" });
     },
   };
 });
@@ -87,18 +91,113 @@ const chatOf = (task: unknown) =>
   }) as unknown as KinChatMembersResult;
 const task = { key: "W-12", title: "Invented: finalise the cake order form", state: "doing" };
 
-async function open(members: KinChatMembersResult, refuse: string | null = null) {
+const person = (personId: string, displayName: string) => ({
+  personId,
+  displayName,
+  handle: personId,
+});
+const team = {
+  people: [person("rhea", "Rhea Kapoor"), person("priya", "Priya")],
+  joined: ["rhea", "priya"],
+};
+
+async function open(
+  members: KinChatMembersResult | null,
+  refuse: string | null = null,
+  directory: { readonly people: unknown; readonly leads: unknown } = {
+    people: team,
+    leads: { leads: [] },
+  },
+) {
   host.members = members;
+  host.people = directory.people;
+  host.leads = directory.leads;
   host.refuse = refuse;
   host.added = [];
   const screen = await render(
     <AppAtomRegistryProvider>
       <KinGroupDialogHost />
     </AppAtomRegistryProvider>,
+    { router: "/kin" },
   );
-  await act(() => appAtomRegistry.set(kinGroupFormAtom, { environmentId, orgId, chatId }));
+  await act(() =>
+    appAtomRegistry.set(kinGroupFormAtom, {
+      environmentId,
+      orgId,
+      chatId: members === null ? null : chatId,
+    }),
+  );
   return screen;
 }
+
+describe("making a group", () => {
+  const directory = {
+    people: {
+      people: [...team.people, person("anu", "Anu Bose"), person("sam", "S".repeat(80))],
+      joined: [...team.joined, "sam"],
+    },
+    leads: {
+      leads: [
+        { agentId: "chief", name: "Chief of staff", domain: "chief" },
+        { agentId: "finance", name: "Finance", domain: "finance" },
+      ],
+    },
+  };
+
+  it("picks teammates and agents from one list and names the group after them", async () => {
+    await using _screen = await open(null, null, directory);
+    const dialog = page.getByRole("dialog", { name: "New group" });
+    const create = dialog.getByRole("button", { name: "Create" });
+    const search = dialog.getByRole("searchbox", { name: "Search people and agents" });
+    await expect.element(search).toHaveFocus();
+    await expect.element(create).toBeDisabled();
+    // Invited and not joined: shown with why, and not pickable.
+    await expect
+      .element(dialog.getByRole("checkbox", { name: /Anu Bose.*hasn't joined yet/ }))
+      .toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(dialog.getByRole("checkbox", { name: /Finance/ }));
+    // Return takes the first match and clears the search for the next name.
+    await userEvent.fill(search, "chief");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(search).toHaveValue("");
+    await userEvent.fill(search, "pri");
+    await userEvent.keyboard("{Enter}");
+    await userEvent.fill(search, "nobody at all");
+    await expect.element(dialog.getByText("No matches found")).toBeVisible();
+    // Picks stay in view through a search, and come off there.
+    await userEvent.click(dialog.getByRole("button", { name: "Remove Chief of staff" }));
+    await expect.element(dialog.getByPlaceholder("Finance, Priya, Rhea")).toBeVisible();
+    await userEvent.click(create);
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(host.added).toEqual([
+      { orgId, title: "Finance, Priya, Rhea", agentIds: ["finance"], personIds: ["priya"] },
+    ]);
+  });
+
+  it("keeps a typed name and the picks when the host refuses", async () => {
+    await using _screen = await open(null, "You and Priya can't be in a group.", directory);
+    await userEvent.fill(page.getByRole("textbox", { name: "Name" }), "  Launch ");
+    await userEvent.click(page.getByRole("checkbox", { name: "Priya" }));
+    await userEvent.click(page.getByRole("button", { name: "Create" }));
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("You and Priya can't be in a group.");
+    host.refuse = null;
+    await userEvent.click(page.getByRole("button", { name: "Create" }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    expect(host.added).toEqual([{ orgId, title: "Launch", agentIds: [], personIds: ["priya"] }]);
+  });
+
+  it("offers nothing to fill in when there is no one to add", async () => {
+    await using _screen = await open(null, null, {
+      people: { people: [team.people[0]], joined: ["rhea"] },
+      leads: { leads: [] },
+    });
+    await expect.element(page.getByText(/Nobody else is on the team yet/)).toBeVisible();
+    await expect.element(page.getByRole("textbox")).not.toBeInTheDocument();
+    await act(() => appAtomRegistry.set(kinGroupFormAtom, null));
+  });
+});
 
 describe("adding people to a task's chat", () => {
   it("says, before anyone is picked, that they are put on the task too", async () => {
@@ -113,7 +212,7 @@ describe("adding people to a task's chat", () => {
 
   it("says nothing of a task in a group that has none", async () => {
     await using _screen = await open(chatOf(undefined));
-    await expect.element(page.getByText("Priya")).toBeVisible();
+    await expect.element(page.getByRole("checkbox", { name: "Priya" })).toBeVisible();
     await expect.element(page.getByText(/put on .* too/)).not.toBeInTheDocument();
     await act(() => appAtomRegistry.set(kinGroupFormAtom, null));
   });
@@ -121,7 +220,7 @@ describe("adding people to a task's chat", () => {
   it("shows the host's refusal for a private task in the form's error line", async () => {
     const refusal = "This task is private. Ask Rhea to add them.";
     await using _screen = await open(chatOf(task), refusal);
-    await userEvent.click(page.getByText("Priya"));
+    await userEvent.click(page.getByRole("checkbox", { name: "Priya" }));
     await userEvent.click(page.getByRole("button", { name: /^Add/ }));
     await expect.element(page.getByRole("alert")).toHaveTextContent(refusal);
     await act(() => appAtomRegistry.set(kinGroupFormAtom, null));
@@ -129,12 +228,12 @@ describe("adding people to a task's chat", () => {
 
   it("closes untouched immediately, asks before discarding unsaved picks, and saves without asking", async () => {
     await using _screen = await open(chatOf(undefined));
-    await expect.element(page.getByText("Priya")).toBeVisible();
+    await expect.element(page.getByRole("checkbox", { name: "Priya" })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Cancel" }));
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
     await act(() => appAtomRegistry.set(kinGroupFormAtom, { environmentId, orgId, chatId }));
-    await userEvent.click(page.getByText("Priya"));
+    await userEvent.click(page.getByRole("checkbox", { name: "Priya" }));
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByText(KIN_FORM_DISCARD.title)).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: KIN_FORM_DISCARD.keep }));
@@ -147,7 +246,7 @@ describe("adding people to a task's chat", () => {
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 
     await act(() => appAtomRegistry.set(kinGroupFormAtom, { environmentId, orgId, chatId }));
-    await userEvent.click(page.getByText("Priya"));
+    await userEvent.click(page.getByRole("checkbox", { name: "Priya" }));
     await userEvent.click(page.getByRole("button", { name: /^Add/ }));
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     await expect.element(page.getByText(KIN_FORM_DISCARD.title)).not.toBeInTheDocument();

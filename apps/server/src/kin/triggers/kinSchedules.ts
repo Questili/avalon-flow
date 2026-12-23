@@ -93,14 +93,25 @@ export const promptSha256 = (prompt: string) =>
 
 const Every = Schema.Struct({ at: Schema.String, days: Schema.Array(Schema.Number) });
 /**
- * A check-in set in Settings: its person's own time, the zone it was said in (absent on rows
- * saved before it was kept: `anchorZone`'s then), and the host time Kin last wrote for it.
+ * The time as it was said, the zone it was said in (absent on rows saved before it was kept:
+ * `anchorZone`'s then), whether that zone is the schedule's own whoever's zone changes
+ * (`scheduleZone`), and the host time Kin last wrote for it.
  */
 const OwnerTime = Schema.fromJsonString(
-  Schema.Struct({ ...Every.fields, zone: Schema.optional(Schema.String), host: Every }),
+  Schema.Struct({
+    ...Every.fields,
+    zone: Schema.optional(Schema.String),
+    named: Schema.optional(Schema.Boolean),
+    host: Every,
+  }),
 );
 export const decodeOwnerTime = Schema.decodeUnknownOption(OwnerTime);
 const encodeOwnerTime = Schema.encodeEffect(OwnerTime);
+/** The zone a schedule was set in by name ("15:00 Berlin"), which it keeps wherever its person is. */
+export const namedZone = (ownerTime: string | null) => {
+  const own = ownerTime === null ? undefined : Option.getOrUndefined(decodeOwnerTime(ownerTime));
+  return own?.named === true ? validZone(own.zone) : undefined;
+};
 
 export interface KinSchedule {
   readonly taskId: ScheduledTaskId;
@@ -125,6 +136,7 @@ export interface KinSchedule {
   readonly ownerTime: string | null;
   /** Set in a turn private to this person: anyone else reads only that it exists. */
   readonly privateTo: string | null;
+  readonly createdAt: number;
 }
 
 const COLUMNS = `task_id AS "taskId", org_id AS "orgId", schedule_id AS "scheduleId",
@@ -132,7 +144,7 @@ const COLUMNS = `task_id AS "taskId", org_id AS "orgId", schedule_id AS "schedul
   audience, content_sha256 AS "contentSha256", inbox_thread_id AS "inboxThreadId",
   asked_sha256 AS "askedSha256", pending_enabled AS "pendingEnabled", run_now_at AS "runNowAt",
   deleted_at AS "deletedAt", loose_at AS "looseAt", check_in AS "checkIn",
-  owner_time_json AS "ownerTime", private_to AS "privateTo"`;
+  owner_time_json AS "ownerTime", private_to AS "privateTo", created_at AS "createdAt"`;
 
 const directSource = (orgId: KinOrgId, itemId: string) =>
   `kin-settings:scheduled:${orgId}:${itemId}`;
@@ -159,6 +171,15 @@ export const anchorZone = Effect.fn("KinSchedules.anchorZone")(function* (
         AND a.agent_id = ${row.agentId ?? null}))`;
   return validZone(found?.zone) ?? (yield* ownerZone(orgId));
 });
+
+/** The zone a saved schedule keeps its time in: the one it was set in by name, else `anchorZone`. */
+export const scheduleZone = (
+  orgId: KinOrgId,
+  row: Pick<KinSchedule, "agentId" | "scheduleId" | "ownerTime">,
+) => {
+  const named = namedZone(row.ownerTime);
+  return named === undefined ? anchorZone(orgId, row) : Effect.succeed(named);
+};
 
 export const directScheduledWords = Effect.fn("KinSchedules.directWords")(function* (
   sql: SqlClient.SqlClient,
@@ -308,7 +329,13 @@ export interface SaveInput {
    * Its person's own time it was set at, and the zone that was in, kept so a clock change moves
    * `every` and not that.
    */
-  readonly ownerTime?: (MemoryItemEvery & { readonly zone?: string | undefined }) | undefined;
+  readonly ownerTime?:
+    | (MemoryItemEvery & {
+        readonly zone?: string | undefined;
+        /** That zone was named with the time, or isn't its person's: it stays (`scheduleZone`). */
+        readonly named?: boolean | undefined;
+      })
+    | undefined;
   /** The person who confirmed it just asked for it to run: a pause, from any screen, ends. */
   readonly resume?: true | undefined;
   /** Set in a turn private to this person: anyone else sees only that it exists (`private_to`). */
@@ -438,7 +465,7 @@ const make = Effect.gen(function* () {
         ${input.sourceEvent}, ${input.saidBy}, ${input.audience ?? "owner_only"}, ${hash}, ${inbox}, ${input.now},
         ${input.now}, ${input.around === true ? input.every.at : null},
         ${input.checkIn === true ? 1 : 0},
-        ${input.ownerTime === undefined ? null : yield* encodeOwnerTime({ at: input.ownerTime.at, days: input.ownerTime.days, ...(input.ownerTime.zone === undefined ? {} : { zone: input.ownerTime.zone }), host: input.every })}, ${hostTimeZone()},
+        ${input.ownerTime === undefined ? null : yield* encodeOwnerTime({ ...input.ownerTime, host: input.every })}, ${hostTimeZone()},
         ${input.privateTo ?? null})
       ON CONFLICT (task_id) DO UPDATE SET agent_id = excluded.agent_id, chat_id = excluded.chat_id,
         pending_enabled = CASE WHEN ${input.resume === true ? 1 : 0} THEN NULL

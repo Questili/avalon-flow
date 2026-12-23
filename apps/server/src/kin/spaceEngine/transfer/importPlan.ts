@@ -27,7 +27,7 @@ import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
 import { alikeText, compared, cx, empty, givers, NUMBER_USED, run, type Rec } from "../engine.ts";
 import { numberFields } from "../serials.ts";
-import { outlinesFor } from "../service/compose.ts";
+import { governingSpaces, outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -957,6 +957,21 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         askAbout(at, `Matches row ${before} in this same import.`, [], false);
     }
   }
+  // Left to the engine, each row kept beside another costs a trial of the whole file.
+  if (kind.same?.where && keep.size > 0) {
+    const rows = open().filter((at) => keep.has(at.row));
+    const sameAs = yield* loadSame(
+      asker,
+      kind,
+      kind.same.fields,
+      rows.map((at) => at.values),
+    );
+    for (const at of rows)
+      notSame.set(
+        at.row,
+        sameAs(at.values).map((one) => one.id),
+      );
+  }
   const { title } = kind;
   if (
     title.length > 0 &&
@@ -1203,7 +1218,18 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         ]),
       ),
     })),
-    fingerprint: sha256Hex(keyOf([company.definition, input.space, commands, brought])),
+    // Another Space going live changes nothing here; one these rows answer to does.
+    fingerprint: sha256Hex(
+      keyOf([
+        governingSpaces(
+          company,
+          new Set([kind.name, ...commands.flatMap((one) => (one.do === "add" ? [one.kind] : []))]),
+        ).map((one) => [one.space, one.version]),
+        input.space,
+        commands,
+        brought,
+      ]),
+    ),
   };
   return { check, commands, numbers: brought, fileName, upload, kindLabel, rows: csv.rows };
 });

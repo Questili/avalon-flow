@@ -16,6 +16,8 @@ export type DraftCheck = {
   readonly rev: number;
   /** `Company.definition` underneath when it ran. */
   readonly definition: number;
+  /** What it was about (`standsOn`), however far the rest has moved. Absent on older ones. */
+  readonly stands?: string;
   readonly engine: string;
   /** The drafts checked with it, as they were: `markOf` each. */
   readonly beside: ReadonlyArray<string>;
@@ -55,7 +57,13 @@ export type SpaceDraft = {
   readonly asked?: {
     /** The check and what it gives, as `sealOf` makes them one. */
     readonly checkId: string;
+    /** The later check it answers to, when that one led to the very same card. */
+    readonly now?: string;
+    /** The company changed under it, and it didn't pass again. */
+    readonly lost?: true;
     readonly by: string;
+    /** The currency its amounts were said in, to say them the same way again. */
+    readonly home?: string;
     /** Roles the same tap gives in this Space. */
     readonly gives?: ReadonlyArray<GivenRole>;
     readonly card: KinEnginePublishCard;
@@ -65,11 +73,8 @@ export type SpaceDraft = {
 /** One save of a draft. Its rev alone won't do: a draft made after one was discarded counts from 1. */
 export const markOf = ({ space, rev, at }: SpaceDraft) => `${space}@${rev}@${at}`;
 /** What a check that is running is a check of. */
-export const checkKeyOf = (
-  definition: number,
-  draft: SpaceDraft,
-  beside: ReadonlyArray<SpaceDraft>,
-) => JSON.stringify([draft.orgId, definition, markOf(draft), ...beside.map(markOf)]);
+export const checkKeyOf = (stands: string, draft: SpaceDraft, beside: ReadonlyArray<SpaceDraft>) =>
+  JSON.stringify([draft.orgId, stands, markOf(draft), ...beside.map(markOf)]);
 
 export interface DraftStore {
   readonly get: (orgId: string, space: string) => Effect.Effect<SpaceDraft | undefined, SqlError>;

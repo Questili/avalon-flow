@@ -125,6 +125,8 @@ export class SpaceTriggers extends Context.Service<
       people: People,
       input: KinEngineTriggersListInput,
     ) => Answer<{ readonly triggers: ReadonlyArray<KinEngineTrigger> }>;
+    /** What adding this would do, in a sentence, checked as `create` checks it; adds nothing. */
+    readonly describe: (people: People, input: Omit<NewTrigger, "name">) => Answer<string>;
     readonly create: (people: People, input: NewTrigger) => Answer<KinEngineTrigger>;
     readonly pause: (people: People, input: KinEngineTriggerPauseInput) => Answer<KinEngineTrigger>;
     readonly remove: (
@@ -576,22 +578,37 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
+  const drafted = Effect.fn("SpaceTriggers.drafted")(function* (
+    people: People,
+    input: Omit<NewTrigger, "name">,
+  ) {
+    const person = yield* requireOwner(people, input.orgId);
+    const company = yield* store.company(input.orgId);
+    const problem = validateWhen(company, input.space, input.when);
+    if (problem !== undefined) return yield* problem;
+    if (
+      input.action._tag === "tell_them" ||
+      (input.action._tag === "agent_turn" && input.action.agentId === undefined)
+    )
+      return yield* invalid("Say which person, chat or agent this is for.");
+    const targetLabel = yield* resolveTargetLabel(input.orgId, person.personId, input.action);
+    const home = yield* homeCurrency(input.orgId);
+    const says = `${input.action._tag === "agent_turn" ? "Ask" : "Tell"} ${targetLabel} ${whenSays(company.c, input.space, input.when, home)}`;
+    return { person, says };
+  });
+
+  const describe = Effect.fn("SpaceTriggers.describe")(
+    function* (people: People, input: Omit<NewTrigger, "name">) {
+      return (yield* drafted(people, input)).says;
+    },
+    settled,
+    withSql,
+  );
+
   const create = Effect.fn("SpaceTriggers.create")(
     function* (people: People, input: NewTrigger) {
-      const person = yield* requireOwner(people, input.orgId);
-      const company = yield* store.company(input.orgId);
-      const problem = validateWhen(company, input.space, input.when);
-      if (problem !== undefined) return yield* problem;
-      if (
-        input.action._tag === "tell_them" ||
-        (input.action._tag === "agent_turn" && input.action.agentId === undefined)
-      )
-        return yield* invalid("Say which person, chat or agent this is for.");
-      const targetLabel = yield* resolveTargetLabel(input.orgId, person.personId, input.action);
-      const home = yield* homeCurrency(input.orgId);
-      const name =
-        input.name?.trim() ||
-        `${input.action._tag === "agent_turn" ? "Ask" : "Tell"} ${targetLabel} ${whenSays(company.c, input.space, input.when, home)}`;
+      const { person, says } = yield* drafted(people, input);
+      const name = input.name?.trim() || says;
       const now = yield* Clock.currentTimeMillis;
       const triggerId = `trg_${SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16)}`;
       const cursorSeq = yield* maxSeq(input.orgId);
@@ -1241,7 +1258,7 @@ const make = Effect.gen(function* () {
     yield* scheduler.value.register("kin-engine-triggers", tickAll());
   }
 
-  return SpaceTriggers.of({ list, create, pause, remove, runs, tickOrg, tickAll });
+  return SpaceTriggers.of({ list, describe, create, pause, remove, runs, tickOrg, tickAll });
 });
 
 export const layer = Layer.effect(SpaceTriggers, make);

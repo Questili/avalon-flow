@@ -2973,6 +2973,55 @@ describe("WakeupRunner", () => {
         }).pipe(Effect.provide(harness({ failed: true }).pipe(Layer.provide(bridge))));
       }).pipe(provideDeterministicTestRuntime),
   );
+  it.effect.each(["killed", "shut down"] as const)(
+    "a host %s after a turn acted never runs it again, and its chat hears once",
+    (how) =>
+      Effect.gen(function* () {
+        const outcomes: Array<string> = [];
+        const hold = yield* Deferred.make<void>();
+        const bridge = Layer.mock(KinReplyBridge)({
+          lane: () =>
+            Effect.succeedSome({
+              chatId: KinChatId.make("owner-chat"),
+              mode: "reply" as const,
+              owed: true,
+              voice: "text",
+              leadName: "Lead",
+            }),
+          preparing: () => Effect.void,
+          begin: () => Effect.void,
+          complete: () => Effect.void,
+          end: () => Effect.void,
+          failed: (input) => Effect.sync(() => void outcomes.push(input.outcome)),
+        });
+        yield* Effect.gen(function* () {
+          yield* seed;
+          const sql = yield* SqlClient.SqlClient;
+          const runtime = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+          const runner = yield* WakeupRunner.WakeupRunner;
+          yield* (yield* KinEventQueue.KinEventQueue).enqueue(laneMessage("asked"));
+          const fiber = yield* run();
+          yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind, via, status)
+            SELECT org_id, 'op', 0, 'mcp:c/book', 'change', 'agent', 'turn:' || wakeup_id, 'ok'
+            FROM kin_wakeups`;
+          yield* runtime.prepareForShutdown;
+          yield* runtime.reconcile("shutdown");
+          yield* Fiber.interrupt(fiber);
+          // A hard kill: nothing of the turn was cleaned up.
+          if (how === "killed") {
+            yield* sql`UPDATE kin_events SET state = 'claimed',
+              wakeup_id = (SELECT wakeup_id FROM kin_wakeups)`;
+            yield* sql`UPDATE kin_wakeups SET status = 'running', ended_at = NULL, why_code = NULL`;
+            outcomes.length = 0;
+          }
+          yield* runtime.reconcile("startup");
+          yield* runner.recover;
+          yield* runner.recover;
+          assert.deepStrictEqual(outcomes, ["partway"]);
+          assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events`, [{ state: "failed" }]);
+        }).pipe(Effect.provide(harness({ holdRunning: hold }).pipe(Layer.provide(bridge))));
+      }).pipe(provideDeterministicTestRuntime),
+  );
   it.effect("claims a runnable turn while the low-space cleanup is still running", () =>
     Effect.gen(function* () {
       using _space = vi
@@ -7010,14 +7059,10 @@ describe("WakeupRunner", () => {
       });
       const turn = { orgId, agentId, wakeupId: after.wakeupId };
       assert.isUndefined(yield* outsideStamp(turn));
-      // Changing a schedule, refused after outside text, stays free on the turn that read none.
-      assert.isTrue(yield* outsideToolAllowed(turn, "kin_schedule_control", {}));
+      // Cloning a repo, refused after outside text, stays free on the turn that read none.
+      assert.isTrue(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
       assert.isFalse(
-        yield* outsideToolAllowed(
-          { ...turn, wakeupId: read!.wakeupId },
-          "kin_schedule_control",
-          {},
-        ),
+        yield* outsideToolAllowed({ ...turn, wakeupId: read!.wakeupId }, "t3_project_clone", {}),
       );
     }).pipe(
       Effect.provide(

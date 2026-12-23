@@ -214,10 +214,10 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   its own content at once, with no connection outside. If it also needs outside media, a footer
   offers **Load outside content**, which loads it only when you tap; that tap opens it for you
   alone, not for anyone else in the chat. See [Charts](#charts) for keeping charts off the internet.
-- **Messages it passes on after reading outside text.** When an agent has read a mail, a web page
-  or a service's answer and then wants to message someone for you, the message waits on a card in
-  your chat with it, showing the exact words and who they go to. It goes only when you tap
-  **Send**, marked as following that text.
+- **What it does for you after reading a mail, a file or a web page.** Someone else wrote those
+  words, so what you asked for then waits on one card in your chat with the agent: a message to a
+  colleague, a new agent, a repeating job, a pause. The card shows exactly what will happen, and
+  your tap does it. There is no need to ask again.
 - **It asks with cards.** A question with choices, a chart, or something to confirm comes as a card
   in the chat. Tapping an answer answers the agent; it is never an approval. An answer with a line
   under it, such as Mark W-4 “Set up the API” done, does exactly that when you tap it, with no
@@ -340,10 +340,10 @@ restricted.
 
 ## Group chats and the company chat
 
-A group is one chat with any mix of agents and people (**New → New group**). Anyone can start a
-plain group and run the one they started (shown as **Runs this group**). A teammate can add only
-people and agents they may message, and never a pair an owner restricted from
-messaging each other. A teammate who runs a group can clear it only when no owner is
+A group is one chat with any mix of agents and people (**New → New group**). Pick who is in it; with
+no name typed, it is named after them. Anyone can start a plain group and run the one they started
+(shown as **Runs this group**). A teammate can add only people and agents they may message, and
+never a pair an owner restricted from messaging each other. A teammate who runs a group can clear it only when no owner is
 in it and no Confirm card is waiting, and can delete it only when no owner is in it.
 The first agent you pick answers general messages. If you reply to a teammate or mention only
 people, agents stay quiet. To ask an agent in the same message, type `@` and select its name.

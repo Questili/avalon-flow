@@ -84,12 +84,15 @@ import { layerPolicy } from "./toolPolicy.ts";
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import { TASKS_KEY_TOOLS, TasksKeyToolkit } from "../tasksKey/mcp.ts";
 import {
+  ASK_FIRST,
   OUTSIDE_REFUSAL,
   OUTSIDE_TOOLS,
   inheritOutside,
   markChatAttachments,
   markOutside,
+  outsideToolAllowed,
 } from "../lead/OutsideContent.ts";
+import { ON_THEIR_CARD } from "../widgets/askedCard.ts";
 import { PAGE_NOT_GIVEN, PAGE_REFUSED } from "../sales/text.ts";
 import { SHARED_REFUSAL } from "../lead/Audience.ts";
 import { KinBudget } from "../lead/KinBudget.ts";
@@ -1457,11 +1460,13 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.notInclude(indexBeforeLookup, "schedule_task:");
         for (const name of ["mail_rule", "pulse_read", "doc_edit", "docs_search"])
           assert.include(indexBeforeLookup, `${name}: `);
-        const wrongSearch = yield* leadCall("tool_call", {
-          name: "docs_search",
-          arguments: { query: "Grove" },
-        });
-        expect.soft(wrongSearch).toContain("use text");
+        // They document `text`; `query`, which agents reach for, reads as it.
+        for (const name of ["docs_search", "memory_search", "kin_chat_search"]) {
+          const byText = yield* leadCall("tool_call", { name, arguments: { text: "Grove" } });
+          assert.notInclude(byText, "Unknown argument", name);
+          const byQuery = yield* leadCall("tool_call", { name, arguments: { query: "Grove" } });
+          assert.strictEqual(byQuery, byText, name);
+        }
         const proxiedPlace = yield* leadCall("tool_call", {
           name: "kin_place",
           arguments: { about: "set the country" },
@@ -2400,7 +2405,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
           yield* Effect.promise(() => HttpServerResponse.toWeb(steered).text()),
           OUTSIDE_REFUSAL,
         );
-        // A file that came with the message says so, and a turn without one runs the same calls.
+        // After a file that came with the message, the same waits, and a turn without one runs them.
         const answered = Effect.fnUntraced(function* (name: string, args: Record<string, unknown>) {
           return yield* bodyOf(
             yield* request(
@@ -2414,8 +2419,10 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         });
         const recipe = { recipe: "invoice", writeRecipe: true, title: "Invoice" };
         const waits = [
-          ["agent_update", { agent: "Invented", model: "invented" }],
-          ["kin_schedule_control", { action: "pause", itemId: "invented" }],
+          [
+            "t3_project_clone",
+            { remoteUrl: "https://example.invalid/repo.git", destinationPath: "/tmp/x" },
+          ],
           ["kin_document", recipe],
         ] as const;
         const turn = { orgId: person.orgId, wakeupId: cleanWake!.wakeupId };
@@ -2426,14 +2433,25 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         ]).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         for (const [name, args] of waits) {
           const said = yield* answered(name, args);
-          assert.include(said, "came with a file", name);
-          assert.include(said, "without the file", name);
-          assert.notInclude(said, "connected service", name);
+          assert.include(said, ASK_FIRST, name);
+          // What the agent reads would reach the person: nothing here to blame or send again.
+          assert.notMatch(said, /outside|this turn|blocked|new message|on its own/i, name);
         }
+        // These wait on a card their own handlers put up, so the gate lets them through.
+        for (const [name, args] of [
+          ["agent_update", { agent: "Invented", model: "invented" }],
+          ["kin_schedule_control", { action: "pause", target: "invented" }],
+        ] as const)
+          assert.isTrue(
+            yield* outsideToolAllowed({ ...turn, agentId }, name, args).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+            ),
+            name,
+          );
         assert.include(yield* answered("kin_document", recipe), "references");
         assert.notInclude(
           yield* answered("kin_document", { ...recipe, references: ["look.png"] }),
-          "came with a file",
+          ASK_FIRST,
         );
         // Beside a connection's text, the words are about that.
         yield* markOutside(turn, "conn_fixture").pipe(
@@ -2442,7 +2460,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         assert.include(yield* answered(...waits[0]), OUTSIDE_REFUSAL);
         yield* unmark;
         for (const [name, args] of waits)
-          assert.notMatch(yield* answered(name, args), /came with a file|connected service/, name);
+          assert.notInclude(yield* answered(name, args), ASK_FIRST, name);
         yield* markOutside(turn, "conn_fixture").pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
         );
@@ -3021,7 +3039,7 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
         };
         expect
           .soft(yield* call("kin_schedule_control", { target: "daily", action: "pause" }))
-          .toContain(OUTSIDE_REFUSAL);
+          .not.toContain(OUTSIDE_REFUSAL);
         expect
           .soft(yield* call("kin_schedule", { ...laterRun, checkIn: true }))
           .toContain('"itemId":"sch-');
@@ -3031,7 +3049,11 @@ it.effect.each(["enabled", "disabled", "run-now"] as const)(
             WHERE org_id = ${person.orgId} AND source_event = ${sourceEventId}`,
           [{ agent_id: agentId, check_in: 1 }],
         );
-        expect.soft(yield* call("kin_schedule", laterRun)).toContain('"itemId":"sch-');
+        expect
+          .soft(
+            yield* call("kin_schedule", { ...laterRun, what: "Forward each supplier statement." }),
+          )
+          .toContain(ON_THEIR_CARD);
         expect
           .soft(yield* call("kin_cancel", { itemId: "earlier-routine", sourceEventId }))
           .not.toContain(OUTSIDE_REFUSAL);

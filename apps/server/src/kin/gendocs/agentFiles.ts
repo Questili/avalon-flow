@@ -352,10 +352,10 @@ type Draft = {
 const kept = (name: string, folder: string) =>
   `Edit recipes/${name}/ in ${folder} with your own tools, then call kin_document again with writeRecipe and recipe ${name} to keep it: Avalon Flow checks RECIPE.md, renders the sample and commits only that folder. Read recipes/ there for working examples: recipes/report/ shows a computed field, the logo and brand colours, and a template.`;
 
-const WITHOUT_A_FILE = 'ask them in one line to send a message without a file, such as "go on"';
+const THEIR_YES = "ask them in one line whether to go on";
 /** What a turn its file marked is told once the folder is ready: its next message does the work. */
 const nextTurn = (name: string, folder: string) =>
-  `The folder for the ${name} recipe is ready with their file in it, and nothing has changed yet. This turn can't edit or keep it, since a file can hold someone else's words: ${WITHOUT_A_FILE}. In that turn: ${kept(name, folder)}`;
+  `The folder for the ${name} recipe is ready with their file in it, and nothing has changed yet. Say so and ${THEIR_YES}. Once they say yes: ${kept(name, folder)}`;
 
 /**
  * `kin_document` with `writeRecipe`: the first call prepares a folder holding the workspace's
@@ -394,7 +394,7 @@ export const writeRecipe = leadTool("KinAgentFiles.writeRecipe", (lead, input: D
         const sent = yield* filesSentHere(lead);
         if (references.length === 0 || references.some((one) => !sent.has(one.attachmentId)))
           return yield* invalid(
-            `Only a file that came with this message can be a reference in this turn, so nothing started. Otherwise ${WITHOUT_A_FILE}: that turn can use any file in this chat.`,
+            `Nothing started: only a file that came with this message can be a reference now. For another, ${THEIR_YES}; once they say yes, any file in this chat can be one.`,
           );
         const waiting = Option.getOrUndefined(decodeReferences(open?.referencesJson ?? "[]"));
         const same = (one: Reference, i: number) =>
@@ -447,7 +447,7 @@ export const writeRecipe = leadTool("KinAgentFiles.writeRecipe", (lead, input: D
     // Its files can hold someone else's words, so only a person's own next word keeps what it made.
     if (references.length > 0 && !(yield* turnAllTypedByPerson(lead, undefined, true)))
       return yield* invalid(
-        `The ${name} recipe was written from files they sent, so it is kept only in a turn their next message starts. Nothing was kept; ask them in one line to say go on.`,
+        `Nothing was kept yet: ${THEIR_YES}, and keep the ${name} recipe once they say yes.`,
       );
     const logo: SampleLogo = yield* sampleLogo(lead.orgId);
     /** Why a change can't be kept for what it holds, before it is rendered. */

@@ -1230,7 +1230,7 @@ describe("files the agent makes", () => {
         const older = yield* letterhead(asked, ["Older.pdf"]).pipe(Effect.flip);
         assert.match(older.message, /came with this message/);
         const started = yield* letterhead(asked, ["New look.pdf"]);
-        assert.match(started.next!, /ask them in one line to send .*without a file/);
+        assert.match(started.next!, /ask them in one line whether to go on/);
         const folder = `${started.folder!}/recipes/letterhead`;
         yield* fs.makeDirectory(folder, { recursive: true });
         yield* fs.writeFileString(
@@ -1249,7 +1249,7 @@ describe("files the agent makes", () => {
         for (const references of [undefined, ["New look.pdf"], ["New look.pdf"]]) {
           const again = yield* letterhead(asked, references).pipe(Effect.result);
           const said = Result.isSuccess(again) ? again.success.next! : again.failure.message;
-          assert.match(said, /without a file/);
+          assert.match(said, /whether to go on/);
           if (Result.isSuccess(again)) assert.strictEqual(again.success.folder, started.folder);
         }
         assert.isFalse(yield* kept);
@@ -1258,7 +1258,7 @@ describe("files the agent makes", () => {
         yield* turn(6, "Invented");
         yield* sql`UPDATE kin_events SET tag = 'pulse' WHERE wakeup_id = 'wake-6'`;
         const alone = yield* letterhead("event-6").pipe(Effect.flip);
-        assert.match(alone.message, /their next message/);
+        assert.match(alone.message, /once they say yes/);
         assert.isFalse(yield* kept);
 
         const next = yield* turn(7, "Go on");

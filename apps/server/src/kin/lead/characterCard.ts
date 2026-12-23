@@ -23,7 +23,7 @@ import {
 } from "../widgets/cardPlans.ts";
 import * as Docs from "../docs/docs.ts";
 import { instructionsOf, writeInstructions } from "./agentInstructions.ts";
-import { renderSource } from "./OutsideContent.ts";
+import { CHECK_IT } from "./OutsideContent.ts";
 
 /*
  * An agent's change to a character is written only by a holder's Apply, as their own.
@@ -43,10 +43,6 @@ const characterShown = (plan: CharacterPlan) =>
     : plan.kind === "character_apply"
       ? { label: "Apply", line: `${plan.name}'s character takes the new words` }
       : { label: "Not now", line: `${plan.name}'s character stays as it is` };
-
-/** Whose words these may be, said first on a card whose title says what changes. */
-export const afterReading = (by: string, read: string) =>
-  `${by} wants this after reading ${read}. Words from outside can carry someone else's instructions.\n\n`;
 
 /**
  * The whole change in a person's terms: the lines it adds, the lines it takes out, and the lines
@@ -192,14 +188,7 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
   const nameOf = (id: string) => names.find((one) => one.agentId === id)?.name ?? "This agent";
   const name = nameOf(characterOf);
   const by = nameOf(lead.agentId);
-  const read =
-    held.after === undefined
-      ? undefined
-      : held.after === null
-        ? "someone's private mail"
-        : renderSource(held.after, true, undefined);
-  const why =
-    read !== undefined ? afterReading(by, read) : by === name ? "" : `${by} wants this.\n\n`;
+  const why = by === name ? "" : `${by} wants this.\n\n`;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       const plans = (["character_apply", "character_keep"] as const).map((kind): CharacterPlan => ({
@@ -217,7 +206,7 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
       return yield* askAgentCard(lead, to, {
         clientMessageId: `kin-character-held:${lead.wakeupId}:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
         question: `Change how ${name} sounds?`,
-        detail: `${why}${draft}`,
+        detail: `${why}${draft}${held.after === undefined ? "" : `\n\n${CHECK_IT}`}`,
         whileOpen: `Until you choose, ${name} sounds as it does now.`,
         draft,
         plans,
@@ -250,8 +239,6 @@ export const holdInstructionsCard = Effect.fn("KinCharacterCard.postInstructions
   const name = named?.name ?? "This agent";
   const current = yield* instructionsOf(orgId, agentId, personId);
   const before = current?.body ?? "";
-  const read =
-    held.after === null ? "someone's private mail" : renderSource(held.after, true, undefined);
   const person = { _tag: "person" as const, orgId, personId };
   const { chatId } = yield* chat.createDirect(person, { orgId, agentId });
   return yield* sql.withTransaction(
@@ -291,7 +278,7 @@ export const holdInstructionsCard = Effect.fn("KinCharacterCard.postInstructions
           chatId,
           clientMessageId: `kin-instructions-held:${lead.wakeupId}:${agentId}:${personId}:${current?.updatedAt ?? 0}:${shortHash(held.body, 16)}`,
           question: `Change your instructions for ${name}?`,
-          detail: `${afterReading(name, read)}${draft}`,
+          detail: `${draft}\n\n${CHECK_IT}`,
           whileOpen: `Until you choose, ${name} follows your instructions as they are.`,
           draft,
           options: actions.map(({ label }) => ({ label })),

@@ -69,6 +69,7 @@ type SchemaName = {
 }[keyof typeof Kin];
 
 const samples = {
+  KinTimeZone: [Kin.KinTimeZone, ["UTC", "Asia/Kolkata"]],
   KinTriggerId: [Kin.KinTriggerId, ["trigger-1"]],
   KinTriggerFireId: [Kin.KinTriggerFireId, [fire.fireId]],
   KinWebhookSourceId: [Kin.KinWebhookSourceId, ["source-1"]],

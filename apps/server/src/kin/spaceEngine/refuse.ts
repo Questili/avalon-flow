@@ -94,6 +94,40 @@ function blame(x: Cx, n: Node, r: Rec, out: Blame, outer?: Rec): void {
       return;
   }
 }
+const isEmpty = (r: Rec, name: string) => {
+  const held = r.f[name];
+  return held == null || (Array.isArray(held) && held.length === 0);
+};
+/**
+ * The first empty field of a record that this formula asked for and would have come out otherwise
+ * with: one it says may not be blank or, with `isSight`, a link whose record it asks something of.
+ */
+export function missing(x: Cx, n: Node, r: Rec, isSight = false): string | undefined {
+  switch (n.op) {
+    case "value":
+      return missing(x, x.c.kinds[n.kind]!.values[n.name]!.node, r, isSight);
+    case "and":
+    case "or": {
+      const failed = [n.a, n.b].filter((side) => n.op === "or" || run(x, side, r) !== true);
+      return failed.map((side) => missing(x, side, r, isSight)).find((one) => one !== undefined);
+    }
+    case "if":
+      return missing(x, run(x, n.c, r) === true ? n.a : n.b, r, isSight);
+    case "not":
+      return n.a.op === "blank" && n.a.a.op === "field" && isEmpty(r, n.a.a.name)
+        ? n.a.a.name
+        : undefined;
+    case "cmp":
+    case "in":
+    case "has":
+    case "via": {
+      const via = n.op === "via" ? n : n.a.op === "via" ? n.a : undefined;
+      return isSight && via && isEmpty(r, via.link) ? via.link : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
 /** Every record met while following a read's steps from this one. */
 export function follow(s: State, r: Rec, steps: ReadonlyArray<Step>, out: Set<string>): void {
   let now = [r];
@@ -159,9 +193,11 @@ export function explain(
     const at = LIKELY.indexOf(c.kinds[rec.kind]!.fields[f]!.ty.t);
     return at < 0 ? LIKELY.length : at;
   };
-  let field: string | undefined;
-  let step: number | undefined;
-  let plain = false;
+  // What the rule says must be there, and isn't, is the slip whatever else they sent.
+  const absent = check.node && sent.has(rec.id) ? missing(view, check.node, rec) : undefined;
+  let field = absent !== undefined && editable(rec, absent) ? absent : undefined;
+  let step = field === undefined ? undefined : sent.get(rec.id)!.step;
+  let plain = field !== undefined;
   for (const [id, { fields }] of out) {
     const mine = sent.get(id);
     if (!mine || plain) continue;

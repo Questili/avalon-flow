@@ -287,7 +287,8 @@ const bringsNext = (c: C, k: CKind) =>
 
 /** Whether the next one of a repeating record may be opened by a `see` this one wasn't. */
 function opensNext(c: C, k: CKind, see: Node): boolean {
-  const fresh = Object.values(k.fields).filter((f) => !isKept(k, f));
+  // A date near its day moves on with it.
+  const fresh = Object.values(k.fields).filter((f) => !isKept(k, f) || f.ty.t === "date");
   const emptied = new Set(fresh.filter((f) => f.d.auto && !f.start).map((f) => f.name));
   const isOf = (n: Node, changed: (name: string) => boolean) =>
     allReads(c, n, k.name).some(({ steps, name }) => {

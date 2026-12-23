@@ -13,6 +13,7 @@ import { runPrivateShare } from "../lead/privateShare.ts";
 import { runLeaver } from "../people/leaver.ts";
 import { runHandover } from "../people/handoverCard.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
+import { runAsked } from "./askedRun.ts";
 import { runAnswered } from "../questions/openQuestions.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
 import {
@@ -127,6 +128,7 @@ const runPlan = Effect.fn("KinCardActions.runPlan")(function* (
   }
   if (plan.kind === "leaver") return yield* runLeaver(tap, plan, deps.chat);
   if (plan.kind === "handover") return yield* runHandover(tap, plan);
+  if (plan.kind === "asked") return yield* runAsked(tap, plan);
   if (isQuiet(plan)) return yield* runQuiet(tap, plan);
   if (isRuleHeld(plan)) return yield* runRuleHeld(tap, plan);
   if (isCharacterPlan(plan)) return yield* runCharacterCard(tap, plan);

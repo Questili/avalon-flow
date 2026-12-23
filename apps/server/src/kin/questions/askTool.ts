@@ -166,10 +166,12 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
     const name = asker === null ? undefined : yield* personLabel(lead, asker);
     return yield* denied(
       name === undefined
-        ? "This turn read outside text, so ask in the person's own chat when they message you."
-        : "This turn read outside text, so it can only ask " +
+        ? "Not asked: put it to them in their own chat with you when they next write."
+        : target === asker
+          ? "Not asked: put it to " + name + " in your reply here."
+          : "Not asked yet. Send it with kin_relay instead: " +
             name +
-            " here. Tell them in one line to send you the request again on its own; don't call it refused.",
+            " gets a card here with your words, and one tap sends them.",
     );
   }
   if (typeof target === "string") {
@@ -319,6 +321,8 @@ const closeAsk = Effect.fn("KinAskTool.close")(function* (
   if (answer === undefined) {
     if ((yield* service.withdraw({ ...lead, askId: row.askId })) !== 1) return yield* missingAsk();
   } else {
+    if (row.source !== "agent")
+      return yield* refuseAsk("Only a tap answers that card. Leave out answer to take it back.");
     if (row.protected === 1 || row.chatId !== chatId || (yield* turnAsker(lead)) !== row.personId)
       return yield* denied(
         "Use their reply in this ask's own chat, or leave out answer to withdraw it.",
@@ -417,7 +421,12 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
     };
   }
 
-  const request = askRequest(lead, chatId, target, "kin_ask", input);
+  const files = input.files?.length
+    ? yield* ownFilesNamed(lead, chatId, yield* turnAsker(lead), input.files)
+    : [];
+  // A photo sent since under the same name makes it another question.
+  const sent = files.length === 0 ? input : { ...input, files: files.map((file) => file.id) };
+  const request = askRequest(lead, chatId, target, "kin_ask", sent);
   const previous = yield* asks.retry(request);
   if (previous !== undefined) return askReceipt(previous);
   const taskKeys = target === asker && target === direct ? yield* turnTaskKeys(lead) : [];
@@ -532,9 +541,6 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
     if ("refused" in due) return yield* refuseAsk(due.refused);
     dueAt = due.at;
   }
-  const files = input.files?.length
-    ? yield* ownFilesNamed(lead, chatId, yield* turnAsker(lead), input.files)
-    : [];
   // Sent in an earlier message, they are outside words this turn passes on all the same.
   yield* markChatAttachments(lead, files);
   const opened = yield* asks.open({

@@ -18,17 +18,11 @@ import * as Reach from "./Reach.ts";
 import { cutText } from "../text.ts";
 import type { RelayPlan } from "../widgets/cardPlans.ts";
 
-/** A held relay's button and the line under it: what it does, and to whom. */
-export const relayShown = (plan: RelayPlan) =>
-  plan.send
-    ? {
-        button: `Send to ${plan.to.name}`,
-        line:
-          plan.checkIn === undefined
-            ? `Send these words to ${plan.to.name}`
-            : `Leave these words for ${plan.to.name}'s next check-in`,
-      }
-    : { button: "Don't send", line: `Don't send this to ${plan.to.name}` };
+/** A held relay's buttons. The card asks "Send this to Rhea?", so no line repeats it under them. */
+export const relayShown = (plan: RelayPlan) => ({
+  button: plan.send ? "Send" : "Don't send",
+  line: "",
+});
 
 /** The turn's receipt for a held relay; a Send tap moves it `tapped`, then `sent` with its words. */
 const receiptKey = (plan: RelayPlan) => `relay:card:${plan.messageId}`;
@@ -72,13 +66,18 @@ export const relayBlocked = Effect.fn("KinRelayCard.blocked")(function* (
   return undefined;
 });
 
+/** Starts the key of a held relay's card: `KinAsks` lets the agent that wrote the words take it back. */
+export const RELAY_CARD = "kin-relay-card:";
+
+const relayQuestion = (name: string) => cutText(`Send this to ${name}?`, 240);
+
 /** `kin_relay`'s note while its words wait on the asking person's card. */
 export const RELAY_WAITING = (name: string, files: boolean) =>
-  `Nothing was sent yet: this turn read outside text, so the words wait on a card for the person you're acting for, and go to ${name} only on their tap.${files ? " Files don't go from that card; they can share them from Files." : ""} Don't send it another way. Say in one sentence that it waits for their tap.`;
+  `Nothing was sent yet: the words wait on a card for the person you're acting for, and go to ${name} only on their tap.${files ? " Files don't go from that card; they can share them from Files." : ""} Don't send it another way. Say in one sentence that it waits for their tap. To take it back: kin_ask close "${relayQuestion(name)}".`;
 
 type Lead = { readonly orgId: KinOrgId; readonly agentId: string; readonly wakeupId: string };
 
-/** The relay on a card for whoever the turn acted for: its exact words and who they go to. */
+/** The relay on a card for whoever the turn acted for: who it goes to, and its exact words. */
 export const holdRelay = Effect.fn("KinRelayCard.hold")(function* (
   lead: Lead,
   input: Omit<RelayPlan, "kind" | "send" | "agentId" | "wakeupId">,
@@ -90,13 +89,11 @@ export const holdRelay = Effect.fn("KinRelayCard.hold")(function* (
     wakeupId: lead.wakeupId,
     ...input,
   }));
-  const where =
-    input.checkIn === undefined
-      ? `Goes to ${input.to.name} in their chat with this agent`
-      : `Waits for ${input.to.name}'s next check-in (${input.checkIn.when})`;
   const parts = [
-    `${where}${input.relay.personName === undefined ? "" : `, shown as sent by ${input.relay.personName}`}. It was written after reading ${input.relay.afterReading ?? "text from outside"}, so it waits for you.`,
     input.body,
+    ...(input.checkIn === undefined
+      ? []
+      : [`It reaches them at their next check-in (${input.checkIn.when}).`]),
   ];
   const labels = plans.map((plan) => relayShown(plan).button);
   const chat = yield* Effect.serviceOption(KinChatService);
@@ -111,11 +108,11 @@ export const holdRelay = Effect.fn("KinRelayCard.hold")(function* (
     agentId: KinAgentId.make(lead.agentId),
     to: input.asker === null ? { level: "owner" } : KinPersonId.make(input.asker),
     about: [input.messageId],
-    clientId: `kin-relay-card:${input.messageId}`,
+    clientId: `${RELAY_CARD}${input.messageId}`,
     render: () => ({
-      question: cutText(`Send this to ${input.to.name}?`, 240),
+      question: relayQuestion(input.to.name),
       detail: parts.join("\n\n"),
-      // Shown whole as plain text: who it goes to, then the words that would go.
+      // Shown whole, as plain text.
       blocks: {
         v: 1,
         show: parts.map((text) => ({

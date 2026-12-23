@@ -71,6 +71,7 @@ import { hashedEventId } from "../lead/eventIds.ts";
 import { mayReadChat } from "../lead/Audience.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
 import { outsideBar } from "../lead/ownFiles.ts";
+import { RELAY_CARD } from "../lead/relayCard.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/KinAccess.ts";
@@ -153,6 +154,11 @@ type Open = {
        * endings wake carries it, so its continuation runs as confined as that turn was.
        */
       readonly outside?: string;
+      /**
+       * A send card for the exact call a person in the asking chat asked for: after outside text it
+       * still goes up to whoever confirms it, who sees what was read and that nothing ran.
+       */
+      readonly askedFor?: true;
       /** When it stops taking answers, if not due + 7 days. */
       readonly expiresAt?: number;
       /**
@@ -247,6 +253,10 @@ const notFound = new KinChatError({
 });
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const notAllowed = new KinChatError({ reason: "not_allowed", message: "This ask is not for you." });
+const notSaid = new KinChatError({
+  reason: "not_allowed",
+  message: "They haven't answered this in words here. Leave its card for their tap.",
+});
 const unreadableAsk = new KinChatError({
   reason: "not_allowed",
   message: REFUSAL_WORDS.askUnreadable,
@@ -387,8 +397,11 @@ const makerOf = (input: Open | ToolRequest) =>
 const agentsOwn = `json_extract(request_key, '$[0]') IN ('agent', 'host')`;
 /** Asks whose answer an agent may be woken with: its own, the host's for it, and Kin's that tell it. */
 const tellsAgent = `json_extract(request_key, '$[0]') <> 'kin'`;
-/** Asks an agent's tools may close or answer: only those its own tool made. */
-const madeByAgent = `json_extract(request_key, '$[0]') = 'agent'`;
+/** A service call waiting for Confirm: its card is often in another chat than the one that asked. */
+const heldCall = `json_extract(request_key, '$[2]') GLOB 'kin-connection-ask:*'`;
+/** Asks an agent may take back: its own tool's, its words waiting to go, and its held service calls. */
+const madeByAgent = `(json_extract(request_key, '$[0]') = 'agent'
+  OR json_extract(request_key, '$[2]') GLOB '${RELAY_CARD}*' OR ${heldCall})`;
 
 const personName = Effect.fn("KinAsks.personName")(function* (
   orgId: KinOrgId,
@@ -621,6 +634,19 @@ const make = Effect.gen(function* () {
     return direct.chatId;
   });
 
+  /** Whether the confirmed call's result will wake this chat, so the tap itself needn't. */
+  const resultComesTo = Effect.fn("KinAsks.resultComesTo")(function* (
+    row: AskRow,
+    chatId: KinChatId,
+  ) {
+    const [running] = yield* sql<{ confirmer: string }>`SELECT decided_by AS confirmer
+      FROM kin_connection_asks WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId}
+        AND state = 'sending' AND shared_held = 1 AND decided_by IS NOT NULL`;
+    if (running === undefined) return false;
+    const lane = yield* confirmerLane(row.orgId, row.agentId, running.confirmer);
+    return lane._tag === "delivered" && lane.chatId === chatId;
+  });
+
   const outbox = Effect.fn("KinAsks.outbox")(function* (
     row: AskRow,
     ending: Told | "due",
@@ -691,7 +717,8 @@ const make = Effect.gen(function* () {
             : [];
         fullChatId = lead?.chatId ?? (yield* ownChat(row.orgId, row.agentId, row.personId, now));
       }
-      yield* publish(fullChatId, false, mode === "passive");
+      if (mode !== "normal" || !(yield* resultComesTo(row, fullChatId)))
+        yield* publish(fullChatId, false, mode === "passive");
       if (fullChatId !== row.askerChatId && mode !== "settled-send") {
         let wakeGroup = false;
         // A teammate's held call is told by its own outcome below, never by the answer.
@@ -748,19 +775,6 @@ const make = Effect.gen(function* () {
       yield* outbox(row, "answered", now, "settled-asker", undefined, shown, lane.chatId);
     return lane;
   }, context);
-
-  /** Whether the confirmed call's result will wake this same chat, so the tap itself needn't. */
-  const resultComesHere = Effect.fn("KinAsks.resultComesHere")(function* (
-    row: AskRow,
-    personId: KinPersonId,
-  ) {
-    if (row.chatId !== row.askerChatId) return false;
-    const running = yield* sql`SELECT 1 FROM kin_connection_asks WHERE org_id = ${row.orgId}
-      AND widget_id = ${row.widgetId} AND state = 'sending' AND shared_held = 1`;
-    if (running.length === 0) return false;
-    const lane = yield* confirmerLane(row.orgId, row.agentId, personId);
-    return lane._tag === "delivered" && lane.chatId === row.chatId;
-  });
 
   const tellSend = Effect.fn("KinAsks.tellSend")(function* (
     orgId: KinOrgId,
@@ -976,7 +990,7 @@ const make = Effect.gen(function* () {
             ? { does: { action: action[0] } }
             : {}),
           label: sealed.label,
-          line: capText(sealed.line, 200),
+          ...(sealed.line === "" ? {} : { line: capText(sealed.line, 200) }),
           ...(where.protectedAsk && !namedHolder ? { protected: true } : {}),
         };
       }),
@@ -1298,6 +1312,7 @@ const make = Effect.gen(function* () {
         // Kin's own card comes from no turn: a stamp on one has no chat it came from.
         (asked === undefined ||
           (home.chatId !== askerChatId &&
+            !(input.askedFor === true && card.extras?.send !== undefined) &&
             (owner ||
               Option.isNone(
                 yield* repo.activeMember({ orgId, chatId: askerChatId, principal: person }),
@@ -1306,10 +1321,10 @@ const make = Effect.gen(function* () {
         // Text read outside reaches no one new: only someone already in the chat it came from.
         return yield* invalid(
           asked === undefined
-            ? "No question was sent. This request has no originating chat, so it can't make a card from outside text. Don't retry it."
+            ? "No question was sent: no chat asked for this, so there is nobody to ask back. Don't retry it."
             : owner
-              ? "No question was sent. An owner decision has to start in the owner's own chat, even if the owner is here. Don't retry from this chat or pass on the outside text."
-              : "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
+              ? "No question was sent. Send the owner what is asked with kin_relay instead: it goes on the tap of whoever asked you."
+              : "No question was sent: they aren't in this chat. Send them what is asked with kin_relay instead: it goes on the tap of whoever asked you.",
         );
     }
     // The asking turn's own thread, or the turn answering the card's chat: never another's.
@@ -1749,6 +1764,7 @@ const make = Effect.gen(function* () {
             card.options.find((candidate) => candidate.optionId === input.button));
     if (option === undefined) return yield* invalid("Unknown option.");
     const sealed = yield* planFor({ ...row, optionId: option.optionId });
+    let typed = input.words;
     if (input.via === "words") {
       if (
         row.protected === 1 ||
@@ -1765,8 +1781,10 @@ const make = Effect.gen(function* () {
         chatId: row.chatId,
         personId: input.personId,
         since: { messageId: widget.messageId, seq: card.seq },
+        said: input.words,
       });
-      if (theirs?.body !== input.words.trim()) return yield* notAllowed;
+      if (theirs === undefined) return yield* notSaid;
+      typed = theirs.body;
     } else if (
       Object.keys(input.values ?? {}).some(
         (key) => !blocks.ask.some((one) => one.type === "value" && "id" in one && one.id === key),
@@ -1858,15 +1876,14 @@ const make = Effect.gen(function* () {
       ...(yield* tapper(name)),
       button: option.label,
       ...(dismissed ? { dismissed: true as const } : {}),
-      ...(input.words === undefined ? {} : { words: input.words }),
+      ...(typed === undefined ? {} : { words: typed }),
       ...(values === undefined ? {} : { values }),
       ...(input.attachmentId === undefined ? {} : { attachmentId: input.attachmentId }),
       ...(ran === undefined ? {} : { outcome: ran.text }),
     };
     const awaitSend =
       plan?.kind === "mail_send" &&
-      ((yield* mailOutcome(row.orgId, row.widgetId))?.state === "sending" ||
-        (yield* resultComesHere(row, input.personId)));
+      (yield* mailOutcome(row.orgId, row.widgetId))?.state === "sending";
     yield* finishEnding(row, "answered", now, ran ?? { title: "Answered", text: option.label }, {
       ...(awaitSend ? { awaitSend: true as const } : {}),
       answer: {
@@ -1894,9 +1911,9 @@ const make = Effect.gen(function* () {
     }
     // The tap's own line in the chat, which its row and previews show: as the settled card says it.
     const said =
-      answerTyped({ words: input.words, values }) === ""
+      answerTyped({ words: typed, values }) === ""
         ? option.label
-        : answerLine({ words: input.words, values, button: option.label }, blocks);
+        : answerLine({ words: typed, values, button: option.label }, blocks);
     return {
       replayed: false as const,
       ...(said === "" ? {} : { said }),
@@ -1909,7 +1926,7 @@ const make = Effect.gen(function* () {
     readonly wakeupId: KinWakeupId;
     readonly by: "id" | "about" | "text";
     readonly value: string;
-    /** A confined turn's: only asks whose card is in this chat exist for it. */
+    /** A confined turn's: only asks whose card is in this chat, and calls asked for from it, exist for it. */
     readonly inChat?: KinChatId | undefined;
   }) {
     const selector =
@@ -1921,7 +1938,7 @@ const make = Effect.gen(function* () {
     const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM kin_asks
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(madeByAgent)}
         AND ${input.by === "id" ? sql`1 = 1` : sql`ending IS NULL`} AND ${selector}
-        ${input.inChat === undefined ? sql`` : sql`AND chat_id = ${input.inChat}`} ORDER BY serial`;
+        ${input.inChat === undefined ? sql`` : sql`AND (chat_id = ${input.inChat} OR (asker_chat_id = ${input.inChat} AND ${sql.literal(heldCall)}))`} ORDER BY serial`;
     return yield* Effect.filter(rows, (row) =>
       input.by === "text"
         ? mayReadChat(input, row.chatId)
@@ -1945,12 +1962,32 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(madeByAgent)}
         AND ending IS NULL AND ${selector} ORDER BY serial`;
     const now = yield* Clock.currentTimeMillis;
-    for (const row of rows)
-      yield* end(row, "withdrawn", now, {
-        title: "Withdrawn",
-        text: `Withdrawn by ${row.agentName}.`,
-      });
-    return rows.length;
+    let ended = 0;
+    for (const row of rows) {
+      const text = `Withdrawn by ${row.agentName}.`;
+      const [call] = yield* sql`SELECT 1 FROM kin_connection_asks
+        WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId}`;
+      if (call !== undefined) {
+        const calls = yield* sql<{ id: string }>`UPDATE kin_connection_asks SET state = 'stale',
+          reason = ${text}, decided_at = ${now}
+          WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId} AND state = 'open'
+          RETURNING ask_id AS id`;
+        // Tapped a moment ago: the call is on its way, and its own result closes the card.
+        if (calls.length === 0) continue;
+        const ids = calls.map((one) => one.id);
+        yield* Operations.syncAskOperations(sql, row.orgId, ids, "refused", text, now);
+      }
+      // The agent that took its call back needn't be woken to hear of it.
+      yield* end(
+        row,
+        "withdrawn",
+        now,
+        { title: "Withdrawn", text },
+        call === undefined ? undefined : { retiring: true },
+      );
+      ended += 1;
+    }
+    return ended;
   }, transaction);
 
   const due = Effect.fn("KinAsks.due")(function* (orgId: KinOrgId, now: number) {

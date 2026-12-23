@@ -163,8 +163,10 @@ const NOT_THEIRS = "it isn't for them";
  */
 export const cardHiddenFrom = Effect.fn("KinPrivateCards.hiddenFrom")(function* (input: CardRead) {
   if (input.isOwner) return undefined;
+  // The asker's own request in the agent's words, sums and all: it is theirs to read and send.
   if (
-    (input.card.send !== undefined || input.plans.some((plan) => plan.kind === "mail_read")) &&
+    (input.card.send !== undefined ||
+      input.plans.some((plan) => plan.kind === "mail_read" || plan.kind === "relay_send")) &&
     ((input.ask?.recipient === "person" && input.ask.personId === input.personId) ||
       (input.ask === undefined &&
         input.card.addressedTo?.kind === "person" &&
@@ -213,8 +215,6 @@ const sendAsked = (send: KinSendCard): KinAskRefAsked["what"] => {
   if (send.action === "email" || send.action === "reply") return "email";
   if (send.action === "event" || send.calendarDelete === true) return "calendar";
   switch (send.askedBy?.why) {
-    case "money":
-      return "payment";
     case "mail":
       return "email";
     case "delete":

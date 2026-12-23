@@ -480,7 +480,7 @@ it.effect("only the person who answered can decline", () =>
       yield* toolAdmitted(declineTurn, "pulse_handle", { factKey, action: "set_aside" }),
     );
     const error = yield* Effect.flip(decline(factKey));
-    assert.include(error.message, "Only the person who answered the nudge can decline it.");
+    assert.include(error.message, "only their own answer to that nudge counts");
   }).pipe(Effect.provide(layer)),
 );
 
@@ -499,6 +499,7 @@ const scheduleRow = Effect.fn("test.scheduleRow")(function* (row: {
   readonly source?: string;
   readonly looseAt?: string | null;
   readonly enabled?: boolean;
+  readonly words?: string;
 }) {
   const sql = yield* SqlClient.SqlClient;
   const taskId = KinSchedules.scheduleTaskId(orgId, `checkin-${row.slug}`);
@@ -506,11 +507,13 @@ const scheduleRow = Effect.fn("test.scheduleRow")(function* (row: {
       project_id, workspace_strategy_json, model_selection_json, runtime_mode,
       interaction_mode, created_by, creation_source, created_at, updated_at,
       last_run_status, run_count)
-    VALUES (${taskId}, ${row.slug}, 'Check in', ${row.enabled === false ? 0 : 1}, ${JSON.stringify({
-      type: "fixed_time",
-      timeOfDay: row.at,
-      weekdays: row.days,
-    })}, 'project', '{}', '{}', 'approval-required', 'plan', 'system', 'server', ${stamp},
+    VALUES (${taskId}, ${row.slug}, ${row.words ?? "Check in"}, ${row.enabled === false ? 0 : 1}, ${JSON.stringify(
+      {
+        type: "fixed_time",
+        timeOfDay: row.at,
+        weekdays: row.days,
+      },
+    )}, 'project', '{}', '{}', 'approval-required', 'plan', 'system', 'server', ${stamp},
       ${stamp}, 'never', 0)`;
   yield* sql`INSERT INTO kin_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
       source_event, said_by, audience, content_sha256, inbox_thread_id, created_at,
@@ -2215,6 +2218,54 @@ describe("pulse check-ins", () => {
           })),
         );
       }).pipe(Effect.provide(layer)),
+  );
+  it.effect("a time said in a named zone stays in it, one stored turned to UTC included", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* companyClock("America/New_York");
+      using _hostClock = vi.spyOn(KinSchedules, "hostTimeZone").mockReturnValue("UTC");
+      const days = [0, 1, 2, 3, 4, 5, 6];
+      const winter = { at: "14:00", days };
+      for (const [slug, words, said] of [
+        ["named", "Brief", { at: "15:00", days, zone: "Europe/Berlin", named: true }],
+        ["turned", "Post the brief at 15:00 Berlin time", { ...winter, zone: "UTC" }],
+        ["other", "Post the brief at 16:00 Berlin time", { ...winter, zone: "UTC" }],
+      ] as const) {
+        yield* scheduleRow({ slug, at: winter.at, days, words, source: "chat-event" });
+        yield* sql`UPDATE kin_schedules SET created_at = ${Date.UTC(2026, 11, 14)},
+          owner_time_json = ${JSON.stringify({ ...said, host: winter })}
+          WHERE schedule_id = ${`checkin-${slug}`}`;
+      }
+      const saved: Array<KinSchedules.SaveInput> = [];
+      yield* TestClock.setTime(Date.UTC(2027, 6, 12));
+      yield* followOwnerZone(
+        orgId,
+        KinSchedules.KinSchedules.of({
+          save: (input) => Effect.sync(() => void saved.push(input)),
+          cancel: () => Effect.void,
+          applyTaps: () => Effect.void,
+        }),
+      );
+      const berlin = {
+        every: { at: "13:00", days },
+        ownerTime: { at: "15:00", days, zone: "Europe/Berlin", named: true },
+      };
+      assert.deepStrictEqual(
+        Object.fromEntries(
+          saved.map(({ scheduleId, every, ownerTime }) => [scheduleId, { every, ownerTime }]),
+        ),
+        {
+          "checkin-named": berlin,
+          "checkin-turned": berlin,
+          // Its words say another time than it was saved at, so nothing is known: the owner's zone.
+          "checkin-other": {
+            every: { at: "18:00", days },
+            ownerTime: { ...winter, zone: "America/New_York" },
+          },
+        },
+      );
+    }).pipe(Effect.provide(layer)),
   );
   it.effect.each([
     { name: "Friday taken off", days: [1, 2, 3, 4] },

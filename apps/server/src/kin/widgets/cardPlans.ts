@@ -10,6 +10,8 @@ import {
   type KinOrgId,
   KinPersonId,
   KinHandoverThing,
+  KinEngineTriggerAction,
+  KinEngineTriggerWhen,
   type KinWidgetId,
   ModelSelection,
 } from "@t3tools/contracts";
@@ -531,8 +533,69 @@ const ImportPlan = Schema.Struct({
 });
 export type ImportPlan = typeof ImportPlan.Type;
 
+/**
+ * What a person asked for in a turn that had read outside text (`askedCard.ts`): only their tap
+ * runs `does`, as them, and the card then says `says`. Never drawn by an agent.
+ */
+const AskedPlan = Schema.Struct({
+  kind: Schema.Literal("asked"),
+  go: Schema.Boolean,
+  personId: KinPersonId,
+  subject: Schema.String,
+  does: Schema.Union([
+    /** A schedule saved without starting, and the one it takes the place of. */
+    Schema.Struct({
+      do: Schema.Literal("start"),
+      itemId: Schema.String,
+      replaces: Schema.optionalKey(Schema.String),
+    }),
+    /** A follow-up saved with its outside mark: Yes clears the mark and stops the one it replaces, No stops it. */
+    Schema.Struct({
+      do: Schema.Literal("remind"),
+      itemId: Schema.String,
+      replaces: Schema.optionalKey(Schema.String),
+    }),
+    Schema.Struct({
+      do: Schema.Literal("schedule"),
+      itemId: Schema.String,
+      action: Schema.Literals(["pause", "resume", "runNow"]),
+    }),
+    Schema.Struct({
+      do: Schema.Literal("watch_add"),
+      watch: Schema.Struct({
+        space: Schema.String,
+        when: KinEngineTriggerWhen,
+        action: KinEngineTriggerAction,
+      }),
+      sourceEvent: Schema.String,
+    }),
+    Schema.Struct({
+      do: Schema.Literal("watch"),
+      triggerId: Schema.String,
+      action: Schema.Literals(["pause", "resume", "remove"]),
+    }),
+    Schema.Struct({
+      do: Schema.Literal("hold"),
+      recordKey: Schema.String,
+      set: Schema.Boolean,
+      until: Schema.NullOr(Schema.Number),
+      note: Schema.NullOr(Schema.String),
+    }),
+    Schema.Struct({
+      do: Schema.Literal("hold"),
+      factKey: Schema.String,
+      set: Schema.Boolean,
+      until: Schema.NullOr(Schema.Number),
+      note: Schema.NullOr(Schema.String),
+    }),
+  ]),
+  says: Schema.Struct({ title: Schema.String, text: Schema.String }),
+});
+export type AskedPlan = typeof AskedPlan.Type;
+
 export const CardPlan = Schema.Union([
   RuleHeldPlan,
+  AskedPlan,
   FilingPlan,
   Schema.Struct({
     kind: Schema.Literal("agent_create"),
@@ -544,6 +607,8 @@ export const CardPlan = Schema.Union([
     // With these, the card changes that agent's model instead of creating one.
     agentId: Schema.optional(Schema.String),
     model: Schema.optional(ModelSelection),
+    /** Its agent has more to do once this is made, so the tap wakes it. */
+    more: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     kind: Schema.Literal("space_publish"),
@@ -607,18 +672,22 @@ const decodePlan = Schema.decodeUnknownOption(PlanJson);
 /** One pending decision per subject and chat. Compare the sealed plan, not its shortened preview. */
 export const openHeldCards = Effect.fn("KinCardPlans.openHeldCards")(function* (
   orgId: KinOrgId,
-  plan: CharacterPlan | ProfilePlan | ConnectionNotePlan,
+  plan: CharacterPlan | ProfilePlan | ConnectionNotePlan | AskedPlan,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const subject =
-    "connectionId" in plan
-      ? sql`json_extract(p.plan_json, '$.kind') = 'connection_note_apply'
+    "does" in plan
+      ? sql`json_extract(p.plan_json, '$.kind') = 'asked'
+        AND json_extract(p.plan_json, '$.personId') = ${plan.personId}
+        AND json_extract(p.plan_json, '$.subject') = ${plan.subject}`
+      : "connectionId" in plan
+        ? sql`json_extract(p.plan_json, '$.kind') = 'connection_note_apply'
         AND json_extract(p.plan_json, '$.connectionId') = ${plan.connectionId}`
-      : "slot" in plan
-        ? sql`json_extract(p.plan_json, '$.kind') = 'profile_apply'
+        : "slot" in plan
+          ? sql`json_extract(p.plan_json, '$.kind') = 'profile_apply'
         AND json_extract(p.plan_json, '$.personId') = ${plan.personId}
         AND json_extract(p.plan_json, '$.slot') = ${plan.slot}`
-        : sql`json_extract(p.plan_json, '$.kind') = 'character_apply'
+          : sql`json_extract(p.plan_json, '$.kind') = 'character_apply'
         AND json_extract(p.plan_json, '$.recordId') = ${plan.recordId}
         AND json_extract(p.plan_json, '$.forPerson') IS ${plan.forPerson ?? null}`;
   return yield* sql<{ widgetId: KinWidgetId; chatId: KinChatId; same: number }>`SELECT

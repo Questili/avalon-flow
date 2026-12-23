@@ -37,6 +37,7 @@ import { chatSharedSql, historyFloor } from "../chat/sharing.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { ownerInChatSql } from "../people/KinAccess.ts";
 import { fillAskedChats, settleReviews, settleTriage } from "../github/askedFor.ts";
+import { sendsElsewhere } from "../github/ghPolicy.ts";
 import * as Reach from "./Reach.ts";
 import { CHAT_ANSWER_TAGS } from "./Audience.ts";
 import { passiveAsk } from "./passiveAsk.ts";
@@ -177,14 +178,20 @@ const AUTHOR_OF = `COALESCE(m.author_person_id,
 /**
  * The row aliased `lead` has a turn going on its thread (a queued or active run, or an
  * unfinished provider turn) that no wake-up may claim into yet: the run T3 started for a finished
- * task is the one exception, and waits for the wake-up that takes it over.
+ * task is the one exception, and waits for the wake-up that takes it over. A provider turn a crash
+ * left unfinished under an ended run is never closed, but its session is: then nothing is going.
  */
 const leadThreadBusy = (sql: SqlClient.SqlClient, lead: string) => {
   const thread = sql.literal(`${lead}.thread_id`);
   return sql`(EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r
         WHERE r.thread_id = ${thread} AND r.status IN ${sql.in(["queued", ...ACTIVE_RUN_STATUSES])})
       OR EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns t
-        WHERE t.thread_id = ${thread} AND t.completed_at IS NULL))
+        JOIN orchestration_v2_projection_provider_threads p
+          ON p.provider_thread_id = t.provider_thread_id
+        JOIN orchestration_v2_projection_provider_sessions s
+          ON s.provider_session_id = p.provider_session_id
+        WHERE t.thread_id = ${thread} AND t.completed_at IS NULL
+          AND s.status NOT IN ('stopped', 'error')))
     AND NOT EXISTS (SELECT 1 FROM kin_events f WHERE f.org_id = ${sql.literal(`${lead}.org_id`)}
       AND f.agent_id = ${sql.literal(`${lead}.agent_id`)} AND f.tag = 'task.finished'
       AND f.state = 'queued' AND json_extract(f.json, '$.threadId') = ${thread})`;
@@ -423,19 +430,49 @@ const DID_VISIBLE_WORK = `(
     AND p.requested_by_agent_id = w.agent_id AND p.requested_by_thread_id = w.thread_id
     AND p.created_at >= w.started_at))`;
 
-export const didVisibleWork = Effect.fn("KinEventQueue.didVisibleWork")(function* (wake: {
-  readonly orgId: KinOrgId;
-  readonly wakeupId: KinWakeupId;
-}) {
+// What `alias` (a run's task or item) belongs to turn `w`: its own run, or one it adopted since.
+const ofTurn = (alias: string, startedAt: string) => `(${alias}.run_id = w.run_id
+  OR ${startedAt} >= strftime('%Y-%m-%dT%H:%M:%fZ', w.started_at / 1000.0, 'unixepoch'))`;
+// Whether turn `w` changed something on a connected service (or may have: no clear answer came),
+// saved a record, or started a worker. A research helper only reads.
+const ACTED = `(
+  EXISTS (SELECT 1 FROM kin_operations o WHERE o.org_id = w.org_id
+    AND o.via = 'turn:' || w.wakeup_id AND o.mark != 'read' AND o.status IN ('ok', 'error'))
+  OR EXISTS (SELECT 1 FROM kin_engine_changes c WHERE c.org_id = w.org_id
+    AND c.via = 'turn:' || w.wakeup_id)
+  OR EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents s WHERE s.thread_id = w.thread_id
+    AND s.origin = 'app_owned' AND ${ofTurn("s", "s.started_at")}
+    AND NOT EXISTS (SELECT 1 FROM kin_helpers h WHERE h.child_thread_id = s.child_thread_id)))`;
+
+type Wake = { readonly orgId: KinOrgId; readonly wakeupId: KinWakeupId };
+/**
+ * Whether a turn did something running it again would do twice. What it held is then never put back
+ * to run by itself, whatever cut it off: it ends, and the chat hears it stopped partway.
+ */
+export const actedAlready = Effect.fn("KinEventQueue.actedAlready")(function* (wake: Wake) {
+  const sql = yield* SqlClient.SqlClient;
+  const [turn] = yield* sql<{ acted: number }>`SELECT ${sql.literal(ACTED)} AS acted
+    FROM kin_wakeups w WHERE w.org_id = ${wake.orgId} AND w.wakeup_id = ${wake.wakeupId}`;
+  if (turn === undefined || turn.acted === 1) return turn !== undefined;
+  const commands = yield* sql<{ command: string | null }>`SELECT
+      json_extract(i.payload_json, '$.input') AS command
+    FROM kin_wakeups w JOIN orchestration_v2_projection_turn_items i ON i.thread_id = w.thread_id
+    WHERE w.org_id = ${wake.orgId} AND w.wakeup_id = ${wake.wakeupId}
+      AND i.type = 'command_execution' AND ${sql.literal(
+        ofTurn("i", "COALESCE(json_extract(i.payload_json, '$.startedAt'), i.updated_at)"),
+      )}`;
+  return commands.some(({ command }) => command !== null && sendsElsewhere(command));
+});
+
+export const didVisibleWork = Effect.fn("KinEventQueue.didVisibleWork")(function* (wake: Wake) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql`SELECT 1 FROM kin_wakeups w
     WHERE w.org_id = ${wake.orgId} AND w.wakeup_id = ${wake.wakeupId}
       AND ${sql.literal(DID_VISIBLE_WORK)}
     ORDER BY w.wakeup_id LIMIT 1`;
-  return rows.length > 0;
+  return rows.length > 0 || (yield* actedAlready(wake));
 });
 
-type Wake = { readonly orgId: KinOrgId; readonly wakeupId: KinWakeupId };
 /**
  * Marks a running wake-up that did nothing visible aborted, so `finish` hands its events to a fresh
  * one: once per event and `mark`, and only `when`. False when it stays as it is.
@@ -449,10 +486,13 @@ const requeueOnce = Effect.fn("KinEventQueue.requeueOnce")(function* (
   const path = `$.${mark}`;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
+      const fits = yield* sql`SELECT 1 FROM kin_wakeups w WHERE w.org_id = ${wake.orgId}
+        AND w.wakeup_id = ${wake.wakeupId} AND ${when}`;
+      if (fits.length === 0 || (yield* didVisibleWork(wake))) return false;
       const now = yield* Clock.currentTimeMillis;
       const marked = yield* sql`UPDATE kin_wakeups AS w SET aborted_at = ${now}
         WHERE w.org_id = ${wake.orgId} AND w.wakeup_id = ${wake.wakeupId} AND w.status = 'running'
-          AND w.aborted_at IS NULL AND NOT ${sql.literal(DID_VISIBLE_WORK)} AND ${when}
+          AND w.aborted_at IS NULL
           AND EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = w.org_id
             AND e.wakeup_id = w.wakeup_id AND e.state = 'claimed')
           AND NOT EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = w.org_id
@@ -1096,6 +1136,9 @@ const make = Effect.gen(function* () {
           ${sql.literal(passiveAsk("e"))} AS passive,
           ${retryAlone} AS solo, ${sql.literal(CHECK_IN_PAGE)} AS page,
           e.tag IN ('chat.message', 'widget.action', 'chat.reaction') AS asked,
+          -- What someone asked to be done now. Beside a check-in or a mail digest it would read
+          -- outside text first, and then wait for a tap instead of reaching the person it is for.
+          (e.tag = 'deferral.due' AND json_extract(e.json, '$.subject.type') IS 'deferral') AS timed,
           ${sql.literal(personAsked("e"))} AS person_asked,
           e.waited, MAX(e.queued_at, e.released_at) AS due
         FROM (${openEvents(input, now, { limited, includeRelease: true, passed })}) e
@@ -1106,11 +1149,11 @@ const make = Effect.gen(function* () {
         SELECT *, CASE WHEN person_asked THEN MIN(priority) FILTER (WHERE person_asked) OVER ()
           ELSE priority END AS turn_priority FROM eligible
       ), first AS (
-        SELECT event_id, lane, solo FROM ranked WHERE NOT passive
+        SELECT event_id, lane, solo, timed FROM ranked WHERE NOT passive
         ORDER BY waited DESC, turn_priority, received_at, priority, event_id LIMIT 1
       ), selected AS (
         SELECT e.* FROM ranked e JOIN first f
-          ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane IS f.lane AND NOT e.solo END
+          ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane IS f.lane AND NOT e.solo AND e.timed = f.timed END
       ), brief AS (
         -- The check-in page is a turn of its own. It waits for one turn on the messages
         -- waiting as it came due or its hold released; then it runs, and later ones wait.
@@ -1510,7 +1553,12 @@ const make = Effect.gen(function* () {
           const none = { failedEventIds: [], stranded: 0, replied: 0, retried: 0, retryInMs: 0 };
           // Aborted for its audience (`abortChatTurns`): a replied message is done.
           // A fresh wake-up answers the rest without spending an attempt or telling anyone.
-          const requeued = yield* sql`UPDATE kin_wakeups SET status = 'released', ended_at = ${now},
+          const acted = yield* actedAlready(input).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          );
+          const requeued = acted
+            ? []
+            : yield* sql`UPDATE kin_wakeups SET status = 'released', ended_at = ${now},
               why_code = CASE WHEN EXISTS (SELECT 1 FROM kin_events e WHERE e.org_id = kin_wakeups.org_id
                 AND e.wakeup_id = kin_wakeups.wakeup_id AND json_extract(e.json, '$._gaveWay') IS 1)
                 AND shared_since IS NULL THEN 'waiting' ELSE 'aborted' END
@@ -1529,13 +1577,11 @@ const make = Effect.gen(function* () {
             return none;
           }
           // Read before the row closes; every subquery stays inside this wake-up's org.
-          const [visible] =
-            input.status === "completed" || input.status === "interrupted"
-              ? [undefined]
-              : yield* sql`SELECT 1 FROM kin_wakeups w
-            WHERE w.org_id = ${input.orgId} AND w.wakeup_id = ${input.wakeupId} AND w.status = 'running'
-              AND ${sql.literal(DID_VISIBLE_WORK)}
-            ORDER BY w.wakeup_id LIMIT 1`;
+          const visible =
+            input.status !== "completed" &&
+            input.status !== "interrupted" &&
+            (acted ||
+              (yield* didVisibleWork(input).pipe(Effect.provideService(SqlClient.SqlClient, sql))));
           const skipped = input.status === "completed" && input.ending === "skipped";
           const [closed] = yield* sql<{
             ending: string | null;
@@ -1576,7 +1622,7 @@ const make = Effect.gen(function* () {
             yield* settle(ended.filter((row) => row.state === "done"));
             return none;
           }
-          if (visible !== undefined) {
+          if (visible) {
             // A message whose reply posted is answered, whatever failed after.
             const rows = yield* sql<{
               event_id: string;

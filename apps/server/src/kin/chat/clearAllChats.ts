@@ -1,4 +1,9 @@
-import { KIN_PEOPLE_CHAT_TEAM_PREFIX, KinChatId, type KinOrgId } from "@t3tools/contracts";
+import {
+  KIN_PEOPLE_CHAT_TEAM_PREFIX,
+  KinChatId,
+  type KinOrgId,
+  KinWakeupId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -7,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { Fragment } from "effect/sql/Statement";
 
+import { actedAlready } from "../lead/KinEventQueue.ts";
 import { syncAskOperations } from "../operations/Operations.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { deferralTriggerId } from "../triggers/deferrals.ts";
@@ -466,6 +472,10 @@ const clearInTransaction = Effect.fn("KinClearAllChats.clearInTransaction")(func
     const ids = stopped.map((row) => row.wakeupId);
     yield* sql`UPDATE kin_events SET state = 'done' WHERE org_id = ${orgId}
       AND wakeup_id IN ${sql.in(ids)} AND state = 'claimed' AND replied_at IS NOT NULL`;
+    for (const wakeupId of ids)
+      if (yield* actedAlready({ orgId, wakeupId: KinWakeupId.make(wakeupId) }))
+        yield* sql`UPDATE kin_events SET state = 'failed' WHERE org_id = ${orgId}
+          AND wakeup_id = ${wakeupId} AND state = 'claimed'`;
     yield* sql`UPDATE kin_events SET state = 'queued', wakeup_id = NULL WHERE org_id = ${orgId}
       AND wakeup_id IN ${sql.in(ids)} AND state = 'claimed'`;
   }
