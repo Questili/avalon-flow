@@ -213,6 +213,20 @@ const linksTo = (room: Room, kind: string, to: string) =>
       (field.ty.to === to || field.ty.to === ANY),
   );
 
+/** No page has a button for adding one, and no step or record of another kind brings it. */
+const nowhereAdded = (room: Room, kind: string) =>
+  room.c.kinds[kind]!.part === undefined &&
+  !room.outlines.some(({ screens }) =>
+    Object.values(screens).some((blocks) =>
+      Object.values(blocks).some((block) =>
+        (block as BlockDef | null)?.buttons?.includes(`add ${kind}`),
+      ),
+    ),
+  ) &&
+  !Object.values(room.c.kinds).some((one) =>
+    Object.values(one.makes).some((makes) => makes.kind === kind),
+  );
+
 export const specOf = (
   room: Room,
   outline: SpaceOutline,
@@ -244,7 +258,9 @@ export const specOf = (
     ...(field === undefined ? {} : { linked: { field, to: about!.id } }),
     ...(from === undefined ? {} : { from }),
     size: isPast(room.c, list) ? SHORT_PAGE : FIRST_PAGE,
-    withAdd: about !== undefined,
+    withAdd:
+      about !== undefined ||
+      (from === undefined && block.instead_of === undefined && nowhereAdded(room, list.kind)),
   };
 };
 
