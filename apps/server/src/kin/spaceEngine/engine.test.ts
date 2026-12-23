@@ -1410,6 +1410,23 @@ kinds:
 });
 
 describe("what a definition says about how it looks", () => {
+  it("takes a field that goes with some choices of another, and says what is wrong with one", () => {
+    const body = (applies: string, more = "") => `space: visits
+name: Visits
+kinds:
+  visits:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      how: { type: choice, of: [call, meeting], start: "'call'" }
+      place: { type: text, applies: ${applies}${more} }
+`;
+    const { place } = company(body("{ how: [meeting] }")).kinds.visits!.fields;
+    expect(place!.applies).toEqual([{ field: "how", is: ["meeting"] }]);
+    expect(said(body("{ how: [meting] }"))).toContain('"how" has no choice "meting"');
+    expect(said(body("{ what: [x] }"))).toContain("goes by another field that is a choice");
+    expect(said(body("{ how: [meeting] }", ", need: true"))).toContain("can't go with `need`");
+  });
   const body = `space: desk
 name: Desk
 kinds:

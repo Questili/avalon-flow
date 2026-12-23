@@ -109,6 +109,8 @@ export type FieldDef = {
   lasts?: string;
   /** The date that ends the stay this one starts, itself included. */
   until?: string;
+  /** The choices of another field it goes with. Pages leave it out for others; nothing refuses it. */
+  applies?: Record<string, string[]>;
   currency?: string;
   pattern?: string;
   at?: string;
@@ -263,6 +265,8 @@ export type Field = {
   suggest?: Node;
   /** The date field that ends the stay this one starts. */
   until?: string;
+  /** The choices of other fields it goes with, all of them to hold. */
+  applies?: ReadonlyArray<{ readonly field: string; readonly is: ReadonlyArray<string> }>;
   from?: string;
 };
 export type Wait = {
@@ -1524,6 +1528,34 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             near(end, Object.keys(ck.fields).filter(isDay)),
           );
         f.until = end;
+      });
+    }
+    for (const f of Object.values(ck.fields)) {
+      const { applies } = f.d;
+      if (applies === undefined) continue;
+      guard(() => {
+        const p = `${at}.fields.${f.name}.applies`;
+        if (f.d.need || f.d.auto)
+          throw new Problem(
+            p,
+            "`applies` leaves a field out of some forms, so it can't go with `need` or `auto`.",
+            [],
+          );
+        const isChoice = (name: string) => name !== f.name && ck.fields[name]?.ty.t === "choice";
+        f.applies = Object.entries(applies).map(([name, some]) => {
+          const ty = ck.fields[name]?.ty;
+          if (ty?.t !== "choice" || !isChoice(name))
+            throw new Problem(
+              p,
+              `\`applies\` goes by another field that is a choice, and "${name}" isn't one here.`,
+              near(name, Object.keys(ck.fields).filter(isChoice)),
+            );
+          const is = some.map(String);
+          const gone = is.find((one) => !ty.of.includes(one));
+          if (gone !== undefined)
+            throw new Problem(p, `"${name}" has no choice "${gone}".`, near(gone, ty.of));
+          return { field: name, is };
+        });
       });
     }
     // Two stays that can't overlap already say where each begins and ends.
