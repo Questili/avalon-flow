@@ -14,6 +14,7 @@ import { runKinCommand } from "../kinRunCommand.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import type { KinHookApp } from "../react/kinHookApp.ts";
 import { kinCellText } from "./cells.ts";
+import { KIN_ENGINE_COPY } from "./copy.ts";
 import {
   kinCellCommand,
   kinDraftValue,
@@ -31,7 +32,7 @@ import { makeKinEngineViewsClient } from "./views.ts";
 export const KIN_COLUMN_COPY = {
   fillIn: msg("Fill in"),
   fillInOne: (field: string) => msg`Fill in ${{ field }}`,
-  save: (count: number) => msg`Save ${{ count }}`,
+  save: (count: number) => (count === 0 ? KIN_ENGINE_COPY.save : msg`Save ${{ count }}`),
   next: msg("Next"),
   previous: msg("Previous"),
   notSaved: (count: number) => msg`${{ count }} not saved`,

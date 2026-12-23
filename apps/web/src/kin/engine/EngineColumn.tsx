@@ -220,7 +220,12 @@ function ColumnRow(
       >
         {row.title.trim() || gt`No name yet`}
       </span>
-      <span className={cn("shrink-0", numeric ? "w-32" : "w-1/2 max-w-80")}>
+      <span
+        className={cn(
+          "shrink-0",
+          numeric ? "w-32" : type._tag === "text" ? "w-1/2 max-w-80" : "w-44",
+        )}
+      >
         {type._tag === "choice" ? (
           <Select
             disabled={!props.may}
