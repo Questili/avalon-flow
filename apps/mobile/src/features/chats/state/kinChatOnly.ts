@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAccessAtom, kinAccessMeAtom } from "@t3tools/client-runtime/kin/kinAccess";
-import { kinSeesClients } from "@t3tools/client-runtime/kin/kinWorkClients";
 import { kinOwnerMayLink } from "@t3tools/client-runtime/kin/kinDevices";
 import {
   kinAccessEnded,
@@ -209,7 +208,6 @@ export function installKinChatOnlyMemory(): () => void {
 }
 
 const noAccessAtom = Atom.make<KinPersonAccess | null>(null);
-const noMeAtom = Atom.make(null);
 
 /** Whether the viewer is the owner or a co-owner on this host: their own kind, from the host. */
 export function useKinOwnerLevel(
@@ -235,17 +233,6 @@ export const kinOwnerLevelAtom = Atom.family((environmentId: EnvironmentId) =>
 /** Whether the host says the viewer is the owner or a co-owner here; false until it has. */
 export function useKinIsOwnerLevel(environmentId: EnvironmentId): boolean {
   return kinOwnerLevel(useAtomValue(kinAccessMeAtom(connectionAtomRuntime, environmentId))?.access);
-}
-
-/**
- * Whether the viewer sees every client and may add a prospect: owner level, or Clients on. Null
- * until the host says who they are.
- */
-export function useKinSeesClients(environmentId: EnvironmentId | null): boolean | null {
-  const me = useAtomValue(
-    environmentId === null ? noMeAtom : kinAccessMeAtom(connectionAtomRuntime, environmentId),
-  );
-  return me == null ? null : kinSeesClients(me);
 }
 
 /**

@@ -6,5 +6,3 @@ export const kinLocalDay = (date: Date, zone: string | null = null, back = 0) =>
   day.setUTCDate(day.getUTCDate() - back);
   return day.toISOString().slice(0, 10);
 };
-
-export { kinSeesClients } from "./kinSeesClients.ts";
