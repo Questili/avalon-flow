@@ -306,7 +306,10 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
       return ty.of.includes(v as string) ? undefined : `Choose one of ${ty.of.join(", ")}.`;
     case "date": {
       const ok = typeof v === "string" && (DAY.test(v) || (ty.time && MOMENT.test(v))) && real(v);
-      return ok ? undefined : "This needs a date.";
+      if (ok) return undefined;
+      return ty.time
+        ? "This needs a date and time, as in 2026-12-24T09:30."
+        : "This needs a date, as in 2026-12-24.";
     }
     case "link":
       return link(v);

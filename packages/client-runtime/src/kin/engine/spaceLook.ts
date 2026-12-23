@@ -869,6 +869,22 @@ function place(block: KinBlockLook, record: boolean): number {
   return block._tag === "record" ? 4 : 5;
 }
 
+/** With no records anywhere, the first thing to add is the one that needs no other to be there. */
+function needsFirst(
+  kind: string,
+  adds: ReadonlyArray<KinEngineDoable | null>,
+  met: ReadonlySet<string> = new Set(),
+): string {
+  const seen = new Set([...met, kind]);
+  for (const ask of adds.find((one) => one?.kind === kind)?.asks ?? []) {
+    const { type } = ask;
+    if (!ask.need || type._tag !== "link") continue;
+    if (!seen.has(type.kind) && adds.some((one) => one?.kind === type.kind))
+      return needsFirst(type.kind, adds, seen);
+  }
+  return kind;
+}
+
 /**
  * A Space nobody has used yet says so, and leads to the first record. Null when it holds any.
  * What its first list shows comes first: other records often need one of those.
@@ -886,11 +902,12 @@ export function kinUnused(
   const { main, more } = pageActions(page);
   const adds = [main, ...more].filter((one) => one !== null && one.id === "add");
   const kinds = page.blocks.flatMap((one) => (one._tag === "list" ? [one.kind] : []));
-  const kind =
+  const wanted =
     kinds.find((one) => adds.some((add) => add?.kind === one)) ??
     adds[0]?.kind ??
     kinds[0] ??
     page.space.kinds[0]?.kind;
+  const kind = wanted === undefined ? undefined : needsFirst(wanted, adds);
   const many = page.space.kinds.find((one) => one.kind === kind)?.many;
   if (many === undefined) return null;
   const add = adds.find((one) => one?.kind === kind) ?? null;

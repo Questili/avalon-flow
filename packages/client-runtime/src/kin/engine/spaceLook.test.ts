@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { KIN_ENGINE_SAMPLE_TODAY, KIN_ENGINE_SAMPLES } from "./samples.ts";
 import {
   kinFigureLook,
+  kinUnused,
   kinListLook,
   spaceLook,
   type KinListLook,
@@ -54,6 +55,44 @@ describe("spaceLook", () => {
     ]);
     // A draft owes nothing yet; a full bar would read as paid.
     expect(draft!.lead).toEqual({ _tag: "none" });
+  });
+
+  it("leads an unused Space to the record that needs no other first", () => {
+    const { emptySpace } = KIN_ENGINE_SAMPLES;
+    const buttons = emptySpace.blocks.find((one) => one._tag === "buttons")!;
+    const [addItem] = buttons.can;
+    const link = (name: string, kind: string) => ({
+      name,
+      label: name,
+      type: { _tag: "link" as const, kind, many: false },
+      need: true,
+    });
+    const add = (kind: string, ...links: ReadonlyArray<[string, string]>) => ({
+      ...addItem!,
+      kind,
+      asks: links.map(([name, to]) => link(name, to)),
+    });
+    const first = (...can: ReadonlyArray<typeof addItem & object>) =>
+      kinUnused(
+        {
+          ...emptySpace,
+          unused: true,
+          space: {
+            ...emptySpace.space,
+            kinds: can.map(({ kind }) => ({ ...emptySpace.space.kinds[0]!, kind })),
+          },
+          blocks: emptySpace.blocks.map((one) => (one._tag === "buttons" ? { ...one, can } : one)),
+        },
+        context,
+      )?.add?.kind;
+    expect(first(add("items"))).toBe("items");
+    expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["shop", "shops"]))).toBe(
+      "shelves",
+    );
+    // Two that ask for each other still leave one to start with.
+    expect(first(add("items", ["shelf", "shelves"]), add("shelves", ["item", "items"]))).toBe(
+      "shelves",
+    );
   });
 
   it("doesn't repeat the page's own record or a value every row shares", () => {
