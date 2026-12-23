@@ -2087,9 +2087,9 @@ it.effect(
           askers: ["meera"],
           owner: owner.personId,
         });
-        for (const tool of ["money_query", "payment_record", "statement_read", "budget_set"])
+        for (const tool of ["bills_list", "bill_set", "company_profile", "memory_label"])
           assert.isFalse(yield* toolAdmitted(techWake, tool, {}), tool);
-        assert.isTrue(yield* toolAdmitted(techWake, "records_query", {}));
+        assert.isTrue(yield* toolAdmitted(techWake, "space_find", {}));
         // Working for her alone, it may reach her own mailbox, never a company connection.
         yield* connectThree(orgId);
         assert.isTrue(yield* toolAdmitted(techWake, "kin_connection_call", {}));

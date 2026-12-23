@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { mailboxPerson } from "../../connections/turnMailbox.ts";
+import { holdsFor, liveHolds } from "../../pulse/holds.ts";
 import { leftGiven } from "../../pulse/leftForCheckIn.ts";
 import {
   CHECK_IN_PULSE_RULE,
@@ -13,6 +14,7 @@ import {
   checkInIndex,
 } from "../../pulse/prompt.ts";
 import { briefLinesForChat } from "../../spaceEngine/brief/index.ts";
+import { fromOutside } from "../../spaceEngine/build/outside.ts";
 import { toldBy } from "../../pulse/told.ts";
 import {
   WEEKLY_RULE,
@@ -22,7 +24,10 @@ import {
   wantsWeekly,
   weeklyFigures,
 } from "../../pulse/weekly.ts";
+import { dayIn } from "../../work/money.ts";
+import { ownerZone } from "../../work/recordRows.ts";
 import { sensitiveShown } from "../../work/sensitiveReads.ts";
+import { standingTitle } from "../OutsideContent.ts";
 import { quote } from "../quote.ts";
 import { PROMPT_HEADINGS, QUOTE_LABELS, promptSectionPlaces } from "./constants.ts";
 import {
@@ -32,6 +37,10 @@ import {
   readFailed,
   type LeadContextProvider,
 } from "./types.ts";
+
+const SET_ASIDE_SHOWN = 20;
+const SET_ASIDE_RULE =
+  "These records were set aside. Don't raise, chase or ask about them while set aside unless the person brings them up. Leave their decisions as they are.";
 
 export const pulseProviders: ReadonlyArray<LeadContextProvider> = [
   {
@@ -53,6 +62,59 @@ export const pulseProviders: ReadonlyArray<LeadContextProvider> = [
       return [
         partEntry(ownerPart(promptSectionPlaces.checkIns, PROMPT_HEADINGS.checkIns)),
         partEntry(ownerPart("checkIns", checkIns.join("\n"))),
+      ];
+    }),
+  },
+  {
+    id: "pulse.set-aside",
+    priority: 450,
+    requiredScopes: [
+      LEAD_CONTEXT_SCOPES.standard,
+      LEAD_CONTEXT_SCOPES.ownerOnly,
+      LEAD_CONTEXT_SCOPES.liveTurn,
+    ],
+    entries: Effect.fnUntraced(function* (ctx) {
+      if (!ctx.ownLevel || ctx.lane?.mode !== "reply") return [];
+      const person = ctx.directWith?.personId;
+      const aside = yield* Effect.gen(function* () {
+        const holds = holdsFor(
+          yield* liveHolds(ctx.orgId, ctx.now),
+          person === undefined ? { _tag: "owner" } : { _tag: "people", people: [person] },
+        );
+        if (holds.length === 0) return [];
+        const zone = yield* ownerZone(ctx.orgId);
+        const marked = yield* fromOutside(
+          ctx.orgId,
+          holds.map((hold) => hold.recordId),
+        );
+        yield* sensitiveShown({ orgId: ctx.orgId, wakeupId: ctx.input.wakeupId });
+        return holds.map((hold) => ({
+          id: hold.recordId,
+          title: ctx.clip(standingTitle(hold.title, marked.has(hold.recordId)), 200),
+          until: hold.until === null ? "someone lifts it" : dayIn(hold.until, zone),
+        }));
+      }).pipe(
+        Effect.provideService(SqlClient.SqlClient, ctx.sql),
+        Effect.catch(readFailed("Kin set-aside records unavailable")),
+      );
+      if (aside === null || aside.length === 0) return [];
+      const shown = aside.slice(0, SET_ASIDE_SHOWN);
+      return [
+        partEntry(ownerPart(promptSectionPlaces.setAside, PROMPT_HEADINGS.setAside)),
+        partEntry(ownerPart("message", SET_ASIDE_RULE)),
+        partEntry(
+          ownerPart(
+            "message",
+            quote(
+              QUOTE_LABELS.setAside,
+              {
+                records: shown,
+                ...(aside.length > shown.length ? { notShown: aside.length - shown.length } : {}),
+              },
+              true,
+            ),
+          ),
+        ),
       ];
     }),
   },
