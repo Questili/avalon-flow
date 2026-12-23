@@ -50,7 +50,7 @@ import { useKinHostAt } from "../state/useKinHost";
 import { useKinWorkZone, type KinWorkTarget } from "../state/useKinWork";
 import { pickEngineImportFile } from "./engineImportFile";
 import { kinImportGiven, type KinImportFrom } from "./importFile";
-import { EngineImportReview } from "./EngineImportReview";
+import { EngineImportReview, PickRow } from "./EngineImportReview";
 import { engineLocale } from "./enginePage";
 import { EngineWaiting } from "./EngineWaiting";
 import { useKinEngineSpaces } from "./useKinEngine";
@@ -314,16 +314,15 @@ function Import(props: {
         <>
           {/* Where a file in hand goes was picked on the way here. */}
           {kinds.length < 2 || importing.given !== null ? null : (
-            <ListSection title={gt`Import into`}>
-              {kinds.map((one) => (
-                <ListChoiceRow
-                  key={one.kind}
-                  label={one.many}
-                  selected={one.kind === picked}
-                  disabled={busy !== null}
-                  onPress={() => importing.pickKind(one.kind)}
-                />
-              ))}
+            <ListSection>
+              <PickRow
+                label={gt`Import into`}
+                shown={kinds.find((one) => one.kind === picked)?.many ?? ""}
+                current={picked}
+                choices={kinds.map((one) => ({ id: one.kind, label: one.many }))}
+                disabled={busy !== null}
+                onPick={importing.pickKind}
+              />
             </ListSection>
           )}
           {importing.given === null || locked !== null ? null : (
