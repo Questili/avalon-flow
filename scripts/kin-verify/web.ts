@@ -134,13 +134,14 @@ async function untilUrl(page: Page, done: (url: URL) => boolean, timeoutMs: numb
 
 /** Reads the page, again once it has loaded when it was leaving for another, as after a sign-out. */
 async function readPage<A>(page: Page, read: () => A): Promise<A> {
-  for (let again = 0; ; again++)
+  for (const _ of [1, 2, 3])
     try {
       return await page.evaluate(read);
     } catch (error) {
-      if (again === 3 || !String(error).includes("Execution context was destroyed")) throw error;
+      if (!String(error).includes("Execution context was destroyed")) throw error;
       await page.waitForLoadState("load", { timeout: 8000 });
     }
+  return page.evaluate(read);
 }
 
 /** Settles after navigation or a click: network quiet, then a beat for React to paint. */
