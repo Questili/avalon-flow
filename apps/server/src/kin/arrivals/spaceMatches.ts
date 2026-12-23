@@ -2,6 +2,7 @@ import type { KinOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { kindOfId } from "../spaceEngine/engine.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
 import {
   currentRecordId,
@@ -16,7 +17,7 @@ import { shortKeyOf } from "../spaceEngine/search/keys.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { kindWords } from "../spaceEngine/service/words.ts";
 import { columnOf, readCatalog, tableOf } from "../spaceEngine/store/catalog.ts";
-import type { Company } from "../spaceEngine/types.ts";
+import type { Company, RawRow } from "../spaceEngine/types.ts";
 import type { ArrivalContact, ArrivalRows } from "./classify.ts";
 
 const holdsMoney = (kind: CKind) =>
@@ -34,55 +35,59 @@ const openRow = Effect.fn("ArrivalSpaces.openRow")(function* (
   return row === undefined || isRowDone(kind, row) ? undefined : row;
 });
 
+/** Which field holds the addresses whose mail a kind takes, and the link it is about. */
+const takesMail = (kind: CKind) => kind.d.takes?.received_mail;
+
 /**
- * Whose address each of these is, from any Space whose records hold emails. A record with an
- * amount of its own is a paper, not a person. An address that is a record's first one wins.
+ * Whose address each of these is, on the kinds whose Space takes received mail
+ * (`takes.received_mail`). An address that is a record's first one wins.
  */
 export const contactsAt = Effect.fn("ArrivalSpaces.contactsAt")(function* (
   orgId: KinOrgId,
-  addresses: ReadonlyArray<string> | undefined,
+  addresses: ReadonlyArray<string>,
 ) {
   const found = new Map<string, ArrivalContact>();
-  if (addresses?.length === 0) return found;
+  const wanted = new Set(addresses.filter((address) => address.trim() !== ""));
+  if (wanted.size === 0) return found;
   const sql = yield* SqlClient.SqlClient;
-  const company = yield* (yield* spaceStore()).company(orgId);
-  const catalog = yield* readCatalog(orgId);
-  const hits: Array<{ kind: CKind; id: string; email: string; place: number }> = [];
-  for (const kind of liveKinds(company)) {
-    const table = catalog.get(kind.name);
-    if (table === undefined || holdsMoney(kind)) continue;
-    for (const field of Object.values(kind.fields)) {
-      const column = field.d.as === "email" ? table.live.get(field.name) : undefined;
-      if (column === undefined) continue;
-      const at = sql.literal(`t.${columnOf(column.field)}`);
-      const [from, value, place] =
-        column.holds === "list"
-          ? [sql`, json_each(${at}) j`, sql`j.value`, sql`j.key`]
-          : [sql``, at, sql`0`];
-      const rows = yield* sql<{ id: string; email: string; place: number }>`SELECT i.id,
-          lower(${value}) AS email, ${place} AS place
-        FROM ${sql.literal(tableOf(table.kind))} t JOIN kin_engine_ids i ON i.rid = t.rid ${from}
-        WHERE i.org_id = ${orgId} AND t.gone_at IS NULL AND ${value} IS NOT NULL
-          AND ${addresses === undefined ? sql`1 = 1` : sql`lower(${value}) IN ${sql.in(addresses)}`}
-        ORDER BY t.rid`;
-      for (const row of rows) hits.push({ kind, ...row });
-    }
-  }
   const store = yield* spaceStore();
-  for (const { kind, id, email } of hits.toSorted((a, b) => a.place - b.place)) {
-    if (found.has(email)) continue;
+  const company = yield* store.company(orgId);
+  const catalog = yield* readCatalog(orgId);
+  const held = liveKinds(company).flatMap((kind) => {
+    const table = catalog.get(kind.name);
+    const column = table?.live.get(takesMail(kind)?.from ?? "");
+    return table === undefined || column === undefined
+      ? []
+      : [sql`(o.kind = ${table.kind} AND o.field = ${column.field})`];
+  });
+  if (held.length === 0) return found;
+  // The same words in the same order, so the word index gives the few records that can hold one.
+  const phrases = [...wanted].map((address) => `"${address.replaceAll('"', " ")}"`).join(" OR ");
+  const rows = yield* sql<{ id: string }>`SELECT i.id FROM kin_engine_words w
+    JOIN kin_engine_words_of o ON o.word_id = w.rowid
+    JOIN kin_engine_ids i ON i.rid = o.rid
+    WHERE kin_engine_words MATCH ${phrases} AND o.org_id = ${orgId}
+      AND (${sql.join(" OR ", false)(held)})
+    ORDER BY o.kind, i.rid`;
+  const hits: Array<{ kind: CKind; row: RawRow; email: string; place: number }> = [];
+  for (const { id } of rows) {
+    const kind = company.c.kinds[kindOfId(id)];
+    if (kind === undefined) continue;
     const row = yield* openRow(orgId, kind, id);
     if (row === undefined) continue;
-    const link = Object.values(kind.fields).find(
-      (field) => field.ty.t === "link" && typeof row.cells[field.name] === "string",
-    );
-    const parentId = link === undefined ? undefined : String(row.cells[link.name]);
-    const parentKind =
-      link?.ty.t === "link" && link.ty.to !== undefined ? company.c.kinds[link.ty.to] : undefined;
+    for (const [place, value] of [row.cells[takesMail(kind)!.from!]].flat().entries()) {
+      const email = String(value).trim().toLowerCase();
+      if (wanted.has(email)) hits.push({ kind, row, email, place });
+    }
+  }
+  for (const { kind, row, email } of hits.toSorted((a, b) => a.place - b.place)) {
+    if (found.has(email)) continue;
+    const parentId = row.cells[takesMail(kind)?.about ?? ""];
     const parent =
-      parentId === undefined ? undefined : yield* store.record(orgId, systemWho(), parentId);
+      typeof parentId === "string" ? yield* store.record(orgId, systemWho(), parentId) : undefined;
+    const parentKind = parent === undefined ? undefined : company.c.kinds[parent.kind];
     found.set(email, {
-      said: `${wordOf(kind)} ${id} ${recordTitle(kind, row)}`,
+      said: `${wordOf(kind)} ${row.id} ${recordTitle(kind, row)}`,
       of:
         parent === undefined || parentKind === undefined
           ? null

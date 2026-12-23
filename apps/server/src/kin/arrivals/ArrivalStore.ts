@@ -37,7 +37,7 @@ export const rowsFor = Effect.fn("KinArrivalStore.rows")(function* (
   orgId: KinOrgId,
   connectionId: string,
   own: ReadonlyArray<string>,
-  senders: ReadonlyArray<string> | undefined,
+  senders: ReadonlyArray<string>,
   subjects: ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;

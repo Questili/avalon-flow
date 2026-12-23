@@ -28,6 +28,7 @@ kinds:
     moves:
       leave: {from: [active], to: left}
     done: "stage = 'left'"
+    takes: {received_mail: {from: emails, about: client}}
   invoices:
     title: what
     words: {one: Invoice, many: Invoices}
