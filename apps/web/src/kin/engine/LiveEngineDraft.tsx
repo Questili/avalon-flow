@@ -15,7 +15,7 @@ import { openKinSettings } from "../kinSettingsAddress";
 import { KinWorkNotice } from "../KinWorkParts";
 import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
-import { useKinHomeCurrency } from "../useKinMoney";
+import { useKinCompanyCountry, useKinHomeCurrency } from "../useKinMoney";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import { DraftPickerContext } from "./build/draftPickerContext";
@@ -103,6 +103,7 @@ export function LiveEngineDraft(
   const router = useRouter();
   const now = useNowMinuteMs();
   const currency = useKinHomeCurrency(target);
+  const country = useKinCompanyCountry(target);
 
   // Sync live updates when another person or agent updates, checks or publishes this draft.
   const lastPulseRef = useRef<{
@@ -214,6 +215,7 @@ export function LiveEngineDraft(
     zone,
     now,
     currency,
+    country,
     online,
     may: online && tryAct.may,
     ListRead: DraftSandboxListRead,

@@ -1,16 +1,11 @@
 import type { KinEngineTransferField, KinImportDateFormat } from "@t3tools/contracts";
 
 import { fold } from "../../work/nameMatch.ts";
-import { EMAIL } from "../email.ts";
 import type { CKind } from "../lang.ts";
+import { readText } from "../textShapes.ts";
 import { parseDateTimeCell, parseMoneyValue, parseNumberCell, parseYesNoCell } from "./csv.ts";
 import type { Named, nameFinder } from "./matching.ts";
 
-const AS_PATTERNS: Readonly<Record<string, readonly [RegExp, string]>> = {
-  email: [EMAIL, "This needs an email address."],
-  phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
-  web: [/^https?:\/\/\S+$/, "This needs a web address that starts with http."],
-};
 const FITS = 5;
 
 export const splitMany = (raw: string) =>
@@ -47,17 +42,22 @@ export const readCell = (
     /** The one to take when the cell names none. */
     readonly currency: string | undefined;
     readonly home: string;
+    /** The company's own, which says how its places and numbers are written. */
+    readonly country: string | null | undefined;
     readonly decimalMark: "." | "," | undefined;
     readonly dateFormat: KinImportDateFormat | undefined;
   },
 ): CellRead => {
   const def = kind.fields[field.name]!;
-  const shape = def.d.as === undefined ? undefined : AS_PATTERNS[def.d.as];
   switch (field.kind) {
     case "texts": {
-      const items = splitMany(raw);
-      const bad = shape && items.find((one) => !shape[0].test(one));
-      return bad === undefined ? { value: items } : { say: shape![1], value: bad };
+      const items: Array<string> = [];
+      for (const one of splitMany(raw)) {
+        const read = readText(def.d.as, one, how.country);
+        if ("say" in read) return { ...read, value: one };
+        items.push(read.value);
+      }
+      return { value: items };
     }
     case "number": {
       const read = parseNumberCell(raw, {
@@ -118,6 +118,6 @@ export const readCell = (
       return { value: field.kind === "people" ? ids : ids[0] };
     }
     default:
-      return shape && !shape[0].test(raw) ? { say: shape[1] } : { value: raw };
+      return readText(def.d.as, raw, how.country);
   }
 };

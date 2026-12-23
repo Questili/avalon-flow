@@ -26,11 +26,11 @@ kinds:
       tags: { words: Tags, type: text, many: true }
       terms: { words: Terms, type: text, long: true }
       address: { words: Address, type: text, long: true, as: address }
-      gstin: { words: GSTIN, type: text }
+      gstin: { words: GSTIN, type: text, as: tax_number }
       tax_number: { words: Tax number, type: text }
       accounts_for_tax:
         { words: Pays the tax themselves, type: choice, of: ["yes", "no"], start: "'no'" }
-      place_of_supply: { words: Place of supply, type: text }
+      place_of_supply: { words: Place of supply, type: text, as: place }
       notes: { words: Notes, type: text, long: true }
       private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
       check_in_days: { words: Check in every, type: number, unit: days }
@@ -51,6 +51,8 @@ kinds:
       late: "count(tasks where late = 'yes' and side = 'ours')"
       they_late: "count(tasks where late = 'yes' and side = 'theirs')"
       open_projects: "count(projects where stage = 'open')"
+      # Its tax number says which state it is in, so nobody has to.
+      place: "if(blank(state_of(gstin)), place_of_supply, state_of(gstin))"
       my_client: "if(looks_after = me or count(deals where result = 'open' and keeper = me) > 0, 'yes', 'no')"
       open_deals: "count(deals where result = 'open')"
       next_due: "earliest(tasks.due where finished = 'no')"
@@ -508,3 +510,16 @@ examples:
       - { move: logo, by: finish }
       - { move: orbit, by: close }
       - { expect: { orbit.done: true } }
+  - say: In India a client's GSTIN says which state it is in, so its place of supply can stay empty. The number wins over a state typed beside it. A state is picked, never misspelt, and a number that isn't a GSTIN is refused.
+    today: 2026-12-22
+    me: rhea
+    company: { country: IN }
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental, gstin: 29ABCDE1234F1Z5 } }
+      - { add: clients, as: lumen, with: { name: Lumen Grove, place_of_supply: maharashtra } }
+      - { add: clients, as: tide, with: { name: Tidewell } }
+      - { expect: { orbit.place: Karnataka, lumen.place: Maharashtra, tide.place: null } }
+      - { edit: lumen, with: { gstin: 32ABCDE1234F1Z5 } }
+      - { expect: { lumen.place: Kerala } }
+      - { refuse: { edit: tide, with: { place_of_supply: Karnatka } }, because: type }
+      - { refuse: { edit: tide, with: { gstin: 29ABCDE } }, because: type }

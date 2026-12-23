@@ -24,9 +24,10 @@ const distance = (a: string, b: string): number => {
   }
   return prior[b.length]!;
 };
-export const near = (want: string, names: string[]) =>
+export const near = (want: string, names: string[], most = Number.POSITIVE_INFINITY) =>
   names
     .map((name) => ({ name, far: distance(want, name) }))
+    .filter((x) => x.far <= most)
     .sort((a, b) => a.far - b.far)
     .slice(0, 6)
     .map((x) => x.name);

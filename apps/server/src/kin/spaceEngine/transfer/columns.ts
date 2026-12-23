@@ -12,6 +12,8 @@ const AS_ALIASES: Readonly<Record<string, ReadonlyArray<string>>> = {
   phone: ["phone", "phone number", "mobile", "telephone", "tel", "cell", "phones"],
   address: ["address", "street address", "billing address", "postal address"],
   web: ["website", "web", "url", "link", "site"],
+  place: ["state", "state name", "state code"],
+  postcode: ["postcode", "postal code", "zip", "zip code", "pin", "pin code", "pincode"],
 };
 
 /** What a sheet calls a value of this kind when it says no more; taken only where one field fits. */

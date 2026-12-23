@@ -521,6 +521,8 @@ export class Company {
       }
       case "blank":
         return this.ev(n.a, o, v, env) === null;
+      case "state_of":
+        return this.ev(n.a, o, v, env) === null ? null : this.unknown(n, o, v, env);
       case "in": {
         const a = this.ev(n.a, o, v, env);
         return isSym(a) ? this.isOneOf(a, n.of) !== n.not : null;

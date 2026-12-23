@@ -25,6 +25,7 @@ const makeHost = (over: Partial<EngineHost> = {}): EngineHost => ({
   zone: "Asia/Kolkata",
   now: Date.parse("2026-12-22T10:05:00+05:30"),
   currency: "INR",
+  country: "IN",
   online: true,
   may: true,
   ListRead: StillListRead,
@@ -77,6 +78,43 @@ describe("EnginePage", () => {
     await userEvent.keyboard("Blue thread{Enter}");
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toEqual({ do: "add", kind: "items", with: { name: "Blue thread" } });
+  });
+
+  it("picks a state by its code, and takes plain words where no states are known", async () => {
+    const sent: KinEngineCommand[] = [];
+    const add = {
+      id: "add",
+      kind: "items",
+      label: "Add item",
+      confirm: false,
+      asks: [
+        { name: "where", label: "Where from", type: { _tag: "text", as: "place" }, need: true },
+      ],
+    } as const;
+    const view: KinEnginePageView = {
+      ...KIN_ENGINE_SAMPLES.emptySpace,
+      blocks: [{ _tag: "buttons", id: "home.do", can: [add] }],
+    };
+    const act: EngineHost["act"] = async (commands) => {
+      sent.push(...commands);
+      return { _tag: "done", seq: 419, wrote: [] };
+    };
+    {
+      await using screen = await render(<Screen view={view} host={{ act }} />);
+      await screen.getByRole("button", { name: "Add item" }).first().click();
+      const dialog = page.getByRole("dialog", { name: "Add item" });
+      await dialog.getByRole("combobox", { name: "Where from" }).fill("29");
+      await page.getByRole("option", { name: /Karnataka/ }).click();
+      await dialog.getByRole("button", { name: "Add", exact: true }).click();
+      await expect
+        .poll(() => sent)
+        .toEqual([{ do: "add", kind: "items", with: { where: "Karnataka" } }]);
+    }
+    await using screen = await render(<Screen view={view} host={{ act, country: "GB" }} />);
+    await screen.getByRole("button", { name: "Add item" }).first().click();
+    await expect
+      .element(page.getByRole("dialog").getByRole("textbox", { name: "Where from" }))
+      .toBeVisible();
   });
 
   it("shows why a move is refused, and opens the record that would let it through", async () => {

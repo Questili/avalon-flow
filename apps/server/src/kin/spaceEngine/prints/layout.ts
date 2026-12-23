@@ -13,11 +13,13 @@ import type { SpaceOutline } from "../service/compose.ts";
 import type { Rights } from "../service/rights.ts";
 import { cellOf, PRIVATE, titleOf, typeIn, type Lookup } from "../service/shapes.ts";
 import { labelOf } from "../service/words.ts";
+import { withStateCode } from "../textShapes.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { formatPrintValue, nameOf, saysNothing } from "./format.ts";
 import { guessed } from "./guess.ts";
 import {
   companyDetailOf,
+  isEach,
   lineOf,
   linkingField,
   printsOf,
@@ -28,6 +30,8 @@ import {
 
 /** Records of one kind that go on the page: what to read, and how each column is told. */
 export interface PrintListSpec {
+  /** What its kind's page calls it. */
+  readonly name?: string | undefined;
   readonly kind: string;
   readonly linkField: string;
   readonly label: string;
@@ -146,6 +150,7 @@ export const saidLists = (c: C, kind: CKind, said: PrintDef): ReadonlyArray<Prin
       ? []
       : [
           {
+            name,
             kind: one.list,
             linkField,
             label: labelOf(name, one),
@@ -260,42 +265,82 @@ export const printing = (ctx: PrintContext) => {
 
 const said = (page: Printing, print: PrintDef): PrintBody => {
   const { ctx, kind, say, isEmpty } = page;
-  const { row } = ctx;
+  const { row, lookup, locale, zone } = ctx;
   const { details } = ctx.company;
-  const label = (line: PrintLine) => {
+  type Told = {
+    readonly kind: CKind;
+    readonly say: (name: string) => string | null;
+    readonly isEmpty: (name: string) => boolean;
+  };
+  const own: Told = { kind, say, isEmpty };
+  const told = ({ kind: of, ...at }: Told, line: PrintLine) => {
     const detail = line.called === undefined ? undefined : companyDetailOf(line.called);
     const called =
       detail === undefined
         ? line.called === undefined
           ? null
-          : say(line.called)
-        : companyDetailValue(details, ctx.today, ctx.lookup.home, detail);
+          : at.say(line.called)
+        : companyDetailValue(details, ctx.today, lookup.home, detail);
     const name =
       called !== null && called !== ""
         ? String(called)
         : line.words === undefined
-          ? nameOf(kind, line.show)
+          ? nameOf(of, line.show)
           : labelOf(line.show, line);
-    return line.at === undefined || isEmpty(line.at) ? name : `${name} at ${say(line.at)}`;
+    return line.at === undefined || at.isEmpty(line.at) ? name : `${name} at ${at.say(line.at)}`;
   };
+  const label = (line: PrintLine) => told(own, line);
   const items = (lines: ReadonlyArray<PrintLineDef> | undefined): ReadonlyArray<PrintItem> =>
     (lines ?? []).map(lineOf).flatMap((line) => {
       const value = say(line.show);
-      return value === null ? [] : [{ label: label(line), value }];
+      if (value === null) return [];
+      const shown = line.as === "place" ? withStateCode(details.country, value) : value;
+      return [{ label: label(line), value: shown }];
     });
 
   const totals: Array<PrintTotal> = [];
-  for (const line of (print.totals ?? []).map(lineOf)) {
-    const amount = say(line.show);
-    if (amount === null || (isEmpty(line.show) && !line.big)) continue;
+  const total = (at: Told, line: PrintLine, alone: boolean) => {
+    const amount = at.say(line.show);
+    if (amount === null || (at.isEmpty(line.show) && !line.big)) return;
     const value = line.less ? `\u2212${amount}` : amount;
     const before = totals.at(-1);
     // Two lines on top of each other with one amount are one line: the one that stands out, or the first.
-    if (before !== undefined && before.value === value) {
-      if (before.big) continue;
+    if (alone && before !== undefined && before.value === value) {
+      if (before.big) return;
       if (line.big) totals.pop();
     }
-    totals.push({ label: label(line), value, big: line.big === true });
+    totals.push({ label: told(at, line), value, big: line.big === true });
+  };
+  for (const one of print.totals ?? []) {
+    if (!isEach(one)) {
+      total(own, lineOf(one), true);
+      continue;
+    }
+    const list = ctx.lists.find((other) => other.name === one.each);
+    const rows = list?.rows ?? [];
+    if (rows.length === 0) for (const line of one.none ?? []) total(own, lineOf(line), true);
+    const of = list && ctx.c.kinds[list.kind]!;
+    const met = new Set<Raw>();
+    for (const each of rows) {
+      const answer = each.cells[one.by] ?? null;
+      if (of === undefined || met.has(answer)) continue;
+      met.add(answer);
+      const at: Told = {
+        kind: of,
+        say: (name) =>
+          formatPrintValue(
+            of,
+            name,
+            each.cells[name],
+            each.currency ?? row.currency,
+            lookup,
+            locale,
+            zone,
+          ),
+        isEmpty: (name) => saysNothing(typeIn(of, name)!, each.cells[name]),
+      };
+      for (const line of one.show) total(at, lineOf(line), false);
+    }
   }
 
   const spelled = (print.in_words ?? []).flatMap((name) => {
@@ -367,7 +412,9 @@ const companyOf = (
       address: carries.has("address") ? linesOf(profile.address) : [],
       lines: [
         ...(carries.has("tax_number") && ids.length > 0 ? [ids.join(" · ")] : []),
-        ...(carries.has("state") && details.state ? [`State: ${details.state}`] : []),
+        ...(carries.has("state") && details.state
+          ? [`State: ${withStateCode(details.country, details.state)}`]
+          : []),
       ],
       logo: logoFileName,
       primaryColor: profile.brand.primaryColor,

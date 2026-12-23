@@ -26,6 +26,7 @@ import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
 import { cx, empty, run, type Rec } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -164,6 +165,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const { csv, fileName, upload } = yield* readSource(asker, input.source);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
   const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
+  const { country } = yield* companyFacts(asker.org);
 
   const guessed = guessColumns(csv.headers, csv.rows, fields, c, input.kind);
   const targets = csv.headers.map((_, index) => {
@@ -376,6 +378,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         kept: mine && typeof said === "string" ? said : kept,
         currency: asked,
         home,
+        country,
         decimalMark,
         dateFormat: givenDates ?? (dates.formats.length === 1 ? dates.formats[0] : undefined),
       });

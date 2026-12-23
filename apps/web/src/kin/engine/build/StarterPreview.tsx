@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { KinLoadFailed, KinWorkNotice } from "../../KinWorkParts";
 import { SpaceSkeleton } from "../../space/SpaceSkeleton";
 import { useNowMinuteMs } from "../../useKinClock";
-import { useKinHomeCurrency } from "../../useKinMoney";
+import { useKinCompanyCountry, useKinHomeCurrency } from "../../useKinMoney";
 import type { KinWorkTarget } from "../../useKinWork";
 import { StillListRead, type EngineHost } from "../engineHost";
 import { EnginePage, type EnginePageState } from "../EnginePage";
@@ -37,6 +37,7 @@ export function StarterPreview(props: {
   });
   const now = useNowMinuteMs();
   const currency = useKinHomeCurrency(target);
+  const country = useKinCompanyCountry(target);
 
   const host: EngineHost = {
     target,
@@ -45,6 +46,7 @@ export function StarterPreview(props: {
     zone: undefined,
     now,
     currency,
+    country,
     online,
     may: false,
     made: true,
