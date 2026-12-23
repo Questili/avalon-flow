@@ -964,6 +964,21 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         askAbout(at, `Matches row ${before} in this same import.`, [], false);
     }
   }
+  // Left to the engine, each row kept beside another costs a trial of the whole file.
+  if (kind.same?.where && keep.size > 0) {
+    const rows = open().filter((at) => keep.has(at.row));
+    const sameAs = yield* loadSame(
+      asker,
+      kind,
+      kind.same.fields,
+      rows.map((at) => at.values),
+    );
+    for (const at of rows)
+      notSame.set(
+        at.row,
+        sameAs(at.values).map((one) => one.id),
+      );
+  }
   const { title } = kind;
   if (
     title.length > 0 &&
