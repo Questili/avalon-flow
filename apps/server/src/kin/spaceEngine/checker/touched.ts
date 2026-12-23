@@ -7,8 +7,6 @@ export type Touched = {
   readonly kinds: ReadonlySet<string>;
   /** Changed kinds and figures, as places: `kinds.x`, `figures.y`. */
   readonly places: ReadonlySet<string>;
-  /** Whether what a role is shown of a value could differ: `role`, `kind`, `value`. */
-  readonly shown: (role: string, kind: string, value: string) => boolean;
 };
 const written = (part: unknown) =>
   JSON.stringify(part, (_, value: unknown) =>
@@ -33,8 +31,5 @@ export function touchedBy(was: C, now: C): Touched {
       if (written(now.roles[role]?.[name]) !== written(was.roles[role]?.[name])) kinds.add(name);
   const lists = new Map(was.lists.map((list) => [list.id, written(list)]));
   for (const list of now.lists) if (lists.get(list.id) !== written(list)) kinds.add(list.kind);
-  const shown = (role: string, kind: string, value: string) =>
-    written(now.roles[role]) !== written(was.roles[role]) ||
-    written(now.kinds[kind]?.values[value]) !== written(was.kinds[kind]?.values[value]);
-  return { kinds, places, shown };
+  return { kinds, places };
 }
