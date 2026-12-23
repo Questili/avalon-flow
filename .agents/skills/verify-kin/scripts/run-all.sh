@@ -16,7 +16,7 @@ ALL=(told-once-quiet-hours remove-and-bring-back assign-member-sees relay-owner-
   member-request-to-owner private-task-hidden member-no-money send-card-once overdue-invoice-reminder
   checkin-new-agent lead-adds-milestone owner-money-forms private-client-unnamed
   character-and-undo character-after-mail my-instructions github-delegated-task work-change-five-people member-attaches-file agent-page
-  project-people-loop member-sees-agent-name open-questions github-protect-branch
+  project-people-loop hand-over-all member-sees-agent-name open-questions github-protect-branch
   member-messages-teammate member-own-task member-refused-client member-suggests-playbook quote-invoice-loop mail-becomes-record
   schedule-after-mail issue-and-payee-after-mail outside-mail-links-wait
   hours-two-zones relay-marked asker-is-giver teammate-reminder
