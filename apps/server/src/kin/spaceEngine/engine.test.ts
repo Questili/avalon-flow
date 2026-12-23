@@ -25,6 +25,8 @@ import { rightsOf } from "./service/rights.ts";
 import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
+import { canOf } from "./build/can.ts";
+import { roleSays } from "./build/roleWords.ts";
 import { LEAVE } from "./fixtures/leave.ts";
 import { parity } from "./parity.ts";
 import { holding, recIn, withRec } from "./recList.ts";
@@ -690,6 +692,29 @@ describe("waiting on a role", () => {
         depth: "full",
       }),
     ).toMatchObject({ result: "passed", problems: [] });
+  });
+
+  it("says on the card and beside the role who is asked", () => {
+    const c = company(LEAVE);
+    const { itself } = canOf({
+      c,
+      spaces: ["leave"],
+      people: [],
+      home: "INR",
+      needs: [],
+      agent: undefined,
+    });
+    expect(itself).toEqual([
+      "Reminds whoever requests wait on: the day before, on the day and once late.",
+      "Asks everyone with the role Approver about requests until one of them answers, or the owners when none of them can.",
+      "Tells everyone with the role Approver when a request is added.",
+      "Tells whoever is under “Person” when a request reaches Approved.",
+      "Tells whoever is under “Person” when a request reaches Refused.",
+    ]);
+    expect(roleSays(c, "leave", "approver")).toContain(
+      "Is asked about requests until someone answers.",
+    );
+    expect(roleSays(c, "leave", "team")).toHaveLength(1);
   });
 
   it("says what would leave it waiting on nobody, or on someone who can do nothing", () => {

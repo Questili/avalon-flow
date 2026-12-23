@@ -140,6 +140,8 @@ figures:
   late: { is: "count(tasks where late = 'yes')", late: true }
   to_confirm: "count(tasks where finished = 'no' and suggested = 'yes')"
 automations:
+  given: { when: { given: tasks, to: owner }, tell: owner }
+  put_on: { when: { given: tasks, to: with }, tell: with }
   late: { when: { late: tasks, wait: due }, tell: asked_by }
 roles:
   team:

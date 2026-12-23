@@ -161,6 +161,8 @@ figures:
   late: { is: "count(projects where health = 'late' and stage = 'open')", late: true }
   at_risk: "count(projects where health = 'at risk' and stage = 'open')"
 automations:
+  given: { when: { given: projects, to: lead }, tell: lead }
+  put_on: { when: { given: projects, to: people }, tell: people }
   notice:
     when: { due: projects, wait: notice, within: 14 }
     tell: [me, lead]

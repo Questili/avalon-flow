@@ -31,6 +31,7 @@ import {
 } from "../../lead/KinEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { outsideSource, stampEvent, stampNotice, stampReads } from "../../lead/OutsideContent.ts";
+import { holderChat } from "../../pulse/holderNotice.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { quoteLine } from "../../text.ts";
@@ -58,6 +59,7 @@ import {
 import { readLate } from "./late.ts";
 import { dateLabel } from "./say.ts";
 import { decodeChain, encodeChain, type DecodedTrigger, type StoredFireStatus } from "./schema.ts";
+import { whoIs } from "./them.ts";
 import { TRIGGER_WAKE } from "./wake.ts";
 
 /**
@@ -628,8 +630,6 @@ const theyAre = Effect.fn("SpaceTriggers.theyAre")(function* (
   some: ReadonlyArray<FireCandidate>,
 ) {
   const held = yield* store.held(orgId);
-  const byRole = (name: string) =>
-    held.flatMap((one) => (one.space === trigger.space && one.role === name ? [one.person] : []));
   const theirs = new Map<KinPersonId, Array<FireCandidate>>();
   for (const candidate of some) {
     const { fact } = candidate;
@@ -642,14 +642,10 @@ const theyAre = Effect.fn("SpaceTriggers.theyAre")(function* (
     const ids = names.flatMap((name): ReadonlyArray<string> => {
       // An owner who asked to hear of all of it hears of their own too.
       if (name === "me" && given === undefined) return [trigger.madeBy];
-      const value =
-        name === "me"
-          ? trigger.madeBy
-          : given !== undefined && when?._tag === "given" && when.field === name
-            ? given.to
-            : row?.cells[name];
       const people =
-        typeof value === "string" ? [value] : Array.isArray(value) ? value : byRole(name);
+        given !== undefined && when?._tag === "given" && when.field === name
+          ? given.to
+          : whoIs(name, { space: trigger.space, madeBy: trigger.madeBy, held, row });
       return people.filter((person) => person !== by);
     });
     for (const id of new Set(ids)) {
@@ -770,6 +766,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       readonly outside: ReadonlyArray<string>;
       readonly given: Given | undefined;
     }> = [];
+    const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
     const not: Array<string> = [];
     let reminded = false;
     for (const [id, all] of them) {
@@ -785,7 +782,11 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
           : open.length === 1
             ? yield* seenBy(deps.store, orgId, id, company, open[0]!.fact, moment)
             : undefined;
-      const chatId = yield* personDirectChat(orgId, id);
+      const chatId =
+        typeof seen === "string"
+          ? undefined
+          : ((yield* personDirectChat(orgId, id)) ??
+            (lead === undefined ? undefined : yield* holderChat(orgId, id, lead.agentId)));
       if (typeof seen === "string") not.push(`${name} ${seen}`);
       else if (chatId === undefined) not.push(`${name} has no direct chat yet`);
       else {

@@ -148,7 +148,15 @@ export function roleSays(c: C, space: string, role: string): ReadonlyArray<strin
     if (same) same.many.push(many);
     else lines.push({ many: [many], before, rest });
   }
+  const asked = Object.values(c.kinds).flatMap((kind) =>
+    kind.space === space && kind.waits.some((wait) => wait.who === undefined && wait.on === role)
+      ? [manyOf(def, kind.name)]
+      : [],
+  );
   return lines.length
-    ? lines.map(({ many, before, rest }) => `Sees ${before} ${listed(many)}${rest}`)
+    ? [
+        ...lines.map(({ many, before, rest }) => `Sees ${before} ${listed(many)}${rest}`),
+        ...(asked.length ? [`Is asked about ${listed(asked)} until someone answers.`] : []),
+      ]
     : ["Opens nothing yet."];
 }

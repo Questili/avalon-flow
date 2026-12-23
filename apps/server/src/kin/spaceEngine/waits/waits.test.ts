@@ -27,6 +27,7 @@ import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinPulse from "../../pulse/KinPulse.ts";
 import type { KinPushSettled } from "../../push/KinPushTopics.ts";
+import * as SpaceTriggers from "../triggers/SpaceTriggers.ts";
 import { stillWaits } from "./reminded.ts";
 import { KinPushSender } from "../../push/KinPushSenderService.ts";
 import { personHoldNow } from "../../triggers/quietHold.ts";
@@ -1203,6 +1204,48 @@ describe("SpaceWaits: a wait on a role", () => {
         WHERE org_id = ${orgId} AND key = ${`engine-wait:${goa}:starts`}`;
         assert.strictEqual(about!.n, 2);
       }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "the asker hears the answer once, in one line, and no approver hears of their own",
+    () =>
+      Effect.gen(function* () {
+        const triggers = yield* SpaceTriggers.SpaceTriggers;
+        yield* seedLeave([nita]);
+        yield* triggers.tickOrg(orgId);
+        const told = Effect.fnUntraced(function* (person: KinPersonId) {
+          yield* triggers.tickOrg(orgId);
+          yield* sweepOrg(orgId, BASE_MS);
+          yield* triggers.tickOrg(orgId);
+          return (yield* noticesFor(person)).map((note) => note.body);
+        });
+        const goa = yield* ask(zoya, "Goa", "2027-03-01");
+        const home = yield* ask(zoya, "Home", "2027-03-01");
+        yield* ask(nita, "Own", "2027-03-01");
+        assert.deepStrictEqual(yield* told(nita), [
+          "Leave: new request “Goa”.",
+          "Leave: new request “Home”.",
+        ]);
+        assert.deepStrictEqual(yield* told(zoya), []);
+        const refuse = (id: string) =>
+          actAs(nita, [{ do: "move", id, by: "refuse", with: { answer: "Too busy" } }]);
+        yield* actAs(nita, [{ do: "move", id: goa, by: "approve" }]);
+        yield* refuse(home);
+        const heard = [
+          "Leave: request “Goa” reached Approved.",
+          "Leave: request “Home” reached Refused.",
+        ];
+        assert.deepStrictEqual(yield* told(zoya), heard);
+
+        // Switched off, the app still says that what they asked for is over.
+        const { triggers: all } = yield* triggers.list(as(rhea), { orgId, space: "leave" });
+        const { triggerId } = all.find((one) => one.part === "refused")!;
+        yield* triggers.pause(as(rhea), { orgId, triggerId, paused: true });
+        const sea = yield* ask(zoya, "Sea", "2027-03-01");
+        yield* told(zoya);
+        yield* refuse(sea);
+        assert.deepStrictEqual(yield* told(zoya), [...heard, "Nita finished Sea (Leave)."]);
+      }).pipe(Effect.provide(SpaceTriggers.layer.pipe(Layer.provideMerge(makeLayer())))),
   );
 
   it.effect("reads a thousand of them in as many queries as one", () =>
