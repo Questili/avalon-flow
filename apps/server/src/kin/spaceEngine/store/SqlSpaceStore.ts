@@ -16,6 +16,8 @@ import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
 import { filesIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
+import { putBack as broughtBack } from "../many/putBack.ts";
+import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
 import { wouldSave } from "../service/wouldSave.ts";
@@ -34,6 +36,7 @@ import type {
   Moving,
   Outcome,
   Raw,
+  Refusal,
   Source,
   SpaceNote,
   SpaceStore,
@@ -741,7 +744,42 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ),
     );
 
-  const takeBack: SpaceStore["takeBack"] = (org, who, ask) =>
+  const tooLargeIn = (live: Live, unit: ReadonlyArray<Cmd>): Refusal | undefined => {
+    for (const [step, cmd] of unit.entries())
+      for (const [field, value] of Object.entries(("with" in cmd && cmd.with) || {})) {
+        const kind = cmd.do === "add" ? cmd.kind : kindOf(cmd.id);
+        if (tooLarge(value, live.catalog.get(kind)?.live.get(field)?.places ?? 0))
+          return { no: "This is too large.", rule: "type", step, field };
+      }
+    return undefined;
+  };
+  const sift: SpaceStore["sift"] = (org, who, { units, reader }) =>
+    NodeSqliteClient.readOnly(
+      sql.withTransaction(
+        Effect.gen(function* () {
+          const live = yield* liveOf(org);
+          const stateFor = Effect.fnUntraced(function* (viewer: Who, some: ReadonlyArray<Cmd>) {
+            const loader = new Loader(sql, org, live.c, live.catalog, viewer);
+            yield* Effect.gen(() => loader.load(some));
+            return yield* loadedState(org, live.c, loader);
+          });
+          const state = yield* stateFor(who, units.flat());
+          const sifted = siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, unit));
+          if (reader === undefined || reader.owner) return { ...sifted.outcome, unseen: 0 };
+          const going = sifted.outcome.goes.flatMap((at) => units[at]!);
+          const theirs = yield* stateFor(reader, going);
+          return { ...sifted.outcome, unseen: sifted.unseenBy(theirs, reader) };
+        }),
+      ),
+    );
+
+  /** Records leaving or coming back just as they were, those that can. */
+  const returning = (
+    put: typeof takenBack,
+    org: string,
+    who: Who,
+    ask: Parameters<SpaceStore["takeBack"]>[2],
+  ) =>
     sql.withTransaction(
       Effect.gen(function* () {
         const live = yield* liveOf(org);
@@ -754,7 +792,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         yield* Effect.gen(() => loader.ensure([...ids, ...linking]));
         yield* Effect.gen(() => loader.load(ids.map((id) => ({ do: "reverse", id }))));
         const state = yield* loadedState(org, live.c, loader);
-        const answer = takenBack(live.c, state, who, ask.records);
+        const answer = put(live.c, state, who, ask.records);
         if (answer.wrote.length > 0) yield* write(org, live, loader, state, answer, who, ask);
         return {
           gone: answer.wrote.map((rec) => rec.id),
@@ -763,6 +801,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         };
       }),
     );
+
+  const takeBack: SpaceStore["takeBack"] = (org, who, ask) => returning(takenBack, org, who, ask);
+  const putBack: SpaceStore["putBack"] = (org, who, ask) => returning(broughtBack, org, who, ask);
 
   const keepPrint: SpaceStore["keepPrint"] = (org, who, { via, ...ask }) =>
     sql.withTransaction(
@@ -1108,6 +1149,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     files: (org, ids) => NodeSqliteClient.readOnly(provide(filesNamed(org, ids))),
     act,
     takeBack,
+    putBack,
+    sift,
     keepPrint,
     history,
     publish,

@@ -57,6 +57,7 @@ import { placed } from "../build/place.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { makeKinEngineHandlers } from "../service/rpcHandlers.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
+import { SpaceMany } from "../many/SpaceMany.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import * as SpaceTriggers from "./SpaceTriggers.ts";
 import { spaceTriggerHandlers, spaceTriggerTool, TRIGGER_OWNER_REFUSED } from "./tools.ts";
@@ -1547,6 +1548,7 @@ describe("SpaceTriggers", () => {
       // The handlers read every Spaces service when made; these calls reach only the triggers.
       const untouched = Context.empty().pipe(
         Context.add(SpaceTransfer, {} as SpaceTransfer["Service"]),
+        Context.add(SpaceMany, {} as SpaceMany["Service"]),
       );
       const services = Context.make(KinIdentity, rpcIdentity).pipe(
         Context.add(SpaceEngine.SpaceEngine, rpcEngine),

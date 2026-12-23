@@ -75,6 +75,12 @@ const make = Effect.gen(function* () {
       Effect.map((links) => [...new Set([...ids, ...links.map((link) => link.to)])]),
       Effect.provideService(SqlClient.SqlClient, sql),
     );
+  const returning = (done: ReturnType<SpaceStore["takeBack"]>, org: string) =>
+    sql.withTransaction(
+      Effect.tap(done, (went) =>
+        "gone" in went && went.gone.length > 0 ? follow(org, went.gone) : Effect.void,
+      ),
+    );
   return {
     ...store,
     act: (org, who, ask) =>
@@ -93,12 +99,8 @@ const make = Effect.gen(function* () {
                 : Effect.void,
             ),
           ),
-    takeBack: (org, who, ask) =>
-      sql.withTransaction(
-        Effect.tap(store.takeBack(org, who, ask), (done) =>
-          "gone" in done && done.gone.length > 0 ? follow(org, done.gone) : Effect.void,
-        ),
-      ),
+    takeBack: (org, who, ask) => returning(store.takeBack(org, who, ask), org),
+    putBack: (org, who, ask) => returning(store.putBack(org, who, ask), org),
     setRoles: (org, input) =>
       sql.withTransaction(
         Effect.tap(store.setRoles(org, input), (set) => (set ? follow(org) : Effect.void)),
