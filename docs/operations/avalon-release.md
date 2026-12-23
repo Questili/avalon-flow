@@ -10,14 +10,14 @@ An Avalon Flow release is a commit on `main` that runs on the host. Deploying st
 
 ## The release that moves the lists into Spaces
 
-A build with Spaces doesn't show the old lists, so a plain `update.sh <commit>` refuses while a host still has lists to move. Two runs replace step 3 of that one deploy, both as `avalon`:
+A build with Spaces doesn't show the old lists, so a plain `update.sh <commit>` refuses while a host still has lists to move. Two runs replace step 3 of that one deploy. On a host that still runs under the name Kin they are the two runs of [`adopt-kin-host.sh`](../../ops/avalon/host/README.md#a-host-from-before-the-rename) as root, which give it today's names in the same stop. Everywhere else, as `avalon`:
 
-1. `update.sh <commit> --rehearse`, at any time. It builds the commit and tries the whole move on a copy, beside the running server. The owner reads the list it prints. What is under "Do these first" is done in the version they use today, and then it is rehearsed again. When it passes, its last line is the next command, with a code that stands for that list.
-2. `update.sh <commit> --agreed <code>`, when nobody minds a minute without the server. It stops the server, takes a copy, moves everything in one transaction with every check run again, and starts the new build. More work done since the rehearsal is fine. A new kind of difference is refused, and then rehearse again. If the move or the new build fails, today's build starts again on the untouched lists. If the run itself is cut off, run the same command again.
+1. `update.sh <commit> --rehearse`, at any time. It builds the commit and tries the whole move on a copy, beside the running server. The owner reads the list it prints. What is under "Do these first" is done in the version they use today, and then it is rehearsed again. When it passes, it ends with the next command, with a code that stands for that list, and with how long the server will be away, reckoned from how long the rehearsal took.
+2. `update.sh <commit> --agreed <code>`, when nobody minds that long without the server. It stops the server, takes a copy, moves everything in one transaction with every check run again, and starts the new build. More work done since the rehearsal is fine. A new kind of difference is refused, and then rehearse again. If the move or the new build fails, today's build starts again on the untouched lists. If the run itself is cut off, run the same command again.
 
 Add `--person <id>` to both when it says it can't tell who the owner is.
 
-The last line of the second run is the way back: `update.sh --back-to <backup> <build>`. It puts back the copy from before the move and the build that ran then, and keeps the moved database beside it as `statev2.sqlite.failed-<sha>`. Everything written after the move is only in that file, and whoever signed in since signs in again. It needs the earlier build, which later updates remove from `~/avalon-builds`, so decide within the next update or two. The copy itself is never pruned.
+The way back is `update.sh --undo-move`. It puts back the lists, the settings and the build from right before the move, starts that build and says so. Everything written after the move is only in the database it moves aside, `statev2.sqlite.failed-<sha>` (with `-2`, `-3` and so on when that name is taken: it never replaces one). Whoever signed in since signs in again. If it is cut off, run it again. Moving again later starts with a new rehearsal. It needs the earlier build, which later updates remove from `~/avalon-builds`, so decide within the next update or two. The copy itself is never pruned.
 
 ## Cut a desktop release
 

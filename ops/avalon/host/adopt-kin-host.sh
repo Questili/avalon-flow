@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
-# Moves a host set up while Avalon was named Kin onto today's names, once, before its first update
-# to a renamed release. Run as root from the root-owned clone, checked out at that release:
+# Moves a host set up while Avalon was named Kin onto today's names and its lists into Spaces, once, in
+# one stop. Run as root from the root-owned clone, checked out at the release the check passed:
 #
-#   sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh            moves it
-#   sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish   days after the update, cleans up
+#   sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --rehearse         builds the release and tries
+#                                                       the move on a copy, beside the running server
+#   sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --agreed <code>    does it, with the code the
+#                                                       rehearsal printed
+#   sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --finish           days later, cleans up
 #
-# Stops the server, moves the files update.sh and the units look for, then runs setup.sh, which
-# starts the same build again under avalon-server. Keeps the `kin` account, ~/.t3 and the build that
-# runs now. Safe to run again after a failure. The old settings, builds and agent sandbox stay for
-# going back, until --finish.
+# --agreed installs what it can while the server still runs. Then it stops the server, moves the files
+# update.sh and the units look for, and runs update.sh, which moves the lists and starts the new build,
+# or starts the old build again on the untouched lists. Keeps the `kin` account, ~/.t3 and the build
+# that runs now. Cut off anywhere, the same command goes on from there. The old settings, builds and
+# agent sandbox stay for going back, until --finish.
 set -euo pipefail
 
 ACCOUNT=kin
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# For fast_forward. It defines its functions and runs nothing.
+# shellcheck source=ops/avalon/host/update.sh
+source "$SCRIPT_DIR/update.sh"
 
 say() { echo "adopt-kin-host.sh: $*" >&2; }
 die() { say "$*"; exit 1; }
@@ -29,26 +36,65 @@ add_names() {
   done <<<"$lines"
 }
 
-# What the account does in its own home, so root never follows a link it planted. $1: the release.
+# repo_home: where the account's clone is.
+repo_home() {
+  local named
+  named="$(sed -n 's/^\(KIN\|AVALON\)_REPO=//p' "$HOME/.config/kin/kin-server.env" "$HOME/.config/avalon/avalon-server.env" 2>/dev/null | tail -n1)" || true
+  echo "${named:-$HOME/t3code}"
+}
+
+# The account's clone, at the release and on today's branch. The server runs from its build, not from here.
+adopt_clone() {
+  REPO="$(repo_home)"
+  git -C "$REPO" fetch -q origin "+refs/heads/main:refs/remotes/origin/main"
+  if [ "$(git -C "$REPO" branch --show-current)" = kin ]; then git -C "$REPO" branch -M kin main; fi
+  fast_forward "$1"
+}
+
+# run_update [args]: the release's own update.sh, from the account's clone.
+run_update() { bash "$(repo_home)/ops/avalon/host/update.sh" "$@"; }
+
+# Everything that can say no while the server still runs. $1: the release. $2: the code.
+check_home() {
+  local build="$HOME/avalon-builds/$1" repo short
+  repo="$(repo_home)"
+  if [ ! -f "$build/apps/server/dist/.built" ] || [ ! -s "$build/.rehearsed" ]; then
+    die "this release wasn't rehearsed here yet. Nothing changed. Run this first, it stops nothing: adopt-kin-host.sh --rehearse"
+  fi
+  [ "$(cat "$build/.rehearsed")" = "$2" ] || die "$2 isn't the code the last rehearsal printed. Nothing changed."
+  # shellcheck source=/dev/null
+  short="$(source "$repo/ops/avalon/host/update.sh"; REPO="$repo"; space_short)"
+  [ -z "$short" ] || die "not enough disk space: $short. Nothing changed."
+}
+
+# What the account does in its own home, so root never follows a link it planted. The server stops here.
 adopt_home() {
-  local release="$1" unit file repo node dest item
+  local unit file repo node dest item
   cd "$HOME"
   move() {
     [ -e "$1" ] || [ -L "$1" ] || return 0
     if [ -e "$2" ] || [ -L "$2" ]; then die "both ~/$1 and ~/$2 exist; remove the wrong one, then run this again."; fi
+    if [ -n "${3:-}" ]; then return; fi
     mkdir -p "$(dirname "$2")"
     mv -T "$1" "$2"
   }
+  renames() { # [look]: only looks for two of the same, which has to be known before the server stops
+    move .config/kin .config/avalon "$@"
+    move .config/avalon/kin-server.env .config/avalon/avalon-server.env "$@"
+    move kin-current avalon-current "$@"
+    move kin-update-backups avalon-update-backups "$@"
+    move .t3/userdata/kin-backup-status.json .t3/userdata/avalon-backup-status.json "$@"
+    if [ ! -L .t3/kin-tools ]; then move .t3/kin-tools .t3/avalon-tools "$@"; fi
+  }
+  renames look
 
   if [ -e .t3/.kin-state.lock ]; then
     exec 8>>.t3/.kin-state.lock
     flock -n 8 || die "an update or restore is running (.kin-state.lock is held). Nothing changed."
   fi
-  repo="$(sed -n 's/^\(KIN\|AVALON\)_REPO=//p' .config/kin/kin-server.env .config/avalon/avalon-server.env 2>/dev/null | tail -n1)" || true
-  repo="${repo:-$HOME/t3code}"
-  [ -z "$(git -C "$repo" status --porcelain --untracked-files=no)" ] || die "$repo has changes. Nothing changed."
-  git -C "$repo" fetch origin "+refs/heads/main:refs/remotes/origin/main"
-  git -C "$repo" merge-base --is-ancestor HEAD "$release" || die "$repo can't fast-forward to $release. Nothing changed."
+  repo="$(repo_home)"
+  # shellcheck source=/dev/null
+  if [ -L kin-current ]; then (source "$repo/ops/avalon/host/update.sh"; wait_for_turns); fi
 
   for unit in kin-backup.timer kin-temp-clean.timer kin-litestream.service kin-server.service; do
     systemctl --user cat "$unit" >/dev/null 2>&1 || continue
@@ -58,17 +104,8 @@ adopt_home() {
     [ "$(systemctl --user show -P MainPID "$unit")" = 0 ] || die "$unit is still running. Its files are where they were."
   done
 
-  if [ "$(git -C "$repo" branch --show-current)" = kin ]; then git -C "$repo" branch -M kin main; fi
-  git -C "$repo" merge -q --ff-only "$release"
-  move .config/kin .config/avalon
-  move .config/avalon/kin-server.env .config/avalon/avalon-server.env
-  move kin-current avalon-current
-  move kin-update-backups avalon-update-backups
-  move .t3/userdata/kin-backup-status.json .t3/userdata/avalon-backup-status.json
-  if [ ! -L .t3/kin-tools ]; then
-    move .t3/kin-tools .t3/avalon-tools
-    if [ -d .t3/avalon-tools ]; then ln -s avalon-tools .t3/kin-tools; fi
-  fi
+  renames
+  if [ -d .t3/avalon-tools ] && [ ! -L .t3/kin-tools ]; then ln -s avalon-tools .t3/kin-tools; fi
   add_names .t3/service.env
   add_names .config/avalon/backup.env
   # backup.sh prunes by this name.
@@ -94,7 +131,22 @@ adopt_home() {
   systemctl --user daemon-reload
 }
 
+# After adopt_home gave up: the old server runs again if none of its files have moved yet.
+old_again_home() {
+  if [ ! -L "$HOME/kin-current" ] || [ ! -f "$HOME/.config/kin/kin-server.env" ]; then return 1; fi
+  systemctl --user enable --now kin-server
+  systemctl --user enable --now kin-backup.timer kin-temp-clean.timer 2>/dev/null || true
+}
+
+# After an update that stopped before it touched the server: never leave it off.
+start_home() {
+  if systemctl --user --quiet is-active avalon-server; then return 0; fi
+  [ -e "$HOME/avalon-current" ] || return 1
+  systemctl --user start avalon-server
+}
+
 # Runs one of this script's functions as an account, in its own session and environment.
+HOME_PARTS=(say die add_names fast_forward repo_home adopt_clone run_update check_home adopt_home old_again_home start_home finish_home)
 in_home() {
   local account="$1" uid home
   shift
@@ -102,9 +154,9 @@ in_home() {
   home="$(getent passwd "$account" | cut -d: -f6)"
   # shellcheck disable=SC2016 # the account's shell expands these.
   setsid -w runuser -u "$account" -- env -i HOME="$home" USER="$account" LOGNAME="$account" \
-    PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$uid" \
+    PATH="$home/.local/bin:$home/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="/run/user/$uid" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-    bash -c 'set -euo pipefail; eval "$1"; shift; "$@"' _ "$(declare -f say die add_names adopt_home finish_home)" "$@" </dev/null
+    bash -c 'set -euo pipefail; eval "$1"; shift; "$@"' _ "$(declare -f "${HOME_PARTS[@]}")" "$@" </dev/null
 }
 
 # What only the old build used, in the account's own home.
@@ -142,47 +194,77 @@ finish() {
 }
 
 main() {
-  local release file
+  local release file done=0 begun
   [ "$(id -u)" -eq 0 ] || die "run it as root (sudo)."
   case "${1:-}" in
     --finish) finish; return ;;
-    "") ;;
-    *) die "unknown argument '$1'; the only one is --finish." ;;
+    --rehearse) ;;
+    --agreed) [ -n "${2:-}" ] || die "add the code the rehearsal printed: --agreed <code>. Nothing changed." ;;
+    *) die "run it with --rehearse first: it stops nothing, and prints what to run next." ;;
   esac
   release="$(git -C "$SCRIPT_DIR" rev-parse HEAD)"
   id -u "$ACCOUNT" >/dev/null 2>&1 || die "there is no $ACCOUNT account here, so nothing to move."
   # The other scripts look for avalon first.
   ! id -u avalon >/dev/null 2>&1 || die "this host also has an avalon account; move it by hand."
-  in_home "$ACCOUNT" adopt_home "$release"
+  in_home "$ACCOUNT" adopt_clone "$release"
+  if [ "$1" = --rehearse ]; then
+    in_home "$ACCOUNT" run_update "$release" "$@"
+    return
+  fi
+  in_home "$ACCOUNT" check_home "$release" "$2"
 
+  say "installing what the new version needs. The server still runs."
+  if [ -L /root/kin-runner-node ] && [ ! -e /root/avalon-runner-node ]; then
+    ln -sT "$(readlink -f /root/kin-runner-node)" /root/avalon-runner-node
+  fi
+  "$SCRIPT_DIR/setup.sh" --agent-only || die "setup.sh couldn't prepare the agents' sandbox; see above. The server still runs. Then run this again."
+  in_home "$ACCOUNT" run_update --sync-tools
+  # The sandboxed agents' own files, which no backup has. A resumed one looks in the new folder. Copied
+  # now, and only what has changed once more when nothing runs.
+  local from=/var/lib/kin-agent/work to=/var/lib/avalon-agent/work copying=""
+  if [ -d "$from" ] && [ -d "$to" ] && [ -z "$(ls -A "$to")" ]; then
+    copying=1
+    mkdir -p "$to.moving"
+    cp -au --reflink=auto "$from/." "$to.moving/" 2>/dev/null || true
+  fi
+
+  begun="$(date +%s)"
+  say "stopping the server. From here until it says so, Avalon Flow is away."
+  if ! in_home "$ACCOUNT" adopt_home; then
+    if in_home "$ACCOUNT" old_again_home; then die "nothing changed; the server runs as before."; fi
+    die "the server is stopped, with its data as it was. Put right what is said above, then run the same command again."
+  fi
   if [ -d /etc/kin-litestream ] && [ ! -e /etc/avalon-litestream ]; then
     for file in /etc/kin-litestream/litestream.{yml,env}; do
       if [ -f "$file" ]; then sed -i 's/KIN_LITESTREAM_/AVALON_LITESTREAM_/g' "$file"; fi
     done
     mv -T /etc/kin-litestream /etc/avalon-litestream
   fi
-  if [ -L /root/kin-runner-node ] && [ ! -e /root/avalon-runner-node ]; then
-    ln -sT "$(readlink -f /root/kin-runner-node)" /root/avalon-runner-node
+  if [ -n "$copying" ]; then
+    cp -au --reflink=auto "$from/." "$to.moving/"
+    chown -Rh avalon-agent:avalon-agent "$to.moving"
+    rmdir "$to"
+    mv -T "$to.moving" "$to"
   fi
+  "$SCRIPT_DIR/setup.sh" --no-start || say "setup.sh reported problems above; going on, and it runs again at the end."
+
+  in_home "$ACCOUNT" run_update "$release" "$@" || done=$?
+  # 42: updated, and its sandbox is newer than the one before. setup.sh did that part already.
+  if [ "$done" != 0 ] && [ "$done" != 42 ]; then
+    in_home "$ACCOUNT" start_home || true
+    die "this host has its new names, and the update didn't finish: see above. When that is put right, run the same command again."
+  fi
+  say "Avalon Flow is back, on the new version. It was away for $(($(date +%s) - begun)) s."
+
   if [ -f /etc/nginx/sites-enabled/kin ] && [ ! -e /etc/nginx/sites-enabled/avalon ]; then
     mv -T /etc/nginx/sites-enabled/kin /etc/nginx/sites-enabled/avalon
   fi
   # The link stays: nginx, until public-address.sh runs again, and every certificate renewal use it.
   if [ -d /var/www/kin-acme ] && [ ! -e /var/www/avalon-acme ]; then mv -T /var/www/kin-acme /var/www/avalon-acme; fi
   if [ -d /var/www/avalon-acme ] && [ ! -e /var/www/kin-acme ]; then ln -sT avalon-acme /var/www/kin-acme; fi
-
-  say "files moved; setup.sh starts the server again."
-  "$SCRIPT_DIR/setup.sh" ||
-    say "setup.sh reported problems above; fix them and run it again: $SCRIPT_DIR/setup.sh"
-  # The sandboxed agents' own files, which no backup has. A resumed one looks in the new folder.
-  if [ -d /var/lib/kin-agent/work ] && [ -d /var/lib/avalon-agent/work ] && [ -z "$(ls -A /var/lib/avalon-agent/work)" ]; then
-    rm -rf /var/lib/avalon-agent/work.moving
-    cp -a /var/lib/kin-agent/work /var/lib/avalon-agent/work.moving
-    chown -Rh avalon-agent:avalon-agent /var/lib/avalon-agent/work.moving
-    rmdir /var/lib/avalon-agent/work
-    mv -T /var/lib/avalon-agent/work.moving /var/lib/avalon-agent/work
-  fi
-  say "now update, as $ACCOUNT: ~/t3code/ops/avalon/host/update.sh $release"
+  "$SCRIPT_DIR/setup.sh" || say "setup.sh reported problems above; the server runs. Fix them and run it again: $SCRIPT_DIR/setup.sh"
+  if [ -e /etc/nginx/sites-enabled/avalon ]; then say "this host has a public address: run $SCRIPT_DIR/public-address.sh <name> once more, so nginx guards the new addresses."; fi
+  say "done. In a few days, when all is well: $SCRIPT_DIR/adopt-kin-host.sh --finish"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

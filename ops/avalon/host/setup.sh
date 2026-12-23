@@ -11,7 +11,9 @@
 #   sudo /root/avalon-ops/ops/avalon/host/setup.sh [--dry-run] [--user avalon] [--agent-user avalon-agent] [--checkout /home/avalon/t3code] [--node /usr/bin/node]
 #
 # --checkout is avalon's source clone. Builds live in ~avalon/avalon-builds; update.sh makes them.
-# --prepare defers the checklist until install.sh has run the first build.
+# --prepare defers the checklist until install.sh has run the first build. adopt-kin-host.sh uses the
+# other two: --agent-only does the slow part, the agents' sandbox, while the old server still runs, and
+# --no-start does all but start the server and check it.
 set -euo pipefail
 
 AVALON_USER=avalon
@@ -26,18 +28,22 @@ CHECKOUT=""
 NODE_OVERRIDE=""
 DRY_RUN=0
 PREPARE=0
+AGENT_ONLY=0
+NO_START=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AGENT_SRC="$(cd "$SCRIPT_DIR/.." && pwd)/agent"
 ORIG_ARGS=("$@")
 
 usage() {
-  sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --prepare) PREPARE=1 ;;
+    --agent-only) AGENT_ONLY=1 ;;
+    --no-start) NO_START=1 ;;
     --user) AVALON_USER="${2:?--user needs a name}"; shift ;;
     --agent-user) AGENT_USER="${2:?--agent-user needs a name}"; shift ;;
     --checkout) CHECKOUT="${2:?--checkout needs a path}"; shift ;;
@@ -772,6 +778,8 @@ profile avalon-agent-bwrap $AGENT_OPT_DIR/bwrap flags=(unconfined) {
   fi
 fi
 
+if [ "$AGENT_ONLY" -eq 1 ]; then exit 0; fi
+
 as_avalon() {
   if [ "$DRY_RUN" -eq 0 ] && command -v setsid >/dev/null 2>&1; then
     setsid -w sudo -u "$AVALON_USER" -H env \
@@ -930,6 +938,7 @@ if [ "$has_litestream_bin" -eq 1 ] && [ -f "$LITESTREAM_CONFIG" ] && [ -f "$LITE
   run as_avalon systemctl --user enable avalon-litestream.service
   run as_avalon systemctl --user restart avalon-litestream.service
 fi
+if [ "$NO_START" -eq 1 ]; then exit 0; fi
 has_current_build=0
 if [ "$DRY_RUN" -eq 0 ]; then
   if run_as_user "$AVALON_USER" test -f "$CURRENT/apps/server/dist/bin.mjs" 2>/dev/null; then

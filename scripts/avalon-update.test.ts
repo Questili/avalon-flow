@@ -173,7 +173,9 @@ publish() { (public_main h01.example.org --staging --email ops@example.org); ech
 `;
 
 describe("a host set up under the name Kin", () => {
-  it("adopt-kin-host.sh moves its files once and keeps the running build", () => {
+  // It needs the host's own GNU mv and sed.
+  const onLinux = it.skipIf(HostProcess.Platform.defaultValue() !== "linux");
+  onLinux("adopt-kin-host.sh moves its files once and keeps the running build", () => {
     const { out, said } = onFakeHost(String.raw`
 source "$(dirname "$SCRIPT")/adopt-kin-host.sh"
 unset -f git mv
@@ -182,7 +184,8 @@ export GIT_COMMITTER_NAME=Rhea GIT_COMMITTER_EMAIL=rhea@ambermill.test
 rm -rf "$HOME/avalon-builds" "$HOME/avalon-current"
 git init -q -b main "$HOME/origin" && git -C "$HOME/origin" commit -q --allow-empty -m old
 git clone -q "$HOME/origin" "$HOME/t3code" && git -C "$HOME/t3code" branch -m kin
-git -C "$HOME/origin" commit -q --allow-empty -m renamed
+mkdir -p "$HOME/origin/ops/avalon/host" && cp "$SCRIPT" "$HOME/origin/ops/avalon/host/"
+git -C "$HOME/origin" add . && git -C "$HOME/origin" commit -q -m renamed
 release="$(git -C "$HOME/origin" rev-parse HEAD)"
 cd "$HOME"
 mkdir -p .config/kin .config/systemd/user .local/bin .t3/kin-tools/bin .t3/userdata/kin/blobs kin-builds/old kin-update-backups
@@ -193,8 +196,15 @@ printf 'KIN_PUBLIC_URL=https://h01.example.org\nKIN_SET=old\nAVALON_SET=new\nOTH
 echo '{}' >.t3/userdata/kin-backup-status.json
 touch .config/systemd/user/kin-server.service .config/systemd/user/kin-backup.timer .local/bin/kin
 systemctl() { case "$*" in *"show -P MainPID"*) echo 0 ;; *) echo "$*" >>"$HOME/calls" ;; esac; }
-(set -euo pipefail; adopt_home "$release") || echo "failed"
-(set -euo pipefail; adopt_home "$release") || echo "failed again"
+(set -euo pipefail; adopt_clone "$release"; check_home "$release" 0a1b2c3d) || echo "not rehearsed"
+mkdir .config/avalon && touch .config/avalon/avalon-server.env avalon-update-backups
+(set -euo pipefail; adopt_home) || echo "two of the same"
+rm -r .config/avalon avalon-update-backups
+touch calls; grep -c 'disable --now' calls || true
+(set -euo pipefail; old_again_home) && echo "runs as before"
+(set -euo pipefail; adopt_home) || echo "failed"
+(set -euo pipefail; adopt_clone "$release"; adopt_home) || echo "failed again"
+(set -euo pipefail; old_again_home) || echo "no way to the old names any more"
 echo "$(git -C t3code branch --show-current) $([ "$(git -C t3code rev-parse HEAD)" = "$release" ] && echo at the release)"
 echo "current $(basename "$(readlink avalon-current)"), tools $(readlink .t3/kin-tools)"
 ls -d avalon-update-backups .t3/avalon-tools/bin .t3/userdata/avalon-backup-status.json .t3/userdata/kin/blobs
@@ -211,6 +221,11 @@ tr '\n' ' ' <.t3/service.env; tr '\n' ' ' <.config/avalon/backup.env | sed "s#$H
 ls -d kin-builds .t3/kin-tools .config/systemd/user/avalon-server.service.d/kin.conf 2>/dev/null || echo "old build gone"
 tail -n1 calls`);
     expect(out, said).toEqual([
+      "not rehearsed",
+      "two of the same",
+      "0",
+      "runs as before",
+      "no way to the old names any more",
       "main at the release",
       "current old, tools avalon-tools",
       ".t3/avalon-tools/bin",
@@ -727,7 +742,11 @@ grep -E "^sleep|^systemctl --user stop" "$HOME/calls" | grep -n "systemctl --use
     // The new build's `avalon movein`, as the host meets it: a report, a code, and a copy it takes itself.
     const LISTS = String.raw`
 sqlite3 "$DB" "CREATE TABLE avalon_records (title TEXT); INSERT INTO avalon_records VALUES ('Old task');"
+echo before >"$HOME/.t3/userdata/settings.json"
 NEW="$(build new 149)"
+SHA="$(printf 'c%.0s' {1..40})"
+command mv "$NEW" "$BUILDS/$SHA" && NEW="$BUILDS/$SHA" && touch "$NEW/apps/server/dist/.built"
+mkdir -p "$NEW/apps/server/src/avalon/spaceEngine/movein" && touch "$NEW/apps/server/src/avalon/spaceEngine/movein/command.ts"
 echo '{ "engines": { "node": "24.13.1" } }' | tee "$NEW/package.json" >"$OLD/package.json"
 SERVER_MIGRATES=0
 MOVES=1
@@ -739,96 +758,196 @@ mise() {
       cp "$DB" "\${!#}"
       sqlite3 "$DB" "CREATE TABLE avalon_engine_movein (org_id TEXT); INSERT INTO avalon_engine_movein VALUES ('o');
         INSERT INTO avalon_sql_migrations VALUES (149, 'New'); INSERT INTO notes VALUES ('moved');"
-      printf '%s\n' "The company is in Spaces now." "To go back to it, which loses it:" "  1. Stop." "Step 2 matters: x." ;;
-    *) printf '%s\n' "The rehearsal passed." "To do it: stop Avalon Flow, then run this again with --apply --agreed 0a1b2c3d." ;;
+      printf '%s\n' "The company is in Spaces now." "By hand:" "  To go back to it: 1. Stop." ;;
+    *) printf '%s\n' "Nothing is lost." "By hand:" "  Stop Avalon Flow, then run this again with --apply --agreed 0a1b2c3d." "  The server is away for about 6 minutes." ;;
   esac
 }
-at() { echo "$1: $(basename "$(readlink "$CURRENT")"), $(heads), $(sqlite3 "$DB" "SELECT group_concat(body) FROM notes;")"; }
+export AVALON_UPDATE_HANDED_OVER=1
+mkdir -p "$REPO" && touch "$REPO/.env" "$HOME/calls"
+id() { if [ "$1" = -un ]; then echo avalon; else command id "$@"; fi; }
+git() { case "$*" in *"branch --show-current"*) echo main ;; *absolute-git-dir*) echo "$HOME" ;; *rev-parse*) echo "$SHA" ;; esac; }
+space_short() { :; }
+# The script as somebody types it: nothing is set but what it sets itself.
+run() { (unset REPO; main "$@"); echo "status $?"; }
+at() { echo "$1: $(basename "$(readlink "$CURRENT")" | cut -c1-3), $(heads), $(sqlite3 "$DB" "SELECT group_concat(body) FROM notes;"), $(cat "$HOME/.t3/userdata/settings.json")"; }
+use() { sqlite3 "$DB" "INSERT INTO notes VALUES ('$1');"; echo "$1" >"$HOME/.t3/userdata/settings.json"; }
 `.replaceAll("\\${", "${");
-    const agreed = `MOVE=(--agreed 0a1b2c3d)\n${deploy}`;
 
-    it("moves them between the stop and the start, and one printed command undoes it", () => {
+    it("moves them in one stop, and one command goes back without writing over what was kept", () => {
       const { out, said } = onFakeHost(`${LISTS}
-lists_to_move && echo "to move"
-mkdir -p "$BACKUP_DIR" && touch "$BACKUP_DIR/before-spaces-20260101T000000Z-cutoff.sqlite.partial"
-{ ${agreed}; } 2>"$HOME/said"
-cat "$HOME/said" >&2
+mkdir -p "$BACKUP_DIR/.settings" && echo "last year" >"$BACKUP_DIR/.settings/settings.json"
+touch "$BACKUP_DIR/before-spaces-20260101T000000Z-cutoff.sqlite.partial"
+run "$SHA" --agreed 0a1b2c3d
 at moved
-lists_to_move || echo "none to move"
 ls "$BACKUP_DIR" | wc -l | tr -d ' '
 grep -E "^movein|(stop|restart) avalon-server$" "$HOME/calls" | sed 's/spaces-[0-9TZ]*/spaces-NOW/'
-sqlite3 "$DB" "INSERT INTO notes VALUES ('a day of use');"
-back="$(sed -n 's/.*from now on: //p' "$HOME/said")"
-(set -euo pipefail; eval "set -- $back"; shift 2; back_to "$@"); echo "status $?"
+use "a day in Spaces"
+run --undo-move
 at back
-echo "kept $(sqlite3 "$DB.failed-new" "SELECT group_concat(body) FROM notes;")"
-grep -E "AVALON_NODE_VERSION|AVALON_BUILD_COMMIT" "$ENV_FILE"`);
+grep -E "AVALON_NODE_VERSION|AVALON_BUILD_COMMIT" "$ENV_FILE"
+use "a day back"
+run --undo-move
+at "asked twice"
+run "$SHA" --agreed 0a1b2c3d >/dev/null
+use "another day in Spaces"
+run --undo-move
+at "back again"
+for kept in "$DB".failed-*; do echo "$(basename "$kept" | sed 's/c\\{12\\}/NEW/'): $(sqlite3 "$kept" "SELECT group_concat(body) FROM notes;")"; done
+echo "server $(systemctl --user show -P ActiveState avalon-server)"`);
       expect(out, said).toEqual([
-        "to move",
         "The company is in Spaces now.",
         "status 0",
-        "moved: new, 149, before the update,moved",
-        "none to move",
-        "1",
+        "moved: ccc, 149, before the update,moved, before",
+        "2",
         "systemctl --user stop avalon-server",
-        "movein server=inactive exec node@24.13.1 -- node ~/avalon-builds/new/apps/server/dist/bin.mjs avalon movein --apply --agreed 0a1b2c3d --backup ~/avalon-update-backups/before-spaces-NOW-bbbbbbbbbbbb.sqlite",
+        "movein server=inactive exec node@24.13.1 -- node ~/avalon-builds/cccccccccccccccccccccccccccccccccccccccc/apps/server/dist/bin.mjs avalon movein --apply --agreed 0a1b2c3d --backup ~/avalon-update-backups/before-spaces-NOW-cccccccccccc.sqlite",
         "systemctl --user restart avalon-server",
         "status 0",
-        "back: old, 148, before the update",
-        "kept before the update,moved,a day of use",
+        "back: old, 148, before the update, before",
         "AVALON_NODE_VERSION=24.13.1",
         "AVALON_BUILD_COMMIT=old",
+        "status 0",
+        "asked twice: old, 148, before the update,a day back, a day back",
+        "status 0",
+        "back again: old, 148, before the update,a day back, a day back",
+        "statev2.sqlite.failed-NEW: before the update,moved,a day in Spaces",
+        "statev2.sqlite.failed-NEW-2: before the update,a day back,moved,another day in Spaces",
+        "server active",
       ]);
+      expect(said).toContain("update.sh --undo-move");
+      expect(
+        said.match(/you are back on the version from before the move.*running and healthy/g),
+      ).toHaveLength(3);
     });
 
-    it("runs the previous build on the old lists again when the move or what follows it fails", () => {
+    it("goes on where a run was cut off, on the way there and on the way back", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+# Cut off once the lists had moved, before the new build was chosen.
+(switch_to() { kill -9 "$BASHPID"; }; eval 'BASHPID=$(exec sh -c "echo \\$PPID")'; run "$SHA" --agreed 0a1b2c3d) >/dev/null 2>&1
+at "cut off"
+run "$SHA" --agreed 0a1b2c3d
+at moved
+SERVER_STOPPED=1
+run "$SHA" --agreed 0a1b2c3d
+grep -c "start avalon-server" "$HOME/calls"
+# The way back: the lists are there, and it couldn't write the old build's settings for the unit.
+use "a day in Spaces"
+(write_env_file() { return 1; }; run --undo-move)
+use "kept"
+run --undo-move
+at back
+ls "$DB".failed-* | wc -l | tr -d ' '`);
+      expect(out, said).toEqual([
+        "cut off: old, 149, before the update,moved, before",
+        "status 0",
+        "moved: ccc, 149, before the update,moved, before",
+        "status 0",
+        expect.any(String),
+        "status 1",
+        "status 0",
+        "back: old, 148, before the update,kept, before",
+        "1",
+      ]);
+      expect(said).toContain("the lists had moved already, in a run that was cut off");
+      expect(said).toContain("is chosen but wasn't running; starting it");
+      expect(said).toContain("couldn't be started. avalon-server is stopped. Run this again");
+      expect(said).toContain("the lists from before the move are back already");
+    });
+
+    it("runs the previous build on the old lists and settings again when anything fails", () => {
       for (const [fails, says] of [
         ["MOVES=0", "nothing changed; the server runs"],
         ["SERVER_ANSWERS=0", "rolled back to"],
         ["write_env_file() { return 1; }", "couldn't switch to"],
       ] as const) {
         const { out, said } = onFakeHost(`${LISTS}
+mkdir -p "$BACKUP_DIR/.settings" && echo "last year" >"$BACKUP_DIR/.settings/settings.json"
 ${fails}
-${agreed}
+run "$SHA" --agreed 0a1b2c3d
 at now
-echo "server $(systemctl --user show -P ActiveState avalon-server)"
-ls "$BACKUP_DIR" | wc -l | tr -d ' '`);
-        expect(out.slice(-4), said).toEqual([
+echo "server $(systemctl --user show -P ActiveState avalon-server)"`);
+        expect(out.slice(-3), said).toEqual([
           "status 1",
-          "now: old, 148, before the update",
+          "now: old, 148, before the update, before",
           "server active",
-          fails === "MOVES=0" ? "0" : "1",
         ]);
         expect(said).toContain(says);
       }
     });
 
     it("rehearses beside the running server, and won't update without the move", () => {
-      const { out, said } = onFakeHost(`${LISTS}
-SHA="$(printf 'c%.0s' {1..40})"
-export AVALON_UPDATE_HANDED_OVER=1
-mkdir -p "$REPO" && touch "$REPO/.env" "$HOME/calls"
-command mv "$NEW" "$BUILDS/$SHA" && touch "$BUILDS/$SHA/apps/server/dist/.built"
-id() { if [ "$1" = -un ]; then echo avalon; else command id "$@"; fi; }
-git() { case "$*" in *"branch --show-current"*) echo main ;; *rev-parse*) echo "$SHA" ;; esac; }
-(main "$SHA"); echo "status $?"
-(main "$SHA" --agreed); echo "status $?"
-(main "$SHA" --rehearse --person dev); echo "status $?"
+      for (const kin of ["", `sqlite3 "$DB" "ALTER TABLE avalon_records RENAME TO kin_records;"`]) {
+        const { out, said } = onFakeHost(`${LISTS}
+${kin}
+run "$SHA"
+run "$SHA" --agreed
+run "$SHA" --rehearse --person dev
+run "$SHA" --agreed 99999999
 at now
 grep -c "stop avalon-server" "$HOME/calls"
 grep movein "$HOME/calls"`);
-      expect(out, said).toEqual([
-        "status 1",
-        "status 1",
-        "The rehearsal passed.",
-        "status 0",
-        "now: old, 148, before the update",
-        "0",
-        expect.stringMatching(/^movein server=active .* avalon movein --person dev$/),
-      ]);
-      expect(said).toContain("they haven't moved yet");
-      expect(said).toContain(`update.sh ${"c".repeat(40)} --agreed 0a1b2c3d --person dev`);
+        expect(out, said).toEqual([
+          "status 1",
+          "status 1",
+          "Nothing is lost.",
+          "status 0",
+          "status 1",
+          "now: old, 148, before the update, before",
+          "0",
+          expect.stringMatching(/^movein server=active .* avalon movein --person dev$/),
+        ]);
+        expect(said).toContain("they haven't moved yet");
+        expect(said).toContain("The server is away for about 6 minutes while it runs");
+        expect(said).toContain(`update.sh ${"c".repeat(40)} --agreed 0a1b2c3d --person dev`);
+        expect(said).toContain(
+          "99999999 isn't the code the last rehearsal printed. Nothing changed.",
+        );
+      }
     });
+
+    it("on a host with its old names only rehearses, and says what to run as root", () => {
+      const { out, said } = onFakeHost(`${LISTS}
+mkdir -p "$HOME/.config/kin" && echo "KIN_REPO=$REPO" >"$HOME/.config/kin/kin-server.env"
+command mv "$CURRENT" "$HOME/kin-current"
+run "$SHA"
+run "$SHA" --agreed 0a1b2c3d
+run "$SHA" --rehearse
+grep -c "stop avalon-server" "$HOME/calls"`);
+      expect(out, said).toEqual(["status 1", "status 1", "Nothing is lost.", "status 0", "0"]);
+      expect(said.match(/adopt-kin-host\.sh --rehearse/g)).toHaveLength(2);
+      expect(said).toContain(
+        "sudo /root/avalon-ops/ops/avalon/host/adopt-kin-host.sh --agreed 0a1b2c3d",
+      );
+    });
+  });
+
+  it("finishes its own half-done update of the clone, and leaves anybody else's changes alone", () => {
+    const { out, said } = onFakeHost(String.raw`
+unset -f git
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=Rhea GIT_AUTHOR_EMAIL=rhea@ambermill.test
+export GIT_COMMITTER_NAME=Rhea GIT_COMMITTER_EMAIL=rhea@ambermill.test
+git init -q -b main "$HOME/origin" && cd "$HOME/origin"
+echo one >a && echo one >b && git add . && git commit -qm one && git clone -q . "$REPO"
+echo two >a && echo two >b && git commit -qam two && two="$(git rev-parse HEAD)" && git -C "$REPO" fetch -q
+now() { echo "$1: $(cat "$REPO/a" "$REPO/b" | tr '\n' ' ')$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ') changed"; }
+(set -e; fast_forward "$two" >/dev/null
+ git -C "$REPO" reset -q --hard HEAD~1)
+# The disk filled halfway: one file is new, git's own record isn't, and its lock is left.
+echo two >"$REPO/a"; touch "$REPO/.git/index.lock" "$REPO/.git/avalon-update-merging"
+(set -e; fast_forward "$two"); echo "status $?"
+now finished
+git -C "$REPO" reset -q --hard HEAD~1 && echo mine >"$REPO/a"
+(set -e; fast_forward "$two"); echo "status $?"
+now "left alone"`);
+    expect(out, said).toEqual([
+      "status 0",
+      "finished: two two 0 changed",
+      "status 1",
+      "left alone: mine one 1 changed",
+    ]);
+    expect(said).toMatch(
+      /has changes that aren't from a release.*git -C .* stash\. Then run this again/,
+    );
   });
 
   it("goes back to the previous build when the new one's migrations don't run", () => {
@@ -958,10 +1077,10 @@ space_short $((1024 * 1024))`);
         "current old",
         "stops 0",
         "room once the headroom fits",
-        "/home has 100 free, and the update needs 1.1M there (the database backup, room to migrate and roll back the database, the new build, and 0 to spare)",
+        "/home has 100 free, and the update needs 1.1M there (the database backup, room to migrate and roll back the database, the new build, the scripts, and 0 to spare)",
       ]);
       expect(said).toMatch(
-        /^update\.sh: not enough disk space: \/home has 5\.0G free, and the update needs 5\.1G there \(the database backup, room to migrate and roll back the database, and 5\.0G to spare\)\. Nothing changed; the server still runs \S+\/old\.$/m,
+        /^update\.sh: not enough disk space: \/home has 5\.0G free, and the update needs 5\.1G there \(the database backup, room to migrate and roll back the database, the scripts, and 5\.0G to spare\)\. Nothing changed; the server still runs \S+\/old\.$/m,
       );
     },
   );
@@ -1011,6 +1130,7 @@ git() {
     *"merge-base --is-ancestor $SHA refs/remotes/origin/main"*) return 0 ;;
     *"merge-base --is-ancestor"*) return 1 ;;
     *"rev-parse --verify --quiet $SHA^{commit}"*) echo "$SHA" ;;
+    *absolute-git-dir*) echo "$HOME" ;;
     *rev-parse*) echo "$TIP" ;;
     *"worktree add"*)
       build "$SHA" 149 >/dev/null && rm "$NEW/apps/server/dist/bin.mjs" && touch "$NEW/.env.example"
@@ -1207,7 +1327,7 @@ git() {
     *"branch --show-current"*) echo main ;;
     *"merge-base --is-ancestor"*) return 0 ;;
     *"rev-parse --verify --quiet $SHA^{commit}"*) echo "$SHA" ;;
-    *rev-parse*) echo "$SHA" ;;
+    *absolute-git-dir*) echo "$HOME" ;; *rev-parse*) echo "$SHA" ;;
     *"worktree add"*)
       build "$SHA" 149 >/dev/null && rm "$NEW/apps/server/dist/bin.mjs" && touch "$NEW/.env.example"
       echo '{ "engines": { "node": "24.13.1" } }' >"$NEW/package.json"
