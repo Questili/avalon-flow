@@ -1,11 +1,11 @@
-import { useGT } from "gt-react";
+import { kinDraftPlace, type KinEngineProblem } from "@t3tools/client-runtime/kin/engine/drafts";
+import { useGT, useMessages } from "gt-react";
 import { WrenchIcon } from "lucide-react";
 
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { SPACE_HAIRLINE, SpaceHeading, SpaceSurface } from "../../space/surfaces";
 import { cn } from "../../../lib/utils";
-import { describePlace, type KinEngineProblem } from "./draftCopy";
 
 /** Plain-word problems blocking a draft, with step traces and direct Fix buttons for the agent. */
 export function DraftProblemsCard(props: {
@@ -16,6 +16,7 @@ export function DraftProblemsCard(props: {
   readonly onFixAll: (() => void) | null;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { problems, blocked } = props;
 
   return (
@@ -32,7 +33,7 @@ export function DraftProblemsCard(props: {
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge size="sm" variant="warning">
-                    {describePlace(gt, one.place)}
+                    {kinDraftPlace(m, one.place)}
                   </Badge>
                 </div>
                 <p className="text-sm text-foreground wrap-anywhere">{one.say}</p>

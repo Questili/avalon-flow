@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { access } from "./access.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
+import { fullCheck } from "./checker/full.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
 import {
@@ -27,6 +28,8 @@ import { rightsOf } from "./service/rights.ts";
 import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
+import { canOf } from "./build/can.ts";
+import { LEAVE } from "./fixtures/leave.ts";
 import { parity, randomly } from "./parity.ts";
 import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
 import { holding, recIn, withRec } from "./recList.ts";
@@ -653,6 +656,27 @@ ${automations}`;
     expect(said(jobs(`  a: ${one}`))).toContain(words);
   });
 
+  it("watches a person field for whoever is newly in it", () => {
+    const { automations } = company(
+      jobs("  yours: { when: { given: jobs, to: holder }, tell: [holder, me] }"),
+    );
+    expect(automations).toEqual([
+      {
+        name: "yours",
+        space: "jobs",
+        when: { on: "given", kind: "jobs", field: "holder" },
+        does: { tell: ["holder", "me"] },
+      },
+    ]);
+  });
+  it.each([
+    ["{ when: { given: jobs }, tell: me }", "Say which person field it is given `to`"],
+    ["{ when: { given: jobs, to: name }, tell: me }", '"name" on jobs is not a person'],
+    ["{ when: { given: jobs, to: crew }, tell: me }", 'jobs have no person field "crew"'],
+  ])("says what is wrong with %s", (one, words) => {
+    expect(said(jobs(`  a: ${one}`))).toContain(words);
+  });
+
   it("refuses two that would say the same thing twice, and more than anyone could follow", () => {
     expect(
       said(
@@ -664,6 +688,80 @@ ${automations}`;
       (_, n) => `  a${n}: { when: { late: jobs, by: ${n + 2} }, tell: me }`,
     );
     expect(said(jobs(many.join("\n")))).toContain("may have 20 automations, and this has 21");
+  });
+});
+
+describe("waiting on a role", () => {
+  const waits =
+    'answer: { on: approver, while: "stage = \'asked\' and who != me", say: "Approve or refuse" }';
+  const leave = (from: string, to: string) => {
+    expect(LEAVE).toContain(from);
+    return said(LEAVE.replace(from, to));
+  };
+
+  it("passes the whole check, waiting on whoever holds it but the asker", () => {
+    const c = company(LEAVE);
+    const s = world(c, [
+      add("requests", { called: "Goa", who: "zoya", first_day: TODAY }),
+      add("requests", { called: "Home", who: "dev", first_day: TODAY }),
+    ]);
+    const seenBy = (id: string, ...roles: string[]) =>
+      view(c, s, { id, owner: false, roles }).waits.filter((w) => w.wait === "answer");
+    expect(seenBy("dev", "approver").map((w) => [w.id, w.role])).toEqual([
+      ["requests:1", "approver"],
+    ]);
+    expect(seenBy("asha", "approver")).toHaveLength(2);
+    expect(
+      fullCheck({
+        sources: [{ space: "leave", version: 1, body: LEAVE }],
+        before: [],
+        depth: "full",
+      }),
+    ).toMatchObject({ result: "passed", problems: [] });
+  });
+
+  it("says on the card and beside the role who is asked", () => {
+    const c = company(LEAVE);
+    const { itself } = canOf({
+      c,
+      spaces: ["leave"],
+      people: [],
+      home: "INR",
+      needs: [],
+      agent: undefined,
+    });
+    expect(itself).toEqual([
+      "Reminds whoever requests wait on: the day before, on the day and once late.",
+      "Asks everyone with the role Approver about requests until one of them answers, or the owners when none of them can.",
+      "Tells everyone with the role Approver when a request is added.",
+      "Tells whoever is under “Person” when a request reaches Approved.",
+      "Tells whoever is under “Person” when a request reaches Refused.",
+    ]);
+    expect(roleSays(withHeldRoles(c), "leave", "approver")).toMatchObject([
+      { can: "Use “approve” and “refuse”. Is asked about them until someone answers." },
+    ]);
+    expect(roleSays(withHeldRoles(c), "leave", "team")[0]!.can).not.toContain("asked");
+  });
+
+  it("says what would leave it waiting on nobody, or on someone who can do nothing", () => {
+    expect(leave(waits, waits.replace("approver", "aprover"))).toContain(
+      'Nobody here is called "aprover"',
+    );
+    expect(leave(waits, waits.replace("approver", "answer"))).toContain("must be one person");
+    expect(leave("do: [approve, refuse]", "do: []")).toContain("approver can't do anything");
+    expect(
+      leave("see: all, show: all, do: [approve", "see: all, show: [called], do: [approve"),
+    ).toContain("approver isn't shown");
+    expect(leave(" and who != me", "")).toContain("Say in `while` who isn't asked");
+    expect(leave(waits, waits.replace("on: approver", "on: who"))).toContain(
+      "`me` in `while` is the person asked",
+    );
+    // A role with no `me` to leave anyone out is fine, and a field with a role's name is the field.
+    expect(
+      leave(waits, waits.replace("on: approver", "on: team").replace(" and who != me", "")),
+    ).toBe("");
+    const ship = company(SHOP).kinds.orders!.waits.find((wait) => wait.on === "seller");
+    expect(ship?.who).toBeDefined();
   });
 });
 
@@ -819,6 +917,17 @@ describe("a role that brings another", () => {
     expect(roleSays(c, "desk", "planner")[0]!.sees).toBe(
       "Those at “open” and either with no “looked after by”, where “due” is on or before 7 days from today, or where “size” is big.",
     );
+  });
+  it("says a long rule in few words, and the whole of it behind the line", () => {
+    const all = withHeldRoles(compileSources(starters.map(starter)).c);
+    for (const role of ["team", "sales"]) {
+      const [line] = roleSays(all, "tasks", role);
+      expect(line).toMatchObject({
+        sees: "Those that name them, whose project they are part of, or marked “shared with the team”. Not every one marked private.",
+        can: "Add. Edit and take most steps on only some of those.",
+      });
+      expect(line!.more![0]).toContain("Sees: Those assigned to them, with them,");
+    }
   });
 });
 
@@ -1086,6 +1195,39 @@ roles:
     expect(edit("seller")).toMatchObject({ no: "This is kept in USD.", rule: "currency" });
     expect(edit("clerk")).toMatchObject({ rule: "hidden" });
     expect(JSON.stringify(edit("clerk"))).not.toContain("USD");
+  });
+  it("lets one save use several roles, each for its own fields and only where it opens the record", () => {
+    const c = company(`space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      who: { type: person }
+      client: { type: text }
+      price: { type: number }
+roles:
+  team:
+    jobs: { see: "who = me", show: [what, who], do: [add, edit] }
+  seller:
+    jobs: { see: "who = me and price < 100", show: [client, price], do: [add, edit] }
+`);
+    const ana = person("team", "seller");
+    const job = { what: "Call", who: "zoya", client: "Orbit", price: 50 };
+    const made = saved(decide(c, empty(c, TODAY), ana, [add("jobs", job)]));
+    const edit = (given: Record<string, unknown>, who = ana) =>
+      decide(c, made, who, [{ do: "edit", id: "jobs:1", with: given }]);
+    expect(edit({ what: "Visit", client: "Luma" })).toMatchObject({ ok: true });
+    expect(edit({ what: "Visit", client: "Luma" }, person("team"))).toMatchObject({
+      no: "You can't change that here.",
+      field: "client",
+    });
+    // The team may add this job, but the role that names a client doesn't open one at this price.
+    expect(decide(c, empty(c, TODAY), ana, [add("jobs", { ...job, price: 500 })])).toMatchObject({
+      no: "You can't change that here.",
+      field: "client",
+    });
   });
   it("takes no currency there isn't", () => {
     for (const currency of ["constructor", "__proto__", "toString", "XXX"])

@@ -6,7 +6,7 @@ import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinAgentId, KinChatError, KinChatId, KinOrgId, KinPersonId } from "./kinChat.ts";
 
 /**
- * What Spaces do by themselves, called automations where people read it: when a record is added, reaches a step, becomes late, or a figure
+ * What Spaces do by themselves, called automations where people read it: when a record is added, given to someone, reaches a step, becomes late, or a figure
  * crosses a threshold, tell a person or chat, or wake an agent with that record.
  */
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
@@ -25,6 +25,11 @@ export type KinEngineTriggerPeriod = typeof KinEngineTriggerPeriod.Type;
 export const KinEngineTriggerWhen = Schema.Union([
   Schema.TaggedStruct("added", {
     kind: Name,
+  }),
+  /** Someone is newly in a person field, by adding the record or by changing it. */
+  Schema.TaggedStruct("given", {
+    kind: Name,
+    field: Name,
   }),
   Schema.TaggedStruct("stage", {
     kind: Name,

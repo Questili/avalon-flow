@@ -518,10 +518,10 @@ export const waitingFor = Effect.fn("KinLeadProvision.waitingFor")(function* (
     .toSorted((a, b) =>
       a.by === b.by ? 0 : b.by === null || (a.by !== null && a.by < b.by) ? -1 : 1,
     )
-    .map((item) => {
+    .flatMap((item) => {
       const due = item.by === null ? undefined : fieldDateAt(item.by, zone);
-      return {
-        agentId: item.holder,
+      return item.holders.map((holder) => ({
+        agentId: holder,
         row: {
           kind: "work",
           title: capText(item.title, 280),
@@ -531,7 +531,7 @@ export const waitingFor = Effect.fn("KinLeadProvision.waitingFor")(function* (
           chatId: null,
           record: { space: item.space, id: item.id },
         } satisfies KinLeadTracking,
-      };
+      }));
     });
 });
 

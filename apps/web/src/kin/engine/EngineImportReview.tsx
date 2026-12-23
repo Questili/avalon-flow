@@ -1,9 +1,14 @@
 import {
+  kinImportWithCell,
+  kinImportWithColumn,
+  kinImportWithRows,
+  type KinImportAnswers,
+} from "@t3tools/client-runtime/kin/engine/importing";
+import {
   KIN_CURRENCY_CODES,
   type KinEngineTransferCheck,
   type KinEngineTransferLinkAsk,
   type KinEngineTransferLookAlike,
-  type KinEngineTransferMapping,
   type KinEngineTransferPreviewRow,
   type KinEngineTransferRowProblem,
 } from "@t3tools/contracts";
@@ -33,33 +38,13 @@ import {
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 
-type PerRow = Readonly<Record<string, Readonly<Record<string, string>>>>;
-
-/** Everything the person has settled about a file so far. */
-export interface ImportAnswers {
-  readonly mapping?: KinEngineTransferMapping;
-  readonly edits: PerRow;
-  readonly links: PerRow;
-  readonly skipRows: ReadonlyArray<number>;
-  readonly keepBoth: ReadonlyArray<number>;
-}
-export const NO_ANSWERS: ImportAnswers = { edits: {}, links: {}, skipRows: [], keepBoth: [] };
-
 const CURRENCIES = [...KIN_CURRENCY_CODES];
-const withRows = (had: ReadonlyArray<number>, more: ReadonlyArray<number>) => [
-  ...new Set([...had, ...more]),
-];
-const withCell = (had: PerRow, row: number, field: string, value: string): PerRow => ({
-  ...had,
-  [String(row)]: { ...had[String(row)], [field]: value },
-});
-
 interface AskProps {
   readonly check: KinEngineTransferCheck;
-  readonly answers: ImportAnswers;
+  readonly answers: KinImportAnswers;
   readonly busy: boolean;
   /** Settles something, and has the file checked again with it. */
-  readonly onAnswer: (change: Partial<ImportAnswers>) => void;
+  readonly onAnswer: (change: Partial<KinImportAnswers>) => void;
 }
 
 /** What a check found, and everything to settle before the rows can come in. */
@@ -67,7 +52,7 @@ export function EngineImportReview(props: AskProps) {
   const gt = useGT();
   const { check, answers, busy, onAnswer } = props;
   const skip = (rows: ReadonlyArray<number>) =>
-    onAnswer({ skipRows: withRows(answers.skipRows, rows) });
+    onAnswer({ skipRows: kinImportWithRows(answers.skipRows, rows) });
   return (
     <>
       {check.notices.map((notice) => (
@@ -131,9 +116,7 @@ function Columns({ check, busy, onAnswer }: AskProps) {
                 value={column.target}
                 onValueChange={(next) => {
                   if (typeof next !== "string") return;
-                  const columns = [...mapping.columns];
-                  columns[column.index] = next;
-                  onAnswer({ mapping: { ...mapping, columns } });
+                  onAnswer({ mapping: kinImportWithColumn(mapping, column.index, next) });
                 }}
               >
                 <SelectTrigger
@@ -318,7 +301,9 @@ function Links({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
             key={`${ask.row}:${ask.field}`}
             ask={ask}
             busy={busy}
-            onPick={(id) => onAnswer({ links: withCell(answers.links, ask.row, ask.field, id) })}
+            onPick={(id) =>
+              onAnswer({ links: kinImportWithCell(answers.links, ask.row, ask.field, id) })
+            }
             onSkip={() => onSkip([ask.row])}
           />
         ))}
@@ -398,7 +383,9 @@ function LookAlikes({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
                 size="xs"
                 variant="ghost"
                 disabled={busy}
-                onClick={() => onAnswer({ keepBoth: withRows(answers.keepBoth, lookAlikeRows) })}
+                onClick={() =>
+                  onAnswer({ keepBoth: kinImportWithRows(answers.keepBoth, lookAlikeRows) })
+                }
               >
                 {gt`Add all`}
               </Button>
@@ -415,7 +402,7 @@ function LookAlikes({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
             key={one.row}
             one={one}
             busy={busy}
-            onKeep={() => onAnswer({ keepBoth: withRows(answers.keepBoth, [one.row]) })}
+            onKeep={() => onAnswer({ keepBoth: kinImportWithRows(answers.keepBoth, [one.row]) })}
             onSkip={() => onSkip([one.row])}
           />
         ))}
@@ -488,7 +475,7 @@ function Problems({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
             one={one}
             busy={busy}
             onFix={(field, value) =>
-              onAnswer({ edits: withCell(answers.edits, one.row, field, value) })
+              onAnswer({ edits: kinImportWithCell(answers.edits, one.row, field, value) })
             }
             onSkip={() => onSkip([one.row])}
           />

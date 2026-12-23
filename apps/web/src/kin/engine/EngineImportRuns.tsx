@@ -1,3 +1,7 @@
+import {
+  useKinImportRuns,
+  type KinImportCalls,
+} from "@t3tools/client-runtime/kin/engine/importing";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import {
   formatKinWhen,
@@ -6,27 +10,22 @@ import {
 } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { SpaceHeading, SpaceNote, SpaceRowSkeletons, SpaceSurface } from "../space/surfaces";
 import type { KinWorkTarget } from "../useKinWork";
-import type { EngineImportCalls } from "./engineTransferCalls";
 
 const SHOWN = 10;
 
-interface Held {
-  readonly runs: ReadonlyArray<KinEngineTransferRun>;
-  readonly next: string | undefined;
-}
-
-/** What was imported here before, newest first, and the way to take each back. Keyed by its kind. */
+/** What was imported here before, newest first, and the way to take each back. */
 export function EngineImportRuns(props: {
   readonly target: KinWorkTarget;
   readonly space: string;
   readonly kind: string;
-  readonly calls: Pick<EngineImportCalls, "runs">;
+  readonly calls: Pick<KinImportCalls, "runs">;
+  /** Goes up after each import or undo here. */
+  readonly changes: number;
   readonly online: boolean;
   readonly zone: string | undefined;
   readonly disabled: boolean;
@@ -35,47 +34,10 @@ export function EngineImportRuns(props: {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const [held, setHeld] = useState<Held | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [reading, setReading] = useState(false);
-  const { orgId } = props.target;
-  const { space, kind, online } = props;
+  const { online } = props;
+  const { earlier, problem, reading, retry, runs } = useKinImportRuns(props);
 
-  const ask = (before: string | undefined) =>
-    props.calls.runs({ orgId, space, kind, ...(before === undefined ? {} : { before }) });
-  const take = (
-    before: string | undefined,
-    answer: Awaited<ReturnType<EngineImportCalls["runs"]>>,
-  ) => {
-    setReading(false);
-    setProblem(answer.ok ? null : answer.problem);
-    if (answer.ok)
-      setHeld((had) => ({
-        runs:
-          before === undefined ? answer.value.runs : [...(had?.runs ?? []), ...answer.value.runs],
-        next: answer.value.next,
-      }));
-  };
-  const again = (before: string | undefined) => {
-    setReading(true);
-    void ask(before).then((answer) => take(before, answer));
-  };
-  const first = useEffectEvent((current: () => boolean) => {
-    void ask(undefined).then((answer) => {
-      if (current()) take(undefined, answer);
-    });
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the earlier imports from the host when this opens and when it is back
-  useEffect(() => {
-    if (!online) return;
-    let current = true;
-    first(() => current);
-    return () => {
-      current = false;
-    };
-  }, [online]);
-
-  if (held === null && problem === null && !online) return null;
+  if (runs === null && problem === null && !online) return null;
   return (
     <div className="flex flex-col gap-3" data-engine-import-runs>
       <SpaceHeading title={gt`Earlier imports`} />
@@ -84,27 +46,22 @@ export function EngineImportRuns(props: {
           <AlertDescription>
             <div className="flex flex-wrap items-center justify-between gap-2">
               {problem}
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={reading || !online}
-                onClick={() => again(held?.next)}
-              >
+              <Button size="xs" variant="outline" disabled={reading || !online} onClick={retry}>
                 {m(KIN_RETRY)}
               </Button>
             </div>
           </AlertDescription>
         </Alert>
       )}
-      {held === null ? (
+      {runs === null ? (
         problem === null ? (
           <SpaceRowSkeletons rows={2} />
         ) : null
-      ) : held.runs.length === 0 ? (
+      ) : runs.length === 0 ? (
         <SpaceNote>{gt`Nothing imported here yet.`}</SpaceNote>
       ) : (
         <ul className="flex flex-col gap-2">
-          {held.runs.map((run) => (
+          {runs.map((run) => (
             <li key={run.batch}>
               <SpaceSurface className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <div className="min-w-0">
@@ -138,13 +95,13 @@ export function EngineImportRuns(props: {
           ))}
         </ul>
       )}
-      {held?.next === undefined || problem !== null ? null : (
+      {earlier === null || problem !== null ? null : (
         <Button
           size="sm"
           variant="ghost"
           className="self-start"
           disabled={reading || !online}
-          onClick={() => again(held.next)}
+          onClick={earlier}
         >
           {gt`Show earlier`}
         </Button>

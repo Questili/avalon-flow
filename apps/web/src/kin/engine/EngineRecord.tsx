@@ -121,6 +121,8 @@ function EngineRecordFiles(props: {
 /** The record's own fields, read as values and changed where they stand. */
 export function EngineRecordFields(props: {
   readonly look: KinRecordLook;
+  /** The page's own place in the changes. */
+  readonly seq: number;
   /** This person may change this record; which fields, each column says. */
   readonly edits: boolean;
   readonly host: EngineHost;
@@ -202,7 +204,7 @@ export function EngineRecordFields(props: {
         ) : null}
       </section>
       {host.made === true ? null : (
-        <EngineHistory recordId={look.row.id} rev={look.row.rev} host={host} />
+        <EngineHistory recordId={look.row.id} seq={props.seq} host={host} />
       )}
     </div>
   );

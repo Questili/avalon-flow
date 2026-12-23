@@ -140,10 +140,25 @@ figures:
   late: { is: "count(tasks where late = 'yes')", late: true }
   to_confirm: "count(tasks where finished = 'no' and suggested = 'yes')"
 automations:
+  given: { when: { given: tasks, to: owner }, tell: owner }
+  put_on: { when: { given: tasks, to: with }, tell: with }
   late: { when: { late: tasks, wait: due }, tell: asked_by }
 roles:
-  team:
-    also: [task_worker, adds_tasks, moves_tasks, hides_tasks, repeats_tasks]
+  team: { also: [opens_tasks, task_worker, adds_tasks, moves_tasks, hides_tasks, repeats_tasks] }
+  # Whoever works with clients says which one a task is for. In a project, the project does.
+  sales:
+    also:
+      [
+        opens_tasks,
+        task_worker,
+        adds_tasks,
+        moves_tasks,
+        hides_tasks,
+        repeats_tasks,
+        names_clients,
+        adds_for_clients,
+      ]
+  opens_tasks:
     tasks: {
         see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or shared = 'yes' or project.theirs = 'yes'))",
         # Every word but `promised_in`, which can quote a private talk with a client.
@@ -255,9 +270,7 @@ roles:
         fixed: [repeat_every],
         do: [edit, put_back, start, wait, finish, drop, reopen],
       }
-  # Whoever works with clients says which one a task is for. In a project, the project does.
-  sales:
-    also: [adds_for_clients]
+  names_clients:
     tasks:
       {
         see: "blank(project) and (owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me)))",

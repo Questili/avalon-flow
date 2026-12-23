@@ -10,7 +10,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { kindOfId } from "../engine.ts";
-import { walk, type C, type Node } from "../lang.ts";
+import { walk, type C, type Node, type T } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { mentioned } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -58,17 +58,8 @@ const spacesOf = (company: Company) =>
 const both = (parts: ReadonlyArray<string | undefined>) =>
   parts.filter((part) => part !== undefined).join(" AND ");
 
-/** Whether a field may be read on the row at hand: undefined when always, false when never. */
-type Gate = (name: string) => string | undefined | false;
-
 /** Whether row `a` is done as its own cells tell this person; undefined when they never can. */
-const doneOf = (
-  viewer: Viewer,
-  q: Query,
-  kind: string,
-  a: string,
-  gate: Gate,
-): string | undefined => {
+const doneOf = (viewer: Viewer, q: Query, kind: string, a: string): string | undefined => {
   const k = viewer.c.kinds[kind]!;
   if (k.done === undefined) return undefined;
   const names = new Set<string>();
@@ -84,14 +75,16 @@ const doneOf = (
       }
     });
   look(k.done);
-  const gates = [...names].map(gate);
+  const gates = [...names].map((name) => viewer.gate(q, kind, a, name));
   if (!known || gates.includes(false)) return undefined;
   const lens = viewer.who.owner ? undefined : { id: "shown", only: new Map() };
   const done = `COALESCE(${q.expr(k.done, { a, kind, ready: new Map() }, { lens })}, 0)`;
-  const open = both(gates.map((one) => one || undefined));
+  const open = both(gates.map((gate) => gate || undefined));
   return open === "" ? done : `(CASE WHEN ${open} THEN ${done} ELSE 0 END)`;
 };
 
+/** For each word, the records of one kind holding it, by the field they hold it in, as a list's inside. */
+type Holding = ReadonlyArray<ReadonlyMap<number, string>>;
 /** For each word, the people whose name or handle it begins. */
 type Named = ReadonlyArray<ReadonlyArray<string>>;
 
@@ -104,80 +97,83 @@ const matchesIn = (
   q: Query,
   kind: string,
   query: ParsedQuery,
+  holding: Holding,
   named: Named,
   includeDone: boolean,
   most: number,
-): { readonly own: string; readonly rest: string } | undefined => {
+): string | undefined => {
   const { c, names } = viewer;
   const k = c.kinds[kind]!;
   const number = q.bind(names.kind(kind));
   const table = names.table(kind);
   const a = q.alias();
-  // Fields the same roles show share one column of `own`, worked out once a row.
-  const columns = new Map<string, { readonly first: string; readonly as: string }>();
-  const gate: Gate = (name) => {
-    const shared = viewer.sharedGate(kind, name);
-    if (shared === undefined || shared === false) return shared;
-    const column = columns.get(shared) ?? { first: name, as: `may_${columns.size}` };
-    columns.set(shared, column);
-    return `own.${column.as}`;
-  };
-  const fields = Object.values(k.fields).filter(
-    ({ name }) => viewer.sharedGate(kind, name) !== false,
+  const groups = viewer.gated(kind, Object.keys(k.fields)).map((group) => ({
+    on: (row: string) => group.on(q, row),
+    fields: group.names.map((name) => k.fields[name]!),
+  }));
+  const fields = groups.flatMap(({ on, fields: some }) =>
+    some.map((field) => ({ field, gateOn: on })),
   );
-  const texts = fields.filter(({ ty }) => ty.t === "text" || ty.t === "texts");
-  const people = fields.filter(({ ty }) => ty.t === "person" || ty.t === "people");
-  if (query.words.length === 0) return undefined;
-  if (texts.length === 0 && (people.length === 0 || named.some((ids) => ids.length === 0)))
-    return undefined;
+  const isText = ({ ty }: { readonly ty: T }) => ty.t === "text" || ty.t === "texts";
+  const texts = fields.filter(({ field }) => isText(field));
+  const people = fields.filter(({ field }) => field.ty.t === "person" || field.ty.t === "people");
 
-  const holding = (word: number, list: typeof texts) =>
-    `SELECT rid FROM word_${word} WHERE kind = ${number} AND field IN (${list.map(({ name }) => q.bind(names.field(kind, name))).join(", ")})`;
-  const either = (parts: ReadonlyArray<string>) =>
-    parts.length === 0 ? "0" : `(${parts.join(" OR ")})`;
   const inText = (word: number, only?: string) =>
-    either(
-      [
-        ...Map.groupBy(
-          texts.filter(({ name }) => only === undefined || name === only),
-          ({ name }) => gate(name) || undefined,
-        ),
-      ].map(([may, list]) => `(${both([may, `${a}.rid IN (${holding(word, list)})`])})`),
-    );
-  const held = (field: (typeof people)[number], row: string, ids: ReadonlyArray<string>) => {
-    const column = `${row}.${names.column(kind, field.name)}`;
+    groups.flatMap(({ on, fields: some }) => {
+      const rids = some.flatMap((field) =>
+        isText(field) && (only === undefined || field.name === only)
+          ? (holding[word]!.get(names.field(kind, field.name)) ?? [])
+          : [],
+      );
+      if (rids.length === 0) return [];
+      const held = `SELECT value FROM json_each(${q.bind(`[${rids.join()}]`)})`;
+      const b = q.alias();
+      const when = on(b);
+      return [
+        when === undefined
+          ? held
+          : `SELECT ${b}.rid FROM ${table} ${b} WHERE ${b}.rid IN (${held}) AND ${when}`,
+      ];
+    });
+  const held = (one: (typeof people)[number], row: string, ids: ReadonlyArray<string>) => {
+    const column = `${row}.${names.column(kind, one.field.name)}`;
     const wanted = `(SELECT value FROM json_each(${q.bind(JSON.stringify(ids))}))`;
-    return field.ty.t === "person"
-      ? `${column} IN ${wanted}`
-      : `EXISTS (SELECT 1 FROM json_each(${column}) WHERE value IN ${wanted})`;
+    return both([
+      one.field.ty.t === "person"
+        ? `${column} IN ${wanted}`
+        : `EXISTS (SELECT 1 FROM json_each(${column}) WHERE value IN ${wanted})`,
+      one.gateOn(row),
+    ]);
   };
-  const mayHeld = (field: (typeof people)[number], ids: ReadonlyArray<string>) =>
-    `(${both([gate(field.name) || undefined, held(field, a, ids)])})`;
-  /** Rows holding a word in anything they read on some row: few enough to ask the rest of. */
-  const near = (word: number) => {
-    const b = q.alias();
-    return `rid IN (${[
-      ...(texts.length > 0 ? [holding(word, texts)] : []),
-      ...(named[word]!.length > 0
-        ? people.map(
-            (field) => `SELECT ${b}.rid FROM ${table} ${b} WHERE ${held(field, b, named[word]!)}`,
-          )
-        : []),
-    ].join(" UNION ALL ")})`;
-  };
+  const byPerson = (word: number) =>
+    named[word]!.length === 0
+      ? []
+      : people.map((one) => {
+          const b = q.alias();
+          return `SELECT ${b}.rid FROM ${table} ${b} WHERE ${held(one, b, named[word]!)}`;
+        });
+  const isIn = (sets: ReadonlyArray<string>) =>
+    sets.length === 0 ? "0" : `${a}.rid IN (${sets.join(" UNION ALL ")})`;
+
+  const every = query.words.map((_, word) => [...inText(word), ...byPerson(word)]);
+  if (every.length === 0 || every.some((sets) => sets.length === 0)) return undefined;
 
   const raw = q.bind(query.raw);
   const shown = (name: string) => {
-    if (!texts.some((field) => field.name === name)) return undefined;
+    const one = texts.find(({ field }) => field.name === name);
+    if (one === undefined) return undefined;
     const column = `lower(${a}.${names.column(kind, name)})`;
-    const may = gate(name);
-    return may ? `(CASE WHEN ${may} THEN ${column} END)` : column;
+    const gate = one.gateOn(a);
+    return gate === undefined ? column : `(CASE WHEN ${gate} THEN ${column} END)`;
   };
   const begins = (text: string) => `substr(${text}, 1, length(${raw})) = lower(${raw})`;
-  const serials = texts.flatMap(({ name, d }) => (d.type === "serial" ? [shown(name)!] : []));
+  const serials = texts.flatMap(({ field }) =>
+    field.d.type === "serial" ? [shown(field.name)!] : [],
+  );
   const anyone = named.flat();
-  const waiting = k.waits[0]?.who.op === "field" ? k.waits[0].who.name : undefined;
-  const first = people.find(({ name }) => name === waiting);
+  const { who: waitsOn } = k.waits[0] ?? {};
+  const waiting = waitsOn?.op === "field" ? waitsOn.name : undefined;
+  const first = people.find(({ field }) => field.name === waiting);
   const title = k.d.title === undefined ? undefined : shown(k.d.title);
   // The order `verifyAndScore` puts them in, near enough that a page never drops a better one.
   const ranks = [
@@ -186,40 +182,26 @@ const matchesIn = (
     ...serials.map(begins),
     ...(title === undefined
       ? []
-      : [begins(title), query.words.map((_, word) => inText(word, k.d.title)).join(" AND ")]),
-    ...(anyone.length === 0 || first === undefined ? [] : [mayHeld(first, anyone)]),
+      : [begins(title), query.words.map((_, word) => isIn(inText(word, k.d.title))).join(" AND ")]),
+    ...(anyone.length === 0 || first === undefined ? [] : [held(first, a, anyone)]),
     ...(anyone.length === 0
       ? []
-      : [`NOT (${query.words.map((_, word) => inText(word)).join(" AND ")})`]),
+      : [`NOT (${query.words.map((_, word) => isIn(inText(word))).join(" AND ")})`]),
   ];
   const rank =
     ranks.length === 0
       ? undefined
       : `CASE ${ranks.map((when, at) => `WHEN ${when} THEN ${at}`).join(" ")} ELSE ${ranks.length} END`;
-  const done = doneOf(viewer, q, kind, a, gate);
+  const done = doneOf(viewer, q, kind, a);
   const open =
     includeDone || done === undefined
       ? undefined
       : `(${[`NOT ${done}`, ...serials.map((text) => `${text} = lower(${raw})`)].join(" OR ")})`;
-  const rest = `SELECT ${number} AS kind, ${a}.rid AS rid FROM own CROSS JOIN ${table} ${a} ON ${a}.rid = own.rid WHERE ${both(
-    [
-      ...query.words.map((_, word) =>
-        either([
-          inText(word),
-          ...(named[word]!.length > 0 ? people.map((one) => mayHeld(one, named[word]!)) : []),
-        ]),
-      ),
-      open,
-    ],
-  )} ORDER BY ${[rank, done, `${a}.rid DESC`].filter((by) => by !== undefined).join(", ")} LIMIT ${q.bind(most)}`;
-  const o = q.alias();
-  const mays = [...columns.values()].map(
-    ({ first: name, as }) => `, (${viewer.gate(q, kind, o, name) as string}) AS ${as}`,
-  );
-  return {
-    own: `own AS MATERIALIZED (SELECT ${o}.rid AS rid${mays.join("")} FROM ${table} ${o} WHERE ${both([...query.words.map((_, word) => `${o}.${near(word)}`), viewer.seen(q, kind, o)])})`,
-    rest,
-  };
+  return `SELECT * FROM (SELECT ${number} AS kind, ${a}.rid AS rid FROM ${table} ${a} WHERE ${both([
+    ...every.map(isIn),
+    viewer.seen(q, kind, a),
+    open,
+  ])} ORDER BY ${[rank, done, `${a}.rid DESC`].filter((by) => by !== undefined).join(", ")} LIMIT ${q.bind(most)})`;
 };
 
 type Found = { readonly kind: number; readonly rid: number };
@@ -312,21 +294,24 @@ export const runSqlSearch = Effect.fn("SpaceSearch.runSqlSearch")(function* (
           }
         }
 
-        // One statement a kind: SQLite stops at about a thousand subqueries, and someone with many
-        // roles brings their rules for every kind.
+        const holding = yield* Effect.forEach(query.words, (word) =>
+          Effect.map(
+            sql<{ readonly kind: number; readonly field: number; readonly rids: string }>`
+              SELECT o.kind, o.field, group_concat(o.rid) AS rids FROM kin_engine_words w
+              JOIN kin_engine_words_of o ON o.word_id = w.rowid
+              WHERE kin_engine_words MATCH ${`"${word}"*`} AND o.org_id = ${one.org}
+              GROUP BY o.kind, o.field`,
+            (rows) => Map.groupBy(rows, (row) => row.kind),
+          ),
+        );
+        // A kind at a time: all of them together pass what SQLite takes in one statement.
         for (const kind of kinds) {
           const q = viewer.query();
-          const matches = matchesIn(viewer, q, kind, query, named, includeDone, most);
-          if (matches === undefined) continue;
-          const words = query.words.map(
-            (word, at) =>
-              `word_${at} AS MATERIALIZED (SELECT o.rid, o.kind, o.field FROM kin_engine_words w JOIN kin_engine_words_of o ON o.word_id = w.rowid WHERE kin_engine_words MATCH ${q.bind(`"${word}"*`)} AND o.org_id = ${q.bind(one.org)})`,
+          const here = holding.map(
+            (of) => new Map((of.get(names.kind(kind)) ?? []).map((row) => [row.field, row.rids])),
           );
-          found.push(
-            ...(yield* viewer.run<Found>(
-              q.done(`WITH ${[...words, matches.own].join(", ")} ${matches.rest}`),
-            )),
-          );
+          const matches = matchesIn(viewer, q, kind, query, here, named, includeDone, most);
+          if (matches !== undefined) found.push(...(yield* viewer.run<Found>(q.done(matches))));
         }
 
         const byKind = Map.groupBy(found, (row) => row.kind);

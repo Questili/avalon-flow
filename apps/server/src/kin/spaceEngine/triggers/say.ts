@@ -41,6 +41,8 @@ export const whenSays = (c: C, space: string, when: KinEngineTriggerWhen, home: 
   }
   const one = an(kindOneWord(c, when.kind).toLowerCase());
   if (when._tag === "added") return `when ${one} is added`;
+  if (when._tag === "given")
+    return `when someone new is put under “${labelOf(when.field, c.kinds[when.kind]?.fields[when.field]?.d)}” on ${one}`;
   if (when._tag === "stage") return `when ${one} reaches ${stageWord(c, when.kind, when.stage)}`;
   const date = dateLabel(c, when.kind, when.wait);
   const of = date === undefined ? undefined : `“${date}” on ${one}`;
@@ -80,6 +82,8 @@ export const wireWhen = (c: C, { space, when }: Automation, home: string): KinEn
   switch (when.on) {
     case "added":
       return { _tag: "added", kind: when.kind };
+    case "given":
+      return { _tag: "given", kind: when.kind, field: when.field };
     case "moved":
       return { _tag: "stage", kind: when.kind, stage: when.to };
     case "late":
@@ -120,6 +124,11 @@ export const automationSays = (
 ) => {
   const { space, when, does } = automation;
   const s = about ? "s" : "";
+  if (when.on === "given" && "tell" in does && does.tell.every((who) => who === when.field)) {
+    const { fields } = c.kinds[when.kind]!;
+    const one = an(kindOneWord(c, when.kind).toLowerCase());
+    return `Tell${s} whoever is put under “${labelOf(when.field, fields[when.field]?.d)}” on ${one}`;
+  }
   const act =
     "agent" in does ? `Ask${s} ${agent}` : `Tell${s} ${whoSays(c, space, when, does.tell, me)}`;
   return `${act} ${whenSays(c, space, wireWhen(c, automation, home), home)}`;

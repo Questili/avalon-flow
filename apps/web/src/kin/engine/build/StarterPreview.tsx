@@ -1,3 +1,4 @@
+import { KIN_DRAFT_OWNER } from "@t3tools/client-runtime/kin/engine/drafts";
 import type { KinEngineStarter } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
@@ -10,7 +11,7 @@ import { useKinCompanyCountry, useKinHomeCurrency } from "../../useKinMoney";
 import type { KinWorkTarget } from "../../useKinWork";
 import { StillListRead, type EngineHost } from "../engineHost";
 import { EnginePage, type EnginePageState } from "../EnginePage";
-import { DraftRoleBar, OWNER_DRAFT_ROLE } from "./DraftRoleBar";
+import { DraftRoleBar } from "./DraftRoleBar";
 import { useKinEngineStarterPage } from "./kinEngineBuildHooks";
 
 /** Real rendered preview of a ready-made Space over its own worked examples. */
@@ -21,7 +22,7 @@ export function StarterPreview(props: {
 }) {
   const { target, starter, online } = props;
   const gt = useGT();
-  const [role, setRole] = useState(OWNER_DRAFT_ROLE);
+  const [role, setRole] = useState(KIN_DRAFT_OWNER);
   const [screen, setScreen] = useState<string | undefined>(undefined);
   const [record, setRecord] = useState<string | null>(null);
 

@@ -22,6 +22,7 @@ import { useKinListPull } from "./components/useKinListPull";
 import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
 import { engineAsksOf, engineFolded } from "./engine/enginePage";
 import { engineStageOf } from "./engine/engineUndo";
+import { useEngineMayImport } from "./engine/KinEngineImportScreen";
 import { KinEnginePage } from "./engine/KinEnginePage";
 import {
   dismissKinEngineDone,
@@ -85,6 +86,7 @@ export function KinHomeSpaceTab(props: {
   const openFile = useEngineOpenFile(target);
   const [exporting, setExporting] = useState<{ readonly list: KinExportList | null } | null>(null);
   const mayExport = useEngineMayExport(target.environmentId);
+  const mayImport = useEngineMayImport(target.environmentId);
   const manage = useEngineManageMenuItems(
     target,
     state._tag === "ready" ? state.value.space : null,
@@ -139,6 +141,11 @@ export function KinHomeSpaceTab(props: {
         target={target}
         place={{}}
         onExport={mayExport ? (list) => setExporting({ list }) : undefined}
+        onImport={
+          mayImport
+            ? (kind) => navigation.navigate("KinEngineImport", { ...target, space, kind })
+            : undefined
+        }
         send={send}
         bar={bar}
         manage={manage}
