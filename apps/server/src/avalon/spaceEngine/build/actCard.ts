@@ -637,8 +637,13 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
       for (const name of leadAmounts(c, one.kind)) {
         const amount = cells[name];
         const label = fieldLabel(held, name);
-        if (!isBlank(amount) && !lines.some((line) => line.label === label))
-          lines.unshift({ label, value: value(name, amount) });
+        if (isBlank(amount) || lines.some((line) => line.label === label)) continue;
+        const was = before?.cells[name];
+        lines.unshift({
+          label,
+          ...(isBlank(was) || sameRaw(was, amount) ? {} : { was: value(name, was) }),
+          value: value(name, amount),
+        });
       }
     if (lines.length === 0 && Object.keys(typed).length > 0)
       lines.push({ label: "Change", value: "Nothing. It already says this." });
@@ -777,21 +782,20 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
 });
 
 /**
- * The records a card only rewords, each with the text fields it sets: nothing is worked out from
- * them, so a change elsewhere on the record leaves what the person agreed to as it was.
+ * On a card that only rewords records, those, each with the text fields it sets: nothing is worked
+ * out from them, so a change elsewhere on the record leaves what the person agreed to as it was. A
+ * card that does more may lean on the rest of them.
  */
 const rewordedIn = (c: C, commands: ReadonlyArray<SpaceActCmd>) => {
   const fields = new Map<string, Set<string>>();
-  const others = new Set<string>();
   for (const cmd of commands) {
-    if (cmd.do === "add") continue;
-    const kind = c.kinds[kindOfId(cmd.id)];
     const names = cmd.do === "edit" ? Object.keys(cmd.with ?? {}) : [];
-    if (names.length > 0 && names.every((name) => kind?.fields[name]?.ty.t === "text"))
-      fields.set(cmd.id, new Set([...(fields.get(cmd.id) ?? []), ...names]));
-    else others.add(cmd.id);
+    if (cmd.do !== "edit" || names.length === 0) return new Map<string, Set<string>>();
+    const kind = c.kinds[kindOfId(cmd.id)];
+    if (!names.every((name) => kind?.fields[name]?.ty.t === "text"))
+      return new Map<string, Set<string>>();
+    fields.set(cmd.id, new Set([...(fields.get(cmd.id) ?? []), ...names]));
   }
-  for (const id of others) fields.delete(id);
   return fields;
 };
 /** The commands as they run now: one that only rewords goes on from the record as it is. */

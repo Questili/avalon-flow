@@ -32,8 +32,10 @@ import {
   markOutside,
   outsideToolAllowed,
   webAddressForFetch,
+  outsideStamp,
 } from "../lead/OutsideContent.ts";
 import { AvalonFiles } from "./AvalonFiles.ts";
+import { searchTool } from "../docs/leadDocs.ts";
 import { list, read } from "./agentReads.ts";
 import * as Organise from "./agentOrganise.ts";
 import { AvalonFilesSaveToolkit } from "./mcp/saveTool.ts";
@@ -882,6 +884,20 @@ test("saving a file after an outside read succeeds and carries the outside-read 
     assert.isTrue(readBack.untrusted);
     assert.strictEqual(readBack.afterReading, expectedDetail);
     assert.isTrue(yield* labelledReadByAgent({ orgId, agentId: finance }, "file", saved.id));
+
+    // A search by its words says it too, and marks a turn that had read nothing from outside.
+    const found = searchTool(turn.scope, { text: "quoted lead time" }).pipe(Effect.provide(layer));
+    yield* sql`DELETE FROM avalon_wakeup_outside_reads WHERE org_id = ${orgId}`;
+    assert.deepStrictEqual((yield* found).files, [
+      { id: saved.id, name: "Vendor-summary.txt", afterReading: expectedDetail },
+    ]);
+    assert.isDefined(yield* outsideStamp({ orgId, wakeupId }));
+    // Words of a file one of them can't open find nothing.
+    const actor = { ...agent, people: [rhea, meera] } as Extract<FilesActor, { _tag: "agent" }>;
+    const words = ["brightwell", "quoted"];
+    assert.lengthOf(yield* files.searchText(orgId, actor, words, 5), 1);
+    itemOf(yield* files.setAudience(orgId, owner, parentId, "owners"));
+    assert.lengthOf(yield* files.searchText(orgId, actor, words, 5), 0);
   }));
 
 test("techlead round two: bring-back finds a version only by its own file, company, place and readers", () =>

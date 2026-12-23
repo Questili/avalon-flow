@@ -2989,6 +2989,98 @@ it.effect("quotes a choice tap as the owner's words, not its JSON", () =>
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect.each(["quoted", "recent"])(
+  "why a tap did nothing stays with those who can open its card (%s)",
+  (where) =>
+    Effect.gen(function* () {
+      const { sharedInput, ownerInput } = yield* richPromptFixture;
+      const repo = yield* Chat.AvalonChatRepository;
+      const prompt = yield* AvalonLeadPrompt;
+      const widgetId = AvalonWidgetId.make("choice:owners");
+      const messageId = AvalonMessageId.make("owners-tap");
+      const row = {
+        audience: "chat",
+        orgId,
+        chatId,
+        intent: null,
+        mentions: [],
+        floorRunId: null,
+      } as const;
+      const card = AvalonMessageId.make("owners-card");
+      const posted = {
+        status: "posted",
+        sentBy: null,
+        createdAt: timestamp,
+        editedAt: null,
+      } as const;
+      yield* repo.insertMessage({
+        ...row,
+        ...posted,
+        messageId: card,
+        author: { _tag: "system" },
+        kind: "text",
+        body: "Card.",
+        replyTo: null,
+        widgetId: null,
+        clientMessageId: null,
+      });
+      const says = "Invented-price-zq changed, so nothing was done.";
+      yield* repo.insertWidget({
+        orgId,
+        chatId,
+        widgetId,
+        messageId: card,
+        type: "choice",
+        widgetClass: "native",
+        feed: null,
+        source: null,
+        audience: "chat",
+        state: {
+          question: "Release today?",
+          detail: null,
+          options: [{ optionId: "option-1", label: "Ship it", kind: "yes" }],
+          addressedTo: { kind: "owner_level" },
+          outcome: { title: "Nothing was done", text: says },
+        },
+        awaiting: [],
+        pinnedAt: null,
+        updatedAt: timestamp,
+        closedAt: timestamp,
+      });
+      yield* repo.insertMessage({
+        ...row,
+        ...posted,
+        messageId,
+        author: { _tag: "human", personId, memberId },
+        kind: "widget_action",
+        body: JSON.stringify({ text: 'Chose "Ship it"' }),
+        replyTo: card,
+        widgetId,
+        clientMessageId: null,
+      });
+      const shared = yield* sharedInput("shared-tap");
+      const tapped = decodeEvent({
+        _tag: "widget.action",
+        orgId,
+        agentId,
+        chatId,
+        messageId,
+        actionId: "choose",
+        eventId: "event-owners-tap",
+        receivedAt: timestamp,
+        dedupeKey: null,
+        provenance: { _tag: "system" },
+      });
+      const events = where === "quoted" ? [...shared.events, tapped] : shared.events;
+      const built = yield* prompt.build({ ...shared, events });
+      expect(built).toContain('Chose \\"Ship it\\"');
+      expect(built).not.toContain("Invented-price-zq");
+      // The owner's own turn hears it.
+      const own = yield* ownerInput("owner-tap");
+      expect(yield* prompt.build({ ...own, events: [...own.events, tapped] })).toContain(says);
+    }).pipe(Effect.provide(layer)),
+);
+
 const failTrackedRead: Statement.Transformer = (statement, sql) =>
   Effect.succeed(
     statement.compile()[0].trimStart().startsWith("SELECT CASE r.on_due")

@@ -104,6 +104,7 @@ import {
   outsideToolAllowed,
   recordSetup,
   renderLabelledForAgent,
+  saysOnly,
   replacementStamp,
   setUpHere,
   snapshotSource,
@@ -218,8 +219,7 @@ export const WriteInput = Schema.Struct({
   quote: Schema.optional(text),
   supersedes: Schema.optional(AvalonMemoryItemId),
 });
-const ALONE =
-  'true: fires in the asker\'s own chat with you ("remind me"), not in this shared one.';
+const ALONE = '"remind me" in a shared chat: true, for them alone. Not "remind us".';
 export const DeferInput = Schema.Struct({
   itemId: Schema.optional(itemId),
   what: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
@@ -846,13 +846,8 @@ const make = Effect.gen(function* () {
     input: typeof DeferInput.Type,
   ) {
     const typed = yield* typedWords(ctx, input.sourceEventId);
-    const [first = ""] = (input.ask ?? "").toLowerCase().split(/\s+/);
-    return (
-      typed !== undefined &&
-      first !== "" &&
-      typed.toLowerCase().includes(first) &&
-      askedInOwnWords(typed, [input.what])
-    );
+    const [first = ""] = (input.ask ?? "").split(/\s+/);
+    return typed !== undefined && saysOnly(typed, `${first} ${input.what}`);
   });
   const scheduledSetup = Effect.fn("LeadMemory.scheduledSetup")(function* (
     scope: McpInvocationScope,

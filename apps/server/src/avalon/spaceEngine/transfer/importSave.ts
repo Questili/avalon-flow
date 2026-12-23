@@ -10,7 +10,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import { countryBeforeAmounts } from "../service/companyFacts.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { quietLate } from "../waits/quiet.ts";
-import { besideIn, readBatch, rememberBatch } from "./batches.ts";
+import { addedSince, besideIn, lastImport, readBatch, rememberBatch } from "./batches.ts";
 import { type ImportInput, planImport } from "./importPlan.ts";
 
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
@@ -19,8 +19,13 @@ export const IMPORT_CHANGED =
   "Something here changed since you checked. Check again before importing.";
 export const IMPORT_UNSETTLED = "Some rows still need a fix or a choice before importing.";
 
+export const batchOf = (personId: string, requestId: string) =>
+  `imp-${sha256Hex(`${personId}:${requestId}`).slice(0, 24)}`;
+
 type Ready = {
   readonly batch: string;
+  /** The last import there was when this one was looked through. */
+  readonly after: number;
   readonly plan: Effect.Success<ReturnType<typeof planImport>>;
   readonly ahead: Effect.Success<ReturnType<SpaceAsker["store"]["ahead"]>>;
 };
@@ -33,7 +38,7 @@ export const readyImport = Effect.fn("SpaceTransfer.ready")(function* (
   asker: SpaceAsker,
   input: ImportInput & Pick<AvalonEngineTransferApplyInput, "fingerprint" | "requestId">,
 ) {
-  const batch = `imp-${sha256Hex(`${asker.person.personId}:${input.requestId}`).slice(0, 24)}`;
+  const batch = batchOf(asker.person.personId, input.requestId);
   // The answer to a request that was already done, when its first answer never arrived.
   const before = yield* readBatch(asker, batch);
   if (before !== undefined)
@@ -51,24 +56,28 @@ export const readyImport = Effect.fn("SpaceTransfer.ready")(function* (
       },
     };
   const { fingerprint, requestId: _, ...asked } = input;
+  const after = yield* lastImport(asker);
   const plan = yield* planImport(asker, asked, true);
   if (plan.check.fingerprint !== fingerprint) return yield* invalid(IMPORT_CHANGED);
   if (!plan.check.ready) return yield* invalid(IMPORT_UNSETTLED);
   const { c } = yield* asker.store.company(asker.org);
   yield* countryBeforeAmounts(asker.orgId, c, plan.commands);
   const ahead = yield* asker.store.ahead(asker.org, asker.who, plan.commands, plan.numbers);
-  return { batch, plan, ahead } satisfies Ready;
+  return { batch, after, plan, ahead } satisfies Ready;
 });
 
 /** Writes a ready import, all or none. What is late already in it is old news: nobody is reminded. */
 export const saveImport = Effect.fn("SpaceTransfer.save")(function* (
   asker: SpaceAsker,
-  { batch, plan, ahead }: Ready,
+  { batch, after, plan, ahead }: Ready,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { check, commands, numbers, fileName, upload, kindLabel } = plan;
   const done = yield* sql.withTransaction(
     Effect.gen(function* () {
+      // The same file may have come in meanwhile, and names alone tell the two apart: only a check does.
+      const kinds = new Set([check.kind, ...(check.beside ?? []).map((one) => one.kind)]);
+      if (yield* addedSince(asker, after, kinds)) return yield* invalid(IMPORT_CHANGED);
       const outcome = yield* asker.store.act(asker.org, asker.who, {
         requestId: `transfer:${batch}`,
         via: `import:${batch}`,

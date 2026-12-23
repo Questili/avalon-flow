@@ -80,6 +80,15 @@ describe("one currency table", () => {
     expect(parseAvalonMoney("$5 and ₹5", "INR")).toHaveProperty("error");
   });
 
+  it.each([
+    ["500円", "CNY", { minor: 500, currency: "JPY" }],
+    ["500元", "TWD", { minor: 50_000, currency: "TWD" }],
+    ["500元", "HKD", { minor: 50_000, currency: "HKD" }],
+    ["500元", "USD", { minor: 50_000, currency: "CNY" }],
+  ])("reads %s in a company that keeps %s", (text, home, money) => {
+    expect(parseAvalonMoney(text, home)).toEqual({ money });
+  });
+
   // K005: a comma or dot is read as one grouping only, and a form that fits none is refused.
   it.each([
     ["USD 12,00", "INR", 1_200, "USD"],

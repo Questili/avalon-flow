@@ -172,7 +172,7 @@ export type Together = Omit<Room, "live"> & {
 /** What went away asleep comes back the same way, with whatever can't be read without it. */
 const asleepAway = (all: ReadonlyArray<SpaceDraft>, kept: ReadonlyArray<KeptSpace>) =>
   kept.filter((one) => one.asleep && !one.live && !all.some((had) => had.space === one.space));
-export const besideOf = (
+const besideOf = (
   company: Company,
   draft: SpaceDraft,
   all: ReadonlyArray<SpaceDraft>,

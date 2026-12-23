@@ -603,7 +603,7 @@ export const avalonConnectionDraftTyped = (draft: AvalonConnectionDraft): boolea
   ].some((field) => field.trim() !== "");
 
 /** The service's line in the Add sheet's list: Google waits for its one-time setup. */
-export const avalonServiceNote = (service: AvalonConnectionService) =>
+const avalonServiceNote = (service: AvalonConnectionService) =>
   !service.available
     ? AVALON_CONNECTIONS_COPY.soon
     : service.needsSetup

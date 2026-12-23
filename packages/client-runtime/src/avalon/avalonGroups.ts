@@ -93,7 +93,7 @@ export const avalonGroupDeletes = (
  * The agents a group's form offers: the viewer's own, with their area, then every other agent
  * they may message (a teammate's whole list). The host checks each one again.
  */
-export function avalonGroupAgentChoices(
+function avalonGroupAgentChoices(
   leads: Pick<AvalonLeadsListResult, "leads" | "messageable" | "contacts">,
 ): ReadonlyArray<{
   readonly agentId: AvalonAgentId;

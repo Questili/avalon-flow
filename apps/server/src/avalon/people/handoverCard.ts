@@ -3,6 +3,7 @@ import {
   AvalonPersonId,
   type AvalonHandoverThing,
   type AvalonOrgId,
+  STORED_ID,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -13,6 +14,9 @@ import * as Handovers from "./AvalonHandovers.ts";
 import { isOwnerLevelSql } from "./AvalonAccess.ts";
 
 // What Avalon's handover card says, and its tap: the owner level gives or takes back, once.
+
+/** What an access card an agent's turn put up is asked under, and the chat it was asked from. */
+export const HANDOVER_CARD = STORED_ID.handover;
 
 /** Each handover as a sentence names it, and what holding it lets someone do. */
 export const HANDOVER_WORDS: Record<AvalonHandoverThing, { name: string; lets: string }> = {

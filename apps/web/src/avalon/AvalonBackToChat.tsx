@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useLocation, useRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useMessages } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -12,14 +13,14 @@ import { avalonLeftChatAtom } from "./avalonLeftChat";
  * On any other page, the page's own way back.
  */
 export function AvalonBackToChat(props: { readonly children?: ReactNode }) {
-  const gt = useGT();
+  const m = useMessages();
   const router = useRouter();
   const left = useAtomValue(avalonLeftChatAtom);
   const at = useLocation({
     select: ({ pathname, state }) => ({ path: pathname, index: state.__TSR_index }),
   });
   if (left === null || left.path !== at.path || at.index <= left.index) return props.children;
-  const label = gt`Back to chat`;
+  const label = m(AVALON_SCREEN_COPY.backToChat);
   return (
     <Button
       size="sm"

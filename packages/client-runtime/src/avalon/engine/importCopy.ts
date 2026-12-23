@@ -31,5 +31,7 @@ export const AVALON_ENGINE_IMPORT_COPY = {
   goesOn: msg("You can leave this page. The import goes on, and shows here when it's done."),
   stillAdding: (file: string | null) =>
     file === null ? msg("Adding pasted rows…") : msg`Adding ${{ file }}…`,
+  notAdded: (file: string) => msg`Not added: ${{ file }}`,
+  tryAgainNamed: (file: string) => msg`Try ${{ file }} again`,
   undoNamed: (label: string) => msg`Undo the import of ${{ label }}`,
 };

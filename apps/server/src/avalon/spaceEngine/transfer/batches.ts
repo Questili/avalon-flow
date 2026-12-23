@@ -21,6 +21,9 @@ import type { AddedRecord, Stayed, Written } from "../types.ts";
  */
 const ADDED = "transfer-meta:";
 const UNDONE = "transfer-undo:";
+/** An import from when it is asked for until its records are in: one still here was lost. */
+const STARTED = "transfer-started:";
+const LOST_MS = 7 * 24 * 60 * 60_000;
 const PAGE = 20;
 
 type Added = {
@@ -36,6 +39,8 @@ type Added = {
   readonly skipped: number;
 };
 type Undone = { readonly by: string; readonly removed: number; readonly left: number };
+
+type Started = Pick<Added, "space" | "kind" | "by"> & { readonly file: string };
 
 const SAY: Readonly<Record<Stayed["why"], string>> = {
   locked: "It is locked.",
@@ -58,6 +63,56 @@ export const besideIn = (added: number, beside: Added["beside"]) =>
   beside === undefined
     ? { added }
     : { added: added - beside.reduce((all, one) => all + one.count, 0), beside };
+
+export const importStarted = Effect.fn("SpaceTransfer.started")(function* (
+  asker: SpaceAsker,
+  batch: string,
+  about: Omit<Started, "by">,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const at = yield* Clock.currentTimeMillis;
+  const started: Started = { ...about, by: asker.person.personId };
+  yield* sql`DELETE FROM avalon_engine_requests WHERE org_id = ${asker.orgId}
+    AND request_id >= ${STARTED} AND request_id < ${`${STARTED.slice(0, -1)};`}
+    AND at < ${at - LOST_MS}`;
+  yield* sql`INSERT INTO avalon_engine_requests (org_id, request_id, asked, seq, wrote, at)
+    VALUES (${asker.orgId}, ${STARTED + batch}, ${json(started)}, 0, '[]', ${at})
+    ON CONFLICT (org_id, request_id) DO UPDATE SET at = excluded.at`;
+});
+
+/** Once a file is in, earlier tries at it that were lost are old news. */
+export const importLanded = Effect.fn("SpaceTransfer.landed")(function* (
+  asker: SpaceAsker,
+  { file, kind, space }: Omit<Started, "by">,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`DELETE FROM avalon_engine_requests WHERE org_id = ${asker.orgId}
+    AND request_id >= ${STARTED} AND request_id < ${`${STARTED.slice(0, -1)};`}
+    AND json_extract(asked, '$.by') = ${asker.person.personId}
+    AND json_extract(asked, '$.space') = ${space} AND json_extract(asked, '$.kind') = ${kind}
+    AND json_extract(asked, '$.file') = ${file}`;
+});
+
+/** This person's own imports that were asked for and never came in, newest first. */
+export const unfinishedImports = Effect.fn("SpaceTransfer.unfinished")(function* (
+  asker: SpaceAsker,
+  input: { readonly space: string; readonly kind?: string | undefined },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const since = (yield* Clock.currentTimeMillis) - LOST_MS;
+  return yield* sql<{ batch: string; file: string }>`SELECT
+      substr(s.request_id, ${STARTED.length + 1}) AS batch, json_extract(s.asked, '$.file') AS file
+    FROM avalon_engine_requests s WHERE ${sql.and([
+      sql`s.org_id = ${asker.orgId} AND s.at >= ${since}`,
+      sql`s.request_id >= ${STARTED} AND s.request_id < ${`${STARTED.slice(0, -1)};`}`,
+      sql`json_extract(s.asked, '$.by') = ${asker.person.personId}`,
+      sql`json_extract(s.asked, '$.space') = ${input.space}`,
+      ...(input.kind === undefined ? [] : [sql`json_extract(s.asked, '$.kind') = ${input.kind}`]),
+      sql`NOT EXISTS (SELECT 1 FROM avalon_engine_requests m WHERE m.org_id = s.org_id
+        AND m.request_id = ${ADDED} || substr(s.request_id, ${STARTED.length + 1}))`,
+    ])}
+    ORDER BY s.at DESC, s.request_id DESC LIMIT ${PAGE}`;
+});
 
 /** Writes an import down. Called in the transaction that adds its records. */
 export const rememberBatch = Effect.fn("SpaceTransfer.remember")(function* (
@@ -89,6 +144,31 @@ export const readBatch = Effect.fn("SpaceTransfer.batch")(function* (
       records: recordsIn(row.wrote),
     }
   );
+});
+
+/** How far the company's imports had come: what `addedSince` counts from. */
+export const lastImport = Effect.fn("SpaceTransfer.lastImport")(function* (asker: SpaceAsker) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
+    FROM avalon_engine_requests WHERE org_id = ${asker.orgId}
+      AND request_id >= ${ADDED} AND request_id < ${`${ADDED.slice(0, -1)};`}`;
+  return row!.seq;
+});
+
+/** Whether another import has added any of these kinds since then. */
+export const addedSince = Effect.fn("SpaceTransfer.addedSince")(function* (
+  asker: SpaceAsker,
+  seq: number,
+  kinds: ReadonlySet<string>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ asked: string }>`SELECT asked FROM avalon_engine_requests
+    WHERE org_id = ${asker.orgId} AND seq > ${seq}
+      AND request_id >= ${ADDED} AND request_id < ${`${ADDED.slice(0, -1)};`}`;
+  return rows.some((row) => {
+    const { kind, beside = [] } = addedIn(row.asked);
+    return [kind, ...beside.map((one) => one.kind)].some((one) => kinds.has(one));
+  });
 });
 
 export const listTransferRuns = Effect.fn("SpaceTransfer.runs")(function* (

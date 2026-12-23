@@ -17,13 +17,7 @@ import {
   OPEN_QUESTION_HEADINGS,
   openQuestionsHeading,
 } from "../../apps/server/src/avalon/questions/openQuestions.ts";
-import {
-  fillAvalonMock,
-  isAvalonCase,
-  isAvalonTool,
-  AVALON_KEY_TOOLKIT,
-  AVALON_TOOLKITS,
-} from "./avalon.ts";
+import { fillAvalonMock, isAvalonCase, AVALON_KEY_TOOLKIT, AVALON_TOOLKITS } from "./avalon.ts";
 import type { McpToolUseCase } from "./run.ts";
 
 type AvalonTool = {
@@ -115,15 +109,16 @@ export const avalonMockProblems = (
 ): ReadonlyArray<string> =>
   Object.entries(mocks ?? {}).flatMap(([name, mock]) => {
     const tool = (world?.avalonKey === true ? AVALON_KEY_TOOLS : AVALON_TOOLS).get(name);
-    if (tool === undefined)
-      return known.has(name) ? [] : [`mocks ${name}, which no Avalon Flow toolkit or catalog has`];
+    if (tool === undefined && !known.has(name))
+      return [`mocks ${name}, which no Avalon Flow toolkit or catalog has`];
     return answers(mock, name).flatMap(({ at, answer: raw }) => {
-      if (raw === "default")
+      if (raw === "default" && tool !== undefined)
         return [`${at} is "default", answered {"ok":true}, which ${name} never returns`];
       const answer = filledAvalonMock(raw, world, "arg");
       const unfilled = JSON.stringify(answer ?? null).match(/\{\{[^}]*\}\}/);
       if (unfilled !== null)
         return [`${at} has a placeholder Avalon Flow's code doesn't fill: ${unfilled[0]}`];
+      if (tool === undefined) return [];
       const failed = isRecord(answer) && "$error" in answer;
       const problem = failed
         ? problemWith(tool.failureSchema, answer.$error)
@@ -213,10 +208,9 @@ export const avalonCaseProblems = (testCase: McpToolUseCase, tools: ReadonlySet<
       ]
     : [];
 
-/** Every answer of each Avalon mock a case has, filled in by Avalon's own builders, by tool name. */
+/** Every answer of each mock a Avalon case has, filled in by Avalon's own builders, by tool name. */
 export const filledAvalonMocks = (setup: McpToolUseCase["setup"]) =>
   Object.keys(setup.mocks ?? {})
-    .filter(isAvalonTool)
     .toSorted()
     .map((name) => [
       name,

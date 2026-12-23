@@ -21,7 +21,13 @@ import type { CardPlan } from "../widgets/cardPlans.ts";
 import { seedCharacters } from "./characters.ts";
 import { holds } from "../people/handoverRows.ts";
 import { shortHash } from "../shortHash.ts";
-import { ASK_FIRST, CHECK_IT, outsideStamp, plainWords, turnAskedBy } from "./OutsideContent.ts";
+import {
+  OUTSIDE_REFUSAL,
+  CHECK_IT,
+  outsideStamp,
+  plainWords,
+  turnAskedBy,
+} from "./OutsideContent.ts";
 import { turnAsker } from "./Audience.ts";
 import { create, leadsIn, update } from "./AvalonLeadProvision.ts";
 import { askAgentCard } from "./characterCard.ts";
@@ -118,7 +124,7 @@ export const updateAgent = Effect.fn("AvalonAgentUpdate.update")(function* (
       !(yield* turnAskedBy(lead, asker)) ||
       !(yield* holds(lead.orgId, asker, "agents")))
   )
-    return yield* refused("not_allowed", ASK_FIRST);
+    return yield* refused("not_allowed", OUTSIDE_REFUSAL);
   const after = stamp === undefined ? "" : `\n\n${CHECK_IT}`;
   if (asker !== null && input.create !== undefined) {
     const name = yield* decodeName(plainWords(input.agent)).pipe(

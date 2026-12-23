@@ -386,6 +386,24 @@ export function useAvalonImport(input: {
         await once("checking", () => readSheet(book.file, { sheet }));
     },
     choose,
+    /** Checks an import that was lost again, with everything settled about it before. */
+    again: async (lost: AvalonEngineTransferCheckInput) => {
+      const { edits, joinRows, keepBoth, kind, links, mapping, skipRows, source } = lost;
+      const answers: AvalonImportAnswers = {
+        ...(mapping === undefined ? {} : { mapping }),
+        edits: edits ?? {},
+        links: links ?? {},
+        skipRows: skipRows ?? [],
+        keepBoth: keepBoth ?? [],
+        joinRows: joinRows ?? [],
+      };
+      await once("checking", () => {
+        setAdds(null);
+        setBook(null);
+        const label = "name" in source ? (source.name ?? "") : "";
+        return look(source, label, answers, { space: lost.space, kind });
+      });
+    },
     /** The file it was opened with, to check again after a failure or a start over. */
     given: given === undefined ? null : { name: given.name, take: takeGiven },
     /** Settles something, and has the file checked again with it. */
@@ -480,6 +498,7 @@ interface HeldRuns {
   readonly runs: ReadonlyArray<AvalonEngineTransferRun>;
   readonly next: string | undefined;
   readonly running: ReadonlyArray<string | null>;
+  readonly lost: NonNullable<AvalonEngineTransferRunsPage["lost"]>;
 }
 
 /** What was imported into one kind before, newest first. Another `changes` reads it again. */
@@ -513,11 +532,11 @@ export function useAvalonImportRuns(input: {
     setReading(false);
     if (!answer.ok) return setFailed({ key, problem: answer.problem });
     setFailed(null);
-    const { runs, next, running = [] } = answer.value;
+    const { runs, next, running = [], lost = [] } = answer.value;
     setHeld((had) => {
-      if (before === undefined) return { key, runs, next, running };
+      if (before === undefined) return { key, runs, next, running, lost };
       // Read again from the top meanwhile, so an earlier page of the old list has no place in it.
-      return had?.key === key ? { key, runs: [...had.runs, ...runs], next, running } : had;
+      return had?.key === key ? { ...had, runs: [...had.runs, ...runs], next, running } : had;
     });
   };
   const read = (before: string | undefined) => {
@@ -560,6 +579,8 @@ export function useAvalonImportRuns(input: {
   return {
     /** What the host is still adding from an import this person left: each file's name. */
     running: current?.running ?? [],
+    /** This person's imports that never finished, each with what to check again while it can be. */
+    lost: current?.lost ?? [],
     /** Null until the host has answered. */
     runs: current?.runs.filter((one) => one.batch !== input.besides) ?? null,
     problem,

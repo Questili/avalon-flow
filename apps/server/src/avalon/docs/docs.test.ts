@@ -1520,8 +1520,22 @@ it.effect(
       const askedFor = (person: string | null) =>
         sql`UPDATE avalon_docs SET asked_by_person_id = ${person}, created_by_kind = 'agent'
           WHERE record_id = ${companyDoc.recordId}`;
+      const home = (fields: object) =>
+        sql`UPDATE avalon_docs SET fields_json = ${JSON.stringify(fields)}
+          WHERE record_id = ${companyDoc.recordId}`;
       yield* askedFor(ids.dev);
+      yield* home({ draftFor: ids.dev });
       assert.isTrue((yield* OwnerDocs.get(as(ids.dev), { orgId, key: companyDoc.key })).editable);
+      // Once it is filed as the company's own, it is the company's to change.
+      yield* home({ draftFor: ids.dev, home: "company" });
+      assert.isUndefined(
+        (yield* OwnerDocs.get(as(ids.dev), { orgId, key: companyDoc.key })).editable,
+      );
+      assert.deepStrictEqual(
+        yield* refusal(edit(ids.dev, companyDoc.key, "Starter is free.")),
+        notAllowed,
+      );
+      yield* home({ home: "company" });
       yield* askedFor(null);
       assert.deepStrictEqual(
         yield* refusal(edit(ids.dev, companyDoc.key, "Starter is free.")),

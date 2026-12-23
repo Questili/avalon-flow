@@ -335,6 +335,17 @@ export const AvalonEngineTransferRunsPage = Schema.Struct({
   next: Schema.optional(Schema.String),
   /** This person's own imports into it still being added: each file's name, null for pasted rows. */
   running: Schema.optional(Schema.Array(Schema.NullOr(Words))),
+  /** This person's own imports into it that never finished: nothing of them was added. */
+  lost: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        batch: BatchId,
+        file: Schema.String,
+        /** What to check again, while the host still holds the file. */
+        again: Schema.optional(AvalonEngineTransferCheckInput),
+      }),
+    ),
+  ),
 });
 export type AvalonEngineTransferRunsPage = typeof AvalonEngineTransferRunsPage.Type;
 

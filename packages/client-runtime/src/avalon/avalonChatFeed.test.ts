@@ -21,6 +21,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { avalonEvenTables } from "./avalonEvenTables.ts";
 import { avalonDatesAsRead } from "./avalonReadDates.ts";
 
 import {
@@ -1447,6 +1448,34 @@ describe("message images", () => {
     const kept =
       "`2023-12-27` report-2023-12-27.pdf 2023-12-27.csv [2023-12-27](https://a.example/2023-12-27) INV-2023-12-27 2023-13-45 2023-12-27T15:46Z";
     expect(avalonDatesAsRead(kept, "en-US")).toBe(kept);
+  });
+
+  it.each([
+    "``2026-12-22``",
+    "https://a.example/plan_(2026-12-22)_b",
+    "Read Statement 2026-12-22 final v2.pdf",
+    '<abbr title="2026-12-22">',
+    "[plan]: ./plans/a 2026-12-22",
+    "Sent INV 2026-12-22 again",
+  ])("leaves the day in %s alone", (text) => {
+    expect(avalonDatesAsRead(text, "en-US")).toBe(text);
+    expect(avalonDatesAsRead(`${text}\n\nDue 2026-12-22`, "en-US")).toBe(
+      `${text}\n\nDue Dec 22, 2026`,
+    );
+  });
+
+  it("writes the day beside a link in a tight table", () => {
+    expect(avalonDatesAsRead("|[a](https://a.example)|2026-12-22|", "en-US")).toBe(
+      "|[a](https://a.example)|Dec 22, 2026|",
+    );
+  });
+
+  it("evens out cents only, never a mark that groups thousands", () => {
+    const table = (...cells: ReadonlyArray<string>) =>
+      ["| Paid |", "| --- |", ...cells.map((cell) => `| ${cell} |`)].join("\n");
+    expect(avalonEvenTables(table("€1.234", "€500"))).toBe(table("€1.234", "€500"));
+    expect(avalonEvenTables(table("$5.25", "$1,000"))).toBe(table("$5.25", "$1,000.00"));
+    expect(avalonEvenTables(table("KWD 5.250", "KWD 5"))).toBe(table("KWD 5.250", "KWD 5.000"));
   });
 
   it.each([

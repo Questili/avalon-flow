@@ -147,8 +147,8 @@ describe("a teammate's morning page", () => {
               "- Fennick quote (Jobs), waiting on you.",
               "",
               "Coming up:",
-              "- Intro call (Jobs), due Thu 5 Nov.",
-              "- Showroom plan (Jobs), due Sun 8 Nov.",
+              "- Intro call (Jobs), due Thu, 5 Nov.",
+              "- Showroom plan (Jobs), due Sun, 8 Nov.",
             ].join("\n"),
           },
         ]);
@@ -165,7 +165,7 @@ describe("a teammate's morning page", () => {
         assert.deepStrictEqual(
           later.map((body) => body.split("\n\n")[0]),
           [
-            "Coming up:\n- Intro call (Jobs), due Thu 5 Nov.\n- Showroom plan (Jobs), due Sun 8 Nov.",
+            "Coming up:\n- Intro call (Jobs), due Thu, 5 Nov.\n- Showroom plan (Jobs), due Sun, 8 Nov.",
             "Needs you:\n- Intro call (Jobs), due today.",
             "Needs you:\n- Intro call (Jobs), 1 day overdue.",
             "Needs you:\n- Intro call (Jobs), 4 days overdue.\n- Showroom plan (Jobs), 1 day overdue.",
@@ -359,7 +359,7 @@ describe("a teammate's morning page", () => {
         names,
       );
       assert.include(pages[0], "- and 3 more");
-      assert.include(pages[1], "- Later 6 (Jobs), due Sun 8 Nov.");
+      assert.include(pages[1], "- Later 6 (Jobs), due Sun, 8 Nov.");
     }).pipe(Effect.provide(chatLayer)),
   );
 

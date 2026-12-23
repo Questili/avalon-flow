@@ -8,4 +8,5 @@ export const AVALON_SCREEN_COPY = {
   itWasNeverSent: msg("It was never sent."),
   noSpacesYet: msg("No Spaces yet"),
   noSpacesYetLower: msg("No spaces yet"),
+  backToChat: msg("Back to chat"),
 };

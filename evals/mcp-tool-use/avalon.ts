@@ -141,7 +141,7 @@ import { readAnswer } from "../../apps/server/src/avalon/bills/bills.ts";
 import { billTurnText } from "../../apps/server/src/avalon/bills/billTurn.ts";
 import { addAnswer } from "../../apps/server/src/avalon/bills/leadBills.ts";
 import {
-  findPlaces,
+  placeAnswer,
   AvalonPlaceToolkit,
   placeQueryText,
 } from "../../apps/server/src/avalon/featureMap/placeTool.ts";
@@ -2304,7 +2304,7 @@ export const avalonTurnBlocks = (
 /** Avalon's tools, by bare name. */
 const AVALON_TOOLS = names(...AVALON_TOOLKITS, TasksKeyToolkit);
 export const isAvalonTool = (tool: string) => AVALON_TOOLS.has(tool);
-/** A mock's answer to a call as the agent reads it: an Avalon tool's is filled in by Avalon's code. */
+/** A mock's answer to a call as the agent reads it: Avalon's code fills in every one in an Avalon case. */
 export const replyMock = (
   sample: Sample,
   name: string,
@@ -2330,7 +2330,7 @@ export const replyMock = (
     given === undefined || given === "default"
       ? (defaultReplyMock(sample, name, input) ?? given)
       : given;
-  const filled = isAvalonTool(name)
+  const filled = isAvalonCase(sample.testCase)
     ? fillAvalonMock(
         fallback,
         selected.prior === undefined ? input : { ...input, prior: selected.prior },
@@ -2437,8 +2437,8 @@ export const avalonOptions = (testCase: McpToolUseCase) => {
   };
 };
 
-const placeAskerRole = ({ prompt }: McpToolUseCase): Parameters<typeof findPlaces>[1] => {
-  const roles = new Set<Parameters<typeof findPlaces>[1]>();
+const placeAskerRole = ({ prompt }: McpToolUseCase): Parameters<typeof placeAnswer>[1] => {
+  const roles = new Set<Parameters<typeof placeAnswer>[1]>();
   for (const [, sender] of prompt.matchAll(
     /^>?[ \t]*BEGIN QUOTE: (owner|co-owner|member human|guest human) message\b/gm,
   )) {
@@ -2469,7 +2469,7 @@ export const placeResult = (
   const about = placeQueryText(decoded.success);
   if (about === undefined)
     return { ...toolResult(id, "Pass what the person asked about in about."), is_error: true };
-  return toolResult(id, findPlaces(about, placeAskerRole(testCase)));
+  return toolResult(id, placeAnswer(about, placeAskerRole(testCase)));
 };
 export const avalonSourceTools = new Set<Tool.Any>(
   AVALON_TOOLKITS.flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools)),

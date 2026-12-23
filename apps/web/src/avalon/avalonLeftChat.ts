@@ -20,7 +20,7 @@ type Place = {
 };
 
 /** What is known of the chat left behind once the tab is at `to`. `touched` is the message last clicked in. */
-export function avalonLeftChatAt(
+function avalonLeftChatAt(
   left: AvalonLeftChat | null,
   from: Place | undefined,
   to: Place,

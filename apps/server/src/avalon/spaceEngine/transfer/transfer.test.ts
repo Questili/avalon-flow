@@ -7,6 +7,7 @@ import {
   type AvalonEngineCommand,
   type AvalonEngineTransferCheckInput,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -25,6 +26,7 @@ import { starterSources } from "../starters/starters.ts";
 import { escapeCsvCell } from "./csv.ts";
 import { exportTransfer } from "./exportCsv.ts";
 import { bestTab } from "./fit.ts";
+import { IMPORT_CHANGED, readyImport, saveImport } from "./importSave.ts";
 import { nameFinder } from "./matching.ts";
 import * as SpaceViews from "../views/SpaceViews.ts";
 import * as SpaceSearch from "../search/SpaceSearch.ts";
@@ -1115,6 +1117,89 @@ describe("SpaceTransfer", () => {
           [undefined, [40]],
         );
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "says an import never finished, and lets its file be tried again while it is held",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const transfer = yield* SpaceTransfer.SpaceTransfer;
+        const into = { orgId, space: "shelf", kind: "crates" };
+        const ask = Effect.fnUntraced(function* (
+          name: string,
+          by: SpaceTransfer.SpaceTransfer["Service"],
+          fingerprint?: string,
+        ) {
+          const source = { _tag: "paste" as const, text: `Name\nCrate of ${name}`, name };
+          const checked = yield* transfer.check(as("rhea"), { ...into, source });
+          return by.apply(as("rhea"), {
+            ...into,
+            source,
+            mapping: checked.mapping,
+            fingerprint: fingerprint ?? checked.fingerprint,
+            requestId: nextReq(),
+          });
+        });
+        // A host that stops in the middle of one: what it held is gone with it.
+        const asked = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const stopped = Context.get(
+              yield* Layer.build(Layer.fresh(SpaceTransfer.layer)),
+              SpaceTransfer.SpaceTransfer,
+            );
+            yield* Effect.forkChild(yield* ask("stopped.csv", stopped), { startImmediately: true });
+            return (yield* stopped.runs(as("rhea"), into)).running;
+          }),
+        );
+        assert.deepStrictEqual(asked, ["stopped.csv"]);
+        yield* Effect.flip(yield* ask("failed.csv", transfer, "another"));
+
+        const { lost = [], runs } = yield* transfer.runs(as("rhea"), into);
+        assert.deepStrictEqual(runs, []);
+        assert.sameMembers(
+          lost.map((one) => `${one.file} ${one.again === undefined ? "gone" : "held"}`),
+          ["stopped.csv gone", "failed.csv held"],
+        );
+        assert.isUndefined((yield* transfer.runs(as("dev"), into)).lost);
+
+        const again = lost.find((one) => one.again !== undefined)!.again!;
+        const { fingerprint, mapping } = yield* transfer.check(as("rhea"), again);
+        const done = { ...again, mapping, fingerprint, requestId: nextReq() };
+        assert.strictEqual((yield* transfer.apply(as("rhea"), done)).added, 1);
+        const left = yield* transfer.runs(as("rhea"), into);
+        assert.deepStrictEqual(
+          left.lost?.map((one) => one.file),
+          ["stopped.csv"],
+        );
+        yield* TestClock.adjust("8 days");
+        assert.isUndefined((yield* transfer.runs(as("rhea"), into)).lost);
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("adds a file once when two imports of it are under way together", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const source = { _tag: "paste" as const, text: "Name\nNorth crate\nSouth crate" };
+      const into = { orgId, space: "shelf", kind: "crates" };
+      const { mapping, fingerprint } = yield* transfer.check(as("rhea"), { ...into, source });
+      const asker = yield* engine.asker(as("rhea"), orgId);
+      // Both were looked through before either was saved.
+      const [one, two] = yield* Effect.forEach(["one", "two"], (requestId) =>
+        readyImport(asker, { ...into, source, mapping, fingerprint, requestId }),
+      );
+      if ("applied" in one! || "applied" in two!) throw new Error("already added");
+      assert.strictEqual((yield* saveImport(asker, one!)).added, 2);
+      const again = yield* Effect.flip(saveImport(asker, two!));
+      assert.include(String(again), IMPORT_CHANGED);
+      const { runs } = yield* transfer.runs(as("rhea"), into);
+      assert.deepStrictEqual(
+        runs.map((run) => run.added),
+        [2],
+      );
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a file or a list too large is said so or brought whole, never cut", () =>

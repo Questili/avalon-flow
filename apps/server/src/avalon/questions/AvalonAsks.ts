@@ -73,6 +73,7 @@ import { mayReadChat } from "../lead/Audience.ts";
 import { OUTSIDE_ASK, outsideStamp, stampEvent, storedStamp } from "../lead/OutsideContent.ts";
 import { outsideBar } from "../lead/ownFiles.ts";
 import { RELAY_CARD } from "../lead/relayCard.ts";
+import { HANDOVER_CARD } from "../people/handoverCard.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { answerFromWords } from "./answerFromWords.ts";
 import { isOwnerLevelSql, ownerLevel, ownsAgent } from "../people/AvalonAccess.ts";
@@ -219,6 +220,7 @@ type AskRow = {
   orgId: AvalonOrgId;
   /** Who made it: an agent's tool, the host for an agent, or Avalon for itself (`avalon`). */
   source: "agent" | "host" | typeof STORED_ID.self | typeof STORED_ID.toldSource;
+  clientId: string;
   askId: AvalonAskId;
   agentId: AvalonAgentId;
   askerChatId: AvalonChatId;
@@ -241,7 +243,8 @@ type AskRow = {
   answer: string | null;
   clientActionId: string | null;
 };
-const columns = `org_id AS "orgId", json_extract(request_key, '$[0]') AS source, ask_id AS "askId", agent_id AS "agentId",
+const columns = `org_id AS "orgId", json_extract(request_key, '$[0]') AS source,
+  json_extract(request_key, '$[2]') AS "clientId", ask_id AS "askId", agent_id AS "agentId",
   asker_chat_id AS "askerChatId", person_id AS "personId", recipient, json_extract(request_key, '$[4]') AS handover, chat_id AS "chatId",
   widget_id AS "widgetId", about_json AS "aboutJson", question, due_at AS "dueAt", expires_at AS "expiresAt",
   asked_at AS "askedAt", agent_name AS "agentName", person_name AS "personName",
@@ -406,9 +409,16 @@ const agentsOwn = `json_extract(request_key, '$[0]') IN ('agent', 'host')`;
 const tellsAgent = `json_extract(request_key, '$[0]') <> '${STORED_ID.self}'`;
 /** A service call waiting for Confirm: its card is often in another chat than the one that asked. */
 const heldCall = `json_extract(request_key, '$[2]') GLOB '${STORED_ID.connectionAsk}*'`;
-/** Asks an agent may take back: its own tool's, its words waiting to go, and its held service calls. */
+/** An access card an agent's turn put up: Avalon's own to answer, the agent's to take back. */
+const accessCard = `json_extract(request_key, '$[2]') GLOB '${HANDOVER_CARD}*'`;
+/** The chat an access card was asked from: the owners' card is not in it when a teammate asked. */
+const accessAskedFrom = ({ clientId }: AskRow) => {
+  const from = clientId.startsWith(HANDOVER_CARD) ? clientId.split(":")[1] : undefined;
+  return from === undefined || from === "" ? undefined : AvalonChatId.make(from);
+};
+/** Asks an agent may take back: its tool's, its words waiting to go, its held calls, its access cards. */
 const madeByAgent = `(json_extract(request_key, '$[0]') = 'agent'
-  OR json_extract(request_key, '$[2]') GLOB '${RELAY_CARD}*' OR ${heldCall})`;
+  OR json_extract(request_key, '$[2]') GLOB '${RELAY_CARD}*' OR ${heldCall} OR ${accessCard})`;
 
 const personName = Effect.fn("AvalonAsks.personName")(function* (
   orgId: AvalonOrgId,
@@ -1961,13 +1971,14 @@ const make = Effect.gen(function* () {
       WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(madeByAgent)}
         AND ${input.by === "id" ? sql`1 = 1` : sql`ending IS NULL`} AND ${selector}
         ${input.inChat === undefined ? sql`` : sql`AND (chat_id = ${input.inChat} OR (asker_chat_id = ${input.inChat} AND ${sql.literal(heldCall)}))`} ORDER BY serial`;
-    return yield* Effect.filter(rows, (row) =>
-      input.by === "text"
+    return yield* Effect.filter(rows, (row) => {
+      const from = accessAskedFrom(row);
+      return input.by === "text" && from === undefined
         ? mayReadChat(input, row.chatId)
-        : Effect.flatMap(mayReadChat(input, row.askerChatId), (ok) =>
+        : Effect.flatMap(mayReadChat(input, from ?? row.askerChatId), (ok) =>
             ok ? Effect.succeed(true) : mayReadChat(input, row.chatId),
-          ),
-    );
+          );
+    });
   }, context);
 
   const withdraw = Effect.fn("AvalonAsks.withdraw")(function* (
@@ -2127,9 +2138,11 @@ export const openAskLines = Effect.fn("AvalonAsks.openLines")(function* (input: 
 }) {
   const sql = yield* SqlClient.SqlClient;
   const target = yield* personOfChat(input.orgId, input.chatId);
+  const waits = `(${agentsOwn} OR ${accessCard})`;
   const rows = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
-    WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(agentsOwn)}
-      AND ending IS NULL AND (asker_chat_id = ${input.chatId} OR chat_id = ${input.chatId})
+    WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ${sql.literal(waits)}
+      AND ending IS NULL AND (asker_chat_id = ${input.chatId} OR chat_id = ${input.chatId}
+        OR json_extract(request_key, '$[2]') GLOB ${`${HANDOVER_CARD}${input.chatId}:*`})
     ORDER BY asked_at DESC, serial DESC LIMIT 8`;
   const lines = yield* Effect.forEach(rows, (row) =>
     Effect.gen(function* () {
@@ -2151,7 +2164,7 @@ export const openAskLines = Effect.fn("AvalonAsks.openLines")(function* (input: 
   if (target === undefined || !(yield* ownerLevel(input.orgId, target))) return lines;
   const owners = yield* sql<AskRow>`SELECT ${sql.literal(columns)} FROM avalon_asks
     WHERE org_id = ${input.orgId} AND agent_id = ${input.agentId} AND ending IS NULL
-      AND ${sql.literal(agentsOwn)}
+      AND ${sql.literal(waits)}
       AND recipient = 'owner_level' AND asker_chat_id <> ${input.chatId}
       AND chat_id <> ${input.chatId}
     ORDER BY asked_at DESC, serial DESC LIMIT 8`;

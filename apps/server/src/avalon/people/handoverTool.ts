@@ -7,7 +7,6 @@ import {
   AvalonPersonId,
   OrchestratorMcpFailure,
   type AvalonOrgId,
-  STORED_ID,
 } from "@t3tools/contracts";
 import { McpSchema, Tool } from "effect/ai";
 import * as Context from "effect/Context";
@@ -25,7 +24,7 @@ import { turnAsker, turnAskerIsOwnerLevel, turnChat } from "../lead/Audience.ts"
 import { AvalonToolText } from "../work/leadSchemas.ts";
 import { admitted, type Lead, leadTool } from "../work/leadWork.ts";
 import type { HandoverPlan, ServiceReachPlan } from "../widgets/cardPlans.ts";
-import { HANDOVER_WORDS, handoverShown, serviceReachShown } from "./handoverCard.ts";
+import { HANDOVER_CARD, HANDOVER_WORDS, handoverShown, serviceReachShown } from "./handoverCard.ts";
 import { holders, list } from "./AvalonHandovers.ts";
 import { isOwnerLevelSql } from "./AvalonAccess.ts";
 import { personMiss, personNamed } from "./personNamed.ts";
@@ -152,7 +151,8 @@ const askOwner = Effect.fn("AvalonHandoverTool.ask")(function* (
   // An owner who asks answers the card here; anyone else's ask goes to the owners.
   const asker = yield* turnAsker(lead);
   const ownerAsked = asker !== null && (yield* turnAskerIsOwnerLevel(lead));
-  const chat = ownerAsked ? yield* turnChat(lead) : undefined;
+  const from = yield* turnChat(lead);
+  const chat = ownerAsked ? from : undefined;
   const askerName =
     asker === null || ownerAsked ? undefined : (yield* names(lead.orgId)).get(asker)?.name;
   yield* (yield* AvalonChatService).openHostAsk({
@@ -161,7 +161,7 @@ const askOwner = Effect.fn("AvalonHandoverTool.ask")(function* (
     agentId: lead.agentId,
     to: ownerAsked ? AvalonPersonId.make(asker) : { level: "owner" },
     about: [card.about],
-    clientId: `${STORED_ID.handover}${lead.wakeupId}:${card.key}`,
+    clientId: `${HANDOVER_CARD}${from?.chatId ?? ""}:${lead.wakeupId}:${card.key}`,
     ...(chat === undefined ? {} : { askerChatId: AvalonChatId.make(chat.chatId) }),
     render: () => ({
       question: card.question,
@@ -234,7 +234,7 @@ const runList = Effect.fn("AvalonHandoverTool.list")(function* (
   };
 });
 
-const runChange = Effect.fn("AvalonHandoverTool.change")(function* (
+export const runChange = Effect.fn("AvalonHandoverTool.change")(function* (
   lead: Lead,
   input: typeof HandoverInput.Type,
 ) {

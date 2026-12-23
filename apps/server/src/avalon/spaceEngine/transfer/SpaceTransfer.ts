@@ -20,13 +20,21 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
-import { SpaceEngine } from "../service/SpaceEngine.ts";
+import { sha256Hex } from "../../shortHash.ts";
+import { heldImportFile, holdImportFile } from "../../work/importUploads.ts";
+import { SpaceEngine, type SpaceAsker } from "../service/SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
 import { exportTransfer } from "./exportCsv.ts";
 import { bestPlaces } from "./fit.ts";
-import { planImport } from "./importPlan.ts";
-import { applyImport } from "./importSave.ts";
-import { listTransferRuns, undoTransferBatch } from "./batches.ts";
+import { PASTED, planImport } from "./importPlan.ts";
+import { applyImport, batchOf } from "./importSave.ts";
+import {
+  importLanded,
+  importStarted,
+  listTransferRuns,
+  undoTransferBatch,
+  unfinishedImports,
+} from "./batches.ts";
 import { settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
@@ -64,11 +72,14 @@ export class SpaceTransfer extends Context.Service<
 
 interface Running extends Pick<AvalonEngineTransferApplyInput, "orgId" | "space" | "kind"> {
   readonly personId: string;
+  readonly batch: string;
   readonly file: string | null;
   readonly fiber: Fiber.Fiber<AvalonEngineTransferApplied, AvalonChatError>;
 }
 
 const settled = settledAs("Space transfer failed");
+/** Failed imports whose answers are kept to try again: the oldest goes first. */
+const KEPT = 50;
 
 const make = Effect.gen(function* () {
   const engine = yield* SpaceEngine;
@@ -89,24 +100,57 @@ const make = Effect.gen(function* () {
   // connection, leaves it going, and asking for it again waits for the one under way.
   const scope = yield* Effect.scope;
   const running = new Map<string, Running>();
+  // What to check again of an import that failed, for as long as its file is held here.
+  const again = new Map<string, AvalonEngineTransferCheckInput>();
+  const keep = Effect.fnUntraced(function* (
+    { orgId, person: { personId } }: SpaceAsker,
+    batch: string,
+    file: string,
+    { fingerprint: _, requestId: __, source, ...asked }: AvalonEngineTransferApplyInput,
+  ) {
+    let upload = "upload" in source ? source.upload : undefined;
+    if (upload === undefined) {
+      const bytes =
+        source._tag === "paste"
+          ? new TextEncoder().encode(source.text)
+          : Buffer.from("data" in source ? source.data : "", "base64");
+      upload = yield* holdImportFile(orgId, personId, bytes, sha256Hex(bytes));
+    }
+    again.set(batch, { ...asked, source: { _tag: "upload", name: file, upload } });
+    for (const old of [...again.keys()].slice(0, -KEPT)) again.delete(old);
+  });
+  const heldStill = Effect.fnUntraced(function* (asker: SpaceAsker, batch: string) {
+    const input = again.get(batch);
+    if (input === undefined || input.source._tag !== "upload") return undefined;
+    const bytes = yield* heldImportFile(asker.orgId, asker.person.personId, input.source.upload);
+    if (typeof bytes !== "string") return input;
+    again.delete(batch);
+    return undefined;
+  });
   const apply = Effect.fn("SpaceTransfer.apply")(function* (
     people: People,
     input: AvalonEngineTransferApplyInput,
   ) {
     const asker = yield* engine.asker(people, input.orgId).pipe(settled, withSql);
     const { personId } = asker.person;
-    const key = `${input.orgId}\0${personId}\0${input.requestId}`;
-    const already = running.get(key);
-    if (already !== undefined) return yield* Fiber.join(already.fiber);
     const { kind, orgId, source, space } = input;
     const file = "name" in source ? (source.name ?? null) : null;
+    const batch = batchOf(personId, input.requestId);
+    const about = { space, kind, file: file ?? PASTED };
+    // Written down first, so one cut off at any moment after this is known.
+    yield* importStarted(asker, batch, about).pipe(settled, withSql);
+    const key = `${orgId}\0${personId}\0${input.requestId}`;
+    const already = running.get(key);
+    if (already !== undefined) return yield* Fiber.join(already.fiber);
     const fiber = yield* applyImport(asker, input).pipe(
+      Effect.tap(() => importLanded(asker, about)),
+      Effect.tapError(() => keep(asker, batch, about.file, input)),
       settled,
       withSql,
       Effect.ensuring(Effect.sync(() => running.delete(key))),
       Effect.forkIn(scope),
     );
-    running.set(key, { orgId, personId, space, kind, file, fiber });
+    running.set(key, { orgId, personId, batch, space, kind, file, fiber });
     return yield* Fiber.join(fiber);
   });
 
@@ -124,15 +168,28 @@ const make = Effect.gen(function* () {
     function* (people: People, input: AvalonEngineTransferRunsInput) {
       const asker = yield* engine.asker(people, input.orgId);
       const page = yield* listTransferRuns(asker, input);
-      const own = [...running.values()].flatMap((one) =>
-        one.orgId === input.orgId &&
-        one.personId === asker.person.personId &&
-        one.space === input.space &&
-        (input.kind === undefined || one.kind === input.kind)
-          ? [one.file]
-          : [],
+      const unfinished = input.before === undefined ? yield* unfinishedImports(asker, input) : [];
+      const own = [...running.values()].filter(
+        (one) =>
+          one.orgId === input.orgId &&
+          one.personId === asker.person.personId &&
+          one.space === input.space &&
+          (input.kind === undefined || one.kind === input.kind),
       );
-      return own.length === 0 ? page : { ...page, running: [...new Set(own)] };
+      const lost = yield* Effect.forEach(
+        unfinished.filter(({ batch }) => !own.some((one) => one.batch === batch)),
+        ({ batch, file }) =>
+          Effect.map(heldStill(asker, batch), (input) => ({
+            batch,
+            file,
+            ...(input === undefined ? {} : { again: input }),
+          })),
+      );
+      return {
+        ...page,
+        ...(own.length === 0 ? {} : { running: [...new Set(own.map((one) => one.file))] }),
+        ...(lost.length === 0 ? {} : { lost }),
+      };
     },
     settled,
     withSql,

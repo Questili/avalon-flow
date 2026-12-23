@@ -17,7 +17,7 @@ import { AvalonDocFiling } from "./docFiling.ts";
 import { makeDocumentReader } from "./readContents.ts";
 import { withUpkeep } from "./upkeep.ts";
 
-export { ASK_OWNER, OUTSIDE_FILES, OWNERS_ALWAYS } from "./core.ts";
+export { ASK_OWNER, OWNERS_ALWAYS } from "./core.ts";
 export type { FilesActor } from "./visibility.ts";
 
 /** Lists, opens and changes the company's files, deciding every item from stored rows. */

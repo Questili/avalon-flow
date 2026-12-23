@@ -19,7 +19,7 @@ type KeyPreset = {
 };
 
 // Presets reach only the vendor that already holds the owner's data, so they are `closed`.
-export const KEY_PRESETS: Partial<Record<AvalonConnectionPreset, KeyPreset>> = {
+const KEY_PRESETS: Partial<Record<AvalonConnectionPreset, KeyPreset>> = {
   posthog: {
     label: "PostHog",
     purpose: "How people use your product",
@@ -45,7 +45,7 @@ type SignInPreset = {
   readonly setup: string;
 };
 
-export const SIGN_IN_PRESETS: Partial<Record<AvalonConnectionPreset, SignInPreset>> = {
+const SIGN_IN_PRESETS: Partial<Record<AvalonConnectionPreset, SignInPreset>> = {
   sentry: {
     label: "Sentry",
     purpose: "Errors in your apps",

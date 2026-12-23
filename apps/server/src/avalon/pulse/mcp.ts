@@ -1,4 +1,5 @@
 import {
+  formatAvalonWhen,
   AVALON_TEXT_LOCALE,
   AvalonChatError,
   AvalonDay,
@@ -45,6 +46,7 @@ import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { accessOf, accessSql, isOwnerLevelSql } from "../people/AvalonAccess.ts";
 import { type Lead, leadTool } from "../work/leadWork.ts";
 import { declineLine, liftDecline, recordDecline } from "./declines.ts";
+import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone, startOfDay } from "../work/recordRows.ts";
 import { dayIn } from "../work/money.ts";
 import { leadNamer } from "../work/toolNames.ts";
@@ -367,7 +369,7 @@ export const holdOnCard = Effect.fnUntraced(function* (
   const day =
     until === undefined
       ? "until you lift it"
-      : `until ${dayIn(until, yield* ownerZone(lead.orgId))}`;
+      : `until ${formatAvalonWhen(until, "day", { zone: yield* ownerZone(lead.orgId), locale: yield* textLocale(lead.orgId) })}`;
   const note = input.note === undefined ? null : plainWords(input.note);
   yield* holdAsked(lead, {
     personId: word.personId,

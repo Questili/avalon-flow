@@ -309,6 +309,7 @@ export function EngineImportPanel(props: {
           online={online}
           zone={props.zone}
           disabled={blocked}
+          onAgain={review === null ? (check) => void importing.again(check) : undefined}
           onUndo={(run) => setAsking({ batch: run.batch, label: run.file ?? run.kindLabel })}
         />
       )}

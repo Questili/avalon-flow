@@ -79,7 +79,8 @@ export const docGuard = Effect.fn("AvalonDocs.guard")(function* (
           marked: number;
         }>`SELECT
           (r.owner_kind = 'person' AND r.owner_id = ${personId}) AS holds,
-          COALESCE(json_extract(r.fields_json, '$.draftFor') = ${personId}, 0) AS draft,
+          COALESCE(json_extract(r.fields_json, '$.draftFor') = ${personId}, 0)
+            AND json_extract(r.fields_json, '$.home') IS NOT 'company' AS draft,
           CASE WHEN r.sensitive = 0 THEN r.project_id END AS "projectId",
           COALESCE(r.marked_by_person_id = ${personId}, 0) AS marked
         FROM avalon_docs r WHERE r.org_id = ${orgId} AND r.record_id = ${row.recordId}
