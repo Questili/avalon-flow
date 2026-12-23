@@ -49,6 +49,7 @@ import { choiceIn, choicesOf, readCell, splitMany, type Unfit } from "./readCell
 
 /** How many of each are listed at once. The check says how many more there are. */
 const SHOWN = 200;
+type Problem = KinEngineTransferRowProblem & { readonly rows: Array<number> };
 const PREVIEWED = 25;
 const PREVIEW_FIELDS = 8;
 const CANDIDATES = 50;
@@ -211,24 +212,41 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     return many ? held.join("; ") : (held[0] ?? same?.[name]?.trim() ?? "");
   };
 
-  const problems: Array<KinEngineTransferRowProblem> = [];
+  const problems = new Map<string, Problem>();
   const linked = new Map<string, string>();
   const linkAsks: Array<KinEngineTransferLinkAsk> = [];
   const lookAlikes: Array<KinEngineTransferLookAlike> = [];
-  const refuse = (at: Reading, field: string | undefined, value: string, unfit: Unfit) => {
+  const refuse = (
+    at: Reading,
+    field: string | undefined,
+    value: string,
+    unfit: Unfit,
+    alone = value === "",
+  ) => {
     at.state = "problem";
     const known = field === undefined ? undefined : fieldByName.get(field);
     const def = field === undefined ? undefined : kind.fields[field];
-    problems.push({
+    // The same wrong words are put right once. A blank, or what a rule refuses, is each row's own.
+    const key = keyOf([field, value, unfit.say, alone ? at.row : 0]);
+    const had = problems.get(key);
+    if (had !== undefined) {
+      had.rows.push(at.row);
+      return;
+    }
+    // In a cell of several, only the one that doesn't fit is replaced.
+    const wrong = unfit.value ?? value;
+    const fits = (unfit.fits ?? []).map((one) => value.replace(wrong, () => one));
+    problems.set(key, {
       row: at.row,
+      rows: [at.row],
       line: at.line,
       ...(known === undefined ? {} : { field: known.name }),
       ...(field === undefined
         ? {}
         : { fieldLabel: known?.label ?? labelOf(field, def?.d as { words?: unknown }) }),
-      value: unfit.value ?? value,
+      value,
       say: unfit.say,
-      ...(unfit.fits === undefined || unfit.fits.length === 0 ? {} : { fits: unfit.fits }),
+      ...(fits.length === 0 ? {} : { fits }),
     });
   };
 
@@ -578,10 +596,16 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     if ("ask" in one) askAbout(at, "Looks like a record already here.", named(one.ask), false);
     else {
       const { field, no } = one.no;
-      refuse(at, field, field === undefined ? "" : textOf(at.row, at.cells, field), { say: no });
+      refuse(
+        at,
+        field,
+        field === undefined ? "" : textOf(at.row, at.cells, field),
+        { say: no },
+        true,
+      );
     }
   }
-  problems.sort((a, b) => a.row - b.row);
+  const wrongs = [...problems.values()].toSorted((a, b) => a.row - b.row);
   lookAlikes.sort((a, b) => a.row - b.row);
 
   const locking = judged.rows.filter((one) => {
@@ -667,9 +691,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       lookAlikes: lookAlikes.slice(0, SHOWN),
       lookAlikeRows: lookAlikes.map((one) => one.row),
     },
-    problems: problems.slice(0, SHOWN),
-    moreProblems: Math.max(0, problems.length - SHOWN),
-    problemRows: [...new Set(problems.map((one) => one.row))],
+    problems: wrongs.slice(0, SHOWN),
+    moreProblems: Math.max(0, wrongs.length - SHOWN),
+    problemRows: [...new Set(wrongs.flatMap((one) => one.rows))],
     notices,
     preview: readings.slice(0, PREVIEWED).map((at): KinEngineTransferPreviewRow => ({
       row: at.row,
