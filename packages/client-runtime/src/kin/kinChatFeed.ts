@@ -345,10 +345,19 @@ function kinRelaySummary(
   return summary;
 }
 
+const READ_SHOWN = 2;
+/** What a turn read, as a line under a message has room for: the server's "; " list, then a count. */
+const readShort = (sources: string) => {
+  const all = sources.split("; ");
+  return all.length <= READ_SHOWN + 1
+    ? sources
+    : `${all.slice(0, READ_SHOWN).join("; ")} and ${all.length - READ_SHOWN} more`;
+};
+
 const kinRelayAfterReading = (relay: NonNullable<KinMessage["relay"]>) =>
   relay.afterReading === undefined
     ? {}
-    : { afterReading: `Sent after reading: ${relay.afterReading}` };
+    : { afterReading: `Sent after reading: ${readShort(relay.afterReading)}` };
 
 const isSystem = (message: KinMessage) =>
   message.kind === "system" || message.author._tag === "system";
@@ -1232,7 +1241,8 @@ export function kinWithdrawnLine(row: MessageRow): string | null {
 }
 
 /** Under a message whose words its agent put in place after reading outside text (`afterReading`). */
-export const kinChangedAfterReading = (source: string) => msg`Changed after reading: ${{ source }}`;
+export const kinChangedAfterReading = (sources: string) =>
+  msg`Changed after reading: ${{ source: readShort(sources) }}`;
 
 /** The mark under a changed message: an agent puts the current version in place, a person edits. */
 export function kinChangedMark(message: KinMessage, time: (iso: string) => string): string | null {

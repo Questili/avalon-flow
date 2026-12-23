@@ -479,7 +479,8 @@ describe("rows", () => {
           relay: {
             kind: "sent_by",
             agentId: KIN_FIXTURE_AGENT,
-            afterReading: "mail from lena@brightwell.example: New bank details",
+            afterReading:
+              "mail from lena@brightwell.example: New bank details; an attached file; a web search; a calendar",
           },
         }),
         agentMessage(2, {
@@ -512,7 +513,8 @@ describe("rows", () => {
         relay: "sent_by",
         agentLabel: "Tech lead",
         summary: "Keep both Pristine runs?",
-        afterReading: "Sent after reading: mail from lena@brightwell.example: New bank details",
+        afterReading:
+          "Sent after reading: mail from lena@brightwell.example: New bank details; an attached file and 2 more",
       },
       {
         relay: "reply_from",
