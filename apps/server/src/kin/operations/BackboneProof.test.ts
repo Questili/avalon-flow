@@ -1,6 +1,7 @@
 // Loaded first: the chat and trigger modules import each other.
 import { allTold } from "../bell/bell.testkit.ts";
 import "../chat/KinChatService.ts";
+import { actedAlready } from "../lead/KinEventQueue.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as PlatformCrypto from "@effect/platform-node/NodeCrypto";
@@ -14,6 +15,7 @@ import {
   KinAgentId,
   KinChatId,
   KinPersonId,
+  KinWakeupId,
   KinWidgetId,
   ProviderInstanceId,
   ThreadId,
@@ -3441,6 +3443,42 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("a change on a service is known to its turn from the moment it leaves", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMcp(TEAMMATE_TOOLS);
+      const reached = Promise.withResolvers<void>();
+      const answers = Promise.withResolvers<void>();
+      const fetch: typeof globalThis.fetch = Object.assign(
+        async (...args: Parameters<typeof globalThis.fetch>) => {
+          const answer = await fake.fetch(...args);
+          if (!fake.calls.some((call) => call.tool === "fresh_tool")) return answer;
+          reached.resolve();
+          await answers.promise;
+          return answer;
+        },
+        { preconnect: () => undefined },
+      );
+      yield* Effect.gen(function* () {
+        const h = yield* teammateHarness(fake);
+        const { scope, wakeupId } = yield* h.mateTurn();
+        const wake = { orgId: h.orgId, wakeupId: KinWakeupId.make(wakeupId) };
+        yield* h.connections.tools(scope, { connection: h.companyId });
+        const call = yield* h.connections
+          .call(scope, { connection: h.companyId, tool: "fresh_tool" })
+          .pipe(Effect.forkChild);
+        yield* Effect.promise(() => reached.promise);
+        assert.isTrue(yield* actedAlready(wake));
+        answers.resolve();
+        yield* Fiber.join(call);
+        assert.deepStrictEqual(
+          yield* h.sql`SELECT status, error FROM kin_operations WHERE via = ${`turn:${wakeupId}`}
+            AND operation LIKE '%/fresh_tool'`,
+          [{ status: "ok", error: null }],
+        );
+      }).pipe(Effect.provide(makeLayer(fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))));
+    }).pipe(Effect.scoped),
   );
 
   it.effect(

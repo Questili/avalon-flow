@@ -5740,7 +5740,8 @@ const make = Effect.gen(function* () {
     const outcome = yield* ops
       .run("connection.call", caller, {
         operation,
-        mark,
+        // A plain write needs no tap, so its class is a read's: only one accepted as such is one.
+        mark: mark === "read" && !acceptedReadOnly ? "change" : mark,
         target: row.connectionId,
         args: loggedArgs,
         allowPersonalMailbox: allowCall,

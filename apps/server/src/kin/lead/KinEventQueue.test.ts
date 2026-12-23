@@ -2589,6 +2589,68 @@ it.effect("background work steps aside once for someone who writes in its chat",
   }).pipe(Effect.provide(layer)),
 );
 
+/** What a turn left behind, as each writer stores it, and whether running it again would repeat it. */
+it.effect.each([
+  ["a change on a service", { mark: "change", status: "ok" }, true],
+  ["a change with no answer yet", { mark: "change", status: "error" }, true],
+  ["a change that was refused", { mark: "change", status: "refused" }, false],
+  ["a read on a service", { mark: "read", status: "ok" }, false],
+  ["a worker", { child: "worker" }, true],
+  ["a research helper", { child: "helper" }, false],
+  ["a record in a Space", { saved: true }, true],
+  ["a comment on GitHub", { command: "cd repo && gh pr comment 4 --body Done" }, true],
+  ["a push", { command: "git -C repo push origin fix" }, true],
+  ["GitHub reads", { command: "gh pr view 4; gh api repos/a/b/pulls; git log" }, false],
+] as const)(
+  "background work that left %s behind is run again: only if it repeats nothing",
+  ([, left, acted]) =>
+    Effect.gen(function* () {
+      const { queue, sql, ask } = yield* crowd;
+      yield* sql`UPDATE kin_leads SET owner_chat_id = 'owner-dm' WHERE agent_id = 'lead-a'`;
+      yield* queue.enqueue(yield* event("rule", "routine"));
+      yield* sql`UPDATE kin_events SET json = json_set(json, '$._retryAlone', 1)`;
+      yield* TestClock.adjust("20 seconds");
+      yield* queue.claim(input("quiet"));
+      yield* sql`UPDATE kin_wakeups SET thread_id = 'thread', run_id = 'run' WHERE wakeup_id = 'quiet'`;
+      if ("mark" in left)
+        yield* sql`INSERT INTO kin_operations (org_id, op_id, at, operation, mark, actor_kind, via, status)
+        VALUES ('a', 'op', 0, 'mcp:c/book', ${left.mark}, 'agent', 'turn:quiet', ${left.status})`;
+      if ("child" in left) {
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+        VALUES ('task', 'thread', 'run', 'node', 'test', ${left.child}, 'app_owned', 'running', '', '{}')`;
+        yield* sql`INSERT INTO kin_helper_batches (org_id, wakeup_id, agent_id, started_at, deadline_at)
+        VALUES ('a', 'quiet', 'lead-a', 0, 0)`;
+        yield* sql`INSERT INTO kin_helpers (org_id, wakeup_id, ordinal, title, brief, child_thread_id)
+        VALUES ('a', 'quiet', 1, '', '', 'helper')`;
+      }
+      if ("saved" in left)
+        yield* sql`INSERT INTO kin_engine_companies (org_id) VALUES ('a')`.pipe(
+          Effect.andThen(sql`INSERT INTO kin_engine_changes (org_id, at, by_id, via, op, definition)
+        VALUES ('a', 0, 'person-lead-a', 'turn:quiet', 'roles', 1)`),
+        );
+      if ("command" in left)
+        yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id,
+          ordinal, type, status, updated_at, payload_json)
+        VALUES ('item', 'thread', 'run', 1, 'command_execution', 'running', '',
+          json_object('input', ${left.command}))`;
+      yield* ask("owner-1", "owner-dm");
+      const wake = { orgId: KinOrgId.make("a"), wakeupId: KinWakeupId.make("quiet") };
+      assert.strictEqual(yield* KinEventQueue.giveWay(wake), !acted);
+      // Whether it steps aside or fails, the message that waited is answered next.
+      const ended = yield* queue.finish({ ...wake, status: "failed" });
+      assert.strictEqual(ended.stranded, acted ? 1 : 0);
+      assert.deepStrictEqual(yield* sql`SELECT state FROM kin_events WHERE event_id = 'rule'`, [
+        { state: acted ? "failed" : "queued" },
+      ]);
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(
+        (yield* queue.claim(input("next"))).map(({ eventId }) => eventId),
+        ["owner-1"],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("keeps one turn per agent while overlap is off", () =>
   Effect.gen(function* () {
     yield* seed();
