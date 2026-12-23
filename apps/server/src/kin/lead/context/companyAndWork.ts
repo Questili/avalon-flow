@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { setUpAsked } from "../../shell/setUp.ts";
+import { fromOutside } from "../../spaceEngine/build/outside.ts";
 import { EVERYTHING, readSpaceWaits } from "../../spaceEngine/waits/query.ts";
 import { timeIn } from "../../work/money.ts";
 import { OFFERINGS_NONE, offeringsArchived, offeringsPromptIndex } from "../../work/offerings.ts";
@@ -232,6 +233,13 @@ export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
       }
       if (waiting.length === 0) return [];
       const shown = waiting.slice(0, WORK_SHOWN);
+      const afterOutside = yield* fromOutside(
+        ctx.orgId,
+        shown.map((item) => item.id),
+      ).pipe(
+        Effect.provideService(SqlClient.SqlClient, ctx.sql),
+        Effect.catch(readFailed("Kin Space work marks unavailable")),
+      );
       yield* sensitiveShown({ orgId: ctx.orgId, wakeupId: ctx.input.wakeupId }).pipe(
         Effect.provideService(SqlClient.SqlClient, ctx.sql),
         Effect.catch((cause) =>
@@ -249,7 +257,10 @@ export const companyAndWorkProviders: ReadonlyArray<LeadContextProvider> = [
               {
                 waitingOnYou: shown.map((item) => ({
                   id: item.id,
-                  title: ctx.clip(item.title, 200),
+                  title: ctx.clip(
+                    standingTitle(item.title, afterOutside === null || afterOutside.has(item.id)),
+                    200,
+                  ),
                   kind: item.kindLabel,
                   space: item.spaceName,
                   ...(item.by === null ? {} : { due: item.by }),
