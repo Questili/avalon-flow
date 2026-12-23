@@ -283,24 +283,24 @@ echo 2 >"$OLD/busy/plan.md"; echo 2 >"$OLD/both/plan.md"; mkdir "$OLD/late"; ech
 ln -sfn "$HOME/avalon-builds/new" "$HOME/avalon-current"
 echo 3 >"$NEW/both/plan.md"; echo 2 >"$NEW/quiet/plan.md"
 run; plans "$NEW"
-echo 3 >"$OLD/late/plan.md"
+echo 3 >"$OLD/late/plan.md"; echo 4 >"$OLD/both/plan.md"
 mv "$NEW" "$NEW.away"; run --finish; ls "$OLD" | tr '
 ' ' '; echo; mv "$NEW.away" "$NEW"
 run --finish; plans "$NEW"; [ -e "$OLD" ] || echo "old sandbox gone"`);
     const copied = "./both/plan.md:1 ./busy/plan.md:1 ./quiet/plan.md:1 ";
-    const after = (late: number) =>
-      `./both/from-before-the-update/plan.md:2 ./both/plan.md:3 ./busy/plan.md:2 ./late/plan.md:${late} ./quiet/plan.md:2 `;
+    const after = (late: number, both: number) =>
+      `./both/from-before-the-update/plan.md:${both} ./both/plan.md:3 ./busy/plan.md:2 ./late/plan.md:${late} ./quiet/plan.md:2 `;
     expect(out, said).toEqual([
       "status 1, 0 now update",
       "",
       " status 0, 1 now update",
       copied,
       " status 0, 0 now update",
-      after(1),
+      after(1, 2),
       "--finish status 1, 0 now update",
       "both busy late quiet ",
       "--finish status 0, 0 now update",
-      after(3),
+      after(3, 4),
       "old sandbox gone",
     ]);
   });

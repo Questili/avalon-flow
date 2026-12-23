@@ -177,7 +177,8 @@ copy_work() {
       done < <(find .copying -mindepth 1 -maxdepth 1 -print0)
       rm -rf .copying' "$into" || die "couldn't put $folder in $new/$into. It is still in the old place; run this again."
     mv -T "$marks/copying" "$marks/from/$name"
-    touch "$marks/to/$name"
+    # A folder kept in both versions stays marked as changed, so no later run replaces the new one.
+    if [ "$into" = "$name" ]; then touch "$marks/to/$name"; fi
   done < <(find "$old" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -print0)
 }
 
