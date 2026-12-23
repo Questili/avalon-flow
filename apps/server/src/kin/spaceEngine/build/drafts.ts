@@ -70,6 +70,8 @@ export type SpaceDraft = {
   };
 };
 
+/** Whether a card on it waits for an owner's tap, now or once it was checked again. */
+export const isAsked = ({ asked }: SpaceDraft) => asked !== undefined && asked.lost === undefined;
 /** One save of a draft. Its rev alone won't do: a draft made after one was discarded counts from 1. */
 export const markOf = ({ space, rev, at }: SpaceDraft) => `${space}@${rev}@${at}`;
 /** What a check that is running is a check of. */

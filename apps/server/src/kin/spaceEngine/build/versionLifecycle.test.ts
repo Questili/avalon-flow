@@ -815,9 +815,18 @@ it.effect("a waiting card outlives another Space going live, checked again only 
     const release = yield* Deferred.make<void>();
     const again = yield* Deferred.make<void>();
     let isSlow = false;
+    let isFailing = false;
     let asked = 0;
     const { build, drafts, publishBody, runCheck } = yield* setup((ask, n) => {
       asked = n;
+      if (isFailing && ask.sources.some((one) => one.space === "orders"))
+        return passCheck(ask, n).pipe(
+          Stream.map((step) =>
+            step._tag === "finished"
+              ? { ...step, report: { ...step.report, result: "failed" as const } }
+              : step,
+          ),
+        );
       return isSlow
         ? Stream.unwrap(
             Deferred.succeed(again, undefined).pipe(
@@ -849,10 +858,23 @@ it.effect("a waiting card outlives another Space going live, checked again only 
     assert.include((yield* Effect.flip(tap)).message, "being checked again");
     yield* Deferred.succeed(release, undefined);
     yield* Fiber.join(rechecked);
-    // It says the same, so it is the card already in the chat that answers.
+    // It says the same, so it is the card already in the chat that answers. One that no longer
+    // passes says another Space changed.
+    const { asked: waiting } = (yield* drafts.get(orgId, "orders"))!;
     assert.strictEqual((yield* build.draft(rhea, "orders")).card?.checkId, card.checkId);
     assert.isTrue((yield* drafts.get(orgId, "orders"))?.check?.checkId !== card.checkId);
-    assert.strictEqual((yield* tap).version, 1);
+    assert.isUndefined(waiting?.lost);
+    isFailing = true;
+    yield* publishBody("clients", `${CLIENTS}# Once more.\n`);
+    yield* build.recheck(orgId, "orders");
+    assert.strictEqual(yield* build.cardStands(orgId, "orders", card.checkId), "overtaken");
+    isFailing = false;
+    yield* runCheck("orders");
+    const { card: next } = yield* build.askToPublish(rhea, "orders");
+    assert.strictEqual(
+      (yield* build.publish(rhea, { draftId: "orders", checkId: next.checkId })).version,
+      1,
+    );
   }).pipe(Effect.provide(layer)),
 );
 

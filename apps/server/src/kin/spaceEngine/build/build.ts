@@ -44,6 +44,7 @@ import { itselfBriefly, itselfSays, named, needsOf, whoOpens } from "./can.ts";
 import { cardLines, sideOf, type NeedsLook } from "./card.ts";
 import {
   checkKeyOf,
+  isAsked,
   markOf,
   sealOf,
   type DraftCheck,
@@ -114,6 +115,8 @@ export const noDraft = new KinChatError({
 const MOVED =
   "Something changed after the check, so this card is out of date. Check the draft again to get a new one.";
 
+/** How often one waiting card is checked again while other Spaces keep going live. */
+const RECHECKS = 5;
 /** The card stays as it is, and answers once this is done. */
 const CHECKING_AGAIN = new KinChatError({
   reason: "unavailable",
@@ -543,7 +546,9 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         {
           ...draft,
           // Its card isn't good for this check until it is found to say the same (`askToPublish`).
-          ...(asked === undefined || report.result !== "passed" ? {} : { asked }),
+          ...(asked === undefined
+            ? {}
+            : { asked: report.result === "passed" ? asked : { ...asked, lost: true as const } }),
           check: {
             checkId,
             rev: draft.rev,
@@ -960,7 +965,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
    */
   const recheck: (orgId: string, space: string) => Effect.Effect<void, KinChatError | SqlError> =
     Effect.fn("SpaceBuild.recheck")(function* (orgId, space) {
-      for (;;) {
+      for (let tries = 1; tries <= RECHECKS; tries += 1) {
         const draft = yield* drafts.get(orgId, space);
         const asked = draft?.asked;
         if (draft === undefined || asked === undefined) return;
@@ -988,7 +993,8 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
         if (again === undefined || again.asked === undefined || markOf(again) !== markOf(draft))
           return;
         const state = yield* stateOf(again);
-        if (passed && !current(state, again.check)) continue;
+        // The company moved once more while this ran. A card it can't catch up with is given up.
+        if (passed && !current(state, again.check) && tries < RECHECKS) continue;
         if (passed)
           yield* askToPublish(asker, space, asked.gives).pipe(
             Effect.catchTags({ KinChatError: () => Effect.void }),
@@ -1215,7 +1221,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       kept(
         Effect.map(
           drafts.all(orgId),
-          (all) => all.filter((one) => one.asked !== undefined && !one.brought).length,
+          (all) => all.filter((one) => isAsked(one) && !one.brought).length,
         ),
       ),
     save: (...args: Parameters<typeof save>) => kept(save(...args)),
