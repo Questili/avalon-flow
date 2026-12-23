@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 import type { ColorValue, TextInputInstance } from "react-native";
 import type { AppSymbolName } from "./AppSymbol";
 
@@ -21,6 +21,8 @@ export interface AppBarAction {
   readonly primary?: boolean;
   /** iOS: false shares one glass capsule with neighbouring items. Defaults to true. */
   readonly separateBackground?: boolean;
+  /** iOS: drawn in the button's place, for one that carries a count. */
+  readonly drawn?: ReactElement;
 }
 
 export type AppBarMenuItem =

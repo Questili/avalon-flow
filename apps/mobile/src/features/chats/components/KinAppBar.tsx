@@ -7,60 +7,75 @@ import { AppBar as NativeAppBar } from "../../../components/ui/AppBar";
 import type { AppBarAction, AppBarProps } from "../../../components/ui/AppBar.types";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Toolbar } from "../../../components/ui/Toolbar";
 
 export const KinComputerAttention = createContext(false);
 
 export interface KinBarAction extends AppBarAction {
-  /** A count over its corner. */
+  /** A count over its corner; "" is a dot. */
   readonly count?: string;
 }
 
 /**
- * The native action has no badge slot. From the first badged one on, actions are drawn here, so
- * they keep their order; the ones before it stay native.
+ * A button's count, and the dot on Settings when a computer needs a look. Native buttons have no
+ * badge, so a marked one is drawn here: iOS puts it in its own place, and Android draws every one
+ * after it too, so they keep their order.
  */
 export function AppBar(props: AppBarProps) {
   const attention = use(KinComputerAttention);
   const m = useMessages();
-  const actions: ReadonlyArray<KinBarAction> = props.actions ?? [];
-  const marked = (item: KinBarAction) =>
-    item.count !== undefined || (attention && item.icon === "gearshape");
-  const first = actions.findIndex(marked);
+  const actions = (props.actions ?? []).map((item: KinBarAction): KinBarAction =>
+    attention && item.icon === "gearshape"
+      ? { ...item, count: "", accessibilityLabel: m(KIN_HOST_STATUS_COPY.settingsAttention) }
+      : item,
+  );
+  const first = actions.findIndex((item) => item.count !== undefined);
   if (first < 0) return <NativeAppBar {...props} />;
-  const drawn = actions.slice(first).map((item) => {
-    const button = (
-      <Pressable
-        key={item.icon.toString()}
-        className="size-11 items-center justify-center"
-        accessibilityRole="button"
-        accessibilityLabel={
-          marked(item) && item.count === undefined
-            ? m(KIN_HOST_STATUS_COPY.settingsAttention)
-            : item.accessibilityLabel
-        }
-        onPress={item.onPress}
-      >
-        <SymbolView name={item.icon} size={22} tintColorClassName="accent-icon" />
-        {item.count !== undefined ? (
-          <View className="absolute end-0.5 top-0.5 h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1">
-            <Text
-              allowFontScaling={false}
-              className="font-t3-semibold text-2xs text-primary-foreground"
-            >
-              {item.count}
-            </Text>
-          </View>
-        ) : marked(item) ? (
-          <View className="absolute end-1.5 top-1.5 size-2 rounded-full bg-danger-foreground" />
-        ) : null}
-      </Pressable>
+  if (Platform.OS === "ios")
+    return (
+      <NativeAppBar
+        {...props}
+        actions={actions.map((item) =>
+          item.count === undefined ? item : { ...item, drawn: <MarkedButton item={item} /> },
+        )}
+      />
     );
-    return Platform.OS === "ios" ? (
-      <Toolbar.Custom key={item.icon.toString()}>{button}</Toolbar.Custom>
-    ) : (
-      button
-    );
-  });
-  return <NativeAppBar {...props} actions={actions.slice(0, first)} trailing={<>{drawn}</>} />;
+  return (
+    <NativeAppBar
+      {...props}
+      actions={actions.slice(0, first)}
+      trailing={actions.slice(first).map((item) => (
+        <MarkedButton key={item.icon.toString()} item={item} />
+      ))}
+    />
+  );
+}
+
+function MarkedButton({ item }: { readonly item: KinBarAction }) {
+  return (
+    <Pressable
+      className="size-11 items-center justify-center"
+      accessibilityRole="button"
+      accessibilityLabel={item.accessibilityLabel}
+      onPress={item.onPress}
+    >
+      {/* As large as iOS draws its own bar buttons. */}
+      <SymbolView
+        name={item.icon}
+        size={Platform.OS === "ios" ? 25 : 22}
+        tintColorClassName="accent-icon"
+      />
+      {item.count === undefined ? null : item.count === "" ? (
+        <View className="absolute end-1.5 top-1.5 size-2 rounded-full bg-danger-foreground" />
+      ) : (
+        <View className="absolute end-0.5 top-0.5 h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1">
+          <Text
+            allowFontScaling={false}
+            className="font-t3-semibold text-2xs text-primary-foreground"
+          >
+            {item.count}
+          </Text>
+        </View>
+      )}
+    </Pressable>
+  );
 }
