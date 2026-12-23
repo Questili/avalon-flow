@@ -49,14 +49,17 @@ import { KinAsks } from "../../questions/KinAsks.ts";
 import { companyName, readProfile, textLocale } from "../../work/companyProfile.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import * as SpaceFiles from "../files/SpaceFiles.ts";
+import { factsOfProfile } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { mentioned } from "../service/shapes.ts";
 import { type SpaceAsker, SpaceEngine } from "../service/SpaceEngine.ts";
 import { settledAs } from "../settled.ts";
-import type { RawRow, Who } from "../types.ts";
-import { buildPrintDocument, partSpecsOf, printOptionsOf, type PrintPartInput } from "./layout.ts";
+import type { ListAnswer, RawRow, Who } from "../types.ts";
+import { guessedLists } from "./guess.ts";
+import { buildPrintDocument, saidLists, type PrintListRows } from "./layout.ts";
 import { PRINT_TEMPLATE } from "./template.ts";
+import { printOptionsOf, printsOf } from "./words.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
@@ -97,6 +100,8 @@ const invalid = (message: string) => new KinChatError({ reason: "invalid_state",
 
 const settled = settledAs("Space prints failed", UNAVAILABLE);
 
+/** Past this a PDF is no way to read a list. */
+const MOST_ROWS = 2_000;
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$/;
 
 type MailConnectionRow = {
@@ -162,35 +167,52 @@ const make = Effect.gen(function* () {
     if (outline === undefined || !outline.kinds.includes(row.kind)) return yield* notTheirs;
     const kind = company.c.kinds[row.kind];
     if (kind === undefined) return yield* notTheirs;
-    const options = printOptionsOf(kind);
-    if (options.length === 0) return yield* invalid("This kind isn't set up to print.");
-    const variant =
-      input.variant === undefined ? options[0]! : options.find((one) => one.id === input.variant);
-    if (variant === undefined)
-      return yield* invalid(`No print layout "${input.variant}" exists here.`);
-
     const rights = rightsOf(company.c, who);
-    const specs = partSpecsOf(company.c, outlines, rights, kind.name);
-    const parts: Array<PrintPartInput> = [];
+    const options = printOptionsOf(kind, rights);
+    const variant =
+      input.variant === undefined ? options[0] : options.find((one) => one.id === input.variant);
+    if (variant === undefined) {
+      const kept = [...printsOf(kind.d, kind.name).keys()];
+      return yield* invalid(
+        kept.length === 0
+          ? "This kind isn't set up to print."
+          : input.variant === undefined || kept.includes(input.variant)
+            ? "This page holds things you can't open, so only someone who can may print it."
+            : `No print layout "${input.variant}" exists here.`,
+      );
+    }
+
+    const print = printsOf(kind.d, kind.name).get(variant.id);
+    const specs =
+      print === undefined
+        ? guessedLists(company.c, outlines, rights, kind.name)
+        : saidLists(company.c, kind, print);
+    const lists: Array<PrintListRows> = [];
     const allRows: Array<RawRow> = [row];
     for (const spec of specs) {
-      const listed = yield* asker.store.list(asker.org, who, {
-        kind: spec.kind,
-        ...(spec.listId === undefined ? {} : { list: spec.listId }),
-        linked: { field: spec.linkField, to: row.id },
-        size: 200,
-      });
-      if (listed === undefined) continue;
-      allRows.push(...listed.rows);
-      parts.push({
-        kind: spec.kind,
-        label: spec.label,
-        columns: spec.columns,
-        ...(spec.totalColumn === undefined ? {} : { totalColumn: spec.totalColumn }),
-        ...(listed.total === undefined ? {} : { totalValue: listed.total }),
-        ...(listed.count > listed.rows.length ? { totalCount: listed.count } : {}),
-        rows: listed.rows,
-      });
+      const rows: Array<RawRow> = [];
+      let totalValue: ListAnswer["total"];
+      let cursor: string | undefined;
+      do {
+        const listed = yield* asker.store.list(asker.org, who, {
+          kind: spec.kind,
+          ...(spec.listId === undefined ? {} : { list: spec.listId }),
+          ...(spec.sort === undefined ? {} : { sort: spec.sort }),
+          ...(cursor === undefined ? {} : { cursor }),
+          linked: { field: spec.linkField, to: row.id },
+          size: 200,
+        });
+        if (listed === undefined) break;
+        rows.push(...listed.rows);
+        totalValue = listed.total;
+        cursor = listed.next;
+        if (rows.length > MOST_ROWS)
+          return yield* invalid(
+            `A page takes up to ${MOST_ROWS} rows, and this has more. Nothing was printed.`,
+          );
+      } while (cursor !== undefined);
+      allRows.push(...rows);
+      lists.push({ ...spec, rows, ...(totalValue === undefined ? {} : { totalValue }) });
     }
 
     // Read openable linked records to show addressee contact details & prefill email when permitted.
@@ -229,10 +251,15 @@ const make = Effect.gen(function* () {
       rights,
       row,
       variant,
-      parts,
+      lists,
       linkedRows,
       lookup,
-      company: { name: orgName, profile, logoFileName },
+      company: {
+        name: orgName,
+        profile,
+        details: factsOfProfile(profile),
+        logoFileName,
+      },
       today: asker.today,
       locale,
       zone,
@@ -450,7 +477,7 @@ const make = Effect.gen(function* () {
 
       const labelParts = [
         built.data.serial ? `${built.data.heading} ${built.data.serial}` : built.data.heading,
-        built.data.summary.at(-1)?.value,
+        (built.data.totals.findLast((one) => one.big) ?? built.data.totals.at(-1))?.value,
       ].filter((one): one is string => one !== undefined && one !== "");
 
       const attachment: Attachment = {

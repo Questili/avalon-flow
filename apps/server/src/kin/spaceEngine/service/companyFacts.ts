@@ -1,23 +1,49 @@
 import * as Effect from "effect/Effect";
-import { KinOrgId } from "@t3tools/contracts";
+import { kinDayName, KinOrgId, type KinCompanyProfile } from "@t3tools/contracts";
 
+import { homeStateOf } from "../../gendocs/compute.ts";
 import { agentProfile } from "../../work/companyProfile.ts";
+import { regionOf } from "../../work/region.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
+
+const undertakingOf = ({ lutNumber, lutDate }: KinCompanyProfile) =>
+  !lutNumber ? null : lutDate ? `${lutNumber}, dated ${kinDayName(lutDate)}` : lutNumber;
+
+export const factsOfProfile = (profile: KinCompanyProfile): CompanyDetails => {
+  const rate = profile.tax?.rate == null ? Number.NaN : Number(profile.tax.rate);
+  const region = regionOf(profile.country);
+  // Only a region that taxes a sale at home in two halves says who the second one goes to.
+  const home = region?.keepsTaxNumber
+    ? homeStateOf(profile.gstin, profile.placeOfSupply)
+    : undefined;
+  return {
+    country: profile.country ?? null,
+    state: home?.name ?? profile.placeOfSupply,
+    tax_registered: profile.taxRegistered === false ? "no" : "yes",
+    tax_rate: Number.isFinite(rate) ? rate : null,
+    year_start_month: profile.financialYearStartMonth,
+    home_currency: profile.homeCurrency,
+    name: profile.tradeName ?? profile.legalName,
+    tax_number: region?.keepsTaxNumber ? profile.gstin : null,
+    tax_id_name: region?.taxIdLabel ?? null,
+    tax_name: profile.tax?.name ?? region?.tax ?? null,
+    state_tax_name: home?.tax ?? null,
+    tax_code: profile.sac,
+    export_undertaking: undertakingOf(profile),
+  };
+};
 
 /** What `company.<detail>` and `{company_year}` read, from the company's own profile. */
 export const companyFacts = Effect.fn("SpaceEngine.companyFacts")(function* (org: string) {
   const { profile } = yield* agentProfile(KinOrgId.make(org), false).pipe(
     Effect.orElseSucceed(() => ({ profile: undefined })),
   );
-  if (!profile) return {} satisfies CompanyDetails;
-  const rate = profile.tax?.rate == null ? Number.NaN : Number(profile.tax.rate);
-  return {
-    country: profile.country ?? null,
-    state: profile.placeOfSupply,
-    tax_registered: profile.taxRegistered === false ? "no" : "yes",
-    tax_rate: Number.isFinite(rate) ? rate : null,
-    year_start_month: profile.financialYearStartMonth,
-    home_currency: profile.homeCurrency,
-    name: profile.tradeName ?? profile.legalName,
-  } satisfies CompanyDetails;
+  return profile ? factsOfProfile(profile) : ({} satisfies CompanyDetails);
 });
+
+/** Where a client is: its state by name when its tax number or its own words tell it, as documents have it. */
+export const clientPlace = (
+  company: CompanyDetails,
+  taxNumber: string | null,
+  said: string | null,
+): string | null => (company.state_tax_name ? (homeStateOf(taxNumber, said)?.name ?? said) : said);

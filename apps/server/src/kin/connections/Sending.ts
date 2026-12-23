@@ -26,6 +26,7 @@ import { readStoredFile } from "../gendocs/brand.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
+import { printedAmount, printsBank } from "../spaceEngine/prints/words.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import {
   emailsForRecord,
@@ -433,14 +434,14 @@ export const attachmentOf = Effect.fn("KinSending.attachment")(function* (
         : typeof entry.row.cells[serialField.name] === "string"
           ? (entry.row.cells[serialField.name] as string)
           : file.number;
-    const amount = leadingAmount(company.c, entry.cKind, entry.row);
+    const amount = leadingAmount(company.c, entry.cKind, entry.row, printedAmount(entry.cKind));
     label = [
       `${noun}${serialVal === null ? "" : ` ${serialVal}`}${file.draft ? " (draft)" : ""}`,
       amount === undefined ? undefined : `${amount.label} ${formatMoney(amount)}`,
     ]
       .filter((part) => part !== undefined)
       .join(" · ");
-    if (kindCarriesMoney(entry.cKind) && (entry.cKind.d.prints?.length ?? 0) > 0) {
+    if (printsBank(entry.cKind)) {
       const bank = (yield* readProfile(orgId)).bank;
       bankMissing = bank.accountNumber === null && bank.upi === null;
     }

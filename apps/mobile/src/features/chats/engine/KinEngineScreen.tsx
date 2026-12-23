@@ -98,6 +98,8 @@ function Waiting(props: {
   readonly title: string;
   readonly onRetry: () => void;
   readonly tabs?: ReactNode;
+  /** It stands in for one record's page, not a Space's. */
+  readonly record?: boolean;
   /** The page it stands in for can be searched. */
   readonly searches?: boolean;
 }) {
@@ -126,9 +128,17 @@ function Waiting(props: {
       ) : (
         <EmptyState
           variant="plain"
-          title={m(state._tag === "gone" ? KIN_SPACE_COPY.gone : KIN_SPACE_COPY.noAccessTitle)}
+          title={
+            props.record
+              ? gt`This isn't here any more`
+              : m(state._tag === "gone" ? KIN_SPACE_COPY.gone : KIN_SPACE_COPY.noAccessTitle)
+          }
           detail={
-            state._tag === "gone" ? m(KIN_SPACE_COPY.goneDetail) : gt`An owner can open it to you.`
+            props.record
+              ? gt`It was removed, or it's no longer shared with you.`
+              : state._tag === "gone"
+                ? m(KIN_SPACE_COPY.goneDetail)
+                : gt`An owner can open it to you.`
           }
         />
       )}
@@ -186,6 +196,7 @@ function LivePage({ target, params }: PageProps) {
         state={state}
         title={name ?? ""}
         searches={record === undefined}
+        record={record !== undefined}
         onRetry={refresh}
         tabs={
           bar === null || record !== undefined || bar.tabs.length === 0 ? null : (
