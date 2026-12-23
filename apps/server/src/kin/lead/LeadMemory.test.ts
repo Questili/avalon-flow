@@ -4085,7 +4085,7 @@ it.effect(
         assert.include((yield* labelOf(planted.sched.itemId)) ?? "", "lena@brightwell.example");
         assert.include((yield* labelOf(planted.def.itemId)) ?? "", "lena@brightwell.example");
         // The routine is saved paused, saying why: only its person's Resume starts it.
-        assert.include(planted.sched.note ?? "", "taps Resume");
+        assert.include(planted.sched.note ?? "", "taps Start");
         const [held] = yield* sql<{ note: string }>`SELECT note FROM kin_scheduled_control
           WHERE org_id = ${orgId} AND id = ${`native:${planted.sched.itemId}`}
             AND paused_at IS NOT NULL AND paused_by IS NULL AND paused_by_owner = 0`;
