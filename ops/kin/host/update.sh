@@ -193,7 +193,10 @@ move_lists() {
   local sha="$1" build="$2" node_version="$3"
   mkdir -p "$BACKUP_DIR"
   BACKUP="$BACKUP_DIR/before-spaces-$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:12}.sqlite"
-  movein "$build" "$node_version" --apply "${MOVE[@]}" --backup "$BACKUP" || return 1
+  movein "$build" "$node_version" --apply "${MOVE[@]}" --backup "$BACKUP" || ! lists_to_move || {
+    rm -f "$BACKUP" "$BACKUP.partial"
+    return 1
+  }
   [ ! -f "$BACKUP" ] || return 0
   # A run that was cut off had moved them already, so its copy is the one to go back to.
   BACKUP="$(ls -1 "$BACKUP_DIR"/before-spaces-*.sqlite 2>/dev/null | tail -n1)"
@@ -670,6 +673,8 @@ deploy() {
     prune_builds "$build" "$previous"
     prune_backups
     if [ "${#MOVE[@]}" -gt 0 ]; then
+      # Older ones are from runs that were cut off, or from before a --back-to: this one holds all they do.
+      ls -1 "$BACKUP_DIR"/before-spaces-*.sqlite* | while IFS= read -r dir; do [ "$dir" = "$BACKUP" ] || rm -f "$dir"; done
       say "the lists are in Spaces. To go back to how it was, without anything written from now on: $SELF --back-to $BACKUP ${previous:-<build>}"
     fi
     if [ -n "$has_previous" ] && [ "$(fence_version "$previous/ops/kin/host/fence-version")" != "$(fence_version "$build/ops/kin/host/fence-version")" ]; then
@@ -779,7 +784,7 @@ main() {
   fi
 
   local node_version
-  if [ -n "${2:-}" ] && [ -f "$BUILD/.built" ] && [ ! -e "$BUILD/.failed" ]; then
+  if [ -n "${2:-}" ] && [ -f "$BUILD/apps/server/dist/.built" ] && [ ! -e "$BUILD/.failed" ]; then
     say "using the build of $SHA that is here already."
     node_version="$(node_version_of "$BUILD")"
   else
@@ -829,7 +834,7 @@ main() {
     done
     # The client the server serves, not the source: packaging copies its own icons over it.
     mise exec "node@$node_version" -- node scripts/kin-served-brand.ts apps/server/dist/client
-    touch .built
+    touch apps/server/dist/.built
     trap - ERR
   fi
 

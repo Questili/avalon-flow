@@ -650,10 +650,12 @@ at() { echo "$1: $(basename "$(readlink "$CURRENT")"), $(heads), $(sqlite3 "$DB"
     it("moves them between the stop and the start, and one printed command undoes it", () => {
       const { out, said } = onFakeHost(`${LISTS}
 lists_to_move && echo "to move"
+mkdir -p "$BACKUP_DIR" && touch "$BACKUP_DIR/before-spaces-20260101T000000Z-cutoff.sqlite.partial"
 { ${agreed}; } 2>"$HOME/said"
 cat "$HOME/said" >&2
 at moved
 lists_to_move || echo "none to move"
+ls "$BACKUP_DIR" | wc -l | tr -d ' '
 grep -E "^movein|(stop|restart) kin-server$" "$HOME/calls" | sed 's/spaces-[0-9TZ]*/spaces-NOW/'
 sqlite3 "$DB" "INSERT INTO notes VALUES ('a day of use');"
 back="$(sed -n 's/.*from now on: //p' "$HOME/said")"
@@ -667,6 +669,7 @@ grep -E "KIN_NODE_VERSION|KIN_BUILD_COMMIT" "$ENV_FILE"`);
         "status 0",
         "moved: new, 149, before the update,moved",
         "none to move",
+        "1",
         "systemctl --user stop kin-server",
         "movein server=inactive exec node@24.13.1 -- node ~/kin-builds/new/apps/server/dist/bin.mjs kin movein --apply --agreed 0a1b2c3d --backup ~/kin-update-backups/before-spaces-NOW-bbbbbbbbbbbb.sqlite",
         "systemctl --user restart kin-server",
@@ -688,11 +691,13 @@ grep -E "KIN_NODE_VERSION|KIN_BUILD_COMMIT" "$ENV_FILE"`);
 ${fails}
 ${agreed}
 at now
-echo "server $(systemctl --user show -P ActiveState kin-server)"`);
-        expect(out.slice(-3), said).toEqual([
+echo "server $(systemctl --user show -P ActiveState kin-server)"
+ls "$BACKUP_DIR" | wc -l | tr -d ' '`);
+        expect(out.slice(-4), said).toEqual([
           "status 1",
           "now: old, 148, before the update",
           "server active",
+          fails === "MOVES=0" ? "0" : "1",
         ]);
         expect(said).toContain(says);
       }
@@ -703,7 +708,7 @@ echo "server $(systemctl --user show -P ActiveState kin-server)"`);
 SHA="$(printf 'c%.0s' {1..40})"
 export KIN_UPDATE_HANDED_OVER=1
 mkdir -p "$REPO" && touch "$REPO/.env" "$HOME/calls"
-command mv "$NEW" "$BUILDS/$SHA" && touch "$BUILDS/$SHA/.built"
+command mv "$NEW" "$BUILDS/$SHA" && touch "$BUILDS/$SHA/apps/server/dist/.built"
 id() { if [ "$1" = -un ]; then echo kin; else command id "$@"; fi; }
 git() { case "$*" in *"branch --show-current"*) echo main ;; *rev-parse*) echo "$SHA" ;; esac; }
 (main "$SHA"); echo "status $?"
