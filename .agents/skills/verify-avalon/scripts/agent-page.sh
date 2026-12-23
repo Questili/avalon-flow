@@ -67,12 +67,14 @@ kv as owner rpc avalon.lead.restore "{\"agentId\":\"$FIN\"}" >/dev/null || fail 
 expect_not_in "$(page)" "\"retired\":{" "Finance is still retired"
 
 # A member gets neither the page (model, character, access) nor any way to change it.
-for method in avalon.lead.page avalon.lead.pause avalon.lead.access.list; do
+for method in avalon.lead.page avalon.lead.pause; do
   out="$(kv as zoya rpc "$method" "{\"agentId\":\"$FIN\"}" 2>&1 || true)"
   expect_not_in "$out" "\"runsOn\"" "Zoya read Finance's model through $method"
   expect_not_in "$out" "\"character\"" "Zoya read Finance's character through $method"
   [[ "$(q "select count(*) from avalon_agents where agent_id = '$FIN' and paused_at is not null")" == 0 ]] || fail "Zoya paused Finance"
 done
+kv as owner rpc avalon.reach.list '{}' >/dev/null || fail "the owner can't read who may message whom"
+! kv as zoya rpc avalon.reach.list '{}' >/dev/null 2>&1 || fail "Zoya reads who may message whom"
 out="$(kv as zoya rpc avalon.lead.update "{\"agentId\":\"$FIN\",\"model\":$(script_model "zoya-$RUN")}" 2>&1 || true)"
 expect_not_in "$(page)" "zoya-$RUN" "Zoya changed Finance's model"
 out="$(kv as zoya rpc avalon.lead.character.set "{\"agentId\":\"$FIN\",\"body\":\"zoya-$RUN\"}" 2>&1 || true)"

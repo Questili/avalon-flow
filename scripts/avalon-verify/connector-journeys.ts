@@ -1385,7 +1385,7 @@ async function evaluateCell(ctx: RunContext, cell: JourneyCell): Promise<ProbeOu
         },
       ]);
       const pay = res[1];
-      const ok = Boolean(pay && !pay.isError && pay.text.includes("Waiting for a tap"));
+      const ok = Boolean(pay && !pay.isError && pay.text.includes("waits for a tap on the card"));
       return {
         pass: ok,
         verdict: ok ? "PASS" : "FAIL",

@@ -36,8 +36,7 @@ kv as owner web open chat:chief >/dev/null
 kv as owner web wait "Send this to Zoya Sheikh?" >/dev/null || fail "Rhea has no card for the relay"
 card="$(keep card.txt kv as owner web snapshot)"
 expect_in "$card" "$WORDS" "the card doesn't show the exact words"
-expect_in "$card" "Goes to Zoya Sheikh" "the card doesn't say who it goes to"
-kv as owner web click --name "Send to Zoya Sheikh" --within "Send this to Zoya Sheikh?" >/dev/null
+kv as owner web click --name Send --within "Send this to Zoya Sheikh?" >/dev/null
 for _ in $(seq 1 20); do [[ "$(in_zoya)" == "1" ]] && break; sleep 0.5; done
 [[ "$(in_zoya)" == "1" ]] || fail "Rhea's Send didn't deliver the words to Zoya once"
 relay="$(q "select relay_json from avalon_messages where body = '$WORDS'")"

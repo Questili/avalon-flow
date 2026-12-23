@@ -178,7 +178,10 @@ export async function runTurn(
   },
 ): Promise<ReadonlyArray<{ name: string; response?: unknown; error?: string }>> {
   const agent = agentOf(instance, input.agent);
-  const id = NodeCrypto.randomBytes(6).toString("hex");
+  // Letters only: it stands in what the person typed, where a digit reads as a figure they gave.
+  const id = Array.from(NodeCrypto.randomBytes(12), (byte) =>
+    String.fromCharCode(97 + (byte % 26)),
+  ).join("");
   const turns = NodePath.join(instance.meta, "turns");
   NodeFS.mkdirSync(turns, { recursive: true });
   NodeFS.writeFileSync(

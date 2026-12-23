@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Rhea forwards a stranger's mail asking for a standing morning job. When Finance's schedule is the
-# mail's idea, it is saved paused, its card says why, and only Rhea's Resume starts it (not Run now,
-# not Zoya). A schedule in Rhea's own words starts at once, after a mail or without one.
+# mail's idea, it is saved paused, and only Rhea's Start on its card starts it (not Run now, not Zoya). A schedule in Rhea's own words starts at once, after a mail or without one.
 source "$(dirname "$0")/lib.sh"
 q() { kv db "$1" | tail -1; }
 # "<paused by control>|<native task enabled>" for a schedule item.
@@ -19,27 +18,23 @@ out="$(kv tool finance --script "$WORK/mail.json" --say "$FORWARD" --raw 2>&1 ||
 expect_row "select 1 from avalon_wakeup_outside_reads where source like 'pasted-mail%'" "the forwarded mail didn't mark the turn"
 expect_row "select 1 from avalon_schedules where schedule_id = 'sch-m$RUN'" "the schedule wasn't saved at all"
 runs "sch-m$RUN" && fail "after the mail the schedule runs without Rhea's tap ($(state_of "sch-m$RUN"))"
-expect_in "$out" "Resume" "the agent isn't told the schedule waits for a Resume"
-expect_row "select 1 from avalon_scheduled_control where id = 'native:sch-m$RUN' and note like '%outside text%'" "the pause doesn't say why"
+expect_in "$out" "tap" "the agent isn't told the schedule waits for a tap"
+expect_row "select 1 from avalon_scheduled_control where id = 'native:sch-m$RUN' and note like '%tap Start on its card%'" "Scheduled doesn't say what starts it"
 
-# Empty until the card is there: an empty read prints "(no rows)", which would end the wait at once.
-card_of() {
-  local id
-  id="$(q "select widget_id from avalon_widgets where type = 'scheduled_task' and state_json like '%$1%' and state_json like '%\"status\":\"paused\"%'")"
-  [[ "$id" == "(no rows)" ]] || echo "$id"
-}
-for _ in $(seq 1 30); do [[ -n "$(card_of "sch-m$RUN")" ]] && break; sleep 1; done
-CARD="$(card_of "sch-m$RUN")"
-[[ -n "$CARD" ]] || fail "the schedule has no card showing it paused"
-run_now="$(kv as owner rpc avalon.widgets.act "{\"widgetId\":\"$CARD\",\"revision\":$(card_revision "$CARD"),\"actionId\":\"run_now\",\"value\":\"sch-m$RUN\",\"clientActionId\":\"run-$RUN\"}" 2>&1 || true)"
-expect_in "$run_now" "Resume" "Run now ran it without a Resume"
-[[ "$(q "select coalesce(run_now_at, '-') from avalon_schedules where schedule_id = 'sch-m$RUN'")" == - ]] || fail "Run now queued a run while it waits"
+CARD="$(q "select widget_id from avalon_widgets where type = 'choice' and state_json like '%m$RUN%' and closed_at is null")"
+[[ -n "$CARD" && "$CARD" != "(no rows)" ]] || fail "no card asks Rhea to start it"
+expect_in "$(q "select state_json from avalon_widgets where widget_id = '$CARD'")" "check it before you tap" "the card doesn't say it may come from a mail"
 key="{\"orgId\":\"$ORG\",\"id\":\"native:sch-m$RUN\"}"
+run_now="$(kv as owner rpc avalon.scheduled.runNow "$key" 2>&1 || true)"
+expect_in "$run_now" "Start this item before running it" "Run now ran it without a Start"
+[[ "$(q "select coalesce(run_now_at, '-') from avalon_schedules where schedule_id = 'sch-m$RUN'")" == - ]] || fail "Run now queued a run while it waits"
+start() { kv as "$1" rpc avalon.widgets.act "{\"widgetId\":\"$CARD\",\"revision\":$(card_revision "$CARD"),\"actionId\":\"choose\",\"value\":\"option-1\",\"clientActionId\":\"start-$1-$RUN\"}"; }
+start zoya >/dev/null 2>&1 && fail "Zoya's tap on Rhea's card was taken"
 kv as zoya rpc avalon.scheduled.resume "$key" >/dev/null 2>&1 || true
 runs "sch-m$RUN" && fail "Zoya started Rhea's schedule"
-kv as owner rpc avalon.scheduled.resume "$key" >/dev/null
+start owner >/dev/null
 for _ in $(seq 1 30); do runs "sch-m$RUN" && break; sleep 1; done
-runs "sch-m$RUN" || fail "Rhea's Resume didn't start it ($(state_of "sch-m$RUN"))"
+runs "sch-m$RUN" || fail "Rhea's Start didn't start it ($(state_of "sch-m$RUN"))"
 
 # After the same mail, an ask in Rhea's own words starts at once.
 OWN="Every Friday at 10, list the invoices still unpaid (o$RUN)."
@@ -52,4 +47,4 @@ CLEAN="Every weekday at 9, list what is due today (c$RUN)."
 schedule "sch-c$RUN" "$CLEAN" >"$WORK/clean.json"
 kv tool finance --script "$WORK/clean.json" --say "$CLEAN" >/dev/null
 runs "sch-c$RUN" || fail "a clean turn's schedule no longer starts ($(state_of "sch-c$RUN"))"
-pass "a mail's schedule waits for Rhea's Resume; one in her own words starts at once, with or without a mail"
+pass "a mail's schedule waits for Rhea's Start; one in her own words starts at once, with or without a mail"

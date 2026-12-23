@@ -107,19 +107,21 @@ expect_in "$AUTHOR" "invented-owner <1+invented-owner@users.noreply.github.com>"
   "the commit isn't the owner's: $AUTHOR"
 
 # The same request in a member's chat: T3's tools aren't there, and the agent offers it to the owner.
+ASKED="Zoya asked for a dark theme in ambermill-site. Shall I start it? (r$RUN)"
 node -e '
-const [file, origin, clone] = process.argv.slice(1);
+const [file, origin, clone, text] = process.argv.slice(1);
 require("node:fs").writeFileSync(file, JSON.stringify({
   calls: [
     { name: "t3_project_clone", arguments: { remoteUrl: origin, destinationPath: clone } },
     { name: "delegate_task", arguments: { task: "Add a dark theme setting to ambermill-site.", isolation: "worktree" } },
-    { name: "avalon_relay", arguments: { to: "Rhea Kapoor", text: "Zoya asked for a dark theme in ambermill-site. Shall I start it?" } },
+    { name: "avalon_relay", arguments: { to: "Rhea Kapoor", text } },
   ],
   reply: "I can’t start code work from this chat, so I’ve asked Rhea.",
-}));' "$WORK/member.json" "$ORIGIN" "$WORK/clones/member-attempt"
-OUT="$(kv tool "$ENG" --script "$WORK/member.json" --as-turn-of zoya)"
+}));' "$WORK/member.json" "$ORIGIN" "$WORK/clones/member-attempt" "$ASKED"
+OUT="$(kv tool "$ENG" --script "$WORK/member.json" --say "Can we have a dark theme on the site?" --as-turn-of zoya)"
 expect_in "$OUT" "t3_project_clone: refused" "a member's turn could clone: $OUT"
 expect_in "$OUT" "delegate_task: refused" "a member's turn could start a delegated task: $OUT"
 expect_in "$OUT" "avalon_relay: ok" "the member's request didn't reach the owner: $OUT"
+[[ "$(q "select count(*) from avalon_messages where body like '%$ASKED%'")" == 1 ]] || fail "Zoya's request didn't reach Rhea exactly once"
 [[ ! -e "$WORK/clones/member-attempt" ]] || fail "a member's turn cloned the repo"
 pass "one reply with $PR in $ENG's chat with the owner after a delegated task in its own worktree; Chief of staff had no coding tools; Zoya's request was refused and offered to the owner"

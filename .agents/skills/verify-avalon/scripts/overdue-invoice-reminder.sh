@@ -3,16 +3,12 @@
 # nobody else. The reminder is a reply in the invoice's own mail thread and goes only on his Send.
 source "$(dirname "$0")/lib.sh"
 NUMBER="INV/26-27/001"
-waits() { kv as "$1" rpc avalon.engine.waits '{}'; }
-jq -e --arg n "$NUMBER" '.items[] | select(.recordId == "invoices:1") | .late and .title == $n' >/dev/null <<<"$(waits owner)" ||
-  fail "the late invoice doesn't wait on the owner: $(waits owner)"
-for person in zoya dev; do
-  theirs="$(waits "$person")"
-  jq -e 'has("items")' >/dev/null <<<"$theirs" || fail "$person's waiting list never loaded"
-  expect_not_in "$theirs" "$NUMBER" "$person's waiting list names the invoice"
-done
 kv as owner web open home >/dev/null
 kv as owner web wait "$NUMBER" >/dev/null || fail "the owner's Home doesn't show the late invoice"
+for person in zoya dev; do
+  kv as "$person" web open home >/dev/null
+  expect_not_in "$(kv as "$person" web snapshot --full)" "$NUMBER" "$person's Home names the invoice"
+done
 kv as owner web open engine/invoices >/dev/null
 eventually on_page owner "$NUMBER Overdue" || fail "Money doesn't say $NUMBER is overdue"
 # The invoice's thread: its first sending, made here if no earlier script sent it.

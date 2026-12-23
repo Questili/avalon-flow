@@ -39,11 +39,6 @@
     "fault": "apps/server/src/avalon/connections/turnMailbox.ts:closedToTeammates, apps/server/src/avalon/connections/ConnectionsService.ts:call",
     "note": "When an open custom MCP exists, calling company mail or closed services in a shared chat returns bare not_found without telling the person to ask in their own chat."
   },
-  "schedule.member.personal_connectors": {
-    "branch": "unassigned (personal scheduled runs)",
-    "fault": "apps/server/src/avalon/scheduled/personalTools.ts:PERSONAL_RUN_TOOLS",
-    "note": "Member personal scheduled runs refuse avalon_connection_call even for the member's own connected mailbox."
-  },
   "delegated.helper.avalon_connectors": {
     "branch": "unassigned (delegated helper connector access)",
     "fault": "apps/server/src/avalon/connections/mcp.ts:enabled, apps/server/src/avalon/lead/AvalonToolGate.ts:workerPolicy",
