@@ -146,8 +146,10 @@ it.each([
 });
 
 it("opens Avalon Flow's app by its hosted address, with the invite only in the fragment", () => {
-  const link = "https://avalon.example.com/avalon/invite#org.invite.secret";
-  const opened = avalonJoinOpenInAppLink("kin", link);
+  const link = "https://avalon.example.com/kin/invite#org.invite.secret";
+  // The page calls itself /avalon/invite; an app from before the rename reads only /kin/invite.
+  const page = "https://avalon.example.com/avalon/invite#org.invite.secret";
+  const opened = avalonJoinOpenInAppLink("kin", page);
   expect(opened).toBe(`https://app.avalonflow.app/kin/join#link=${encodeURIComponent(link)}`);
   expect(new URL(opened).search).toBe("");
   expect(inspectAvalonJoinLink(opened, { exact: true })).toEqual({
@@ -157,7 +159,7 @@ it("opens Avalon Flow's app by its hosted address, with the invite only in the f
   });
   expect(readAvalonJoinLink(`Join: ${opened}`)).toBe(link);
   // A fork that brands its own app keeps its scheme.
-  expect(avalonJoinOpenInAppLink("acme", link)).toBe(buildAvalonJoinAppLink("acme", link));
+  expect(avalonJoinOpenInAppLink("acme", page)).toBe(buildAvalonJoinAppLink("acme", link));
   expect(avalonJoinFragmentAsQuery(`/kin/join${new URL(opened).hash}`)).toBe(
     `kin/join?link=${encodeURIComponent(link)}`,
   );

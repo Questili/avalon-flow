@@ -53,25 +53,24 @@ export const layer = Layer.effectDiscard(
         return yield* HttpServerResponse.json(result, { headers: { "cache-control": "no-store" } });
       }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 500 }))),
     );
-    yield* router.add(
-      "POST",
-      AVALON_INVITE_ACCEPT_ROUTE,
-      Effect.gen(function* () {
-        const avalon = yield* AvalonServer;
-        if (Option.isNone(avalon.services)) return HttpServerResponse.empty({ status: 503 });
-        const request = yield* HttpServerRequest.HttpServerRequest;
-        const input = yield* request.json.pipe(Effect.flatMap(decodeAccept));
-        const people = yield* People.make.pipe(Effect.provideContext(avalon.services.value));
-        const client = deriveAuthClientMetadata({ request });
-        // Native phone networking uses OkHttp or CFNetwork, not a browser user agent.
-        const deviceType =
-          !client.userAgent || /(?:^okhttp\/|\bCFNetwork\/)/i.test(client.userAgent)
-            ? "mobile"
-            : client.deviceType;
-        const result = yield* people.accept({ ...input, deviceType });
-        return yield* HttpServerResponse.json(result, { headers: { "cache-control": "no-store" } });
-      }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 400 }))),
-    );
+    const accept = Effect.gen(function* () {
+      const avalon = yield* AvalonServer;
+      if (Option.isNone(avalon.services)) return HttpServerResponse.empty({ status: 503 });
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const input = yield* request.json.pipe(Effect.flatMap(decodeAccept));
+      const people = yield* People.make.pipe(Effect.provideContext(avalon.services.value));
+      const client = deriveAuthClientMetadata({ request });
+      // Native phone networking uses OkHttp or CFNetwork, not a browser user agent.
+      const deviceType =
+        !client.userAgent || /(?:^okhttp\/|\bCFNetwork\/)/i.test(client.userAgent)
+          ? "mobile"
+          : client.deviceType;
+      const result = yield* people.accept({ ...input, deviceType });
+      return yield* HttpServerResponse.json(result, { headers: { "cache-control": "no-store" } });
+    }).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty({ status: 400 })));
+    // A phone app from before the rename asks at the old address and refuses to follow a redirect.
+    for (const path of [AVALON_INVITE_ACCEPT_ROUTE, "/kin/invites/accept"] as const)
+      yield* router.add("POST", path, accept);
     // A browser keeps the session as the app's own cookie; script never holds the token.
     yield* router.add(
       "POST",

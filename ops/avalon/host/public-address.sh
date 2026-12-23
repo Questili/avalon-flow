@@ -112,7 +112,7 @@ map \$binary_remote_addr \$avalon_client {
     default \$binary_remote_addr;
 }
 map \$uri \$avalon_sensitive {
-    ~^/(oauth/|api/auth/|(api/)?avalon/invites/|api/avalon/recovery/|avalon/github/|api/avalon/github-app/|api/hooks/|api/guest/|api/t3-connect/|api/peer-link/|api/voice/cloud/openrouter/callback) \$avalon_client;
+    ~^/(oauth/|api/auth/|(api/)?(avalon|kin)/invites/|api/(avalon|kin)/recovery/|(avalon|kin)/github/|api/avalon/github-app/|api/hooks/|api/guest/|api/t3-connect/|api/peer-link/|api/voice/cloud/openrouter/callback) \$avalon_client;
     default "";
 }
 limit_req_zone \$avalon_sensitive zone=avalon_strict:10m rate=10r/s;

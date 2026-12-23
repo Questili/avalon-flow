@@ -114,7 +114,7 @@ describe("the invite page", () => {
     await expect.element(screen.getByText("This browser already has full access")).toBeVisible();
     await expect
       .element(screen.getByRole("link", { name: "Open chats" }))
-      .toHaveAttribute("href", "/avalon");
+      .toHaveAttribute("href", "/kin");
     expect(screen.getByText("Sign in with this link instead").elements()).toHaveLength(0);
     expect(host.requests.mock.calls.map(([url]) => url)).not.toContain(
       AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
@@ -136,7 +136,7 @@ describe("the invite page", () => {
     await expect.element(screen.getByText("You're already in")).toBeVisible();
     await expect
       .element(screen.getByRole("link", { name: "Open chats" }))
-      .toHaveAttribute("href", "/avalon");
+      .toHaveAttribute("href", "/kin");
     expect(host.requests.mock.calls.map(([url]) => url)).not.toContain(
       AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
     );
@@ -197,7 +197,7 @@ describe("the invite page", () => {
     await expect.element(screen.getByText("You're already in")).toBeVisible();
     await expect
       .element(screen.getByRole("link", { name: "Open chats" }))
-      .toHaveAttribute("href", "/avalon");
+      .toHaveAttribute("href", "/kin");
     expect(screen.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
   });
 

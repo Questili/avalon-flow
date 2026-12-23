@@ -39,7 +39,7 @@ import { startAvalonStrayThreadLanding } from "./avalonStrayThread";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
 
 export function avalonListAt(pathname: string): AvalonList {
-  return pathname === "/avalon" || pathname.startsWith("/avalon/") ? "avalon" : "threads";
+  return /^\/(?:avalon|kin)(?:\/|$)/.test(pathname) ? "avalon" : "threads";
 }
 
 let lastAvalonHref: string | null = null;

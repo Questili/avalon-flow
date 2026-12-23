@@ -9,7 +9,7 @@ import {
   AvalonPersonId,
   STORED_ID,
 } from "@t3tools/contracts";
-import { inspectAvalonJoinLink } from "@t3tools/shared/avalonJoinLink";
+import { AVALON_INVITE_SENT_PATH, inspectAvalonJoinLink } from "@t3tools/shared/avalonJoinLink";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -199,7 +199,7 @@ export const peopleCommand = Command.make("people").pipe(
                   onSome: (personId) => ({ personId }),
                 }),
               });
-              const link = new URL("/avalon/invite", base.origin);
+              const link = new URL(AVALON_INVITE_SENT_PATH, base.origin);
               link.hash = invite.secret;
               if (inspectAvalonJoinLink(link.href)._tag === "Insecure")
                 yield* Console.error(

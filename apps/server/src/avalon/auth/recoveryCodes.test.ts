@@ -403,10 +403,14 @@ describe("recovery codes", () => {
         { disableLogger: true },
       );
       yield* Effect.addFinalizer(() => Effect.promise(dispose));
-      const post = (body: string, headers: Record<string, string> = {}) =>
+      const post = (
+        body: string,
+        headers: Record<string, string> = {},
+        route: string = AVALON_RECOVERY_REDEEM_ROUTE,
+      ) =>
         Effect.promise(async () => {
           const response = await handler(
-            new Request(`http://avalon.example${AVALON_RECOVERY_REDEEM_ROUTE}`, {
+            new Request(`http://avalon.example${route}`, {
               method: "POST",
               headers: { host: "avalon.example", "content-type": "application/json", ...headers },
               body,
@@ -442,8 +446,13 @@ describe("recovery codes", () => {
           { status: 400, body: "" },
         ],
       );
-      // Its own page, and the phone (no Origin), are let through.
-      const right = yield* post(valid, { origin: "http://avalon.example" });
+      // Its own page is let through, and so is the address a phone app from before the rename asks
+      // at, which follows no redirect.
+      const right = yield* post(
+        valid,
+        { origin: "http://avalon.example" },
+        "/api/kin/recovery/redeem",
+      );
       assert.strictEqual(right.status, 200);
       assert.deepStrictEqual(Object.keys(JSON.parse(right.body)).toSorted(), [
         "credential",

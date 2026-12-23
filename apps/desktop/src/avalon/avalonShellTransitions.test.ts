@@ -43,11 +43,12 @@ describe("makeAvalonShellTransitions", () => {
   it("resumes downloads when Open chats leaves an unused same-team invite", () => {
     const owner = makeAvalonShellTransitions(ARJUN);
     owner.begin();
-    const link = readAvalonDesktopLink(`${ARJUN}/avalon/invite#org-1.invite-1.s3cret`);
+    const link = readAvalonDesktopLink(`${ARJUN}/kin/invite#org-1.invite-1.s3cret`);
     if (link._tag !== "Link") return assert.fail("expected a join link");
     const invite = new URL(link.url);
     const join = owner.startJoin(link.origin, invite.pathname, INVITE_ROUTE);
-    const home = new URL(avalonTeamHome(ARJUN));
+    // The invite page opens the chats at the address installed apps know.
+    const home = new URL("/kin", ARJUN);
     owner.committed(join.generation, home);
     assert.isNotNull(owner.attempt());
     owner.committed(join.generation, invite);

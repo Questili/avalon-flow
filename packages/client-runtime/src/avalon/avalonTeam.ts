@@ -20,7 +20,7 @@ import {
   avalonOwnerLevel,
   avalonWhenFormat,
 } from "@t3tools/contracts";
-import { inspectAvalonJoinLink, AVALON_INVITE_LINK_PATH } from "@t3tools/shared/avalonJoinLink";
+import { inspectAvalonJoinLink, AVALON_INVITE_SENT_PATH } from "@t3tools/shared/avalonJoinLink";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { mSource, msg, type M } from "gt-i18n";
@@ -527,7 +527,7 @@ export function avalonTeammateNameCheck(
  * opens it; the phone app takes it pasted, scanned, or handed over by that page.
  */
 export function avalonInviteLink(httpBaseUrl: string, secret: string): string {
-  const url = new URL(AVALON_INVITE_LINK_PATH, httpBaseUrl);
+  const url = new URL(AVALON_INVITE_SENT_PATH, httpBaseUrl);
   url.hash = secret;
   return url.toString();
 }

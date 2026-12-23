@@ -1,8 +1,13 @@
 import { isPrivateNetworkHost } from "./hostClassification.ts";
 import { isAppLinkProtocol, resolveRemotePairingTarget } from "./remote.ts";
 
+/** The web app's invite page. */
 export const AVALON_INVITE_LINK_PATH = "/avalon/invite";
-/** An invite sent before the rename says `/kin`; the host takes both. */
+/**
+ * What a new invite says until the public launch: the only invite address that apps installed
+ * before the rename can read. The host and today's apps take both.
+ */
+export const AVALON_INVITE_SENT_PATH = "/kin/invite";
 const INVITE_PATH = /^\/(?:avalon|kin)\/invite$/;
 
 export const buildAvalonJoinAppLink = (scheme: string, joinLink: string): string =>
@@ -16,10 +21,15 @@ const AVALON_APP_JOIN_LINK = "https://app.avalonflow.app/kin/join";
 const HOSTED_WRAPPER = /^https:\/\/app\.avalonflow\.app\/kin\/join#link=[^&#]+$/i;
 
 /** The invite page's "Open in the app": Avalon Flow's app by its hosted address, a fork's by scheme. */
-export const avalonJoinOpenInAppLink = (appScheme: string, joinLink: string): string =>
-  appScheme === "kin"
-    ? `${AVALON_APP_JOIN_LINK}#${new URLSearchParams({ link: joinLink })}`
-    : buildAvalonJoinAppLink(appScheme, joinLink);
+export const avalonJoinOpenInAppLink = (appScheme: string, joinLink: string): string => {
+  const link = joinLink.replace(
+    /^(https?:\/\/[^/]+)\/avalon\/invite(?=#)/i,
+    `$1${AVALON_INVITE_SENT_PATH}`,
+  );
+  return appScheme === "kin"
+    ? `${AVALON_APP_JOIN_LINK}#${new URLSearchParams({ link })}`
+    : buildAvalonJoinAppLink(appScheme, link);
+};
 
 /** The app's route for a hosted join link: navigation reads the query, not the fragment. */
 export const avalonJoinFragmentAsQuery = (path: string): string =>
