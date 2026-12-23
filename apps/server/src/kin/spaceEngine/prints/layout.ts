@@ -395,6 +395,8 @@ const said = (page: Printing, print: PrintDef): PrintBody => {
   };
 };
 
+const IBAN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
+
 /** The company's name and look, with the details this page carries. */
 const companyOf = (
   { name, profile, details, logoFileName }: PrintContext["company"],
@@ -413,7 +415,9 @@ const companyOf = (
     region?.byState && profile.pan ? `PAN ${profile.pan}` : "",
   ].filter((one) => one !== "");
   const account = [
-    bank.accountNumber ? `${words.accountNumber} ${bank.accountNumber}` : "",
+    bank.accountNumber
+      ? `${IBAN.test(bank.accountNumber.replace(/\s/g, "")) ? "IBAN" : words.accountNumber} ${bank.accountNumber}`
+      : "",
     bank.accountNumber && code ? `${region?.bankCode?.label ?? words.bankCode} ${code}` : "",
     bank.accountNumber && bank.swift ? `SWIFT ${bank.swift}` : "",
   ].filter((one) => one !== "");

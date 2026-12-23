@@ -556,11 +556,17 @@ export class Loader {
     yield* this.#alike(new Set([id]), k.name, nextLike(k));
   }
 
-  /** What these values of the records about to be added read, so they can be worked out unsaved. */
-  *shown(values: Shown): Reads<void> {
+  /** What these values of the records the commands write read, so they can be worked out unsaved. */
+  *shown(values: Shown, commands: ReadonlyArray<Cmd>): Reads<void> {
+    const saved = commands.flatMap((cmd) =>
+      cmd.do !== "add" && this.recs.has(cmd.id) ? [cmd.id] : [],
+    );
     for (const [name, names] of Object.entries(values)) {
       const kind = this.c.kinds[name];
-      const ids = new Set([...this.#fresh].flatMap(([id, one]) => (one.kind === name ? [id] : [])));
+      const ids = new Set([
+        ...[...this.#fresh].flatMap(([id, one]) => (one.kind === name ? [id] : [])),
+        ...saved.filter((id) => kindOf(id) === name),
+      ]);
       for (const value of names) yield* this.#formula(ids, kind?.values[value]?.node, name);
     }
   }
