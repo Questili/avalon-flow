@@ -143,7 +143,7 @@ const make = Effect.gen(function* () {
   /** What this person may ask of a field, before any record is looked at. */
   const askable = (c: C, change: KinEngineManyChange, picked: ReadonlyArray<Picked>) => {
     if (change._tag === "give" || change._tag === "remove") return undefined;
-    const names = Object.keys(change.with ?? {});
+    const names = change._tag === "column" ? [change.field] : Object.keys(change.with ?? {});
     if (change._tag === "set" && names.length !== 1) return "Change one thing at a time.";
     const kind = c.kinds[picked[0]?.kind ?? ""];
     return names.some((name) => ["file", "files"].includes(kind?.fields[name]?.ty.t ?? ""))
@@ -174,6 +174,12 @@ const make = Effect.gen(function* () {
     const { c } = company;
     if ((change._tag === "give") !== (pick._tag === "person"))
       return yield* invalid("Choose the records in their list to change them this way.");
+    if (change._tag === "column") {
+      const typed = new Set(change.values.map((one) => one.id));
+      const asked = pick._tag === "some" ? new Set(pick.ids) : undefined;
+      if (typed.size !== change.values.length || asked?.symmetricDifference(typed).size !== 0)
+        return yield* invalid("Send one value for each of the records you chose.");
+    }
     const { picked, from } = yield* chosen(asker, company, pick);
     const no = askable(c, change, picked);
     if (no !== undefined) return yield* invalid(no);
