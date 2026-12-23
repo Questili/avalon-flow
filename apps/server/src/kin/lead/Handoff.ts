@@ -192,6 +192,16 @@ export const leftNote = (
   asker: string,
 ) =>
   `Left for ${name}'s next check-in (${next.title}, ${next.when} on ${name}'s clock), which Avalon Flow gives it to tell once; if none tells it by the day after, it is sent as a message. Tell ${asker} ${name} hears it then.`;
+/** Longer than this it states things, and a summary of it drops some. */
+const STATES_THINGS = 160;
+const figuresIn = (text: string): ReadonlyArray<string> => text.match(/\d[\d.,:/]*\d|\d/g) ?? [];
+/** Whether an agent's words for someone's request may have left out what they said in it. */
+const leavesOut = (words: string, typed: string) =>
+  !words.includes(typed) &&
+  words.length + typed.length < KIN_MESSAGE_BODY_MAX_LENGTH - 400 &&
+  (typed.length > STATES_THINGS ||
+    figuresIn(typed).some((figure) => !figuresIn(words).includes(figure)));
+
 /** What `relay` posts with: the gate's message to one person (`KinLevelGate.postTo`). */
 type PostTo = KinLevelGate["Service"]["postTo"];
 
@@ -824,6 +834,23 @@ const make = Effect.gen(function* () {
     return source.copied === 1 ? ("cleared" as const) : undefined;
   });
 
+  /** What this person typed in the message a relay is about, whole. */
+  const typedIn = Effect.fn("KinHandoff.typedIn")(function* (
+    ctx: Lead,
+    sourceEventId: string,
+    personId: string,
+  ) {
+    const [row] = yield* sql<{ body: string }>`SELECT m.body FROM kin_events e
+      JOIN kin_messages m ON m.org_id = e.org_id
+        AND m.message_id = json_extract(e.json, '$.messageId')
+      WHERE e.org_id = ${ctx.orgId} AND e.agent_id = ${ctx.agentId}
+        AND e.wakeup_id = ${ctx.wakeupId} AND e.event_id = ${sourceEventId}
+        AND e.tag = 'chat.message' AND m.author_person_id = ${personId}
+        AND m.kind = 'text' AND m.status = 'posted'
+      ORDER BY e.event_id LIMIT 1`;
+    return row?.body;
+  });
+
   /** The live leads in a chat now, who joined first first. */
   const roomAgents = Effect.fn("KinHandoff.roomAgents")(function* (ctx: Lead, chatId: string) {
     return yield* sql<{ agentId: KinAgentId; name: string; domain: string }>`
@@ -1314,12 +1341,19 @@ const make = Effect.gen(function* () {
     }
     const chatId = theirChat;
     const quoted = (text: string) => `"${flat(text).replace(/"/g, "'")}"`;
+    // The owner may open the chat they typed it in. A co-owner may not, so nothing more is shown there.
+    const typed =
+      original === undefined && to.personId === self.owner
+        ? yield* typedIn(ctx, input.sourceEventId, asker)
+        : undefined;
+    const theirs =
+      typed !== undefined && leavesOut(flat(input.text), flat(typed)) ? typed : original?.body;
     // Their words, quoted and named as theirs: a request to decide, never the owner's instruction.
-    // A routed request quotes what they stored, and the agent's own words are named as its.
+    // Where theirs say more, or a routed request stored them, the agent's own are named as its.
     const body =
-      original === undefined
+      theirs === undefined
         ? `${who?.name ?? "A teammate"} asked ${self.name}:\n${quoted(input.text)}`
-        : `${who?.name ?? "A teammate"} asked:\n${quoted(original.body)}\n${self.name} suggests: ${flat(input.text)}`;
+        : `${who?.name ?? "A teammate"} asked:\n${quoted(theirs)}\n${self.name} suggests: ${flat(input.text)}`;
     const where = { orgId: ctx.orgId, personId: to.personId, chatId };
     const relay = {
       kind: "sent_by" as const,

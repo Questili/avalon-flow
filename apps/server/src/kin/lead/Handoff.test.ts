@@ -1752,7 +1752,7 @@ it.effect(
             {
               chatId: ctx.chiefChat,
               personId: owner.personId,
-              body: 'Zoya Sheikh asked Chief of staff:\n"The kickoff moved to Tue 1 Dec, 11:00."',
+              body: 'Zoya Sheikh asked:\n"Can W-7 move to 1 Feb? I\'m on leave 20 to 29 January."\nChief of staff suggests: The kickoff moved to Tue 1 Dec, 11:00.',
             },
           ],
         );
@@ -3689,6 +3689,38 @@ it.effect("two agents in a group each relay about the same group message, as bef
       assert.strictEqual((yield* up(tech, "mate-tech", "Which plan for Lumen?")).to, me);
     }),
   ),
+);
+
+it.effect(
+  "a teammate's request keeps every rule and figure they stated, whatever the agent wrote",
+  () =>
+    runTeammate(({ ctx, handoff, mate }) =>
+      Effect.gen(function* () {
+        const { sql, orgId } = ctx;
+        yield* sql`UPDATE kin_people SET display_name = 'Zoya' WHERE org_id = ${orgId} AND person_id = ${mate.meera.personId}`;
+        yield* TestClock.setTime(Date.UTC(1970, 0, 1, 12));
+        const typed =
+          "Start with sales tax. Franklin 8%, Licking 7.25%. Repairs: parts AND labor. New installs none.";
+        yield* mate.ask("zoya-event", typed);
+        yield* handoff.relay(
+          scopeFor(chief),
+          {
+            to: yield* ownerName(ctx),
+            text: "Build a place for sales tax, so it's worked out once.",
+            sourceEventId: "zoya-event",
+          },
+          () => Effect.die("unused"),
+        );
+        const history = yield* personHistory(ctx, ctx.chiefChat);
+        const relayed = history.messages.find(
+          (message) => message.relay?.personId === mate.meera.personId,
+        );
+        assert.equal(
+          relayed?.body,
+          `Zoya asked:\n"${typed}"\nChief of staff suggests: Build a place for sales tax, so it's worked out once.`,
+        );
+      }),
+    ),
 );
 
 it.effect("a teammate's words passed on still show", () =>
