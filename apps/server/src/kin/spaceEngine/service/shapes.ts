@@ -590,11 +590,13 @@ const refusedNow = (
   );
 };
 
+const readsCompany = (one: Node) =>
+  one.op === "company" || one.op === "workdays" || one.op === "add_workdays";
 /** The books' own currency and the company's details aren't on a row, so nothing is guessed from them. */
 const asksCompany = (node: Node) => {
   let found = false;
   walk(node, (one) => {
-    found ||= one.op === "company" || (one.op === "currency" && one.cur !== "@");
+    found ||= readsCompany(one) || (one.op === "currency" && one.cur !== "@");
   });
   return found;
 };
@@ -708,7 +710,7 @@ export const factCells = (facts: KinEngineFacts) => [
 const knownFrom = (c: C, row: RawRow, node: Node): boolean => {
   let known = true;
   walk(node, (one) => {
-    if (one.op === "agg" || one.op === "via" || one.op === "company") known = false;
+    if (one.op === "agg" || one.op === "via" || readsCompany(one)) known = false;
     if (one.op === "currency" && one.cur !== "@") known = false;
     if (one.op === "stage" && row.stage === null) known = false;
     if ((one.op === "field" || one.op === "fact") && row.cells[one.name] === undefined)
