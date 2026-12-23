@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  formatKinWhen,
   type KinEngineHistoryEntry,
   type KinEngineHistoryPage,
   type KinEngineUndoOffer,
@@ -15,6 +14,8 @@ import { runKinCommand } from "../kinRunCommand.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import type { KinHookApp } from "../react/kinHookApp.ts";
 import { kinSchedule } from "../react/kinWorkHooks.ts";
+import { kinEngineMoment } from "./cells.ts";
+import type { KinLookContext } from "./lookTypes.ts";
 
 /** Entries shown before folding into "Earlier changes". */
 export const KIN_ENGINE_HISTORY_SHOWN = 3;
@@ -54,24 +55,10 @@ export function kinEngineHistoryFold(
   };
 }
 
-const relativeWhen = (
-  at: number,
-  nowMs: number,
-  options?: { readonly zone?: string | undefined; readonly locale?: string | undefined },
-): string => {
-  const diffMs = nowMs - at;
-  // A change made since the page's clock last moved is ahead of it.
-  if (diffMs < 60_000) return "just now";
-  if (diffMs < 3_600_000) return `${Math.floor(diffMs / 60_000)}m ago`;
-  if (diffMs < 86_400_000) return `${Math.floor(diffMs / 3_600_000)}h ago`;
-  return formatKinWhen(at, "dateTime", options);
-};
-
 /** Plain-word provenance pieces for one history entry. */
 export function kinEngineHistoryLine(
   entry: KinEngineHistoryEntry,
-  nowMs: number,
-  options?: { readonly zone?: string | undefined; readonly locale?: string | undefined },
+  context: KinLookContext,
 ): {
   readonly who: string | null;
   readonly forWhom: string | null;
@@ -88,7 +75,7 @@ export function kinEngineHistoryLine(
     who: entry.who?.name ?? null,
     forWhom: entry.forWhom?.name ?? null,
     through,
-    when: relativeWhen(entry.at, nowMs, options),
+    when: kinEngineMoment(entry.at, context),
   };
 }
 
@@ -193,14 +180,14 @@ export function makeKinEngineHistoryHooks<R, ER>(app: KinHookApp<R, ER>) {
     target: KinScreenTarget,
     ask: {
       readonly record: string;
-      readonly rev: number;
-      readonly saves: number;
+      /** The record page's own place in the changes: a move here, or under it, reads this again. */
+      readonly seq: number;
       readonly under?: boolean;
       readonly enabled?: boolean;
     },
   ) {
     const { environmentId, orgId } = target;
-    const { record, rev, saves, under = true, enabled = true } = ask;
+    const { record, seq, under = true, enabled = true } = ask;
     const mayUndo = useAtomValue(sendUndo.permissionAtom(environmentId));
     const key = JSON.stringify([environmentId, orgId, record, under]);
     const [attempt, setAttempt] = useState(0);
@@ -225,7 +212,7 @@ export function makeKinEngineHistoryHooks<R, ER>(app: KinHookApp<R, ER>) {
       readKinEngineHistory(readPage, current?.entries.length ?? 0),
     );
 
-    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads record history from the host whenever the record, its rev, or local saves move
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads record history from the host whenever the record's page reads something newer
     useEffect(() => {
       if (!enabled) return;
       let active = true;
@@ -245,8 +232,8 @@ export function makeKinEngineHistoryHooks<R, ER>(app: KinHookApp<R, ER>) {
       return () => {
         active = false;
       };
-      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the record's rev, saves here and a retry ask for the same read again
-    }, [enabled, key, rev, saves, attempt]);
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a newer page and a retry ask for the same read again
+    }, [enabled, key, seq, attempt]);
 
     const currentFailed = failed?.key === key ? failed : null;
 
