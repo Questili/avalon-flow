@@ -834,7 +834,6 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
       reply: "Helper probe finished.",
     }),
   );
-  NodeFS.writeFileSync(NodePath.join(verifyDir, "capture-prompts"), "1\n");
   const engDel = await runScript("Engineering", [
     {
       name: "t3_project_create",
@@ -860,7 +859,6 @@ async function setupEnvironment(instanceName: string, tmpDir: string): Promise<R
         (item) => parseToolLines(JSON.stringify(item))[0]!,
       )
     : [];
-  NodeFS.rmSync(NodePath.join(verifyDir, "capture-prompts"), { force: true });
   const promptsDir = NodePath.join(verifyDir, "prompts");
   let helperChildTools: ReadonlyArray<string> = [];
   if (NodeFS.existsSync(promptsDir)) {

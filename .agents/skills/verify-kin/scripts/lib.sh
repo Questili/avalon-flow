@@ -56,6 +56,13 @@ now_iso() {
   [[ "$line" =~ $re ]] || fail "couldn't read the UTC time in \`kv clock show\`: \"$line\""
   printf '%sZ' "${BASH_REMATCH[1]}"
 }
+# The same on the company's own clock, "2026-12-23T12:43": what a Space's date and time fields hold.
+now_local() {
+  local line re='^clock: [A-Za-z]+ ([0-9]{4}-[0-9]{2}-[0-9]{2}) ([0-9]{2}:[0-9]{2}) '
+  line="$(kv clock show)" || exit 1
+  [[ "$line" =~ $re ]] || fail "couldn't read the company's time in \`kv clock show\`: \"$line\""
+  printf '%sT%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+}
 clock_moved_minutes() {
   local line re='moved \+([0-9]+)m'
   line="$(kv clock show)" || exit 1
@@ -128,8 +135,12 @@ agent_does() {
   shift 2
   kv tool "$agent" space_do "$(jq -nc --argjson commands "$commands" '{commands:$commands}')" --raw "$@" 2>&1 || true
 }
-# A day by the instance's clock, $1 days from now.
-day() { node -e 'process.stdout.write(new Date(+process.argv[2] + process.argv[1] * 864e5).toISOString().slice(0, 10))' -- "$1" "$(now_ms)"; }
+# The company's day by the instance's clock, $1 days from now.
+day() {
+  local now
+  now="$(now_local)" || exit 1
+  node -e 'process.stdout.write(new Date(Date.parse(process.argv[2]) + process.argv[1] * 864e5).toISOString().slice(0, 10))' -- "$1" "${now%T*}"
+}
 # Tries a check until it holds, for up to twenty seconds, or `--for <s>`: `eventually is_paid || fail "…"`.
 eventually() {
   local end=$((SECONDS + 20))

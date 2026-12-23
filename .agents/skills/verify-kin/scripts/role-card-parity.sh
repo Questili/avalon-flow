@@ -111,8 +111,8 @@ defer due 60
 # While the due clock runs: whoever logged a contact with a client can take it back, and owners any.
 trap 'role dev clients sales false' EXIT
 role dev clients sales true
-log_touch() { added "$1" touches "{\"client\":\"clients:1\",\"how\":\"$2\",\"at\":\"${at:0:16}\",\"note\":\"$1 $RUN\"}"; }
-at="$(now_iso)"
+log_touch() { added "$1" touches "{\"client\":\"clients:1\",\"how\":\"$2\",\"at\":\"$at\",\"note\":\"$1 $RUN\"}"; }
+at="$(now_local)"
 owner_touch="$(log_touch owner call)"
 dev_touch="$(log_touch dev email)"
 zoya_touch="$(log_touch zoya message)"
