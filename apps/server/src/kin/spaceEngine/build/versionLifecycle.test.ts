@@ -750,14 +750,17 @@ it.effect("an open publish card closes by itself however its draft moves on or g
     }).pipe(Effect.provideService(SpaceBuildHost, build), Effect.forkChild);
 
     yield* build.draftSave(rhea, { space: "orders", body: `${ORDERS_V1}# Again.\n` });
-    assert.deepEqual(yield* Queue.take(closed), ["edited", "The draft changed after this card."]);
+    assert.deepEqual(yield* Queue.take(closed), [
+      "edited",
+      "Its draft changed after this card. Open the draft under Spaces to check it again.",
+    ]);
 
     // Something else goes live, so what was checked is no longer what would be published.
     yield* post("behind");
     yield* seedLive([{ space: "clients", version: 1, body: CLIENTS }]);
     assert.deepEqual(yield* Queue.take(closed), [
       "behind",
-      "Another Space changed after this card. Ask for it again.",
+      "Another Space changed after this card. Open the draft under Spaces to check it again.",
     ]);
 
     // Published from its own page, not from this card.
