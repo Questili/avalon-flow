@@ -18,7 +18,7 @@ import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import { kindWords, labelOf, readable } from "../service/words.ts";
+import { kindWords, partLabel, readable } from "../service/words.ts";
 import { fieldFor, topKind, type Eyes } from "../sight.ts";
 import { Query } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
@@ -183,8 +183,8 @@ export const stateFromLoader = (
 };
 
 const fieldLabel = (c: C, kind: string, field: string): string => {
-  const held = c.kinds[kind]?.fields[field];
-  return held ? labelOf(field, held.d as never) : readable(field);
+  const held = c.kinds[kind];
+  return held === undefined ? readable(field) : partLabel(held, field);
 };
 
 const spaceNameOf = (

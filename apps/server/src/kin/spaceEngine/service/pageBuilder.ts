@@ -39,7 +39,7 @@ import {
   valueType,
   type Lookup,
 } from "./shapes.ts";
-import { kindWords, labelOf, readable } from "./words.ts";
+import { figureLabel, kindWords, labelOf, readable } from "./words.ts";
 import { groupsOf } from "./groups.ts";
 import { pickNone } from "./pickNone.ts";
 
@@ -485,7 +485,7 @@ const rowView = (
 };
 
 const readFigure = Effect.fnUntraced(function* (room: Room, space: string, written: string) {
-  const { fromSpace, name, key, how, period } = figureRef(space, written);
+  const { fromSpace, key, how, period } = figureRef(space, written);
   const figure = room.c.figures[key];
   if (figure === undefined || !room.rights.figure(key)) return;
   const span = how === "in" ? PERIODS[period]?.(room.today) : undefined;
@@ -509,7 +509,7 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
       : room.outlines.find((outline) => outline.space === fromSpace)?.name;
   const drawn: KinEngineFigure = {
     name: written,
-    label: readable(name),
+    label: figureLabel(room.c, key),
     ...(source === undefined ? {} : { from: source }),
     type: valueType(type),
     value: cell(answer.value),

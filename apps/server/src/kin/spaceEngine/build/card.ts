@@ -503,13 +503,13 @@ function totalsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   const changed: string[] = [];
   for (const [name, figure] of Object.entries(after.c.figures)) {
     const was = before?.c.figures[name];
-    if (was === undefined) added.push(figureWord(name));
+    if (was === undefined) added.push(figureWord(after.c, name));
     else if (meaningOf(before!.c, was.node) !== meaningOf(after.c, figure.node))
-      changed.push(figureWord(name));
+      changed.push(figureWord(after.c, name));
   }
   const gone = Object.keys(before?.c.figures ?? {})
     .filter((name) => after.c.figures[name] === undefined)
-    .map(figureWord);
+    .map((name) => figureWord(before!.c, name));
   return [
     ...(changed.length
       ? [
@@ -714,7 +714,7 @@ function askings(
       if (type?.t !== "money" && type?.t !== "num") continue;
       const label =
         part === undefined
-          ? `“${figureWord(head)}”`
+          ? `“${figureWord(c, `${def.space}__${head}`)}”`
           : `“${fieldWord(c.def, record!.kind, part)}” on ${nameOf(head)}`;
       const told = numbersIn(example.say).has(Math.abs(value));
       out.push({

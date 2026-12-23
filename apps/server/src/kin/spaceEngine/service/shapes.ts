@@ -23,7 +23,7 @@ import {
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import type { Rights } from "./rights.ts";
-import { kindWords, labelOf, optionLabel } from "./words.ts";
+import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
 
 /** Names for the ids in a page: records this person can open, and people. */
 export type Lookup = {
@@ -47,10 +47,6 @@ export const typeIn = (kind: CKind, name: string): T | undefined =>
     ? { t: "choice", of: kind.stages }
     : (kind.values[name]?.node.ty ?? kind.fields[name]?.ty ?? kind.facts[name]?.ty);
 
-const wordsFor = (kind: CKind, name: string) => {
-  const from = kind.d.fields[name] ?? kind.d.values?.[name];
-  return typeof from === "object" ? (from as { words?: unknown }) : undefined;
-};
 const stageWords = (kind: CKind, stage: string) =>
   kind.d.stages?.[stage] as { words?: unknown } | undefined;
 /** Its steps by name; given the company, also which of them finish a record. */
@@ -210,7 +206,7 @@ export const columnOf = (c: C, rights: Rights, kindName: string, name: string): 
   const kind = c.kinds[kindName]!;
   return {
     name,
-    label: labelOf(name, wordsFor(kind, name)),
+    label: partLabel(kind, name),
     type: valueType(typeIn(kind, name)!, kind, name, c),
     worked: kind.values[name] !== undefined,
     editable:
@@ -270,7 +266,7 @@ const formField = (
   const cell = cellOf(field.ty, start, currency, lookup);
   return {
     name,
-    label: labelOf(name, wordsFor(kind, name)),
+    label: partLabel(kind, name),
     type: valueType(field.ty, kind, name),
     need,
     ...(cell === null ? {} : { start: cell }),
