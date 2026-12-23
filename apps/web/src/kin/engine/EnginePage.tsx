@@ -522,13 +522,15 @@ function EngineRecordPage(props: {
   const more = look.can.more.filter((one) => one.id !== "edit");
   const disabled = !host.online || !host.may || acts.busy !== null || page.space.paused;
   const close = () => closeRecord(host, row?.id ?? null);
+  // Taking a record away is never a button of its own.
+  const moves = more.filter((one) => one.id !== "reverse");
   // One or two moves with no main one stand as buttons; with none, the menu sits by the name.
-  const spread = main === null && more.length <= 2;
-  const bare = host.made === true || (main === null && more.length === 0);
+  const spread = main === null && moves.length > 0 && moves.length <= 2;
+  const bare = host.made === true || (main === null && moves.length === 0);
   const menu = (
     <EngineMore
       title={title}
-      can={spread ? [] : more}
+      can={spread ? more.filter((one) => one.id === "reverse") : more}
       row={row ?? null}
       disabled={disabled}
       size="icon-sm"
@@ -595,7 +597,7 @@ function EngineRecordPage(props: {
               </Button>
             )}
             {spread
-              ? more.map((one) => (
+              ? moves.map((one) => (
                   <Button
                     key={`${one.kind}:${one.id}`}
                     size="sm"

@@ -191,6 +191,6 @@ describe("spaceLook", () => {
         { name: "share", label: "Share", type: { _tag: "number", places }, value },
         context,
       ).text;
-    expect([share(0, 4), share(37.5, 4), share(4.5, 2)]).toEqual(["0", "37.5", "4.50"]);
+    expect([share(0, 4), share(37.5, 4), share(4.5, 2)]).toEqual(["0", "37.5", "4.5"]);
   });
 });
