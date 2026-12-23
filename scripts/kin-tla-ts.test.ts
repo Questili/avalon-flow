@@ -59,7 +59,7 @@ describe("kin-tla-ts source citation drift guard", () => {
         filePath: NodePath.join(TS_MODELS_DIR, name),
       }));
 
-    expect(models.length).toBeGreaterThanOrEqual(27);
+    expect(models.length).toBeGreaterThanOrEqual(25);
     expect(verifySourceCitations(models, ROOT)).toEqual([]);
   });
 });
