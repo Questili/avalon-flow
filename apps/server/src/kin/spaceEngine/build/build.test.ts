@@ -63,6 +63,7 @@ import type { Cmd, SpaceStore } from "../types.ts";
 import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
 import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
+import { yaml } from "../yaml.ts";
 import { cardLines, questionOf } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
@@ -2436,6 +2437,64 @@ it.effect("the publish card ends with who sees it, what it does by itself and wh
     assert.strictEqual(next.cards.at(-1)!.can?.sees, "Owners, Zoya (Team).");
   }),
 );
+
+it("asks about the owner's own story, with every step the answer rests on", () => {
+  const body = `space: site
+name: Site
+kinds:
+  orders:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      price: { type: money, need: true }
+      how_many: { type: number, places: 0, need: true, start: "2" }
+      crew: { type: person, many: true }
+    stages: { open: {}, billed: {} }
+    moves:
+      bill: { from: [open], to: billed, makes: { kind: bills, link: order, with: { amount: "price * how_many" } } }
+    values: { back: "sum(bills.refund)" }
+  bills:
+    fields:
+      order: { type: link, to: orders, need: true }
+      amount: { type: money, need: true }
+      refund: { type: money }
+figures:
+  billed: "sum(bills.amount)"
+  owed: "sum(bills.amount) - sum(bills.refund)"
+examples:
+  - say: Settles figures.billed
+    today: 2026-12-22
+    steps:
+      - { add: orders, as: orders_1, with: { what: orders what 1, price: 100, how_many: 1 } }
+      - { move: orders_1, by: bill }
+      - { expect: { billed: 100 } }
+  - say: Rhea bills the gate and gives a little back.
+    today: 2026-12-22
+    steps:
+      - { add: orders, as: gate, with: { what: Gate, price: 450, crew: [asha, dev] } }
+      - { move: gate, by: bill, as: first }
+      - { edit: first, with: { refund: 50 } }
+      - { expect: { owed: 850 } }
+  - say: A door and nothing else.
+    today: 2026-12-22
+    steps:
+      - { add: orders, as: door, with: { what: Door, price: 70, how_many: 1 } }
+      - { move: door, by: bill }
+      - { expect: { billed: 70 } }
+`;
+  const { c, problems } = compileSources([{ space: "site", body }]);
+  assert.deepStrictEqual(problems, []);
+  assert.strictEqual(
+    questionOf(yaml(body) as unknown as Def, c, "INR")!.ask,
+    [
+      "Say this happens:",
+      "- New orders “Gate”, price ₹450, crew Asha and Dev, how many 2.",
+      "- Gate: bill.",
+      "- The bills: refund ₹50.",
+      "What should “owed” say then?",
+    ].join("\n"),
+  );
+});
 
 it("tells the story behind its question with what each record belongs to", () => {
   const def = {
