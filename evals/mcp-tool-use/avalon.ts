@@ -87,10 +87,10 @@ import { NOTHING_TIMED } from "../../apps/server/src/avalon/widgets/choiceCard.t
 import { tooLongForCard } from "../../apps/server/src/avalon/questions/askPerson.ts";
 import {
   ASKED,
-  ASKED_FOR_OWNER_CONFIRM,
   buttonsOn,
   CALL_ARGUMENTS_REFUSAL,
   CARD_IN_OWNER_CHAT,
+  DRAFTED,
   OFFERED,
   sendOptions,
   SEVERAL_ACCOUNTS,
@@ -161,7 +161,10 @@ import { diffGoesOn, postedResult } from "../../apps/server/src/avalon/github/Gi
 import { DIFF_REFUSAL } from "../../apps/server/src/avalon/github/reviewAsk.ts";
 import { filePage, READ_NEXT, READ_REFUSAL } from "../../apps/server/src/avalon/github/repoRead.ts";
 import { RELAY_WAITING } from "../../apps/server/src/avalon/lead/relayCard.ts";
+import { CREATE_WAITING, MODEL_WAITING } from "../../apps/server/src/avalon/lead/agentUpdate.ts";
+import { ON_THEIR_CARD } from "../../apps/server/src/avalon/widgets/askedCard.ts";
 import {
+  OUTSIDE_ATTACHMENT,
   OUTSIDE_REFUSAL,
   REPO_READ_REFUSAL,
 } from "../../apps/server/src/avalon/lead/OutsideContent.ts";
@@ -182,7 +185,7 @@ import {
   UNREAD_RULE,
   REMINDER_DUE,
   sendHeader,
-  REPLY_SHAPE,
+  replyShape,
   SHARED_TURN_LINE,
   ownMailboxLine,
   QUOTE_LABELS,
@@ -1262,7 +1265,10 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
     .replace(/\{\{SALES_RULES:([a-z-]+)\}\}/g, (_, domain: string) =>
       salesRulesFor(domain).join("\n\n"),
     )
-    .replaceAll("{{REPLY_SHAPE}}", REPLY_SHAPE)
+    // The turn's last line says the owner's part of the character again, as the prompt builder does.
+    .replaceAll("{{REPLY_SHAPE}}", () =>
+      replyShape([/\{\{CHARACTER:[a-z-]+\|([^}]*)\}\}/.exec(prompt)?.[1] ?? ""]),
+    )
     .replaceAll("{{SET_UP}}", CHIEF_OF_STAFF_SET_UP)
     .replaceAll("{{STARTED_RULE}}", STARTED_RULE)
     .replaceAll("{{DECLINED_RULE}}", DECLINED_RULE)
@@ -1503,15 +1509,28 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
           readWhole(spacesOf(input.company).sources, { space: input.space, body: input.body })
             .problems,
         ),
-  outsideRefusal: () => ({
-    $error: { _tag: "AvalonChatError", reason: "not_allowed", message: OUTSIDE_REFUSAL },
+  outsideRefusal: (input: { after?: "file" }) => ({
+    $error: {
+      _tag: "AvalonChatError",
+      reason: "not_allowed",
+      message: input.after === "file" ? OUTSIDE_ATTACHMENT : OUTSIDE_REFUSAL,
+    },
   }),
+  // agent_update's answer: a new agent, or a new model, waits on a card (`agentUpdate.ts`).
+  agentOnCard: (input: { create?: string; more?: boolean }) => ({
+    saved:
+      input.create === undefined
+        ? MODEL_WAITING(input.more)
+        : CREATE_WAITING(input.create, input.more),
+  }),
+  // avalon_schedule's answer when what it runs waits on the asking person's card (`askedCard.ts`).
+  scheduleOnCard: () => ({ itemId: "sch-1", note: ON_THEIR_CARD }),
   connectionOffered: () => ({ note: OFFERED }),
   // avalon_connection_call's answer when its call became a Confirm card: the owner's own, or one an
-  // owner or co-owner confirms for a teammate, in the owner's chat.
+  // owner or co-owner confirms for a teammate, in the owner's chat, here after a read.
   connectionCard: (input: { forTeammate: boolean }) => ({
     note: input.forTeammate
-      ? `${ASKED_FOR_OWNER_CONFIRM} ${buttonsOn(sendOptions(undefined), undefined)} ${CARD_IN_OWNER_CHAT}`
+      ? `${DRAFTED} ${buttonsOn(sendOptions(undefined), undefined)} ${CARD_IN_OWNER_CHAT}`
       : `${ASKED} ${buttonsOn(sendOptions(undefined), undefined)}`,
   }),
   // avalon_github_diff's refusal when GitHub doesn't give the diff (`reviewAsk.ts`).

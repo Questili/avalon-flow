@@ -155,10 +155,14 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   );
 });
 
-/** Closes every publish card whose tap would now publish nothing: its draft moved on, is live or is gone. */
+/**
+ * Closes every publish card whose tap would now publish nothing: its draft moved on, is live or is
+ * gone. One the company moved under is checked `again`, and stays when it still passes.
+ */
 const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
   orgId: AvalonOrgId,
   chat: Pick<AvalonChatService["Service"], "closeReplaced">,
+  again: (draftId: string) => Effect.Effect<void>,
 ) {
   const build = yield* SpaceBuildHost;
   if (build === undefined) return;
@@ -172,6 +176,10 @@ const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
   for (const card of open) {
     const stands = yield* build.cardStands(orgId, card.draftId, card.checkId);
     if (stands === "open") continue;
+    if (stands === "waiting") {
+      yield* again(card.draftId);
+      continue;
+    }
     yield* chat.closeReplaced({
       orgId,
       widgetId: AvalonWidgetId.make(card.id),
@@ -188,27 +196,47 @@ const closeUnfitCards = Effect.fn("SpacePublishCard.closeUnfit")(function* (
   }
 });
 
-/** Runs it once now, then after every draft saved or discarded and every change to a Space. */
+/**
+ * Runs it once now, then after every draft saved or discarded and every change to a Space. A draft
+ * asked about only in the app has its card put right the same way once another Space goes live.
+ */
 export const followPublishCards = Effect.fn("SpacePublishCard.follow")(function* (
   orgId: AvalonOrgId,
   chat: Pick<AvalonChatService["Service"], "closeReplaced">,
 ) {
   const build = yield* SpaceBuildHost;
   if (build === undefined) return;
-  const { seq } = yield* build.store.company(orgId);
+  const { seq, definition } = yield* build.store.company(orgId);
+  const scope = yield* Effect.scope;
+  const again = (draftId: string) =>
+    build.recheck(orgId, draftId).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("A waiting publish card couldn't be checked again", Cause.pretty(cause)),
+      ),
+      Effect.forkIn(scope),
+      Effect.asVoid,
+    );
+  let looked = definition;
+  const pass = Effect.gen(function* () {
+    yield* closeUnfitCards(orgId, chat, again);
+    const company = yield* build.store.company(orgId);
+    if (company.definition === looked) return;
+    looked = company.definition;
+    yield* Effect.forEach(yield* build.waiting(orgId), again, { discard: true });
+  });
   yield* Stream.succeed(undefined).pipe(
     Stream.concat(Stream.merge(build.store.changes(orgId, seq ?? 0), build.draftsMoved)),
     // While one pass runs, any number of changes ask for one more.
     Stream.buffer({ capacity: 1, strategy: "sliding" }),
     Stream.runForEach(() =>
-      closeUnfitCards(orgId, chat).pipe(
+      pass.pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Avalon could not close old publish cards", Cause.pretty(cause)),
         ),
       ),
     ),
   );
-});
+}, Effect.scoped);
 
 const offNow = new AvalonChatError({
   reason: "unavailable",
@@ -257,7 +285,10 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
     })),
     Effect.catchTags({
       AvalonChatError: (error) =>
-        Effect.succeed({ title: "Not published", text: error.message, refused: true as const }),
+        // Checked again right now, it can still be tapped after that, so the card isn't answered.
+        error.reason === "unavailable"
+          ? Effect.fail(error)
+          : Effect.succeed({ title: "Not published", text: error.message, refused: true as const }),
     }),
   );
 });

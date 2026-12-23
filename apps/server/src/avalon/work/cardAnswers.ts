@@ -167,7 +167,9 @@ export const answerChoice = Effect.fn("AvalonCardAnswers.answer")(function* (
   }
   if (
     input.plan !== undefined &&
-    (isProfilePlan(input.plan) || isConnectionNotePlan(input.plan)) &&
+    (input.plan.kind === "asked" ||
+      isProfilePlan(input.plan) ||
+      isConnectionNotePlan(input.plan)) &&
     input.via !== "tap"
   )
     return yield* new AvalonChatError({ reason: "not_allowed", message: "Answer it on the card." });
@@ -177,6 +179,7 @@ export const answerChoice = Effect.fn("AvalonCardAnswers.answer")(function* (
     input.plan?.kind === "let_talk" ||
     input.plan?.kind === "bill_sender" ||
     input.plan?.kind === "leaver" ||
+    input.plan?.kind === "asked" ||
     (input.plan !== undefined &&
       (isQuiet(input.plan) ||
         isRuleHeld(input.plan) ||

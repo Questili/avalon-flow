@@ -86,13 +86,8 @@ const TYPING_MS = 250;
 /** The engine's Spaces on one app's client. Call once per app, as `makeAvalonSpaceHooks`. */
 export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   const client = makeAvalonEngineClient(app.runtime);
-  const {
-    live,
-    useAvalonEngineLook,
-    useAvalonEngineRecordSight,
-    useAvalonEngineSightChange,
-    useAvalonEngineSinceLooked,
-  } = makeAvalonEngineLiveHooks(app);
+  const { live, useAvalonEngineRecordSight, useAvalonEngineSightChange } =
+    makeAvalonEngineLiveHooks(app);
   const { useAvalonLiveScope } = makeAvalonLiveHooks(app);
 
   const nothing: AvalonEngineShown = { spaces: [], drafts: [], waiting: true };
@@ -515,8 +510,6 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     useAvalonEngineAct,
     useAvalonEngineUnseen,
     useAvalonEngineTold,
-    useAvalonEngineLook,
-    useAvalonEngineSinceLooked,
     useAvalonEngineRecordSight,
     useAvalonEngineSightChange,
   };

@@ -1048,10 +1048,16 @@ function AvalonChatFeed(props: {
     );
   };
 
+  // A page opened from inside a row comes back to it (`avalonLeftChat.ts`).
+  const inRow = (messageId: string, row: ReactNode) => (
+    <div className="contents" data-avalon-message={messageId}>
+      {row}
+    </div>
+  );
   const renderItem = ({ item }: { readonly item: AvalonChatRow }) => {
     switch (item.type) {
       case "message":
-        return renderMessage(item);
+        return inRow(item.message.messageId, renderMessage(item));
       case "footer":
         return (
           <AvalonReplyFooter
@@ -1063,7 +1069,7 @@ function AvalonChatFeed(props: {
           />
         );
       case "cards":
-        return renderMessage(item.first, item);
+        return inRow(item.first.message.messageId, renderMessage(item.first, item));
       case "system": {
         const { retry } = item;
         const inPlace = avalonAskInPlace(item.message, { personId: props.viewer.personId });

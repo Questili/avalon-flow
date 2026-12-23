@@ -20,6 +20,7 @@ import {
   type AvalonFilesOpen,
   type AvalonFilesSearch,
 } from "./avalonPlaceSearch";
+import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useAvalonChatOpensIn } from "./useAvalonChatOpensIn";
 import { useAvalonWorkDirectory } from "./useAvalonWork";
 
@@ -117,16 +118,18 @@ export function AvalonFilesPlace(props: {
     <>
       {docAlone ? null : (
         <WorkspacePageHeader electron={hasDesktopWindowChrome}>
-          {open === null || beside ? null : (
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              aria-label={gt`Back to ${{ place: title }}`}
-              onClick={() => go(null, false)}
-            >
-              <ArrowLeftIcon />
-            </Button>
-          )}
+          <AvalonBackToChat>
+            {open === null || beside ? null : (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={gt`Back to ${{ place: title }}`}
+                onClick={() => go(null, false)}
+              >
+                <ArrowLeftIcon />
+              </Button>
+            )}
+          </AvalonBackToChat>
           <WorkspaceBreadcrumb ariaLabel={title}>
             <WorkspaceBreadcrumbItem current>
               <h1 className="truncate">{title}</h1>

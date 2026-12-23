@@ -150,7 +150,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("agent_update", {
     ...agentChange,
     description:
-      "Request a new agent for anyone: agent is its name, create holds domain and purpose. Wait for the card tap. Omit create to change an existing agent's model or effort.",
+      "New agent for anyone: agent its name, create its domain and purpose. more: work left after the tap. Without create, change model or effort.",
     parameters: AgentUpdate.AgentUpdateInput,
     success: AgentUpdate.AgentUpdateResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
@@ -338,7 +338,7 @@ export const AvalonLeadToolkit = turnEventToolkit(
   Tool.make("avalon_schedule", {
     ...shared,
     description:
-      "Set recurring work, only from a person's own message (teammates: only their direct chat with you): what (their instruction), at (HH:MM, a teammate's own time, else the owner's), days (0 Sunday to 6 Saturday) and chatId. Check schedules first; offer to resume a match. A list's dates: offer this and set it only once they agree. For edits use replaces. Stop for now, pause or hold off: avalon_schedule_control pause. Delete, remove or never again: avalon_cancel. One time only: avalon_defer. A number to watch against a limit: space_trigger. A check-in: checkIn with around true; move one with its id (Your check-ins) in replaces.",
+      "Set recurring work, only from a person's own message (teammates: only their direct chat with you): what (their instruction), at (HH:MM as said, in zone if they named one (IANA), else a teammate's own time or the owner's), days (0 Sunday to 6 Saturday) and chatId. Check schedules first; offer to resume a match. A list's dates: offer this and set it only once they agree. For edits use replaces. Pause or hold off: avalon_schedule_control. Remove: avalon_cancel. Once: avalon_defer. A number to watch against a limit: space_trigger. A check-in: checkIn with around true; move one with its id (Your check-ins) in replaces.",
     parameters: Lead.ScheduleInput,
     success: Lead.ItemResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

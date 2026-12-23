@@ -1,6 +1,6 @@
 import { nativeLane, LOST_SETUP } from "../scheduled/personal.ts";
 import { pausedCard, projectSchedulePause } from "../scheduled/cardState.ts";
-import { heldAfterOutside } from "../scheduled/controls.ts";
+import { heldAfterOutside, waitsOnCard } from "../scheduled/controls.ts";
 import { activeCheckIns, rememberSchedule } from "../scheduled/rows.ts";
 import { scheduledId, scheduledMoved } from "../scheduled/wait.ts";
 import {
@@ -57,7 +57,7 @@ const decodeCard = Schema.decodeUnknownEffect(AvalonScheduledTaskCard);
 const encodeCard = Schema.encodeEffect(AvalonScheduledTaskCard);
 const cardJson = Schema.encodeEffect(Schema.fromJsonString(AvalonScheduledTaskCard));
 
-const isHeldAfterOutside = Effect.fnUntraced(function* (
+const heldBy = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   orgId: AvalonOrgId,
   itemId: string,
@@ -65,7 +65,13 @@ const isHeldAfterOutside = Effect.fnUntraced(function* (
   const [control] = yield* sql<{ pausedAt: number | null; note: string | null }>`
     SELECT paused_at AS "pausedAt", note FROM avalon_scheduled_control
     WHERE org_id = ${orgId} AND id = ${scheduledId("native", itemId)} LIMIT 1`;
-  return control !== undefined && heldAfterOutside(control);
+  return control === undefined
+    ? undefined
+    : waitsOnCard(control)
+      ? "its card"
+      : heldAfterOutside(control)
+        ? "its standing card"
+        : undefined;
 });
 
 /** Writes the standing card: in place when it exists, else posted to `chatId`. */
@@ -103,7 +109,7 @@ const writeCard = Effect.fn("AvalonScheduledTasks.writeCard")(function* (input: 
   // A check-in is listed in Scheduled; post a card only when held after outside text.
   const [checkIn] = yield* sql`SELECT 1 FROM avalon_schedules WHERE org_id = ${input.orgId}
     AND schedule_id = ${input.itemId} AND check_in = 1 LIMIT 1`;
-  if (checkIn !== undefined && !(yield* isHeldAfterOutside(sql, input.orgId, input.itemId)))
+  if (checkIn !== undefined && (yield* heldBy(sql, input.orgId, input.itemId)) === undefined)
     return undefined;
   return yield* cards.post(
     input.orgId,
@@ -325,13 +331,12 @@ const make = Effect.gen(function* () {
       }
       const every = AvalonSchedules.everyOf(task, row.looseAt) ?? card?.every;
       if (every === undefined) continue;
-      // A check-in gets a card only while held after outside text (`writeCard`).
-      if (
-        Option.isNone(widget) &&
-        row.checkIn === 1 &&
-        !(yield* isHeldAfterOutside(sql, orgId, row.scheduleId))
-      )
-        continue;
+      if (Option.isNone(widget)) {
+        const held = yield* heldBy(sql, orgId, row.scheduleId);
+        // One that waits on its own card gets this one once started. A check-in gets none, but for
+        // one held before it had its own (`writeCard`).
+        if (held === "its card" || (row.checkIn === 1 && held === undefined)) continue;
+      }
       const chatOwn = yield* sharedChatOf(sql, orgId, sourceOf(row));
       const askedBy =
         chatOwn === undefined && lane === "owner"

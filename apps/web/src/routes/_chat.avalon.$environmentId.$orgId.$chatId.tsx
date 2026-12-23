@@ -1,6 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useAtomValue } from "@effect/atom-react";
+import { createFileRoute, redirect, useLocation } from "@tanstack/react-router";
 
+import { avalonLeftChatAtom } from "../avalon/avalonLeftChat";
 import { AvalonChatView } from "../avalon/AvalonChatView";
 import { AvalonChatWithPanel } from "../avalon/AvalonSidePanel";
 import { AVALON_OLD_PAGES, avalonOldAddress, validatedSearch } from "../avalon/avalonPlaceSearch";
@@ -8,6 +10,8 @@ import { AVALON_OLD_PAGES, avalonOldAddress, validatedSearch } from "../avalon/a
 function AvalonChatRoute() {
   const { environmentId, orgId, chatId } = Route.useParams();
   const { message } = Route.useSearch();
+  const left = useAtomValue(avalonLeftChatAtom);
+  const entry = useLocation({ select: ({ state }) => state.__TSR_key });
   return (
     <AvalonChatWithPanel environmentId={environmentId as EnvironmentId} orgId={orgId}>
       <AvalonChatView
@@ -16,7 +20,7 @@ function AvalonChatRoute() {
         environmentId={environmentId as EnvironmentId}
         orgId={orgId}
         chatId={chatId}
-        message={message}
+        message={left !== null && left.entry === entry ? left.message : message}
       />
     </AvalonChatWithPanel>
   );

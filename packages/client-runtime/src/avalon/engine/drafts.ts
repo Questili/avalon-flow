@@ -89,6 +89,7 @@ const COPY = {
   examples: msg("Worked examples"),
   connection: (target: string) => msg`Connection to ${{ target }}`,
   connected: msg("Connected Spaces"),
+  unsaid: msg("The check found something here that doesn't work yet."),
   fixSteps: (space: string, where: string, say: string, steps: string) =>
     msg`Please fix this problem in the "${{ space }}" draft (${{ where }}): ${{ say }} How it happens: ${{ steps }}. Then check it again.`,
   fixOne: (space: string, where: string, say: string) =>
@@ -170,12 +171,49 @@ export function avalonDraftPlace(m: M, place: string): string {
   return wordsOf(parts.join(" · "));
 }
 
+/** Names, formulas and settings as a definition spells them, which only an agent can do something with. */
+const CODE = /[`{}=<>[\]]|\w_\w|\b[a-z]\w*\.[a-z]|\bkinds?\b|'[^']*'/;
+const isPlain = (text: string) => !CODE.test(text);
+export type AvalonDraftProblemShown = {
+  readonly problem: AvalonEngineProblem;
+  readonly where: string;
+  readonly say: string;
+  readonly steps: ReadonlyArray<string>;
+  readonly fits: ReadonlyArray<string>;
+};
+/**
+ * What keeps a draft from going live, as its owner reads it: where it is and, when the check said it
+ * in plain words, what. The rest stays in the report, which the agent asked to fix it reads itself.
+ */
+export function avalonDraftProblems(
+  m: M,
+  problems: ReadonlyArray<AvalonEngineProblem>,
+): ReadonlyArray<AvalonDraftProblemShown> {
+  const shown = problems.map((problem): AvalonDraftProblemShown => {
+    const where = avalonDraftPlace(m, problem.place);
+    if (!isPlain(problem.say)) return { problem, where, say: m(COPY.unsaid), steps: [], fits: [] };
+    const steps = problem.steps ?? [];
+    return {
+      problem,
+      where,
+      say: problem.say,
+      steps: steps.every(isPlain) ? steps : [],
+      fits: problem.fits.filter(isPlain).slice(0, FITS_SHOWN),
+    };
+  });
+  // Said the same way, two are one to whoever reads them.
+  return shown.filter(
+    (one, at) => shown.findIndex((o) => o.where === one.where && o.say === one.say) === at,
+  );
+}
+const FITS_SHOWN = 3;
+
 /** What the Chief of staff is asked, to fix one problem in a draft. */
 export function avalonDraftFixOne(m: M, space: string, problem: AvalonEngineProblem): string {
-  const where = avalonDraftPlace(m, problem.place);
-  return problem.steps !== undefined && problem.steps.length > 0
-    ? m(COPY.fixSteps(space, where, problem.say, problem.steps.join(" -> ")))
-    : m(COPY.fixOne(space, where, problem.say));
+  const [{ where, say, steps }] = avalonDraftProblems(m, [problem]) as [AvalonDraftProblemShown];
+  return steps.length > 0
+    ? m(COPY.fixSteps(space, where, say, steps.join(" -> ")))
+    : m(COPY.fixOne(space, where, say));
 }
 
 const FIXES_NAMED = 5;
@@ -185,13 +223,14 @@ export function avalonDraftFixAll(
   space: string,
   problems: ReadonlyArray<AvalonEngineProblem>,
 ): string {
-  const [first] = problems;
-  if (problems.length === 1 && first !== undefined) return avalonDraftFixOne(m, space, first);
-  const summary = problems
+  const shown = avalonDraftProblems(m, problems);
+  const [first] = shown;
+  if (shown.length === 1 && first !== undefined) return avalonDraftFixOne(m, space, first.problem);
+  const summary = shown
     .slice(0, FIXES_NAMED)
-    .map((one, index) => `${index + 1}. (${avalonDraftPlace(m, one.place)}) ${one.say}`)
+    .map((one, index) => `${index + 1}. (${one.where}) ${one.say}`)
     .join("\n");
-  const more = problems.length - FIXES_NAMED;
+  const more = shown.length - FIXES_NAMED;
   return m(more > 0 ? COPY.fixAllMore(space, summary, more) : COPY.fixAll(space, summary));
 }
 

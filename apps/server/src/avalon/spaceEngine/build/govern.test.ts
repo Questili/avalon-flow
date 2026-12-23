@@ -631,6 +631,8 @@ kinds:
       name: {type: text, need: true}
       lead: {type: person}
 roles:
+  boss:
+    flats: {see: all, do: [add, edit]}
   team:
     flats: {see: all, show: [name], do: []}
   lead:
@@ -740,7 +742,8 @@ screens:
           space: "flats",
           name: "Flats",
           version: 1,
-          roles: ["team", "lead"],
+          // What gives least of those that open them all is offered first.
+          roles: ["team", "boss", "lead"],
           people: ["dev", "zoya"],
           everyone: true,
         },

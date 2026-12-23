@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
-import { outsideRead } from "../lead/OutsideContent.ts";
+import { CHECK_IT, outsideRead } from "../lead/OutsideContent.ts";
 import { holds } from "../people/AvalonHandovers.ts";
 import { plansOf, type FilingPlan } from "../widgets/cardPlans.ts";
 import { leadTool, type Lead } from "../work/leadWork.ts";
@@ -60,8 +60,7 @@ const hold = Effect.fn("AvalonFiles.hold")(function* (
       const changes = [...(prior?.kind === "filing" ? prior.changes : []), change];
       const { detail, seal } = yield* files.filing(orgId, actor, personId, changes);
       const question = "Apply these changes in Files?";
-      const fullDetail =
-        "I read outside text. Check the names and folders before applying.\n\n" + detail;
+      const fullDetail = `${detail}\n\n${CHECK_IT}`;
       const plan = {
         kind: "filing" as const,
         agentId,

@@ -780,57 +780,6 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
         Effect.mapError(mapError),
         Effect.catchDefect(defect),
       ),
-    "avalon.lead.access.list": (input) =>
-      services.pipe(
-        Effect.flatMap(() =>
-          Effect.gen(function* () {
-            if (Option.isNone(avalon) || Option.isNone(avalon.value.services))
-              return yield* unavailable;
-            return yield* LeadProvision.access({
-              ...input,
-              editor: { _tag: "session", session },
-            }).pipe(Effect.provideContext(avalon.value.services.value));
-          }),
-        ),
-        Effect.mapError(toLeadError),
-        Effect.tapError(logInfra),
-        Effect.mapError(mapError),
-        Effect.catchDefect(defect),
-      ),
-    "avalon.lead.access.grant": (input) =>
-      services.pipe(
-        Effect.flatMap(() =>
-          Effect.gen(function* () {
-            if (Option.isNone(avalon) || Option.isNone(avalon.value.services))
-              return yield* unavailable;
-            return yield* LeadProvision.allow({
-              ...input,
-              editor: { _tag: "session", session },
-            }).pipe(Effect.provideContext(avalon.value.services.value));
-          }),
-        ),
-        Effect.mapError(toLeadError),
-        Effect.tapError(logInfra),
-        Effect.mapError(mapError),
-        Effect.catchDefect(defect),
-      ),
-    "avalon.lead.access.revoke": (input) =>
-      services.pipe(
-        Effect.flatMap(() =>
-          Effect.gen(function* () {
-            if (Option.isNone(avalon) || Option.isNone(avalon.value.services))
-              return yield* unavailable;
-            return yield* LeadProvision.disallow({
-              ...input,
-              editor: { _tag: "session", session },
-            }).pipe(Effect.provideContext(avalon.value.services.value));
-          }),
-        ),
-        Effect.mapError(toLeadError),
-        Effect.tapError(logInfra),
-        Effect.mapError(mapError),
-        Effect.catchDefect(defect),
-      ),
     "avalon.reach.list": (input) =>
       services.pipe(
         Effect.flatMap(() =>

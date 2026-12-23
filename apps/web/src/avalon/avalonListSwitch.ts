@@ -28,6 +28,7 @@ import { avalonClient } from "./avalonClient";
 import { engineNavStorageKey, getEngineNavPrefs, orderEngineSpaces } from "./avalonEngineNavPrefs";
 import { hasSavedAvalonHost, avalonHostAtom, avalonHostKeptTarget } from "./useAvalonHost";
 import { avalonCodingLanding } from "./avalonRootLanding";
+import { startAvalonBackToChat } from "./avalonLeftChat";
 import { startAvalonStrayThreadLanding } from "./avalonStrayThread";
 import { AVALON_WEB_ONLY } from "./avalonWebOnly";
 
@@ -161,12 +162,14 @@ export function startAvalonListTracking(
   if (hasSavedAvalonHost()) void openStartList();
 
   const stopStrayLanding = startAvalonStrayThreadLanding(router, registry);
+  const stopBackToChat = startAvalonBackToChat(router, registry);
 
   return () => {
     cancelled = true;
     stopRecording();
     stopSettle();
     stopStrayLanding();
+    stopBackToChat();
   };
 }
 

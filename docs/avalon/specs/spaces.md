@@ -103,7 +103,8 @@ One rule: **everything a Space does is done by a person, with that person's acce
 - People act by their role in the definition. Owners see and may do everything.
 - An agent acts for the person it is working for, and never sees or does more than they may.
   In a chat others read, it answers with only what each of them may see: a record all may open, a
-  field all may read, a figure that comes out the same for all. An answer says when it may be
+  field all may read, a figure or worked-out value whose every record all of them open and that
+  goes by nobody in particular. That is read from their roles, never from how it came out. An answer says when it may be
   narrowed, whether or not it was. Changes and drafts stay in the person's own chat.
 - An automation acts as whoever switched it on: the owner who published the version it came with,
   or the owner who switched it on again since. Moving a Space into another or out of it changes
@@ -154,7 +155,7 @@ changes records.
   and one somebody added already counts as the next.
 - **No loops, by two means.** A telling changes no record, and an agent's changes wait for a tap.
   When a tapped change would set off an automation that led to it, the chain is cut
-  (`triggers/deliver.ts`). Agents may pass work on to one another; it stops where it comes back to
+  (`triggers/limits.ts`). Agents may pass work on to one another; it stops where it comes back to
   one it already woke. That can't be read off a definition, because it depends on what the agent
   asks for, so the compiler refuses only what is certain: two that do the same, one that repeats the
   app's own reminder, one that watches the parts of a record.

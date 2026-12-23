@@ -413,30 +413,6 @@ export const AvalonLeadRetireInput = Schema.Struct({
 });
 export type AvalonLeadRetireInput = typeof AvalonLeadRetireInput.Type;
 
-/** Who besides its owner may message a lead. Only the lead's owner reads or changes it. */
-export const AvalonLeadAccessInput = Schema.Struct({ orgId: AvalonOrgId, agentId: AvalonAgentId });
-export type AvalonLeadAccessInput = typeof AvalonLeadAccessInput.Type;
-export const AvalonLeadAccessChangeInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  agentId: AvalonAgentId,
-  personId: AvalonPersonId,
-});
-export type AvalonLeadAccessChangeInput = typeof AvalonLeadAccessChangeInput.Type;
-export const AvalonLeadAccessResult = Schema.Struct({
-  /** The team agent: everyone in the company may message it, whoever `people` names. */
-  everyone: Schema.optional(Schema.Boolean),
-  people: Schema.Array(
-    Schema.Struct({
-      personId: AvalonPersonId,
-      displayName: TrimmedNonEmptyString,
-      since: Schema.toEncoded(CanonicalUtcTimestamp),
-      /** Owners: they message every agent, row or not. An older server leaves it out. */
-      ownerLevel: Schema.optional(Schema.Boolean),
-    }),
-  ),
-});
-export type AvalonLeadAccessResult = typeof AvalonLeadAccessResult.Type;
-
 /** Either side of a pair the owner may restrict: a person, or an agent paired with a person. */
 export const AvalonReachParty = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("person"), personId: AvalonPersonId }),

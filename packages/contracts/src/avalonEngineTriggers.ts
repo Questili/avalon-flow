@@ -134,15 +134,6 @@ export const AvalonEngineTriggersListInput = Schema.Struct({
 });
 export type AvalonEngineTriggersListInput = typeof AvalonEngineTriggersListInput.Type;
 
-export const AvalonEngineTriggerCreateInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  space: Name,
-  name: Schema.optional(Words.check(Schema.isMaxLength(160))),
-  when: AvalonEngineTriggerWhen,
-  action: AvalonEngineTriggerAction,
-});
-export type AvalonEngineTriggerCreateInput = typeof AvalonEngineTriggerCreateInput.Type;
-
 export const AvalonEngineTriggerPauseInput = Schema.Struct({
   orgId: AvalonOrgId,
   triggerId: TriggerId,
@@ -171,11 +162,6 @@ export const AvalonEngineTriggerRpcs = [
     success: Schema.Struct({ triggers: Schema.Array(AvalonEngineTrigger) }),
     error,
   }),
-  Rpc.make("avalon.engine.triggerCreate", {
-    payload: AvalonEngineTriggerCreateInput,
-    success: AvalonEngineTrigger,
-    error,
-  }),
   Rpc.make("avalon.engine.triggerPause", {
     payload: AvalonEngineTriggerPauseInput,
     success: AvalonEngineTrigger,
@@ -198,7 +184,6 @@ export const AvalonEngineTriggerRpcs = [
 
 export const AVALON_ENGINE_TRIGGER_RPC_SCOPES = {
   "avalon.engine.triggers": AuthAvalonChatScope,
-  "avalon.engine.triggerCreate": AuthAvalonChatScope,
   "avalon.engine.triggerPause": AuthAvalonChatScope,
   "avalon.engine.triggerRemove": AuthAvalonChatScope,
   "avalon.engine.triggerRuns": AuthAvalonChatScope,

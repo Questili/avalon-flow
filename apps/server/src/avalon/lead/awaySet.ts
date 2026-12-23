@@ -203,7 +203,7 @@ export const setAway = Effect.fn("AvalonAwaySet.set")(function* (
           from,
           until,
           saved: waits
-            ? "Not saved yet: this turn read outside text, so they have a card showing the away date, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved."
+            ? "Not saved yet: they have a card showing the away date, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved."
             : until === null || back === null
               ? planned
                 ? `${person.name} is no longer off ${leaveDays(person.awayFrom!, lastDay(person.away!))}.`

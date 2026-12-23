@@ -27,7 +27,6 @@ import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
 import { SpaceFeeds } from "../feeds/SpaceFeeds.ts";
 import { SpaceTriggers } from "../triggers/SpaceTriggers.ts";
-import { SpaceWaits } from "../waits/service.ts";
 
 const group = RpcGroup.make(
   ...AvalonEngineRpcs,
@@ -371,10 +370,6 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceTriggers).list(people, input);
     }),
-    "avalon.engine.triggerCreate": Effect.fn("SpaceEngine.rpc.triggerCreate")(function* (input) {
-      const { context, people } = yield* services;
-      return yield* Context.get(context, SpaceTriggers).create(people, input);
-    }),
     "avalon.engine.triggerPause": Effect.fn("SpaceEngine.rpc.triggerPause")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceTriggers).pause(people, input);
@@ -386,10 +381,6 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
     "avalon.engine.triggerRuns": Effect.fn("SpaceEngine.rpc.triggerRuns")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceTriggers).runs(people, input);
-    }),
-    "avalon.engine.waits": Effect.fn("SpaceEngine.rpc.waits")(function* (input) {
-      const { context, people } = yield* services;
-      return yield* Context.get(context, SpaceWaits).waits(people, input.orgId);
     }),
   });
 });

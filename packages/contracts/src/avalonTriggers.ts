@@ -8,7 +8,7 @@ import { ScheduledTaskUpsertSchedule, ScheduledTaskWebhookDeliveryId } from "./s
 
 import { TimeOfDay, TimeZone } from "./avalonTime.ts";
 
-export { canonicalTimeZone } from "./avalonTime.ts";
+export { canonicalTimeZone, TimeZone as AvalonTimeZone } from "./avalonTime.ts";
 
 const [interval, fixedTime, once] = ScheduledTaskUpsertSchedule.members;
 const Weekday = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 }));

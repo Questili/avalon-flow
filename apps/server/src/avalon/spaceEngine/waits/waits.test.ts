@@ -9,6 +9,7 @@ import {
   AvalonPersonId,
   type AvalonEngineCommand,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -17,6 +18,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
+import { ownerLevel } from "../../people/AvalonAccess.ts";
+import { liveHolds } from "../../pulse/holds.ts";
+import { timeIn } from "../../work/money.ts";
+import { ownerZone } from "../../work/recordRows.ts";
 
 import { ServerConfig } from "../../../config.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
@@ -35,11 +40,12 @@ import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
-import { applyImport, planImport } from "../transfer/importPlan.ts";
+import { planImport } from "../transfer/importPlan.ts";
+import { applyImport } from "../transfer/importSave.ts";
 import { view } from "../view.ts";
 import { yaml } from "../yaml.ts";
 import { buildPersonMorning, spaceWaitSenses } from "../brief/brief.ts";
-import { readSpaceWaits, readWaitLoads } from "./query.ts";
+import { readMySpaceWaits, readSpaceWaits, readWaitLoads } from "./query.ts";
 import * as SpaceWaits from "./service.ts";
 import { sweepOrg } from "./sweep.ts";
 
@@ -514,6 +520,18 @@ roles:
   );
 });
 
+/** What waits on this person now, as `AvalonOpen` reads it for their screens. */
+const waitingOn = Effect.fn("test.waitingOn")(function* (id: AvalonPersonId) {
+  const store = yield* SpaceRecords.SpaceRecords;
+  const at = yield* Clock.currentTimeMillis;
+  return yield* readMySpaceWaits({
+    orgId,
+    who: yield* store.who(orgId, { id, owner: yield* ownerLevel(orgId, id) }),
+    moment: timeIn(at, yield* ownerZone(orgId)).slice(0, 16),
+    holds: yield* liveHolds(orgId, at),
+  });
+});
+
 describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () => {
   it.effect(
     "what was late already in an imported list reminds nobody, what comes due after does",
@@ -594,13 +612,12 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           },
         ]);
 
-        const waits = yield* SpaceWaits.SpaceWaits;
         // Dev is somewhere it is tomorrow already: a Space's dates go by the company's day.
         const sql = yield* SqlClient.SqlClient;
         yield* sql`UPDATE avalon_people SET time_zone = 'Pacific/Kiritimati' WHERE person_id = ${dev}`;
 
         // Dev sees his late task + today's booking, not what is due later or has no day yet (NOT Hidden VIP, NOT Rhea's private task).
-        const devWaits = yield* waits.waits(as(dev), orgId);
+        const devWaits = yield* waitingOn(dev);
         // Contract schema round-trip check.
         const decoded = yield* decodeWaitsResult(yield* encodeWaitsResult(devWaits));
         assert.deepStrictEqual(decoded, devWaits);
@@ -616,7 +633,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         );
 
         // Zoya has front_desk (which hides `slot`): she sees Bina waiting on her with NO leaked due date!
-        const zoyaWaits = yield* waits.waits(as(zoya), orgId);
+        const zoyaWaits = yield* waitingOn(zoya);
         assert.strictEqual(zoyaWaits.total, 1);
         assert.deepStrictEqual(zoyaWaits.bySpace, { clinic: 1 });
         assert.strictEqual(zoyaWaits.items[0]!.title, "Bina");
@@ -633,7 +650,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         assert.isNull(bina!.by);
 
         // Nita has no roles -> zero waits, nothing leaked.
-        const nitaWaits = yield* waits.waits(as(nita), orgId);
+        const nitaWaits = yield* waitingOn(nita);
         assert.strictEqual(nitaWaits.total, 0);
         assert.deepStrictEqual(nitaWaits.bySpace, {});
 
@@ -658,7 +675,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         // Pausing Clinic removes its waiting records from Waiting on you and badges immediately.
         const engine = yield* SpaceEngine.SpaceEngine;
         yield* engine.pause(as(rhea), { orgId, space: "clinic", paused: true });
-        const afterPause = yield* waits.waits(as(dev), orgId);
+        const afterPause = yield* waitingOn(dev);
         assert.strictEqual(afterPause.total, 1);
         assert.deepStrictEqual(afterPause.bySpace, { tasks: 1 });
       }).pipe(Effect.provide(makeLayer())),
@@ -1125,11 +1142,8 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           with: { what: "Call them", owner: rhea, client: "$c", due: "2026-12-20" },
         },
       ]);
-      const waits = yield* SpaceWaits.SpaceWaits;
       const forWhat = (person: AvalonPersonId) =>
-        Effect.map(waits.waits(as(person), orgId), ({ items }) =>
-          items.map((item) => [item.title, item.of]),
-        );
+        Effect.map(waitingOn(person), ({ items }) => items.map((item) => [item.title, item.of]));
       assert.deepStrictEqual(yield* forWhat(rhea), [["Call them", "Invented Lumen"]]);
       assert.deepStrictEqual(yield* forWhat(dev), [["Build it", undefined]]);
       yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
@@ -1150,11 +1164,8 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         { do: "add", kind: "tasks", with: { what: "Soon", owner: dev, due: "2026-12-23" } },
         { do: "add", kind: "tasks", with: { what: "Hers", owner: zoya, due: "2026-12-20" } },
       ]);
-      const waits = yield* SpaceWaits.SpaceWaits;
       const lists = (person: AvalonPersonId) =>
-        waits
-          .waits(as(person), orgId)
-          .pipe(Effect.map(({ items }) => items.map((item) => item.title)));
+        waitingOn(person).pipe(Effect.map(({ items }) => items.map((item) => item.title)));
       assert.deepStrictEqual(yield* lists(rhea), []);
 
       const sql = yield* SqlClient.SqlClient;
@@ -1222,10 +1233,9 @@ describe("SpaceWaits: a wait on a role", () => {
   });
   /** What waits on each of them, by name, as Waiting on you lists it. */
   const lists = Effect.fn("test.lists")(function* () {
-    const waits = yield* SpaceWaits.SpaceWaits;
     const out: Record<string, ReadonlyArray<string>> = {};
     for (const person of [rhea, dev, nita, zoya])
-      out[person] = (yield* waits.waits(as(person), orgId)).items.map((item) => item.title);
+      out[person] = (yield* waitingOn(person)).items.map((item) => item.title);
     return out;
   });
   const NOBODY = { rhea: [], dev: [], nita: [], zoya: [] };
@@ -1319,11 +1329,10 @@ describe("SpaceWaits: a wait on a role", () => {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`UPDATE avalon_people SET removed_at = '2026-12-22T09:00:00.000Z'
         WHERE org_id = ${orgId} AND person_id = ${nita}`;
-      const waits = yield* SpaceWaits.SpaceWaits;
-      assert.strictEqual((yield* waits.waits(as(rhea), orgId)).total, 2);
+      assert.strictEqual((yield* waitingOn(rhea)).total, 2);
 
       yield* (yield* SpaceRecords.SpaceRecords).pause(orgId, "leave", true, rhea);
-      assert.strictEqual((yield* waits.waits(as(rhea), orgId)).total, 0);
+      assert.strictEqual((yield* waitingOn(rhea)).total, 0);
     }).pipe(Effect.provide(makeLayer())),
   );
 
@@ -1466,7 +1475,6 @@ describe("SpaceWaits: a wait on a role", () => {
     Effect.gen(function* () {
       yield* seedLeave();
       const store = yield* SpaceRecords.SpaceRecords;
-      const waits = yield* SpaceWaits.SpaceWaits;
       const who = yield* store.who(orgId, { id: zoya, owner: false });
       const add = Effect.fnUntraced(function* (count: number) {
         const out = yield* store.act(orgId, who, {
@@ -1494,7 +1502,7 @@ describe("SpaceWaits: a wait on a role", () => {
       });
       const read = Effect.fnUntraced(function* () {
         queries = 0;
-        const { total } = yield* waits.waits(as(dev), orgId).pipe(Effect.withTracer(tracer));
+        const { total } = yield* waitingOn(dev).pipe(Effect.withTracer(tracer));
         return { total, queries };
       });
       yield* add(1);
@@ -1505,7 +1513,7 @@ describe("SpaceWaits: a wait on a role", () => {
       yield* add(499);
       yield* add(500);
       assert.deepStrictEqual(yield* read(), { total: 1000, queries: one.queries });
-      assert.strictEqual((yield* waits.waits(as(rhea), orgId)).total, 0);
+      assert.strictEqual((yield* waitingOn(rhea)).total, 0);
     }).pipe(Effect.provide(makeLayer())),
   );
 });

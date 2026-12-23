@@ -42,6 +42,7 @@ import { Button } from "../../components/ui/button";
 import { Skeleton } from "../../components/ui/skeleton";
 import { cn } from "../../lib/utils";
 import { hasDesktopWindowChrome } from "../avalonDesktopWindow";
+import { AvalonBackToChat } from "../AvalonBackToChat";
 import { AvalonLoadFailed, AvalonWorkNotice } from "../AvalonWorkParts";
 import { AddButton } from "../space/AddButton";
 import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
@@ -212,19 +213,21 @@ function EngineHeader(props: {
   const back = over?.to ?? label;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome} className="border-b border-border/70">
-      {over === undefined ? null : (
-        <span className={over.always ? undefined : "lg:hidden"}>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={gt`Back to ${back}`}
-            title={gt`Back to ${back}`}
-            onClick={over.back}
-          >
-            <ArrowLeftIcon className="rtl:rotate-180" />
-          </Button>
-        </span>
-      )}
+      <AvalonBackToChat>
+        {over === undefined ? null : (
+          <span className={over.always ? undefined : "lg:hidden"}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={gt`Back to ${back}`}
+              title={gt`Back to ${back}`}
+              onClick={over.back}
+            >
+              <ArrowLeftIcon className="rtl:rotate-180" />
+            </Button>
+          </span>
+        )}
+      </AvalonBackToChat>
       <WorkspaceBreadcrumb ariaLabel={label}>
         <WorkspaceBreadcrumbItem current>
           {props.loading ? (

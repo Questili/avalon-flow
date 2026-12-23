@@ -64,10 +64,11 @@ const keptTime = Effect.fn("AvalonCheckIns.keptTime")(function* (
   said: { readonly at: string; readonly days: ReadonlyArray<number>; readonly zone: string },
   now: number,
 ) {
-  const host = AvalonSchedules.hostTimeZone();
-  const every = onHostClock(said.at, said.days, said.zone, host, now);
-  const zone = yield* AvalonSchedules.anchorZone(orgId, row);
-  return { every, ownerTime: { ...onHostClock(every.at, every.days, host, zone, now), zone } };
+  const person = yield* AvalonSchedules.anchorZone(orgId, row);
+  return {
+    every: onHostClock(said.at, said.days, said.zone, AvalonSchedules.hostTimeZone(), now),
+    ownerTime: { ...said, ...(said.zone === person ? {} : { named: true }) },
+  };
 });
 
 const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, viewer: string) {
@@ -92,7 +93,7 @@ const read = Effect.fn("AvalonCheckIns.read")(function* (orgId: AvalonOrgId, vie
     const control = controls.get(scheduledId("native", row.scheduleId));
     const held = control !== undefined && heldAfterOutside(control);
     const own = onHostClock(every.at, every.days, host, zone, now);
-    const anchor = yield* AvalonSchedules.anchorZone(orgId, row);
+    const anchor = yield* AvalonSchedules.scheduleZone(orgId, row);
     const covered = yield* coveredToday({
       orgId,
       scheduleId: row.scheduleId,
@@ -306,7 +307,7 @@ const briefsOf = Effect.fn("AvalonBriefs.read")(function* (orgId: AvalonOrgId, p
     const every = task === undefined ? undefined : AvalonSchedules.everyOf(task, row.looseAt);
     if (task === undefined || every === undefined) continue;
     const own = onHostClock(every.at, every.days, host, zone, now);
-    const anchor = yield* AvalonSchedules.anchorZone(orgId, row);
+    const anchor = yield* AvalonSchedules.scheduleZone(orgId, row);
     briefs.push({
       kind,
       at: own.at,

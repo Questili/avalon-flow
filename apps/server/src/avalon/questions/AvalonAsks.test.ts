@@ -1,3 +1,4 @@
+import { OUTSIDE_WORDS_REFUSAL } from "./answerFromWords.ts";
 import { readQuestion, recordTextQuestion } from "./openQuestions.ts";
 import { dismissAllQuestions } from "./dismissed.ts";
 import { dismissChoice } from "../work/cardAnswers.ts";
@@ -19,6 +20,7 @@ import {
   stampReads,
   storedStamp,
 } from "../lead/OutsideContent.ts";
+import { holdRelay } from "../lead/relayCard.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
@@ -206,6 +208,30 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect("an agent takes back its own words waiting for a Send tap, and can't tap for them", () =>
+  Effect.gen(function* () {
+    const { chat, direct } = yield* seed();
+    const lead = yield* askTurn("Ask Zoya about the shipment", direct.chatId, rhea);
+    const call = (input: Parameters<typeof askQuestion>[2]) =>
+      inAskTurn(lead, "avalon_ask", input, (turn, chatId) => askQuestion(turn, chatId, input));
+    yield* holdRelay(lead, {
+      asker: rhea.personId,
+      to: { personId: zoya.personId, name: "Zoya" },
+      chatId: direct.chatId,
+      messageId: AvalonMessageId.make("held-words"),
+      body: "Which shipment moves?",
+      relay: {},
+    });
+    const close = "Send this to Zoya?";
+    assert.match(
+      (yield* call({ close, answer: "Send" }).pipe(Effect.flip)).message,
+      /^Only a tap answers that card/,
+    );
+    const closed = yield* call({ close });
+    assert.isNotNull((yield* chat.readAsk([rhea], closed.askId)).widget.closedAt);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect(
   "the ask tool directs the card, closes only its own ask and retries without opening it again",
   () =>
@@ -260,7 +286,7 @@ it.effect(
       yield* markPrivate(lead, rhea.personId);
       assert.strictEqual(
         (yield* call({ ...args, question: "Another question?" }).pipe(Effect.flip)).message,
-        "This turn read outside text, so it can only ask Rhea here. Tell them in one line to send you the request again on its own; don't call it refused.",
+        "Not asked yet. Send it with avalon_relay instead: Rhea gets a card here with your words, and one tap sends them.",
       );
       const here = yield* call(sameQuestion);
       assert.lengthOf(here.buttons, 5);
@@ -289,10 +315,7 @@ it.effect(
       assert.strictEqual(noValues.message, "Fill in the fields, or reply in this chat.");
       const close = { close: fill.askId, answer: "Juniper morning" };
       // Her words answer it in a turn of hers, never in this one that read outside text.
-      assert.strictEqual(
-        (yield* call(close).pipe(Effect.flip)).message,
-        "Ask them to tap their answer on the card. Their reply in chat did not settle it.",
-      );
+      assert.strictEqual((yield* call(close).pipe(Effect.flip)).message, OUTSIDE_WORDS_REFUSAL);
       assert.isNull((yield* chat.readAsk([rhea], fill.askId)).widget.closedAt);
       yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
       const herTurn = yield* askTurn(close.answer, direct.chatId, rhea);
@@ -308,8 +331,14 @@ it.effect(
       yield* say(close.answer, { clientMessageId: keySentClientId("rhea-session", "r1") });
       assert.strictEqual((yield* closeInHers.pipe(Effect.flip)).reason, "not_allowed");
       assert.isNull((yield* chat.readAsk([rhea], fill.askId)).widget.closedAt);
-      yield* say(close.answer, { clientMessageId: "answer-in-words" });
+      // The agent puts her answer its own way; the card shows what she wrote, not that.
+      const hers = "Let's go with juniper morning, and book the van.";
+      yield* say(hers, { clientMessageId: "answer-in-words" });
+      yield* say("Is Meera in tomorrow?", {});
       assert.strictEqual((yield* closeInHers).askId, fill.askId);
+      const { widget } = yield* chat.readAsk([rhea], fill.askId);
+      assert.isNotNull(widget.closedAt);
+      assert.strictEqual(decode(widget.state).answerWords, hers);
     }).pipe(Effect.provide(layer)),
 );
 
@@ -887,6 +916,14 @@ it.effect("asks an owner with the files its asker sent, and with nobody else's w
     assert.lengthOf(yield* store.stored(copies), 3);
     assert.isEmpty(copies.filter((id) => photos.some((one) => one.id === id)));
     assert.strictEqual((yield* call(lead, input)).askId, opened.askId);
+    // Another photo since, called the same: the same words ask about it too.
+    yield* chat.send(zoya, {
+      chatId: hers.chatId,
+      body: "And this",
+      clientMessageId: "one-more",
+      preStoredAttachments: [yield* photo(5)],
+    });
+    assert.notStrictEqual((yield* call(lead, input)).askId, opened.askId);
     // Whatever answers it still knows the words came from files, and none of them the owner's.
     yield* chat.act(rhea, tap(card.widget));
     const [event] = yield* sql<{ id: string }>`SELECT event_id AS id FROM avalon_events
@@ -911,7 +948,7 @@ it.effect("asks an owner with the files its asker sent, and with nobody else's w
     const before = (yield* asked).length;
     yield* markOutside(later, "mail:test", [{ k: "mail", id: "mail:test" }]);
     const refused = yield* call(later, { ...input, question: "With the mail?" }).pipe(Effect.flip);
-    assert.include(refused.message, "can only ask Zoya here");
+    assert.include(refused.message, "Send it with avalon_relay instead");
 
     // Forwarded by her, or sent by someone else, a file is not her own.
     for (const change of [
@@ -930,7 +967,7 @@ it.effect("asks an owner with the files its asker sent, and with nobody else's w
       yield* change;
       yield* markChatAttachments(later, [file]);
       const not = yield* call(later, { to: "Rhea", question: "This one?" }).pipe(Effect.flip);
-      assert.include(not.message, "can only ask Zoya here");
+      assert.include(not.message, "Send it with avalon_relay instead");
     }
     assert.lengthOf(yield* asked, before);
   }).pipe(Effect.provide(filesLayer)),
@@ -2553,14 +2590,14 @@ it.effect(
       assert.propertyVal(
         yield* Effect.flip(raised({ level: "owner" }, "refused-owners")),
         "message",
-        "No question was sent. An owner decision has to start in the owner's own chat, even if the owner is here. Don't retry from this chat or pass on the outside text.",
+        "No question was sent. Send the owner what is asked with avalon_relay instead: it goes on the tap of whoever asked you.",
       );
       yield* sql`UPDATE avalon_chat_members SET left_at = ${at} WHERE chat_id = ${groupId}
         AND person_id = ${arjun.personId}`;
       assert.propertyVal(
         yield* Effect.flip(raised(arjun.personId, "refused-left")),
         "message",
-        "No question was sent. This person isn't in the chat where the request started. Leave this question unsent and don't pass on the outside text.",
+        "No question was sent: they aren't in this chat. Send them what is asked with avalon_relay instead: it goes on the tap of whoever asked you.",
       );
       // Avalon's own card comes from no turn and no chat: a stamp on one is refused, not unchecked.
       assert.propertyVal(
@@ -2580,7 +2617,7 @@ it.effect(
           }),
         ),
         "message",
-        "No question was sent. This request has no originating chat, so it can't make a card from outside text. Don't retry it.",
+        "No question was sent: no chat asked for this, so there is nobody to ask back. Don't retry it.",
       );
       assert.deepStrictEqual(
         yield* sql`SELECT ask_id AS "askId" FROM avalon_asks ORDER BY serial`,

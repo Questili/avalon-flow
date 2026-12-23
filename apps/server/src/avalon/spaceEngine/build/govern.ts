@@ -17,7 +17,7 @@ import { awakeSources, awakeWith } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { Def } from "../lang.ts";
 import { iconPart } from "../service/icons.ts";
-import { cantAdd, needsOf } from "../roleNeeds.ts";
+import { cantAdd, leastFirst, needsOf } from "../roleNeeds.ts";
 import { heldIn, offeredIn } from "../roles.ts";
 import type { Company, HeldRole, RolesGiven, Source, SpaceNote, SpaceStore } from "../types.ts";
 import { readBody, type ProblemLine } from "./body.ts";
@@ -196,13 +196,16 @@ export const makeSpaceGovern = (deps: Governing) => {
             space: keeper,
             name: keeps.name,
             version: kept.version,
-            roles: offeredIn(keeps, c)
-              .filter((one) => !lacking([heldIn(keeper, one)]))
-              .map((one) => ({
-                role: one,
-                name: roleWord(one),
-                says: [...roleSays(c, keeper, one)],
-              })),
+            roles: leastFirst(
+              c,
+              keeper,
+              on,
+              offeredIn(keeps, c).filter((one) => !lacking([heldIn(keeper, one)])),
+            ).map((one) => ({
+              role: one,
+              name: roleWord(one),
+              says: [...roleSays(c, keeper, one)],
+            })),
             people,
             everyone: lacking(rolesOf(null)),
           },
@@ -737,13 +740,16 @@ export const makeSpaceGovern = (deps: Governing) => {
                   part.space === one.space && one.roles.some(({ role }) => role === found.role),
               ),
           );
+        // Only what the role is no use without: where it just shows less, the card says so.
         const first = [
           ...new Map(
-            needs.flatMap((one) =>
-              one.roles
-                .slice(0, 1)
-                .map((role) => [`${one.space}/${role.role}`, { ...role, in: one }] as const),
-            ),
+            needs
+              .filter((one) => one.none !== undefined || one.add !== undefined)
+              .flatMap((one) =>
+                one.roles
+                  .slice(0, 1)
+                  .map((role) => [`${one.space}/${role.role}`, { ...role, in: one }] as const),
+              ),
           ).values(),
         ];
         return {

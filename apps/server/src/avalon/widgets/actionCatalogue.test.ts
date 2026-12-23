@@ -455,7 +455,8 @@ it.effect("every catalogue entry prepares a card, refuses a stale record, and ru
       const { ready, change, again, witness } = yield* fixture(env);
       const drawn = yield* prepare(name, ready.input, ready.ctx);
       assert.isNotEmpty(drawn.button, name);
-      assert.isNotEmpty(drawn.line, name);
+      // Sending words is its question, the words and Send: a line under them would say it twice.
+      assert.strictEqual(drawn.line === "", name === "relay.send", name);
       assert.strictEqual(drawn.plan.kind, entry.kind, name);
       assert.deepStrictEqual(entry.shown(drawn.plan), { button: drawn.button, line: drawn.line });
 

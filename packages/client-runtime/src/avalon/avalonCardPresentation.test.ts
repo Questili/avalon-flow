@@ -747,8 +747,9 @@ describe("choice cards", () => {
       avalonChoiceDismissible(asksWithNo, "open", rhea),
       avalonChoiceDismissible(asksWithCancel, "open", rhea),
       avalonChoiceDismissible(asks, "open", rhea, [{ label: "Not now" }]),
+      avalonChoiceDismissible(asks, "open", rhea, [{ label: "Don't send" }]),
       avalonChoiceDismissible(confirm, "open", rhea),
-    ]).toEqual([true, false, false, false, false, false, false]);
+    ]).toEqual([true, false, false, false, false, false, false, false]);
     expect(avalonChoiceDismissInput(asks, true, "undo-1")).toEqual({
       widgetId: asks.widgetId,
       revision: asks.revision,
@@ -942,6 +943,15 @@ describe("choice cards", () => {
       status: "Money recorded",
       summary: null,
     });
+    expect(
+      folded(
+        {
+          ...answeredDifferentHeading,
+          outcome: { ...answeredDifferentHeading.outcome!, title: "Set", text: "Dev, on Monday." },
+        },
+        "rhea",
+      ),
+    ).toEqual({ status: "Set", summary: "Dev, on Monday." });
     expect(folded(answeredWithHeading, "meera")).toEqual({
       status: "I'll hold off until Friday.",
       summary: null,

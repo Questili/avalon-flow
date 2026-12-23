@@ -24,16 +24,16 @@ import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import type { Drawing } from "../service/lists.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
-import type { Cmd, Company, Source, SpaceStore, Who } from "../types.ts";
+import type { Cmd, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
 import { namedHolders, noDraft, type Asker, type SpaceBuild } from "./build.ts";
 import { cardLines, sideOf, type Naming, type Side } from "./card.ts";
-import { checkKeyOf, markOf, sealOf, type DraftStore, type SpaceDraft } from "./drafts.ts";
+import { markOf, type DraftStore, type SpaceDraft } from "./drafts.ts";
 import type { CompanyPerson } from "./govern.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { playInto, stepsIn } from "./played.ts";
 import { roleSays } from "./roleWords.ts";
-import { besideOf, together } from "./together.ts";
+import { together } from "./together.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
 import { capital, manyOf, roleWord } from "./words.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
@@ -682,25 +682,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
   ) {
     const draft = yield* drafts.get(asker.orgId, draftId);
     if (draft === undefined || draft.brought) return yield* noDraft;
-    const company: Company = yield* store.company(asker.orgId);
-    const beside = besideOf(
-      company,
-      draft,
-      yield* drafts.all(asker.orgId),
-      yield* store.kept(asker.orgId),
-    );
-    const live = awakeSources(company).some(
-      (one) => one.space === draft.space && one.body === draft.body,
-    );
-    const checkKey = checkKeyOf(company.definition, draft, beside);
-    const checking = deps.checks?.isRunning(checkKey) ?? false;
-    const asked = draft.asked;
-    const hasCard =
-      asked !== undefined &&
-      draft.check !== undefined &&
-      draft.check.rev === draft.rev &&
-      draft.check.definition === company.definition &&
-      asked.checkId === sealOf(draft.check.checkId, asked.gives);
+    const { live, checking, hasCard } = yield* build.pulse(draft);
     const peopleMap = yield* companyPeopleMap(asker.orgId);
     const savedByName = draft.by ? (peopleMap.get(draft.by) ?? capital(draft.by)) : null;
     const pulse: AvalonEngineDraftPulse = {

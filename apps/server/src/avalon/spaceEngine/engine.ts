@@ -3,7 +3,7 @@
 import { AVALON_NO_CURRENCY } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
 import { companyYearOf } from "./companyDetails.ts";
-import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
+import { daysBetween, dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
 import {
   ANY,
   type C,
@@ -38,7 +38,7 @@ import {
   type State,
 } from "./reader.ts";
 import { holding, withRec } from "./recList.ts";
-import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
+import { explain, missing, PLAIN, type Check, type Sent } from "./refuse.ts";
 import { countedPast, countOf, isYearly, patternOf, readNumber, written } from "./serials.ts";
 import {
   allReads,
@@ -154,13 +154,21 @@ function endOf(x: Cx, n: Node, r: Rec): string | null {
   if (n.op === "bin") return at === run(x, n.a, r) ? endOf(x, n.a, r) : at;
   return addDate(at, 1, "days");
 }
-/** The first field they filled in that decides whether they could open it. */
-const sharedBy = (c: C, who: Who, kind: string, sent: ReadonlySet<string>) => {
-  const sees = grantsOf(c, who, kind).flatMap((g) => (g.do.has("add") && g.see ? [g.see] : []));
+/** Why they couldn't open what they add: a field it needs for that and doesn't have, else the first they filled in. */
+const sharedBy = (c: C, s: State, who: Who, rec: Rec, sent: ReadonlySet<string>) => {
+  const { kind } = rec;
+  const adding = grantsOf(c, who, kind).filter((g) => g.do.has("add"));
+  const sees = adding.flatMap((g) => (g.see ? [g.see] : []));
+  const absent = sees
+    .map((see) => missing(cx(c, s, who.id), see, rec, true))
+    .find((name) => name !== undefined && adding.some((g) => maySet(c, g, kind, name)));
+  const no = "You can only add ones you could open afterwards.";
+  if (absent !== undefined)
+    return { no: `${no} ${fillIn(c.kinds[kind]!, absent)}`, at: kind, field: absent };
   const field = sees
     .flatMap((see) => allReads(c, see, kind))
     .find((r) => !r.steps.length && sent.has(r.name) && canHave(c, who, kind, r.name))?.name;
-  return field === undefined ? {} : { at: kind, field };
+  return { no, ...(field === undefined ? {} : { at: kind, field }) };
 };
 /** Every rule in the company, and which changes make each worth asking again. */
 export function checksOf(c: C) {
@@ -474,6 +482,9 @@ const linkedBy = (c: C, s: State, r: Rec): Rec[] =>
       });
     }),
   );
+/** The kinds of part that come along with the next one of a repeating record: a posted one is what happened then. */
+export const partsAgain = (c: C, kind: string): CKind[] =>
+  Object.values(c.kinds).filter((k) => k.part?.to === kind && !k.d.posted);
 const partsOf = (c: C, s: State, r: Rec): Rec[] =>
   Object.values(c.kinds).flatMap((k) =>
     k.part?.to === r.kind
@@ -570,11 +581,13 @@ function beyond(c: C, s: State, e: Eyes, was: Rec, now: Rec): string | undefined
   });
 }
 /**
- * What the next one of a repeating record takes over, empty or not. The rest starts afresh: its day, and what the app
- * fills in. Whoever this one began with, the next one began with too.
+ * What the next one of a repeating record takes over, empty or not. The rest starts afresh: its day, what the app
+ * fills in, and a file or a tick, which were about that time. Whoever this one began with, the next one began with too.
  */
 export const isKept = (k: CKind, f: Field): boolean =>
   f.name !== k.repeat?.on &&
+  f.name !== k.d.tick &&
+  (f.d.need === true || f.d.type !== "file") &&
   f.d.type !== "serial" &&
   (!f.d.auto ||
     f.start?.op === "me" ||
@@ -1061,40 +1074,82 @@ export function* decideInTurns(
     if (!nextDate) return undefined;
     const marked: Rec = { ...now, repeated: true };
     const nextWith: Record<string, unknown> = { [on]: nextDate };
-    const kept: Record<string, Cell> = {};
-    for (const f of Object.values(k.fields))
-      if (isKept(k, f)) kept[f.name] = marked.f[f.name] ?? null;
     if (k.cur === "@") nextWith.currency = marked.cur;
-    const add: Cmd = { do: "add", kind: k.name, with: nextWith };
-    const rd = draft(c, put(s, marked, false), { ...who, owner: true }, add, made, kept);
-    if ("no" in rd)
-      return refusal(
+    /** What one of them takes over. A date within one round of the day is about this round, so it moves on with it. */
+    const keptOf = (rec: Rec) => {
+      const kept: Record<string, Cell> = {};
+      for (const f of Object.values(c.kinds[rec.kind]!.fields)) {
+        if (!isKept(c.kinds[rec.kind]!, f)) continue;
+        const had = rec.f[f.name] ?? null;
+        const isOfNow =
+          f.ty.t === "date" &&
+          typeof had === "string" &&
+          daysBetween(day, had) < daysBetween(day, nextDate);
+        const moved = isOfNow ? nextRepeatDate(had as string, often) : had;
+        kept[f.name] = moved === TOO_FAR ? had : moved;
+      }
+      return kept;
+    };
+    let after = put(s, marked, false);
+    const added: { readonly rec: Rec; readonly fields: ReadonlySet<string> }[] = [];
+    const add = (
+      kind: string,
+      given: Record<string, unknown>,
+      kept: Record<string, Cell>,
+      more: Pick<Rec, "anchorDay"> = {},
+    ) => {
+      const cmd: Cmd = { do: "add", kind, with: given };
+      const rd = draft(c, after, { ...who, owner: true }, cmd, made, kept);
+      if ("no" in rd) return rd;
+      const rec: Rec = { ...rd.now, ...more };
+      after = put(rd.s1, rec, true);
+      added.push({ rec, fields: new Set([...Object.keys(kept), ...Object.keys(given)]) });
+      return rec;
+    };
+    const refusedBy = (no: No) =>
+      refusal(
         step,
-        rd.field && !isShown(eyes(c, s, who), made, k.name, now, rd.field)
+        no.field && !isShown(eyes(c, s, who), made, k.name, now, no.field)
           ? { no: PLAIN, rule: "hidden" }
-          : rd,
+          : no,
       );
-    const spawned: Rec = { ...rd.now, anchorDay: anchor };
-    const after = put(rd.s1, spawned, true);
+    const spawned = add(k.name, nextWith, keptOf(marked), { anchorDay: anchor });
+    if ("no" in spawned) return refusedBy(spawned);
+    // Its parts come along as they were when they were still to do, and theirs.
+    const along = [{ from: marked, to: spawned }];
+    for (const { from, to } of along)
+      for (const kind of partsAgain(c, from.kind)) {
+        const { field } = kind.part!;
+        for (const part of s.by[kind.name]!) {
+          if (part.undone || part.f[field] !== from.id) continue;
+          const { [field]: _, ...kept } = keptOf(part);
+          const given = {
+            [field]: to.id,
+            ...(kind.cur === "@" ? { currency: part.cur } : {}),
+          };
+          const next = add(kind.name, given, kept);
+          if ("no" in next) return refusedBy(next);
+          along.push({ from: part, to: next });
+        }
+      }
     if (isLast && run(cx(c, after, who.id), when!, spawned) === true) return undefined;
     s = after;
-    made.add(spawned.id);
-    autoMade.add(spawned.id);
     if (as) names[as] = spawned.id;
-    const fields = new Set([...Object.keys(kept), ...Object.keys(nextWith)]);
-    for (const rec of [marked, spawned]) {
-      const had = sent.get(rec.id);
-      sent.set(
-        rec.id,
-        had ? { ...had, rec } : { step, fields: rec === spawned ? fields : none, rec },
-      );
+    const had = sent.get(marked.id);
+    sent.set(marked.id, had ? { ...had, rec: marked } : { step, fields: none, rec: marked });
+    for (const { rec, fields } of added) {
+      made.add(rec.id);
+      autoMade.add(rec.id);
+      sent.set(rec.id, { step, fields, rec });
     }
-    const no = shut(step, undefined, spawned, s);
-    if (no) return no;
-    const x = cx(c, s, who.id);
-    for (const r of k.only.add ?? []) {
-      const check = ruleCheck(r);
-      if (check.bad(x, spawned)) return refusal(step, explain(c, s, who, check, spawned, sent));
+    for (const { rec } of added) {
+      const no = shut(step, undefined, rec, s);
+      if (no) return no;
+      const x = cx(c, s, who.id);
+      for (const r of c.kinds[rec.kind]!.only.add ?? []) {
+        const check = ruleCheck(r);
+        if (check.bad(x, rec)) return refusal(step, explain(c, s, who, check, rec, sent));
+      }
     }
     return spawned;
   };
@@ -1388,11 +1443,9 @@ export function* decideInTurns(
       const adding = opening.filter((g) => g.do.has("add"));
       if (!adding.length)
         return refusal(sent.get(id)!.step, {
-          no: opening.length
-            ? "You can open ones like this, but not add them."
-            : "You can only add ones you could open afterwards.",
           rule: "role",
-          ...sharedBy(c, who, r.kind, sent.get(id)!.fields),
+          ...sharedBy(c, s, who, r, sent.get(id)!.fields),
+          ...(opening.length ? { no: "You can open ones like this, but not add them." } : {}),
         });
       // Each field needs a role that adds this very record, not one that adds others like it.
       const denied = unset(c, adding, r.kind, filledIn.get(id) ?? []);

@@ -30,6 +30,7 @@ import * as ServerSettings from "../../serverSettings.ts";
 import { AvalonConnections } from "../connections/ConnectionsService.ts";
 import * as Provision from "../lead/AvalonLeadProvision.ts";
 import { newCompanyProfileJson, setProfile } from "../work/companyProfile.ts";
+import { AvalonChatService } from "./AvalonChatServiceKey.ts";
 import { AvalonIdentity } from "./AvalonIdentity.ts";
 import * as RefreshHub from "./AvalonRefreshHub.ts";
 import { subscribeRefreshes } from "./refreshes.ts";
@@ -112,12 +113,7 @@ describe("AvalonRefreshHub", () => {
           VALUES ('priya', ${me.orgId}, 'priya', 'Priya', '2026-11-09T00:00:00.000Z')`;
         const priya = { ...me, personId: AvalonPersonId.make("priya") };
         // She already has her chat with Finance, as anyone may.
-        yield* Provision.allow({
-          editor: owner,
-          orgId: me.orgId,
-          agentId: finance.agentId,
-          personId: priya.personId,
-        });
+        yield* (yield* AvalonChatService).createDirect(priya, finance);
         // A company created now, its country not chosen yet.
         yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
             updated_by_kind, updated_by_id)
@@ -171,11 +167,12 @@ describe("AvalonRefreshHub", () => {
         assert.deepInclude(yield* Queue.take(ownerSees), { leads: (start.leads ?? 0) + 1 });
         // The owner restricts Priya from Finance: her chat with it closes and her list changed, so
         // hers is the next thing she hears.
-        yield* Provision.disallow({
+        yield* Provision.reachSet({
           editor: owner,
           orgId: me.orgId,
-          agentId: finance.agentId,
-          personId: priya.personId,
+          a: { kind: "person", personId: priya.personId },
+          b: { kind: "agent", agentId: finance.agentId },
+          restricted: true,
         });
         yield* TestClock.adjust(RefreshHub.AVALON_REFRESH_SETTLE);
         const moved = {

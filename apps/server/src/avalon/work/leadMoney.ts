@@ -21,8 +21,8 @@ import { stableStringify } from "@t3tools/shared/relaySigning";
 import { AvalonToolText } from "./leadSchemas.ts";
 import { takeLogo } from "../gendocs/brand.ts";
 import { AvalonDocRenderer } from "../gendocs/render.ts";
-import { turnAsker, turnChat } from "../lead/Audience.ts";
-import { fileReadThisTurn, outsideStamp, renderSource } from "../lead/OutsideContent.ts";
+import { turnChat } from "../lead/Audience.ts";
+import { fileReadThisTurn, outsideStamp, CHECK_IT } from "../lead/OutsideContent.ts";
 import { setUpAsked } from "../shell/setUp.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import {
@@ -293,12 +293,7 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
       yield* store;
       // Bank details and tax ids go on invoices: they change only by the owner's own Confirm.
       const stamp = yield* outsideStamp(lead);
-      const read =
-        stamp === undefined
-          ? []
-          : [
-              `Asked after reading: ${renderSource(stamp, true, (yield* turnAsker(lead)) ?? undefined)}`,
-            ];
+      const read = stamp === undefined ? [] : [CHECK_IT];
       yield* askOwner(
         lead,
         {

@@ -2,7 +2,6 @@ import {
   AVALON_NO_CURRENCY,
   AVALON_ENGINE_TRANSFER_MAX_ROWS,
   AvalonChatError,
-  type AvalonEngineTransferApplyInput,
   type AvalonEngineTransferCheck,
   type AvalonEngineTransferCheckInput,
   type AvalonEngineTransferField,
@@ -16,30 +15,25 @@ import {
   type AvalonImportUpload,
   avalonDayName,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as SqlClient from "effect/sql/SqlClient";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { cutText } from "../../text.ts";
 import { readingCsv } from "./csvFile.ts";
-import { heldImportFile, holdImportFile, releaseImportFile } from "../../work/importUploads.ts";
-import { isCurrency, timeIn } from "../../work/money.ts";
-import { ownerZone } from "../../work/recordRows.ts";
+import { heldImportFile, holdImportFile } from "../../work/importUploads.ts";
+import { isCurrency } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
 import { alikeText, compared, cx, empty, givers, NUMBER_USED, run, type Rec } from "../engine.ts";
 import { numberFields } from "../serials.ts";
-import { countryBeforeAmounts } from "../service/companyFacts.ts";
-import { outlinesFor } from "../service/compose.ts";
+import { governingSpaces, outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { inTurns } from "../turns.ts";
 import { kindWords, labelOf } from "../service/words.ts";
-import { besideIn, readBatch, rememberBatch } from "./batches.ts";
 import { cellFits } from "./cellFits.ts";
 import { transferFields } from "./columns.ts";
 import { detectDateFormats, lacksYear, namesNoCurrency } from "./csv.ts";
@@ -59,7 +53,6 @@ import { choiceIn, choicesOf, readCell, splitMany, type Unfit } from "./readCell
 import { gathered, linkableBy, type Linkable } from "./newLinks.ts";
 import { guessLinks } from "./guessLinks.ts";
 import { fieldOf, guessTargets, inSide, sidesOf, splitTarget, type Side } from "./sides.ts";
-import { quietLate } from "../waits/quiet.ts";
 import { wayTo } from "./ways.ts";
 
 /** How many of each are listed at once. The check says how many more there are. */
@@ -964,6 +957,21 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         askAbout(at, `Matches row ${before} in this same import.`, [], false);
     }
   }
+  // Left to the engine, each row kept beside another costs a trial of the whole file.
+  if (kind.same?.where && keep.size > 0) {
+    const rows = open().filter((at) => keep.has(at.row));
+    const sameAs = yield* loadSame(
+      asker,
+      kind,
+      kind.same.fields,
+      rows.map((at) => at.values),
+    );
+    for (const at of rows)
+      notSame.set(
+        at.row,
+        sameAs(at.values).map((one) => one.id),
+      );
+  }
   const { title } = kind;
   if (
     title.length > 0 &&
@@ -1210,7 +1218,18 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         ]),
       ),
     })),
-    fingerprint: sha256Hex(keyOf([company.definition, input.space, commands, brought])),
+    // Another Space going live changes nothing here; one these rows answer to does.
+    fingerprint: sha256Hex(
+      keyOf([
+        governingSpaces(
+          company,
+          new Set([kind.name, ...commands.flatMap((one) => (one.do === "add" ? [one.kind] : []))]),
+        ).map((one) => [one.space, one.version]),
+        input.space,
+        commands,
+        brought,
+      ]),
+    ),
   };
   return { check, commands, numbers: brought, fileName, upload, kindLabel, rows: csv.rows };
 });
@@ -1219,109 +1238,3 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
 export const FROM_CHAT = "Rows from a chat";
 
 export const ABOVE_NAMES = "Left out above the column names";
-export const IMPORT_CHANGED =
-  "Something here changed since you checked. Check again before importing.";
-export const IMPORT_UNSETTLED = "Some rows still need a fix or a choice before importing.";
-
-type Ready = {
-  readonly batch: string;
-  readonly plan: Effect.Success<ReturnType<typeof planImport>>;
-  readonly ahead: Effect.Success<ReturnType<SpaceAsker["store"]["ahead"]>>;
-};
-
-/**
- * Everything of an import that takes long, outside any transaction: the check again, held to what
- * the person saw, and what its rules read. `applied` when this request was already done.
- */
-export const readyImport = Effect.fn("SpaceTransfer.ready")(function* (
-  asker: SpaceAsker,
-  input: ImportInput & Pick<AvalonEngineTransferApplyInput, "fingerprint" | "requestId">,
-) {
-  const batch = `imp-${sha256Hex(`${asker.person.personId}:${input.requestId}`).slice(0, 24)}`;
-  // The answer to a request that was already done, when its first answer never arrived.
-  const before = yield* readBatch(asker, batch);
-  if (before !== undefined)
-    return {
-      applied: {
-        batch,
-        space: before.space,
-        kind: before.kind,
-        kindLabel: before.kindLabel,
-        ...besideIn(before.added, before.beside),
-        skipped: before.skipped,
-        seq: before.seq,
-        ids: before.records.map((one) => one.id),
-        repeat: true,
-      },
-    };
-  const { fingerprint, requestId: _, ...asked } = input;
-  const plan = yield* planImport(asker, asked, true);
-  if (plan.check.fingerprint !== fingerprint) return yield* invalid(IMPORT_CHANGED);
-  if (!plan.check.ready) return yield* invalid(IMPORT_UNSETTLED);
-  const { c } = yield* asker.store.company(asker.org);
-  yield* countryBeforeAmounts(asker.orgId, c, plan.commands);
-  const ahead = yield* asker.store.ahead(asker.org, asker.who, plan.commands, plan.numbers);
-  return { batch, plan, ahead } satisfies Ready;
-});
-
-/** Writes a ready import, all or none. What is late already in it is old news: nobody is reminded. */
-export const saveImport = Effect.fn("SpaceTransfer.save")(function* (
-  asker: SpaceAsker,
-  { batch, plan, ahead }: Ready,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const { check, commands, numbers, fileName, upload, kindLabel } = plan;
-  const done = yield* sql.withTransaction(
-    Effect.gen(function* () {
-      const outcome = yield* asker.store.act(asker.org, asker.who, {
-        requestId: `transfer:${batch}`,
-        via: `import:${batch}`,
-        commands,
-        ahead,
-        numbers,
-      });
-      if ("ask" in outcome)
-        return yield* invalid("A record like one of these was just added. Check again first.");
-      if ("no" in outcome) return yield* invalid(outcome.no);
-      yield* rememberBatch(asker, batch, outcome.seq, outcome.wrote, {
-        space: check.space,
-        kind: check.kind,
-        kindLabel,
-        ...(check.beside === undefined ? {} : { beside: check.beside }),
-        file: fileName,
-        skipped: check.skippedCount,
-      });
-      const now = yield* Clock.currentTimeMillis;
-      const zone = yield* ownerZone(asker.orgId);
-      yield* quietLate({
-        orgId: asker.orgId,
-        now,
-        zone,
-        moment: timeIn(now, zone).slice(0, 16),
-        by: "import",
-        records: new Set(outcome.wrote.map((one) => one.id)),
-      });
-      return outcome;
-    }),
-  );
-  if (upload !== undefined) yield* releaseImportFile(upload);
-  return {
-    batch,
-    space: check.space,
-    kind: check.kind,
-    kindLabel,
-    ...besideIn(done.wrote.length, check.beside),
-    skipped: check.skippedCount,
-    seq: done.seq,
-    ids: done.wrote.map((one) => one.id),
-    repeat: false,
-  };
-});
-
-export const applyImport = Effect.fn("SpaceTransfer.apply")(function* (
-  asker: SpaceAsker,
-  input: Parameters<typeof readyImport>[1],
-) {
-  const ready = yield* readyImport(asker, input);
-  return "applied" in ready ? ready.applied : yield* saveImport(asker, ready);
-});

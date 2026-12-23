@@ -845,10 +845,10 @@ export function avalonChoiceCardView(
     askedBy: by === undefined ? null : line(by),
     // Answered, the title says what happened, never the question it asked.
     question:
-      card.answer !== null && card.outcome !== undefined
-        ? line(card.outcome.title)
-        : card.send?.outcome != null && card.send.outcome.state !== "sending"
-          ? sentTitle(card.send)
+      card.send?.outcome != null && card.send.outcome.state !== "sending"
+        ? sentTitle(card.send)
+        : card.answer !== null && card.outcome !== undefined
+          ? line(card.outcome.title)
           : line(callQuestion(card.question, card.send, resolve)),
     outcome:
       card.answer === null || card.outcome === undefined
@@ -988,7 +988,7 @@ export const AVALON_CHOICE_DISMISS_COPY = {
   undoName: "Undo dismiss and show the question again",
 } as const;
 
-const DISMISS_NEGATIVE_OPTION = /^(?:cancel|decline|not now|dismiss)$/i;
+const DISMISS_NEGATIVE_OPTION = /^(?:cancel|decline|not now|dismiss|don['’]t send)$/i;
 
 const hasNegativeOption = (
   options: ReadonlyArray<{ readonly kind?: string | null; readonly label: string }> | undefined,
@@ -999,7 +999,7 @@ const hasNegativeOption = (
 
 /**
  * Whether the viewer is offered Dismiss: an open card that asks them, not a Confirm for
- * something leaving the company or any card that already offers Cancel/Decline/Not now.
+ * something leaving the company or any card that already offers Cancel/Decline/Not now/Don't send.
  */
 export function avalonChoiceDismissible(
   view: Pick<AvalonChoiceCardView, "send" | "awaiting"> & {
@@ -1692,7 +1692,7 @@ export function avalonReviewStatusLine(
       ? avalonChoiceDecidedLine(view, viewerPersonId)
       : saysOnlyChoice(view)
         ? line(view.outcome.text)
-        : view.outcome.title) ??
+        : (outcome?.text ?? view.outcome.title)) ??
     outcome?.text ??
     avalonChoiceOutcomeSentence(view.answer?.label ?? "", view.answer?.personId === viewerPersonId);
   return {
@@ -1716,7 +1716,10 @@ export function avalonReviewStatusSaid(
   if (said.undone !== null) return { status: said.undone, summary: said.question };
   const isOutcome =
     view.outcome !== null && (said.ended === null || said.ended === view.outcome.text);
-  return { status: said.ended ?? line.text, summary: isOutcome ? null : said.question };
+  const status = said.ended ?? line.text;
+  // "Set" or "Started" alone leaves out who and when, which its text says.
+  const bare = isOutcome && status === view.outcome?.title && !status.includes(" ");
+  return { status, summary: bare ? view.outcome.text : isOutcome ? null : said.question };
 }
 
 export type AvalonChoiceCardStatus =

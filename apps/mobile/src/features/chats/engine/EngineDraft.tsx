@@ -4,7 +4,7 @@ import {
   avalonDraftChanges,
   avalonDraftFixAll,
   avalonDraftFixOne,
-  avalonDraftPlace,
+  avalonDraftProblems,
   avalonDraftStanding,
   type AvalonEngineProblem,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
@@ -264,8 +264,6 @@ function Checking(props: { readonly progress: AvalonEngineCheckProgress | null }
   );
 }
 
-const FITS_SHOWN = 3;
-
 /** What keeps a draft from going live, each with how it happens, and handing them to an agent. */
 function Problems(props: {
   readonly name: string;
@@ -276,13 +274,14 @@ function Problems(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { blocked, chief, name, problems } = props;
+  const { blocked, chief, name } = props;
+  const problems = avalonDraftProblems(m, props.problems);
   return (
     <View className="gap-3">
       {problems.map((one, at) => (
         <ListSection
           // oxlint-disable-next-line react/no-array-index-key -- identical problems at the same place can repeat
-          key={`${at}/${one.place}/${one.say}`}
+          key={`${at}/${one.where}/${one.say}`}
           title={
             at === 0 ? gt`Fix these before it goes live: ${{ count: problems.length }}` : undefined
           }
@@ -290,11 +289,11 @@ function Problems(props: {
           <ListRowLayout
             label={one.say}
             description={[
-              gt`In: ${{ place: avalonDraftPlace(m, one.place) }}`,
-              ...(one.steps?.length ? [gt`How it goes wrong:`, ...one.steps] : []),
+              gt`In: ${{ place: one.where }}`,
+              ...(one.steps.length ? [gt`How it goes wrong:`, ...one.steps] : []),
               ...(one.fits.length === 0
                 ? []
-                : [gt`What fits here: ${{ fits: one.fits.slice(0, FITS_SHOWN).join(", ") }}`]),
+                : [gt`What fits here: ${{ fits: one.fits.join(", ") }}`]),
             ].join("\n")}
           />
           {chief === null || problems.length === 1 ? null : (
@@ -303,7 +302,7 @@ function Problems(props: {
               tone="accent"
               label={gt`Ask to fix this`}
               disabled={blocked || chief.busy}
-              onPress={() => chief.ask(avalonDraftFixOne(m, name, one))}
+              onPress={() => chief.ask(avalonDraftFixOne(m, name, one.problem))}
             />
           )}
         </ListSection>
@@ -315,7 +314,7 @@ function Problems(props: {
           label={problems.length === 1 ? gt`Ask to fix this` : gt`Ask to fix all of them`}
           loading={chief.busy}
           disabled={blocked || chief.busy}
-          onPress={() => chief.ask(avalonDraftFixAll(m, name, problems))}
+          onPress={() => chief.ask(avalonDraftFixAll(m, name, props.problems))}
         />
       )}
       <Button

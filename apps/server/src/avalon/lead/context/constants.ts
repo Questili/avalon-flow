@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { oneLine } from "../../text.ts";
 import type { PromptFingerprint } from "../sessionCarry.ts";
 
 export type DeltaSection =
@@ -248,8 +249,20 @@ export const ownMailboxUnreadLine = (lapsed: ReadonlyArray<string>, elsewhere: b
     ? "Their own mail is connected but not read in this turn: it is read only when they ask in their own chat with an agent and nobody else is in the turn. Asked about their mail, say so."
     : `Their own ${lapsed.length === 1 ? `mailbox ${lapsed[0]} is` : `mailboxes ${lapsed.join(", ")} are`} signed out or paused: nothing in ${lapsed.length === 1 ? "it" : "them"} can be read until they sign in again in Settings › Connections › Your mailboxes. Say so when asked about their mail.`;
 
-export const REPLY_SHAPE =
-  "Your reply: write in your character's voice; keep a quick question short, and give a real question the plain paragraphs it needs.";
+const REPLY_LENGTH =
+  "one to three short sentences unless they asked for a list, analysis or page; each fact once.";
+const OWN_WORDS_CAP = 240;
+
+/**
+ * The last line of a turn that owes a reply. `own` is what the company, then this person, saved
+ * about how to answer: said again here, since a long session leaves it far above.
+ */
+export const replyShape = (own: ReadonlyArray<string>) => {
+  const words = own.map(oneLine).filter((text) => text !== "");
+  if (words.length === 0) return `Your reply: your character's voice, ${REPLY_LENGTH}`;
+  const said = words.map((text) => JSON.stringify(text)).join("; ");
+  return `Your reply: your character's voice, and first what they told you: ${said.length > OWN_WORDS_CAP ? "their own words for you, under Your character." : said} Where that doesn't say, ${REPLY_LENGTH}`;
+};
 
 export const FALLBACK_LEAD_NAME = "Agent";
 

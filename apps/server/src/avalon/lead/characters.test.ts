@@ -31,6 +31,7 @@ import { companyMoney } from "../work/companyProfile.ts";
 import * as Docs from "../docs/docs.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import { type CharacterMoney, defaultCharacterFor, shippedLines } from "./characterDefaults.ts";
+import { replyShape } from "./context/constants.ts";
 import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 import {
   type Character,
@@ -40,6 +41,7 @@ import {
   colleagueLine,
   avalonPartFor,
   ownersPart,
+  ownersWords,
   seedCharacters,
   setCharacter,
   splitCharacters,
@@ -230,6 +232,10 @@ it("a turn reads Avalon's part, then the owner's under one line, and neither whe
   assert.notInclude(characterForTurn(avalonOnly, false), "## Examples");
   assert.isTrue(characterForTurn(both, false).endsWith(`${OWN_WORDS}\nNever on a Sunday.`));
   assert.notInclude(characterForTurn(both, false), "To colleagues");
+  // The turn's last line says the owner's words again, and where others read, no more than above.
+  assert.include(replyShape([ownersWords(both, false), ""]), 'told you: "Never on a Sunday."');
+  assert.notInclude(replyShape([ownersWords(both, false)]), "Talk tiles");
+  assert.notInclude(replyShape([ownersWords(avalonOnly, true), ""]), "told you");
   // No default: the doc is the whole character, as before there were two parts.
   assert.isTrue(characterForTurn(custom, true).endsWith("# Growth\n\nInvented: our own."));
   assert.strictEqual(characterForTurn(custom, false), "Invented: our own.");

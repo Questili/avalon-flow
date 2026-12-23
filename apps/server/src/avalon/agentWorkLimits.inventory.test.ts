@@ -157,15 +157,13 @@ const exceptions: Readonly<Record<string, string>> = {
   "work/zipStream.ts": "LIMIT",
   // A loop guard on the company's own automations: what comes past it waits and is passed on
   // together, and whoever looks after the automation is told. Chained automations stop at two.
-  "spaceEngine/triggers/deliver.ts":
-    "MAX_CHAIN_DEPTH MAX_AGENT_TURNS_PER_HOUR MAX_NOTICES_PER_HOUR",
+  "spaceEngine/triggers/limits.ts": "MAX_CHAIN_DEPTH MAX_AGENT_TURNS_PER_HOUR MAX_NOTICES_PER_HOUR",
   "spaceEngine/triggers/evaluate.ts": "TITLE_MAX PROMPT_MAX",
   // Page, answer and memory sizes of the Spaces engine; what is left out is counted or paged.
   "spaceEngine/brief/brief.ts": "WEEKLY_CAP",
   "spaceEngine/build/buildStudio.ts": "MAX_SANDBOXES MAX_PREV_BODIES",
   "spaceEngine/checker/process.ts": "CHECKER_LIMITS",
   "spaceEngine/history/service.ts": "DEFAULT_LIMIT MAX_LIMIT",
-  "spaceEngine/live/looks.ts": "CAP",
   "spaceEngine/live/stream.ts": "BURST_MAX MAX_RECORDS_NAMED CACHE_CAP",
   "spaceEngine/search/rank.ts": "SNIPPET_MAX",
   "spaceEngine/search/sqlSearch.ts": "DEFAULT_LIMIT",

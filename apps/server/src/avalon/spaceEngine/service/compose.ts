@@ -50,6 +50,33 @@ export const outlinesFor = (company: {
   return held;
 };
 
+/** Collects every Space whose version governs these kinds: their own Spaces plus Spaces that use them. */
+export const governingSpaces = (
+  company: Parameters<typeof outlinesFor>[0],
+  kinds: ReadonlySet<string>,
+) => {
+  const touched = new Set<string>();
+  for (const kind of kinds) {
+    const held = company.c.kinds[kind];
+    if (held === undefined) continue;
+    touched.add(held.space);
+    // A Space that adds a field here, or keeps the kind a field links to.
+    for (const field of Object.values(held.fields)) {
+      if (field.from !== undefined) touched.add(field.from);
+      if (field.ty.t === "link" || field.ty.t === "links") {
+        const targetSpace = company.c.kinds[field.ty.to]?.space;
+        if (targetSpace !== undefined) touched.add(targetSpace);
+      }
+    }
+  }
+  for (const held of Object.values(company.c.kinds))
+    for (const rule of held.rules)
+      if (rule.reads.some((read) => kinds.has(read.kind))) touched.add(held.space);
+  return outlinesFor(company)
+    .filter((outline) => touched.has(outline.space))
+    .map((outline) => ({ space: outline.space, name: outline.name, version: outline.version }));
+};
+
 /** Where each Space sits now. A paused holder keeps nothing in it, so its parts stay in reach. */
 export const holdersOf = (
   outlines: ReadonlyArray<SpaceOutline>,

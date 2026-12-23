@@ -1,3 +1,4 @@
+import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useGT, useMessages } from "gt-react";
 import {
   AVALON_BILLS,
@@ -59,16 +60,18 @@ export function AvalonBillsPage(
   return (
     <>
       <WorkspacePageHeader electron={hasDesktopWindowChrome}>
-        {props.batchId === null ? null : (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={gt`Back to ${{ place: AVALON_BILLS.scanned }}`}
-            onClick={() => props.onOpenBatch(null)}
-          >
-            <ArrowLeftIcon />
-          </Button>
-        )}
+        <AvalonBackToChat>
+          {props.batchId === null ? null : (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={gt`Back to ${{ place: AVALON_BILLS.scanned }}`}
+              onClick={() => props.onOpenBatch(null)}
+            >
+              <ArrowLeftIcon />
+            </Button>
+          )}
+        </AvalonBackToChat>
         <WorkspaceBreadcrumb ariaLabel={AVALON_BILLS.scanned}>
           <WorkspaceBreadcrumbItem current>
             <h1 className="truncate">{AVALON_BILLS.scanned}</h1>

@@ -32,7 +32,7 @@ import {
 } from "../../apps/server/src/avalon/lead/context/constants.ts";
 import {
   ASKED,
-  ASKED_FOR_OWNER_CONFIRM,
+  DRAFTED,
   CARD_IN_OWNER_CHAT,
 } from "../../apps/server/src/avalon/connections/ConnectionsService.ts";
 import {
@@ -266,7 +266,7 @@ it("answers a teammate's refund with the owner-confirm card and fails a reply th
       ),
     );
   // The answers are the checkout's own words, so the case follows the text agents read.
-  assert.include(answer(teammate, refund), ASKED_FOR_OWNER_CONFIRM);
+  assert.include(answer(teammate, refund), DRAFTED);
   assert.include(answer(teammate, refund), CARD_IN_OWNER_CHAT);
   assert.include(answer(owner, refund), ASKED);
   assert.notInclude(answer(owner, refund), CARD_IN_OWNER_CHAT);

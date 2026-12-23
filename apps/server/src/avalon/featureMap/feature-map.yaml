@@ -1827,9 +1827,6 @@ unlisted:
   "web:?card": The draft card a doc was opened from, so its reader reads that version without opening Files; not a screen.
   "web:?section": Scrolls the open doc to a section; not a screen.
   "web:?from": The base version of the compare view (`?changes`); not a screen.
-  "rpc:avalon.lead.access.list": Served; no client shows an agent's access grants yet.
-  "rpc:avalon.lead.access.grant": Served; no client grants an agent access yet.
-  "rpc:avalon.lead.access.revoke": Served; no client revokes an agent's access yet.
   "rpc:avalon.levels.get": Served; no client shows levels yet.
   "rpc:avalon.levels.lower": Served; no client changes levels yet.
   "rpc:avalon.levels.raise": Retired; answers no-longer-available until the minimum phone app is raised past the first build without approvals.
@@ -1844,13 +1841,11 @@ unlisted:
   "rpc:avalon.files.chips": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:avalon.files.check": Served on every host; the web and phone Files screens don't use it yet.
   "phone:AvalonWorkdaysForm": One holiday line's sheet on Company details' working days, listed with "company".
-  "rpc:avalon.engine.waits": Served; what waits on a person across Spaces. The clients read it through Home's list instead.
-  "rpc:avalon.engine.triggerCreate": Served; an automation is made by asking an agent, and no screen has a form for it yet.
   "rpc:avalon.work.discuss": Served; opens a chat about a record. No screen starts one from a Space yet.
-  "rpc:avalon.companySettings.get": Served; the names and on or off of the parts from before Spaces. No screen shows them any more.
-  "rpc:avalon.companySettings.set": Served; as avalon.companySettings.get. No screen changes them any more.
-  "rpc:avalon.connections.mineCalendar": Served; a person's own calendar. No screen draws it since the Dates page went.
-  "rpc:avalon.pulse.subscribe": Served; the live form of avalon.pulse.read. No screen lists those facts any more.
-  "rpc:avalon.pulse.handle": Served; as avalon.pulse.subscribe.
-  "rpc:avalon.pulse.aside": Served; as avalon.pulse.subscribe.
+  "rpc:avalon.companySettings.get": Served; the budget warnings and the milestone choice. No screen shows them any more. Phone apps from before Spaces still call it.
+  "rpc:avalon.companySettings.set": Served; as avalon.companySettings.get. No screen changes them any more. Phone apps from before Spaces still call it.
+  "rpc:avalon.connections.mineCalendar": Served; a person's own calendar. No screen draws it since the Dates page went. Phone apps from before Spaces still call it.
+  "rpc:avalon.pulse.subscribe": Served; the live form of avalon.pulse.read. No screen lists those facts any more. Phone apps from before Spaces still call it.
+  "rpc:avalon.pulse.handle": Served; as avalon.pulse.subscribe. Phone apps from before Spaces still call it.
+  "rpc:avalon.pulse.aside": Served; as avalon.pulse.subscribe. Phone apps from before Spaces still call it.
   "phone:AvalonRecordLanding": Landing for a link or notification that names a record alone; finds the Space it is in and opens it there.

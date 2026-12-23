@@ -8,6 +8,8 @@ import {
   AvalonFileId,
   AVALON_MESSAGE_FILE_REFS_CAP,
   AvalonMemberId,
+  AvalonMemoryItemId,
+  type AvalonMessage,
   AvalonMessageId,
   AvalonPersonId,
   AvalonWakeupId,
@@ -20,6 +22,7 @@ import {
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import { typedName } from "../work/nameMatch.ts";
+import { Memory } from "../memory/Memory.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -31,6 +34,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 import { textLocale } from "../work/companyProfile.ts";
 import { shortHash } from "../shortHash.ts";
+import { cutLine } from "../text.ts";
+import { personReads } from "../chat/sharing.ts";
 import { ownerZone, recordName } from "../work/recordRows.ts";
 
 import type { McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
@@ -56,7 +61,14 @@ import { teammatesLimited } from "./AvalonBudget.ts";
 import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
 import { directKey } from "./LeadAccess.ts";
-import { outsideStamp, renderSource, stampEvent } from "./OutsideContent.ts";
+import {
+  askedInOwnWords,
+  itemSource,
+  outsideStamp,
+  renderSource,
+  saysOutside,
+  stampEvent,
+} from "./OutsideContent.ts";
 import { holdRelay, RELAY_WAITING } from "./relayCard.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { type TeammateAsk, forward, forwardEventId } from "./routeCard.ts";
@@ -409,6 +421,9 @@ const arrivesNote = Effect.fn("AvalonHandoff.arrivesNote")(function* (
     );
 });
 
+const SEND_AS_AGREED = (name: string, what: string) =>
+  `Not sent: what goes to ${name} now is this reminder's own words, already agreed. Send them again saying only this, with nothing you looked up: "${what}"`;
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const identity = yield* AvalonIdentity;
@@ -417,6 +432,7 @@ const make = Effect.gen(function* () {
   const queue = yield* AvalonEventQueue;
   const avalonFiles = yield* Effect.serviceOption(AvalonFiles);
   const store = yield* Effect.serviceOption(AvalonAttachmentStore);
+  const memory = yield* Effect.serviceOption(Memory);
   const dailyTurns = yield* LeadAccess.dailyTurns;
   const lead = (scope: McpInvocationScope) =>
     resolveLead(scope).pipe(
@@ -424,6 +440,34 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
     );
   type Lead = Effect.Success<ReturnType<typeof lead>>;
+
+  /**
+   * What a follow-up due in this turn asks this person, once its setter typed it or tapped its
+   * card: those words may go out though the turn read a mail or a record made from one.
+   */
+  const agreedWords = Effect.fn("AvalonHandoff.agreedWords")(function* (
+    ctx: Lead,
+    personId: AvalonPersonId,
+  ) {
+    if (Option.isNone(memory)) return undefined;
+    const due = yield* sql<{ itemId: string }>`
+      SELECT json_extract(e.json, '$.subject.itemId') AS "itemId" FROM avalon_events e
+      WHERE e.org_id = ${ctx.orgId} AND e.wakeup_id = ${ctx.wakeupId} AND e.tag = 'deferral.due'
+        AND json_extract(e.json, '$.subject.type') = 'deferral' ORDER BY e.event_id`;
+    if (due.length === 0) return undefined;
+    const [person] = yield* sql<{ handle: string }>`SELECT handle FROM avalon_people
+      WHERE org_id = ${ctx.orgId} AND person_id = ${personId} ORDER BY person_id`;
+    for (const one of due) {
+      const itemId = AvalonMemoryItemId.make(one.itemId);
+      const item = Option.getOrUndefined(
+        yield* memory.value.readItemQuietly(ctx.orgId, itemId, "triggers").pipe(Effect.option),
+      );
+      if (item?.head.on_due !== "ask" || item.head.owner !== person?.handle) continue;
+      if ((yield* itemSource(ctx.orgId, itemId, item.head.source_event)) !== undefined) continue;
+      return { itemId, what: item.head.what ?? item.head.title };
+    }
+    return undefined;
+  });
 
   /**
    * The live leads of the caller's owner, the caller included, oldest first, each with a direct
@@ -860,8 +904,42 @@ const make = Effect.gen(function* () {
     );
   };
 
+  const SAID_BEFORE = { messages: 6, chars: 360 };
   const GROUP_HANDOFF_REFUSAL =
     "Agents don't hand off inside a group. Suggest that the person name the other agent with @, or use avalon_take_private instead.";
+
+  /**
+   * What the group said just before this message, one line each, so "those 2" still means something
+   * in the private chat: only what its author reads there, and nothing that came from outside.
+   */
+  const saidBefore = Effect.fn("AvalonHandoff.saidBefore")(
+    function* (message: AvalonMessage) {
+      if (message.author._tag !== "human") return [];
+      const rows = yield* sql<{ messageId: string; body: string; name: string }>`
+      SELECT avalon_messages.message_id AS "messageId", avalon_messages.body,
+        COALESCE(p.display_name, a.display_name) AS name
+      FROM avalon_messages
+      LEFT JOIN avalon_people p ON p.org_id = avalon_messages.org_id
+        AND p.person_id = avalon_messages.author_person_id
+      LEFT JOIN avalon_agents a ON a.org_id = avalon_messages.org_id
+        AND a.agent_id = avalon_messages.author_agent_id
+      WHERE avalon_messages.org_id = ${message.orgId} AND avalon_messages.chat_id = ${message.chatId}
+        AND avalon_messages.kind = 'text' AND avalon_messages.status = 'posted'
+        AND trim(avalon_messages.body) <> '' AND COALESCE(p.display_name, a.display_name) IS NOT NULL
+        AND ${personReads(sql, message.author.personId)}
+        AND (avalon_messages.message_id = ${message.replyTo ?? ""} OR (avalon_messages.seq < ${message.seq}
+          AND avalon_messages.created_at > ${DateTime.formatIso(DateTime.subtract(DateTime.makeUnsafe(message.createdAt), { days: 1 }))}))
+      ORDER BY avalon_messages.message_id = ${message.replyTo ?? ""} DESC, avalon_messages.seq DESC
+      LIMIT ${SAID_BEFORE.messages}`;
+      const shown = yield* Effect.filter(rows, (row) =>
+        Effect.map(saysOutside(message.orgId, row), (outside) => !outside),
+      );
+      return shown
+        .toReversed()
+        .map((row) => `> ${row.name}: ${cutLine(row.body, SAID_BEFORE.chars)}`);
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
 
   const takePrivate = Effect.fn("AvalonHandoff.takePrivate")(function* (
     scope: McpInvocationScope,
@@ -896,14 +974,16 @@ const make = Effect.gen(function* () {
     const asker = { _tag: "person" as const, orgId: ctx.orgId, personId: ask.personId };
     const direct = yield* chat.createDirect(asker, { orgId: ctx.orgId, agentId: target.agentId });
     // The person's own words, posted as theirs in their own chat: that wakes the lead there at
-    // their access, from stored rows, and carries nothing of the group's chat or this turn. Avalon's
-    // copy (its claim's key is its client id), so nothing waiting there takes it as their reply.
+    // their access, from stored rows. The notice quotes what they had just read; nothing of this
+    // turn goes along. Avalon's copy (its claim's key is its client id), so nothing waiting there
+    // takes it as their reply.
+    const before = yield* saidBefore(ask.message);
     yield* chat.notice({
       orgId: ctx.orgId,
       chatId: direct.chatId,
       audience: "chat",
       messageId: AvalonMessageId.make(`${STORED_ID.privateDash}${shortHash(key, 32)}`),
-      body: `From ${ask.room}. ${target.name} answers you here.`,
+      body: [`From ${ask.room}. ${target.name} answers you here.`, ...before].join("\n"),
     });
     yield* chat.send(asker, {
       chatId: direct.chatId,
@@ -1061,7 +1141,18 @@ const make = Effect.gen(function* () {
     // After someone's own mailbox the words wait on that person's card, as after outside text,
     // and never on a check-in that would deliver them later with no tap.
     const privateFor = yield* privateTo(ctx).pipe(access);
-    const held = read !== undefined || (privateFor !== null && privateFor !== to.personId);
+    const kept = privateFor !== null && privateFor !== to.personId;
+    const agreed =
+      read === undefined || kept ? undefined : yield* agreedWords(ctx, to.personId).pipe(access);
+    const asAgreed =
+      agreed !== undefined && !fileIds.length && askedInOwnWords(agreed.what, [input.text], 2 / 3);
+    if (agreed !== undefined && !asAgreed) {
+      const first = yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key,
+          request_hash) VALUES (${ctx.orgId}, ${ctx.wakeupId}, ${`relay:agreed:${agreed.itemId}`}, '')
+        ON CONFLICT DO NOTHING RETURNING call_key`;
+      if (first.length > 0) return yield* refuse(SEND_AS_AGREED(to.name, agreed.what));
+    }
+    const held = (read !== undefined && !asAgreed) || kept;
     const ownerTurn = (yield* effectiveAudience(ctx).pipe(access)) === "owner_only";
     const afterReading =
       read === undefined ? {} : { afterReading: renderSource(read, toOwnerSide) };

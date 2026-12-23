@@ -312,14 +312,17 @@ export const checkInIndex = Effect.fn("AvalonLeadPrompt.checkIns")(function* (
     switch (schedule.type) {
       case "fixed_time": {
         const hostDays = schedule.weekdays?.length ? schedule.weekdays : [0, 1, 2, 3, 4, 5, 6];
+        const named = AvalonSchedules.namedZone(row.ownerTime);
         const every = inOwnerTime(
           { at: row.looseAt ?? schedule.timeOfDay, days: hostDays },
           row.ownerTime,
-          zone,
+          named ?? zone,
           now,
           host,
         );
-        lines.push(`${label}: ${everyTime(every, row.looseAt !== null)}${paused}`);
+        lines.push(
+          `${label}: ${everyTime(every, row.looseAt !== null)}${named === undefined ? "" : ` (${named})`}${paused}`,
+        );
         break;
       }
       case "interval": {

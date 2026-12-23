@@ -23,13 +23,13 @@ import type { Lead } from "../../work/leadWork.ts";
 import { isOwnChat } from "../service/ownAmounts.ts";
 import { askerIn } from "../service/SpaceEngine.ts";
 import { settledAs } from "../settled.ts";
+import { type ImportInput } from "../transfer/importPlan.ts";
 import {
   IMPORT_CHANGED,
   IMPORT_UNSETTLED,
-  type ImportInput,
   readyImport,
   saveImport,
-} from "../transfer/importPlan.ts";
+} from "../transfer/importSave.ts";
 import { asAdded, previewUndo, undoTransferBatch } from "../transfer/batches.ts";
 import { resolveSpaceStore } from "./actCard.ts";
 import { type CardFile, isFileAsItWas } from "./importFile.ts";

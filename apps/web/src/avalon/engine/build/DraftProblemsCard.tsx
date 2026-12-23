@@ -1,5 +1,5 @@
 import {
-  avalonDraftPlace,
+  avalonDraftProblems,
   type AvalonEngineProblem,
 } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { useGT, useMessages } from "gt-react";
@@ -20,7 +20,8 @@ export function DraftProblemsCard(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { problems, blocked } = props;
+  const { blocked } = props;
+  const problems = avalonDraftProblems(m, props.problems);
 
   return (
     <SpaceSurface className="flex flex-col gap-3 px-4 py-4 sm:px-5" data-engine-draft-problems>
@@ -29,14 +30,14 @@ export function DraftProblemsCard(props: {
         {problems.map((one, idx) => (
           <li
             // oxlint-disable-next-line react/no-array-index-key -- identical problems at the same place can repeat
-            key={`${idx}:${one.place}:${one.say}`}
+            key={`${idx}:${one.where}:${one.say}`}
             className={cn("flex flex-col gap-2 py-3 first:pt-1 last:pb-1", SPACE_HAIRLINE)}
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Badge size="sm" variant="warning">
-                    {avalonDraftPlace(m, one.place)}
+                    {one.where}
                   </Badge>
                 </div>
                 <p className="text-sm text-foreground wrap-anywhere">{one.say}</p>
@@ -46,14 +47,14 @@ export function DraftProblemsCard(props: {
                   size="xs"
                   variant="outline"
                   disabled={blocked}
-                  onClick={() => props.onFixOne?.(one)}
+                  onClick={() => props.onFixOne?.(one.problem)}
                 >
                   <WrenchIcon />
                   {gt`Ask to fix`}
                 </Button>
               )}
             </div>
-            {one.steps !== undefined && one.steps.length > 0 ? (
+            {one.steps.length > 0 ? (
               <div className="rounded-lg bg-foreground/[0.03] px-3 py-2">
                 <p className="mb-1 text-xs font-medium text-muted-foreground">
                   {gt`How it goes wrong`}
@@ -70,7 +71,7 @@ export function DraftProblemsCard(props: {
             ) : null}
             {one.fits.length > 0 ? (
               <p className="text-xs text-muted-foreground wrap-anywhere">
-                {gt`What fits here: ${{ fits: one.fits.slice(0, 3).join(", ") }}`}
+                {gt`What fits here: ${{ fits: one.fits.join(", ") }}`}
               </p>
             ) : null}
           </li>

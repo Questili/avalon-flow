@@ -87,6 +87,7 @@ import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AvalonLoadFailed, AvalonWorkNotice, AvalonWorkRowSkeletons } from "./AvalonWorkParts";
 import { AvalonSettingsField, AvalonSettingsFormDialog } from "./settings/AvalonSettingsControls";
 import { SPACE_CANVAS } from "./space/surfaces";
+import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useAvalonChatOpensIn } from "./useAvalonChatOpensIn";
 import { useNowMinuteMs } from "./useAvalonClock";
 import { avalonScheduled } from "./useAvalonScheduled";
@@ -137,16 +138,18 @@ export function AvalonScheduledPage(
 
   const header = (
     <WorkspacePageHeader electron={hasDesktopWindowChrome}>
-      {fullPage ? (
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={gt`Back to ${{ place: m(AVALON_SCHEDULED.title) }}`}
-          onClick={close}
-        >
-          <ArrowLeftIcon />
-        </Button>
-      ) : null}
+      <AvalonBackToChat>
+        {fullPage ? (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={gt`Back to ${{ place: m(AVALON_SCHEDULED.title) }}`}
+            onClick={close}
+          >
+            <ArrowLeftIcon />
+          </Button>
+        ) : null}
+      </AvalonBackToChat>
       <WorkspaceBreadcrumb ariaLabel={m(AVALON_SCHEDULED.title)}>
         <WorkspaceBreadcrumbItem current>
           <h1 className="truncate">{m(AVALON_SCHEDULED.title)}</h1>

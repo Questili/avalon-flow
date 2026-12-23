@@ -827,6 +827,30 @@ describe("AvalonEventQueue", () => {
           "owner-more",
           "owner-again",
         ]);
+        yield* finish("again");
+        // Due in the same second as other news, a reminder still runs apart from it: beside words
+        // from outside it would wait for a tap instead of reaching the person it is for.
+        yield* queue.enqueue(yield* event("news"));
+        yield* queue.enqueue(
+          yield* decodeEvent({
+            _tag: "deferral.due",
+            eventId: "reminder",
+            orgId: "a",
+            agentId: "lead-a",
+            receivedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
+            dedupeKey: "reminder",
+            provenance: { _tag: "system" },
+            subject: { type: "deferral", itemId: "reminder", phase: "due" },
+            lateByMs: 0,
+          }),
+        );
+        yield* TestClock.adjust("20 seconds");
+        const turns: Array<ReadonlyArray<string>> = [];
+        for (const wake of ["one", "two"]) {
+          turns.push(ids(yield* Effect.scoped(queue.claim(input(wake)))));
+          yield* finish(wake);
+        }
+        assert.sameDeepMembers(turns, [["news"], ["reminder"]]);
       }).pipe(Effect.provide(layer)),
   );
 
@@ -2617,6 +2641,68 @@ it.effect("background work steps aside once for someone who writes in its chat",
   }).pipe(Effect.provide(layer)),
 );
 
+/** What a turn left behind, as each writer stores it, and whether running it again would repeat it. */
+it.effect.each([
+  ["a change on a service", { mark: "change", status: "ok" }, true],
+  ["a change with no answer yet", { mark: "change", status: "error" }, true],
+  ["a change that was refused", { mark: "change", status: "refused" }, false],
+  ["a read on a service", { mark: "read", status: "ok" }, false],
+  ["a worker", { child: "worker" }, true],
+  ["a research helper", { child: "helper" }, false],
+  ["a record in a Space", { saved: true }, true],
+  ["a comment on GitHub", { command: "cd repo && gh pr comment 4 --body Done" }, true],
+  ["a push", { command: "git -C repo push origin fix" }, true],
+  ["GitHub reads", { command: "gh pr view 4; gh api repos/a/b/pulls; git log" }, false],
+] as const)(
+  "background work that left %s behind is run again: only if it repeats nothing",
+  ([, left, acted]) =>
+    Effect.gen(function* () {
+      const { queue, sql, ask } = yield* crowd;
+      yield* sql`UPDATE avalon_leads SET owner_chat_id = 'owner-dm' WHERE agent_id = 'lead-a'`;
+      yield* queue.enqueue(yield* event("rule", "routine"));
+      yield* sql`UPDATE avalon_events SET json = json_set(json, '$._retryAlone', 1)`;
+      yield* TestClock.adjust("20 seconds");
+      yield* queue.claim(input("quiet"));
+      yield* sql`UPDATE avalon_wakeups SET thread_id = 'thread', run_id = 'run' WHERE wakeup_id = 'quiet'`;
+      if ("mark" in left)
+        yield* sql`INSERT INTO avalon_operations (org_id, op_id, at, operation, mark, actor_kind, via, status)
+        VALUES ('a', 'op', 0, 'mcp:c/book', ${left.mark}, 'agent', 'turn:quiet', ${left.status})`;
+      if ("child" in left) {
+        yield* sql`INSERT INTO orchestration_v2_projection_subagents (subagent_id, thread_id, run_id,
+          parent_node_id, provider, child_thread_id, origin, status, updated_at, payload_json)
+        VALUES ('task', 'thread', 'run', 'node', 'test', ${left.child}, 'app_owned', 'running', '', '{}')`;
+        yield* sql`INSERT INTO avalon_helper_batches (org_id, wakeup_id, agent_id, started_at, deadline_at)
+        VALUES ('a', 'quiet', 'lead-a', 0, 0)`;
+        yield* sql`INSERT INTO avalon_helpers (org_id, wakeup_id, ordinal, title, brief, child_thread_id)
+        VALUES ('a', 'quiet', 1, '', '', 'helper')`;
+      }
+      if ("saved" in left)
+        yield* sql`INSERT INTO avalon_engine_companies (org_id) VALUES ('a')`.pipe(
+          Effect.andThen(sql`INSERT INTO avalon_engine_changes (org_id, at, by_id, via, op, definition)
+        VALUES ('a', 0, 'person-lead-a', 'turn:quiet', 'roles', 1)`),
+        );
+      if ("command" in left)
+        yield* sql`INSERT INTO orchestration_v2_projection_turn_items (turn_item_id, thread_id, run_id,
+          ordinal, type, status, updated_at, payload_json)
+        VALUES ('item', 'thread', 'run', 1, 'command_execution', 'running', '',
+          json_object('input', ${left.command}))`;
+      yield* ask("owner-1", "owner-dm");
+      const wake = { orgId: AvalonOrgId.make("a"), wakeupId: AvalonWakeupId.make("quiet") };
+      assert.strictEqual(yield* AvalonEventQueue.giveWay(wake), !acted);
+      // Whether it steps aside or fails, the message that waited is answered next.
+      const ended = yield* queue.finish({ ...wake, status: "failed" });
+      assert.strictEqual(ended.stranded, acted ? 1 : 0);
+      assert.deepStrictEqual(yield* sql`SELECT state FROM avalon_events WHERE event_id = 'rule'`, [
+        { state: acted ? "failed" : "queued" },
+      ]);
+      yield* TestClock.adjust("20 seconds");
+      assert.deepStrictEqual(
+        (yield* queue.claim(input("next"))).map(({ eventId }) => eventId),
+        ["owner-1"],
+      );
+    }).pipe(Effect.provide(layer)),
+);
+
 it.effect("keeps one turn per agent while overlap is off", () =>
   Effect.gen(function* () {
     yield* seed();
@@ -2824,9 +2910,11 @@ it.effect("beside a running turn, a teammate who owns the agent asks with a team
 );
 
 it.effect.each([
-  ["owner-dm", "its own thread", true],
-  ["mate-dm", "another chat's thread", false],
-] as const)("a message in %s with a run left going on %s waits: %s", ([chat, , waits]) =>
+  ["owner-dm", "its own thread", "running", true],
+  ["mate-dm", "another chat's thread", "running", false],
+  // A crash after its run was stopped: T3 closes the session at the next start, never the turn.
+  ["owner-dm", "its own thread", "stopped", false],
+] as const)("a message in %s with a turn left on %s (%s) waits: %s", ([chat, , session, waits]) =>
   Effect.gen(function* () {
     const { queue, sql, ask, label } = yield* crowd;
     yield* sql`INSERT INTO avalon_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
@@ -2836,6 +2924,12 @@ it.effect.each([
     yield* sql`INSERT INTO orchestration_v2_projection_provider_turns (provider_turn_id, thread_id,
         provider_thread_id, node_id, ordinal, status, started_at, payload_json)
       VALUES ('turn', 'thread-owner', 'provider', 'node', 1, 'running', '2026-11-07T00:00:00.000Z', '{}')`;
+    yield* sql`INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, thread_id,
+        provider, provider_session_id, status, updated_at, payload_json)
+      VALUES ('provider', 'thread-owner', 'test', 'session', 'idle', '2026-11-07T00:00:00.000Z', '{}')`;
+    yield* sql`INSERT INTO orchestration_v2_projection_provider_sessions (provider_session_id, provider,
+        status, updated_at, payload_json)
+      VALUES ('session', 'test', ${session}, '2026-11-07T00:00:00.000Z', '{}')`;
     yield* ask("ask", chat);
     yield* TestClock.adjust("20 seconds");
     assert.strictEqual(yield* label(chat), waits ? PHASE_LABELS.queued : PHASE_LABELS.preparing);

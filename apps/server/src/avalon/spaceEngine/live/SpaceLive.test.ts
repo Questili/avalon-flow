@@ -6,7 +6,6 @@ import {
   AvalonEngineLiveEvent,
   AvalonEngineSightChangeResult,
   AvalonEngineSightResult,
-  AvalonEngineSinceLookedResult,
   AvalonOrgId,
   AvalonPersonId,
 } from "@t3tools/contracts";
@@ -32,7 +31,6 @@ const TODAY = "2026-12-22";
 const sources = starterSources();
 const readAct = Schema.decodeEffect(AvalonEngineActInput);
 const encodeLiveEvent = Schema.encodeEffect(AvalonEngineLiveEvent);
-const encodeSince = Schema.encodeEffect(AvalonEngineSinceLookedResult);
 const encodeSight = Schema.encodeEffect(AvalonEngineSightResult);
 const encodeSightChange = Schema.encodeEffect(AvalonEngineSightChangeResult);
 
@@ -154,7 +152,7 @@ const seed = Effect.gen(function* () {
   };
 });
 
-describe("SpaceLive (E4, E13, E14)", () => {
+describe("SpaceLive (E4, E14)", () => {
   it.effect("cursor codec seals opaque cursors bound to org and viewer", () =>
     Effect.sync(() => {
       const codec = makeLiveCursorCodec();
@@ -471,83 +469,6 @@ describe("SpaceLive (E4, E13, E14)", () => {
     }).pipe(Effect.provide(makeTestLayer())),
   );
 
-  it.effect("E13: new since you last looked per person per Space, strictly in their sight", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(1_797_919_200_000);
-      const { app, api, secret, deal } = yield* seed;
-      const live = yield* SpaceLive.SpaceLive;
-
-      // First visit before any `look`: lookedAt is null and total is 0.
-      const beforeLook = yield* live.sinceLooked(as("dev"), { orgId, space: "tasks" });
-      yield* encodeSince(beforeLook);
-      assert.lengthOf(beforeLook.spaces, 1);
-      assert.isNull(beforeLook.spaces[0]!.lookedAt);
-      assert.strictEqual(beforeLook.spaces[0]!.total, 0);
-
-      // Dev marks tasks and projects as looked.
-      const marked = yield* live.look(as("dev"), { orgId, space: "tasks" });
-      assert.isAbove(marked.lookedAt, 0);
-      yield* live.look(as("dev"), { orgId, space: "projects" });
-
-      // Dev cannot look at a Space he can't open (deals).
-      const denied = yield* Effect.flip(live.look(as("dev"), { orgId, space: "deals" }));
-      assert.strictEqual(denied.message, "You can't open this.");
-
-      // Activity after Dev looked:
-      // - Dev edits his own task directly (must be EXCLUDED from Dev's sinceLooked)
-      yield* act("dev", [{ do: "edit", id: api, with: { what: "Build the API (mine)" } }]);
-      // - Rhea adds a HIDDEN task and edits the hidden task (must be EXCLUDED)
-      yield* act("rhea", [
-        { do: "add", kind: "tasks", with: { what: "HIDDEN bonus", private: "yes" } },
-        { do: "edit", id: secret, with: { what: "HIDDEN pay review v3" } },
-      ]);
-      // - Rhea edits ONLY the hidden `value` field on Dev's visible project (must be EXCLUDED!)
-      yield* act("rhea", [{ do: "edit", id: app, with: { value: 7777777 } }]);
-      // - Rhea edits a deal in an inaccessible Space (must be EXCLUDED)
-      yield* act("rhea", [{ do: "edit", id: deal, with: { name: "HIDDEN deal v3" } }]);
-
-      const noneVisible = yield* live.sinceLooked(as("dev"), { orgId });
-      const tasksNone = noneVisible.spaces.find((one) => one.space === "tasks")!;
-      const projectsNone = noneVisible.spaces.find((one) => one.space === "projects")!;
-      assert.strictEqual(tasksNone.total, 0);
-      assert.strictEqual(projectsNone.total, 0);
-      // Inaccessible Spaces (deals, clients, invoices, ...) are omitted from Dev's list.
-      assert.isUndefined(noneVisible.spaces.find((one) => one.space === "deals"));
-      assert.notInclude(JSON.stringify(noneVisible), "HIDDEN");
-
-      // - Now Rhea adds a visible task for Dev, and Chief of Staff (agent) edits `api`!
-      const visibleAdd = yield* act("rhea", [
-        {
-          do: "add",
-          kind: "tasks",
-          as: "t2",
-          with: { what: "Ship webhooks", owner: "dev", project: app },
-        },
-      ]);
-      const t2 = idOf(visibleAdd, "t2");
-      yield* act("rhea", [{ do: "move", id: api, by: "finish" }], "chief");
-
-      const afterVisible = yield* live.sinceLooked(as("dev"), { orgId, space: "tasks" });
-      yield* encodeSince(afterVisible);
-      const summary = afterVisible.spaces[0]!;
-      assert.strictEqual(summary.total, 2);
-      assert.strictEqual(summary.added, 1);
-      assert.strictEqual(summary.changed, 1);
-      assert.lengthOf(summary.items, 2);
-      assert.include(summary.items[0]!.summary, "via Chief of Staff");
-      assert.strictEqual(summary.items[1]!.id, t2);
-      assert.include(summary.items[1]!.summary, "Rhea added Ship webhooks");
-      assert.notInclude(JSON.stringify(afterVisible), "HIDDEN");
-
-      // Per-record `sinceLooked` works too.
-      yield* live.look(as("dev"), { orgId, space: "tasks", record: t2 });
-      yield* act("rhea", [{ do: "edit", id: t2, with: { what: "Ship webhooks today" } }]);
-      const recSince = yield* live.sinceLooked(as("dev"), { orgId, space: "tasks", record: t2 });
-      assert.strictEqual(recSince.spaces[0]!.total, 1);
-      assert.strictEqual(recSince.spaces[0]!.items[0]!.id, t2);
-    }).pipe(Effect.provide(makeTestLayer())),
-  );
-
   it.effect(
     "E14: who can see this (respecting reach limits) and who loses sight before a change",
     () =>
@@ -753,7 +674,6 @@ describe("SpaceLive (E4, E13, E14)", () => {
         yield* Fiber.interrupt(nitaFiber);
 
         // 3) Reversing a posted record notifies viewers who saw it and shows in `sinceLooked`.
-        yield* live.look(as("rhea"), { orgId, space: "invoices" });
         const inv = yield* act("rhea", [
           {
             do: "add",
@@ -778,7 +698,6 @@ describe("SpaceLive (E4, E13, E14)", () => {
           },
         ]);
         const payId = idOf(paid, "pay");
-        yield* live.look(as("rhea"), { orgId, space: "invoices" });
         const invEvents: Array<AvalonEngineLiveEvent> = [];
         const invFiber = yield* live.live(as("rhea"), { orgId, space: "invoices" }).pipe(
           Stream.runForEach((e) => Effect.sync(() => void invEvents.push(e))),
@@ -788,9 +707,6 @@ describe("SpaceLive (E4, E13, E14)", () => {
         yield* act("rhea", [{ do: "reverse", id: payId }], "chief");
         yield* flushBursts;
         assert.lengthOf(invEvents, 2);
-        const sinceInv = yield* live.sinceLooked(as("rhea"), { orgId, space: "invoices" });
-        assert.strictEqual(sinceInv.spaces[0]!.total, 1);
-        assert.include(sinceInv.spaces[0]!.items[0]!.summary, "removed");
         yield* Fiber.interrupt(invFiber);
 
         // 4) Removing a person terminates their open live stream on the next burst instead of leaking.
@@ -807,49 +723,43 @@ describe("SpaceLive (E4, E13, E14)", () => {
       }).pipe(Effect.provide(makeTestLayer())),
   );
 
-  it.effect(
-    "WAL reader pool: live, sinceLooked, sight, and sightChange run read-only on file SQLite",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.setTime(1_797_919_200_000);
-        const { api } = yield* seed;
-        const live = yield* SpaceLive.SpaceLive;
+  it.effect("WAL reader pool: live, sight, and sightChange run read-only on file SQLite", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_797_919_200_000);
+      const { api } = yield* seed;
+      const live = yield* SpaceLive.SpaceLive;
 
-        // Write on writer (`look`), then read on WAL reader pool (`live`, `sinceLooked`, `sight`, `sightChange`).
-        yield* live.look(as("dev"), { orgId, space: "tasks" });
-        yield* act("rhea", [{ do: "edit", id: api, with: { what: "WAL reader test" } }]);
+      // Write on the writer, then read on the WAL reader pool (`live`, `sight`, `sightChange`).
+      yield* act("rhea", [{ do: "edit", id: api, with: { what: "WAL reader test" } }]);
 
-        const [first] = yield* live
-          .live(as("dev"), { orgId, space: "tasks" })
-          .pipe(Stream.take(1), Stream.runCollect);
-        assert.strictEqual(first?._tag, "ready");
+      const [first] = yield* live
+        .live(as("dev"), { orgId, space: "tasks" })
+        .pipe(Stream.take(1), Stream.runCollect);
+      assert.strictEqual(first?._tag, "ready");
 
-        const since = yield* live.sinceLooked(as("dev"), { orgId, space: "tasks" });
-        assert.strictEqual(since.spaces[0]!.total, 1);
+      const who = yield* live.sight(as("dev"), { orgId, space: "tasks", record: api });
+      assert.include(
+        who.people.map((p) => p.id),
+        "dev",
+      );
 
-        const who = yield* live.sight(as("dev"), { orgId, space: "tasks", record: api });
-        assert.include(
-          who.people.map((p) => p.id),
-          "dev",
-        );
-
-        const preview = yield* live.sightChange(as("rhea"), {
-          orgId,
-          commands: [{ do: "edit", id: api, with: { private: "yes" } }],
-        });
-        assert.deepEqual(
-          preview.loses.map((one) => one.personId),
-          ["nita"],
-        );
-      }).pipe(
-        Effect.provide(
-          SpaceLive.layer.pipe(
-            Layer.provideMerge(SpaceEngine.layer),
-            Layer.provideMerge(SpaceRecords.layer),
-            Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
-          ),
+      const preview = yield* live.sightChange(as("rhea"), {
+        orgId,
+        commands: [{ do: "edit", id: api, with: { private: "yes" } }],
+      });
+      assert.deepEqual(
+        preview.loses.map((one) => one.personId),
+        ["nita"],
+      );
+    }).pipe(
+      Effect.provide(
+        SpaceLive.layer.pipe(
+          Layer.provideMerge(SpaceEngine.layer),
+          Layer.provideMerge(SpaceRecords.layer),
+          Layer.provideMerge(makeMigratedSqliteLayer({ storage: "file" })),
         ),
       ),
+    ),
   );
 });
 
@@ -1025,7 +935,6 @@ describe("SpaceLive over a made-up Space", () => {
     Effect.gen(function* () {
       yield* floorSeed;
       const store = yield* SpaceRecords.SpaceRecords;
-      const live = yield* SpaceLive.SpaceLive;
       for (const [person, role] of [
         ["dev", "taster"],
         ["mira", "counter"],
@@ -1036,7 +945,6 @@ describe("SpaceLive over a made-up Space", () => {
         { do: "add", kind: "drops", with: { name: "First", pot: "$pot" } },
       ]);
       const pot = idOf(made, "pot");
-      yield* live.look(as("dev"), { orgId, space: "floor" });
       const dev = yield* watch("dev");
       const mira = yield* watch("mira");
       /** Which kinds each of them hears changed. */
@@ -1057,8 +965,6 @@ describe("SpaceLive over a made-up Space", () => {
       assert.deepStrictEqual(yield* heard(edit({ amount: 5 })), [[], ["pots"]]);
       assert.deepStrictEqual(yield* heard({ do: "move", id: pot, by: "pour" }), [[], []]);
       assert.deepStrictEqual(yield* heard(edit({ keeper: "rhea" })), [[], []]);
-      const { spaces } = yield* live.sinceLooked(as("dev"), { orgId, space: "floor" });
-      assert.strictEqual(spaces[0]!.total, 0);
       // A field he can't read opens a record under it to him, then more of the pot itself.
       assert.deepStrictEqual(yield* heard(edit({ open_to: "dev" })), [["drops"], []]);
       assert.deepStrictEqual(yield* heard(edit({ keeper: "dev" })), [["pots"], []]);
@@ -1076,7 +982,6 @@ describe("SpaceLive over a made-up Space", () => {
     Effect.gen(function* () {
       yield* floorSeed;
       const live = yield* SpaceLive.SpaceLive;
-      yield* live.look(as("dev"), { orgId, space: "floor" });
       const [opened] = yield* watch("dev");
       const since = () =>
         live
@@ -1101,9 +1006,6 @@ describe("SpaceLive over a made-up Space", () => {
         ["cards"],
         undefined,
       ]);
-      const { spaces } = yield* live.sinceLooked(as("dev"), { orgId, space: "floor" });
-      assert.strictEqual(spaces[0]!.total, 1);
-      assert.isFalse(spaces[0]!.capped);
     }).pipe(Effect.provide(makeTestLayer())),
   );
 

@@ -70,13 +70,16 @@ export const avalonNeedSays = (need: AvalonEngineRoleNeed, name: string | null, 
       : COPY.needsBoth(name, follow, none, some),
   );
 };
-/** The role picked for each of these, by the Space that keeps it. The first one until another is. */
+/**
+ * The role picked for each of these, by the Space that keeps it. Until someone picks: the first, which
+ * opens least, where the role is no use without one, and none where it only shows less.
+ */
 export type AvalonNeedPicks = Readonly<Record<string, string | null>>;
 export const avalonNeedPick = (need: AvalonEngineRoleNeed, picks: AvalonNeedPicks) => {
   const asked = picks[need.space];
-  return asked === null
-    ? undefined
-    : (need.roles.find((one) => one.role === asked) ?? need.roles[0]);
+  if (asked === null) return undefined;
+  const works = need.none === undefined && need.add === undefined;
+  return need.roles.find((one) => one.role === asked) ?? (works ? undefined : need.roles[0]);
 };
 export const avalonNeedChanges = (
   needs: ReadonlyArray<AvalonEngineRoleNeed>,

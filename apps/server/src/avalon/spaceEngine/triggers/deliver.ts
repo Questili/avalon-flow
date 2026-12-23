@@ -7,66 +7,63 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
-import * as Option from "effect/Option";
+import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { tell, type News } from "../../bell/bell.ts";
-import { DAY_MS, HOUR_MS } from "../../durations.ts";
 import {
-  AvalonEventQueue,
+  type AvalonEventQueue,
   AvalonEventQueueConflict,
   AvalonEventQueueRetiredAgent,
   AvalonEventQueueUnknownAgent,
   AvalonEventQueueUnknownEvent,
 } from "../../lead/AvalonEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
-import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { shortHash } from "../../shortHash.ts";
-import { quoteLine } from "../../text.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import { textLocale } from "../../work/companyProfile.ts";
-import { outsideIn } from "../build/outside.ts";
-import { namedIn, shownRows } from "../build/records.ts";
 import { listed } from "../build/words.ts";
-import { figureLabel, labelOf } from "../service/words.ts";
-import type { Company, Raw, SpaceStore } from "../types.ts";
+import { figureLabel } from "../service/words.ts";
+import type { Company, SpaceStore } from "../types.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING } from "../waits/query.ts";
-import { formatDueDay } from "../waits/tell.ts";
 import { agentsAmong, askedIn, queueWake, writerAgent } from "./askAgent.ts";
 import {
   GIVEN,
   LATE,
-  figureNumber,
-  formatFigureValue,
   kindManyWord,
   kindOneWord,
   ownersInstruction,
-  stageWord,
-  TITLE_MAX,
   type FireContext,
 } from "./evaluate.ts";
-import type { Fact, RecordFact } from "./facts.ts";
-import { readLate } from "./late.ts";
+import type { Fact } from "./facts.ts";
+import { behindFigure, contextFor, figureSays, manyContext, whatHappened } from "./happened.ts";
 import { agentsHere, isLateAgent } from "./lateAgent.ts";
-import { dateLabel } from "./say.ts";
-import { decodeChain, encodeChain, type DecodedTrigger, type StoredFireStatus } from "./schema.ts";
+import {
+  agentsUnderCap,
+  encodeKeys,
+  loopReason,
+  MAX_CHAIN_DEPTH,
+  ONE_BY_ONE,
+  recordFire,
+  underHourlyCap,
+  unfired,
+  wokenKey,
+  type ChainInfo,
+} from "./limits.ts";
+import {
+  activePerson,
+  chatMembers,
+  openTo,
+  readAlike,
+  seenBy,
+  type FireCandidate,
+  type Seen,
+} from "./readers.ts";
+import type { DecodedTrigger, StoredFireStatus } from "./schema.ts";
 import { whoIs } from "./them.ts";
 
-/**
- * How far one agent turn may lead to another through Spaces. What a woken agent changes waits for a
- * tap (`triggerMaker`), so this holds only for a turn a person joined.
- */
-const MAX_CHAIN_DEPTH = 2;
-/** More than this in one look is one notice with the count. */
-export const ONE_BY_ONE = 5;
-/** What one trigger may do in an hour. Past it, what comes waits and is told together. */
-export const MAX_AGENT_TURNS_PER_HOUR = 20;
-export const MAX_NOTICES_PER_HOUR = 60;
-
-const encodeKeys = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const isChatError = Schema.is(AvalonChatError);
 const isQueueRefusal = Schema.is(
   Schema.Union([
@@ -80,530 +77,10 @@ const isQueueRefusal = Schema.is(
 const isRefusal = (error: unknown) =>
   isQueueRefusal(error) || (isChatError(error) && error.reason !== "unavailable");
 
-export type ChainInfo = {
-  readonly depth: number;
-  readonly triggers: ReadonlyArray<string>;
-};
-
-export const emptyChain: ChainInfo = { depth: 0, triggers: [] };
-
-/** How a chain names the agent a trigger woke: it may wake another next, never the same one again. */
-const wokenKey = (triggerId: string, agentId: string) => `${triggerId}:${agentId}`;
-
-/**
- * Traces a Space change back to any Space trigger behind it: its `via` names the turn that wrote it
- * ("turn:<wakeupId>") or whose card a person tapped ("card:<wakeupId>:…").
- * Survives restarts because both `avalon_events` and `avalon_engine_trigger_fires` live in SQLite.
- */
-export const traceChain = Effect.fn("SpaceTriggers.traceChain")(function* (
-  orgId: AvalonOrgId,
-  via: string | undefined,
-) {
-  const wakeupId = /^(?:turn|card):([^:]+)/.exec(via ?? "")?.[1];
-  if (wakeupId === undefined) return emptyChain;
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    triggerId: string;
-    agentId: string;
-    chainDepth: number;
-    chainJson: string;
-  }>`SELECT f.trigger_id AS "triggerId", e.agent_id AS "agentId", f.chain_depth AS "chainDepth", f.chain_json AS "chainJson"
-    FROM avalon_events e
-    JOIN avalon_engine_trigger_fires f
-      ON f.org_id = e.org_id AND f.event_id = e.event_id
-    WHERE e.org_id = ${orgId} AND e.wakeup_id = ${wakeupId}`;
-  if (rows.length === 0) return emptyChain;
-  let maxDepth = 0;
-  const triggers = new Set<string>();
-  for (const row of rows) {
-    maxDepth = Math.max(maxDepth, row.chainDepth + 1);
-    triggers.add(row.triggerId);
-    triggers.add(wokenKey(row.triggerId, row.agentId));
-    const prev = Option.getOrElse(decodeChain(row.chainJson), () => []);
-    for (const id of prev) triggers.add(id);
-  }
-  return { depth: maxDepth, triggers: [...triggers] };
-});
-
-const loopReason = (triggerId: string, chain: ChainInfo): string | undefined => {
-  if (chain.triggers.includes(triggerId)) {
-    return "Skipped: it was set off by its own work, which would go round in a loop.";
-  }
-  if (chain.depth > MAX_CHAIN_DEPTH) {
-    return "Skipped: too many automations in a row had set each other off.";
-  }
-  return undefined;
-};
-
-export const recordFire = Effect.fn("SpaceTriggers.recordFire")(function* (input: {
-  readonly orgId: AvalonOrgId;
-  readonly triggerId: string;
-  readonly fireKey: string;
-  readonly recordId: string | null;
-  readonly status: StoredFireStatus;
-  readonly summary: string;
-  readonly messageId?: string | null;
-  readonly eventId?: string | null;
-  readonly chain: ChainInfo;
-  readonly at: number;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  const inserted = yield* sql<{ fireKey: string }>`
-    INSERT INTO avalon_engine_trigger_fires
-      (org_id, trigger_id, fire_key, record_id, status, summary, message_id, event_id,
-       chain_depth, chain_json, at)
-    VALUES
-      (${input.orgId}, ${input.triggerId}, ${input.fireKey}, ${input.recordId},
-       ${input.status}, ${input.summary}, ${input.messageId ?? null}, ${input.eventId ?? null},
-       ${input.chain.depth}, ${encodeChain(input.chain.triggers)}, ${input.at})
-    ON CONFLICT (org_id, trigger_id, fire_key) DO NOTHING
-    RETURNING fire_key AS "fireKey"`;
-  if (inserted.length > 0 && input.status === "ran") {
-    yield* sql`UPDATE avalon_engine_triggers
-      SET run_count = run_count + 1, last_ran_at = ${input.at}, updated_at = ${input.at}
-      WHERE org_id = ${input.orgId} AND trigger_id = ${input.triggerId}`;
-  }
-  return inserted.length > 0;
-});
-
-/** The ones among these that a trigger has not dealt with yet. */
-export const unfired = Effect.fn("SpaceTriggers.unfired")(function* <
-  A extends { readonly fireKey: string },
->(orgId: AvalonOrgId, triggerId: string, some: ReadonlyArray<A>) {
-  if (some.length === 0) return some;
-  const sql = yield* SqlClient.SqlClient;
-  const fired = yield* sql<{
-    key: string;
-  }>`SELECT fire_key AS "key" FROM avalon_engine_trigger_fires
-    WHERE org_id = ${orgId} AND trigger_id = ${triggerId}
-      AND fire_key IN (SELECT value FROM json_each(${encodeKeys(some.map((one) => one.fireKey))}))`;
-  const done = new Set(fired.map((one) => one.key));
-  return some.filter((one) => !done.has(one.fireKey));
-});
-
-const underHourlyCap = Effect.fn("SpaceTriggers.underHourlyCap")(function* (
-  orgId: AvalonOrgId,
-  trigger: DecodedTrigger,
-  now: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const cap =
-    trigger.action._tag === "agent_turn" ? MAX_AGENT_TURNS_PER_HOUR : MAX_NOTICES_PER_HOUR;
-  const [row] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_engine_trigger_fires
-    WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId} AND status = 'ran'
-      AND at >= ${now - HOUR_MS} AND at > ${trigger.startedAt}`;
-  return (row?.n ?? 0) < cap;
-});
-
-/** Whether `more` agents may be woken now. One giving may name more than an hour holds, by itself. */
-const agentsUnderCap = Effect.fn("SpaceTriggers.agentsUnderCap")(function* (
-  orgId: AvalonOrgId,
-  trigger: DecodedTrigger,
-  more: number,
-  now: number,
-) {
-  if (more === 0) return true;
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_engine_trigger_fires
-    WHERE org_id = ${orgId} AND trigger_id = ${trigger.triggerId} AND event_id IS NOT NULL
-      AND at >= ${now - HOUR_MS} AND at > ${trigger.startedAt}`;
-  const n = row?.n ?? 0;
-  return n === 0 || n + more <= MAX_AGENT_TURNS_PER_HOUR;
-});
-
-export const activePerson = Effect.fn("SpaceTriggers.activePerson")(function* (
-  orgId: AvalonOrgId,
-  personId: AvalonPersonId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ id: string }>`SELECT person_id AS id FROM avalon_people
-    WHERE org_id = ${orgId} AND person_id = ${personId} AND removed_at IS NULL`;
-  return row !== undefined;
-});
-
-export const chatMembers = Effect.fn("SpaceTriggers.chatMembers")(function* (
-  orgId: AvalonOrgId,
-  chatId: AvalonChatId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [chat] = yield* sql<{ chatId: string }>`SELECT chat_id AS "chatId" FROM avalon_chats
-    WHERE org_id = ${orgId} AND chat_id = ${chatId} AND archived_at IS NULL`;
-  if (chat === undefined) return undefined;
-  const members = yield* sql<{ personId: string }>`SELECT DISTINCT person_id AS "personId"
-    FROM avalon_chat_members
-    WHERE org_id = ${orgId} AND chat_id = ${chatId}
-      AND principal_kind = 'person' AND left_at IS NULL AND person_id IS NOT NULL
-    ORDER BY person_id`;
-  return members.map((one) => AvalonPersonId.make(one.personId));
-});
-
 export type DeliveryDeps = {
   readonly store: SpaceStore;
   readonly eventQueue: Option.Option<AvalonEventQueue["Service"]>;
 };
-
-export type FireCandidate = {
-  readonly fireKey: string;
-  readonly fact: Fact;
-  readonly chain: ChainInfo;
-  /** The save it came with, when what one save brought is told together. */
-  readonly save?: string;
-  /** What the change it came from keeps as its `via`. */
-  readonly via?: string;
-};
-
-type Seen = {
-  readonly title: string | undefined;
-  readonly stage: string | undefined;
-  readonly fields: Readonly<Record<string, string>>;
-};
-
-export const peopleIn = (value: unknown): ReadonlyArray<string> =>
-  typeof value === "string"
-    ? [value]
-    : Array.isArray(value)
-      ? value.filter((one) => typeof one === "string")
-      : [];
-
-/** Why someone who can open a record may still not hear who has it, by its own cell. */
-const givenShut = (fact: RecordFact, cell: Raw | undefined, personId: string) => {
-  const inIt = peopleIn(cell);
-  return fact.given?.to.includes(personId) === true
-    ? inIt.includes(personId)
-      ? undefined
-      : "can't see that it is theirs"
-    : inIt.length > 0
-      ? undefined
-      : "can't see who has it";
-};
-
-/** What one person can read of a fact, or why it isn't theirs to be told. */
-const seenBy = Effect.fn("SpaceTriggers.seenBy")(function* (
-  store: SpaceStore,
-  orgId: AvalonOrgId,
-  personId: AvalonPersonId,
-  company: Company,
-  fact: Fact,
-  now: string,
-) {
-  const who = yield* store.who(orgId, {
-    id: personId,
-    owner: yield* ownerLevel(orgId, personId),
-  });
-  if (fact._tag === "figure") {
-    const answer = yield* store.figure(orgId, who, fact.ask);
-    const value =
-      answer === undefined ? undefined : figureNumber(answer.value, fact.when.currency, fact.home);
-    if (value === undefined) return "can't open this number";
-    if (value !== fact.value) return "sees this number differently";
-    return { title: undefined, stage: undefined, fields: {} } satisfies Seen;
-  }
-  const row = yield* store.record(orgId, who, fact.recordId);
-  if (row === undefined) return "can't open this record";
-  const { when } = fact;
-  if (when._tag === "stage" && row.stage === null) return "can't see its step";
-  if (when._tag === "given") {
-    const shut = givenShut(fact, row.cells[when.field], personId);
-    if (shut !== undefined) return shut;
-  }
-  if (when._tag === "late") {
-    const hits = yield* readLate({
-      orgId,
-      who,
-      kind: when.kind,
-      wait: when.wait,
-      days: when.days,
-      now,
-      recordId: row.id,
-    });
-    if (!hits.some((hit) => hit.due === fact.due)) return "can't see that it is late";
-  }
-  const titles = yield* store.titles(orgId, who, [row.id]);
-  const [shown] = yield* shownRows(store, orgId, who, company.c, [row]);
-  return {
-    title: titles.get(row.id) || undefined,
-    stage: row.stage === null ? undefined : stageWord(company.c, row.kind, row.stage),
-    fields: shown?.fields ?? {},
-  } satisfies Seen;
-});
-
-/** The ones among many that one person may be told of: as `seenBy`, without reading each in full. */
-const openTo = Effect.fn("SpaceTriggers.openTo")(function* (
-  store: SpaceStore,
-  orgId: AvalonOrgId,
-  personId: AvalonPersonId,
-  some: ReadonlyArray<FireCandidate>,
-  now: string,
-) {
-  const who = yield* store.who(orgId, {
-    id: personId,
-    owner: yield* ownerLevel(orgId, personId),
-  });
-  const ids = some.flatMap(({ fact }) => (fact._tag === "record" ? [fact.recordId] : []));
-  const open = new Set((yield* store.titles(orgId, who, ids)).keys());
-  const when = some[0]?.fact.when;
-  if (when?._tag === "late") {
-    const { kind, wait, days } = when;
-    const hits = yield* readLate({ orgId, who, kind, wait, days, now });
-    const late = new Set(hits.map((hit) => `${hit.recordId} ${hit.due}`));
-    return some.filter(
-      ({ fact }) => fact._tag === "record" && late.has(`${fact.recordId} ${fact.due}`),
-    );
-  }
-  if (when?._tag === "stage")
-    for (const id of open)
-      if ((yield* store.record(orgId, who, id))?.stage == null) open.delete(id);
-  if (when?._tag === "given")
-    for (const { fact } of some)
-      if (fact._tag === "record" && open.has(fact.recordId)) {
-        const row = yield* store.record(orgId, who, fact.recordId);
-        if (givenShut(fact, row?.cells[when.field], personId) !== undefined)
-          open.delete(fact.recordId);
-      }
-  return some.filter(({ fact }) => fact._tag === "record" && open.has(fact.recordId));
-});
-
-/** Where words from outside the company came from, in every record these words quote. */
-export const outsideBehind = Effect.fn("SpaceTriggers.outsideBehind")(function* (
-  store: SpaceStore,
-  orgId: AvalonOrgId,
-  reader: AvalonPersonId,
-  company: Company,
-  { record }: FireContext,
-) {
-  const who = yield* store.who(orgId, { id: reader, owner: yield* ownerLevel(orgId, reader) });
-  const row = record === undefined ? undefined : yield* store.record(orgId, who, record.id);
-  return row === undefined ? [] : yield* outsideIn(store, orgId, who, namedIn(company.c, [row]));
-});
-
-/** Only what every one of them reads, in the same words. */
-const inCommon = ([first, ...others]: ReadonlyArray<Seen>): Seen => ({
-  title: others.every((one) => one.title === first?.title) ? first?.title : undefined,
-  stage: others.every((one) => one.stage === first?.stage) ? first?.stage : undefined,
-  fields: Object.fromEntries(
-    Object.entries(first?.fields ?? {}).filter(([name, value]) =>
-      others.every((one) => one.fields[name] === value),
-    ),
-  ),
-});
-
-/** Which of these everyone in `readers` may be told of, and what they all read, or why none. */
-export const readAlike = Effect.fn("SpaceTriggers.readAlike")(function* (
-  store: SpaceStore,
-  orgId: AvalonOrgId,
-  company: Company,
-  readers: ReadonlyArray<AvalonPersonId>,
-  facts: ReadonlyArray<FireCandidate>,
-  moment: string,
-) {
-  let open = facts;
-  if (facts.length > 1)
-    for (const id of readers) open = yield* openTo(store, orgId, id, open, moment);
-  if (open.length === 0) return "can't open any of them";
-  if (open.length > 1) return { open, seen: undefined };
-  const seen: Array<Seen> = [];
-  for (const id of readers) {
-    const one = yield* seenBy(store, orgId, id, company, open[0]!.fact, moment);
-    if (typeof one === "string") return one;
-    seen.push(one);
-  }
-  return { open, seen: inCommon(seen) };
-});
-
-const lateSays = ({ c }: Company, fact: RecordFact, one: string, today: string, locale: string) => {
-  const due = fact.due ?? today;
-  const day = formatDueDay(due, today, locale);
-  const over = Math.round((Date.parse(today) - Date.parse(due.slice(0, 10))) / DAY_MS);
-  const date = dateLabel(c, fact.when.kind, fact.wait);
-  const of = date === undefined ? one : `“${date}” on ${one}`;
-  if (over < 0 || (over === 0 && due.length === 10))
-    return over === 0 ? `${of} is due today` : `${of} is due on ${day}`;
-  return over < 2 ? `${of} is late (due ${day})` : `${of} is ${over} days late (due ${day})`;
-};
-
-/**
- * What happened to one thing, for a row in someone's bell: its name and what it is for are said
- * beside it. A day is a date, which stays true.
- */
-const whatHappened = (
-  { c }: Company,
-  fact: RecordFact,
-  /** Whoever reads it, and who gave it. */
-  to: { readonly personId: string; readonly giver: string },
-  today: string,
-  locale: string,
-) => {
-  const { when } = fact;
-  if (when._tag === "added") return `New ${kindOneWord(c, when.kind).toLowerCase()}`;
-  if (when._tag === "stage") return stageWord(c, when.kind, when.stage);
-  if (when._tag === "late") {
-    const due = fact.due ?? today;
-    const date = dateLabel(c, when.kind, fact.wait);
-    const over = due.slice(0, 10) < today;
-    const day = formatDueDay(due, today, locale);
-    return date === undefined
-      ? `${over ? "Was due" : "Due"} ${day}`
-      : `${date} ${over ? "was due" : "is due"} ${day}`;
-  }
-  const field = c.kinds[when.kind]?.fields[when.field];
-  if (fact.given?.to.includes(to.personId) !== true)
-    return `Someone new under “${labelOf(when.field, field?.d)}”`;
-  const back = fact.given.back.includes(to.personId);
-  return field?.ty.t === "people"
-    ? `${to.giver} put you ${back ? "back " : ""}on it`
-    : `${to.giver} gave it ${back ? "back " : ""}to you`;
-};
-
-/** "Rhea gave you job “A”", to the agent it was given to. */
-const givenTo = (
-  { c }: Company,
-  some: ReadonlyArray<FireCandidate>,
-  seen: Seen | undefined,
-  giver: string,
-) => {
-  const { when } = some[0]!.fact;
-  if (when._tag !== "given") return "";
-  const kind = kindOneWord(c, when.kind).toLowerCase();
-  const what =
-    some.length > 1
-      ? `${some.length} ${kindManyWord(c, when.kind).toLowerCase()}`
-      : seen?.title === undefined
-        ? `a ${kind}`
-        : `${kind} ${quoteLine(seen.title, TITLE_MAX)}`;
-  const people = c.kinds[when.kind]?.fields[when.field]?.ty.t === "people";
-  return `${giver} ${people ? "put you on" : "gave you"} ${what}`;
-};
-
-/** Many at once, as one line: how many of what. */
-const manyContext = (
-  company: Company,
-  spaceName: string,
-  some: ReadonlyArray<FireCandidate>,
-  moment: string,
-): FireContext & { readonly said: string } => {
-  const { c } = company;
-  const facts = some.flatMap(({ fact }) => (fact._tag === "record" ? [fact] : []));
-  const { when } = facts[0]!;
-  const many = kindManyWord(c, when.kind).toLowerCase();
-  const over = (due = moment) => due < moment.slice(0, due.length);
-  const late = facts.filter((fact) => over(fact.due)).length;
-  const said =
-    when._tag === "added"
-      ? `${facts.length} new ${many}`
-      : when._tag === "stage"
-        ? `${facts.length} ${many} reached ${stageWord(c, when.kind, when.stage)}`
-        : when._tag === "given"
-          ? `${facts.length} ${many} have someone new under “${labelOf(when.field, c.kinds[when.kind]?.fields[when.field]?.d)}”`
-          : `${facts.length} ${many} are ${late === facts.length ? "late" : late === 0 ? "due soon" : "late or due soon"}`;
-  return {
-    said,
-    headline: `${spaceName}: ${said}.`,
-    records: facts.map((fact) => fact.recordId),
-  };
-};
-
-const BEHIND = 3;
-/**
- * The records a count is of, as this person may open them, where the Space keeps a list of the same:
- * "Gloves, Masks and 2 more" says what is low, and "4, above 0" doesn't.
- */
-const behindFigure = Effect.fn("SpaceTriggers.behindFigure")(function* (
-  store: SpaceStore,
-  orgId: AvalonOrgId,
-  { c }: Company,
-  personId: AvalonPersonId,
-  figure: string,
-) {
-  const node = c.figures[figure]?.node;
-  if (node?.op !== "agg" || node.fn !== "count" || node.where === undefined) return undefined;
-  const { kind, where } = node;
-  const list = c.lists.find((one) => one.kind === kind && Equal.equals(one.where, where));
-  if (list === undefined) return undefined;
-  const who = yield* store.who(orgId, {
-    id: personId,
-    owner: yield* ownerLevel(orgId, personId),
-  });
-  const page = yield* store.list(orgId, who, { kind, list: list.id, size: BEHIND });
-  if (page === undefined || page.rows.length === 0) return undefined;
-  const titles = yield* store.titles(
-    orgId,
-    who,
-    page.rows.map((row) => row.id),
-  );
-  const names = page.rows.map((row) => titles.get(row.id) || kindOneWord(c, kind));
-  const left = page.count - names.length;
-  return left > 0 ? `${names.join(", ")} and ${left} more` : listed(names);
-});
-
-/** "now ₹6,000 (went above ₹5,000)" */
-const figureSays = ({ c }: Company, fact: Extract<Fact, { readonly _tag: "figure" }>) => {
-  const said = (value: number) =>
-    formatFigureValue(c, fact.ask.name, value, fact.when.currency, fact.home);
-  return `${said(fact.value)}, ${fact.when.side} ${said(fact.when.threshold)}`;
-};
-
-const contextOf = (
-  company: Company,
-  spaceName: string,
-  { fact }: FireCandidate,
-  seen: Seen,
-  today: string,
-  locale: string,
-): FireContext => {
-  const { c } = company;
-  if (fact._tag === "figure") {
-    return {
-      headline: `${spaceName}: ${figureLabel(c, fact.ask.name)} is ${figureSays(company, fact)}.`,
-    };
-  }
-  const { when, recordId } = fact;
-  const kind = kindOneWord(c, when.kind).toLowerCase();
-  const one =
-    seen.title === undefined ? `a ${kind}` : `${kind} ${quoteLine(seen.title, TITLE_MAX)}`;
-  const said =
-    when._tag === "added"
-      ? seen.title === undefined
-        ? `a new ${kind}`
-        : `new ${one}`
-      : when._tag === "stage"
-        ? `${one} reached ${stageWord(c, when.kind, when.stage)}`
-        : when._tag === "given"
-          ? `${one} has someone new under “${labelOf(when.field, c.kinds[when.kind]?.fields[when.field]?.d)}”`
-          : lateSays(company, fact, one, today, locale);
-  return {
-    headline: `${spaceName}: ${said}.`,
-    record: { id: recordId, ...seen },
-  };
-};
-
-/** What happened, in words for whoever reads `seen`: one thing, or many with their count. */
-export const contextFor = Effect.fn("SpaceTriggers.contextFor")(function* (
-  orgId: AvalonOrgId,
-  company: Company,
-  spaceName: string,
-  some: ReadonlyArray<FireCandidate>,
-  seen: Seen | undefined,
-  moment: string,
-  /** Who gave it, to the agent it was given to. */
-  giver?: string,
-) {
-  const about =
-    seen === undefined
-      ? manyContext(company, spaceName, some, moment)
-      : contextOf(
-          company,
-          spaceName,
-          some[0]!,
-          seen,
-          moment.slice(0, 10),
-          yield* textLocale(orgId),
-        );
-  const context: FireContext =
-    giver === undefined
-      ? about
-      : { ...about, headline: `${spaceName}: ${givenTo(company, some, seen, giver)}.` };
-  return context;
-});
 
 /** The chat an agent is asked in and everyone who reads it there, or why it can't be. */
 const destinationOf = Effect.fn("SpaceTriggers.destination")(function* (

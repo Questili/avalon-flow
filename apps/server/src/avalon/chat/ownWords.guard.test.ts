@@ -39,7 +39,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/lead/ChatSharing.ts": [2, 2, 0, AUDIENCE],
   "avalon/lead/ChatWake.ts": [3, 0, 0, WAKES],
   // `fromOwnerAlone` reads the wake's events: the owner's own group words, copied, are still his.
-  "avalon/lead/Handoff.ts": [2, 4, 0, OWN_WORD],
+  "avalon/lead/Handoff.ts": [3, 4, 0, OWN_WORD],
   "avalon/lead/AvalonBudget.ts": [0, 5, 0, SHOWN],
   "avalon/lead/AvalonEventQueue.ts": [2, 9, 0, WAKES],
   "avalon/lead/AvalonLevels.ts": [1, 3, 0, SHOWN],

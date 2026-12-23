@@ -4,7 +4,6 @@ import {
   AvalonPersonId,
   type AvalonEngineTrigger,
   type AvalonEngineTriggerAction,
-  type AvalonEngineTriggerCreateInput,
   type AvalonEngineTriggerPauseInput,
   type AvalonEngineTriggerRemoveInput,
   type AvalonEngineTriggerRun,
@@ -44,21 +43,18 @@ import { readCatalog } from "../store/catalog.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING, readDone } from "../waits/query.ts";
 import { inTheDay } from "../waits/tell.ts";
+import { deliverFire, type DeliveryDeps } from "./deliver.ts";
 import {
-  activePerson,
-  deliverFire,
   emptyChain,
   MAX_AGENT_TURNS_PER_HOUR,
   MAX_NOTICES_PER_HOUR,
   ONE_BY_ONE,
-  peopleIn,
   recordFire,
   traceChain,
   unfired,
   type ChainInfo,
-  type DeliveryDeps,
-  type FireCandidate,
-} from "./deliver.ts";
+} from "./limits.ts";
+import { activePerson, peopleIn, type FireCandidate } from "./readers.ts";
 import { momentOf } from "./moment.ts";
 import { figureKeyOf, figureNumber, isCrossed, kindHasLateWait, periodRange } from "./evaluate.ts";
 import { lastDueDay, readLate, type LateHit } from "./late.ts";
@@ -112,6 +108,16 @@ const settled = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.mapError((error) => (isChatError(error) ? error : unavailable)),
   );
 
+/** One an owner asks an agent for, beside those a Space's definition brings. */
+type NewTrigger = {
+  readonly orgId: AvalonOrgId;
+  readonly space: string;
+  readonly name?: string | undefined;
+  readonly when: AvalonEngineTriggerWhen;
+  readonly action: AvalonEngineTriggerAction;
+  readonly sourceEvent?: string | undefined;
+};
+
 export class SpaceTriggers extends Context.Service<
   SpaceTriggers,
   {
@@ -119,10 +125,9 @@ export class SpaceTriggers extends Context.Service<
       people: People,
       input: AvalonEngineTriggersListInput,
     ) => Answer<{ readonly triggers: ReadonlyArray<AvalonEngineTrigger> }>;
-    readonly create: (
-      people: People,
-      input: AvalonEngineTriggerCreateInput & { readonly sourceEvent?: string | undefined },
-    ) => Answer<AvalonEngineTrigger>;
+    /** What adding this would do, in a sentence, checked as `create` checks it; adds nothing. */
+    readonly describe: (people: People, input: Omit<NewTrigger, "name">) => Answer<string>;
+    readonly create: (people: People, input: NewTrigger) => Answer<AvalonEngineTrigger>;
     readonly pause: (
       people: People,
       input: AvalonEngineTriggerPauseInput,
@@ -579,25 +584,37 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
+  const drafted = Effect.fn("SpaceTriggers.drafted")(function* (
+    people: People,
+    input: Omit<NewTrigger, "name">,
+  ) {
+    const person = yield* requireOwner(people, input.orgId);
+    const company = yield* store.company(input.orgId);
+    const problem = validateWhen(company, input.space, input.when);
+    if (problem !== undefined) return yield* problem;
+    if (
+      input.action._tag === "tell_them" ||
+      (input.action._tag === "agent_turn" && input.action.agentId === undefined)
+    )
+      return yield* invalid("Say which person, chat or agent this is for.");
+    const targetLabel = yield* resolveTargetLabel(input.orgId, person.personId, input.action);
+    const home = yield* homeCurrency(input.orgId);
+    const says = `${input.action._tag === "agent_turn" ? "Ask" : "Tell"} ${targetLabel} ${whenSays(company.c, input.space, input.when, home)}`;
+    return { person, says };
+  });
+
+  const describe = Effect.fn("SpaceTriggers.describe")(
+    function* (people: People, input: Omit<NewTrigger, "name">) {
+      return (yield* drafted(people, input)).says;
+    },
+    settled,
+    withSql,
+  );
+
   const create = Effect.fn("SpaceTriggers.create")(
-    function* (
-      people: People,
-      input: AvalonEngineTriggerCreateInput & { readonly sourceEvent?: string | undefined },
-    ) {
-      const person = yield* requireOwner(people, input.orgId);
-      const company = yield* store.company(input.orgId);
-      const problem = validateWhen(company, input.space, input.when);
-      if (problem !== undefined) return yield* problem;
-      if (
-        input.action._tag === "tell_them" ||
-        (input.action._tag === "agent_turn" && input.action.agentId === undefined)
-      )
-        return yield* invalid("Say which person, chat or agent this is for.");
-      const targetLabel = yield* resolveTargetLabel(input.orgId, person.personId, input.action);
-      const home = yield* homeCurrency(input.orgId);
-      const name =
-        input.name?.trim() ||
-        `${input.action._tag === "agent_turn" ? "Ask" : "Tell"} ${targetLabel} ${whenSays(company.c, input.space, input.when, home)}`;
+    function* (people: People, input: NewTrigger) {
+      const { person, says } = yield* drafted(people, input);
+      const name = input.name?.trim() || says;
       const now = yield* Clock.currentTimeMillis;
       const triggerId = `trg_${SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16)}`;
       const cursorSeq = yield* maxSeq(input.orgId);
@@ -1247,7 +1264,7 @@ const make = Effect.gen(function* () {
     yield* scheduler.value.register("avalon-engine-triggers", tickAll());
   }
 
-  return SpaceTriggers.of({ list, create, pause, remove, runs, tickOrg, tickAll });
+  return SpaceTriggers.of({ list, describe, create, pause, remove, runs, tickOrg, tickAll });
 });
 
 export const layer = Layer.effect(SpaceTriggers, make);

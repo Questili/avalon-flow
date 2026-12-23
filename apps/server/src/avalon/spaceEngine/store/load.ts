@@ -8,6 +8,7 @@ import {
   checksOf,
   grantsOf,
   isKept,
+  partsAgain,
   kindOfId,
   nextLike,
   whole,
@@ -547,6 +548,22 @@ export class Loader {
         for (const field of Object.values(k.fields))
           if (isKept(k, field)) kept.set(field.name, new Set(this.#holds(id, field.name)));
         yield* this.#added(`${k.name}:rep ${id}`, k.name, kept, judge);
+        yield* this.#partsAgain(id, k.name, judge);
+      }
+    }
+  }
+  /** Its parts, and theirs, which come along with the next one of it. */
+  *#partsAgain(id: string, kind: string, judge: Judge): Reads<void> {
+    for (const k of partsAgain(this.c, kind)) {
+      const { field: link } = k.part!;
+      yield* this.#childrenOf(k.name, link, new Set([id]));
+      for (const part of this.#linking(k.name, link, new Set([id]))) {
+        const kept: Values = new Map();
+        for (const field of Object.values(k.fields))
+          if (isKept(k, field)) kept.set(field.name, new Set(this.#holds(part, field.name)));
+        kept.set(link, new Set([JSON.stringify(`${kind}:rep ${id}`)]));
+        yield* this.#added(`${k.name}:rep ${part}`, k.name, kept, judge);
+        yield* this.#partsAgain(part, k.name, judge);
       }
     }
   }

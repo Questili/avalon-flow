@@ -196,7 +196,8 @@ const findRecord = Effect.fn("AvalonDeclines.record")(function* (
 const refused = () =>
   new AvalonChatError({
     reason: "not_allowed",
-    message: "Only the person who answered the nudge can decline it.",
+    message:
+      "Not recorded: only their own answer to that nudge counts. If they turned it down, ask in one line whether to stop raising it.",
   });
 
 type Change = WordTurn & Target & { readonly at: number };

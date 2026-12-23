@@ -23,7 +23,8 @@ import { SpaceEngine } from "../service/SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
 import { exportTransfer } from "./exportCsv.ts";
 import { bestPlaces } from "./fit.ts";
-import { applyImport, planImport } from "./importPlan.ts";
+import { planImport } from "./importPlan.ts";
+import { applyImport } from "./importSave.ts";
 import { listTransferRuns, undoTransferBatch } from "./batches.ts";
 import { settledAs } from "../settled.ts";
 

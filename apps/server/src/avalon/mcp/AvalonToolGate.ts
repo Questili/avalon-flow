@@ -389,6 +389,20 @@ const gate = (
   );
 };
 
+const TEXT_SEARCHES: ReadonlySet<string> = new Set([
+  "docs_search",
+  "avalon_chat_search",
+  "memory_search",
+]);
+/** `query`, the word models reach for, is `text` here: the one name these tools document. */
+const searchWords = McpToolPolicy.toolCallPrepare((name, args) =>
+  Effect.sync(() => {
+    if (!TEXT_SEARCHES.has(name) || args.query === undefined || args.text !== undefined) return;
+    args.text = args.query;
+    delete args.query;
+  }),
+);
+
 /**
  * The event a call acts on, from the lead's running turn: a left-out one is the turn's latest
  * message or tap, else its first event; a message id becomes its event. Anything else stays, and
@@ -831,11 +845,7 @@ export const layer = ReadTools.layer.pipe(
     Layer.mergeAll(
       // First, so innermost: a confined turn's own refusal answers before this one.
       leadCallRefusal(Effect.succeed(outsideWorkGate), recordTool("tool.outside_work")),
-      McpToolPolicy.toolCallGate(
-        (name, args) =>
-          Effect.succeed(name !== "docs_search" || !Predicate.hasProperty(args, "query")),
-        "For docs_search, use text instead of query.",
-      ),
+      searchWords,
       leadChildResultMarks,
       callCounts,
       turnEvents,

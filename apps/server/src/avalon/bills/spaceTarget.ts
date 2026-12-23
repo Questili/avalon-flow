@@ -1,11 +1,12 @@
 import { AvalonChatError, type AvalonOrgId, type AvalonSignedMoney } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import type { PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { addDays } from "../dayText.ts";
 import { AvalonDocFiling } from "../files/docFiling.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
-import { everyRow, whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { everyRow, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import { rightsOf } from "../spaceEngine/service/rights.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
@@ -257,6 +258,41 @@ export const readSpaceRecords = Effect.fn("AvalonBills.readSpaceRecords")(functi
     if (row !== undefined) result.set(id, toBrief(row, target));
   }
   return result;
+});
+
+/**
+ * The record that already holds each of these bills' own file, whoever put it there and however.
+ * Told by the file's bytes, since one attached again or picked from Files has an id of its own.
+ */
+export const recordsWithBills = Effect.fn("AvalonBills.recordsWithBills")(function* (
+  orgId: AvalonOrgId,
+  hashes: ReadonlyArray<string>,
+) {
+  const answers = new Map<string, string>();
+  if (hashes.length === 0) return answers;
+  const found = yield* findBillTarget(orgId);
+  if (found._tag !== "ready") return answers;
+  const sql = yield* SqlClient.SqlClient;
+  // oxlint-disable-next-line t3code/avalon-file-reads -- only which record holds the same bytes; nothing of a file is shown.
+  const rows = yield* sql<{ hash: string; id: string }>`WITH same (hash, file) AS (
+      SELECT sha256, attachment_id FROM avalon_bill_reads
+        WHERE org_id = ${orgId} AND sha256 IN ${sql.in(hashes)}
+      UNION SELECT sha256, file_id FROM avalon_files
+        WHERE org_id = ${orgId} AND sha256 IN ${sql.in(hashes)})
+    SELECT same.hash, i.id FROM same
+      JOIN avalon_engine_files h ON h.org_id = ${orgId} AND h.file_id = same.file AND h.held = 1
+      JOIN avalon_engine_ids i ON i.rid = h.rid
+      JOIN avalon_engine_kinds k ON k.kind = i.kind AND k.name = ${found.target.kind}
+    ORDER BY h.rid`;
+  const records = yield* readSpaceRecords(
+    orgId,
+    systemWho(),
+    found.target,
+    rows.map((row) => row.id),
+  );
+  for (const { hash, id } of rows)
+    if (!answers.has(hash) && records.get(id)?.voided === false) answers.set(hash, id);
+  return answers;
 });
 
 export const largestInBillTarget = Effect.fn("AvalonBills.largestInBillTarget")(function* (

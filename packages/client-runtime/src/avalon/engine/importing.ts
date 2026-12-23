@@ -207,6 +207,8 @@ export function useAvalonImport(input: {
   const into =
     input.spaces.find((one) => one.kinds.some((kind) => kind.kind === picked)) ?? input.spaces[0]!;
   const { space, paused } = into;
+  /** Whether the kind is only the first there is, so a file may say better where its rows go. */
+  const [guessed, setGuessed] = useState(input.kind === undefined && kinds.length > 1);
   const [review, setReview] = useState<AvalonImportReview | null>(null);
   const [applied, setApplied] = useState<AvalonEngineTransferApplied | null>(null);
   const [undone, setUndone] = useState<AvalonEngineTransferUndone | null>(null);
@@ -249,11 +251,11 @@ export function useAvalonImport(input: {
     source: AvalonEngineTransferSource,
     label: string,
     answers: AvalonImportAnswers,
+    to = { space, kind: picked },
   ) => {
     const answer = await calls.check({
       orgId,
-      space,
-      kind: picked,
+      ...to,
       source,
       ...settledIn(answers),
     });
@@ -279,12 +281,13 @@ export function useAvalonImport(input: {
   const readSheet = async (
     file: ChosenFile,
     how: { readonly password?: string; readonly sheet?: string } = {},
+    to = { space, kind: picked },
   ) => {
     const answer = await calls.statement({
       orgId,
       name: file.name,
       data: file.data,
-      into: { space, kind: picked },
+      into: to,
       ...(how.password === undefined ? {} : { password: Redacted.make(how.password) }),
       ...(how.sheet === undefined ? {} : { sheet: how.sheet }),
     });
@@ -299,14 +302,25 @@ export function useAvalonImport(input: {
     setAdds(said ?? null);
     setBook(sheet === undefined || sheets === undefined ? null : { file, sheet, sheets });
     const name = file.name.slice(-FILE_NAME_MAX);
-    return look({ _tag: "paste", text: answer.value.csv, name }, file.name, NO_ANSWERS);
+    return look({ _tag: "paste", text: answer.value.csv, name }, file.name, NO_ANSWERS, to);
   };
-  const open = (source: AvalonEngineTransferSource, label: string) => {
+  const open = async (source: AvalonEngineTransferSource, label: string) => {
     setAdds(null);
     setBook(null);
+    let to = { space, kind: picked };
+    if (guessed && source._tag === "file") {
+      const fit = await calls.fit({ orgId, name: source.name, data: source.data });
+      const best = fit.ok
+        ? fit.value.best.find((one) => kinds.some((kind) => kind.kind === one.kind))
+        : undefined;
+      if (best !== undefined) {
+        to = { space: best.space, kind: best.kind };
+        setPicked(best.kind);
+      }
+    }
     return source._tag === "file" && SHEET_FILE.test(source.name)
-      ? readSheet(source)
-      : look(source, label, NO_ANSWERS);
+      ? readSheet(source, {}, to)
+      : look(source, label, NO_ANSWERS, to);
   };
   const choose = async (source: AvalonEngineTransferSource, label: string) => {
     unheard.current = { source, label };
@@ -345,7 +359,10 @@ export function useAvalonImport(input: {
     /** The Space the picked kind belongs to. */
     into,
     picked,
-    pickKind: setPicked,
+    pickKind: (kind: string) => {
+      setGuessed(false);
+      setPicked(kind);
+    },
     /** What is going on, one thing at a time. */
     busy,
     blocked: !online || paused || busy !== null,

@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
+import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -336,20 +337,27 @@ export function AvalonDocPage(
     );
   };
 
+  const ownBack =
+    inPane && comparing === undefined ? null : (
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        ref={inPane ? undefined : avalonTakeLostFocus}
+        aria-label={comparing === undefined ? backToPlace : gt`Back to the doc`}
+        className={inPane ? undefined : "md:hidden"}
+        onClick={() => onGo(comparing === undefined ? null : { doc: key })}
+      >
+        <ArrowLeftIcon />
+      </Button>
+    );
+
   return (
     <>
       <WorkspacePageHeader electron={hasDesktopWindowChrome && !inPane} titlebarInset={!inPane}>
-        {inPane && comparing === undefined ? null : (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            ref={inPane ? undefined : avalonTakeLostFocus}
-            aria-label={comparing === undefined ? backToPlace : gt`Back to the doc`}
-            className={inPane ? undefined : "md:hidden"}
-            onClick={() => onGo(comparing === undefined ? null : { doc: key })}
-          >
-            <ArrowLeftIcon />
-          </Button>
+        {inPane || comparing !== undefined ? (
+          ownBack
+        ) : (
+          <AvalonBackToChat>{ownBack}</AvalonBackToChat>
         )}
         <WorkspaceBreadcrumb ariaLabel={m(AVALON_DOCS.title)}>
           {comparing === undefined ? (

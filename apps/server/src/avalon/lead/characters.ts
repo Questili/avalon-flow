@@ -87,6 +87,14 @@ export const characterForTurn = (character: Character, ownerOnly: boolean) => {
   return ownVoice === "" ? voice : `${voice}\n\n${OWN_WORDS}\n${ownVoice}`;
 };
 
+/** The owner's part alone, as this turn may carry it; an agent with no part of Avalon's has none. */
+export const ownersWords = (character: Character, ownerOnly: boolean) =>
+  character.avalon === undefined
+    ? ""
+    : ownerOnly
+      ? character.body.trim()
+      : parseCharacter(character.body).voice;
+
 const LINE_CAP = 160;
 /** What every other agent is told about this one: the owner's line, else Avalon's. */
 export const colleagueLine = (character: Pick<Character, "name" | "avalon" | "body">) => {

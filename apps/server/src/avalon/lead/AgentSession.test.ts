@@ -20,7 +20,7 @@ import { nudgeMessageId, steerMessageId } from "../chat/AvalonIdentity.ts";
 import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import { answeredEventId } from "../questions/approval.ts";
 import { companyWork, fullSessionRefusal, visibleOnAvalonEndpoint } from "./AgentSession.ts";
-import { isWebOnlyStamp, markOutside, outsideReadOnlyWeb } from "./OutsideContent.ts";
+import { isWebOnlyStamp, markOutside, outsideStamp } from "./OutsideContent.ts";
 import { isT3Tool } from "./t3Calls.ts";
 import { SESSION_REFUSAL } from "./Audience.ts";
 import { approvedWakeup, ownerOnlyWakeup } from "./Audience.testkit.ts";
@@ -272,24 +272,28 @@ it("counts every upstream toolkit's tools as T3's, so a new one is hidden until 
 });
 
 it.effect(
-  "outsideReadOnlyWeb matches only exact web stamps, rejects look-alike keys, and keeps non-web reads past the cap",
+  "a web-only stamp matches only exact web stamps, rejects look-alike keys, and keeps non-web reads past the cap",
   () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const turn = { orgId, wakeupId: "wake-web-only" };
       yield* ownerOnlyWakeup({ orgId, agentId, wakeupId: turn.wakeupId });
-      assert.isFalse(yield* outsideReadOnlyWeb(turn));
+      const webOnly = Effect.map(
+        outsideStamp(turn),
+        (source) => source !== undefined && isWebOnlyStamp(source),
+      );
+      assert.isFalse(yield* webOnly);
 
       yield* markOutside(turn, "web search");
-      assert.isTrue(yield* outsideReadOnlyWeb(turn));
+      assert.isTrue(yield* webOnly);
       yield* markOutside(turn, "web:example.com");
-      assert.isTrue(yield* outsideReadOnlyWeb(turn));
+      assert.isTrue(yield* webOnly);
 
       // Even after 9 distinct web hosts (past READS_MAX = 8), adding a mail read drops web-only.
       for (let i = 1; i <= 9; i += 1) yield* markOutside(turn, `web:host-${i}.example`);
-      assert.isTrue(yield* outsideReadOnlyWeb(turn));
+      assert.isTrue(yield* webOnly);
       yield* markOutside(turn, "conn-mail", [{ k: "mail", from: "a@vendor.example" }]);
-      assert.isFalse(yield* outsideReadOnlyWeb(turn));
+      assert.isFalse(yield* webOnly);
 
       // Look-alike / malformed / non-web keys never pass as web-only.
       for (const bad of [
@@ -315,7 +319,7 @@ it.effect(
         assert.isFalse(isWebOnlyStamp(bad), bad);
         yield* sql`INSERT OR REPLACE INTO avalon_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
           VALUES (${orgId}, ${turn.wakeupId}, 0, ${bad})`;
-        assert.isFalse(yield* outsideReadOnlyWeb(turn), bad);
+        assert.isFalse(yield* webOnly, bad);
       }
       for (const good of [
         "web search",

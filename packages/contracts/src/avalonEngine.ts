@@ -16,7 +16,6 @@ import {
   AvalonEnginePrintOption,
   AvalonEnginePrintRpcs,
 } from "./avalonEnginePrints.ts";
-import { AVALON_ENGINE_WAITS_RPC_SCOPES, AvalonEngineWaitsRpcs } from "./avalonEngineWaits.ts";
 import { AvalonEngineIcon } from "./avalonEngineIcon.ts";
 import { AvalonRequestId } from "./avalonSchemas.ts";
 
@@ -827,7 +826,6 @@ export const AvalonEngineRpcs = [
   ...AvalonEngineHistoryRpcs,
   ...AvalonEnginePrintRpcs,
   ...AvalonEngineTriggerRpcs,
-  ...AvalonEngineWaitsRpcs,
 ] as const;
 
 export const AVALON_ENGINE_RPC_SCOPES = {
@@ -855,5 +853,4 @@ export const AVALON_ENGINE_RPC_SCOPES = {
   "avalon.engine.archive": AuthAvalonChatScope,
   "avalon.engine.bringBack": AuthAvalonChatScope,
   ...AVALON_ENGINE_TRIGGER_RPC_SCOPES,
-  ...AVALON_ENGINE_WAITS_RPC_SCOPES,
 } as const;

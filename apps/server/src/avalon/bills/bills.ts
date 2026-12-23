@@ -46,6 +46,7 @@ import {
   readImageDimensions,
 } from "@t3tools/shared/imageDimensions";
 import { BILL_PHOTO_MAX_PIXELS } from "@t3tools/shared/avalonBillPhotoSize";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -56,6 +57,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { isSqlError } from "effect/sql/SqlError";
 
@@ -119,6 +121,7 @@ import {
   NO_ROOM_FOR_BILL_PAYER,
   pausedMessage,
   readSpaceRecords,
+  recordsWithBills,
   requireBillPerson,
   requireBillTarget,
   sameInSpace,
@@ -319,8 +322,10 @@ const COLUMNS = `sha256, attachment_id AS "attachmentId", preview_id AS "preview
   message_id AS "messageId", name, file_type AS "fileType", mime_type AS "mimeType",
   size_bytes AS "sizeBytes",
   batch_id AS "batchId", position, agent_id AS "agentId", card_chat_id AS "cardChatId",
-  widget_id AS "widgetId", added_by_person_id AS "addedBy", added_at AS "addedAt", state,
-  event_id AS "eventId", reads, read_json AS "readJson", said_json AS "saidJson", problem, duplicate_of AS "duplicateOf",
+  widget_id AS "widgetId", added_by_person_id AS "addedBy", added_at AS "addedAt",
+  CASE WHEN record_id IS NOT NULL AND state IN ('duplicate', 'unreadable') THEN 'read' ELSE state END AS state,
+  event_id AS "eventId", reads, read_json AS "readJson", said_json AS "saidJson",
+  CASE WHEN record_id IS NULL THEN problem END AS problem, duplicate_of AS "duplicateOf",
   record_id AS "recordId", dismissed_at AS "dismissedAt", parent_sha256 AS "parentSha256",
   cut_page AS "cutPage", cut_box_json AS "cutBoxJson", json_type(read_json) IS 'array' AS cut,
   ${mailColumn("mail_from")} AS "mailFrom", ${mailColumn("mail_at")} AS "mailAt",
@@ -1082,6 +1087,80 @@ const cardCorrections = Effect.fn("AvalonBills.cardCorrections")(function* (
 });
 
 /**
+ * A record that holds a bill's own file answers that bill, and one taken back since leaves it
+ * waiting as it was. What it was read as stays on its row. Answers with the batches that moved.
+ */
+const settleHeld = Effect.fn("AvalonBills.settleHeld")(function* (
+  orgId: AvalonOrgId,
+  batchId?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const here = batchId === undefined ? sql`` : sql`AND b.batch_id = ${batchId}`;
+  const moved = yield* sql<{ batchId: string }>`UPDATE avalon_bill_reads AS b SET record_id = NULL
+    WHERE b.org_id = ${orgId} ${here} AND b.record_id IS NOT NULL AND 'reverse' = (
+      SELECT c.op FROM avalon_engine_ids i JOIN avalon_engine_changes c ON c.rid = i.rid
+      WHERE i.org_id = b.org_id AND i.id = b.record_id ORDER BY c.seq DESC LIMIT 1)
+    RETURNING batch_id AS "batchId"`;
+  const batches = new Set(moved.map((row) => row.batchId));
+  const open = yield* sql<{ sha256: string; batchId: string; state: string }>`SELECT b.sha256,
+      b.batch_id AS "batchId", b.state FROM avalon_bill_reads b
+    WHERE b.org_id = ${orgId} ${here} AND ${sql.literal(needsPersonSql)}`;
+  const held = yield* recordsWithBills(
+    orgId,
+    open.map((row) => row.sha256),
+  );
+  for (const row of open) {
+    const recordId = held.get(row.sha256);
+    if (recordId === undefined) continue;
+    yield* sql`UPDATE avalon_bill_reads SET record_id = ${recordId}
+      WHERE org_id = ${orgId} AND sha256 = ${row.sha256}`;
+    if (row.state === "duplicate")
+      yield* closeDuplicate(orgId, row.sha256, "A record now has this bill's file.");
+    batches.add(row.batchId);
+  }
+  return batches;
+});
+
+/** Every bill records have answered or left since, each card redrawn. */
+const answerFromRecords = Effect.fn("AvalonBills.answerFromRecords")(function* (
+  orgId: AvalonOrgId,
+) {
+  for (const batchId of yield* settleHeld(orgId)) yield* refreshCard(orgId, batchId);
+});
+
+/** Runs it at start, then after every change where bills are kept, by any road. */
+export const followRecords = Effect.fn("AvalonBills.followRecords")(function* (orgId: AvalonOrgId) {
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* spaceStore();
+  const { seq } = yield* store.company(orgId);
+  yield* Stream.succeed(undefined).pipe(
+    Stream.concat(store.changes(orgId, seq ?? 0)),
+    Stream.filterEffect((change) =>
+      findBillTarget(orgId).pipe(
+        Effect.map(
+          (found) =>
+            change === undefined ||
+            change.definition ||
+            (found._tag === "ready" && change.kinds.includes(found.target.kind)),
+        ),
+        Effect.orElseSucceed(() => true),
+      ),
+    ),
+    // While one pass runs, any number of changes ask for one more.
+    Stream.buffer({ capacity: 1, strategy: "sliding" }),
+    Stream.runForEach(() =>
+      sql
+        .withTransaction(answerFromRecords(orgId))
+        .pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Avalon could not match bills to records", Cause.pretty(cause)),
+          ),
+        ),
+    ),
+  );
+});
+
+/**
  * Redraws a batch's card from its rows: progress while Avalon reads, the counts when done. Once done
  * it waits on the adder while a bill still needs them, which rings them once; else it closes.
  * `pause` holds reading until a time (the daily limit) or ends the hold; left out, a hold stands
@@ -1107,6 +1186,7 @@ const refreshCard = Effect.fn("AvalonBills.refreshCard")(function* (
   const repo = yield* AvalonChatRepository;
   const hub = yield* AvalonChatHub;
   const sql = yield* SqlClient.SqlClient;
+  yield* settleHeld(orgId, batchId);
   const found = yield* repo.getWidget({ orgId, widgetId: billWidgetId(batchId) });
   if (Option.isNone(found)) return;
   const stored = Option.getOrUndefined(CardJson(found.value.state));
@@ -2666,15 +2746,10 @@ const settleRead = Effect.fn("AvalonBills.settleRead")(function* (
   if (read.date > today) return yield* unreadable(CHECK_IT.ahead);
   if (read.date < `${Number(today.slice(0, 4)) - 10}${today.slice(4)}`)
     return yield* unreadable(CHECK_IT.old);
-  const matches = yield* sameExpenses(
-    orgId,
-    who,
-    target,
-    row.sha256,
-    read.vendor,
-    read.date,
-    money,
-  );
+  // A record with this very file is this bill, not another like it.
+  const matches = (yield* recordsWithBills(orgId, [row.sha256])).has(row.sha256)
+    ? []
+    : yield* sameExpenses(orgId, who, target, row.sha256, read.vendor, read.date, money);
   const authoritative = matches.find(
     (one) => row.mailUnconfirmed === 1 || one.confirmed || !one.billUnconfirmed,
   );
@@ -3507,6 +3582,7 @@ export const list = Effect.fn("AvalonBills.list")(function* (
   const sql = yield* SqlClient.SqlClient;
   const offset = input.cursor ?? 0;
   if (input.batchId !== undefined) {
+    const nameFor = yield* sql.withTransaction(refreshCard(input.orgId, input.batchId));
     const all = (yield* batchRows(input.orgId, input.batchId)).filter(
       (row) => row.dismissedAt === null,
     );
@@ -3514,7 +3590,6 @@ export const list = Effect.fn("AvalonBills.list")(function* (
       const any = yield* batchRows(input.orgId, input.batchId, { includeCut: true });
       if (any.length === 0) return yield* notFound;
     }
-    const nameFor = yield* sql.withTransaction(refreshCard(input.orgId, input.batchId));
     const shown = all.slice(offset, offset + PAGE);
     const records = yield* recordsById(
       input.orgId,
@@ -3628,6 +3703,7 @@ const governedKeep = Effect.fn("AvalonBills.governedKeep")(function* <
   const done = yield* sql.withTransaction(
     Effect.gen(function* () {
       const { who } = yield* requireBillPerson(people, orgId);
+      yield* answerFromRecords(orgId);
       return yield* ops.run(
         tapped === "books" ? "money.books" : "bills.keep",
         {
@@ -4157,32 +4233,6 @@ export const readAgain = Effect.fn("AvalonBills.readAgain")(function* (
     }),
   );
 }, workFailure);
-
-/**
- * A new expense typed by hand with a bill's file as its receipt answers that bill: the list shows
- * it as that expense from then on. Run in the expense's own transaction.
- */
-export const answeredByHand = Effect.fn("AvalonBills.answeredByHand")(function* (
-  orgId: AvalonOrgId,
-  recordId: string,
-  attachmentIds: ReadonlyArray<string>,
-) {
-  if (attachmentIds.length === 0) return;
-  const sql = yield* SqlClient.SqlClient;
-  const repo = yield* Effect.serviceOption(AvalonChatRepository);
-  const hub = yield* Effect.serviceOption(AvalonChatHub);
-  const rows = yield* sql<{ batchId: string }>`UPDATE avalon_bill_reads SET record_id = ${recordId},
-      state = 'read'
-    WHERE org_id = ${orgId} AND attachment_id IN ${sql.in([...attachmentIds])}
-      AND record_id IS NULL AND state IN ('duplicate', 'unreadable')
-    RETURNING batch_id AS "batchId"`;
-  if (Option.isNone(repo) || Option.isNone(hub)) return;
-  for (const batchId of new Set(rows.map((row) => row.batchId)))
-    yield* refreshCard(orgId, batchId).pipe(
-      Effect.provideService(AvalonChatRepository, repo.value),
-      Effect.provideService(AvalonChatHub, hub.value),
-    );
-});
 
 export const duplicateDecision = ({ keep, suggested }: DuplicateBillPlan) => {
   switch (keep) {

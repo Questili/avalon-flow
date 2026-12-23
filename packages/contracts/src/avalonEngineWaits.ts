@@ -1,9 +1,6 @@
-import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
-import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { AvalonTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
-import { AvalonChatError, AvalonOrgId } from "./avalonChat.ts";
 
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = AvalonTrimmedText;
@@ -37,17 +34,3 @@ export const AvalonEngineWaitsResult = Schema.Struct({
   items: Schema.Array(AvalonEngineWaitItem),
 });
 export type AvalonEngineWaitsResult = typeof AvalonEngineWaitsResult.Type;
-
-const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
-
-export const AvalonEngineWaitsRpcs = [
-  Rpc.make("avalon.engine.waits", {
-    payload: Schema.Struct({ orgId: AvalonOrgId }),
-    success: AvalonEngineWaitsResult,
-    error,
-  }),
-] as const;
-
-export const AVALON_ENGINE_WAITS_RPC_SCOPES = {
-  "avalon.engine.waits": AuthAvalonChatScope,
-} as const;

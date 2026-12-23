@@ -1965,7 +1965,15 @@ const make = Effect.gen(function* () {
       yield* capture(row, status === "completed" && !abandoned, snapshot).pipe(
         Effect.ensuring(endDisposable(row)),
       );
-      if (stopped)
+      const cutOff =
+        recoveringInterruptedRun &&
+        (result.run?.status === "interrupted" || result.run?.status === "cancelled") &&
+        !(yield* wasStopped(row));
+      // Cut off before it could answer, a turn goes back to wait: not one that already acted.
+      const acted =
+        (stopped || abandoned || cutOff) &&
+        (yield* AvalonEventQueue.actedAlready(row).pipe(provideSql));
+      if (stopped && !acted)
         yield* queue.release({
           orgId: row.orgId,
           wakeupId: row.wakeupId,
@@ -1974,15 +1982,7 @@ const make = Effect.gen(function* () {
           notBefore: (yield* Clock.currentTimeMillis) + PAUSE_POLL_INTERVAL_MS,
         });
       else {
-        yield* finishWakeup(
-          row,
-          status,
-          setup,
-          failure,
-          recoveringInterruptedRun &&
-            (result.run?.status === "interrupted" || result.run?.status === "cancelled") &&
-            !(yield* wasStopped(row)),
-        );
+        yield* finishWakeup(row, acted ? "failed" : status, setup, failure, cutOff && !acted);
         // Not only when stopped above: Stop can land during the bridge's follow-up run.
         yield* stop.settleStopped(row.orgId, row.wakeupId);
       }
@@ -2096,7 +2096,10 @@ const make = Effect.gen(function* () {
       if (row.threadId?.startsWith(OWNER_FORK_THREAD_PREFIX) !== true)
         yield* clearMissingThread(row).pipe(Effect.ignore);
       yield* capture(row, false, snapshot).pipe(Effect.ensuring(endDisposable(row)), Effect.ignore);
-      if (interrupted === "retry") {
+      const acted =
+        interrupted !== false && (yield* AvalonEventQueue.actedAlready(row).pipe(provideSql));
+      if (acted) yield* finishWakeup(row, "failed", null, failure);
+      else if (interrupted === "retry") {
         const lane = Option.isSome(bridge) ? yield* bridge.value.lane(row) : Option.none();
         const released = yield* queue.release({
           orgId: row.orgId,
@@ -3863,7 +3866,9 @@ const make = Effect.gen(function* () {
                 );
               }
               if (projection === undefined) yield* clearMissingThread(row);
-              yield* queue.requeueUnfinished(row.orgId, row.wakeupId);
+              if (yield* AvalonEventQueue.actedAlready(row).pipe(provideSql))
+                yield* finishWakeup(row, "failed");
+              else yield* queue.requeueUnfinished(row.orgId, row.wakeupId);
               return;
             }
             row = { ...row, runId: run.id };

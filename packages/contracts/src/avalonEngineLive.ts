@@ -11,7 +11,6 @@ const Words = AvalonTrimmedText;
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const Cursor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(160));
 const PersonId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
-const When = NonNegativeInt;
 
 /**
  * Subscribe to live changes for an open Space page, record page, or the company's Spaces list.
@@ -45,56 +44,6 @@ export const AvalonEngineLiveEvent = Schema.Union([
   }),
 ]);
 export type AvalonEngineLiveEvent = typeof AvalonEngineLiveEvent.Type;
-
-/** Advances this person's "last looked" mark for a Space or one record inside it. */
-export const AvalonEngineLookInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  space: Name,
-  record: Schema.optional(RecordId),
-});
-export type AvalonEngineLookInput = typeof AvalonEngineLookInput.Type;
-
-export const AvalonEngineLookResult = Schema.Struct({
-  lookedAt: When,
-});
-export type AvalonEngineLookResult = typeof AvalonEngineLookResult.Type;
-
-export const AvalonEngineSinceLookedInput = Schema.Struct({
-  orgId: AvalonOrgId,
-  /** Omit to read counts across every Space this person can open. */
-  space: Schema.optional(Name),
-  record: Schema.optional(RecordId),
-});
-export type AvalonEngineSinceLookedInput = typeof AvalonEngineSinceLookedInput.Type;
-
-export const AvalonEngineSinceItem = Schema.Struct({
-  id: RecordId,
-  kind: Name,
-  title: Schema.String,
-  op: Schema.Literals(["add", "edit", "move", "reverse"]),
-  by: Schema.Struct({ id: PersonId, name: Words }),
-  via: Schema.optional(Words),
-  at: When,
-  summary: Words,
-});
-export type AvalonEngineSinceItem = typeof AvalonEngineSinceItem.Type;
-
-export const AvalonEngineSpaceSince = Schema.Struct({
-  space: Name,
-  /** Null on a person's first visit before any look was recorded. */
-  lookedAt: Schema.NullOr(When),
-  total: NonNegativeInt,
-  added: NonNegativeInt,
-  changed: NonNegativeInt,
-  capped: Schema.Boolean,
-  items: Schema.Array(AvalonEngineSinceItem),
-});
-export type AvalonEngineSpaceSince = typeof AvalonEngineSpaceSince.Type;
-
-export const AvalonEngineSinceLookedResult = Schema.Struct({
-  spaces: Schema.Array(AvalonEngineSpaceSince),
-});
-export type AvalonEngineSinceLookedResult = typeof AvalonEngineSinceLookedResult.Type;
 
 export const AvalonEngineSightInput = Schema.Struct({
   orgId: AvalonOrgId,
@@ -154,16 +103,7 @@ export const AvalonEngineLiveRpcs = [
     error,
     stream: true,
   }),
-  Rpc.make("avalon.engine.look", {
-    payload: AvalonEngineLookInput,
-    success: AvalonEngineLookResult,
-    error,
-  }),
-  Rpc.make("avalon.engine.sinceLooked", {
-    payload: AvalonEngineSinceLookedInput,
-    success: AvalonEngineSinceLookedResult,
-    error,
-  }),
+  // No screen asks these two yet: "Who can open this" on a record, and who loses it before a save.
   Rpc.make("avalon.engine.sight", {
     payload: AvalonEngineSightInput,
     success: AvalonEngineSightResult,
@@ -178,24 +118,18 @@ export const AvalonEngineLiveRpcs = [
 
 export const AVALON_ENGINE_LIVE_RPC_SCOPES = {
   "avalon.engine.live": AuthAvalonChatScope,
-  "avalon.engine.look": AuthAvalonChatScope,
-  "avalon.engine.sinceLooked": AuthAvalonChatScope,
   "avalon.engine.sight": AuthAvalonChatScope,
   "avalon.engine.sightChange": AuthAvalonChatScope,
 } as const;
 
 export const AVALON_ENGINE_LIVE_RPC_ACCESS = {
   "avalon.engine.live": "person",
-  "avalon.engine.look": "person",
-  "avalon.engine.sinceLooked": "person",
   "avalon.engine.sight": "person",
   "avalon.engine.sightChange": "person",
 } as const;
 
 export const AVALON_ENGINE_LIVE_RPC_AGGREGATES = {
   "avalon.engine.live": "avalon-spaces",
-  "avalon.engine.look": "avalon-spaces",
-  "avalon.engine.sinceLooked": "avalon-spaces",
   "avalon.engine.sight": "avalon-spaces",
   "avalon.engine.sightChange": "avalon-spaces",
 } as const;

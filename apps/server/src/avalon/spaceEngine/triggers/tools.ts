@@ -27,12 +27,14 @@ import { AvalonServer } from "../../AvalonServer.ts";
 import { chatAsker, turnChat } from "../../lead/Audience.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
-import { outsideStamp, turnAskedBy } from "../../lead/OutsideContent.ts";
+import { outsideStamp, plainWords, turnAskedBy } from "../../lead/OutsideContent.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { personMiss, personNamed } from "../../people/personNamed.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { admitted, leadTool, type Lead } from "../../work/leadWork.ts";
 import { parseAmount } from "../../work/money.ts";
+import { quoteLine } from "../../text.ts";
+import { holdAsked, ON_THEIR_CARD } from "../../widgets/askedCard.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
 import { figureKeyOf } from "./evaluate.ts";
@@ -187,8 +189,8 @@ const storeOf = Effect.gen(function* () {
 });
 
 /**
- * Requires an owner's own typed request in their direct chat with this lead, with no untrusted
- * outside content read in the turn, so triggers cannot be created from prompt injection or loops.
+ * Requires an owner's own typed request in their direct chat with this lead, so triggers cannot be
+ * created from loops. After outside text, a change waits on that owner's card (`onCard`).
  */
 const ownerDirectRequest = Effect.fn("SpaceTriggerTool.ownerDirectRequest")(function* (
   lead: Lead,
@@ -211,10 +213,21 @@ const ownerDirectRequest = Effect.fn("SpaceTriggerTool.ownerDirectRequest")(func
   return (
     row !== undefined &&
     (yield* turnAskedBy(lead, personId)) &&
-    (yield* chatAsker(lead)) === personId &&
-    (yield* outsideStamp(lead)) === undefined
+    (yield* chatAsker(lead)) === personId
   );
 });
+
+const CHANGE_CARD = {
+  pause: { asks: "Switch off", line: "It stops until you switch it on", done: "Switched off" },
+  resume: { asks: "Switch on", line: "It runs with your access", done: "Switched on" },
+  remove: { asks: "Remove", line: "It is taken out for good", done: "Removed" },
+} as const;
+
+/** What a trigger says when it runs: the words an agent gets, or a person reads. */
+const saysOf = (action: AvalonEngineTriggerAction) =>
+  action.say === undefined
+    ? []
+    : [`${action._tag === "agent_turn" ? "The agent is asked" : "It says"}: ${action.say}`];
 
 const resolveAgent = Effect.fn("SpaceTriggerTool.resolveAgent")(function* (
   orgId: AvalonOrgId,
@@ -259,6 +272,34 @@ const runSpaceTrigger = Effect.fnUntraced(function* (
     return yield* refuse(TRIGGER_OWNER_REFUSED);
   }
   const people = [{ _tag: "person" as const, orgId, personId }];
+  const stamp = yield* outsideStamp(lead);
+  const kept = { title: "Left as it is", text: "Nothing changed." };
+  const no = { label: "Not now", line: "Leave it as it is" };
+
+  if (
+    stamp !== undefined &&
+    (input.do === "pause" || input.do === "resume" || input.do === "remove")
+  ) {
+    const { triggerId } = input;
+    const { triggers } = yield* service.list(people, { orgId });
+    const found = triggers.find((one) => one.triggerId === triggerId);
+    if (found === undefined) return yield* invalid("Send triggerId from do: 'list'.");
+    if (input.do === "remove" && found.part !== undefined)
+      return yield* invalid("It comes with its Space: pause it, or change the Space.");
+    const card = CHANGE_CARD[input.do];
+    yield* holdAsked(lead, {
+      personId,
+      subject: `watch:${found.triggerId}`,
+      question: `${card.asks} ${quoteLine(found.name, 160)}?`,
+      lines: input.do === "resume" ? saysOf(found.action) : [],
+      yes: { label: card.asks, line: card.line },
+      no,
+      does: { do: "watch", triggerId: found.triggerId, action: input.do },
+      done: { title: card.done, text: `${quoteLine(found.name, 160)}.` },
+      kept,
+    });
+    return { ok: true as const, next: ON_THEIR_CARD };
+  }
 
   if (input.do === "list") {
     const listed = yield* service.list(people, {
@@ -430,6 +471,26 @@ const runSpaceTrigger = Effect.fnUntraced(function* (
     };
   }
 
+  if (stamp !== undefined) {
+    const shown =
+      action.say === undefined ? action : { ...action, say: plainWords(action.say).trim() };
+    const watch = { space, when, action: shown };
+    // Its own words for what it does, never a name the agent chose for it.
+    const says = yield* service.describe(people, { orgId, ...watch });
+    yield* holdAsked(lead, {
+      personId,
+      subject: `watch:new:${says}`,
+      question: "Switch this on?",
+      lines: [`${says}.`, ...saysOf(shown)],
+      yes: { label: "Switch on", line: "It runs with your access" },
+      no: { label: "Not now", line: "Nothing is set up" },
+      does: { do: "watch_add", watch, sourceEvent: lead.wakeupId },
+      done: { title: "Switched on", text: `${says}.` },
+      kept,
+    });
+    return { ok: true as const, next: ON_THEIR_CARD };
+  }
+
   const created = yield* service.create(people, {
     orgId,
     space,
@@ -488,7 +549,7 @@ const kept = Effect.mapError((error: unknown) =>
       }),
 );
 
-const runTriggerTool = leadTool("SpaceTriggerTools.run", runSpaceTrigger);
+export const runTriggerTool = leadTool("SpaceTriggerTools.run", runSpaceTrigger);
 
 export const spaceTriggerHandlers = {
   space_trigger: McpToolAccess.actsAsCaller(

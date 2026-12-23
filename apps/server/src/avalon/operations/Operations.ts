@@ -181,6 +181,9 @@ const isRefusalError = (error: unknown): boolean =>
 
 const newOpId = () => `op_${SecureRandom.uuidV4Unsafe()}`;
 
+/** On the row of a call that has left and not come back: what stays there if this server dies. */
+const UNANSWERED = "It was started, and no answer has come back.";
+
 export class Operations extends Context.Service<
   Operations,
   {
@@ -240,7 +243,9 @@ const make = Effect.gen(function* () {
         ${row.actorId}, ${key === undefined ? row.via : `key:${key.sessionId}`}, ${row.target}, ${row.status}, ${row.tappedBy}, ${row.privateTo},
         ${row.argsJson}, ${row.resultBytes}, ${row.ms}, ${row.error}, ${row.source ?? null},
         ${row.sure ?? null})
-      ON CONFLICT (org_id, op_id) DO NOTHING`;
+      ON CONFLICT (org_id, op_id) DO UPDATE SET at = excluded.at, status = excluded.status,
+        result_bytes = excluded.result_bytes, ms = excluded.ms, error = excluded.error
+      WHERE avalon_operations.status = 'error' AND avalon_operations.error = ${UNANSWERED}`;
   });
 
   const record = Effect.fn("Operations.record")(function* (input: RecordOperationInput) {
@@ -522,8 +527,26 @@ const make = Effect.gen(function* () {
       return { _tag: "done", opId, value };
     }
 
-    // Outside calls: run without holding a SQLite transaction, then record one row.
+    // Outside calls: run without holding a SQLite transaction, then record one row. A change is
+    // written down as it leaves, so whatever cuts it off, its turn is known to have made it.
     const started = yield* Clock.currentTimeMillis;
+    if (mark !== "read" && options.writeRow !== false && options.heldOf === undefined)
+      yield* record({
+        orgId: caller.orgId,
+        opId,
+        operation,
+        mark,
+        actor: caller.actor,
+        via: caller.via,
+        target,
+        status: "error",
+        tappedBy,
+        privateTo: caller.privateTo ?? null,
+        args: options.args,
+        error: UNANSWERED,
+        source: options.source,
+        sure: options.sure,
+      });
     const outcome = yield* options.execute().pipe(Effect.result);
     const finished = yield* Clock.currentTimeMillis;
     const ms = Math.max(0, finished - started);

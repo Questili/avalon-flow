@@ -16,7 +16,7 @@ const disabled = new AvalonChatError({
   message: "Avalon Flow is not running on this host.",
 });
 
-/** Thin transport for `avalon.engine.{live,look,sinceLooked,sight,sightChange}`. */
+/** Thin transport for `avalon.engine.{live,sight,sightChange}`. */
 export const makeAvalonEngineLiveHandlers = Effect.fn("makeAvalonEngineLiveHandlers")(function* (
   session: AuthenticatedSession,
 ) {
@@ -33,14 +33,6 @@ export const makeAvalonEngineLiveHandlers = Effect.fn("makeAvalonEngineLiveHandl
   return group.of({
     "avalon.engine.live": (input) =>
       Stream.unwrap(Effect.map(services, ({ live, people }) => live.live(people, input))),
-    "avalon.engine.look": Effect.fn("SpaceLive.rpc.look")(function* (input) {
-      const { live, people } = yield* services;
-      return yield* live.look(people, input);
-    }),
-    "avalon.engine.sinceLooked": Effect.fn("SpaceLive.rpc.sinceLooked")(function* (input) {
-      const { live, people } = yield* services;
-      return yield* live.sinceLooked(people, input);
-    }),
     "avalon.engine.sight": Effect.fn("SpaceLive.rpc.sight")(function* (input) {
       const { live, people } = yield* services;
       return yield* live.sight(people, input);

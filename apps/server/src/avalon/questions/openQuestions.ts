@@ -1219,6 +1219,7 @@ export const closeQuestion = Effect.fn("AvalonQuestions.close")(function* (
       personId: row.personId,
       ...(yield* answerBounds(input.orgId, row)),
       questionId: row.questionId,
+      said: input.answer,
       redraft: input.redraft,
     });
     if (
@@ -1295,7 +1296,7 @@ const notTheAsker = (row: QuestionRow, who: string) =>
 const notTheAskersSide = (who: string) =>
   `This question waits on ${who} for another chat, so only that chat, or the owner, withdraws it. If it no longer stands for ${who}, take ${who}'s answer in words instead.`;
 const notTheirWords = (who: string) =>
-  `An answer is recorded only in a turn woken by ${who}'s own message in this question's chat, written since you asked; this turn wasn't. Leave it open: its card still takes ${who}'s tap.`;
+  `An answer is recorded only in a turn woken by ${who}'s own message in this question's chat, written since you asked. Leave it open: its card still takes ${who}'s tap.`;
 
 /** The asker hears once that the person undid the answer it took, so it doesn't act on it. */
 const tellAnswerUndone = Effect.fn("AvalonQuestions.tellAnswerUndone")(function* (
