@@ -358,7 +358,7 @@ export function EngineGovernPeople(props: {
             )}
           </SheetScrollView>
           {picking.chosen === null ? null : (
-            <View className="gap-2 border-t border-border bg-sheet px-4 pb-safe-offset-3 pt-3">
+            <View className="gap-2 border-t border-border px-4 pb-safe-offset-3 pt-3">
               <Button
                 fullWidth
                 tone="primary"

@@ -97,7 +97,12 @@ export function EngineForm(props: EngineFormProps) {
   const problemOf = (name: string) =>
     refusal?.field === name ? refusal.say : checked && !sent.ok ? sent.problems[name] : undefined;
   const [all, setAll] = useState(false);
-  const { first, later: rest } = kinFormParts(doable, kinFormStart(doable, row), props.about);
+  const { first, later: rest } = kinFormParts(
+    doable,
+    kinFormStart(doable, row),
+    props.about,
+    draft,
+  );
   // A problem is never left behind the fold.
   const open = all || rest.some((field) => problemOf(field.name) !== undefined);
   // "Record payment · ₹10,000": the question before saving repeats the one amount in it.

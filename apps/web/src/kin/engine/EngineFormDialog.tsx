@@ -73,7 +73,9 @@ export function EngineFormDialog(props: {
   const gt = useGT();
   const m = useMessages();
   const start = kinFormStart(can, row);
-  const parts = kinFormParts(can, start, props.about);
+  const [typed, setTyped] = useState<KinEngineDraft>({});
+  const draft = { ...start, ...typed };
+  const parts = kinFormParts(can, start, props.about, draft);
   const isBlank = (field: KinEngineDoable["asks"][number]) => start[field.name] === "";
   // What still has to be said, else the first thing there is to type over.
   const begin =
@@ -83,7 +85,6 @@ export function EngineFormDialog(props: {
         (at === 0 && isBlank(field)) || ["text", "number", "money"].includes(field.type._tag),
     );
   const [more, setMore] = useState(false);
-  const [typed, setTyped] = useState<KinEngineDraft>({});
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<KinEngineAnswer | null>(null);
@@ -91,7 +92,6 @@ export function EngineFormDialog(props: {
   const [adding, setAdding] = useState<Adding | null>(null);
   const { uploading, onUploading } = useEngineUploading();
   const body = useRef<HTMLDivElement>(null);
-  const draft = { ...start, ...typed };
   const made = kinFormCommand(can, draft, row, { currency: props.currency, m });
   const unseen = useKinEngineUnseen(host.target, can, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};

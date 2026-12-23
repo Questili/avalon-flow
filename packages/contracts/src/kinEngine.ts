@@ -100,6 +100,11 @@ export const KinEngineCell = Schema.NullOr(
 );
 export type KinEngineCell = typeof KinEngineCell.Type;
 
+/** It goes with these choices of other fields, all of them to hold. Else it is drawn only once filled in. */
+const Applies = Schema.optional(
+  Schema.Array(Schema.Struct({ field: Name, is: Schema.Array(Schema.String) })),
+);
+
 export const KinEngineColumn = Schema.Struct({
   name: Name,
   label: Words,
@@ -112,6 +117,7 @@ export const KinEngineColumn = Schema.Struct({
   late: Schema.optional(Schema.Union([Schema.Literal(true), Schema.Array(Schema.String)])),
   /** The date that ends the stay this one starts. It is in each row's `cells` even with no column. */
   until: Schema.optional(Name),
+  applies: Applies,
 });
 export type KinEngineColumn = typeof KinEngineColumn.Type;
 
@@ -124,6 +130,7 @@ export const KinEngineFormField = Schema.Struct({
   signed: Schema.optional(Schema.Boolean),
   /** The form asks for this under More, not at first. */
   more: Schema.optional(Schema.Boolean),
+  applies: Applies,
 });
 export type KinEngineFormField = typeof KinEngineFormField.Type;
 

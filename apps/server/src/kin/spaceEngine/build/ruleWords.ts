@@ -13,7 +13,7 @@ const quoted = (word: string) => `“${word}”`;
 /** One plain word needs no marks where it can only be a name: "marked private", "as lead". */
 const named = (word: string) => (/^[a-z]+$/.test(word) ? word : quoted(word));
 /** Phrases with commas of their own, kept apart. */
-const orElse = (all: ReadonlyArray<string>) =>
+export const orElse = (all: ReadonlyArray<string>) =>
   all.length < 2 ? (all[0] ?? "") : `${all.slice(0, -1).join(", ")}, or ${all.at(-1)}`;
 export const isYesNo = (ty: T | undefined) =>
   ty?.t === "choice" && ty.of.length === 2 && ty.of.includes("yes") && ty.of.includes("no");
@@ -65,6 +65,7 @@ const not = (test: Test): Test => {
 };
 
 const FILLED = "filled ";
+export const NAMES_THEM = "that name them";
 const wayKey = (path: ReadonlyArray<Link>, more?: string) =>
   `/${[...path.map((link) => link.name), ...(more === undefined ? [] : [more])].join(".")}`;
 
@@ -383,8 +384,24 @@ const reader = (c: C) => {
     test.t !== "one" ? 9 : test.one.path.length * 2 + (test.one.key.startsWith("me ") ? 0 : 1);
 
   const alternatives = (tests: ReadonlyArray<Test>) => orElse(partsOf(tests));
+  /** Several words one field may be are said once: "where “tracks” is tasks done or new clients". */
+  const oneOfThem = (tests: ReadonlyArray<Test>): ReadonlyArray<Test> => {
+    const some = Map.groupBy(tests, (test) =>
+      test.t === "one" && test.is && test.one.t === "where" && test.one.yes.startsWith("is ")
+        ? `${wayKey(test.one.path)} ${test.one.what}`
+        : "",
+    );
+    return [...some].flatMap(([what, same]) => {
+      const [first] = same;
+      if (what === "" || first?.t !== "one" || first.one.t !== "where") return same;
+      const words = same.flatMap((test) =>
+        test.t === "one" && test.one.t === "where" ? [test.one.yes.slice("is ".length)] : [],
+      );
+      return [{ ...first, one: { ...first.one, yes: `is ${either(words)}` } }];
+    });
+  };
   const partsOf = (tests: ReadonlyArray<Test>): ReadonlyArray<string> => {
-    const pieces = gathered(tests).map(pieceOf);
+    const pieces = oneOfThem(gathered(tests)).map(pieceOf);
     const own = pieces.flatMap((one) => ("alone" in one || one.path.length ? [] : [one.said]));
     const alone = pieces.flatMap((one) => ("alone" in one ? [one.alone] : []));
     const linked = Map.groupBy(
@@ -447,6 +464,47 @@ const reader = (c: C) => {
     return `any ${alternatives(own)}${always ? " or" : ", and some"} ${to}`;
   };
 
+  /** The same in a few words each: "that name them", "whose project they are part of". */
+  const briefly = (all: ReadonlyArray<Test>): ReadonlyArray<string> => {
+    const both = all.flatMap((test) =>
+      test.t === "and"
+        ? [test.of.map((one) => orElse(briefly(one.t === "or" ? one.of : [one]))).join(" and ")]
+        : [],
+    );
+    const tests = all.filter((test) => test.t !== "and");
+    const theirs = tests.flatMap((test) =>
+      test.t === "one" && test.is && test.one.t === "mine" ? [test.one.path] : [],
+    );
+    const ways = new Map(theirs.filter((path) => path.length).map((path) => [wayKey(path), path]));
+    const rest = tests.filter(
+      (test) =>
+        // Having work in what they are part of is being part of it.
+        test.t !== "one" ||
+        !test.is ||
+        (test.one.t !== "mine" && !(test.one.path.length && ways.has(wayKey(test.one.path)))),
+    );
+    return [
+      ...(theirs.some((path) => path.length === 0) ? [NAMES_THEM] : []),
+      ...(ways.size
+        ? [
+            `whose ${either([...ways.values()].map((way) => wayOf(way).join(" ")))} they are part of`,
+          ]
+        : []),
+      ...(rest.length ? partsOf(rest) : []),
+      ...both,
+    ];
+  };
+  /** What is kept back by its own marks, and whether anything else is too. */
+  const keptBack = (away: Test) => {
+    const all = away.t === "or" ? away.of : [away];
+    const marks = all.flatMap((one) =>
+      one.t === "one" && one.is && one.one.t === "said" && !one.one.path.length
+        ? [one.one.yes.of]
+        : [],
+    );
+    return { marks, more: marks.length < all.length };
+  };
+
   /** A test as words after "those": "with them in “owner”, marked “shared”, or whose client is …". */
   function phrase(test: Test): string {
     if (test.t === "one") return alternatives([test]);
@@ -472,7 +530,7 @@ const reader = (c: C) => {
     test.t === "one" && test.is && !test.one.path.length && test.one.key.startsWith("stage=")
       ? phrase(test)
       : undefined;
-  return { read, phrase, glance };
+  return { read, phrase, glance, briefly, keptBack };
 };
 
 /** A link that leads to something it asks of is filled in, so saying that too adds nothing. */
@@ -511,6 +569,9 @@ export type Which = {
   /** The two together, to tell whether another role's records are among these. */
   readonly ways: ReadonlyArray<ReadonlySet<string>>;
   readonly labels: ReadonlyArray<string>;
+  /** The same in fewer words, for a glance: which records, and what is kept back. */
+  readonly brief: ReadonlyArray<string>;
+  readonly kept?: { readonly marks: ReadonlyArray<string>; readonly more: boolean } | undefined;
 };
 /**
  * Whether a part of a rule is easier said by what it takes away: "except any marked private". A
@@ -543,7 +604,7 @@ const waysOf = (test: Test): ReadonlyArray<ReadonlySet<string>> => {
  * the rule compares things no short sentence can.
  */
 export const whichOf = (c: C, kind: string, see: Node): ReadonlyArray<Which> | undefined => {
-  const { read, phrase, glance } = reader(c);
+  const { read, phrase, glance, briefly, keptBack } = reader(c);
   try {
     const test = tidyExcept(read(see, { kind, path: [] }));
     const groups = new Map<string, { away: Test | undefined; of: Array<Test> }>();
@@ -566,7 +627,14 @@ export const whichOf = (c: C, kind: string, see: Node): ReadonlyArray<Which> | u
         // One that asks two things at once is a sentence of its own.
         those: phrase(joined("or", simple)),
         also: twofold.map(phrase),
-        ...(away === undefined ? {} : { except: phrase(tidy(away)), glance: glance(tidy(away)) }),
+        ...(away === undefined
+          ? {}
+          : {
+              except: phrase(tidy(away)),
+              glance: glance(tidy(away)),
+              kept: keptBack(tidy(away)),
+            }),
+        brief: briefly(all),
         ways: waysOf(away === undefined ? main : joined("and", [main, not(away)])),
         labels: all.map(phrase),
       };
