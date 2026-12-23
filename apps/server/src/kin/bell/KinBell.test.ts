@@ -149,7 +149,8 @@ describe("KinBell", () => {
       // Reading it again, or someone else's reading, moves nothing.
       yield* bell.markRead(orgId, zoya, two!.seq);
       yield* bell.markRead(orgId, rhea, 9);
-      assert.lengthOf(moved, 1);
+      // Its reading, and the bell's own first look.
+      assert.lengthOf(moved, 2);
     }).pipe(Effect.provide(makeMigratedSqliteLayer())),
   );
 

@@ -90,7 +90,8 @@ const make = Effect.gen(function* () {
       FROM kin_engine_changes WHERE org_id = ${orgId}`;
     const changed = last?.seq ?? 0;
     for (const personId of yield* peopleWith(orgId, true)) yield* ring(orgId, personId);
-    if (before !== undefined && before.told !== told) yield* touch(orgId, "bell");
+    // The first look too: what it finds may be the first this company was ever told.
+    if (before?.told !== told) yield* touch(orgId, "bell");
     const rest = before === undefined ? 0 : now - before.at;
     // A day that ends or a role taken away also changes what stands, with no record changed.
     if (

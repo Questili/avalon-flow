@@ -93,6 +93,7 @@ import { KinAgentSessions } from "../mcp/KinAgentSessions.ts";
 import * as KinLead from "./layer.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as KinLeadRegistry from "./KinLeadRegistry.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { ensureTriggerTables } from "../spaceEngine/triggers/schema.ts";
 import * as KinStop from "./KinStop.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX, abortChatTurns } from "./Audience.ts";
@@ -1490,6 +1491,30 @@ describe("WakeupRunner", () => {
                 ${kind === "trigger-on" ? "active" : "paused"}, 0, 0, 0)`;
             yield* sql`INSERT INTO kin_engine_trigger_fires (org_id, trigger_id, fire_key, status, summary, event_id, at)
               VALUES (${orgId}, 't1', 'added:x', 'ran', '', 'due', 0)`;
+            const store = yield* spaceStore();
+            const by = { id: KinPersonId.make("owner"), owner: true };
+            yield* store.publish(orgId, {
+              sources: [
+                {
+                  space: "invented",
+                  version: 1,
+                  body: "space: invented\nname: Invented\nkinds:\n  things:\n    title: what\n    fields: { what: { type: text } }\n",
+                },
+              ],
+              over: (yield* store.company(orgId)).definition,
+              checkId: "check",
+              by: by.id,
+            });
+            const wrote = yield* store.act(orgId, yield* store.who(orgId, by), {
+              requestId: "add",
+              via: "rpc",
+              commands: [{ do: "add", kind: "things", with: { what: "Blue ladder" } }],
+            });
+            assert.isTrue("ok" in wrote, JSON.stringify(wrote));
+            const recordId = "ok" in wrote ? wrote.wrote[0]!.id : "";
+            yield* sql`INSERT INTO kin_engine_trigger_wakes (org_id, event_id, trigger_id, facts_json)
+              VALUES (${orgId}, 'due', 't1',
+                ${JSON.stringify([{ _tag: "record", recordId, when: { _tag: "added", kind: "things" } }])})`;
           }
           const startKind = kind === "start-gone" || kind === "start-edited";
           if (startKind)
@@ -1517,6 +1542,7 @@ describe("WakeupRunner", () => {
                     factKeys: ["space_trigger:t1:added:x"],
                     chatId: "owner-chat",
                     origin: { agentId, chatId: "owner-chat", personId: "owner" },
+                    checkIn: { scheduleId: "t1", title: "Invented", what: "Look.", slot: "x" },
                   }
                 : {
                     _tag: "deferral.due",
@@ -1532,6 +1558,13 @@ describe("WakeupRunner", () => {
           );
           yield* Fiber.join(yield* run());
           assert.lengthOf(prompts, turns);
+          if (kind === "trigger-on") {
+            // What it is told is read as the turn starts, not when it was queued.
+            const [event] = prompts[0]!.events;
+            const what = event?._tag === "pulse" ? event.checkIn?.what : undefined;
+            assert.include(what, "Look.");
+            assert.include(what, "Blue ladder");
+          }
           assert.deepEqual(yield* sql`SELECT state FROM kin_events ORDER BY event_id`, [
             { state: "done" },
           ]);
