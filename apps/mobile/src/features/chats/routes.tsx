@@ -6,6 +6,7 @@ import { createNativeStackScreen } from "@react-navigation/native-stack";
 import type { StaticScreenProps } from "@react-navigation/native";
 
 import { pageRoute, sheetRoute } from "../layout/route-options";
+import { KinEngineColumnScreen } from "./engine/KinEngineColumnScreen";
 import { KinEngineFormScreen } from "./engine/KinEngineFormScreen";
 import { KinEngineHistoryScreen } from "./engine/KinEngineHistoryScreen";
 import { KinEngineManageScreen } from "./engine/govern/KinEngineManageScreen";
@@ -219,6 +220,10 @@ export const KIN_SCREENS = {
   }),
   KinEngineHistory: createNativeStackScreen({
     screen: KinEngineHistoryScreen,
+    options: pageRoute(),
+  }),
+  KinEngineColumn: createNativeStackScreen({
+    screen: KinEngineColumnScreen,
     options: pageRoute(),
   }),
   KinEngineForm: createNativeStackScreen({

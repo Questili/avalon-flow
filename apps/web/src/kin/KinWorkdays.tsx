@@ -11,11 +11,12 @@ import { KIN_SETTINGS_COPY } from "@t3tools/client-runtime/kin/kinSettingsSpread
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 import type { KinCompanyProfile } from "@t3tools/contracts";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
-import { useMessages } from "gt-react";
+import { useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useSearchableSetting } from "../components/settings/settingsSearch";
 import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -36,7 +37,7 @@ export function KinWorkdaysSection(props: Props & { readonly canEdit: boolean })
   const searchableSetting = useSearchableSetting();
   const [editing, setEditing] = useState(false);
   const [now] = useState(kinNow);
-  const read = kinWorkdaysRead(props.profile, now, m);
+  const read = kinWorkdaysRead(props.profile, now, m, useLocale());
   return (
     <>
       <KinSettingsSection
@@ -59,6 +60,7 @@ export function KinWorkdaysSection(props: Props & { readonly canEdit: boolean })
         <KinSettingsFacts
           facts={[
             { label: m(KIN_WORKDAYS.off), value: read.off },
+            { label: m(KIN_WORKDAYS.hours), value: read.hours },
             { label: m(KIN_WORKDAYS.holidays), value: read.holidays },
           ]}
         />
@@ -129,6 +131,27 @@ function WorkdaysDialog(props: Props & { readonly onClose: () => void }) {
           </ToggleGroup>
         )}
       </KinSettingsField>
+      <div className="grid grid-cols-2 gap-3">
+        {(
+          [
+            ["from", KIN_WORKDAYS.opens],
+            ["to", KIN_WORKDAYS.closes],
+          ] as const
+        ).map(([name, label]) => (
+          <KinSettingsField key={name} label={m(label)}>
+            {(ids) => (
+              <Input
+                id={ids.control}
+                type="time"
+                required
+                value={draft[name]}
+                disabled={saving}
+                onChange={(event) => change({ [name]: event.target.value })}
+              />
+            )}
+          </KinSettingsField>
+        ))}
+      </div>
       <KinSettingsField
         label={m(KIN_WORKDAYS.holidays)}
         help={`${m(KIN_WORKDAYS.holidaysHelp)} ${m(KIN_WORKDAYS.past)}`}

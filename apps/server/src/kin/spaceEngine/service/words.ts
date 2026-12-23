@@ -61,3 +61,11 @@ export const kindWords = (kind: string, of: Worded) => {
     add: text(words.add) ?? `Add ${one.toLowerCase()}`,
   };
 };
+
+/** Plain label for a kind in counts: `3 tasks`, `1 booking`, using the definition's `words`. */
+export const kindCountLabel = (c: C, kind: string, count: number): string => {
+  const cKind = c.kinds[kind];
+  const words = kindWords(kind, cKind?.d);
+  const noun = (count === 1 ? words.one : words.many).toLowerCase();
+  return `${count} ${noun}`;
+};

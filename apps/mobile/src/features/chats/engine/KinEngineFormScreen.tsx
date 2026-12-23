@@ -71,7 +71,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   const home = useKinHomeCurrency(target);
   const country = useKinCompanyCountry(target);
   const { zone } = useKinWorkZone(target);
-  const { send, sayAdded } = useKinEngineSend(target, params.space);
+  const { send, sendStep, sayAdded } = useKinEngineSend(target, params.space);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
   const choices = useKinEngineChoices(target, params.space);
   const uploads = useKinEngineUploads(target);
@@ -95,8 +95,9 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
       files={kinEngineFileChoices(target)}
       uploadFile={uploads.upload}
       send={async (commands, before, files) => {
-        const said = await send(commands, before, files);
         const [added, another] = commands;
+        if (params.doable.adds !== undefined && added?.do === "move") return sendStep(added);
+        const said = await send(commands, before, files);
         if (into === undefined && added?.do === "add" && another === undefined)
           sayAdded(added.kind, said);
         const by = kinMadeBy(params.doable, said, params.stage);

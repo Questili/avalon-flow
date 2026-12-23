@@ -2,7 +2,7 @@ import { KIN_PINS_COPY } from "@t3tools/client-runtime/kin/kinPins";
 import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinFiguresLook, KinPageLook } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinActEnds } from "@t3tools/client-runtime/kin/engine/act";
+import { kinActEnds, kinActIdle, kinActLabel } from "@t3tools/client-runtime/kin/engine/act";
 import { kinPrintLabel } from "@t3tools/client-runtime/kin/engine/prints";
 import {
   kinChartProblem,
@@ -192,6 +192,8 @@ export function EngineMore(props: {
   readonly title: string;
   readonly can: ReadonlyArray<KinEngineDoable>;
   readonly row: KinEngineRow | null;
+  /** Where the record stands, when its row doesn't say. */
+  readonly stage?: string | undefined;
   readonly disabled: boolean;
   readonly size?: "icon-xs" | "icon-sm";
   readonly onRun: (can: KinEngineDoable) => void;
@@ -230,10 +232,10 @@ export function EngineMore(props: {
         {calm.map((one) => (
           <MenuItem
             key={`${one.kind}:${one.id}`}
-            disabled={props.disabled}
+            disabled={props.disabled || kinActIdle(one, props.stage)}
             onClick={() => props.onRun(one)}
           >
-            {one.label}
+            {kinActLabel(one, m)}
           </MenuItem>
         ))}
         {calm.length > 0 && reads ? <MenuSeparator /> : null}
@@ -254,10 +256,10 @@ export function EngineMore(props: {
           <MenuItem
             key={`${one.kind}:${one.id}`}
             variant="destructive"
-            disabled={props.disabled}
+            disabled={props.disabled || kinActIdle(one, props.stage)}
             onClick={() => props.onRun(one)}
           >
-            {one.label}
+            {kinActLabel(one, m)}
           </MenuItem>
         ))}
       </MenuPopup>

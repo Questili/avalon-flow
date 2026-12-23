@@ -1,3 +1,4 @@
+import { kinActLabel, kinActSays } from "@t3tools/client-runtime/kin/engine/act";
 import { kinAmountTexts } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import {
@@ -185,7 +186,12 @@ export function EngineForm(props: EngineFormProps) {
     if (command === null) return props.onSaved();
     engineConfirmed(
       doable,
-      { title: saves, message: gt`You can't undo this yourself.` },
+      {
+        title: saves,
+        message: [kinActSays(doable, m), gt`You can't undo this yourself.`]
+          .filter((one) => one !== null)
+          .join(" "),
+      },
       () =>
         void acts.run(doable.label, [command], before, { uploads }).then((done) => {
           if (done) saved();
@@ -242,7 +248,7 @@ export function EngineForm(props: EngineFormProps) {
       contentContainerClassName="gap-5 px-4 pt-4"
       header={
         <SheetHeader
-          title={doable.label}
+          title={kinActLabel(doable, m)}
           dismissDisabled={busy}
           onCancel={props.onClose}
           {...(answer?._tag === "same"

@@ -57,6 +57,11 @@ key); press and hold a row on a phone for quick moves.
   everything the list matches, then set one field, make one move or delete. You are told how many
   will change, and which can't and why, before anything is saved. They change together, and one
   **Undo** takes it all back.
+- **Fill in a column:** choose **Fill in** in a list's menu to type one field down the list, such as
+  marks for a class. Enter goes to the next row, and a column pasted from a spreadsheet fills
+  downward. One **Save** keeps them all; a row that can't be saved stays open and says why.
+- **Steps that add many:** a step that adds one record for each of a list, such as this month's fees,
+  says how many first. One **Undo** takes them all back.
 - **Pin to a chat:** in a record's menu. Everyone in that chat finds it at the top.
 - **Undo:** a short banner offers **Undo** after edits and reversible moves; irreversible changes
   ask you to confirm first.
@@ -127,6 +132,9 @@ An owner sets them in **Settings → Company details → Working days**: the day
 start as your country's usual ones, and your holidays, typed or pasted one on each line. List next
 year's holidays before people ask for those days: after the last holiday listed, only the days off
 each week are left out.
+
+Opening hours are set there too, for a Space that counts hours, such as an answer within four working
+hours. Until you set them, they are nine to five.
 
 Adding a holiday later doesn't change days already saved on a record. Days a Space works out, such as
 a reply date, move the next time someone opens it.

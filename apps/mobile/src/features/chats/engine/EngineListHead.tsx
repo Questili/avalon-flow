@@ -5,6 +5,7 @@ import {
   kinViewControls,
   type KinViewQuery,
 } from "@t3tools/client-runtime/kin/engine/lists";
+import { KIN_COLUMN_COPY, kinColumnFields } from "@t3tools/client-runtime/kin/engine/column";
 import { KIN_MANY_COPY } from "@t3tools/client-runtime/kin/engine/many";
 import type {
   KinListLook,
@@ -292,6 +293,8 @@ export function EngineListHead(props: {
   readonly onAsk: (ask: EngineListAsk) => void;
   /** Chooses several of its records, to change them together. */
   readonly onSelect: (() => void) | undefined;
+  /** Types one field down the list, a value on each record. */
+  readonly onFill: ((field: string) => void) | undefined;
   readonly now: Date;
   readonly zone: string | null;
   readonly today: string;
@@ -391,6 +394,29 @@ export function EngineListHead(props: {
   }));
   const grouped =
     query.group === null ? null : groups.find((column) => column.name === query.group);
+  const { onFill } = props;
+  const fills = (onFill === undefined ? [] : kinColumnFields(block, list.titleColumn)).map(
+    (column) => ({
+      id: `fill:${column.name}`,
+      title: column.label,
+      onPress: () => onFill?.(column.name),
+    }),
+  );
+  const [fill, ...others] = fills;
+  // One field is named right in the menu; several wait behind one item.
+  const fillItems: ReadonlyArray<AppBarMenuItem> =
+    fill === undefined
+      ? []
+      : others.length === 0
+        ? [{ ...fill, title: m(KIN_COLUMN_COPY.fillInOne(fill.title)), icon: "square.and.pencil" }]
+        : [
+            {
+              id: "fill",
+              title: m(KIN_COLUMN_COPY.fillIn),
+              icon: "square.and.pencil",
+              items: fills,
+            },
+          ];
   const items: ReadonlyArray<AppBarMenuItem> = [
     ...(list.views.length > 1
       ? [
@@ -446,6 +472,7 @@ export function EngineListHead(props: {
                 icon: "checkmark.circle",
                 onPress: props.onSelect,
               },
+              ...fillItems,
             ],
           },
         ]),

@@ -1,5 +1,5 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import { kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
+import { kinActIdle, kinActLabel, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
 import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
   kinPageTabs,
@@ -523,6 +523,7 @@ function EngineRecordPage(props: {
 }) {
   const { page, host } = props;
   const gt = useGT();
+  const m = useMessages();
   const row = page.about?.row;
   const { look, acts, draw } = useEngineScreen(page, host, null);
   const { title } = look;
@@ -532,6 +533,7 @@ function EngineRecordPage(props: {
   const [printing, setPrinting] = useState<KinEnginePrintOption | null>(null);
   const [pinning, setPinning] = useState(false);
   const run = (one: KinEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
+  const idle = (one: KinEngineDoable) => kinActIdle(one, page.about?.stage);
   const { main } = look.can;
   const edit = host.made === true ? undefined : look.can.more.find((one) => one.id === "edit");
   const more = look.can.more.filter((one) => one.id !== "edit");
@@ -545,6 +547,7 @@ function EngineRecordPage(props: {
       title={title}
       can={more.filter((one) => !beside.includes(one))}
       row={row ?? null}
+      stage={page.about?.stage}
       disabled={disabled}
       size="icon-sm"
       onRun={run}
@@ -620,8 +623,8 @@ function EngineRecordPage(props: {
         {bare ? null : (
           <div className="flex flex-wrap items-center gap-2">
             {main === null ? null : (
-              <Button size="sm" disabled={disabled} onClick={() => run(main)}>
-                {main.label}
+              <Button size="sm" disabled={disabled || idle(main)} onClick={() => run(main)}>
+                {kinActLabel(main, m)}
               </Button>
             )}
             {beside.map((one) => (
@@ -629,10 +632,10 @@ function EngineRecordPage(props: {
                 key={`${one.kind}:${one.id}`}
                 size="sm"
                 variant="outline"
-                disabled={disabled}
+                disabled={disabled || idle(one)}
                 onClick={() => run(one)}
               >
-                {one.label}
+                {kinActLabel(one, m)}
               </Button>
             ))}
             {menu}

@@ -1,4 +1,4 @@
-import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
+import { kinActSays, type KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
 import {
@@ -64,6 +64,8 @@ export function EngineFormDialog(props: {
   /** The record whose page this was opened from. */
   readonly about: KinEngineRow | undefined;
   readonly currency: string | undefined;
+  /** Taking this step would change nothing now. */
+  readonly idle?: boolean;
   /** Said under the title, when the act and its record don't say enough. */
   readonly description?: string | undefined;
   /** It was opened to choose a record, so one that is already here is chosen, not opened. */
@@ -177,11 +179,17 @@ export function EngineFormDialog(props: {
     <KinSettingsFormDialog
       title={can.label}
       description={
-        !can.confirm
-          ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
-          : row === undefined
-            ? gt`This can't be undone.`
-            : gt`${row.title}. This can't be undone.`
+        can.adds !== undefined && row !== undefined
+          ? [
+              `${row.title}.`,
+              kinActSays(can, m),
+              ...(can.confirm && props.idle !== true ? [gt`This can't be undone.`] : []),
+            ].join(" ")
+          : !can.confirm
+            ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
+            : row === undefined
+              ? gt`This can't be undone.`
+              : gt`${row.title}. This can't be undone.`
       }
       submitLabel={same === null ? kinFormSave(can, m) : kinSameChoices(same, sent, m).bothLabel}
       busy={busy}
@@ -192,7 +200,9 @@ export function EngineFormDialog(props: {
             ? gt`You can't change this from this device.`
             : uploading
               ? m(KIN_ENGINE_FILES.waits)
-              : null
+              : props.idle === true
+                ? ""
+                : null
       }
       problem={answer?._tag === "unsent" ? answer.say : null}
       typed={Object.keys(typed).length > 0}

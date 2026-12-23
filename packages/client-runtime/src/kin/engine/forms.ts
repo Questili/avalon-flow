@@ -390,7 +390,8 @@ export function kinLaneDrop(
   if (row.row.cells[by] === lane.value) return { _tag: "no" };
   const move = row.can.find((one) => one.to !== undefined && one.to === lane.value);
   if (move !== undefined) {
-    if (move.confirm || move.asks.length > 0) return { _tag: "ask", doable: move };
+    if (move.confirm || move.asks.length > 0 || move.adds !== undefined)
+      return { _tag: "ask", doable: move };
     return {
       _tag: "send",
       command: { do: "move", id: row.id, rev: row.row.rev, by: move.id },

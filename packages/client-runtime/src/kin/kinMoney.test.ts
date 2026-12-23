@@ -134,12 +134,18 @@ describe("working days", () => {
       ok: true,
       input: { orgId: "org", rev: 4, holidays: [] },
     });
+    expect(input({ from: "08:30" })).toEqual({
+      ok: true,
+      input: { orgId: "org", rev: 4, openHours: { from: "08:30", to: "17:00" } },
+    });
+    expect(input({ from: "18:00" })).toEqual({ ok: false, problem: KIN_WORKDAYS.backwards });
     expect(input({ daysOff: [0, 1, 2, 3, 4, 5, 6] })).toEqual({
       ok: false,
       problem: KIN_WORKDAYS.noDayLeft,
     });
     // oxlint-disable-next-line effecttsgo/global-date -- A fixed clock for the next holiday.
-    const lines = kinWorkdaysRead(profile, new Date("2026-12-26T12:00Z"), mSource);
+    const lines = kinWorkdaysRead(profile, new Date("2026-12-26T12:00Z"), mSource, "en-GB");
+    expect(lines.hours).toBe("09:00 to 17:00");
     expect(lines.off).toBe("Friday, Saturday");
     expect(lines.holidays).toMatch(/^2 listed, the last on .*2027.*\. Next: Republic Day, /);
   });

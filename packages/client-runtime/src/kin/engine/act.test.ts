@@ -16,6 +16,7 @@ import {
   kinUndo,
 } from "./forms.ts";
 import { kinUploadPart } from "./files.ts";
+import { makeKinManySend, type KinManyCalls } from "./many.ts";
 import {
   kinPickAdded,
   kinPickAddForm,
@@ -32,6 +33,33 @@ const pay: ReadonlyArray<KinEngineCommand> = [
 type Sent = AtomCommandResult<KinEngineActResult, unknown>;
 const done: Sent = AsyncResult.success({ _tag: "done", seq: 419, wrote: [] });
 const lost: Sent = AsyncResult.failure(Cause.fail(new Error("The connection closed.")));
+
+it("saves a change to many once when its answer was lost, and looks again when records moved", async () => {
+  const sent: Array<string> = [];
+  const looked = { count: 1, changes: 1, same: 0, stays: [], what: "", undo: { can: true } };
+  const answers: Array<Awaited<ReturnType<KinManyCalls["apply"]>>> = [
+    { ok: false, problem: "Lost", unanswered: true },
+    { ok: false, problem: "Something moved" },
+    { ok: true, value: { batch: "many-1", seq: 1, changes: 1, undo: true } },
+  ];
+  let id = 0;
+  const send = makeKinManySend({
+    orgId: "org" as never,
+    newId: () => `request-${(id += 1)}`,
+    calls: {
+      check: async () => ({ ok: true, value: { ...looked, notices: [], fingerprint: `f${id}` } }),
+      apply: async ({ requestId, fingerprint }) => {
+        sent.push(`${requestId} ${fingerprint}`);
+        return answers[sent.length - 1]!;
+      },
+      undo: async () => ({ ok: true, value: { changes: 1, stays: [] } }),
+    },
+  });
+  const press = () => send({ _tag: "some", ids: ["months:1"] }, { _tag: "move", by: "bill" });
+  expect(await press()).toMatchObject({ ok: false, unanswered: true });
+  expect(await press()).toMatchObject({ ok: true, saved: { changes: 1 } });
+  expect(sent).toEqual(["request-1 f0", "request-1 f0", "request-2 f1"]);
+});
 
 it("leads with the next step, not with a way out that jumps past others", () => {
   const move = (to: string) => ({ id: "m", kind: "k", label: "M", asks: [], confirm: false, to });

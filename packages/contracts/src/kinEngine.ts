@@ -147,6 +147,11 @@ export const KinEngineDoable = Schema.Struct({
   to: Schema.optional(Name),
   /** The kind a move also adds one of, when this person may open it. */
   makes: Schema.optional(Name),
+  /**
+   * It adds one for each of a list: "fees". On the record's own page also how many it would add now
+   * for this person, and then `what` is "95 fees".
+   */
+  adds: Schema.optional(Schema.Struct({ what: Words, count: Schema.optional(NonNegativeInt) })),
   /** By the stage it left, the move this person can take it back with at once. */
   back: Schema.optional(Schema.Record(Schema.String, Name)),
   /** By the stage it left, a short sequence of one-tap moves back when no single move returns. */

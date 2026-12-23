@@ -512,8 +512,8 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
   const adds = move.makes?.kind;
   // It would always be refused: what it adds isn't this person's to add.
   if (adds !== undefined && !asking.rights.may(adds, "add")) return;
-  // One for each of many can't be taken away again with one tap.
-  const removes = adds !== undefined && !kind.makes[id]?.each && asking.rights.may(adds, "reverse");
+  const each = kind.makes[id]?.each !== undefined;
+  const removes = adds !== undefined && asking.rights.may(adds, "reverse");
   const stays = move.from.every((stage) => stage === move.to);
   const backs = Object.entries(kind.d.moves ?? {}).filter(
     ([other, one]) =>
@@ -532,7 +532,12 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
   const multi = Object.entries(paths).filter(([, path]) => path.length > 1);
   // Undo also removes what it added, so it needs a way back from wherever it was.
   const undoes =
-    removes && (stays || move.from.every((stage) => stage === move.to || paths[stage]));
+    removes &&
+    (stays ||
+      move.from.every(
+        // The host takes one for each of many back itself, by a single move.
+        (stage) => stage === move.to || (each ? paths[stage]?.length === 1 : paths[stage]),
+      ));
   return {
     id,
     kind: kind.name,
@@ -546,9 +551,10 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
       move.tap === true ||
       (adds !== undefined ? !undoes : backs.length === 0 && multi.length === 0),
     ...(move.to === "previous" ? {} : { to: move.to }),
-    ...(adds === undefined || kind.makes[id]?.each || !asking.rights.opens(adds)
+    ...(adds === undefined || each || !asking.rights.opens(adds) ? {} : { makes: adds }),
+    ...(adds === undefined || !each
       ? {}
-      : { makes: adds }),
+      : { adds: { what: kindWords(adds, asking.c.kinds[adds]!.d as never).many.toLowerCase() } }),
     ...(direct.length === 0 ? {} : { back: Object.fromEntries(direct) }),
     ...(multi.length === 0 ? {} : { backSteps: Object.fromEntries(multi) }),
   };
