@@ -1,5 +1,6 @@
 import {
   KinChatError,
+  type KinEngineDraftView,
   type KinEnginePublishCard,
   type KinOrgId,
   type KinPersonId,
@@ -12,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { turnChat } from "../../lead/Audience.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
@@ -37,6 +39,33 @@ const unanswered = Effect.fn("SpacePublishCard.unanswered")(function* (
       AND json_extract(p.plan_json, '$.kind') = 'space_publish'
       AND json_extract(p.plan_json, '$.draftId') = ${draftId}`;
   return rows.map((row) => row.id);
+});
+
+/**
+ * Closes the cards that still ask for what is live now, in whichever chat. Publishing from a
+ * draft's own page answers them too, and so does publishing another draft that carried theirs.
+ */
+export const closeLive = Effect.fn("SpacePublishCard.closeLive")(function* <E, R>(
+  orgId: KinOrgId,
+  draft: (draftId: string) => Effect.Effect<Pick<KinEngineDraftView, "live" | "name">, E, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const chat = yield* KinChatService;
+  const open = yield* sql<{ id: string; draftId: string }>`
+    SELECT DISTINCT p.widget_id AS id, json_extract(p.plan_json, '$.draftId') AS draftId
+    FROM kin_card_plans p JOIN kin_widgets w USING (org_id, chat_id, widget_id)
+    WHERE p.org_id = ${orgId} AND w.closed_at IS NULL
+      AND json_extract(p.plan_json, '$.kind') = 'space_publish'`;
+  for (const [draftId, cards] of Map.groupBy(open, (one) => one.draftId)) {
+    const { live, name } = yield* draft(draftId);
+    if (live !== true) continue;
+    for (const { id } of cards)
+      yield* chat.closeReplaced({
+        orgId,
+        widgetId: KinWidgetId.make(id),
+        outcome: { title: `${name} is live`, text: "It was published from its own page." },
+      });
+  }
 });
 
 /** Puts each publish card in the chat that asked, its buttons sealed to this draft and this check. */

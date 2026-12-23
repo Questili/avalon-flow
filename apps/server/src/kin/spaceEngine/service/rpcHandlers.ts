@@ -23,6 +23,7 @@ import { SpaceMany } from "../many/SpaceMany.ts";
 import { SpaceNotes } from "../notes/SpaceNotes.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { SpacePrints } from "../prints/SpacePrints.ts";
+import { closeLive } from "../build/chatCard.ts";
 import { SpaceBuilding, SpaceEngine } from "./SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
 import { SpaceFeeds } from "../feeds/SpaceFeeds.ts";
@@ -126,7 +127,16 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       ),
     "kin.engine.publish": Effect.fn("SpaceEngine.rpc.publish")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
-      return yield* build.publish(asker, input);
+      const { context } = yield* services;
+      const published = yield* build.publish(asker, input);
+      // It is live either way: a card left open is only one more thing to tap away.
+      yield* closeLive(input.orgId, (draftId) =>
+        build.draft(asker, { orgId: input.orgId, draftId }),
+      ).pipe(
+        Effect.provide(context),
+        Effect.catchCause((cause) => Effect.logWarning("A publish card stayed open", cause)),
+      );
+      return published;
     }),
     "kin.engine.people": Effect.fn("SpaceEngine.rpc.people")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
