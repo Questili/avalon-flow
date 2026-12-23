@@ -252,10 +252,8 @@ export const KIN_PLACES = [
     "id": "open-questions",
     "name": "An agent's question on a card, with its day and its end",
     "web": [
-      "home",
+      "waiting",
       "section:Waiting on you",
-      "section:Needs attention",
-      "chat",
       "card:Choice"
     ],
     "phone": [
@@ -269,7 +267,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "kin_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with kin_ask close, with their words as the answer when they replied in words. On the web, Needs attention's \"Dismiss all questions\" dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
+    "note": "kin_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with kin_ask close, with their words as the answer when they replied in words. On the web, \"Dismiss all\" on Waiting on you dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
     "form": false
   },
   {
@@ -1750,6 +1748,7 @@ export const KIN_PLACES = [
     "id": "bottom-bar",
     "name": "Choose which Spaces sit between Chats and Files",
     "synonyms": [
+      "Hide a Space",
       "Pin",
       "Pin Space",
       "Unpin",
@@ -1783,7 +1782,20 @@ export const KIN_PLACES = [
       "Open a Space",
       "Open a record",
       "Add a record",
-      "Change a record"
+      "Change a record",
+      "Tasks",
+      "New task",
+      "Projects",
+      "Clients",
+      "Add a client",
+      "Deals",
+      "Money",
+      "Invoices",
+      "New invoice",
+      "Expenses",
+      "Quotes",
+      "Record a payment",
+      "Lists"
     ],
     "web": [
       "home",

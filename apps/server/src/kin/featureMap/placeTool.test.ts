@@ -69,6 +69,8 @@ describe("kin_place", () => {
       "Settings › Connections › Other services › Add service",
     ],
     ["add bills", "bills-add", "a chat › Attach files"],
+    ["where are our invoices", "space-open", "Spaces"],
+    ["add a client", "space-open", "Spaces"],
     [
       "turn a check-in off",
       "check-ins",
@@ -139,7 +141,6 @@ describe("kin_place", () => {
   it.each([
     "hand a task back",
     "watched numbers",
-    "new invoice",
     "turn off the Money section",
     "where are our exchange rates?",
   ])("names no screen from before Spaces (%s)", (about) => {
@@ -599,7 +600,10 @@ describe("kin_place", () => {
       const reach = KIN_PLACES.find((place) => place.id === id)!.roles[role];
       return reach === "both" || reach === "web";
     };
-    expect(placeAnswer("put our logo on our invoices", "member")).toEqual(noPlace);
+    // Company details is the owner level's; a member is shown only the Spaces the invoices are in.
+    expect(placeAnswer("put our logo on our invoices", "member")).toMatchObject({
+      near: [{ id: "space-open" }],
+    });
     for (const about of [
       "put our logo on our invoices",
       "stop notifications at night, quiet hours",
@@ -674,12 +678,12 @@ describe("kin_place", () => {
     }
   });
 
-  it.each([["delete a reminder", "scheduled"]])(
-    "still lists a near place an ask plainly names (%s)",
-    (about, id) => {
-      expect(firstPlace(about, "owner")).toBe(id);
-    },
-  );
+  it.each([
+    ["how do I add a client", "space-open"],
+    ["delete a reminder", "scheduled"],
+  ])("still lists a near place an ask plainly names (%s)", (about, id) => {
+    expect(firstPlace(about, "owner")).toBe(id);
+  });
 
   it("answers an exact match exactly as findPlaces does", () => {
     for (const place of KIN_PLACES)

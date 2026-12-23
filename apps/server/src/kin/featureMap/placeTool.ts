@@ -241,9 +241,12 @@ function sayPlace(place: Place, action: string | undefined, words?: ReadonlyArra
       : place.web;
   const path = placeWords(steps);
   if (place.id === "space-archive")
-    return restoring(action)
-      ? `${path} › Archived › the Space › Bring it back`
-      : `${path} › the Space › … › Pause or archive`;
+    return (
+      path +
+      (restoring(action)
+        ? " › Archived › the Space › Bring it back"
+        : " › the Space › Manage › Archive it")
+    );
   if (place.id !== "check-ins" || adding) return path;
   if (action === "pause") return `${path}. Use the check-in's Turn off switch.`;
   if (action === "set") return `${path}. Open the check-in to edit it; its switch is Turn off.`;

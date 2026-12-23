@@ -138,14 +138,8 @@ export function readInventory(root = REPO_ROOT): Inventory {
     }
     return source.slice(start, stop);
   };
-  const validator = block(
-    "apps/web/src/kin/kinPlaceSearch.ts",
-    "export function validateKinFilesSearch",
-    "\n}",
-  );
-  const webParams = new Set(
-    [...validator.matchAll(/\{ (\w+)(?::|\s*\})/g)].map((match) => match[1]!),
-  );
+  const validator = block("apps/web/src/kin/kinPlaceSearch.ts", "const FILES_SEARCH_KEYS", "\n];");
+  const webParams = new Set([...validator.matchAll(/\n {2}"(\w+)",/g)].map((match) => match[1]!));
   const screens = block(
     "apps/mobile/src/features/chats/routes.tsx",
     "export const KIN_SCREENS",
