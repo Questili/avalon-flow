@@ -161,7 +161,7 @@ function History(props: {
         contentContainerStyle={{ paddingTop: 16, paddingBottom: 24 + bottomInset }}
         data={entries}
         keyExtractor={(entry) => `${entry.seq}:${entry.record.id}`}
-        extraData={{ now, zone, locale }}
+        extraData={{ now, zone, locale, count: entries.length }}
         estimatedItemSize={88}
         onEndReachedThreshold={0.5}
         onEndReached={() => {
