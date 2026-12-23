@@ -214,6 +214,37 @@ describe("adding a connection with a key", () => {
     expect(values).not.toContain(KEY);
   });
 
+  it("finds a service by what it is for, and asks for nothing but a sign-in", async () => {
+    setup(null);
+    const ready = (service: string, label: string, purpose: string) => ({
+      service,
+      label,
+      purpose,
+      available: true,
+      setup: `Before you sign in to ${label}.`,
+      connect: "sign_in",
+      fields: [],
+      needsSetup: false,
+    });
+    host.services = [
+      ready("notion", "Notion", "Pages, notes and databases"),
+      ready("stripe", "Stripe", "Payments, customers and subscriptions"),
+    ];
+    await using _screen = await render(screen());
+    await userEvent.click(page.getByRole("button", { name: "Add service" }));
+    const field = page.getByRole("combobox", { name: "Service" });
+    await userEvent.type(field, "payments");
+    await expect.element(page.getByRole("option", { name: "Stripe" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: "Notion" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(field).toHaveValue("Stripe");
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("Before you sign in to Stripe.")).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    await expect.element(dialog.getByLabelText("Key")).not.toBeInTheDocument();
+    host.services = null;
+  });
+
   it("shows the service's refusal and keeps what was typed", async () => {
     setup("Sentry refused the key.");
     await using _screen = await render(screen());

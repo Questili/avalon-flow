@@ -4,6 +4,7 @@ import {
   KIN_CONNECTIONS_COPY,
   KIN_MAIL_COPY,
   kinConnectionAddCheck,
+  kinServiceChoices,
 } from "@t3tools/client-runtime/kin/kinConnections";
 import {
   KIN_OWN_CONNECTIONS_COPY as COPY,
@@ -77,7 +78,7 @@ export function KinOwnConnections(props: Target) {
   // A host from before own connections says nothing about them.
   if (view.keyConnections === undefined) return null;
   const connections = view.keyConnections;
-  const services = view.keyServices ?? [];
+  const services = kinServiceChoices(view.keyServices ?? [], view.moreServices);
   /** One change, then the list again: a teammate's screen hears no "connections" refresh. */
   const change = async (
     sent: Promise<AsyncResult.AsyncResult<unknown, unknown>>,

@@ -7,6 +7,7 @@ import {
   kinConnectionAddCheck,
   kinConnectionDraft,
   kinConnectionDraftTyped,
+  kinServiceChoices,
   type KinConnectionDraft,
 } from "@t3tools/client-runtime/kin/kinConnections";
 import {
@@ -43,6 +44,7 @@ import { KinLoadFailed } from "../components/KinLoadFailed";
 import { KinScrollView } from "../components/KinScrollView";
 import { useKinAskBeforeDiscard } from "../components/KinWorkPieces";
 import { kinClient } from "../state/kinClient";
+import { KinServiceMark } from "./KinConnectionIcon";
 import { useKinHostAt } from "../state/useKinHost";
 import {
   decodeConnectionId,
@@ -247,7 +249,7 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
   const { environmentId, orgId } = props.target;
   const { view, result, reload } = useOwnView(props.target);
   const add = useAtomCommand(kinClient.myConnectionAdd, { reportFailure: false });
-  const services = view?.keyServices ?? [];
+  const services = kinServiceChoices(view?.keyServices ?? [], view?.moreServices);
   const [draft, setDraft] = useState<KinConnectionDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -316,6 +318,8 @@ function AddOwn(props: { readonly target: KinConnectionsTarget }) {
                   <ListChoiceRow
                     key={entry.service}
                     label={entry.label}
+                    leading={<KinServiceMark service={entry.service} label={entry.label} />}
+                    {...(entry.purpose === undefined ? {} : { description: entry.purpose })}
                     selected={entry.service === shown.service}
                     separated={index > 0}
                     disabled={busy}

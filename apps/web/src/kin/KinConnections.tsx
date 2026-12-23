@@ -20,7 +20,6 @@ import {
   kinIsMailConnection,
   kinIsOwnerClientService,
   kinMailNeedingSignIn,
-  kinServiceNote,
   kinServicesToAdd,
   kinWaitingCount,
   type KinConnectionDraft,
@@ -62,17 +61,11 @@ import {
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
-import {
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinConnectionBrandKind } from "@t3tools/client-runtime/kin/kinConnectionBrand";
 import { KinConnectionIcon } from "./KinConnectionIcon";
+import { KinServiceCombobox } from "./KinServiceCombobox";
 import { KinConnectionPage } from "./KinConnectionPage";
 import { OwnerClientSetup, openSignInWindow, SignInWaiting } from "./KinConnectionSignIn";
 import { KinGitHubConnect, KinGitHubPage } from "./KinGitHubConnect";
@@ -236,9 +229,9 @@ function ConnectionsBody(
   });
   const stopped = kinMailNeedingSignIn(accounts);
   const others = connections.filter((connection) => !kinIsMailConnection(connection));
-  const services = view?.services ?? [];
+  const services = [...(view?.services ?? []), ...(view?.moreServices ?? [])];
   const mailServices = kinAddableServices(services.filter(isMailService));
-  const servicesToAdd = kinServicesToAdd(services, connections);
+  const servicesToAdd = kinServicesToAdd(view?.services ?? [], connections, view?.moreServices);
 
   const opened =
     open?.kind === "connection" || open?.kind === "rule"
@@ -556,7 +549,7 @@ function ConnectionsBody(
           <AddDialog
             title={adding.title}
             offered={adding.offered}
-            services={view.services}
+            services={services}
             signInAddress={view.signInAddress}
             actions={actions}
             onClose={() => setAdding(null)}
@@ -682,7 +675,7 @@ export function AddDialog(props: {
     org: useId(),
     secretUrl: useId(),
   };
-  const service = services.find((entry) => entry.service === draft.service);
+  const service = chosen ? services.find((entry) => entry.service === draft.service) : undefined;
   const custom = draft.service === "custom";
   const signIn = service?.connect === "sign_in";
   const ownerClient =
@@ -755,15 +748,12 @@ export function AddDialog(props: {
                 {services.length === 1 ? null : (
                   <>
                     <Label htmlFor={ids.service}>{m(COPY.serviceLabel)}</Label>
-                    <Select
-                      items={services.map((entry) => ({
-                        value: entry.service,
-                        label: entry.label,
-                      }))}
-                      value={chosen ? draft.service : null}
-                      onValueChange={(value) => {
-                        const picked = services.find((entry) => entry.service === value);
-                        if (picked === undefined || !picked.available) return;
+                    <KinServiceCombobox
+                      id={ids.service}
+                      services={services}
+                      value={service ?? null}
+                      disabled={busy}
+                      onPick={(picked) => {
                         setChosen(true);
                         setProblem(null);
                         setWaiting(null);
@@ -771,34 +761,10 @@ export function AddDialog(props: {
                         setOwnClient(false);
                         setDraft({ ...kinConnectionDraft(picked.service), key: draft.key });
                       }}
-                    >
-                      <SelectTrigger id={ids.service} aria-label={m(COPY.serviceLabel)}>
-                        <SelectValue placeholder={m(COPY.chooseService)} />
-                      </SelectTrigger>
-                      <SelectPopup>
-                        {services.map((entry) => {
-                          const note = kinServiceNote(entry);
-                          const brand = kinConnectionBrandKind(entry.service);
-                          return (
-                            <SelectItem
-                              key={entry.service}
-                              value={entry.service}
-                              disabled={!entry.available}
-                            >
-                              <span className="flex items-center gap-2">
-                                {brand === null ? null : <KinConnectionIcon service={brand} />}
-                                <span>
-                                  {note === undefined ? entry.label : `${entry.label} · ${m(note)}`}
-                                </span>
-                              </span>
-                            </SelectItem>
-                          );
-                        })}
-                      </SelectPopup>
-                    </Select>
+                    />
                   </>
                 )}
-                {!chosen || service?.setup == null ? null : (
+                {service?.setup == null ? null : (
                   <p className="text-xs text-muted-foreground">{service.setup}</p>
                 )}
                 {signIn && !setup && waiting === null && service !== undefined ? (

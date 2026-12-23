@@ -20,6 +20,7 @@ import {
   KinPersonId,
   KinWidgetId,
   ProviderInstanceId,
+  KinReadyServiceId,
   type KinConnectionSignInReturn,
   type KinRefreshTopic,
   ThreadId,
@@ -77,11 +78,13 @@ import * as DocumentText from "../../provider/DocumentText.ts";
 import { readProfile } from "../work/companyProfile.ts";
 import * as ConnectionSecrets from "./ConnectionSecrets.ts";
 import { ALWAYS_ASK, ASKED, KinConnections, SHARED_CONNECTIONS } from "./ConnectionsService.ts";
+import { keyPreset, signInPreset } from "./presets.ts";
+import { readyServices, serviceIdOf } from "./readyServices.ts";
 import { closeDocCards } from "../open/closeDocCards.ts";
 import * as Connections from "./ConnectionsService.ts";
 import { SOMEONE_ELSES_MAILBOX } from "./turnMailbox.ts";
 import { KinDecisionModel } from "./marking.ts";
-import { guard, guarded, InsideEgress, type InsideClient } from "./EgressGuard.ts";
+import { guard, guarded, InsideEgress, urlRefusal, type InsideClient } from "./EgressGuard.ts";
 import { type FakeMailProvider, makeFakeMail } from "./FakeMail.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import * as McpGateway from "./McpGateway.ts";
@@ -2460,6 +2463,11 @@ describe("KinConnections", () => {
 });
 
 const SENTRY = "https://mcp.sentry.dev";
+/** A ready service, known by its address alone. */
+const LINEAR = "https://mcp.linear.app";
+const KNOWN_BEFORE: ReadonlySet<string> = new Set(
+  "github posthog sentry google zoho_books microsoft custom".split(" "),
+);
 const RETURN = "https://signin.avalonflow.app/oauth/callback/";
 const GOOGLE_CLIENT = "invented-client.apps.googleusercontent.com";
 const GOOGLE_SECRET = "GOCSPX-invented-secret";
@@ -2657,19 +2665,20 @@ const makeVendor = (fake: Fake, options: { readonly s256?: boolean } = {}) => {
     async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       const url = new URL(request.url);
-      if (url.origin === SENTRY) {
+      if (url.origin === SENTRY || url.origin === LINEAR) {
+        const at = url.origin;
         if (url.pathname === "/.well-known/oauth-protected-resource/mcp")
           return json({
-            resource: `${SENTRY}/mcp`,
-            authorization_servers: [SENTRY],
+            resource: `${at}/mcp`,
+            authorization_servers: [at],
             scopes_supported: ["org:read"],
           });
         if (url.pathname === "/.well-known/oauth-authorization-server")
           return json({
-            issuer: SENTRY,
-            authorization_endpoint: `${SENTRY}/oauth/authorize`,
-            token_endpoint: `${SENTRY}/oauth/token`,
-            registration_endpoint: `${SENTRY}/oauth/register`,
+            issuer: at,
+            authorization_endpoint: `${at}/oauth/authorize`,
+            token_endpoint: `${at}/oauth/token`,
+            registration_endpoint: `${at}/oauth/register`,
             code_challenge_methods_supported: options.s256 === false ? ["plain"] : ["S256"],
             authorization_response_iss_parameter_supported: true,
           });
@@ -2682,7 +2691,7 @@ const makeVendor = (fake: Fake, options: { readonly s256?: boolean } = {}) => {
           return new Response(null, {
             status: 401,
             headers: {
-              "www-authenticate": `Bearer resource_metadata="${SENTRY}/.well-known/oauth-protected-resource/mcp"`,
+              "www-authenticate": `Bearer resource_metadata="${at}/.well-known/oauth-protected-resource/mcp"`,
             },
           });
         return fake.fetch(request);
@@ -3053,6 +3062,105 @@ describe("KinConnections sign-in", () => {
       }),
     ),
   );
+
+  it.effect("connects a ready service, known by its address, and its paying tool waits", () =>
+    withVendor({}, (vendor, cards) =>
+      Effect.gen(function* () {
+        const connections = yield* KinConnections;
+        yield* vendor.fake.set({ ...BASE, tools: [QUERY, { name: "pay_invoice" }] });
+        const linear = KinReadyServiceId.make("linear");
+        const before = yield* connections.list(owner, { orgId });
+        // An app from before ready services reads `services` with its own six ids and nothing else.
+        assert.isTrue(before.services.every((one) => KNOWN_BEFORE.has(one.service)));
+        assert.include(
+          (before.moreServices ?? []).map((one) => one.service),
+          linear,
+        );
+        assert.include((yield* connections.tools(scope, {})).canConnect ?? [], "linear");
+        assert.include(
+          (yield* connections.offer(scope, { service: "Linear" })).note,
+          "in Settings › Connections they add Linear",
+        );
+
+        const started = yield* connections.signInStart(owner, {
+          orgId,
+          service: linear,
+          returnTo: "web",
+        });
+        assert.strictEqual(started.host, "mcp.linear.app");
+        const done = yield* connections.signInFinish(owner, {
+          orgId,
+          response: vendor.approve(started.authorizationUrl, LINEAR),
+        });
+        const id = done.connection.connectionId;
+        assert.deepInclude(done.connection, { preset: null, label: "Linear", reach: "closed" });
+        assert.deepStrictEqual(
+          done.tools.map((tool) => [tool.name, tool.suggestedMode]),
+          [
+            ["pay_invoice", "ask"],
+            ["query", "read"],
+          ],
+        );
+        assert.include((yield* call("linear", "query")).quoted ?? "", "pageviews: 42");
+        yield* call("linear", "pay_invoice");
+        assert.lengthOf(cards, 1);
+        assert.strictEqual(yield* ranTimes(vendor.fake, "pay_invoice"), 0);
+
+        const listed = yield* connections.tools(scope, {});
+        assert.strictEqual(listed.connections?.[0]?.service, "linear");
+        assert.notInclude(listed.canConnect ?? [], "linear");
+        assert.include(
+          (yield* connections.offer(scope, { service: "linear" })).note,
+          "already connected",
+        );
+        const after = yield* connections.list(owner, { orgId });
+        assert.notInclude(
+          (after.moreServices ?? []).map((one) => one.service),
+          linear,
+        );
+
+        // Renamed or not, it signs in again at its own address.
+        yield* connections.update(owner, { orgId, connectionId: id, label: "Product work" });
+        const again = yield* connections.signInStart(owner, {
+          orgId,
+          connectionId: id,
+          returnTo: "web",
+        });
+        const restored = yield* connections.signInFinish(owner, {
+          orgId,
+          response: vendor.approve(again.authorizationUrl, LINEAR),
+        });
+        assert.strictEqual(restored.connection.connectionId, id);
+
+        for (const service of ["constructor", "linear_two"])
+          assert.instanceOf(
+            yield* connections
+              .signInStart(owner, {
+                orgId,
+                service: KinReadyServiceId.make(service),
+                returnTo: "web",
+              })
+              .pipe(Effect.flip),
+            KinChatError,
+          );
+      }),
+    ),
+  );
+
+  it("lists each ready service once, at a public https address, and says how to let us in", () => {
+    const list = readyServices(RETURN);
+    const urls = list.map(
+      (one) => (signInPreset(one.service) ?? keyPreset(one.service))?.url ?? "",
+    );
+    assert.strictEqual(new Set(urls).size, list.length);
+    assert.strictEqual(new Set(list.map((one) => one.service)).size, list.length);
+    for (const url of urls) {
+      assert.isUndefined(urlRefusal(new URL(url)), url);
+      assert.isNotNull(serviceIdOf({ preset: null, url: `${url}/` }), url);
+    }
+    const atlassian = list.find((one) => one.service === "atlassian");
+    assert.include(atlassian?.setup ?? "", `${new URL(RETURN).origin}/**`);
+  });
 
   it.effect("refuses an answer from elsewhere, another org's session, and no secure sign-in", () =>
     withVendor({}, (vendor) =>

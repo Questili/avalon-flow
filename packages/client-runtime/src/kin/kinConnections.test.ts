@@ -3,6 +3,7 @@ import {
   KinChatError,
   KinConnectionId,
   KinOrgId,
+  KinReadyServiceId,
   type KinConnection,
   type KinConnectionAddInput,
   type KinConnectionCall,
@@ -28,6 +29,8 @@ import {
   kinCompanyMailLine,
   kinConnectionStatus,
   kinMailNeedingSignIn,
+  kinServiceLine,
+  kinServicesFound,
   kinServicesToAdd,
   kinWaitingCount,
   KIN_OWNER_CLIENT_SETUP,
@@ -703,6 +706,30 @@ describe("Connections, grouped", () => {
     expect(
       kinServicesToAdd(services, [posthog, { preset: null }, { preset: null }]).at(-1)?.service,
     ).toBe("custom");
+  });
+
+  it("adds the ready services by name and finds one by name or by what it is for", () => {
+    const stripe: KinConnectionService = {
+      service: KinReadyServiceId.make("stripe"),
+      label: "Stripe",
+      purpose: "Payments, customers and subscriptions",
+      available: true,
+      setup: null,
+      connect: "sign_in",
+      fields: [],
+      needsSetup: false,
+    };
+    const choices = kinServicesToAdd(services, [posthog], [stripe]);
+    expect(choices.map((one) => one.service)).toEqual(["sentry", "stripe", "zoho_books", "custom"]);
+    for (const query of ["STRI", " payments customers "])
+      expect(kinServicesFound(choices, query).map((one) => one.service)).toEqual([
+        "stripe",
+        "custom",
+      ]);
+    expect(kinServicesFound(choices, "nothing like it").map((one) => one.service)).toEqual([
+      "custom",
+    ]);
+    expect(kinServiceLine(stripe)).toBe("Payments, customers and subscriptions");
   });
 
   it("counts what waits only once the list is loaded", () => {
