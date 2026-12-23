@@ -117,12 +117,13 @@ export type MakesDef = {
   with?: Record<string, string>;
   parts?: { from: string; to: string; with: Record<string, string> };
 };
-/** A formula, or one with what its answer is counted in and when that answer means late. */
+/** A formula, or one with its name, what its answer is counted in and when that answer means late. */
 export type Worked =
   | string
   | {
       readonly is: string;
       readonly unit?: string;
+      readonly words?: Words;
       readonly late?: boolean | ReadonlyArray<string>;
     };
 export type Late = true | ReadonlyArray<string>;
@@ -335,7 +336,10 @@ export type CList = {
 export type C = {
   def: Def;
   kinds: Record<string, CKind>;
-  figures: Record<string, { node: Node; dated: boolean; splits: string[]; late?: Late }>;
+  figures: Record<
+    string,
+    { node: Node; dated: boolean; splits: string[]; late?: Late; words?: Words }
+  >;
   roles: Record<string, Record<string, CGrant>>;
   lists: CList[];
   automations: Automation[];
@@ -1751,6 +1755,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         dated: days.length > 0 && days.every(Boolean),
         splits: [],
         ...(late === undefined ? {} : { late }),
+        ...(typeof src === "object" && src.words !== undefined ? { words: src.words } : {}),
       };
     });
   const roles: C["roles"] = named();

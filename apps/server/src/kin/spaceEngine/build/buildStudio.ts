@@ -31,7 +31,7 @@ import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { playInto, stepsIn } from "./played.ts";
 import { roleSays } from "./roleWords.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
-import { capital, fieldWord, listed, manyOf, roleWord } from "./words.ts";
+import { capital, fieldWord, figureSaid, listed, manyOf, roleWord } from "./words.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
 
 const checkKeyOf = (
@@ -154,7 +154,7 @@ const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<stri
     if (kinds.length > 0) lines.push(`Adds ${listed(kinds)}.`);
     const roles = Object.keys(after.roles ?? {}).map(roleWord);
     if (roles.length > 0) lines.push(`Includes ${listed(roles)} access rules.`);
-    const figures = Object.keys(after.figures ?? {}).map((f) => capital(f.replaceAll("_", " ")));
+    const figures = Object.keys(after.figures ?? {}).map((f) => figureSaid(after, f));
     if (figures.length > 0) lines.push(`Calculates ${listed(figures.slice(0, 4))}.`);
     const screens = Object.keys(after.screens ?? {}).length;
     if (screens > 1) lines.push(`Organised into ${screens} screens.`);
@@ -216,7 +216,7 @@ const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<stri
   );
   if (addedFigures.length > 0)
     lines.push(
-      `Added ${listed(addedFigures.slice(0, 3).map((f) => capital(f.replaceAll("_", " "))))} figure.`,
+      `Added ${listed(addedFigures.slice(0, 3).map((f) => figureSaid(after, f)))} figure.`,
     );
   const addedScreens = Object.keys(after.screens ?? {}).filter(
     (s) => !(s in (before.screens ?? {})),

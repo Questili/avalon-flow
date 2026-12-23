@@ -6,7 +6,7 @@ import { formatMoneyPlain, timeIn } from "../../work/money.ts";
 import { addDate, nextMonth } from "../engine.ts";
 import type { T } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
-import { readable } from "../service/words.ts";
+import { figureLabel, readable } from "../service/words.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
 import type { Company, Raw, Who } from "../types.ts";
 
@@ -110,7 +110,7 @@ export const markedBriefFigures = (company: Company): ReadonlyArray<BriefFigureS
         spaceName: outline.name,
         written,
         name,
-        label: readable(name),
+        label: figureLabel(company.c, `${outline.space}__${name}`),
         period: how === "in" && period !== undefined ? period : undefined,
       });
     }
