@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { Operations, resolve as resolveOperations } from "../operations/Operations.ts";
-import type { HandoverPlan } from "../widgets/cardPlans.ts";
+import type { HandoverPlan, ServiceReachPlan } from "../widgets/cardPlans.ts";
 import * as Handovers from "./KinHandovers.ts";
 import { isOwnerLevelSql } from "./KinAccess.ts";
 
@@ -85,6 +85,28 @@ export const runHandover = Effect.fn("KinHandovers.runCard")(function* (
         text: `${plan.personName} holds ${plan.thingName} until an owner takes it back.`,
       }
     : { title: "Taken back", text: `${plan.personName} no longer holds ${plan.thingName}.` };
+});
+
+export const serviceReachShown = (plan: ServiceReachPlan) =>
+  plan.open
+    ? { button: "Let them", line: `Lets every teammate use ${plan.service}` }
+    : { button: "Owners only", line: `Keeps ${plan.service} to the owners` };
+
+/** Why the card no longer stands: the service went, or is that way already. */
+export const serviceReachGone = Effect.fn("KinHandovers.serviceGone")(function* (
+  orgId: KinOrgId,
+  plan: ServiceReachPlan,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [found] = yield* sql<{ reach: string }>`SELECT reach FROM kin_connections
+    WHERE org_id = ${orgId} AND connection_id = ${plan.connectionId} AND kind = 'remote'
+      AND person_id IS NULL AND removed_at IS NULL`;
+  if (found === undefined) return `${plan.service} was disconnected`;
+  if (found.reach === (plan.open ? "open" : "closed"))
+    return plan.open
+      ? `Teammates can use ${plan.service} already`
+      : `${plan.service} is only the owners' already`;
+  return undefined;
 });
 
 export const HANDOVER_OWNERS_ONLY = new KinChatError({

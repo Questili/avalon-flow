@@ -34,6 +34,7 @@ export const KIN_CARD_ACTIONS = {
   "bills.duplicate": "bill_duplicate",
   "people.leaver": "leaver",
   "people.handover": "handover",
+  "connections.reach": "service_reach",
   "relay.send": "relay_send",
   "files.filing": "filing",
   "space.which": "space_which",
@@ -195,6 +196,14 @@ const HandoverPlan = Schema.Struct({
   thingName: Schema.String,
 });
 export type HandoverPlan = typeof HandoverPlan.Type;
+/** Opens a connected service to every teammate, or closes it: the owner level's tap, once. */
+const ServiceReachPlan = Schema.Struct({
+  kind: Schema.Literal("service_reach"),
+  open: Schema.Boolean,
+  connectionId: Schema.String,
+  service: Schema.String,
+});
+export type ServiceReachPlan = typeof ServiceReachPlan.Type;
 
 /**
  * Kin's own card for a `kin_relay` a turn wrote after reading outside text (`lead/relayCard.ts`):
@@ -544,6 +553,7 @@ export const CardPlan = Schema.Union([
   AnsweredPlan,
   LeaverPlan,
   HandoverPlan,
+  ServiceReachPlan,
   RelayPlan,
   QuietPlan,
   CharacterPlan,
