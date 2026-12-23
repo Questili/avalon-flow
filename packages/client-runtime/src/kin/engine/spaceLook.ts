@@ -423,7 +423,8 @@ function rowLook(plan: ListPlan, row: KinEngineRow): KinRowLook {
     .filter(
       (one) =>
         !(saysNothing(one, row.cells[one.name]) && one.name !== level && !isNoneLeft(one)) &&
-        one.text !== title &&
+        // One with no number yet goes by such words of its own: "Orbit · Booking app".
+        !(one.text !== null && [title, ...title.split(" · ")].includes(one.text)) &&
         one !== last &&
         one.name !== led &&
         one.name !== plan.group &&
