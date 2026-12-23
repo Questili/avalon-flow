@@ -32,6 +32,7 @@ import {
 import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
 import { allReads, canHave, eyes, grantsOf, maySet, shows, topKind, type Eyes } from "./sight.ts";
+import { partLabel } from "./service/words.ts";
 import { readText } from "./textShapes.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
@@ -395,7 +396,12 @@ const partsOf = (c: C, s: State, r: Rec): Rec[] =>
       : [],
   );
 
-/** Does some role let this person do this, to this record, with every field they sent? */
+const fillIn = (k: CKind, field: string) => `Fill in ${partLabel(k, field).toLowerCase()} first.`;
+
+/**
+ * Does some role let this person do this, to this record, with every field they sent? What the app
+ * fills in on a record a move makes was never theirs to send.
+ */
 function allowed(
   c: C,
   s: State,
@@ -404,6 +410,7 @@ function allowed(
   kind: string,
   was: Rec | undefined,
   made: ReadonlySet<string>,
+  byMove: boolean,
 ): No | undefined {
   if (e.who.owner) return undefined;
   const k = c.kinds[kind]!;
@@ -427,7 +434,9 @@ function allowed(
   if (!fit.length) return { no: "You can't do this here.", rule: "role" };
   if (k.part) return undefined;
   const asks = cmd.do === "move" ? takenBy(k, cmd.by) : [];
-  const names = Object.keys(sent).filter((f) => f !== "currency" && !asks.includes(f));
+  const names = Object.keys(sent).filter(
+    (f) => f !== "currency" && !asks.includes(f) && !(byMove && k.fields[f]?.d.auto),
+  );
   const open = fit.some((g) => names.every((f) => maySet(c, g, kind, f)));
   if (open) return undefined;
   const field = names.find((f) => !fit.some((g) => maySet(c, g, kind, f)));
@@ -442,7 +451,7 @@ export const isKept = (k: CKind, f: Field): boolean =>
 
 /**
  * The write a command asks for, before any rule has looked at it. `made` holds what this request added so far, and
- * `kept` what a new one takes over from a saved record: it fitted there, so it isn't asked again.
+ * `kept` what a new one takes over from a saved record: it fitted there, so it isn't asked again. `byMove`: a move makes it.
  */
 export function draft(
   c: C,
@@ -451,6 +460,7 @@ export function draft(
   cmd: Cmd,
   made: ReadonlySet<string> = none,
   kept: Rec["f"] = {},
+  byMove = false,
 ): Drafted | No {
   const no = (text: string, rule: string, field?: string): No => ({
     no: text,
@@ -471,7 +481,7 @@ export function draft(
     fits(k, s, parent, (cmd.with?.[parent] ?? null) as Cell, may) === NONE
   )
     return no(NONE, "not found", parent);
-  const denied = allowed(c, s, e, cmd, kind, was, made);
+  const denied = allowed(c, s, e, cmd, kind, was, made, byMove);
   if (denied) return denied;
   const { currency, ...sent } = (cmd.do === "reverse" ? {} : (cmd.with ?? {})) as Record<
     string,
@@ -510,8 +520,7 @@ export function draft(
       since: stamp,
     };
     // Whether they may change the parent was asked of the one they named.
-    if (parent && !who.owner && vals[parent] == null)
-      return no(`Fill in ${parent} first.`, "needs", parent);
+    if (parent && !who.owner && vals[parent] == null) return no(fillIn(k, parent), "needs", parent);
     const x = cx(c, s, who.id);
     for (const f of Object.values(k.fields))
       if (f.start && !(f.name in now.f)) now.f[f.name] = run(x, f.start, now);
@@ -576,8 +585,7 @@ export function draft(
         !k.sets[cmd.by]?.some(({ name }) => name === f) &&
         !e.through(was!).some((g) => shows(c, g, kind, f));
       for (const f of m.asks ?? [])
-        if (now.f[f] == null || (!who.owner && isUnknown(f)))
-          return no(`Fill in ${f} first.`, "needs", f);
+        if (now.f[f] == null || (!who.owner && isUnknown(f))) return no(fillIn(k, f), "needs", f);
       [s1, now] = serials(k, s1, now, cmd.by);
     }
     if (
@@ -600,7 +608,7 @@ export function draft(
   // One they can fill in comes first. One they aren't shown is never named.
   const empties = Object.values(k.fields).filter(isEmpty);
   const known = empties.find((f) => canHave(c, who, kind, f.name));
-  if (known) return no(`Fill in ${known.name} first.`, "needs", known.name);
+  if (known) return no(fillIn(k, known.name), "needs", known.name);
   if (empties.length) return no(PLAIN, "hidden");
   return { s1, was, now, see: e.see, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;
 }
@@ -769,7 +777,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       }
       if (mk.link) targetWith[mk.link] = now.id;
       if (targetKind.cur === "@") targetWith.currency = k.cur === "@" ? now.cur : homeOf(s);
-      const td = draft(c, s, who, { do: "add", kind: mk.kind, with: targetWith }, made);
+      const td = draft(c, s, who, { do: "add", kind: mk.kind, with: targetWith }, made, {}, true);
       if ("no" in td) return refusal(step, td);
       s = put(td.s1, td.now, true);
       made.add(td.now.id);
@@ -792,7 +800,15 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
             const v = run(px, node, p);
             if (v !== null) partWith[name] = v;
           }
-          const pd = draft(c, s, who, { do: "add", kind: mk.parts.to, with: partWith }, made);
+          const pd = draft(
+            c,
+            s,
+            who,
+            { do: "add", kind: mk.parts.to, with: partWith },
+            made,
+            {},
+            true,
+          );
           if ("no" in pd) return refusal(step, pd);
           s = put(pd.s1, pd.now, true);
           made.add(pd.now.id);
@@ -937,7 +953,7 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
           (fd.need || fd.need_at?.includes(o.stage)) &&
           (v == null || (Array.isArray(v) && !v.length))
         )
-          return refusal(step, { no: `Fill in ${name} first.`, rule: "needs", field: name });
+          return refusal(step, { no: fillIn(k, name), rule: "needs", field: name });
       }
       const taken: Rec = { ...o, rev: o.rev + 1, changed: stamp, f: nf };
       s = put(s, taken, false);

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { access } from "./access.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
+import { roleNotes } from "./checker/roleNotes.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
 import {
@@ -1320,6 +1321,55 @@ figures:
   expect(priced("round(paid / qty)", undefined, "sum(jobs.paid) / 3")).toBe(
     `figures.jobs__mean: ${told}`,
   );
+});
+
+it("lets a role take a step that makes a record, and says when it never could", () => {
+  const boxes = (moved: string, rows: string) => `space: boxes
+name: Boxes
+kinds:
+  vans:
+    fields:
+      sent_by: { type: person, need: true }
+      how_many: { type: number, places: 0, need: true, words: Boxes }
+      left_on: { type: date }
+    stages: { ready: {}, gone: {} }
+    moves:
+      send: { from: [ready], to: gone, asks: [left_on], makes: { kind: rows, link: van, with: { how_many: how_many } } }
+  rows:
+    fields:
+      van: { type: link, to: vans, ${moved} }
+      how_many: { type: number, places: 0, need: true }
+roles:
+  driver:
+    vans: { see: "sent_by = me", do: [send] }
+    rows: { see: all, ${rows} }
+`;
+  const send = (c: C, given = {}) => {
+    const s = world(c, [add("vans", { sent_by: "zoya", how_many: 4 })]);
+    const cmd: Cmd = { do: "move", id: "vans:1", by: "send", with: given };
+    return decide(c, s, person("driver"), [cmd]);
+  };
+  const notes = (c: C) => roleNotes(c, "driver", proveRole(c, "driver", checksOf(c).when)).join();
+  const day = { left_on: TODAY };
+  const filled = company(boxes("auto: true", "do: [add]"));
+  expect(send(filled, day)).toMatchObject({ ok: true });
+  expect(send(filled)).toMatchObject({ no: "Fill in left on first.", field: "left_on" });
+  expect(notes(filled)).not.toContain("always refuses");
+  const typed: Cmd = { do: "add", kind: "rows", with: { van: "vans:1", how_many: 1 } };
+  expect(
+    decide(
+      filled,
+      world(filled, [add("vans", { sent_by: "zoya", how_many: 4 })]),
+      person("driver"),
+      [typed],
+    ),
+  ).toMatchObject({ no: "You can't change that here." });
+  const looks = company(boxes("auto: true", "do: []"));
+  expect(send(looks, day)).toMatchObject({ rule: "role" });
+  expect(notes(looks)).toContain("which they may not add");
+  const fixed = company(boxes("need: false", "fixed: [how_many], do: [add]"));
+  expect(send(fixed, day)).toMatchObject({ rule: "role" });
+  expect(notes(fixed)).toContain("rows.how_many, which they may not set");
 });
 
 it("keeps each of several things in one booking at a time", () => {
