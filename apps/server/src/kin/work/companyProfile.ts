@@ -191,13 +191,17 @@ export const savedCompanyName = Effect.fn("KinCompanyProfile.savedName")(functio
   return data.tradeName || data.legalName;
 });
 
+/** What an org is called until someone names the company: the product, never a company's name. */
+export const UNNAMED_ORG = "Avalon Flow";
+
 /** The company as people read it: the trade name, else the legal name, else the org's own name. */
 export const companyName = Effect.fn("KinCompanyProfile.companyName")(function* (orgId: KinOrgId) {
   const named = yield* savedCompanyName(orgId);
   if (named) return named;
   const sql = yield* SqlClient.SqlClient;
   const [org] = yield* sql<{ name: string }>`SELECT name FROM kin_orgs WHERE org_id = ${orgId}`;
-  return org?.name.trim() || undefined;
+  const name = org?.name.trim();
+  return name === UNNAMED_ORG ? undefined : name || undefined;
 });
 
 const encodeCountryAsk = Schema.encodeEffect(Schema.fromJsonString(CountryAskState));

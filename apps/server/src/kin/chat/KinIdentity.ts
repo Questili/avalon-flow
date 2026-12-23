@@ -22,7 +22,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { AuthenticatedSession } from "../../auth/EnvironmentAuth.ts";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import type { McpThreadCaller, McpInvocationScope } from "../../mcp/McpInvocationContext.ts";
-import { newCompanyProfileJson } from "../work/companyProfile.ts";
+import { newCompanyProfileJson, UNNAMED_ORG } from "../work/companyProfile.ts";
 import * as KinChatRepository from "./KinChatRepository.ts";
 import { KIN_NUDGE_MESSAGE_PREFIX } from "./wakeupRuns.ts";
 
@@ -38,7 +38,7 @@ export class KinIdentityConfig extends Context.Service<
     KinIdentityConfig,
     Config.all({
       orgName: Config.schema(TrimmedNonEmptyString, "KIN_ORG_NAME").pipe(
-        Config.withDefault("Avalon Flow"),
+        Config.withDefault(UNNAMED_ORG),
       ),
       ownerHandle: Config.schema(TrimmedNonEmptyString, "KIN_OWNER_HANDLE").pipe(
         Config.withDefault("owner"),
