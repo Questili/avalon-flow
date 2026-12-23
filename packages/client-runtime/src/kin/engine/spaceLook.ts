@@ -323,11 +323,12 @@ function rowTitle(plan: ListPlan, row: KinEngineRow, cells: ReadonlyArray<KinCel
   const others = cells.filter(
     (one) => one.text !== null && one.name !== leadColumn?.name && one.name !== trailing?.name,
   );
-  // Whoever looks after it isn't its name; "Draft" is nearer.
+  // Whoever looks after it isn't its name; "Draft" is nearer, and what the host calls it next.
   const isKeeper = (one: KinCellLook) =>
     one.column.type._tag === "person" && !row.title.includes(one.text ?? "");
-  const other = others.find((one) => !isKeeper(one)) ?? others[0];
-  return own ?? other?.text ?? (leadColumn === undefined ? m(COPY.untitled) : "");
+  const other =
+    others.find((one) => !isKeeper(one))?.text ?? (others.length > 0 ? row.title.trim() : "");
+  return own ?? (other || (leadColumn === undefined ? m(COPY.untitled) : ""));
 }
 
 /** A stay said once, "Dec 28 – Dec 30", in place of its first and last day. One day is just that day. */
