@@ -130,7 +130,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   # tell: true on any of these: everyone it stops reads its say, also over records they can't open. Without it those read only that a rule doesn't allow it
   unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values)
   # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save
-  apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # no two overlap for one doctor; each: [doctor, room] instead of by: for any one of them. A plain end day stays free, as at a hotel; when used up too: to: "last_day + 1". By length: to: "starts + minutes". Never write an overlap as a count() rule
+  apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # no two overlap for one doctor; each: [doctor, room] instead of by: for any one of them. A plain end day stays free, as at a hotel; when used up too: to: "last_day + 1". By length: to: "starts + minutes". Never write an overlap as a count() rule. Lent or rented for days ahead: stages booked, out, back, so a booking never counts as out
   done: "stage = 'paid'" # every stage must be able to reach done
   waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or a named map {pay: {...}, sign: {...}}. on: a person field; a role (everyone who holds it until one acts, or the owners when nobody can); or owners
   # Approval: waits: {on: approver, while: "stage = 'asked' and who != me", say: "Approve or refuse"} and only_if "who != me" on the move, so nobody approves their own
@@ -164,7 +164,7 @@ Top-level
   automations: # run as the owner who published
     chase: {when: {late: orders, by: 10}, agent: "Draft a short, polite reminder and show it to me.", needs: [mail]} # wakes the lead agent; what it changes or sends still waits for a tap
     soon: {when: {due: orders, within: 7}, tell: [me, staff, holder], say: "Keep it or cancel it?"} # me = that owner; a role; a person field
-    yours: {when: {given: orders, to: holder}, tell: holder}
+    yours: {when: {moved: orders, to: done}, tell: holder} # whoever waits for a step hears of it: approved, paid back, ready. Same when given something
   when is one of: {added: k} | {given: k, to: person field} | {moved: k, to: stage} | {late: k, by: 3} | {due: k, within: 7} | {figure: owed, above: 5000, in: this_month}
   late and due go by the kind's waits (wait: pay picks one). waits already reminds its own people the day before, on the day and once late: automate only to tell others, earlier, or have an agent act.
   needs: mail, calendar, or a connection's name; it waits until that is there.
