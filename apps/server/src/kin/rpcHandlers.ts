@@ -277,7 +277,6 @@ const outsideFamilies = [
   "github",
   "social",
   "docs",
-  "bankSenders",
   "billSenders",
   "bills",
 ] as const;
@@ -289,15 +288,11 @@ const prefixes = outsideFamilies.map((family) => `kin.${family}.`);
 const isOutside = (rpc: KinRpc): rpc is OutsideRpc =>
   prefixes.some((prefix) => rpc._tag.startsWith(prefix));
 const outsideGroup = RpcGroup.make(...KinRpcs.filter(isOutside));
-type UiRpc = Extract<KinRpc, { readonly _tag: `kin.ui.${string}` }>;
-const isUi = (rpc: KinRpc): rpc is UiRpc => rpc._tag.startsWith("kin.ui.");
-const uiGroup = RpcGroup.make(...KinRpcs.filter(isUi));
 type EngineRpc = Extract<KinRpc, { readonly _tag: `kin.engine.${string}` }>;
 const isEngine = (rpc: KinRpc): rpc is EngineRpc => rpc._tag.startsWith("kin.engine.");
 const engineGroup = RpcGroup.make(...KinRpcs.filter(isEngine));
-type OtherRpc = Exclude<KinRpc, WorkRpc | OutsideRpc | UiRpc | EngineRpc>;
-const isOther = (rpc: KinRpc): rpc is OtherRpc =>
-  !isWork(rpc) && !isOutside(rpc) && !isUi(rpc) && !isEngine(rpc);
+type OtherRpc = Exclude<KinRpc, WorkRpc | OutsideRpc | EngineRpc>;
+const isOther = (rpc: KinRpc): rpc is OtherRpc => !isWork(rpc) && !isOutside(rpc) && !isEngine(rpc);
 const otherGroup = RpcGroup.make(...KinRpcs.filter(isOther));
 
 export const makeKinHandlerContext = Effect.fn("KinRpc.handlers")(function* (
@@ -307,12 +302,10 @@ export const makeKinHandlerContext = Effect.fn("KinRpc.handlers")(function* (
   const work: Pick<typeof handlers, WorkRpc["_tag"]> = handlers;
   const other: Pick<typeof handlers, RpcGroup.Rpcs<typeof otherGroup>["_tag"]> = handlers;
   const outside: Pick<typeof handlers, OutsideRpc["_tag"]> = handlers;
-  const ui: Pick<typeof handlers, UiRpc["_tag"]> = handlers;
   const engine: Pick<typeof handlers, EngineRpc["_tag"]> = handlers;
   return Context.mergeAll(
     yield* workGroup.toHandlers(work),
     yield* outsideGroup.toHandlers(outside),
-    yield* uiGroup.toHandlers(ui),
     yield* engineGroup.toHandlers(engine),
     yield* otherGroup.toHandlers(other),
   );

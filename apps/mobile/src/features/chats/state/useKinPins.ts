@@ -3,7 +3,8 @@ import { AppState } from "react-native";
 
 import { kinHookApp } from "./kinHookApp";
 
-export const { useKinPinZones, useKinPins, useKinPinActions } = makeKinPinsHooks(kinHookApp);
+export const { useKinPinZones, useKinPins, useKinPinActions, useKinRecordPins } =
+  makeKinPinsHooks(kinHookApp);
 
 /** Recomputes day counts when the app returns to the foreground. */
 export function subscribeKinPinsForeground(update: () => void): () => void {

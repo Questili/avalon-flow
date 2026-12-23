@@ -1,3 +1,4 @@
+import { KIN_IMPORT_FILE } from "@t3tools/client-runtime/kin/engine/importFile";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_FILES,
@@ -118,6 +119,7 @@ import { KinFilesDisplayControls } from "./KinFilesDisplayControls";
 import { KinConfirm } from "./KinConfirm";
 import { kinClient } from "./kinClient";
 import { kinTakeLostFocus } from "./kinFocus";
+import { kinImportFromFiles } from "./engine/importFile";
 import { KinFileSendDialog } from "./KinFileSendDialog";
 import { KinLoadFailed, KinWorkNotice, KinWorkRowSkeletons } from "./KinWorkParts";
 import { KinSettingsFormDialog } from "./settings/KinSettingsControls";
@@ -614,6 +616,7 @@ export function KinFilesPage(
       canLabel={!recent && canLabel}
       onOwnersOnly={(on) => void ownersOnly(item, on)}
       onSend={!recent && canPost && kinFileSendable(item) ? () => setSending(item) : null}
+      onImport={recent ? undefined : kinImportFromFiles({ environmentId, orgId }, item)}
       selected={props.selected !== null && fileKey(item) === props.selected}
       onAct={(action, row) => {
         if (row && item.kind !== "folder") openedRow.current = row;
@@ -1117,6 +1120,8 @@ function FileRow(props: {
   readonly onOwnersOnly: (on: boolean) => void;
   /** Send to chat, for a file this person may post; null where it isn't offered. */
   readonly onSend: (() => void) | null;
+  /** Its rows go to a Space; only a spreadsheet has any. */
+  readonly onImport: (() => void) | undefined;
   readonly selected?: boolean;
   readonly onAct: (action: KinFileAction, row?: HTMLButtonElement) => void;
 }) {
@@ -1196,7 +1201,10 @@ function FileRow(props: {
         >
           {m(KIN_FILES.restore)}
         </Button>
-      ) : inTrash ? null : actions.length === 0 && sight === null && props.onSend === null ? (
+      ) : inTrash ? null : actions.length === 0 &&
+        sight === null &&
+        props.onSend === null &&
+        props.onImport === undefined ? (
         grid ? null : (
           <span aria-hidden className="w-7 shrink-0 sm:w-6" />
         )
@@ -1217,6 +1225,9 @@ function FileRow(props: {
             <MenuPopup align="end">
               {props.onSend === null ? null : (
                 <MenuItem onClick={props.onSend}>{m(KIN_FILE_SEND.action)}</MenuItem>
+              )}
+              {props.onImport === undefined ? null : (
+                <MenuItem onClick={props.onImport}>{m(KIN_IMPORT_FILE.action)}</MenuItem>
               )}
               {actions.map((one) => (
                 <MenuItem

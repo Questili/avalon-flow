@@ -10,6 +10,7 @@ import {
   type KinDesktopNotice,
   type KinDesktopNoticesInput,
   type KinChatMembersInput,
+  type KinChatPinnedInInput,
   type KinChatPinsInput,
   type KinCompanyProfileInput,
   type KinRecipesInput,
@@ -225,6 +226,11 @@ export function makeKinClient<R, ER>(
     tag: KIN_CHAT_WS_METHODS.chatPins,
   });
   const readPins = kinGuardedRead(pinsRead);
+  const pinnedInRead = createKinRpcCommand(runtime, {
+    label: "kin:chat-pinned-in:read",
+    tag: KIN_CHAT_WS_METHODS.chatPinnedIn,
+  });
+  const readPinnedIn = kinGuardedRead(pinnedInRead);
   const workingRead = createKinRpcCommand(runtime, {
     label: "kin:chat-working:read",
     tag: KIN_CHAT_WS_METHODS.chatWorking,
@@ -1107,6 +1113,14 @@ export function makeKinClient<R, ER>(
         const timeZone = kinRefreshOn("timeZone")(target);
         return Atom.make((get) => `${get(pins)}|${get(people)}|${get(timeZone)}`);
       },
+    }),
+    chatPinnedIn: createKinQueryAtomFamily(runtime, {
+      label: "kin:chat-pinned-in",
+      execute: Effect.fn("KinClient.chatPinnedIn")(function* (input: KinChatPinnedInInput) {
+        return yield* readPinnedIn(input);
+      }),
+      staleTimeMs: 30_000,
+      refreshTrigger: kinRefreshOn("pins"),
     }),
     chatPin: createKinRpcCommand(runtime, {
       label: "kin:chat-pin",

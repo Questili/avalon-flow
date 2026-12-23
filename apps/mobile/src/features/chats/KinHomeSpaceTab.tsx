@@ -22,7 +22,7 @@ import { useKinListPull } from "./components/useKinListPull";
 import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
 import { engineAsksOf, engineFolded } from "./engine/enginePage";
 import { engineStageOf } from "./engine/engineUndo";
-import { useEngineMayImport } from "./engine/KinEngineImportScreen";
+import { useEngineMayImport } from "./engine/importCalls";
 import { KinEnginePage } from "./engine/KinEnginePage";
 import {
   dismissKinEngineDone,

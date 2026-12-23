@@ -565,7 +565,6 @@ it.live(
           "kin_ask",
           "kin_chart",
           "kin_visual",
-          "kin_ui",
           "kin_send",
           "kin_skip",
           "kin_react",

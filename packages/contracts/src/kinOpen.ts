@@ -2,7 +2,8 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { KinBillBatchId } from "./kinBills.ts";
 import { KinChatError, KinOrgId, KinWaitingItem } from "./kinChat.ts";
 import { KinEngineWaitItem } from "./kinEngineWaits.ts";
 import { CanonicalUtcTimestamp } from "./kinLead.ts";
@@ -30,11 +31,17 @@ export const KinOpenItem = Schema.Union([
   }),
   Schema.TaggedStruct("money", { invoices: PositiveInt }),
   Schema.TaggedStruct("spaceWait", { wait: KinEngineWaitItem }),
+  /** Scanned bills nobody has decided on yet, one row a batch. */
+  Schema.TaggedStruct("billBatch", {
+    batchId: KinBillBatchId,
+    addedAt: IsoDateTime,
+    bills: PositiveInt,
+  }),
 ]);
 export type KinOpenItem = typeof KinOpenItem.Type;
 
 export const KinOpenRow = Schema.Struct({
-  /** "fact:<factKey>" | "waiting:<waitingId>" | "task:<recordKey>" | "money:overdue" */
+  /** "fact:<factKey>" | "waiting:<waitingId>" | "task:<recordKey>" | "money:overdue" | "bills:<batchId>" */
   id: TrimmedNonEmptyString.check(Schema.isMaxLength(340)),
   late: Schema.Boolean,
   item: KinOpenItem,
@@ -55,6 +62,8 @@ export const KinOpenCounts = Schema.Struct({
   spaceWaits: Schema.optional(NonNegativeInt),
   /** Waiting records on this viewer per live Space id, for badges. */
   spaces: Schema.optional(Schema.Record(Schema.String, NonNegativeInt)),
+  /** Batches of scanned bills still open for this viewer, uncapped. */
+  billBatches: Schema.optional(NonNegativeInt),
 });
 export type KinOpenCounts = typeof KinOpenCounts.Type;
 
@@ -134,6 +143,7 @@ export function kinOpenDiff(
     held.counts.waiting !== next.counts.waiting ||
     held.counts.tasks !== next.counts.tasks ||
     held.counts.spaceWaits !== next.counts.spaceWaits ||
+    held.counts.billBatches !== next.counts.billBatches ||
     JSON.stringify(held.counts.spaces ?? null) !== JSON.stringify(next.counts.spaces ?? null);
   if (removed.length === 0 && updated.length === 0 && !orderMoved && !countsMoved) return null;
   return {

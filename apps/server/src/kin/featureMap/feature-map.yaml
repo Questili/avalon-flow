@@ -144,7 +144,7 @@ features:
     web: [chat, card:Question]
     phone: [tab:chats, KinChat, card:Question]
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    tools: [kin_ask, kin_widget_upsert, kin_chart, kin_visual, kin_ui]
+    tools: [kin_ask, kin_widget_upsert, kin_chart, kin_visual]
     proof:
       - .agents/skills/verify-kin/scripts/role-card-parity.sh
       - apps/server/src/kin/widgets/registry.test.ts
@@ -1572,7 +1572,7 @@ features:
     synonyms: [Import a file, Import a CSV, Import a spreadsheet, Export a list]
     tab: spaces
     web: [home, "section:Spaces", button:Import]
-    phone: [KinEngine, KinEngineImport]
+    phone: [KinEngine, KinEngineImport, KinEngineImportTo]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: In a Space's menu, for whoever its rules let import. Avalon Flow proposes where each column goes and says what it will add before anything is written. Export is beside it.
     proof:

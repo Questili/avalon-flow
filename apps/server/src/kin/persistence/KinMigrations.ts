@@ -232,6 +232,7 @@ import RepayableFunding from "./migrations/K318_RepayableFunding.ts";
 import SpaceEngine from "./migrations/K319_SpaceEngine.ts";
 import KinDocs from "./migrations/K320_KinDocs.ts";
 import RecordScopes from "./migrations/K321_RecordScopes.ts";
+import DropUnread from "./migrations/K322_DropUnread.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -565,6 +566,7 @@ const migrations = {
   "319_SpaceEngine": SpaceEngine,
   "320_KinDocs": KinDocs,
   "321_RecordScopes": RecordScopes,
+  "322_DropUnread": DropUnread,
 };
 export const kinMigrationLoader = Migrator.fromRecord(migrations);
 

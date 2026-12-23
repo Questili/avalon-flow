@@ -59,6 +59,8 @@ const secretName = (connectionId: string) => `kin-connection-${connectionId}`;
 const picturesName = (vendor: string) => `kin-pictures-${vendor}`;
 // The store keeps each secret as `<name>.bin`; connection ids are `conn_` and 24 hex digits.
 const storedName = /^kin-connection-(conn_[0-9a-f]{24})\.bin$/;
+// Statement passwords an earlier version kept; a password is typed for each file now.
+const statementPassword = /^(kin-statement-[0-9a-f]{24})\.bin$/;
 
 /**
  * Connection credentials, kept only in the server's secret store (a 0600 file in its 0700
@@ -101,6 +103,8 @@ export class KinConnectionSecrets extends Context.Service<
     readonly removePicturesKey: (vendor: string) => Effect.Effect<void, KinChatError>;
     /** The connection ids that have a credential stored, for the sweep at start. */
     readonly stored: () => Effect.Effect<ReadonlyArray<string>, KinChatError>;
+    /** Deletes every statement password still kept, for the same sweep. */
+    readonly removeStatementPasswords: () => Effect.Effect<void, KinChatError>;
   }
 >()("t3/kin/connections/ConnectionSecrets/KinConnectionSecrets") {}
 
@@ -168,6 +172,15 @@ const make = Effect.gen(function* () {
         return match === null ? [] : [match[1]!];
       });
     }),
+    removeStatementPasswords: Effect.fn("KinConnectionSecrets.removeStatementPasswords")(
+      function* () {
+        for (const file of yield* fs.readDirectory(config.secretsDir)) {
+          const name = statementPassword.exec(file)?.[1];
+          if (name !== undefined) yield* store.remove(name);
+        }
+      },
+      Effect.mapError(() => unavailable),
+    ),
   });
 });
 

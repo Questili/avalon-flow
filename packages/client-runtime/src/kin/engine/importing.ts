@@ -26,21 +26,36 @@ import { kinFailure } from "../kinAnswers.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 import type { KinScreenTarget } from "../kinScreenReads.ts";
 import type { KinHookApp } from "../react/kinHookApp.ts";
+import type { KinImportGiven } from "./importFile.ts";
 import { kinImportKinds, makeKinEngineTransferClient } from "./transfer.ts";
 
 export type KinTransferAnswer<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly problem: string };
-type Call<Input, T> = (input: Input) => Promise<KinTransferAnswer<T>>;
+export type KinCall<Input, T> = (input: Input) => Promise<KinTransferAnswer<T>>;
 
 /** What bringing a file in asks of the host. */
 export interface KinImportCalls {
-  readonly check: Call<KinEngineTransferCheckInput, KinEngineTransferCheck>;
-  readonly apply: Call<KinEngineTransferApplyInput, KinEngineTransferApplied>;
-  readonly runs: Call<KinEngineTransferRunsInput, KinEngineTransferRunsPage>;
-  readonly undo: Call<KinEngineTransferUndoInput, KinEngineTransferUndone>;
-  readonly statement: Call<KinEngineStatementTableInput, KinEngineStatementTable>;
+  readonly check: KinCall<KinEngineTransferCheckInput, KinEngineTransferCheck>;
+  readonly apply: KinCall<KinEngineTransferApplyInput, KinEngineTransferApplied>;
+  readonly runs: KinCall<KinEngineTransferRunsInput, KinEngineTransferRunsPage>;
+  readonly undo: KinCall<KinEngineTransferUndoInput, KinEngineTransferUndone>;
+  readonly statement: KinCall<KinEngineStatementTableInput, KinEngineStatementTable>;
 }
+
+/** Runs one app's commands on one host, each with what to say when it fails without a reason. */
+export const kinCaller =
+  <R, ER>(app: KinHookApp<R, ER>, environmentId: EnvironmentId) =>
+  <Input, T, E>(
+    command: AtomCommand<{ readonly environmentId: EnvironmentId; readonly input: Input }, T, E>,
+    what: string,
+  ): KinCall<Input, T> =>
+  async (input) => {
+    const result = await runKinCommand(app.registry, command, { environmentId, input });
+    return result._tag === "Success"
+      ? { ok: true, value: result.value }
+      : { ok: false, problem: kinFailure(squashAtomCommandFailure(result), what).text };
+  };
 
 /** The calls of one app's client runtime, and whether this device may make them. */
 export function makeKinEngineImportCalls<R, ER>(app: KinHookApp<R, ER>) {
@@ -49,21 +64,7 @@ export function makeKinEngineImportCalls<R, ER>(app: KinHookApp<R, ER>) {
     useMayImport: (environmentId: EnvironmentId): boolean =>
       useAtomValue(client.apply.permissionAtom(environmentId)),
     importCalls: (environmentId: EnvironmentId): KinImportCalls => {
-      const call =
-        <Input, T, E>(
-          command: AtomCommand<
-            { readonly environmentId: EnvironmentId; readonly input: Input },
-            T,
-            E
-          >,
-          what: string,
-        ): Call<Input, T> =>
-        async (input) => {
-          const result = await runKinCommand(app.registry, command, { environmentId, input });
-          return result._tag === "Success"
-            ? { ok: true, value: result.value }
-            : { ok: false, problem: kinFailure(squashAtomCommandFailure(result), what).text };
-        };
+      const call = kinCaller(app, environmentId);
       return {
         check: call(client.check, "Couldn't check this file."),
         apply: call(client.apply, "Couldn't finish the import."),
@@ -135,6 +136,7 @@ const settledIn = ({ mapping, edits, links, skipRows, keepBoth }: KinImportAnswe
 });
 
 /** Files the host turns into rows first; everything else is read as rows of text. */
+const FILE_NAME_MAX = 200;
 const SHEET_FILE = /\.(?:pdf|xlsx?)$/iu;
 type ChosenFile = Extract<KinEngineTransferSource, { readonly _tag: "file" }>;
 
@@ -157,11 +159,13 @@ export function useKinImport(input: {
   readonly space: Pick<KinEngineCard, "space" | "kinds" | "paused">;
   /** The kind to start on, when a list already says which. */
   readonly kind?: string | undefined;
+  /** A file already in hand: it is checked as soon as this opens. */
+  readonly given?: KinImportGiven | undefined;
   readonly online: boolean;
   readonly calls: KinImportCalls;
   readonly newId: () => string;
 }) {
-  const { calls, online, orgId } = input;
+  const { calls, given, online, orgId } = input;
   const { space, paused } = input.space;
   const kinds = kinImportKinds(input.space);
   const [picked, setPicked] = useState(input.kind ?? kinds[0]?.kind ?? "");
@@ -225,29 +229,54 @@ export function useKinImport(input: {
     return null;
   };
   /** A workbook's or a bank's rows as a table, which is then matched and checked like any other. */
-  const readSheet = (
+  const readSheet = async (
     file: ChosenFile,
     how: { readonly password?: string; readonly sheet?: string } = {},
-  ) =>
-    once("checking", async () => {
-      const answer = await calls.statement({
-        orgId,
-        name: file.name,
-        data: file.data,
-        ...(how.password === undefined ? {} : { password: Redacted.make(how.password) }),
-        ...(how.sheet === undefined ? {} : { sheet: how.sheet }),
-      });
-      if (!answer.ok) return answer.problem;
-      if (answer.value._tag === "password") {
-        setLocked({ file, wrong: answer.value.wrong });
-        return null;
-      }
-      setLocked(null);
-      const { said, sheet, sheets } = answer.value;
-      setAdds(said ?? null);
-      setBook(sheet === undefined || sheets === undefined ? null : { file, sheet, sheets });
-      return look({ _tag: "paste", text: answer.value.csv }, file.name, NO_ANSWERS);
+  ) => {
+    const answer = await calls.statement({
+      orgId,
+      name: file.name,
+      data: file.data,
+      ...(how.password === undefined ? {} : { password: Redacted.make(how.password) }),
+      ...(how.sheet === undefined ? {} : { sheet: how.sheet }),
     });
+    if (!answer.ok) return answer.problem;
+    if (answer.value._tag === "password") {
+      setLocked({ file, wrong: answer.value.wrong });
+      return null;
+    }
+    setLocked(null);
+    const { said, sheet, sheets } = answer.value;
+    setAdds(said ?? null);
+    setBook(sheet === undefined || sheets === undefined ? null : { file, sheet, sheets });
+    return look({ _tag: "paste", text: answer.value.csv }, file.name, NO_ANSWERS);
+  };
+  const open = (source: KinEngineTransferSource, label: string) => {
+    setAdds(null);
+    setBook(null);
+    return source._tag === "file" && SHEET_FILE.test(source.name)
+      ? readSheet(source)
+      : look(source, label, NO_ANSWERS);
+  };
+  const takeGiven = async () => {
+    if (given === undefined) return;
+    const { name, read } = given;
+    await once("checking", async () => {
+      const file = await read();
+      return file.ok
+        ? open({ _tag: "file", name: name.slice(-FILE_NAME_MAX), data: file.data }, name)
+        : file.problem;
+    });
+  };
+  const takeFirst = useEffectEvent(() => void takeGiven());
+  const waits = given !== undefined && online && !paused;
+  const taken = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the file it was opened with from the host or this device, once
+  useEffect(() => {
+    if (!waits || taken.current) return;
+    taken.current = true;
+    takeFirst();
+  }, [waits]);
 
   return {
     kinds,
@@ -264,22 +293,21 @@ export function useKinImport(input: {
     /** A statement that opens with a password, held only until it is read. */
     locked: locked === null ? null : { name: locked.file.name, wrong: locked.wrong },
     unlock: async (password: string) => {
-      if (locked !== null) await readSheet(locked.file, { password });
+      if (locked !== null) await once("checking", () => readSheet(locked.file, { password }));
     },
     /** Whether the statement under review adds up to its own balances. */
     adds,
     /** The workbook under review, when it has other sheets to read instead. */
     book: book === null ? null : { sheet: book.sheet, sheets: book.sheets },
     pickSheet: async (sheet: string) => {
-      if (book !== null && sheet !== book.sheet) await readSheet(book.file, { sheet });
+      if (book !== null && sheet !== book.sheet)
+        await once("checking", () => readSheet(book.file, { sheet }));
     },
     choose: async (source: KinEngineTransferSource, label: string) => {
-      setAdds(null);
-      setBook(null);
-      await (source._tag === "file" && SHEET_FILE.test(source.name)
-        ? readSheet(source)
-        : once("checking", () => look(source, label, NO_ANSWERS)));
+      await once("checking", () => open(source, label));
     },
+    /** The file it was opened with, to check again after a failure or a start over. */
+    given: given === undefined ? null : { name: given.name, take: takeGiven },
     /** Settles something, and has the file checked again with it. */
     answer: async (change: Partial<KinImportAnswers>) => {
       if (review !== null)

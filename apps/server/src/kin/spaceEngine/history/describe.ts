@@ -49,11 +49,14 @@ const SOURCES = new Map([
   ["bills.check", "Bills"],
 ]);
 
+/** A removed record put back: it changes no field, so only this says what happened. */
+const isPutBack = (change: Change) => change.op === "edit" && /^undo:.*:back$/.test(change.via);
+
 const FOR_SUFFIX = /:for:([^:]+)$/;
 
 export const parseVia = (raw: string): ParsedVia => {
   const trimmed = raw.trim();
-  if (["", "rpc", "app", "example"].includes(trimmed) || trimmed.startsWith("rpc:"))
+  if (["", "rpc", "app", "example"].includes(trimmed) || /^(rpc|many):/.test(trimmed))
     return { kind: "direct" };
   if (trimmed === "undo") return { kind: "undo" };
   if (trimmed.startsWith("undo:")) {
@@ -303,7 +306,8 @@ export const buildHistoryEntry = (input: {
   }
 
   // Hidden-field-only edits and moves leave no visible diff, so they must disappear completely.
-  if ((change.op === "edit" || change.op === "move") && changes.length === 0) return undefined;
+  if ((change.op === "edit" || change.op === "move") && changes.length === 0 && !isPutBack(change))
+    return undefined;
 
   const parsedVia = parseVia(change.via);
   const actor: KinEngineHistoryActor | null = change.by
@@ -361,7 +365,8 @@ export const buildHistoryEntry = (input: {
 
   let summary: string;
   if (via?.kind === "undo") {
-    if (change.op === "reverse")
+    if (isPutBack(change)) summary = own ? `Put this ${oneLower} back` : `Put ${targetRef} back`;
+    else if (change.op === "reverse")
       summary = own ? `Undid adding this ${oneLower}` : `Undid adding ${targetRef}`;
     else if (stageChange?.to)
       summary = own

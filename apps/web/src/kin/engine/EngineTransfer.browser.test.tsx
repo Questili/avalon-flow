@@ -425,6 +425,37 @@ describe("a Space's import and export", () => {
     ]);
   });
 
+  it("checks a file it was opened with at once, and offers it again after a failed read", async () => {
+    const { calls, checks } = directory();
+    let reads = 0;
+    const given = {
+      name: "Contacts.csv",
+      read: async () => {
+        reads += 1;
+        return reads === 1
+          ? ({ ok: false, problem: "Couldn't open that file." } as const)
+          : ({ ok: true, data: "TmFtZQ==" } as const);
+      },
+    };
+    await using _screen = await render(
+      <EngineImportPanel
+        target={target}
+        space={space}
+        kind="entries"
+        given={given}
+        online
+        calls={calls}
+      />,
+    );
+    await expect.element(page.getByText("Couldn't open that file.")).toBeVisible();
+    expect(checks).toEqual([]);
+    await page.getByRole("button", { name: "Check Contacts.csv" }).click();
+    await expect.element(page.getByText("2 rows for Entries")).toBeVisible();
+    expect(checks.map((one) => one.source)).toEqual([
+      { _tag: "file", name: "Contacts.csv", data: "TmFtZQ==" },
+    ]);
+  });
+
   it("exports a list as it is narrowed, or the whole Space, on a phone's width", async () => {
     await page.viewport(390, 844);
     const saved: Array<KinSavedFile> = [];

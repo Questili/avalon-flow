@@ -5,6 +5,7 @@ import {
   kinViewControls,
   type KinViewQuery,
 } from "@t3tools/client-runtime/kin/engine/lists";
+import { KIN_MANY_COPY } from "@t3tools/client-runtime/kin/engine/many";
 import type {
   KinListLook,
   KinListView,
@@ -289,6 +290,8 @@ export function EngineListHead(props: {
   /** What an amount is typed in. */
   readonly currency: string;
   readonly onAsk: (ask: EngineListAsk) => void;
+  /** Chooses several of its records, to change them together. */
+  readonly onSelect: (() => void) | undefined;
   readonly now: Date;
   readonly zone: string | null;
   readonly today: string;
@@ -430,6 +433,22 @@ export function EngineListHead(props: {
           },
         ]
       : []),
+    ...(props.onSelect === undefined || list.count === 0
+      ? []
+      : [
+          {
+            id: "select",
+            inline: true,
+            items: [
+              {
+                id: "select:several",
+                title: m(KIN_MANY_COPY.selectSeveral),
+                icon: "checkmark.circle",
+                onPress: props.onSelect,
+              },
+            ],
+          },
+        ]),
   ];
   const narrowings = [
     ...filters.flatMap(({ item, on }) =>

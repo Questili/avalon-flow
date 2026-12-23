@@ -49,6 +49,7 @@ export const KIN_BILLS = {
   theRest: "Kept, dropped or still reading",
   batchTitle: (addedAt: string, now: Date) =>
     `Bills added on ${kinBillDay(addedAt, now)}, ${timeOfDay.format(new Date(addedAt))}`,
+  toLookAt: (bills: number) => (bills === 1 ? "1 bill to look at" : `${bills} bills to look at`),
   newest: (addedAt: string, now: Date) => `Newest on ${kinBillDay(addedAt, now)}`,
   state: {
     reading: "Reading…",

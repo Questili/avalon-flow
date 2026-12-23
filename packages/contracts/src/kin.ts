@@ -55,6 +55,7 @@ export * from "./kinEngine.ts";
 export * from "./kinEngineBuild.ts";
 export * from "./kinEngineViews.ts";
 export * from "./kinEngineTransfer.ts";
+export * from "./kinEngineMany.ts";
 export * from "./kinEngineSearch.ts";
 export * from "./kinEngineNotes.ts";
 export * from "./kinEngineAdjust.ts";

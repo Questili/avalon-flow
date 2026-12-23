@@ -5,6 +5,7 @@ import {
   type KinChatPin,
   type KinOrgId,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -53,13 +54,18 @@ export interface KinPinnableChat {
 export const KIN_PINS_COPY = {
   stripLabel: "Pinned in this chat",
   sheetTitle: "Pinned in this chat",
-  pinToChat: "Pin to a chat",
+  pinToChat: msg("Pin to a chat"),
+  pinDetail: msg("Everyone in the chat sees it at the top."),
+  pin: msg("Pin"),
+  unpin: msg("Unpin"),
+  pinIn: (chat: string) => msg`Pin to ${{ chat }}`,
+  unpinFrom: (chat: string) => msg`Unpin from ${{ chat }}`,
   unpinFromChat: "Unpin from chat",
   moreCount: (rest: number) => `+${rest}`,
   largeCount: (count: number) => `${count} pinned`,
-  noChats: "No chats you can pin to.",
-  loadingChats: "Loading chats…",
-  pinnedTo: (chatTitle: string) => `Pinned to ${chatTitle}.`,
+  noChats: msg("No chats you can pin to."),
+  loadingChats: msg("Loading chats…"),
+  loadFailed: msg("Couldn't load your chats"),
   pinFailed: "Couldn't pin that.",
   unpinFailed: "Couldn't unpin that.",
   unpinLabel: (title: string) => `Unpin ${title} from chat`,

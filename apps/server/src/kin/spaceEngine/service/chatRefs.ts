@@ -7,7 +7,7 @@ import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { figuresIn } from "../../work/figuresInText.ts";
 import { kindOfId } from "../engine.ts";
-import { fieldNode, type C, type CKind, type Field, type Node } from "../lang.ts";
+import { fieldNode, type C, type CKind, type Field, type Node, walk } from "../lang.ts";
 import { movedRecord } from "../movein/keep.ts";
 import { hasKeysTable, normalizeKey } from "../search/keys.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
@@ -248,6 +248,25 @@ export const editablePersonFields = (cKind: CKind): ReadonlyArray<Field> =>
   Object.values(cKind.fields).filter(
     (field) => !field.d.auto && (field.ty.t === "person" || field.ty.t === "people"),
   );
+
+/**
+ * The fields that say who looks after a record: the people its waits fall on, and whoever a new one
+ * starts with. Who paid or who was met is a fact about it, and stays when somebody else takes it.
+ */
+export const holderFields = (cKind: CKind): ReadonlyArray<Field> => {
+  const waited = new Set<string>();
+  for (const wait of cKind.waits)
+    if (wait.who)
+      walk(wait.who, (node) => {
+        if (node.op === "field") waited.add(node.name);
+      });
+  const some = editablePersonFields(cKind).filter(
+    (field) => waited.has(field.name) || field.start?.op === "me",
+  );
+  if (some.length > 0) return some;
+  const first = primaryHolderField(cKind) ?? editablePersonFields(cKind)[0];
+  return first === undefined ? [] : [first];
+};
 
 /** The primary single-person field that holds a record: `waits[0].on` if it names a field, else first editable `person` field. */
 export const primaryHolderField = (cKind: CKind): Field | undefined => {

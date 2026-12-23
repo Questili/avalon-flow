@@ -39,7 +39,6 @@ import { MEMORY_RULE } from "../../memory/keeping.ts";
 import * as ChartCard from "../../widgets/chartCard.ts";
 import * as ChoiceCard from "../../widgets/choiceCard.ts";
 import { VisualInput, VisualResult } from "../../widgets/visualCard.ts";
-import { KIN_UI_TOOL_DESCRIPTION, KIN_UI_TOOL_NAME, UiInput, UiResult } from "../../ui/tool.ts";
 import * as Handoff from "../Handoff.ts";
 import { KinEventQueue } from "../KinEventQueue.ts";
 import { KinAsks } from "../../questions/KinAsks.ts";
@@ -205,12 +204,6 @@ export const KinLeadToolkit = turnEventToolkit(
     description: `Create interactive briefs and visuals. Sealed HTML; only known facts. For flows: ungrouped counts, no commas in numbers. Show sources at rest. Omit unchanged background in briefs. No fake actions. Use kin_chart for standard charts. In chat: exact figure line and ONE sentence only.\n${KIN_VISUAL_PAGE_GUIDE}`,
     parameters: VisualInput,
     success: VisualResult,
-  }).annotate(McpSchema.EnabledWhen, enabled),
-  Tool.make(KIN_UI_TOOL_NAME, {
-    ...chat,
-    description: KIN_UI_TOOL_DESCRIPTION,
-    parameters: UiInput,
-    success: UiResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("kin_send", {
     ...shared,

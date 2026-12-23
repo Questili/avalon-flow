@@ -61,6 +61,7 @@ import { pickKinPicture } from "./state/kinPicture";
 import { useKinHostAt } from "./state/useKinHost";
 import { useKinProfiles } from "./state/useKinProfiles";
 import { useKinWorkZone, type KinWorkTarget } from "./state/useKinWork";
+import { EngineHeldSection } from "./engine/EngineMany";
 import { KinAwayCompactRow } from "./components/KinAway";
 import { KinPageFold } from "./components/KinPageFold";
 import { KinTasksKeysSection } from "./components/KinTasksKeysSection";
@@ -280,6 +281,13 @@ export function KinProfileScreen({ route }: StaticScreenProps<KinProfileParams>)
         mayEdit={target.mayEdit}
         holding={target.holding}
       />
+      {target.mine || target.mayEdit ? (
+        <EngineHeldSection
+          target={{ environmentId: target.environmentId, orgId: target.orgId }}
+          person={profile.personId}
+          name={target.mine ? null : profile.displayName}
+        />
+      ) : null}
       {!showGithub ? null : (
         <KinPageFold
           title={KIN_GITHUB_LOGIN.label}

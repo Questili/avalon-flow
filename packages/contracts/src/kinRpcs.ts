@@ -13,6 +13,7 @@ import {
 } from "./kinEngineViews.ts";
 import { KIN_ENGINE_FEED_RPC_SCOPES, KinEngineFeedRpcs } from "./kinEngineFeeds.ts";
 import { KinEngineTransferRpcs, KIN_ENGINE_TRANSFER_RPC_SCOPES } from "./kinEngineTransfer.ts";
+import { KinEngineManyRpcs, KIN_ENGINE_MANY_RPC_SCOPES } from "./kinEngineMany.ts";
 import { KinEngineSearchRpcs, KIN_ENGINE_SEARCH_RPC_SCOPES } from "./kinEngineSearch.ts";
 import { KIN_ENGINE_NOTES_RPC_ACCESS, KIN_ENGINE_NOTES_RPC_SURFACES } from "./kinEngineNotes.ts";
 import { KIN_ENGINE_ADJUST_RPC_SCOPES, KinEngineAdjustRpcs } from "./kinEngineAdjust.ts";
@@ -267,6 +268,7 @@ export const KinRpcs = [
   ...KinEngineBuildRpcs,
   ...KinEngineViewRpcs,
   ...KinEngineTransferRpcs,
+  ...KinEngineManyRpcs,
   ...KinEngineFeedRpcs,
   ...KinEngineSearchRpcs,
   ...KinEngineAdjustRpcs,
@@ -305,6 +307,7 @@ export const KIN_RPC_SCOPES = {
   ...KIN_ENGINE_BUILD_RPC_SCOPES,
   ...KIN_ENGINE_VIEW_RPC_SCOPES,
   ...KIN_ENGINE_TRANSFER_RPC_SCOPES,
+  ...KIN_ENGINE_MANY_RPC_SCOPES,
   ...KIN_ENGINE_FEED_RPC_SCOPES,
   ...KIN_ENGINE_SEARCH_RPC_SCOPES,
   ...KIN_ENGINE_ADJUST_RPC_SCOPES,
@@ -399,6 +402,7 @@ const KIN_RPC_ACCESS = {
   "kin.chat.pins": "person",
   "kin.chat.pin": "person",
   "kin.chat.unpin": "person",
+  "kin.chat.pinnedIn": "person",
   "kin.messages.retry": "person",
   "kin.messages.send": "person",
   "kin.messages.markRead": "person",
@@ -577,6 +581,11 @@ const KIN_RPC_ACCESS = {
   "kin.engine.transfer.runs": "person",
   "kin.engine.transfer.undo": "person",
   "kin.engine.transfer.export": "person",
+  "kin.engine.many.options": "person",
+  "kin.engine.many.check": "person",
+  "kin.engine.many.apply": "person",
+  "kin.engine.many.undo": "person",
+  "kin.engine.many.held": "person",
   "kin.engine.print": "person",
   "kin.engine.printMail": "owner_level",
   "kin.bills.add": "owner_level",
@@ -836,6 +845,7 @@ export const KIN_RPC_AGGREGATES = {
   "kin.chat.pins": "kin-chat",
   "kin.chat.pin": "kin-chat",
   "kin.chat.unpin": "kin-chat",
+  "kin.chat.pinnedIn": "kin-chat",
   "kin.messages.retry": "kin-chat",
   "kin.messages.send": "kin-chat",
   "kin.messages.markRead": "kin-chat",
@@ -957,6 +967,11 @@ export const KIN_RPC_AGGREGATES = {
   "kin.engine.transfer.runs": "kin-spaces",
   "kin.engine.transfer.undo": "kin-spaces",
   "kin.engine.transfer.export": "kin-spaces",
+  "kin.engine.many.options": "kin-spaces",
+  "kin.engine.many.check": "kin-spaces",
+  "kin.engine.many.apply": "kin-spaces",
+  "kin.engine.many.undo": "kin-spaces",
+  "kin.engine.many.held": "kin-spaces",
   "kin.engine.print": "kin-spaces",
   "kin.engine.printMail": "kin-spaces",
   "kin.bills.add": "kin-work",

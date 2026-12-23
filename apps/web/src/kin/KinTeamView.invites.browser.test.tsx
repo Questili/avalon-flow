@@ -76,8 +76,8 @@ vi.mock("./KinGithubLogin", () => ({
   KinTeammateStatus: () => null,
 }));
 // Their Spaces read the engine; its own tests cover them.
+vi.mock("./engine/EngineMany", () => ({ EngineHeldRow: () => null }));
 vi.mock("./engine/EnginePersonSpaces", () => ({ EnginePersonSpaces: () => null }));
-vi.mock("./engine/kinEngineHooks", () => ({}));
 vi.mock("./KinReach", () => ({ KinPersonReach: () => null, KinReachList: () => null }));
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");

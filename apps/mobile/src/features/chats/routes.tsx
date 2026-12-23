@@ -9,6 +9,7 @@ import { pageRoute, sheetRoute } from "../layout/route-options";
 import { KinEngineFormScreen } from "./engine/KinEngineFormScreen";
 import { KinEngineHistoryScreen } from "./engine/KinEngineHistoryScreen";
 import { KinEngineManageScreen } from "./engine/govern/KinEngineManageScreen";
+import { KinEngineImportToScreen } from "./engine/KinEngineImportToScreen";
 import { KinEngineImportScreen } from "./engine/KinEngineImportScreen";
 import { KinEngineNewScreen, KinEngineStarterScreen } from "./engine/KinEngineNewScreen";
 import { KinEngineScreen } from "./engine/KinEngineScreen";
@@ -205,6 +206,10 @@ export const KIN_SCREENS = {
   }),
   KinEngineImport: createNativeStackScreen({
     screen: KinEngineImportScreen,
+    options: pageRoute(),
+  }),
+  KinEngineImportTo: createNativeStackScreen({
+    screen: KinEngineImportToScreen,
     options: pageRoute(),
   }),
   KinEngineHistory: createNativeStackScreen({

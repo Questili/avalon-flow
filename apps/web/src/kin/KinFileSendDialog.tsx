@@ -7,11 +7,10 @@ import {
   kinFileSendTooLarge,
   type KinFileSendOpened,
 } from "@t3tools/client-runtime/kin/kinFileSend";
-import { KIN_FILES, kinFilesRefusal } from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
 import type { KinPinnableChat } from "@t3tools/client-runtime/kin/kinPins";
 import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, KinChatId, KinFileItem, KinOrgId } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
@@ -35,51 +34,13 @@ import { useServerConfigs } from "../state/entities";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { kinDraftKey, kinIncomingFilesAtom } from "./kinDraft";
-import { kinFileDownloadUrl } from "./kinFileDownload";
+import { kinFetchFile, kinOpenFile } from "./kinFileBytes";
 import { KinLoadFailed } from "./KinWorkParts";
 import { kinFiles } from "./useKinFiles";
 import { useKinHostAt } from "./useKinHost";
 import { useKinOpenChat } from "./useKinOpenChat";
 
 type OpenedFile = KinFileSendOpened & { readonly url: string };
-
-/** What the host says of the file now: its name, type and stored size, before any bytes move. */
-async function openFile(
-  environmentId: EnvironmentId,
-  orgId: KinOrgId,
-  item: KinFileItem,
-  failed: string,
-) {
-  const answer = await runKinCommand(appAtomRegistry, kinFiles.get, {
-    environmentId,
-    input: { orgId, id: item.id },
-  });
-  if (answer._tag !== "Success")
-    return {
-      _tag: "refused" as const,
-      message: kinFilesRefusal(squashAtomCommandFailure(answer), failed),
-    };
-  const open = answer.value.open;
-  if (open === undefined) return { _tag: "refused" as const, message: failed };
-  return { _tag: "open" as const, ...open };
-}
-
-/** The file's bytes, read with this browser's own session as Download reads them. */
-async function fetchFile(
-  environmentId: EnvironmentId,
-  open: { readonly url: string; readonly name: string; readonly mimeType: string },
-  failed: string,
-) {
-  const link = await kinFileDownloadUrl(environmentId, open.url);
-  const response =
-    link === null ? null : await fetch(link, { credentials: "include" }).catch(() => null);
-  const blob = response?.ok === true ? await response.blob().catch(() => null) : null;
-  if (blob === null) return { _tag: "refused" as const, message: failed };
-  return {
-    _tag: "read" as const,
-    body: new File([blob], open.name, { type: open.mimeType }),
-  };
-}
 
 /** How many people in the chat can't open the file (`kin.files.reach`); null when unknown. */
 async function cannotOpen(
@@ -159,8 +120,8 @@ export function KinFileSendDialog(props: {
       ...(confirmedCannotOpen === undefined ? {} : { confirmedCannotOpen }),
       maxBytes,
       reach: () => cannotOpen(environmentId, orgId, chat.chatId, item),
-      open: () => openFile(environmentId, orgId, item, m(KIN_FILES.openFailed)),
-      fetch: (open) => fetchFile(environmentId, open, m(KIN_FILES.openFailed)),
+      open: () => kinOpenFile(environmentId, orgId, item, m(KIN_FILES.openFailed)),
+      fetch: (open) => kinFetchFile(environmentId, open, m(KIN_FILES.openFailed)),
       stage: (_open, body) => {
         // The box takes it through its own picker path, which says if it is full.
         appAtomRegistry.set(kinIncomingFilesAtom(kinDraftKey(environmentId, orgId, chat.chatId)), [

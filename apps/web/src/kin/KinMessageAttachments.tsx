@@ -2,7 +2,7 @@ import {
   kinAttachmentDisplayUrl,
   kinLocalImageUrls,
 } from "@t3tools/client-runtime/kin/kinAttachments";
-import type { EnvironmentId, KinAttachment } from "@t3tools/contracts";
+import type { EnvironmentId, KinAttachment, KinOrgId } from "@t3tools/contracts";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
@@ -22,6 +22,7 @@ const NO_RESOURCES: ReadonlyArray<never> = [];
  */
 export function KinMessageAttachments(props: {
   readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId | string;
   readonly attachments: ReadonlyArray<KinAttachment>;
   /** Where image previews open; the chat mounts the dialog host under the same key. */
   readonly previewKey: string;
@@ -143,6 +144,7 @@ export function KinMessageAttachments(props: {
             onOpenFile: (file: ChatFileAttachment) =>
               openKinFilePreview({
                 environmentId: props.environmentId,
+                orgId: props.orgId,
                 attachmentId: file.id,
                 name: file.name,
                 mimeType: file.mimeType,

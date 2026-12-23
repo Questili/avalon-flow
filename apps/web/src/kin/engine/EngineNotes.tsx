@@ -259,6 +259,7 @@ export function EngineNotes(props: {
                   key={note.noteId}
                   note={note}
                   environmentId={host.target.environmentId}
+                  orgId={host.target.orgId}
                   previewKey={previewKey}
                   zone={host.zone}
                   locale={locale}
@@ -450,6 +451,7 @@ export function EngineNotes(props: {
 function NoteRow(props: {
   readonly note: KinEngineRecordNote;
   readonly environmentId: EngineHost["target"]["environmentId"];
+  readonly orgId: EngineHost["target"]["orgId"];
   readonly previewKey: string;
   readonly zone: string | undefined;
   readonly locale: string;
@@ -519,6 +521,7 @@ function NoteRow(props: {
         {note.files.length === 0 ? null : (
           <KinMessageAttachments
             environmentId={props.environmentId}
+            orgId={props.orgId}
             attachments={note.files}
             previewKey={props.previewKey}
           />

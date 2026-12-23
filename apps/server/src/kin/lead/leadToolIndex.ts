@@ -114,7 +114,6 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   kin_relay: "Message one person, or pass their answer back",
   kin_schedule_control: "Pause, resume, stop or run a schedule now",
   kin_take_private: "Move a group request to that person's own chat",
-  kin_ui: "Add a calculator, filter table or form to a reply",
   kin_widget_upsert: "Update your task's card",
   list_thread_pull_requests: "List a thread's PRs and their state",
   mail_rule: "Propose a rule that runs when mail arrives",

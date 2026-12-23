@@ -3,6 +3,17 @@ import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { KIN_ENGINE_SEARCH_MAX } from "@t3tools/client-runtime/kin/engine/search";
 import type { KinLookContext, KinRowLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
 import { kinExportList } from "@t3tools/client-runtime/kin/engine/transfer";
+import {
+  KIN_MANY_COPY,
+  KIN_MANY_NONE,
+  kinManyHas,
+  kinManyHeld,
+  kinManyHold,
+  kinManyPick,
+  kinManyToggle,
+  type KinManyChosen,
+  type KinManyHeld,
+} from "@t3tools/client-runtime/kin/engine/many";
 import { kinViewLook } from "@t3tools/client-runtime/kin/engine/viewLook";
 import { kinBoardDrop, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import type { KinEngineCard, KinEngineRow, KinEngineViewMode } from "@t3tools/contracts";
@@ -12,6 +23,7 @@ import { useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { KinTaskTick } from "../KinTaskRowParts";
@@ -28,6 +40,7 @@ import { EngineViewsMenu } from "./EngineViewsBar";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
 import type { EngineHost, EngineListRead } from "./engineHost";
 import { useKinEngineViews } from "./kinEngineViewsHooks";
+import { EngineManyBar, EngineManyDialog } from "./EngineMany";
 import { EngineListMenu } from "./EngineTransferMenu";
 import type { EngineActs } from "./useEngineActs";
 
@@ -69,6 +82,9 @@ export function EngineList(props: {
   const [searching, setSearching] = useState(props.state.query.search !== undefined);
   const [linkLabels, setLinkLabels] = useState<Readonly<Record<string, string>>>({});
 
+  const [chosen, setChosen] = useState<KinManyHeld>();
+  const [changing, setChanging] = useState(false);
+
   const livePlace = state.still === true ? undefined : state.place;
   const views = useKinEngineViews({
     target: host.target,
@@ -92,7 +108,12 @@ export function EngineList(props: {
   const retry = views.live ? views.retry : state.retry;
   const hold = views.live ? views.hold : state.hold;
 
-  const shape: EngineShape = views.view;
+  const picking = chosen !== undefined && livePlace !== undefined;
+  const picked = kinManyHeld(ask, chosen);
+  const choose = (what: KinManyChosen) => setChosen(kinManyHold(ask, what));
+
+  // Records are chosen from rows: a board's cards move and a calendar's days repeat them.
+  const shape: EngineShape = picking && views.view !== "table" ? "rows" : views.view;
   const {
     block: effectiveBlock,
     boardBy,
@@ -123,6 +144,14 @@ export function EngineList(props: {
       </span>
     );
   };
+  const boxOf = (row: KinRowLook) => (
+    <Checkbox
+      checked={kinManyHas(picked, row.id)}
+      aria-label={m(KIN_MANY_COPY.select(row.title || row.row.title))}
+      onCheckedChange={() => choose(kinManyToggle(picked, row.id))}
+      onClick={(event) => event.stopPropagation()}
+    />
+  );
   const steps = block.columns.find((one) => one.name === "stage")?.type;
   const lastStage = steps?._tag === "choice" ? steps.of.at(-1)?.id : undefined;
   const menuOf = (row: KinRowLook) => {
@@ -153,7 +182,7 @@ export function EngineList(props: {
     kit: props.kit,
     group,
     unfolded,
-    opener: (row) => () => host.open(row.row),
+    opener: (row) => () => (picking ? choose(kinManyToggle(picked, row.id)) : host.open(row.row)),
     move: async (row, to) => {
       const drop = kinBoardDrop(effectiveBlock, boardBy, row, to === "" ? null : to);
       if (drop._tag === "ask") {
@@ -163,9 +192,10 @@ export function EngineList(props: {
       return drop._tag === "send" && acts.send([drop.command], row.row);
     },
     slots: {
-      control: tickOf,
-      end: menuOf,
+      control: picking ? boxOf : tickOf,
+      end: picking ? () => null : menuOf,
       lane: foldedAfter,
+      choosing: picking,
     },
   });
 
@@ -235,7 +265,17 @@ export function EngineList(props: {
     </InputGroup>
   );
 
-  const tools = (
+  const list = livePlace === undefined ? undefined : kinExportList(livePlace, block, ask);
+  const tools = picking ? (
+    <EngineManyBar
+      chosen={picked}
+      total={count}
+      disabled={blocked}
+      onChoose={choose}
+      onChange={() => setChanging(true)}
+      onClose={() => setChosen(undefined)}
+    />
+  ) : (
     <>
       {!narrows ? null : (
         <Button
@@ -305,7 +345,7 @@ export function EngineList(props: {
           {look.add.label}
         </Button>
       )}
-      {livePlace === undefined || host.made === true || quiet ? null : (
+      {list === undefined || host.made === true || quiet ? null : (
         <EngineListMenu
           target={host.target}
           space={props.space}
@@ -313,8 +353,9 @@ export function EngineList(props: {
           online={host.online}
           may={host.may}
           kind={block.kind}
-          list={kinExportList(livePlace, block, ask)}
+          list={list}
           exportOnly={props.about !== undefined}
+          onSelect={host.saved === undefined || empty ? undefined : () => choose(KIN_MANY_NONE)}
         />
       )}
     </>
@@ -429,14 +470,34 @@ export function EngineList(props: {
       ) : shape === "table" ? (
         <ListTable
           {...drawn}
+          rowStart={
+            picking
+              ? (row) => {
+                  const chosenRow = byId.get(row.key);
+                  return chosenRow === undefined ? null : boxOf(chosenRow);
+                }
+              : undefined
+          }
           rowEnd={
-            look.rows.some((row) => row.can.length > 0)
+            !picking && look.rows.some((row) => row.can.length > 0)
               ? (row) => drawn.slots?.end?.(row)
               : undefined
           }
         />
       ) : (
         <ListRows {...drawn} />
+      )}
+      {!changing || livePlace === undefined || list === undefined ? null : (
+        <EngineManyDialog
+          host={host}
+          space={livePlace.space}
+          pick={kinManyPick(livePlace.space, list, picked)}
+          onSaved={() => {
+            setChanging(false);
+            setChosen(undefined);
+          }}
+          onClose={() => setChanging(false)}
+        />
       )}
       {more === null ? null : (
         <div className="flex items-center justify-center pt-1">

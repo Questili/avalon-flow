@@ -45,7 +45,7 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock(import("./useKinSidebarAttention"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinOpenSpaceWaits: () => ({ items: [], total: 0, bySpace: fixture.waits }),
+  useKinOpenSpaceWaits: () => ({ items: [], total: 0, bySpace: fixture.waits, batches: [] }),
 }));
 
 vi.mock(import("./engine/kinEngineHooks"), async (importOriginal) => {
