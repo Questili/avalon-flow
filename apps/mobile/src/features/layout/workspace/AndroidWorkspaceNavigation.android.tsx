@@ -221,7 +221,7 @@ export function FloatingWorkspaceTabs(props: {
   );
 }
 
-/** The native bottom bar for any set of tabs it can draw; the workspace and the Kin home share it. */
+/** The native bottom bar for any set of tabs it can draw; the workspace and the Avalon home share it. */
 export function AndroidTabBar<Tab extends string>(props: {
   readonly tabs: ReadonlyArray<Tab>;
   readonly selectedTab: Tab;

@@ -5,8 +5,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 const serverDir = NodePath.resolve(import.meta.dirname, "..");
-// The kin-verify rig starts its own entry (`scripts/kin-verify-server.ts`), which adds its fakes.
-const entry = process.env.KIN_VERIFY_SERVER_ENTRY ?? "src/bin.ts";
+// The avalon-verify rig starts its own entry (`scripts/avalon-verify-server.ts`), which adds its fakes.
+const entry = process.env.AVALON_VERIFY_SERVER_ENTRY ?? "src/bin.ts";
 const packageDirs = [
   serverDir,
   ...NodeFS.globSync("../../packages/*/package.json", { cwd: serverDir }).map((file) =>

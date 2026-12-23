@@ -1,12 +1,12 @@
-import type { KinEngineListBlock, KinEnginePageView } from "@t3tools/contracts";
+import type { AvalonEngineListBlock, AvalonEnginePageView } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
-import type { KinWorkTarget } from "../state/useKinWork";
-import { useKinEngineList } from "./useKinEngine";
+import type { AvalonWorkTarget } from "../state/useAvalonWork";
+import { useAvalonEngineList } from "./useAvalonEngine";
 
 /** One list as its reader has narrowed it, and the ways to narrow it or read on. */
 export type EngineListState = Pick<
-  ReturnType<typeof useKinEngineList>,
+  ReturnType<typeof useAvalonEngineList>,
   | "block"
   | "fresh"
   | "query"
@@ -21,12 +21,12 @@ export type EngineListState = Pick<
 export type EngineLists = ReadonlyMap<string, EngineListState>;
 /** The page whose lists are read. */
 export interface EnginePlace {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly record?: string | undefined;
 }
 
 /** A list exactly as its page has it, for a draft: there is no host to ask for more. */
-const fixedList = (block: KinEngineListBlock): EngineListState => ({
+const fixedList = (block: AvalonEngineListBlock): EngineListState => ({
   block,
   fresh: 0,
   query: {},
@@ -40,7 +40,7 @@ const fixedList = (block: KinEngineListBlock): EngineListState => ({
 });
 
 interface Props {
-  readonly page: KinEnginePageView;
+  readonly page: AvalonEnginePageView;
   /** Null for a page whose lists stay as they are. */
   readonly place: EnginePlace | null;
   readonly children: (lists: EngineLists) => ReactNode;
@@ -57,7 +57,7 @@ export function EngineListStates(props: Props) {
 const NO_LISTS: EngineLists = new Map();
 
 type Step = Props & {
-  readonly blocks: ReadonlyArray<KinEngineListBlock>;
+  readonly blocks: ReadonlyArray<AvalonEngineListBlock>;
   readonly held: EngineLists;
 };
 
@@ -78,14 +78,14 @@ function NextList(props: Step) {
 }
 
 function LiveList(props: {
-  readonly page: KinEnginePageView;
+  readonly page: AvalonEnginePageView;
   readonly place: EnginePlace;
-  readonly block: KinEngineListBlock;
+  readonly block: AvalonEngineListBlock;
   readonly children: (state: EngineListState) => ReactNode;
 }) {
   const { page, place } = props;
   return props.children(
-    useKinEngineList(
+    useAvalonEngineList(
       place.target,
       {
         space: page.space.space,

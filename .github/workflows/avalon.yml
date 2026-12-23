@@ -1,0 +1,491 @@
+name: Avalon
+
+# Avalon's branch checks (merge survival, migration numbers, instructions version, shared copy,
+# branding, People-change) and the TLA+ models a change can break (its own folder or
+# the runner; TLC reads only the spec). CI's own jobs don't run them; check:changed does, on the
+# author's machine. Nightly, Avalon's wire budget at a real company's size and every model's broken
+# variants.
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to main replaces the run for the commit before it (ci.yml does the same):
+  # a burst of merges otherwise queues a full run per commit. Nightly and manual runs stand alone.
+  group: avalon-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+jobs:
+  avalon:
+    name: Avalon checks
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Full history without historical blobs: the checks read merge bases and recent PR diffs on demand.
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      # Installs only @t3tools/scripts and its workspace dependencies; Avalon checks do not run app code or vp task cache.
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/scripts...
+
+      # A pull request is checked against the branch it merges into; a push against the previous main tip.
+      - name: Resolve base
+        id: base
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          base="${PR_BASE:-$PUSH_BEFORE}"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            base=$(git rev-parse HEAD^1)
+          fi
+          echo "ref=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Avalon branch checks
+        run: node scripts/avalon-branch-checks.ts "${{ steps.base.outputs.ref }}"
+
+      - name: Avalon bounded work
+        run: node scripts/avalon-bounded-work.ts "${{ steps.base.outputs.ref }}"
+
+  # Fast standalone selector so TLC model matrix jobs start in parallel with Avalon checks instead of
+  # waiting for branch checks and workspace dependency installs.
+  select-models:
+    name: Select Avalon models
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.models.outputs.jobs_json }}
+      tlc_version: ${{ steps.models.outputs.tlc_version }}
+      tlc_sha256: ${{ steps.models.outputs.tlc_sha256 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: |
+            /scripts/avalon-model.ts
+            /verification/avalon/
+            /package.json
+            /pnpm-workspace.yaml
+            /.github/actions/setup-ci-deps/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install: "false"
+
+      # A model whose covered code changed only gets a reminder to re-confirm it, which fails nothing.
+      # The list is taken on its own so a failed selection fails the job instead of running nothing.
+      - name: Select Avalon models
+        id: models
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          base="${PR_BASE:-$PUSH_BEFORE}"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            base=$(git rev-parse HEAD^1)
+          fi
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$base"
+          fi
+          if ! info=$(BASE="$base" node --input-type=module <<'JS'
+            import * as ChildProcess from "node:child_process";
+            import { TLC_SHA256, TLC_VERSION, ciModelJobs, modelsToReconfirm } from "./scripts/avalon-model.ts";
+            // An upstream sync lists far more paths than Node's default 1 MiB of output holds.
+            const files = ChildProcess.execFileSync("git", ["diff", "--name-only", "--no-renames", process.env.BASE, "HEAD"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }).split("\n").filter(Boolean);
+            for (const name of modelsToReconfirm(files))
+              console.error(`::notice::avalon model ${name}: covered code changed, the model did not; re-confirm it against the change (verification/avalon/${name}/README.md)`);
+            const jobs = ciModelJobs(files);
+            console.log(`jobs_json=${JSON.stringify(jobs)}`);
+            console.log(`tlc_version=${TLC_VERSION}`);
+            console.log(`tlc_sha256=${TLC_SHA256}`);
+          JS
+          ); then
+            echo "::error::Could not work out which Avalon models to run"
+            exit 1
+          fi
+          printf '%s\n' "$info" >> "$GITHUB_OUTPUT"
+
+  avalon-models:
+    name: Avalon model (${{ matrix.job.label }})
+    needs: select-models
+    if: github.event_name != 'schedule' && needs.select-models.outputs.jobs != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJson(needs.select-models.outputs.jobs) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /scripts/avalon-model.ts
+            /verification/avalon/
+            /package.json
+            /pnpm-workspace.yaml
+            /.github/actions/setup-ci-deps/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install: "false"
+
+      - name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Cache TLC
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/avalon-model
+          key: avalon-tlc-${{ needs.select-models.outputs.tlc_version }}-${{ needs.select-models.outputs.tlc_sha256 }}
+
+      - name: Check Avalon model
+        env:
+          MODEL: ${{ matrix.job.model }}
+          RULES: ${{ matrix.job.rules }}
+        run: |
+          if [ -n "$RULES" ]; then
+            node scripts/avalon-model.ts "$MODEL" --rules "$RULES"
+          else
+            node scripts/avalon-model.ts "$MODEL"
+          fi
+
+  # Stable roll-up check name so branch protection can gate on all dynamic Avalon model legs at once.
+  avalon-models-done:
+    name: Avalon models
+    needs: [select-models, avalon-models]
+    if: always() && github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify Avalon models outcome
+        env:
+          SELECT_RESULT: ${{ needs.select-models.result }}
+          MODELS_RESULT: ${{ needs.avalon-models.result }}
+        run: |
+          if [ "$SELECT_RESULT" != "success" ]; then
+            echo "::error::Select Avalon models finished with status: $SELECT_RESULT"
+            exit 1
+          fi
+          if [ "$MODELS_RESULT" != "success" ] && [ "$MODELS_RESULT" != "skipped" ]; then
+            echo "::error::Avalon models finished with status: $MODELS_RESULT"
+            exit 1
+          fi
+          echo "Avalon models gate passed (select=$SELECT_RESULT, models=$MODELS_RESULT)."
+
+  # Every TLA-ts model on every change: pure Node, no Java, a few minutes of CPU spread over the
+  # runner's cores. A model imports pure helpers from client-runtime, so only that package installs.
+  tla-ts:
+    name: Avalon TLA-ts models
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/client-runtime...
+
+      # One fetch of the pinned checker (TLA_TS_VERSION in the runner) before the parallel run finds it.
+      - name: Fetch TLA-ts
+        run: npx --yes --package tla-ts@0.0.21 true
+
+      - name: Avalon TLA-ts models
+        run: node scripts/avalon-tla-ts.ts --jobs "$(nproc)"
+
+  host-setup:
+    name: Host fence setup
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 2
+
+      - name: Detect host-fence changes
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -uo pipefail
+
+          fail_open() {
+            echo "$* Running full host-setup checks."
+            echo "run_fence=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          if [[ "$EVENT_NAME" == "schedule" || "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "Event is $EVENT_NAME; running full host-setup checks."
+            echo "run_fence=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            base="$PR_BASE"
+          elif [[ "$EVENT_NAME" == "push" ]]; then
+            base="$PUSH_BEFORE"
+          else
+            fail_open "Unhandled event '$EVENT_NAME'."
+          fi
+
+          if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+            fail_open "Base commit '${base:-<empty>}' is unavailable."
+          fi
+
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$base" \
+              || fail_open "Could not fetch base commit ${base}."
+          fi
+
+          changed="$(git diff --name-only --no-renames "$base" HEAD)" \
+            || fail_open "Could not diff against ${base}."
+
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            case "$file" in
+              ops/avalon/host/* | ops/avalon/agent/* | scripts/avalon-host-setup.test.sh | scripts/avalon-install-apt-packages.sh | apps/server/src/avalon/fence/* | apps/server/src/config.ts | apps/server/src/processRunner.ts | apps/server/vite.config.ts | apps/server/package.json | packages/shared/package.json | pnpm-lock.yaml | packages/shared/src/HostProcess.ts | packages/shared/src/avalonAgentFence.ts | packages/shared/src/AgentScope.ts | .github/workflows/avalon.yml | .github/actions/setup-ci-deps/*)
+                echo "Host-fence path changed ($file); running host-setup checks."
+                echo "run_fence=true" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
+          done <<< "$changed"
+
+          echo "No host-fence paths changed; skipping host-setup checks."
+          echo "run_fence=false" >> "$GITHUB_OUTPUT"
+
+      - name: Print AppArmor userns sysctl and bwrap profiles
+        if: steps.detect.outputs.run_fence == 'true'
+        run: |
+          sysctl kernel.apparmor_restrict_unprivileged_userns 2>&1 || true
+          cat /proc/self/attr/apparmor/current 2>/dev/null || cat /proc/self/attr/current 2>/dev/null || true
+          ls -la /etc/apparmor.d/bwrap* 2>&1 || true
+
+      # Packages saved for this runner image install with no network so setup.sh detects them and skips apt-get.
+      - name: Find saved sandbox packages
+        id: apt-saved
+        if: steps.detect.outputs.run_fence == 'true'
+        run: echo "key=apt-$ImageOS-$ImageVersion-$(uname -m)-bubblewrap-socat-ripgrep" >> "$GITHUB_OUTPUT"
+
+      - name: Restore saved sandbox packages
+        id: apt-cache
+        if: steps.detect.outputs.run_fence == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: ${{ steps.apt-saved.outputs.key }}
+
+      - name: Install sandbox packages
+        id: apt
+        if: steps.detect.outputs.run_fence == 'true'
+        timeout-minutes: 5
+        run: scripts/avalon-install-apt-packages.sh ~/.cache/apt-debs bubblewrap socat ripgrep
+
+      - name: Save sandbox packages
+        if: ${{ !cancelled() && steps.detect.outputs.run_fence == 'true' && steps.apt.outcome == 'success' && steps.apt-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs
+          key: ${{ steps.apt-saved.outputs.key }}
+
+      # Installs only apps/server (t3) and its workspace dependencies: the server-side socket tests run with vp while the fence is up.
+      - name: Setup Vite+
+        if: steps.detect.outputs.run_fence == 'true'
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3...
+          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+
+      - name: Cache npm packages for agent fence
+        if: steps.detect.outputs.run_fence == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/avalon-agent-npm
+          key: avalon-agent-npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ops/avalon/agent/package-lock.json') }}
+
+      - name: Verify setup.sh agent fence on throwaway users
+        if: steps.detect.outputs.run_fence == 'true'
+        run: |
+          # The real binary, not the toolchain's launcher on PATH: a copied launcher starts for root
+          # and then fails for any other user with "Permission denied".
+          NODE_BIN="$(node -p 'process.execPath')"
+          # setup.sh installs the pinned sandbox-runtime itself with a root-owned npm beside its Node,
+          # as on a real host, so the runner's node_modules are never staged from this checkout.
+          NPM_PKG="$(dirname "$NODE_BIN")/../lib/node_modules/npm"
+          if [ ! -f "$NPM_PKG/bin/npm-cli.js" ]; then
+            echo "::error::No npm package beside $NODE_BIN"
+            exit 1
+          fi
+          mkdir -p "$HOME/.cache/avalon-agent-npm"
+          sudo install -d -m 0755 -o root -g root /usr/local/lib/avalon-test-node /usr/local/lib/avalon-test-node/bin /usr/local/lib/avalon-test-node/lib
+          sudo install -m 0755 -o root -g root "$NODE_BIN" /usr/local/lib/avalon-test-node/bin/node
+          sudo cp -R "$NPM_PKG" /usr/local/lib/avalon-test-node/lib/npm
+          sudo chown -R root:root /usr/local/lib/avalon-test-node/lib
+          sudo chmod -R go-w /usr/local/lib/avalon-test-node/lib
+          sudo ln -s ../lib/npm/bin/npm-cli.js /usr/local/lib/avalon-test-node/bin/npm
+          trap 'sudo rm -rf /usr/local/lib/avalon-test-node; sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache/avalon-agent-npm" 2>/dev/null || true' EXIT
+          rm -rf ops/avalon/agent/node_modules
+          sudo env "AVALON_TEST_NODE_BIN=/usr/local/lib/avalon-test-node/bin/node" AVALON_TEST_REQUIRE_NPM_CI=1 \
+            "npm_config_cache=$HOME/.cache/avalon-agent-npm" npm_config_prefer_offline=true \
+            "AVALON_TEST_VP=$(command -v vp)" "AVALON_TEST_VP_HOME=$HOME" bash scripts/avalon-host-setup.test.sh
+
+  models-nightly:
+    name: Avalon models, every broken variant
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install: "false"
+
+      # Every model, even after one misses a variant, then fail if any did. No list, or an empty one,
+      # fails too: a broken import would otherwise run nothing and pass.
+      - name: Resolve Avalon models
+        id: models
+        run: |
+          if ! info=$(node --input-type=module -e '
+            import { MODEL_COVERS, TLC_SHA256, TLC_VERSION } from "./scripts/avalon-model.ts";
+            const models = Object.keys(MODEL_COVERS).join(" ");
+            if (!models) process.exit(1);
+            console.log(`models=${models}`);
+            console.log(`tlc_version=${TLC_VERSION}`);
+            console.log(`tlc_sha256=${TLC_SHA256}`);
+          '); then
+            echo "::error::Could not list the Avalon models"
+            exit 1
+          fi
+          printf '%s\n' "$info" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Cache TLC
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/avalon-model
+          key: avalon-tlc-${{ steps.models.outputs.tlc_version }}-${{ steps.models.outputs.tlc_sha256 }}
+
+      - name: Avalon models --variants
+        env:
+          MODELS: ${{ steps.models.outputs.models }}
+        run: |
+          if [ -z "$MODELS" ]; then
+            echo "::error::Could not list the Avalon models"
+            exit 1
+          fi
+          failed=""
+          for model in $MODELS; do
+            node scripts/avalon-model.ts "$model" --variants || failed="$failed $model"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Avalon models with a missed variant or an error:$failed"
+            exit 1
+          fi
+
+  wire-scaled:
+    name: Avalon wire and 25-person scale budgets
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    # About two minutes on a developer machine, most of it the 20,000-entry seed.
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3...
+
+      - name: Wire budget at scale
+        env:
+          AVALON_WIRE_ENTRIES: "20000"
+        run: node apps/server/scripts/avalon-wire-scaled.ts
+
+      - name: 25-person company load and wire budget
+        run: node apps/server/scripts/avalon-company-scale.ts
+
+  phone-bundle-budget:
+    name: Avalon phone bundle size budget
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    # Nightly rather than per-PR: exporting both iOS and Android Hermes bundles takes several minutes.
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+          save-vite-plus: "false"
+
+      - name: Export phone bundles
+        env:
+          EXPO_NO_DOTENV: "1"
+          EXPO_OFFLINE: "1"
+          EXPO_NO_TELEMETRY: "1"
+          APP_VARIANT: production
+        run: |
+          cd apps/mobile
+          ./node_modules/.bin/expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/avalon-phone-export"
+
+      - name: Check phone bundle size budget
+        run: node scripts/avalon-bundle-budget.ts --skip-web --phone-export "$RUNNER_TEMP/avalon-phone-export"

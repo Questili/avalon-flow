@@ -1,0 +1,52 @@
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import type { EnvironmentId, AvalonChatRecordRef } from "@t3tools/contracts";
+import { useNavigation } from "@react-navigation/native";
+import { useMessages } from "gt-react-native";
+import { Pressable, View } from "react-native";
+
+import { SymbolView } from "../../../components/ui/AppSymbol";
+import { AppText as Text } from "../../../components/ui/AppText";
+
+/**
+ * The record a record's discussion is about, under the chat's bar: a tap opens it over the chat,
+ * so Back returns to the same place in the conversation.
+ */
+export function AvalonChatRecordPin(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: string;
+  readonly recordRef: AvalonChatRecordRef;
+}) {
+  const m = useMessages();
+  const navigation = useNavigation();
+  const { recordRef } = props;
+  return (
+    <View className="px-4 pb-1">
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={m(AVALON_SPACE_COPY.openRecord) + ": " + recordRef.title}
+        onPress={() =>
+          navigation.navigate("AvalonWorkItem", {
+            environmentId: props.environmentId,
+            orgId: props.orgId,
+            task: recordRef.key,
+          })
+        }
+        className="min-h-11 flex-row items-center gap-2 rounded-xl bg-grouped-card px-3 active:opacity-70"
+      >
+        <SymbolView name="doc.text" size={14} tintColorClassName="accent-icon-muted" />
+        <Text
+          textRole="footnote"
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          className="min-w-0 flex-1 font-t3-medium text-foreground"
+        >
+          {recordRef.title}
+        </Text>
+        <Text textRole="footnote" className="text-foreground-muted">
+          {recordRef.key}
+        </Text>
+        <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-muted" />
+      </Pressable>
+    </View>
+  );
+}

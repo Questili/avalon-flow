@@ -14,7 +14,7 @@ import {
   type AuthEnvironmentScope,
   type EnvironmentId,
   type ClientGuardedRpcTag,
-  type KinSubscriptionRpcTag,
+  type AvalonSubscriptionRpcTag,
   ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -38,6 +38,7 @@ export class EnvironmentRpcUnavailableError extends Schema.TaggedError<Environme
     environmentId: Schema.String,
     message: Schema.String,
     i18nMessage: Schema.optionalKey(MarkedText),
+    outcomeUnknown: Schema.optionalKey(Schema.Literal(true)),
   },
 ) {}
 
@@ -61,7 +62,7 @@ export type EnvironmentRpcTag = keyof WsRpcProtocolClient & string;
 type RpcMethod<TTag extends EnvironmentRpcTag> = WsRpcProtocolClient[TTag];
 
 export type EnvironmentSubscriptionRpcTag =
-  | KinSubscriptionRpcTag
+  | AvalonSubscriptionRpcTag
   | typeof WS_METHODS.providerAuthSubscribe
   | typeof WS_METHODS.providerInstallSubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell

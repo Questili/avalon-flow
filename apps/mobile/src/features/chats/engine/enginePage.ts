@@ -1,21 +1,21 @@
-import { kinLaneDrop, kinRowCurrency } from "@t3tools/client-runtime/kin/engine/forms";
+import { avalonLaneDrop, avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
 import type {
-  KinActionsLook,
-  KinListLook,
-  KinPageLook,
-  KinRowLook,
-  KinTabsLook,
-} from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinPageTabs } from "@t3tools/client-runtime/kin/engine/spaceLook";
+  AvalonActionsLook,
+  AvalonListLook,
+  AvalonPageLook,
+  AvalonRowLook,
+  AvalonTabsLook,
+} from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import { avalonPageTabs } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import {
-  isKinCurrency,
-  type KinChartSpec,
-  type KinEngineBlockView,
-  type KinEngineColumn,
-  type KinEngineCommand,
-  type KinEngineDoable,
-  type KinEngineFormField,
-  type KinEngineRow,
+  isAvalonCurrency,
+  type AvalonChartSpec,
+  type AvalonEngineBlockView,
+  type AvalonEngineColumn,
+  type AvalonEngineCommand,
+  type AvalonEngineDoable,
+  type AvalonEngineFormField,
+  type AvalonEngineRow,
 } from "@t3tools/contracts";
 
 /**
@@ -28,45 +28,45 @@ export type EngineItem =
   | {
       readonly kind: "head";
       readonly id: string;
-      readonly list: KinListLook;
+      readonly list: AvalonListLook;
       /** The lists it shares its place with, itself among them. */
-      readonly tabs: KinTabsLook | null;
+      readonly tabs: AvalonTabsLook | null;
     }
   | {
       readonly kind: "group";
       readonly id: string;
-      readonly list: KinListLook;
+      readonly list: AvalonListLook;
       readonly label: string;
       readonly detail: string;
     }
   | {
       readonly kind: "row";
       readonly id: string;
-      readonly list: KinListLook;
-      readonly row: KinRowLook;
+      readonly list: AvalonListLook;
+      readonly row: AvalonRowLook;
       readonly first: boolean;
       readonly last: boolean;
     }
   | { readonly kind: "now"; readonly id: string }
   | { readonly kind: "free"; readonly id: string; readonly until: string }
-  | { readonly kind: "board"; readonly id: string; readonly list: KinListLook }
+  | { readonly kind: "board"; readonly id: string; readonly list: AvalonListLook }
   | {
       readonly kind: "empty";
       readonly id: string;
-      readonly list: KinListLook;
+      readonly list: AvalonListLook;
       /** The page is about nothing else, so it says so in the middle; otherwise it is one quiet row. */
       readonly alone: boolean;
-      readonly add: KinEngineDoable | null;
+      readonly add: AvalonEngineDoable | null;
     }
   /** Ends the list above it, or starts the ones nothing is in yet. */
   | {
       readonly kind: "add";
       readonly id: string;
-      readonly doable: KinEngineDoable;
+      readonly doable: AvalonEngineDoable;
       readonly first: boolean;
       readonly last: boolean;
     }
-  | { readonly kind: "foot"; readonly id: string; readonly list: KinListLook };
+  | { readonly kind: "foot"; readonly id: string; readonly list: AvalonListLook };
 
 const DAY = 10;
 /** A gap shorter than this between two entries isn't worth offering. */
@@ -76,16 +76,20 @@ const minutesOf = (at: string) => {
   const clock = /T(\d\d):(\d\d)/.exec(at);
   return clock === null ? null : Number(clock[1]) * 60 + Number(clock[2]);
 };
-const cellText = (row: KinEngineRow, name: string | undefined) => {
+const cellText = (row: AvalonEngineRow, name: string | undefined) => {
   const cell = name === undefined ? null : row.cells[name];
   return typeof cell === "string" ? cell : null;
 };
-const cellNumber = (row: KinEngineRow, name: string | undefined) => {
+const cellNumber = (row: AvalonEngineRow, name: string | undefined) => {
   const cell = name === undefined ? null : row.cells[name];
   return typeof cell === "number" ? cell : null;
 };
 
-function rowItems(list: KinListLook, rows: ReadonlyArray<KinRowLook>, group: string): EngineItem[] {
+function rowItems(
+  list: AvalonListLook,
+  rows: ReadonlyArray<AvalonRowLook>,
+  group: string,
+): EngineItem[] {
   return rows.map((row, index) => ({
     kind: "row",
     id: `${list.id}/${group}/${row.id}`,
@@ -97,9 +101,9 @@ function rowItems(list: KinListLook, rows: ReadonlyArray<KinRowLook>, group: str
 }
 
 /** Records by day and then by time, with the line for now and the stretches nobody is booked in. */
-function agendaItems(list: KinListLook, words: EngineWords, now: string): EngineItem[] {
+function agendaItems(list: AvalonListLook, words: EngineWords, now: string): EngineItem[] {
   const { on, lasts } = list.block;
-  const at = (row: KinRowLook) => cellText(row.row, on);
+  const at = (row: AvalonRowLook) => cellText(row.row, on);
   const dated = list.rows
     .filter((row) => at(row) !== null)
     .sort((a, b) => at(a)!.localeCompare(at(b)!));
@@ -166,10 +170,11 @@ export interface EngineWords {
   readonly undated: string;
 }
 
-const sameAct = (a: KinEngineDoable, b: KinEngineDoable) => a.id === b.id && a.kind === b.kind;
+const sameAct = (a: AvalonEngineDoable, b: AvalonEngineDoable) =>
+  a.id === b.id && a.kind === b.kind;
 
 export function enginePageItems(
-  look: KinPageLook,
+  look: AvalonPageLook,
   words: EngineWords,
   now: string,
   reader: {
@@ -182,16 +187,16 @@ export function enginePageItems(
   } = {},
 ): ReadonlyArray<EngineItem> {
   const { picked = {}, searching = false } = reader;
-  const places = kinPageTabs(look);
+  const places = avalonPageTabs(look);
   const record = look.blocks.some((block) => block._tag === "record");
   const alone =
     !record && places.filter((one) => one._tag === "list" || one._tag === "tabs").length === 1;
   const head: ReadonlyArray<EngineItem> =
     record || look.head !== null ? [{ kind: "headline", id: "headline" }] : [];
-  const isEmpty = (list: KinListLook) =>
+  const isEmpty = (list: AvalonListLook) =>
     list.rows.length === 0 && !searching && reader.narrowed?.(list.id) !== true;
   const holds = look.blocks.some((one) => one._tag === "list" && one.rows.length > 0);
-  const begins: KinEngineDoable[] = [];
+  const begins: AvalonEngineDoable[] = [];
   const blocks = places.flatMap((place): ReadonlyArray<EngineItem> => {
     const tabs = place._tag === "tabs" ? place : null;
     const block =
@@ -274,10 +279,10 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** The app's own chart for a figure split into parts, one per currency because they can't share a scale. */
 export function engineCharts(
-  block: Extract<KinEngineBlockView, { readonly _tag: "bars" }>,
+  block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>,
   labelOf: (key: string) => string,
-): ReadonlyArray<KinChartSpec> {
-  return block.series.flatMap((figure): ReadonlyArray<KinChartSpec> => {
+): ReadonlyArray<AvalonChartSpec> {
+  return block.series.flatMap((figure): ReadonlyArray<AvalonChartSpec> => {
     const parts = figure.parts ?? [];
     if (parts.length === 0) return [];
     const months = parts.every((part) => MONTH.test(part.key));
@@ -314,7 +319,7 @@ export function engineCharts(
           ],
         },
       ];
-    return [...currencies].filter(isKinCurrency).map((currency) => ({
+    return [...currencies].filter(isAvalonCurrency).map((currency) => ({
       ...shared,
       title: currencies.size > 1 ? `${name} · ${currency}` : name,
       unit: { kind: "money", currency },
@@ -333,20 +338,20 @@ export function engineCharts(
 }
 
 /** Every act on offer, the main one first. */
-export const engineActs = (can: KinActionsLook): ReadonlyArray<KinEngineDoable> =>
+export const engineActs = (can: AvalonActionsLook): ReadonlyArray<AvalonEngineDoable> =>
   can.main === null ? can.more : [can.main, ...can.more];
 
 export interface EngineMove {
   readonly id: string;
   readonly label: string;
-  readonly doable: KinEngineDoable | null;
-  readonly command: KinEngineCommand | null;
+  readonly doable: AvalonEngineDoable | null;
+  readonly command: AvalonEngineCommand | null;
 }
 
 /** What a held row offers: its moves, then each lane a drag could have put it in. */
 export function engineRowMoves(
-  list: KinListLook,
-  row: KinRowLook,
+  list: AvalonListLook,
+  row: AvalonRowLook,
   moveTo: (label: string) => string,
 ): ReadonlyArray<EngineMove> {
   const moves: EngineMove[] = row.can.map((doable) => ({
@@ -358,7 +363,7 @@ export function engineRowMoves(
   if (list.view !== "board") return moves;
   for (const lane of list.lanes) {
     if (lane.value === null) continue;
-    const drop = kinLaneDrop(list, row, lane);
+    const drop = avalonLaneDrop(list, row, lane);
     // A lane that one of the moves above already leads to isn't said twice.
     if (drop._tag === "send" && drop.command.do === "edit")
       moves.push({
@@ -376,8 +381,8 @@ export function engineRowMoves(
  * record keeps. Undefined when neither says.
  */
 export function engineCurrencyOf(
-  doable: KinEngineDoable,
-  row: KinEngineRow | undefined,
+  doable: AvalonEngineDoable,
+  row: AvalonEngineRow | undefined,
   picked?: unknown,
 ): string | undefined {
   const asked = doable.asks.some((one) => one.name === "currency" && one.type._tag === "choice");
@@ -385,14 +390,14 @@ export function engineCurrencyOf(
   for (const { start } of doable.asks)
     if (typeof start === "object" && start?._tag === "money" && start.amounts[0] !== undefined)
       return start.amounts[0].currency;
-  return kinRowCurrency(row);
+  return avalonRowCurrency(row);
 }
 
 /** A change asks for the fields this person may set, each holding what is there now. */
 export const engineAsksOf = (
-  columns: ReadonlyArray<KinEngineColumn>,
-  row: Pick<KinEngineRow, "cells">,
-): ReadonlyArray<KinEngineFormField> =>
+  columns: ReadonlyArray<AvalonEngineColumn>,
+  row: Pick<AvalonEngineRow, "cells">,
+): ReadonlyArray<AvalonEngineFormField> =>
   columns
     .filter((column) => column.editable && !column.worked)
     .map((column) => ({
@@ -408,8 +413,8 @@ const ALL_AT_ONCE = 8;
 
 /** A long change keeps what is blank under More: the host says that only of a new record's form. */
 export const engineFolded = (
-  asks: ReadonlyArray<KinEngineFormField>,
-): ReadonlyArray<KinEngineFormField> =>
+  asks: ReadonlyArray<AvalonEngineFormField>,
+): ReadonlyArray<AvalonEngineFormField> =>
   asks.length <= ALL_AT_ONCE || asks.some((field) => field.more === true)
     ? asks
     : asks.map((field) => (field.need ? field : { ...field, more: true }));

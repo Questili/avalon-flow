@@ -1,6 +1,6 @@
 # Avalon Flow assets
 
-`scripts/kin-brand.ts` copies every file here, except this README, to the same path in the branded copy. A file here whose path doesn't exist upstream fails the run unless `addAssets` in `rules.yaml` names it, so a moved upstream asset shows up at the next sync.
+`scripts/avalon-brand.ts` copies every file here, except this README, to the same path in the branded copy. A file here whose path doesn't exist upstream fails the run unless `addAssets` in `rules.yaml` names it, so a moved upstream asset shows up at the next sync.
 
 The mark is three interlaced petals around a four-point star, traced from the owner's drawing. `branding/source/avalon-flow-mark.svg` is that trace; change the lines only from a new drawing of his, never with an image filter. There are two icons: espresso (ground `#2A1810`, lines `#F3E3CC`, star `#FF8A2A`) and latte (ground `#E7D3B5`, lines `#2A1810`, star `#E8641A`), in `branding/source/avalon-flow-icon-*.svg`. The iPhone icon is latte in light mode and espresso in dark mode; every icon with one slot is espresso.
 

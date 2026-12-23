@@ -42,9 +42,10 @@ import { workspaceUsesColumns } from "./workspace/workspace-tabs-state";
 import { useWorkspaceCompose } from "./workspace/useWorkspaceCompose";
 import { selectedIssueKeyOf } from "../issues/issueParams";
 import { isSettingsRoute, settingsOpenIn } from "../settings/settings-navigation";
-import { useKinIsHome } from "../chats/state/kinHome";
+import { useAvalonIsHome } from "../chats/state/avalonHome";
 import { workspaceRoutesOf } from "./workspace-overlay-routes";
 import { setNativelyPoppingWorkspaceRoute } from "./workspace/workspace-detail-selection";
+import { threadSelectionDeferral } from "./deferred-navigation";
 import { useCollapsedSplitColumn } from "./useCollapsedSplitColumn";
 import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 
@@ -259,7 +260,8 @@ function WorkspaceColumns(
   const openNewTask = startNewTask;
   // The cover detail rail needs room for thread tools above the fixed tabs.
   const compose = useWorkspaceCompose();
-  // Pages a hidden tab opens as it's shown belong to the tab, so they appear in place.
+  // Animating a detail change during prewarm can leave the columns at their pre-rotation size.
+  // The page a tab opens with should also appear in place on first selection.
   const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
   const [shownPages, setShownPages] = useState({ headerOnly, keys: new Set<string>() });
   if (shownPages.headerOnly !== headerOnly)
@@ -347,7 +349,7 @@ function WorkspaceColumns(
         const tab = workspace.some((route) => route.name === "Settings")
           ? "settings"
           : NAVIGATION_TAB_ORDER.find((candidate) => workspaceTabs?.isTabActive(candidate));
-        openWorkspaceTab(tab ?? "threads", { columns: true });
+        openWorkspaceTab(tab ?? "threads", { columns: true, keepPages: true });
       }}
       preferredDisplayMode={
         sidebarByOrientation
@@ -427,7 +429,7 @@ function WorkspaceColumns(
                 screenKey={screenKey}
                 descriptor={descriptor}
                 attached={props.detail.some((current) => current.key === route.key)}
-                animatesPush={!shownPages.keys.has(route.key)}
+                animatesPush={!headerOnly && !shownPages.keys.has(route.key)}
                 onDismiss={handleNativeDismiss}
                 onAppearance={followAppearance}
                 navigation={props.navigation}
@@ -474,11 +476,21 @@ function WorkspaceColumns(
   );
 }
 
+/**
+ * Native Back takes a card off UIKit's stack when the pop starts. A selection that mounts before
+ * the pop ends makes react-native-screens drop Home in that card's place, leaving the selection
+ * with no Back, so thread selection waits until UIKit finishes or cancels the pop.
+ */
+function followNativeCardPop(key: string | null) {
+  setNativelyPoppingWorkspaceRoute(key);
+  threadSelectionDeferral.hold(key !== null);
+}
+
 function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean }) {
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
   const workspace = useWorkspaceTabs()!;
-  const kinHome = useKinIsHome();
+  const avalonHome = useAvalonIsHome();
   // Native dismiss commits the route pop after the transition. Restore the dock
   // when the primary screen starts appearing, including interactive back gestures.
   const [primaryVisible, setPrimaryVisible] = useState(false);
@@ -496,8 +508,8 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
   }
   // Detail-only histories must stay single-stack: placeholder descriptors cannot own sidebar actions or setOptions.
   const primaryRoute = projection.primary;
-  // Where Kin is home there are no workspace tabs or columns: Home is the Kin list in a plain stack.
-  if (!primaryRoute || kinHome) return <V5StackView {...props} />;
+  // Where Avalon is home there are no workspace tabs or columns: Home is the Avalon list in a plain stack.
+  if (!primaryRoute || avalonHome) return <V5StackView {...props} />;
   const primaryDescriptor = props.descriptors[primaryRoute.key]!;
   const descriptors = props.descriptors;
   const baseRoute = { key: `${props.state.key}:workspace`, name: "Workspace" };
@@ -548,7 +560,7 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
             <V5CardStackView
               {...props}
               onRootVisibilityChange={setPrimaryVisible}
-              onNativePopChange={setNativelyPoppingWorkspaceRoute}
+              onNativePopChange={followNativeCardPop}
               descriptors={slotDescriptors}
               state={{
                 ...props.state,

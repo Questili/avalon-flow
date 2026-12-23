@@ -67,7 +67,7 @@ import {
   formatDesktopSshConnectionError,
 } from "./ConnectionsSettings.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import * as KinAddEnvironment from "../../kin/KinAddEnvironment";
+import * as AvalonAddEnvironment from "../../avalon/AvalonAddEnvironment";
 
 const SSH_PROTOCOL_NAME = "SSH";
 const EMPTY_DISCOVERED_SSH_HOSTS: ReadonlyArray<DesktopDiscoveredSshHost> = [];
@@ -94,7 +94,7 @@ export function AddEnvironmentDialog({
   /** An address already known for the machine being added, such as one a link uses. */
   readonly initialHost?: string;
   /** Replaces the default Add environment button. */
-  readonly trigger?: KinAddEnvironment.TriggerElement;
+  readonly trigger?: AvalonAddEnvironment.TriggerElement;
   readonly error: string | null;
   readonly savedEnvironments: ReadonlyArray<EnvironmentPresentation>;
   readonly onOpenChange: (open: boolean) => void;
@@ -102,7 +102,7 @@ export function AddEnvironmentDialog({
 }) {
   const m = useMessages();
   const gt = useGT();
-  const openJoinedTeam = KinAddEnvironment.useOpenJoinedTeam();
+  const openJoinedTeam = AvalonAddEnvironment.useOpenJoinedTeam();
   const desktopBridge = window.desktopBridge;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
@@ -447,6 +447,7 @@ export function AddEnvironmentDialog({
             <T>Host</T>
           </span>
           <Input
+            dir="ltr"
             value={savedBackendHost}
             onChange={(event) => handleSavedBackendHostChange(event.target.value)}
             placeholder="backend.example.com"
@@ -459,6 +460,7 @@ export function AddEnvironmentDialog({
             <T>Pairing code</T>
           </span>
           <Input
+            data-broadcast-field
             value={savedBackendPairingCode}
             onChange={(event) => setSavedBackendPairingCode(event.target.value)}
             placeholder={gt`PAIRCODE`}
@@ -471,7 +473,7 @@ export function AddEnvironmentDialog({
         <span className="mt-1 block text-2xs text-muted-foreground">
           <T>Paste a full pairing URL here to fill both fields automatically.</T>
         </span>
-        <KinAddEnvironment.KinJoinLinkHint routeTarget={routeTarget} />
+        <AvalonAddEnvironment.AvalonJoinLinkHint routeTarget={routeTarget} />
       </div>
     </div>
   );
@@ -694,7 +696,7 @@ export function AddEnvironmentDialog({
             <T>Add environment</T>
           </>
         }
-        {...KinAddEnvironment.triggerInPlace(trigger)}
+        {...AvalonAddEnvironment.triggerInPlace(trigger)}
       />
       <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
         <DialogHeader>

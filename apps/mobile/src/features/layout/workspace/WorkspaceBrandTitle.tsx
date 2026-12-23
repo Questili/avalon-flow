@@ -1,7 +1,7 @@
 import { useNavigation } from "@react-navigation/native";
 
 import { CompactBrandTitle } from "../../../components/CompactBrandTitle";
-import { KinListSwitch } from "../../chats/components/KinListSwitch";
+import { AvalonListSwitch } from "../../chats/components/AvalonListSwitch";
 import { WorkspaceConnectionTitle } from "../../home/WorkspaceConnectionTitle";
 
 /** The title of a workspace list tab: the brand and the connection status. */
@@ -15,7 +15,7 @@ export function WorkspaceBrandTitle(props: {
       grow
       onPress={props.onOpenEnvironments}
       brand={
-        <KinListSwitch onOpenKin={() => navigation.navigate("KinChats")}>
+        <AvalonListSwitch onOpenAvalon={() => navigation.navigate("AvalonChats")}>
           {(trailing) => (
             <CompactBrandTitle
               allowFontScaling={false}
@@ -24,7 +24,7 @@ export function WorkspaceBrandTitle(props: {
               trailing={trailing}
             />
           )}
-        </KinListSwitch>
+        </AvalonListSwitch>
       }
     />
   );

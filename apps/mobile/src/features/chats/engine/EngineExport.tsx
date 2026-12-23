@@ -1,13 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  kinExportFile,
-  makeKinEngineTransferClient,
-  type KinExportList,
-} from "@t3tools/client-runtime/kin/engine/transfer";
-import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
-import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
-import type { EnvironmentId, KinEngineCard, KinEngineTransferExport } from "@t3tools/contracts";
+  avalonExportFile,
+  makeAvalonEngineTransferClient,
+  type AvalonExportList,
+} from "@t3tools/client-runtime/avalon/engine/transfer";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
+import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
+import type {
+  EnvironmentId,
+  AvalonEngineCard,
+  AvalonEngineTransferExport,
+} from "@t3tools/contracts";
 import { getMessages, useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
@@ -26,10 +30,10 @@ import {
   writeGeneratedAttachmentFile,
   type AttachmentPreviewFile,
 } from "../../../lib/attachmentDownload";
-import { kinHookApp } from "../state/kinHookApp";
-import type { KinWorkTarget } from "../state/useKinWork";
+import { avalonHookApp } from "../state/avalonHookApp";
+import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
-const client = makeKinEngineTransferClient(kinHookApp.runtime);
+const client = makeAvalonEngineTransferClient(avalonHookApp.runtime);
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
 /** This device may take records out of a Space. */
@@ -41,7 +45,7 @@ type State =
   | { readonly _tag: "failed"; readonly message: string }
   | {
       readonly _tag: "ready";
-      readonly made: KinEngineTransferExport;
+      readonly made: AvalonEngineTransferExport;
       readonly file: AttachmentPreviewFile;
     };
 
@@ -50,10 +54,10 @@ const share = (file: AttachmentPreviewFile) =>
   file.share(new AbortController().signal).then(() => null, said);
 
 interface Props {
-  readonly target: KinWorkTarget;
-  readonly space: Pick<KinEngineCard, "space" | "name">;
+  readonly target: AvalonWorkTarget;
+  readonly space: Pick<AvalonEngineCard, "space" | "name">;
   /** One list as it is on screen; without it, everything this person can open here. */
-  readonly list: KinExportList | null;
+  readonly list: AvalonExportList | null;
   readonly onClose: () => void;
 }
 
@@ -71,10 +75,10 @@ function Body({ target, space, list, onClose, onRetry }: Props & { readonly onRe
   const [problem, setProblem] = useState<string | null>(null);
 
   const ask = useEffectEvent(() =>
-    kinListSend({
-      online: () => kinHookApp.kinHostConnected(target.environmentId),
+    avalonListSend({
+      online: () => avalonHookApp.avalonHostConnected(target.environmentId),
       send: () =>
-        runKinCommand(kinHookApp.registry, client.exportCsv, {
+        runAvalonCommand(avalonHookApp.registry, client.exportCsv, {
           environmentId: target.environmentId,
           input: {
             orgId: target.orgId,
@@ -92,7 +96,7 @@ function Body({ target, space, list, onClose, onRetry }: Props & { readonly onRe
       const answer = await ask();
       if (!active) return;
       if (!answer.ok) return setState({ _tag: "failed", message: answer.problem });
-      const { bytes, mimeType, name } = kinExportFile(answer.value);
+      const { bytes, mimeType, name } = avalonExportFile(answer.value);
       written = await writeGeneratedAttachmentFile({ bytes, attachment: { name, mimeType } });
       if (!active) return written.dispose();
       setState({ _tag: "ready", made: answer.value, file: written });
@@ -120,7 +124,7 @@ function Body({ target, space, list, onClose, onRetry }: Props & { readonly onRe
         ) : state._tag === "failed" ? (
           <View className="gap-4">
             <Notice tone="danger" message={state.message} />
-            <Button fullWidth tone="secondary" label={m(KIN_RETRY)} onPress={onRetry} />
+            <Button fullWidth tone="secondary" label={m(AVALON_RETRY)} onPress={onRetry} />
           </View>
         ) : (
           <View className="gap-4">

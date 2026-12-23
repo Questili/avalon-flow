@@ -1,6 +1,6 @@
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import { kinShownClientLabel } from "@t3tools/shared/kinProduct";
+import { avalonShownClientLabel } from "@t3tools/shared/avalonProduct";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -192,7 +192,7 @@ function toAuthSessionRecord(row: typeof AuthSessionDbRow.Type): AuthSessionReco
     scopes: row.scopes,
     method: row.method,
     client: {
-      label: row.clientLabel === null ? null : kinShownClientLabel(row.clientLabel),
+      label: row.clientLabel === null ? null : avalonShownClientLabel(row.clientLabel),
       ipAddress: row.clientIpAddress,
       userAgent: row.clientUserAgent,
       deviceType: row.clientDeviceType,

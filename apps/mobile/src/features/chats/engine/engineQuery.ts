@@ -1,35 +1,43 @@
-import type { KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
-import type { KinEngineColumn, KinEngineRow } from "@t3tools/contracts";
+import type { AvalonListQuery } from "@t3tools/client-runtime/avalon/engine/lists";
+import type { AvalonEngineColumn, AvalonEngineRow } from "@t3tools/contracts";
 
-export type EngineFilter = NonNullable<KinListQuery["filters"]>[number];
+export type EngineFilter = NonNullable<AvalonListQuery["filters"]>[number];
 
-export const engineFilterOf = (query: KinListQuery, name: string): EngineFilter | undefined =>
+export const engineFilterOf = (query: AvalonListQuery, name: string): EngineFilter | undefined =>
   query.filters?.find((filter) => filter.name === name);
 
 export function engineWithFilter(
-  query: KinListQuery,
+  query: AvalonListQuery,
   name: string,
   filter: Omit<EngineFilter, "name"> | null,
-): KinListQuery {
+): AvalonListQuery {
   const rest = (query.filters ?? []).filter((one) => one.name !== name);
   return { ...query, filters: filter === null ? rest : [...rest, { name, ...filter }] };
 }
 
 /** Ticks a value on or off; with none left the filter goes. */
-export function engineToggled(query: KinListQuery, name: string, value: string): KinListQuery {
+export function engineToggled(
+  query: AvalonListQuery,
+  name: string,
+  value: string,
+): AvalonListQuery {
   const held = engineFilterOf(query, name)?.is ?? [];
   const next = held.includes(value) ? held.filter((one) => one !== value) : [...held, value];
   return engineWithFilter(query, name, next.length === 0 ? null : { is: next });
 }
 
 /** Clearing sort keeps any search and filters in place. */
-export function engineClearSort(query: KinListQuery): KinListQuery {
+export function engineClearSort(query: AvalonListQuery): AvalonListQuery {
   const { sort: _sort, ...rest } = query;
   return rest;
 }
 
 /** Sorting by the same field again turns it round; an explicit direction sets it directly. */
-export function engineSorted(query: KinListQuery, name: string, down?: boolean): KinListQuery {
+export function engineSorted(
+  query: AvalonListQuery,
+  name: string,
+  down?: boolean,
+): AvalonListQuery {
   const { sort } = query;
   return {
     ...query,
@@ -42,8 +50,8 @@ export function engineSorted(query: KinListQuery, name: string, down?: boolean):
  * targets, and multi-valued or file columns have no single sort key.
  */
 export function engineSortableColumns(
-  columns: ReadonlyArray<KinEngineColumn>,
-): ReadonlyArray<KinEngineColumn> {
+  columns: ReadonlyArray<AvalonEngineColumn>,
+): ReadonlyArray<AvalonEngineColumn> {
   return columns.filter((column) => {
     const { type } = column;
     if (type._tag === "file" || type._tag === "link") return false;
@@ -60,8 +68,8 @@ export type EngineFilterChoices =
 
 /** What a column can be narrowed by. People and visible links are the ones on the rows read so far. */
 export function engineFilterChoices(
-  column: KinEngineColumn,
-  rows: ReadonlyArray<KinEngineRow>,
+  column: AvalonEngineColumn,
+  rows: ReadonlyArray<AvalonEngineRow>,
   yesNo: { readonly yes: string; readonly no: string },
   selected: ReadonlyArray<string> = [],
 ): EngineFilterChoices {

@@ -1,17 +1,17 @@
-import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
+import { AVALON_ENGINE_FILES } from "@t3tools/client-runtime/avalon/engine/files";
 import {
-  kinParseAddresses,
-  kinPrintBytes,
-  kinPrintMetaLine,
-  makeKinEnginePrintClient,
-} from "@t3tools/client-runtime/kin/engine/prints";
-import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
-import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
+  avalonParseAddresses,
+  avalonPrintBytes,
+  avalonPrintMetaLine,
+  makeAvalonEnginePrintClient,
+} from "@t3tools/client-runtime/avalon/engine/prints";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
+import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import type {
-  KinEnginePrintMailResult,
-  KinEnginePrintOption,
-  KinEnginePrintResult,
+  AvalonEnginePrintMailResult,
+  AvalonEnginePrintOption,
+  AvalonEnginePrintResult,
 } from "@t3tools/contracts";
 import { getMessages, useGT, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -32,15 +32,15 @@ import {
   writeGeneratedAttachmentFile,
   type AttachmentPreviewFile,
 } from "../../../lib/attachmentDownload";
-import { KinWorkTextField } from "../components/KinWorkPieces";
-import { kinHookApp } from "../state/kinHookApp";
-import type { KinWorkTarget } from "../state/useKinWork";
+import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import { avalonHookApp } from "../state/avalonHookApp";
+import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
-const printClient = makeKinEnginePrintClient(kinHookApp.runtime);
+const printClient = makeAvalonEnginePrintClient(avalonHookApp.runtime);
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
 type ReadyFile = {
-  readonly result: KinEnginePrintResult;
+  readonly result: AvalonEnginePrintResult;
   readonly file: AttachmentPreviewFile;
 };
 
@@ -50,11 +50,11 @@ type SheetState =
   | { readonly _tag: "ready"; readonly ready: ReadyFile };
 
 async function writePrintFile(
-  result: KinEnginePrintResult,
+  result: AvalonEnginePrintResult,
 ): Promise<AttachmentPreviewFile | string> {
   try {
     return await writeGeneratedAttachmentFile({
-      bytes: kinPrintBytes(result.pdfBase64),
+      bytes: avalonPrintBytes(result.pdfBase64),
       attachment: { name: result.name, mimeType: result.mimeType },
     });
   } catch (cause) {
@@ -73,10 +73,10 @@ async function sharePrintFile(file: AttachmentPreviewFile): Promise<string | nul
 
 /** Preview, share, save, or attach a Space record's A4 PDF to a mail send card on phone. */
 export function EnginePrintSheet(props: {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly space: string;
   readonly recordId: string;
-  readonly option: KinEnginePrintOption;
+  readonly option: AvalonEnginePrintOption;
   readonly onClose: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -90,10 +90,10 @@ export function EnginePrintSheet(props: {
 }
 
 function PrintSheetBody(props: {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly space: string;
   readonly recordId: string;
-  readonly option: KinEnginePrintOption;
+  readonly option: AvalonEnginePrintOption;
   readonly onRetry: () => void;
   readonly onClose: () => void;
 }) {
@@ -110,15 +110,15 @@ function PrintSheetBody(props: {
   const [body, setBody] = useState("");
   const [mailing, setMailing] = useState(false);
   const [mailProblem, setMailProblem] = useState<string | null>(null);
-  const [mailSent, setMailSent] = useState<KinEnginePrintMailResult | null>(null);
+  const [mailSent, setMailSent] = useState<AvalonEnginePrintMailResult | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the PDF from the host and writes a local preview file when this sheet mounts
   useEffect(() => {
     let active = true;
-    void kinListSend({
-      online: () => kinHookApp.kinHostConnected(target.environmentId),
+    void avalonListSend({
+      online: () => avalonHookApp.avalonHostConnected(target.environmentId),
       send: () =>
-        runKinCommand(kinHookApp.registry, printClient.enginePrint, {
+        runAvalonCommand(avalonHookApp.registry, printClient.enginePrint, {
           environmentId: target.environmentId,
           input: {
             orgId: target.orgId,
@@ -163,7 +163,7 @@ function PrintSheetBody(props: {
 
   const handleSendCard = async () => {
     if (state._tag !== "ready" || mailing) return;
-    const to = kinParseAddresses(toText);
+    const to = avalonParseAddresses(toText);
     if (to.length === 0) {
       setMailProblem(gt`Enter at least one email address.`);
       return;
@@ -174,10 +174,10 @@ function PrintSheetBody(props: {
     }
     setMailing(true);
     setMailProblem(null);
-    const answer = await kinListSend({
-      online: () => kinHookApp.kinHostConnected(target.environmentId),
+    const answer = await avalonListSend({
+      online: () => avalonHookApp.avalonHostConnected(target.environmentId),
       send: () =>
-        runKinCommand(kinHookApp.registry, printClient.enginePrintMail, {
+        runAvalonCommand(avalonHookApp.registry, printClient.enginePrintMail, {
           environmentId: target.environmentId,
           input: {
             orgId: target.orgId,
@@ -212,7 +212,7 @@ function PrintSheetBody(props: {
         ) : state._tag === "failed" ? (
           <View className="gap-4">
             <Notice tone="danger" message={state.message} />
-            <Button fullWidth tone="secondary" label={m(KIN_RETRY)} onPress={onRetry} />
+            <Button fullWidth tone="secondary" label={m(AVALON_RETRY)} onPress={onRetry} />
           </View>
         ) : (
           <View className="gap-4">
@@ -223,7 +223,11 @@ function PrintSheetBody(props: {
             )}
             {state.ready.result.saved === undefined ? null : (
               <Text textRole="footnote" className="px-2 text-foreground-muted">
-                {m(state.ready.result.saved ? KIN_ENGINE_FILES.saved : KIN_ENGINE_FILES.notSaved)}
+                {m(
+                  state.ready.result.saved
+                    ? AVALON_ENGINE_FILES.saved
+                    : AVALON_ENGINE_FILES.notSaved,
+                )}
               </Text>
             )}
             {shareProblem === null ? null : <Notice tone="danger" message={shareProblem} />}
@@ -231,7 +235,7 @@ function PrintSheetBody(props: {
               <ListRow
                 icon="doc.text"
                 label={state.ready.result.name}
-                description={kinPrintMetaLine(state.ready.result)}
+                description={avalonPrintMetaLine(state.ready.result)}
                 onPress={() => setViewing(true)}
               />
               <ListActionRow
@@ -260,7 +264,7 @@ function PrintSheetBody(props: {
             {composing ? (
               <View className="gap-3">
                 <ListSection title={gt`Outgoing email`}>
-                  <KinWorkTextField
+                  <AvalonWorkTextField
                     label={gt`To`}
                     value={toText}
                     placeholder="name@company.com"
@@ -271,7 +275,7 @@ function PrintSheetBody(props: {
                       setMailProblem(null);
                     }}
                   />
-                  <KinWorkTextField
+                  <AvalonWorkTextField
                     label={gt`Subject`}
                     value={subject}
                     disabled={mailing}
@@ -280,7 +284,7 @@ function PrintSheetBody(props: {
                       setMailProblem(null);
                     }}
                   />
-                  <KinWorkTextField
+                  <AvalonWorkTextField
                     label={gt`Message`}
                     value={body}
                     multiline

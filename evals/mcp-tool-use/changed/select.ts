@@ -245,7 +245,7 @@ export const reportChanged = (result: ReturnType<typeof compareChanged>) => {
     `Verdict: ${result.pass ? "pass" : "FAIL"}. Changed cases only: ${rerun.length} cases rerun because their input changed, ${selection.reused.length} reused from the baseline, ${trip.length} of those reused cases rerun as the tripwire.`,
     ...(moved.length > 0
       ? [
-          `Tripwire: ${moved.length} of ${trip.length} reused cases moved beyond the baseline's own noise (${ids(moved)}). Their input was taken as unchanged, so the selection missed a change: rerun everything with \`pnpm kin:candidate\`. This is not a pass.`,
+          `Tripwire: ${moved.length} of ${trip.length} reused cases moved beyond the baseline's own noise (${ids(moved)}). Their input was taken as unchanged, so the selection missed a change: rerun everything with \`pnpm avalon:candidate\`. This is not a pass.`,
         ]
       : trip.length > 0
         ? [
@@ -280,7 +280,7 @@ export const reportChanged = (result: ReturnType<typeof compareChanged>) => {
     `Worse and better mean a one-sided Fisher exact p <= ${ALPHA}, unless the case is unstable on both sides. Tripwire seed: ${selection.seed}.`,
     ...(worse.length > 0 && result.batches === 1
       ? [
-          `A worse case counts once it reproduces: run it again with \`pnpm kin:candidate --baseline <baseline> --case ${ids(worse).replaceAll(", ", ",")} --samples 8 --top-up 8 --out <confirm>\` (same --model and flags), then compare with both --candidate folders.`,
+          `A worse case counts once it reproduces: run it again with \`pnpm avalon:candidate --baseline <baseline> --case ${ids(worse).replaceAll(", ", ",")} --samples 8 --top-up 8 --out <confirm>\` (same --model and flags), then compare with both --candidate folders.`,
         ]
       : []),
     "",

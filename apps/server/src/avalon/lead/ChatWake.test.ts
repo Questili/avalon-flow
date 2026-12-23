@@ -1,0 +1,1382 @@
+// oxlint-disable effecttsgo/node-builtin-import -- node:fs reads sources for the subscribeAll guard.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
+import { keyMessageSourceKey } from "../chat/keySent.ts";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  AvalonAgentId,
+  AvalonChatId,
+  AvalonEvent,
+  AvalonMemberId,
+  AvalonMessage,
+  AvalonMessageId,
+  AvalonOrgId,
+  AvalonPersonId,
+  AvalonWakeupId,
+  AvalonWidgetId,
+  STORED_ID,
+} from "@t3tools/contracts";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlStatement from "effect/sql/Statement";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
+import * as Hub from "../chat/AvalonChatHub.ts";
+import * as Repository from "../chat/AvalonChatRepository.ts";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "../durations.ts";
+import * as OfflineCatchUp from "../host/offlineCatchUp.ts";
+import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
+import * as Presence from "../reply/AvalonPresence.ts";
+import * as ChatWake from "./ChatWake.ts";
+import * as AvalonEventQueue from "./AvalonEventQueue.ts";
+import { retiredAgentNotice, retiredNoticeId } from "./Retirement.ts";
+
+const decodeMessage = Schema.decodeUnknownSync(AvalonMessage);
+const decodeEventJson = Schema.decodeEffect(Schema.fromJsonString(AvalonEvent));
+const createdAt = "1970-01-01T00:00:00.000Z";
+// A limit is set: with none, the per-teammate turn cap is lifted.
+const limited = JSON.stringify({ leadUnits: 1000, workerUnits: 1000 });
+
+const database = Layer.provideMerge(AvalonPersistence.layer, makeMigratedSqliteLayer());
+const services = Layer.mergeAll(AvalonEventQueue.layer, Presence.layer).pipe(
+  Layer.provideMerge(Hub.layer),
+  Layer.provideMerge(Repository.layer),
+  Layer.provideMerge(database),
+);
+
+const seed = Effect.fn("test.seed")(function* (
+  org: string,
+  kind: "direct" | "team_group" = "direct",
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const lead = `lead-${org}`;
+  yield* sql`INSERT INTO avalon_orgs VALUES (${org}, 'Avalon', ${createdAt})`;
+  yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+    VALUES (${`owner-${org}`}, ${org}, ${`owner-${org}`}, 'Owner', ${createdAt})`;
+  yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+    VALUES (${lead}, ${org}, 'Lead', 'lead', ${`owner-${org}`}, ${createdAt})`;
+  yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+    VALUES (${`chat-${org}`}, ${org}, ${kind}, ${kind === "direct" ? `direct-${org}` : null}, 0, ${createdAt})`;
+  yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+    VALUES (${`owner-member-${org}`}, ${org}, ${`chat-${org}`}, 'person', ${`owner-${org}`}, 'owner', ${createdAt})`;
+  yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+    VALUES (${`lead-member-${org}`}, ${org}, ${`chat-${org}`}, 'agent', ${lead}, 'member', ${createdAt})`;
+  yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+    VALUES (${lead}, ${org}, 'Lead', 0, '{}', '[]', ${`chat-${org}`})`;
+});
+
+const lastAliveAt = Effect.fn("test.lastAliveAt")(function* (at: number) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_org_state (org_id, last_alive_at)
+    SELECT org_id, ${at} FROM avalon_orgs WHERE 1
+    ON CONFLICT (org_id) DO UPDATE SET last_alive_at = excluded.last_alive_at`;
+});
+
+const message = (
+  org: string,
+  messageId: string,
+  options: {
+    readonly seq?: number;
+    readonly agent?: boolean;
+    readonly tap?: string;
+    readonly chat?: string;
+    readonly mentions?: ReadonlyArray<string>;
+  } = {},
+) =>
+  decodeMessage({
+    orgId: org,
+    chatId: options.chat ?? `chat-${org}`,
+    messageId,
+    seq: options.seq ?? 1,
+    author:
+      options.agent === true
+        ? {
+            _tag: "agent",
+            agentId: `lead-${org}`,
+            memberId: `lead-member-${org}`,
+            ownerPersonId: `owner-${org}`,
+            threadId: `thread-${org}`,
+          }
+        : { _tag: "human", personId: `owner-${org}`, memberId: `owner-member-${org}` },
+    authorRole: options.agent === true ? "member" : "owner",
+    kind: options.tap === undefined ? "text" : "widget_action",
+    body:
+      options.tap === undefined
+        ? "Can you check the release?"
+        : JSON.stringify({ widgetId: "widget", revision: 1, actionId: options.tap }),
+    intent: options.agent === true ? "answer" : null,
+    mentions: options.mentions ?? [],
+    replyTo: null,
+    widgetId: null,
+    floorRunId: null,
+    status: "posted",
+    sentBy: null,
+    createdAt,
+    editedAt: null,
+  });
+
+const storeMessage = Effect.fn("test.storeMessage")(function* (row: AvalonMessage) {
+  const sql = yield* SqlClient.SqlClient;
+  const agent = row.author._tag === "agent" ? row.author : undefined;
+  const human = row.author._tag === "human" ? row.author : undefined;
+  yield* sql`INSERT INTO avalon_messages (message_id, org_id, chat_id, seq, author_kind, author_person_id,
+      author_agent_id, author_owner_person_id, author_thread_id, author_member_id, author_role, kind, body,
+      intent, mentions_json, status, created_at)
+    VALUES (${row.messageId}, ${row.orgId}, ${row.chatId}, ${row.seq}, ${row.author._tag},
+      ${human?.personId ?? null}, ${agent?.agentId ?? null}, ${agent?.ownerPersonId ?? null},
+      ${agent?.threadId ?? null}, ${agent?.memberId ?? human?.memberId ?? null}, ${row.authorRole},
+      ${row.kind}, ${row.body}, ${row.intent}, ${JSON.stringify(row.mentions)}, ${row.status},
+      ${row.createdAt})`;
+});
+
+// Records every enqueue attempt and result. `settle` publishes a post the bridge ignores and waits
+// until the bridge pulls it: catch-up and every earlier hub event are handled by then.
+const start = Effect.fn("test.start")(function* () {
+  const attempts: Array<AvalonEvent> = [];
+  const results: Array<{ readonly event: AvalonEvent; readonly duplicate: boolean }> = [];
+  const pulled = yield* Queue.unbounded<string>();
+  const queue = yield* AvalonEventQueue.AvalonEventQueue;
+  const hub = yield* Hub.AvalonChatHub;
+  yield* Layer.build(
+    ChatWake.layer.pipe(
+      Layer.provide(OfflineCatchUp.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(AvalonEventQueue.AvalonEventQueue, {
+            ...queue,
+            enqueue: (event, options) =>
+              Effect.sync(() => attempts.push(event)).pipe(
+                Effect.andThen(queue.enqueue(event, options)),
+                Effect.tap((result) => Effect.sync(() => results.push(result))),
+              ),
+          }),
+          Layer.succeed(Hub.AvalonChatHub, {
+            ...hub,
+            subscribeAll: hub.subscribeAll.pipe(
+              Effect.map(
+                Stream.tap((event) =>
+                  event.type === "message.posted"
+                    ? Queue.offer(pulled, event.message.messageId)
+                    : Effect.void,
+                ),
+              ),
+            ),
+          }),
+        ),
+      ),
+    ),
+  );
+  let settled = 0;
+  const settle = Effect.gen(function* () {
+    const id = `settle-${++settled}`;
+    yield* hub.publish({
+      type: "message.posted",
+      orgId: AvalonOrgId.make("a"),
+      message: message("a", id, { agent: true }),
+    });
+    while ((yield* Queue.take(pulled)) !== id);
+  });
+  return { attempts, results, settle };
+});
+
+const storedEvents = Effect.fn("test.storedEvents")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ json: string; priority: string }>`
+    SELECT json, priority FROM avalon_events ORDER BY event_id`;
+  return yield* Effect.forEach(rows, (row) =>
+    decodeEventJson(row.json).pipe(Effect.map((event) => ({ event, priority: row.priority }))),
+  );
+});
+
+const keys = (events: ReadonlyArray<AvalonEvent>) => events.map((event) => event.dedupeKey);
+const post = (org: string, messageId: string, options: Parameters<typeof message>[2] = {}) =>
+  Effect.gen(function* () {
+    const hub = yield* Hub.AvalonChatHub;
+    yield* hub.publish({
+      type: "message.posted",
+      orgId: AvalonOrgId.make(org),
+      message: message(org, messageId, options),
+    });
+  });
+
+describe("ChatWake", () => {
+  it.effect("does not wake the chat's lead from a one-ask tap", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const anchor = message("a", "ask-anchor", { agent: true });
+      yield* storeMessage(anchor);
+      const repo = yield* Repository.AvalonChatRepository;
+      const widget = {
+        orgId: anchor.orgId,
+        chatId: anchor.chatId,
+        widgetId: AvalonWidgetId.make("widget"),
+        messageId: anchor.messageId,
+        widgetClass: "native" as const,
+        type: "choice",
+        revision: 1,
+        state: { askId: "ASK-1" },
+        source: null,
+        feed: null,
+        awaiting: [],
+        pinnedAt: null,
+        closedAt: createdAt,
+        updatedAt: createdAt,
+      };
+      yield* repo.insertWidget({ ...widget, audience: "chat" });
+      const { attempts, settle } = yield* start();
+      const tap = {
+        ...message("a", "ask-tap", { tap: "choose", seq: 2 }),
+        widgetId: widget.widgetId,
+      };
+      yield* (yield* Hub.AvalonChatHub).publish({
+        type: "message.posted",
+        orgId: tap.orgId,
+        message: tap,
+      });
+      yield* settle;
+      assert.deepStrictEqual(attempts, []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("wakes the lead once for each owner message, and widget tap in its chat", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const { results, settle } = yield* start();
+      yield* post("a", "m1");
+      yield* post("a", "m1");
+      yield* post("a", "tap", { seq: 2, tap: "approve" });
+      yield* settle;
+      assert.deepStrictEqual(
+        results.map((result) => result.duplicate),
+        [false, true, false],
+      );
+      // The working line shows as soon as the message is queued, before any wake-up claims it.
+      const presence = yield* Presence.AvalonPresence;
+      assert.deepStrictEqual(
+        presence
+          .lines(AvalonOrgId.make("a"), AvalonChatId.make("chat-a"))
+          .map((line) => [line.agentId, line.state, line.label, line.wakeupId]),
+        [["lead-a", "starting", "Catching up", null]],
+      );
+      const stored = yield* storedEvents();
+      assert.deepStrictEqual(
+        stored.map(({ event, priority }) => [event._tag, event.dedupeKey, priority]),
+        [
+          ["chat.message", "chat-message:m1:lead-a", "P0"],
+          ["widget.action", "widget-action:tap:lead-a", "P0"],
+        ],
+      );
+      const event = stored[0]!.event;
+      assert.strictEqual(event.agentId, "lead-a");
+      assert.match(event.eventId, /^chat-message-[a-f0-9]{32}$/);
+      assert.deepStrictEqual(event.provenance, message("a", "m1").author);
+      assert.strictEqual(
+        stored[1]!.event._tag === "widget.action" && stored[1]!.event.actionId,
+        "approve",
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "a message to a paused agent reads as waiting for Resume, with no wake-up to stop",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seed("a");
+        yield* sql`UPDATE avalon_agents SET paused_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+        const { settle } = yield* start();
+        yield* post("a", "m1");
+        yield* settle;
+        const presence = yield* Presence.AvalonPresence;
+        assert.deepStrictEqual(
+          presence
+            .lines(AvalonOrgId.make("a"), AvalonChatId.make("chat-a"))
+            .map((line) => [line.agentId, line.state, line.label, line.wakeupId]),
+          [["lead-a", "paused", "Waiting until it's resumed", null]],
+        );
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "a restricted member's direct chat wakes the lead while they are a co-owner, and stops once demoted",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* seed("a");
+        // A member restricted from this lead: only promotion lets their direct chat wake it.
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('mate-a', 'a', 'mate', 'Mate', ${createdAt}, 'member')`;
+        yield* sql`INSERT INTO avalon_reach_limits (limit_id, org_id, one_kind, one_id, other_kind,
+            other_id, set_by_person_id, set_at)
+          VALUES ('limit-mate-a', 'a', 'agent', 'lead-a', 'person', 'mate-a', 'owner-a', 0)`;
+        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('mate-chat-a', 'a', 'direct', 'direct-mate-a', 0, ${createdAt})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES ('mate-member-a', 'a', 'mate-chat-a', 'person', 'mate-a', 'member', ${createdAt})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES ('lead-mate-member-a', 'a', 'mate-chat-a', 'agent', 'lead-a', 'member', ${createdAt})`;
+        const { results, settle } = yield* start();
+        const hub = yield* Hub.AvalonChatHub;
+        const fromMate = Effect.fn("test.fromMate")(function* (messageId: string, seq: number) {
+          const said = decodeMessage({
+            ...message("a", messageId, { chat: "mate-chat-a", seq }),
+            author: { _tag: "human", personId: "mate-a", memberId: "mate-member-a" },
+            authorRole: "member",
+          });
+          yield* storeMessage(said);
+          yield* hub.publish({ type: "message.posted", orgId: said.orgId, message: said });
+        });
+        const woke = () => results.map((result) => result.event.dedupeKey);
+        yield* fromMate("before", 1);
+        yield* settle;
+        assert.deepStrictEqual(woke(), []);
+        yield* sql`UPDATE avalon_people SET access = 'co_owner' WHERE person_id = 'mate-a'`;
+        yield* fromMate("promoted", 2);
+        yield* settle;
+        assert.deepStrictEqual(woke(), ["chat-message:promoted:lead-a"]);
+        yield* sql`UPDATE avalon_people SET access = 'member' WHERE person_id = 'mate-a'`;
+        yield* fromMate("demoted", 3);
+        yield* settle;
+        assert.deepStrictEqual(woke(), ["chat-message:promoted:lead-a"]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT message_id, why_no_turn FROM avalon_messages
+            WHERE org_id = 'a' AND chat_id = 'mate-chat-a' AND author_kind = 'human' ORDER BY seq`,
+          [
+            { message_id: "before", why_no_turn: "reach_restricted" },
+            { message_id: "promoted", why_no_turn: null },
+            { message_id: "demoted", why_no_turn: "reach_restricted" },
+          ],
+        );
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("never wakes a lead for its own posts or after retirement, live or on catch-up", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* seed("b");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE avalon_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-b'`;
+      yield* lastAliveAt(0);
+      yield* storeMessage(message("b", "missed-by-retired"));
+      // Messages stored here pick their own seq; Avalon's notices take the chat's next.
+      yield* sql`UPDATE avalon_chats SET last_seq = 10 WHERE chat_id = 'chat-b'`;
+      const { attempts, settle } = yield* start();
+      yield* post("a", "reply", { agent: true });
+      // The bridge itself skips retired leads; the queue's own refusal is a second line.
+      yield* post("b", "to-retired", { seq: 2 });
+      yield* post("a", "wake", { seq: 2 });
+      yield* settle;
+      assert.deepStrictEqual(keys(attempts), ["chat-message:wake:lead-a"]);
+      assert.deepStrictEqual(keys((yield* storedEvents()).map(({ event }) => event)), [
+        "chat-message:wake:lead-a",
+      ]);
+      // Writing to it got Avalon's fixed line, once per message, and no turn.
+      yield* storeMessage(message("b", "while-retired", { seq: 3 }));
+      yield* post("b", "while-retired", { seq: 3 });
+      yield* post("b", "while-retired", { seq: 3 });
+      yield* settle;
+      const notices = sql`SELECT message_id, chat_id, kind, body FROM avalon_messages
+        WHERE org_id = 'b' AND author_kind = 'system' ORDER BY message_id`;
+      const line = { chat_id: "chat-b", kind: "system", body: retiredAgentNotice("Lead") };
+      assert.deepStrictEqual(yield* notices, [
+        { message_id: retiredNoticeId(AvalonMessageId.make("missed-by-retired")), ...line },
+        { message_id: retiredNoticeId(AvalonMessageId.make("to-retired")), ...line },
+        { message_id: retiredNoticeId(AvalonMessageId.make("while-retired")), ...line },
+      ]);
+      assert.deepStrictEqual(keys(attempts), ["chat-message:wake:lead-a"]);
+      // The retirement notices also settle the posts missed while down.
+      yield* sql`UPDATE avalon_agents SET retired_at = NULL WHERE agent_id = 'lead-b'`;
+      const restarted = yield* start();
+      yield* restarted.settle;
+      assert.deepStrictEqual(keys(restarted.attempts), []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "in a group, wakes the leads a message names, else the group's lead, live and on catch-up",
+    () =>
+      Effect.gen(function* () {
+        yield* seed("a");
+        yield* seed("g", "team_group");
+        const sql = yield* SqlClient.SqlClient;
+        // A second lead in the group, and one who left it.
+        for (const [id, leftAt] of [
+          ["growth", null],
+          ["gone", createdAt],
+        ] as const) {
+          yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+            VALUES (${id}, 'g', ${id}, 'lead', 'owner-g', ${createdAt})`;
+          yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at, left_at)
+            VALUES (${`${id}-member`}, 'g', 'chat-g', 'agent', ${id}, 'member', ${createdAt}, ${leftAt})`;
+          yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+            VALUES (${id}, 'g', ${id}, 0, '{}', '[]', 'chat-g')`;
+        }
+        yield* lastAliveAt(0);
+        yield* storeMessage(message("g", "missed", { mentions: ["growth-member"] }));
+        const { attempts, settle } = yield* start();
+        yield* post("g", "unnamed", { seq: 2 });
+        yield* post("g", "named", { seq: 3, mentions: ["growth-member"] });
+        yield* post("g", "both", { seq: 4, mentions: ["lead-member-g", "growth-member"] });
+        // A lead's own post names another lead and wakes nobody; nor does naming one who left.
+        yield* post("g", "from-lead", { seq: 5, agent: true, mentions: ["growth-member"] });
+        yield* post("g", "left", { seq: 6, mentions: ["gone-member"] });
+        yield* settle;
+        yield* sql`UPDATE avalon_chats SET lead_agent_id = 'growth' WHERE chat_id = 'chat-g'`;
+        yield* post("g", "new-lead", { seq: 7 });
+        yield* settle;
+        assert.deepStrictEqual(keys(attempts), [
+          "chat-message:missed:growth",
+          "chat-message:unnamed:lead-g",
+          "chat-message:named:growth",
+          "chat-message:both:lead-g",
+          "chat-message:both:growth",
+          // Nobody it names is here, so the group's lead takes it.
+          "chat-message:left:lead-g",
+          "chat-message:new-lead:growth",
+        ]);
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("on restart, a new group lead only wakes for the post sent while down", () =>
+    Effect.gen(function* () {
+      yield* seed("g", "team_group");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('growth', 'g', 'Growth', 'lead', 'owner-g', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('growth-member', 'g', 'chat-g', 'agent', 'growth', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('growth', 'g', 'Growth', 0, '{}', '[]', 'chat-g')`;
+      yield* sql`UPDATE avalon_chats SET lead_agent_id = 'lead-g' WHERE chat_id = 'chat-g'`;
+      yield* storeMessage(
+        decodeMessage({
+          ...message("g", "growth-post", { agent: true }),
+          author: {
+            _tag: "agent",
+            agentId: "growth",
+            memberId: "growth-member",
+            ownerPersonId: "owner-g",
+            threadId: "growth-thread",
+          },
+        }),
+      );
+      const answered = ["asked-1", "asked-2", "asked-3"];
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { settle } = yield* start();
+          for (const [index, id] of answered.entries()) {
+            const seq = 2 + index * 2;
+            yield* storeMessage(message("g", id, { seq }));
+            yield* post("g", id, { seq });
+            yield* settle;
+            const replied = index !== 1;
+            if (replied)
+              yield* storeMessage(message("g", `reply-${id}`, { seq: seq + 1, agent: true }));
+            yield* sql`UPDATE avalon_events SET state = ${replied ? "done" : "failed"},
+              replied_at = ${replied ? 0 : null}
+              WHERE org_id = 'g' AND dedupe_key = ${`chat-message:${id}:lead-g`}`;
+          }
+        }),
+      );
+      assert.deepStrictEqual(
+        keys((yield* storedEvents()).map(({ event }) => event)).toSorted(),
+        answered.map((id) => `chat-message:${id}:lead-g`),
+      );
+
+      yield* sql`UPDATE avalon_chat_members SET left_at = ${createdAt} WHERE member_id = 'lead-member-g'`;
+      yield* sql`UPDATE avalon_chats SET lead_agent_id = 'growth' WHERE chat_id = 'chat-g'`;
+      yield* TestClock.setTime(10 * DAY_MS);
+      yield* storeMessage({
+        ...message("g", "sent-while-down", { seq: 8 }),
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+      });
+      const { attempts, settle } = yield* start();
+      yield* settle;
+      const wakes = keys(attempts);
+      assert.deepStrictEqual(
+        wakes.filter((key) => key !== "chat-message:sent-while-down:growth"),
+        [],
+      );
+      assert.deepStrictEqual(wakes, ["chat-message:sent-while-down:growth"]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("recovers a second mentioned lead when the first event was already queued", () =>
+    Effect.gen(function* () {
+      yield* seed("g", "team_group");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_org_state (org_id, last_alive_at) VALUES ('g', 0)`;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('growth', 'g', 'Growth', 'lead', 'owner-g', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('growth-member', 'g', 'chat-g', 'agent', 'growth', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('growth', 'g', 'Growth', 0, '{}', '[]', 'chat-g')`;
+      const both = message("g", "partially-routed", {
+        mentions: ["lead-member-g", "growth-member"],
+      });
+      yield* storeMessage(both);
+      const queue = yield* AvalonEventQueue.AvalonEventQueue;
+      yield* queue.enqueue(ChatWake.wakeEvent(both, AvalonAgentId.make("lead-g"), undefined));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { attempts, settle } = yield* start();
+          yield* settle;
+          assert.deepStrictEqual(keys(attempts), ["chat-message:partially-routed:growth"]);
+        }),
+      );
+      const restarted = yield* start();
+      yield* restarted.settle;
+      assert.deepStrictEqual(keys(restarted.attempts), []);
+      assert.deepStrictEqual(keys((yield* storedEvents()).map(({ event }) => event)).toSorted(), [
+        "chat-message:partially-routed:growth",
+        "chat-message:partially-routed:lead-g",
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("catches up on owner messages the lead has not answered since its last post", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* lastAliveAt(MINUTE_MS / 2);
+      yield* storeMessage(message("a", "answered", { seq: 1 }));
+      yield* storeMessage(message("a", "lead-reply", { seq: 2, agent: true }));
+      yield* storeMessage(message("a", "unanswered", { seq: 3 }));
+      const { results, settle } = yield* start();
+      yield* post("a", "live", { seq: 4 });
+      yield* settle;
+      assert.deepStrictEqual(keys(results.map((result) => result.event)), [
+        "chat-message:unanswered:lead-a",
+        "chat-message:live:lead-a",
+      ]);
+      assert.deepStrictEqual(keys((yield* storedEvents()).map(({ event }) => event)).toSorted(), [
+        "chat-message:live:lead-a",
+        "chat-message:unanswered:lead-a",
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("recovers a recorded skip even after a later unthreaded agent post", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* storeMessage(message("a", "previously-skipped", { seq: 1 }));
+      yield* storeMessage(message("a", "later-post", { seq: 2, agent: true }));
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_offline_skips (org_id, kind, ref, reason, at)
+        VALUES ('a', 'message', 'previously-skipped', 'older_than_a_day', 0)`;
+      yield* TestClock.setTime(3 * DAY_MS);
+      const { settle } = yield* start();
+      yield* settle;
+      assert.deepStrictEqual(keys((yield* storedEvents()).map(({ event }) => event)), [
+        "chat-message:previously-skipped:lead-a",
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("stores one event when catch-up and live delivery see the same message", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* lastAliveAt(0);
+      // Committed before catch-up reads, and published to the already subscribed bridge.
+      yield* storeMessage(message("a", "both"));
+      const { results, settle } = yield* start();
+      yield* post("a", "both");
+      yield* settle;
+      assert.deepStrictEqual(
+        results.map((result) => [result.event.dedupeKey, result.duplicate]),
+        [
+          ["chat-message:both:lead-a", false],
+          ["chat-message:both:lead-a", true],
+        ],
+      );
+      assert.lengthOf(yield* storedEvents(), 1);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("routes eligible downtime posts to the leads who can answer", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const sql = yield* SqlClient.SqlClient;
+      // A group whose posts name another lead, and a retired lead's direct chat.
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, last_seq, created_at)
+        VALUES ('group-a', 'a', 'team_group', 0, ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('lead-group-member', 'a', 'group-a', 'agent', 'lead-a', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
+        VALUES ('other-a', 'a', 'Other', 'lead', 'owner-a', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('other-group-member', 'a', 'group-a', 'agent', 'other-a', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at, retired_at)
+        VALUES ('old-a', 'a', 'Old', 'lead', 'owner-a', ${createdAt}, ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('old-chat', 'a', 'direct', 'direct-old', 0, ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('old-owner-member', 'a', 'old-chat', 'person', 'owner-a', 'owner', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+        VALUES ('old-member', 'a', 'old-chat', 'agent', 'old-a', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
+        VALUES ('old-a', 'a', 'Old', 0, '{}', '[]', 'old-chat')`;
+      for (let seq = 1; seq <= 200; seq++) {
+        const n = String(seq).padStart(3, "0");
+        yield* storeMessage(
+          message("a", `z-group-${n}`, { seq, chat: "group-a", mentions: ["other-group-member"] }),
+        );
+        yield* storeMessage(message("a", `y-retired-${n}`, { seq, chat: "old-chat" }));
+      }
+      yield* sql`UPDATE avalon_chats SET last_seq = 200 WHERE chat_id IN ('group-a', 'old-chat')`;
+      yield* lastAliveAt(0);
+      yield* storeMessage(message("a", "a-direct"));
+      const { attempts, settle } = yield* start();
+      yield* settle;
+      assert.deepStrictEqual(keys(attempts), ["chat-message:a-direct:lead-a"]);
+      assert.lengthOf(
+        yield* sql`SELECT message_id FROM avalon_messages
+        WHERE chat_id = 'old-chat' AND author_kind = 'system'`,
+        200,
+      );
+      assert.deepStrictEqual(yield* sql`SELECT ref FROM avalon_offline_skips ORDER BY ref`, []);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("catches up all downtime posts in arrival order, regardless of the backlog size", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* seed("b");
+      yield* lastAliveAt(0);
+      const now = 61 * DAY_MS;
+      yield* TestClock.setTime(now);
+      yield* storeMessage(message("b", "b-quiet"));
+      const recentIds = Array.from(
+        { length: 201 },
+        (_, index) => `m${String(index + 1).padStart(3, "0")}`,
+      );
+      for (const [id, at, seq] of [
+        ["days", now - 60 * DAY_MS, 1],
+        ["hours", now - 4 * HOUR_MS, 2],
+        ["minutes", now - 2 * MINUTE_MS, 3],
+      ] as const)
+        yield* storeMessage({
+          ...message("a", id, { seq }),
+          createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+        });
+      for (const [index, id] of recentIds.entries())
+        yield* storeMessage({
+          ...message("a", id, { seq: index + 4 }),
+          createdAt: DateTime.formatIso(DateTime.makeUnsafe(now - 1_000 + index)),
+        });
+      const { results, settle } = yield* start();
+      yield* settle;
+      const woken = results.map((result) => result.event);
+      const inOrder = ["days", "hours", "minutes", ...recentIds].map(
+        (id) => `chat-message:${id}:lead-a`,
+      );
+      assert.deepStrictEqual(keys(woken.filter((event) => event.orgId === "a")), inOrder);
+      assert.deepStrictEqual(keys(woken.filter((event) => event.orgId === "b")), [
+        "chat-message:b-quiet:lead-b",
+      ]);
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepStrictEqual(yield* sql`SELECT ref FROM avalon_offline_skips`, []);
+      const queue = yield* AvalonEventQueue.AvalonEventQueue;
+      yield* TestClock.adjust("20 seconds");
+      const claimed = yield* Effect.scoped(
+        queue.claim({
+          orgId: AvalonOrgId.make("a"),
+          agentId: AvalonAgentId.make("lead-a"),
+          wakeupId: AvalonWakeupId.make("after-restart"),
+          model: "fixture",
+        }),
+      );
+      assert.deepStrictEqual(keys(claimed), inOrder.slice(0, claimed.length));
+      assert.isAtLeast(claimed.length, 3);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("recovers only downtime posts and recorded skips in a retired lead's chat", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const sql = yield* SqlClient.SqlClient;
+      const lastAlive = 60 * DAY_MS;
+      yield* sql`UPDATE avalon_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+      for (let seq = 1; seq <= 20; seq++) yield* storeMessage(message("a", `old-${seq}`, { seq }));
+      yield* TestClock.setTime(lastAlive);
+      yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle));
+      assert.deepStrictEqual(
+        yield* sql`SELECT 1 FROM avalon_messages WHERE author_kind = 'system'`,
+        [],
+      );
+      yield* lastAliveAt(lastAlive);
+      yield* sql`INSERT INTO avalon_offline_skips (org_id, kind, ref, reason, at)
+        VALUES ('a', 'message', 'old-5', 'older_than_a_day', 0)`;
+      for (const [seq, at] of [
+        [21, lastAlive + MINUTE_MS],
+        [22, lastAlive + HOUR_MS],
+      ] as const)
+        yield* storeMessage({
+          ...message("a", `down-${seq}`, { seq }),
+          createdAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+        });
+      yield* sql`UPDATE avalon_chats SET last_seq = 22 WHERE chat_id = 'chat-a'`;
+      yield* TestClock.setTime(lastAlive + 2 * HOUR_MS);
+      const notices = sql<{ id: string }>`SELECT message_id AS id FROM avalon_messages
+        WHERE author_kind = 'system' ORDER BY seq`;
+      for (const _ of [1, 2]) {
+        yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle));
+        assert.deepStrictEqual(
+          (yield* notices).map(({ id }) => id),
+          ["old-5", "down-21", "down-22"].map((id) => retiredNoticeId(AvalonMessageId.make(id))),
+        );
+        assert.deepStrictEqual(yield* storedEvents(), []);
+      }
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("keeps the downtime window if chat recovery is interrupted before enqueue", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* lastAliveAt(0);
+      yield* storeMessage(message("a", "waiting"));
+      yield* TestClock.setTime(HOUR_MS);
+      const pass = yield* Layer.build(OfflineCatchUp.layer);
+      const queue = yield* AvalonEventQueue.AvalonEventQueue;
+      const reachedEnqueue = yield* Deferred.make<void>();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Layer.build(
+            ChatWake.layer.pipe(
+              Layer.provide(Layer.succeedContext(pass)),
+              Layer.provide(
+                Layer.succeed(AvalonEventQueue.AvalonEventQueue, {
+                  ...queue,
+                  enqueue: () =>
+                    Deferred.succeed(reachedEnqueue, undefined).pipe(Effect.andThen(Effect.never)),
+                }),
+              ),
+            ),
+          );
+          yield* Deferred.await(reachedEnqueue);
+        }),
+      );
+      yield* TestClock.adjust(0);
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepStrictEqual(
+        yield* sql`SELECT last_alive_at, offline_notices_json FROM avalon_org_state`,
+        [{ last_alive_at: HOUR_MS, offline_notices_json: '[{"chatRecoveryFrom":0}]' }],
+      );
+      const { attempts, settle } = yield* start();
+      yield* settle;
+      assert.deepStrictEqual(keys(attempts), ["chat-message:waiting:lead-a"]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("continues catch-up after one message fails and records it once", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      yield* lastAliveAt(0);
+      for (const [seq, id] of ["first", "broken", "third"].entries())
+        yield* storeMessage(message("a", id, { seq: seq + 1 }));
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE avalon_chats SET last_seq = 3 WHERE chat_id = 'chat-a'`;
+      yield* sql`CREATE TEMP TRIGGER reject_one_wake BEFORE INSERT ON avalon_events
+        WHEN NEW.dedupe_key = 'chat-message:broken:lead-a'
+        BEGIN SELECT RAISE(ABORT, 'fixture enqueue failure'); END`;
+      yield* TestClock.setTime(HOUR_MS);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { attempts, results, settle } = yield* start();
+          yield* settle;
+          assert.deepStrictEqual(keys(attempts), [
+            "chat-message:first:lead-a",
+            "chat-message:broken:lead-a",
+            "chat-message:third:lead-a",
+          ]);
+          assert.deepStrictEqual(keys(results.map(({ event }) => event)), [
+            "chat-message:first:lead-a",
+            "chat-message:third:lead-a",
+          ]);
+          yield* TestClock.adjust(4 * HOUR_MS);
+        }),
+      );
+      assert.deepStrictEqual(yield* sql`SELECT last_alive_at FROM avalon_org_state`, [
+        { last_alive_at: 5 * HOUR_MS },
+      ]);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { attempts, settle } = yield* start();
+          yield* settle;
+          assert.deepStrictEqual(attempts, []);
+        }),
+      );
+      assert.deepStrictEqual(yield* sql`SELECT ref, reason FROM avalon_offline_skips`, [
+        { ref: "broken", reason: "catch_up_failed" },
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT message_id, reply_to FROM avalon_messages WHERE author_kind = 'system'`,
+        [{ message_id: `${STORED_ID.unanswered}broken`, reply_to: "broken" }],
+      );
+      assert.deepStrictEqual(yield* sql`SELECT offline_notices_json FROM avalon_org_state`, [
+        { offline_notices_json: "[]" },
+      ]);
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "preserves only the failed company's recovery window while both heartbeats advance",
+    () =>
+      Effect.gen(function* () {
+        yield* seed("a");
+        yield* seed("b");
+        yield* lastAliveAt(0);
+        yield* storeMessage(message("a", "waiting-a"));
+        yield* storeMessage(message("b", "waiting-b"));
+        yield* TestClock.setTime(HOUR_MS);
+
+        const sql = yield* SqlClient.SqlClient;
+        const heartbeat = sql`
+        SELECT org_id AS org, last_alive_at AS at, offline_notices_json AS entries
+        FROM avalon_org_state ORDER BY org_id`;
+        let failed = false;
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { attempts, settle } = yield* start();
+            yield* settle;
+            assert.isTrue(failed);
+            assert.deepStrictEqual(keys(attempts), ["chat-message:waiting-b:lead-b"]);
+            yield* TestClock.adjust(2 * MINUTE_MS);
+            assert.deepStrictEqual(yield* heartbeat, [
+              { org: "a", at: HOUR_MS + 2 * MINUTE_MS, entries: '[{"chatRecoveryFrom":0}]' },
+              { org: "b", at: HOUR_MS + 2 * MINUTE_MS, entries: "[]" },
+            ]);
+          }),
+        ).pipe(
+          Effect.provideService(SqlStatement.CurrentTransformer, (statement) => {
+            if (!failed && statement.compile()[0].includes("WITH candidates(message_id)")) {
+              failed = true;
+              return Effect.succeed(sql`SELECT * FROM missing_catch_up_table`);
+            }
+            return Effect.succeed(statement);
+          }),
+        );
+
+        yield* TestClock.setTime(2 * HOUR_MS);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { attempts, settle } = yield* start();
+            yield* settle;
+            assert.deepStrictEqual(keys(attempts), ["chat-message:waiting-a:lead-a"]);
+          }),
+        );
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect(
+    "tells the chat once per unanswered message after restart if its lead has retired",
+    () =>
+      Effect.gen(function* () {
+        yield* seed("a");
+        const sql = yield* SqlClient.SqlClient;
+        yield* lastAliveAt(0);
+        yield* storeMessage(message("a", "waiting"));
+        yield* sql`UPDATE avalon_chats SET last_seq = 1 WHERE chat_id = 'chat-a'`;
+        yield* sql`UPDATE avalon_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+        yield* TestClock.setTime(3 * DAY_MS);
+        for (const _ of [1, 2])
+          yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle));
+
+        assert.deepStrictEqual(yield* storedEvents(), []);
+        assert.deepStrictEqual(
+          yield* sql`SELECT message_id, chat_id, author_kind, body FROM avalon_messages
+          WHERE author_kind = 'system'`,
+          [
+            {
+              message_id: retiredNoticeId(AvalonMessageId.make("waiting")),
+              chat_id: "chat-a",
+              author_kind: "system",
+              body: retiredAgentNotice("Lead"),
+            },
+          ],
+        );
+      }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("tells a teammate once for each message beyond their budget after restart", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('zoya', 'a', 'zoya', 'Zoya', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('zoya-member', 'a', 'chat-a', 'person', 'zoya', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+      yield* lastAliveAt(0);
+      for (const seq of [1, 2])
+        yield* storeMessage({
+          ...message("a", `waiting-${seq}`, { seq }),
+          author: {
+            _tag: "human",
+            personId: AvalonPersonId.make("zoya"),
+            memberId: AvalonMemberId.make("zoya-member"),
+          },
+          authorRole: "member",
+        });
+      yield* sql`UPDATE avalon_chats SET last_seq = 2 WHERE chat_id = 'chat-a'`;
+      yield* TestClock.setTime(HOUR_MS);
+      for (const _ of [1, 2])
+        yield* Effect.scoped(Effect.flatMap(start(), ({ settle }) => settle)).pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                AVALON_TEAMMATE_DAILY_TURNS: 0,
+                AVALON_AGENT_WORK_LIMITS: true,
+              }),
+            ),
+          ),
+        );
+
+      assert.deepStrictEqual(yield* storedEvents(), []);
+      assert.deepStrictEqual(
+        yield* sql`SELECT author_kind, reply_to, body FROM avalon_messages WHERE author_kind = 'system' ORDER BY seq`,
+        ["waiting-1", "waiting-2"].map((id) => ({
+          author_kind: "system",
+          reply_to: id,
+          body: "Your message wasn't answered because you've reached your daily limit for agent turns.",
+        })),
+      );
+    }).pipe(Effect.provide(services)),
+  );
+
+  it.effect("does not wake or re-notify for an admission-refused key ask after restart", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const sql = yield* SqlClient.SqlClient;
+      const hub = yield* Hub.AvalonChatHub;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('zoya', 'a', 'zoya', 'Zoya', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+        VALUES ('zoya-member', 'a', 'chat-a', 'person', 'zoya', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+      yield* lastAliveAt(0);
+
+      const ask = {
+        ...message("a", "key-ask"),
+        author: {
+          _tag: "human" as const,
+          personId: AvalonPersonId.make("zoya"),
+          memberId: AvalonMemberId.make("zoya-member"),
+        },
+        authorRole: "member" as const,
+      };
+      const event = ChatWake.wakeEvent(ask, AvalonAgentId.make("lead-a"), undefined);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { settle } = yield* start();
+          yield* settle;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* storeMessage(ask);
+              yield* sql`UPDATE avalon_chats SET last_seq = 1 WHERE chat_id = 'chat-a'`;
+              yield* sql`INSERT INTO avalon_event_outside (org_id, event_id, outside_from)
+                VALUES ('a', ${event.eventId}, 'coding-agent:Invented key')`;
+            }),
+          );
+          yield* hub.publish({ type: "message.posted", orgId: ask.orgId, message: ask });
+          yield* settle;
+        }),
+      );
+
+      const rows = sql`SELECT state, json_extract(json, '$._admissionRefusal') AS refusal
+        FROM avalon_events WHERE org_id = 'a'`;
+      const notices = sql`SELECT body FROM avalon_messages WHERE author_kind = 'system' ORDER BY seq`;
+      const body =
+        "Lead has answered as much as it can for you today and didn't see your last message. Send it again later.";
+      const expected = [{ state: "expired", refusal: body }];
+      assert.deepStrictEqual(yield* rows, expected);
+      assert.deepStrictEqual(yield* notices, [{ body }]);
+
+      const restart = Effect.scoped(
+        Effect.gen(function* () {
+          const { attempts, settle } = yield* start();
+          yield* settle;
+          assert.deepStrictEqual(keys(attempts), []);
+          assert.deepStrictEqual(yield* rows, expected);
+          assert.deepStrictEqual(yield* notices, [{ body }]);
+        }),
+      );
+      yield* TestClock.setTime(MINUTE_MS / 2);
+      yield* restart;
+      yield* sql`UPDATE avalon_agents SET retired_at = ${createdAt} WHERE agent_id = 'lead-a'`;
+      yield* restart;
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          services,
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              AVALON_TEAMMATE_DAILY_TURNS: 0,
+              AVALON_AGENT_WORK_LIMITS: true,
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it("keeps the every-organization chat stream away from tools and transports", () => {
+    // AvalonChatHub sits in AvalonServer.services, which the MCP toolkits receive.
+    const root = NodePath.resolve(import.meta.dirname, "../..");
+    const readers = (NodeFS.readdirSync(root, { recursive: true }) as Array<string>)
+      .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+      .map((file) => file.split(NodePath.sep).join("/"))
+      .filter((file) =>
+        /\bsubscribeAll\b/.test(NodeFS.readFileSync(NodePath.join(root, file), "utf8")),
+      )
+      .toSorted();
+    assert.deepStrictEqual(readers, [
+      "avalon/chat/AvalonChatHub.ts",
+      "avalon/lead/ChatWake.ts",
+      "avalon/lead/layer.ts",
+      "avalon/push/AvalonPushDispatch.ts",
+    ]);
+  });
+  it.effect(
+    "wakes a lead for another person's direct message unless the pair is restricted, a bounded number of times a day",
+    () =>
+      Effect.gen(function* () {
+        yield* seed("a");
+        const sql = yield* SqlClient.SqlClient;
+        const hub = yield* Hub.AvalonChatHub;
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+          VALUES ('mate', 'a', 'mate', 'Mate', ${createdAt})`;
+        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('mate-chat', 'a', 'direct', 'mate:lead-a', 0, ${createdAt})`;
+        yield* sql`INSERT INTO avalon_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+          VALUES ('mate-member', 'a', 'mate-chat', 'person', 'mate', 'member', ${createdAt})`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, agent_id, role, joined_at)
+          VALUES ('lead-in-mate-chat', 'a', 'mate-chat', 'agent', 'lead-a', 'member', ${createdAt})`;
+        const { attempts, settle } = yield* start();
+        const say = (messageId: string, seq: number) =>
+          hub.publish({
+            type: "message.posted",
+            orgId: AvalonOrgId.make("a"),
+            message: decodeMessage({
+              ...message("a", messageId, { chat: "mate-chat", seq }),
+              author: { _tag: "human", personId: "mate", memberId: "mate-member" },
+              authorRole: "member",
+            }),
+          });
+        const notices = sql<{ body: string }>`SELECT body FROM avalon_messages
+          WHERE org_id = 'a' AND chat_id = 'mate-chat' AND author_kind = 'system' ORDER BY seq`;
+
+        const restrict = (limitId: string) =>
+          sql`INSERT INTO avalon_reach_limits (limit_id, org_id, one_kind, one_id, other_kind,
+              other_id, set_by_person_id, set_at)
+            VALUES (${limitId}, 'a', 'agent', 'lead-a', 'person', 'mate', 'owner-a', 0)`;
+        // Being in the chat is not enough while the pair is restricted, whatever grant is stored.
+        yield* restrict("limit-1");
+        yield* sql`INSERT INTO avalon_lead_access (org_id, agent_id, person_id, granted_by, granted_at)
+          VALUES ('a', 'lead-a', 'mate', 'owner-a', 0)`;
+        yield* say("uninvited", 1);
+        yield* settle;
+        assert.deepStrictEqual(keys(attempts), []);
+
+        yield* sql`UPDATE avalon_reach_limits SET lifted_at = 1, lifted_by_person_id = 'owner-a'`;
+        for (const [index, id] of ["first", "second", "third", "fourth"].entries())
+          yield* say(id, index + 2);
+        // The owner's own chat is never counted.
+        yield* post("a", "owners", { seq: 2 });
+        yield* settle;
+        assert.deepStrictEqual(keys(attempts), [
+          "chat-message:first:lead-a",
+          "chat-message:second:lead-a",
+          "chat-message:owners:lead-a",
+        ]);
+        // Told once, however many more arrive that hour.
+        const capped = {
+          body: "Lead has answered as much as it can for you today and didn't see your last message. Send it again later.",
+        };
+        assert.deepStrictEqual(yield* notices, [capped]);
+        const hits =
+          yield* sql`SELECT rule, attempted, agent_id, person_id, chat_id, detail FROM avalon_gate_hits
+          WHERE org_id = 'a' ORDER BY rowid`;
+        assert.deepStrictEqual(
+          hits,
+          [
+            ["wake.reach", null],
+            ["cap.teammate_turns", "notice_direct"],
+            ["cap.teammate_turns", "silent"],
+          ].map(([rule, detail]) => ({
+            rule,
+            attempted: "turn",
+            agent_id: "lead-a",
+            person_id: "mate",
+            chat_id: "mate-chat",
+            detail,
+          })),
+        );
+        // An hour on and still capped, the next one hears it again rather than silence.
+        yield* TestClock.adjust("61 minutes");
+        yield* say("an-hour-on", 6);
+        yield* say("and-another", 7);
+        yield* settle;
+        assert.deepStrictEqual(yield* notices, [capped, capped]);
+
+        // With no limit for teammates' turns the cap is lifted; a limit again restores it.
+        const setLimits = (json: string) =>
+          sql`UPDATE avalon_budget_limits SET limits_json = ${json} WHERE org_id = 'a'`;
+        yield* setLimits('{"leadUnits":null,"workerUnits":null}');
+        yield* say("no-limit", 8);
+        yield* settle;
+        assert.include(keys(attempts), "chat-message:no-limit:lead-a");
+        yield* setLimits(limited);
+        yield* say("limited-again", 9);
+        yield* settle;
+        assert.notInclude(keys(attempts), "chat-message:limited-again:lead-a");
+        assert.deepStrictEqual(yield* notices, [capped, capped]);
+
+        // The turns age out a day after they were asked for.
+        yield* TestClock.adjust("25 hours");
+        yield* say("next-day", 10);
+        yield* settle;
+        assert.include(keys(attempts), "chat-message:next-day:lead-a");
+
+        yield* restrict("limit-2");
+        yield* say("after", 11);
+        yield* settle;
+        assert.notInclude(keys(attempts), "chat-message:after:lead-a");
+        assert.lengthOf(yield* notices, 2);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            services,
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                AVALON_TEAMMATE_DAILY_TURNS: 2,
+                AVALON_AGENT_WORK_LIMITS: true,
+              }),
+            ),
+          ),
+        ),
+      ),
+  );
+  it.effect("counts a teammate's group messages and taps toward the same daily cap", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const sql = yield* SqlClient.SqlClient;
+      const hub = yield* Hub.AvalonChatHub;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+        VALUES ('mate', 'a', 'mate', 'Mate', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_lead_access (org_id, agent_id, person_id, granted_by, granted_at)
+        VALUES ('a', 'lead-a', 'mate', 'owner-a', 0)`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+        VALUES ('mate-chat', 'a', 'direct', 'mate:lead-a', 0, ${createdAt}),
+          ('group', 'a', 'team_group', NULL, 0, ${createdAt})`;
+      yield* sql`INSERT INTO avalon_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+        VALUES ('mate-member', 'a', 'mate-chat', 'person', 'mate', NULL, 'member', ${createdAt}),
+          ('lead-in-mate-chat', 'a', 'mate-chat', 'agent', NULL, 'lead-a', 'member', ${createdAt}),
+          ('mate-in-group', 'a', 'group', 'person', 'mate', NULL, 'member', ${createdAt}),
+          ('owner-in-group', 'a', 'group', 'person', 'owner-a', NULL, 'owner', ${createdAt}),
+          ('lead-in-group', 'a', 'group', 'agent', NULL, 'lead-a', 'member', ${createdAt})`;
+      const { attempts, settle } = yield* start();
+      const say = (messageId: string, seq: number, chat: string, tap?: string) =>
+        hub.publish({
+          type: "message.posted",
+          orgId: AvalonOrgId.make("a"),
+          message: decodeMessage({
+            ...message("a", messageId, { chat, seq, ...(tap === undefined ? {} : { tap }) }),
+            author: {
+              _tag: "human",
+              personId: "mate",
+              memberId: chat === "group" ? "mate-in-group" : "mate-member",
+            },
+            authorRole: "member",
+          }),
+        });
+      const notices = sql<{ chat: string; body: string }>`SELECT chat_id AS chat, body
+        FROM avalon_messages WHERE org_id = 'a' AND author_kind = 'system' ORDER BY chat_id`;
+
+      // Restricted from the lead, the group is no way to wake it, and the room hears nothing.
+      yield* sql`INSERT INTO avalon_reach_limits (limit_id, org_id, one_kind, one_id, other_kind,
+          other_id, set_by_person_id, set_at)
+        VALUES ('limit-group', 'a', 'agent', 'lead-a', 'person', 'mate', 'owner-a', 0)`;
+      yield* say("group-restricted", 1, "group");
+      yield* settle;
+      assert.deepStrictEqual(keys(attempts), []);
+      yield* sql`UPDATE avalon_reach_limits SET lifted_at = 1, lifted_by_person_id = 'owner-a'`;
+      yield* sql`INSERT INTO avalon_event_outside (org_id, event_id, outside_from)
+        VALUES ('a', ${keyMessageSourceKey(AvalonMessageId.make("group-first"))}, 'coding-agent:Invented key')`;
+      yield* say("group-first", 2, "group");
+      yield* say("group-tap", 3, "group", "approve");
+      // The day's turns are used up in the group, so the direct chat and the group both stop.
+      yield* say("direct-after", 1, "mate-chat");
+      yield* say("group-after", 4, "group");
+      yield* hub.publish({
+        type: "message.posted",
+        orgId: AvalonOrgId.make("a"),
+        message: decodeMessage({
+          ...message("a", "owner-in-group", { chat: "group", seq: 5 }),
+          author: { _tag: "human", personId: "owner-a", memberId: "owner-in-group" },
+        }),
+      });
+      yield* settle;
+      assert.deepStrictEqual(keys(attempts), [
+        "chat-message:group-first:lead-a",
+        "widget-action:group-tap:lead-a",
+        "chat-message:owner-in-group:lead-a",
+      ]);
+      assert.deepStrictEqual(
+        yield* sql`SELECT e.dedupe_key AS dedupe, s.outside_from AS source
+          FROM avalon_events e JOIN avalon_event_outside s ON s.org_id = e.org_id AND s.event_id = e.event_id
+          WHERE e.org_id = 'a' ORDER BY e.event_id`,
+        [{ dedupe: "chat-message:group-first:lead-a", source: "coding-agent:Invented key" }],
+      );
+      assert.deepStrictEqual(yield* notices, [
+        {
+          chat: "mate-chat",
+          body: "Lead has answered as much as it can for you today and didn't see your last message. Send it again later.",
+        },
+        {
+          chat: "mate-chat",
+          body: "Your message in your group chat went unanswered: you've reached today's limit for agent replies.",
+        },
+      ]);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          services,
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              AVALON_TEAMMATE_DAILY_TURNS: 2,
+              AVALON_AGENT_WORK_LIMITS: true,
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  it.effect(
+    "creates a private chat with the group's answerer when a teammate hits the daily limit with no existing private chat",
+    () =>
+      Effect.gen(function* () {
+        yield* seed("a");
+        const sql = yield* SqlClient.SqlClient;
+        const hub = yield* Hub.AvalonChatHub;
+        yield* sql`INSERT INTO avalon_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+          VALUES ('mate', 'a', 'mate', 'Mate', ${createdAt})`;
+        yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, last_seq, created_at, lead_agent_id)
+          VALUES ('group', 'a', 'team_group', 'Operations', 0, ${createdAt}, 'lead-a')`;
+        yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          VALUES
+            ('owner-in-group', 'a', 'group', 'person', 'owner-a', NULL, 'owner', ${createdAt}),
+            ('mate-in-group', 'a', 'group', 'person', 'mate', NULL, 'member', ${createdAt}),
+            ('lead-in-group', 'a', 'group', 'agent', NULL, 'lead-a', 'member', ${createdAt})`;
+        const { attempts, settle } = yield* start();
+        const say = (id: string, seq: number, body: string) =>
+          hub.publish({
+            type: "message.posted",
+            orgId: AvalonOrgId.make("a"),
+            message: decodeMessage({
+              ...message("a", id, { chat: "group", seq }),
+              body,
+              author: { _tag: "human", personId: "mate", memberId: "mate-in-group" },
+            }),
+          });
+        yield* say("m1", 1, "First question");
+        yield* say("m2", 2, "Second question");
+        yield* settle;
+        assert.deepStrictEqual(keys(attempts), ["chat-message:m1:lead-a"]);
+        assert.deepStrictEqual(
+          yield* sql`SELECT body FROM avalon_messages WHERE org_id = 'a' AND chat_id = 'group' AND author_kind = 'system'`,
+          [],
+        );
+        const privateNotices = yield* sql<{ directKey: string | null; body: string }>`
+          SELECT c.direct_key AS "directKey", m.body
+          FROM avalon_messages m JOIN avalon_chats c ON c.org_id = m.org_id AND c.chat_id = m.chat_id
+          WHERE m.org_id = 'a' AND m.author_kind = 'system' ORDER BY m.seq`;
+        assert.deepStrictEqual(privateNotices, [
+          {
+            directKey: "mate:lead-a",
+            body: "Your message in Operations went unanswered: you've reached today's limit for agent replies.",
+          },
+        ]);
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            services,
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({
+                AVALON_TEAMMATE_DAILY_TURNS: 1,
+                AVALON_AGENT_WORK_LIMITS: true,
+              }),
+            ),
+          ),
+        ),
+      ),
+  );
+
+  it.effect("posts nothing in the group and records a block when restricted from all agents", () =>
+    Effect.gen(function* () {
+      yield* seed("a");
+      const sql = yield* SqlClient.SqlClient;
+      const hub = yield* Hub.AvalonChatHub;
+      yield* sql`INSERT INTO avalon_budget_limits (org_id, limits_json) VALUES ('a', ${limited})`;
+      yield* sql`INSERT INTO avalon_agents (agent_id, org_id, owner_person_id, display_name, role, created_at)
+          VALUES ('cos', 'a', 'owner-a', 'Chief', 'lead', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
+          VALUES ('cos-owner', 'a', 'direct', 'owner-a:cos', 0, ${createdAt})`;
+      yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, domain, level_since, models_json, worker_projects_json, owner_chat_id)
+          VALUES ('cos', 'a', 'Chief', 'chief-of-staff', 0, '{}', '[]', 'cos-owner')`;
+      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
+          VALUES ('mate', 'a', 'mate', 'Mate', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, title, last_seq, created_at, lead_agent_id)
+          VALUES ('group', 'a', 'team_group', 'Operations', 0, ${createdAt}, 'lead-a')`;
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, agent_id, role, joined_at)
+          VALUES
+            ('owner-in-group', 'a', 'group', 'person', 'owner-a', NULL, 'owner', ${createdAt}),
+            ('mate-in-group', 'a', 'group', 'person', 'mate', NULL, 'member', ${createdAt}),
+            ('lead-in-group', 'a', 'group', 'agent', NULL, 'lead-a', 'member', ${createdAt})`;
+      yield* sql`INSERT INTO avalon_reach_limits (limit_id, org_id, one_kind, one_id, other_kind, other_id, set_by_person_id, set_at)
+          VALUES ('lim-2', 'a', 'agent', 'lead-a', 'person', 'mate', 'owner-a', 2),
+                 ('lim-3', 'a', 'agent', 'cos', 'person', 'mate', 'owner-a', 2)`;
+      const { settle } = yield* start();
+      yield* hub.publish({
+        type: "message.posted",
+        orgId: AvalonOrgId.make("a"),
+        message: decodeMessage({
+          ...message("a", "m-restr", { chat: "group", seq: 1 }),
+          body: "Need help",
+          author: { _tag: "human", personId: "mate", memberId: "mate-in-group" },
+        }),
+      });
+      yield* settle;
+      assert.deepStrictEqual(
+        yield* sql`SELECT body FROM avalon_messages WHERE org_id = 'a' AND author_kind = 'system'`,
+        [],
+      );
+      const blocks = yield* sql<{
+        rule: string;
+      }>`SELECT rule FROM avalon_gate_hits WHERE org_id = 'a'`;
+      assert.isNotEmpty(blocks);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          services,
+          ConfigProvider.layer(ConfigProvider.fromUnknown({ AVALON_TEAMMATE_DAILY_TURNS: 1 })),
+        ),
+      ),
+    ),
+  );
+});

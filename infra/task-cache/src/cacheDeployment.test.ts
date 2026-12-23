@@ -19,7 +19,6 @@ it("keeps the upstream deployment as the default with its original state and res
     project: "t3code",
     workersDev: "pinglabs",
     stateStore: undefined,
-    registry: "t3-task-cache",
     adopt: true,
     pullRequestsWrite: true,
     tracing: true,
@@ -49,7 +48,6 @@ it("isolates Avalon Flow's deployment and refuses the upstream endpoint even wit
     project: "avalon-flow",
     workersDev: "avalonflow",
     stateStore: "avalon-flow-cache-state",
-    registry: "avalon-flow-task-cache",
     adopt: false,
     pullRequestsWrite: false,
     tracing: false,
@@ -89,7 +87,7 @@ it("does not enable the CI hook for fork PRs, missing head identity, or pull_req
 it("keeps an Avalon checkout inert until its endpoint is activated", async () => {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "cache-deployment-"));
   try {
-    await NodeFSP.writeFile(NodePath.join(root, "KIN.md"), "");
+    await NodeFSP.writeFile(NodePath.join(root, "AVALON.md"), "");
     const marker = NodePath.join(root, ".task-cache.json");
     await NodeFSP.writeFile(marker, JSON.stringify({ endpoint: upstream }));
     expect(remoteCacheUrl(root, { VP_REMOTE_CACHE_URL: upstream }, root)).toBeUndefined();

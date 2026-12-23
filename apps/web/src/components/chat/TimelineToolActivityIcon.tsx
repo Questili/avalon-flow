@@ -1,3 +1,4 @@
+import type { WorkEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { type ToolActivityIcon } from "@t3tools/contracts";
 import { toolActivityFaviconUrl } from "@t3tools/shared/favicon";
@@ -24,7 +25,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { useAssetUrlState } from "../../assets/assetUrls";
-import { kinToolIconProps } from "../../kin/KinOutsideMedia";
+import { avalonToolIconProps } from "../../avalon/AvalonOutsideMedia";
 import { cn } from "~/lib/utils";
 import { TimelineRowCtx } from "./timelineRowContext";
 
@@ -33,29 +34,6 @@ export const failedToolIconClassName = "text-tool-error-icon/40";
 export function toolIconAcceptsTint(toolIcon: ToolActivityIcon | undefined): boolean {
   return toolIcon === undefined;
 }
-
-export type WorkEntryIconName =
-  | "bot"
-  | "brain"
-  | "browser"
-  | "check"
-  | "list-todo"
-  | "circle-alert"
-  | "computer"
-  | "code"
-  | "device"
-  | "eye"
-  | "globe"
-  | "hammer"
-  | "message-circle"
-  | "search"
-  | "square-pen"
-  | "terminal"
-  | "pull-request"
-  | "t3-code"
-  | "wrench"
-  | "x"
-  | "zap";
 
 function BrowserAppIcon({ className }: { className: string }) {
   return (
@@ -177,7 +155,7 @@ function ToolActivityImageIcon(outer: {
   className: string;
   muted: boolean;
 }) {
-  const props = kinToolIconProps(outer);
+  const props = avalonToolIconProps(outer);
   const [displayedSrc, setDisplayedSrc] = useState<string | null>(
     () => loadedToolActivityIconSrcs.get(props.cacheKey) ?? null,
   );

@@ -1,11 +1,11 @@
 import type {
-  KinCellLook,
-  KinListLook,
-  KinLookTone,
-  KinRowLook,
-} from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinCheckColumn } from "@t3tools/client-runtime/kin/engine/spaceLook";
-import type { KinEngineColumn, KinEngineDoable } from "@t3tools/contracts";
+  AvalonCellLook,
+  AvalonListLook,
+  AvalonLookTone,
+  AvalonRowLook,
+} from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import { avalonCheckColumn } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import type { AvalonEngineColumn, AvalonEngineDoable } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -15,29 +15,29 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { RecordRow, type RecordRowTone } from "../../../components/ui/RecordRow";
-import { KinTick } from "../components/KinTick";
-import { KinWorkStateSymbol } from "../components/KinWorkStateSymbol";
+import { AvalonTick } from "../components/AvalonTick";
+import { AvalonWorkStateSymbol } from "../components/AvalonWorkStateSymbol";
 
-const ROW_TONES: Partial<Record<KinLookTone, RecordRowTone>> = { late: "late", near: "soon" };
+const ROW_TONES: Partial<Record<AvalonLookTone, RecordRowTone>> = { late: "late", near: "soon" };
 const isText = (text: string | null): text is string => text !== null && text !== "";
 
 export interface EngineRowActs {
   /** The record a change is being saved on now. */
   readonly busy: string | null;
-  readonly onOpen: (row: KinRowLook) => void;
-  readonly onAct: (doable: KinEngineDoable, row: KinRowLook) => void;
+  readonly onOpen: (row: AvalonRowLook) => void;
+  readonly onAct: (doable: AvalonEngineDoable, row: AvalonRowLook) => void;
   /** Toggles a checklist-style yes/no column in place; null on paused or draft pages. */
   readonly onToggle:
-    | ((row: KinRowLook, column: KinEngineColumn, value: string | boolean) => void)
+    | ((row: AvalonRowLook, column: AvalonEngineColumn, value: string | boolean) => void)
     | null;
   /** Held, or its button pressed: everything that can be done to it. */
-  readonly onHold: (list: KinListLook, row: KinRowLook) => void;
+  readonly onHold: (list: AvalonListLook, row: AvalonRowLook) => void;
 }
 
 /** One record as the app's own row. What leads it was decided once for its whole list. */
 export function EngineRow(props: {
-  readonly list: KinListLook;
-  readonly row: KinRowLook;
+  readonly list: AvalonListLook;
+  readonly row: AvalonRowLook;
   readonly separated: boolean;
   /** A visible button for its moves, where moving is what the view is for. */
   readonly moves?: boolean;
@@ -47,7 +47,7 @@ export function EngineRow(props: {
   const { list, row, acts } = props;
   const { lead } = row;
   const busy = acts.busy === row.id;
-  const toggleCol = kinCheckColumn(list);
+  const toggleCol = avalonCheckColumn(list);
   const toggleRaw = toggleCol === null ? undefined : row.row.cells[toggleCol.name];
   const toggled = toggleCol !== null && (toggleRaw === true || toggleRaw === "yes");
   const canToggle =
@@ -59,7 +59,7 @@ export function EngineRow(props: {
   const holdable = row.can.length > 0;
   const secondCells =
     toggleCol === null ? row.second : row.second.filter((cell) => cell.name !== toggleCol.name);
-  const toned: KinCellLook | undefined = secondCells.find(
+  const toned: AvalonCellLook | undefined = secondCells.find(
     (cell) => ROW_TONES[cell.tone] !== undefined && cell.text !== null,
   );
   const said =
@@ -80,7 +80,9 @@ export function EngineRow(props: {
     .filter(isText)
     .join(" · ");
   const run = lead._tag === "tick" ? lead.run : null;
-  const symbol = <KinWorkStateSymbol state={done ? "done" : "open"} late={row.tone === "late"} />;
+  const symbol = (
+    <AvalonWorkStateSymbol state={done ? "done" : "open"} late={row.tone === "late"} />
+  );
   const spoken =
     toggleCol === null
       ? row.spoken
@@ -106,20 +108,20 @@ export function EngineRow(props: {
               run === null ? (
                 <View className="min-h-12 justify-center">{symbol}</View>
               ) : (
-                <KinTick
+                <AvalonTick
                   className="justify-center"
                   label={gt`${{ action: run.label }}: ${{ title: row.title }}`}
                   disabled={busy}
                   onPress={() => acts.onAct(run, row)}
                 >
                   {symbol}
-                </KinTick>
+                </AvalonTick>
               ),
           }
         : toggleCol !== null
           ? {
               tick: canToggle ? (
-                <KinTick
+                <AvalonTick
                   className="justify-center"
                   label={
                     toggled
@@ -130,7 +132,7 @@ export function EngineRow(props: {
                   onPress={toggleNext}
                 >
                   {symbol}
-                </KinTick>
+                </AvalonTick>
               ) : (
                 <View className="min-h-12 justify-center">{symbol}</View>
               ),
@@ -173,7 +175,7 @@ export function EngineRow(props: {
 
 /** Lanes on a phone: unfinished ones first, and the other finished ones behind a row in the last. */
 export function EngineBoard(props: {
-  readonly list: KinListLook;
+  readonly list: AvalonListLook;
   readonly acts: EngineRowActs;
   readonly onShowList?: () => void;
 }) {

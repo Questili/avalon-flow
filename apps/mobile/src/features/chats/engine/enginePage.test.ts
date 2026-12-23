@@ -1,9 +1,9 @@
 import {
-  KIN_ENGINE_SAMPLES,
-  KIN_ENGINE_SAMPLE_TODAY,
-} from "@t3tools/client-runtime/kin/engine/samples";
-import { spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLook";
-import type { KinEngineColumn, KinEngineRow } from "@t3tools/contracts";
+  AVALON_ENGINE_SAMPLES,
+  AVALON_ENGINE_SAMPLE_TODAY,
+} from "@t3tools/client-runtime/avalon/engine/samples";
+import { spaceLook } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import type { AvalonEngineColumn, AvalonEngineRow } from "@t3tools/contracts";
 import { mSource } from "gt-react-native";
 import { expect, it } from "vite-plus/test";
 
@@ -17,9 +17,9 @@ import {
 } from "./engineQuery";
 
 it("puts every record of every sample page on the phone once, under keys of its own", () => {
-  for (const [name, page] of Object.entries(KIN_ENGINE_SAMPLES)) {
+  for (const [name, page] of Object.entries(AVALON_ENGINE_SAMPLES)) {
     const look = spaceLook(page, {
-      now: Date.parse(`${KIN_ENGINE_SAMPLE_TODAY}T06:00:00Z`),
+      now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`),
       zone: "Asia/Kolkata",
       locale: "en",
       m: mSource,
@@ -27,7 +27,7 @@ it("puts every record of every sample page on the phone once, under keys of its 
     const items = enginePageItems(
       look,
       { day: (day) => day, undated: "No date" },
-      `${KIN_ENGINE_SAMPLE_TODAY}T11:30`,
+      `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
     );
     const drawn = items.flatMap((item) =>
       item.kind === "row"
@@ -45,7 +45,7 @@ it("puts every record of every sample page on the phone once, under keys of its 
 });
 
 it("shows one of the lists that share a place, with every one of them a tap away", () => {
-  const [page] = Object.values(KIN_ENGINE_SAMPLES).filter(
+  const [page] = Object.values(AVALON_ENGINE_SAMPLES).filter(
     (one) => one.about === undefined && one.blocks.some((block) => block._tag === "list"),
   );
   const mine = page!.blocks.find((block) => block._tag === "list")!;
@@ -53,13 +53,13 @@ it("shows one of the lists that share a place, with every one of them a tap away
   const team = { ...mine, id: "home.team", label: "Team", insteadOf: mine.id };
   const look = spaceLook(
     { ...page!, blocks: [...page!.blocks, team] },
-    { now: Date.parse(`${KIN_ENGINE_SAMPLE_TODAY}T06:00:00Z`), locale: "en", m: mSource },
+    { now: Date.parse(`${AVALON_ENGINE_SAMPLE_TODAY}T06:00:00Z`), locale: "en", m: mSource },
   );
   const lists = (picked?: Record<string, string>) =>
     enginePageItems(
       look,
       { day: (day) => day, undated: "No date" },
-      `${KIN_ENGINE_SAMPLE_TODAY}T11:30`,
+      `${AVALON_ENGINE_SAMPLE_TODAY}T11:30`,
       picked === undefined ? {} : { picked },
     ).flatMap((item) =>
       item.kind === "head" ? [[item.list.id, item.tabs?.lists.map((one) => one.id)]] : [],
@@ -71,7 +71,7 @@ it("shows one of the lists that share a place, with every one of them a tap away
 });
 
 it("names the source Space on cross-Space bar charts", () => {
-  const bars = KIN_ENGINE_SAMPLES.invoiceList.blocks.find((block) => block._tag === "bars");
+  const bars = AVALON_ENGINE_SAMPLES.invoiceList.blocks.find((block) => block._tag === "bars");
   if (bars?._tag !== "bars") throw new Error("no bars");
   const charts = engineCharts(
     { ...bars, series: bars.series.map((one) => ({ ...one, from: "Invoices" })) },
@@ -82,7 +82,7 @@ it("names the source Space on cross-Space bar charts", () => {
 });
 
 it("sorts only scalar columns, keeps active filters, ticks checklist lists, and keeps file fields editable", () => {
-  const columns: ReadonlyArray<KinEngineColumn> = [
+  const columns: ReadonlyArray<AvalonEngineColumn> = [
     { name: "what", label: "Task", type: { _tag: "text" }, worked: false, editable: true },
     {
       name: "project",
@@ -131,7 +131,7 @@ it("sorts only scalar columns, keeps active filters, ticks checklist lists, and 
   expect(sorted).toEqual({ search: "logo", sort: { name: "due", down: true } });
   expect(engineClearSort(sorted)).toEqual({ search: "logo" });
 
-  const linkRows: ReadonlyArray<KinEngineRow> = [
+  const linkRows: ReadonlyArray<AvalonEngineRow> = [
     {
       id: "r1",
       kind: "tasks",

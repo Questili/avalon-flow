@@ -74,9 +74,9 @@ import {
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-import { KIN_SETTINGS_SECTION_ICONS } from "../../kin/kinSettingsSearch";
-import { useKinSettingsNavGroups } from "../../kin/useKinSettingsNavGroups";
-import { KinSettingsBackRow } from "../../kin/KinSettingsBackRow";
+import { AVALON_SETTINGS_SECTION_ICONS } from "../../avalon/avalonSettingsSearch";
+import { useAvalonSettingsNavGroups } from "../../avalon/useAvalonSettingsNavGroups";
+import { AvalonSettingsBackRow } from "../../avalon/AvalonSettingsBackRow";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -128,7 +128,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/labs": FlaskConicalIcon,
   "/settings/about": InfoIcon,
   "/settings/archived": ArchiveIcon,
-  ...KIN_SETTINGS_SECTION_ICONS,
+  ...AVALON_SETTINGS_SECTION_ICONS,
 };
 
 // Detail pages without a nav entry highlight the page that links to them.
@@ -164,7 +164,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const mcpIssues = useAtomValue(mcpFailuresByEnvironmentAtom);
   const searchableItems = useAvailableSettingsSearchItems();
-  const navGroups = useKinSettingsNavGroups(
+  const navGroups = useAvalonSettingsNavGroups(
     settingsNavGroups(useHasSecretProvidersEnvironment(), useHasMcpGatewayEnvironment()),
     pathname,
   );
@@ -462,7 +462,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     </SidebarMenuItem>
                   </SidebarMenu>
                 )}
-                <KinSettingsBackRow rail={!compactSearchOpen} />
+                <AvalonSettingsBackRow rail={!compactSearchOpen} />
                 <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-4">
                   {mcpIssues.map(({ environmentId, label, failures }) => {
                     const count = new Set(

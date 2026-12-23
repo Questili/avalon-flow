@@ -31,7 +31,7 @@ import { HttpClientRequest, HttpClientResponse, HttpRouter, HttpServerResponse }
 
 import * as AssetSigner from "./AssetSigner.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import { deepImagePath } from "../kin/assetPath.testkit.ts";
+import { deepImagePath } from "../avalon/assetPath.testkit.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -212,7 +212,7 @@ const layerTest = Layer.mergeAll(
   gitHubMediaDriver(() => new Response(null, { status: 404 })),
   layerNoRepositoryIdentities,
   layerConfig,
-  // Kin files are covered over HTTP in http.test.ts; these cases never reach a session.
+  // Avalon files are covered over HTTP in http.test.ts; these cases never reach a session.
   Layer.mock(SessionStore.SessionStore)({ cookieName: "test", legacyCookieName: undefined }),
   WorkspacePaths.layer,
   ProjectFaviconResolver.layer.pipe(
@@ -1648,6 +1648,31 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       yield* sourceControlMediaResponse({ ...asset, repository: "enterprise/private" }, {});
       expect(fetched.at(-1)?.repository).toBe("enterprise/private");
     }).pipe(Effect.provide(Layer.mergeAll(layerTest, layerDrivers, layerIdentities)));
+  });
+
+  it.effect("sends the client to media its host's driver will not fetch", () => {
+    const url = `https://gitlab.example.test/team/app/uploads/${"0".repeat(32)}/demo.mp4`;
+    const media = sourceControlDefinitions.mediaUrl(url)!;
+    const layerDrivers = Layer.succeed(
+      BuiltInDrivers.SourceControlDrivers,
+      BuiltInDrivers.fromInstances([
+        fakeSourceControlDriverInstance(media.definition.kind, {
+          pullRequests: null,
+          fetchMedia: () => Effect.succeed(null),
+        }),
+      ]),
+    );
+    return Effect.gen(function* () {
+      const response = yield* sourceControlMediaResponse(
+        { url: media.fetchUrl, cwd: "/repo", repository: "team/app", expiresAt: 0 },
+        {},
+      );
+      expect(response.status).toBe(302);
+      expect(response.headers.location).toBe(url);
+    }).pipe(
+      Effect.provide(Layer.mergeAll(layerTest, layerDrivers, layerNoRepositoryIdentities)),
+      Effect.scoped,
+    );
   });
 
   it.effect("refuses media no host keeps behind a credential, without echoing the URL", () =>

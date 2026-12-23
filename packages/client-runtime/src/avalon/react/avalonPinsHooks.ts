@@ -1,0 +1,161 @@
+import { useAtomValue } from "@effect/atom-react";
+import type {
+  AvalonChatId,
+  AvalonChatPin,
+  AvalonChatPinInput,
+  AvalonChatPinsResult,
+  AvalonChatUnpinInput,
+  AvalonOwnerTimeZone,
+  AvalonPeopleProfilesResult,
+} from "@t3tools/contracts";
+import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useEffect, useState } from "react";
+
+import { avalonNextDayStart, avalonPinView, type AvalonPinZones } from "../avalonPins.ts";
+import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
+import { avalonWorkDueZone } from "../avalonWork.ts";
+import type { AvalonHookApp } from "./avalonHookApp.ts";
+
+type ChatTarget = AvalonScreenTarget & { readonly chatId: AvalonChatId };
+type Foreground = (update: () => void) => () => void;
+
+const localNow = () => DateTime.toDateUtc(DateTime.nowUnsafe());
+
+const noPins: ReadonlyArray<AvalonChatPin> = [];
+const noRead = Atom.make<AsyncResult.AsyncResult<AvalonChatPinsResult, unknown>>(
+  AsyncResult.initial(),
+);
+const noZone = Atom.make<AsyncResult.AsyncResult<AvalonOwnerTimeZone, unknown>>(
+  AsyncResult.initial(),
+);
+const noProfiles = Atom.make<AsyncResult.AsyncResult<AvalonPeopleProfilesResult, unknown>>(
+  AsyncResult.initial(),
+);
+
+function dueTime(pin: AvalonChatPin) {
+  if (
+    pin._tag === "hidden" ||
+    pin._tag === "gone" ||
+    pin.state === "done" ||
+    pin.state === "dropped"
+  )
+    return null;
+  if (pin._tag === "task" && pin.dueAt !== null) return { allDay: pin.dueAllDay };
+  if (pin._tag === "project" && pin.targetAt !== null) return { allDay: pin.targetAllDay };
+  return null;
+}
+
+export function makeAvalonPinsHooks<R, ER>({
+  avalonClient,
+  registry,
+  useAtomCommand,
+}: AvalonHookApp<R, ER>) {
+  function useAvalonPinZones(
+    { environmentId, orgId }: AvalonScreenTarget,
+    personId: string | null,
+    enabled = true,
+  ): AvalonPinZones {
+    const supported = useAtomValue(
+      avalonClient.chatPinsSupported({ environmentId, input: { orgId } }),
+    );
+    const active = enabled && supported;
+    const zoneResult = useAtomValue(
+      active ? avalonClient.workZone({ environmentId, input: { orgId } }) : noZone,
+    );
+    const profilesResult = useAtomValue(
+      active && personId !== null
+        ? avalonClient.profiles({ environmentId, input: { orgId } })
+        : noProfiles,
+    );
+    const zone = Option.getOrNull(AsyncResult.value(zoneResult))?.timeZone ?? null;
+    const readerZone =
+      personId === null
+        ? null
+        : (Option.getOrNull(AsyncResult.value(profilesResult))?.profiles.find(
+            (profile) => profile.personId === personId,
+          )?.timeZone ?? null);
+    return { zone, readerZone };
+  }
+
+  function useAvalonPins(
+    { environmentId, orgId, chatId }: ChatTarget,
+    names: AvalonPinZones,
+    options: { readonly enabled?: boolean; readonly subscribeForeground?: Foreground } = {},
+  ) {
+    const { enabled = true, subscribeForeground } = options;
+    const supported = useAtomValue(
+      avalonClient.chatPinsSupported({ environmentId, input: { orgId } }),
+    );
+    const read = useAtomValue(
+      enabled && supported
+        ? avalonClient.chatPins({ environmentId, input: { orgId, chatId } })
+        : noRead,
+    );
+    const pins = Option.getOrUndefined(AsyncResult.value(read))?.pins ?? noPins;
+    const company = pins.some((pin) => dueTime(pin)?.allDay === true);
+    const reader = pins.some((pin) => dueTime(pin)?.allDay === false);
+    const companyZone = avalonWorkDueZone(true, names);
+    const readerZone = avalonWorkDueZone(false, names);
+    const [now, setNow] = useState(localNow);
+    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs only with local midnight and app foreground
+    useEffect(() => {
+      if (!company && !reader) return;
+      const zones = [...(company ? [companyZone] : []), ...(reader ? [readerZone] : [])];
+      let cancelMidnight: (() => void) | undefined;
+      const update = () => {
+        cancelMidnight?.();
+        const at = localNow();
+        setNow(at);
+        const next = avalonNextDayStart(at, zones);
+        if (next !== null)
+          cancelMidnight = scheduleAvalonBounded(
+            { delayMs: Math.max(0, next.getTime() - at.getTime()), maxRuns: 1 },
+            update,
+          );
+      };
+      update();
+      const stop = subscribeForeground?.(update);
+      return () => {
+        cancelMidnight?.();
+        stop?.();
+      };
+    }, [company, reader, companyZone, readerZone, subscribeForeground]);
+    return { supported, pins, views: pins.map((pin) => avalonPinView(pin, now, names)) };
+  }
+
+  function useAvalonPinActions({ environmentId, orgId }: AvalonScreenTarget) {
+    const supported = useAtomValue(
+      avalonClient.chatPinsSupported({ environmentId, input: { orgId } }),
+    );
+    const canPin = useAtomValue(avalonClient.chatPin.permissionAtom(environmentId));
+    const canUnpin = useAtomValue(avalonClient.chatUnpin.permissionAtom(environmentId));
+    const pin = useAtomCommand(avalonClient.chatPin, { reportFailure: false });
+    const unpin = useAtomCommand(avalonClient.chatUnpin, { reportFailure: false });
+    return {
+      supported,
+      canPin: supported && canPin,
+      canUnpin: supported && canUnpin,
+      pin: async (input: Omit<AvalonChatPinInput, "orgId">) => {
+        const outcome = await pin({ environmentId, input: { ...input, orgId } });
+        if (AsyncResult.isSuccess(outcome))
+          registry.refresh(
+            avalonClient.chatPins({ environmentId, input: { orgId, chatId: input.chatId } }),
+          );
+        return outcome;
+      },
+      unpin: async (input: Omit<AvalonChatUnpinInput, "orgId">) => {
+        const outcome = await unpin({ environmentId, input: { ...input, orgId } });
+        if (AsyncResult.isSuccess(outcome))
+          registry.refresh(
+            avalonClient.chatPins({ environmentId, input: { orgId, chatId: input.chatId } }),
+          );
+        return outcome;
+      },
+    };
+  }
+
+  return { useAvalonPinZones, useAvalonPins, useAvalonPinActions };
+}

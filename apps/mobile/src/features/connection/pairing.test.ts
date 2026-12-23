@@ -32,20 +32,23 @@ describe("buildPairingUrl", () => {
 });
 
 describe("extractPairingUrlFromQrPayload", () => {
-  it("unwraps mobile deep links that carry an encoded pairing url", () => {
-    expect(
-      extractPairingUrlFromQrPayload(
-        "t3code://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
-      ),
-    ).toBe("https://remote.example.com/pair#token=pairing-token");
-  });
+  it.each(["t3code", "t3code-dev", "t3code-preview", "t3nitro", "t3nitro-dev"])(
+    "unwraps %s:// deep links that carry an encoded pairing url",
+    (scheme) => {
+      expect(
+        extractPairingUrlFromQrPayload(
+          `${scheme}://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token`,
+        ),
+      ).toBe("https://remote.example.com/pair#token=pairing-token");
+    },
+  );
 
   it("unwraps a join link as it reads bare, so the join screen gets it", () => {
     expect(
       extractPairingUrlFromQrPayload(
-        "t3code://pair?pairingUrl=https%3A%2F%2Fteam.example%2Fkin%2Finvite%23s1",
+        "t3code://pair?pairingUrl=https%3A%2F%2Fteam.example%2Favalon%2Finvite%23s1",
       ),
-    ).toBe("https://team.example/kin/invite#s1");
+    ).toBe("https://team.example/avalon/invite#s1");
   });
 });
 
@@ -62,7 +65,7 @@ describe("parsePairingUrl", () => {
   });
 
   it("keeps a scanned teammate join link whole, so its secret survives to the connect step", () => {
-    const link = "https://kin.example.com/kin/invite#org.invite.secret";
+    const link = "https://avalon.example.com/avalon/invite#org.invite.secret";
     const scanned = parsePairingUrl(extractPairingUrlFromQrPayload(link));
     expect(scanned).toEqual({ host: link, code: "" });
     expect(buildPairingUrl(scanned.host, scanned.code)).toBe(link);

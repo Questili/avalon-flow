@@ -11,7 +11,7 @@ permissions:
 jobs:
   publish:
     name: Publish PR comment
-    if: ${{ !startsWith(github.event.workflow_run.head_branch, 'kin/worker/') && (github.event.workflow_run.event == 'pull_request') }}
+    if: ${{ !startsWith(github.event.workflow_run.head_branch, 'avalon/worker/') && (github.event.workflow_run.event == 'pull_request') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: read

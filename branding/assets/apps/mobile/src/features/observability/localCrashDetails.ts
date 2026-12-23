@@ -2,7 +2,7 @@ import Constants from "expo-constants";
 import { File, Paths } from "expo-file-system";
 import type { ErrorUtils } from "react-native";
 
-const file = () => new File(Paths.cache, "kin-last-crash.txt");
+const file = () => new File(Paths.cache, "avalon-last-crash.txt");
 const errorKinds = new Set(["Error", "TypeError", "ReferenceError", "RangeError", "SyntaxError"]);
 
 export function rememberPhoneCrash(error: unknown): void {

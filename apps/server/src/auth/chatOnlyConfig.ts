@@ -1,6 +1,6 @@
 import {
   AssetCreateUrlInput,
-  AuthKinChatScope,
+  AuthAvalonChatScope,
   DEFAULT_SERVER_SETTINGS,
   SecretRequestAnswerInput,
   type AuthEnvironmentScope,
@@ -10,7 +10,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-const isChatScope = (scope: AuthEnvironmentScope) => scope === AuthKinChatScope;
+const isChatScope = (scope: AuthEnvironmentScope) => scope === AuthAvalonChatScope;
 
 /** A teammate's session: it holds the chat permission and nothing else. */
 export const isChatOnly = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
@@ -41,7 +41,7 @@ export const chatOnlyRpcDecision = (
     method === WS_METHODS.attachmentsDelete ||
     // Uploads remain pending until claimed; authorizeAttachmentRead checks chat membership.
     (method === WS_METHODS.assetsCreateUrl && requestsStoredAttachment(payload)) ||
-    // A card waiting on this person; kin/chat/secretAnswer.ts admits only the one it waits on.
+    // A card waiting on this person; avalon/chat/secretAnswer.ts admits only the one it waits on.
     (method === WS_METHODS.secretsAnswerRequest && answersTyped(payload))
   );
 };

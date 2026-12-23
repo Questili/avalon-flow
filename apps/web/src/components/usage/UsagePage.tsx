@@ -60,7 +60,11 @@ import {
   formatUsd,
   makeWindow,
 } from "@t3tools/shared/usageFormat";
-import { formatUsageContractMismatch, usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
+import {
+  formatUsageContractMismatch,
+  formatCacheSavings,
+  usageSourceMessages,
+} from "@t3tools/shared/usageFormatCopy";
 import { Button, InlineButton } from "../ui/button";
 import { ProjectPinButton } from "../ProjectPinButton";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -85,8 +89,8 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
-import { refreshKinCacheDays } from "../../kin/kinClient";
-import { UsageKinCacheLines } from "./UsageKinCacheLine";
+import { refreshAvalonCacheDays } from "../../avalon/avalonClient";
+import { UsageAvalonCacheLines } from "./UsageAvalonCacheLine";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
@@ -330,7 +334,8 @@ export function UsagePage() {
 
   const refreshWindow = () => {
     if (refreshingRef.current) return;
-    for (const environment of selectedEnvironments) refreshKinCacheDays(environment.environmentId);
+    for (const environment of selectedEnvironments)
+      refreshAvalonCacheDays(environment.environmentId);
 
     if (showingLimits) {
       refreshingRef.current = true;
@@ -546,7 +551,7 @@ export function UsagePage() {
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
           <WorkspacePageContainer width="wide">
-            <UsageKinCacheLines environments={selectedEnvironments} />
+            <UsageAvalonCacheLines environments={selectedEnvironments} />
             {accessPrompts.length > 0 ? (
               <UsageAccessQuestion prompts={accessPrompts} />
             ) : selectedEnvironments.length === 0 ? (
@@ -883,7 +888,7 @@ function UsageOverview({
           <Metric
             loading={loadingPartial}
             label={gt`Cache savings`}
-            value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
+            value={formatCacheSavings(merged.costQuality, m, locale)}
           />
         </dl>
       </section>
@@ -1339,7 +1344,9 @@ function UsageEnvironmentFilter({
                 }}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate">{environment.label}</span>
+                  <span dir="auto" className="min-w-0 flex-1 truncate">
+                    {environment.label}
+                  </span>
                   {showUsageStatus ? (
                     <span
                       className={cn(

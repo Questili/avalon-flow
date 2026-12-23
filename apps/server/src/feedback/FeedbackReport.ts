@@ -1,4 +1,4 @@
-import { KIN_CLI_COMMANDS } from "../kin/cli/feedbackSubjects.ts";
+import { AVALON_CLI_COMMANDS } from "../avalon/cli/feedbackSubjects.ts";
 import { AgentFeedbackKind, AgentFeedbackTrace } from "@t3tools/contracts";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import * as Effect from "effect/Effect";
@@ -73,7 +73,7 @@ export const FeedbackAwaitingApproval = Schema.Struct({
 export type FeedbackAwaitingApproval = typeof FeedbackAwaitingApproval.Type;
 
 export const FEEDBACK_OFF_MESSAGE =
-  "Agent feedback is off. Turn it on in T3 Code under Settings > Labs, then try again.";
+  "Agent feedback is off. Turn it on in T3 Code under Settings > Maintenance, then try again.";
 
 export class FeedbackOffError extends Schema.TaggedError<FeedbackOffError>()(
   "FeedbackOffError",
@@ -154,7 +154,7 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 auth session issue",
   "t3 auth session list",
   "t3 auth session revoke",
-  ...KIN_CLI_COMMANDS,
+  ...AVALON_CLI_COMMANDS,
   "t3 environment",
   "t3 environment name",
   "t3 environment link",
@@ -175,6 +175,10 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 thread send",
   "t3 thread show",
   "t3 thread configure",
+  "t3 usage",
+  "t3 usage limits",
+  "t3 usage tokens",
+  "t3 usage cost",
   "t3 feedback",
   "t3 feedback list",
   "t3 workflow",

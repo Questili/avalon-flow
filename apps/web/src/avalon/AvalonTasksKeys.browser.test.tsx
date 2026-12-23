@@ -1,0 +1,252 @@
+import {
+  AuthSessionId,
+  EnvironmentId,
+  AvalonOrgId,
+  AvalonPersonId,
+  type AvalonTasksKey,
+} from "@t3tools/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import "~/index.css";
+
+import { render } from "../../test/render";
+import { AppAtomRegistryProvider } from "../rpc/atomRegistry";
+import { AvalonTasksKeysSection } from "./AvalonTasksKeys";
+
+const host = vi.hoisted(() => ({
+  keys: [] as AvalonTasksKey[],
+  show: () => {},
+  sent: [] as unknown[],
+  // What the host answers with, whatever the form sent.
+  answers: undefined as AvalonTasksKey["reach"],
+}));
+
+vi.mock("./avalonClient", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./avalonClient")>();
+  const { Atom: A, AsyncResult: R } = await import("effect/reactivity");
+  const contracts = await import("@t3tools/contracts");
+  const { appAtomRegistry: registry } = await import("../rpc/atomRegistry");
+  const keys = A.make(R.success({ keys: host.keys })).pipe(A.keepAlive);
+  const allowed = A.make(true);
+  const show = () => registry.set(keys, R.success({ keys: [...host.keys] }));
+  host.show = show;
+  return {
+    ...real,
+    avalonClient: {
+      ...real.avalonClient,
+      tasksKeys: () => keys,
+      tasksKeyIssue: {
+        permissionAtom: () => allowed,
+        run: async ({
+          input,
+        }: {
+          readonly input: { readonly label: string; readonly reach?: AvalonTasksKey["reach"] };
+        }) => {
+          host.sent.push(input.reach);
+          const key: AvalonTasksKey = {
+            sessionId: contracts.AuthSessionId.make(`key-${host.keys.length + 1}`),
+            personId: contracts.AvalonPersonId.make("meera"),
+            label: input.label,
+            createdAt: "2026-11-15T09:00:00.000Z",
+            expiresAt: "2026-12-15T09:00:00.000Z",
+            lastUsedAt: null,
+            ...(host.answers === undefined ? {} : { reach: host.answers }),
+          };
+          host.keys.push(key);
+          show();
+          return R.success({ key, secret: "sekret-123", path: contracts.AVALON_TASKS_KEY_PATH });
+        },
+      },
+      tasksKeyRevoke: {
+        permissionAtom: () => allowed,
+        run: async ({ input }: { readonly input: { readonly sessionId: string } }) => {
+          host.keys.splice(
+            host.keys.findIndex((key) => key.sessionId === input.sessionId),
+            1,
+          );
+          show();
+          return R.success({ revoked: true });
+        },
+      },
+    },
+  };
+});
+
+vi.mock("../state/use-atom-command", () => ({
+  useAtomCommand: (command: { run: (input: unknown) => Promise<unknown> }) => command.run,
+}));
+
+vi.mock("../state/session", async (importOriginal) => {
+  const { some } = await import("effect/Option");
+  return {
+    ...(await importOriginal<typeof import("../state/session")>()),
+    usePreparedConnection: () => some({ httpBaseUrl: "https://avalon.ambermill.example/" }),
+  };
+});
+
+function setup(keys: AvalonTasksKey[] = []) {
+  host.sent.length = 0;
+  host.answers = undefined;
+  host.keys.length = 0;
+  host.keys.push(...keys);
+  host.show();
+}
+
+describe("MCP keys on your own profile", () => {
+  it("makes a key, shows it once with the address, then lists and removes it", async () => {
+    setup();
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonTasksKeysSection
+          environmentId={EnvironmentId.make("env-1")}
+          orgId={AvalonOrgId.make("org-1")}
+          personId={AvalonPersonId.make("meera")}
+          holder={null}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    // Folded until asked for: most people never use one.
+    await expect.element(page.getByText("No keys yet.")).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Show" }));
+    await expect.element(page.getByText("No keys yet.")).toBeVisible();
+    await expect.element(page.getByLabelText("Address", { exact: true })).not.toBeInTheDocument();
+
+    await userEvent.click(page.getByRole("button", { name: "How to set it up" }));
+    const guide = page.getByRole("dialog");
+    await expect
+      .element(guide.getByLabelText("Address", { exact: true }))
+      .toHaveValue("https://avalon.ambermill.example/avalon/you/mcp");
+    await expect
+      .element(guide.getByText("Each line has YOUR_KEY where your key goes.", { exact: false }))
+      .toBeVisible();
+    for (const agent of [
+      "Claude Code",
+      "Antigravity (agy)",
+      "Codex",
+      "OpenCode",
+      "Cursor",
+      "Another MCP client",
+    ]) {
+      await expect.element(guide.getByLabelText(agent, { exact: true })).toBeVisible();
+    }
+    await expect
+      .element(guide.getByLabelText("Claude Code", { exact: true }))
+      .toHaveValue(
+        'claude mcp add --transport http --scope user avalon-flow https://avalon.ambermill.example/avalon/you/mcp --header "Authorization: Bearer YOUR_KEY"',
+      );
+
+    await userEvent.click(page.getByRole("button", { name: "Make a coding agent key" }));
+    await userEvent.type(page.getByLabelText("What is it for?"), "Work laptop");
+    await userEvent.click(page.getByRole("button", { name: "Make key" }));
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("Key made: Work laptop")).toBeVisible();
+    await expect.element(dialog.getByLabelText("Key", { exact: true })).toHaveValue("sekret-123");
+    await expect
+      .element(dialog.getByLabelText("Address", { exact: true }))
+      .toHaveValue("https://avalon.ambermill.example/avalon/you/mcp");
+    await expect
+      .element(dialog.getByLabelText("Claude Code", { exact: true }))
+      .toHaveValue(
+        'claude mcp add --transport http --scope user avalon-flow https://avalon.ambermill.example/avalon/you/mcp --header "Authorization: Bearer sekret-123"',
+      );
+
+    await userEvent.click(dialog.getByRole("button", { name: "Done" }));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(page.getByText("sekret-123")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Work laptop")).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Remove Work laptop" }));
+    await expect.element(page.getByText('Remove "Work laptop"?')).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Remove key" }));
+    await expect.element(page.getByText("No keys yet.")).toBeVisible();
+    expect(host.keys).toEqual([]);
+  });
+
+  it("sends the chosen reach and shows the reach the host answered with", async () => {
+    setup([
+      {
+        sessionId: AuthSessionId.make("key-old"),
+        personId: AvalonPersonId.make("meera"),
+        label: "Old desktop",
+        createdAt: "2026-11-15T09:00:00.000Z",
+        expiresAt: "2026-12-15T09:00:00.000Z",
+        lastUsedAt: null,
+      },
+    ]);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonTasksKeysSection
+          environmentId={EnvironmentId.make("env-1")}
+          orgId={AvalonOrgId.make("org-1")}
+          personId={AvalonPersonId.make("meera")}
+          holder={null}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    // An older host's key has no reach: it could always do everything.
+    await expect
+      .element(page.getByText("Everything you can do · Made", { exact: false }))
+      .toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "Make a key" }));
+    const reach = page.getByRole("radiogroup", { name: "What can it do?" });
+    await expect.element(reach.getByRole("radio", { name: /Spaces only/ })).toBeChecked();
+    await userEvent.type(page.getByLabelText("What is it for?"), "Build box");
+    await userEvent.keyboard("{Tab}{ArrowDown}");
+    await expect.element(reach.getByRole("radio", { name: /Everything you can do/ })).toBeChecked();
+    // The host has the last word: it sets the reach shown on the made panel.
+    host.answers = "spaces";
+    await userEvent.click(page.getByRole("button", { name: "Make key" }));
+    expect(host.sent).toEqual(["everything"]);
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("Spaces only", { exact: true })).toBeVisible();
+    await expect
+      .element(
+        dialog.getByText("read and change records in the Spaces you can open", { exact: false }),
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        dialog.getByText("Records and fields hidden from you stay hidden everywhere", {
+          exact: false,
+        }),
+      )
+      .toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Done" }));
+    await expect.element(page.getByText("Spaces only · Made", { exact: false })).toBeVisible();
+  });
+
+  it("shows a teammate's keys without an address or setup lines, and nothing when they have none", async () => {
+    setup([
+      {
+        sessionId: AuthSessionId.make("key-dev"),
+        personId: AvalonPersonId.make("dev"),
+        label: "Dev's laptop",
+        createdAt: "2026-11-15T09:00:00.000Z",
+        expiresAt: "2026-12-15T09:00:00.000Z",
+        lastUsedAt: null,
+      },
+    ]);
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonTasksKeysSection
+          environmentId={EnvironmentId.make("env-1")}
+          orgId={AvalonOrgId.make("org-1")}
+          personId={AvalonPersonId.make("dev")}
+          holder="Dev"
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await expect.element(page.getByText("Dev's laptop")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Remove Dev's laptop" })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "How to set it up" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("button", { name: "Make a key" })).not.toBeInTheDocument();
+
+    await userEvent.click(page.getByRole("button", { name: "Remove Dev's laptop" }));
+    await userEvent.click(page.getByRole("button", { name: "Remove key" }));
+    await expect.element(page.getByText("Coding agent keys")).not.toBeInTheDocument();
+  });
+});

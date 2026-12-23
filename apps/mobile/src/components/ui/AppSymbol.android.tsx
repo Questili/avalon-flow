@@ -22,6 +22,7 @@ import IconArrowDownCircle from "@tabler/icons-react-native/IconArrowDownCircle"
 import IconArrowRightCircle from "@tabler/icons-react-native/IconArrowRightCircle";
 import IconArrowUp from "@tabler/icons-react-native/IconArrowUp";
 import IconArrowUpCircle from "@tabler/icons-react-native/IconArrowUpCircle";
+import IconArrowUpLeft from "@tabler/icons-react-native/IconArrowUpLeft";
 import IconArrowUpRight from "@tabler/icons-react-native/IconArrowUpRight";
 import IconArrowUpRightCircle from "@tabler/icons-react-native/IconArrowUpRightCircle";
 import IconArrowsLeftRight from "@tabler/icons-react-native/IconArrowsLeftRight";
@@ -168,7 +169,7 @@ import type { AndroidSymbol, SFSymbol, SymbolViewProps } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
 
-import { ENGINE_ANDROID_ICONS } from "../../features/chats/components/kinEngineAndroidIcons";
+import { ENGINE_ANDROID_ICONS } from "../../features/chats/components/avalonEngineAndroidIcons";
 
 const ANDROID_ICON_BY_SF_SYMBOL = {
   ...ENGINE_ANDROID_ICONS,
@@ -193,6 +194,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "arrow.turn.left.up": IconArrowBackUp,
   "arrow.up": IconArrowUp,
   "arrow.up.circle": IconArrowUpCircle,
+  "arrow.up.left": IconArrowUpLeft,
   "arrow.up.left.and.arrow.down.right": IconArrowsDiagonal2,
   "arrow.down.right.and.arrow.up.left": IconArrowsMinimize,
   "arrow.up.right": IconArrowUpRight,

@@ -2,7 +2,7 @@ import { SettingsGroup } from "./SettingsGroup";
 import { ChevronRightIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { kinSettingHidden } from "~/kin/kinNoCode";
+import { avalonSettingHidden } from "~/avalon/avalonNoCode";
 import { cn } from "~/lib/utils";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { useSettingsSearchTarget, useSettingsSearchTargetId } from "./settingsLayout";
@@ -34,7 +34,7 @@ export function FoldedSettingsSection({
     setSeenSearchTargetId(searchTargetId);
     if (searchTargetId === id && !open) setOpen(true);
   }
-  if (kinSettingHidden(id)) return null;
+  if (avalonSettingHidden(id)) return null;
 
   if (headerPlacement === "outside") {
     return (
@@ -71,9 +71,9 @@ export function FoldedSettingsSection({
   return (
     <section id={id} ref={targetRef} tabIndex={-1} className="outline-none">
       <Collapsible open={open} onOpenChange={setOpen} render={<SettingsGroup divided={false} />}>
-        {/* On a narrow screen the controls drop below the title instead of covering it. */}
+        {/* Controls drop below the title once it and 2.5rem of summary no longer fit beside them. */}
         <div className="flex flex-wrap items-center gap-x-4 px-3 sm:px-4">
-          <CollapsibleTrigger className="flex min-h-11 min-w-0 flex-1 basis-40 items-center gap-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring rounded-md">
+          <CollapsibleTrigger className="flex min-h-11 min-w-0 flex-1 basis-auto items-center gap-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring rounded-md">
             <ChevronRightIcon
               aria-hidden
               className={cn(
@@ -83,7 +83,9 @@ export function FoldedSettingsSection({
             />
             <span className="shrink-0 text-sm font-medium">{title}</span>
             {summary ? (
-              <span className="min-w-0 text-xs text-muted-foreground">{summary}</span>
+              <span className="min-w-10 grow truncate text-xs text-muted-foreground contain-inline-size">
+                {summary}
+              </span>
             ) : null}
           </CollapsibleTrigger>
           {control ? (

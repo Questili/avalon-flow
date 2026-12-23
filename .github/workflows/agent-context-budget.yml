@@ -1,8 +1,8 @@
 name: Agent Context Budget
 
 # Fails when a PR raises a byte figure in an agentContextBudget.json above the base branch's.
-# AgentContextBudget.test.ts keeps T3's file equal to the measured context; Kin's tests keep the
-# measured context at or under Kin's file. Either way the context cannot grow without raising the
+# AgentContextBudget.test.ts keeps T3's file equal to the measured context; Avalon's tests keep the
+# measured context at or under Avalon's file. Either way the context cannot grow without raising the
 # file. To accept growth on purpose, a maintainer adds the agent-context-increase label.
 on:
   pull_request:
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      BUDGETS: apps/server/src/provider/agentContextBudget.json apps/server/src/kin/mcp/agentContextBudget.json
+      BUDGETS: apps/server/src/provider/agentContextBudget.json apps/server/src/avalon/mcp/agentContextBudget.json
       ALLOW_INCREASE: ${{ contains(github.event.pull_request.labels.*.name, 'agent-context-increase') }}
     steps:
       - name: Checkout
@@ -26,7 +26,7 @@ jobs:
         with:
           sparse-checkout: |
             apps/server/src/provider/agentContextBudget.json
-            apps/server/src/kin/mcp/agentContextBudget.json
+            apps/server/src/avalon/mcp/agentContextBudget.json
           sparse-checkout-cone-mode: false
           fetch-depth: 2
 
@@ -35,7 +35,7 @@ jobs:
       - name: Compare with main
         # HEAD is the PR merge commit; its first parent is the main it was built on. A freshly
         # fetched main can hold lower values the PR never saw, which would read as growth.
-        # Every number in the file, at any depth (Kin's are per seat and per tool); text and lists
+        # Every number in the file, at any depth (Avalon's are per seat and per tool); text and lists
         # are not sizes.
         run: |
           failed=0

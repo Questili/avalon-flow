@@ -8,11 +8,12 @@ import * as TestClock from "effect/testing/TestClock";
 import { EnvironmentAuthInvalidError } from "@t3tools/contracts";
 import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import {
-  appendClientConnectionParams,
+  appendClientAnalyticsParams,
   bootstrapRemoteBearerSession,
   exchangeRemoteDpopAccessToken,
   issueRemoteDpopWebSocketTicket,
   issueRemoteWebSocketTicket,
+  resolveDirectBearerWebSocketConnection,
   resolveRemoteDpopWebSocketConnectionUrl,
   resolveRemoteWebSocketConnectionUrl,
 } from "./remote.ts";
@@ -300,18 +301,25 @@ describe("remote environment authorization", () => {
     }),
   );
 
-  it("the level travels on the socket URL only when given", () => {
-    const params = (kinLevel?: number) => {
-      const url = new URL("wss://remote.example.com/ws");
-      appendClientConnectionParams(url, {
-        surface: "mobile",
-        ...(kinLevel === undefined ? {} : { kinLevel }),
+  it.effect("the level travels on the socket URL when given, also with telemetry off", () =>
+    Effect.gen(function* () {
+      const params = Effect.fnUntraced(function* (avalonLevel?: number) {
+        const url = new URL("wss://remote.example.com/ws");
+        yield* appendClientAnalyticsParams(url, {
+          surface: "mobile",
+          ...(avalonLevel === undefined ? {} : { avalonLevel }),
+        });
+        return Object.fromEntries(url.searchParams);
       });
-      return url.searchParams;
-    };
-    expect(params(3).get("clientKinLevel")).toBe("3");
-    expect(params().has("clientKinLevel")).toBe(false);
-  });
+      expect(yield* params(3)).toEqual({ clientAvalonLevel: "3" });
+      expect(yield* params()).toEqual({});
+    }).pipe(
+      Effect.provideService(ClientCapabilities.AnalyticsDevice, {
+        id: Effect.succeedNone,
+        enabled: () => false,
+      }),
+    ),
+  );
 
   it.effect("hedges a hung descriptor request and keeps waiting for a success", () =>
     Effect.gen(function* () {
@@ -344,6 +352,41 @@ describe("remote environment authorization", () => {
         }),
       );
       expect(yield* Fiber.join(fiber)).toMatchObject({ environmentId: "environment-remote" });
+    }),
+  );
+
+  it.effect("keeps analytics out of the handshake when consent is missing or withdrawn", () =>
+    Effect.gen(function* () {
+      let enabled = false;
+      let reads = 0;
+      const connect = resolveDirectBearerWebSocketConnection({
+        wsBaseUrl: "wss://remote.example.com/",
+        bearerToken: "bearer-token",
+        clientMetadata: { label: "Test", surface: "mobile", deviceType: "mobile" },
+        connectionMethod: "direct",
+      }).pipe(
+        Effect.provideService(ClientCapabilities.CloudSession, {
+          identity: Effect.succeedSome({ accountId: "user_connect" }),
+          clerkToken: Effect.succeed("clerk-token"),
+        }),
+        Effect.provideService(ClientCapabilities.AnalyticsDevice, {
+          enabled: () => enabled,
+          id: Effect.gen(function* () {
+            reads++;
+            enabled = false;
+            return yield* Effect.succeedSome("device-1");
+          }),
+        }),
+      );
+      const expected = {
+        socketUrl: "wss://remote.example.com/ws",
+        socketHeaders: { authorization: "Bearer bearer-token" },
+      };
+      expect(yield* connect).toEqual(expected);
+      expect(reads).toBe(0);
+      enabled = true;
+      expect(yield* connect).toEqual(expected);
+      expect(reads).toBe(1);
     }),
   );
 });

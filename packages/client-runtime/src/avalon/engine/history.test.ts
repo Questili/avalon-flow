@@ -1,0 +1,77 @@
+import type { AvalonEngineHistoryEntry } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  avalonEngineHistoryFold,
+  avalonEngineHistoryJoined,
+  avalonEngineHistoryLine,
+  avalonEngineUndoActive,
+} from "./history.ts";
+
+const makeEntry = (
+  seq: number,
+  over: Partial<AvalonEngineHistoryEntry> = {},
+): AvalonEngineHistoryEntry => ({
+  seq,
+  at: 1_797_919_200_000 + seq * 1_000,
+  record: { id: "tasks:1", kind: "tasks", title: "Build the API", one: "Task", own: true },
+  op: "edit",
+  who: { id: "rhea", name: "Rhea" },
+  summary: `Changed step ${seq}`,
+  changes: [],
+  ...over,
+});
+
+describe("engine history helpers", () => {
+  it("folds to newest three, expands in place before loading earlier pages, and joins without duplicates", () => {
+    const newest = [makeEntry(10), makeEntry(9), makeEntry(8), makeEntry(7), makeEntry(6)];
+    const shut = avalonEngineHistoryFold(newest, { open: false, older: 4 });
+    expect(shut.entries.map((e) => e.seq)).toEqual([10, 9, 8]);
+    expect(shut.earlier).toEqual({ count: 6, loads: false });
+    expect(shut.hide).toBe(false);
+
+    const open = avalonEngineHistoryFold(newest, { open: true, older: 4 });
+    expect(open.entries.map((e) => e.seq)).toEqual([10, 9, 8, 7, 6]);
+    expect(open.earlier).toEqual({ count: 4, loads: true });
+    expect(open.hide).toBe(true);
+
+    const joined = avalonEngineHistoryJoined(newest, [makeEntry(7), makeEntry(5), makeEntry(4)]);
+    expect(joined.map((e) => e.seq)).toEqual([10, 9, 8, 7, 6, 5, 4]);
+  });
+
+  it("formats provenance for agent turns, coding agents, for-whom, and checks undo expiry", () => {
+    const now = 1_797_919_250_000;
+    const agentLine = avalonEngineHistoryLine(
+      makeEntry(1, {
+        via: { kind: "agent", id: "chief", name: "Chief of Staff" },
+        forWhom: { id: "dev", name: "Dev" },
+      }),
+      now,
+    );
+    expect(agentLine.who).toBe("Rhea");
+    expect(agentLine.forWhom).toBe("Dev");
+    expect(agentLine.through).toBe("Chief of Staff");
+
+    const keyLine = avalonEngineHistoryLine(
+      makeEntry(2, {
+        via: { kind: "coding_agent", id: "k1", name: "Work laptop" },
+      }),
+      now,
+    );
+    expect(keyLine.through).toBe("coding agent “Work laptop”");
+
+    const undoLine = avalonEngineHistoryLine(
+      makeEntry(3, { via: { kind: "undo", name: "Undo" } }),
+      now,
+    );
+    expect(undoLine.through).toBeNull();
+
+    // The page's clock moves once a minute, so a fresh change can be ahead of it.
+    expect(avalonEngineHistoryLine(makeEntry(4, { at: now + 40_000 }), now).when).toBe("just now");
+
+    expect(
+      avalonEngineUndoActive({ seq: 3, until: now + 5_000, allowed: true }, now),
+    ).not.toBeNull();
+    expect(avalonEngineUndoActive({ seq: 3, until: now - 1, allowed: true }, now)).toBeNull();
+  });
+});

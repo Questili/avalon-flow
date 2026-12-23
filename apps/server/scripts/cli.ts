@@ -14,7 +14,7 @@ import { cliAssets } from "../../../scripts/lib/cli-assets.ts";
 import { findEsmImportsOfExternalPackages } from "../../../scripts/lib/cli-executable-imports.ts";
 import rootPackageJson from "../../../package.json" with { type: "json" };
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import { stageKinVisualLibraries } from "../src/kin/visualLibraries.ts";
+import { stageAvalonVisualLibraries } from "../src/avalon/visualLibraries.ts";
 import {
   ServerCliBootstrapTooLargeError,
   ServerCliBuildAssetMissingError,
@@ -90,8 +90,8 @@ const buildCmd = Command.make(
       );
 
       // A visual's libraries are dev dependencies, so a packaged server has only this copy.
-      yield* stageKinVisualLibraries(path.join(serverDir, "dist"));
-      yield* Effect.log("[cli] Staged Kin visual libraries into dist/visual-lib");
+      yield* stageAvalonVisualLibraries(path.join(serverDir, "dist"));
+      yield* Effect.log("[cli] Staged Avalon visual libraries into dist/visual-lib");
 
       const webDist = path.join(repoRoot, "apps/web/dist");
       const clientTarget = path.join(serverDir, "dist/client");

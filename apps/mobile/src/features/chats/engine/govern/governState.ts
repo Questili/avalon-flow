@@ -1,11 +1,11 @@
-import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
+import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import type {
-  KinEngineArchived,
-  KinEngineCard,
-  KinEngineDraftView,
-  KinEnginePeople,
-  KinEngineRole,
-  KinEngineVersion,
+  AvalonEngineArchived,
+  AvalonEngineCard,
+  AvalonEngineDraftView,
+  AvalonEnginePeople,
+  AvalonEngineRole,
+  AvalonEngineVersion,
 } from "@t3tools/contracts";
 
 export const GOVERN_PARTS = ["people", "automations", "versions", "status"] as const;
@@ -18,7 +18,7 @@ export type GovernGapKind = "offline" | "loading" | "failed" | "device_refused" 
 
 /** Why a govern section has nothing to show yet: offline beats loading/failed so it never hangs. */
 export function governGapKind(
-  state: Exclude<KinWorkReadState<unknown>, { readonly _tag: "ready" }>,
+  state: Exclude<AvalonWorkReadState<unknown>, { readonly _tag: "ready" }>,
   online: boolean,
 ): GovernGapKind {
   if (!online && (state._tag === "loading" || state._tag === "failed")) return "offline";
@@ -39,17 +39,17 @@ export const governBlocked = (input: {
   readonly busy: boolean;
 }): boolean => input.busy || !input.online || !input.may;
 
-/** Which top-level surface `KinEngineManageScreen` draws: non-owner gate, live-archived clash, or tabs. */
+/** Which top-level surface `AvalonEngineManageScreen` draws: non-owner gate, live-archived clash, or tabs. */
 export type GovernManageSurface =
   | { readonly _tag: "no_access" }
-  | { readonly _tag: "archived"; readonly away: KinEngineArchived }
+  | { readonly _tag: "archived"; readonly away: AvalonEngineArchived }
   | { readonly _tag: "manage" };
 
 export function governManageSurface(input: {
   readonly owner: boolean;
   readonly spacesReady: boolean;
-  readonly liveCard: KinEngineCard | undefined;
-  readonly archivedCard: KinEngineArchived | undefined;
+  readonly liveCard: AvalonEngineCard | undefined;
+  readonly archivedCard: AvalonEngineArchived | undefined;
 }): GovernManageSurface {
   if (!input.owner) return { _tag: "no_access" };
   if (input.spacesReady && input.liveCard === undefined && input.archivedCard !== undefined)
@@ -62,11 +62,11 @@ export type GovernGoneView =
   | { readonly _tag: "offline" }
   | { readonly _tag: "loading" }
   | { readonly _tag: "failed"; readonly cause: unknown }
-  | { readonly _tag: "archived"; readonly away: KinEngineArchived }
+  | { readonly _tag: "archived"; readonly away: AvalonEngineArchived }
   | { readonly _tag: "plain" };
 
 export function governGoneArchiveState(input: {
-  readonly archived: KinWorkReadState<{ readonly spaces: ReadonlyArray<KinEngineArchived> }>;
+  readonly archived: AvalonWorkReadState<{ readonly spaces: ReadonlyArray<AvalonEngineArchived> }>;
   readonly space: string;
   readonly online: boolean;
 }): GovernGoneView {
@@ -92,7 +92,7 @@ export interface GovernMenuEntry {
 /** Owner-only overflow entries for a live Space (still offered when paused so it can be resumed). */
 export function governMenuEntries(
   owner: boolean,
-  space: Pick<KinEngineCard, "paused"> | null,
+  space: Pick<AvalonEngineCard, "paused"> | null,
 ): ReadonlyArray<GovernMenuEntry> {
   if (!owner || space === null) return [];
   return [
@@ -116,20 +116,20 @@ export function governMenuEntries(
 
 /** Team members who do not already hold `role`. */
 export const governRoleCandidates = (
-  read: KinEnginePeople,
-  role: KinEngineRole,
-): ReadonlyArray<KinEnginePeople["team"][number]> =>
+  read: AvalonEnginePeople,
+  role: AvalonEngineRole,
+): ReadonlyArray<AvalonEnginePeople["team"][number]> =>
   read.team.filter((one) => !role.people.some((had) => had.id === one.id));
 
 /** Unique team members holding at least one role in this Space. */
-export const governRoleHoldersCount = (read: KinEnginePeople): number =>
+export const governRoleHoldersCount = (read: AvalonEnginePeople): number =>
   new Set(read.roles.flatMap((role) => role.people.map((one) => one.id))).size;
 
 export type GovernVersionRowState = "live" | "same_as_live" | "can_go_back";
 
 export function governVersionRowState(
-  one: KinEngineVersion,
-  live: KinEngineVersion | undefined,
+  one: AvalonEngineVersion,
+  live: AvalonEngineVersion | undefined,
 ): GovernVersionRowState {
   if (one.live) return "live";
   if (live?.backTo !== undefined && one.version === live.backTo) return "same_as_live";
@@ -145,10 +145,10 @@ export const governIsDraftClash = (problem: string | null): boolean =>
 
 export type GovernGoBackOutcome =
   | { readonly _tag: "open_draft"; readonly draftId: string }
-  | { readonly _tag: "misfits"; readonly draft: KinEngineDraftView }
+  | { readonly _tag: "misfits"; readonly draft: AvalonEngineDraftView }
   | { readonly _tag: "failed" };
 
-export function governGoBackOutcome(draft: KinEngineDraftView | null): GovernGoBackOutcome {
+export function governGoBackOutcome(draft: AvalonEngineDraftView | null): GovernGoBackOutcome {
   if (draft === null) return { _tag: "failed" };
   if (draft.problems.length > 0) return { _tag: "misfits", draft };
   return { _tag: "open_draft", draftId: draft.draftId };
@@ -161,8 +161,8 @@ export type GovernBringBackOutcome =
 
 export function governBringBackOutcome(
   done:
-    | { readonly _tag: "live"; readonly space: KinEngineCard }
-    | { readonly _tag: "draft"; readonly draft: KinEngineDraftView }
+    | { readonly _tag: "live"; readonly space: AvalonEngineCard }
+    | { readonly _tag: "draft"; readonly draft: AvalonEngineDraftView }
     | null,
 ): GovernBringBackOutcome {
   if (done === null) return { _tag: "failed" };
@@ -177,7 +177,7 @@ export const governBulletLines = (lead: string | null, items: ReadonlyArray<stri
 
 export const governArchivedLines = (
   lead: string,
-  away: KinEngineArchived,
+  away: AvalonEngineArchived,
   lines: {
     readonly getsBack: (person: string, role: string) => string;
     readonly replacesDraft?: string;

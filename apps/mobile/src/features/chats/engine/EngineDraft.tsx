@@ -1,7 +1,7 @@
 import type {
-  KinEngineCheckProgress,
-  KinEngineDraftView,
-  KinEnginePublishCard,
+  AvalonEngineCheckProgress,
+  AvalonEngineDraftView,
+  AvalonEnginePublishCard,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -17,15 +17,15 @@ import { EngineCan } from "./EngineCan";
 import { engineIcon } from "./engineIcon";
 
 export interface EngineDraftProps {
-  readonly draft: KinEngineDraftView;
-  readonly progress: KinEngineCheckProgress | null;
+  readonly draft: AvalonEngineDraftView;
+  readonly progress: AvalonEngineCheckProgress | null;
   /** A check is under way, whoever started it. */
   readonly checking: boolean;
   readonly busy: boolean;
   /** Why the last try didn't go through. */
   readonly problem: string | null;
   readonly onCheck: () => void;
-  readonly onPublish: (card: KinEnginePublishCard, answer: string | undefined) => void;
+  readonly onPublish: (card: AvalonEnginePublishCard, answer: string | undefined) => void;
   readonly onOpenLive: () => void;
   /** Opens Connections, for an app this Space needs. */
   readonly onConnect: () => void;
@@ -142,7 +142,7 @@ export function EngineDraft(props: EngineDraftProps) {
 
 /** What an owner reads before the tap: who can see it first, then what changes. */
 function EnginePublish(props: {
-  readonly card: KinEnginePublishCard;
+  readonly card: AvalonEnginePublishCard;
   readonly first: boolean;
   readonly busy: boolean;
   readonly onConnect: () => void;

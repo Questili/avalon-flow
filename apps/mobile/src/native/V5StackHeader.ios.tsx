@@ -1,7 +1,6 @@
 import type {
   NativeStackHeaderItem,
   NativeStackHeaderItemMenu,
-  NativeStackNavigationOptions,
 } from "@react-navigation/native-stack";
 import { useGT } from "gt-react-native";
 import { isValidElement, useEffect, useRef } from "react";
@@ -10,6 +9,7 @@ import { KeyboardController, useKeyboardState } from "react-native-keyboard-cont
 import { isDuoDevice } from "../lib/device-type";
 import { useMobileNavigationTheme } from "../lib/useMobileNavigationTheme";
 import { useDeviceType, useNativeLayoutMetrics } from "./native-layout-metrics";
+import type { ScreenOptions } from "./StackHeader";
 import { HeaderItemsWidthContext } from "./header-items-width";
 import {
   SearchBar,
@@ -33,7 +33,7 @@ type ToolbarItem =
   | NativeStackHeaderItem
   | HeaderBarButtonMailSearchToolbarItem
   | HeaderBarButtonSearchBarPlacementItem;
-type Options = NativeStackNavigationOptions & {
+type Options = ScreenOptions & {
   readonly unstable_navigationItemStyle?: "editor" | "navigator";
   readonly unstable_headerMinimizationBehavior?: StackHeaderMinimizationBehaviorIOS;
   readonly headerSubtitle?: string;
@@ -288,9 +288,11 @@ export function V5StackHeader(props: {
   }, [searchOptions?.autoFocus, autofocusRef]);
   const searchButton = !bottomSearch && searchOptions?.placement === "integratedButton";
   const placedSearch =
-    searchButton && "kinSearchFirst" in searchOptions && searchOptions.kinSearchFirst === true;
+    searchButton &&
+    "avalonSearchFirst" in searchOptions &&
+    searchOptions.avalonSearchFirst === true;
   if (placedSearch) {
-    trailing.push({ type: "item", id: "kin-search", searchBarPlacement: true });
+    trailing.push({ type: "item", id: "avalon-search", searchBarPlacement: true });
   }
   const itemsWidth =
     BAR_MARGINS +
@@ -339,9 +341,10 @@ export function V5StackHeader(props: {
           // resolves `automatic` to minimize on scroll, so the tall unfolded display opts out.
           minimizationBehavior: !isDuoDevice(deviceType)
             ? undefined
-            : deviceType === "duo-unfolded" &&
-                nativeMetrics &&
-                nativeMetrics.height > nativeMetrics.width
+            : options.headerMinimizationDisabled ||
+                (deviceType === "duo-unfolded" &&
+                  nativeMetrics &&
+                  nativeMetrics.height > nativeMetrics.width)
               ? "never"
               : options.unstable_headerMinimizationBehavior,
           tintColor: options.headerTintColor,

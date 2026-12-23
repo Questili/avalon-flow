@@ -1,11 +1,14 @@
-import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinListControls, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  avalonListControls,
+  type AvalonListQuery,
+} from "@t3tools/client-runtime/avalon/engine/lists";
 import type {
-  KinListLook,
-  KinListView,
-  KinTabsLook,
-} from "@t3tools/client-runtime/kin/engine/lookTypes";
-import type { KinEngineColumn } from "@t3tools/contracts";
+  AvalonListLook,
+  AvalonListView,
+  AvalonTabsLook,
+} from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import type { AvalonEngineColumn } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
@@ -22,9 +25,9 @@ import {
 } from "../../../components/ui/menuActionItems";
 import { Notice } from "../../../components/ui/Notice";
 import { GroupHeading } from "../../../components/ui/RecordRow";
-import { KinDayField } from "../components/KinDayField";
-import { KinTabChips } from "../components/KinTabChips";
-import { useKinTextGrows } from "../components/kinTextGrows";
+import { AvalonDayField } from "../components/AvalonDayField";
+import { AvalonTabChips } from "../components/AvalonTabChips";
+import { useAvalonTextGrows } from "../components/avalonTextGrows";
 import {
   engineClearSort,
   engineFilterChoices,
@@ -38,7 +41,7 @@ import type { EngineListState } from "./EngineLists";
 
 /** On a record's own page, fewer sub-records than this are quicker to scan than narrow. */
 const WORTH_NARROWING = 6;
-const VIEW_ICONS: Record<KinListView, string> = {
+const VIEW_ICONS: Record<AvalonListView, string> = {
   rows: "list.bullet",
   board: "square.grid.2x2",
   calendar: "calendar.badge.clock",
@@ -55,12 +58,12 @@ interface Choosing {
 
 /** Everything one column can be narrowed to, as its own part of the menu. */
 function filterItem(input: {
-  readonly column: KinEngineColumn;
-  readonly list: KinListLook;
-  readonly query: KinListQuery;
+  readonly column: AvalonEngineColumn;
+  readonly list: AvalonListLook;
+  readonly query: AvalonListQuery;
   readonly today: string;
   readonly gt: ReturnType<typeof useGT>;
-  readonly onChange: (query: KinListQuery) => void;
+  readonly onChange: (query: AvalonListQuery) => void;
 }): Choosing | null {
   const { column, gt, query, today, onChange } = input;
   const { name, label } = column;
@@ -121,12 +124,12 @@ function filterItem(input: {
 
 /** A list's name and total, one button for how to look at it, and what is switched on. */
 export function EngineListHead(props: {
-  readonly list: KinListLook;
+  readonly list: AvalonListLook;
   /** The other lists in this one's place, each a tap away. */
-  readonly tabs: KinTabsLook | null;
+  readonly tabs: AvalonTabsLook | null;
   readonly onTab: (place: string, list: string) => void;
   readonly state: EngineListState;
-  readonly onView: (view: KinListView) => void;
+  readonly onView: (view: AvalonListView) => void;
   readonly now: Date;
   readonly zone: string | null;
   readonly today: string;
@@ -137,23 +140,23 @@ export function EngineListHead(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const grows = useKinTextGrows();
+  const grows = useAvalonTextGrows();
   const { list, state, tabs, today } = props;
   const { block } = list;
   const { query, setQuery: change } = state;
-  const controls = kinListControls(block);
+  const controls = avalonListControls(block);
   const sortable = engineSortableColumns(controls.sort);
   const changed = Boolean(query.filters?.length) || query.sort !== undefined;
   const narrows =
     props.fixed !== true &&
     (changed || list.count >= (props.onRecord === true ? WORTH_NARROWING : 2));
-  const names: Record<KinListView, string> = {
+  const names: Record<AvalonListView, string> = {
     rows: gt`List`,
     board: gt`Board`,
     calendar: gt`Calendar`,
   };
   const sorted = sortable.find((column) => column.name === query.sort?.name);
-  const sortWord = (column: KinEngineColumn, down: boolean) =>
+  const sortWord = (column: AvalonEngineColumn, down: boolean) =>
     column.type._tag === "date"
       ? down
         ? gt`${{ field: column.label }}, latest first`
@@ -264,7 +267,7 @@ export function EngineListHead(props: {
         <View className="flex-row items-center">
           {/* Its strip runs past its own edge, so the button beside it keeps that much clear. */}
           <View className={titled ? "min-w-0 flex-1" : "min-w-0 flex-1 pe-4"}>
-            <KinTabChips
+            <AvalonTabChips
               label={gt`Lists here`}
               tabs={tabs.lists.map((one) => ({
                 id: one.id,
@@ -292,7 +295,7 @@ export function EngineListHead(props: {
       )}
       {list.view === "calendar" && on !== undefined && props.fixed !== true ? (
         <ListSection>
-          <KinDayField
+          <AvalonDayField
             label={gt`Go to a day`}
             icon="calendar.badge.clock"
             day={from ?? null}
@@ -333,7 +336,9 @@ export function EngineListHead(props: {
       {state.failed === null ? null : (
         <Notice
           message={state.failed.problem}
-          {...(state.failed.retry ? { action: { label: m(KIN_RETRY), onPress: state.retry } } : {})}
+          {...(state.failed.retry
+            ? { action: { label: m(AVALON_RETRY), onPress: state.retry } }
+            : {})}
         />
       )}
     </View>

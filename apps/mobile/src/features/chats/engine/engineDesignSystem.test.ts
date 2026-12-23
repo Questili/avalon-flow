@@ -17,7 +17,7 @@ const NATIVE = new Set([
   "ScrollViewInstance",
 ]);
 const FROM =
-  /^(\.\/|\.\.\/(components|state|widgets)\/|\.\.\/(KinSpaceFigures|KinWorkFormScreens|kinHaptics)$|\.\.\/\.\.\/\.\.\/(components\/ui|lib|native|state)\/|@t3tools\/(client-runtime|contracts)|react$|react-native$|gt-react-native$|effect\/|@effect\/atom-react$|@react-navigation\/native$|@legendapp\/list\/react-native$)/;
+  /^(\.\/|\.\.\/(components|state|widgets)\/|\.\.\/(AvalonSpaceFigures|AvalonWorkFormScreens|avalonHaptics)$|\.\.\/\.\.\/\.\.\/(components\/ui|lib|native|state)\/|@t3tools\/(client-runtime|contracts)|react$|react-native$|gt-react-native$|effect\/|@effect\/atom-react$|@react-navigation\/native$|@legendapp\/list\/react-native$)/;
 const LOOKS = [
   /\b(rounded|shadow|font-(sans|mono|\[)|text-(xs|sm|base|lg|xl|\[))/,
   /\bbg-(?!screen\b)/,

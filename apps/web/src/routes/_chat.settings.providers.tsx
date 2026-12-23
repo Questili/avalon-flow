@@ -5,17 +5,28 @@ import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 
 import { ProviderSettingsPanel } from "../components/settings/ProviderSettingsPanel";
+import {
+  SettingsLoadingNotice,
+  SettingsPageContainer,
+} from "../components/settings/settingsLayout";
 import { useSettingsScope } from "../components/settings/SettingsScopeContext";
-import { KinProvidersPage } from "../kin/settings/KinProvidersPage";
-import { KIN_WEB_ONLY } from "../kin/kinWebOnly";
+import { AvalonProvidersPage } from "../avalon/settings/AvalonProvidersPage";
+import { AVALON_WEB_ONLY } from "../avalon/avalonWebOnly";
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeProviderInstanceId = Schema.decodeUnknownOption(ProviderInstanceId);
 
 function SettingsProvidersRoute() {
   const target = Route.useSearch();
-  const { environment, scope } = useSettingsScope();
+  const { environment, scope, configPending } = useSettingsScope();
   const gt = useGT();
+  if (!environment && configPending) {
+    return (
+      <SettingsPageContainer>
+        <SettingsLoadingNotice />
+      </SettingsPageContainer>
+    );
+  }
   if (!environment) {
     return (
       <p className="p-8 text-sm text-muted-foreground">
@@ -25,7 +36,7 @@ function SettingsProvidersRoute() {
       </p>
     );
   }
-  if (KIN_WEB_ONLY) return <KinProvidersPage environment={environment} />;
+  if (AVALON_WEB_ONLY) return <AvalonProvidersPage environment={environment} />;
   return (
     <ProviderSettingsPanel
       environmentId={environment.environmentId}

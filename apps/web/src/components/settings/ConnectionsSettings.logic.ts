@@ -4,16 +4,13 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg, plural, part as gtPart } from "gt-react";
 
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
+import { isLocalLoopbackHost, isWildcardHost } from "@t3tools/shared/hostClassification";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
-import { namesKinJoinLink, readPastedKinJoin } from "../../kin/kinPastedJoinLink";
+import { namesAvalonJoinLink, readPastedAvalonJoin } from "../../avalon/avalonPastedJoinLink";
 import type { MessageResolver } from "../../i18n/messages";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
-import {
-  isLoopbackHostname,
-  type ServerClientSessionRecord,
-  type ServerPairingLinkRecord,
-} from "~/environments/primary";
+import type { ServerClientSessionRecord, ServerPairingLinkRecord } from "~/environments/primary";
 import {
   type AdvertisedEndpoint,
   type AuthClientMetadata,
@@ -133,6 +130,11 @@ export function resolveLocalVersionStatusLabel(
       ? resolve(msg`Update ${{ version: state.availableVersion }} available`)
       : resolve(msg("Update available"));
   }
+  if (state.status === "error") {
+    return state.errorContext === "check"
+      ? resolve(msg("Could not check for updates"))
+      : resolve(msg("Update failed"));
+  }
   return resolve(msg("Up to date"));
 }
 
@@ -179,6 +181,14 @@ export function formatAccessTimestamp(value: string, timestampFormat: TimestampF
   return formatDateTimeTimestamp(value, timestampFormat) || value;
 }
 
+function decodeSshUriUsername(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export function parseManualDesktopSshTarget(
   input: {
     readonly host: string;
@@ -192,7 +202,9 @@ export function parseManualDesktopSshTarget(
     throw new Error(resolve(msg("SSH host or alias is required.")));
   }
 
-  let hostname = rawHost;
+  // `ssh` also accepts its URI form, ssh://[user@]host[:port][/], with a percent-encoded user.
+  const sshUri = /^ssh:\/\/(.*?)\/?$/iu.exec(rawHost);
+  let hostname = sshUri ? sshUri[1]! : rawHost;
   let username = input.username.trim() || null;
   let port: number | null = null;
 
@@ -201,7 +213,7 @@ export function parseManualDesktopSshTarget(
     const inlineUsername = hostname.slice(0, atIndex).trim();
     hostname = hostname.slice(atIndex + 1).trim();
     if (!username && inlineUsername.length > 0) {
-      username = inlineUsername;
+      username = sshUri ? decodeSshUriUsername(inlineUsername) : inlineUsername;
     }
   }
 
@@ -245,7 +257,7 @@ export function parsePairingUrlFields(
 ): { readonly host: string; readonly pairingCode: string } | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
-  if (namesKinJoinLink(trimmed)) return null;
+  if (namesAvalonJoinLink(trimmed)) return null;
 
   try {
     const urlLikeInput =
@@ -282,8 +294,8 @@ export function parseRemotePairingFields(
   readonly host: string;
   readonly pairingCode: string;
 } {
-  const kinJoin = readPastedKinJoin(input.host, resolve);
-  if (kinJoin !== null) return kinJoin;
+  const avalonJoin = readPastedAvalonJoin(input.host, resolve);
+  if (avalonJoin !== null) return avalonJoin;
   const parsedPairingUrl = parsePairingUrlFields(input.host);
   if (parsedPairingUrl) return parsedPairingUrl;
 
@@ -314,16 +326,23 @@ export function formatDesktopSshConnectionError(
 }
 
 export function sortDesktopPairingLinks(links: ReadonlyArray<ServerPairingLinkRecord>) {
-  return [...links].toSorted(
-    (left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime(),
-  );
+  if (links.length < 2) return [...links];
+  return links
+    .map((link) => ({ link, time: Date.parse(link.createdAt) }))
+    .sort((left, right) => right.time - left.time)
+    .map(({ link }) => link);
 }
 
 export function summarizeAuthorizedClients(
-  sessions: ReadonlyArray<ServerClientSessionRecord>,
-  links: ReadonlyArray<ServerPairingLinkRecord>,
+  access: {
+    readonly sessions: ReadonlyArray<ServerClientSessionRecord>;
+    readonly links: ReadonlyArray<ServerPairingLinkRecord>;
+  } | null,
+  isLoading: boolean,
   resolve: MessageResolver = mSource,
-): string {
+): string | null {
+  if (access === null) return isLoading ? resolve(msg("Loading…")) : null;
+  const { sessions, links } = access;
   const parts = [
     resolve(
       msg`${plural(
@@ -350,15 +369,16 @@ export function summarizeAuthorizedClients(
 }
 
 export function sortDesktopClientSessions(sessions: ReadonlyArray<ServerClientSessionRecord>) {
-  return [...sessions].toSorted((left, right) => {
-    if (left.current !== right.current) {
-      return left.current ? -1 : 1;
-    }
-    if (left.connected !== right.connected) {
-      return left.connected ? -1 : 1;
-    }
-    return new Date(right.issuedAt).getTime() - new Date(left.issuedAt).getTime();
-  });
+  if (sessions.length < 2) return [...sessions];
+  return sessions
+    .map((session) => ({ session, time: Date.parse(session.issuedAt) }))
+    .sort(
+      (left, right) =>
+        Number(right.session.current) - Number(left.session.current) ||
+        Number(right.session.connected) - Number(left.session.connected) ||
+        right.time - left.time,
+    )
+    .map(({ session }) => session);
 }
 
 export function toDesktopPairingLinkRecord(pairingLink: AuthPairingLink): ServerPairingLinkRecord {
@@ -406,7 +426,7 @@ export function selectPairingEndpoint(
   );
 }
 
-/** A loopback server advertises a direct endpoint only once its Tailscale Serve URL answers, or reports a Kin public address behind a reverse proxy. */
+/** A loopback server advertises a direct endpoint only once its Tailscale Serve URL answers, or reports an Avalon public address behind a reverse proxy. */
 export function isServerNetworkAccessible(input: {
   readonly authPolicy: ServerAuthPolicy | null;
   readonly directEndpoints: ReadonlyArray<ServerDirectEndpoint> | undefined;
@@ -464,9 +484,17 @@ export function resolveCurrentOriginPairingUrl(
 ): string | null {
   const url = new URL("/pair", currentHref);
   // The packaged desktop window loads from t3code://app, which no other device can open.
-  if ((url.protocol !== "http:" && url.protocol !== "https:") || isLoopbackHostname(url.hostname)) {
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    isLocalLoopbackHost(url.hostname) ||
+    isWildcardHost(url.hostname)
+  ) {
     return null;
   }
+  // Every `.localhost` name resolves to loopback (RFC 6761), so it names the scanning device.
+  if (/(?:^|\.)localhost\.?$/u.test(url.hostname)) return null;
+  // WHATWG URL serializes IPv4-mapped IPv6 loopback (127.0.0.0/8) and wildcard (0.0.0.0) in hex.
+  if (/^\[::ffff:(?:7f[\da-f]{2}:|0:0\]$)/u.test(url.hostname)) return null;
   return setPairingTokenOnUrl(url, credential).toString();
 }
 

@@ -1,4 +1,4 @@
-import { KIN_ENGINE_ICONS, type KinEngineIcon } from "@t3tools/contracts";
+import { AVALON_ENGINE_ICONS, type AvalonEngineIcon } from "@t3tools/contracts";
 
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 
@@ -47,10 +47,10 @@ const SYMBOLS = {
   gym: "dumbbell",
   idea: "lightbulb",
   squares: "square.grid.2x2",
-} satisfies Readonly<Record<KinEngineIcon, AppSymbolName>>;
+} satisfies Readonly<Record<AvalonEngineIcon, AppSymbolName>>;
 
 /** A Space's icon on the phone; the squares when it has none. */
-export const engineIcon = (icon: KinEngineIcon | undefined) => SYMBOLS[icon ?? "squares"];
+export const engineIcon = (icon: AvalonEngineIcon | undefined) => SYMBOLS[icon ?? "squares"];
 
-export const isEngineIcon = (icon: string | undefined): icon is KinEngineIcon =>
-  KIN_ENGINE_ICONS.some((one) => one === icon);
+export const isEngineIcon = (icon: string | undefined): icon is AvalonEngineIcon =>
+  AVALON_ENGINE_ICONS.some((one) => one === icon);

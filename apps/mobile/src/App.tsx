@@ -27,6 +27,8 @@ import { ProjectChipIconRasterizer } from "./native/ProjectChipIconImages";
 import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet";
 import * as Dialog from "./components/ui/Dialog";
 import { useAuth } from "@clerk/expo";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { subscribeMovedThreadDrafts } from "@t3tools/client-runtime/state/peerLinks";
 import { environmentCatalog } from "./connection/catalog";
 import { AccountSheetHost } from "./features/layout/account-presentation";
 import { CloudAuthProvider } from "./features/cloud/CloudAuthProvider";
@@ -37,7 +39,7 @@ import {
   pruneIncomingShareImports,
   startIncomingShareInbox,
 } from "./features/sharing/IncomingShareProvider";
-import { installKin, phoneHome } from "./features/chats/installKin";
+import { installAvalon, phoneHome } from "./features/chats/installAvalon";
 import {
   installAgentNotificationNavigation,
   setAgentNotificationPathname,
@@ -54,20 +56,34 @@ import {
 } from "./features/settings/appearance/AppearancePreferencesProvider";
 import { installAgentThreadRowLayout } from "./features/threads/agentThreadRowLayout";
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
-import { KIN_ONLY } from "./lib/kinOnly";
-import { kinOnlyActionFromState, kinOnlyStateFromPath } from "./lib/kinOnlyStackNavigator";
-import { kinJoinFragmentAsQuery } from "@t3tools/shared/kinJoinLink";
+import { AVALON_ONLY } from "./lib/avalonOnly";
+import { avalonOnlyActionFromState, avalonOnlyStateFromPath } from "./lib/avalonOnlyStackNavigator";
+import { avalonJoinFragmentAsQuery } from "@t3tools/shared/avalonJoinLink";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { appAtomRegistry } from "./state/atom-registry";
-import { subscribeComposerDraftModelReconciliation } from "./state/use-composer-drafts";
-import { environmentThreadShells, foregroundReturnsAtom, threadEnvironment } from "./state/threads";
+import {
+  moveComposerDraftContent,
+  subscribeComposerDraftModelReconciliation,
+  unsentComposerDraftKeysAtom,
+} from "./state/use-composer-drafts";
+import {
+  environmentThreadShells,
+  foregroundReturnsAtom,
+  installIdleThreadPages,
+  threadEnvironment,
+} from "./state/threads";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
 import { useControlTheme } from "./components/ui/useControlTheme";
 import { preloadWelcomeArt } from "./components/ui/WelcomeIntro";
-import { consumeInitialAppURL, restoreDraftLinkState, shouldHandleAppLink } from "./lib/appLinking";
+import {
+  consumeInitialAppURL,
+  restoreDraftLinkState,
+  shouldHandleAppLink,
+  takeCachedAndroidNotificationPath,
+} from "./lib/appLinking";
 import { consumeAndroidLaunchIntent } from "./native/androidLaunchIntent";
-import { joinRefusals } from "./lib/kinJoinRefusals";
+import { joinRefusals } from "./lib/avalonJoinRefusals";
 import { hasCloudPublicConfig } from "./features/cloud/publicConfig";
 import { WelcomeAfterSignOut } from "./features/connection/WelcomeRouteScreen";
 import { takeScheduledTaskNewLink } from "./features/settings/scheduled-task-editor-state";
@@ -129,6 +145,7 @@ import {
 import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
+import { markLaunchSettled } from "./lib/launchSettled";
 import { perfProbe } from "./features/development/perf-probe-hooks";
 
 import "../global.css";
@@ -145,10 +162,10 @@ const linkingConfig = {
 } as const;
 
 function getAppStateFromPath(path: string, options: Parameters<typeof getStateFromPath>[1]) {
-  const variantState = kinOnlyStateFromPath(path, options);
+  const variantState = avalonOnlyStateFromPath(path, options);
   if (variantState) return variantState;
   return pipe(
-    getStateFromPath(kinJoinFragmentAsQuery(path), options),
+    getStateFromPath(avalonJoinFragmentAsQuery(path), options),
     (state) => restoreDraftLinkState(state, path),
     (state) => restoreSettingsLinkState(state, settingsLinkPage()),
     takeThreadPromptLink,
@@ -172,6 +189,15 @@ const appLinking = {
     shouldHandleAppLink(url, hasCloudPublicConfig(), (problem) =>
       joinRefusals.refused(url, problem),
     ),
+  ...(Platform.OS === "android" && {
+    subscribe(listener: (url: string) => void) {
+      const subscription = Linking.addEventListener("url", ({ url }) => {
+        if (rootNavigationRef.isReady()) takeCachedAndroidNotificationPath(Linking, url);
+        listener(url);
+      });
+      return () => subscription.remove();
+    },
+  }),
   getInitialURL: async () =>
     joinRefusals.launched(
       await consumeInitialAppURL({
@@ -191,7 +217,7 @@ const appLinking = {
     // A link to a chat is a choice of that chat, also when the app had reopened that same chat.
     if (selection?.payload.detail.name === "Thread") markWorkspaceThreadReopened(undefined);
     return (
-      kinOnlyActionFromState(state) ??
+      avalonOnlyActionFromState(state) ??
       // Our router handles the selection; React Navigation's type only lists its own actions.
       (selection as ReturnType<typeof getActionFromState>) ??
       pairingFormLinkAction(state, current) ??
@@ -232,6 +258,11 @@ function handleNavigationStateChange(state: NavigationState | undefined): void {
 function handleNavigationReady(): void {
   handleNavigationStateChange(rootNavigationRef.getRootState());
   flushRootNavigationQueue();
+  if (Platform.OS === "android") {
+    // Expo caches a tap even when the URL event arrives before navigation mounts.
+    const path = takeCachedAndroidNotificationPath(Linking);
+    if (path) linkToAppPath(path);
+  }
 }
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
@@ -258,14 +289,23 @@ const appServiceDisposers = [
     shellStateAtom: environmentShell.stateAtom,
     pendingThreadIdsAtom: threadEnvironment.pendingThreadIdsAtom,
   }),
+  subscribeMovedThreadDrafts({
+    registry: appAtomRegistry,
+    draftKeysAtom: unsentComposerDraftKeysAtom,
+    threadShellAtom: environmentThreadShells.quietThreadShellAtom,
+    threadRefsAtom: environmentThreadShells.threadRefsAtom,
+    catalogValueAtom: environmentCatalog.catalogValueAtom,
+    move: (from, to) => moveComposerDraftContent(scopedThreadKey(from), scopedThreadKey(to)),
+  }),
   installAppearanceRuntime(),
   installAgentThreadRowLayout(),
   installSubscriptionUsageRefresh(),
   installPermissionUpdateNotice(),
   installThreadOutboxDelivery(),
+  installIdleThreadPages(),
   installComposerAttachmentUploads(),
   phoneHome.installShareInbox(startIncomingShareInbox),
-  installKin(linkToAppPath, (path) => getAppStateFromPath(path, linkingConfig)),
+  installAvalon(linkToAppPath, (path) => getAppStateFromPath(path, linkingConfig)),
   installAgentNotificationNavigation(linkToAppPath),
   phoneHome.installShortcuts(() => installAppShortcuts(linkToAppPath)),
   installAppUpdateChecks(),
@@ -281,8 +321,8 @@ const SPLASH_WAIT_MS = 1_500;
 // Bundled images decode in a few frames; Welcome must open before the splash hold ends.
 const WELCOME_PRELOAD_MS = 1_500;
 
-// A Kin-only app registers no Welcome route (`kinOnlyRoutes.ts`): going there would hold its splash.
-const connectWelcome = !KIN_ONLY && hasCloudPublicConfig();
+// An Avalon-only app registers no Welcome route (`avalonOnlyRoutes.ts`): going there would hold its splash.
+const connectWelcome = !AVALON_ONLY && hasCloudPublicConfig();
 
 function ConnectLaunch() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
@@ -354,6 +394,10 @@ function SplashScreenCoordinator({
     settleLaunchSplashHomeRows();
     void SplashScreen.hide();
     markLaunchSplashHidden();
+    if (Platform.OS === "android") {
+      // hide() lets Android draw. Give the first frame a chance to paint before starting speech.
+      requestAnimationFrame(() => requestAnimationFrame(markLaunchSettled));
+    }
   }, [isReady, shellCachesRead, homeRowsPending, waitEnded, welcomeHeld, welcomePending]);
 
   return null;

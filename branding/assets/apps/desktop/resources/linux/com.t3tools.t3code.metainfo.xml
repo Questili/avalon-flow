@@ -8,10 +8,10 @@
   <description>
     <p>Avalon Flow: where people and AI work together, built on T3 Code.</p>
   </description>
-  <launchable type="desktop-id">kin.desktop</launchable>
-  <icon type="stock">kin</icon>
+  <launchable type="desktop-id">avalon.desktop</launchable>
+  <icon type="stock">avalon</icon>
   <provides>
-    <binary>kin</binary>
+    <binary>avalon</binary>
   </provides>
   <categories>
     <category>Development</category>

@@ -1,28 +1,31 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  KIN_ENGINE_NOTES_COPY,
-  kinNoteBodyRuns,
-  kinNoteMentionTargets,
-  kinRecordNoteDraftKey,
-  makeKinEngineNotesHooks,
-} from "@t3tools/client-runtime/kin/engine/notes";
-import { kinAskAgents, type KinAskAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
+  AVALON_ENGINE_NOTES_COPY,
+  avalonNoteBodyRuns,
+  avalonNoteMentionTargets,
+  avalonRecordNoteDraftKey,
+  makeAvalonEngineNotesHooks,
+} from "@t3tools/client-runtime/avalon/engine/notes";
 import {
-  kinApplyMention,
-  kinMentionQuery,
-  kinMentionSharedText,
-  type KinMentionTarget,
-} from "@t3tools/client-runtime/kin/kinGroups";
-import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
+  avalonAskAgents,
+  type AvalonAskAgent,
+} from "@t3tools/client-runtime/avalon/avalonAskRecord";
+import {
+  avalonApplyMention,
+  avalonMentionQuery,
+  avalonMentionSharedText,
+  type AvalonMentionTarget,
+} from "@t3tools/client-runtime/avalon/avalonGroups";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  formatKinWhen,
-  KIN_ENGINE_NOTE_BODY_MAX,
+  formatAvalonWhen,
+  AVALON_ENGINE_NOTE_BODY_MAX,
   type EnvironmentId,
-  type KinAttachment,
-  type KinEngineCard,
-  type KinEngineRecordNote,
-  type KinEngineRow,
+  type AvalonAttachment,
+  type AvalonEngineCard,
+  type AvalonEngineRecordNote,
+  type AvalonEngineRow,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -54,22 +57,22 @@ import {
   removeComposerDraftAttachment,
   useComposerDraft,
 } from "../../../state/use-composer-drafts";
-import { KinAvatar } from "../components/KinAvatar";
-import { KinLoadFailed } from "../components/KinLoadFailed";
-import { KinWorkTextField } from "../components/KinWorkPieces";
-import { kinAttachmentFailure } from "../state/kinAttachmentFailure";
-import { kinClient } from "../state/kinClient";
-import { kinHookApp } from "../state/kinHookApp";
-import { useKinHostAt } from "../state/useKinHost";
-import { useKinOpenChat } from "../state/useKinOpenChat";
-import { useKinWorkDirectory, type KinWorkTarget } from "../state/useKinWork";
+import { AvalonAvatar } from "../components/AvalonAvatar";
+import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
+import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
+import { avalonAttachmentFailure } from "../state/avalonAttachmentFailure";
+import { avalonClient } from "../state/avalonClient";
+import { avalonHookApp } from "../state/avalonHookApp";
+import { useAvalonHostAt } from "../state/useAvalonHost";
+import { useAvalonOpenChat } from "../state/useAvalonOpenChat";
+import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { engineLocale } from "./enginePage";
 
-const { useKinEngineNotes } = makeKinEngineNotesHooks(kinHookApp);
+const { useAvalonEngineNotes } = makeAvalonEngineNotesHooks(avalonHookApp);
 
 const previewSourceFor = (
   environmentId: EnvironmentId,
-  file: KinAttachment,
+  file: AvalonAttachment,
 ): FilePreviewSource => ({
   kind:
     file.type === "image"
@@ -90,24 +93,24 @@ const previewSourceFor = (
 
 /** Comments with `@mentions`, attached files, and "Talk it through" on any Space record. */
 export function EngineNotes(props: {
-  readonly target: KinWorkTarget;
-  readonly record: KinEngineRow;
-  readonly space: KinEngineCard;
+  readonly target: AvalonWorkTarget;
+  readonly record: AvalonEngineRow;
+  readonly space: AvalonEngineCard;
   readonly zone: string | null;
 }) {
   const { target, record, space, zone } = props;
   const gt = useGT();
   const m = useMessages();
   const locale = engineLocale(useLocale());
-  const online = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
-  const { names } = useKinWorkDirectory(target, true);
-  const notes = useKinEngineNotes(target, record.id);
+  const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
+  const { names } = useAvalonWorkDirectory(target, true);
+  const notes = useAvalonEngineNotes(target, record.id);
   const leadsResult = useAtomValue(
-    kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
+    avalonClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
   );
-  const agents = kinAskAgents(Option.getOrNull(AsyncResult.value(leadsResult)));
+  const agents = avalonAskAgents(Option.getOrNull(AsyncResult.value(leadsResult)));
 
-  const draftKey = kinRecordNoteDraftKey(target.orgId, record.id);
+  const draftKey = avalonRecordNoteDraftKey(target.orgId, record.id);
   const draft = useComposerDraft(draftKey);
   const serverConfig = useServerConfigs().get(target.environmentId) ?? null;
   const canCompose = online && notes.canPost && !space.paused;
@@ -124,12 +127,12 @@ export function EngineNotes(props: {
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const [talkOpen, setTalkOpen] = useState(false);
 
-  const targets = kinNoteMentionTargets(notes.mentionable, names.me ?? null);
-  const mention = kinMentionQuery(body, body.length, targets);
+  const targets = avalonNoteMentionTargets(notes.mentionable, names.me ?? null);
+  const mention = avalonMentionQuery(body, body.length, targets);
 
-  const pickMention = (picked: KinMentionTarget) => {
+  const pickMention = (picked: AvalonMentionTarget) => {
     if (mention === null) return;
-    const next = kinApplyMention(body, mention.start, body.length, picked.insert);
+    const next = avalonApplyMention(body, mention.start, body.length, picked.insert);
     setBody(next.text);
   };
 
@@ -140,7 +143,7 @@ export function EngineNotes(props: {
     if (!canCompose || busy || !hasContent) return;
     setUploadProblem(null);
     const staged = getComposerDraftSnapshot(draftKey).attachments;
-    let uploaded: ReadonlyArray<KinAttachment> = [];
+    let uploaded: ReadonlyArray<AvalonAttachment> = [];
     if (staged.length > 0) {
       setUploading(true);
       const prepared = await settlePromise(() =>
@@ -157,7 +160,7 @@ export function EngineNotes(props: {
       setUploading(false);
       if (AsyncResult.isFailure(prepared)) {
         setUploadProblem(
-          kinAttachmentFailure(
+          avalonAttachmentFailure(
             squashAtomCommandFailure(prepared),
             staged.map((attachment) => attachment.type),
           ).message,
@@ -168,7 +171,7 @@ export function EngineNotes(props: {
         setUploadProblem(gt`Attachments did not finish uploading.`);
         return;
       }
-      uploaded = prepared.value.attachments.flatMap((attachment): ReadonlyArray<KinAttachment> =>
+      uploaded = prepared.value.attachments.flatMap((attachment): ReadonlyArray<AvalonAttachment> =>
         "dataUrl" in attachment
           ? []
           : [
@@ -189,11 +192,11 @@ export function EngineNotes(props: {
     }
   };
 
-  const confirmRemove = (note: KinEngineRecordNote) => {
+  const confirmRemove = (note: AvalonEngineRecordNote) => {
     Dialog.confirm({
-      title: m(KIN_ENGINE_NOTES_COPY.removeTitle),
-      message: m(KIN_ENGINE_NOTES_COPY.removeDetail),
-      confirmText: m(KIN_ENGINE_NOTES_COPY.remove),
+      title: m(AVALON_ENGINE_NOTES_COPY.removeTitle),
+      message: m(AVALON_ENGINE_NOTES_COPY.removeDetail),
+      confirmText: m(AVALON_ENGINE_NOTES_COPY.remove),
       destructive: true,
       onConfirm: () => {
         void notes.remove(note.noteId);
@@ -211,8 +214,8 @@ export function EngineNotes(props: {
     !space.paused;
   const heading =
     notes.count > 0
-      ? `${m(KIN_ENGINE_NOTES_COPY.heading)} (${notes.count})`
-      : m(KIN_ENGINE_NOTES_COPY.heading);
+      ? `${m(AVALON_ENGINE_NOTES_COPY.heading)} (${notes.count})`
+      : m(AVALON_ENGINE_NOTES_COPY.heading);
   const errorLine = uploadProblem ?? notes.problem;
 
   return (
@@ -222,7 +225,7 @@ export function EngineNotes(props: {
           <ListActionRow
             icon="bubble.left"
             tone="accent"
-            label={m(KIN_ENGINE_NOTES_COPY.talk)}
+            label={m(AVALON_ENGINE_NOTES_COPY.talk)}
             onPress={() => setTalkOpen(true)}
           />
         </ListSection>
@@ -240,8 +243,8 @@ export function EngineNotes(props: {
               <AppActivityIndicator />
             </View>
           ) : notes.state._tag === "failed" ? (
-            <KinLoadFailed
-              title={m(KIN_ENGINE_NOTES_COPY.loadFailed)}
+            <AvalonLoadFailed
+              title={m(AVALON_ENGINE_NOTES_COPY.loadFailed)}
               cause={notes.state.cause}
               onRetry={notes.refresh}
             />
@@ -250,13 +253,13 @@ export function EngineNotes(props: {
               {notes.hasEarlier ? (
                 <ListActionRow
                   tone="accent"
-                  label={m(KIN_ENGINE_NOTES_COPY.loadEarlier)}
+                  label={m(AVALON_ENGINE_NOTES_COPY.loadEarlier)}
                   loading={notes.loadingEarlier}
                   onPress={() => void notes.loadEarlier()}
                 />
               ) : null}
               {notes.notes.length === 0 ? (
-                <ListRowLayout label={m(KIN_ENGINE_NOTES_COPY.empty)} disabled />
+                <ListRowLayout label={m(AVALON_ENGINE_NOTES_COPY.empty)} disabled />
               ) : (
                 notes.notes.map((note) => (
                   <PhoneNoteRow
@@ -284,22 +287,22 @@ export function EngineNotes(props: {
       {errorLine === null ? null : <Notice tone="danger" message={errorLine} />}
 
       {space.paused ? (
-        <Notice icon="pause" message={m(KIN_ENGINE_NOTES_COPY.paused)} />
+        <Notice icon="pause" message={m(AVALON_ENGINE_NOTES_COPY.paused)} />
       ) : !online ? (
-        <Notice message={m(KIN_ENGINE_NOTES_COPY.offline)} />
+        <Notice message={m(AVALON_ENGINE_NOTES_COPY.offline)} />
       ) : notes.canPost ? (
         <ListSection>
           <View className="gap-3 px-4 py-3">
-            <KinWorkTextField
-              label={m(KIN_ENGINE_NOTES_COPY.heading)}
+            <AvalonWorkTextField
+              label={m(AVALON_ENGINE_NOTES_COPY.heading)}
               value={body}
               onChangeText={setBody}
               placeholder={
                 targets.length > 0
-                  ? m(KIN_ENGINE_NOTES_COPY.placeholderMentions)
-                  : m(KIN_ENGINE_NOTES_COPY.placeholder)
+                  ? m(AVALON_ENGINE_NOTES_COPY.placeholderMentions)
+                  : m(AVALON_ENGINE_NOTES_COPY.placeholder)
               }
-              maxLength={KIN_ENGINE_NOTE_BODY_MAX}
+              maxLength={AVALON_ENGINE_NOTE_BODY_MAX}
               disabled={busy}
               multiline
             />
@@ -312,7 +315,7 @@ export function EngineNotes(props: {
                       targetItem.handle !== null
                         ? `${targetItem.name} (@${targetItem.handle})`
                         : targetItem.names > 1
-                          ? `${targetItem.name} · ${kinMentionSharedText(targetItem.names, m)}`
+                          ? `${targetItem.name} · ${avalonMentionSharedText(targetItem.names, m)}`
                           : targetItem.name
                     }
                     onPress={() => pickMention(targetItem)}
@@ -355,7 +358,9 @@ export function EngineNotes(props: {
               ) : null}
               <Button
                 tone="primary"
-                label={busy ? m(KIN_ENGINE_NOTES_COPY.sending) : m(KIN_ENGINE_NOTES_COPY.send)}
+                label={
+                  busy ? m(AVALON_ENGINE_NOTES_COPY.sending) : m(AVALON_ENGINE_NOTES_COPY.send)
+                }
                 disabled={busy || !hasContent}
                 onPress={() => void submit()}
               />
@@ -383,30 +388,30 @@ export function EngineNotes(props: {
 }
 
 function PhoneNoteRow(props: {
-  readonly note: KinEngineRecordNote;
+  readonly note: AvalonEngineRecordNote;
   readonly zone: string | null;
   readonly locale: string | undefined;
   readonly canRemove: boolean;
   readonly onRemove: () => void;
-  readonly onOpenFile: (file: KinAttachment) => void;
+  readonly onOpenFile: (file: AvalonAttachment) => void;
 }) {
   const { note } = props;
   const m = useMessages();
-  const when = formatKinWhen(note.createdAt, "dateTime", {
+  const when = formatAvalonWhen(note.createdAt, "dateTime", {
     zone: props.zone ?? undefined,
     locale: props.locale,
   });
 
   if (note.removed) {
-    return <ListRowLayout label={m(KIN_ENGINE_NOTES_COPY.removed)} detail={when} disabled />;
+    return <ListRowLayout label={m(AVALON_ENGINE_NOTES_COPY.removed)} detail={when} disabled />;
   }
 
-  const runs = kinNoteBodyRuns(note);
+  const runs = avalonNoteBodyRuns(note);
   return (
     <View className="gap-2 px-4 py-3">
       <View className="flex-row items-center justify-between gap-2">
         <View className="min-w-0 flex-1 flex-row items-center gap-2">
-          <KinAvatar
+          <AvalonAvatar
             avatar={{
               kind: note.author.kind,
               seed: `${note.author.kind}:${note.author.id}`,
@@ -425,7 +430,7 @@ function PhoneNoteRow(props: {
           <Button
             tone="secondary"
             icon="trash"
-            label={m(KIN_ENGINE_NOTES_COPY.remove)}
+            label={m(AVALON_ENGINE_NOTES_COPY.remove)}
             onPress={props.onRemove}
           />
         ) : null}
@@ -464,20 +469,20 @@ function PhoneNoteRow(props: {
 
 function PhoneTalkSheet(props: {
   readonly onClose: () => void;
-  readonly target: KinWorkTarget;
-  readonly record: KinEngineRow;
-  readonly space: KinEngineCard;
-  readonly agents: ReadonlyArray<KinAskAgent>;
+  readonly target: AvalonWorkTarget;
+  readonly record: AvalonEngineRow;
+  readonly space: AvalonEngineCard;
+  readonly agents: ReadonlyArray<AvalonAskAgent>;
   readonly talking: boolean;
   readonly problem: string | null;
   readonly onTalk: (
-    agentId: KinAskAgent["agentId"],
+    agentId: AvalonAskAgent["agentId"],
     message?: string,
-  ) => Promise<{ readonly chatId: Parameters<ReturnType<typeof useKinOpenChat>>[2] } | null>;
+  ) => Promise<{ readonly chatId: Parameters<ReturnType<typeof useAvalonOpenChat>>[2] } | null>;
 }) {
   const m = useMessages();
-  const openChat = useKinOpenChat();
-  const [picked, setPicked] = useState<KinAskAgent["agentId"] | null>(
+  const openChat = useAvalonOpenChat();
+  const [picked, setPicked] = useState<AvalonAskAgent["agentId"] | null>(
     props.agents[0]?.agentId ?? null,
   );
   const [message, setMessage] = useState("");
@@ -494,7 +499,7 @@ function PhoneTalkSheet(props: {
 
   return (
     <Sheet
-      title={m(KIN_ENGINE_NOTES_COPY.talk)}
+      title={m(AVALON_ENGINE_NOTES_COPY.talk)}
       onClose={props.onClose}
       dismissDisabled={props.talking}
     >
@@ -502,12 +507,12 @@ function PhoneTalkSheet(props: {
         <Text textRole="footnote" className="text-foreground-muted">
           {props.space.name} · {props.record.title}
         </Text>
-        <KinWorkTextField
-          label={m(KIN_ENGINE_NOTES_COPY.talkPlaceholder)}
+        <AvalonWorkTextField
+          label={m(AVALON_ENGINE_NOTES_COPY.talkPlaceholder)}
           value={message}
           onChangeText={setMessage}
-          placeholder={m(KIN_ENGINE_NOTES_COPY.talkPlaceholder)}
-          maxLength={KIN_ENGINE_NOTE_BODY_MAX}
+          placeholder={m(AVALON_ENGINE_NOTES_COPY.talkPlaceholder)}
+          maxLength={AVALON_ENGINE_NOTE_BODY_MAX}
           disabled={props.talking}
           multiline
           autoFocus
@@ -515,7 +520,7 @@ function PhoneTalkSheet(props: {
         {props.agents.length > 1 ? (
           <View className="gap-2">
             <Text textRole="footnote" className="text-foreground-muted">
-              {m(KIN_ENGINE_NOTES_COPY.talkWho)}
+              {m(AVALON_ENGINE_NOTES_COPY.talkWho)}
             </Text>
             <View className="flex-row flex-wrap gap-2">
               {props.agents.map((agent) => (
@@ -532,7 +537,7 @@ function PhoneTalkSheet(props: {
         {props.problem === null ? null : <Notice tone="danger" message={props.problem} />}
         <Button
           tone="primary"
-          label={m(KIN_ENGINE_NOTES_COPY.talkSend)}
+          label={m(AVALON_ENGINE_NOTES_COPY.talkSend)}
           disabled={selected === null || props.talking}
           onPress={() => void start()}
         />

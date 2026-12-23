@@ -1,10 +1,13 @@
-import { kinWorkAvatar, kinWorkPrincipalKey } from "@t3tools/client-runtime/kin/kinWork";
-import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
 import {
-  formatKinWhen,
-  KinPersonId,
-  type KinEnginePeople,
-  type KinEngineRole,
+  avalonWorkAvatar,
+  avalonWorkPrincipalKey,
+} from "@t3tools/client-runtime/avalon/avalonWork";
+import { avalonPeoplePickerChoices } from "@t3tools/client-runtime/avalon/avalonWorkList";
+import {
+  formatAvalonWhen,
+  AvalonPersonId,
+  type AvalonEnginePeople,
+  type AvalonEngineRole,
 } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
@@ -20,35 +23,35 @@ import { ListSection } from "../../../../components/ui/ListSection";
 import { ListRow } from "../../../../components/ui/ListRow";
 import { Sheet } from "../../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../../components/ui/SheetScrollView";
-import { KinAvatar } from "../../components/KinAvatar";
-import { KinPeoplePicker } from "../../components/KinPeoplePicker";
-import { kinHaptics } from "../../kinHaptics";
-import type { KinWorkTarget } from "../../state/useKinWork";
+import { AvalonAvatar } from "../../components/AvalonAvatar";
+import { AvalonPeoplePicker } from "../../components/AvalonPeoplePicker";
+import { avalonHaptics } from "../../avalonHaptics";
+import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
 import { GovernBullets, GovernGap, GovernNotice } from "./EngineGovernParts";
 import { governBlocked, governRoleCandidates } from "./governState";
-import type { useKinEnginePeople } from "./useKinEngineGovern";
+import type { useAvalonEnginePeople } from "./useAvalonEngineGovern";
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
-type Someone = KinEnginePeople["team"][number];
+type Someone = AvalonEnginePeople["team"][number];
 interface Picking {
   /** Snapshot the owner read; the host refuses if the Space's version changed meanwhile. */
-  readonly read: KinEnginePeople;
-  readonly role: KinEngineRole;
+  readonly read: AvalonEnginePeople;
+  readonly role: AvalonEngineRole;
   /** Chosen person awaiting confirmation inside the sheet (avoids Dialog-over-FormSheet races). */
   readonly chosen: Someone | null;
 }
 
-const principal = (id: string) => ({ _tag: "person" as const, personId: KinPersonId.make(id) });
+const principal = (id: string) => ({ _tag: "person" as const, personId: AvalonPersonId.make(id) });
 
 /** Who can open a Space, a role at a time: what it lets them do, who has it, give it, take it. */
 export function EngineGovernPeople(props: {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly spaceName: string;
   readonly zone: string | null;
   readonly online: boolean;
-  readonly state: ReturnType<typeof useKinEnginePeople>;
+  readonly state: ReturnType<typeof useAvalonEnginePeople>;
   /** The Spaces inside this one. Each keeps its own people. */
   readonly parts: ReadonlyArray<{ readonly space: string; readonly name: string }>;
   readonly onPart: (part: { readonly space: string; readonly name: string }) => void;
@@ -68,27 +71,27 @@ export function EngineGovernPeople(props: {
   const read = people.value;
   const blocked = governBlocked({ online, may, busy });
   const runChange = async (
-    seen: KinEnginePeople,
+    seen: AvalonEnginePeople,
     change: { readonly role: string; readonly person: string; readonly has: boolean },
   ) => {
     if (busy) return false;
     setPendingRole(change.role);
     const ok = await setRole(seen, change);
     setPendingRole(null);
-    if (ok) kinHaptics.success();
+    if (ok) avalonHaptics.success();
     else {
-      kinHaptics.error();
+      avalonHaptics.error();
       props.onProblem();
     }
     return ok;
   };
 
-  const confirmGive = async (seen: KinEnginePeople, role: KinEngineRole, who: Someone) => {
+  const confirmGive = async (seen: AvalonEnginePeople, role: AvalonEngineRole, who: Someone) => {
     await runChange(seen, { role: role.role, person: who.id, has: true });
     setSheetOpen(false);
   };
 
-  const askTake = (seen: KinEnginePeople, role: KinEngineRole, who: Someone) => {
+  const askTake = (seen: AvalonEnginePeople, role: AvalonEngineRole, who: Someone) => {
     void Dialog.confirm({
       title: gt`Take ${{ role: role.name }} away from ${{ name: who.name }}?`,
       message: gt`They stop seeing what it showed them at once. What they added stays, and you can give it back.`,
@@ -107,7 +110,7 @@ export function EngineGovernPeople(props: {
         {read.owners.map((one) => (
           <ListRowLayout
             key={one.id}
-            leading={<KinAvatar avatar={kinWorkAvatar(principal(one.id))} size="small" />}
+            leading={<AvalonAvatar avatar={avalonWorkAvatar(principal(one.id))} size="small" />}
             label={one.name}
           />
         ))}
@@ -138,14 +141,16 @@ export function EngineGovernPeople(props: {
                 <ListRowLayout label={gt`Nobody has this yet.`} disabled />
               ) : (
                 role.people.map((one) => {
-                  const day = formatKinWhen(one.at, "date", {
+                  const day = formatAvalonWhen(one.at, "date", {
                     zone: props.zone ?? undefined,
                     locale: engineLocale(locale),
                   });
                   return (
                     <ListRowLayout
                       key={one.id}
-                      leading={<KinAvatar avatar={kinWorkAvatar(principal(one.id))} size="small" />}
+                      leading={
+                        <AvalonAvatar avatar={avalonWorkAvatar(principal(one.id))} size="small" />
+                      }
                       label={one.name}
                       description={gt`Given by ${{ name: one.by.name }}, ${{ day }}`}
                       accessory={
@@ -208,8 +213,8 @@ export function EngineGovernPeople(props: {
                     <GovernBullets lines={picking.role.says} />
                   </ListSection>
                 )}
-                <KinPeoplePicker
-                  choices={kinPeoplePickerChoices(
+                <AvalonPeoplePicker
+                  choices={avalonPeoplePickerChoices(
                     pickLeft.map((one) => ({ who: principal(one.id), name: one.name })),
                   )}
                   me={null}
@@ -218,7 +223,7 @@ export function EngineGovernPeople(props: {
                   disabled={blocked}
                   onPress={(row) => {
                     const who = pickLeft.find(
-                      (one) => kinWorkPrincipalKey(principal(one.id)) === row.key,
+                      (one) => avalonWorkPrincipalKey(principal(one.id)) === row.key,
                     );
                     if (who !== undefined) setPicking({ ...picking, chosen: who });
                   }}
@@ -229,8 +234,8 @@ export function EngineGovernPeople(props: {
                 <ListSection title={gt`In ${{ space: spaceName }}, this role:`}>
                   <ListRowLayout
                     leading={
-                      <KinAvatar
-                        avatar={kinWorkAvatar(principal(picking.chosen.id))}
+                      <AvalonAvatar
+                        avatar={avalonWorkAvatar(principal(picking.chosen.id))}
                         size="small"
                       />
                     }

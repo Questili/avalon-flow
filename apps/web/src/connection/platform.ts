@@ -45,6 +45,7 @@ import * as Stream from "effect/Stream";
 import { FetchHttpClient } from "effect/http";
 
 import { APP_VERSION } from "../branding";
+import { getClientLabs, getClientTelemetryTier } from "../cloud/publicConfig";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 import {
@@ -52,8 +53,8 @@ import {
   type PrimaryEnvironmentTarget,
 } from "../environments/primary/target";
 import { clearComposerDraftsEnvironment } from "../composerDraftStore";
-import { clearKinDraftsEnvironment } from "../kin/kinDraft";
-import { kinWaiting } from "../kin/kinWaiting";
+import { clearAvalonDraftsEnvironment } from "../avalon/avalonDraft";
+import { avalonWaiting } from "../avalon/avalonWaiting";
 import { isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { randomUUID } from "../lib/utils";
@@ -409,6 +410,11 @@ const ANALYTICS_DEVICE_ID_KEY = "t3code:analytics-device-id";
 
 // Lives as long as this browser profile's site data. Storage can be blocked, which only drops the id.
 const analyticsDevice = {
+  enabled: () => {
+    const tier = getClientTelemetryTier();
+    return tier !== null && tier !== "off";
+  },
+  labs: getClientLabs,
   id: Effect.sync(
     Option.liftThrowable(() => {
       const existing = window.localStorage.getItem(ANALYTICS_DEVICE_ID_KEY);
@@ -901,8 +907,8 @@ const layerEnvironmentOwnedDataCleanup = Layer.succeed(
     clear: Effect.fn("Persistence.EnvironmentOwnedDataCleanup.clear")(function (environmentId) {
       return Effect.sync(() => {
         clearComposerDraftsEnvironment(environmentId);
-        clearKinDraftsEnvironment(environmentId);
-        void kinWaiting.clearEnvironment(environmentId);
+        clearAvalonDraftsEnvironment(environmentId);
+        void avalonWaiting.clearEnvironment(environmentId);
         clearIssueCommentDraftsEnvironment(appAtomRegistry, environmentId);
       }).pipe(
         Effect.andThen(

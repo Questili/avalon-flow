@@ -1,6 +1,7 @@
+import "./avalon/avalonFromKin";
 import { showBootError } from "./lib/bootError";
 import { chunkLoadState, handleChunkLoadErrors } from "./lib/chunkReloadGuard";
-import { waitForChunkReloadProbe } from "./lib/chunkReloadGuard.kin";
+import { waitForChunkReloadProbe } from "./lib/chunkReloadGuard.avalon";
 
 handleChunkLoadErrors();
 

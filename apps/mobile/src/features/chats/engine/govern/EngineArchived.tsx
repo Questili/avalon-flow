@@ -1,8 +1,8 @@
 import { useNavigation } from "@react-navigation/native";
-import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
-import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
-import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
-import { formatKinWhen, type KinEngineArchived } from "@t3tools/contracts";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { formatAvalonWhen, type AvalonEngineArchived } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 
@@ -12,14 +12,14 @@ import { EmptyState } from "../../../../components/ui/EmptyState";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
-import { KinLoadFailed } from "../../components/KinLoadFailed";
-import { KinSkeletonStatus, KinWorkRowSkeletons } from "../../components/KinSkeletons";
-import { KinWorkFrame } from "../../components/KinWorkPieces";
-import { useKinListPull } from "../../components/useKinListPull";
-import { kinHaptics } from "../../kinHaptics";
-import { retryKinAccess } from "../../state/kinClient";
-import { useKinHostAt } from "../../state/useKinHost";
-import { useKinWorkZone, type KinWorkTarget } from "../../state/useKinWork";
+import { AvalonLoadFailed } from "../../components/AvalonLoadFailed";
+import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../../components/AvalonSkeletons";
+import { AvalonWorkFrame } from "../../components/AvalonWorkPieces";
+import { useAvalonListPull } from "../../components/useAvalonListPull";
+import { avalonHaptics } from "../../avalonHaptics";
+import { retryAvalonAccess } from "../../state/avalonClient";
+import { useAvalonHostAt } from "../../state/useAvalonHost";
+import { useAvalonWorkZone, type AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
 import { GovernNotice } from "./EngineGovernParts";
 import {
@@ -31,17 +31,17 @@ import {
 } from "./governState";
 import {
   useEngineDraftWaits,
-  useKinEngineArchive,
-  useKinEngineOwner,
+  useAvalonEngineArchive,
+  useAvalonEngineOwner,
   useOpenEngineDraft,
-} from "./useKinEngineGovern";
+} from "./useAvalonEngineGovern";
 
 /** Archived engine Spaces for owners; empty and zero RPCs for everyone else. */
 export function EngineArchivedSpaces(props: {
-  readonly target: KinWorkTarget;
-  readonly children: (spaces: ReadonlyArray<KinEngineArchived>) => ReactNode;
+  readonly target: AvalonWorkTarget;
+  readonly children: (spaces: ReadonlyArray<AvalonEngineArchived>) => ReactNode;
 }) {
-  return useKinEngineOwner(props.target.environmentId) ? (
+  return useAvalonEngineOwner(props.target.environmentId) ? (
     <OwnersArchived {...props} />
   ) : (
     props.children([])
@@ -49,20 +49,20 @@ export function EngineArchivedSpaces(props: {
 }
 
 function OwnersArchived(props: {
-  readonly target: KinWorkTarget;
-  readonly children: (spaces: ReadonlyArray<KinEngineArchived>) => ReactNode;
+  readonly target: AvalonWorkTarget;
+  readonly children: (spaces: ReadonlyArray<AvalonEngineArchived>) => ReactNode;
 }) {
-  const { archived } = useKinEngineArchive(props.target);
+  const { archived } = useAvalonEngineArchive(props.target);
   return props.children(archived._tag === "ready" ? archived.value.spaces : []);
 }
 
 /** Shared body for an archived Space, used on both a gone Space route and a live-archived clash. */
 export function EngineArchivedBody(props: {
-  readonly target: KinWorkTarget;
-  readonly away: KinEngineArchived;
+  readonly target: AvalonWorkTarget;
+  readonly away: AvalonEngineArchived;
   readonly zone: string | null;
   readonly online: boolean;
-  readonly archiveState: ReturnType<typeof useKinEngineArchive>;
+  readonly archiveState: ReturnType<typeof useAvalonEngineArchive>;
   readonly onRestored: () => void;
   readonly onProblem?: () => void;
 }) {
@@ -73,7 +73,7 @@ export function EngineArchivedBody(props: {
   const waits = useEngineDraftWaits(target, away.space);
   const openDraft = useOpenEngineDraft(target);
   const blocked = governBlocked({ online, may, busy });
-  const when = formatKinWhen(away.at, "dateYear", {
+  const when = formatAvalonWhen(away.at, "dateYear", {
     zone: props.zone ?? undefined,
     locale: engineLocale(locale),
   });
@@ -82,11 +82,11 @@ export function EngineArchivedBody(props: {
     if (busy) return;
     const outcome = governBringBackOutcome(await bringBack(away.space, overDraft));
     if (outcome._tag === "failed") {
-      kinHaptics.error();
+      avalonHaptics.error();
       props.onProblem?.();
       return;
     }
-    kinHaptics.success();
+    avalonHaptics.success();
     if (outcome._tag === "open_draft") openDraft(away.space, outcome.draftId, "replace");
     else props.onRestored();
   };
@@ -162,12 +162,12 @@ export function EngineArchivedBody(props: {
  * and offers Bring it back; for everyone else, renders the standard empty screen without asking.
  */
 export function EngineGoneScreen(props: {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly space: string;
-  readonly state: Extract<KinWorkReadState<unknown>, { readonly _tag: "gone" | "refused" }>;
+  readonly state: Extract<AvalonWorkReadState<unknown>, { readonly _tag: "gone" | "refused" }>;
   readonly onRestored: () => void;
 }) {
-  return useKinEngineOwner(props.target.environmentId) ? (
+  return useAvalonEngineOwner(props.target.environmentId) ? (
     <OwnersGone {...props} />
   ) : (
     <PlainGone state={props.state} />
@@ -175,74 +175,74 @@ export function EngineGoneScreen(props: {
 }
 
 function PlainGone(props: {
-  readonly state: Extract<KinWorkReadState<unknown>, { readonly _tag: "gone" | "refused" }>;
+  readonly state: Extract<AvalonWorkReadState<unknown>, { readonly _tag: "gone" | "refused" }>;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
   const gone = props.state._tag === "gone";
   return (
-    <KinWorkFrame title="" onBack={() => navigation.goBack()}>
+    <AvalonWorkFrame title="" onBack={() => navigation.goBack()}>
       <EmptyState
         variant="plain"
-        title={m(gone ? KIN_SPACE_COPY.gone : KIN_SPACE_COPY.noAccessTitle)}
-        detail={gone ? m(KIN_SPACE_COPY.goneDetail) : gt`An owner can open it to you.`}
+        title={m(gone ? AVALON_SPACE_COPY.gone : AVALON_SPACE_COPY.noAccessTitle)}
+        detail={gone ? m(AVALON_SPACE_COPY.goneDetail) : gt`An owner can open it to you.`}
       />
-    </KinWorkFrame>
+    </AvalonWorkFrame>
   );
 }
 
 function OwnersGone(props: {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly space: string;
-  readonly state: Extract<KinWorkReadState<unknown>, { readonly _tag: "gone" | "refused" }>;
+  readonly state: Extract<AvalonWorkReadState<unknown>, { readonly _tag: "gone" | "refused" }>;
   readonly onRestored: () => void;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
   const { target, space } = props;
-  const archiveState = useKinEngineArchive(target);
+  const archiveState = useAvalonEngineArchive(target);
   const { archived, refresh } = archiveState;
-  const { zone } = useKinWorkZone(target);
-  const online = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
-  const pull = useKinListPull(false, refresh);
+  const { zone } = useAvalonWorkZone(target);
+  const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
+  const pull = useAvalonListPull(false, refresh);
 
   const view = governGoneArchiveState({ archived, space, online });
 
   if (view._tag === "offline")
     return (
-      <KinWorkFrame title="" onBack={() => navigation.goBack()}>
+      <AvalonWorkFrame title="" onBack={() => navigation.goBack()}>
         <Notice icon="wifi.slash" message={gt`You're offline. This opens when you're back.`} />
-      </KinWorkFrame>
+      </AvalonWorkFrame>
     );
 
   if (view._tag === "loading")
     return (
-      <KinWorkFrame title="" onBack={() => navigation.goBack()}>
-        <KinSkeletonStatus label={gt`Loading`}>
-          <KinWorkRowSkeletons />
-        </KinSkeletonStatus>
-      </KinWorkFrame>
+      <AvalonWorkFrame title="" onBack={() => navigation.goBack()}>
+        <AvalonSkeletonStatus label={gt`Loading`}>
+          <AvalonWorkRowSkeletons />
+        </AvalonSkeletonStatus>
+      </AvalonWorkFrame>
     );
 
   if (view._tag === "failed")
     return (
-      <KinWorkFrame title="" onBack={() => navigation.goBack()}>
-        <KinLoadFailed
+      <AvalonWorkFrame title="" onBack={() => navigation.goBack()}>
+        <AvalonLoadFailed
           title={gt`Couldn't load this`}
           cause={view.cause}
           onRetry={() => {
-            retryKinAccess(target.environmentId);
+            retryAvalonAccess(target.environmentId);
             refresh();
           }}
         />
-      </KinWorkFrame>
+      </AvalonWorkFrame>
     );
 
   if (view._tag === "plain") return <PlainGone state={props.state} />;
 
   return (
-    <KinWorkFrame
+    <AvalonWorkFrame
       title={view.away.name}
       onBack={() => navigation.goBack()}
       pull={pull}
@@ -256,6 +256,6 @@ function OwnersGone(props: {
         archiveState={archiveState}
         onRestored={props.onRestored}
       />
-    </KinWorkFrame>
+    </AvalonWorkFrame>
   );
 }

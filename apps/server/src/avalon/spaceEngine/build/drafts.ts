@@ -1,0 +1,111 @@
+import type { AvalonEngineCheckReport, AvalonEnginePublishCard } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import type { SqlError } from "effect/sql/SqlError";
+
+import type { AdjustPlan } from "../adjust/migrate.ts";
+import type { CountInChoice } from "./countIn.ts";
+
+/** The check a draft last had, and exactly what it was a check of. */
+export type DraftCheck = {
+  readonly checkId: string;
+  readonly rev: number;
+  /** `Company.definition` underneath when it ran. */
+  readonly definition: number;
+  readonly engine: string;
+  /** The drafts checked with it, as they were: `space@rev`. */
+  readonly beside: ReadonlyArray<string>;
+  readonly report: AvalonEngineCheckReport;
+};
+
+/** One working draft for each Space, live or not. */
+export type SpaceDraft = {
+  readonly orgId: string;
+  readonly space: string;
+  readonly rev: number;
+  readonly body: string;
+  readonly by: string;
+  readonly at: number;
+  /** Kinds a person chose to have beside a similar one. */
+  readonly keepBoth: ReadonlyArray<string>;
+  /** It is this earlier version again, word for word. Any edit makes it an ordinary draft. */
+  readonly back?: number;
+  /** Record moves planned by Settings for removed steps or choices. Cleared by any other edit. */
+  readonly adjust?: AdjustPlan;
+  readonly check?: DraftCheck;
+  readonly asked?: {
+    readonly checkId: string;
+    readonly by: string;
+    readonly cards: ReadonlyArray<AvalonEnginePublishCard>;
+    readonly answer?: string;
+    /** Composite Spaces the owner was asked whether to include this draft in. */
+    readonly countIn?: ReadonlyArray<CountInChoice>;
+    /** Cards tapped so far, by their own ids. */
+    readonly tapped: ReadonlyArray<string>;
+  };
+};
+
+export interface DraftStore {
+  readonly get: (orgId: string, space: string) => Effect.Effect<SpaceDraft | undefined, SqlError>;
+  readonly all: (orgId: string) => Effect.Effect<ReadonlyArray<SpaceDraft>, SqlError>;
+  /**
+   * Saves over the draft exactly as it was read, its check and its taps too; false when anyone
+   * saved anything in between.
+   */
+  readonly save: (
+    draft: SpaceDraft,
+    was: SpaceDraft | undefined,
+  ) => Effect.Effect<boolean, SqlError>;
+}
+
+const written = (draft: SpaceDraft) => JSON.stringify(draft);
+
+export const memoryDrafts = (): DraftStore => {
+  const kept = new Map<string, SpaceDraft>();
+  const key = (orgId: string, space: string) => `${orgId}\0${space}`;
+  return {
+    get: (orgId, space) => Effect.sync(() => kept.get(key(orgId, space))),
+    all: (orgId) => Effect.sync(() => [...kept.values()].filter((draft) => draft.orgId === orgId)),
+    save: (draft, was) =>
+      Effect.sync(() => {
+        const at = key(draft.orgId, draft.space);
+        const now = kept.get(at);
+        if ((now && written(now)) !== (was && written(was))) return false;
+        kept.set(at, draft);
+        return true;
+      }),
+  };
+};
+
+type DraftRow = { readonly json: string };
+const read = (row: DraftRow) => JSON.parse(row.json) as SpaceDraft;
+
+/** Over `avalon_engine_drafts (org_id, space, rev, json, saved_at, PRIMARY KEY (org_id, space))`. */
+export const sqlDrafts: Effect.Effect<DraftStore, never, SqlClient.SqlClient> = Effect.map(
+  SqlClient.SqlClient,
+  (sql): DraftStore => ({
+    get: (orgId, space) =>
+      Effect.map(
+        sql<DraftRow>`SELECT json FROM avalon_engine_drafts
+          WHERE org_id = ${orgId} AND space = ${space}`,
+        ([row]) => (row === undefined ? undefined : read(row)),
+      ),
+    all: (orgId) =>
+      Effect.map(
+        sql<DraftRow>`SELECT json FROM avalon_engine_drafts WHERE org_id = ${orgId} ORDER BY space`,
+        (rows) => rows.map(read),
+      ),
+    save: (draft, was) =>
+      Effect.map(
+        was === undefined
+          ? sql`INSERT INTO avalon_engine_drafts (org_id, space, rev, json, saved_at)
+              VALUES (${draft.orgId}, ${draft.space}, ${draft.rev}, ${written(draft)}, ${draft.at})
+              ON CONFLICT (org_id, space) DO NOTHING RETURNING rev`
+          : sql`UPDATE avalon_engine_drafts
+              SET rev = ${draft.rev}, json = ${written(draft)}, saved_at = ${draft.at}
+              WHERE org_id = ${draft.orgId} AND space = ${draft.space} AND json = ${written(was)}
+              RETURNING rev`,
+        (rows) => rows.length > 0,
+      ),
+  }),
+);

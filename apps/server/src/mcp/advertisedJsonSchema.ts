@@ -168,7 +168,7 @@ const compact = (
  */
 export const advertisedJsonSchema = (
   tool: Tool.Any,
-  options?: { readonly concise?: boolean; readonly kin?: boolean },
+  options?: { readonly concise?: boolean; readonly avalon?: boolean },
 ) => {
   const parameters = tool.parametersSchema.ast;
   const keepsNull = new Set(
@@ -183,7 +183,7 @@ export const advertisedJsonSchema = (
     Tool.getJsonSchema(tool),
     false,
     {
-      concise: (options?.concise ?? options?.kin) === true,
+      concise: (options?.concise ?? options?.avalon) === true,
       stripOpenRest: describedFields !== undefined,
     },
     keepsNull,

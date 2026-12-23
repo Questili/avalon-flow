@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { KinSettingsMoved } from "../kin/KinSettingsView";
+import { AvalonSettingsMoved } from "../avalon/AvalonSettingsView";
 
 function SettingsCompanyRoute() {
-  return <KinSettingsMoved page="company" />;
+  return <AvalonSettingsMoved page="company" />;
 }
 
 export const Route = createFileRoute("/_chat/settings/company")({

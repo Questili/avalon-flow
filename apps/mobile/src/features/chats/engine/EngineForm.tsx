@@ -1,14 +1,18 @@
-import { kinAmountTexts } from "@t3tools/client-runtime/kin/engine/cells";
+import { avalonAmountTexts } from "@t3tools/client-runtime/avalon/engine/cells";
 import {
-  kinFieldSent,
-  kinFormCommand,
-  kinFormParts,
-  kinFormStart,
-  kinRefusal,
-  type KinEngineDraft,
-} from "@t3tools/client-runtime/kin/engine/forms";
-import type { KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import type { KinEngineDoable, KinEngineFormField, KinEngineRow } from "@t3tools/contracts";
+  avalonFieldSent,
+  avalonFormCommand,
+  avalonFormParts,
+  avalonFormStart,
+  avalonRefusal,
+  type AvalonEngineDraft,
+} from "@t3tools/client-runtime/avalon/engine/forms";
+import type { AvalonLookContext } from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import type {
+  AvalonEngineDoable,
+  AvalonEngineFormField,
+  AvalonEngineRow,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type ScrollViewInstance, View } from "react-native";
@@ -34,16 +38,16 @@ const ABOVE_FIELD = 12;
 
 export interface EngineFormProps {
   /** What is being done, with every field it asks for. */
-  readonly doable: KinEngineDoable;
-  readonly row: KinEngineRow | null;
+  readonly doable: AvalonEngineDoable;
+  readonly row: AvalonEngineRow | null;
   /** The record whose page opened this form, so a new part doesn't re-ask its parent link. */
-  readonly about?: KinEngineRow | undefined;
+  readonly about?: AvalonEngineRow | undefined;
   /** The stage a move takes the record from, and what the one it goes to is called. */
   readonly stage?: string | undefined;
   readonly became?: string | undefined;
   /** What an amount is typed in when neither the act nor its record says. */
   readonly currency: string | null;
-  readonly context: KinLookContext;
+  readonly context: AvalonLookContext;
   readonly choices: EngineChoices;
   readonly files: EngineFileChoices;
   readonly uploadFile: EngineFileUpload;
@@ -53,11 +57,11 @@ export interface EngineFormProps {
   readonly onClose: () => void;
   /** Saved: the sheet closes without asking about what was typed. */
   readonly onSaved: () => void;
-  readonly onOpen: (row: KinEngineRow) => void;
+  readonly onOpen: (row: AvalonEngineRow) => void;
   /** Adds a record for a field to point at, in a form over this one. */
   readonly onAdd: EngineAdd;
   /** It was opened to choose a record, so one that is already here is chosen, not opened. */
-  readonly onChoose?: ((row: KinEngineRow) => void) | undefined;
+  readonly onChoose?: ((row: AvalonEngineRow) => void) | undefined;
 }
 
 /** What an act asks for, in a sheet that saves from its bar as every other form here does. */
@@ -66,7 +70,7 @@ export function EngineForm(props: EngineFormProps) {
   const m = useMessages();
   const { doable, context } = props;
   const row = props.row ?? undefined;
-  const [draft, setDraft] = useState<KinEngineDraft>(() => kinFormStart(doable, row));
+  const [draft, setDraft] = useState<AvalonEngineDraft>(() => avalonFormStart(doable, row));
   const [checked, setChecked] = useState(false);
   /** Files on their way: a save now would leave them behind. */
   const [uploading, setUploading] = useState(0);
@@ -83,16 +87,16 @@ export function EngineForm(props: EngineFormProps) {
     sure: engineCurrencyOf(doable, row, draft["currency"]) !== undefined,
     m,
   };
-  const sent = kinFormCommand(doable, draft, row, typing);
+  const sent = avalonFormCommand(doable, draft, row, typing);
   const { answer } = acts;
   const refusal =
-    answer?._tag === "refused" ? kinRefusal(answer, doable, m, props.about?.id) : null;
+    answer?._tag === "refused" ? avalonRefusal(answer, doable, m, props.about?.id) : null;
   /** The field it is about says it, so nothing more has to. */
   const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
   const problemOf = (name: string) =>
     refusal?.field === name ? refusal.say : checked && !sent.ok ? sent.problems[name] : undefined;
   const [all, setAll] = useState(false);
-  const { first, later: rest } = kinFormParts(doable, kinFormStart(doable, row), props.about);
+  const { first, later: rest } = avalonFormParts(doable, avalonFormStart(doable, row), props.about);
   // A problem is never left behind the fold.
   const open = all || rest.some((field) => problemOf(field.name) !== undefined);
   // "Record payment · ₹10,000": the question before saving repeats the one amount in it.
@@ -100,14 +104,14 @@ export function EngineForm(props: EngineFormProps) {
   const [amount] = amounts;
   const read =
     amounts.length === 1 && amount !== undefined && currency !== undefined
-      ? kinFieldSent(amount, draft[amount.name], typing)
+      ? avalonFieldSent(amount, draft[amount.name], typing)
       : null;
   const said =
     read?.ok === true &&
     typeof read.value === "object" &&
     read.value !== null &&
     "minor" in read.value
-      ? kinAmountTexts({ _tag: "money", amounts: [read.value] }, context)[0]
+      ? avalonAmountTexts({ _tag: "money", amounts: [read.value] }, context)[0]
       : undefined;
   const label = doable.id === "edit" ? gt`Save` : doable.label;
   const saves = said === undefined ? label : `${label} · ${said}`;
@@ -172,7 +176,7 @@ export function EngineForm(props: EngineFormProps) {
   };
   const lead = first[0]?.type._tag;
   const alone = doable.asks.length === 1;
-  const fields = (asks: ReadonlyArray<KinEngineFormField>, leads: boolean) =>
+  const fields = (asks: ReadonlyArray<AvalonEngineFormField>, leads: boolean) =>
     asks.map((field, index) => (
       <EngineFormField
         key={field.name}

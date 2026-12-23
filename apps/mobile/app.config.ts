@@ -2,7 +2,7 @@ import type { ExpoConfig } from "expo/config";
 
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
-import { isKinOnlyBuild } from "./src/lib/kinOnly.ts";
+import { isAvalonOnlyBuild } from "./src/lib/avalonOnly.ts";
 
 type AppVariant = "development" | "preview" | "production";
 
@@ -13,11 +13,11 @@ process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
-const isKinOnly = isKinOnlyBuild(repoEnv.EXPO_PUBLIC_KIN_ONLY);
-// The share extension and the widgets feed coding threads, so a Kin-only app ships neither.
-const shipsCodingExtensions = !isIosPersonalTeamBuild && !isKinOnly;
-// One camera permission on iOS serves both the QR scanner and what Kin's message box attaches.
-const CAMERA_PURPOSE = isKinOnly
+const isAvalonOnly = isAvalonOnlyBuild(repoEnv.EXPO_PUBLIC_AVALON_ONLY);
+// The share extension and the widgets feed coding threads, so an Avalon-only app ships neither.
+const shipsCodingExtensions = !isIosPersonalTeamBuild && !isAvalonOnly;
+// One camera permission on iOS serves both the QR scanner and what Avalon's message box attaches.
+const CAMERA_PURPOSE = isAvalonOnly
   ? "Allow T3 Code to access your camera so you can scan pairing QR codes and take photos and videos to attach, such as bills."
   : "Allow T3 Code to use your camera to scan pairing QR codes and capture photos and videos to attach.";
 const runtimeVersionPolicy =
@@ -232,7 +232,7 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
       },
     },
     android: {
-      enabled: !isKinOnly,
+      enabled: !isAvalonOnly,
       singleShareMimeTypes: ["*/*"],
       multipleShareMimeTypes: ["*/*"],
     },
@@ -276,7 +276,7 @@ const config: ExpoConfig = {
       `applinks:${HOSTED_APP_HOST}`,
     ],
     entitlements: {
-      "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
+      "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
     },
     infoPlist: {
       UISupportedInterfaceOrientations: [
@@ -385,8 +385,8 @@ const config: ExpoConfig = {
       },
     ],
     "expo-secure-store",
-    // Kin opens shared PDFs, photos and spreadsheets on its import screens.
-    ...(isKinOnly ? ["./plugins/withKinOpensFiles.cjs"] : []),
+    // Avalon opens shared PDFs, photos and spreadsheets on its import screens.
+    ...(isAvalonOnly ? ["./plugins/withAvalonOpensFiles.cjs"] : []),
     "expo-sqlite",
     ...(shipsCodingExtensions
       ? ["./plugins/withShareExtensionDisplayName.cjs", sharingPlugin]
@@ -397,7 +397,7 @@ const config: ExpoConfig = {
         icon: variant.assets.androidNotificationIcon,
         color: variant.assets.androidNotificationColor,
         mode: APP_VARIANT === "development" ? "development" : "production",
-        // A Kin chat read elsewhere wakes the app to take its banners off the pane.
+        // An Avalon chat read elsewhere wakes the app to take its banners off the pane.
         enableBackgroundRemoteNotifications: true,
       },
     ],
@@ -492,6 +492,7 @@ const config: ExpoConfig = {
     // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
     ...(shipsCodingExtensions ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
+    "./plugins/withAndroidOptionalHardwareFeatures.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
     "./plugins/withAndroidModernPopupMenu.cjs",

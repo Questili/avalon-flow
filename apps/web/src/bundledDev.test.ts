@@ -25,13 +25,15 @@ it("initializes React refresh before a shared UI chunk runs in bundled dev", asy
 
   try {
     await NodeFSP.mkdir(NodePath.join(root, "src/lib"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(root, "src/avalon"));
     await NodeFSP.writeFile(NodePath.join(root, "package.json"), '{"type":"module"}');
     for (const file of [
       "index.html",
       "src/bootstrap.ts",
+      "src/avalon/avalonFromKin.ts",
       "src/lib/bootError.ts",
       "src/lib/chunkReloadGuard.ts",
-      "src/lib/chunkReloadGuard.kin.ts",
+      "src/lib/chunkReloadGuard.avalon.ts",
     ]) {
       await NodeFSP.copyFile(new URL(`../${file}`, import.meta.url), NodePath.join(root, file));
     }
@@ -101,6 +103,7 @@ export const startup = Promise.resolve().then(() => globalThis.onStarted(Shared(
 const started = Promise.withResolvers();
 globalThis.window = globalThis;
 globalThis.addEventListener = () => {};
+globalThis.location = { pathname: "/", search: "", hash: "" };
 globalThis.document = {
   createElement: () => ({ relList: { supports: () => true } }),
   getElementById: () => null,

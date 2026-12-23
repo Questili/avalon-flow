@@ -1,0 +1,230 @@
+import { avalonChartView } from "@t3tools/client-runtime/avalon/avalonChart";
+import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import type {
+  AvalonFiguresLook,
+  AvalonPageLook,
+} from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
+import {
+  avalonChartProblem,
+  type AvalonChartSpec,
+  type AvalonEngineBlockView,
+  type AvalonEngineDoable,
+  type AvalonEnginePrintOption,
+  type AvalonEngineRow,
+} from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+import { EllipsisIcon, PrinterIcon } from "lucide-react";
+
+import { Button } from "../../components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../../components/ui/menu";
+import { AvalonChart } from "../AvalonChart";
+import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
+import { FigureStrip, FigureTile } from "../space/FigureTile";
+import { SpaceHeading, SpaceNote, SpaceSurface } from "../space/surfaces";
+import { choiceTone, ToneDot } from "../space/values";
+import { Badge } from "../../components/ui/badge";
+import { Level } from "./engineDrawn";
+
+/** The page's numbers as one strip; the first three on a phone, where the rest scroll. */
+export function EngineFigures(props: { readonly look: AvalonFiguresLook }) {
+  const m = useMessages();
+  const { items } = props.look;
+  const chips = items.length <= 4;
+  return (
+    <section data-avalon-block={props.look.id}>
+      <FigureStrip
+        chips={chips}
+        items={items.map((one) => ({
+          id: one.name,
+          broken: false,
+          tile: (
+            <FigureTile
+              id={one.name}
+              title={
+                one.from === null || one.from === one.label
+                  ? one.label
+                  : `${one.from}: ${one.label}`
+              }
+              none={m(AVALON_SPACE_COPY.none)}
+              numbers={one.each.length === 0 ? null : one.each}
+              note={one.period ?? undefined}
+              framed={false}
+              compact={chips}
+            />
+          ),
+        }))}
+      />
+    </section>
+  );
+}
+
+const MONTH = /^\d{4}-\d\d$/;
+const DAY = /^\d{4}-\d\d-\d\d$/;
+
+/** Figures by month, or by whatever splits them, as the app's own chart: one for each currency. */
+export function EngineBars(props: {
+  readonly block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>;
+}) {
+  const m = useMessages();
+  const { block } = props;
+  const keys = [...new Set(block.series.flatMap((one) => (one.parts ?? []).map(({ key }) => key)))];
+  const currencies = new Set<string | null>();
+  for (const { value } of block.series.flatMap((one) => one.parts ?? []))
+    if (typeof value === "number") currencies.add(null);
+    else if (value !== null && typeof value === "object" && value._tag === "money")
+      for (const one of value.amounts) currencies.add(one.currency);
+  const charts = [...currencies].flatMap((currency) => {
+    const spec: AvalonChartSpec = {
+      chart: "bar",
+      title: currencies.size > 1 && currency !== null ? `${block.label}, ${currency}` : block.label,
+      caption: block.series[0]?.period ?? null,
+      unit: currency === null ? { kind: "count" } : { kind: "money", currency },
+      labelType: keys.every((key) => MONTH.test(key))
+        ? "month"
+        : keys.every((key) => DAY.test(key))
+          ? "day"
+          : "category",
+      labels: keys,
+      series: block.series.map((one) => ({
+        name:
+          one.from === undefined || one.from === one.label
+            ? one.label
+            : `${one.from}: ${one.label}`,
+        values: keys.map((key) => {
+          const value = one.parts?.find((part) => part.key === key)?.value ?? null;
+          if (typeof value === "number") return currency === null ? value : null;
+          return value !== null && typeof value === "object" && value._tag === "money"
+            ? (value.amounts.find((each) => each.currency === currency)?.minor ?? 0)
+            : null;
+        }),
+      })),
+      comparison: null,
+      valueLabels: true,
+    };
+    return avalonChartProblem(spec) === null ? [{ currency, view: avalonChartView(spec) }] : [];
+  });
+  return (
+    <section className="flex min-w-0 flex-col gap-3" data-avalon-block={block.id}>
+      {charts.length === 0 ? (
+        <>
+          <SpaceHeading title={block.label} />
+          <SpaceNote>{m(AVALON_SPACE_COPY.nothing)}</SpaceNote>
+        </>
+      ) : (
+        charts.map(({ currency, view }) => (
+          <SpaceSurface key={currency ?? ""} className="min-w-0 px-4 py-3.5 sm:px-5">
+            <AvalonChart view={view} />
+          </SpaceSurface>
+        ))
+      )}
+    </section>
+  );
+}
+
+/** Where a record stands: its step or how much is left, and how late it is. */
+export function EngineHead(props: {
+  readonly head: NonNullable<AvalonPageLook["head"]>;
+  readonly stages: ReadonlyArray<{ readonly id: string; readonly label: string }>;
+}) {
+  const { lead, late } = props.head;
+  const tone =
+    lead._tag === "stage"
+      ? choiceTone(
+          {
+            name: "stage",
+            label: "",
+            kind: "choice",
+            writes: false,
+            options: props.stages.map((one) => ({ id: one.id, name: one.label })),
+          },
+          props.stages[lead.step - 1]?.id,
+        )
+      : null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      {lead._tag !== "stage" ? null : tone === null || lead.tone === "done" ? (
+        <Badge variant="secondary">{lead.text}</Badge>
+      ) : (
+        <Badge variant="label" style={{ "--label": tone.light } as React.CSSProperties}>
+          <ToneDot tone={tone} />
+          {lead.text}
+        </Badge>
+      )}
+      <Level row={{ lead }} />
+      {late === null ? null : (
+        <span className={`text-sm font-medium ${AVALON_TASK_LEAD_TONE.late}`}>{late}</span>
+      )}
+    </div>
+  );
+}
+
+/** What else a person may do to one record, in a quiet menu after it. */
+export function EngineMore(props: {
+  readonly title: string;
+  readonly can: ReadonlyArray<AvalonEngineDoable>;
+  readonly row: AvalonEngineRow | null;
+  readonly disabled: boolean;
+  readonly size?: "icon-xs" | "icon-sm";
+  readonly onRun: (can: AvalonEngineDoable) => void;
+  readonly prints?: ReadonlyArray<AvalonEnginePrintOption>;
+  readonly kindLabel?: string;
+  /** The last step its kind has. */
+  readonly lastStage?: string | undefined;
+  readonly onPrint?: (option: AvalonEnginePrintOption) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const prints = props.prints ?? [];
+  if (props.can.length === 0 && prints.length === 0) return null;
+  // What takes the record away or ends it for good stands apart, last and in red.
+  const ends = (one: AvalonEngineDoable) =>
+    one.id === "reverse" || (one.confirm && one.to !== undefined && one.to === props.lastStage);
+  const calm = props.can.filter((one) => !ends(one));
+  const grave = props.can.filter(ends);
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            size={props.size ?? "icon-xs"}
+            variant="ghost-muted"
+            disabled={props.disabled && prints.length === 0}
+            aria-label={props.title.trim() === "" ? gt`More` : gt`More for ${props.title}`}
+          >
+            <EllipsisIcon />
+          </Button>
+        }
+      />
+      <MenuPopup align="end">
+        {calm.map((one) => (
+          <MenuItem
+            key={`${one.kind}:${one.id}`}
+            disabled={props.disabled}
+            onClick={() => props.onRun(one)}
+          >
+            {one.label}
+          </MenuItem>
+        ))}
+        {calm.length > 0 && prints.length > 0 ? <MenuSeparator /> : null}
+        {prints.map((option) => (
+          <MenuItem key={`print:${option.id}`} onClick={() => props.onPrint?.(option)}>
+            <PrinterIcon />
+            {avalonPrintLabel(option, prints.length === 1, props.kindLabel, m)}
+          </MenuItem>
+        ))}
+        {grave.length > 0 && calm.length + prints.length > 0 ? <MenuSeparator /> : null}
+        {grave.map((one) => (
+          <MenuItem
+            key={`${one.kind}:${one.id}`}
+            variant="destructive"
+            disabled={props.disabled}
+            onClick={() => props.onRun(one)}
+          >
+            {one.label}
+          </MenuItem>
+        ))}
+      </MenuPopup>
+    </Menu>
+  );
+}

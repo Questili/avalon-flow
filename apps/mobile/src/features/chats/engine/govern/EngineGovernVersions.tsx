@@ -1,4 +1,8 @@
-import { formatKinWhen, type KinEngineDraftView, type KinEngineVersion } from "@t3tools/contracts";
+import {
+  formatAvalonWhen,
+  type AvalonEngineDraftView,
+  type AvalonEngineVersion,
+} from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -10,9 +14,9 @@ import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
-import { KinStatusChip } from "../../components/KinStatusChip";
-import { kinHaptics } from "../../kinHaptics";
-import type { KinWorkTarget } from "../../state/useKinWork";
+import { AvalonStatusChip } from "../../components/AvalonStatusChip";
+import { avalonHaptics } from "../../avalonHaptics";
+import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
 import { GovernBullets, GovernGap, GovernNotice } from "./EngineGovernParts";
 import {
@@ -25,18 +29,18 @@ import {
 import {
   useEngineDraftWaits,
   useOpenEngineDraft,
-  type useKinEngineVersions,
-} from "./useKinEngineGovern";
+  type useAvalonEngineVersions,
+} from "./useAvalonEngineGovern";
 
 const SAYS_SHOWN = 3;
 
 /** Every version of a Space, newest first, who put each live and when, and the way back to one. */
 export function EngineGovernVersions(props: {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly space: string;
   readonly zone: string | null;
   readonly online: boolean;
-  readonly state: ReturnType<typeof useKinEngineVersions>;
+  readonly state: ReturnType<typeof useAvalonEngineVersions>;
   readonly onProblem: () => void;
 }) {
   const { target, space, online, state } = props;
@@ -49,7 +53,7 @@ export function EngineGovernVersions(props: {
   const [lastVersion, setLastVersion] = useState<number | null>(null);
   const [misfits, setMisfits] = useState<{
     readonly version: number;
-    readonly draft: KinEngineDraftView;
+    readonly draft: AvalonEngineDraftView;
   } | null>(null);
 
   if (versions._tag !== "ready")
@@ -68,21 +72,21 @@ export function EngineGovernVersions(props: {
     setPendingVersion(null);
     refresh();
     if (outcome._tag === "failed") {
-      kinHaptics.error();
+      avalonHaptics.error();
       props.onProblem();
       return;
     }
     if (outcome._tag === "misfits") {
-      kinHaptics.warning();
+      avalonHaptics.warning();
       setMisfits({ version, draft: outcome.draft });
       props.onProblem();
       return;
     }
-    kinHaptics.success();
+    avalonHaptics.success();
     openDraft(space, outcome.draftId, "push");
   };
 
-  const askGoBack = (one: KinEngineVersion, forceReplace = false) => {
+  const askGoBack = (one: AvalonEngineVersion, forceReplace = false) => {
     const replacing = forceReplace || waits;
     const bullets = [
       gt`Today's records are kept. If some don't fit that version, you're told which before anything changes.`,
@@ -173,7 +177,7 @@ export function EngineGovernVersions(props: {
 }
 
 function VersionCard(props: {
-  readonly version: KinEngineVersion;
+  readonly version: AvalonEngineVersion;
   readonly rowState: ReturnType<typeof governVersionRowState>;
   readonly zone: string | null;
   readonly locale: string;
@@ -184,7 +188,7 @@ function VersionCard(props: {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const { version: one, rowState } = props;
-  const when = formatKinWhen(one.at, "dateTimeYear", {
+  const when = formatAvalonWhen(one.at, "dateTimeYear", {
     zone: props.zone ?? undefined,
     locale: engineLocale(props.locale),
   });
@@ -197,7 +201,7 @@ function VersionCard(props: {
       {...(one.live
         ? {
             trailing: (
-              <KinStatusChip
+              <AvalonStatusChip
                 tone="success"
                 label={gt({ context: "badge, the version people use now" })`Live`}
               />

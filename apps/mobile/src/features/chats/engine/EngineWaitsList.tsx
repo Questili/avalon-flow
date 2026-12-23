@@ -1,5 +1,5 @@
-import { kinSpaceWaitDetail } from "@t3tools/client-runtime/kin/engine/waits";
-import type { EnvironmentId, KinEngineWaitItem, KinOrgId } from "@t3tools/contracts";
+import { avalonSpaceWaitDetail } from "@t3tools/client-runtime/avalon/engine/waits";
+import type { EnvironmentId, AvalonEngineWaitItem, AvalonOrgId } from "@t3tools/contracts";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ListRow } from "../../../components/ui/ListRow";
@@ -8,8 +8,8 @@ import { ListSection } from "../../../components/ui/ListSection";
 /** Waiting records from live Spaces, drawn with the phone's own list components. */
 export function EngineWaitsList(props: {
   readonly environmentId: EnvironmentId;
-  readonly orgId: KinOrgId;
-  readonly items: ReadonlyArray<KinEngineWaitItem>;
+  readonly orgId: AvalonOrgId;
+  readonly items: ReadonlyArray<AvalonEngineWaitItem>;
   readonly nowMs: number;
   readonly onOpen: (space: string, recordId: string) => void;
 }) {
@@ -29,7 +29,7 @@ export function EngineWaitsList(props: {
             />
           }
           label={item.title}
-          description={kinSpaceWaitDetail(item, now)}
+          description={avalonSpaceWaitDetail(item, now)}
           onPress={() => props.onOpen(item.space, item.recordId)}
         />
       ))}

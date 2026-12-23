@@ -1,5 +1,6 @@
-import { authHooks } from "../kin/auth/authHooks.ts";
-import { cliAuthHooks } from "../kin/auth/sessionHooks.ts";
+import { authHooks } from "../avalon/auth/authHooks.ts";
+import { reentrantLock } from "../avalon/auth/reentrantLock.ts";
+import { cliAuthHooks } from "../avalon/auth/sessionHooks.ts";
 import {
   AuthAccessTokenType,
   AuthAccessWriteScope,
@@ -559,6 +560,7 @@ export class EnvironmentAuth extends Context.Service<
       ServerAuthInvalidCredentialError | ServerAuthInternalError
     >;
     readonly createPairingLink: (input?: {
+      readonly callerSessionId?: AuthSessionId;
       readonly ttl?: Duration.Duration;
       readonly label?: string;
       readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
@@ -569,7 +571,9 @@ export class EnvironmentAuth extends Context.Service<
       readonly requiresConnectApproval?: boolean;
     }) => Effect.Effect<
       IssuedPairingLink,
-      ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
+      | ServerAuthInvalidCredentialError
+      | ServerAuthInternalError
+      | ManagedLimits.ManagedPolicyRefusedError
     >;
     /**
      * The one-time credential T3 Connect hands a device. With approval required, an untrusted
@@ -605,14 +609,27 @@ export class EnvironmentAuth extends Context.Service<
     readonly revokeConnectDevice: (
       proofKeyThumbprint: string,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
-    readonly issuePairingCredential: (
-      input?: AuthCreatePairingCredentialInput,
-      /** Only a proof from this key redeems the code. */
-      proofKeyThumbprint?: string,
-    ) => Effect.Effect<
-      AuthPairingCredentialResult,
-      ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
-    >;
+    readonly issuePairingCredential: {
+      (
+        input?: AuthCreatePairingCredentialInput,
+        /** Only a proof from this key redeems the code. */
+        proofKeyThumbprint?: string,
+      ): Effect.Effect<
+        AuthPairingCredentialResult,
+        ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
+      >;
+      (
+        input: AuthCreatePairingCredentialInput | undefined,
+        proofKeyThumbprint: string | undefined,
+        /** Re-checked inside `connectTrustLock` so a revoked caller cannot leave a live link. */
+        callerSessionId: AuthSessionId,
+      ): Effect.Effect<
+        AuthPairingCredentialResult,
+        | ServerAuthInvalidCredentialError
+        | ServerAuthInternalError
+        | ManagedLimits.ManagedPolicyRefusedError
+      >;
+    };
     readonly issueStartupPairingCredential: () => Effect.Effect<
       AuthPairingCredentialResult,
       ServerAuthInternalError
@@ -865,7 +882,7 @@ function isBrowserOriginAllowed(
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const kinHooks = yield* authHooks;
+  const avalonHooks = yield* authHooks;
   const policy = yield* EnvironmentAuthPolicy.EnvironmentAuthPolicy;
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
   const sessions = yield* SessionStore.SessionStore;
@@ -905,7 +922,7 @@ export const make = Effect.gen(function* () {
     );
 
   const resolveRequestCredential = (request: HttpServerRequest.HttpServerRequest) => {
-    request = kinHooks.filterBrowserCookies(request, trustedBrowserOrigins);
+    request = avalonHooks.filterBrowserCookies(request, trustedBrowserOrigins);
     const selectedCredential = selectRequestCredential(
       request,
       sessions.cookieName,
@@ -977,7 +994,7 @@ export const make = Effect.gen(function* () {
         }
         return Effect.succeed(session);
       }),
-      Effect.flatMap((s) => kinHooks.renewMemberSession(s, request, credential)),
+      Effect.flatMap((s) => avalonHooks.renewMemberSession(s, request, credential)),
     );
   };
 
@@ -1006,7 +1023,7 @@ export const make = Effect.gen(function* () {
   // T3 Connect credential issuance, DPoP exchanges and device revocation take turns. Two mints
   // at once would open two requests with one code, and a revoke landing between an exchange
   // spending its credential and trusting the key would be undone by that exchange.
-  const connectTrustLock = yield* Semaphore.make(1);
+  const connectTrustLock = reentrantLock(yield* Semaphore.make(1));
 
   // Counts "revoke all others" runs. An exchange or sign-in approval that began before a run
   // issues its session here, under the lock the run holds, so it cannot leave a session behind.
@@ -1078,11 +1095,13 @@ export const make = Effect.gen(function* () {
         })
         .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause }))),
     );
-    yield* kinHooks
+    yield* avalonHooks
       .recordPairedSession(session.sessionId, grant)
       .pipe(
         Effect.mapError(
-          kinHooks.issueRefusal((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })),
+          avalonHooks.issueRefusal(
+            (cause) => new ServerAuthAuthenticatedSessionIssueError({ cause }),
+          ),
         ),
       );
     return {
@@ -1135,7 +1154,7 @@ export const make = Effect.gen(function* () {
               ? cause
               : toBootstrapExchangeError(cause),
         ),
-        Effect.tap((grant) => kinHooks.refuseOrphanedLink(grant)),
+        Effect.tap((grant) => avalonHooks.refuseOrphanedLink(grant)),
       );
     }
     return sessions.verify(credential).pipe(
@@ -1213,7 +1232,7 @@ export const make = Effect.gen(function* () {
           ),
           Effect.flatMap((grant) =>
             Effect.gen(function* () {
-              yield* kinHooks.checkExchange(input?.proofKeyThumbprint, grant);
+              yield* avalonHooks.checkExchange(input?.proofKeyThumbprint, grant);
               const grantedScopes =
                 requestedScopes === undefined
                   ? grant.scopes
@@ -1251,9 +1270,11 @@ export const make = Effect.gen(function* () {
                   },
                 })
                 .pipe(
-                  Effect.tap((session) => kinHooks.recordPairedSession(session.sessionId, grant)),
+                  Effect.tap((session) =>
+                    avalonHooks.recordPairedSession(session.sessionId, grant),
+                  ),
                   Effect.mapError(
-                    kinHooks.issueRefusal(
+                    avalonHooks.issueRefusal(
                       (cause) => new ServerAuthAuthenticatedAccessTokenIssueError({ cause }),
                     ),
                   ),
@@ -1307,9 +1328,9 @@ export const make = Effect.gen(function* () {
     Effect.mapError((cause) => new ServerAuthPairingLinkCreationError({ cause })),
   );
 
-  const createPairingLink: EnvironmentAuth["Service"]["createPairingLink"] = Effect.fn(
-    "EnvironmentAuth.createPairingLink",
-  )(function* (input) {
+  const createPairingLinkLocked = Effect.fnUntraced(function* (
+    input: Parameters<EnvironmentAuth["Service"]["createPairingLink"]>[0],
+  ) {
     // The startup link is for a browser on this machine; every other link lets a device pair.
     if (input?.purpose !== "startup" && !ManagedLimits.allowsRemoteClients(managedPolicy)) {
       return yield* ManagedLimits.refuseRemoteClients(
@@ -1319,6 +1340,15 @@ export const make = Effect.gen(function* () {
     }
     return yield* issuePairingLink(input);
   });
+
+  const createPairingLink: EnvironmentAuth["Service"]["createPairingLink"] = Effect.fn(
+    "EnvironmentAuth.createPairingLink",
+  )(function* (input) {
+    if (input?.callerSessionId !== undefined) {
+      yield* sessions.verifyActive(input.callerSessionId).pipe(mapSessionVerificationErrors);
+    }
+    return yield* createPairingLinkLocked(input);
+  }, connectTrustLock.withPermits(1));
 
   const listPairingLinks: EnvironmentAuth["Service"]["listPairingLinks"] = (input) =>
     bootstrapCredentials.listActive().pipe(
@@ -1380,7 +1410,7 @@ export const make = Effect.gen(function* () {
         return { credential: pending.value.credential, expiresAt: pending.value.expiresAt };
       }
     }
-    const issued = yield* createPairingLink({
+    const issued = yield* createPairingLinkLocked({
       scopes: AuthStandardClientScopes,
       subject: CLOUD_CONNECT_SUBJECT,
       // Long enough for someone to notice the request and approve it.
@@ -1481,6 +1511,7 @@ export const make = Effect.gen(function* () {
 
   const revokeSession = (sessionId: AuthSessionId, callerSessionId?: AuthSessionId) =>
     sessions.revoke(sessionId, callerSessionId).pipe(
+      connectTrustLock.withPermits(1),
       Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
       Effect.withSpan("EnvironmentAuth.revokeSession"),
     );
@@ -1491,11 +1522,13 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.revokeOtherSessionsExcept"),
     );
 
-  const issuePairingCredential: EnvironmentAuth["Service"]["issuePairingCredential"] = (
-    input,
-    proofKeyThumbprint,
-  ) =>
-    createPairingLink({
+  const issuePairingCredential = Effect.fn("EnvironmentAuth.issuePairingCredential")(function* (
+    input?: AuthCreatePairingCredentialInput,
+    proofKeyThumbprint?: string,
+    callerSessionId?: AuthSessionId,
+  ) {
+    const issued = yield* createPairingLink({
+      ...(callerSessionId !== undefined ? { callerSessionId } : {}),
       ...(proofKeyThumbprint ? { proofKeyThumbprint } : {}),
       scopes: input?.access
         ? mcpClientScopes(input.access)
@@ -1506,14 +1539,13 @@ export const make = Effect.gen(function* () {
           : "one-time-token",
       ...(input?.label ? { label: input.label } : {}),
       ...(input?.access && input.purpose !== "peer-link" ? { mcpApproval: input.access } : {}),
-    }).pipe(
-      Effect.map((issued) => ({
-        ...toPairingCredential(issued),
-        ...(input?.access ? { access: input.access } : {}),
-        ...(input?.access && input.purpose === "peer-link" ? { purpose: input.purpose } : {}),
-      })),
-      Effect.withSpan("EnvironmentAuth.issuePairingCredential"),
-    );
+    });
+    return {
+      ...toPairingCredential(issued),
+      ...(input?.access ? { access: input.access } : {}),
+      ...(input?.access && input.purpose === "peer-link" ? { purpose: input.purpose } : {}),
+    };
+  }) as EnvironmentAuth["Service"]["issuePairingCredential"];
 
   const issueStartupPairingCredential: EnvironmentAuth["Service"]["issueStartupPairingCredential"] =
     () => {
@@ -1569,9 +1601,9 @@ export const make = Effect.gen(function* () {
     // A T3 Connect device would otherwise mint itself a new session right away.
     return yield* Option.match(yield* proofKeyOf(sessionId), {
       onNone: () => revokeSession(sessionId, callerSessionId),
-      // Kin keeps the host CLI's revoke to the session, so a lapsed one leaves the device trusted.
+      // Avalon keeps the host CLI's revoke to the session, so a lapsed one leaves the device trusted.
       onSome: (proofKey) =>
-        Effect.flatMap(kinHooks.revokesSessionOnly(callerSessionId), (sessionOnly) =>
+        Effect.flatMap(avalonHooks.revokesSessionOnly(callerSessionId), (sessionOnly) =>
           sessionOnly ? revokeSession(sessionId, callerSessionId) : revokeConnectDevice(proofKey),
         ),
     });
@@ -1802,7 +1834,7 @@ export const make = Effect.gen(function* () {
         Effect.mapError((cause) => new ServerAuthSessionTokenIssueError({ cause })),
       );
     const approved = Effect.tap(issue, (issued) =>
-      kinHooks.refuseEndedApprover(input.approvedBy, issued.sessionId),
+      avalonHooks.refuseEndedApprover(input.approvedBy, issued.sessionId),
     );
     return (
       input.approvedAtRevocationCount === undefined

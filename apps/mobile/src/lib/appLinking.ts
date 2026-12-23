@@ -1,5 +1,5 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
-import { inspectKinJoinLink, type KinJoinLinkRead } from "@t3tools/shared/kinJoinLink";
+import { inspectAvalonJoinLink, type AvalonJoinLinkRead } from "@t3tools/shared/avalonJoinLink";
 
 /**
  * The Expo dev client launches the app via
@@ -10,7 +10,7 @@ import { inspectKinJoinLink, type KinJoinLinkRead } from "@t3tools/shared/kinJoi
 export function shouldHandleAppLink(
   url: string,
   cloudConfigured: boolean,
-  onJoinRefused?: (problem: Exclude<KinJoinLinkRead["_tag"], "Link">) => void,
+  onJoinRefused?: (problem: Exclude<AvalonJoinLinkRead["_tag"], "Link">) => void,
 ): boolean {
   // Only the route: a thread link's ?prompt= may mention either lifecycle URL.
   const route = url.split(/[?#]/)[0] ?? "";
@@ -18,7 +18,7 @@ export function shouldHandleAppLink(
     /^[a-z][\w+.-]*:\/\/+kin\/join\/*$/i.test(route) ||
     /^(?:https?:\/\/[^/]+|exps?:\/\/[^/]+\/--)\/kin\/join\/*$/i.test(route)
   ) {
-    const read = inspectKinJoinLink(url, { exact: true });
+    const read = inspectAvalonJoinLink(url, { exact: true });
     if (read._tag === "Link") return true;
     onJoinRefused?.(read._tag);
     return false;
@@ -70,6 +70,24 @@ export async function consumeInitialAppURL(input: {
  */
 const CLOUD_ONLY_LINK_PATH =
   /^[a-z][\w+.-]*:\/*(?:[^/]*\/--\/)?(?:connect-onboarding|settings\/(?:auth|waitlist))\/*$/i;
+
+/** Converts the cached Android notification URL to an app-relative thread path. */
+export function takeCachedAndroidNotificationPath(
+  linking: { getLinkingURL(): string | null; clearInitialURL(): void },
+  receivedURL?: string,
+): string | undefined {
+  const url = linking.getLinkingURL();
+  if (!url || (receivedURL !== undefined && receivedURL !== url)) return undefined;
+  const path = /^t3code(?:-dev|-preview)?:\/\/(threads\/[^/?#]+\/[^/?#]+)$/.exec(url)?.[1];
+  if (!path) return undefined;
+  linking.clearInitialURL();
+  try {
+    decodeURI(path);
+    return `/${path}`;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * A file path param spanning every remaining segment. React Navigation 7 has no `:param*`

@@ -1,0 +1,500 @@
+import { assert, it } from "@effect/vitest";
+import {
+  AuthSessionId,
+  AuthStandardClientScopes,
+  EnvironmentHttpApi,
+  AVALON_INVITE_ACCEPT_ROUTE,
+  AVALON_INVITE_APP_ROUTE,
+  AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
+  AvalonInviteAcceptResult,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Etag from "effect/http/Etag";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+
+import { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
+import * as AuthHttp from "../../auth/http.ts";
+import { ServerSecretStore } from "../../auth/ServerSecretStore.ts";
+import { SessionStore } from "../../auth/SessionStore.ts";
+import { layerAvalonAuthTest, pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import * as Hub from "../chat/AvalonChatHub.ts";
+import * as Repository from "../chat/AvalonChatRepository.ts";
+import { AvalonIdentity, AvalonIdentityConfig } from "../chat/AvalonIdentity.ts";
+import { AvalonServer, type Services } from "../AvalonServer.ts";
+import { setProfile } from "../work/companyProfile.ts";
+import * as AvalonPeopleHttp from "./http.ts";
+import * as People from "./AvalonPeople.ts";
+
+const identities = AvalonIdentity.layer.pipe(
+  Layer.provide(
+    Layer.succeed(AvalonIdentityConfig, {
+      orgName: "Avalon",
+      ownerHandle: "owner",
+      ownerDisplayName: "Owner",
+    }),
+  ),
+  Layer.provideMerge(Repository.layer),
+);
+const layer = People.layer.pipe(
+  Layer.provideMerge(Hub.layer),
+  Layer.provideMerge(identities),
+  Layer.provideMerge(layerAvalonAuthTest("avalon-people-http-")),
+);
+const ownerSession = {
+  sessionId: AuthSessionId.make("owner"),
+  subject: "browser",
+  method: "browser-session-cookie" as const,
+  scopes: AuthStandardClientScopes,
+};
+
+it.effect("guards cookie invites and identifies the device that redeems a bearer invite", () =>
+  Effect.gen(function* () {
+    const people = yield* People.AvalonPeople;
+    const identity = yield* AvalonIdentity;
+    yield* pairSession(ownerSession.sessionId);
+    const invite = () =>
+      people
+        .createInvite(ownerSession, {
+          orgId: identity.owner.orgId,
+          displayName: "Fixture Teammate",
+        })
+        .pipe(Effect.map((created) => JSON.stringify({ secret: created.secret })));
+    const context = yield* Effect.context<
+      | SqlClient.SqlClient
+      | AvalonIdentity
+      | SessionStore
+      | Repository.AvalonChatRepository
+      | Hub.AvalonChatHub
+    >();
+    // Route handlers read their services per request, from the context the server passes in.
+    const routeContext = yield* Layer.build(
+      Layer.mergeAll(
+        Layer.succeed(AvalonServer)({
+          taskCardUpdater: Layer.empty,
+          services: Option.some(context as unknown as Context.Context<Services>),
+          subscribeForViewer: Option.none(),
+        }),
+        Layer.succeedContext(context),
+      ),
+    );
+    const auth = yield* EnvironmentAuth;
+    const { handler, dispose } = HttpRouter.toWebHandler(
+      AvalonPeopleHttp.layer.pipe(
+        Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
+        Layer.provide(HttpServer.layerServices),
+      ),
+      { disableLogger: true },
+    );
+    yield* Effect.addFinalizer(() => Effect.promise(dispose));
+    const accept = (body: string, headers: Record<string, string>) =>
+      Effect.promise(() =>
+        handler(
+          new Request(`http://avalon.example${AVALON_INVITE_BROWSER_ACCEPT_ROUTE}`, {
+            method: "POST",
+            headers: { host: "avalon.example", ...headers },
+            body,
+          }),
+          routeContext,
+        ),
+      );
+    const json = { "content-type": "application/json" };
+
+    const { orgId, personId } = identity.owner;
+    const page = Effect.gen(function* () {
+      const app = yield* Effect.promise(() =>
+        handler(new Request(`http://avalon.example${AVALON_INVITE_APP_ROUTE}`), routeContext),
+      );
+      assert.equal(app.status, 200);
+      return yield* Effect.promise(() => app.json());
+    });
+    const makeInvite = people.createInvite(ownerSession, { orgId, displayName: "New teammate" });
+    const before = yield* makeInvite;
+    const firstPage = yield* page;
+    yield* setProfile(
+      orgId,
+      { _tag: "person", personId },
+      { tradeName: "Mill", legalName: "Mill Ltd", address: "Private address" },
+      0,
+    );
+    const after = yield* makeInvite;
+    assert.deepEqual([before.companyName, after.companyName], ["Avalon", "Mill"]);
+    assert.deepEqual(firstPage, { appScheme: "kin", companyName: "Avalon" });
+    assert.deepEqual(yield* page, { appScheme: "kin", companyName: "Mill" });
+
+    const forged = yield* invite();
+    const crossSite = yield* accept(forged, { ...json, origin: "https://elsewhere.example" });
+    assert.equal(crossSite.status, 403);
+    assert.isNull(crossSite.headers.get("set-cookie"));
+    const form = yield* accept(forged, {
+      "content-type": "text/plain",
+      origin: "http://avalon.example",
+    });
+    assert.equal(form.status, 415);
+    assert.isNull(form.headers.get("set-cookie"));
+
+    // Neither consumed it, and plain HTTP (development, a tailnet address) keeps working.
+    const plain = yield* accept(forged, { ...json, origin: "http://avalon.example" });
+    assert.equal(plain.status, 204);
+    assert.match(plain.headers.get("set-cookie") ?? "", /HttpOnly/);
+    assert.notMatch(plain.headers.get("set-cookie") ?? "", /Secure/);
+
+    const tls = yield* accept(yield* invite(), {
+      ...json,
+      origin: "https://avalon.example",
+      "x-forwarded-proto": "https",
+    });
+    assert.equal(tls.status, 204);
+    assert.match(tls.headers.get("set-cookie") ?? "", /Secure/);
+
+    for (const [userAgent, deviceType] of [
+      ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0", "desktop"],
+      ["okhttp/4.12.0", "mobile"],
+    ] as const) {
+      const body = yield* invite();
+      const result = yield* Effect.promise(() =>
+        handler(
+          new Request(`https://avalon.example${AVALON_INVITE_ACCEPT_ROUTE}`, {
+            method: "POST",
+            headers: { ...json, "user-agent": userAgent },
+            body,
+          }),
+          routeContext,
+        ),
+      );
+      assert.equal(result.status, 200);
+      const session = yield* Effect.promise(() => result.json()).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(AvalonInviteAcceptResult)),
+      );
+      const devices = yield* people.listDevices(ownerSession, {
+        orgId: session.orgId,
+        personId: session.person.personId,
+      });
+      assert.equal(
+        devices.devices.find((device) => device.sessionId === session.sessionId)?.deviceType,
+        deviceType,
+      );
+    }
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "refuses browser invite acceptance with 409 for active owner cookies and unconfirmed teammate cookies without spending the invite",
+  () =>
+    Effect.gen(function* () {
+      const people = yield* People.AvalonPeople;
+      const identity = yield* AvalonIdentity;
+      const sessions = yield* SessionStore;
+      const auth = yield* EnvironmentAuth;
+      yield* pairSession(ownerSession.sessionId);
+
+      const ownerBrowser = yield* sessions.issue({
+        subject: "owner-browser",
+        method: "browser-session-cookie",
+        scopes: AuthStandardClientScopes,
+      });
+
+      const teammateInvite = yield* people.createInvite(ownerSession, {
+        orgId: identity.owner.orgId,
+        displayName: "Active Teammate",
+      });
+      const activeTeammate = yield* people.accept({
+        secret: teammateInvite.secret,
+        label: "Browser",
+      });
+
+      const revokedInvite = yield* people.createInvite(ownerSession, {
+        orgId: identity.owner.orgId,
+        displayName: "Revoked Teammate",
+      });
+      const revokedTeammate = yield* people.accept({
+        secret: revokedInvite.secret,
+        label: "Old Browser",
+      });
+      yield* sessions.revoke(revokedTeammate.sessionId);
+
+      const context = yield* Effect.context<
+        | SqlClient.SqlClient
+        | AvalonIdentity
+        | SessionStore
+        | Repository.AvalonChatRepository
+        | Hub.AvalonChatHub
+      >();
+      const routeContext = yield* Layer.build(
+        Layer.mergeAll(
+          Layer.succeed(AvalonServer)({
+            taskCardUpdater: Layer.empty,
+            services: Option.some(context as unknown as Context.Context<Services>),
+            subscribeForViewer: Option.none(),
+          }),
+          Layer.succeedContext(context),
+        ),
+      );
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        AvalonPeopleHttp.layer.pipe(
+          Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
+          Layer.provide(HttpServer.layerServices),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+      const accept = (body: Record<string, unknown>, cookie?: string) =>
+        Effect.promise(() =>
+          handler(
+            new Request(`http://avalon.example${AVALON_INVITE_BROWSER_ACCEPT_ROUTE}`, {
+              method: "POST",
+              headers: {
+                host: "avalon.example",
+                origin: "http://avalon.example",
+                "content-type": "application/json",
+                ...(cookie ? { cookie: `${sessions.cookieName}=${cookie}` } : {}),
+              },
+              body: JSON.stringify(body),
+            }),
+            routeContext,
+          ),
+        );
+
+      const targetInvite = yield* people.createInvite(ownerSession, {
+        orgId: identity.owner.orgId,
+        displayName: "Incoming Teammate",
+      });
+
+      // Active owner cookie always receives 409, even with replace: true, and never spends the invite.
+      const ownerWithoutReplace = yield* accept(
+        { secret: targetInvite.secret },
+        ownerBrowser.token,
+      );
+      assert.equal(ownerWithoutReplace.status, 409);
+      assert.isNull(ownerWithoutReplace.headers.get("set-cookie"));
+      assert.equal(ownerWithoutReplace.headers.get("cache-control"), "no-store");
+
+      const ownerWithReplace = yield* accept(
+        { secret: targetInvite.secret, replace: true },
+        ownerBrowser.token,
+      );
+      assert.equal(ownerWithReplace.status, 409);
+      assert.isNull(ownerWithReplace.headers.get("set-cookie"));
+
+      // Active teammate cookie receives 409 without replace: true and leaves the invite unspent.
+      const teammateWithoutReplace = yield* accept(
+        { secret: targetInvite.secret },
+        activeTeammate.accessToken,
+      );
+      assert.equal(teammateWithoutReplace.status, 409);
+      assert.isNull(teammateWithoutReplace.headers.get("set-cookie"));
+
+      // Active teammate cookie succeeds once replace: true is confirmed.
+      const teammateWithReplace = yield* accept(
+        { secret: targetInvite.secret, replace: true },
+        activeTeammate.accessToken,
+      );
+      assert.equal(teammateWithReplace.status, 204);
+      assert.match(teammateWithReplace.headers.get("set-cookie") ?? "", /HttpOnly/);
+
+      // A revoked/expired cookie resolves to unauthenticated and can redeem a fresh invite without replace: true.
+      const freshInvite = yield* people.createInvite(ownerSession, {
+        orgId: identity.owner.orgId,
+        displayName: "Returning Teammate",
+      });
+      const returning = yield* accept({ secret: freshInvite.secret }, revokedTeammate.accessToken);
+      assert.equal(returning.status, 204);
+      assert.match(returning.headers.get("set-cookie") ?? "", /HttpOnly/);
+    }).pipe(Effect.provide(layer)),
+);
+
+class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
+
+it.live(
+  "refreshes a teammate browser cookie on any authenticated HTTP slide, never on non-cookie or dropped-cookie requests",
+  () =>
+    Effect.gen(function* () {
+      const people = yield* People.AvalonPeople;
+      const identity = yield* AvalonIdentity;
+      const auth = yield* EnvironmentAuth;
+      const sessions = yield* SessionStore;
+      const random = yield* SecureRandom.SecureRandom;
+      const sql = yield* SqlClient.SqlClient;
+      const unusedSecretStore = ServerSecretStore.of({
+        get: () => Effect.succeedNone,
+        set: () => Effect.void,
+        create: () => Effect.void,
+        getOrCreateRandom: () => Effect.die("Not used by these routes."),
+        remove: () => Effect.void,
+      });
+      const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+        Context.add(ServerSecretStore, unusedSecretStore),
+      );
+      yield* pairSession(ownerSession.sessionId);
+      const joinTeammate = Effect.fn("test.joinTeammate")(function* (name: string, label: string) {
+        const invite = yield* people.createInvite(ownerSession, {
+          orgId: identity.owner.orgId,
+          displayName: name,
+        });
+        return yield* people.accept({ secret: invite.secret, label });
+      });
+      const backdate = (sessionId: AuthSessionId) =>
+        Effect.gen(function* () {
+          const earlierExpiry = DateTime.add(yield* DateTime.now, { days: 10 });
+          yield* sql`UPDATE auth_sessions SET expires_at = ${DateTime.formatIso(earlierExpiry)}
+            WHERE session_id = ${sessionId}`;
+          return earlierExpiry;
+        });
+
+      const cookieMember = yield* joinTeammate("Cookie Teammate", "Browser");
+      const bearerMember = yield* joinTeammate("Bearer Teammate", "Phone");
+
+      const authRoutes = HttpApiBuilder.layer(AuthTestApi).pipe(
+        Layer.provide(AuthHttp.layer),
+        Layer.provide(AuthHttp.layerAuthenticatedAuth),
+        Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
+        Layer.provide(Layer.succeed(SessionStore, sessions)),
+        Layer.provideMerge(
+          HttpPlatform.layer.pipe(
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+            Layer.provideMerge(Etag.layerWeak),
+          ),
+        ),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      );
+      const { handler, dispose } = HttpRouter.toWebHandler(authRoutes, { disableLogger: true });
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+      // 1. Authenticated non-session HTTP route (POST /api/auth/websocket-ticket) over HTTPS refreshes the cookie on slide.
+      const firstEarlier = yield* backdate(cookieMember.sessionId);
+      const wsTicketRes = yield* Effect.promise(() =>
+        handler(
+          new Request("https://avalon.example/api/auth/websocket-ticket", {
+            method: "POST",
+            headers: {
+              host: "avalon.example",
+              origin: "https://avalon.example",
+              "x-forwarded-proto": "https",
+              cookie: `${sessions.cookieName}=${cookieMember.accessToken}`,
+            },
+          }),
+          requestContext,
+        ),
+      );
+      assert.equal(wsTicketRes.status, 200);
+      const wsSetCookie = wsTicketRes.headers.get("set-cookie") ?? "";
+      assert.include(wsSetCookie, `${sessions.cookieName}=${cookieMember.accessToken}`);
+      assert.match(wsSetCookie, /HttpOnly/i);
+      assert.match(wsSetCookie, /Path=\//i);
+      assert.match(wsSetCookie, /SameSite=Lax/i);
+      assert.match(wsSetCookie, /Secure/i);
+      assert.notMatch(wsSetCookie, /Domain=/i);
+      const wsExpires = /Expires=([^;]+)/i.exec(wsSetCookie);
+      assert.isNotNull(wsExpires);
+      assert.isAbove(Date.parse(wsExpires![1]!), firstEarlier.epochMilliseconds);
+      assert.equal(wsTicketRes.headers.get("cache-control"), "no-store");
+
+      // 2. Immediate follow-up within the same day does not slide and emits no Set-Cookie.
+      const wsTicketAgain = yield* Effect.promise(() =>
+        handler(
+          new Request("https://avalon.example/api/auth/websocket-ticket", {
+            method: "POST",
+            headers: {
+              host: "avalon.example",
+              origin: "https://avalon.example",
+              "x-forwarded-proto": "https",
+              cookie: `${sessions.cookieName}=${cookieMember.accessToken}`,
+            },
+          }),
+          requestContext,
+        ),
+      );
+      assert.equal(wsTicketAgain.status, 200);
+      assert.isNull(wsTicketAgain.headers.get("set-cookie"));
+
+      // 3. Plain HTTP GET /api/auth/session refreshes on slide without Secure or Domain flags.
+      const secondEarlier = yield* backdate(cookieMember.sessionId);
+      const plainSession = yield* Effect.promise(() =>
+        handler(
+          new Request("http://avalon.example/api/auth/session", {
+            headers: {
+              host: "avalon.example",
+              origin: "http://avalon.example",
+              cookie: `${sessions.cookieName}=${cookieMember.accessToken}`,
+            },
+          }),
+          requestContext,
+        ),
+      );
+      assert.equal(plainSession.status, 200);
+      const plainBody = (yield* Effect.promise(() => plainSession.json())) as {
+        authenticated: boolean;
+        expiresAt?: string;
+      };
+      assert.isTrue(plainBody.authenticated);
+      assert.isAbove(Date.parse(plainBody.expiresAt ?? ""), secondEarlier.epochMilliseconds);
+      const plainSetCookie = plainSession.headers.get("set-cookie") ?? "";
+      assert.include(plainSetCookie, `${sessions.cookieName}=${cookieMember.accessToken}`);
+      assert.match(plainSetCookie, /HttpOnly/i);
+      assert.match(plainSetCookie, /SameSite=Lax/i);
+      assert.notMatch(plainSetCookie, /Secure/i);
+      assert.notMatch(plainSetCookie, /Domain=/i);
+
+      // 4. Bearer-only caller slides its session but never receives Set-Cookie.
+      yield* backdate(bearerMember.sessionId);
+      const bearerRes = yield* Effect.promise(() =>
+        handler(
+          new Request("https://avalon.example/api/auth/websocket-ticket", {
+            method: "POST",
+            headers: {
+              host: "avalon.example",
+              authorization: `Bearer ${bearerMember.accessToken}`,
+            },
+          }),
+          requestContext,
+        ),
+      );
+      assert.equal(bearerRes.status, 200);
+      assert.isNull(bearerRes.headers.get("set-cookie"));
+
+      // 5. Cross-site sandboxed request carrying a dropped cookie X + valid bearer Y never refreshes X.
+      const xEarlier = yield* backdate(cookieMember.sessionId);
+      yield* backdate(bearerMember.sessionId);
+      const crossSiteRes = yield* Effect.promise(() =>
+        handler(
+          new Request("https://avalon.example/api/auth/session", {
+            headers: {
+              host: "avalon.example",
+              origin: "https://sandbox.example",
+              "sec-fetch-site": "cross-site",
+              "sec-fetch-mode": "cors",
+              "sec-fetch-dest": "empty",
+              cookie: `${sessions.cookieName}=${cookieMember.accessToken}`,
+              authorization: `Bearer ${bearerMember.accessToken}`,
+            },
+          }),
+          requestContext,
+        ),
+      );
+      assert.equal(crossSiteRes.status, 200);
+      const crossBody = (yield* Effect.promise(() => crossSiteRes.json())) as {
+        authenticated: boolean;
+        sessionId?: string;
+      };
+      assert.isTrue(crossBody.authenticated);
+      assert.equal(crossBody.sessionId, bearerMember.sessionId);
+      assert.isNull(crossSiteRes.headers.get("set-cookie"));
+      // Dropped cookie X's DB expiry was untouched.
+      const xRows = yield* sql<{ expires_at: string }>`SELECT expires_at FROM auth_sessions
+        WHERE session_id = ${cookieMember.sessionId}`;
+      assert.equal(xRows[0]?.expires_at, DateTime.formatIso(xEarlier));
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(layer, NodeCrypto.layer))),
+);

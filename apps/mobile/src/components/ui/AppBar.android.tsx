@@ -16,7 +16,7 @@ import { SymbolView } from "./AppSymbol";
 import { AppText } from "./AppText";
 import { ScreenHeaderButton } from "./ScreenHeaderButton.android";
 import { Button } from "./Button";
-import * as KinSearch from "../../features/chats/components/KinMaterialSearch.android";
+import * as AvalonSearch from "../../features/chats/components/AvalonMaterialSearch.android";
 import { SearchField } from "./SearchField";
 import { findAppBarMenuItem, menuActionsFromAppBarItems } from "./menuActionItems";
 import type { AppBarMenuItem, AppBarProps, AppBarSearch } from "./AppBar.types";
@@ -252,7 +252,9 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
       embedded={props.sheet}
       hideBottomBorder={props.hideBottomBorder}
       search={
-        search && !inline ? KinSearch.action(search.placement, searchLabel, openSearch) : undefined
+        search && !inline
+          ? AvalonSearch.action(search.placement, searchLabel, openSearch)
+          : undefined
       }
       actions={actions}
       menus={props.menus}
@@ -289,7 +291,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
     <>
       {options}
       {searching && search.placement === "top" ? (
-        <KinSearch.Field search={search} onClose={closeSearch} />
+        <AvalonSearch.Field search={search} onClose={closeSearch} />
       ) : searching ? (
         <View
           className="border-b border-header-border bg-header"

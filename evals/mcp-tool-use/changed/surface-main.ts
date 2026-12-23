@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- the standalone eval CLI reads local files and prints the comparison.
 /**
- * `pnpm kin:surface --run <run folder> [--out <file>]` writes what every Kin case can receive from
+ * `pnpm avalon:surface --run <run folder> [--out <file>]` writes what every Avalon case can receive from
  * this checkout (`surface.ts`) to `<file>`, by default `<run folder>/surface.json`. No model call.
  * Run it on the checkout a run was made from: it refuses when a case or first request it builds
  * differs from what that run's run.json recorded, so the file always describes the run.
@@ -25,7 +25,7 @@ const { values } = NodeUtil.parseArgs({
   },
 });
 if (values.run === undefined || values.cases === undefined) {
-  console.error("Usage: pnpm kin:surface --run <run folder> [--out <file>]");
+  console.error("Usage: pnpm avalon:surface --run <run folder> [--out <file>]");
   process.exit(2);
 }
 const manifest = decodeManifest(NodeFS.readFileSync(NodePath.join(values.run, "run.json"), "utf8"));
@@ -40,8 +40,8 @@ const surface = await Effect.runPromise(
     model: manifest.model as Parameters<typeof surfaceOf>[0]["model"],
     effort: manifest.effort,
     shellModel: manifest.shellModel,
-    kinPlacement: manifest.kinPlacement,
-    kinLayout: manifest.kinLayout,
+    avalonPlacement: manifest.avalonPlacement,
+    avalonLayout: manifest.avalonLayout,
     arm: manifest.arm,
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, PlatformNodeCrypto.layer))),
 );

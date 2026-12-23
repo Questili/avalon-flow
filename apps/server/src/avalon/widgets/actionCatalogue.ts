@@ -1,0 +1,2396 @@
+import { capText, quoteLine } from "../text.ts";
+import * as AvalonShell from "../shell/AvalonShell.ts";
+import { listSectionRefused, type SectionId, sectionOfList } from "../shell/sections.ts";
+import {
+  EnvironmentAuthorizationError,
+  AVALON_CHOICE_UNDO_ACTION,
+  type AvalonAskBlock,
+  AvalonDay,
+  type AvalonMoney,
+  type AvalonHandoverThing,
+  AvalonRecordKey,
+  AvalonChatError,
+  type AvalonChoiceOutcome,
+  type AvalonMemberId,
+  type AvalonOrgId,
+  AvalonPersonId,
+  AvalonSendTry,
+  AvalonTrimmedText,
+  type AvalonWidget,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
+import { teammatesIn } from "../chat/memberAccess.ts";
+import {
+  cardLines,
+  confirmCorrection,
+  correctionFigures,
+  correctQuestion,
+  correctionStale,
+  dayText,
+  proposeReceipt,
+} from "../gendocs/receiptProposals.ts";
+import { SHARED_REFUSAL, aborted, peopleBehind, turnChat, turnHolds } from "../lead/Audience.ts";
+import { toolAdmitted } from "../lead/SharedTools.ts";
+import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
+import * as Handovers from "../people/AvalonHandovers.ts";
+import { ownerLevel } from "../people/AvalonAccess.ts";
+import { retell } from "../pulse/AvalonPulse.ts";
+import { alertWaits, bankAlertShown, runBankAlertCard } from "../work/statements/bankAlertCard.ts";
+import { billPaidFactKey } from "../work/statements/debitBill.ts";
+import * as Bills from "../bills/bills.ts";
+import * as BillSenders from "../bills/billMail/billSenders.ts";
+import { leaverShown, runLeaver } from "../people/leaver.ts";
+import {
+  HANDOVER_OWNERS_ONLY,
+  handoverGone,
+  handoverShown,
+  runHandover,
+} from "../people/handoverCard.ts";
+import { claimRelay, relayBlocked, relayShown, relayWaits } from "../lead/relayCard.ts";
+import { factCardShown } from "../pulse/factCards.ts";
+import { runFactCard } from "../pulse/factCardTaps.ts";
+import { LEAVER_OWNERS_ONLY } from "../work/deals.ts";
+import { AvalonFiles } from "../files/AvalonFiles.ts";
+import { AvalonRecords } from "../work/AvalonRecords.ts";
+import { TapHandover } from "../work/tapHandover.ts";
+import { homeCurrency } from "../work/companyProfile.ts";
+import { paymentChange } from "../work/leadMoney.ts";
+import { type Lead, viewOf } from "../work/leadWork.ts";
+import { isMoney, parseFields } from "../work/lists.ts";
+import { dayIn, formatMoney, parseAmount } from "../work/money.ts";
+import {
+  byKey,
+  issuedInvoice,
+  isSuggestion,
+  issuedNumber,
+  ownerZone,
+  stillSuggestion,
+} from "../work/recordRows.ts";
+import {
+  defineProposed,
+  isBankRegister,
+  listDef,
+  listPlace,
+  proposalNeedsOwner,
+  proposalToCreate,
+  proposedList,
+  proposedNeedsOwner,
+  settledState,
+} from "../work/registers.ts";
+import { teamGuard, viewVisible } from "../work/teamView.ts";
+import {
+  applyCredit,
+  applyLabel,
+  applyLine,
+  drawApply,
+  drawPayment,
+  invoicesHold,
+  paymentChanged,
+  paymentLabel,
+  paymentLine,
+  paymentUnbound,
+  recordPayment,
+} from "../work/statements/creditPayment.ts";
+import {
+  billNotRecorded,
+  billPaidBlocks,
+  billPaidLabel,
+  billPaidLine,
+  drawBill,
+  drawBillPaid,
+  hasBankDebit,
+  markBillPaid,
+  recordBill,
+  recordBillLabel,
+  recordBillLine,
+} from "../work/statements/billCard.ts";
+import {
+  drawRepaid,
+  markRepaid,
+  repaidFactKey,
+  repaidLabel,
+  repaidLine,
+  undoRefused,
+  undoRepaid,
+  undoRepaidLine,
+} from "../work/statements/repaidCard.ts";
+import {
+  OWED_EXPENSE_LABEL,
+  drawOwedExpense,
+  drawRepayPartner,
+  markPartnerRepaid,
+  owedAlready,
+  owedBlocks,
+  owedExpenseLine,
+  recordOwedExpense,
+  repayBlocks,
+  repayLabel,
+  repayLine,
+} from "../work/owedExpense.ts";
+import { REFUSAL_WORDS } from "../refusalWords.ts";
+import { issueEntry as issueDraft } from "../gendocs/amounts.ts";
+import { AvalonWorkspace } from "../gendocs/workspace.ts";
+import { ServerConfig } from "../../config.ts";
+import * as Numbers from "../gendocs/numbering.ts";
+import { outsideStamp, renderSource } from "../lead/OutsideContent.ts";
+import { billToNameOf } from "../work/billTo.ts";
+import * as Operations from "../operations/Operations.ts";
+
+const isAuthError = Schema.is(EnvironmentAuthorizationError);
+import {
+  checkActPlan,
+  prepareActCard,
+  resolveSpaceStore,
+  runActPlan,
+  SpaceActInput,
+} from "../spaceEngine/build/actCard.ts";
+import { filesGiven } from "../spaceEngine/build/agentFiles.ts";
+import { commandsOf } from "../spaceEngine/build/records.ts";
+import {
+  ASK_ACTIONS,
+  CARD_HANDOVERS,
+  type ActionName,
+  type ApplyPlan,
+  type BankAlertPlan,
+  type BillPaidPlan,
+  type BillPlan,
+  type BillSenderPlan,
+  type DuplicateBillPlan,
+  type CardDraw,
+  CardPlan,
+  type CorrectPlan,
+  type DuePlan,
+  type FactCardPlan,
+  type FilingPlan,
+  type HandoverPlan,
+  type LeaverPlan,
+  type RelayPlan,
+  type InvoiceAmountPlan,
+  type IssuePlan,
+  type MailPlan,
+  type OwedExpensePlan,
+  type PaymentPlan,
+  type RepaidPlan,
+  type RepayPartnerPlan,
+  type SpaceActPlan,
+  type WaitedPlan,
+  RepaidUndoPlan,
+  markStalePlan,
+  sealPlans,
+} from "./cardPlans.ts";
+import { amountCard, amountReceipt, amountShown, taxText } from "./invoiceAmountCard.ts";
+
+/*
+ * The one catalogue of what a card's button can do, by name (`ASK_ACTIONS`). `prepare` seals a
+ * plan from Avalon's records, `check` refuses a stale one at the tap, `run` does it once in the tap's
+ * transaction. Only a sealed plan a person's tap names ever reaches `run`.
+ */
+
+export const refuse = (message: string) =>
+  new AvalonChatError({ reason: "invalid_state", message });
+const notFound = (what: string) =>
+  new AvalonChatError({ reason: "not_found", message: `No ${what}. Name one from this turn.` });
+export const notAllowed = (message: string) =>
+  new AvalonChatError({ reason: "not_allowed", message });
+
+/**
+ * A record the plan was drawn on changed since: the tap closes the card with what wasn't done, or
+ * with the entry's own words for it (`outcome`) where its card has always said them.
+ */
+class CardStale extends Schema.TaggedError<CardStale>()("AvalonCardStale", {
+  why: Schema.String,
+  outcome: Schema.optionalKey(Schema.Struct({ title: Schema.String, text: Schema.String })),
+  /** The Pulse fact the card came from, told again so the next pass offers a fresh card. */
+  retell: Schema.optionalKey(Schema.String),
+}) {}
+const stale = (why: string, retell?: string) =>
+  new CardStale(retell === undefined ? { why } : { why, retell });
+
+export const NOTHING_DONE = "Nothing was done";
+/** What a tap left undone, and why: the card closes with it. */
+export const nothingDone = (why: string, retell?: string) =>
+  markStalePlan(
+    {
+      title: NOTHING_DONE,
+      text: `${why.charAt(0).toUpperCase()}${why.slice(1)}, so nothing was done.`,
+    },
+    retell,
+  );
+
+/** An agent's turn drawing a card: who it acts for, and the teammates of the chat it is in. */
+type DrawnTurn = {
+  readonly drawn: CardDraw;
+  readonly teammates: ReadonlyArray<AvalonPersonId>;
+};
+
+type DrawLead = Pick<Lead, "orgId" | "agentId" | "wakeupId">;
+/** Who seals a plan: an agent's turn, or Avalon itself (the host) when it posts its own card. */
+export type PrepareCtx =
+  | {
+      readonly by: "agent";
+      readonly lead: DrawLead;
+      readonly turn: DrawnTurn;
+      /** The agent's live tool call, when there is one: absent when a raised card is drawn again. */
+      readonly live?: Lead;
+    }
+  | { readonly by: "host"; readonly orgId: AvalonOrgId };
+
+export type ActionTap = {
+  readonly orgId: AvalonOrgId;
+  readonly widget: AvalonWidget;
+  readonly personId: AvalonPersonId;
+  readonly memberId: AvalonMemberId | undefined;
+  readonly now: number;
+  /** The sent-mail tick the client sent with the tap, for an entry whose `tapInput` takes it. */
+  readonly checkedSent?: AvalonSendTry;
+};
+
+/** A person's tap on a sealed plan, inside the tap's transaction. */
+export type TapCtx = {
+  readonly tap: ActionTap;
+  readonly records: AvalonRecords["Service"];
+  readonly chat: Pick<
+    AvalonChatService["Service"],
+    "closeReplaced" | "reopenClosed" | "notice" | "setDocCardChangesFirst" | "setDocCardChanged"
+  >;
+  /** The tapper's own owner level, read live. */
+  readonly owner: boolean;
+  /** Every draw the tap stands on: the plan's own, and any card it answers for. */
+  readonly draws: ReadonlyArray<CardDraw>;
+  /** The cards this tap answers, its own first. */
+  readonly answering: ReadonlyArray<string>;
+  /** What the client sent with the tap beyond the button, decoded by the entry's `tapInput`. */
+  readonly values?: unknown;
+};
+
+type Shown = { readonly button: string; readonly line: string };
+type Prepared<Plan> = Shown & {
+  readonly plan: Plan;
+  /** Facts drawn above the buttons, from Avalon's records. */
+  readonly show?: ReadonlyArray<AvalonAskBlock>;
+};
+type Seal = PrepareCtx["by"];
+type SealOf<S extends Seal> = Extract<PrepareCtx, { readonly by: S }>;
+
+/**
+ * One action. `tapper` is who may tap it: a handover, the owner level, or whoever the turn acted for as
+ * their own screens would let them. `protected` marks money, mail out, people and connections.
+ */
+export interface CatalogueEntry<Input, Plan extends CardPlan, EP, RP, EC, RC, ER, RR> {
+  readonly name: ActionName;
+  readonly kind: Plan["kind"];
+  readonly protected: boolean;
+  readonly tapper: "owner_level" | "turn_people" | AvalonHandoverThing;
+  /** Who seals its plan; `prepare` refuses any other. */
+  readonly sealedBy: Seal;
+  readonly input: Schema.Codec<Input, unknown>;
+  /** Values the tap itself carries from the client, checked by the server; most taps carry none. */
+  readonly tapInput?: Schema.Codec<unknown, unknown>;
+  prepare(input: Input, ctx: PrepareCtx): Effect.Effect<Prepared<Plan>, EP, RP>;
+  /** The button and facts line for a sealed plan, from the plan alone. */
+  shown(plan: Plan): Shown;
+  check(plan: Plan, ctx: TapCtx): Effect.Effect<void, EC, RC>;
+  run(plan: Plan, ctx: TapCtx): Effect.Effect<AvalonChoiceOutcome, ER, RR>;
+}
+
+const FUNCTIONS = ["prepare", "shown", "check", "run"] as const;
+
+/** The only way to make an entry: the type needs every function, and so does the server at start. */
+export const define = <Input, Plan extends CardPlan, EP, RP, EC, RC, ER, RR>(
+  entry: CatalogueEntry<Input, Plan, EP, RP, EC, RC, ER, RR>,
+) => {
+  const missing = FUNCTIONS.filter((one) => typeof Reflect.get(entry, one) !== "function");
+  if (missing.length > 0)
+    throw new Error(`Catalogue entry ${String(entry.name)} needs ${missing.join(", ")}.`);
+  if (!Object.hasOwn(ASK_ACTIONS, entry.name) || ASK_ACTIONS[entry.name] !== entry.kind)
+    throw new Error(
+      `Catalogue entry ${String(entry.name)} isn't in the name index as ${entry.kind}.`,
+    );
+  return entry;
+};
+
+const Target = Schema.Struct({ target: AvalonTrimmedText.check(Schema.isMaxLength(200)) });
+type Target = typeof Target.Type;
+type PlanOf<K extends CardPlan["kind"]> = Extract<CardPlan, { readonly kind: K }>;
+type AgentCtx = SealOf<"agent">;
+type HostCtx = SealOf<"host">;
+
+/** The people the turn acts for now, and its ceiling: owner-level, or those teammates'. */
+export const drawOf = Effect.fn("AvalonActionCatalogue.drawOf")(function* (lead: Lead) {
+  if (yield* aborted(lead)) return yield* notAllowed(SHARED_REFUSAL);
+  const team = yield* viewOf(lead);
+  if (team !== undefined)
+    return {
+      agentId: lead.agentId,
+      wakeupId: lead.wakeupId,
+      ceiling: "team",
+      people: [...team.people],
+      askers: [...team.askers],
+    } satisfies CardDraw;
+  const behind = yield* peopleBehind(lead);
+  return {
+    agentId: lead.agentId,
+    wakeupId: lead.wakeupId,
+    ceiling: "owner",
+    people: [...new Set([...(behind?.readers ?? []), ...(behind?.askers ?? [])])].toSorted(),
+    askers: [...(behind?.askers ?? [])].toSorted(),
+  } satisfies CardDraw;
+});
+
+export const recordRow = Effect.fn("AvalonActionCatalogue.recordRow")(function* (
+  orgId: AvalonOrgId,
+  where: { readonly key: string } | { readonly recordId: string },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    recordId: string;
+    registerId: string;
+    key: string;
+    title: string;
+    state: string;
+    rev: number;
+    category: string | null;
+    dateAt: number | null;
+  }>`SELECT record_id AS "recordId", register_id AS "registerId", key, title, state, rev,
+      category, date_at AS "dateAt"
+    FROM avalon_records WHERE org_id = ${orgId} AND ${
+      "key" in where ? sql`key = ${where.key.toUpperCase()}` : sql`record_id = ${where.recordId}`
+    }`;
+  return row;
+});
+
+/** Whether the turn's own people could make this change themselves, as their screens would. */
+export const teamMay = Effect.fn("AvalonActionCatalogue.teamMay")(function* (
+  orgId: AvalonOrgId,
+  draw: CardDraw,
+  row: { readonly recordId: string; readonly key: string },
+  state: "done" | "dropped",
+) {
+  if (draw.ceiling === "owner") return true;
+  if (draw.people.length === 0) return false;
+  for (const person of draw.people) {
+    const refused = yield* teamGuard(orgId, AvalonPersonId.make(person), {
+      row,
+      changes: draw.askers.includes(person),
+      input: { state },
+    }).pipe(Effect.as(false), Effect.catchTags({ AvalonChatError: () => Effect.succeed(true) }));
+    if (refused) return false;
+  }
+  return true;
+});
+
+/** Whether whoever drew the plan could still do it: the lead is live, its people still may. */
+export const drawHolds = Effect.fn("AvalonActionCatalogue.drawHolds")(function* (
+  orgId: AvalonOrgId,
+  d: CardDraw,
+  thing?: AvalonHandoverThing,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [lead] = yield* sql<{ name: string }>`SELECT COALESCE(l.name, a.display_name) AS name
+    FROM avalon_agents a JOIN avalon_leads l ON l.org_id = a.org_id AND l.agent_id = a.agent_id
+    WHERE a.org_id = ${orgId} AND a.agent_id = ${d.agentId} AND a.retired_at IS NULL`;
+  if (lead === undefined) return "the agent that offered it is retired";
+  if (d.ceiling === "owner")
+    for (const person of d.people) {
+      const personId = AvalonPersonId.make(person);
+      const allowed =
+        thing === undefined
+          ? yield* ownerLevel(orgId, personId)
+          : yield* Handovers.holds(orgId, personId, thing);
+      if (!allowed) return "someone it was offered for is no longer an owner";
+    }
+  return undefined;
+});
+
+/** The first of these draws that no longer holds, and why. */
+export const drawsHold = Effect.fn("AvalonActionCatalogue.drawsHold")(function* (
+  orgId: AvalonOrgId,
+  draws: ReadonlyArray<CardDraw>,
+  thing?: AvalonHandoverThing,
+) {
+  for (const one of draws) {
+    const why = yield* drawHolds(orgId, one, thing);
+    if (why !== undefined) return why;
+  }
+  return undefined;
+});
+
+const refuseOff = Effect.fnUntraced(function* (orgId: AvalonOrgId, list: string) {
+  const section = sectionOfList(list);
+  if (section !== null) yield* refuseSectionOff(orgId, section);
+});
+
+const refuseSectionOff = Effect.fnUntraced(function* (orgId: AvalonOrgId, section: SectionId) {
+  const shell = yield* AvalonShell.get(orgId);
+  if (!AvalonShell.sectionOn(shell, section))
+    return yield* refuse(
+      `${AvalonShell.sectionName(shell, section)} is turned off for this company, so nothing changed. Turn it on in Settings › Sections and confirm again.`,
+    );
+});
+
+const canTap = (ctx: TapCtx, plan: { readonly kind: keyof typeof CARD_HANDOVERS }) =>
+  Handovers.holds(ctx.tap.orgId, ctx.tap.personId, CARD_HANDOVERS[plan.kind]);
+
+/** Owner-only drawing for the cards that name no handover yet. */
+const ownerTier = Effect.fn("AvalonActionCatalogue.ownerTier")(function* (
+  ctx: AgentCtx,
+  tool: string,
+  input: unknown,
+) {
+  if (
+    ctx.turn.drawn.ceiling !== "owner" ||
+    ctx.turn.teammates.length > 0 ||
+    !(yield* toolAdmitted(ctx.lead, tool, input))
+  )
+    return yield* notAllowed(SHARED_REFUSAL);
+});
+
+/** The tool gate covers the turn. A redrawn card may have a different chat's readers. */
+const mayDraw = Effect.fn("AvalonActionCatalogue.mayDraw")(function* (
+  ctx: AgentCtx,
+  tool: string,
+  input: { readonly kind: keyof typeof CARD_HANDOVERS; readonly target: string },
+) {
+  const thing = CARD_HANDOVERS[input.kind];
+  if (
+    !(yield* toolAdmitted(ctx.lead, tool, input)) ||
+    (tool === "record_update" && !(yield* turnHolds(ctx.lead, thing)))
+  )
+    return yield* notAllowed(SHARED_REFUSAL);
+  if (ctx.turn.teammates.length > 0 || ctx.turn.drawn.ceiling === "team") {
+    const allowed = yield* Handovers.holders(ctx.lead.orgId, thing);
+    if (
+      ![...ctx.turn.teammates, ...ctx.turn.drawn.people].every((person) =>
+        allowed.has(AvalonPersonId.make(person)),
+      )
+    )
+      return yield* notAllowed(SHARED_REFUSAL);
+  }
+});
+
+/**
+ * A drawer that no longer could, or a record at another revision than drawn: stale. A changed
+ * record's fact (`fact`) is told again on the next pass if it still holds, as its run would.
+ */
+const holds = Effect.fn("AvalonActionCatalogue.holds")(function* (
+  ctx: TapCtx,
+  revs: ReadonlyArray<{
+    readonly at: { readonly key: string } | { readonly recordId: string };
+    readonly rev: number | undefined;
+  }>,
+  changed: string,
+  fact?: string,
+) {
+  const why = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
+  if (why !== undefined) return yield* stale(why);
+  for (const one of revs) {
+    if (one.rev === undefined) continue;
+    const row = yield* recordRow(ctx.tap.orgId, one.at);
+    if (row?.rev !== one.rev) return yield* stale(changed, fact);
+  }
+});
+
+/** The writer of a tap: the person who tapped, through their own owner surface. */
+const tapWriter = (ctx: TapCtx) => ({
+  actor: { _tag: "person" as const, personId: ctx.tap.personId },
+  via: "owner" as const,
+  askedBy: ctx.tap.personId,
+  chatId: ctx.tap.widget.chatId,
+  answering: [...ctx.answering],
+});
+
+const taskShown = (plan: PlanOf<"done" | "drop">) => ({
+  button:
+    plan.kind === "done"
+      ? plan.heldMeeting === true
+        ? "Nothing to follow up"
+        : `Mark ${plan.key} done`
+      : plan.heldMeeting === true
+        ? "It didn't happen"
+        : `Drop ${plan.key}`,
+  line:
+    plan.kind === "done"
+      ? `Mark ${plan.key} ${quoteLine(plan.title)} done`
+      : `Drop ${plan.key} ${quoteLine(plan.title)}`,
+});
+
+const taskEntry = (name: "task.done" | "task.drop", kind: "done" | "drop") =>
+  define({
+    name,
+    kind,
+    protected: false,
+    tapper: "turn_people",
+    sealedBy: "agent",
+    input: Target,
+    shown: taskShown,
+    prepare: Effect.fn("AvalonActionCatalogue.prepareTask")(function* (
+      input: Target,
+      ctx: AgentCtx,
+    ) {
+      const { lead, turn } = ctx;
+      const orgId = lead.orgId;
+      const asked = { kind, target: input.target };
+      if (!(yield* toolAdmitted(lead, "record_update", asked)))
+        return yield* notAllowed(SHARED_REFUSAL);
+      const row = yield* recordRow(orgId, { key: input.target });
+      if (
+        row === undefined ||
+        (turn.teammates.length > 0 && !(yield* viewVisible(orgId, turn.teammates, row.recordId)))
+      )
+        return yield* notFound(`entry ${input.target.slice(0, 40)}`);
+      const state = kind === "done" ? "done" : "dropped";
+      // A task, or an entry of one of the company's own lists, as record_update closes it.
+      if (row.registerId !== "work") {
+        const def = yield* listDef(orgId, row.registerId);
+        if (
+          def === undefined ||
+          def.builtIn !== null ||
+          listSectionRefused({
+            id: def.id,
+            payments: def.payments === true ? 1 : null,
+            bankRegister: (yield* isBankRegister(orgId, def.id)) ? 1 : 0,
+          })
+        )
+          return yield* refuse(`${row.key} is not a task or an entry of the company's own lists.`);
+        if (!def.states.includes(state))
+          return yield* refuse(`${def.name} has no ${state} state for ${row.key}.`);
+      }
+      if (row.state === "done" || row.state === "dropped")
+        return yield* refuse(`${row.key} is ${row.state} already.`);
+      if (!(yield* teamMay(orgId, turn.drawn, row, state)))
+        return yield* notAllowed(`The people you are acting for can't change ${row.key}.`);
+      const plan: PlanOf<"done" | "drop"> = {
+        kind,
+        recordId: row.recordId,
+        key: row.key,
+        title: row.title,
+        rev: row.rev,
+        ...(row.category === "meeting" &&
+        row.dateAt !== null &&
+        row.dateAt <= (yield* Clock.currentTimeMillis)
+          ? { heldMeeting: true as const }
+          : {}),
+        draw: turn.drawn,
+      };
+      return { plan, ...taskShown(plan) };
+    }),
+    check: Effect.fn("AvalonActionCatalogue.checkTask")(function* (
+      plan: PlanOf<"done" | "drop">,
+      ctx: TapCtx,
+    ) {
+      const { orgId, personId } = ctx.tap;
+      const state = plan.kind === "done" ? "done" : "dropped";
+      const row = yield* recordRow(orgId, { recordId: plan.recordId });
+      if (row === undefined) return yield* stale(`${plan.key} is gone`);
+      if (!ctx.owner) yield* teamGuard(orgId, personId, { row, changes: true, input: { state } });
+      yield* refuseOff(orgId, row.registerId);
+      if (row.rev !== plan.rev) return yield* stale(`${plan.key} changed since this was offered`);
+      const why = yield* drawsHold(orgId, ctx.draws);
+      if (why !== undefined) return yield* stale(why);
+      for (const one of ctx.draws)
+        if (!(yield* teamMay(orgId, one, row, state)))
+          return yield* stale(`whoever it was offered for can no longer change ${plan.key}`);
+    }),
+    run: Effect.fn("AvalonActionCatalogue.runTask")(function* (
+      plan: PlanOf<"done" | "drop">,
+      ctx: TapCtx,
+    ) {
+      const state = plan.kind === "done" ? "done" : "dropped";
+      const row = yield* recordRow(ctx.tap.orgId, { recordId: plan.recordId });
+      if (row === undefined) return nothingDone(`${plan.key} is gone`);
+      const ops = yield* Operations.resolve();
+      yield* ops
+        .run(
+          "work.update",
+          {
+            orgId: ctx.tap.orgId,
+            actor: { kind: "person", personId: ctx.tap.personId },
+            via: `card:${ctx.tap.widget.widgetId}`,
+            chatId: ctx.tap.widget.chatId,
+            tappedBy: ctx.tap.personId,
+          },
+          {
+            target: row.key,
+            args: { key: row.key, state },
+            execute: () =>
+              ctx.records.update(
+                ctx.tap.orgId,
+                { ...tapWriter(ctx), ...(ctx.owner ? {} : { teammate: true }) },
+                row.key,
+                { state },
+                plan.rev,
+              ),
+          },
+        )
+        .pipe(Effect.catchIf(isAuthError, (error) => notAllowed(error.message)));
+      return plan.kind === "done"
+        ? { title: "Done", text: `Marked ${row.key} ${quoteLine(row.title)} done.` }
+        : { title: "Dropped", text: `Dropped ${row.key} ${quoteLine(row.title)}.` };
+    }),
+  });
+const TASKS = { done: taskEntry("task.done", "done"), drop: taskEntry("task.drop", "drop") };
+
+const listShown = (plan: PlanOf<"create_list">) => ({
+  button: "Create the list",
+  line: `Create the list ${quoteLine(plan.name, 60)}`,
+});
+
+const listCreate = define({
+  name: "list.create",
+  kind: "create_list",
+  protected: false,
+  tapper: "turn_people",
+  sealedBy: "agent",
+  input: Target,
+  shown: listShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareList")(function* (input: Target, ctx: AgentCtx) {
+    if (
+      !(yield* toolAdmitted(ctx.lead, "list_define", { kind: "create_list", target: input.target }))
+    )
+      return yield* notAllowed(SHARED_REFUSAL);
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ json: string; definedAt: number | null }>`SELECT
+        definition_json AS json, defined_at AS "definedAt" FROM avalon_list_proposals
+      WHERE org_id = ${ctx.lead.orgId} AND proposal_id = ${input.target}
+        AND agent_id = ${ctx.lead.agentId}`;
+    if (row === undefined) return yield* notFound(`proposal ${input.target.slice(0, 40)}`);
+    if (row.definedAt !== null) return yield* refuse("That list was made already.");
+    const proposal = yield* proposalToCreate(ctx.lead.orgId, row.json);
+    if (typeof proposal === "string")
+      return yield* refuse(`Not offered: ${proposal}. A card only creates a new list.`);
+    if (ctx.turn.drawn.ceiling !== "owner" && proposalNeedsOwner(proposal))
+      return yield* notAllowed(SHARED_REFUSAL);
+    const plan = {
+      kind: "create_list" as const,
+      proposalId: input.target,
+      definition: row.json,
+      name: proposal.name,
+      draw: ctx.turn.drawn,
+    };
+    return { plan, ...listShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkList")(function* (
+    plan: PlanOf<"create_list">,
+    ctx: TapCtx,
+  ) {
+    if (proposedNeedsOwner(plan.definition)) {
+      if (!ctx.owner) return yield* notAllowed("Only an owner can create a list.");
+    } else if (!ctx.owner && !ctx.draws.some((draw) => draw.askers.includes(ctx.tap.personId))) {
+      return yield* notAllowed("Only the person who asked or an owner can create this list.");
+    }
+    const made = proposedList(plan.definition);
+    if (made !== undefined) yield* refuseOff(ctx.tap.orgId, made);
+    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    if (why !== undefined) return yield* stale(why);
+    const sql = yield* SqlClient.SqlClient;
+    const [row] = yield* sql<{ json: string; definedAt: number | null }>`SELECT
+        definition_json AS json, defined_at AS "definedAt" FROM avalon_list_proposals
+      WHERE org_id = ${ctx.tap.orgId} AND proposal_id = ${plan.proposalId}
+        AND agent_id = ${plan.draw.agentId}`;
+    // As `defineProposed` says them: a changed proposal, or a list made already.
+    if (row === undefined || row.json !== plan.definition)
+      return yield* stale("the proposal changed");
+    if (row.definedAt !== null) return yield* stale("the list was already made");
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runList")(function* (
+    plan: PlanOf<"create_list">,
+    ctx: TapCtx,
+  ) {
+    const { orgId, personId } = ctx.tap;
+    const made = proposedList(plan.definition);
+    const why = yield* defineProposed({
+      orgId,
+      agentId: plan.draw.agentId,
+      proposalId: plan.proposalId,
+      definition: plan.definition,
+      now: ctx.tap.now,
+      by: personId,
+    });
+    if (why !== undefined) return nothingDone(why);
+    if (made === undefined) return { title: "List created", text: "Created." };
+    const { words, ...open } = yield* listPlace(orgId, made);
+    return { title: "List created", text: `Created. It's in ${words}.`, open };
+  }),
+});
+
+const paymentShown = (plan: PaymentPlan) => ({
+  button: paymentLabel(plan),
+  line: paymentLine(plan),
+});
+
+const recordPaymentEntry = define({
+  name: "money.record_payment",
+  kind: "record_payment",
+  protected: true,
+  tapper: CARD_HANDOVERS.record_payment,
+  sealedBy: "agent",
+  input: Target,
+  shown: paymentShown,
+  prepare: Effect.fn("AvalonActionCatalogue.preparePayment")(function* (
+    input: Target,
+    ctx: AgentCtx,
+  ) {
+    yield* mayDraw(ctx, "payment_record", { kind: "record_payment", target: input.target });
+    const plan = yield* drawPayment(ctx.lead.orgId, input.target, ctx.turn.drawn);
+    return { plan, ...paymentShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkPayment")(function* (
+    plan: PaymentPlan,
+    ctx: TapCtx,
+  ) {
+    if (!(yield* canTap(ctx, plan))) return yield* notAllowed(REFUSAL_WORDS.confirmPayment);
+    yield* refuseOff(ctx.tap.orgId, "invoices");
+    yield* refuseOff(ctx.tap.orgId, "bank_transactions");
+    yield* holds(
+      ctx,
+      [
+        { at: { recordId: plan.bankRecordId }, rev: plan.rev },
+        { at: { recordId: plan.recordId }, rev: plan.invoiceRev },
+        ...(plan.splits ?? []).map((part) => ({ at: { recordId: part.recordId }, rev: part.rev })),
+      ],
+      `${plan.bankKey} or ${plan.key} changed since this was offered`,
+      `payment_seen:${plan.bankKey}`,
+    );
+    // Every invoice it shows, and whose, as drawn; a card that can't say is drawn afresh.
+    if (!(yield* invoicesHold(ctx.tap.orgId, plan)))
+      return yield* stale(
+        paymentUnbound(plan)
+          ? `this card for ${plan.bankKey} was made before Avalon Flow sealed which invoices it pays; ask for a fresh one`
+          : `${plan.bankKey} or an invoice on this card changed since this was offered`,
+        `payment_seen:${plan.bankKey}`,
+      );
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runPayment")(function* (plan: PaymentPlan, ctx: TapCtx) {
+    const done = yield* recordPayment(
+      ctx.tap.orgId,
+      plan,
+      tapWriter(ctx),
+      ctx.tap.widget.widgetId,
+      ctx.records,
+    ).pipe(Effect.provideService(AvalonRecords, ctx.records));
+    return done ?? markStalePlan(paymentChanged(plan.bankKey, plan.key));
+  }),
+});
+
+const applyShown = (plan: ApplyPlan) => ({ button: applyLabel(plan), line: applyLine(plan) });
+
+const applyCreditEntry = define({
+  name: "money.apply_credit",
+  kind: "apply_credit",
+  protected: true,
+  tapper: CARD_HANDOVERS.apply_credit,
+  sealedBy: "agent",
+  input: Target,
+  shown: applyShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareApply")(function* (
+    input: Target,
+    ctx: AgentCtx,
+  ) {
+    yield* mayDraw(ctx, "payment_record", { kind: "apply_credit", target: input.target });
+    const plan = yield* drawApply(ctx.lead.orgId, input.target, ctx.turn.drawn);
+    return { plan, ...applyShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkApply")(function* (plan: ApplyPlan, ctx: TapCtx) {
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner can apply a client's credit.");
+    yield* refuseOff(ctx.tap.orgId, "invoices");
+    yield* holds(
+      ctx,
+      [
+        { at: { key: plan.key }, rev: plan.invoiceRev },
+        { at: { key: plan.receipt }, rev: plan.receiptRev },
+      ],
+      `${plan.receipt} or ${plan.key} changed since this was offered`,
+    );
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runApply")(function* (plan: ApplyPlan, ctx: TapCtx) {
+    const done = yield* applyCredit(ctx.tap.orgId, plan, tapWriter(ctx)).pipe(
+      Effect.provideService(AvalonRecords, ctx.records),
+    );
+    return done ?? nothingDone(`${plan.receipt} or ${plan.key} changed since this was offered`);
+  }),
+});
+
+const repaidShown = (plan: RepaidPlan) => ({ button: repaidLabel(plan), line: repaidLine(plan) });
+
+const markRepaidEntry = define({
+  name: "money.mark_repaid",
+  kind: "mark_repaid",
+  protected: true,
+  tapper: CARD_HANDOVERS.mark_repaid,
+  sealedBy: "agent",
+  input: Target,
+  shown: repaidShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareRepaid")(function* (
+    input: Target,
+    ctx: AgentCtx,
+  ) {
+    yield* mayDraw(ctx, "record_update", { kind: "mark_repaid", target: input.target });
+    const plan = yield* drawRepaid(ctx.lead.orgId, input.target, ctx.turn.drawn);
+    return { plan, ...repaidShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkRepaid")(function* (plan: RepaidPlan, ctx: TapCtx) {
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed(
+        "Only the owner or a co-owner marks what a partner is owed as repaid.",
+      );
+    yield* refuseOff(ctx.tap.orgId, "expenses");
+    yield* refuseOff(ctx.tap.orgId, "bank_transactions");
+    yield* holds(
+      ctx,
+      [
+        { at: { recordId: plan.recordId }, rev: plan.rev },
+        ...plan.repays.map((one) => ({ at: { recordId: one.recordId }, rev: one.rev })),
+        ...(plan.expense === undefined
+          ? []
+          : [{ at: { recordId: plan.expense.recordId }, rev: plan.expense.rev }]),
+      ],
+      `${plan.key} or ${plan.expense === undefined ? "an expense it repays" : "an expense on this card"} changed since this was offered`,
+      repaidFactKey(plan.key),
+    );
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runRepaid")(function* (plan: RepaidPlan, ctx: TapCtx) {
+    const done = yield* markRepaid(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    if (done === undefined) {
+      const expenses =
+        plan.expense === undefined ? "an expense it repays" : "an expense on this card";
+      return nothingDone(`${plan.key} or ${expenses} changed since this was offered`);
+    }
+    // Its Undo is a host-sealed `money.undo_repaid` on the same card.
+    if (done.undo !== undefined)
+      yield* sealPlans({
+        orgId: ctx.tap.orgId,
+        widgetId: ctx.tap.widget.widgetId,
+        chatId: ctx.tap.widget.chatId,
+        plans: [{ optionId: AVALON_CHOICE_UNDO_ACTION, plan: done.undo }],
+        now: ctx.tap.now,
+      });
+    return done.outcome;
+  }),
+});
+
+const UndoInput = Schema.Struct({ undo: RepaidUndoPlan });
+const undoShown = (plan: RepaidUndoPlan) => ({ button: "Undo", line: undoRepaidLine(plan) });
+
+const undoRepaidEntry = define({
+  name: "money.undo_repaid",
+  kind: "undo_repaid",
+  protected: true,
+  tapper: CARD_HANDOVERS.undo_repaid,
+  sealedBy: "host",
+  input: UndoInput,
+  shown: undoShown,
+  // Sealed by the repayment's own tap from what it wrote; drawn again here only while it stands.
+  prepare: Effect.fn("AvalonActionCatalogue.prepareUndo")(function* (
+    input: typeof UndoInput.Type,
+    ctx: HostCtx,
+  ) {
+    const undo = input.undo;
+    for (const one of [...(undo.bank === undefined ? [] : [undo.bank]), ...undo.expenses]) {
+      const row = yield* recordRow(ctx.orgId, { recordId: one.recordId });
+      if (row?.rev !== one.rev)
+        return yield* refuse(
+          `Nothing was undone. ${one.key} changed since the repayment was marked.`,
+        );
+    }
+    return { plan: undo, ...undoShown(undo) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkUndo")(function* (
+    plan: RepaidUndoPlan,
+    ctx: TapCtx,
+  ) {
+    const { orgId, personId } = ctx.tap;
+    // The tapper's live access, as for the repayment itself: whoever marked it may since be demoted.
+    if (!(yield* Handovers.holds(orgId, personId, CARD_HANDOVERS.undo_repaid)))
+      return yield* notAllowed("Only an owner can undo a repayment.");
+    yield* refuseOff(orgId, "expenses");
+    if (plan.bank !== undefined) yield* refuseOff(orgId, "bank_transactions");
+    // An Undo that can't apply is refused, and its card stays as it is.
+    yield* undoRefused(orgId, plan, ctx.records);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runUndo")(function* (plan: RepaidUndoPlan, ctx: TapCtx) {
+    return yield* undoRepaid(
+      ctx.tap.orgId,
+      plan,
+      {
+        actor: { _tag: "person", personId: ctx.tap.personId },
+        via: "owner",
+        chatId: ctx.tap.widget.chatId,
+      },
+      ctx.records,
+    );
+  }),
+});
+
+const BILL_REFUSAL = "Only an owner can record a bill or mark it paid.";
+
+const billShown = (plan: BillPlan) => ({ button: recordBillLabel, line: recordBillLine(plan) });
+
+const recordBillEntry = define({
+  name: "money.record_bill",
+  kind: "record_bill",
+  protected: true,
+  tapper: CARD_HANDOVERS.record_bill,
+  sealedBy: "agent",
+  input: Target,
+  shown: billShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareBill")(function* (input: Target, ctx: AgentCtx) {
+    yield* mayDraw(ctx, "record_update", { kind: "record_bill", target: input.target });
+    const plan = yield* drawBill(ctx.lead.orgId, input.target, ctx.turn.drawn);
+    return { plan, ...billShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkBill")(function* (plan: BillPlan, ctx: TapCtx) {
+    if (!(yield* canTap(ctx, plan))) return yield* notAllowed(BILL_REFUSAL);
+    yield* refuseOff(ctx.tap.orgId, "expenses");
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
+    if (held !== undefined) return yield* stale(held);
+    const outcome = yield* billNotRecorded(ctx.tap.orgId, plan, ctx.records);
+    if (outcome !== undefined) return yield* new CardStale({ why: outcome.text, outcome });
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runBill")(function* (plan: BillPlan, ctx: TapCtx) {
+    // `check` held the tap to the Books handover; keeping this bill is what the tap was let do.
+    const writer = { ...tapWriter(ctx), keepsOnTap: true as const };
+    return yield* recordBill(ctx.tap.orgId, plan, writer, ctx.records);
+  }),
+});
+
+const billPaidShown = (plan: BillPaidPlan) => ({
+  button: billPaidLabel(plan),
+  line: billPaidLine(plan),
+});
+
+const BillPaidInput = Schema.Struct({
+  target: AvalonTrimmedText.check(Schema.isMaxLength(200)),
+  day: Schema.optionalKey(AvalonDay),
+});
+
+const markBillPaidEntry = define({
+  name: "money.mark_bill_paid",
+  kind: "mark_bill_paid",
+  protected: true,
+  tapper: CARD_HANDOVERS.mark_bill_paid,
+  sealedBy: "agent",
+  input: BillPaidInput,
+  shown: billPaidShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareBillPaid")(function* (
+    input: typeof BillPaidInput.Type,
+    ctx: AgentCtx,
+  ) {
+    yield* mayDraw(ctx, "record_update", { kind: "mark_bill_paid", target: input.target });
+    const plan = yield* drawBillPaid(ctx.lead.orgId, input, ctx.turn.drawn);
+    const show = billPaidBlocks(plan);
+    return { plan, ...billPaidShown(plan), ...(show === undefined ? {} : { show }) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkBillPaid")(function* (
+    plan: BillPaidPlan,
+    ctx: TapCtx,
+  ) {
+    if (!(yield* canTap(ctx, plan))) return yield* notAllowed(BILL_REFUSAL);
+    yield* refuseOff(ctx.tap.orgId, "expenses");
+    if (hasBankDebit(plan)) {
+      yield* refuseOff(ctx.tap.orgId, "bank_transactions");
+      yield* holds(
+        ctx,
+        [
+          { at: { recordId: plan.recordId }, rev: plan.rev },
+          { at: { recordId: plan.bill.recordId }, rev: plan.bill.rev },
+        ],
+        `${plan.key} or ${plan.bill.key} changed since this was offered`,
+        billPaidFactKey(plan.key),
+      );
+      return;
+    }
+    yield* holds(
+      ctx,
+      [{ at: { recordId: plan.bill.recordId }, rev: plan.bill.rev }],
+      `${plan.bill.key} changed since this was offered`,
+    );
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runBillPaid")(function* (plan: BillPaidPlan, ctx: TapCtx) {
+    const done = yield* markBillPaid(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    return (
+      done ??
+      nothingDone(
+        hasBankDebit(plan)
+          ? `${plan.key} or ${plan.bill.key} changed since this was offered`
+          : `${plan.bill.key} changed since this was offered`,
+      )
+    );
+  }),
+});
+
+/*
+ * Avalon's own cards. The host hands in the plan it drew from its own record (`HostPlan`); `prepare`
+ * refuses one that no longer holds. Each runs as that card's own tap always ran it.
+ */
+const HostPlan = Schema.Struct({ plan: CardPlan });
+const notTheKind = () => refuse("That action's details don't fit it.");
+
+const billSenderShown = (plan: BillSenderPlan) => ({
+  button: BillSenders.decisionLabel(plan.state),
+  line: `${BillSenders.decisionLabel(plan.state)} · ${plan.address}`,
+});
+const billSenderWaits = Effect.fn("AvalonActionCatalogue.billSenderWaits")(function* (
+  orgId: AvalonOrgId,
+  address: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ state: string; widgetId: string | null }>`SELECT state,
+      widget_id AS "widgetId" FROM avalon_bill_senders WHERE org_id = ${orgId} AND address = ${address}`;
+  return row?.state === "candidate" ? row : undefined;
+});
+
+const alertShown = (plan: BankAlertPlan) => {
+  const { label, line } = bankAlertShown(plan);
+  return { button: label, line };
+};
+const bankAlertEntry = (
+  name: "money.bank_alert_record" | "money.bank_alert_dismiss",
+  kind: BankAlertPlan["kind"],
+) =>
+  define({
+    name,
+    kind,
+    protected: true,
+    tapper: CARD_HANDOVERS[kind],
+    sealedBy: "host",
+    input: HostPlan,
+    shown: alertShown,
+    prepare: Effect.fn("AvalonActionCatalogue.prepareBankAlert")(function* (
+      input: typeof HostPlan.Type,
+      ctx: HostCtx,
+    ) {
+      const { plan } = input;
+      if (plan.kind !== kind) return yield* notTheKind();
+      if (!(yield* alertWaits(ctx.orgId, plan)))
+        return yield* refuse("This alert is no longer waiting.");
+      return { plan, ...alertShown(plan) };
+    }),
+    check: Effect.fn("AvalonActionCatalogue.checkBankAlert")(function* (
+      plan: BankAlertPlan,
+      ctx: TapCtx,
+    ) {
+      if (!(yield* canTap(ctx, plan)))
+        return yield* notAllowed("Only an owner or whoever keeps the books can answer this.");
+      if (!(yield* alertWaits(ctx.tap.orgId, plan)))
+        return yield* stale("this alert was already recorded or dismissed");
+    }),
+    run: (plan: BankAlertPlan, ctx: TapCtx) => runBankAlertCard(ctx.tap, plan, ctx.records),
+  });
+
+const duplicateBillEntry = define({
+  name: "bills.duplicate",
+  kind: "bill_duplicate",
+  protected: true,
+  tapper: CARD_HANDOVERS.bill_duplicate,
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: DuplicateBillPlan) => Bills.duplicateDecision(plan),
+  prepare: Effect.fn("AvalonActionCatalogue.prepareDuplicate")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const { plan } = input;
+    if (plan.kind !== "bill_duplicate") return yield* notTheKind();
+    if (!(yield* Bills.duplicateStillWaits(ctx.orgId, plan)))
+      return yield* refuse("Review the bills again.");
+    return { plan, ...Bills.duplicateDecision(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkDuplicate")(function* (
+    plan: DuplicateBillPlan,
+    ctx: TapCtx,
+  ) {
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner can choose which bills to keep.");
+    if (!(yield* Bills.duplicateStillWaits(ctx.tap.orgId, plan)))
+      return yield* stale("the bills changed since this card was drawn");
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runDuplicate")(function* (
+    plan: DuplicateBillPlan,
+    ctx: TapCtx,
+  ) {
+    // `check` held the tap to the Books handover; inside this answer, holding it is enough.
+    return yield* Bills.answerDuplicate(ctx.tap.orgId, ctx.tap.personId, plan).pipe(
+      Effect.provideService(AvalonRecords, ctx.records),
+      Effect.provideService(TapHandover, CARD_HANDOVERS.bill_duplicate),
+    );
+  }),
+});
+
+const billSenderEntry = define({
+  name: "bills.sender",
+  kind: "bill_sender",
+  protected: false,
+  tapper: CARD_HANDOVERS.bill_sender,
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: BillSenderPlan) => billSenderShown(plan),
+  prepare: Effect.fn("AvalonActionCatalogue.prepareBillSender")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "bill_sender") return yield* notTheKind();
+    if ((yield* billSenderWaits(ctx.orgId, plan.address)) === undefined)
+      return yield* refuse(`${plan.address} isn't waiting for a decision.`);
+    return { plan, ...billSenderShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkBillSender")(function* (
+    plan: BillSenderPlan,
+    ctx: TapCtx,
+  ) {
+    if (!(yield* canTap(ctx, plan))) return yield* notAllowed(BillSenders.BILL_SENDERS_OWNER_ONLY);
+    const row = yield* billSenderWaits(ctx.tap.orgId, plan.address);
+    if (row?.widgetId !== ctx.tap.widget.widgetId)
+      return yield* stale(`${plan.address} was decided since this card was made`);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runBillSender")(function* (
+    plan: BillSenderPlan,
+    ctx: TapCtx,
+  ) {
+    yield* BillSenders.decide(
+      ctx.tap.orgId,
+      ctx.tap.personId,
+      plan.address,
+      plan.state,
+      ctx.tap.widget.widgetId,
+    );
+    return BillSenders.decisionOutcome(plan.state, plan.address);
+  }),
+});
+
+const leaverPlanShown = (plan: LeaverPlan) => {
+  const shown = leaverShown(plan);
+  return { button: shown.label, line: shown.line };
+};
+/** When the removal the plan was drawn for still stands: a leaver back since is someone else's. */
+const stillGone = Effect.fn("AvalonActionCatalogue.stillGone")(function* (
+  orgId: AvalonOrgId,
+  plan: LeaverPlan,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ removedAt: number | null }>`SELECT removed_at AS "removedAt"
+    FROM avalon_people WHERE org_id = ${orgId} AND person_id = ${plan.personId}`;
+  return row?.removedAt === plan.removedAt;
+});
+
+const leaverEntry = define({
+  name: "people.leaver",
+  kind: "leaver",
+  protected: true,
+  tapper: CARD_HANDOVERS.leaver,
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: LeaverPlan) => leaverPlanShown(plan),
+  prepare: Effect.fn("AvalonActionCatalogue.prepareLeaver")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "leaver") return yield* notTheKind();
+    if (!(yield* stillGone(ctx.orgId, plan)))
+      return yield* refuse(`${plan.personName} is back on the team.`);
+    return { plan, ...leaverPlanShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkLeaver")(function* (plan: LeaverPlan, ctx: TapCtx) {
+    if (!(yield* canTap(ctx, plan))) return yield* LEAVER_OWNERS_ONLY;
+    if (!(yield* stillGone(ctx.tap.orgId, plan)))
+      return yield* stale(`${plan.personName} is back on the team`);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runLeaver")(function* (plan: LeaverPlan, ctx: TapCtx) {
+    return yield* runLeaver(ctx.tap, plan, ctx.chat);
+  }),
+});
+
+const relayEntry = define({
+  name: "relay.send",
+  kind: "relay_send",
+  protected: false,
+  tapper: "turn_people",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: RelayPlan) => relayShown(plan),
+  prepare: Effect.fn("AvalonActionCatalogue.prepareRelay")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "relay_send") return yield* notTheKind();
+    if (!(yield* relayWaits(ctx.orgId, plan)))
+      return yield* refuse("This message was already answered.");
+    return { plan, ...relayShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkRelay")(function* (plan: RelayPlan, ctx: TapCtx) {
+    if (plan.asker === null ? !ctx.owner : ctx.tap.personId !== plan.asker)
+      return yield* notAllowed("Only the person this message was written for can send it.");
+    if (!(yield* relayWaits(ctx.tap.orgId, plan)))
+      return yield* stale("this message was already answered");
+    if (!plan.send) return;
+    const why = yield* relayBlocked(ctx.tap.orgId, plan);
+    if (why !== undefined) return yield* stale(why);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runRelay")(function* (plan: RelayPlan, ctx: TapCtx) {
+    if (!(yield* claimRelay(ctx.tap.orgId, plan)))
+      return nothingDone("this message was already answered");
+    return plan.send
+      ? plan.checkIn !== undefined
+        ? {
+            title: "Left for check-in",
+            text: `Avalon Flow is leaving it for ${plan.to.name}'s next check-in.`,
+          }
+        : { title: "Sending it", text: `Avalon Flow is sending it to ${plan.to.name}.` }
+      : { title: "Not sent", text: `Nothing was sent to ${plan.to.name}.` };
+  }),
+});
+
+const factShown = (plan: FactCardPlan) => {
+  const shown = factCardShown(plan);
+  return { button: shown.label, line: shown.line };
+};
+/** The record a fact card's plan stands on, as its tap reads it (`factCardTaps.ts`). */
+const factRecord = Effect.fn("AvalonActionCatalogue.factRecord")(function* (
+  orgId: AvalonOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{
+    state: string;
+    dueAt: number | null;
+    waitingKind: string | null;
+    waitingId: string | null;
+  }>`SELECT state, due_at AS "dueAt", waiting_on_kind AS "waitingKind",
+      waiting_on_id AS "waitingId"
+    FROM avalon_records WHERE org_id = ${orgId} AND record_id = ${recordId}`;
+  return row;
+});
+const stillWaits = Effect.fn("AvalonActionCatalogue.stillWaits")(function* (
+  orgId: AvalonOrgId,
+  plan: WaitedPlan,
+) {
+  const row = yield* factRecord(orgId, plan.recordId);
+  return (
+    row?.state === "waiting" && row.waitingKind === "person" && row.waitingId === plan.personId
+  );
+});
+const stillDue = Effect.fn("AvalonActionCatalogue.stillDue")(function* (
+  orgId: AvalonOrgId,
+  plan: DuePlan,
+) {
+  const row = yield* factRecord(orgId, plan.recordId);
+  return row?.state === "open" && row.dueAt === plan.from;
+});
+/** Only the person Avalon's card about a fact asks may answer it, as `runFactCard` holds. */
+const notTheirs = (ctx: TapCtx, plan: FactCardPlan) =>
+  ctx.tap.personId === plan.personId
+    ? Effect.void
+    : Effect.fail(notAllowed("Only the person this card asks can answer it."));
+/** A fact card's tap, as it always ran: every plan here has its outcome. */
+const runFact = (plan: FactCardPlan, ctx: TapCtx) =>
+  runFactCard(ctx.tap, plan, ctx.records).pipe(
+    Effect.map((outcome) => outcome ?? nothingDone(`${plan.key} changed since this was offered`)),
+  );
+
+const waitedEntry = define({
+  name: "facts.waited",
+  kind: "waited_answer",
+  protected: false,
+  tapper: "turn_people",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: WaitedPlan) => factShown(plan),
+  prepare: Effect.fn("AvalonActionCatalogue.prepareWaited")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "waited_answer") return yield* notTheKind();
+    if (!(yield* stillWaits(ctx.orgId, plan)))
+      return yield* refuse(`${plan.key} no longer waits on ${plan.personName}.`);
+    return { plan, ...factShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkWaited")(function* (plan: WaitedPlan, ctx: TapCtx) {
+    yield* notTheirs(ctx, plan);
+    if (!(yield* stillWaits(ctx.tap.orgId, plan)))
+      return yield* stale(`${plan.key} no longer waits on you`);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runWaited")(function* (plan: WaitedPlan, ctx: TapCtx) {
+    return yield* runFact(plan, ctx);
+  }),
+});
+
+const dueEntry = (name: "facts.move_due" | "facts.keep_due", kind: DuePlan["kind"]) =>
+  define({
+    name,
+    kind,
+    protected: false,
+    tapper: "turn_people",
+    sealedBy: "host",
+    input: HostPlan,
+    shown: (plan: DuePlan) => factShown(plan),
+    prepare: Effect.fn("AvalonActionCatalogue.prepareDue")(function* (
+      input: typeof HostPlan.Type,
+      ctx: HostCtx,
+    ) {
+      const plan = input.plan;
+      if (plan.kind !== kind) return yield* notTheKind();
+      if (!(yield* stillDue(ctx.orgId, plan)))
+        return yield* refuse(`${plan.key} no longer needs a new date.`);
+      return { plan, ...factShown(plan) };
+    }),
+    check: Effect.fn("AvalonActionCatalogue.checkDue")(function* (plan: DuePlan, ctx: TapCtx) {
+      yield* notTheirs(ctx, plan);
+      if (!(yield* stillDue(ctx.tap.orgId, plan)))
+        return yield* stale(`${plan.key} or its tasks changed since this was offered`);
+    }),
+    run: Effect.fn("AvalonActionCatalogue.runDue")(function* (plan: DuePlan, ctx: TapCtx) {
+      return yield* runFact(plan, ctx);
+    }),
+  });
+
+const handoverPlanShown = (plan: HandoverPlan) => {
+  const shown = handoverShown(plan);
+  return { button: shown.label, line: shown.line };
+};
+const handoverEntry = define({
+  name: "people.handover",
+  kind: "handover",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "host",
+  input: HostPlan,
+  shown: (plan: HandoverPlan) => handoverPlanShown(plan),
+  prepare: Effect.fn("AvalonActionCatalogue.prepareHandover")(function* (
+    input: typeof HostPlan.Type,
+    ctx: HostCtx,
+  ) {
+    const plan = input.plan;
+    if (plan.kind !== "handover") return yield* notTheKind();
+    const gone = yield* handoverGone(ctx.orgId, plan);
+    if (gone !== undefined) return yield* refuse(`${gone}.`);
+    return { plan, ...handoverPlanShown(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkHandover")(function* (
+    plan: HandoverPlan,
+    ctx: TapCtx,
+  ) {
+    if (!ctx.owner) return yield* HANDOVER_OWNERS_ONLY;
+    const gone = yield* handoverGone(ctx.tap.orgId, plan);
+    if (gone !== undefined) return yield* stale(gone);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runHandover")(function* (plan: HandoverPlan, ctx: TapCtx) {
+    return yield* runHandover(ctx.tap, plan);
+  }),
+});
+
+const filingShown = (plan: FilingPlan) =>
+  plan.apply
+    ? { button: "Apply", line: "Make the changes shown in Files" }
+    : { button: "Leave as is", line: "Keep the files where they are" };
+const filingEntry = define({
+  name: "files.filing",
+  kind: "filing",
+  protected: true,
+  tapper: CARD_HANDOVERS.filing,
+  sealedBy: "host",
+  input: HostPlan,
+  shown: filingShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareFiling")(function* (
+    input: typeof HostPlan.Type,
+  ) {
+    if (input.plan.kind !== "filing") return yield* notTheKind();
+    return { plan: input.plan, ...filingShown(input.plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkFiling")(function* (plan: FilingPlan, ctx: TapCtx) {
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner or whoever holds Files can apply this.");
+    if (!plan.apply) return;
+    const files = yield* Effect.serviceOption(AvalonFiles);
+    const actor = {
+      _tag: "agent",
+      agentId: plan.agentId,
+      wakeupId: plan.wakeupId,
+      people: plan.people,
+    } as const;
+    const cur = Option.isSome(files)
+      ? yield* files.value
+          .filing(ctx.tap.orgId, actor, ctx.tap.personId, plan.changes)
+          .pipe(Effect.option)
+      : Option.none();
+    if (Option.isNone(cur) || cur.value.seal !== plan.seal)
+      return yield* stale("Files changed since this card was made");
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runFiling")(function* (plan: FilingPlan, ctx: TapCtx) {
+    if (!plan.apply) return { title: "Left as is", text: "No files changed." };
+    const files = yield* Effect.serviceOption(AvalonFiles);
+    if (Option.isNone(files))
+      return yield* new AvalonChatError({
+        reason: "unavailable",
+        message: "Open Files to make this change.",
+      });
+    yield* files.value.filing(
+      ctx.tap.orgId,
+      { _tag: "agent", agentId: plan.agentId, wakeupId: plan.wakeupId, people: plan.people },
+      ctx.tap.personId,
+      plan.changes,
+      plan.seal,
+    );
+    return { title: "Applied", text: "You can undo these changes in Files → Activity." };
+  }),
+});
+
+const AVALON_CARD_ENTRIES = [
+  bankAlertEntry("money.bank_alert_record", "bank_alert_record"),
+  bankAlertEntry("money.bank_alert_dismiss", "bank_alert_dismiss"),
+  billSenderEntry,
+  duplicateBillEntry,
+  leaverEntry,
+  filingEntry,
+  handoverEntry,
+  relayEntry,
+  waitedEntry,
+  dueEntry("facts.move_due", "move_due"),
+  dueEntry("facts.keep_due", "keep_due"),
+] as const;
+
+/** What only an agent's live call can seal: its turn's own chat and writer go into the plan. */
+const liveCall = (ctx: AgentCtx) =>
+  ctx.live === undefined
+    ? Effect.fail(refuse("This action can't be offered from here."))
+    : Effect.succeed(ctx.live);
+
+const CorrectInput = Schema.Struct({
+  target: AvalonTrimmedText.check(Schema.isMaxLength(200)),
+  amount: Schema.optionalKey(AvalonTrimmedText.check(Schema.isMaxLength(40))),
+  day: Schema.optionalKey(AvalonDay),
+  invoice: Schema.optionalKey(AvalonTrimmedText.check(Schema.isMaxLength(80))),
+});
+type Figure = NonNullable<CorrectPlan["was"]>;
+const paidText = (one: Figure) => `${formatMoney(one)} paid ${dayText(one.paidOn)}`;
+const correctShown = (plan: CorrectPlan) => ({
+  button: "Correct this payment",
+  line:
+    plan.was === undefined || plan.now === undefined
+      ? `Correct the payment on ${plan.key}`
+      : capText(
+          `${plan.was.key}: ${paidText(plan.was)} becomes ${paidText(plan.now)}${
+            plan.now.key === plan.was.key ? "" : ` on ${plan.now.key}`
+          }`,
+          200,
+        ),
+});
+
+/**
+ * Release one's payment correction (`receiptProposals.ts`), reached by name: its proposal and its
+ * transaction as they are; only the card is the catalogue's.
+ */
+const correctPaymentEntry = define({
+  name: "money.correct_payment",
+  kind: "correct_payment",
+  protected: true,
+  tapper: CARD_HANDOVERS.correct_payment,
+  sealedBy: "agent",
+  input: CorrectInput,
+  shown: correctShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareCorrect")(function* (
+    input: typeof CorrectInput.Type,
+    ctx: AgentCtx,
+  ) {
+    const live = yield* liveCall(ctx);
+    yield* mayDraw(ctx, "payment_record", { kind: "correct_payment", target: input.target });
+    const [invoice, paymentId, ...extra] = input.target.split(/\s+/);
+    if (!invoice || !paymentId || extra.length > 0)
+      return yield* refuse(
+        "correct_payment needs the invoice and the paymentId from record_get, such as INV-4 and its paymentId.",
+      );
+    // Only a money tool's call has Avalon's records to correct a payment with.
+    const records = yield* Effect.serviceOption(AvalonRecords);
+    if (records._tag === "None") return yield* refuse("This action can't be offered from here.");
+    const { request, snapshot } = yield* paymentChange(
+      live,
+      {
+        key: AvalonRecordKey.make((input.invoice ?? invoice).toUpperCase()),
+        ...(input.amount === undefined ? {} : { amount: input.amount }),
+        ...(input.day === undefined ? {} : { paidOn: input.day }),
+      },
+      paymentId,
+    ).pipe(Effect.provideService(AvalonRecords, records.value));
+    const correct = request.correct;
+    if (correct === undefined)
+      return yield* refuse(
+        "Nothing was put to anyone: change the amount, day or invoice to correct a payment.",
+      );
+    if (correct.from.key !== invoice.toUpperCase())
+      return yield* new AvalonChatError({
+        reason: "not_found",
+        message: `No payment ${paymentId.slice(0, 40)} on ${invoice.slice(0, 40)}.`,
+      });
+    const figures = correctionFigures(snapshot, correct);
+    if (figures === undefined)
+      return yield* refuse("This payment can no longer be corrected. Nothing was put to anyone.");
+    const chat = yield* turnChat(live);
+    if (chat === undefined) return yield* refuse("This turn has no chat to ask in.");
+    const asked = { ...request, version: 2 as const };
+    const now = yield* Clock.currentTimeMillis;
+    const proposalId = yield* proposeReceipt({
+      orgId: live.orgId,
+      agentId: live.agentId,
+      wakeupId: live.wakeupId,
+      chatId: chat.chatId,
+      request: asked,
+      snapshot,
+      now,
+    });
+    const plan = {
+      kind: "correct_payment" as const,
+      proposalId,
+      key: correct.from.key,
+      paymentId,
+      ...figures,
+      draw: ctx.turn.drawn,
+    };
+    const lines = [
+      correctQuestion(snapshot),
+      ...cardLines(snapshot, asked, dayIn(now, yield* ownerZone(live.orgId)).slice(0, 7)),
+    ].join("\n");
+    return {
+      plan,
+      ...correctShown(plan),
+      show: [{ type: "text" as const, text: capText(lines, 2000), fallback: capText(lines, 600) }],
+    };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkCorrect")(function* (
+    plan: CorrectPlan,
+    ctx: TapCtx,
+  ) {
+    if (!(yield* canTap(ctx, plan))) return yield* notAllowed(REFUSAL_WORDS.confirmPayment);
+    yield* refuseSectionOff(ctx.tap.orgId, "money");
+    yield* refuseOff(ctx.tap.orgId, "invoices");
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
+    if (held !== undefined) return yield* stale(held);
+    // Never tapped on figures it didn't state: drawn afresh, it states them.
+    if (plan.was === undefined || plan.now === undefined)
+      return yield* stale(
+        `this card for ${plan.key} was made before Avalon Flow stated its figures; ask for a fresh one`,
+      );
+    const why = yield* correctionStale(ctx.tap.orgId, plan.proposalId);
+    if (why !== undefined) return yield* stale(why);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runCorrect")(function* (plan: CorrectPlan, ctx: TapCtx) {
+    const done = yield* confirmCorrection(
+      ctx.tap.orgId,
+      tapWriter(ctx),
+      plan.proposalId,
+      ctx.tap.now,
+    ).pipe(Effect.provideService(AvalonRecords, ctx.records));
+    return done.outcome;
+  }),
+});
+
+const AmountInput = Schema.Struct({
+  target: AvalonTrimmedText.check(Schema.isMaxLength(200)),
+  amount: AvalonTrimmedText.check(Schema.isMaxLength(40)),
+});
+/** An invoice's tax as Avalon's records hold it: null for none. */
+const taxOf = (fieldsJson: string) => {
+  const tax = parseFields(fieldsJson).tax;
+  return tax != null && isMoney(tax) ? { minor: tax.minor, currency: tax.currency } : null;
+};
+/** An issued invoice's amount, changed only by this tap; its number and history stay. */
+const invoiceAmountEntry = define({
+  name: "money.invoice_amount",
+  kind: "invoice_amount",
+  protected: true,
+  tapper: CARD_HANDOVERS.invoice_amount,
+  sealedBy: "agent",
+  input: AmountInput,
+  shown: amountShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareAmount")(function* (
+    input: typeof AmountInput.Type,
+    ctx: AgentCtx,
+  ) {
+    yield* liveCall(ctx);
+    yield* mayDraw(ctx, "record_update", { kind: "invoice_amount", target: input.target });
+    const orgId = ctx.lead.orgId;
+    const row = yield* byKey(orgId, input.target.toUpperCase());
+    if (row === undefined || row.registerId !== "invoices")
+      return yield* notFound(`invoice ${input.target.slice(0, 40)}`);
+    if (isSuggestion(row)) return yield* refuse(stillSuggestion(row.key));
+    if (!(yield* issuedInvoice(orgId, row)))
+      return yield* refuse(
+        `${row.key} is a draft, so its amount changes with record_update. Nothing was put to anyone.`,
+      );
+    const number = issuedNumber(parseFields(row.fieldsJson).number).number ?? row.key;
+    if (row.state === "dropped")
+      return yield* refuse(`${row.key} is void, so its amount stays. Nothing was put to anyone.`);
+    const from =
+      row.amountMinor === null || row.currency === null
+        ? null
+        : { minor: row.amountMinor, currency: row.currency };
+    const currency = from?.currency ?? row.currency ?? (yield* homeCurrency(orgId));
+    const parsed = parseAmount(input.amount, currency);
+    if ("error" in parsed) return yield* parsed.error;
+    const to = parsed.money;
+    if (to.currency !== currency)
+      return yield* refuse(
+        `${number} is in ${currency}; give its new amount in ${currency}. Nothing was put to anyone.`,
+      );
+    if (from !== null && to.minor === from.minor)
+      return yield* refuse(`${number} is ${formatMoney(from)} already. Nothing was put to anyone.`);
+    if (to.minor <= 0 || to.minor < row.paid)
+      return yield* refuse(
+        to.minor < row.paid
+          ? `${formatMoney({ minor: row.paid, currency })} of ${number} is settled already, so its amount can't go below that. Nothing was put to anyone.`
+          : `An invoice's amount must be more than zero, so ${number} can't be ${formatMoney(to)}. Nothing was put to anyone.`,
+      );
+    // The tax stays: an amount below it would leave a taxable figure under nothing.
+    const tax = taxOf(row.fieldsJson);
+    if (tax !== null && tax.currency === to.currency && to.minor < tax.minor)
+      return yield* refuse(
+        `${number} carries ${formatMoney(tax)} of tax, so its amount can't be less than that. Nothing was put to anyone.`,
+      );
+    const def = yield* listDef(orgId, row.registerId);
+    if (def === undefined) return yield* notFound(`invoice ${input.target.slice(0, 40)}`);
+    const sql = yield* SqlClient.SqlClient;
+    const [payments] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
+      FROM avalon_record_payments WHERE org_id = ${orgId} AND record_id = ${row.recordId}
+        AND voided_at IS NULL`;
+    const plan = {
+      kind: "invoice_amount" as const,
+      recordId: row.recordId,
+      key: row.key,
+      number,
+      rev: row.rev,
+      from,
+      to,
+      paidMinor: row.paid,
+      receivedMinor: row.paid - row.withheld,
+      payments: payments?.count ?? 0,
+      tax,
+      state: row.state,
+      after: settledState(def, row, to.minor) ?? row.state,
+      draw: ctx.turn.drawn,
+    };
+    return { plan, ...amountCard(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkAmount")(function* (
+    plan: InvoiceAmountPlan,
+    ctx: TapCtx,
+  ) {
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner changes an issued invoice's amount.");
+    yield* refuseOff(ctx.tap.orgId, "invoices");
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws, "books");
+    if (held !== undefined) return yield* stale(held);
+    const row = yield* ctx.records.get(ctx.tap.orgId, plan.key);
+    if (row === undefined || row.recordId !== plan.recordId)
+      return yield* stale(`${plan.number} is gone`);
+    const sql = yield* SqlClient.SqlClient;
+    const [payments] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count
+      FROM avalon_record_payments WHERE org_id = ${ctx.tap.orgId} AND record_id = ${plan.recordId}
+        AND voided_at IS NULL`;
+    if (row.paid !== plan.paidMinor || (payments?.count ?? 0) !== plan.payments)
+      return yield* stale(`a payment on ${plan.number} changed since this card was made`);
+    if (
+      row.rev !== plan.rev ||
+      row.amountMinor !== (plan.from?.minor ?? null) ||
+      (plan.from !== null && row.currency !== plan.from.currency)
+    )
+      return yield* stale(`${plan.number} changed since this card was made`);
+    // What the write leaves it in, by the write's own rule, as the card said; a card drawn
+    // before it said so can't be tapped on it.
+    const def = yield* listDef(ctx.tap.orgId, row.registerId);
+    if (
+      plan.state === undefined ||
+      def === undefined ||
+      (settledState(def, row, plan.to.minor) ?? row.state) !== plan.after
+    )
+      return yield* stale(`${plan.number}'s status changed since this card was made`);
+    // The tax it stated, read again; a card drawn before it stated one held none.
+    const tax = taxOf(row.fieldsJson);
+    const drawnTax = plan.tax ?? null;
+    if (tax?.minor !== drawnTax?.minor || tax?.currency !== drawnTax?.currency)
+      return yield* stale(`${plan.number}'s tax changed since this card was made`);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runAmount")(function* (
+    plan: InvoiceAmountPlan,
+    ctx: TapCtx,
+  ) {
+    const tax = taxText(plan);
+    yield* ctx.records.update(
+      ctx.tap.orgId,
+      tapWriter(ctx),
+      plan.key,
+      { amount: plan.to },
+      plan.rev,
+    );
+    return amountReceipt(plan, tax);
+  }),
+});
+
+const IssueInput = Schema.Struct({ target: AvalonTrimmedText.check(Schema.isMaxLength(200)) });
+const issueShown = (plan: IssuePlan) => ({
+  button: `Issue as ${plan.number}`,
+  line: `Issue ${plan.key} as ${plan.number}`,
+});
+const asText = (value: unknown) =>
+  value === undefined || value === null
+    ? ""
+    : typeof value === "object" && isMoney(value as AvalonMoney)
+      ? formatMoney(value as AvalonMoney)
+      : typeof value === "string" || typeof value === "number"
+        ? String(value).trim()
+        : "";
+/** What the entry's last document was made with and prints: its lines, billing address and notes. */
+const printedInputs = Effect.fn("AvalonActionCatalogue.printedInputs")(function* (
+  orgId: AvalonOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [job] = yield* sql<{ givenJson: string }>`SELECT given_json AS "givenJson"
+    FROM avalon_doc_jobs WHERE org_id = ${orgId} AND entry_record_id = ${recordId}
+      AND given_json IS NOT NULL AND recipe IS NOT NULL AND outcome_json IS NOT NULL
+    ORDER BY created_at DESC, worker_id DESC LIMIT 1`;
+  const given = Option.getOrUndefined(
+    Option.liftThrowable(() => JSON.parse(job?.givenJson ?? "{}") as unknown)(),
+  );
+  const field = (name: string) =>
+    typeof given === "object" && given !== null ? Reflect.get(given, name) : undefined;
+  const raw = field("lines");
+  const lines = (Array.isArray(raw) ? raw : []).flatMap((line: unknown) => {
+    if (typeof line !== "object" || line === null) return [];
+    const part = (name: string) => asText(Reflect.get(line, name));
+    const quantity = [part("quantity"), part("unit")].filter(Boolean).join(" ");
+    const rate = part("rate");
+    const what = part("description") || "Line";
+    return [quantity !== "" && rate !== "" ? `${what}: ${quantity} × ${rate}` : what];
+  });
+  return { lines, billTo: asText(field("billTo")), notes: asText(field("notes")) };
+});
+const ISSUE_LINES_SHOWN = 5;
+
+/** A draft issued only by this tap, drawn when `avalon_issue` follows outside text. */
+const issueEntry = define({
+  name: "money.issue",
+  kind: "issue_invoice",
+  protected: true,
+  tapper: "owner_level",
+  sealedBy: "agent",
+  input: IssueInput,
+  shown: issueShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareIssue")(function* (
+    input: typeof IssueInput.Type,
+    ctx: AgentCtx,
+  ) {
+    const lead = yield* liveCall(ctx);
+    yield* ownerTier(ctx, "avalon_issue", { entry: input.target });
+    const orgId = ctx.lead.orgId;
+    const row = yield* byKey(orgId, input.target.toUpperCase());
+    if (row === undefined) return yield* notFound(`entry ${input.target.slice(0, 40)}`);
+    if (isSuggestion(row)) return yield* refuse(stillSuggestion(row.key));
+    // Read here, as the tap reads its services, so no other card's prepare needs AvalonRecords.
+    const records = yield* Effect.serviceOption(AvalonRecords);
+    if (Option.isNone(records))
+      return yield* new AvalonChatError({
+        reason: "unavailable",
+        message: "Avalon Flow is unavailable.",
+      });
+    const { number } = yield* Numbers.numberPreview(orgId, row.key).pipe(
+      Effect.provideService(AvalonRecords, records.value),
+    );
+    if (number === null)
+      return yield* refuse(
+        `${row.key} takes no new number: it is issued or void already, or its list isn't numbered. Nothing was put to anyone.`,
+      );
+    // A draft carries its document's total (`priceDraft`); issuing refuses one that differs.
+    const total =
+      row.amountMinor === null || row.currency === null
+        ? "No amount yet"
+        : formatMoney({ minor: row.amountMinor, currency: row.currency });
+    const zone = yield* ownerZone(orgId);
+    const shownDay = dayIn(row.dateAt ?? (yield* Clock.currentTimeMillis), zone);
+    const day = dayText(shownDay);
+    const printed = yield* printedInputs(orgId, row.recordId);
+    const client = row.partyTitle ?? billToNameOf(parseFields(row.fieldsJson)) ?? "No client";
+    const stamp = yield* outsideStamp(lead);
+    const plan = {
+      kind: "issue_invoice" as const,
+      recordId: row.recordId,
+      key: row.key,
+      rev: row.rev,
+      number,
+      // An undated draft is issued on the day its card shows, even when tapped after midnight.
+      ...(row.dateAt === null ? { day: shownDay } : {}),
+      draw: ctx.turn.drawn,
+    };
+    const cell = (text: string) => capText(text, 200);
+    const shown = issueShown(plan);
+    const lines = printed.lines.slice(0, ISSUE_LINES_SHOWN);
+    const more = printed.lines.length - lines.length;
+    return {
+      plan,
+      ...shown,
+      show: [
+        {
+          type: "table" as const,
+          rows: [
+            { label: "Client", value: cell(client) },
+            ...lines.map((line, at) => ({
+              label: lines.length === 1 ? "Line" : `Line ${at + 1}`,
+              value: cell(line),
+            })),
+            ...(more > 0 ? [{ label: "More lines", value: `${more} more` }] : []),
+            ...(printed.billTo === "" ? [] : [{ label: "Bill to", value: cell(printed.billTo) }]),
+            ...(printed.notes === "" ? [] : [{ label: "Notes", value: cell(printed.notes) }]),
+            { label: "Total", value: total },
+            { label: "Date", value: day },
+            { label: "Number", value: number },
+            ...(stamp === undefined
+              ? []
+              : [
+                  {
+                    label: "Asked after reading",
+                    value: cell(renderSource(stamp, true, ctx.turn.drawn.askers[0])),
+                  },
+                ]),
+          ],
+          fallback: capText(`${shown.line}: ${client}, ${total}, dated ${day}.`, 600),
+        },
+      ],
+    };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkIssue")(function* (plan: IssuePlan, ctx: TapCtx) {
+    if (!ctx.owner) return yield* notAllowed("Only an owner issues an invoice.");
+    const row = yield* ctx.records.get(ctx.tap.orgId, plan.key);
+    if (row === undefined || row.recordId !== plan.recordId)
+      return yield* stale(`${plan.key} is gone`);
+    yield* refuseOff(ctx.tap.orgId, row.registerId);
+    const held = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    if (held !== undefined) return yield* stale(held);
+    if (row.rev !== plan.rev) return yield* stale(`${plan.key} changed since this card was made`);
+    const { number } = yield* Numbers.numberPreview(ctx.tap.orgId, plan.key).pipe(
+      Effect.provideService(AvalonRecords, ctx.records),
+    );
+    if (number === null) return yield* stale(`${plan.key} is issued or void already`);
+    if (number !== plan.number)
+      return yield* stale(`the next number is ${number} now, not ${plan.number}`);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runIssue")(function* (plan: IssuePlan, ctx: TapCtx) {
+    const sql = yield* SqlClient.SqlClient;
+    const [made] = yield* sql`SELECT 1 FROM avalon_doc_jobs WHERE org_id = ${ctx.tap.orgId}
+      AND entry_record_id = ${plan.recordId} AND given_json IS NOT NULL AND recipe IS NOT NULL
+      AND outcome_json IS NOT NULL LIMIT 1`;
+    // An entry with documents is issued with their total, read through the services the host's
+    // tap carries (`layer.ts`); read here, so no other card's tap needs them.
+    const workspace = yield* Effect.serviceOption(AvalonWorkspace);
+    const files = yield* Effect.serviceOption(FileSystem.FileSystem);
+    const config = yield* Effect.serviceOption(ServerConfig);
+    const writer = tapWriter(ctx);
+    const issued = yield* (
+      made === undefined
+        ? Numbers.issue(ctx.tap.orgId, writer, plan.key, undefined, plan.number, plan.day)
+        : Option.isNone(workspace) || Option.isNone(files) || Option.isNone(config)
+          ? Effect.fail(
+              new AvalonChatError({
+                reason: "unavailable",
+                message: "Avalon Flow is unavailable.",
+              }),
+            )
+          : issueDraft(ctx.tap.orgId, writer, plan.key, plan.number, plan.day).pipe(
+              Effect.provideService(AvalonWorkspace, workspace.value),
+              Effect.provideService(FileSystem.FileSystem, files.value),
+              Effect.provideService(ServerConfig, config.value),
+            )
+    ).pipe(Effect.provideService(AvalonRecords, ctx.records));
+    return {
+      title: "Issued",
+      text: `${plan.key} is issued as ${issued.number ?? plan.number}.${made === undefined ? "" : " Its documents are being made again with the number."}`,
+    };
+  }),
+});
+
+/** A connection's Confirm card: the tap sends or drops the one proposal its plan names. */
+const MailInput = Schema.Struct({ connectionAskId: Schema.String });
+/** The sent-mail tick a Confirm on a mail that may have gone needs (`send.mayHaveGone`). */
+const MailTap = Schema.Struct({ checkedSent: Schema.optionalKey(AvalonSendTry) });
+const isMailTap = Schema.is(MailTap);
+/** The connection's Confirm imports much of Avalon, so it is read at the call: at load, a cycle. */
+const connectionsNow = Effect.promise(() => import("../connections/ConnectionsService.ts")).pipe(
+  Effect.flatMap((module) => Effect.serviceOption(module.AvalonConnections)),
+  Effect.flatMap(
+    Option.match({
+      onNone: () =>
+        Effect.fail(
+          new AvalonChatError({ reason: "unavailable", message: "Avalon Flow is unavailable." }),
+        ),
+      onSome: Effect.succeed,
+    }),
+  ),
+);
+const mailShown = (plan: MailPlan) =>
+  plan.kind === "mail_read"
+    ? { button: "Allow once", line: "Share the result of this one read." }
+    : plan.kind === "mail_send"
+      ? { button: "Confirm", line: "Sends what this card shows, as it shows it." }
+      : { button: "Cancel", line: "Drops it, and nothing is sent." };
+const OwedInput = Schema.Struct({
+  target: AvalonTrimmedText.check(Schema.isMaxLength(200)),
+  amount: Schema.optionalKey(AvalonTrimmedText.check(Schema.isMaxLength(40))),
+  day: Schema.optionalKey(AvalonDay),
+  person: Schema.optionalKey(AvalonTrimmedText.check(Schema.isMaxLength(120))),
+});
+const owedShown = (plan: OwedExpensePlan) => ({
+  button: OWED_EXPENSE_LABEL,
+  line: owedExpenseLine(plan),
+});
+
+/**
+ * A cost its payer paid personally, owner or teammate: only their own tap records it, owed back
+ * to them. Repaying or dropping it stays the owner level's.
+ */
+const owedExpenseEntry = define({
+  name: "money.owed_expense",
+  kind: "owed_expense",
+  protected: true,
+  tapper: "turn_people",
+  sealedBy: "agent",
+  input: OwedInput,
+  shown: owedShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareOwed")(function* (
+    input: typeof OwedInput.Type,
+    ctx: AgentCtx,
+  ) {
+    yield* liveCall(ctx);
+    // A card in the payer's own chat, as money_propose admits it there, mailbox read or not.
+    if (
+      !(yield* toolAdmitted(ctx.lead, "money_propose", {
+        kind: "owed_expense",
+        target: input.target,
+      }))
+    )
+      return yield* notAllowed(SHARED_REFUSAL);
+    const plan = yield* drawOwedExpense(ctx.lead, input, ctx.turn.drawn);
+    return { plan, ...owedShown(plan), show: owedBlocks(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkOwed")(function* (
+    plan: OwedExpensePlan,
+    ctx: TapCtx,
+  ) {
+    if (ctx.tap.personId !== plan.personId)
+      return yield* notAllowed(`Only ${plan.name} confirms what they paid themselves.`);
+    yield* refuseOff(ctx.tap.orgId, "expenses");
+    yield* holds(ctx, [], "the card's agent can't offer it any more");
+    const already = yield* owedAlready(ctx.tap.orgId, plan);
+    if (already !== undefined) return yield* stale(`${already} already records it`);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runOwed")(function* (plan: OwedExpensePlan, ctx: TapCtx) {
+    return yield* recordOwedExpense(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+  }),
+});
+
+const repayShown = (plan: RepayPartnerPlan) => ({
+  button: repayLabel(plan),
+  line: repayLine(plan),
+});
+
+/** Everything the company owes one partner, marked repaid today on one tap by whoever keeps the books. */
+const repayPartnerEntry = define({
+  name: "money.repay_partner",
+  kind: "repay_partner",
+  protected: true,
+  tapper: CARD_HANDOVERS.repay_partner,
+  sealedBy: "agent",
+  input: Target,
+  shown: repayShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareRepay")(function* (
+    input: Target,
+    ctx: AgentCtx,
+  ) {
+    yield* mayDraw(ctx, "record_update", { kind: "repay_partner", target: input.target });
+    const plan = yield* drawRepayPartner(ctx.lead.orgId, input.target, ctx.turn.drawn);
+    return { plan, ...repayShown(plan), show: repayBlocks(plan) };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkRepay")(function* (
+    plan: RepayPartnerPlan,
+    ctx: TapCtx,
+  ) {
+    if (!(yield* canTap(ctx, plan)))
+      return yield* notAllowed("Only an owner or whoever keeps the books marks someone repaid.");
+    yield* refuseOff(ctx.tap.orgId, "expenses");
+    yield* holds(
+      ctx,
+      plan.entries.map((one) => ({ at: { recordId: one.recordId }, rev: one.rev })),
+      "an expense on this card changed since it was offered",
+    );
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runRepay")(function* (plan: RepayPartnerPlan, ctx: TapCtx) {
+    const done = yield* markPartnerRepaid(ctx.tap.orgId, plan, tapWriter(ctx), ctx.records);
+    // Its Undo is a host-sealed `money.undo_repaid` on the same card, as a matched repayment's.
+    yield* sealPlans({
+      orgId: ctx.tap.orgId,
+      widgetId: ctx.tap.widget.widgetId,
+      chatId: ctx.tap.widget.chatId,
+      plans: [{ optionId: AVALON_CHOICE_UNDO_ACTION, plan: done.undo }],
+      now: ctx.tap.now,
+    });
+    return done.outcome;
+  }),
+});
+
+const mailEntry = <K extends MailPlan["kind"]>(
+  name: "mail.send" | "mail.cancel" | "mail.read",
+  kind: K,
+) =>
+  define({
+    name,
+    kind,
+    protected: kind !== "mail_read",
+    tapper: kind === "mail_read" ? "turn_people" : "owner_level",
+    sealedBy: "host",
+    input: MailInput,
+    ...(kind === "mail_send" ? { tapInput: MailTap } : {}),
+    shown: mailShown,
+    // Avalon seals it as it posts the connection's card, from a proposal still waiting on it.
+    prepare: Effect.fn("AvalonActionCatalogue.prepareMail")(function* (
+      input: typeof MailInput.Type,
+      ctx: HostCtx,
+    ) {
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ state: string }>`SELECT state FROM avalon_connection_asks
+        WHERE org_id = ${ctx.orgId} AND ask_id = ${input.connectionAskId}
+          AND (json_extract(payload_json, '$.mailboxPerson') IS NOT NULL) = ${kind === "mail_read" ? 1 : 0}`;
+      if (row?.state !== "open") return yield* refuse("That proposal isn't waiting any more.");
+      const shared = yield* connectionAskForHolders(ctx.orgId, { askId: input.connectionAskId });
+      const plan: MailPlan = {
+        kind,
+        connectionAskId: input.connectionAskId,
+        ...(shared ? { connectionCall: true as const } : {}),
+      };
+      return { plan, ...mailShown(plan) };
+    }),
+    check: Effect.fn("AvalonActionCatalogue.checkMail")(function* (plan: MailPlan, ctx: TapCtx) {
+      if (
+        plan.kind !== "mail_read" &&
+        !ctx.owner &&
+        !(
+          plan.connectionCall &&
+          (yield* Handovers.holds(ctx.tap.orgId, ctx.tap.personId, "connections")) &&
+          (yield* connectionAskForHolders(ctx.tap.orgId, { askId: plan.connectionAskId }))
+        )
+      )
+        return yield* notAllowed(REFUSAL_WORDS.confirmSend);
+      const sql = yield* SqlClient.SqlClient;
+      const [row] = yield* sql<{ state: string; reason: string | null }>`SELECT state, reason
+        FROM avalon_connection_asks
+        WHERE org_id = ${ctx.tap.orgId} AND ask_id = ${plan.connectionAskId}
+          AND widget_id = ${ctx.tap.widget.widgetId}
+          AND (${plan.kind !== "mail_read" ? 1 : 0} = 1 OR
+            json_extract(payload_json, '$.mailboxPerson') = ${ctx.tap.personId})`;
+      // A proposal that went stale under its card (a mailbox gone, a file void) sends nothing.
+      if (row?.state !== "open") {
+        if (plan.kind === "mail_read") return yield* stale("the mailbox read is no longer waiting");
+        const why = row?.reason ?? "It isn't waiting to be sent any more.";
+        return yield* new CardStale({
+          why,
+          outcome: {
+            title: "Not sent",
+            text: /nothing was sent/i.test(why) ? why : `${why} Nothing was sent.`,
+          },
+        });
+      }
+    }),
+    run: Effect.fn("AvalonActionCatalogue.runMail")(function* (plan: MailPlan, ctx: TapCtx) {
+      if (plan.kind === "mail_read") {
+        const answered = yield* (yield* connectionsNow).answerAsk({
+          orgId: ctx.tap.orgId,
+          widgetId: ctx.tap.widget.widgetId,
+          askId: plan.connectionAskId,
+          personId: ctx.tap.personId,
+          confirmed: true,
+          via: "tap",
+          now: ctx.tap.now,
+        });
+        return answered?._tag === "send"
+          ? { title: "Allowed once", text: "Only this read was allowed." }
+          : nothingDone("the mailbox is no longer available");
+      }
+      const checked = isMailTap(ctx.values) ? ctx.values.checkedSent : undefined;
+      const ops = yield* Operations.resolve();
+      const outcome = yield* ops
+        .run(
+          plan.kind === "mail_send" ? "mail.send" : "mail.cancel",
+          {
+            orgId: ctx.tap.orgId,
+            actor: { kind: "person", personId: ctx.tap.personId },
+            via: `card:${ctx.tap.widget.widgetId}`,
+            chatId: ctx.tap.widget.chatId,
+            tappedBy: ctx.tap.personId,
+            opId: plan.connectionAskId,
+          },
+          {
+            target: plan.connectionAskId,
+            args: { connectionAskId: plan.connectionAskId, kind: plan.kind },
+            allowPersonalMailbox: plan.connectionCall,
+            writeRow: false,
+            execute: () =>
+              connectionsNow.pipe(
+                Effect.flatMap((connections) =>
+                  connections.answerAsk({
+                    orgId: ctx.tap.orgId,
+                    widgetId: ctx.tap.widget.widgetId,
+                    askId: plan.connectionAskId,
+                    personId: ctx.tap.personId,
+                    confirmed: plan.kind === "mail_send",
+                    via: "tap",
+                    now: ctx.tap.now,
+                    ...(checked === undefined ? {} : { checkedSent: checked }),
+                  }),
+                ),
+              ),
+          },
+        )
+        .pipe(Effect.catchIf(isAuthError, (error) => notAllowed(error.message)));
+      const asked = outcome.value;
+      if (asked === undefined)
+        return yield* refuse("Avalon Flow couldn't find what this card sends.");
+      // A refusal that writes (a void file, an account moved) stands: the card says it went stale.
+      if (asked._tag === "stale") return { title: "Not sent", text: asked.reason };
+      if (asked._tag === "declined") return { title: "Not sent", text: "Nothing was sent." };
+      return { title: "Confirmed", text: "Avalon Flow is sending it now." };
+    }),
+  });
+const mailSendEntry = mailEntry("mail.send", "mail_send");
+const mailCancelEntry = mailEntry("mail.cancel", "mail_cancel");
+
+const spaceActShown = (plan: SpaceActPlan) => ({ button: plan.button, line: plan.line });
+
+const spaceActEntry = define({
+  name: "space.act",
+  kind: "space_act",
+  protected: false,
+  tapper: "turn_people",
+  sealedBy: "agent",
+  input: SpaceActInput,
+  shown: spaceActShown,
+  prepare: Effect.fn("AvalonActionCatalogue.prepareSpaceAct")(function* (
+    input: SpaceActInput,
+    ctx: AgentCtx,
+  ) {
+    const readers = [...new Set([...ctx.turn.drawn.people, ...ctx.turn.teammates])];
+    if (readers.length > 1)
+      return yield* notAllowed(
+        "Others read this chat, and each person sees different records. Ask me again in your own chat with me.",
+      );
+    const asker = ctx.turn.drawn.askers[0] ?? ctx.turn.drawn.people[0];
+    if (asker === undefined)
+      return yield* notAllowed(
+        "I read and change Spaces for one person at a time. Ask me yourself.",
+      );
+    const askerId = AvalonPersonId.make(asker);
+    const { orgId } = ctx.lead;
+    const owner = yield* ownerLevel(orgId, askerId);
+    const store = yield* resolveSpaceStore;
+    const who = yield* store.who(orgId, { id: askerId, owner });
+    const company = yield* store.company(orgId);
+    const given = yield* filesGiven(
+      ctx.lead.orgId,
+      ctx.lead,
+      store,
+      who,
+      company.c,
+      input.commands,
+    );
+    const { commands } = yield* commandsOf(store, orgId, who, company, given.commands);
+    const prepared = yield* prepareActCard({
+      orgId,
+      askerId,
+      owner,
+      draw: ctx.turn.drawn,
+      commands,
+      files: given.files,
+    });
+    return {
+      plan: prepared.plan,
+      button: prepared.button,
+      line: prepared.line,
+      show: prepared.show,
+    };
+  }),
+  check: Effect.fn("AvalonActionCatalogue.checkSpaceAct")(function* (
+    plan: SpaceActPlan,
+    ctx: TapCtx,
+  ) {
+    const verdict = yield* checkActPlan(
+      { orgId: ctx.tap.orgId, personId: ctx.tap.personId, owner: ctx.owner },
+      plan,
+    );
+    if (!verdict.ok) {
+      return yield* new CardStale({
+        why: verdict.why,
+        outcome: { title: NOTHING_DONE, text: verdict.text },
+      });
+    }
+    const why = yield* drawsHold(ctx.tap.orgId, ctx.draws);
+    if (why !== undefined) return yield* stale(why);
+  }),
+  run: Effect.fn("AvalonActionCatalogue.runSpaceAct")(function* (plan: SpaceActPlan, ctx: TapCtx) {
+    const done = yield* runActPlan(
+      {
+        orgId: ctx.tap.orgId,
+        personId: ctx.tap.personId,
+        widgetId: ctx.tap.widget.widgetId,
+        owner: ctx.owner,
+      },
+      plan,
+    );
+    return done.stale ? markStalePlan(done.outcome) : done.outcome;
+  }),
+});
+
+const ENTRIES = [
+  ...AVALON_CARD_ENTRIES,
+  TASKS.done,
+  TASKS.drop,
+  listCreate,
+  recordPaymentEntry,
+  applyCreditEntry,
+  markRepaidEntry,
+  undoRepaidEntry,
+  recordBillEntry,
+  markBillPaidEntry,
+  correctPaymentEntry,
+  invoiceAmountEntry,
+  owedExpenseEntry,
+  repayPartnerEntry,
+  issueEntry,
+  mailEntry("mail.read", "mail_read"),
+  mailSendEntry,
+  mailCancelEntry,
+  spaceActEntry,
+] as const;
+
+type Entry = (typeof ENTRIES)[number];
+type Parts<T> =
+  T extends CatalogueEntry<
+    infer _I,
+    infer _P,
+    infer EP,
+    infer RP,
+    infer EC,
+    infer RC,
+    infer ER,
+    infer RR
+  >
+    ? {
+        readonly EP: EP;
+        readonly RP: RP;
+        readonly EC: EC;
+        readonly RC: RC;
+        readonly ER: ER;
+        readonly RR: RR;
+      }
+    : never;
+type Of<K extends "EP" | "RP" | "EC" | "RC" | "ER" | "RR"> = Parts<Entry>[K];
+type AnyEntry = CatalogueEntry<
+  unknown,
+  CardPlan,
+  Of<"EP">,
+  Of<"RP">,
+  Of<"EC">,
+  Of<"RC">,
+  Of<"ER">,
+  Of<"RR">
+>;
+
+/** Every action a button can do, by name: exactly the names of `ASK_ACTIONS`, each once. */
+export const CATALOGUE: ReadonlyMap<ActionName, AnyEntry> = (() => {
+  const byName = new Map<ActionName, AnyEntry>();
+  for (const entry of ENTRIES) {
+    if (byName.has(entry.name)) throw new Error(`Catalogue entry ${entry.name} is defined twice.`);
+    byName.set(entry.name, entry);
+  }
+  const missing = Object.keys(ASK_ACTIONS).filter((name) => !byName.has(name as ActionName));
+  if (missing.length > 0) throw new Error(`The catalogue has no entry for ${missing.join(", ")}.`);
+  return byName;
+})();
+
+const DECODE_INPUT = new Map(
+  ENTRIES.map((entry) => [entry.name, Schema.decodeUnknownOption(entry.input)] as const),
+);
+const DECODE_TAP = new Map(
+  ENTRIES.flatMap((entry: AnyEntry) =>
+    entry.tapInput === undefined
+      ? []
+      : [[entry.name, Schema.decodeUnknownOption(entry.tapInput)] as const],
+  ),
+);
+
+const BY_KIND: ReadonlyMap<string, AnyEntry> = new Map(
+  [...CATALOGUE.values()].map((entry) => [entry.kind, entry]),
+);
+
+/** The entry that runs a sealed plan, or undefined for a plan the catalogue doesn't hold. */
+export const entryFor = (plan: Pick<CardPlan, "kind">) => BY_KIND.get(plan.kind);
+
+/**
+ * Prepares an action by its name, as the one who seals it: its input is checked by the entry's
+ * own schema, and an entry sealed only by Avalon is never prepared by an agent's turn.
+ */
+export const prepare = Effect.fn("AvalonActionCatalogue.prepare")(function* (
+  name: ActionName,
+  input: unknown,
+  ctx: PrepareCtx,
+) {
+  const entry = CATALOGUE.get(name);
+  if (entry === undefined || entry.sealedBy !== ctx.by)
+    return yield* refuse("This action can't be offered from here.");
+  const decoded = DECODE_INPUT.get(name)!(input);
+  if (decoded._tag === "None") return yield* refuse("That action's details don't fit it.");
+  return yield* entry.prepare(decoded.value, ctx);
+});
+
+/** Prepares an action for an agent's live tool call in `chatId`, as that turn may offer it. */
+export const prepareForCall = Effect.fn("AvalonActionCatalogue.prepareForCall")(function* (
+  lead: Lead,
+  chatId: Parameters<typeof teammatesIn>[1],
+  name: ActionName,
+  input: unknown,
+) {
+  const turn = { drawn: yield* drawOf(lead), teammates: yield* teammatesIn(lead.orgId, chatId) };
+  return yield* prepare(name, input, { by: "agent", lead, turn, live: lead });
+});
+
+/**
+ * A person's tap on a sealed plan: its check, then its run, once, in the tap's transaction. A
+ * record changed since closes the card with what was not done; a tapper who may not refuses.
+ */
+export const runTap = Effect.fn("AvalonActionCatalogue.runTap")(function* (
+  entry: AnyEntry,
+  plan: CardPlan,
+  ctx: TapCtx,
+) {
+  const decodeTap = DECODE_TAP.get(entry.name);
+  if (decodeTap !== undefined) {
+    const values = decodeTap(ctx.values);
+    if (values._tag === "None") return yield* refuse("Tap it again on the card.");
+    ctx = { ...ctx, values: values.value };
+  }
+  const refused = yield* entry
+    .check(plan, ctx)
+    .pipe(
+      Effect.as(undefined),
+      Effect.catchTags({ AvalonCardStale: (one: CardStale) => Effect.succeed(one) }),
+    );
+  if (refused === undefined) return yield* entry.run(plan, ctx);
+  if (refused.retell !== undefined) yield* retell(ctx.tap.orgId, refused.retell);
+  // A stale refusal is stale in its entry's own words too: an ask ends as stale, never answered.
+  return refused.outcome === undefined
+    ? nothingDone(refused.why, refused.retell)
+    : markStalePlan(refused.outcome, refused.retell);
+});

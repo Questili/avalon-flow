@@ -4,7 +4,7 @@ The environment issues its own sessions and enforces their capabilities. Cloud i
 credentials belong to a separate trust boundary, described in [T3 Connect](./06_t3-connect.md). A relay
 token is never an environment login. See [SECURITY.md](../../SECURITY.md) for the overall threat
 model.
-On an Avalon Flow host, [Avalon Flow's sign-in rules](../kin/auth.md) add scopes and change revoking.
+On an Avalon Flow host, [Avalon Flow's sign-in rules](../avalon/auth.md) add scopes and change revoking.
 
 ## Scoped sessions and delegation
 
@@ -62,6 +62,9 @@ On an Avalon Flow host, [Avalon Flow's sign-in rules](../kin/auth.md) add scopes
   picks its own modes, so only a caller at the broadest mode a thread may run in here (full access,
   or an administrator's ceiling below it) can start or change runs, change what workflows store, or
   read webhook paths. Narrower callers can still read runs.
+- **Local MCP commands belong to one provider session.** Only its current credential can use its
+  gateway routes. Worktrees of the same project share discovery replies on disk. Keep credentials,
+  command arguments and environment settings out of those files.
 - **A project's worktree layout commands run only as a person approved them.** The commands come
   from the project folder's `t3.json` and run as the server's OS user, so each runs only after a
   client session holding `terminal:operate` approved its exact text for that project.

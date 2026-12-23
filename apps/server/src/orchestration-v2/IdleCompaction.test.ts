@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   CheckpointId,
+  IDLE_COMPACTION_TEXT,
   CheckpointScopeId,
   CommandId,
   EventId,
@@ -9,6 +10,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
@@ -16,6 +18,7 @@ import {
   ThreadId,
   type OrchestrationV2DomainEvent,
   type ScheduledTask,
+  STORED_ID,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -26,8 +29,10 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import { idleCompactionWindow, type IdleCompactionRecords } from "./IdleCompaction.ts";
@@ -283,7 +288,7 @@ function makeIdleCompactionRuntime(input: {
 }
 
 describe("idleCompactionWindow", () => {
-  it("skips small contexts, unknown expiry, other providers, switched threads, compactions, and side chats", () => {
+  it("skips small contexts, unknown expiry, other providers, switched threads or models, compactions, and side chats", () => {
     const cache = { cacheExpiresInMs: 60 * MINUTE_MS };
     expect(idleCompactionWindow(records({ ...cache, usedTokens: 199_999 }), NOW_MS)).toBeNull();
     expect(idleCompactionWindow(records(), NOW_MS)).toBeNull();
@@ -295,6 +300,12 @@ describe("idleCompactionWindow", () => {
     const switched = records(cache);
     switched.thread = { ...switched.thread, providerInstanceId: ProviderInstanceId.make("codex") };
     expect(idleCompactionWindow(switched, NOW_MS)).toBeNull();
+    const remodeled = records(cache);
+    remodeled.thread = {
+      ...remodeled.thread,
+      modelSelection: { ...remodeled.thread.modelSelection, model: "claude-haiku-4-5" },
+    };
+    expect(idleCompactionWindow(remodeled, NOW_MS)).toBeNull();
     const compacted = records(cache);
     compacted.messages = [{ ...compacted.messages[0]!, text: "/compact" }];
     expect(idleCompactionWindow(compacted, NOW_MS)).toBeNull();
@@ -337,17 +348,17 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
     {
       mode: "beforeCacheExpires",
-      kinThreads: [
-        "kin:lead",
-        "kin-shared:chat",
-        "kin-shared:review:pr",
-        "kin-shared:bills:batch",
-        "kin-dream:run:1",
+      avalonThreads: [
+        `${STORED_ID.prefix}lead`,
+        `${STORED_ID.shared}chat`,
+        `${STORED_ID.shared}review:pr`,
+        `${STORED_ID.shared}bills:batch`,
+        `${STORED_ID.dream}run:1`,
       ],
       reads: 1,
     },
   ] as const)(
-    "loads history only for eligible idle compaction: $mode/$override/$projectDisabled/$instance/$unconfigured/kin=$kinThreads",
+    "loads history only for eligible idle compaction: $mode/$override/$projectDisabled/$instance/$unconfigured/avalon=$avalonThreads",
     (scenario) => {
       const test = {
         override: "default",
@@ -379,43 +390,44 @@ describe("IdleCompactionService", () => {
             providerInstanceId: selectedInstance,
           })),
         };
-        // Each Kin thread is as eligible as the first; only its id keeps it from compacting.
-        const kinThreads: ReadonlyArray<string> = "kinThreads" in test ? test.kinThreads : [];
-        const kinData = kinThreads.map((id, index): IdleCompactionRecords => {
-          const kinThreadId = ThreadId.make(id);
-          const kinRunId = RunId.make(`run-kin-${index}`);
-          const kinMessageId = MessageId.make(`message-kin-${index}`);
-          const kinProviderThreadId = ProviderThreadId.make(`provider-thread-kin-${index}`);
+        // Each Avalon thread is as eligible as the first; only its id keeps it from compacting.
+        const avalonThreads: ReadonlyArray<string> =
+          "avalonThreads" in test ? test.avalonThreads : [];
+        const avalonData = avalonThreads.map((id, index): IdleCompactionRecords => {
+          const avalonThreadId = ThreadId.make(id);
+          const avalonRunId = RunId.make(`run-avalon-${index}`);
+          const avalonMessageId = MessageId.make(`message-avalon-${index}`);
+          const avalonProviderThreadId = ProviderThreadId.make(`provider-thread-avalon-${index}`);
           return {
             ...data,
             thread: {
               ...data.thread,
-              id: kinThreadId,
-              activeProviderThreadId: kinProviderThreadId,
-              lineage: { ...data.thread.lineage, rootThreadId: kinThreadId },
+              id: avalonThreadId,
+              activeProviderThreadId: avalonProviderThreadId,
+              lineage: { ...data.thread.lineage, rootThreadId: avalonThreadId },
             },
             runs: data.runs.map((run) => ({
               ...run,
-              id: kinRunId,
-              threadId: kinThreadId,
-              providerThreadId: kinProviderThreadId,
-              userMessageId: kinMessageId,
+              id: avalonRunId,
+              threadId: avalonThreadId,
+              providerThreadId: avalonProviderThreadId,
+              userMessageId: avalonMessageId,
             })),
             messages: data.messages.map((message) => ({
               ...message,
-              id: kinMessageId,
-              threadId: kinThreadId,
-              runId: kinRunId,
+              id: avalonMessageId,
+              threadId: avalonThreadId,
+              runId: avalonRunId,
             })),
             providerThreads: data.providerThreads.map((thread) => ({
               ...thread,
-              id: kinProviderThreadId,
-              appThreadId: kinThreadId,
+              id: avalonProviderThreadId,
+              appThreadId: avalonThreadId,
             })),
             providerTurns: data.providerTurns.map((turn) => ({
               ...turn,
-              id: ProviderTurnId.make(`provider-turn-kin-${index}`),
-              providerThreadId: kinProviderThreadId,
+              id: ProviderTurnId.make(`provider-turn-avalon-${index}`),
+              providerThreadId: avalonProviderThreadId,
             })),
           };
         });
@@ -431,7 +443,7 @@ describe("IdleCompactionService", () => {
               end(...args);
               if (
                 span.name === "IdleCompactionService.compactWhenDue" &&
-                ++completed === 1 + kinData.length
+                ++completed === 1 + avalonData.length
               ) {
                 Deferred.doneUnsafe(done, Effect.void);
               }
@@ -470,8 +482,10 @@ describe("IdleCompactionService", () => {
         yield* Effect.gen(function* () {
           const sink = yield* EventSink.EventSinkV2;
           yield* sink.write({ events: seedEventsFromRecords(data, "eligible") });
-          for (const [index, kin] of kinData.entries()) {
-            yield* sink.write({ events: seedEventsFromRecords(kin, `eligible-kin-${index}`) });
+          for (const [index, avalon] of avalonData.entries()) {
+            yield* sink.write({
+              events: seedEventsFromRecords(avalon, `eligible-avalon-${index}`),
+            });
           }
           const service = yield* IdleCompactionService.make;
           yield* service.start();
@@ -486,13 +500,13 @@ describe("IdleCompactionService", () => {
                 occurredAt: at(),
                 payload: data.runs[0]!,
               },
-              ...kinData.map((kin, index) => ({
-                id: EventId.make(`idle-completed-kin-${index}`),
+              ...avalonData.map((avalon, index) => ({
+                id: EventId.make(`idle-completed-avalon-${index}`),
                 type: "run.updated" as const,
-                threadId: kin.thread.id,
-                runId: kin.runs[0]!.id,
+                threadId: avalon.thread.id,
+                runId: avalon.runs[0]!.id,
                 occurredAt: at(),
-                payload: kin.runs[0]!,
+                payload: avalon.runs[0]!,
               })),
             ],
           });
@@ -571,6 +585,61 @@ describe("IdleCompactionService", () => {
         yield* Deferred.await(dispatchedSignal);
       }).pipe(Effect.provide(runtimeLayer));
       expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-2"]);
+    }),
+  );
+
+  it.effect("waits for a background copy still being prepared for the same provider thread", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const data = records({ cacheExpiresInMs: 2 * MINUTE_MS });
+      const dispatched: Array<string> = [];
+      const runtimeLayer = makeIdleCompactionRuntime({
+        settings: { idleCompaction: "beforeCacheExpires", backgroundCompactionEnabled: true },
+        onDispatch: (commandId) => {
+          dispatched.push(commandId);
+        },
+      });
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const compactions = yield* BackgroundCompactionService.BackgroundCompactions;
+        yield* sink.write({ events: seedEventsFromRecords(data, "preparing") });
+        const start = { appThreadId: threadId, providerThreadId };
+        expect(yield* compactions.reserve(start)).toBe(true);
+        expect(
+          yield* compactions.begin(start, {
+            ...start,
+            providerSessionId: ProviderSessionId.make("provider-session"),
+            providerInstanceId: instanceId,
+            sourceNativeThreadId: "native-thread",
+            modelSelection,
+            requiresUnpinnedHead: true,
+            usedTokensAtCut: 250_000,
+          }),
+        ).toBe(true);
+        const service = yield* IdleCompactionService.make;
+        yield* service.start();
+        yield* Effect.yieldNow;
+        // The idle window is already open, so main dispatches `/compact` at once.
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("preparing-completed"),
+              type: "run.updated",
+              threadId,
+              runId,
+              occurredAt: at(),
+              payload: data.runs[0]!,
+            },
+          ],
+        });
+        for (let index = 0; index < 50; index++) yield* Effect.yieldNow;
+        // A foreground compaction now would duplicate the copy and discard it when it lands.
+        expect(dispatched).toEqual([]);
+        // The copy failed, so the idle timer falls back to a plain `/compact`, once.
+        yield* compactions.dropWhere(() => true);
+        for (let index = 0; index < 50; index++) yield* Effect.yieldNow;
+      }).pipe(Effect.provide(runtimeLayer));
+      expect(dispatched).toEqual([`server:idle-compact:${threadId}:${runId}`]);
     }),
   );
 
@@ -690,6 +759,130 @@ describe("IdleCompactionService", () => {
         yield* Deferred.await(done);
       }).pipe(Effect.provide(runtimeLayer), Effect.withTracer(tracer));
       expect(dispatches).toBe(test.dispatches);
+    }),
+  );
+
+  it.effect("waits for the turn-end checkpoint before compacting inside the lead window", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      // The run completed with under two minutes of warm cache left, so the deadline is now.
+      const data = records({ cacheExpiresInMs: MINUTE_MS });
+      let dispatches = 0;
+      const done = yield* Deferred.make<void>();
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (...args) => {
+            end(...args);
+            if (span.name === "IdleCompactionService.compactWhenDue") {
+              Deferred.doneUnsafe(done, Effect.void);
+            }
+          };
+          return span;
+        },
+      });
+      const runtimeLayer = makeIdleCompactionRuntime({
+        settings: { idleCompaction: "beforeCacheExpires" },
+        onDispatch: () => {
+          dispatches++;
+        },
+      });
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        yield* sink.write({ events: seedEventsFromRecords(data, "lead-window") });
+        yield* outbox.enqueue([
+          {
+            id: "effect:idle-compaction-lead-capture",
+            commandId: CommandId.make("command:idle-compaction-lead-capture"),
+            threadId,
+            request: {
+              type: "checkpoint.capture",
+              runId,
+              scopeId: CheckpointScopeId.make("scope:idle-compaction-lead-capture"),
+            },
+          },
+        ]);
+        const service = yield* IdleCompactionService.make;
+        yield* service.start();
+        yield* Effect.yieldNow;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("lead-window-completed"),
+              type: "run.updated",
+              threadId,
+              runId,
+              occurredAt: at(),
+              payload: data.runs[0]!,
+            },
+          ],
+        });
+        yield* Deferred.await(done);
+      }).pipe(Effect.provide(runtimeLayer), Effect.withTracer(tracer));
+      // Dispatching now spends the run's one idempotent command id while dispatch still treats
+      // the run as busy, so the compaction never starts once the checkpoint lands.
+      expect(dispatches).toBe(0);
+    }),
+  );
+
+  // The service checks eligibility from a snapshot, then dispatches; a Snooze or Settle that
+  // commits in between must not be undone by the stale /compact.
+  it.effect.each([
+    {
+      label: "snoozed",
+      command: { type: "thread.snooze", snoozedUntil: DateTime.formatIso(at(60 * MINUTE_MS)) },
+    },
+    { label: "settled", command: { type: "thread.settle" } },
+  ] as const)("drops an idle compaction that reaches a thread the user $label", (test) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const settings = { idleCompaction: "beforeCacheExpires" } as const;
+      const adapter = {
+        instanceId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+        openSession: () => Effect.die("no provider session expected"),
+      } as unknown as Parameters<typeof ProviderAdapterRegistry.layerFromAdapters>[0][number];
+      const runtimeLayer = Layer.mergeAll(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "idle-compaction-stale" },
+          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+          { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false, settings },
+        ),
+        ServerSettings.layerTest(settings),
+      );
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        yield* sink.write({
+          events: seedEventsFromRecords(records({ cacheExpiresInMs: 2 * MINUTE_MS }), "stale"),
+        });
+        yield* orchestrator.dispatch({
+          ...test.command,
+          threadId,
+          commandId: CommandId.make("user-action"),
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`server:idle-compact:${threadId}:${runId}`),
+          messageId: MessageId.make(`idle-compact:${threadId}:${runId}`),
+          threadId,
+          text: IDLE_COMPACTION_TEXT,
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "server",
+          idleCompaction: "beforeCacheExpires",
+          dispatchMode: { type: "start_immediately" },
+        });
+        const after = yield* projections.getThreadProjection(threadId);
+        expect(after.runs.map((run) => run.id)).toEqual([runId]);
+        if (test.label === "snoozed") expect(after.thread.snoozedUntil).not.toBeNull();
+        else expect(after.thread.settledOverride).toBe("settled");
+      }).pipe(Effect.provide(runtimeLayer));
     }),
   );
 });

@@ -25,6 +25,7 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ShellSnapshot,
   type ModelSelection,
+  STORED_ID,
 } from "@t3tools/contracts";
 import { onTestFinished, vi } from "vite-plus/test";
 
@@ -807,6 +808,24 @@ describe("mobile composer drafts", () => {
     expect(draft.context?.records.some((record) => record.contextId === "file-0")).toBe(false);
     await cleanup.promise;
     expect(composerAttachmentCleanupMocks.remove).toHaveBeenCalledWith(files[0]!.fileUri);
+  });
+
+  it("inserts an attachment inside an opening bold delimiter without breaking it", () => {
+    const key = "environment-1:bold-thread";
+    const file = {
+      id: "bold",
+      type: "file" as const,
+      name: "notes.txt",
+      mimeType: "text/plain",
+      sizeBytes: 4,
+      fileUri: "file:///notes.txt",
+    };
+    setComposerDraftText(key, "**bold**");
+    const insertion = captureComposerDraftInsertion(key, { start: 2, end: 2 });
+    appendComposerDraftAttachments(key, [file], { appendReference: true, insertion });
+    expect(getComposerDraftSnapshot(key).text).toBe(
+      "**[notes.txt](t3-context://v1/file/bold) bold**",
+    );
   });
 
   it("inserts context at the saved caret and retains its payload through persistence and restore", () => {
@@ -1732,16 +1751,16 @@ describe("mobile composer drafts", () => {
           "new-task:cloud-draft": cloudDraft,
           [`${retainedEnvironmentId}:thread-local`]: DRAFT,
           "new-task:local-draft": localDraft,
-          // A Kin chat's unsent text goes with its host, so the next person never sees it.
-          [`kin:${environmentId}:org-1:chat-1`]: DRAFT,
-          [`kin:${retainedEnvironmentId}:org-1:chat-1`]: DRAFT,
+          // An Avalon chat's unsent text goes with its host, so the next person never sees it.
+          [`${STORED_ID.prefix}${environmentId}:org-1:chat-1`]: DRAFT,
+          [`${STORED_ID.prefix}${retainedEnvironmentId}:org-1:chat-1`]: DRAFT,
         },
         environmentId,
       ),
     ).toEqual({
       [`${retainedEnvironmentId}:thread-local`]: DRAFT,
       "new-task:local-draft": localDraft,
-      [`kin:${retainedEnvironmentId}:org-1:chat-1`]: DRAFT,
+      [`${STORED_ID.prefix}${retainedEnvironmentId}:org-1:chat-1`]: DRAFT,
     });
   });
 

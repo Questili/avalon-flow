@@ -1,18 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import {
-  KIN_ENGINE_SEARCH_INITIAL,
-  createKinEngineSearch,
-  kinEngineHitLabel,
-  kinEngineHitMeta,
-  kinEngineQuickAddDescription,
-  kinEngineQuickAddMatches,
-  kinEngineSearchGroups,
-  makeKinEngineSearchClient,
-  type KinEngineSearchState,
-} from "@t3tools/client-runtime/kin/engine/search";
-import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
-import type { KinEngineQuickAddOption, KinEngineRow, KinEngineSearchHit } from "@t3tools/contracts";
+  AVALON_ENGINE_SEARCH_INITIAL,
+  createAvalonEngineSearch,
+  avalonEngineHitLabel,
+  avalonEngineHitMeta,
+  avalonEngineQuickAddDescription,
+  avalonEngineQuickAddMatches,
+  avalonEngineSearchGroups,
+  makeAvalonEngineSearchClient,
+  type AvalonEngineSearchState,
+} from "@t3tools/client-runtime/avalon/engine/search";
+import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
+import type {
+  AvalonEngineQuickAddOption,
+  AvalonEngineRow,
+  AvalonEngineSearchHit,
+} from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -23,17 +27,17 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { RecordRow } from "../../../components/ui/RecordRow";
-import { kinHookApp } from "../state/kinHookApp";
-import { kinSchedule, type KinWorkTarget } from "../state/useKinWork";
+import { avalonHookApp } from "../state/avalonHookApp";
+import { avalonSchedule, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { engineIcon } from "./engineIcon";
-import { kinEngineShownAtom } from "./useKinEngine";
+import { avalonEngineShownAtom } from "./useAvalonEngine";
 
-const { registry, runtime } = kinHookApp;
-const client = makeKinEngineSearchClient(runtime);
+const { registry, runtime } = avalonHookApp;
+const client = makeAvalonEngineSearchClient(runtime);
 
 /** Ranked Space search hits and matching quick-add actions inside mobile global search. */
 export function EngineSearchHits(props: {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly text: string;
   readonly includeDone: boolean;
   readonly onCount?: (count: number) => void;
@@ -41,27 +45,27 @@ export function EngineSearchHits(props: {
   const navigation = useNavigation();
   const gt = useGT();
   const { environmentId, orgId } = props.target;
-  const [state, setState] = useState<KinEngineSearchState>(() => ({
-    ...KIN_ENGINE_SEARCH_INITIAL,
+  const [state, setState] = useState<AvalonEngineSearchState>(() => ({
+    ...AVALON_ENGINE_SEARCH_INITIAL,
     includeDone: props.includeDone,
   }));
-  const { spaces } = useAtomValue(kinEngineShownAtom(props.target));
+  const { spaces } = useAtomValue(avalonEngineShownAtom(props.target));
   const [quickAdd, setQuickAdd] = useState<{
-    readonly options: ReadonlyArray<KinEngineQuickAddOption>;
-    readonly about: KinEngineRow | undefined;
+    readonly options: ReadonlyArray<AvalonEngineQuickAddOption>;
+    readonly about: AvalonEngineRow | undefined;
   }>({ options: [], about: undefined });
 
   const [held, setHeld] = useState<{
     readonly at: string;
-    readonly search: ReturnType<typeof createKinEngineSearch>;
+    readonly search: ReturnType<typeof createAvalonEngineSearch>;
   }>(() => ({
     at: `${environmentId}:${orgId}`,
-    search: createKinEngineSearch({
+    search: createAvalonEngineSearch({
       onChange: setState,
-      schedule: kinSchedule,
+      schedule: avalonSchedule,
       initialIncludeDone: props.includeDone,
       read: ({ text: asked, includeDone: done, limit }) =>
-        runKinCommand(registry, client.engineSearch, {
+        runAvalonCommand(registry, client.engineSearch, {
           environmentId,
           input: { orgId, text: asked, includeDone: done, limit },
         }),
@@ -72,12 +76,12 @@ export function EngineSearchHits(props: {
   if (held.at !== at) {
     setHeld({
       at,
-      search: createKinEngineSearch({
+      search: createAvalonEngineSearch({
         onChange: setState,
-        schedule: kinSchedule,
+        schedule: avalonSchedule,
         initialIncludeDone: props.includeDone,
         read: ({ text: asked, includeDone: done, limit }) =>
-          runKinCommand(registry, client.engineSearch, {
+          runAvalonCommand(registry, client.engineSearch, {
             environmentId,
             input: { orgId, text: asked, includeDone: done, limit },
           }),
@@ -101,7 +105,7 @@ export function EngineSearchHits(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads addable kinds once for the active company
   useEffect(() => {
     let cancelled = false;
-    void runKinCommand(registry, client.engineQuickAdd, {
+    void runAvalonCommand(registry, client.engineQuickAdd, {
       environmentId,
       input: { orgId },
     }).then((result) => {
@@ -114,7 +118,7 @@ export function EngineSearchHits(props: {
   }, [environmentId, orgId]);
 
   const hits = state.answered === props.text.trim() ? (state.hits ?? []) : [];
-  const adds = kinEngineQuickAddMatches(quickAdd.options, props.text);
+  const adds = avalonEngineQuickAddMatches(quickAdd.options, props.text);
   const total = hits.length + adds.length;
   const onCount = props.onCount;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs host search screen when Space hits are shown so empty state stays hidden
@@ -123,11 +127,11 @@ export function EngineSearchHits(props: {
   }, [onCount, total]);
 
   if (total === 0) return null;
-  const groups = kinEngineSearchGroups(hits);
+  const groups = avalonEngineSearchGroups(hits);
 
-  const openHit = (hit: KinEngineSearchHit) => {
+  const openHit = (hit: AvalonEngineSearchHit) => {
     navigation.dispatch(
-      StackActions.push("KinEngineRecord", {
+      StackActions.push("AvalonEngineRecord", {
         environmentId: String(environmentId),
         orgId: String(orgId),
         space: hit.space,
@@ -136,8 +140,8 @@ export function EngineSearchHits(props: {
     );
   };
 
-  const openAdd = (option: KinEngineQuickAddOption) => {
-    navigation.navigate("KinEngineForm", {
+  const openAdd = (option: AvalonEngineQuickAddOption) => {
+    navigation.navigate("AvalonEngineForm", {
       environmentId: String(environmentId),
       orgId: String(orgId),
       space: option.space,
@@ -154,7 +158,7 @@ export function EngineSearchHits(props: {
             <ListActionRow
               key={`${option.space}:${option.kind}`}
               label={option.doable.label}
-              description={kinEngineQuickAddDescription(option)}
+              description={avalonEngineQuickAddDescription(option)}
               icon="plus"
               onPress={() => openAdd(option)}
             />
@@ -175,13 +179,13 @@ export function EngineSearchHits(props: {
           }
         >
           {group.hits.map((hit, index) => {
-            const meta = kinEngineHitMeta(hit);
+            const meta = avalonEngineHitMeta(hit);
             const line = [meta, hit.snippet].filter(Boolean).join(" · ");
             return (
               <RecordRow
                 key={hit.id}
                 title={hit.title}
-                accessibilityLabel={kinEngineHitLabel(hit)}
+                accessibilityLabel={avalonEngineHitLabel(hit)}
                 separated={index < group.hits.length - 1}
                 done={hit.done === true}
                 {...(line === "" ? {} : { line })}

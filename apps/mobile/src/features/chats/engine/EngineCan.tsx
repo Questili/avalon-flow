@@ -1,4 +1,4 @@
-import type { KinEngineCan, KinEngineNeed } from "@t3tools/contracts";
+import type { AvalonEngineCan, AvalonEngineNeed } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -6,7 +6,10 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 
 /** What a Space can do once live, as the last thing read before the tap. */
-export function EngineCan(props: { readonly can: KinEngineCan; readonly onConnect: () => void }) {
+export function EngineCan(props: {
+  readonly can: AvalonEngineCan;
+  readonly onConnect: () => void;
+}) {
   const gt = useGT();
   const { can } = props;
   return (
@@ -36,7 +39,7 @@ export function EngineCan(props: { readonly can: KinEngineCan; readonly onConnec
 
 /** A connected app a Space works with: there already, or the way to connect it. */
 export function EngineNeedRow(props: {
-  readonly need: KinEngineNeed;
+  readonly need: AvalonEngineNeed;
   readonly onConnect: () => void;
 }) {
   const gt = useGT();

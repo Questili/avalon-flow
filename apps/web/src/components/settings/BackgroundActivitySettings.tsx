@@ -32,7 +32,7 @@ import {
   PROVIDER_HEALTH_INTERVAL_STEP_SECONDS,
   resolveBackgroundActivityProfileOption,
 } from "./SettingsPanels.logic";
-import { kinSettingHidden } from "~/kin/kinNoCode";
+import { avalonSettingHidden } from "~/avalon/avalonNoCode";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { PolicyTooltip, SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -163,7 +163,7 @@ function BackgroundActivityAdvancedDialog({
               >
                 <SelectTrigger
                   size="sm"
-                  className="w-full sm:w-40"
+                  className="w-full shrink-0 sm:w-auto"
                   aria-label={gt`Shared background policy`}
                 >
                   <SelectValue>{m(BACKGROUND_ACTIVITY_PROFILE_LABELS[activeProfile])}</SelectValue>
@@ -183,7 +183,7 @@ function BackgroundActivityAdvancedDialog({
             </div>
 
             <div
-              hidden={kinSettingHidden("git-fetch-interval")}
+              hidden={avalonSettingHidden("git-fetch-interval")}
               className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0 space-y-1">
@@ -440,7 +440,7 @@ export function BackgroundActivitySettingsRow() {
             <SelectTrigger
               ref={profileTriggerRef}
               size="sm"
-              className="w-full sm:w-40"
+              className="w-full sm:w-auto sm:min-w-40"
               aria-label={gt`Background activity profile`}
             >
               <SelectValue>

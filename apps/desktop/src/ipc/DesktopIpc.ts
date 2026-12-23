@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { isAppPageOrigin, isAppPageUrl } from "../kin/appPage.ts";
+import { isAppPageOrigin, isAppPageUrl } from "../avalon/appPage.ts";
 
 export interface DesktopIpcInvokeEvent {
   readonly sender: { readonly id: number };
@@ -67,12 +67,6 @@ export class DesktopIpcUntrustedSenderError extends Schema.TaggedError<DesktopIp
     return `Rejected ${this.channel} from a sender that is not the app window.`;
   }
 }
-
-export const DesktopIpcError = Schema.Union([
-  DesktopIpcRegistrationError,
-  DesktopIpcUnregistrationError,
-]);
-export type DesktopIpcError = typeof DesktopIpcError.Type;
 
 export interface DesktopIpcMethod<E, R> {
   readonly channel: string;

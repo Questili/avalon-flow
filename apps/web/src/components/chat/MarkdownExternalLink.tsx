@@ -3,7 +3,7 @@ import { Children, memo, useState, type ReactNode } from "react";
 
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 
-import { useKinOutsideFavicon } from "../../kin/KinOutsideMedia";
+import { useAvalonOutsideFavicon } from "../../avalon/AvalonOutsideMedia";
 import { cn } from "../../lib/utils";
 import { sourceControlIcon } from "../../sourceControlPresentation";
 
@@ -22,7 +22,7 @@ function sourceControlHostIcon(host: string): ReactNode {
 const MarkdownLinkFavicon = memo(function MarkdownLinkFavicon({ host }: { host: string }) {
   const [failedHost, setFailedHost] = useState<string | null>(null);
   const brandIcon = sourceControlHostIcon(host);
-  const faviconUrl = useKinOutsideFavicon(brandIcon ? null : host);
+  const faviconUrl = useAvalonOutsideFavicon(brandIcon ? null : host);
   return (
     <span className="ms-[0.25em] me-[0.2em]" aria-hidden>
       {brandIcon ? (

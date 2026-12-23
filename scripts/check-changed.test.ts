@@ -148,9 +148,9 @@ function launcherFixture() {
   for (const file of [
     "scripts/check-changed.ts",
     "scripts/check-changed-command.ts",
-    "scripts/check-changed.kin.ts",
-    "scripts/kin-branch-checks.ts",
-    "scripts/kin-model.ts",
+    "scripts/check-changed.avalon.ts",
+    "scripts/avalon-branch-checks.ts",
+    "scripts/avalon-model.ts",
     ".github/scripts/ci-changes.cjs",
   ]) {
     write(file, NodeFS.readFileSync(NodePath.join(import.meta.dirname, "..", file), "utf8"));
@@ -268,6 +268,21 @@ function launcherFixture() {
     },
   };
 }
+
+it("invalidates cached checks for same-size tracked binary edits", () => {
+  using project = launcherFixture();
+  const run = () => {
+    const result = project.run("", ["--compact"]);
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    return result.stdout;
+  };
+
+  project.write(project.source, "a\0b");
+  expect(run()).toContain("cache: updated");
+  expect(run()).toContain("cache: hit");
+  project.write(project.source, "a\0c");
+  expect(run()).toContain("cache: updated");
+});
 
 it("checks changed source paths through the Windows launcher", () => {
   using project = launcherFixture();

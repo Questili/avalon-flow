@@ -1,13 +1,17 @@
-import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
+import { avalonChartView } from "@t3tools/client-runtime/avalon/avalonChart";
 import type {
-  KinBarsLook,
-  KinCellLook,
-  KinFiguresLook,
-  KinLookTone,
-  KinPageLook,
-  KinRecordLook,
-} from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinChartProblem, type KinEngineBlockView, type KinEngineCell } from "@t3tools/contracts";
+  AvalonBarsLook,
+  AvalonCellLook,
+  AvalonFiguresLook,
+  AvalonLookTone,
+  AvalonPageLook,
+  AvalonRecordLook,
+} from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import {
+  avalonChartProblem,
+  type AvalonEngineBlockView,
+  type AvalonEngineCell,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
@@ -21,11 +25,11 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
-import { KinListPickRow } from "../components/KinListPickRow";
-import { KinStatusChip } from "../components/KinStatusChip";
-import { KinFigureTile } from "../KinSpaceFigures";
-import { KinChart } from "../widgets/KinChart";
-import type { KinWorkTarget } from "../state/useKinWork";
+import { AvalonListPickRow } from "../components/AvalonListPickRow";
+import { AvalonStatusChip } from "../components/AvalonStatusChip";
+import { AvalonFigureTile } from "../AvalonSpaceFigures";
+import { AvalonChart } from "../widgets/AvalonChart";
+import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineFileRow } from "./EngineFileField";
 import { engineCharts } from "./enginePage";
 
@@ -33,7 +37,7 @@ const ACROSS = 3;
 const AT_FIRST = 6;
 
 /** Two short rows of numbers; the rest a tap away. Large text gives each its own line. */
-export function EngineFigures(props: { readonly figures: KinFiguresLook }) {
+export function EngineFigures(props: { readonly figures: AvalonFiguresLook }) {
   const gt = useGT();
   const { fontScale } = useWindowDimensions();
   const [all, setAll] = useState(false);
@@ -50,7 +54,7 @@ export function EngineFigures(props: { readonly figures: KinFiguresLook }) {
         <View key={row[0]!.name} className="flex-row gap-3 px-2">
           {row.map((figure) => (
             <View key={figure.name} className="min-w-0 flex-1">
-              <KinFigureTile
+              <AvalonFigureTile
                 name={[
                   figure.from === null ? figure.label : `${figure.from}: ${figure.label}`,
                   figure.period?.toLocaleLowerCase(),
@@ -84,21 +88,21 @@ export function EngineFigures(props: { readonly figures: KinFiguresLook }) {
 
 /** A figure by its parts, drawn by the app's own chart. */
 export function EngineBars(props: {
-  readonly block: Extract<KinEngineBlockView, { readonly _tag: "bars" }>;
-  readonly look: KinBarsLook;
+  readonly block: Extract<AvalonEngineBlockView, { readonly _tag: "bars" }>;
+  readonly look: AvalonBarsLook;
 }) {
   const { block, look } = props;
   const labels = new Map(
     look.series.flatMap((one) => one.bars.map((bar) => [bar.key, bar.label] as const)),
   );
   const charts = engineCharts(block, (key) => labels.get(key) ?? key);
-  const drawable = charts.every((chart) => kinChartProblem(chart) === null);
+  const drawable = charts.every((chart) => avalonChartProblem(chart) === null);
   return (
     <ListSection title={block.label}>
       {charts.length > 0 && drawable
         ? charts.map((chart) => (
             <View key={chart.title} className="px-4 py-3">
-              <KinChart view={kinChartView(chart)} />
+              <AvalonChart view={avalonChartView(chart)} />
             </View>
           ))
         : look.series.flatMap((one) =>
@@ -110,7 +114,7 @@ export function EngineBars(props: {
   );
 }
 
-const LINKS: Partial<Record<KinCellLook["role"], (text: string) => string>> = {
+const LINKS: Partial<Record<AvalonCellLook["role"], (text: string) => string>> = {
   phone: (text) => `tel:${text.replaceAll(/[^\d+]/g, "")}`,
   email: (text) => `mailto:${text}`,
   address: (text) =>
@@ -122,7 +126,7 @@ export const FITS_BESIDE = 18;
 
 export interface EngineFieldActs {
   /** The company its files are read from; null while its records are made up. */
-  readonly target: KinWorkTarget | null;
+  readonly target: AvalonWorkTarget | null;
   readonly busy: boolean;
   /** Null while this person can't change the record. */
   readonly onSet: ((name: string, value: string | boolean | null) => void) | null;
@@ -133,8 +137,8 @@ export interface EngineFieldActs {
 }
 
 function Field(props: {
-  readonly cell: KinCellLook;
-  readonly raw: KinEngineCell;
+  readonly cell: AvalonCellLook;
+  readonly raw: AvalonEngineCell;
   readonly acts: EngineFieldActs;
 }) {
   const gt = useGT();
@@ -154,7 +158,7 @@ function Field(props: {
     );
   if (changes && type._tag === "choice")
     return (
-      <KinListPickRow
+      <AvalonListPickRow
         labelFirst
         label={cell.label}
         shown={cell.text}
@@ -229,7 +233,7 @@ function Field(props: {
   );
 }
 
-const CHIP_TONES: Partial<Record<KinLookTone, "success" | "warning">> = {
+const CHIP_TONES: Partial<Record<AvalonLookTone, "success" | "warning">> = {
   done: "success",
   late: "warning",
   near: "warning",
@@ -239,7 +243,7 @@ const CHIP_TONES: Partial<Record<KinLookTone, "success" | "warning">> = {
 export function EngineHead(props: {
   /** Null when the bar already says it. */
   readonly title: string | null;
-  readonly head: KinPageLook["head"];
+  readonly head: AvalonPageLook["head"];
   readonly next: {
     readonly label: string;
     readonly busy: boolean;
@@ -255,7 +259,7 @@ export function EngineHead(props: {
       <View className="gap-2 px-2">
         {stage === null ? null : (
           <View className="flex-row flex-wrap">
-            <KinStatusChip tone={CHIP_TONES[stage.tone] ?? "secondary"} label={stage.text} />
+            <AvalonStatusChip tone={CHIP_TONES[stage.tone] ?? "secondary"} label={stage.text} />
           </View>
         )}
         {props.title === null ? null : (
@@ -326,13 +330,13 @@ export function EngineHead(props: {
 
 /** A record's fields, each changed where it sits. */
 export function EngineRecord(props: {
-  readonly record: KinRecordLook;
+  readonly record: AvalonRecordLook;
   readonly acts: EngineFieldActs;
 }) {
   const gt = useGT();
   const [all, setAll] = useState(false);
   const { record, acts } = props;
-  const readable = (cell: KinCellLook) =>
+  const readable = (cell: AvalonCellLook) =>
     cell.text !== null || (cell.column.editable && acts.onEdit !== null);
   const folded = record.folded.filter(readable);
   const shown = [...record.fields.filter(readable), ...(all ? folded : [])];

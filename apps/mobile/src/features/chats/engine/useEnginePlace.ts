@@ -1,16 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  kinPlaceOf,
-  kinPlaceTabs,
-  kinSpacePlaces,
-} from "@t3tools/client-runtime/kin/engine/places";
-import { kinOpenSpaceCounts } from "@t3tools/client-runtime/kin/engine/waits";
+  avalonPlaceOf,
+  avalonPlaceTabs,
+  avalonSpacePlaces,
+} from "@t3tools/client-runtime/avalon/engine/places";
+import { avalonOpenSpaceCounts } from "@t3tools/client-runtime/avalon/engine/waits";
 import { useGT } from "gt-react-native";
 
-import type { KinTabChip } from "../components/KinTabChips";
-import { useKinOpen } from "../state/useKinAttention";
-import type { KinWorkTarget } from "../state/useKinWork";
-import { kinEngineShownAtom } from "./useKinEngine";
+import type { AvalonTabChip } from "../components/AvalonTabChips";
+import { useAvalonOpen } from "../state/useAvalonAttention";
+import type { AvalonWorkTarget } from "../state/useAvalonWork";
+import { avalonEngineShownAtom } from "./useAvalonEngine";
 
 export interface EngineAt {
   readonly space: string;
@@ -21,7 +21,7 @@ export interface EngineAt {
 export interface EnginePlaceBar {
   readonly title: string | undefined;
   readonly label: string;
-  readonly tabs: ReadonlyArray<KinTabChip>;
+  readonly tabs: ReadonlyArray<AvalonTabChip>;
 }
 
 /**
@@ -30,7 +30,7 @@ export interface EnginePlaceBar {
  * is taken out.
  */
 export function useEnginePlace(
-  target: KinWorkTarget,
+  target: AvalonWorkTarget,
   asked: EngineAt,
   onTab: (at: EngineAt) => void,
   tab?: string,
@@ -40,11 +40,11 @@ export function useEnginePlace(
   readonly bar: EnginePlaceBar | null;
 } {
   const gt = useGT();
-  const { spaces } = useAtomValue(kinEngineShownAtom(target));
-  const counts = kinOpenSpaceCounts(useKinOpen(target));
-  const places = kinSpacePlaces(spaces);
-  const found = kinPlaceOf(places, asked.space);
-  const place = tab === undefined || found?.space === tab ? found : kinPlaceOf(places, tab);
+  const { spaces } = useAtomValue(avalonEngineShownAtom(target));
+  const counts = avalonOpenSpaceCounts(useAvalonOpen(target));
+  const places = avalonSpacePlaces(spaces);
+  const found = avalonPlaceOf(places, asked.space);
+  const place = tab === undefined || found?.space === tab ? found : avalonPlaceOf(places, tab);
   if (place === undefined) return { at: asked, name: undefined, bar: null };
   const card = place.spaces.find((one) => one.space === asked.space);
   const at = card === undefined ? { space: place.opens } : asked;
@@ -55,7 +55,7 @@ export function useEnginePlace(
     bar: {
       title: held ? place.name : undefined,
       label: gt`Pages in ${{ space: place.name }}`,
-      tabs: kinPlaceTabs(place, at, counts).map((tab) => ({
+      tabs: avalonPlaceTabs(place, at, counts).map((tab) => ({
         id: tab.id,
         label: tab.label ?? gt({ context: "tab, the first page of several" })`Overview`,
         selected: tab.current,

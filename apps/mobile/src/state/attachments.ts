@@ -1,4 +1,4 @@
-import { mayUploadAttachments } from "@t3tools/client-runtime/kin/kinAttachmentAccess";
+import { mayUploadAttachments } from "@t3tools/client-runtime/avalon/avalonAttachmentAccess";
 import { createAttachmentEnvironmentAtoms } from "@t3tools/client-runtime/state/attachments";
 import type { AtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -18,7 +18,7 @@ const denial = msg("This connection cannot change attachments.");
 
 function requireAttachmentWriteAccess<W extends { readonly environmentId: EnvironmentId }, A, E>(
   command: AtomCommand<W, A, E>,
-  allowKinChat = false,
+  allowAvalonChat = false,
 ): AtomCommand<W, A, E | EnvironmentAuthorizationError> {
   return {
     ...command,
@@ -27,7 +27,7 @@ function requireAttachmentWriteAccess<W extends { readonly environmentId: Enviro
         const hasScope = (scope: AuthEnvironmentScope) =>
           readEnvironmentScope(input.environmentId, scope);
         return (
-          allowKinChat ? mayUploadAttachments(hasScope) : hasScope(AuthOrchestrationOperateScope)
+          allowAvalonChat ? mayUploadAttachments(hasScope) : hasScope(AuthOrchestrationOperateScope)
         )
           ? command.run(registry, input)
           : Effect.fail(
@@ -45,7 +45,7 @@ function requireAttachmentWriteAccess<W extends { readonly environmentId: Enviro
 
 const commands = createAttachmentEnvironmentAtoms(connectionAtomRuntime);
 export const attachmentEnvironment = {
-  // A Kin teammate's chat-only session may upload and drop its own pending uploads, as its host allows.
+  // An Avalon teammate's chat-only session may upload and drop its own pending uploads, as its host allows.
   createUploadUrl: requireAttachmentWriteAccess(commands.createUploadUrl, true),
   remove: requireAttachmentWriteAccess(commands.remove, true),
   checkHttpOrigin: commands.checkHttpOrigin,

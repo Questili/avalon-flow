@@ -1,20 +1,20 @@
-import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
+import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
 import { EmptyState } from "../../../../components/ui/EmptyState";
 import { Notice } from "../../../../components/ui/Notice";
-import { KinLoadFailed } from "../../components/KinLoadFailed";
-import { KinSkeletonStatus, KinWorkRowSkeletons } from "../../components/KinSkeletons";
-import { retryKinAccess } from "../../state/kinClient";
-import type { KinWorkTarget } from "../../state/useKinWork";
+import { AvalonLoadFailed } from "../../components/AvalonLoadFailed";
+import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../../components/AvalonSkeletons";
+import { retryAvalonAccess } from "../../state/avalonClient";
+import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { governGapKind, governQuietNotice } from "./governState";
 
 /** Why a govern section isn't ready yet: offline, loading, failed, or not this person's to see. */
 export function GovernGap(props: {
-  readonly target: KinWorkTarget;
-  readonly state: Exclude<KinWorkReadState<unknown>, { readonly _tag: "ready" }>;
+  readonly target: AvalonWorkTarget;
+  readonly state: Exclude<AvalonWorkReadState<unknown>, { readonly _tag: "ready" }>;
   readonly online: boolean;
   readonly onRetry: () => void;
 }) {
@@ -24,17 +24,17 @@ export function GovernGap(props: {
     return <Notice icon="wifi.slash" message={gt`You're offline. This opens when you're back.`} />;
   if (kind === "loading")
     return (
-      <KinSkeletonStatus label={gt`Loading`}>
-        <KinWorkRowSkeletons />
-      </KinSkeletonStatus>
+      <AvalonSkeletonStatus label={gt`Loading`}>
+        <AvalonWorkRowSkeletons />
+      </AvalonSkeletonStatus>
     );
   if (kind === "failed")
     return (
-      <KinLoadFailed
+      <AvalonLoadFailed
         title={gt`Couldn't load this`}
         cause={props.state._tag === "failed" ? props.state.cause : null}
         onRetry={() => {
-          retryKinAccess(props.target.environmentId);
+          retryAvalonAccess(props.target.environmentId);
           props.onRetry();
         }}
       />

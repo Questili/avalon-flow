@@ -1,0 +1,1755 @@
+import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
+
+import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
+import { FIRST_SECOND, LAST_SECOND, UNIT, whole } from "./reader.ts";
+import { kindOfId, topAggs } from "./engine.ts";
+import {
+  ANY,
+  fieldNode,
+  largest,
+  placesOf,
+  type C,
+  type CGrant,
+  type CList,
+  type Node,
+  type T,
+} from "./lang.ts";
+import * as Sight from "./sight.ts";
+import type { ListAsk, Raw, Who } from "./types.ts";
+
+/**
+ * Writes SQL from the same typed tree the in-memory reader walks. Tables and columns are named by
+ * number, and every word or number from a definition or a person is bound, never joined into the
+ * text. Numbers are whole at a fixed count of decimal places, so every step stays exact.
+ */
+export type Bound = string | number | bigint | null;
+export type Names = {
+  readonly table: (kind: string) => string;
+  readonly column: (kind: string, field: string) => string;
+  /** Decimal places the column keeps, never fewer than its field has. */
+  readonly places: (kind: string, field: string) => number;
+  /** The numbers of a kind and a field, as links and the search index file them. */
+  readonly kind: (kind: string) => number;
+  readonly field: (kind: string, field: string) => number;
+};
+export type Statement = { readonly text: string; readonly values: ReadonlyArray<Bound> };
+export type Column = { readonly name: string; readonly ty: T; readonly at: number };
+
+export type PreparedPass = {
+  /** Temp table holding live rows of `kind` for this viewer's lens, with precomputed values. */
+  readonly table: string;
+  readonly kind: string;
+  readonly lensId: string;
+  /** Plain field names carried in `table` alongside `rid`, `stage`, `cur`. */
+  readonly fields: ReadonlySet<string>;
+  /** Map from `wantKey` (`${lens?.id ?? "open"}.${name}`) to column name in `table`. */
+  readonly ready: ReadonlyMap<string, string>;
+};
+
+type Agg = Extract<Node, { op: "agg" }>;
+type Value = Extract<Node, { op: "value" }>;
+/** What a figure is split by: its months, or a field of the records it reads. */
+type Split = "month" | { readonly field: string };
+type Period = { readonly from?: string; readonly before?: string };
+type Grants = ReadonlyArray<CGrant>;
+type Hoisted = { readonly col: string; readonly bag: boolean };
+type ReadyAgg =
+  | { readonly kind: "raw"; readonly cte: string }
+  | {
+      readonly kind: "grouped";
+      readonly cte: string;
+      readonly n: string;
+      readonly f?: string;
+      readonly s?: string;
+      readonly byCur: boolean;
+      readonly split: boolean;
+    };
+/**
+ * What a formula is worked out over. Absent, everything. Else the records this person may open, seen
+ * through these grants for each kind; `named` is over all of those, for a value a role's card names.
+ */
+type Lens = { readonly id: string; readonly only: Sight.Lens; readonly named?: true };
+type How = {
+  readonly lens?: Lens | undefined;
+  /** The one currency being worked out, as SQL, while an amount in several is taken apart. */
+  readonly cur?: string | undefined;
+  readonly period?: Period;
+  /** Top-level aggregates already pre-aggregated into CTEs (optionally split into buckets). */
+  readonly pre?: { readonly bucket?: string; readonly aggs: ReadonlyMap<Agg, ReadyAgg> };
+};
+/** Where a formula stands: a row, its kind, and the values already worked out on that row. */
+type Place = {
+  readonly a: string;
+  readonly kind: string;
+  readonly ready: ReadonlyMap<string, string>;
+  readonly aggs?: ReadonlyMap<string, Hoisted>;
+  /** The row a formula stands on while a sum inside it reads other rows: what `this.` names. */
+  readonly outer?: Place | undefined;
+  /** The alias of one group, while `by ... as ...` is worked out for it. */
+  readonly group?: string | undefined;
+};
+type Want = { readonly name: string; readonly lens: Lens | undefined };
+type FromOptions = {
+  readonly few?: boolean;
+  readonly filtered?: boolean;
+  readonly usePass?: boolean;
+  readonly passCheck?: ReadonlyArray<Node>;
+};
+/** One way to be given a value: on records seen through `grants`, worked out over `lens`. */
+type Way = { readonly grants: Grants | undefined; readonly lens: Lens | undefined };
+/** A column, given on records seen through `grants`; `all` when that is every record they can open. */
+type Col = {
+  readonly node: Node;
+  readonly grants: Grants;
+  readonly lens: Lens | undefined;
+  readonly all: boolean;
+};
+export type After = { readonly v: Bound; readonly rid: number };
+
+const LISTS: ReadonlySet<string> = new Set(["people", "texts", "links", "files"]);
+const ALL: Sight.Lens = new Map();
+const SHOWN: Lens = { id: "shown", only: ALL };
+const NAMED: Lens = { id: "named", only: ALL, named: true };
+const NOWHERE: Place = { a: "", kind: "", ready: new Map() };
+const OWN_COLUMN =
+  /\b(x\d+)\.(f_\d+|v_\d+|rid|rev|stage|cur|gone_at|added_by|added_at|changed_at|stage_since)\b/g;
+/** Making a table for a few records costs about as much as this much reading. */
+const A_SMALL_TABLE = 80;
+const FACTS = {
+  added_by: "added_by",
+  added_at: "added_at",
+  changed_at: "changed_at",
+  stage_since: "stage_since",
+} as const;
+const COMPARE = { "=": "=", "!=": "<>", "<": "<", "<=": "<=", ">": ">", ">=": ">=" } as const;
+
+const isBag = (ty: T) => ty.t === "money" && ty.cur === "each";
+const isNumber = (ty: T) => ty.t === "money" || ty.t === "num";
+const inside = (n: Node): ReadonlyArray<Node> => {
+  switch (n.op) {
+    case "and":
+    case "or":
+    case "bin":
+    case "cmp":
+    case "has":
+    case "days":
+      return [n.a, n.b];
+    case "not":
+    case "round":
+    case "blank":
+    case "in":
+      return [n.a];
+    case "if":
+      return [n.c, n.a, n.b];
+    default:
+      return [];
+  }
+};
+/** What a formula inside a sum reads through `this.`; a sum further in has its own `this`. */
+const throughThis = (n: Node): ReadonlyArray<Node> =>
+  n.op === "this" ? [n.x] : n.op === "agg" ? [] : inside(n).flatMap(throughThis);
+/** What a sum reads on the row it stands on, besides that row's own number. */
+const onItsRow = (n: Agg): ReadonlyArray<Node> => [
+  ...[n.from, n.to].flatMap((m) => m ?? []),
+  ...[n.on, n.where, n.each].flatMap((m) => (m ? throughThis(m) : [])),
+];
+/**
+ * Whether a linked sum can be worked out for every row at once and joined on. Only when its rows and
+ * the link settle it: `this.` and `from ... to ...` differ from row to row, `first` and `last` need
+ * an order, and `by` a second round of adding.
+ */
+const standsAlone = (n: Agg): n is Agg & { readonly link: string } =>
+  n.link !== undefined &&
+  n.on === undefined &&
+  n.by === undefined &&
+  !isPick(n) &&
+  onItsRow(n).length === 0;
+/** Values a formula reads on its own record, not those behind a link or of the records a sum adds. */
+const valuesIn = (nodes: ReadonlyArray<Node>, out: Array<Value> = []): Array<Value> => {
+  for (const n of nodes) {
+    if (n.op === "value") out.push(n);
+    else valuesIn(n.op === "agg" ? onItsRow(n) : inside(n), out);
+  }
+  return out;
+};
+/** The link a record's money takes its currency through, which is then a column of its own row. */
+const currencyLink = (kind: string, ty: T) =>
+  ty.t === "money" && ty.cur.startsWith("@") && ty.cur.length > 1
+    ? [
+        {
+          op: "field" as const,
+          kind,
+          name: ty.cur.slice(1).split(".")[0]!,
+          ty: { t: "text" as const },
+        },
+      ]
+    : [];
+/** Plain fields and facts a formula reads directly on its own record, plus whether it uses `via`/`agg`. */
+const ownNeeds = (
+  nodes: ReadonlyArray<Node>,
+  fields: Set<string> = new Set(),
+): { readonly fields: Set<string>; readonly extra: boolean } => {
+  let extra = false;
+  for (const n of nodes) {
+    if (n.op === "field") fields.add(n.name);
+    else if (n.op === "currency") {
+      for (const link of currencyLink(n.kind, { t: "money", cur: n.cur })) fields.add(link.name);
+    } else if (n.op === "fact" || n.op === "via" || n.op === "agg") extra = true;
+    else if (ownNeeds(inside(n), fields).extra) extra = true;
+  }
+  return { fields, extra };
+};
+/** Child aggregates a formula reads directly on its own record, not inside `via`, `agg` or `value`. */
+const childAggsIn = (nodes: ReadonlyArray<Node>, out: Array<Agg> = []): Array<Agg> => {
+  for (const n of nodes) {
+    if (n.op === "agg") out.push(n);
+    else childAggsIn(inside(n), out);
+  }
+  return out;
+};
+/**
+ * True when a formula reads only plain columns on its own row, so it can sit in the base WHERE. What
+ * it reads through `this.` is fixed for all of them.
+ */
+const isSimple = (n: Node): boolean => {
+  switch (n.op) {
+    case "lit":
+    case "today":
+    case "now":
+    case "me":
+    case "company":
+    case "stage":
+    case "fact":
+    case "field":
+    case "this":
+      return true;
+    case "currency":
+      return !n.cur.startsWith("@") || n.cur.length === 1;
+    case "value":
+    case "via":
+    case "group":
+    case "agg":
+    case "has":
+      return false;
+    default:
+      return inside(n).every(isSimple);
+  }
+};
+const isPick = (n: Agg) => n.fn === "first" || n.fn === "last";
+const conjuncts = (n: Node): ReadonlyArray<Node> =>
+  n.op === "and" ? [...conjuncts(n.a), ...conjuncts(n.b)] : [n];
+const aggIds = new WeakMap<Agg, number>();
+let nextAggId = 0;
+const aggId = (n: Agg): number => {
+  let id = aggIds.get(n);
+  if (id === undefined) aggIds.set(n, (id = ++nextAggId));
+  return id;
+};
+const lensKey = (lens: Lens | undefined) => lens?.id ?? "open";
+const aggKey = (n: Agg, lens: Lens | undefined) => `${lensKey(lens)}:${aggId(n)}`;
+const key = (want: Want) => `${want.lens?.id ?? "open"}.${want.name}`;
+const joined = (parts: ReadonlyArray<string | undefined | false>) =>
+  parts.filter(Boolean).join(" AND ") || "1";
+const rescaled = (text: string, from: number, to: number) => {
+  if (from === to) return text;
+  const by = String(10 ** Math.abs(to - from));
+  return to > from ? `(${text} * ${by})` : `(${text} / ${by})`;
+};
+/**
+ * A number that still fits at its places, else blank, as the in-memory reader has it. Every step is
+ * held to it, so what goes into a step always fits; past 64 bits SQLite gives a fraction of about
+ * the right size, which this leaves blank too. It names the text once, so nesting doesn't grow.
+ */
+export const exactly = (n: string, places: number) => {
+  const past = BigInt(largest(places)) + 1n;
+  return `nullif(nullif(max(-${past}, min(${past}, ${n})), ${past}), -${past})`;
+};
+/** Whether every whole number in these rows fits, as a test over a group of them. */
+const allFit = (n: string, places: number) => `COALESCE(MAX(abs(${n})), 0) <= ${largest(places)}`;
+/** A fraction in its lowest terms. */
+const lowest = (top: number, under: number): readonly [number, number] => {
+  const common = (a: number, b: number): number => (b === 0 ? a : common(b, a % b));
+  const by = common(top, under);
+  return [top / by, under / by];
+};
+/** Whether every record summed had an amount, in a currency it could tell. */
+const filled = (pre: Extract<ReadyAgg, { kind: "grouped" }>, bag = true) =>
+  `COALESCE(SUM(${pre.n}), 0) = COALESCE(SUM(${pre.f!})${bag ? ` FILTER (WHERE k IS NOT NULL)` : ""}, 0)`;
+/** Works a text out once under a short name, unless repeating it costs nothing. */
+const once = (
+  parts: Readonly<Record<string, string>>,
+  use: (names: Record<string, string>) => string,
+) => {
+  const texts = Object.entries(parts);
+  if (texts.every(([, text]) => text.length < 120 && !text.includes("SELECT")))
+    return use(Object.fromEntries(texts.map(([name, text]) => [name, `(${text})`])));
+  const names = Object.fromEntries(texts.map(([name]) => [name, name]));
+  // LIMIT -1 stops SQLite's flattener from re-evaluating the subquery for each reference.
+  return `(SELECT ${use(names)} FROM (SELECT ${texts.map(([name, text]) => `${text} AS ${name}`).join(", ")} LIMIT -1))`;
+};
+
+/**
+ * `a * 10^shift / b`, half away from zero. What fits in 64 bits is done at once; the rest a few
+ * digits at a time, as long division is done by hand.
+ */
+const divided = (a: string, b: string, shift: number, places: number) =>
+  once({ a, b }, ({ a, b }) => {
+    const sign = `CASE WHEN (${a} < 0) <> (${b} < 0) THEN -1 ELSE 1 END`;
+    if (shift < 0) {
+      const by = 10 ** -shift;
+      return `(CASE WHEN ${b} <> 0 THEN (abs(${a}) / abs(${b}) + ${by / 2}) / ${by} * ${sign} END)`;
+    }
+    const top = `2 * abs(${a}) * ${10 ** shift}`;
+    const atOnce = `(${top} + abs(${b})) / (2 * abs(${b}))`;
+    const most = Math.floor(2 ** 61 / 10 ** shift);
+    let step = `SELECT abs(${a}) / abs(${b}) AS q, abs(${a}) % abs(${b}) AS r, abs(${b}) AS u`;
+    for (let left = shift; left > 0; left -= 3) {
+      const by = 10 ** Math.min(3, left);
+      const most = Math.floor(largest(0) / by);
+      step = `SELECT CASE WHEN q <= ${most} THEN q * ${by} + r * ${by} / u END AS q, r * ${by} % u AS r, u FROM (${step} LIMIT -1)`;
+    }
+    const slowly = `(SELECT q + (2 * r >= u) FROM (${step} LIMIT -1))`;
+    const text = `CASE WHEN ${b} <> 0 THEN CASE WHEN abs(${a}) <= ${most} THEN ${atOnce} ELSE ${slowly} END * ${sign} END`;
+    return exactly(text, places);
+  });
+
+export class Query {
+  readonly #values: Array<Bound> = [];
+  readonly #bound = new Map<Bound, string>();
+  /** For each alias of a layer, the table row it began as. */
+  readonly #layered = new Map<string, string>();
+  readonly #worked = new Map<Node, number>();
+  readonly #passes: ReadonlyMap<string, PreparedPass> | undefined;
+  #aliases = 0;
+  #depth = 0;
+
+  readonly c: C;
+  readonly names: Names;
+  readonly who: Who;
+  readonly today: string;
+  readonly now: string;
+  /** Every currency this company has a record in; an amount in several is worked out for each. */
+  readonly currencies: ReadonlyArray<string>;
+  readonly company: CompanyDetails | undefined;
+  readonly home: string;
+
+  constructor(
+    c: C,
+    names: Names,
+    who: Who,
+    /** The moment it is for this company, on its own clock: `2026-12-22T10:05`. */
+    moment: string,
+    currencies: ReadonlyArray<string>,
+    /** What `company.<detail>` says. Without it those formulas are blank, so every asker has to say. */
+    company: CompanyDetails | undefined,
+    passes?: ReadonlyMap<string, PreparedPass>,
+  ) {
+    this.currencies = currencies;
+    this.company = company;
+    this.home = company?.home_currency ?? AVALON_DEFAULT_HOME_CURRENCY;
+    this.#passes = passes;
+    this.c = c;
+    this.names = names;
+    this.who = who;
+    this.today = moment.slice(0, 10);
+    this.now = moment.length > 10 ? moment : `${moment}T00:00`;
+  }
+
+  bind(value: string | number | null): string {
+    // A plain number is bound as a fraction, which would turn whole-number sums into fractions.
+    const v = typeof value === "number" && Number.isSafeInteger(value) ? BigInt(value) : value;
+    let at = this.#bound.get(v);
+    if (at === undefined) {
+      this.#values.push(v);
+      at = `?${this.#values.length}`;
+      this.#bound.set(v, at);
+    }
+    return at;
+  }
+  done(written: string): Statement {
+    const text = this.#carried(written);
+    // SQLite refuses more values than the text names, and one Query can write several statements.
+    const last = Math.max(0, ...[...text.matchAll(/\?(\d+)/g)].map((m) => Number(m[1])));
+    return { text, values: this.#values.slice(0, last) };
+  }
+  /**
+   * Layers carry a kind's rows from one to the next, and a wide row is slow to carry, so the first
+   * takes only the columns something later reads. That is known once the whole text is written.
+   */
+  #carried(text: string): string {
+    if (this.#layered.size === 0) return text;
+    const read = new Map<string, Set<string>>();
+    for (const [, alias, column] of text.matchAll(OWN_COLUMN)) {
+      const base = this.#layered.get(alias!);
+      if (base === undefined) continue;
+      const columns = read.get(base) ?? new Set(["rid"]);
+      read.set(base, columns.add(column!));
+    }
+    return text.replace(/\{(x\d+)\}/g, (_, base: string) =>
+      [...(read.get(base) ?? ["rid"])].map((column) => `${base}.${column}`).join(", "),
+    );
+  }
+  alias(): string {
+    this.#aliases += 1;
+    return `x${this.#aliases}`;
+  }
+
+  /** Everything this asker may open; undefined for an owner. */
+  get #mine(): Lens | undefined {
+    return this.who.owner ? undefined : SHOWN;
+  }
+  /** What a formula over these reads may stand on, or nothing if some of it is closed to them. */
+  #lensOf(only: Sight.Lens | undefined): { readonly lens: Lens | undefined } | undefined {
+    if (this.who.owner) return { lens: undefined };
+    if (!only) return undefined;
+    const narrowed = [...only].flatMap(([top, grants]) => {
+      const every = Sight.grantsOf(this.c, this.who, top);
+      return grants.length < every.length
+        ? [`${top}:${grants.map((g) => every.indexOf(g)).join()}`]
+        : [];
+    });
+    return { lens: narrowed.length === 0 ? this.#mine : { id: narrowed.join(";"), only } };
+  }
+  #lensFor(node: Node, kind: string): { readonly lens: Lens | undefined } | undefined {
+    return this.#lensOf(this.who.owner ? undefined : Sight.lensOf(this.c, this.who, node, kind));
+  }
+  #lensForSplit(node: Node, field: string): { readonly lens: Lens | undefined } | undefined {
+    return this.#lensOf(
+      this.who.owner ? undefined : Sight.splitLens(this.c, this.who, node, field),
+    );
+  }
+  /**
+   * Where a value is worked out when a formula over `lens` reads it: what the record itself would show
+   * this person. The first way whose grants open the record is the one, and the last needs no asking.
+   */
+  #ways(lens: Lens | undefined, kind: string, name: string): ReadonlyArray<Way> {
+    if (lens === undefined) return [{ grants: undefined, lens: undefined }];
+    const every = Sight.grantsOf(this.c, this.who, kind);
+    const by = (way: Sight.Way) =>
+      every.filter((g) => Sight.wayOf(this.c, this.who, g, kind, name) === way);
+    const full = by("full");
+    const asked: Array<Way> = full.length > 0 ? [{ grants: full, lens: undefined }] : [];
+    if (lens.named) asked.push({ grants: every, lens });
+    else {
+      const named = by("named");
+      if (named.length > 0) asked.push({ grants: named, lens: NAMED });
+      const worked = by("worked");
+      const own = worked.length > 0 && this.#lensFor(this.c.kinds[kind]!.values[name]!.node, kind);
+      if (own) asked.push({ grants: worked, lens: own.lens });
+    }
+    const opened = lens.only.get(Sight.topKind(this.c, kind)) ?? every;
+    const enough = asked.findIndex((way) => opened.every((g) => way.grants!.includes(g)));
+    return enough < 0 ? asked : asked.slice(0, enough + 1);
+  }
+  /** Whether a record is seen through any of these grants; undefined when it always is. */
+  #through(grants: Grants, kind: string, a: string): string | undefined {
+    const k = this.c.kinds[kind]!;
+    const blocked = (k.follows ?? []).map((field) => {
+      const ty = k.fields[field]!.ty;
+      if (ty.t !== "link") return undefined;
+      const p = this.alias();
+      const seen = this.#through(Sight.grantsOf(this.c, this.who, ty.to), ty.to, p);
+      if (seen === undefined) return undefined;
+      return `NOT EXISTS (SELECT 1 FROM ${this.names.table(ty.to)} ${p} WHERE ${p}.rid = ${a}.${this.names.column(kind, field)} AND NOT ${seen})`;
+    });
+    const own = () => {
+      if (k.part) {
+        const p = this.alias();
+        const up = this.#through(grants, k.part.to, p);
+        return `EXISTS (SELECT 1 FROM ${this.names.table(k.part.to)} ${p} WHERE ${joined([
+          `${p}.rid = ${a}.${this.names.column(kind, k.part.field)}`,
+          up,
+        ])})`;
+      }
+      if (grants.length === 0) return "0";
+      if (grants.some((g) => !g.see)) return undefined;
+      const at = { a, kind, ready: new Map() };
+      const prev = this.#depth;
+      this.#depth += 2;
+      try {
+        const seen = [...new Set(grants.map((g) => g.see!))].map(
+          (see) => `COALESCE(${this.expr(see, at, {})}, 0)`,
+        );
+        return `(${[...new Set(seen)].join(" OR ")})`;
+      } finally {
+        this.#depth = prev;
+      }
+    };
+    const parts = [...blocked, own()].filter((part) => part !== undefined);
+    return parts.length === 0 ? undefined : `(${parts.join(" AND ")})`;
+  }
+  #seen(lens: Lens | undefined, kind: string, a: string): string | undefined {
+    if (lens === undefined) return undefined;
+    const top = Sight.topKind(this.c, kind);
+    const grants = lens.only.get(top) ?? Sight.grantsOf(this.c, this.who, top);
+    return this.#through(grants, kind, a);
+  }
+  live(kind: string, a: string, lens: Lens | undefined): string {
+    return joined([`${a}.gone_at IS NULL`, this.#seen(lens, kind, a)]);
+  }
+
+  #plain(kind: string, a: string): Place {
+    return { a, kind, ready: new Map() };
+  }
+  /** Records of a kind that link to a row through a field, whether it holds one link or several. */
+  #linksTo(kind: string, field: string, a: string, rid: string): string {
+    if (!this.c.kinds[kind]!.fields[field]!.d.many)
+      return `${a}.${this.names.column(kind, field)} = ${rid}`;
+    return `${a}.rid IN (SELECT from_rid FROM avalon_engine_links WHERE to_rid = ${rid} AND field = ${this.bind(this.names.field(kind, field))})`;
+  }
+  /** The currency a record's money is in, following the path its type names. */
+  currency(kind: string, a: string, path: string): string {
+    if (path === "home") return this.bind(this.home);
+    const [link, ...rest] = path.slice(1).split(".").filter(Boolean);
+    if (link === undefined) return `${a}.cur`;
+    const ty = this.c.kinds[kind]!.fields[link]!.ty;
+    if (ty.t !== "link") return "NULL";
+    const p = this.alias();
+    return `(SELECT ${this.currency(ty.to, p, `@${rest.join(".")}`)} FROM ${this.names.table(ty.to)} ${p} WHERE ${p}.rid = ${a}.${this.names.column(kind, link)})`;
+  }
+  /**
+   * `FROM` the live records of a kind. Each value the given formulas need is worked out once per
+   * record, one layer on another; child aggregates over single links are grouped once and joined.
+   */
+  from(
+    kind: string,
+    where: (a: string) => ReadonlyArray<string | undefined | false>,
+    needs: ReadonlyArray<{ readonly node: Node; readonly lens: Lens | undefined }>,
+    opts: FromOptions & {
+      readonly baseLens?: { readonly live: true; readonly lens: Lens | undefined };
+    } = {},
+  ): {
+    readonly ctes: ReadonlyArray<string>;
+    readonly with: string;
+    readonly from: string;
+    readonly place: Place;
+  } {
+    const few = opts.few === true;
+    const filtered = opts.filtered === true;
+    const candidate =
+      opts.usePass !== false && opts.baseLens !== undefined
+        ? this.#passes?.get(`${kind}:${lensKey(opts.baseLens.lens)}`)
+        : undefined;
+    const base = this.alias();
+    const values = this.c.kinds[kind]!.values;
+    const wanted = (nodes: ReadonlyArray<Node>, lens: Lens | undefined) =>
+      valuesIn(nodes).flatMap(({ name }) =>
+        this.#ways(lens, kind, name).map((way): Want => ({ name, lens: way.lens })),
+      );
+    const passFits = (() => {
+      if (!candidate) return false;
+      const checkNodes = [...needs.map((n) => n.node), ...(opts.passCheck ?? [])];
+      const own = ownNeeds(checkNodes);
+      if (own.extra) return false;
+      for (const f of own.fields) if (!candidate.fields.has(f)) return false;
+      return needs.every((need) =>
+        valuesIn([need.node]).every(({ name }) => {
+          const ways = this.#ways(need.lens, kind, name);
+          // Choosing between ways reads the record itself, which the pass doesn't carry whole.
+          return ways.length === 1 && candidate.ready.has(key({ name, lens: ways[0]!.lens }));
+        }),
+      );
+    })();
+    const pass = passFits ? candidate : undefined;
+    const table = pass ? pass.table : this.names.table(kind);
+    const layerOf = new Map<string, number>();
+    const layers: Array<Array<Want>> = [];
+    const visit = (want: Want): number => {
+      if (pass?.ready.has(key(want))) return -1;
+      const known = layerOf.get(key(want));
+      if (known !== undefined) return known;
+      const below = wanted([values[want.name]!.node], want.lens);
+      const layer = Math.max(-1, ...below.map(visit)) + 1;
+      layerOf.set(key(want), layer);
+      (layers[layer] ??= []).push(want);
+      return layer;
+    };
+    for (const need of needs) for (const want of wanted([need.node], need.lens)) visit(want);
+
+    const canHoist = (n: Agg) =>
+      !few &&
+      this.#depth < 2 &&
+      standsAlone(n) &&
+      !this.c.kinds[n.kind]!.fields[n.link]!.d.many &&
+      (!n.item || !isBag(n.item.ty));
+    const groups = new Map<
+      string,
+      {
+        readonly childKind: string;
+        readonly linkField: string;
+        readonly lens: Lens | undefined;
+        readonly aggs: Map<string, Agg>;
+      }
+    >();
+    const collect = (node: Node, lens: Lens | undefined) => {
+      for (const agg of childAggsIn([node])) {
+        if (!canHoist(agg)) continue;
+        const gKey = `${agg.kind}|${agg.link!}|${lensKey(lens)}`;
+        let group = groups.get(gKey);
+        if (!group)
+          groups.set(
+            gKey,
+            (group = { childKind: agg.kind, linkField: agg.link!, lens, aggs: new Map() }),
+          );
+        group.aggs.set(aggKey(agg, lens), agg);
+      }
+    };
+    for (const need of needs) collect(need.node, need.lens);
+    for (const want of layers.flat()) collect(values[want.name]!.node, want.lens);
+
+    const baseConds = (a: string) => [
+      opts.baseLens && !pass && this.live(kind, a, opts.baseLens.lens),
+      ...where(a),
+    ];
+    const conditions = joined(baseConds(base));
+    const totalHoisted = [...groups.values()].reduce((n, g) => n + g.aggs.size, 0);
+    const hasBagHoisted = [...groups.values()].some((g) =>
+      [...g.aggs.values()].some((a) => isBag(a.ty)),
+    );
+    const readyInit = new Map(pass?.ready ?? []);
+    const onceWork = layers
+      .flat()
+      .reduce((all, want) => all + this.#work(values[want.name]!.node, false), 0);
+    const inPlace = needs.reduce((all, need) => all + this.#work(need.node, true), 0);
+    if (
+      layers.length === 0 &&
+      (totalHoisted === 0 || (few && totalHoisted === 1 && !hasBagHoisted))
+    )
+      return {
+        ctes: [],
+        with: "",
+        from: `FROM ${table} ${base} WHERE ${conditions}`,
+        place: { a: base, kind, ready: readyInit },
+      };
+    if (totalHoisted === 0 && few && inPlace <= onceWork + layers.length * A_SMALL_TABLE)
+      return {
+        ctes: [],
+        with: "",
+        from: `FROM ${table} ${base} WHERE ${conditions}`,
+        place: { a: base, kind, ready: readyInit },
+      };
+
+    const ctes: Array<string> = [];
+    let at: string;
+    const aggsMap = new Map<string, Hoisted>();
+    if (totalHoisted > 0) {
+      let baseCte: string | undefined;
+      if (filtered) {
+        baseCte = this.alias();
+        ctes.push(
+          `${baseCte} AS MATERIALIZED (SELECT {${base}} FROM ${table} ${base} WHERE ${conditions})`,
+        );
+      }
+      const joins: Array<string> = [];
+      const selectAggs: Array<string> = [];
+      const rowAlias = baseCte ? this.alias() : base;
+      if (baseCte) this.#layered.set(rowAlias, base);
+      for (const group of groups.values()) {
+        const built = this.#hoistGroup(
+          group.childKind,
+          group.linkField,
+          group.lens,
+          [...group.aggs.entries()].map(([k, agg]) => ({ key: k, agg })),
+          baseCte,
+          ctes,
+        );
+        for (const one of built) {
+          const j = this.alias();
+          joins.push(`LEFT JOIN ${one.cte} ${j} ON ${j}._p = ${rowAlias}.rid`);
+          for (const col of one.cols) {
+            const outCol = this.alias();
+            const expr =
+              col.fn === "count"
+                ? `COALESCE(${j}.${col.col}, 0)`
+                : col.fn === "sum"
+                  ? `(CASE WHEN ${j}._p IS NULL THEN ${col.bag ? "'{}'" : "0"} ELSE ${j}.${col.col} END)`
+                  : `${j}.${col.col}`;
+            selectAggs.push(`${expr} AS ${outCol}`);
+            aggsMap.set(col.key, { col: outCol, bag: col.bag });
+          }
+        }
+      }
+      at = this.alias();
+      const head = baseCte ? `${rowAlias}.*` : `{${base}}`;
+      const tail = baseCte
+        ? `FROM ${baseCte} ${rowAlias} ${joins.join(" ")}`
+        : `FROM ${table} ${base} ${joins.join(" ")} WHERE ${conditions}`;
+      ctes.push(`${at} AS NOT MATERIALIZED (SELECT ${head}, ${selectAggs.join(", ")} ${tail})`);
+    } else {
+      at = this.alias();
+      ctes.push(
+        `${at} AS NOT MATERIALIZED (SELECT {${base}} FROM ${table} ${base} WHERE ${conditions})`,
+      );
+    }
+
+    const ready = new Map(readyInit);
+    for (const [idx, layer] of layers.entries()) {
+      const row = this.alias();
+      const next = this.alias();
+      this.#layered.set(row, base);
+      const made = layer.map((want) => {
+        const how = { lens: want.lens };
+        const { node } = values[want.name]!;
+        const place: Place = { a: row, kind, ready, aggs: aggsMap };
+        // A number is checked where it is read, which is cheaper than here.
+        const text = isBag(node.ty) ? this.answer(node, place, how) : this.expr(node, place, how);
+        return { want, column: this.alias(), text };
+      });
+      const columns = made.map((m) => `${m.text} AS ${m.column}`).join(", ");
+      // Only the first scalar layer is inlined; flattening deeper chains expands `exactly()` exponentially.
+      const inline =
+        idx === 0 && made.every((m) => !m.text.includes("SELECT")) && columns.length < 2000;
+      ctes.push(
+        inline
+          ? `${next} AS NOT MATERIALIZED (SELECT ${row}.*, ${columns} FROM ${at} ${row})`
+          : `${next} AS (SELECT ${row}.*, ${columns} FROM ${at} ${row} LIMIT -1)`,
+      );
+      for (const m of made) ready.set(key(m.want), m.column);
+      at = next;
+    }
+    const last = this.alias();
+    this.#layered.set(last, base);
+    return {
+      ctes,
+      with: `WITH ${ctes.join(", ")} `,
+      from: `FROM ${at} ${last} WHERE 1`,
+      place: { a: last, kind, ready, aggs: aggsMap },
+    };
+  }
+  /** Groups child aggregates over one single-link column into materialized CTEs. */
+  #hoistGroup(
+    childKind: string,
+    linkField: string,
+    lens: Lens | undefined,
+    aggs: ReadonlyArray<{ readonly key: string; readonly agg: Agg }>,
+    baseCte: string | undefined,
+    ctes: Array<string>,
+  ) {
+    const linkCol = this.names.column(childKind, linkField);
+    const childNeeds = aggs.flatMap(({ agg }) =>
+      [agg.item, agg.where].flatMap((node) => (node ? [{ node, lens }] : [])),
+    );
+    this.#depth += 1;
+    let childSrc: ReturnType<Query["from"]>;
+    try {
+      childSrc = this.from(
+        childKind,
+        (p) => [
+          baseCte !== undefined
+            ? `${p}.${linkCol} IN (SELECT rid FROM ${baseCte})`
+            : `${p}.${linkCol} IS NOT NULL`,
+        ],
+        childNeeds,
+        { filtered: baseCte !== undefined, usePass: false, baseLens: { live: true, lens } },
+      );
+    } finally {
+      this.#depth -= 1;
+    }
+    ctes.push(...childSrc.ctes);
+    const scalars = aggs.filter(({ agg }) => !isBag(agg.ty));
+    const bagsByCur = new Map<string, Array<{ readonly key: string; readonly agg: Agg }>>();
+    for (const entry of aggs) {
+      if (!isBag(entry.agg.ty)) continue;
+      const curPath = entry.agg.item?.ty.t === "money" ? entry.agg.item.ty.cur : "@";
+      let list = bagsByCur.get(curPath);
+      if (!list) bagsByCur.set(curPath, (list = []));
+      list.push(entry);
+    }
+    const fltOf = (agg: Agg, place: Place) => {
+      if (!agg.where) return "";
+      return ` FILTER (WHERE ${this.expr(agg.where, place, { lens })})`;
+    };
+    const itemOf = (agg: Agg, place: Place) =>
+      agg.item ? this.expr(agg.item, place, { lens }) : "1";
+
+    if (bagsByCur.size === 0) {
+      const cte = this.alias();
+      const cols: Array<{
+        readonly key: string;
+        readonly col: string;
+        readonly bag: boolean;
+        readonly fn: Agg["fn"];
+      }> = [];
+      const exprs = scalars.map(({ key: k, agg }) => {
+        const col = this.alias();
+        cols.push({ key: k, col, bag: false, fn: agg.fn });
+        const flt = fltOf(agg, childSrc.place);
+        if (agg.fn === "count") return `COUNT(*)${flt} AS ${col}`;
+        const item = itemOf(agg, childSrc.place);
+        if (agg.fn !== "sum")
+          return `${agg.fn === "earliest" ? "MIN" : "MAX"}(${item})${flt} AS ${col}`;
+        const sum = exactly(`COALESCE(SUM(${item})${flt}, 0)`, placesOf(agg.ty));
+        return `CASE WHEN COUNT(*)${flt} = COUNT(${item})${flt} THEN ${sum} END AS ${col}`;
+      });
+      ctes.push(
+        `${cte} AS MATERIALIZED (SELECT ${childSrc.place.a}.${linkCol} AS _p, ${exprs.join(", ")} ${childSrc.from} GROUP BY ${childSrc.place.a}.${linkCol})`,
+      );
+      return [{ cte, cols }];
+    }
+
+    const out: Array<{
+      readonly cte: string;
+      readonly cols: ReadonlyArray<{
+        readonly key: string;
+        readonly col: string;
+        readonly bag: boolean;
+        readonly fn: Agg["fn"];
+      }>;
+    }> = [];
+    let first = true;
+    for (const [curPath, bagAggs] of bagsByCur) {
+      const byCur = this.alias();
+      const cte = this.alias();
+      const curSql = this.currency(childKind, childSrc.place.a, curPath);
+      const innerCols: Array<string> = [];
+      const outerCols: Array<string> = [];
+      const cols: Array<{
+        readonly key: string;
+        readonly col: string;
+        readonly bag: boolean;
+        readonly fn: Agg["fn"];
+      }> = [];
+      for (const { key: k, agg } of bagAggs) {
+        const col = this.alias();
+        const n = this.alias();
+        const f = this.alias();
+        const s = this.alias();
+        const flt = fltOf(agg, childSrc.place);
+        const item = itemOf(agg, childSrc.place);
+        innerCols.push(
+          `COUNT(*)${flt} AS ${n}`,
+          `COUNT(${item})${flt} AS ${f}`,
+          `COALESCE(SUM(${item})${flt}, 0) AS ${s}`,
+        );
+        outerCols.push(
+          `CASE WHEN SUM(${n}) = COALESCE(SUM(${f}) FILTER (WHERE _k IS NOT NULL), 0) AND ${allFit(s, placesOf(agg.ty))} THEN COALESCE(json_group_object(_k, ${s}) FILTER (WHERE ${s} <> 0), '{}') END AS ${col}`,
+        );
+        cols.push({ key: k, col, bag: true, fn: agg.fn });
+      }
+      if (first) {
+        first = false;
+        for (const { key: k, agg } of scalars) {
+          const col = this.alias();
+          const flt = fltOf(agg, childSrc.place);
+          if (agg.fn === "count") {
+            const c = this.alias();
+            innerCols.push(`COUNT(*)${flt} AS ${c}`);
+            outerCols.push(`COALESCE(SUM(${c}), 0) AS ${col}`);
+          } else if (agg.fn !== "sum") {
+            const m = this.alias();
+            const fn = agg.fn === "earliest" ? "MIN" : "MAX";
+            innerCols.push(`${fn}(${itemOf(agg, childSrc.place)})${flt} AS ${m}`);
+            outerCols.push(`${fn}(${m}) AS ${col}`);
+          } else {
+            const n = this.alias();
+            const f = this.alias();
+            const s = this.alias();
+            const item = itemOf(agg, childSrc.place);
+            innerCols.push(
+              `COUNT(*)${flt} AS ${n}`,
+              `COUNT(${item})${flt} AS ${f}`,
+              `COALESCE(SUM(${item})${flt}, 0) AS ${s}`,
+            );
+            const sum = exactly(`COALESCE(SUM(${s}), 0)`, placesOf(agg.ty));
+            outerCols.push(`CASE WHEN SUM(${n}) = SUM(${f}) THEN ${sum} END AS ${col}`);
+          }
+          cols.push({ key: k, col, bag: false, fn: agg.fn });
+        }
+      }
+      ctes.push(
+        `${byCur} AS (SELECT ${childSrc.place.a}.${linkCol} AS _p, ${curSql} AS _k, ${innerCols.join(", ")} ${childSrc.from} GROUP BY ${childSrc.place.a}.${linkCol}, _k)`,
+      );
+      ctes.push(
+        `${cte} AS MATERIALIZED (SELECT _p, ${outerCols.join(", ")} FROM ${byCur} GROUP BY _p)`,
+      );
+      out.push({ cte, cols });
+    }
+    return out;
+  }
+  /** Roughly how much a formula reads, with the values it uses written out in place or not. */
+  #work(n: Node, whole: boolean): number {
+    const below = (nodes: ReadonlyArray<Node | undefined>, all: boolean): number =>
+      nodes.reduce((sum, m) => sum + (m ? this.#work(m, all) : 0), 0);
+    if (n.op === "agg") return 3 + below([n.item, n.where, n.on, n.from, n.to, n.by, n.each], true);
+    if (n.op === "via") return 2 + below([n.x], true);
+    if (n.op === "this") return 0.1 + below([n.x], true);
+    if (n.op === "group") return 0.1;
+    if (n.op === "currency") return n.cur.length > 1 && n.cur.startsWith("@") ? 2 : 0.1;
+    if (n.op !== "value") return 0.1 + below(inside(n), whole);
+    if (!whole) return 0.1;
+    let work = this.#worked.get(n);
+    if (work === undefined) {
+      work = this.#work(this.c.kinds[n.kind]!.values[n.name]!.node, true);
+      this.#worked.set(n, work);
+    }
+    return work;
+  }
+  /** A whole answer: an amount in several currencies becomes one JSON object, currency to amount. */
+  answer(n: Node, at: Place, how: How): string {
+    if (!isBag(n.ty)) return this.expr(n, at, how);
+    if (n.op === "agg" && n.fn === "sum" && n.item !== undefined && !isBag(n.item.ty)) {
+      const hoisted = !how.period && !how.pre ? at.aggs?.get(aggKey(n, how.lens)) : undefined;
+      if (hoisted) return `${at.a}.${hoisted.col}`;
+      const pre = how.pre?.aggs.get(n);
+      if (pre?.kind === "grouped") return this.#bagFromPre(n, pre, how.pre?.bucket);
+      if (pre === undefined) return this.#bagAgg(n, at, how);
+    }
+    const v = this.alias();
+    const each = this.expr(n, at, { ...how, cur: `${v}.column1` });
+    if (this.currencies.length === 0) return this.#blankBag(n, at, how);
+    const codes = this.currencies.map((code) => `(${this.bind(code)})`);
+    return `(SELECT CASE WHEN COUNT(*) = COUNT(v) THEN json_group_object(k, v) FILTER (WHERE v <> 0) END FROM (SELECT ${v}.column1 AS k, ${each} AS v FROM (VALUES ${codes.join(", ")}) ${v} LIMIT -1))`;
+  }
+  #bagFromPre(
+    n: Agg,
+    pre: Extract<ReadyAgg, { kind: "grouped" }>,
+    bucket: string | undefined,
+  ): string {
+    const where = pre.split && bucket !== undefined ? ` WHERE m IS ${bucket}` : "";
+    return `(SELECT CASE WHEN ${filled(pre)} AND ${allFit(pre.s!, placesOf(n.ty))} THEN COALESCE(json_group_object(k, ${pre.s!}) FILTER (WHERE ${pre.s!} <> 0), '{}') END FROM ${pre.cte}${where})`;
+  }
+  #bagAgg(n: Agg, at: Place, how: How): string {
+    const rows = this.#rows(n, at, { ...how, cur: undefined });
+    const sum = exactly("SUM(v)", placesOf(n.ty));
+    return `(${rows.with}SELECT CASE WHEN COUNT(*) = COUNT(v) AND COUNT(*) = COUNT(k) THEN COALESCE(json_group_object(k, v) FILTER (WHERE v <> 0), '{}') END FROM (SELECT k, CASE WHEN COUNT(*) = COUNT(v) THEN ${sum} END AS v FROM (${rows.select}) GROUP BY k))`;
+  }
+  /** With no currency in use there is no amount yet, but the answer can still be blank. */
+  #blankBag(n: Node, at: Place, how: How): string {
+    return `(CASE WHEN ${this.expr(n, at, { ...how, cur: "''" })} IS NOT NULL THEN '{}' END)`;
+  }
+  /** What goes out to a reader: a link as an id rather than a row number. */
+  output(n: Node, at: Place, how: How): string {
+    const text = this.answer(n, at, how);
+    return n.ty.t === "link" ? `(SELECT id FROM avalon_engine_ids WHERE rid = ${text})` : text;
+  }
+  /** A number at the given count of places, blank when it no longer fits there. */
+  #scaled(n: Node, at: Place, how: How, places: number): string {
+    const text = this.expr(n, at, how);
+    const from = placesOf(n.ty);
+    return from === places ? text : exactly(rescaled(text, from, places), places);
+  }
+  expr(n: Node, at: Place, how: How): string {
+    const go = (m: Node) => this.expr(m, at, how);
+    switch (n.op) {
+      case "lit":
+        return this.bind(typeof n.v === "number" ? whole(n.v, placesOf(n.ty)) : n.v);
+      case "today":
+        return this.bind(this.today);
+      case "now":
+        return this.bind(this.now);
+      case "me":
+        return this.bind(this.who.id);
+      case "company": {
+        const v = companyDetailValue(this.company, this.today, this.home, n.name);
+        return this.bind(typeof v === "number" ? whole(v, placesOf(n.ty)) : v);
+      }
+      case "stage":
+        return `${at.a}.stage`;
+      case "currency":
+        return this.currency(n.kind, at.a, n.cur);
+      case "fact":
+        return `${at.a}.${FACTS[n.name]}`;
+      case "field": {
+        const column = `${at.a}.${this.names.column(n.kind, n.name)}`;
+        if (!isNumber(n.ty)) return column;
+        return rescaled(column, this.names.places(n.kind, n.name), placesOf(n.ty));
+      }
+      case "value": {
+        const ways = this.#ways(how.lens, n.kind, n.name);
+        const last = ways.at(-1);
+        if (!last) return "NULL";
+        const cases = ways.slice(0, -1).map((way) => {
+          const seen = this.#through(way.grants!, n.kind, at.a) ?? "1";
+          return `WHEN ${seen} THEN ${this.#worth(n, at, how, way.lens)}`;
+        });
+        const rest = this.#worth(n, at, how, last.lens);
+        return cases.length === 0 ? rest : `(CASE ${cases.join(" ")} ELSE ${rest} END)`;
+      }
+      case "via": {
+        const src = this.from(
+          n.to,
+          (p) => [`${p}.rid = ${at.a}.${this.names.column(at.kind, n.link)}`],
+          [{ node: n.x, lens: how.lens }],
+          { few: true, filtered: true, usePass: false, baseLens: { live: true, lens: how.lens } },
+        );
+        return `(${src.with}SELECT ${this.expr(n.x, src.place, how)} ${src.from})`;
+      }
+      case "this":
+        return this.expr(n.x, at.outer!, { lens: how.lens });
+      case "group":
+        return `${at.group!}.${n.which === "item" ? "v" : "g"}`;
+      case "and":
+        return `(${go(n.a)} AND ${go(n.b)})`;
+      case "or":
+        return `(${go(n.a)} OR ${go(n.b)})`;
+      case "not":
+        return `(NOT ${go(n.a)})`;
+      case "if": {
+        const side = (m: Node) =>
+          isNumber(n.ty) ? this.#scaled(m, at, how, placesOf(n.ty)) : go(m);
+        return `(CASE ${go(n.c)} WHEN 1 THEN ${side(n.a)} WHEN 0 THEN ${side(n.b)} END)`;
+      }
+      case "round": {
+        const unit = 10 ** placesOf(n.a.ty);
+        if (unit === 1) return go(n.a);
+        return once(
+          { v: go(n.a) },
+          ({ v }) =>
+            `((${v} + CASE WHEN ${v} < 0 THEN -${unit / 2} ELSE ${unit / 2} END) / ${unit})`,
+        );
+      }
+      case "blank":
+        return `(${this.answer(n.a, at, { ...how, cur: undefined })} IS NULL)`;
+      case "days": {
+        const day = (m: Node) => `unixepoch(substr(${go(m)}, 1, 10))`;
+        return `((${day(n.b)} - ${day(n.a)}) / 86400)`;
+      }
+      case "in":
+        return `(${go(n.a)} ${n.not ? "NOT IN" : "IN"} (${n.of.map((v) => this.bind(v)).join(", ")}))`;
+      case "has": {
+        const p = this.alias();
+        const one =
+          n.b.ty.t === "link"
+            ? `(SELECT id FROM avalon_engine_ids WHERE rid = ${go(n.b)})`
+            : go(n.b);
+        return `EXISTS (SELECT 1 FROM json_each(COALESCE(${go(n.a)}, '[]')) ${p} WHERE ${p}.value = ${one})`;
+      }
+      case "cmp": {
+        const places = Math.max(placesOf(n.a.ty), placesOf(n.b.ty));
+        const side = (m: Node) => {
+          if (n.day) return `substr(${go(m)}, 1, 10)`;
+          // Only one side is ever widened, and past 64 bits it is still the larger one.
+          return isNumber(m.ty) ? rescaled(go(m), placesOf(m.ty), places) : go(m);
+        };
+        if (n.day || n.a.ty.t !== "date" || n.b.ty.t !== "date")
+          return `(${side(n.a)} ${COMPARE[n.o]} ${side(n.b)})`;
+        // A day with no time lasts until it is over, so against a moment only the days count.
+        return once({ p: go(n.a), q: go(n.b) }, ({ p, q }) => {
+          const days = `substr(${p}, 1, 10) ${COMPARE[n.o]} substr(${q}, 1, 10)`;
+          return `(CASE WHEN length(${p}) = 10 OR length(${q}) = 10 THEN ${days} ELSE ${p} ${COMPARE[n.o]} ${q} END)`;
+        });
+      }
+      case "bin":
+        return this.#arithmetic(n, at, how);
+      case "agg":
+        return this.#aggregate(n, at, how);
+    }
+  }
+  /** A value worked out over one lens: already there on the row, or written out in place. */
+  #worth(n: Value, at: Place, how: How, lens: Lens | undefined): string {
+    const ready = at.ready.get(key({ name: n.name, lens }));
+    if (ready === undefined)
+      return this.expr(this.c.kinds[n.kind]!.values[n.name]!.node, at, {
+        lens,
+        ...(how.cur ? { cur: how.cur } : {}),
+      });
+    if (!how.cur || !isBag(n.ty)) return `${at.a}.${ready}`;
+    return `(CASE WHEN ${at.a}.${ready} IS NOT NULL THEN COALESCE((SELECT value FROM json_each(${at.a}.${ready}) WHERE key = ${how.cur}), 0) END)`;
+  }
+  #arithmetic(n: Extract<Node, { op: "bin" }>, at: Place, how: How): string {
+    if (n.ty.t === "date") {
+      const unit = (n.b.ty.t === "num" && n.b.ty.unit) || "days";
+      const [seconds, parts] = lowest(UNIT[unit]!, 10 ** placesOf(n.b.ty));
+      const by = `(${this.expr(n.b, at, how)} * ${n.o === "-" ? "-" : ""}${seconds} / ${parts})`;
+      return `(SELECT CASE WHEN t BETWEEN ${FIRST_SECOND} AND ${LAST_SECOND} THEN strftime(CASE WHEN length(d) > 10 THEN '%Y-%m-%dT%H:%M' ELSE '%Y-%m-%d' END, t, 'unixepoch') END FROM (SELECT d, unixepoch(d) + b AS t FROM (SELECT ${this.expr(n.a, at, how)} AS d, ${by} AS b LIMIT -1) LIMIT -1))`;
+    }
+    const places = placesOf(n.ty);
+    const [a, b] = [this.expr(n.a, at, how), this.expr(n.b, at, how)];
+    const [pa, pb] = [placesOf(n.a.ty), placesOf(n.b.ty)];
+    if (n.o === "*") return exactly(`${a} * ${b}`, places);
+    if (n.o === "/") return divided(a, b, places + pb - pa, places);
+    // One side is widened at most, so past 64 bits the other can't bring it back into range.
+    return exactly(`${rescaled(a, pa, places)} ${n.o} ${rescaled(b, pb, places)}`, places);
+  }
+  /** Group key expression for a split field; links to hidden records collapse to NULL. */
+  #groupKeyExpr(node: Node, at: Place, lens: Lens | undefined): string {
+    const raw = this.expr(node, at, { lens });
+    if (node.ty.t !== "link") return raw;
+    if (node.ty.to === ANY) return "NULL";
+    const lt = this.alias();
+    const visible = this.live(node.ty.to, lt, lens);
+    return `(CASE WHEN ${raw} IS NOT NULL AND EXISTS (SELECT 1 FROM ${this.names.table(node.ty.to)} ${lt} WHERE ${lt}.rid = ${raw} AND ${visible}) THEN (SELECT id FROM avalon_engine_ids WHERE rid = ${raw}) END)`;
+  }
+  /** Date bounds on a plain date field can compare the column directly so its B-tree index is used. */
+  #periodBounds(
+    on: Node | undefined,
+    at: Place,
+    lens: Lens | undefined,
+    period: Period | undefined,
+  ): ReadonlyArray<string | false | undefined> {
+    if (!on || !period) return [];
+    const { from, before } = period;
+    const raw =
+      on.op === "field" && on.ty.t === "date"
+        ? `${at.a}.${this.names.column(on.kind, on.name)}`
+        : undefined;
+    const day = `substr(${this.expr(on, at, { lens })}, 1, 10)`;
+    return [
+      from !== undefined &&
+        (raw && from.length === 10
+          ? `${raw} >= ${this.bind(from)}`
+          : `${day} >= ${this.bind(from)}`),
+      before !== undefined &&
+        (raw && before.length === 10
+          ? `${raw} < ${this.bind(before)}`
+          : `${day} < ${this.bind(before)}`),
+    ];
+  }
+  /**
+   * The days `from ... to ...` names, worked out on the row the sum stands on. A plain date is
+   * compared as it is stored, so its index can be used for the first day.
+   */
+  #spanBounds(n: Agg, at: Place, row: Place, lens: Lens | undefined): ReadonlyArray<string> {
+    if (!n.on || !n.from || !n.to) return [];
+    const day = `substr(${this.expr(n.on, row, { lens })}, 1, 10)`;
+    const plain = n.on.op === "field" && n.on.ty.t === "date";
+    const first = `substr(${this.expr(n.from, at, { lens })}, 1, 10)`;
+    const last = `substr(${this.expr(n.to, at, { lens })}, 1, 10)`;
+    return [`${plain ? this.expr(n.on, row, { lens }) : day} >= ${first}`, `${day} <= ${last}`];
+  }
+  /**
+   * The rows an aggregate reads: `v` the amount, `k` its currency where that matters, `m` its bucket,
+   * `d` and `rid` the order `first` and `last` go by, `g` the group of `by`.
+   */
+  #rows(n: Agg, at: Place | undefined, how: How, split?: Split) {
+    const { lens } = how;
+    const cur = how.cur && !split ? { cur: how.cur } : {};
+    const bucket = typeof split === "object" ? fieldNode(this.c, n.kind, split.field) : undefined;
+    const whereParts = n.where ? conjuncts(n.where) : [];
+    const pushedWhere = whereParts.filter(isSimple);
+    const restWhere = whereParts.filter((p) => !isSimple(p));
+    const ordered = isPick(n);
+    const period = n.from ? undefined : how.period;
+    const bounded = n.from || period?.from !== undefined || period?.before !== undefined;
+    const pushOn = Boolean(n.on && isSimple(n.on) && bounded);
+    const bounds = (row: Place) => [
+      ...this.#spanBounds(n, at ?? NOWHERE, row, lens),
+      ...this.#periodBounds(n.on, row, lens, period),
+    ];
+    const filtered = n.link !== undefined || pushedWhere.length > 0 || pushOn || lens !== undefined;
+    const mixed = !!n.item && isBag(n.ty) && !isBag(n.item.ty);
+    const readsOn = !pushOn || split === "month" || ordered;
+    const src = this.from(
+      n.kind,
+      (p) => {
+        const plain: Place = { ...this.#plain(n.kind, p), outer: at };
+        return [
+          n.link !== undefined && at && this.#linksTo(n.kind, n.link, p, `${at.a}.rid`),
+          ...pushedWhere.map((part) => this.expr(part, plain, { lens })),
+          ...(pushOn ? bounds(plain) : []),
+        ];
+      },
+      [n.item, ...restWhere, ...(readsOn ? [n.on] : []), n.by, bucket].flatMap((node) =>
+        node ? [{ node, lens }] : [],
+      ),
+      {
+        few: n.link !== undefined,
+        filtered,
+        usePass: n.link === undefined,
+        passCheck: [
+          ...pushedWhere,
+          ...(pushOn && n.on ? [n.on] : []),
+          ...(mixed ? currencyLink(n.kind, n.item!.ty) : []),
+        ],
+        baseLens: { live: true, lens },
+      },
+    );
+    const row: Place = { ...src.place, outer: at };
+    const on = readsOn && n.on ? this.expr(n.on, row, { lens }) : undefined;
+    const conditions = joined([
+      ...restWhere.map((part) => this.expr(part, row, { lens })),
+      ordered && `${on} IS NOT NULL`,
+      ...(!pushOn ? bounds(row) : []),
+    ]);
+    const columns = ["1 AS v"];
+    if (n.item) {
+      const text =
+        split && !ordered
+          ? this.answer(n.item, row, { lens })
+          : this.expr(n.item, row, { lens, ...(ordered ? {} : cur) });
+      columns[0] = `${text} AS v`;
+    }
+    if (mixed && n.item?.ty.t === "money")
+      columns.push(`${this.currency(n.kind, row.a, n.item.ty.cur)} AS k`);
+    if (ordered) columns.push(`${on} AS d`, `${row.a}.rid AS rid`);
+    if (n.by) columns.push(`${this.expr(n.by, row, { lens })} AS g`);
+    if (split === "month") columns.push(`${on ? `substr(${on}, 1, 7)` : "NULL"} AS m`);
+    else if (bucket) columns.push(`${this.#groupKeyExpr(bucket, row, lens)} AS m`);
+    const select = `SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`;
+    return { mixed, with: src.with, ctes: src.ctes, select, text: `${src.with}${select}` };
+  }
+  #aggregate(n: Agg, at: Place, how: How): string {
+    if (!how.period && !how.pre) {
+      const hoisted = at.aggs?.get(aggKey(n, how.lens));
+      if (hoisted) {
+        if (!hoisted.bag || !how.cur) return `${at.a}.${hoisted.col}`;
+        return `(CASE WHEN ${at.a}.${hoisted.col} IS NOT NULL THEN COALESCE((SELECT value FROM json_each(${at.a}.${hoisted.col}) WHERE key = ${how.cur}), 0) END)`;
+      }
+    }
+    const pre = how.pre?.aggs.get(n);
+    if (pre?.kind === "grouped") {
+      const own = pre.split && how.pre?.bucket !== undefined ? `m IS ${how.pre.bucket}` : undefined;
+      if (n.fn === "count")
+        return `(SELECT COALESCE(SUM(${pre.n}), 0) FROM ${pre.cte} WHERE ${joined([own])})`;
+      if (n.fn !== "sum") {
+        const fn = n.fn === "earliest" ? "MIN" : "MAX";
+        return `(SELECT ${fn}(${pre.s!}) FROM ${pre.cte} WHERE ${joined([own])})`;
+      }
+      const amount =
+        isBag(n.ty) && how.cur ? `CASE WHEN k = ${how.cur} THEN ${pre.s!} END` : pre.s!;
+      const sum = exactly(`COALESCE(SUM(${amount}), 0)`, placesOf(n.ty));
+      return `(SELECT CASE WHEN ${filled(pre, isBag(n.ty))} THEN ${sum} END FROM ${pre.cte} WHERE ${joined([own])})`;
+    }
+    const rows = pre === undefined ? this.#rows(n, at, how) : undefined;
+    const source = rows
+      ? `(${rows.text})`
+      : `${pre!.cte} WHERE ${joined([how.pre?.bucket !== undefined && `m IS ${how.pre.bucket}`])}`;
+    if (n.fn === "count") return `(SELECT COUNT(*) FROM ${source})`;
+    if (isPick(n)) {
+      const dir = n.fn === "last" ? "DESC" : "ASC";
+      const pick = `SELECT v${isBag(n.ty) ? ", k" : ""} FROM ${source} ORDER BY d ${dir}, rid ${dir} LIMIT 1`;
+      if (isBag(n.ty) && how.cur)
+        return `(SELECT CASE WHEN k = ${how.cur} THEN v WHEN v IS NOT NULL AND k IS NOT NULL THEN 0 END FROM (${pick}))`;
+      return `(${pick})`;
+    }
+    if (n.fn !== "sum") return `(SELECT ${n.fn === "earliest" ? "MIN" : "MAX"}(v) FROM ${source})`;
+    if (n.by && n.each) {
+      const grp = this.alias();
+      const groupPlace: Place = { a: "", kind: "", ready: new Map(), outer: at, group: grp };
+      const eachSql = this.expr(n.each, groupPlace, { lens: how.lens });
+      const grouped = `SELECT g, CASE WHEN COUNT(*) = COUNT(v) THEN ${exactly("SUM(v)", placesOf(n.item!.ty))} END AS v FROM ${source} GROUP BY g`;
+      return `(SELECT CASE WHEN COUNT(*) = COUNT(e) THEN ${exactly("COALESCE(SUM(e), 0)", placesOf(n.ty))} END FROM (SELECT ${eachSql} AS e FROM (${grouped}) ${grp}))`;
+    }
+    let v = "v";
+    if (isBag(n.ty) && how.cur) {
+      if (!isBag(n.item!.ty))
+        v = `CASE WHEN k = ${how.cur} THEN v WHEN v IS NOT NULL AND k IS NOT NULL THEN 0 END`;
+      else if (pre !== undefined)
+        v = `CASE WHEN v IS NOT NULL THEN COALESCE((SELECT value FROM json_each(v) WHERE key = ${how.cur}), 0) END`;
+    }
+    return `(SELECT CASE WHEN COUNT(*) = COUNT(${v}) THEN ${exactly(`COALESCE(SUM(${v}), 0)`, placesOf(n.ty))} END FROM ${source})`;
+  }
+
+  /** Pre-aggregates top-level figure aggregates once per kind (and optional bucket/currency). */
+  #preAggregate(aggs: ReadonlyArray<Agg>, lens: Lens | undefined, period: Period, split?: Split) {
+    const ctes: Array<string> = [];
+    const ready = new Map<Agg, ReadyAgg>();
+    const buckets: Array<string> = [];
+    const groups = new Map<string, Array<Agg>>();
+    const how: How = { lens, period };
+    for (const agg of aggs) {
+      // Only plain sums share one pass; the others need their own rows, picked or grouped later.
+      if ((agg.item && isBag(agg.item.ty)) || agg.from || agg.by || isPick(agg)) {
+        const name = this.alias();
+        ready.set(agg, { kind: "raw", cte: name });
+        const rows = this.#rows(agg, undefined, how, split);
+        ctes.push(...rows.ctes, `${name} AS MATERIALIZED (${rows.select})`);
+        const key = split && this.#bucketOf(agg, split);
+        if (key) {
+          const dated = agg.from ? undefined : agg.on;
+          const src = this.from(
+            agg.kind,
+            () => [],
+            [key, dated].flatMap((node) => (node ? [{ node, lens }] : [])),
+            { baseLens: { live: true, lens } },
+          );
+          const days = joined(this.#periodBounds(dated, src.place, lens, period));
+          buckets.push(
+            `SELECT DISTINCT m FROM (${src.with}SELECT ${this.#bucket(key, split, src.place, lens)} AS m ${src.from} AND ${days})`,
+          );
+        }
+        continue;
+      }
+      const curPath = agg.item && isBag(agg.ty) && agg.item.ty.t === "money" ? agg.item.ty.cur : "";
+      const onKey = agg.on ? JSON.stringify(agg.on) : "";
+      const gKey = `${agg.kind}|${onKey}|${curPath}`;
+      let list = groups.get(gKey);
+      if (!list) groups.set(gKey, (list = []));
+      list.push(agg);
+    }
+
+    for (const list of groups.values()) {
+      const sample = list[0]!;
+      const kind = sample.kind;
+      const on = sample.on;
+      const key = split && this.#bucketOf(sample, split);
+      const curPath = list.find((a) => a.item && isBag(a.ty) && a.item.ty.t === "money")?.item?.ty;
+      const byCur = curPath !== undefined && curPath.t === "money";
+      const pushOn = Boolean(
+        on && isSimple(on) && (period.from !== undefined || period.before !== undefined),
+      );
+      const src = this.from(
+        kind,
+        (p) => (pushOn ? this.#periodBounds(on, this.#plain(kind, p), lens, period) : []),
+        [
+          ...list.flatMap((a) =>
+            [a.item, a.where].flatMap((node) => (node ? [{ node, lens }] : [])),
+          ),
+          ...(on && !pushOn ? [{ node: on, lens }] : []),
+          ...(key ? [{ node: key, lens }] : []),
+        ],
+        {
+          filtered: pushOn || lens !== undefined,
+          passCheck: [...(pushOn && on ? [on] : []), ...(byCur ? currencyLink(kind, curPath) : [])],
+          baseLens: { live: true, lens },
+        },
+      );
+      ctes.push(...src.ctes);
+      const groupCols: Array<string> = [];
+      const selectCols: Array<string> = [];
+      if (split && key) {
+        selectCols.push(`${this.#bucket(key, split, src.place, lens)} AS m`);
+        groupCols.push("m");
+      }
+      if (byCur) {
+        selectCols.push(`${this.currency(kind, src.place.a, curPath.cur)} AS k`);
+        groupCols.push("k");
+      }
+      const cte = this.alias();
+      for (const agg of list) {
+        const cond = agg.where ? this.expr(agg.where, src.place, { lens }) : undefined;
+        const flt = cond ? ` FILTER (WHERE ${cond})` : "";
+        const n = this.alias();
+        if (agg.fn === "count") {
+          selectCols.push(`COUNT(*)${flt} AS ${n}`);
+          ready.set(agg, { kind: "grouped", cte, n, byCur, split: key !== undefined });
+        } else if (agg.fn !== "sum") {
+          const s = this.alias();
+          const fn = agg.fn === "earliest" ? "MIN" : "MAX";
+          selectCols.push(
+            `COUNT(*)${flt} AS ${n}`,
+            `${fn}(${this.expr(agg.item!, src.place, { lens })})${flt} AS ${s}`,
+          );
+          ready.set(agg, { kind: "grouped", cte, n, s, byCur, split: key !== undefined });
+        } else {
+          const f = this.alias();
+          const s = this.alias();
+          const item = this.expr(agg.item!, src.place, { lens });
+          selectCols.push(
+            `COUNT(*)${flt} AS ${n}`,
+            `COUNT(${item})${flt} AS ${f}`,
+            `COALESCE(SUM(${item})${flt}, 0) AS ${s}`,
+          );
+          ready.set(agg, { kind: "grouped", cte, n, f, s, byCur, split: key !== undefined });
+        }
+      }
+      const within = joined(!pushOn ? this.#periodBounds(on, src.place, lens, period) : []);
+      const groupBy = groupCols.length > 0 ? ` GROUP BY ${groupCols.join(", ")}` : "";
+      ctes.push(
+        `${cte} AS MATERIALIZED (SELECT ${selectCols.join(", ")} ${src.from} AND ${within}${groupBy})`,
+      );
+      if (key) buckets.push(`SELECT DISTINCT m FROM ${cte}`);
+    }
+    return { ctes, ready, buckets };
+  }
+  /** The formula a figure's sum is split by: its own date, or the field of that name on its kind. */
+  #bucketOf(n: Agg, split: Split): Node | undefined {
+    return split === "month" ? n.on : fieldNode(this.c, n.kind, split.field);
+  }
+  #bucket(key: Node, split: Split, at: Place, lens: Lens | undefined): string {
+    return split === "month"
+      ? `substr(${this.expr(key, at, { lens })}, 1, 7)`
+      : this.#groupKeyExpr(key, at, lens);
+  }
+
+  /** Undefined when some of what the figure reads is closed to this asker. */
+  figure(n: Node, period: Period): Statement | undefined {
+    const have = this.#lensFor(n, "");
+    if (!have) return undefined;
+    const aggs = topAggs(n) as ReadonlyArray<Agg>;
+    if (aggs.length > 1) {
+      const { ctes, ready } = this.#preAggregate(aggs, have.lens, period);
+      const withClause = ctes.length > 0 ? `WITH ${ctes.join(", ")} ` : "";
+      return this.done(
+        `${withClause}SELECT ${this.answer(n, NOWHERE, { lens: have.lens, period, pre: { aggs: ready } })} AS v`,
+      );
+    }
+    return this.done(`SELECT ${this.answer(n, NOWHERE, { lens: have.lens, period })} AS v`);
+  }
+  /** One row for each month with a dated record the asker can open, and one for those with no date. */
+  months(n: Node, period: Period): Statement | undefined {
+    const have = this.#lensFor(n, "");
+    return have && this.#parts(n, have.lens, period, "month");
+  }
+  /** One row for each value of `field` on visible records, plus NULL when any record has none. */
+  byField(n: Node, field: string, period: Period): Statement | undefined {
+    const have = this.#lensForSplit(n, field);
+    return have && this.#parts(n, have.lens, period, { field });
+  }
+  #parts(n: Node, lens: Lens | undefined, period: Period, split: Split): Statement | undefined {
+    const aggs = topAggs(n) as ReadonlyArray<Agg>;
+    const { ctes, ready, buckets } = this.#preAggregate(aggs, lens, period, split);
+    if (buckets.length === 0) return undefined;
+    // The records with no value have a part too, except that a period leaves out those with no date.
+    if (split !== "month" || (period.from === undefined && period.before === undefined))
+      buckets.push("SELECT NULL");
+    const b = this.alias();
+    const text = this.answer(n, NOWHERE, {
+      lens,
+      period,
+      pre: { bucket: `${b}.m`, aggs: ready },
+    });
+    return this.done(
+      `WITH ${ctes.join(", ")}, buckets AS MATERIALIZED (${buckets.join(" UNION ")}) SELECT ${b}.m AS m, ${text} AS v FROM buckets ${b} ORDER BY 1`,
+    );
+  }
+
+  node(kind: string, name: string): Node {
+    const k = this.c.kinds[kind]!;
+    if (name === "stage") return { op: "stage", kind, ty: { t: "choice", of: k.stages } };
+    const fact = k.facts?.[name];
+    if (fact) return fact;
+    const value = k.values[name];
+    if (value) return { op: "value", kind, name, ty: value.node.ty };
+    return { op: "field", kind, name, ty: k.fields[name]!.ty };
+  }
+  /** A column this asker may be given, and on which records. */
+  #column(kind: string, name: string): Col | undefined {
+    const k = this.c.kinds[kind]!;
+    const known =
+      k.fields[name] ||
+      k.values[name] ||
+      k.facts?.[name] ||
+      (name === "stage" && k.stages.length > 0);
+    if (!known) return undefined;
+    const node = this.node(kind, name);
+    if (this.who.owner) return { node, grants: [], lens: undefined, all: true };
+    const every = Sight.grantsOf(this.c, this.who, kind);
+    const grants = every.filter(
+      (g) =>
+        Sight.shows(this.c, g, kind, name) &&
+        (!k.values[name] || Sight.wayOf(this.c, this.who, g, kind, name) !== undefined),
+    );
+    if (grants.length === 0) return undefined;
+    return { node, grants, lens: SHOWN, all: grants.length === every.length };
+  }
+  #needs(cols: ReadonlyArray<Col | undefined>) {
+    return cols.flatMap((col) => (col ? [{ node: col.node, lens: col.lens }] : []));
+  }
+  #given(col: Col, at: Place): string {
+    const text = this.output(col.node, at, { lens: col.lens });
+    const open = this.#open(col, at);
+    return open === undefined ? text : `(CASE WHEN ${open} THEN ${text} END)`;
+  }
+  /** Whether a row's cell is open at all; undefined when it is on every row the asker can see. */
+  #open(col: Col, at: Place): string | undefined {
+    return col.all ? undefined : this.#through(col.grants, at.kind, at.a);
+  }
+  /** Records as this asker may see them. For column n, `g<n>` says if it is open and `k<n>` its currency. */
+  records(
+    kind: string,
+    pick: { readonly rids: ReadonlyArray<number> } | { readonly ids: ReadonlyArray<string> },
+    only?: ReadonlyArray<string>,
+  ) {
+    const k = this.c.kinds[kind]!;
+    const names = [
+      ...(k.stages.length > 0 ? ["stage"] : []),
+      ...Object.keys(k.fields),
+      ...Object.keys(k.values),
+    ].filter((name) => only === undefined || only.includes(name));
+    const cols = names.flatMap((name) => {
+      const col = this.#column(kind, name);
+      return col ? [{ name, col }] : [];
+    });
+    const src = this.from(
+      kind,
+      (a) => [
+        "rids" in pick
+          ? `${a}.rid IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.rids))}))`
+          : `${a}.rid IN (SELECT rid FROM avalon_engine_ids WHERE kind = ${this.bind(this.names.kind(kind))} AND id IN (SELECT value FROM json_each(${this.bind(JSON.stringify(pick.ids))})))`,
+      ],
+      this.#needs(cols.map((one) => one.col)),
+      { filtered: true, usePass: false, baseLens: { live: true, lens: this.#mine } },
+    );
+    const a = src.place.a;
+    const roles = this.who.owner
+      ? []
+      : this.who.roles.filter((role) => Sight.grantOf(this.c, role, kind) !== undefined);
+    const parts = [
+      `${a}.rid AS rid`,
+      `(SELECT id FROM avalon_engine_ids WHERE rid = ${a}.rid) AS id`,
+      `${a}.rev AS rev`,
+      `${a}.cur AS cur`,
+      ...roles.map(
+        (role, at) =>
+          `${this.#through([Sight.grantOf(this.c, role, kind)!], kind, a) ?? "1"} AS r${at}`,
+      ),
+    ];
+    for (const [at, { col }] of cols.entries()) {
+      parts.push(`${this.#given(col, src.place)} AS c${at}`);
+      const open = this.#open(col, src.place);
+      if (open !== undefined) parts.push(`${open} AS g${at}`);
+      const ty = col.node.ty;
+      if (ty.t === "money" && ty.cur.length > 1 && ty.cur.startsWith("@"))
+        parts.push(`${this.currency(kind, a, ty.cur)} AS k${at}`);
+    }
+    const columns: ReadonlyArray<Column> = cols.map(({ name, col }, at) => ({
+      name,
+      ty: col.node.ty,
+      at,
+    }));
+    return { ...this.done(`${src.with}SELECT ${parts.join(", ")} ${src.from}`), columns, roles };
+  }
+
+  /**
+   * Materializes `valueNames` and `fieldNames` once for every live record of `kind` visible under
+   * this asker's default sight, so repeated reads in the same read-only transaction reuse them.
+   */
+  materialize(
+    kind: string,
+    valueNames: ReadonlyArray<string>,
+    fieldNames: ReadonlyArray<string>,
+    tempTable: string,
+  ): { readonly statement: Statement; readonly pass: PreparedPass } | undefined {
+    const k = this.c.kinds[kind];
+    if (!k) return undefined;
+    const lens = this.#mine;
+    const readable = valueNames.filter(
+      (name) => k.values[name] !== undefined && Sight.canHave(this.c, this.who, kind, name),
+    );
+    if (readable.length === 0) return undefined;
+    const needs = readable.map((name) => ({ node: this.node(kind, name), lens }));
+    const src = this.from(kind, () => [], needs, {
+      usePass: false,
+      baseLens: { live: true, lens },
+    });
+    const a = src.place.a;
+    const keptFields = fieldNames.filter((name) => k.fields[name] !== undefined);
+    const baseCols = [
+      "rid",
+      "stage",
+      "cur",
+      ...keptFields.map((name) => this.names.column(kind, name)),
+    ];
+    const wantedKeys = new Set(
+      readable.flatMap((name) =>
+        this.#ways(lens, kind, name).map((way) => key({ name, lens: way.lens })),
+      ),
+    );
+    const ready = new Map<string, string>();
+    const valueCols: Array<string> = [];
+    for (const [wantKey, col] of src.place.ready) {
+      if (!wantedKeys.has(wantKey)) continue;
+      const out = `v_${ready.size}`;
+      valueCols.push(`${a}.${col} AS ${out}`);
+      ready.set(wantKey, out);
+    }
+    if (ready.size === 0) return undefined;
+    const select = `SELECT ${[...baseCols.map((col) => `${a}.${col}`), ...valueCols].join(", ")} ${src.from}`;
+    return {
+      statement: this.done(`CREATE TEMP TABLE ${tempTable} AS ${src.with}${select}`),
+      pass: {
+        table: `temp.${tempTable}`,
+        kind,
+        lensId: lensKey(lens),
+        fields: new Set(keptFields),
+        ready,
+      },
+    };
+  }
+
+  /** Undefined when a name in the ask isn't this asker's to use. */
+  list(ask: ListAsk, after: After | undefined, size: number) {
+    const { kind } = ask;
+    const def =
+      ask.list === undefined
+        ? undefined
+        : this.c.lists.find((l) => l.id === ask.list && l.kind === kind);
+    if (ask.list !== undefined && !def) return undefined;
+    const listed = def && this.#listed(def);
+    if (def && !listed) return undefined;
+    const col = (name: string) => this.#column(kind, name);
+    const sortName = ask.sort?.name ?? def?.sort;
+    const sort = sortName === undefined ? undefined : col(sortName);
+    const group = ask.group === undefined ? undefined : col(ask.group);
+    const total = def?.total === undefined ? undefined : col(def.total);
+    const filters = (ask.filters ?? []).map((filter) => ({ filter, col: col(filter.name) }));
+    if (sortName !== undefined && !sort) return undefined;
+    if (ask.group !== undefined && !group) return undefined;
+    if (filters.some((f) => !f.col)) return undefined;
+    const linked = ask.linked && this.c.kinds[kind]!.fields[ask.linked.field]?.ty;
+    const link = ask.linked && col(ask.linked.field);
+    if (ask.linked && (linked?.t !== "link" || !link)) return undefined;
+    const from =
+      ask.linked && linked?.t === "link" && linked.to === ANY
+        ? kindOfId(ask.linked.to)
+        : linked?.t === "link"
+          ? linked.to
+          : undefined;
+    if (from !== undefined && !this.c.kinds[from]) return undefined;
+    const whereParts = def?.where && listed ? conjuncts(def.where) : [];
+    const canPushWhere = listed !== undefined && listed.grants === undefined;
+    const pushedWhere = canPushWhere ? whereParts.filter(isSimple) : [];
+    const restWhere = canPushWhere ? whereParts.filter((p) => !isSimple(p)) : whereParts;
+    const canPushFilter = (col: Col) =>
+      col.all && isSimple(col.node) && col.node.ty.t !== "link" && !LISTS.has(col.node.ty.t);
+    const pushedFilters = filters.filter((f) => canPushFilter(f.col!));
+    const restFilters = filters.filter((f) => !canPushFilter(f.col!));
+    const filtered =
+      Boolean(ask.linked) ||
+      Boolean(ask.search?.trim()) ||
+      pushedWhere.length > 0 ||
+      pushedFilters.length > 0 ||
+      this.#mine !== undefined;
+    const usePass =
+      !ask.linked &&
+      !ask.search?.trim() &&
+      (this.who.owner ||
+        (!listed?.grants &&
+          [sort, group, total, ...filters.map((f) => f.col)].every((c) => !c || c.all)));
+    const passCheck = [
+      ...pushedWhere,
+      ...pushedFilters.map((f) => f.col!.node),
+      ...(total ? currencyLink(kind, total.node.ty) : []),
+    ];
+    const src = this.from(
+      kind,
+      (a) => {
+        const plain = this.#plain(kind, a);
+        return [
+          ask.linked &&
+            from !== undefined &&
+            this.#linksTo(
+              kind,
+              ask.linked.field,
+              a,
+              `(SELECT rid FROM avalon_engine_ids WHERE id = ${this.bind(ask.linked.to)} AND kind = ${this.bind(this.names.kind(from))})`,
+            ),
+          link && this.#open(link, plain),
+          ...this.#search(kind, a, ask.search),
+          ...pushedWhere.map((part) => this.expr(part, plain, { lens: listed!.lens })),
+          ...pushedFilters.map((f) => this.#filter(f.filter, f.col!, plain)),
+        ];
+      },
+      [
+        ...restWhere.map((node) => ({ node, lens: listed!.lens })),
+        ...this.#needs([sort, group, total, ...restFilters.map((f) => f.col)]),
+      ],
+      { filtered, usePass, passCheck, baseLens: { live: true, lens: this.#mine } },
+    );
+    const at = src.place;
+    const conditions = joined([
+      listed?.grants && this.#through(listed.grants, kind, at.a),
+      ...restWhere.map((part) => `COALESCE(${this.expr(part, at, { lens: listed!.lens })}, 0)`),
+      ...restFilters.map((f) => this.#filter(f.filter, f.col!, at)),
+    ]);
+    const rows = (columns: ReadonlyArray<string>) =>
+      `SELECT ${columns.join(", ")} ${src.from} AND ${conditions}`;
+    const down = (ask.sort ?? def)?.down === true;
+    const ty = total?.node.ty;
+    const path = ty?.t === "money" ? ty.cur : "home";
+    const found = rows([
+      `${at.a}.rid AS rid`,
+      `${sort ? this.#given(sort, at) : "NULL"} AS s`,
+      `${group ? this.#given(group, at) : "NULL"} AS g`,
+      `${total ? this.#given(total, at) : "0"} AS v`,
+      `${path !== "home" && path !== "each" ? this.currency(kind, at.a, path) : "NULL"} AS k`,
+      `${(total && this.#open(total, at)) ?? "1"} AS o`,
+    ]);
+    const order = `ORDER BY s IS NULL, s ${down ? "DESC" : "ASC"}, rid`;
+    const page = `SELECT rid, s FROM matches WHERE ${this.#after(after, down)} ${order} LIMIT ${this.bind(size + 1)}`;
+    const tally = "COUNT(*) AS n, COUNT(v) AS filled, COALESCE(SUM(o), 0) AS open";
+    const sums =
+      path === "each"
+        ? `SELECT NULL, NULL, NULL, g, NULL AS k, ${tally}, 0 AS v FROM matches GROUP BY g UNION ALL SELECT NULL, NULL, NULL, g, e.key, 0, 0, 0, CAST(SUM(e.value) AS TEXT) FROM matches, json_each(matches.v) e GROUP BY g, e.key`
+        : `SELECT NULL, NULL, NULL, g, k, ${tally}, CAST(SUM(v) AS TEXT) AS v FROM matches GROUP BY g, k`;
+    const withMatches = [...src.ctes, `matches AS MATERIALIZED (${found})`].join(", ");
+    return {
+      // One statement, so what every match needs is worked out once: a page's rows have a place.
+      asked: this.done(
+        `WITH ${withMatches} SELECT row_number() OVER (${order}) AS place, rid, s, NULL AS g, NULL AS k, NULL AS n, NULL AS filled, NULL AS open, NULL AS v FROM (${page}) UNION ALL ${sums}`,
+      ),
+      group: group?.node.ty,
+      total: total && { ty: total.node.ty },
+    };
+  }
+  /** What a list's test stands on for this asker, and the grants that open its records to it. */
+  #listed(def: CList): Way | undefined {
+    if (!Sight.listOpen(this.c, this.who, def)) return undefined;
+    const have = def.where && this.#lensFor(def.where, def.kind);
+    const top = Sight.topKind(this.c, def.kind);
+    return { grants: have?.lens?.only.get(top), lens: have?.lens };
+  }
+  // Blanks come last whichever way it goes, as the in-memory reader sorts them: a task with no day
+  // never stands above one that is late.
+  #after(after: After | undefined, down: boolean): string {
+    if (!after) return "1";
+    const rid = this.bind(after.rid);
+    if (after.v === null) return `(s IS NULL AND rid > ${rid})`;
+    const v = this.bind(typeof after.v === "bigint" ? Number(after.v) : after.v);
+    return `(s ${down ? "<" : ">"} ${v} OR s IS NULL OR (s = ${v} AND rid > ${rid}))`;
+  }
+  #filter(filter: NonNullable<ListAsk["filters"]>[number], col: Col, at: Place): string {
+    const text = this.#given(col, at);
+    const open = this.#open(col, at);
+    if (!("is" in filter)) {
+      const day = `substr(${text}, 1, 10)`;
+      return joined([
+        `${text} IS NOT NULL`,
+        filter.from !== undefined && `${day} >= ${this.bind(filter.from)}`,
+        filter.before !== undefined && `${day} < ${this.bind(filter.before)}`,
+      ]);
+    }
+    const plain = filter.is.flatMap((v) =>
+      typeof v === "number"
+        ? [this.bind(whole(v, placesOf(col.node.ty)))]
+        : typeof v === "string"
+          ? [this.bind(v)]
+          : typeof v === "boolean"
+            ? [v ? "1" : "0"]
+            : [],
+    );
+    const ways = filter.is.includes(null) ? [`${text} IS NULL`] : [];
+    if (plain.length > 0)
+      ways.push(
+        LISTS.has(col.node.ty.t)
+          ? `EXISTS (SELECT 1 FROM json_each(COALESCE(${text}, '[]')) WHERE value IN (${plain.join(", ")}))`
+          : `COALESCE(${text} IN (${plain.join(", ")}), 0)`,
+      );
+    return ways.length === 0 ? "0" : joined([`(${ways.join(" OR ")})`, open]);
+  }
+  /** Every word must begin a word in some text field the asker may read on that record. */
+  #search(kind: string, a: string, search: string | undefined): ReadonlyArray<string> {
+    const words =
+      (search ?? "")
+        .normalize("NFC")
+        .match(/[\p{L}\p{N}\p{M}\p{Co}]+/gu)
+        ?.slice(0, 8) ?? [];
+    if (words.length === 0) return search?.trim() ? ["0"] : [];
+    const fields = Object.values(this.c.kinds[kind]!.fields)
+      .filter((f) => f.ty.t === "text" || f.ty.t === "texts")
+      .flatMap((f) => {
+        const have = this.#column(kind, f.name);
+        if (!have) return [];
+        return [
+          { number: this.names.field(kind, f.name), gate: this.#open(have, this.#plain(kind, a)) },
+        ];
+      });
+    if (fields.length === 0) return ["0"];
+    return words.map((word) => {
+      const w = this.alias();
+      const open = fields.map(({ number, gate }) =>
+        gate === undefined
+          ? `${w}.field = ${this.bind(number)}`
+          : `(${w}.field = ${this.bind(number)} AND ${gate})`,
+      );
+      const correlated = fields.some((f) => f.gate !== undefined);
+      const hits = `SELECT ${w}.rid FROM avalon_engine_words f JOIN avalon_engine_words_of ${w} ON ${w}.word_id = f.rowid WHERE avalon_engine_words MATCH ${this.bind(`"${word}"*`)} AND ${w}.kind = ${this.bind(this.names.kind(kind))} AND (${open.join(" OR ")})`;
+      return correlated ? `EXISTS (${hits} AND ${w}.rid = ${a}.rid)` : `${a}.rid IN (${hits})`;
+    });
+  }
+}
+
+/** A stored or worked-out answer as the engine holds it: decimals, lists and bags of currencies. */
+export const fromSql = (ty: T | undefined, v: unknown): Raw => {
+  if (v === null || v === undefined) return null;
+  if (ty?.t === "bool") return v === 1;
+  const unit = ty === undefined ? 1 : 10 ** placesOf(ty);
+  if (typeof v === "number") return v / unit;
+  if (typeof v !== "string" || ty === undefined) return v as Raw;
+  if (isBag(ty))
+    return Object.fromEntries(
+      Object.entries(JSON.parse(v) as Record<string, number>).map(([code, n]) => [code, n / unit]),
+    );
+  return LISTS.has(ty.t) ? (JSON.parse(v) as Raw) : v;
+};

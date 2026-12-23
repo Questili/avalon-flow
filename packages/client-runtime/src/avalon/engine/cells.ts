@@ -1,0 +1,164 @@
+import {
+  formatAvalonWhen,
+  isCalendarDay,
+  type AvalonEngineCell,
+  type AvalonEngineColumn,
+  type AvalonEngineValueType,
+} from "@t3tools/contracts";
+import { mSource } from "gt-i18n";
+
+import { AVALON_DAY_MS } from "../avalonDays.ts";
+import { avalonSpaceAmount, avalonSpaceDay } from "../avalonSpace.ts";
+import { avalonLocalDay } from "../avalonWorkClients.ts";
+import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
+import { avalonFilePart } from "./files.ts";
+import type {
+  AvalonCellLook,
+  AvalonCellPart,
+  AvalonCellRole,
+  AvalonLookContext,
+  AvalonLookTone,
+} from "./lookTypes.ts";
+
+const resolver = (context: AvalonLookContext) => context.m ?? mSource;
+const localeOf = (context: AvalonLookContext) => context.locale ?? "en-GB";
+
+/** Today where the company is, as "2026-12-22". */
+export const avalonEngineToday = (context: AvalonLookContext) =>
+  // oxlint-disable-next-line effecttsgo/global-date -- A pure view helper, outside an Effect runtime.
+  avalonLocalDay(new Date(context.now), context.zone ?? null);
+
+export const avalonDaysFrom = (from: string, to: string) =>
+  Math.round((Date.parse(to.slice(0, 10)) - Date.parse(from.slice(0, 10))) / AVALON_DAY_MS);
+
+/** The engine keeps a time as the company's wall clock, so no zone may move it. */
+const HAS_ZONE = /(?:Z|[+-]\d\d:?\d\d)$/;
+export function avalonEngineTime(value: string, context: AvalonLookContext): string | null {
+  if (!value.includes("T")) return null;
+  const zoned = HAS_ZONE.test(value);
+  const at = Date.parse(zoned ? value : `${value}Z`);
+  if (Number.isNaN(at)) return null;
+  return formatAvalonWhen(at, "time", {
+    zone: zoned ? context.zone : "UTC",
+    locale: context.locale,
+  });
+}
+
+export function avalonEngineDay(value: string, context: AvalonLookContext): string {
+  const m = resolver(context);
+  const day = value.slice(0, 10);
+  if (!isCalendarDay(day)) return value;
+  const away = avalonDaysFrom(avalonEngineToday(context), day);
+  if (away === 0) return m(COPY.today);
+  if (away === 1) return m(COPY.tomorrow);
+  if (away === -1) return m(COPY.yesterday);
+  return avalonSpaceDay(day, {
+    now: context.now,
+    ...(context.zone === undefined ? {} : { zone: context.zone }),
+    ...(context.locale === undefined ? {} : { locale: context.locale }),
+  });
+}
+
+/** "Today, 11:00", "15 Dec". */
+export function avalonEngineWhen(value: string, context: AvalonLookContext): string {
+  const day = avalonEngineDay(value, context);
+  const time = avalonEngineTime(value, context);
+  return time === null ? day : resolver(context)(COPY.dayAt(day, time));
+}
+
+function numberText(
+  value: number,
+  type: Extract<AvalonEngineValueType, { readonly _tag: "number" }>,
+  context: AvalonLookContext,
+) {
+  const text =
+    type.places === undefined
+      ? avalonSpaceAmount(value, null, localeOf(context))
+      : new Intl.NumberFormat(localeOf(context), {
+          minimumFractionDigits: type.places,
+          maximumFractionDigits: type.places,
+        }).format(value);
+  if (type.unit === undefined) return text;
+  return type.unit === "%" ? `${text}%` : `${text} ${type.unit}`;
+}
+
+/** Each currency as its own text; amounts in two currencies are never added up. */
+export const avalonAmountTexts = (cell: AvalonEngineCell, context: AvalonLookContext) =>
+  cell !== null && typeof cell === "object" && cell._tag === "money"
+    ? cell.amounts.map((one) => avalonSpaceAmount(one.minor, one.currency, localeOf(context)))
+    : [];
+
+function partsOf(
+  cell: AvalonEngineCell,
+  context: AvalonLookContext,
+): ReadonlyArray<AvalonCellPart> {
+  if (cell === null || typeof cell !== "object") return [];
+  if (cell._tag === "people") return cell.who.map((one) => ({ id: one.id, text: one.name }));
+  if (cell._tag === "files") return cell.files.map(avalonFilePart);
+  if (cell._tag === "links") {
+    const m = resolver(context);
+    return cell.to.map((one) => ({
+      id: one.id,
+      text: one.title.trim() || m(one.id === null ? COPY.hiddenRecord : COPY.untitled),
+    }));
+  }
+  return [];
+}
+
+/** A value as the reader reads it, or null when it is blank. */
+export function avalonCellText(
+  type: AvalonEngineValueType,
+  cell: AvalonEngineCell | undefined,
+  context: AvalonLookContext,
+): string | null {
+  if (cell === null || cell === undefined || cell === "") return null;
+  if (typeof cell === "boolean") return resolver(context)(cell ? COPY.yes : COPY.no);
+  if (typeof cell === "number")
+    return numberText(cell, type._tag === "number" ? type : { _tag: "number" }, context);
+  if (typeof cell === "string") {
+    if (type._tag === "date") return avalonEngineWhen(cell, context);
+    if (type._tag === "choice") return type.of.find((one) => one.id === cell)?.label ?? cell;
+    return cell;
+  }
+  const texts =
+    cell._tag === "money"
+      ? avalonAmountTexts(cell, context)
+      : cell._tag === "texts"
+        ? cell.texts
+        : partsOf(cell, context).map((one) => one.text);
+  if (texts.length === 0) return null;
+  return texts.join(cell._tag === "money" ? " + " : ", ");
+}
+
+export function avalonCellRole(type: AvalonEngineValueType): AvalonCellRole {
+  switch (type._tag) {
+    case "money":
+      return "amount";
+    case "date":
+      return type.time ? "time" : "date";
+    case "text":
+      return type.long ? "longText" : (type.as ?? "text");
+    default:
+      return type._tag;
+  }
+}
+
+export function avalonCellLook(
+  column: AvalonEngineColumn,
+  cell: AvalonEngineCell | undefined,
+  context: AvalonLookContext,
+  tone: AvalonLookTone = "plain",
+): AvalonCellLook {
+  const text = avalonCellText(column.type, cell, context);
+  const parts = partsOf(cell ?? null, context);
+  const hidden = parts.length > 0 && parts.every((one) => one.id === null);
+  return {
+    name: column.name,
+    label: column.label,
+    role: avalonCellRole(column.type),
+    text,
+    tone: text === null || hidden ? "quiet" : tone,
+    parts,
+    column,
+  };
+}

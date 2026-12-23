@@ -25,7 +25,11 @@ import {
   formatUsd,
   makeWindow,
 } from "@t3tools/shared/usageFormat";
-import { formatUsageContractMismatch, usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
+import {
+  formatUsageContractMismatch,
+  formatCacheSavings,
+  usageSourceMessages,
+} from "@t3tools/shared/usageFormatCopy";
 import {
   msg,
   T,
@@ -54,12 +58,12 @@ import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
-import { refreshKinCacheDays } from "../chats/state/kinClient";
+import { refreshAvalonCacheDays } from "../chats/state/avalonClient";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
 import { UsageAccessCard, type UsageAccessPrompt } from "./UsageAccessCard";
 import { UsageDailyChart } from "./UsageDailyChart";
-import { UsageKinCacheLines } from "./UsageKinCacheLine";
+import { UsageAvalonCacheLines } from "./UsageAvalonCacheLine";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection } from "./UsageLimitsPooled";
@@ -312,7 +316,7 @@ function UsageScreen(props: {
                 refreshing={showingLimits ? limits.refreshing : refreshingUsage}
                 onRefresh={() => {
                   for (const environment of selectedEnvironments)
-                    refreshKinCacheDays(environment.environmentId);
+                    refreshAvalonCacheDays(environment.environmentId);
                   if (showingLimits) void limits.refresh();
                   else refreshWindow();
                 }}
@@ -321,7 +325,7 @@ function UsageScreen(props: {
           }
         >
           <View className="w-full gap-4 self-center" style={{ maxWidth: MAX_CONTENT_WIDTH }}>
-            <UsageKinCacheLines environments={selectedEnvironments} />
+            <UsageAvalonCacheLines environments={selectedEnvironments} />
             {wide ? (
               <View className="flex-row items-center gap-3">
                 {showingLimits ? (
@@ -740,6 +744,7 @@ function TotalsSection(props: {
 }) {
   const { merged } = props;
   const gt = useGT();
+  const m = useMessages();
   const locale = useFormattingLocale();
   const activePeriods = (props.isPast24Hours ? merged.hourly : merged.daily).filter(
     (period) => period.totalTokens > 0,
@@ -765,9 +770,9 @@ function TotalsSection(props: {
         <MetricCell
           columns={props.columns}
           label={gt`Cache savings`}
-          value={formatUsd(merged.costQuality.cacheSavingsUsd, locale)}
+          value={formatCacheSavings(merged.costQuality, m, locale)}
           detail={
-            merged.costUsd > 0
+            merged.costQuality.cacheSavingsStatus === "complete" && merged.costUsd > 0
               ? gt`${{
                   ratio: new Intl.NumberFormat(locale, {
                     minimumFractionDigits: 1,

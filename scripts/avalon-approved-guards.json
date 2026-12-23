@@ -1,0 +1,33 @@
+[
+  {
+    "name": "pictures",
+    "approved": "A person is the picture they chose, else their initials on a colour their id picks; an agent is its Blobatar pebble, alive in an open direct chat and, in a group, while it works; the same on web, desktop and phone, never a robot tile or an icon.",
+    "files": [
+      "apps/web/src/avalon/AvalonAvatar.tsx",
+      "apps/mobile/src/features/chats/components/AvalonAvatar.tsx"
+    ],
+    "added": "@blobatar/",
+    "under": ["apps/web/", "apps/mobile/"]
+  },
+  {
+    "name": "name",
+    "approved": "The product is called Avalon, not T3 Avalon, in the sidebar, the browser tab, the window and the app icon.",
+    "added": "T3 Avalon",
+    "under": [
+      "apps/web/src/avalon/",
+      "apps/web/src/components/sidebar/",
+      "apps/mobile/src/",
+      "packages/client-runtime/src/avalon/",
+      "apps/server/src/avalon/",
+      "branding/"
+    ]
+  },
+  {
+    "name": "brief-form",
+    "approved": "The morning brief is the \"Good morning, <first name>\" page with titled sections (Needs you, Money, Clients, Work, Coming up, only those with something in them), never a chat bubble.",
+    "declarations": {
+      "packages/contracts/src/avalonPage.ts": ["avalonIsBrief", "avalonPageSections"],
+      "apps/server/src/avalon/pulse/prompt.ts": ["MORNING_RULE"]
+    }
+  }
+]

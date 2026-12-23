@@ -1,10 +1,16 @@
-import { kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
-import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
-import type { KinDraftValue } from "@t3tools/client-runtime/kin/engine/forms";
-import type { KinCellPart, KinLookContext } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import { kinPickAddLabel, type KinPickAdd } from "@t3tools/client-runtime/kin/engine/picks";
-import { kinRetryText } from "@t3tools/client-runtime/kin/kinAnswers";
-import type { KinEngineFormField } from "@t3tools/contracts";
+import { avalonEngineTime } from "@t3tools/client-runtime/avalon/engine/cells";
+import { AVALON_ENGINE_COPY } from "@t3tools/client-runtime/avalon/engine/copy";
+import type { AvalonDraftValue } from "@t3tools/client-runtime/avalon/engine/forms";
+import type {
+  AvalonCellPart,
+  AvalonLookContext,
+} from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import {
+  avalonPickAddLabel,
+  type AvalonPickAdd,
+} from "@t3tools/client-runtime/avalon/engine/picks";
+import { avalonRetryText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import type { AvalonEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { type ComponentRef, type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type TextInputInstance, useWindowDimensions, View } from "react-native";
@@ -20,34 +26,34 @@ import { SearchField } from "../../../components/ui/SearchField";
 import { TimeField } from "../../../components/ui/TimeField";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useDebouncedValue } from "../../../state/queries";
-import { KinDayField } from "../components/KinDayField";
-import { KinListPickRow } from "../components/KinListPickRow";
-import { KinWorkTextField } from "../components/KinWorkPieces";
+import { AvalonDayField } from "../components/AvalonDayField";
+import { AvalonListPickRow } from "../components/AvalonListPickRow";
+import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
 import type { EngineAdd } from "./engineAdds";
 import { FITS_BESIDE } from "./EngineBlocks";
 import { EngineFileField, type EngineFileChoices, type EngineFileUpload } from "./EngineFileField";
 
 export interface EngineFound {
-  readonly options: ReadonlyArray<KinCellPart>;
+  readonly options: ReadonlyArray<AvalonCellPart>;
   /** Set when one of these can be added from here. */
-  readonly add?: KinPickAdd | null;
+  readonly add?: AvalonPickAdd | null;
   /** What the host says when there is nothing to choose, with who can add one. */
   readonly none?: string;
 }
 /** Records or people whose name matches; null when they couldn't be read. */
 export type EngineChoices = (
-  field: KinEngineFormField,
+  field: AvalonEngineFormField,
   text: string,
 ) => Promise<EngineFound | null>;
 
 /** A person or record, or several: the row says what's picked, and a tap unfolds search under it. */
 function PickField(props: {
-  readonly field: KinEngineFormField;
-  readonly held: ReadonlyArray<KinCellPart>;
+  readonly field: AvalonEngineFormField;
+  readonly held: ReadonlyArray<AvalonCellPart>;
   readonly disabled: boolean;
   readonly choices: EngineChoices;
   readonly onAdd: EngineAdd;
-  readonly onChange: (held: ReadonlyArray<KinCellPart>) => void;
+  readonly onChange: (held: ReadonlyArray<AvalonCellPart>) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -86,7 +92,7 @@ function PickField(props: {
     };
   }, [open, asked, added]);
   const picked = new Set(held.map((one) => one.id));
-  const pick = (option: KinCellPart) => {
+  const pick = (option: AvalonCellPart) => {
     if (many) {
       props.onChange(
         picked.has(option.id) ? held.filter((one) => one.id !== option.id) : [...held, option],
@@ -98,12 +104,12 @@ function PickField(props: {
   };
   // Only once the host has answered for these very words, so nobody adds what is already there.
   const add = listed?.words === text.trim() ? (listed.add ?? null) : null;
-  const addLabel = kinPickAddLabel(
+  const addLabel = avalonPickAddLabel(
     { options: (listed?.options ?? []).map((one) => ({ id: one.id ?? "", name: one.text })), add },
     text,
     m,
   );
-  const take = (made: KinCellPart) => {
+  const take = (made: AvalonCellPart) => {
     props.onChange(many ? [...held.filter((one) => one.id !== made.id), made] : [made]);
     setText("");
     setAdded((count) => count + 1);
@@ -148,7 +154,7 @@ function PickField(props: {
           ) : found === "failed" ? (
             <ListActionRow
               tone="accent"
-              label={kinRetryText(gt`Couldn't load these.`, m)}
+              label={avalonRetryText(gt`Couldn't load these.`, m)}
               onPress={() => {
                 setFound("reading");
                 void read(text.trim()).then(setFound);
@@ -190,13 +196,13 @@ const KEYBOARDS = { phone: "phone", email: "email", web: "plain", address: undef
 export function EngineFormField(props: {
   /** Where the field is, for a form that has to scroll to it. */
   readonly boxRef?: Ref<ComponentRef<typeof View>>;
-  readonly field: KinEngineFormField;
-  readonly value: KinDraftValue;
+  readonly field: AvalonEngineFormField;
+  readonly value: AvalonDraftValue;
   readonly problem: string | undefined;
   readonly currency: string | undefined;
   readonly disabled: boolean;
   readonly autoFocus: boolean;
-  readonly context: KinLookContext;
+  readonly context: AvalonLookContext;
   readonly choices: EngineChoices;
   readonly files: EngineFileChoices;
   readonly uploadFile: EngineFileUpload;
@@ -204,7 +210,7 @@ export function EngineFormField(props: {
   /** The form asks nothing else. */
   readonly alone: boolean;
   readonly onAdd: EngineAdd;
-  readonly onChange: (value: KinDraftValue) => void;
+  readonly onChange: (value: AvalonDraftValue) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -218,9 +224,9 @@ export function EngineFormField(props: {
       case "text": {
         const keyboard = type.as === undefined ? undefined : KEYBOARDS[type.as];
         return (
-          <KinWorkTextField
+          <AvalonWorkTextField
             label={label}
-            hint={type.many ? m(KIN_ENGINE_COPY.several) : undefined}
+            hint={type.many ? m(AVALON_ENGINE_COPY.several) : undefined}
             value={text}
             onChangeText={onChange}
             disabled={disabled}
@@ -232,7 +238,7 @@ export function EngineFormField(props: {
       }
       case "number":
         return (
-          <KinWorkTextField
+          <AvalonWorkTextField
             label={type.unit === undefined ? label : `${label}, ${type.unit}`}
             value={text}
             onChangeText={onChange}
@@ -243,7 +249,7 @@ export function EngineFormField(props: {
         );
       case "money":
         return (
-          <KinWorkTextField
+          <AvalonWorkTextField
             label={props.currency === undefined ? label : `${label}, ${props.currency}`}
             value={text}
             onChangeText={onChange}
@@ -255,7 +261,7 @@ export function EngineFormField(props: {
       case "date":
         return (
           <>
-            <KinDayField
+            <AvalonDayField
               label={label}
               icon="calendar.badge.clock"
               {...(day === "" && field.need ? { detail: gt`Choose` } : {})}
@@ -275,7 +281,7 @@ export function EngineFormField(props: {
                 shown={
                   time === null
                     ? gt`Any time`
-                    : (kinEngineTime(`${day}T${time}`, context) ?? undefined)
+                    : (avalonEngineTime(`${day}T${time}`, context) ?? undefined)
                 }
                 disabled={disabled}
                 onPick={(next) => onChange(`${day}T${next}`)}
@@ -285,7 +291,7 @@ export function EngineFormField(props: {
         );
       case "choice":
         return (
-          <KinListPickRow
+          <AvalonListPickRow
             labelFirst
             needs={field.need ? gt`Choose` : undefined}
             label={label}

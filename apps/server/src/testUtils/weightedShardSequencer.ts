@@ -4,13 +4,16 @@ import * as NodePath from "node:path";
 
 import { BaseSequencer, type TestSpecification } from "vite-plus/test/node";
 
-import kinShardWeights from "./kinShardWeights.json" with { type: "json" };
+import avalonShardWeights from "./avalonShardWeights.json" with { type: "json" };
 import shardWeights from "./shardWeights.json" with { type: "json" };
 
 // Use the recorded median for new files.
 const UNRECORDED_FILE_SECONDS = 2.525;
 
-const recordedSeconds: Readonly<Record<string, number>> = { ...shardWeights, ...kinShardWeights };
+const recordedSeconds: Readonly<Record<string, number>> = {
+  ...shardWeights,
+  ...avalonShardWeights,
+};
 
 // Include import time (~1/3 of CI shards) in weights; derive identical splits so each file runs once.
 export class WeightedShardSequencer extends BaseSequencer {

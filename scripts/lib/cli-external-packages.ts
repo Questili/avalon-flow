@@ -24,7 +24,7 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "commander",
   "wicked-good-xpath",
   "@napi-rs/keyring",
-  // pdf.js draws PDF pages for Kin turns on its Skia canvas, a prebuilt addon per platform.
+  // pdf.js draws PDF pages for Avalon turns on its Skia canvas, a prebuilt addon per platform.
   "@napi-rs/canvas",
   "@clerk/electron-passkeys",
   "node-gyp-build",
@@ -86,7 +86,7 @@ export function findInlinedExternalPackages(modulePaths: Iterable<string>): {
     moduleCount += 1;
     for (const candidate of modulePath.matchAll(packagePattern)) {
       const name = candidate[1];
-      if (name === undefined || name === ".pnpm") continue;
+      if (name === undefined || name === ".pnpm" || inlinedPackages.has(name)) continue;
       inlinedPackages.add(name);
       if (isExternalCliDependency(name)) inlined.add(name);
     }

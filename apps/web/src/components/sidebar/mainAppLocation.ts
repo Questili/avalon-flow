@@ -18,8 +18,8 @@ export function isSidebarUtilityPage(pathname: string) {
   return (
     pathname.startsWith("/projects/") ||
     /^\/(pull-requests|issues|workflows)\/?$/.test(pathname) ||
-    pathname === "/kin" ||
-    pathname.startsWith("/kin/")
+    pathname === "/avalon" ||
+    pathname.startsWith("/avalon/")
   );
 }
 

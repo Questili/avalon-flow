@@ -26,7 +26,7 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
 import { FrostedCutout } from "../../components/ui/FrostedCutout";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
-import { kinOnlyConnectCopy, openJoinLink } from "../chats/kinConnectScreen";
+import { avalonOnlyConnectCopy, openJoinLink } from "../chats/avalonConnectScreen";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
@@ -95,7 +95,7 @@ function PairingForm({
 }: PairingFormProps & { readonly account?: "loading" | "signed-in" | "signed-out" }) {
   const m = useMessages();
   const gt = useGT();
-  const kinOnly = kinOnlyConnectCopy(gt);
+  const avalonOnly = avalonOnlyConnectCopy(gt);
   const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
     useRemoteConnections();
   const navigation = useNavigation();
@@ -125,7 +125,7 @@ function PairingForm({
     };
   }, []);
   const [scannerLocked, setScannerLocked] = useState(false);
-  const showSignIn = !kinOnly && (account === "signed-out" || account === "loading");
+  const showSignIn = !avalonOnly && (account === "signed-out" || account === "loading");
   const signInFirst = showSignIn && !routeFor && !routePairingUrl;
   // Wait for a tap when sign-in comes first, and park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(signInFirst);
@@ -228,7 +228,7 @@ function PairingForm({
         : Haptics.NotificationFeedbackType.Error,
     );
     if (outcome.ok) {
-      if (kinOnly && navigation.canGoBack()) return navigation.goBack();
+      if (avalonOnly && navigation.canGoBack()) return navigation.goBack();
       // Replacing with Home would nest it inside any sheet below; return to the opener.
       if (!navigation.canGoBack()) {
         navigation.dispatch(StackActions.replace("Home"));
@@ -257,14 +257,14 @@ function PairingForm({
   return (
     <SettingsScreen
       title={
-        kinOnly?.title ??
+        avalonOnly?.title ??
         (linked ? gt`Connect to ${{ environment: linked.label }}` : gt`Add environment`)
       }
       actions={[
         {
           accessibilityLabel: connecting
             ? gt({ context: "connection status" })`Connecting`
-            : (kinOnly?.action ?? gt`Add environment`),
+            : (avalonOnly?.action ?? gt`Add environment`),
           loading: connecting,
           icon: "checkmark",
           tintColor: headerIconColor,
@@ -291,7 +291,7 @@ function PairingForm({
         <View collapsable={false} className="gap-6.5">
           {signInFirst ? signIn : null}
           <PairingScanCard
-            caption={kinOnly?.caption}
+            caption={avalonOnly?.caption}
             compact={signInFirst}
             cameraActive={cameraActive}
             onScan={handleQrScan}
@@ -336,14 +336,14 @@ function PairingForm({
               )}
             >
               {pairingConnectionError ??
-                kinOnly?.footer ??
+                avalonOnly?.footer ??
                 (linked
                   ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
                   : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
             </Text>
           </View>
 
-          {!kinOnly && account === "signed-in" ? <T3ConnectSection /> : null}
+          {!avalonOnly && account === "signed-in" ? <T3ConnectSection /> : null}
           {!signInFirst ? signIn : null}
         </View>
       </ScrollView>

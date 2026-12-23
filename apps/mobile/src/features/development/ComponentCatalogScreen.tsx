@@ -12,6 +12,7 @@ import { Chip } from "../../components/ui/Chip";
 import { Menu } from "../../components/ui/Menu";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
+import { ListInputRow } from "../../components/ui/ListInputRow";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
@@ -28,7 +29,7 @@ import { SliderRow } from "../../components/ui/SliderRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { MOBILE_THEME_IDS } from "../../lib/mobileTheme";
-import { KinChatsCatalog } from "../chats/KinChatsCatalog";
+import { AvalonChatsCatalog } from "../chats/AvalonChatsCatalog";
 
 const CHOICES = [
   { value: "overview", label: "Overview" },
@@ -95,7 +96,7 @@ export function ComponentCatalogScreen() {
             { value: "controls", label: "Controls" },
             { value: "forms", label: "Forms" },
             { value: "feedback", label: "Feedback" },
-            { value: "kin", label: "Avalon Flow" },
+            { value: "avalon", label: "Avalon Flow" },
           ]}
           selected={page}
           onSelect={setPage}
@@ -105,6 +106,10 @@ export function ComponentCatalogScreen() {
           <>
             <View className="gap-3">
               <AppText className="text-lg font-t3-semibold">Lists and selection</AppText>
+              <ListSection separated footer="Input rows of a form">
+                <ListInputRow label="Name" value={text} onChangeText={setText} />
+                <ListInputRow label="Token" value={text} onChangeText={setText} secret stored />
+              </ListSection>
               <ListSection>
                 <View className="p-4">
                   <SegmentedControl
@@ -273,7 +278,7 @@ export function ComponentCatalogScreen() {
             </View>
           </View>
         ) : null}
-        {page === "kin" ? <KinChatsCatalog /> : null}
+        {page === "avalon" ? <AvalonChatsCatalog /> : null}
       </ScreenScrollView>
       {page === "feedback" && notice ? (
         <View

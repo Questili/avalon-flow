@@ -1402,13 +1402,13 @@ it.effect("fails preview calls with T3's errors when browser access is off or a 
       JSON.parse(String(status.content)),
       browserCase(unsupported).setup.mocks?.preview_status,
     );
-    // An `$error` mock fails the call with its value, as Kin's refusals reach the agent.
+    // An `$error` mock fails the call with its value, as Avalon's refusals reach the agent.
     const refusing = browserCase(unsupported);
     const mocks = { record_create: { $error: { _tag: "No" } } };
-    const kin = makeSample({ ...refusing, setup: { ...refusing.setup, mocks } }, base);
-    kin.tools.push({ name: "mcp__t3-code__record_create" });
+    const avalon = makeSample({ ...refusing, setup: { ...refusing.setup, mocks } }, base);
+    avalon.tools.push({ name: "mcp__t3-code__record_create" });
     assert.deepInclude(
-      yield* answerToolCall(kin, config, {
+      yield* answerToolCall(avalon, config, {
         type: "tool_use",
         id: "create",
         name: "mcp__t3-code__record_create",

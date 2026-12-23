@@ -1,5 +1,8 @@
-import type { KinListLook, KinRowLook } from "@t3tools/client-runtime/kin/engine/lookTypes";
-import type { KinEngineRow } from "@t3tools/contracts";
+import type {
+  AvalonListLook,
+  AvalonRowLook,
+} from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import type { AvalonEngineRow } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import type { ComponentProps } from "react";
 import { View } from "react-native";
@@ -27,9 +30,9 @@ export function EngineAnswerBody(props: {
   /** The most records named, where there is little room. */
   readonly atMost?: number;
   readonly onClose: () => void;
-  readonly onOpen: (row: KinEngineRow) => void;
+  readonly onOpen: (row: AvalonEngineRow) => void;
   /** Set where a record is being chosen: the one already here is taken instead of opened. */
-  readonly onChoose?: ((row: KinEngineRow) => void) | undefined;
+  readonly onChoose?: ((row: AvalonEngineRow) => void) | undefined;
   readonly onKeepBoth: () => void;
 }) {
   const gt = useGT();
@@ -100,8 +103,8 @@ export function EngineAnswerSheet(props: ComponentProps<typeof EngineAnswerBody>
 
 /** Everything that can be done to one record, for a finger that held it. */
 export function EngineMovesSheet(props: {
-  readonly list: KinListLook;
-  readonly row: KinRowLook;
+  readonly list: AvalonListLook;
+  readonly row: AvalonRowLook;
   readonly onClose: () => void;
   readonly onPick: (move: EngineMove) => void;
 }) {

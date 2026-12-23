@@ -158,12 +158,12 @@ import {
   SavedBackendListRow,
 } from "./SavedEnvironmentRows";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
-import { useKinPublicUrl } from "~/kin/useKinOwnerLevel";
+import { useAvalonPublicUrl } from "~/avalon/useAvalonOwnerLevel";
 import {
   type ConnectDeviceRevokeRequest,
   RevokeConnectDeviceDialog,
 } from "./RevokeConnectDeviceDialog";
-import { kinSettingHidden } from "~/kin/kinNoCode";
+import { avalonSettingHidden } from "~/avalon/avalonNoCode";
 
 // Sessions T3 Connect minted for a device signed in to the linked account.
 const CLOUD_CONNECT_SESSION_SUBJECT = "cloud-connect";
@@ -509,7 +509,7 @@ function ConnectionsSettingsContent({
       ),
     );
   })();
-  const accessPublicUrl = useKinPublicUrl(accessEnvironmentId);
+  const accessPublicUrl = useAvalonPublicUrl(accessEnvironmentId);
   const isLocalBackendNetworkAccessible = desktopBridge
     ? desktopServerExposureState?.mode === "network-accessible"
     : isServerNetworkAccessible({
@@ -1240,7 +1240,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             }
           />
         ) : desktopServerExposureState ? (
-          gt`Limited to this machine.`
+          gt`Only this machine can connect, plus your own devices when T3 Connect is on.`
         ) : (
           gt`Loading…`
         )
@@ -1460,7 +1460,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
             ) : null}
             {accessServerConfig?.environment.capabilities.previewTunnelSetting &&
-            !kinSettingHidden("preview-tunnel") ? (
+            !avalonSettingHidden("preview-tunnel") ? (
               <SettingsRow
                 title={searchableSetting("preview-tunnel").title}
                 description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.`}
@@ -1504,8 +1504,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   : undefined
               }
               summary={summarizeAuthorizedClients(
-                desktopClientSessions,
-                visibleDesktopPairingLinks,
+                authAccessChanges.data?.type === "snapshot"
+                  ? { sessions: desktopClientSessions, links: visibleDesktopPairingLinks }
+                  : null,
+                isLoadingDesktopAccessManagement,
                 m,
               )}
               control={
@@ -1911,7 +1913,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       >
         {environmentsView === "map" ? (
           <EnvironmentsMap
-            {...(kinSettingHidden("linked-environments")
+            {...(avalonSettingHidden("linked-environments")
               ? {}
               : { footerId: searchableSetting("linked-environments").id })}
             onAddEnvironment={openAddEnvironment}
@@ -1988,7 +1990,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           }}
         />
       ) : null}
-      {environmentsView === "list" && !kinSettingHidden("linked-environments")
+      {environmentsView === "list" && !avalonSettingHidden("linked-environments")
         ? peerLinkHosts.map((environment, index) => (
             <LinkedEnvironmentsSettings
               key={environment.environmentId}

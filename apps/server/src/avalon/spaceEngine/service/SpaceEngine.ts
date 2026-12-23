@@ -1,0 +1,405 @@
+import {
+  AvalonChatError,
+  type AvalonEngineActInput,
+  type AvalonEngineActResult,
+  type AvalonEngineAdjustApplyResult,
+  type AvalonEngineAdjustPatch,
+  type AvalonEngineAdjustPreview,
+  type AvalonEngineAdjustUndoResult,
+  type AvalonEngineAdjustView,
+  type AvalonEngineArchived,
+  type AvalonEngineCard,
+  type AvalonEngineCheckProgress,
+  type AvalonEngineDraftCard,
+  type AvalonEngineDraftPulse,
+  type AvalonEngineDraftRole,
+  type AvalonEngineDraftStudio,
+  type AvalonEngineDraftView,
+  type AvalonEngineHistoryInput,
+  type AvalonEngineHistoryPage,
+  type AvalonEngineListBlock,
+  type AvalonEngineListInput,
+  type AvalonEngineNote,
+  type AvalonEnginePageInput,
+  type AvalonEnginePageView,
+  type AvalonEnginePeople,
+  type AvalonEnginePlaced,
+  type AvalonEngineStarter,
+  type AvalonEngineUndoInput,
+  type AvalonEngineUndoResult,
+  type AvalonEngineVersion,
+  type AvalonOrgId,
+} from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
+
+import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
+import { isOwnerLevelSql, ownerLevel } from "../../people/AvalonAccess.ts";
+import { personIn } from "../../spaces/AvalonSpaces.ts";
+import { homeCurrency } from "../../work/companyProfile.ts";
+import { timeIn } from "../../work/money.ts";
+import { ownerZone } from "../../work/recordRows.ts";
+import type { Cmd } from "../types.ts";
+import { withReadSession } from "../store/readSession.ts";
+import { makeSpaceHistory } from "../history/service.ts";
+import {
+  drawList,
+  drawPage,
+  drawRows,
+  drawSpaces,
+  isPausedFor,
+  type Drawing,
+} from "./pageBuilder.ts";
+import { SpaceRecords } from "./SpaceRecords.ts";
+import { settledAs } from "../settled.ts";
+
+type People = ReadonlyArray<PersonIdentity>;
+type Answer<A> = Effect.Effect<A, AvalonChatError>;
+
+/** Someone in a company, as the engine sees them, with what drawing a page for them takes. */
+export type SpaceAsker = Drawing & { readonly orgId: AvalonOrgId; readonly person: PersonIdentity };
+
+type Draft = { readonly orgId: AvalonOrgId; readonly draftId: string };
+type OneSpace = { readonly orgId: AvalonOrgId; readonly space: string };
+type OverDraft = { readonly overDraft?: boolean | undefined };
+
+/**
+ * Drafts, checks and publishing, which `spaceEngine/build` provides as a layer. Each gets a person
+ * already known to be in the company and at owner level.
+ */
+export class SpaceBuilding extends Context.Service<
+  SpaceBuilding,
+  {
+    readonly draftSave: (
+      asker: SpaceAsker,
+      input: { readonly space: string; readonly body: string; readonly rev?: number | undefined },
+    ) => Answer<AvalonEngineDraftView>;
+    readonly drafts: (asker: SpaceAsker) => Answer<ReadonlyArray<AvalonEngineDraftCard>>;
+    readonly draft: (asker: SpaceAsker, input: Draft) => Answer<AvalonEngineDraftView>;
+    readonly draftPage: (
+      asker: SpaceAsker,
+      input: Draft & { readonly screen?: string | undefined; readonly record?: string | undefined },
+    ) => Answer<AvalonEnginePageView>;
+    readonly check: (
+      asker: SpaceAsker,
+      input: Draft,
+    ) => Stream.Stream<AvalonEngineCheckProgress, AvalonChatError>;
+    readonly publish: (
+      asker: SpaceAsker,
+      input: Draft & {
+        readonly checkId: string;
+        readonly answer?: string | undefined;
+        readonly why?: string | undefined;
+      },
+    ) => Answer<AvalonEngineCard>;
+    readonly people: (asker: SpaceAsker, input: OneSpace) => Answer<AvalonEnginePeople>;
+    readonly place: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly into: string | null; readonly at?: number | undefined },
+    ) => Answer<AvalonEnginePlaced>;
+    readonly setRole: (
+      asker: SpaceAsker,
+      input: OneSpace & {
+        readonly version: number;
+        readonly role: string;
+        readonly person: string;
+        readonly has: boolean;
+      },
+    ) => Answer<AvalonEnginePeople>;
+    readonly versions: (
+      asker: SpaceAsker,
+      input: OneSpace,
+    ) => Answer<{ readonly name: string; readonly versions: ReadonlyArray<AvalonEngineVersion> }>;
+    readonly goBack: (
+      asker: SpaceAsker,
+      input: OneSpace & OverDraft & { readonly version: number },
+    ) => Answer<AvalonEngineDraftView>;
+    readonly notes: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly before?: number | undefined },
+    ) => Answer<{ readonly notes: ReadonlyArray<AvalonEngineNote>; readonly next?: number }>;
+    readonly archived: (
+      asker: SpaceAsker,
+    ) => Answer<{ readonly spaces: ReadonlyArray<AvalonEngineArchived> }>;
+    readonly archive: (asker: SpaceAsker, input: OneSpace) => Answer<AvalonEngineArchived>;
+    readonly bringBack: (
+      asker: SpaceAsker,
+      input: OneSpace & OverDraft,
+    ) => Answer<
+      | { readonly _tag: "live"; readonly space: AvalonEngineCard }
+      | { readonly _tag: "draft"; readonly draft: AvalonEngineDraftView }
+    >;
+    readonly starters: (
+      asker: SpaceAsker,
+    ) => Answer<{ readonly starters: ReadonlyArray<AvalonEngineStarter> }>;
+    readonly starterPage: (
+      asker: SpaceAsker,
+      input: OneSpace & {
+        readonly screen?: string | undefined;
+        readonly record?: string | undefined;
+        readonly role?: string | undefined;
+      },
+    ) => Answer<{
+      readonly page: AvalonEnginePageView;
+      readonly roles: ReadonlyArray<AvalonEngineDraftRole>;
+    }>;
+    readonly starterUse: (
+      asker: SpaceAsker,
+      input: OneSpace,
+    ) => Answer<{ readonly draftId: string; readonly created: ReadonlyArray<string> }>;
+    readonly studio: (asker: SpaceAsker, input: Draft) => Answer<AvalonEngineDraftStudio>;
+    readonly tryPage: (
+      asker: SpaceAsker,
+      input: Draft & {
+        readonly role?: string | undefined;
+        readonly screen?: string | undefined;
+        readonly record?: string | undefined;
+      },
+    ) => Answer<AvalonEnginePageView>;
+    readonly tryList: (
+      asker: SpaceAsker,
+      input: AvalonEngineListInput & {
+        readonly draftId: string;
+        readonly role?: string | undefined;
+      },
+    ) => Answer<AvalonEngineListBlock>;
+    readonly tryAct: (
+      asker: SpaceAsker,
+      input: Draft & {
+        readonly role?: string | undefined;
+        readonly requestId: string;
+        readonly commands: ReadonlyArray<unknown>;
+      },
+    ) => Answer<AvalonEngineActResult>;
+    readonly tryReset: (asker: SpaceAsker, input: Draft) => Answer<{ readonly ok: true }>;
+    readonly watch: (
+      asker: SpaceAsker,
+      input: Draft,
+    ) => Stream.Stream<AvalonEngineDraftPulse, AvalonChatError>;
+    readonly adjustRead: (asker: SpaceAsker, input: OneSpace) => Answer<AvalonEngineAdjustView>;
+    readonly adjustPreview: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly version: number; readonly patch: AvalonEngineAdjustPatch },
+    ) => Answer<AvalonEngineAdjustPreview>;
+    readonly adjustApply: (
+      asker: SpaceAsker,
+      input: OneSpace &
+        OverDraft & { readonly version: number; readonly patch: AvalonEngineAdjustPatch },
+    ) => Answer<AvalonEngineAdjustApplyResult>;
+    readonly adjustUndo: (
+      asker: SpaceAsker,
+      input: OneSpace & { readonly version: number; readonly backTo: number },
+    ) => Answer<AvalonEngineAdjustUndoResult>;
+  }
+>()("t3/avalon/spaceEngine/service/SpaceEngine/SpaceBuilding") {}
+
+export class SpaceEngine extends Context.Service<
+  SpaceEngine,
+  {
+    readonly asker: (people: People, orgId: AvalonOrgId) => Answer<SpaceAsker>;
+    readonly spaces: (
+      people: People,
+      orgId: AvalonOrgId,
+    ) => Answer<{ readonly spaces: ReadonlyArray<AvalonEngineCard> }>;
+    readonly page: (people: People, input: AvalonEnginePageInput) => Answer<AvalonEnginePageView>;
+    readonly list: (people: People, input: AvalonEngineListInput) => Answer<AvalonEngineListBlock>;
+    readonly act: (
+      people: People,
+      input: AvalonEngineActInput,
+      via?: string,
+      /** Files made for this request, on their way onto its records (`files/SpaceFiles.ts`). */
+      newFiles?: ReadonlySet<string>,
+    ) => Answer<AvalonEngineActResult>;
+    readonly history: (
+      people: People,
+      input: AvalonEngineHistoryInput,
+    ) => Answer<AvalonEngineHistoryPage>;
+    readonly undo: (people: People, input: AvalonEngineUndoInput) => Answer<AvalonEngineUndoResult>;
+    readonly pause: (
+      people: People,
+      input: { readonly orgId: AvalonOrgId; readonly space: string; readonly paused: boolean },
+    ) => Answer<AvalonEngineCard>;
+  }
+>()("t3/avalon/spaceEngine/service/SpaceEngine") {}
+
+/** The same words whether it isn't there or isn't theirs, so a refusal says nothing about which. */
+const notTheirs = new AvalonChatError({ reason: "not_found", message: "You can't open this." });
+const ownersOnly = new AvalonChatError({
+  reason: "not_allowed",
+  message: "Only an owner can pause a Space.",
+});
+const settled = settledAs("Space engine read or write failed");
+
+const make = Effect.gen(function* () {
+  const store = yield* SpaceRecords;
+  const sql = yield* SqlClient.SqlClient;
+  const withSql = Effect.provideService(SqlClient.SqlClient, sql);
+  const recordHistory = makeSpaceHistory();
+
+  const namesIn = (orgId: AvalonOrgId): Drawing["people"] =>
+    Effect.fn("SpaceEngine.names")(function* (ids) {
+      if (ids.length === 0) return new Map();
+      const rows = yield* sql<{ id: string; name: string }>`
+        SELECT person_id AS id, display_name AS name FROM avalon_people
+          WHERE org_id = ${orgId} AND ${sql.in("person_id", ids)}
+        UNION ALL
+        SELECT agent_id AS id, display_name AS name FROM avalon_agents
+          WHERE org_id = ${orgId} AND ${sql.in("agent_id", ids)}`;
+      return new Map(rows.map(({ id, name }) => [id, name]));
+    });
+
+  const staffIn = (orgId: AvalonOrgId): NonNullable<Drawing["staff"]> =>
+    sql<{ id: string; name: string; owner: number }>`
+      SELECT p.person_id AS id, p.display_name AS name,
+        ${sql.literal(isOwnerLevelSql("p"))} AS owner
+      FROM avalon_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+      ORDER BY p.display_name, p.person_id`.pipe(
+      Effect.map((rows) => rows.map((row) => ({ ...row, owner: row.owner === 1 }))),
+    );
+
+  const asker = Effect.fn("SpaceEngine.asker")(
+    function* (people: People, orgId: AvalonOrgId) {
+      const person = yield* personIn(people, orgId);
+      const owner = yield* ownerLevel(orgId, person.personId);
+      const who = yield* store.who(orgId, { id: person.personId, owner });
+      const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
+      const today = now.slice(0, 10);
+      const home = yield* homeCurrency(orgId);
+      return {
+        orgId,
+        person,
+        store,
+        org: orgId,
+        who,
+        today,
+        now,
+        home,
+        people: namesIn(orgId),
+        staff: staffIn(orgId),
+      };
+    },
+    settled,
+    withSql,
+  );
+  const theirs = <A>(found: A | undefined) =>
+    found === undefined ? Effect.fail(notTheirs) : Effect.succeed(found);
+
+  const spaces = Effect.fn("SpaceEngine.spaces")(
+    function* (people: People, orgId: AvalonOrgId) {
+      return { spaces: yield* drawSpaces(yield* asker(people, orgId)) };
+    },
+    settled,
+    withSql,
+  );
+  const page = Effect.fn("SpaceEngine.page")(
+    function* (people: People, input: AvalonEnginePageInput) {
+      const one = yield* asker(people, input.orgId);
+      return yield* withReadSession(sql, drawPage(one, input)).pipe(Effect.flatMap(theirs));
+    },
+    settled,
+    withSql,
+  );
+  const list = Effect.fn("SpaceEngine.list")(
+    function* (people: People, input: AvalonEngineListInput) {
+      return yield* theirs(yield* drawList(yield* asker(people, input.orgId), input));
+    },
+    settled,
+    withSql,
+  );
+
+  /** The first command that touches a paused Space, with that Space's name. */
+  const pausedStep = Effect.fnUntraced(function* (one: SpaceAsker, commands: ReadonlyArray<Cmd>) {
+    const company = yield* store.company(one.org);
+    if (company.paused.size === 0) return;
+    for (const [step, command] of commands.entries()) {
+      const kind =
+        command.do === "add"
+          ? command.kind
+          : (yield* store.record(one.org, one.who, command.id))?.kind;
+      const name = kind === undefined ? undefined : isPausedFor(company, kind);
+      if (name !== undefined) return { name, step };
+    }
+    return;
+  });
+  const act = Effect.fn("SpaceEngine.act")(
+    function* (
+      people: People,
+      input: AvalonEngineActInput,
+      via = "rpc",
+      newFiles?: ReadonlySet<string>,
+    ): Effect.fn.Return<AvalonEngineActResult, unknown, SqlClient.SqlClient> {
+      const one = yield* asker(people, input.orgId);
+      const commands = input.commands as ReadonlyArray<Cmd>;
+      const outcome = yield* store.act(one.org, one.who, {
+        requestId: input.requestId,
+        via,
+        commands,
+        ...(newFiles === undefined ? {} : { newFiles }),
+      });
+      if ("ok" in outcome) return { _tag: "done", seq: outcome.seq, wrote: outcome.wrote };
+      if ("ask" in outcome)
+        return { _tag: "same", step: outcome.step, like: yield* drawRows(one, outcome.ask) };
+      if (outcome.rule === "paused") {
+        const paused = yield* pausedStep(one, commands);
+        return {
+          _tag: "refused",
+          say:
+            paused === undefined
+              ? "Not found."
+              : `${paused.name} is paused, so nothing in it changes until an owner turns it back on.`,
+          step: outcome.step,
+          fix: [],
+        };
+      }
+      return {
+        _tag: "refused",
+        say: outcome.no,
+        step: outcome.step,
+        ...(outcome.field === undefined ? {} : { field: outcome.field }),
+        fix: yield* drawRows(one, outcome.fix ?? []),
+      };
+    },
+    settled,
+    withSql,
+  );
+
+  const pause = Effect.fn("SpaceEngine.pause")(
+    function* (
+      people: People,
+      input: { readonly orgId: AvalonOrgId; readonly space: string; readonly paused: boolean },
+    ) {
+      const one = yield* asker(people, input.orgId);
+      if (!one.who.owner) return yield* ownersOnly;
+      const has = (cards: ReadonlyArray<AvalonEngineCard>) =>
+        cards.find((card) => card.space === input.space);
+      yield* theirs(has(yield* drawSpaces(one)));
+      yield* store.pause(one.org, input.space, input.paused, one.person.personId);
+      return yield* theirs(has(yield* drawSpaces(one)));
+    },
+    settled,
+    withSql,
+  );
+
+  const history = Effect.fn("SpaceEngine.history")(
+    function* (people: People, input: AvalonEngineHistoryInput) {
+      return yield* recordHistory.history(yield* asker(people, input.orgId), input);
+    },
+    settled,
+    withSql,
+  );
+  const undo = Effect.fn("SpaceEngine.undo")(
+    function* (people: People, input: AvalonEngineUndoInput) {
+      return yield* recordHistory.undo(yield* asker(people, input.orgId), input);
+    },
+    settled,
+    withSql,
+  );
+
+  return SpaceEngine.of({ asker, spaces, page, list, act, history, undo, pause });
+});
+
+export const layer = Layer.effect(SpaceEngine, make);

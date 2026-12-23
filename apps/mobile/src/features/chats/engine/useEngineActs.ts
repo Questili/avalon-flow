@@ -1,15 +1,15 @@
-import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
-import { kinSameChoices } from "@t3tools/client-runtime/kin/engine/forms";
+import type { AvalonEngineAnswer } from "@t3tools/client-runtime/avalon/engine/act";
+import { avalonSameChoices } from "@t3tools/client-runtime/avalon/engine/forms";
 import type {
-  KinAttachment,
-  KinEngineActResult,
-  KinEngineCommand,
-  KinEngineDoable,
+  AvalonAttachment,
+  AvalonEngineActResult,
+  AvalonEngineCommand,
+  AvalonEngineDoable,
 } from "@t3tools/contracts";
 import { useRef, useState } from "react";
 
 import * as Dialog from "../../../components/ui/Dialog";
-import { kinHaptics } from "../kinHaptics";
+import { avalonHaptics } from "../avalonHaptics";
 import type { EngineBefore } from "./engineUndo";
 
 /**
@@ -17,19 +17,19 @@ import type { EngineBefore } from "./engineUndo";
  * `before` is the record as it was, for a change that can be taken back.
  */
 export type EngineSend = (
-  commands: ReadonlyArray<KinEngineCommand>,
+  commands: ReadonlyArray<AvalonEngineCommand>,
   before?: EngineBefore,
   /** New files the commands name. */
-  uploads?: ReadonlyArray<KinAttachment>,
-) => Promise<KinEngineAnswer>;
+  uploads?: ReadonlyArray<AvalonAttachment>,
+) => Promise<AvalonEngineAnswer>;
 
 export type EngineAnswer = Extract<
-  KinEngineActResult,
+  AvalonEngineActResult,
   { readonly _tag: "refused" } | { readonly _tag: "same" }
 > & {
   readonly title: string;
-  readonly commands: ReadonlyArray<KinEngineCommand>;
-  readonly uploads?: ReadonlyArray<KinAttachment> | undefined;
+  readonly commands: ReadonlyArray<AvalonEngineCommand>;
+  readonly uploads?: ReadonlyArray<AvalonAttachment> | undefined;
 };
 
 /** Sends one act at a time and holds what the host said back. */
@@ -42,11 +42,11 @@ export function useEngineActs(send: EngineSend) {
   /** Whether it was saved. The record in `before` shows that it is being saved. */
   const run = async (
     title: string,
-    commands: ReadonlyArray<KinEngineCommand>,
+    commands: ReadonlyArray<AvalonEngineCommand>,
     before?: EngineBefore,
     options?: {
       readonly keepAnswer?: boolean;
-      readonly uploads?: ReadonlyArray<KinAttachment> | undefined;
+      readonly uploads?: ReadonlyArray<AvalonAttachment> | undefined;
     },
   ): Promise<boolean> => {
     if (sending.current) return false;
@@ -58,16 +58,16 @@ export function useEngineActs(send: EngineSend) {
     sending.current = false;
     setBusy(null);
     if (out._tag === "unsent") {
-      kinHaptics.error();
+      avalonHaptics.error();
       setProblem(out.say);
       return false;
     }
     if (out._tag === "done") {
-      kinHaptics.success();
+      avalonHaptics.success();
       setAnswer(null);
       return true;
     }
-    kinHaptics.warning();
+    avalonHaptics.warning();
     setAnswer({ ...out, title, commands, uploads: options?.uploads });
     return false;
   };
@@ -79,7 +79,7 @@ export function useEngineActs(send: EngineSend) {
     /** Sends what looked like a record already here again, saying the two are different. */
     keepBoth: () =>
       answer?._tag === "same"
-        ? run(answer.title, kinSameChoices(answer, answer.commands).both, undefined, {
+        ? run(answer.title, avalonSameChoices(answer, answer.commands).both, undefined, {
             keepAnswer: true,
             uploads: answer.uploads,
           })
@@ -93,7 +93,7 @@ export function useEngineActs(send: EngineSend) {
 
 /** Asks once before what the same person can't undo. */
 export function engineConfirmed(
-  doable: KinEngineDoable,
+  doable: AvalonEngineDoable,
   words: { readonly title: string; readonly message: string },
   onConfirm: () => void,
 ) {

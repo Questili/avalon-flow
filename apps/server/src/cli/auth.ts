@@ -12,8 +12,8 @@ import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 
-import * as EnvironmentAuth from "../kin/auth/EnvironmentAuthRuntime.ts";
-import { announceToServer, cliCommits } from "../kin/cli/announce.ts";
+import * as EnvironmentAuth from "../avalon/auth/EnvironmentAuthRuntime.ts";
+import { announceToServer, cliCommits } from "../avalon/cli/announce.ts";
 
 import {
   formatConnectDeviceList,
@@ -42,7 +42,7 @@ const runWithEnvironmentAuth = Effect.fn("auth.runWithEnvironmentAuth")(function
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel, options);
   const minimumLogLevel = options?.quietLogs ? "Error" : config.logLevel;
-  // A revoke that ends Kin devices or keys commits here; open Kin lists hear it afterwards.
+  // A revoke that ends Avalon devices or keys commits here; open Avalon lists hear it afterwards.
   const changes = cliCommits();
   const result = yield* Effect.gen(function* () {
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;

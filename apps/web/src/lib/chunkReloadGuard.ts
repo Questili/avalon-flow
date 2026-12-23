@@ -1,4 +1,4 @@
-import { pageEntryBuild, reloadWhenChunkOriginReachable } from "./chunkReloadGuard.kin";
+import { pageEntryBuild, reloadWhenChunkOriginReachable } from "./chunkReloadGuard.avalon";
 
 // Deploys and desktop server swaps can invalidate lazy chunks; one reload fetches the fresh index.
 // Keyed by build and kept across boots: a chunk loaded after boot can fail on every visit.
@@ -31,6 +31,7 @@ const CHUNK_LOAD_ERROR_PREFIXES = [
   "Failed to fetch dynamically imported module", // Chromium
   "error loading dynamically imported module", // Firefox
   "Importing a module script failed", // Safari
+  "Unable to preload CSS for ", // Vite
 ];
 
 export function isChunkLoadError(error: unknown): boolean {

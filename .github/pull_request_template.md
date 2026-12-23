@@ -1,7 +1,7 @@
 <!--
 Read CONTRIBUTING.md before opening a PR, and open it against `main`. Solve one underlying
 problem. Use a conventional commit title in plain language, such as
-"fix(kin): the chat list no longer jumps on a new message".
+"fix(avalon): the chat list no longer jumps on a new message".
 -->
 
 ## Problem
@@ -14,9 +14,23 @@ reproduction steps or environment where relevant. -->
 <!-- Explain how this fixes the problem. If it spans components or clients,
 explain why those changes are needed for the same fix. Split independent fixes. -->
 
+## Surfaces
+
+<!-- For each client line, say "done", or name the feature left out and the reason in
+docs/internals/18_client-parity.md that applies ("Electron pop-out", "mobile has no MCP settings page").
+The client-runtime and agents lines may say why none was needed ("rendering only", "no new capability").
+A follow-up, "deferred", "separate PR" or "N/A" is not a reason: every client ships in this PR.
+Delete this section only when the PR touches no client, contract or user-triggered capability. -->
+
+- Web / desktop:
+- Mobile (`apps/mobile`):
+- Nitro (`apps/mobile-nitro`, the future mobile client):
+- Shared logic in `client-runtime`:
+- Agents (MCP tool):
+
 ## Scope
 
-<!-- Link the task in docs/kin/PLAN.md or the issue this PR addresses. For a small
+<!-- Link the task in docs/avalon/PLAN.md or the issue this PR addresses. For a small
 fix of an obvious bug, say why it needs no issue. -->
 
 ## Verification

@@ -3,11 +3,11 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import type {
-  KinEngineArchived,
-  KinEngineCard,
-  KinEngineDraftView,
-  KinEnginePeople,
-  KinEngineVersion,
+  AvalonEngineArchived,
+  AvalonEngineCard,
+  AvalonEngineDraftView,
+  AvalonEnginePeople,
+  AvalonEngineVersion,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -44,7 +44,7 @@ describe("phone govern design system and platform icons", () => {
       "ScrollViewInstance",
     ]);
     const FROM =
-      /^(\.\/|\.\.\/(useKinEngine|enginePage|EngineCan|engineIcon)$|\.\.\/\.\.\/(components|state)\/|\.\.\/\.\.\/(KinWorkFormScreens|kinHaptics)$|\.\.\/\.\.\/\.\.\/\.\.\/(components\/ui|lib|native|state)\/|@t3tools\/(client-runtime|contracts)|react$|react-native$|gt-react-native$|effect\/|@effect\/atom-react$|@react-navigation\/native$)/;
+      /^(\.\/|\.\.\/(useAvalonEngine|enginePage|EngineCan|engineIcon)$|\.\.\/\.\.\/(components|state)\/|\.\.\/\.\.\/(AvalonWorkFormScreens|avalonHaptics)$|\.\.\/\.\.\/\.\.\/\.\.\/(components\/ui|lib|native|state)\/|@t3tools\/(client-runtime|contracts)|react$|react-native$|gt-react-native$|effect\/|@effect\/atom-react$|@react-navigation\/native$)/;
     const LOOKS = [
       /\b(rounded|shadow|font-(sans|mono|\[)|text-(xs|sm|base|lg|xl|\[))/,
       /\bbg-(?!screen\b)/,
@@ -88,7 +88,7 @@ describe("phone govern design system and platform icons", () => {
 });
 
 describe("phone govern state, permissions, offline and clash handling", () => {
-  const samplePeople: KinEnginePeople = {
+  const samplePeople: AvalonEnginePeople = {
     space: "tasks",
     name: "Tasks",
     version: 3,
@@ -133,7 +133,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     ],
   };
 
-  const liveCard: KinEngineCard = {
+  const liveCard: AvalonEngineCard = {
     space: "tasks",
     name: "Tasks",
     version: 3,
@@ -142,7 +142,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     kinds: [],
   };
 
-  const archivedCard: KinEngineArchived = {
+  const archivedCard: AvalonEngineArchived = {
     space: "tasks",
     name: "Tasks",
     version: 3,
@@ -151,7 +151,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     people: [{ id: "p-dev", name: "Dev", role: "Member" }],
   };
 
-  const draftClean: KinEngineDraftView = {
+  const draftClean: AvalonEngineDraftView = {
     draftId: "tasks",
     space: "tasks",
     body: "",
@@ -162,7 +162,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     card: null,
   };
 
-  const draftWithMisfits: KinEngineDraftView = {
+  const draftWithMisfits: AvalonEngineDraftView = {
     ...draftClean,
     problems: [{ place: "tasks", say: "Task #12 has a priority that version 2 lacks.", fits: [] }],
   };
@@ -268,7 +268,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     expect(governRoleCandidates(samplePeople, samplePeople.roles[1]!)).toEqual([]);
     expect(governRoleHoldersCount(samplePeople)).toBe(2);
 
-    const v3: KinEngineVersion = {
+    const v3: AvalonEngineVersion = {
       version: 3,
       at: 300,
       by: { id: "p-owner", name: "Maya" },
@@ -276,8 +276,8 @@ describe("phone govern state, permissions, offline and clash handling", () => {
       live: true,
       backTo: 1,
     };
-    const v2: KinEngineVersion = { ...v3, version: 2, live: false, backTo: undefined };
-    const v1: KinEngineVersion = { ...v3, version: 1, live: false, backTo: undefined };
+    const v2: AvalonEngineVersion = { ...v3, version: 2, live: false, backTo: undefined };
+    const v1: AvalonEngineVersion = { ...v3, version: 1, live: false, backTo: undefined };
     expect(governVersionRowState(v3, v3)).toBe("live");
     expect(governVersionRowState(v1, v3)).toBe("same_as_live");
     expect(governVersionRowState(v2, v3)).toBe("can_go_back");

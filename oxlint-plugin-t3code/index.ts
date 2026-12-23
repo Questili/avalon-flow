@@ -1,14 +1,15 @@
 import { definePlugin } from "@oxlint/plugins";
 
-import kinFailureWords from "./rules/kin-failure-words.ts";
-import kinFileReads from "./rules/kin-file-reads.ts";
-import kinMessagesToPeople from "./rules/kin-messages-to-people.ts";
-import kinNoRawAlert from "./rules/kin-no-raw-alert.ts";
-import kinOneFormat from "./rules/kin-one-format.ts";
-import kinOwnerLevel from "./rules/kin-owner-level.ts";
-import kinViewerScopedReads from "./rules/kin-viewer-scoped-reads.ts";
-import kinUntranslatedCopy from "./rules/kin-untranslated-copy.ts";
-import kinZonedTime from "./rules/kin-zoned-time.ts";
+import avalonFailureWords from "./rules/avalon-failure-words.ts";
+import avalonFileReads from "./rules/avalon-file-reads.ts";
+import avalonMessagesToPeople from "./rules/avalon-messages-to-people.ts";
+import avalonMockCeiling from "./rules/avalon-mock-ceiling.ts";
+import avalonNoRawAlert from "./rules/avalon-no-raw-alert.ts";
+import avalonOneFormat from "./rules/avalon-one-format.ts";
+import avalonOwnerLevel from "./rules/avalon-owner-level.ts";
+import avalonViewerScopedReads from "./rules/avalon-viewer-scoped-reads.ts";
+import avalonUntranslatedCopy from "./rules/avalon-untranslated-copy.ts";
+import avalonZonedTime from "./rules/avalon-zoned-time.ts";
 import maxSettingsDescriptionLength from "./rules/max-settings-description-length.ts";
 import namespaceNodeImports from "./rules/namespace-node-imports.ts";
 import noDomTestEnvironment from "./rules/no-dom-test-environment.ts";
@@ -55,15 +56,16 @@ export default definePlugin({
     name: "t3code",
   },
   rules: {
-    "kin-messages-to-people": kinMessagesToPeople,
-    "kin-no-raw-alert": kinNoRawAlert,
-    "kin-failure-words": kinFailureWords,
-    "kin-file-reads": kinFileReads,
-    "kin-owner-level": kinOwnerLevel,
-    "kin-viewer-scoped-reads": kinViewerScopedReads,
-    "kin-untranslated-copy": kinUntranslatedCopy,
-    "kin-zoned-time": kinZonedTime,
-    "kin-one-format": kinOneFormat,
+    "avalon-messages-to-people": avalonMessagesToPeople,
+    "avalon-mock-ceiling": avalonMockCeiling,
+    "avalon-no-raw-alert": avalonNoRawAlert,
+    "avalon-failure-words": avalonFailureWords,
+    "avalon-file-reads": avalonFileReads,
+    "avalon-owner-level": avalonOwnerLevel,
+    "avalon-viewer-scoped-reads": avalonViewerScopedReads,
+    "avalon-untranslated-copy": avalonUntranslatedCopy,
+    "avalon-zoned-time": avalonZonedTime,
+    "avalon-one-format": avalonOneFormat,
     "max-settings-description-length": maxSettingsDescriptionLength,
     "namespace-node-imports": namespaceNodeImports,
     "no-dom-test-environment": noDomTestEnvironment,

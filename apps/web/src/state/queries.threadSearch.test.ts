@@ -1,5 +1,5 @@
 import {
-  AuthKinChatScope,
+  AuthAvalonChatScope,
   AuthOrchestrationReadScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
@@ -67,7 +67,7 @@ import { useThreadSearch } from "./queries";
 const environmentId = EnvironmentId.make("test-environment");
 
 it.each([
-  { who: "a teammate", scopes: [AuthKinChatScope], refused: true, asked: 0, failed: false },
+  { who: "a teammate", scopes: [AuthAvalonChatScope], refused: true, asked: 0, failed: false },
   {
     who: "the owner",
     scopes: [AuthOrchestrationReadScope],

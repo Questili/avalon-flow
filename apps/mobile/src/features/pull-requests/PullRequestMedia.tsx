@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { mediaReferenceFileName, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import { makePullRequestMediaKindAtom } from "@t3tools/client-runtime/pull-request-markdown";
+import { assetImageCacheKey } from "@t3tools/client-runtime/state/asset-image-cache-key";
 import { fetch } from "expo/fetch";
 import { useGT } from "gt-react-native";
 import { createContext, useContext, useState } from "react";
@@ -16,13 +17,12 @@ import { Pressable, View } from "react-native";
 import { Image } from "expo-image";
 import { AppText } from "../../components/ui/AppText";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
-import { assetImageCacheKey } from "../../lib/assetImageSource";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { MediaVideoPlayer } from "../../components/MediaVideoPlayer";
 import { VideoAttachmentTile } from "../../components/VideoAttachmentTile";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import { ThreadMarkdownImageView } from "../threads/ThreadMarkdownImage";
-import { kinOutsidePullRequestMedia } from "../chats/components/kinOutsidePullRequestMedia";
+import { avalonOutsidePullRequestMedia } from "../chats/components/avalonOutsidePullRequestMedia";
 import {
   FilePreviewModal,
   type FilePreviewSource,
@@ -63,7 +63,7 @@ type PullRequestMediaProps = {
 };
 
 export function PullRequestMedia(props: PullRequestMediaProps) {
-  const card = kinOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
+  const card = avalonOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
   return card ?? <PullRequestMediaShown {...props} />;
 }
 
@@ -178,7 +178,7 @@ type PullRequestImageAttachmentProps = {
 };
 
 export function PullRequestImageAttachment(props: PullRequestImageAttachmentProps) {
-  const card = kinOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
+  const card = avalonOutsidePullRequestMedia(useContext(PullRequestMediaContext), props);
   return card ?? <PullRequestImageShown {...props} />;
 }
 

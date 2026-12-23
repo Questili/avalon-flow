@@ -1,27 +1,27 @@
-import { kinDraftValue, kinFieldSent } from "@t3tools/client-runtime/kin/engine/forms";
+import { avalonDraftValue, avalonFieldSent } from "@t3tools/client-runtime/avalon/engine/forms";
 import type {
-  KinEngineActResult,
-  KinEngineCell,
-  KinEngineCommand,
-  KinEngineDoable,
-  KinEnginePageView,
-  KinEngineRow,
-  KinEngineValueType,
+  AvalonEngineActResult,
+  AvalonEngineCell,
+  AvalonEngineCommand,
+  AvalonEngineDoable,
+  AvalonEnginePageView,
+  AvalonEngineRow,
+  AvalonEngineValueType,
 } from "@t3tools/contracts";
 
 /** What a record was before a change, so the change can be taken back. */
 export interface EngineBefore {
   readonly title: string;
   readonly label: string;
-  readonly row: KinEngineRow;
+  readonly row: AvalonEngineRow;
   readonly stage: string | undefined;
-  readonly typeOf: (name: string) => KinEngineValueType | undefined;
+  readonly typeOf: (name: string) => AvalonEngineValueType | undefined;
 }
-type Done = Extract<KinEngineActResult, { readonly _tag: "done" }>;
-type Edit = Extract<KinEngineCommand, { readonly do: "edit" }>;
+type Done = Extract<AvalonEngineActResult, { readonly _tag: "done" }>;
+type Edit = Extract<AvalonEngineCommand, { readonly do: "edit" }>;
 
 /** Something in it this person can't open, or an amount in two currencies, can't be sent back. */
-const sendable = (cell: KinEngineCell) => {
+const sendable = (cell: AvalonEngineCell) => {
   if (cell === null || typeof cell !== "object") return true;
   if (cell._tag === "links") return cell.to.every((one) => one.id !== null);
   return cell._tag !== "money" || cell.amounts.length < 2;
@@ -36,7 +36,7 @@ export function engineEditBack(command: Edit, before: EngineBefore, done: Done):
     const held = before.row.cells[name];
     const type = before.typeOf(name);
     if (held === undefined || type === undefined || !sendable(held)) return null;
-    const read = kinFieldSent({ name, type, signed: true, start: held }, kinDraftValue(held));
+    const read = avalonFieldSent({ name, type, signed: true, start: held }, avalonDraftValue(held));
     if (!read.ok) return null;
     fields[name] = read.value;
   }
@@ -46,12 +46,12 @@ export function engineEditBack(command: Edit, before: EngineBefore, done: Done):
 /** The move that returns a record to the stage it was in, if this person has one that asks nothing. */
 export function engineMoveBack(
   stage: string | undefined,
-  page: KinEnginePageView,
-): KinEngineCommand | null {
+  page: AvalonEnginePageView,
+): AvalonEngineCommand | null {
   const { about } = page;
   if (about === undefined || stage === undefined) return null;
   const back = about.can.find(
-    (one: KinEngineDoable) => one.to === stage && one.asks.length === 0 && !one.confirm,
+    (one: AvalonEngineDoable) => one.to === stage && one.asks.length === 0 && !one.confirm,
   );
   return back === undefined
     ? null
@@ -59,7 +59,7 @@ export function engineMoveBack(
 }
 
 /** The stage a record is in: a record's own page keeps it beside the record, a list in its row. */
-export function engineStageOf(row: KinEngineRow, about: KinEnginePageView["about"]) {
+export function engineStageOf(row: AvalonEngineRow, about: AvalonEnginePageView["about"]) {
   if (row.id === about?.row.id) return about.stage;
   const { stage } = row.cells;
   return typeof stage === "string" ? stage : undefined;

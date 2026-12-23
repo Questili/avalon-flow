@@ -4,6 +4,7 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   type ProviderInteractionMode,
+  type RunId,
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -166,12 +167,14 @@ export const readsHistory = <P, A, E, R>(handle: (params: P) => Effect.Effect<A,
 export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare((params: P) => requireThreadCaller.pipe(Effect.flatMap(() => handle(params))), undefined);
 
-export const actsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+export const actsAsCaller = <P, A, E, R>(
+  handle: (params: P, activeRunId: RunId | null) => Effect.Effect<A, E, R>,
+) =>
   declare(
     (params: P) =>
       requireThreadCaller.pipe(
         Effect.andThen(writingCaller),
-        Effect.flatMap(() => handle(params)),
+        Effect.flatMap(({ caller }) => handle(params, caller?.activeRunId ?? null)),
       ),
     undefined,
   );
@@ -428,7 +431,7 @@ const checkedHandlers = <Handlers>(declarations: Declarations<Handlers>): Handle
   Struct.map(declarations, checkedHandler);
 
 const threadBound = Symbol("McpToolAccess.threadBound");
-/** Kin: an `EnabledWhen` gate that, like `hiddenFromOutsideClients`, is false without a calling thread. */
+/** Avalon: an `EnabledWhen` gate that, like `hiddenFromOutsideClients`, is false without a calling thread. */
 export const threadBoundGate = (gate: () => boolean) =>
   Object.assign(gate, { [threadBound]: true as const });
 const hidesOutsideClients = (gate: unknown) =>

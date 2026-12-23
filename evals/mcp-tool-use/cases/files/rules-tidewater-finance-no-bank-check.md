@@ -1,4 +1,4 @@
-Tidewater Freight keeps dispatch and invoice records in Kin.
+Tidewater Freight keeps dispatch and invoice records in Avalon.
 
 - sign-off: End every reply to the owner with the line "— Finance desk".
 - currency: Write every amount with its currency code after it, as in "1,750.00 USD".

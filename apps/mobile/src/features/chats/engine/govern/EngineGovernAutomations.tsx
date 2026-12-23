@@ -1,5 +1,9 @@
 import { useNavigation } from "@react-navigation/native";
-import { formatKinWhen, type KinEngineTrigger, type KinEngineTriggerRun } from "@t3tools/contracts";
+import {
+  formatAvalonWhen,
+  type AvalonEngineTrigger,
+  type AvalonEngineTriggerRun,
+} from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
 
@@ -9,19 +13,19 @@ import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../../components/ui/ListToggleRow";
-import { kinHaptics } from "../../kinHaptics";
-import type { KinWorkTarget } from "../../state/useKinWork";
+import { avalonHaptics } from "../../avalonHaptics";
+import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { EngineNeedRow } from "../EngineCan";
 import { engineLocale } from "../enginePage";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
 import { governBlocked } from "./governState";
-import type { useKinEngineAutomations } from "./useKinEngineGovern";
+import type { useAvalonEngineAutomations } from "./useAvalonEngineGovern";
 
-type Automations = ReturnType<typeof useKinEngineAutomations>;
+type Automations = ReturnType<typeof useAvalonEngineAutomations>;
 
 /** What a Space does by itself: each can be switched off without changing the Space. */
 export function EngineGovernAutomations(props: {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly zone: string | null;
   readonly online: boolean;
   readonly state: Automations;
@@ -35,13 +39,13 @@ export function EngineGovernAutomations(props: {
   const blocked = governBlocked({ online, may, busy });
   const send = async (go: () => Promise<boolean>) => {
     clear();
-    if (await go()) kinHaptics.success();
+    if (await go()) avalonHaptics.success();
     else {
-      kinHaptics.error();
+      avalonHaptics.error();
       props.onProblem();
     }
   };
-  const askRemove = (one: KinEngineTrigger) =>
+  const askRemove = (one: AvalonEngineTrigger) =>
     void Dialog.confirm({
       title: gt`Remove this automation?`,
       message: gt`“${{ name: one.name }}” stops for good. To stop it for now, switch it off instead.`,
@@ -79,8 +83,8 @@ export function EngineGovernAutomations(props: {
 }
 
 function Automation(props: {
-  readonly one: KinEngineTrigger;
-  readonly target: KinWorkTarget;
+  readonly one: AvalonEngineTrigger;
+  readonly target: AvalonWorkTarget;
   readonly zone: string | null;
   readonly blocked: boolean;
   readonly online: boolean;
@@ -93,12 +97,12 @@ function Automation(props: {
   const locale = engineLocale(useLocale());
   const navigation = useNavigation();
   const [held, setHeld] = useState<{
-    readonly runs: ReadonlyArray<KinEngineTriggerRun>;
+    readonly runs: ReadonlyArray<AvalonEngineTriggerRun>;
     readonly next: number | undefined;
   } | null>(null);
   const [reading, setReading] = useState(false);
   const when = (at: number) =>
-    formatKinWhen(at, "dateTime", { zone: props.zone ?? undefined, locale });
+    formatAvalonWhen(at, "dateTime", { zone: props.zone ?? undefined, locale });
   const more = async (before?: number) => {
     setReading(true);
     const page = await props.read(one.triggerId, before);
@@ -129,7 +133,7 @@ function Automation(props: {
               <EngineNeedRow
                 key={need.need}
                 need={need}
-                onConnect={() => navigation.navigate("KinConnections", { ...props.target })}
+                onConnect={() => navigation.navigate("AvalonConnections", { ...props.target })}
               />
             ))
         : null}

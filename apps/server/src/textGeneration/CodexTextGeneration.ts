@@ -70,7 +70,7 @@ const codexMcpServerOffFlags = (names: ReadonlyArray<string>) =>
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 type CodexTextGenerationSnapshot = Pick<ServerProvider, "models" | "version" | "installedVersion">;
 // Codex's own snake_case feature names; Codex special-cases an ephemeral "thread_title".
-// Kin's tool-free structured text has no Codex name, so it keeps Codex's default tag.
+// Avalon's tool-free structured text has no Codex name, so it keeps Codex's default tag.
 const CODEX_THREAD_SOURCE: Partial<Record<TextGenerationOperations.Operation, string>> = {
   generateThreadTitle: "thread_title",
   generateCommitMessage: "commit_message",

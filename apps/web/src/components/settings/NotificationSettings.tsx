@@ -13,7 +13,7 @@ import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
-/** This device's system alerts and sound; Kin shows the same choice in its own words. */
+/** This device's system alerts and sound; Avalon shows the same choice in its own words. */
 export function NotificationSettings(props: {
   readonly title?: string;
   readonly description?: string;

@@ -11,7 +11,7 @@ import * as CursorAgentSdkProcessRunner from "@t3tools/provider-cursor/server/Cu
 import * as CursorSdk from "@t3tools/provider-cursor/server/CursorSdk";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import { kinAdapters } from "../kin/lead/turn/providers/infrastructure.ts";
+import { avalonAdapters } from "../avalon/lead/turn/providers/infrastructure.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export type ProviderOrchestrationAdapterInfrastructure =
@@ -61,7 +61,7 @@ const resolveCursorWorkerLaunch = Effect.gen(function* () {
 
 /** Reuse the continuation worker's exact layer reference so memoization shares one queue. */
 export const layer = Layer.mergeAll(
-  kinAdapters(
+  avalonAdapters(
     ClaudeAdapterSupport.layerQueryRunner,
     CodexAdapterSupport.layerAppServerClientFactory,
   ),

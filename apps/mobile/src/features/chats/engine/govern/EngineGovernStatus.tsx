@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { kinPartsStay } from "@t3tools/client-runtime/kin/engine/places";
-import { formatKinWhen } from "@t3tools/contracts";
+import { avalonPartsStay } from "@t3tools/client-runtime/avalon/engine/places";
+import { formatAvalonWhen } from "@t3tools/contracts";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 
@@ -8,33 +8,33 @@ import * as Dialog from "../../../../components/ui/Dialog";
 import { ListActionRow } from "../../../../components/ui/ListActionRow";
 import { ListRowLayout } from "../../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../../components/ui/ListSection";
-import { KinSkeletonStatus, KinWorkRowSkeletons } from "../../components/KinSkeletons";
-import { kinHaptics } from "../../kinHaptics";
-import type { KinWorkTarget } from "../../state/useKinWork";
+import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "../../components/AvalonSkeletons";
+import { avalonHaptics } from "../../avalonHaptics";
+import type { AvalonWorkTarget } from "../../state/useAvalonWork";
 import { engineLocale } from "../enginePage";
-import { kinEngineShownAtom } from "../useKinEngine";
+import { avalonEngineShownAtom } from "../useAvalonEngine";
 import { EngineGovernIcon } from "./EngineGovernIcon";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
 import { governBlocked, governRoleHoldersCount } from "./governState";
 import type {
-  useKinEngineArchive,
-  useKinEngineNotes,
-  useKinEnginePeople,
-} from "./useKinEngineGovern";
+  useAvalonEngineArchive,
+  useAvalonEngineNotes,
+  useAvalonEnginePeople,
+} from "./useAvalonEngineGovern";
 
 const withParts = (say: string, stay: string | null) => (stay === null ? say : `${say} ${stay}`);
 
 /** Whether a Space is on: pausing it, putting it away, and everything done to it so far. */
 export function EngineGovernStatus(props: {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly space: string;
   readonly spaceName: string;
   readonly paused: boolean;
   readonly zone: string | null;
   readonly online: boolean;
-  readonly peopleState: ReturnType<typeof useKinEnginePeople>;
-  readonly archiveState: ReturnType<typeof useKinEngineArchive>;
-  readonly notesState: ReturnType<typeof useKinEngineNotes>;
+  readonly peopleState: ReturnType<typeof useAvalonEnginePeople>;
+  readonly archiveState: ReturnType<typeof useAvalonEngineArchive>;
+  readonly notesState: ReturnType<typeof useAvalonEngineNotes>;
   readonly onArchived: () => void;
   readonly onProblem: () => void;
 }) {
@@ -44,7 +44,12 @@ export function EngineGovernStatus(props: {
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
-  const stay = kinPartsStay(useAtomValue(kinEngineShownAtom(target)).spaces, space, locale, m);
+  const stay = avalonPartsStay(
+    useAtomValue(avalonEngineShownAtom(target)).spaces,
+    space,
+    locale,
+    m,
+  );
   const [pending, setPending] = useState<"pause" | "archive" | null>(null);
 
   if (people._tag !== "ready")
@@ -60,10 +65,10 @@ export function EngineGovernStatus(props: {
     const done = await pause(space, nextPaused);
     setPending(null);
     if (done !== null) {
-      kinHaptics.success();
+      avalonHaptics.success();
       notesState.refresh();
     } else {
-      kinHaptics.error();
+      avalonHaptics.error();
       props.onProblem();
     }
   };
@@ -75,10 +80,10 @@ export function EngineGovernStatus(props: {
     setPending(null);
     refresh();
     if (done !== null) {
-      kinHaptics.success();
+      avalonHaptics.success();
       props.onArchived();
     } else {
-      kinHaptics.error();
+      avalonHaptics.error();
       props.onProblem();
     }
   };
@@ -175,11 +180,11 @@ export function EngineGovernStatus(props: {
 
 /** Everything an owner did to the Space itself, newest first. */
 function EngineDone(props: {
-  readonly target: KinWorkTarget;
+  readonly target: AvalonWorkTarget;
   readonly zone: string | null;
   readonly locale: string;
   readonly online: boolean;
-  readonly state: ReturnType<typeof useKinEngineNotes>;
+  readonly state: ReturnType<typeof useAvalonEngineNotes>;
 }) {
   const gt = useGT();
   const { read, notes, more, busy, problem, clear, refresh } = props.state;
@@ -187,9 +192,9 @@ function EngineDone(props: {
     <>
       {read._tag === "loading" && props.online ? (
         <ListSection title={gt`What was done here`}>
-          <KinSkeletonStatus label={gt`Loading`}>
-            <KinWorkRowSkeletons />
-          </KinSkeletonStatus>
+          <AvalonSkeletonStatus label={gt`Loading`}>
+            <AvalonWorkRowSkeletons />
+          </AvalonSkeletonStatus>
         </ListSection>
       ) : read._tag !== "ready" ? (
         <GovernGap target={props.target} state={read} online={props.online} onRetry={refresh} />
@@ -199,7 +204,7 @@ function EngineDone(props: {
             <ListRowLayout label={gt`Nothing yet.`} disabled />
           ) : (
             notes.map((note) => {
-              const when = formatKinWhen(note.at, "dateTime", {
+              const when = formatAvalonWhen(note.at, "dateTime", {
                 zone: props.zone ?? undefined,
                 locale: engineLocale(props.locale),
               });

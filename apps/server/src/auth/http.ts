@@ -43,8 +43,8 @@ import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/trac
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
-import { makeSignOut } from "../kin/auth/signOut.ts";
-import { makeLinkMakerRecorder } from "../kin/auth/linkMakers.ts";
+import { makeSignOut } from "../avalon/auth/signOut.ts";
+import { makeLinkMakerRecorder } from "../avalon/auth/linkMakers.ts";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
   "cache-control": "no-store",
@@ -539,9 +539,17 @@ export const layer = HttpApiBuilder.group(
             const issued = yield* serverAuth.issuePairingCredential(
               args.payload,
               bindToSessionKey ? session.proofKeyThumbprint : undefined,
+              session.sessionId,
             );
             return yield* recordLinkMaker(issued, session.sessionId);
           },
+          Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
+            failEnvironmentAuthInvalid(
+              EnvironmentAuth.serverAuthCredentialReason(error),
+              EnvironmentAuth.serverAuthDpopFailureReason(error),
+              EnvironmentAuth.serverAuthCredentialFailureReason(error),
+            ),
+          ),
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
             failEnvironmentInternal("pairing_credential_issuance_failed", error),
           ),

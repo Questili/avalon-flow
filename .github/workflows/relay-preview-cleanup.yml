@@ -28,7 +28,7 @@ jobs:
   unblock_pr:
     name: Cancel waiting preview deploy
     if: >-
-      !startsWith(github.head_ref, 'kin/worker/') && (
+      !startsWith(github.head_ref, 'avalon/worker/') && (
       github.ref == 'refs/heads/main' &&
       github.event_name == 'pull_request_target' &&
       (
@@ -82,6 +82,7 @@ jobs:
       group: relay-preview-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     permissions:
+      id-token: write
       contents: read
       pull-requests: write
     runs-on: ubuntu-24.04
@@ -120,6 +121,14 @@ jobs:
               - --filter=t3code-relay...
 
       # Destroy also runs the preview tunnel sweep, which is part of the stack.
+      # Secrets in Alchemy state are sealed with infra/state-key's KMS key; this
+      # environment's role may only open its own stages.
+      - name: Configure AWS credentials for Alchemy state
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.ALCHEMY_STATE_ROLE_ARN }}
+          aws-region: us-west-2
+
       - name: Destroy preview stage
         run: vp run --filter t3code-relay destroy --stage "$STAGE" --yes --no-input
         env:
@@ -204,7 +213,7 @@ jobs:
   sweep_pr:
     name: Retry teardown for PR ${{ matrix.number }}
     needs: list_closed_previews
-    if: ${{ !startsWith(github.head_ref, 'kin/worker/') && (github.ref == 'refs/heads/main' && needs.list_closed_previews.outputs.numbers != '[]') }}
+    if: ${{ !startsWith(github.head_ref, 'avalon/worker/') && (github.ref == 'refs/heads/main' && needs.list_closed_previews.outputs.numbers != '[]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -218,6 +227,7 @@ jobs:
       group: relay-preview-${{ matrix.number }}
       cancel-in-progress: false
     permissions:
+      id-token: write
       contents: read
       pull-requests: write
     environment:
@@ -266,6 +276,14 @@ jobs:
           run-install: |
             args:
               - --filter=t3code-relay...
+
+      # Secrets in Alchemy state are sealed with infra/state-key's KMS key; this
+      # environment's role may only open its own stages.
+      - name: Configure AWS credentials for Alchemy state
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.ALCHEMY_STATE_ROLE_ARN }}
+          aws-region: us-west-2
 
       - name: Destroy preview stage
         if: steps.eligible.outputs.eligible == 'yes'

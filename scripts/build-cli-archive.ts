@@ -16,7 +16,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { KIN_VISUAL_LIBRARIES } from "@t3tools/shared/kinVisual";
+import { AVALON_VISUAL_LIBRARIES } from "@t3tools/shared/avalonVisual";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
@@ -638,7 +638,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   );
   yield* requireInput(path.join(webClient, "index.html"), "Run `vp run --filter t3 build` first.");
   const visualLibraries = path.join(serverDir, "dist/visual-lib");
-  for (const library of KIN_VISUAL_LIBRARIES)
+  for (const library of AVALON_VISUAL_LIBRARIES)
     yield* requireInput(
       path.join(visualLibraries, `${library.name}.js`),
       "Run `vp run --filter t3 build` first.",

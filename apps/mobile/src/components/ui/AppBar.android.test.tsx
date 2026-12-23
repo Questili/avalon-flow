@@ -32,7 +32,7 @@ vi.mock("./ScreenHeaderButton.android", () => ({
     readonly disabled?: boolean;
   }) => <button aria-label={props.accessibilityLabel} disabled={props.disabled} />,
 }));
-vi.mock("../../features/chats/components/KinMaterialSearch.android", () => ({
+vi.mock("../../features/chats/components/AvalonMaterialSearch.android", () => ({
   Field: () => null,
 }));
 vi.mock("./SearchField", () => ({ SearchField: () => null }));

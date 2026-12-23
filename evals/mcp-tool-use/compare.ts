@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- the standalone eval CLI reads local files and prints the comparison.
 /**
- * `pnpm kin:compare --baseline <run> --candidate <run> [--candidate <confirm>]` compares run folders
+ * `pnpm avalon:compare --baseline <run> --candidate <run> [--candidate <confirm>]` compares run folders
  * case by case and exits 1 when a case is worse, 2 when the runs were not made under the same
- * settings. Candidate folders are pooled. A first candidate made by `pnpm kin:changed` (it has a
+ * settings. Candidate folders are pooled. A first candidate made by `pnpm avalon:changed` (it has a
  * selection.json) is compared in changed-cases mode.
  */
 import * as NodeFS from "node:fs";
@@ -19,7 +19,7 @@ const { values } = NodeUtil.parseArgs({
 });
 if (values.baseline === undefined || values.candidate === undefined) {
   console.error(
-    "Usage: pnpm kin:compare --baseline <run folder> --candidate <run folder> [--candidate <confirm folder>]",
+    "Usage: pnpm avalon:compare --baseline <run folder> --candidate <run folder> [--candidate <confirm folder>]",
   );
   process.exit(2);
 }

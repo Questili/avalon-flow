@@ -1,0 +1,47 @@
+import { type AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { ownerLevel } from "../../people/AvalonAccess.ts";
+
+/** How every wake a Space trigger queues begins its dedupe key. */
+export const TRIGGER_WAKE = "space_trigger:";
+
+type Turn = { readonly orgId: string; readonly agentId: string; readonly wakeupId: string };
+
+/** Who made the trigger behind this wake, while it is on and they are an owner still in that chat. */
+const makerNow = Effect.fn("SpaceTriggers.makerNow")(function* (orgId: string, eventId: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<{ maker: string }>`SELECT t.made_by AS maker
+    FROM avalon_engine_trigger_fires f
+    JOIN avalon_engine_triggers t ON t.org_id = f.org_id AND t.trigger_id = f.trigger_id
+    JOIN avalon_events e ON e.org_id = f.org_id AND e.event_id = f.event_id
+    JOIN avalon_people p ON p.org_id = t.org_id AND p.person_id = t.made_by AND p.removed_at IS NULL
+    JOIN avalon_chat_members m ON m.org_id = t.org_id AND m.person_id = t.made_by
+      AND m.principal_kind = 'person' AND m.left_at IS NULL
+      AND m.chat_id = json_extract(e.json, '$.chatId')
+    WHERE f.org_id = ${orgId} AND f.event_id = ${eventId} AND t.state = 'active' LIMIT 1`;
+  if (row === undefined) return undefined;
+  const maker = AvalonPersonId.make(row.maker);
+  return (yield* ownerLevel(orgId as AvalonOrgId, maker)) ? maker : undefined;
+});
+
+/** Whether a wake waiting to start is still wanted: its trigger may be off or its maker gone by now. */
+export const stillWanted = (orgId: AvalonOrgId, eventId: string) =>
+  Effect.map(makerNow(orgId, eventId), (maker) => maker !== undefined);
+
+/**
+ * The owner whose own triggers alone woke this turn. It reads Spaces as they do; nobody asked for
+ * anything in it, so what it wants to change waits for their tap.
+ */
+export const triggerMaker = Effect.fn("SpaceTriggers.triggerMaker")(function* (turn: Turn) {
+  const sql = yield* SqlClient.SqlClient;
+  const events = yield* sql<{ eventId: string; key: string | null }>`SELECT event_id AS "eventId",
+      dedupe_key AS key FROM avalon_events
+    WHERE org_id = ${turn.orgId} AND agent_id = ${turn.agentId} AND wakeup_id = ${turn.wakeupId}`;
+  if (events.length === 0 || events.some((one) => !one.key?.startsWith(TRIGGER_WAKE))) return null;
+  const makers = new Set<AvalonPersonId | undefined>();
+  for (const one of events) makers.add(yield* makerNow(turn.orgId, one.eventId));
+  const [maker] = makers;
+  return makers.size === 1 && maker !== undefined ? maker : null;
+});

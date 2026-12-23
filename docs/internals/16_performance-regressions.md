@@ -2,16 +2,16 @@
 
 One benchmark per surface, CI gates on wire and bundle size, and a startup profiler:
 
-| Checks                   | Run                                                                                                    | Source                                                                     |
-| :----------------------- | :----------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------- |
-| Server process           | `vp run report:server`                                                                                 | [`scripts/metrics/server`](../../scripts/metrics/server)                   |
-| Web client               | `vp run report:client`                                                                                 | [`scripts/metrics/web`](../../scripts/metrics/web)                         |
-| Mobile client            | `vp run mobile:metrics`                                                                                | [`scripts/metrics/mobile`](../../scripts/metrics/mobile)                   |
-| Wire transfer (RX+TX)    | `vp run report:wire`                                                                                   | [`scripts/metrics/wire`](../../scripts/metrics/wire)                       |
-| Thread payload budgets   | CI (`thread-transfer-report.yml`)                                                                      | [`apps/server/benchmarks`](../../apps/server/benchmarks) `TransferBudget*` |
-| Web bundle size budget   | `node scripts/kin-bundle-budget.ts` (CI `Build`)                                                       | [`scripts/kin-bundle-budget.ts`](../../scripts/kin-bundle-budget.ts)       |
-| Phone bundle size budget | `node scripts/kin-bundle-budget.ts --skip-web --phone-export <dir>` (CI nightly `phone-bundle-budget`) | [`scripts/kin-bundle-budget.ts`](../../scripts/kin-bundle-budget.ts)       |
-| Cold start               | `vp run profile:startup`                                                                               | [`scripts/profile-startup.mjs`](../../scripts/profile-startup.mjs)         |
+| Checks                   | Run                                                                                                       | Source                                                                     |
+| :----------------------- | :-------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------- |
+| Server process           | `vp run report:server`                                                                                    | [`scripts/metrics/server`](../../scripts/metrics/server)                   |
+| Web client               | `vp run report:client`                                                                                    | [`scripts/metrics/web`](../../scripts/metrics/web)                         |
+| Mobile client            | `vp run mobile:metrics`                                                                                   | [`scripts/metrics/mobile`](../../scripts/metrics/mobile)                   |
+| Wire transfer (RX+TX)    | `vp run report:wire`                                                                                      | [`scripts/metrics/wire`](../../scripts/metrics/wire)                       |
+| Thread payload budgets   | CI (`thread-transfer-report.yml`)                                                                         | [`apps/server/benchmarks`](../../apps/server/benchmarks) `TransferBudget*` |
+| Web bundle size budget   | `node scripts/avalon-bundle-budget.ts` (CI `Build`)                                                       | [`scripts/avalon-bundle-budget.ts`](../../scripts/avalon-bundle-budget.ts) |
+| Phone bundle size budget | `node scripts/avalon-bundle-budget.ts --skip-web --phone-export <dir>` (CI nightly `phone-bundle-budget`) | [`scripts/avalon-bundle-budget.ts`](../../scripts/avalon-bundle-budget.ts) |
+| Cold start               | `vp run profile:startup`                                                                                  | [`scripts/profile-startup.mjs`](../../scripts/profile-startup.mjs)         |
 
 Each benchmark takes `run`, `ab <checkoutA> <checkoutB>` and `compare`, and `--help` says what
 each case measures. Isolated runs on a loaded machine say nothing: compare refs with `ab` on one
@@ -65,20 +65,20 @@ Core wire invariants:
 
 ## Bundle size budgets
 
-[`scripts/kin-bundle-budget.ts`](../../scripts/kin-bundle-budget.ts) reads a finished web build's
+[`scripts/avalon-bundle-budget.ts`](../../scripts/avalon-bundle-budget.ts) reads a finished web build's
 Vite manifest (`apps/web/dist/.vite/manifest.json`) without running a build and checks the gzipped
 static-import closure (JS and CSS) that loads before the first screen for the app shell, Home
-(`/kin`), and Chat (`/kin/:env/:org/:chat`) against
-[`scripts/kin-bundle-budget.json`](../../scripts/kin-bundle-budget.json) (measured baseline plus a
+(`/avalon`), and Chat (`/avalon/:env/:org/:chat`) against
+[`scripts/avalon-bundle-budget.json`](../../scripts/avalon-bundle-budget.json) (measured baseline plus a
 5% margin). Dynamic lazy chunks such as Office, PDF, and font assets stay outside these gates. The
 `Build` job in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs this check directly
 against the `apps/web/dist` produced by `vp run build:desktop`.
 
 Phone JS/Hermes bundle baselines and budgets (`ios` and `android`, exported via `expo export`) live
 in the same JSON and can be checked locally with `--phone-export <dir>`. The nightly
-`phone-bundle-budget` job in [`.github/workflows/kin.yml`](../../.github/workflows/kin.yml) exports
+`phone-bundle-budget` job in [`.github/workflows/avalon.yml`](../../.github/workflows/avalon.yml) exports
 both iOS and Android production bundles in `apps/mobile` (`expo export --platform ios --platform
-android`) and enforces them with `node scripts/kin-bundle-budget.ts --skip-web --phone-export
+android`) and enforces them with `node scripts/avalon-bundle-budget.ts --skip-web --phone-export
 <dir>`.
 
 ## Server process metrics
