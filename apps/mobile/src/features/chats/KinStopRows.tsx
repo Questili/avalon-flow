@@ -39,7 +39,9 @@ export function KinStopRows(props: KinWorkTarget) {
   const label = left === null ? (state ?? "") : kinStillRunningLine(left, locale, m);
   return (
     <ListSection title={KIN_STOP.title}>
-      <ListRowLayout label={label} {...(description === "" ? {} : { description })} />
+      {label === "" ? null : (
+        <ListRowLayout label={label} {...(description === "" ? {} : { description })} />
+      )}
       {again === null ? null : (
         <ListActionRow
           label={m(again.trying ? KIN_STOP_RETRY.busy : KIN_STOP_RETRY.label)}

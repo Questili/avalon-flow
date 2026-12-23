@@ -1,9 +1,10 @@
+import { KIN_HOME } from "@t3tools/client-runtime/kin/kinHome";
 import { mSource, msg, type M } from "gt-react-native";
 
 import { kinPhoneDockSymbol } from "../kinBar";
 import type { KinPhoneDockIcons } from "../kinPhoneDock";
 
-const PLACES = { chats: msg("Chats"), files: msg("Files"), waiting: msg("Waiting") };
+const PLACES = { chats: msg("Chats"), files: msg("Files"), waiting: KIN_HOME.title };
 
 /** Installed bars know Chats and Files by their workspace IDs. */
 export function kinDockNativeTab(tab: string) {

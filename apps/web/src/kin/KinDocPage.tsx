@@ -88,7 +88,6 @@ import { PREFERRED_HIGHLIGHTER } from "../lib/syntaxHighlighting";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
-import { KinConfirm } from "./KinConfirm";
 import { KinDocChangesView } from "./KinDocChangesView";
 import { KinDocReader } from "./KinDocReader";
 import { KinDocReadersRow } from "./KinDocReadersRow";
@@ -197,7 +196,6 @@ export function KinDocPage(
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** The version that was latest before a restore, which restoring again undoes. */
   const [undo, setUndo] = useState<number | null>(null);
@@ -544,24 +542,10 @@ export function KinDocPage(
               ? (version) => void run({ version, latest: doc.latest.version }, false)
               : null
           }
-          onDelete={canDelete && !deleting ? () => setConfirmDelete(true) : null}
+          onDelete={canDelete && !deleting ? () => void runDelete() : null}
           linked={<KinDocLinkedFooter doc={doc} onOpen={openLinked} />}
         />
       )}
-      <KinConfirm
-        ask={
-          confirmDelete && doc !== null
-            ? {
-                title: gt`Delete this document?`,
-                detail: gt`${{ title: doc.title }} will move to Trash. You can restore it from Files.`,
-                action: KIN_DOCS.delete,
-                destructive: true,
-              }
-            : null
-        }
-        onConfirm={() => void runDelete()}
-        onClose={() => setConfirmDelete(false)}
-      />
       {where.history === true && doc !== null ? (
         <KinDocHistory
           {...props}

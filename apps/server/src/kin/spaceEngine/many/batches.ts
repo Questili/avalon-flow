@@ -141,7 +141,7 @@ const undoNow = Effect.fn("SpaceMany.undoNow")(
     if (before !== undefined) return undoneIn(before.asked);
     const { c, ...company } = yield* asker.store.company(asker.org);
     const paused = done.records
-      .map((one) => isPausedFor({ c, ...company }, kindOfId(one.id)))
+      .map((one) => isPausedFor({ c, ...company }, asker.who, kindOfId(one.id)))
       .find((name) => name !== undefined);
     if (paused !== undefined)
       return yield* invalid(`${paused} is paused, so this can't be undone right now.`);
@@ -207,15 +207,19 @@ const wayBack = Effect.fn("SpaceMany.wayBack")(function* (
   const units: Array<Unit> = [];
   const about: Array<Picked> = [];
   /** What a move made goes first, and with the record it was made from. */
-  const madeFrom = new Map<string, ReadonlyArray<Cmd>>();
+  const madeFrom = new Map<string, ReadonlyArray<Extract<Cmd, { readonly do: "reverse" }>>>();
+  const revs = new Map(done.records.map((one) => [one.id, one.rev]));
+  /** What a move made and somebody changed since. */
+  const moved = new Set<string>();
   for (const change of changes.values()) {
     if (change.op !== "add") continue;
     const { row } = held.get(change.id)!;
+    if (row.rev !== revs.get(change.id)) moved.add(change.id);
     for (const maker of Object.values(c.kinds))
       for (const makes of Object.values(maker.makes)) {
         const from = makes.kind === row.kind && makes.link ? row.cells[makes.link] : undefined;
         if (typeof from === "string" && changes.has(from) && kindOfId(from) === maker.name)
-          madeFrom.set(from, [{ do: "reverse", id: change.id }]);
+          madeFrom.set(from, [...(madeFrom.get(from) ?? []), { do: "reverse", id: change.id }]);
       }
   }
   for (const { id, rev } of done.records) {
@@ -227,10 +231,16 @@ const wayBack = Effect.fn("SpaceMany.wayBack")(function* (
       stays.push({ one, no: stay("You can't open it any more.") });
     else if (row.rev !== rev) stays.push({ one, no: stay(WHY.changed) });
     else {
-      const plan = planUndo({ c, who: asker.who, row, latest: change, nowMs: change.at });
-      if (!plan.ok) stays.push({ one, no: stay(plan.say) });
+      const made = madeFrom.get(id) ?? [];
+      // A step that only added something left nothing of its own to put back.
+      const onlyAdded = made.length > 0 && Object.keys(change.was).length === 0;
+      const plan = onlyAdded
+        ? { ok: true as const, commands: [] }
+        : planUndo({ c, who: asker.who, row, latest: change, nowMs: change.at });
+      if (made.some((one) => moved.has(one.id))) stays.push({ one, no: stay(WHY.changed) });
+      else if (!plan.ok) stays.push({ one, no: stay(plan.say) });
       else {
-        units.push([...(madeFrom.get(id) ?? []), ...plan.commands]);
+        units.push([...made, ...plan.commands]);
         about.push({ ...one, rev });
       }
     }

@@ -1,5 +1,4 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { makeKinLimitsOffHooks } from "@t3tools/client-runtime/kin/react/kinLimitsOffHooks";
 import { useMessages } from "gt-react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinRuleMailboxes } from "@t3tools/client-runtime/kin/kinConnections";
@@ -77,8 +76,6 @@ import {
   KinConnectionsMissing,
   type KinConnectionsParams,
 } from "./kinConnectionTarget";
-
-const { useKinLimitsOffLines } = makeKinLimitsOffHooks(kinHookApp);
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: KinOrgId };
 export type KinMailRuleParams = KinConnectionsParams & {
@@ -602,7 +599,6 @@ function RulePage(props: {
         : listed
       : listed;
   const limitsOn = block._tag !== "ready" || block.limitsOn;
-  const offLines = useKinLimitsOffLines(environmentId, useMessages());
   const actions = rule === null ? null : kinMailRuleActions(rule, can, limitsOn);
   const historyAtom = kinClient.mailRuleHistory({ environmentId, input: { orgId, ruleId } });
   const history = useAtomValue(
@@ -668,7 +664,7 @@ function RulePage(props: {
     leads,
     mailbox,
     now,
-    limitsOff: limitsOn ? undefined : offLines,
+    limitsOn,
     resolve: m,
   });
   const active = leads.filter((lead) => lead.retired === undefined);

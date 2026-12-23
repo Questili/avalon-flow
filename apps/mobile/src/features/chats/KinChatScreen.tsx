@@ -128,7 +128,7 @@ import {
   type KinComposerHandle,
 } from "./components/KinComposer";
 import { KinEmptyChat } from "./components/KinEmptyChat";
-import { KinFilesUndoToast as KinUndoToast } from "./components/KinFilesUndoToast";
+import { KinUndoToast } from "./components/KinUndoToast";
 import { KinFeedReveal } from "./components/kinFeedReveal";
 import { KinOutsideMediaPlaceContext } from "./components/kinOutsidePlace";
 import { askForKinNotifications } from "./notifications/installKinNotifications";
@@ -249,6 +249,7 @@ import {
   type KinChatFeedRead,
 } from "@t3tools/client-runtime/kin/react/useKinChatSession";
 import { useKinChatStops } from "@t3tools/client-runtime/kin/react/useKinChatStops";
+import { useKinSlowRefresh } from "@t3tools/client-runtime/kin/react/useKinSlowRefresh";
 import { makeKinChatReactionHooks } from "@t3tools/client-runtime/kin/react/useKinChatReactions";
 import {
   useKinChatWorkTrail,
@@ -511,9 +512,6 @@ function KinLiveChat(props: {
             ? null
             : ownedAgentId !== null
               ? {
-                  // Uncut: the phone's intro cuts a long charter itself.
-                  charter: screen.lead?.charter ?? null,
-                  setsUp: screen.setsUp,
                   open: () =>
                     navigation.navigate("KinLead", {
                       environmentId,
@@ -523,8 +521,6 @@ function KinLiveChat(props: {
                 }
               : contact !== null
                 ? {
-                    charter: null,
-                    setsUp: false,
                     open: () =>
                       navigation.navigate("KinLead", {
                         environmentId,
@@ -794,9 +790,6 @@ function KinChatPage(props: {
   readonly ownsLead?: boolean;
   /** This direct chat's lead, for its details and the owner's intro; null otherwise. */
   readonly lead?: {
-    readonly charter: string | null;
-    /** The viewer's own Chief of staff, whose intro may name the company's answer. */
-    readonly setsUp: boolean;
     readonly open: () => void;
   } | null;
   /** What the owner of someone else's lead wrote for the people let message it. */
@@ -889,8 +882,6 @@ function KinChatPage(props: {
             environmentId={state.environmentId}
             chatId={props.chatId}
             agentName={props.agentName}
-            charter={lead?.charter ?? null}
-            setsUp={lead?.setsUp === true}
             chat={state.chat}
             connected={state.connected}
             offline={state.offline}
@@ -1112,8 +1103,6 @@ function KinChatFeed(props: {
   readonly chatId: KinChatId;
   readonly agentName: string | null;
   /** What the viewer made their lead for, shown on the first-run intro. */
-  readonly charter: string | null;
-  readonly setsUp: boolean;
   readonly chat: KinSynced<KinChatState>;
   readonly connected: boolean;
   /** Known unreachable, not just still on its first connection attempt. */
@@ -1467,12 +1456,14 @@ function KinChatFeed(props: {
     setFollow(next);
   };
   const reconnect = useKinReconnect(props.environmentId);
+  const slow = useKinSlowRefresh(props.connected && !props.chat.live);
   const notice = kinStaleNotice(
     {
       connected: props.connected,
       offline: props.offline,
       live: props.chat.live,
       savedAt: props.chat.savedAt,
+      slow,
     },
     reconnect.status,
     (date) => offlineTime.format(date),
@@ -2008,10 +1999,7 @@ function KinChatFeed(props: {
     showIntro && props.agentName !== null ? (
       <KinIntro
         environmentId={props.environmentId}
-        orgId={KinOrgId.make(props.orgId)}
         agentName={props.agentName}
-        charter={props.charter}
-        setsUp={props.setsUp}
         onSend={sendSample}
         onStart={startSample}
       />
@@ -2296,7 +2284,7 @@ function KinChatFeed(props: {
             </View>
           )}
           {props.pausedLine}
-          {props.connected && props.chat.live && trail.steps.length > 0 ? (
+          {props.connected && props.chat.live && trail.saysMore ? (
             <View className="pb-2">
               <KinWorkTrail
                 environmentId={props.environmentId}

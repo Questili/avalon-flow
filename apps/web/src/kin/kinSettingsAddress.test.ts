@@ -14,9 +14,9 @@ describe("openKinSettingsInstead", () => {
     const history = createMemoryHistory({
       initialEntries: ["/kin/env/org/chat-1?agent=finance&tab=x"],
     });
-    openKinSettingsInstead(history, "check-ins", "agent");
+    openKinSettingsInstead(history, "memory", "agent");
     expect(`${history.location.pathname}${history.location.search}`).toBe(
-      "/kin/env/org/chat-1?tab=x&settings=check-ins",
+      "/kin/env/org/chat-1?tab=x&settings=memory",
     );
     closeKinSettings(history);
     expect(history.location.search).toBe("?agent=finance&tab=x");

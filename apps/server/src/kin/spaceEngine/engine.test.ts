@@ -6,15 +6,20 @@ import { describe, expect, it } from "vite-plus/test";
 import { access } from "./access.ts";
 import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
+import { closedNotes } from "./checker/closedNotes.ts";
 import { fullCheck } from "./checker/full.ts";
+import { roleGaps } from "./checker/roleGaps.ts";
 import { roleNotes } from "./checker/roleNotes.ts";
+import { trapsIn } from "./checker/traps.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
 import {
   addDate,
   checksOf,
   decide,
+  decideInTurns,
   empty,
+  PLAIN,
   put,
   run,
   cx,
@@ -34,6 +39,7 @@ import { LEAVE } from "./fixtures/leave.ts";
 import { parity, randomly } from "./parity.ts";
 import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
 import { holding, recIn, withRec } from "./recList.ts";
+import { seer } from "./sight.ts";
 import { takesNotes } from "./takes.ts";
 import type { Cmd, Raw } from "./types.ts";
 import { yaml } from "./yaml.ts";
@@ -82,6 +88,16 @@ const value = (c: C, s: State, id: string, name: string, me = "rhea") => {
 const starters = NodeFS.readdirSync(`${HERE}/starters`)
   .filter((f) => f.endsWith(".yaml"))
   .map((f) => f.slice(0, -".yaml".length));
+it("stops on the way through a long request, and decides the same", () => {
+  const { c } = compileSources(starters.map(starter));
+  const cmds = Array.from({ length: 300 }, (_, at) => add("clients", { name: `Client ${at}` }));
+  const deciding = decideInTurns(c, empty(c, TODAY), owner, cmds);
+  let stops = 0;
+  let step = deciding.next();
+  for (; !step.done; step = deciding.next()) stops += 1;
+  expect(stops).toBeGreaterThan(5);
+  expect(step.value).toEqual(decide(c, empty(c, TODAY), owner, cmds));
+});
 describe("the shipped Spaces as one company", () => {
   const { c, problems } = compileSources(starters.map(starter));
   it("includes the four that run the work and plans", () => {
@@ -910,8 +926,8 @@ describe("a role that brings another", () => {
     expect(roleSays(c, "desk", "team")).toEqual([
       {
         of: "Jobs",
-        sees: "Those looked after by them, or with them in helpers, except any marked “owners only”.",
-        can: "Add. Edit and use “mark done”, except on those that are only with them in helpers. Can't change looked after by, helpers or owners only.",
+        sees: "Those looked after by them, or with their name under “helpers”, except any marked “owners only”.",
+        can: "Add. Edit and use “mark done”, except on those only with their name under “helpers”. Can't change looked after by, helpers or owners only.",
         hides: "All amounts, asked by, code and phone",
         hidden: ["Price", "Cost", "Asked by", "Code", "Phone"],
       },
@@ -991,6 +1007,46 @@ describe("a role with more on its own records", () => {
     expect(decide(c, given, zoya, [edit("jobs:1", { by: "zoya" })])).toMatchObject({
       rule: "role",
     });
+  });
+  it("tells of a field only by the grant that opens the record", () => {
+    const c = company(`
+space: files
+name: Files
+kinds:
+  papers:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      box: { type: choice, of: [a, b], need: true }
+      code: { type: text, need_at: [final] }
+      fee: { type: number, places: 0 }
+    stages: { draft: {}, final: {} }
+    moves: { settle: { from: [draft], to: final } }
+    rules: { low: { say: The fee is too high., is: "stage = 'draft' or blank(fee) or fee < 10" } }
+    same: { fields: [fee], where: "not blank(fee)" }
+roles:
+  clerk:
+    papers:
+      - { see: "box = 'a'", show: [name, box, stage], do: [settle] }
+      - { see: "box = 'b'", show: [name, box, stage, code, fee], do: [add, settle] }
+`);
+    const clerk = person("clerk");
+    const s = world(c, [
+      add("papers", { name: "A", box: "a" }),
+      add("papers", { name: "B", box: "b" }),
+      add("papers", { name: "Dear", box: "a", code: "x", fee: 70 }),
+      add("papers", { name: "Dear too", box: "b", code: "x", fee: 71 }),
+    ]);
+    const settle = (id: string) => decide(c, s, clerk, [{ do: "move", id, by: "settle" }]);
+    const hidden = { no: PLAIN, rule: "hidden", step: 0 };
+    expect(settle("papers:1")).toEqual(hidden);
+    expect(settle("papers:2")).toMatchObject({ rule: "needs", field: "code" });
+    expect(settle("papers:3")).toEqual(hidden);
+    expect(settle("papers:4")).toMatchObject({ no: "The fee is too high." });
+    const like = (fee: number) =>
+      decide(c, s, clerk, [add("papers", { name: "New", box: "b", fee })]);
+    expect(like(70)).toHaveProperty("ok");
+    expect(like(71)).toMatchObject({ ask: ["papers:4"] });
   });
   it("is proven, and refused where one grant would tell what another hides", () => {
     const proof = (body: string) => {
@@ -1157,6 +1213,14 @@ roles:
     expect(said(hires(paid, `    rules: { settled: { say: "x", is: "fee > 0" } }`))).toContain(
       "Another rule of",
     );
+    // A plain rule holds whoever saves next. It is asked only when what it reads changes, so it may
+    // go by the company's details as they are then.
+    const rule = (is: string) =>
+      said(hires(paid, `    rules: { fair: { say: "x", is: "${is}" } }`));
+    expect(rule("by = me")).toContain(
+      "kinds.hires.rules.fair: This has to stay true whatever changes, but it goes by who is making a change (`me`)",
+    );
+    for (const is of ["blank(company.state)", "workdays(on, on) > 0"]) expect(rule(is)).toBe("");
   });
 });
 
@@ -1277,7 +1341,7 @@ ${more}
 });
 
 describe("the database and the checker's reader", () => {
-  const some = Array.from({ length: 8 }, (_, seed) => ({ seed, c: anyDefinition(seed) }));
+  const some = Array.from({ length: 12 }, (_, seed) => ({ seed, c: anyDefinition(seed) }));
   it("answer alike for definitions and records made up at random", () => {
     for (const { seed, c } of some)
       expect(`${seed}: ${parity(c, [], { seed }).differ ?? "alike"}`).toBe(`${seed}: alike`);
@@ -1512,6 +1576,55 @@ roles:
     const shown = saved(mark(hidden, as("zoya"), "no"));
     // Saying the same again changes nobody's name.
     expect(recIn(saved(mark(shown, owner, "no")).by.tasks!, "tasks:1")!.f.marked_by).toBe("zoya");
+  });
+  it("leaves whoever marked a task private, or took it out, only what they have without that", () => {
+    const c = withHeldRoles(company(...starters.map((one) => starter(one).body)));
+    const as = (role: string): Who => ({
+      id: "dev",
+      owner: false,
+      roles: [...withAlso(c, [heldIn("projects", "team"), heldIn("tasks", role)])],
+    });
+    const dev = as("team");
+    const taker = as("takes_tasks_out");
+    const edit = (id: string, given: Record<string, unknown>) =>
+      ({ do: "edit", id, with: given }) as const;
+    const take = { do: "move", id: "tasks:1", by: "take_out" } as const;
+    const does = (state: State, who: Who, ...commands: Parameters<typeof decide>[3]) =>
+      saved(decide(c, state, who, commands));
+    const opens = (state: State, who: Who, id = "tasks:1") =>
+      seer(c, state, who)!(recIn(state.by.tasks!, id)!);
+    const s = world(c, [
+      add("projects", { name: "Site", people: ["dev"] }),
+      add("projects", { name: "Merger" }),
+      add("tasks", { what: "Deck", project: "projects:1", owner: "rhea" }),
+    ]);
+    const leaves = (state: State) =>
+      does(
+        state,
+        owner,
+        edit("projects:1", { people: [] }),
+        edit("tasks:1", { project: "projects:2" }),
+      );
+
+    const hidden = does(s, dev, edit("tasks:1", { private: "yes" }));
+    expect(opens(hidden, dev)).toBe(true);
+    expect(opens(leaves(hidden), dev)).toBe(false);
+    const shown = does(hidden, dev, edit("tasks:1", { private: "no" }));
+    expect(opens(shown, dev)).toBe(true);
+    expect(opens(leaves(shown), dev)).toBe(false);
+    // One they asked for stays theirs to open again, in a project or not.
+    const own = does(s, dev, add("tasks", { what: "Pay review", owner: "zoya", private: "yes" }));
+    expect(opens(own, dev, "tasks:2")).toBe(true);
+    expect(opens(does(own, dev, edit("tasks:2", { private: "no" })), dev, "tasks:2")).toBe(true);
+
+    const out = does(s, taker, take);
+    expect(opens(out, taker)).toBe(true);
+    const back = does(out, taker, edit("tasks:1", { project: "projects:1" }));
+    expect(opens(back, taker)).toBe(true);
+    const gone = leaves(back);
+    expect(opens(gone, taker)).toBe(false);
+    expect(decide(c, gone, taker, [take])).toHaveProperty("no");
+    expect(opens(does(gone, owner, edit("tasks:1", { project: null })), taker)).toBe(false);
   });
   it("takes no currency there isn't", () => {
     for (const currency of ["constructor", "__proto__", "toString", "XXX"])
@@ -1835,12 +1948,15 @@ roles:
     const cmd: Cmd = { do: "move", id: "vans:1", by: "send", with: given };
     return decide(c, s, person("driver"), [cmd]);
   };
-  const notes = (c: C) => roleNotes(c, "driver", proveRole(c, "driver", checksOf(c).when)).join();
+  const never = (c: C) =>
+    roleGaps(c)
+      .problems.map(({ at, why }) => `${at}: ${why}`)
+      .join();
   const day = { left_on: TODAY };
   const filled = company(boxes("auto: true", "do: [add]"));
   expect(send(filled, day)).toMatchObject({ ok: true });
   expect(send(filled)).toMatchObject({ no: "Fill in left on first.", field: "left_on" });
-  expect(notes(filled)).not.toContain("always refuses");
+  expect(never(filled)).toBe("");
   const typed: Cmd = { do: "add", kind: "rows", with: { van: "vans:1", how_many: 1 } };
   expect(
     decide(
@@ -1852,10 +1968,201 @@ roles:
   ).toMatchObject({ no: "You can't change that here." });
   const looks = company(boxes("auto: true", "do: []"));
   expect(send(looks, day)).toMatchObject({ rule: "role" });
-  expect(notes(looks)).toContain("which they may not add");
+  expect(never(looks)).toContain("roles.driver.vans.do.send: driver is given vans.send");
+  expect(never(looks)).toContain("which they may not add");
+  // Said of the role people are given, with all it brings.
+  const both = company(
+    `${boxes("auto: true", "do: []")}  packer: { rows: { see: all, do: [add] } }\n  lead: { also: [driver, packer] }\n`,
+  );
+  expect(never(both)).toBe("");
   const fixed = company(boxes("need: false", "fixed: [how_many], do: [add]"));
   expect(send(fixed, day)).toMatchObject({ rule: "role" });
-  expect(notes(fixed)).toContain("rows.how_many, which they may not set");
+  expect(never(fixed)).toContain("rows.how_many, which they may not set");
+  // A step of a part is taken by whoever edits what it belongs to.
+  const crates = (rows: string) =>
+    company(`space: crates
+name: Crates
+kinds:
+  loads: { title: name, fields: { name: { type: text, need: true } } }
+  crates:
+    fields: { load: { type: link, to: loads, need: true, part: true } }
+    stages: { full: {}, lost: {} }
+    moves: { lose: { from: [full], to: lost, makes: { kind: claims, link: crate } } }
+  claims: { fields: { crate: { type: link, to: crates, auto: true } } }
+roles:
+  hand: { loads: { see: all, do: [edit] }, claims: { see: all, do: [${rows}] } }
+`);
+  expect(never(crates("add"))).toBe("");
+  expect(never(crates(""))).toMatch(/hand is given crates.lose.*Whoever may edit loads/);
+});
+it("names what is written correctly and seldom means what it says", () => {
+  const jobs = (moves: string, more = "") => `space: jobs
+name: Jobs
+kinds:
+  jobs:
+    fields:
+      holder: { type: person }
+      last: { type: person, auto: true }
+      kept: { type: text, words: Kept }
+    stages: { open: {}, doing: {}, done: {} }
+    moves:
+      start: { from: [open], to: doing }
+      finish: { from: [doing], to: done }
+      ${moves}
+${more}`;
+  const traps = (moves: string, more?: string) => trapsIn(company(jobs(moves, more)));
+  expect(traps("reopen: { from: [done], to: previous }")).toEqual({ problems: [], notices: [] });
+  expect(traps("note: { from: [open, doing], to: previous, asks: [kept] }").problems).toMatchObject(
+    [
+      {
+        at: "kinds.jobs.moves.note.to",
+        why: expect.stringContaining('a new one at "open" has none'),
+      },
+    ],
+  );
+  expect(traps("note: { from: [doing], to: previous, asks: [kept] }").notices.join()).toContain(
+    'back to the step it was at before "doing"',
+  );
+  const roles = "roles: { hand: { jobs: { see: all } }, lead: { also: [hand] } }";
+  expect(traps("reopen: { from: [done], to: previous }", roles).notices.join()).toContain(
+    "Nobody can be given hand (comes with lead) alone",
+  );
+  const comma = jobs("stop: { from: [doing], to: open }").replace(
+    "words: Kept }",
+    "words: Kept back, still to come, later }",
+  );
+  expect(said(comma)).toBe(
+    'jobs: kinds.jobs.fields.kept: "still to come" stands alone here, because a comma ended the words of `words` before it. Put them in quotes: words: "Kept back, still to come, later".',
+  );
+  // What a step clears can be kept by the same step, and asked about by it.
+  const c = company(
+    jobs(
+      'give_up: { from: [doing], to: open, clears: [holder], sets: { last: holder }, only_if: { say: Not yours., is: "holder = me" } }',
+    ),
+  );
+  const s = world(c, [
+    add("jobs", { holder: "rhea" }, "a"),
+    { do: "move", id: "$a", by: "start" },
+    { do: "move", id: "$a", by: "give_up" },
+  ]);
+  expect(s.by.jobs![0]!.f).toMatchObject({ holder: null, last: "rhea" });
+});
+it("takes the best and the worst of a number, blank while there is none", () => {
+  const marks = (more = "", school = "") => `space: school
+name: School
+kinds:
+  pupils:
+    title: name
+    fields: { name: { type: text, need: true }, owner_note: { type: text } }
+    values: { best: "max(marks.mark)", worst: "min(marks.mark where mark > 0)" }
+  marks:
+    fields:
+      pupil: { type: link, to: pupils, need: true }
+      mark: { type: number, places: 1, signed: true }
+      seen: { type: choice, of: ["yes", "no"], start: "'no'" }
+    done: "seen = 'yes'"
+    waits: { on: ${more || "owners"} }
+figures: { top: "max(marks.mark)" }
+${school}`;
+  const c = company(marks());
+  const s = world(c, [
+    add("pupils", { name: "Ana" }, "a"),
+    add("pupils", { name: "Ben" }),
+    ...[71.5, null, -3, 64].map((mark) => add("marks", { pupil: "$a", mark })),
+  ]);
+  expect(["best", "worst"].map((name) => value(c, s, "pupils:1", name))).toEqual([71.5, 64]);
+  expect(value(c, s, "pupils:2", "best")).toBe(null);
+  expect(run(cx(c, s), c.figures.school__top!.node)).toBe(71.5);
+  expect(parity(c, [s]).differ).toBeUndefined();
+  expect(said(marks().replace("max(marks.mark)", "max(marks.seen)"))).toContain(
+    '"max" needs a number or an amount',
+  );
+  // It can wait on the owners by name, and only where no role is called that.
+  expect(view(c, s, owner).waits[0]).toMatchObject({ role: "owners" });
+  expect(said(marks("nobody"))).toContain('Nobody here is called "nobody"');
+  expect(said(marks("owners", "roles: { owners: { pupils: { see: all } } }"))).toContain(
+    "owners can't open marks",
+  );
+  // What one Space adds to another's kind is written as it is at home.
+  const more = `space: club
+name: Club
+uses:
+  pupils: { values: { hopeful: { is: "if(best > 60, 'yes', 'no')", words: Could join, late: true } } }
+kinds: {}
+`;
+  const both = company(marks(), more);
+  expect(both.kinds.pupils!.values.hopeful).toMatchObject({ late: true });
+  expect(value(both, s, "pupils:1", "hopeful")).toBe("yes");
+  const automations = canOf({
+    c,
+    spaces: ["school"],
+    people: [],
+    home: "INR",
+    needs: [],
+    agent: "",
+  });
+  expect(automations.itself).toEqual(["Asks the owners about marks until one of them answers."]);
+});
+it("asks whether something that is over should still be given new ones", () => {
+  const sites = (stages: string, more = "") =>
+    closedNotes(
+      company(`space: sites
+name: Sites
+kinds:
+  sites:
+    fields: { name: { type: text, need: true } }
+    stages: { open: {}, ${stages} }
+    moves: { close: { from: [open], to: closed } }
+    done: "stage = 'closed'"
+  bills: { fields: { site: { type: link, to: sites, need: true } }${more} }
+`),
+    );
+  const [asks] = sites("closed: {}");
+  expect(asks).toContain('New bills can still be added to sites at "closed".');
+  const paste = JSON.parse(/\{.*\}/.exec(asks!)![0]) as { set: Record<string, unknown> };
+  const only = JSON.stringify(paste.set["kinds.bills.only_if"]);
+  expect(sites("closed: { locks: true }", `, only_if: ${only}`)).toEqual([]);
+});
+it("says when a role never sees a list, and only loses the order when just that is hidden", () => {
+  const jobs = (show: string, more = "") =>
+    company(`space: jobs
+name: Jobs
+kinds:
+  jobs:
+    title: what
+    fields: { what: { type: text, need: true }, due: { type: date } }
+    stages: { open: {}, done: {} }
+    moves: { finish: { from: [open], to: done } }
+    done: "stage = 'done'"
+roles:
+  hand: { jobs: { see: all, show: [${show}], do: [add] } }
+screens:
+  home:
+    open: { list: jobs, where: "stage = 'open'", show: [what], sort: due }
+${more}`);
+  const all = "    all: { instead_of: open, list: jobs, show: [what], sort: -due }\n";
+  const [lost] = roleGaps(jobs("what, due")).problems;
+  expect(lost!.at).toBe("roles.hand.jobs.show");
+  expect(lost!.why).toContain("screens.home.open goes by jobs.stage");
+  expect(lost!.why).toContain("Add stage to `show` in roles.hand.jobs");
+  expect(roleGaps(jobs("what, due", all)).problems).toEqual([]);
+  expect(roleGaps(jobs("what, due", all)).notices.join()).toContain(
+    "isn't shown screens.home.open",
+  );
+  expect(roleGaps(jobs("what, due, stage"))).toEqual({ problems: [], notices: [] });
+  const c = jobs("what, stage");
+  expect(roleGaps(c).problems).toEqual([]);
+  expect(roleGaps(c).notices.join()).toContain(
+    "without its order, since they aren't shown jobs.due",
+  );
+  const s = world(c, [
+    add("jobs", { what: "Later", due: "2027-02-01" }),
+    add("jobs", { what: "Sooner", due: "2027-01-01" }),
+  ]);
+  const names = (who: Who) => view(c, s, who).lists["jobs__home.open"]!.rows.map((row) => row.what);
+  expect(names(owner)).toEqual(["Sooner", "Later"]);
+  expect(names(person("hand"))).toEqual(["Later", "Sooner"]);
+  expect(parity(c, [s]).differ).toBeUndefined();
 });
 
 it("keeps each of several things in one booking at a time", () => {
@@ -2064,6 +2371,8 @@ kinds:
       worked: "workdays(first_day, last_day)"
       reply_by: "add_workdays(asked_at, within)"
       due: "add_workdays(first_day, within)"
+      answer_by: "add_workhours(asked_at, within)"
+      took: "workhours(asked_at, answer_by)"
     rules:
       some_days: { say: Those are all days off already., is: "days_off > 0" }
       fits: { say: That is more working days than there are., is: "days_off <= workdays(first_day, last_day)" }
@@ -2118,6 +2427,28 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
     expect(read(s, "reply_by")).toBe("2026-12-22T16:30");
   });
 
+  it("counts hours only while the company is open", () => {
+    const answer = (asked_at: string, within: number, company?: State["company"]) => {
+      const given = { first_day: "2026-12-18", last_day: "2027-01-20", days_off: 1 };
+      const s = saved(ask(at(company), { ...given, asked_at, within }));
+      return [read(s, "answer_by"), read(s, "took")];
+    };
+    // Nine to five until it says otherwise. The 18th is a Friday.
+    expect(answer("2026-12-18T10:20", 4)).toEqual(["2026-12-18T14:20", 4]);
+    expect(answer("2026-12-18T15:00", 2)).toEqual(["2026-12-18T17:00", 2]);
+    expect(answer("2026-12-18T15:00", 4)).toEqual(["2026-12-21T11:00", 4]);
+    expect(answer("2026-12-19T23:10", 1)).toEqual(["2026-12-21T10:00", 1]);
+    const shop = {
+      hours: ["10:00", "20:30"],
+      days_off: ["sun"],
+      holidays: ["2026-12-21"],
+    } as const;
+    expect(answer("2026-12-18T20:00", 11, shop)).toEqual(["2026-12-19T20:30", 11]);
+    expect(answer("2026-12-18T20:00", 12, shop)).toEqual(["2026-12-22T11:00", 12]);
+    expect(answer("2026-12-22T10:30", -1, shop)).toEqual(["2026-12-19T20:00", 0]);
+    expect(answer("2026-12-18T20:00", 0)).toEqual(["2026-12-18T20:00", 0]);
+  });
+
   it("keeps what is stored when a holiday is added later, and never holds it against the record", () => {
     const before = saved(ask(at(undefined), { first_day: "2026-12-18", last_day: "2026-12-21" }));
     const after = { ...before, company: { holidays: ["2026-12-21"] } };
@@ -2135,15 +2466,26 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
     for (let round = 0; round < 12; round++) {
       const days_off = week.filter(() => chance(0.3)).slice(0, 6);
       const holidays = Array.from({ length: round * 4 }, () => day(below(900)));
+      const opens = below(1000);
+      const shuts = opens + 1 + below(1439 - opens);
+      const clock = (minute: number) =>
+        `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+      const hours = [clock(opens), clock(shuts)] as const;
       const isOff = (d: string) =>
         holidays.includes(d) ||
         (days_off as ReadonlyArray<string>).includes(week[(Date.parse(d) / 864e5 + 4) % 7]!);
-      let s = at({ days_off, holidays }, "2026-08-01");
+      let s = at({ days_off, holidays, hours }, "2026-08-01");
       for (let i = 0; i < 40; i++) {
         const from = below(800);
         const [first_day, last_day] = [day(from), day(from + below(60) - 5)];
         const within = below(41) - 20;
-        const given = { first_day, last_day, days_off: 1, within, asked_at: `${last_day}T09:15` };
+        const given = {
+          first_day,
+          last_day,
+          days_off: 1,
+          within,
+          asked_at: `${last_day}T${clock((i * 397) % 1440)}`,
+        };
         const r = {
           ...saved(ask(at({ days_off: [] }), { first_day, last_day: first_day })).by.requests![0]!,
         };
@@ -2162,7 +2504,20 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
         const told = `${first_day} ${last_day} ${within} ${days_off.join()} ${holidays.join()}`;
         expect(said("worked"), told).toBe(worked);
         expect(said("due"), told).toBe(onward(first_day));
-        expect(said("reply_by"), told).toBe(`${onward(last_day)}T09:15`);
+        expect(said("reply_by"), told).toBe(`${onward(last_day)}${given.asked_at.slice(10)}`);
+        let [d, minute] = [last_day, (i * 397) % 1440];
+        const ahead = within > 0;
+        for (let left = Math.abs(within) * 60; left > 0;) {
+          const [from, to] = ahead
+            ? [Math.max(minute, opens), shuts]
+            : [opens, Math.min(minute, shuts)];
+          const some = isOff(d) ? 0 : Math.max(0, Math.min(left, to - from));
+          left -= some;
+          if (left === 0) minute = ahead ? from + some : to - some;
+          else [d, minute] = ahead ? [addDate(d, 1, "days")!, 0] : [addDate(d, -1, "days")!, 1440];
+        }
+        expect(said("answer_by"), told).toBe(`${d}T${clock(minute)}`);
+        expect(said("took"), told).toBe(Math.max(0, within));
       }
       expect(parity(c, [s]).differ).toBeUndefined();
     }
@@ -2174,6 +2529,7 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
     expect(value("add_workdays(first_day, days_off)")).toMatch(/whole days.*places: 0/);
     expect(value("workdays(first_day)")).toContain("workdays takes 2 parts, not 1.");
     expect(value("workdays(first_day, 3)")).toContain("The second part of workdays");
+    expect(value("workhours(first_day, asked_at)")).toMatch(/needs a time of day.*plain day/);
     const story = (details: string) =>
       playExamples(
         company(`${LEAVE}examples:
@@ -2188,5 +2544,8 @@ figures: { away: "sum(requests.days_off on first_day where workdays(first_day, l
     expect(story("{ holidays: [2026-12-21] }")).toBe("");
     expect(story("{ days_off: [sunday], holidays: [2026-12-21] }")).toContain('"sunday"');
     expect(story("{ holidays: [Christmas] }")).toContain('"Christmas"');
+    expect(story('{ holidays: [2026-12-21], hours: ["18:00", "09:00"] }')).toContain(
+      "opens and shuts",
+    );
   });
 });

@@ -193,15 +193,16 @@ function Profile(
           {countryProblem === null ? null : <Notice message={countryProblem} tone="danger" />}
         </ListSection>
       ) : null}
-      <Text textRole="footnote" className="px-2 text-foreground-muted">
-        {[
-          waiting ? m(KIN_COMPANY.countryRequired) : null,
-          profile.legalName === null ? m(KIN_COMPANY.templateName) : null,
-          m(KIN_COMPANY.templateOptional),
-        ]
-          .filter(Boolean)
-          .join("\n")}
-      </Text>
+      {waiting || profile.legalName === null ? (
+        <Text textRole="footnote" className="px-2 text-foreground-muted">
+          {[
+            waiting ? m(KIN_COMPANY.countryRequired) : null,
+            profile.legalName === null ? m(KIN_COMPANY.templateName) : null,
+          ]
+            .filter(Boolean)
+            .join("\n")}
+        </Text>
+      ) : null}
       {empty ? (
         <EmptyState variant="plain" title={KIN_COMPANY.title} detail={KIN_COMPANY.empty} />
       ) : (

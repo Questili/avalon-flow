@@ -159,7 +159,7 @@ describe("KinDocPage since-looked line", () => {
     expect(document.querySelector('[data-slot="kin-since-looked"]')).toBeNull();
   });
 
-  it("hides Restore, Export, and See changes on generated PDF docs and confirms Delete on deletable docs", async () => {
+  it("hides Restore, Export, and See changes on generated PDF docs and deletes a deletable doc with Undo", async () => {
     const rheaId = KinPersonId.make("rhea");
     const rhea = { _tag: "person", personId: rheaId } as const;
     const pdfV1 = {
@@ -291,21 +291,12 @@ describe("KinDocPage since-looked line", () => {
     expect(page.getByRole("button", { name: "See changes" }).query()).toBeNull();
     await expect.element(page.getByRole("button", { name: "Open PDF" }).first()).toBeVisible();
 
-    // Close History sheet and check Doc actions menu hides Export and confirms Delete.
+    // Close History sheet and check Doc actions menu hides Export and deletes with Undo.
     await screen.rerender(renderDoc(false));
     await userEvent.click(page.getByRole("button", { name: "Doc actions" }));
     expect(page.getByRole("menuitem", { name: /Export/ }).query()).toBeNull();
     await userEvent.click(page.getByRole("menuitem", { name: "Delete" }));
 
-    const confirm = page.getByRole("alertdialog");
-    await expect.element(confirm.getByText("Delete this document?")).toBeVisible();
-    await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
-    await expect.element(confirm).not.toBeInTheDocument();
-    expect(state.trashed).toEqual([]);
-
-    await userEvent.click(page.getByRole("button", { name: "Doc actions" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Delete" }));
-    await userEvent.click(page.getByRole("alertdialog").getByRole("button", { name: "Delete" }));
     await vi.waitFor(() => expect(state.trashed).toEqual([["F-99"]]));
     expect(onGo).toHaveBeenCalledWith(null);
   });

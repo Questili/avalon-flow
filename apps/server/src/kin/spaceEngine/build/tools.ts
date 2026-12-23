@@ -19,7 +19,7 @@ import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
-import { readingPerson } from "../../connections/turnMailbox.ts";
+import { workingFor } from "../../connections/turnMailbox.ts";
 import { KinServer } from "../../KinServer.ts";
 import { chatAsker, turnChat } from "../../lead/Audience.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
@@ -31,8 +31,8 @@ import { chiefRequest } from "../../work/chiefRequest.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
+import { beaten } from "../history/beaten.ts";
 import { admitted, leadTool, viewOf, type Lead } from "../../work/leadWork.ts";
-import { playExamples } from "../examples.ts";
 import { kindOfId } from "../engine.ts";
 import type { C, Def, FieldDef } from "../lang.ts";
 import { near } from "../parse.ts";
@@ -52,7 +52,7 @@ import type {
   Who,
 } from "../types.ts";
 import { filesGiven, fromChat, resolveSpaceFiles } from "./agentFiles.ts";
-import { problem, treeOf } from "./body.ts";
+import { treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { canText } from "./can.ts";
 import { peopleIn } from "./layer.ts";
@@ -71,7 +71,8 @@ import {
   namedIn,
   shownRows,
 } from "./records.ts";
-import { defsOf, neededDrafts, readWhole } from "./whole.ts";
+import { readyMade, starterSources, starterWords } from "../starters/starters.ts";
+import { defsOf, neededDrafts } from "./whole.ts";
 import { capital, listed as listedNames, manyOf } from "./words.ts";
 
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -132,6 +133,8 @@ export const SpaceMapResult = Schema.Struct({
   /** "2 (live), 22 Dec 2026: New totals: hours spent." */
   versions: Schema.optional(Schema.Array(Schema.String)),
   archived: Schema.optional(Schema.Array(Schema.String)),
+  /** Ready-made ones not in use: "invoices: Quotes, invoices and payments, and what you are owed." */
+  ready: Schema.optional(Schema.Array(Schema.String)),
   next: Schema.optional(Schema.String),
 });
 
@@ -142,12 +145,19 @@ export const SpaceDraftInput = Schema.Struct({
   body: Schema.optional(Schema.String.check(Schema.isMaxLength(200_000))).annotate({
     description: "The whole definition as YAML. For a new Space, or to replace the draft.",
   }),
+  ready: Schema.optional(Schema.Literal(true)).annotate({
+    description: "Alone: start from the ready-made Space of this name, from space_map.",
+  }),
   set: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)).annotate({
     description:
       'Small changes by place: {"kinds.loans.fields.note": {"type": "text"}, "figures.late": "count(loans where late = \'yes\')"}. The place is what a problem names; lists count from 1.',
   }),
   clear: Schema.optional(Schema.Array(Schema.String)).annotate({
     description: 'Places to take away: ["kinds.loans.rules.enough"].',
+  }),
+  keep: Schema.optional(Schema.Array(Schema.String)).annotate({
+    description:
+      "Kinds a problem says are already kept elsewhere and that really are something else. The card tells the owner, who decides.",
   }),
   rev: Schema.optional(NonNegativeInt).annotate({
     description: "The rev you last read; refused if someone changed the draft since.",
@@ -375,7 +385,7 @@ export const turnOf = Effect.fn("SpaceEngineTools.turn")(function* (
   const build = yield* hostOf;
   if (build === undefined) return yield* refuse(ENGINE_OFF);
   const asked = yield* chatAsker(lead);
-  const personId = asked ?? (yield* triggerMaker(lead)) ?? (yield* readingPerson(lead));
+  const personId = asked ?? (yield* triggerMaker(lead)) ?? (yield* workingFor(lead));
   const orgId = KinOrgId.make(lead.orgId);
   if (personId === null)
     return yield* refuse("I read and change Spaces for one person at a time. Ask me yourself.");
@@ -496,6 +506,24 @@ export const mapOf = (company: Company, rights: Rights, only?: string) => {
   return { spaces, links };
 };
 
+/** What space_map adds for someone who may build. Pure, so the evals answer with it too. */
+export const readyOf = (company: Company, away: ReadonlyArray<string> = []) => {
+  const found = readyMade(company.sources, away);
+  return found.length
+    ? { ready: found.map((one) => `${one.space}: ${starterWords(one.space)}`) }
+    : {};
+};
+export const mapNext = (live: boolean, ready: boolean) =>
+  [
+    live ? "Link to these kinds rather than making a second one." : "Nothing is built yet.",
+    ...(ready
+      ? [
+          'When one of `ready` fits, start from it, space_draft({"space": "<name>", "ready": true}), and change only what they asked.',
+        ]
+      : []),
+    "Otherwise read space_guide, then space_draft.",
+  ].join(" ");
+
 export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
   { build, orgId, asker, chief }: SpaceTurn,
   input: typeof SpaceMapInput.Type,
@@ -523,20 +551,26 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
     .filter((one) => !company.sources.some((live) => live.body === one.body))
     .filter((one) => !away.some((put) => put.space === one.space))
     .map(({ space, rev }) => ({ space, rev }));
+  const ready = readyOf(
+    company,
+    [...away, ...drafts].map((one) => one.space),
+  );
   if (input.space === undefined)
     return {
       ...map,
       ...(listed.length ? { drafts: listed } : {}),
       ...archived,
+      ...ready,
       next: map.spaces.length
-        ? "Link to these kinds rather than making a second one. Read space_guide before you draft."
+        ? mapNext(true, ready.ready !== undefined)
         : listed.length
           ? `No Space is live yet; drafts in progress: ${listed.map((one) => one.space).join(", ")}. Call space_map({"space": "${listed[0]!.space}"}) to read one or space_check({"space": "${listed[0]!.space}"}) to check it.`
-          : "Nothing is built yet. Read space_guide, then space_draft.",
+          : mapNext(false, ready.ready !== undefined),
     };
   const draft = drafts.find((one) => one.space === input.space);
   const live = company.sources.find((one) => one.space === input.space);
-  const definition = draft?.body ?? live?.body;
+  const starter = readyMade(company.sources).find((one) => one.space === input.space);
+  const definition = draft?.body ?? live?.body ?? starter?.body;
   if (definition === undefined) {
     const names = [...new Set([...company.sources, ...drafts].map((one) => one.space))];
     const pick = names[0];
@@ -589,7 +623,36 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
   input: typeof SpaceDraftInput.Type,
 ) {
   const { space, body, set, clear, rev } = input;
-  const patching = set !== undefined || clear !== undefined;
+  const keepBoth = input.keep === undefined ? {} : { keepBoth: input.keep };
+  if (input.ready) {
+    if (
+      body !== undefined ||
+      set !== undefined ||
+      clear !== undefined ||
+      input.version !== undefined
+    )
+      return yield* invalid(
+        `Send ready alone: {"space": "${space}", "ready": true}. Change it with set and clear afterwards.`,
+      );
+    const live = (yield* build.store.company(asker.orgId)).sources;
+    const drafts = yield* build.drafts(asker);
+    const found = readyMade(live).find((one) => one.space === space);
+    if (found === undefined || drafts.some((one) => one.space === space))
+      return yield* invalid(
+        `"${space}" isn't a ready-made Space you can start from now. space_map({}) lists those under ready.`,
+      );
+    for (const one of neededDrafts(live, found, starterSources()))
+      if (!drafts.some((had) => had.space === one.space))
+        yield* build.save(asker, { space: one.space, body: one.body });
+    const state = yield* build.save(asker, { space, body: found.body });
+    const answer = drafted(space, state.draft.rev, state.problems);
+    return {
+      ...answer,
+      next: `space_map({"space": "${space}"}) shows all of it. Change only what they asked with set or clear. ${answer.next}`,
+    };
+  }
+  const patching =
+    set !== undefined || clear !== undefined || (input.keep !== undefined && body === undefined);
   if (input.version !== undefined) {
     if (patching || body !== undefined)
       return yield* invalid(
@@ -603,11 +666,17 @@ export const draftSpace = Effect.fn("SpaceEngineTools.draftSpace")(function* (
       `Send either body or set/clear, never both. Example: {"space": "${space}", "body": "..."} or {"space": "${space}", "set": {"kinds.x.fields.note": {"type": "text"}}}.`,
     );
   if (body !== undefined) {
-    const state = yield* build.save(asker, { space, body, ...(rev === undefined ? {} : { rev }) });
+    const state = yield* build.save(asker, {
+      space,
+      body,
+      ...keepBoth,
+      ...(rev === undefined ? {} : { rev }),
+    });
     return drafted(space, state.draft.rev, state.problems);
   }
   const done = yield* build.patch(asker, {
     space,
+    ...keepBoth,
     ...(set === undefined ? {} : { set }),
     ...(clear === undefined ? {} : { clear }),
     ...(rev === undefined ? {} : { rev }),
@@ -708,27 +777,6 @@ export const checkSpace = Effect.fn("SpaceEngineTools.checkSpace")(function* (
   { build, asker }: SpaceTurn,
   input: typeof SpaceCheckInput.Type,
 ) {
-  // Fail fast in milliseconds on broken example steps instead of waiting minutes for model search.
-  const drafts = yield* build.drafts(asker);
-  const currentDraft = drafts.find((one) => one.space === input.space);
-  if (currentDraft !== undefined) {
-    const company = yield* build.store.company(asker.orgId);
-    const beside = neededDrafts(company.sources, currentDraft, drafts);
-    const whole = readWhole(company.sources, currentDraft, beside);
-    if (whole.c !== undefined && whole.problems.length === 0) {
-      const wrong = playExamples(whole.c);
-      if (wrong.length > 0) {
-        const plain = (text: string) => text.replace(/\b[a-z][a-z0-9_]*?__(?=[a-z])/g, "");
-        return {
-          result: "failed" as const,
-          problems: wrong.map((say) => enrichCheckProblem(problem("examples", plain(say)))),
-          notices: [],
-          unchecked: ["The full search waits until every example step passes."],
-          next: "Fix these failing example steps in one space_draft call, then run space_check again.",
-        };
-      }
-    }
-  }
   let progress: { readonly say: string; readonly done: number; readonly of: number } | undefined;
   const heard = yield* build.check(asker, input.space).pipe(
     Stream.tap((step) =>
@@ -1169,7 +1217,7 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     return {
       ok: false as const,
       command: done.step + 1,
-      say: `Nothing was saved. ${done.no}${field === undefined ? "" : ` (${field})`}${hint}`,
+      say: `Nothing was saved. ${yield* beaten({ orgId, store, who, c, commands, outcome: done })}${field === undefined ? "" : ` (${field})`}${hint}`,
       ...(done.fix?.length ? { fix: yield* rows(done.fix) } : {}),
     };
   });

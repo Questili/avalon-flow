@@ -1,10 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinReachableMainAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
 import {
-  KIN_CHIEF_OF_STAFF,
-  kinLeadAccounts,
-} from "@t3tools/client-runtime/kin/kinLeadPresentation";
-import {
   KIN_ONBOARDING_COPY,
   kinChiefChatted,
   kinHasActiveConnection,
@@ -14,7 +10,7 @@ import {
   type KinSetupStepAction,
 } from "@t3tools/client-runtime/kin/kinOnboarding";
 import { kinDirectory, kinMeIn } from "@t3tools/client-runtime/kin/kinScreenState";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { useMessages } from "gt-react";
@@ -22,8 +18,6 @@ import {
   BellIcon,
   BookOpenIcon,
   CheckCircle2Icon,
-  ChevronDownIcon,
-  ChevronRightIcon,
   CircleIcon,
   MessageSquareIcon,
   XIcon,
@@ -33,16 +27,11 @@ import { useState } from "react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
-import { useEnvironmentSettings } from "../hooks/useSettings";
 import { cn } from "../lib/utils";
-import { serverEnvironment } from "../state/server";
-import { isChatOnlySession } from "./kinChatOnlySession";
 import { kinClient } from "./kinClient";
-import { openKinLeadForm } from "./KinNewLeadButton";
 import { openKinSettings } from "./kinSettingsAddress";
 import { SPACE_HAIRLINE, SPACE_RAISED } from "./space/surfaces";
 import { useKinHost, useKinInbox } from "./useKinHost";
-import { useKinCompanyProfile } from "./useKinCompany";
 import { useKinOpenAgentChat, useKinOpenChat } from "./useKinOpenChat";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkTarget } from "./useKinWork";
@@ -76,36 +65,24 @@ function useReachableChiefAgent(target: KinWorkTarget) {
 }
 
 /**
- * Live Owner Setup Checklist shared between the Home onboarding card and the Guides hub. Home
- * waits for every read and leaves out a finished one, so it never flashes up; Guides always shows it.
+ * Live Owner Setup Checklist shared between the Home onboarding card and the Guides hub. It waits
+ * for every read and leaves out a finished one, so it never flashes up.
  */
 export function KinOwnerSetupChecklist(props: {
   readonly target: KinWorkTarget;
-  readonly inGuides?: boolean;
   readonly onDismiss?: () => void;
 }) {
-  const { target, inGuides = false } = props;
+  const { target } = props;
   const m = useMessages();
   const router = useRouter();
-  const navigate = useNavigate();
   const openAgentChat = useKinOpenAgentChat();
-  const [collapsed, setCollapsed] = useState(false);
 
-  const company = useKinCompanyProfile(target, true);
-  // The host tells a chat-only session of no accounts, so its snapshot never arrives.
-  const canManageProviders = !isChatOnlySession();
-  const settings = useEnvironmentSettings(target.environmentId);
-  const providersSnapshot = useAtomValue(
-    serverEnvironment.providersValueAtom(target.environmentId),
-  );
-  const accounts = kinLeadAccounts(providersSnapshot, settings.kinNonClaudeAgents);
   const inbox = useKinInbox();
   const leadsResult = useAtomValue(
     kinClient.leads({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
   );
   const leads = Option.getOrNull(AsyncResult.value(leadsResult));
   const chiefAgentId = kinReachableMainAgent(leads)?.agentId ?? null;
-  const canAddLead = useAtomValue(kinClient.leadCreate.permissionAtom(target.environmentId));
 
   const profilesResult = useAtomValue(
     kinClient.profiles({ environmentId: target.environmentId, input: { orgId: target.orgId } }),
@@ -138,13 +115,6 @@ export function KinOwnerSetupChecklist(props: {
       : noGithubAtom,
   );
 
-  const companyName =
-    company.state._tag === "ready"
-      ? (company.state.value.tradeName ?? company.state.value.legalName ?? "").trim()
-      : "";
-  const companyReady =
-    company.state._tag === "ready" && companyName !== "" && company.state.value.country !== null;
-  const aiSignedIn = accounts.signedIn.size > 0;
   const inboxChats = inbox.state._tag === "ready" ? inbox.state.inbox.value.chats : [];
   const chiefChatted = kinChiefChatted(inboxChats, {
     orgId: target.orgId,
@@ -159,19 +129,11 @@ export function KinOwnerSetupChecklist(props: {
   );
 
   const checklist = kinOwnerSetupChecklist({
-    companyReady,
-    aiSignedIn,
-    aiChecking: canManageProviders && accounts.checking,
     chiefChatted,
     teammateInvited,
     connectionAdded,
-    // Until the agents are read, nothing says there is no Chief of staff to create.
-    hasChief: chiefAgentId !== null || leads === null,
-    canManageProviders,
   });
   const loading =
-    company.state._tag === "loading" ||
-    (canManageProviders && providersSnapshot === null) ||
     inbox.state._tag === "loading" ||
     AsyncResult.isInitial(leadsResult) ||
     AsyncResult.isInitial(profilesResult) ||
@@ -182,16 +144,10 @@ export function KinOwnerSetupChecklist(props: {
       AsyncResult.isInitial(githubResult) &&
       !connectionAdded &&
       checklist.completed === checklist.total - 1);
-  if (!inGuides && (loading || checklist.allDone)) return null;
+  if (loading || checklist.allDone) return null;
 
   const handleAction = (action: KinSetupStepAction) => {
     switch (action) {
-      case "settings:company":
-        openKinSettings(router.history, "company");
-        return;
-      case "settings:providers":
-        void navigate({ to: "/settings/providers" });
-        return;
       case "settings:team":
         openKinSettings(router.history, "team");
         return;
@@ -200,16 +156,14 @@ export function KinOwnerSetupChecklist(props: {
         return;
       case "open:chief": {
         if (chiefAgentId === null) {
-          if (leads !== null && canAddLead)
-            openKinLeadForm({ ...target, lead: null, suggested: KIN_CHIEF_OF_STAFF });
-          else openKinSettings(router.history, "agents");
+          openKinSettings(router.history, "agents");
           return;
         }
         void openAgentChat(
           target.environmentId,
           target.orgId,
           chiefAgentId,
-          chiefChatted ? undefined : m(KIN_ONBOARDING_COPY.chiefWalkthroughPrompt),
+          m(KIN_ONBOARDING_COPY.chiefWalkthroughPrompt),
         ).then((problem) => {
           if (problem !== null) toastManager.add({ type: "error", title: problem });
         });
@@ -220,106 +174,59 @@ export function KinOwnerSetupChecklist(props: {
   return (
     <section
       aria-label={m(KIN_ONBOARDING_COPY.ownerTitle)}
+      data-kin-setup=""
       className={cn("overflow-hidden rounded-xl", SPACE_RAISED)}
     >
       <div className="flex items-center gap-3 px-4 py-3">
-        <button
-          type="button"
-          onClick={() => setCollapsed((prev) => !prev)}
-          aria-expanded={!collapsed}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        >
-          {collapsed ? (
-            <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          ) : (
-            <ChevronDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          )}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h3 className="truncate text-sm font-semibold text-foreground">
-                {m(KIN_ONBOARDING_COPY.ownerTitle)}
-              </h3>
-              <Badge size="sm" variant={checklist.allDone ? "success" : "secondary"}>
-                {KIN_ONBOARDING_COPY.progress(checklist.completed, checklist.total)}
-              </Badge>
-            </div>
-            {collapsed ? null : (
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {m(
-                  checklist.allDone
-                    ? KIN_ONBOARDING_COPY.ownerAllDone
-                    : KIN_ONBOARDING_COPY.ownerSubtitle,
-                )}
-              </p>
-            )}
-          </div>
-        </button>
-        {!inGuides ? (
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => openKinSettings(router.history, "guides")}
-            >
-              <BookOpenIcon />
-              <span className="max-sm:sr-only">{m(KIN_ONBOARDING_COPY.openGuides)}</span>
-            </Button>
-            {props.onDismiss !== undefined ? (
-              <Button
-                size="icon-xs"
-                variant="ghost"
-                aria-label={m(KIN_ONBOARDING_COPY.hideFromHome)}
-                onClick={props.onDismiss}
-              >
-                <XIcon />
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+        <h3 className="truncate text-sm font-semibold text-foreground">
+          {m(KIN_ONBOARDING_COPY.ownerTitle)}
+        </h3>
+        <Badge size="sm" variant="secondary">
+          {KIN_ONBOARDING_COPY.progress(checklist.completed, checklist.total)}
+        </Badge>
+        {props.onDismiss === undefined ? null : (
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            className="ms-auto"
+            aria-label={m(KIN_ONBOARDING_COPY.hideFromHome)}
+            onClick={props.onDismiss}
+          >
+            <XIcon />
+          </Button>
+        )}
       </div>
-      {collapsed ? null : (
-        <ul className={cn("divide-y border-t", SPACE_HAIRLINE)}>
-          {checklist.steps.map((step) => (
-            <li key={step.id} className="flex items-center gap-3 px-4 py-2.5">
-              {step.done ? (
-                <CheckCircle2Icon aria-hidden className="size-4 shrink-0 text-success" />
-              ) : (
-                <CircleIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/60" />
-              )}
-              <div className="min-w-0 flex-1">
-                <p
-                  className={cn(
-                    "text-sm font-medium",
-                    step.done ? "text-muted-foreground line-through" : "text-foreground",
-                  )}
-                >
-                  {m(step.title)}
-                </p>
-                <p className="text-xs text-muted-foreground">{m(step.detail)}</p>
-                {step.note === undefined ? null : (
-                  <p className="mt-0.5 text-xs text-warning-foreground">{m(step.note)}</p>
+      <ul className={cn("divide-y border-t", SPACE_HAIRLINE)}>
+        {checklist.steps.map((step) => (
+          <li key={step.action} className="flex items-center gap-3 px-4 py-2.5">
+            {step.done ? (
+              <CheckCircle2Icon aria-hidden className="size-4 shrink-0 text-success" />
+            ) : (
+              <CircleIcon aria-hidden className="size-4 shrink-0 text-muted-foreground/60" />
+            )}
+            <div className="min-w-0 flex-1">
+              <p
+                className={cn(
+                  "text-sm font-medium",
+                  step.done ? "text-muted-foreground" : "text-foreground",
                 )}
-              </div>
+              >
+                {m(step.title)}
+              </p>
               {step.done ? (
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {m(KIN_ONBOARDING_COPY.stepDoneLabel)}
-                  </span>
-                  {step.resumable && step.resumeLabel !== undefined ? (
-                    <Button size="xs" variant="ghost" onClick={() => handleAction(step.action)}>
-                      {m(step.resumeLabel)}
-                    </Button>
-                  ) : null}
-                </div>
+                <span className="sr-only">{m(KIN_ONBOARDING_COPY.stepDoneLabel)}</span>
               ) : (
-                <Button size="xs" variant="outline" onClick={() => handleAction(step.action)}>
-                  {m(step.actionLabel)}
-                </Button>
+                <p className="text-xs text-muted-foreground">{m(step.detail)}</p>
               )}
-            </li>
-          ))}
-        </ul>
-      )}
+            </div>
+            {step.done ? null : (
+              <Button size="xs" variant="outline" onClick={() => handleAction(step.action)}>
+                {m(step.actionLabel)}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

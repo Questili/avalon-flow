@@ -3,14 +3,14 @@
 import { affected, lockedBy } from "./engine.ts";
 import type { C } from "./lang.ts";
 import { cx, momentOf, type Rec, type State } from "./reader.ts";
-import { eyes } from "./sight.ts";
+import { eyes, showsLink, showsStep } from "./sight.ts";
 import type { AddedRecord, Stayed, Who } from "./types.ts";
 
 export type TakenBack = {
   readonly state: State;
   readonly wrote: ReadonlyArray<Rec>;
   readonly stayed: ReadonlyArray<Stayed>;
-  /** How many stay that this person can no longer open. Never which. */
+  /** How many this person can no longer open, still there or not. Never which. */
   readonly hidden: number;
 };
 
@@ -34,6 +34,7 @@ export function takeBack(
   const sees = (rec: Rec) => e.see === undefined || e.see(rec);
   // A posted record is never locked: it can always be reversed.
   const lockOf = (rec: Rec) => (c.kinds[rec.kind]!.d.posted ? undefined : lockedBy(c, state, rec));
+  const isToldLocked = (lock: Rec | undefined) => lock !== undefined && showsStep(e, lock);
   const may = (rec: Rec) => {
     if (who.owner) return true;
     const k = c.kinds[rec.kind]!;
@@ -46,9 +47,11 @@ export function takeBack(
   const going = new Set<string>();
   for (const { id, rev } of asked) {
     const rec = all.get(id);
-    if (rec === undefined || rec.undone) continue;
+    if (rec === undefined) continue;
+    // Counted whether it is still there or not: that it was removed is no longer theirs to know.
     if (!sees(rec)) hidden += 1;
-    else if (rec.rev !== rev) stayed.set(id, lockOf(rec) ? "locked" : "changed");
+    else if (rec.undone) continue;
+    else if (rec.rev !== rev) stayed.set(id, isToldLocked(lockOf(rec)) ? "locked" : "changed");
     else if (!may(rec)) stayed.set(id, "not allowed");
     else going.add(id);
   }
@@ -73,8 +76,9 @@ export function takeBack(
     for (const id of going) {
       const from = (linkedFrom.get(id) ?? []).filter((rec) => !going.has(rec.id));
       const lock = lockOf(all.get(id)!);
-      if (lock && !going.has(lock.id)) keep.set(id, "locked");
-      else if (from.length > 0) keep.set(id, from.some(sees) ? "linked" : "rule");
+      if (lock && !going.has(lock.id)) keep.set(id, isToldLocked(lock) ? "locked" : "rule");
+      else if (from.length > 0)
+        keep.set(id, from.some((rec) => showsLink(e, rec, id)) ? "linked" : "rule");
     }
     const gone = new Map(
       [...going].map((id) => {

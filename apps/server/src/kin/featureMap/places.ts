@@ -5,7 +5,7 @@ export const KIN_PLACES = [
     "id": "chat-list",
     "name": "Chats with agents and people, a few on top and the rest under Settled; pin one to keep it up",
     "web": [
-      "home"
+      "chats"
     ],
     "phone": [
       "KinChats"
@@ -23,7 +23,7 @@ export const KIN_PLACES = [
     "id": "chat-desktop-notifications",
     "name": "Desktop notices for messages and cards while Avalon Flow is not in front",
     "web": [
-      "home"
+      "chats"
     ],
     "phone": [],
     "roles": {
@@ -33,31 +33,6 @@ export const KIN_PLACES = [
       "member": "web"
     },
     "note": "Electron only. The page follows kin.push.desktopNotices on the current host; a plain browser keeps its own alerts.",
-    "form": false
-  },
-  {
-    "id": "bell",
-    "name": "Notifications, a list of what the app told you, each opening what it is about",
-    "synonyms": [
-      "Reminders",
-      "Alerts",
-      "What is due or late"
-    ],
-    "web": [
-      "home",
-      "button:Notifications"
-    ],
-    "phone": [
-      "tab:chats",
-      "KinBell"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "both",
-      "member": "both"
-    },
-    "note": "The one place for what the app tells one person: given, due or late records, automations, follow-ups, devices and access. Each line is worked out for its reader when read, and leaves when its record is done or no longer theirs to see. Pushes about it come from here.",
     "form": false
   },
   {
@@ -230,17 +205,23 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "waiting-on-you",
-    "name": "Waiting on you",
+    "id": "home",
+    "name": "Home, what needs you first and what is new under it",
+    "synonyms": [
+      "Home",
+      "Waiting on you",
+      "Needs you",
+      "Updates",
+      "Notifications",
+      "Reminders",
+      "Alerts",
+      "What is due or late"
+    ],
     "web": [
-      "index",
-      "waiting",
-      "section:Waiting on you",
-      "chat"
+      "home"
     ],
     "phone": [
-      "tab:chats",
-      "KinWaiting"
+      "tab:home"
     ],
     "roles": {
       "owner": "both",
@@ -248,7 +229,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Counts everything that waits on the viewer: questions, mails ready to send, drafts sent up and approvals. A co-owner also sees, folded and read-only, what waits on the owner (\"Waiting for <name>\"); every answer to those stays the owner's, refused for her at the host.",
+    "note": "First everything that waits on the viewer: questions, mails ready to send, drafts sent up, approvals and records in Spaces. A co-owner also sees, folded and read-only, what waits on the owner (\"Waiting for <name>\"); every answer to those stays the owner's, refused for her at the host. Then what the app told them: given, due or late records, automations, follow-ups, devices and access. A line leaves when its record is done or no longer theirs to see.",
     "form": false
   },
   {
@@ -277,13 +258,11 @@ export const KIN_PLACES = [
     "id": "open-questions",
     "name": "An agent's question on a card, with its day and its end",
     "web": [
-      "waiting",
-      "section:Waiting on you",
+      "home",
       "card:Choice"
     ],
     "phone": [
-      "tab:chats",
-      "KinWaiting",
+      "tab:home",
       "card:Choice"
     ],
     "roles": {
@@ -292,7 +271,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "kin_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with kin_ask close, with their words as the answer when they replied in words. On the web, \"Dismiss all\" on Waiting on you dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
+    "note": "kin_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with kin_ask close, with their words as the answer when they replied in words. On the web, \"Dismiss all\" on Home dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
     "form": false
   },
   {
@@ -663,11 +642,10 @@ export const KIN_PLACES = [
     "id": "pulse",
     "name": "Needs attention (the pulse)",
     "web": [
-      "waiting"
+      "home"
     ],
     "phone": [
-      "tab:chats",
-      "KinWaiting"
+      "tab:home"
     ],
     "roles": {
       "owner": "both",
@@ -675,7 +653,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "What needs someone, from every Space they can open, on the Waiting page and in the check-ins. A figure from a Space someone can't open never reaches them.",
+    "note": "What needs someone, from every Space they can open, on Home and in the check-ins. A figure from a Space someone can't open never reaches them.",
     "form": false
   },
   {
@@ -1217,8 +1195,7 @@ export const KIN_PLACES = [
       "Change a check-in's time"
     ],
     "web": [
-      "settings",
-      "section:Check-ins",
+      "scheduled",
       "sheet:Add check-in"
     ],
     "phone": [
@@ -1233,7 +1210,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Settings is a modal, so on web the form opens as a dialog over it; on the phone, a sheet. On the web a row's ⋯ menu (or a right-click) holds Run now, Edit… and Remove…, so Run now always runs the saved check-in. On the phone open Scheduled from Settings, then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours someone set waits for their end.",
+    "note": "On the web Scheduled has Add check-in, and an open check-in has Pause or Resume, Run now and Edit, which also removes it. On the phone open Scheduled from Settings, then a check-in for Run now, Change time and Pause or Resume. A separate personal morning page stays in Settings. Adding one, its words and Remove are on the computer. This includes the afternoon check-in. A check-in tells only what the owner hasn't been told; on the weekly brief's day the morning check-in is the brief; one in quiet hours someone set waits for their end.",
     "form": true
   },
   {
@@ -1260,7 +1237,7 @@ export const KIN_PLACES = [
       "lead": "none",
       "member": "none"
     },
-    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and web's Check-ins lists. The morning brief comes on a quiet day too, always as a page; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
+    "note": "Under You, for the person the briefs are sent to (today the owner): the morning brief's days and time, and the afternoon check-in's and evening summary's time and on or off. These are the seeded check-ins, the same rows the chat moves and Scheduled lists. The morning brief comes on a quiet day too, always as a page; the evening summary only on a day with something to sum up. On Monday one page carries Avalon Flow's own figures, the first of the morning and weekly briefs.",
     "form": true
   },
   {
@@ -1855,8 +1832,7 @@ export const KIN_PLACES = [
       "dialog:New Space"
     ],
     "phone": [
-      "tab:chats",
-      "KinWaiting",
+      "tab:home",
       "KinAllSpaces",
       "KinEngineNew",
       "KinEngineStarter"
@@ -1957,8 +1933,7 @@ export const KIN_PLACES = [
       "section:Spaces"
     ],
     "phone": [
-      "tab:chats",
-      "KinWaiting",
+      "tab:home",
       "KinAllSpaces"
     ],
     "roles": {

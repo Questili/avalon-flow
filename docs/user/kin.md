@@ -10,15 +10,15 @@ A coding agent you set up earlier has Avalon Flow under the name `kin` in its se
 working, so there is no need to add it again under the new name.
 
 A [Space](./kin-spaces.md) holds what your company keeps track of, such as jobs, orders or bills.
-On your phone, tap **All Spaces** (the grid at the top of Waiting) to open any Space you can see, and
-**Being built** drafts for owners. Pin up to two there to keep them between **Chats** and **Files**
-in the bottom bar. Until you choose, the bar has the two with the most waiting on you.
+On your phone, tap **All Spaces** (the grid at the top of Home) to open any Space you can see, and
+**Being built** drafts for owners. Pin up to two there to keep them in the bottom bar, after
+**Home**, **Chats** and **Files**. Until you choose, the bar has the two with the most waiting on you.
 
 To search on your phone, pull down at the top of Chats and type. It finds conversations; tap
 **Search everywhere** under them to look in every Space, doc and chat you can open. In Files, open
 **Recent files** for the latest updates across folders.
 
-On the web and desktop, **Waiting on you** and **Files** sit at the top of the sidebar. Under
+On the web and desktop, **Home**, **Search** and **Files** sit at the top of the sidebar. Under
 **Spaces** come the Spaces you can open. Move one up or down, or hide it for yourself, from its
 **…** menu; the **…** beside **Spaces** puts your order back. **Scheduled** sits below them. In a
 narrow window, the menu at the top left opens the sidebar. The **+** beside Spaces opens your chat
@@ -32,7 +32,7 @@ where you were. What you see in each depends on your place in the team; see
 On a phone, **Settings** puts **This phone** first when disconnected, and folds it under **Advanced** once connected. Settings groups rows into **Account**, **Team & agents** (for owners: Team, Agents, AI accounts and Memory), and **Workspace** (Spaces, Company details, Standing rules, Connections and Avalon Flow's computer), followed by **Help & guides** and **Advanced**.
 
 On the web and desktop, Settings has **Account** (Profile, Notifications and Appearance) for everyone, and for owners
-**Team & agents** (Team, Agents, Check-ins, Memory, and **AI accounts** your agents run on) and
+**Team & agents** (Team, Agents, Memory, and **AI accounts** your agents run on) and
 **Workspace** (Company details, Standing rules, Connections, and Avalon Flow's computer). Every
 member has **Workspace** with Connections (their own mailbox). **Help & guides** (including **Support & diagnostics**) is below those groups for everyone. The person who set up the host also has **Advanced → This
 computer** for **Sharing & access** (what is connected to the
@@ -78,7 +78,7 @@ Once you're in, you add your other devices yourself. Open **Your devices** (on t
 Profile**; on the phone, **Settings → Advanced → This phone → Your devices**) and choose **Link a device**.
 Avalon Flow shows a link and a QR code that work once, for 10 minutes; the host’s pairing link works once, for
 a few minutes. Scan the QR code with the new phone, or open the link in the new
-browser. Each time a device is linked, Avalon Flow tells you under the bell, and your phones with
+browser. Each time a device is linked, Avalon Flow tells you on Home, and your phones with
 notifications on get an alert, when phone alerts are set up for your team's Avalon Flow. If no notice
 reaches you, check **Your devices** for any you didn't add.
 
@@ -133,10 +133,11 @@ desktop app it alerts you while Avalon Flow is open in a window you aren't looki
 the phone's own notification settings. On Android those list Avalon Flow's kinds apart (Messages, Questions
 and decisions, Briefs, Devices and security, Quiet hours), so you can silence one and keep the rest.
 
-The **bell** at the top of Chats holds what Avalon Flow tells you: something given to you, due or
-late, a new device. Tap a line to open what it is about. Opening the bell marks it all read, and
-a line leaves when its record is done. Chats hold only what people and agents say, and the cards
-you act on.
+**Home** has two parts. First what needs you: an agent's question, a record waiting for your step,
+an approval. You can answer there. Under it is what Avalon Flow told you: something given to you, a
+new device. Tap a line to open what it is about. The number on Home counts what needs you; a dot
+means there is only news. Opening Home marks the news read, and what needs you stays until it is
+done. Chats hold only what people and agents say, and the cards you act on.
 
 Opening a chat clears its unread dot and takes its notifications away. A **New** line marks where
 the messages you hadn't seen begin, and stays there while the chat is open. An agent may still
@@ -163,7 +164,8 @@ their own mailbox, which disconnects it. Their open records stay in their name, 
 get a card asking who should take them. To bring them back, choose
 **Make a new link** on their row: they return as the same person, with their role, places, chats
 and tasks, but not their private memory, and they connect their mailbox again. Any owner can choose
-which level they return at before the link is opened.
+which level they return at before the link is opened. A role in a Space that has changed since they
+left isn't given back by itself: owners get a notice naming it.
 
 ## Talking to an agent
 
@@ -248,9 +250,6 @@ Open an agent in Chats and write to it as you would to a colleague: "what's late
   requests and checks, reviews pull requests, and starts coding work in T3 Code. It doesn't merge:
   when a pull request is approved and green, it tells you it's ready and you merge it. See
   [Who agents work as](#who-agents-work-as) for what holds it to that.
-
-**Waiting on you** in Chats collects what needs your answer. An agent's open question shows there,
-and you can answer it right there.
 
 ### An agent's page
 
@@ -346,7 +345,8 @@ people, agents stay quiet. To ask an agent in the same message, type `@` and sel
 Agents keep to one short message in a group, and don't talk to each other unless you name one.
 People in a group can ask its agents to talk things through; only owners can have an agent
 start work there. Anyone can give an agent a task, and it then works with that person's
-access, never more.
+access, never more. Giving it a task doesn't open your own mailbox or connections to it; ask it in
+your chat when it should use them.
 
 In a group, an agent won't show something to people who can't see it. Ask about an invoice there
 and it answers you privately instead.
@@ -375,17 +375,14 @@ and read its reply, and see the cards in Needs You. An owner's key can draft and
 Publishing one always waits for an owner's tap in the app.
 
 On the web, open **Settings → Profile → Coding agent keys**. When you make a key with
-**Everything you can do**, you can check **Let this agent confirm or dismiss cards for me**.
-It's off by default. Existing keys and keys made on a phone can't answer cards. To change your
+**Everything you can do**, you can check **Let this agent answer questions for me**.
+It's off by default, and keys made without it can't answer questions. To change your
 choice, remove the key and make a new one.
 
-Only tick this box for a coding agent you trust to ask an agent for something and then confirm
-the card itself without anyone at the app.
-
-Your agent can then confirm, choose an option or dismiss a card in **Needs You** if you could
-do it yourself at that moment. This can include sending mail or recording a payment. The chat
-and history show that your coding agent acted for you. Cards that ask for a secret and signed
-approvals still need you in the app.
+Your agent can then choose an option on, or dismiss, a plain question an agent asked you in
+**Needs You**. The chat and history show that your coding agent answered for you. Any card whose
+buttons do something, such as sending mail, recording a payment, approving a draft or publishing a
+Space, still waits for your own tap in the app, and so do cards that ask for a secret.
 
 A key can't manage keys, people, roles or handovers, publish a Space, or enter a connection's
 secret. It can't manage connections or sign-ins, update or back up Avalon Flow, or change company
@@ -440,8 +437,8 @@ records no money, and agents say so.
 
 Send photos or PDFs of bills to the agent that reads them (Finance, where the company has one), and
 ask it to add them. It reads each one in the background, and a card in your chat counts as it goes.
-Owners can open **Review** on that card. Whoever added the bills also finds them in **Waiting on
-you** until each one is settled. A bill read cleanly waits there for **Keep all**. One that
+Owners can open **Review** on that card. Whoever added the bills also finds them on
+**Home** until each one is settled. A bill read cleanly waits there for **Keep all**. One that
 looks like a bill already kept, that Avalon Flow couldn't read, or whose amount or date needs a
 check, waits for you: **Fix and keep** opens it with what was read filled in, and **Add anyway**
 keeps a look-alike. A field Avalon Flow couldn't read stays empty rather than guessed. A kept bill
@@ -756,15 +753,15 @@ instead: on a working morning with something new about their clients, a "Good mo
 what needs them, their clients and what's coming up. Someone who may see Money also gets those
 Money lines on it, for what they may see, every morning until settled. It comes at the start of their working hours,
 or 08:00 on weekdays if they set none, with what is true at that minute; whatever stays open is also
-under **Waiting on you**. They change its time and days, or turn it off, under **Your check-ins** in Settings (on the web, in **Profile**). A change counts from the next time its time comes, so a page already sent today, or a
+on **Home**. They change its time and days, or turn it off, under **Your check-ins** in Settings (on the web, in **Profile**). A change counts from the next time its time comes, so a page already sent today, or a
 time already past, starts tomorrow.
 
 On your phone, open **Settings → Scheduled** and tap a check-in to change its time,
 pause it, resume it or run it now.
 Your personal morning page stays in Settings. It doesn’t change the team’s schedule.
 
-On the computer, owners manage company check-ins under **Settings → Check-ins**: add one, turn one
-off, or **Run now**. Or say it in a chat: "check in at 11 instead". Teammates can also have their
+On the computer, owners manage company check-ins under **Scheduled**: add one, or open one to
+change, pause, remove or run it now. Or say it in a chat: "check in at 11 instead". Teammates can also have their
 own check-ins, covering what they can see, in their own chat on their own time zone and quiet hours.
 
 **Settings → Company details → Daily limit** caps how much work your agents do each day when the host
@@ -820,17 +817,17 @@ and chats they can open, and never what memory keeps.
 
 What someone sees and does inside a Space comes from the role an owner gives them there.
 
-| What                                           | Owners                                                                 | Teammate                                                                                                                    |
-| ---------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Chat with agents                               | All of them                                                            | All of them, unless an owner restricts one                                                                                  |
-| Message someone                                | Yes                                                                    | Yes                                                                                                                         |
-| Start a group                                  | Yes                                                                    | Plain groups they run, with people and agents they may message                                                              |
-| Create an agent, add a teammate                | Yes                                                                    | No                                                                                                                          |
-| Files                                          | All, except mail someone saved from their own mailbox                  | Items they can open through every folder above them, subject to private, **Owners only**, Money and mailbox restrictions    |
-| Restore an older version of a doc              | Yes                                                                    | Only eligible text docs and versions they can see                                                                           |
-| Spaces                                         | All of them; build, publish, manage roles, versions, pause and archive | Only Spaces, records and actions their roles give them (see [Spaces](./kin-spaces.md#who-sees-what))                        |
-| Confirm an email, statement or receipt         | Yes                                                                    | No                                                                                                                          |
-| Settings, Check-ins, Connections, Memory, Team | Yes                                                                    | Their own profile and check-ins, and Connections (their own mailbox, and company connections through agents as each allows) |
+| What                                   | Owners                                                                 | Teammate                                                                                                                    |
+| -------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Chat with agents                       | All of them                                                            | All of them, unless an owner restricts one                                                                                  |
+| Message someone                        | Yes                                                                    | Yes                                                                                                                         |
+| Start a group                          | Yes                                                                    | Plain groups they run, with people and agents they may message                                                              |
+| Create an agent, add a teammate        | Yes                                                                    | No                                                                                                                          |
+| Files                                  | All, except mail someone saved from their own mailbox                  | Items they can open through every folder above them, subject to private, **Owners only**, Money and mailbox restrictions    |
+| Restore an older version of a doc      | Yes                                                                    | Only eligible text docs and versions they can see                                                                           |
+| Spaces                                 | All of them; build, publish, manage roles, versions, pause and archive | Only Spaces, records and actions their roles give them (see [Spaces](./kin-spaces.md#who-sees-what))                        |
+| Confirm an email, statement or receipt | Yes                                                                    | No                                                                                                                          |
+| Settings, Connections, Memory, Team    | Yes                                                                    | Their own profile and check-ins, and Connections (their own mailbox, and company connections through agents as each allows) |
 
 Owners can edit profiles, change levels and invite people back. Private chats between people
 stay private. Agents act with the authority of whoever is asking, never more. Owner access

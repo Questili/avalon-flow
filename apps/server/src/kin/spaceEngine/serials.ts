@@ -5,6 +5,8 @@ import { alikeText } from "./reader.ts";
 const YEAR = "{year}";
 const COMPANY_YEAR = "{company_year}";
 const COUNT = /\{(0+)\}/;
+/** How many digits of a count are read from a number that came in. */
+const MOST_DIGITS = 9;
 
 export const numberFields = (kind: CKind) =>
   Object.values(kind.fields).filter((field) => field.d.type === "serial");
@@ -26,23 +28,33 @@ export const written = (
     .replace(YEAR, today.slice(0, 4))
     .replace(COUNT, (_, zeros: string) => String(n).padStart(zeros.length, "0"));
 
+/** The company's year is read both ways it is ever written: the month it starts in may change. */
+const READS = [
+  { is: COMPANY_YEAR, reads: "(?<company>\\d{4}|\\d\\d-\\d\\d)" },
+  { is: YEAR, reads: "(?<year>\\d{4})" },
+  { is: COUNT, reads: `0*(?<n>\\d{1,${MOST_DIGITS}})` },
+];
+/** A piece of a pattern as it is compared. Beside a year or a count a space stays, as it does in a number. */
+const plainly = (text: string) => RegExp.escape(alikeText(`.${text}.`).slice(1, -1));
+/** Each part is written once, at its first place, so anywhere else it is read as it stands. */
+const readsAs = (pattern: string) => {
+  const parts = READS.flatMap(({ is, reads }) => {
+    const at = typeof is === "string" ? pattern.indexOf(is) : pattern.search(is);
+    return at < 0 ? [] : [{ at, end: pattern.indexOf("}", at) + 1, reads }];
+  }).toSorted((a, b) => a.at - b.at);
+  const told = parts.map(
+    ({ at, reads }, i) => plainly(pattern.slice(parts[i - 1]?.end ?? 0, at)) + reads,
+  );
+  return told.join("") + plainly(pattern.slice(parts.at(-1)?.end ?? 0));
+};
+const MOST_STYLES = 100;
 const styles = new Map<string, RegExp>();
 /** Reads a number as it is compared, so one the app would write alike counts, however it was typed. */
 const styleOf = (pattern: string) => {
   let had = styles.get(pattern);
   if (had === undefined) {
-    const marked = pattern
-      .replace(COMPANY_YEAR, "\uE000")
-      .replace(YEAR, "\uE001")
-      .replace(COUNT, "\uE002");
-    // The company's year is read both ways it is ever written: the month it starts in may change.
-    had = new RegExp(
-      `^${RegExp.escape(alikeText(marked))
-        .replace("\uE000", "(?<company>\\d{4}|\\d\\d-\\d\\d)")
-        .replace("\uE001", "(?<year>\\d{4})")
-        .replace("\uE002", "0*(?<n>\\d{1,9})")}$`,
-      "u",
-    );
+    had = new RegExp(`^${readsAs(pattern.trim())}$`, "u");
+    if (styles.size >= MOST_STYLES) styles.clear();
     styles.set(pattern, had);
   }
   return had;
@@ -78,6 +90,7 @@ export const countedPast = (
 /** Ends the `via` of an add whose record came with its number, so history can tell it from the app's own. */
 export const WITH_NUMBER = ":numbered";
 
+/** The app's own are longer only where their pattern is. */
 const LONGEST = 40;
 const SIGNS = /^[\p{L}\p{M}\p{N} /\\\-\u2010-\u2014_.,:#&()]+$/u;
 /** A number a record already had, as it is kept. */
@@ -86,9 +99,10 @@ export const readNumber = (
   text: string,
 ): { readonly value: string } | { readonly say: string } => {
   const value = text.replace(/[\p{Zs}\t]+/gu, " ").trim();
+  const most = Math.max(LONGEST, pattern.length + MOST_DIGITS);
+  if (value.length > most)
+    return { say: `This is too long. A number has up to ${most} characters.` };
   if (isOurs(pattern, value) && !/\p{Cc}/u.test(value)) return { value };
-  if (value.length > LONGEST)
-    return { say: `This is too long. A number has up to ${LONGEST} characters.` };
   return SIGNS.test(value) && /\p{Nd}/u.test(value)
     ? { value }
     : { say: "This doesn't look like a number." };

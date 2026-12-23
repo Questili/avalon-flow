@@ -71,7 +71,7 @@ const asChatError = (error: unknown) =>
 
 type Viewer = { readonly personId: string; readonly access: KinPersonAccess };
 
-const CHECK_IN_CONTROLS = "Turn check-ins off or on, or run one now, in Settings → Check-ins.";
+const CHECK_IN_CONTROLS = "Turn check-ins off or on, or run one now, in Scheduled.";
 
 function permissions(viewer: Viewer, row: SourceRow) {
   if (row.checkIn === 1)

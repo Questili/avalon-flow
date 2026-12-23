@@ -143,7 +143,7 @@ import { answerChange, savedCompanyName } from "../work/companyProfile.ts";
 import { KinRefreshHub, KinRefreshObserver } from "./KinRefreshHub.ts";
 import { failedReplyRequest, replaceSystemNotice } from "./systemNotice.ts";
 import { docsForViewer } from "./privateDocs.ts";
-import { chatRefsFor, recordRefOf } from "./recordChat.ts";
+import { chatsShownTo, type StoredChat } from "./recordChat.ts";
 import { holds } from "../people/handoverRows.ts";
 import { cardsForViewer, OPEN_CARD_HANDOVERS, sendTapRefused } from "./privateCards.ts";
 import { previewRow } from "./chatRowPreview.ts";
@@ -181,7 +181,7 @@ import { finishPersonJoin, onPersonJoined } from "../lead/ChatSharing.ts";
 import { queueForMessage, showQueuedLine } from "../lead/queueForMessage.ts";
 import {
   actorCanSeeChat,
-  discussionRecordId,
+  chatRecordId,
   personCanReadChat,
   repliesForViewer,
   sightOf,
@@ -2938,7 +2938,7 @@ const make = Effect.gen(function* () {
   const unlinkedRows = Effect.fn("KinChatService.unlinkedRows")(function* (
     identity: PersonIdentity,
     entries: ReadonlyArray<{
-      readonly chat: KinChat;
+      readonly chat: StoredChat;
       readonly member: KinChatMember;
       readonly unread: number;
     }>,
@@ -2949,8 +2949,11 @@ const make = Effect.gen(function* () {
   ) {
     if (entries.length === 0) return [];
     const { orgId, personId } = identity;
-    const recordIds = entries.flatMap(({ chat }) => discussionRecordId(chat.teamId) ?? []);
-    const refs = yield* chatRefsFor(orgId, recordIds).pipe(
+    const shown = yield* chatsShownTo(
+      orgId,
+      personId,
+      entries.map(({ chat }) => chat),
+    ).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("KinChatService.recordRefs")),
     );
@@ -3067,15 +3070,13 @@ const make = Effect.gen(function* () {
       const { authorId, otherId } = labels[index]!;
       const authorName = authorId === undefined ? undefined : names.get(authorId);
       const otherName = otherId === undefined ? undefined : names.get(otherId);
-      const recordRef = refs.get(discussionRecordId(chat.teamId) ?? "");
       const corrected = activity.get(chat.chatId);
       const lines = Option.isSome(presence) ? presence.value.lines(orgId, chat.chatId) : [];
       const activeWakeups = lines
         .filter(kinHasActiveWakeup)
         .map(({ agentId, wakeupId }) => ({ agentId, wakeupId }));
       return {
-        ...chat,
-        ...(recordRef && { recordRef: recordRefOf(recordRef) }),
+        ...shown[index]!,
         lastMessageAt: corrected === undefined ? chat.lastMessageAt : corrected.at,
         ...(otherName === undefined ? {} : { title: otherName }),
         // A group carries only the viewer's membership; a pair also says who it is with.
@@ -3250,11 +3251,6 @@ const make = Effect.gen(function* () {
     )
       return yield* notFound;
     const chat = yield* requireRecord(repo.getChat(member));
-    if (chat.task?.state === "dropped")
-      return yield* new KinChatError({
-        reason: "invalid_state",
-        message: "This task was dropped, so its discussion chat is read-only.",
-      });
     // A chat with someone whose access was removed keeps its history and takes nothing new, as
     // opening a chat with them doesn't (`KinGroups.withPerson`).
     if (identity._tag === "person" && Option.isNone(existing) && kinIsPeopleChat(chat)) {
@@ -4279,10 +4275,6 @@ const make = Effect.gen(function* () {
                         seq: event.seq,
                       })
                     : Option.none();
-                case "chat.updated":
-                  return event.chatId === input.chatId && event.task !== undefined
-                    ? Option.some<KinChatStreamEvent>({ _tag: "task", task: event.task })
-                    : Option.none();
                 default:
                   return Option.none();
               }
@@ -4581,13 +4573,11 @@ const make = Effect.gen(function* () {
                 if (event.type === "member.removed") {
                   // A task chat's leaver may have just lost sight of the task: its title, step and
                   // holder stay behind, so the row says only that the chat is gone.
-                  const {
-                    task,
-                    recordRef: _recordRef,
-                    ...chat
-                  } = yield* requireRecord(repo.getChat(event.member));
+                  const { taskRecordId, ...chat } = yield* requireRecord(
+                    repo.getChat(event.member),
+                  );
                   const hidden =
-                    task === undefined && discussionRecordId(chat.teamId) === null
+                    chatRecordId(chat.teamId, taskRecordId) === null
                       ? {}
                       : { title: null, lastMessageAt: null };
                   return {

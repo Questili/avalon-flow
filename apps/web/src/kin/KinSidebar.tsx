@@ -7,7 +7,6 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "../components/sidebar/
 import { Separator } from "../components/ui/separator";
 import { SidebarContent, SidebarGroup } from "../components/ui/sidebar";
 import { isChatOnlySession } from "./kinChatOnlySession";
-import { KinBell } from "./KinBell";
 import { KinChatList } from "./KinChatList";
 import { kinClient } from "./kinClient";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
@@ -32,7 +31,7 @@ export function KinSidebar() {
     <>
       <a
         href={`#${KIN_MAIN_ID}`}
-        className="sr-only z-50 rounded-md bg-background text-sm font-medium text-foreground outline-none ring-2 ring-ring focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:px-3 focus:py-2"
+        className="sr-only z-50 rounded-md bg-background text-sm font-medium text-foreground outline-none ring-2 ring-ring focus-visible:not-sr-only focus-visible:absolute focus-visible:start-2 focus-visible:top-2 focus-visible:px-3 focus-visible:py-2"
         onClick={(event) => {
           // The address stays the page's own: a hash would be one more step for Back.
           event.preventDefault();
@@ -41,12 +40,7 @@ export function KinSidebar() {
       >
         {gt`Skip to main content`}
       </a>
-      <div className="relative">
-        <SidebarChromeHeader isElectron={hasDesktopWindowChrome} />
-        <div className="absolute inset-y-0 end-3 z-10 flex items-center">
-          <KinBell place="sidebar" />
-        </div>
-      </div>
+      <SidebarChromeHeader isElectron={hasDesktopWindowChrome} />
       <SidebarContent className="min-h-full">
         <KinNav />
         <Separator className="mx-3 w-auto!" />

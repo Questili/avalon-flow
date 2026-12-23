@@ -32,6 +32,8 @@ export interface KinWorkTrailStep {
 }
 
 export interface KinWorkTrail {
+  /** More than the line under the feed says: several steps, a hand-off, or the agent's own words. */
+  readonly saysMore: boolean;
   readonly steps: ReadonlyArray<KinWorkTrailStep>;
   /** When the earliest step still moving started, for one elapsed timer; null when none moves. */
   readonly startedAt: string | null;
@@ -44,7 +46,13 @@ export interface KinWorkTrail {
   } | null;
 }
 
-const EMPTY_TRAIL: KinWorkTrail = { steps: [], startedAt: null, elapsedMs: null, stoppable: null };
+const EMPTY_TRAIL: KinWorkTrail = {
+  saysMore: false,
+  steps: [],
+  startedAt: null,
+  elapsedMs: null,
+  stoppable: null,
+};
 
 /**
  * Presence, hand-offs, working task cards and progress updates as one plain-English trail. An
@@ -73,14 +81,15 @@ export function kinWorkTrail(input: {
         : [],
     ),
   );
+  let saysMore = items.length > 1;
   const steps = items.map((item): KinWorkTrailStep => {
     const presence = item.agentId === null ? undefined : byAgent.get(item.agentId);
     const label = presence?.label?.trim() || null;
+    const ownWords = item.doing === label ? null : item.doing;
+    if (item.kind !== "agent" || ownWords !== null) saysMore = true;
     const text =
       item.kind === "agent" && presence !== undefined
-        ? item.doing !== null && item.doing !== label
-          ? item.doing
-          : (kinWorkTrailText(presence, input.now) ?? item.state)
+        ? (ownWords ?? kinWorkTrailText(presence, input.now) ?? item.state)
         : item.held
           ? item.state
           : `${item.state}…`;
@@ -106,6 +115,7 @@ export function kinWorkTrail(input: {
   const startedAt = moving[0] ?? null;
   const started = startedAt === null ? Number.NaN : Date.parse(startedAt);
   return {
+    saysMore,
     steps,
     startedAt,
     elapsedMs: Number.isNaN(started) ? null : Math.max(0, input.now - started),

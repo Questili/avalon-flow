@@ -136,7 +136,7 @@ export function KinTasksKeysSection(
 
   return (
     <KinSettingsSection
-      title={KIN_TASKS_KEYS_COPY.title}
+      {...(folded ? {} : { title: KIN_TASKS_KEYS_COPY.title })}
       {...(props.searchId === undefined ? {} : { searchId: props.searchId })}
       description={
         folded
@@ -162,7 +162,7 @@ export function KinTasksKeysSection(
     >
       {folded ? (
         <KinSettingsRow
-          title={KIN_TASKS_KEYS_COPY.foldedTitle}
+          title={KIN_TASKS_KEYS_COPY.title}
           wrap
           detail={KIN_TASKS_KEYS_COPY.foldedDetail}
           control={

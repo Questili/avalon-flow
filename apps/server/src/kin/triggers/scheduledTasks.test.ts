@@ -1915,7 +1915,7 @@ it.effect("Settings shows a check-in held after outside text as off with its pau
     const runRefused = yield* Effect.flip(
       CheckIns.act([owner], { orgId, scheduleId: heldId, action: "run_now" }),
     );
-    assert.include(runRefused.message, "turn it on in Check-ins");
+    assert.include(runRefused.message, "turn it on in Scheduled");
   }).pipe(Effect.provide(Layer.merge(layer, identity)));
 });
 

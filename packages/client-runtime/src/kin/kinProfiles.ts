@@ -25,8 +25,6 @@ export const KIN_PROFILE_COPY = {
   title: "Profile",
   mine: "Your profile",
   edit: "Edit profile",
-  /** Settings → Profile's one sentence. */
-  purpose: "How your teammates and agents see you, and when Avalon Flow can reach you.",
   editOf: (what: string) => `Edit ${what.toLowerCase()}`,
   saveProfile: "Save profile",
   pictureLabel: "Picture",
@@ -54,8 +52,6 @@ export const KIN_PROFILE_COPY = {
   noTags: "No roles yet",
   /** Web's profile rows: one word for every empty value. */
   rowEmpty: "Not set",
-  /** An empty value the reader can fill, in the value's place: "Add skills". */
-  addOf: (what: string) => `Add ${what.toLowerCase()}`,
   pictureAdd: "Add picture",
   pictureChange: "Change picture",
   pictureRemove: "Remove picture",

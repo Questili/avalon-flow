@@ -24,13 +24,13 @@ import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
 import { heldIn, offeredIn } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
-import { makeMemoryStore } from "../service/memoryStore.ts";
+import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import { drawPage, drawSpaces } from "../service/pageBuilder.ts";
 import type { CheckAsk, Company, HeldRole, Source, SpaceNote, SpaceStore, Who } from "../types.ts";
 import { patchBody, problem, readBody, treeOf, type BodyPatch, type ProblemLine } from "./body.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { canOf, needsOf } from "./can.ts";
-import { cardLines, questionOf, type NeedsLook, type Say, type Side, worksAnew } from "./card.ts";
+import { cardLines, questionOf, sideOf, type NeedsLook, type Say, worksAnew } from "./card.ts";
 import {
   appendCountInCards,
   COUNT_IN_YES,
@@ -40,7 +40,7 @@ import {
 import type { DraftCheck, DraftStore, SpaceDraft } from "./drafts.ts";
 import { placeSays } from "./place.ts";
 import { playInto } from "./played.ts";
-import { secondKinds } from "./reuse.ts";
+import { keptBeside, secondKinds } from "./reuse.ts";
 import { defsOf, neededDrafts, readWhole, withoutSpace } from "./whole.ts";
 import { makeSpaceGovern, type CompanyPerson } from "./govern.ts";
 import { capital, fieldWord, listed, roleWord } from "./words.ts";
@@ -106,7 +106,7 @@ type DraftSave = {
   readonly space: string;
   readonly body: string;
   readonly rev?: number;
-  /** Only ever a person's own choice, never an agent's. */
+  /** An agent may say so too: nothing is kept beside another until an owner reads that on the card and taps. */
   readonly keepBoth?: ReadonlyArray<string>;
   /** Set only by going back, which sends that version's own body. */
   readonly back?: number;
@@ -337,7 +337,11 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   /** Changes parts of the draft, starting from the live Space when there is no draft yet. */
   const patch = Effect.fn("SpaceBuild.patch")(function* (
     asker: Asker,
-    input: { readonly space: string; readonly rev?: number } & BodyPatch,
+    input: {
+      readonly space: string;
+      readonly rev?: number;
+      readonly keepBoth?: ReadonlyArray<string>;
+    } & BodyPatch,
   ) {
     yield* owners(asker);
     const was = yield* drafts.get(asker.orgId, input.space);
@@ -363,6 +367,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const state = yield* save(asker, {
       space: input.space,
       body: patched.body,
+      ...(input.keepBoth === undefined ? {} : { keepBoth: input.keepBoth }),
       // What was changed is what was read here, so nobody's save in between is lost.
       rev: input.rev ?? was?.rev ?? 0,
     });
@@ -576,26 +581,30 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
   });
 
   /** Who this lets in by name: nobody for a new Space, or whoever still holds a role that returns. */
-  const peopleOf = Effect.fn("SpaceBuild.peopleOf")(function* (state: DraftState, def: Def) {
-    const { orgId, space } = state.draft;
+  const peopleOf = Effect.fn("SpaceBuild.peopleOf")(function* (state: DraftState) {
+    const { orgId } = state.draft;
+    const defs = defsOf(state.sources);
+    const spaces = [state.draft, ...state.beside].map((one) => one.space);
     const held = (yield* store.held(orgId)).filter(
-      (one) =>
-        one.space === space &&
-        def.roles?.[one.role] !== undefined &&
-        state.company.c.roles[heldIn(space, one.role)] === undefined,
+      ({ space, role }) =>
+        spaces.includes(space) &&
+        defs.get(space)?.roles?.[role] !== undefined &&
+        state.company.c.roles[heldIn(space, role)] === undefined,
     );
     const everyone = yield* deps.people(orgId);
     return [...Map.groupBy(namedHolders(held, everyone), (one) => one.role)].map(
-      ([role, who]): Say =>
-        who.some((one) => one.everyone)
+      ([role, some]): Say => {
+        const who = [...new Set(some.map((one) => one.name))];
+        return some.some((one) => one.everyone)
           ? {
               long: `Everyone on the team will have ${roleWord(role)} again.`,
               short: `Everyone gets ${roleWord(role)} back.`,
             }
           : {
-              long: `${listed(who.map((one) => one.name))} will have ${roleWord(role)} again.`,
+              long: `${listed(who)} will have ${roleWord(role)} again.`,
               short: `${who.length} ${who.length === 1 ? "person gets" : "people get"} ${roleWord(role)} back.`,
-            },
+            };
+      },
     );
   });
 
@@ -683,14 +692,25 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const isNew = !state.company.sources.some((one) => one.space === state.draft.space);
     // Compiled as the new side is, whose roles go by the names their author gave them.
     const { c: live } = compileSources(state.company.sources);
-    const before: Side = { c: live, def: live.def };
-    const after: Side = { c: sides.c, def: sides.c.def };
+    const before = sideOf(live, state.company.sources);
+    const after = sideOf(sides.c, state.sources);
     const groups = cardLines({
       before: isNew && !state.company.sources.length ? undefined : before,
       after,
       look,
       people,
-      places: placeSays(state.company.sources, state.sources),
+      places: [
+        ...placeSays(state.company.sources, state.sources),
+        ...[state.draft, ...state.beside].flatMap((one) => {
+          const all = defsOf(state.sources);
+          const def = all.get(one.space);
+          const others = new Map([...all].filter(([other]) => other !== one.space));
+          const was = defsOf(state.company.sources).get(one.space);
+          return def === undefined
+            ? []
+            : keptBeside({ draft: def, was, others, keepBoth: one.keepBoth });
+        }),
+      ],
       naming: { home, agent },
     });
     // An owner agreed to an earlier version's examples when it first went live, and new words change no answer.
@@ -743,7 +763,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     const look = yield* needsLook(state, state.c, who);
     const sides = { def: state.def, c: state.c };
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const people = [...(yield* peopleOf(state, state.def)), ...(yield* actsAs(state, state.c))];
+    const people = [...(yield* peopleOf(state)), ...(yield* actsAs(state, state.c))];
     const { cards: baseCards, right } = cardsOf(
       state,
       sides,
@@ -935,7 +955,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
           );
     let at = examples[0]?.today ?? "2026-01-01";
     const { orgId, home = KIN_DEFAULT_HOME_CURRENCY } = asker;
-    const pretend = makeMemoryStore({ sources, today: () => at, home });
+    const pretend = makeMemoryStore({ sources, today: () => at, home, c: state.c, most: TRIED });
     yield* playInto(pretend, orgId, { ...state.def, examples }, home, (next) => {
       at = next;
     });

@@ -3,6 +3,7 @@ import { makeKinEngineHooks } from "@t3tools/client-runtime/kin/engine/hooks";
 import { kinPickedPart, kinUploadPart } from "@t3tools/client-runtime/kin/engine/files";
 import { makeKinEngineViewsHooks } from "@t3tools/client-runtime/kin/engine/views";
 import { kinMadeBy } from "@t3tools/client-runtime/kin/engine/forms";
+import { makeKinEngineMany, makeKinStepSend } from "@t3tools/client-runtime/kin/engine/many";
 import { kinPicked, kinPickRead } from "@t3tools/client-runtime/kin/engine/picks";
 import { createKinRpcCommand } from "@t3tools/client-runtime/kin/kinAccess";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
@@ -10,7 +11,7 @@ import { runKinCommand } from "@t3tools/client-runtime/kin/kinRunCommand";
 import type { KinAttachment, KinEngineCommand, KinFileItem } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { kinHookApp } from "../state/kinHookApp";
 import {
@@ -38,6 +39,7 @@ export const {
   useKinEngineSpaces,
   useKinEngineUnseen,
 } = hooks;
+const { manyCalls } = makeKinEngineMany(kinHookApp);
 export const { useKinEngineViews } = makeKinEngineViewsHooks(kinHookApp);
 export const kinBarOrderAtom = makeKinBarOrder(kinClient, kinEngineShownAtom);
 
@@ -170,12 +172,18 @@ export const kinEngineDoneAtom = Atom.make<
       /** Null once taking it back was refused; `text` then says why. */
       readonly back: (() => void) | null;
       readonly at: number;
+      /** The record it added, so its page turns to the list that holds it. */
+      readonly added?: { readonly id: string; readonly kind: string } | undefined;
     })
   | null
 >(null).pipe(Atom.keepAlive);
 /** Says what was just done, and offers the way back when there is one. */
-export const sayKinEngineDone = (target: KinWorkTarget, text: string, back: (() => void) | null) =>
-  registry.set(kinEngineDoneAtom, { ...target, text, back, at: Date.now() });
+export const sayKinEngineDone = (
+  target: KinWorkTarget,
+  text: string,
+  back: (() => void) | null,
+  added?: { readonly id: string; readonly kind: string },
+) => registry.set(kinEngineDoneAtom, { ...target, text, back, at: Date.now(), added });
 export const dismissKinEngineDone = () => registry.set(kinEngineDoneAtom, null);
 
 /** Sends what a person does, and keeps the way back for the page to offer. */
@@ -225,14 +233,29 @@ export function useKinEngineSend(target: KinWorkTarget, space: string) {
     return said;
   };
   /** Says a record was added, with the way back while it is still just as it was added. */
-  const sayAdded = (kind: string, said: Awaited<ReturnType<typeof act>>, goesBack = true) => {
-    const made = said._tag === "done" ? said.wrote.find((one) => one.kind === kind) : undefined;
-    if (made !== undefined)
+  const sayAdded = (made: { readonly id: string; readonly kind: string }) =>
+    sayKinEngineDone(target, gt`Added`, () => void undo([{ do: "reverse", id: made.id }]), made);
+  const [takeStep] = useState(() =>
+    makeKinStepSend({
+      calls: manyCalls(environmentId),
+      orgId,
+      newId: kinHookApp.newId,
+    }),
+  );
+  /** Takes a step that adds one for each of a list, with one way back for all it added. */
+  const sendStep = async (command: Parameters<typeof takeStep>[0]) => {
+    const { answer, undo } = await takeStep(command);
+    if (answer._tag === "done")
       sayKinEngineDone(
         target,
         gt`Added`,
-        goesBack ? () => void undo([{ do: "reverse", id: made.id }]) : null,
+        undo &&
+          (() =>
+            void undo().then((why) =>
+              why === null ? dismissKinEngineDone() : sayKinEngineDone(target, why, null),
+            )),
       );
+    return answer;
   };
-  return { send, sayAdded };
+  return { send, sendStep, sayAdded };
 }

@@ -18,14 +18,14 @@ import { compileSources } from "../company.ts";
 import { testsIn, type C, type Def, type KindDef } from "../lang.ts";
 import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
-import { makeMemoryStore } from "../service/memoryStore.ts";
+import { makeMemoryStore, TRIED } from "../service/memoryStore.ts";
 import type { Drawing } from "../service/lists.ts";
 import { drawList, drawPage, drawRows } from "../service/pageBuilder.ts";
 import { STARTER_WORDS, starterSources, type STARTERS } from "../starters/starters.ts";
 import type { Cmd, Company, Source, SpaceStore, Who } from "../types.ts";
 import { readBody, treeOf } from "./body.ts";
 import type { Asker, SpaceBuild } from "./build.ts";
-import { cardLines, type Naming, type Side } from "./card.ts";
+import { cardLines, sideOf, type Naming, type Side } from "./card.ts";
 import type { DraftStore, SpaceDraft } from "./drafts.ts";
 import type { CompanyPerson } from "./govern.ts";
 import type { makeJoinedChecks } from "./joinedChecks.ts";
@@ -338,7 +338,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     }
     const today = (def.examples?.at(-1)?.today ?? "2026-01-01").slice(0, 10);
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const pretend = makeMemoryStore({ sources, today: () => today, home });
+    const pretend = makeMemoryStore({ sources, today: () => today, home, c, most: TRIED });
     yield* playInto(pretend, asker.orgId, def, home);
     const sampleList = extractSamplePeople(def, c);
     const entry: SandboxEntry = {
@@ -460,7 +460,13 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const { c } = compileSources(previewSources);
     const today = (def.examples?.at(-1)?.today ?? "2026-01-01").slice(0, 10);
     const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
-    const pretend = makeMemoryStore({ sources: previewSources, today: () => today, home });
+    const pretend = makeMemoryStore({
+      sources: previewSources,
+      today: () => today,
+      home,
+      c,
+      most: TRIED,
+    });
     yield* playInto(pretend, asker.orgId, def, home);
     const samplePeople = extractSamplePeople(def, c);
     const roles = rolesForDef(c, def, samplePeople, asker.personId);
@@ -544,8 +550,8 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       const liveDef = liveSource ? readBody(draft.space, liveSource.body).def : undefined;
       const liveCompiled = liveSource !== undefined ? compileSources(company.sources).c : undefined;
       sinceLive = plainChanges(
-        liveCompiled !== undefined ? { c: liveCompiled, def: liveCompiled.def } : undefined,
-        { c: whole.c, def: whole.c.def },
+        liveCompiled !== undefined ? sideOf(liveCompiled, company.sources) : undefined,
+        sideOf(whole.c, whole.sources),
         liveDef,
         whole.def,
         naming,
@@ -554,8 +560,8 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
       if (prevBody !== undefined && prevBody !== draft.body) {
         const prevWhole = readWhole(company.sources, { space: draft.space, body: prevBody });
         sinceLast = plainChanges(
-          prevWhole.c !== undefined ? { c: prevWhole.c, def: prevWhole.c.def } : undefined,
-          { c: whole.c, def: whole.c.def },
+          prevWhole.c !== undefined ? sideOf(prevWhole.c, prevWhole.sources) : undefined,
+          sideOf(whole.c, whole.sources),
           prevWhole.def,
           whole.def,
           naming,

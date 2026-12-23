@@ -205,14 +205,20 @@ describe("KinBell", () => {
       // One is finished; the other, renamed, is given to someone else.
       yield* act([{ do: "edit", id: logo, with: { finished: "yes" } }]);
       yield* act([{ do: "edit", id: deck, with: { item: "Pitch deck" } }]);
-      assert.deepStrictEqual(yield* lines, ["Pitch deck · Jobs · Was due 24 Dec"]);
+      assert.deepStrictEqual(yield* lines, ["Pitch deck · Was due 24 Dec"]);
+      // An automation's own words lead, and the day both rows know is said once.
+      const late = { id: "late", title: "", records: [deck] };
+      yield* say({ ...late, line: "Call the crew. · Return was due 24 Dec" });
+      assert.deepStrictEqual(yield* lines, ["Pitch deck · Call the crew. · Return was due 24 Dec"]);
+      // Where it waits its row says when it is due, so this leaves that out.
+      assert.strictEqual((yield* readBell(orgId, zoya)).items[0]!.said, "Call the crew.");
       yield* act([{ do: "edit", id: deck, with: { holder: rhea } }]);
       assert.deepStrictEqual(yield* lines, []);
       yield* TestClock.adjust("1 minute");
       yield* bell.tick;
-      assert.deepStrictEqual([moved, settled], [["bell"], [{ kinds: ["b"] }]]);
+      assert.deepStrictEqual([moved, settled], [["bell", "bell"], [{ kinds: ["b"] }]]);
       assert.strictEqual((yield* readBell(orgId, zoya)).unread, 0);
-      assert.lengthOf(yield* sql`SELECT 1 FROM kin_bell`, 3);
+      assert.lengthOf(yield* sql`SELECT 1 FROM kin_bell`, 4);
 
       // Told and over again before the bell looked at what stands: open screens hear of both.
       const brief = yield* job("Brief");

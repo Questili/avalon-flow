@@ -18,6 +18,7 @@ type NoticeQueue = Queue.Queue<KinDesktopNotice>;
 type Recipient = {
   readonly personId: KinPersonId;
   readonly delivery: "ring" | "quiet" | "badge";
+  readonly title: string;
   readonly subject?: KinPushSubject | undefined;
   readonly landing?: KinPushLanding | undefined;
 };
@@ -34,7 +35,7 @@ export class KinDesktopNotices extends Context.Service<
     readonly listening: (orgId: KinOrgId, personId: KinPersonId) => Effect.Effect<boolean>;
     readonly offer: (
       orgId: KinOrgId,
-      push: Omit<KinDesktopNotice, "ring"> & { readonly exceptSession?: string },
+      push: Omit<KinDesktopNotice, "ring" | "title"> & { readonly exceptSession?: string },
       recipients: ReadonlyArray<Recipient>,
     ) => Effect.Effect<void>;
   }
@@ -80,11 +81,11 @@ export const layer = Layer.sync(KinDesktopNotices, () => {
         const people = orgs.get(orgId);
         if (people === undefined) return;
         let body: string | undefined;
-        for (const { personId, delivery, subject, landing } of recipients) {
+        for (const { personId, delivery, title, subject, landing } of recipients) {
           const sessions = people.get(personId);
           if (sessions === undefined || delivery === "badge") continue;
           const notice = {
-            title: push.title,
+            title,
             body: (body ??= kinPushFit(push.body, 4096)),
             ring: delivery === "ring",
             data: {

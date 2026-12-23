@@ -49,6 +49,7 @@ import { ownerZone } from "../../work/recordRows.ts";
 import type { Cmd } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
+import { beaten } from "../history/beaten.ts";
 import { makeSpaceHistory } from "../history/service.ts";
 import { isPausedFor, type Drawing } from "./lists.ts";
 import { drawList, drawPage, drawRows, drawSpaces } from "./pageBuilder.ts";
@@ -343,7 +344,7 @@ const make = Effect.gen(function* () {
         command.do === "add"
           ? command.kind
           : (yield* store.record(one.org, one.who, command.id))?.kind;
-      const name = kind === undefined ? undefined : isPausedFor(company, kind);
+      const name = kind === undefined ? undefined : isPausedFor(company, one.who, kind);
       if (name !== undefined) return { name, step };
     }
     return;
@@ -378,9 +379,10 @@ const make = Effect.gen(function* () {
           fix: [],
         };
       }
+      const { c } = yield* store.company(one.org);
       return {
         _tag: "refused",
-        say: outcome.no,
+        say: yield* beaten({ orgId: one.orgId, store, who: one.who, c, commands, outcome }),
         step: outcome.step,
         ...(outcome.field === undefined ? {} : { field: outcome.field }),
         fix: yield* drawRows(one, outcome.fix ?? []),

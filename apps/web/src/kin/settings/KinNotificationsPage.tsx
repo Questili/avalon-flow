@@ -36,7 +36,7 @@ export function KinSettingsNotifications(props: KinSettingsTarget) {
   return (
     // This device's own setting: the app-wide scope, which the Kin modal doesn't otherwise hold.
     <SettingsScopeProvider search={{}} onChange={() => {}}>
-      <KinSettingsPage purpose={KIN_MESSAGE_ALERTS.purpose}>
+      <KinSettingsPage>
         <MessageAlerts />
         <KinQuietHoursSetting {...props} />
         <KinChatsSettleSetting {...props} />

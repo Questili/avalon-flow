@@ -1,0 +1,41 @@
+import type { KinBellItem, KinEngineWaitItem } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
+
+import { kinSpaceWaitRows, type KinSpaceWaitRow } from "./engine/waits.ts";
+
+export const KIN_HOME = {
+  title: msg({ context: "the page with what needs you and what is new" })`Home`,
+  needsYou: msg("Needs you"),
+  news: msg("Updates"),
+  empty: msg("Nothing needs you"),
+  failed: msg("Couldn't load updates"),
+};
+
+/**
+ * Home's rows for what waits in Spaces, and the news under them. A record that waits is there
+ * once, in its waiting row, with the newest thing said of it.
+ */
+export function kinHomeParts(
+  waits: ReadonlyArray<KinEngineWaitItem>,
+  open: ReadonlySet<string>,
+  told: ReadonlyArray<KinBellItem>,
+): {
+  readonly waits: ReadonlyArray<KinSpaceWaitRow>;
+  readonly news: ReadonlyArray<KinBellItem>;
+} {
+  const recordOf = (item: KinBellItem) => (item.to?._tag === "record" ? item.to.key : null);
+  const rows = kinSpaceWaitRows(waits, open);
+  // One folded away keeps its news below: nothing above says it.
+  const shown = new Set(rows.flatMap((row) => (row._tag === "wait" ? [row.item.recordId] : [])));
+  return {
+    waits: rows.map((row) => {
+      if (row._tag !== "wait") return row;
+      const said = told.find((item) => recordOf(item) === row.item.recordId)?.said;
+      return said === undefined ? row : { ...row, item: { ...row.item, say: said } };
+    }),
+    news: told.filter((item) => {
+      const record = recordOf(item);
+      return record === null || !shown.has(record);
+    }),
+  };
+}

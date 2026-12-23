@@ -6,7 +6,7 @@ import type { SqlError } from "effect/sql/SqlError";
 import { companyFacts } from "../service/companyFacts.ts";
 import type { Drawing } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
-import { grantsOf, shows, topKind } from "../sight.ts";
+import { givers, grantsOf, topKind } from "../sight.ts";
 import { Query, type Statement } from "../sql.ts";
 import type { Company, RawRow } from "../types.ts";
 import { toRow, type Row } from "./answers.ts";
@@ -50,11 +50,9 @@ export const openViewer = Effect.fn("SpaceStore.openViewer")(function* (
   const sameSight = query();
   /** The grants that show them a field: undefined when every row does, none when no row can. */
   const giving = (kind: string, name: string) => {
-    if (!rights.reads(kind, name)) return [];
     if (who.owner) return undefined;
-    const every = grantsOf(c, who, kind);
-    const some = every.filter((grant) => shows(c, grant, kind, name));
-    return sameSight.showsAll(topKind(c, kind), some) ? undefined : some;
+    const some = givers(c, who, kind, name);
+    return some.length > 0 && sameSight.showsAll(topKind(c, kind), some) ? undefined : some;
   };
   /** Whether row `a` shows them this field: undefined when every row does, false when none can. */
   const gate = (

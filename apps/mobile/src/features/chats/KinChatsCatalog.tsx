@@ -292,7 +292,6 @@ export function KinChatsCatalog() {
               />
             </>
           }
-          onOpenWaiting={() => setNote("Opens Waiting on you")}
           onOpenChat={(chatId) => setNote(`Opens chat ${chatId}`)}
         />
       </View>

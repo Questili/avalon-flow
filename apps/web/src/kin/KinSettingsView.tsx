@@ -54,7 +54,6 @@ import {
 } from "../components/ui/sidebar";
 import { isChatOnlySession } from "./kinChatOnlySession";
 import { cn } from "../lib/utils";
-import { KinCheckInsPage } from "./KinCheckIns";
 import { KinConnectServer } from "./KinConnectServer";
 import { kinClient } from "./kinClient";
 import { KinSettingsNotifications } from "./settings/KinNotificationsPage";
@@ -473,8 +472,6 @@ function KinSettingsPageBody(props: {
       return <KinTeamView key={target.orgId} {...target} />;
     case "agents":
       return <KinAgentsPage {...target} />;
-    case "check-ins":
-      return <KinCheckInsPage {...target} />;
     case "connections":
       return <KinConnectionsPage />;
     case "memory":

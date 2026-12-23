@@ -20,7 +20,7 @@ task="$(found_by zoya "$RUN" | jq -er '.hits[0].id')" || fail "Zoya's search doe
 told() { [[ "$(in_bell zoya "$TITLE" "Rhea Kapoor gave it to you")" == 1 ]]; }
 eventually told || fail "Zoya's bell doesn't say once who gave her the task: $(bell zoya)"
 in_no_chat "$TITLE"
-kv as zoya web click --name "Notifications, " >/dev/null || fail "Zoya's page shows no unread bell"
+kv as zoya web open home >/dev/null || fail "Zoya's Home didn't open"
 kv as zoya web click --name "Rhea Kapoor gave it to you" --nth 1 >/dev/null || fail "her bell doesn't list the task"
 opened() { on_page zoya 'complementary "'"$TITLE"'"'; }
 eventually opened || fail "a tap on it didn't open the task"

@@ -198,7 +198,7 @@ it("keeps the first agent draft through Providers when installed models are sign
     skills: [],
     slashCommands: [],
   };
-  providers.setInitialValue([{ ...provider, auth: { status: "unknown" } }]);
+  providers.setInitialValue([{ ...provider, status: "warning", auth: { status: "unknown" } }]);
   appAtomRegistry.set(kinLeadFormAtom, { environmentId, orgId: target.orgId, lead: null });
   try {
     await using screen = await render(

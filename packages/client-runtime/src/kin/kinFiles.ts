@@ -142,7 +142,6 @@ export const KIN_FILES = {
   keepNarrow: msg("Keep it owners only"),
   avalon: msg("Avalon Flow"),
   you: msg("You"),
-  entryLine: msg("The company's folders and files"),
   loading: msg("Loading Files"),
   searching: msg("Searching Files"),
   offline: {

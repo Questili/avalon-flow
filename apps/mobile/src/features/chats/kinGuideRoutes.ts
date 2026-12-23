@@ -12,7 +12,7 @@ export function kinGuideTeamRoute(target: KinGuideActionTarget, companyConnectio
       return "KinAgents" as const;
     case "settings:rules":
       return "KinRules" as const;
-    case "settings:check-ins":
+    case "scheduled":
       return "KinScheduled" as const;
     case "settings:connections":
       return companyConnections ? ("KinConnections" as const) : ("KinMyMailbox" as const);

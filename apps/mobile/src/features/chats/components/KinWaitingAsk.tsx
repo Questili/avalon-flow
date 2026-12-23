@@ -48,7 +48,7 @@ interface KinWaitingAskProps {
   readonly direct: boolean | undefined;
   /** Jumps straight to the ask's message in its chat when the viewer can open it. */
   readonly onOpenChat?: () => void;
-  /** Reads Waiting on you again from the host. */
+  /** Reads Home again from the host. */
   readonly onReread: () => void;
 }
 
@@ -75,7 +75,7 @@ function KinWaitingAskFacts(props: { readonly ask: KinWaitingAskView }) {
 }
 
 /**
- * An ask in Waiting on you: one cohesive card whose tap reads the card by id and opens it in a
+ * An ask on Home: one cohesive card whose tap reads the card by id and opens it in a
  * sheet, so a protected button is tapped only beside its facts without duplicate open controls.
  */
 function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId }) {
@@ -157,7 +157,7 @@ function KinWaitingOneAsk(props: KinWaitingAskProps & { readonly askId: KinAskId
 }
 
 /**
- * An agent's open question in Waiting on you: what it will do and when, its answers to tap here,
+ * An agent's open question on Home: what it will do and when, its answers to tap here,
  * and Dismiss. A tap answers it as the card's own would; the row leaves once the host settles it.
  * A tap the host refuses as settled or changed hides the answers and reads the list again.
  */

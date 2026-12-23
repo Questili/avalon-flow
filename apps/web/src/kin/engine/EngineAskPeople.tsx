@@ -23,7 +23,6 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../../components/ui/dialog";
-import { toastManager } from "../../components/ui/toast";
 import { Toggle } from "../../components/ui/toggle";
 import { KinPeoplePickerButton } from "../KinPeoplePicker";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
@@ -69,7 +68,6 @@ export function EngineAskPeople(props: {
   const names = [...new Set(read.roles.flatMap((role) => role.in.map((part) => part.name)))];
   const give = async () => {
     if (!(await setRoles(read, changes))) return;
-    toastManager.add({ type: "success", title: gt`They can open it now.` });
     props.onDone();
   };
   const title =

@@ -83,12 +83,16 @@ describe("kinWorkTrail", () => {
     } as KinMessage;
     const trail = kinWorkTrail({ ...base, presence: [presence()], messages: [update] });
     expect(trail.steps[0]?.text).toBe("Read 12 of 40 bills so far.");
+    // One agent on its tool label is what the line under the feed says already.
+    const plain = kinWorkTrail({ ...base, presence: [presence()] });
+    expect([trail.saysMore, plain.saysMore]).toEqual([true, false]);
   });
 
   it("offers no Stop to someone who may not stop the run, and is empty when nothing works", () => {
     const trail = kinWorkTrail({ ...base, presence: [presence()], mayStop: () => false });
     expect([trail.steps[0]?.stop, trail.stoppable]).toEqual([null, null]);
     expect(kinWorkTrail({ ...base, presence: [] })).toEqual({
+      saysMore: false,
       steps: [],
       startedAt: null,
       elapsedMs: null,

@@ -1,8 +1,9 @@
-import type { KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
+import { kinActSays, type KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
 import {
   kinFormCommand,
+  kinFormMark,
   kinFormParts,
   kinFormSave,
   kinFormStart,
@@ -64,6 +65,8 @@ export function EngineFormDialog(props: {
   /** The record whose page this was opened from. */
   readonly about: KinEngineRow | undefined;
   readonly currency: string | undefined;
+  /** Taking this step would change nothing now. */
+  readonly idle?: boolean;
   /** Said under the title, when the act and its record don't say enough. */
   readonly description?: string | undefined;
   /** It was opened to choose a record, so one that is already here is chosen, not opened. */
@@ -102,6 +105,7 @@ export function EngineFormDialog(props: {
   const unseen = useKinEngineUnseen(host.target, can, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
   const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
+  const markOf = kinFormMark(shown, m);
   const fileFields = shown.filter((one) => one.type._tag === "file");
   const refusal = answer?._tag === "refused" ? kinRefusal(answer, can, m, props.about?.id) : null;
   const same = answer?._tag === "same" ? answer : null;
@@ -177,11 +181,17 @@ export function EngineFormDialog(props: {
     <KinSettingsFormDialog
       title={can.label}
       description={
-        !can.confirm
-          ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
-          : row === undefined
-            ? gt`This can't be undone.`
-            : gt`${row.title}. This can't be undone.`
+        can.adds !== undefined && row !== undefined
+          ? [
+              `${row.title}.`,
+              kinActSays(can, m),
+              ...(can.final === true && props.idle !== true ? [gt`This can't be undone.`] : []),
+            ].join(" ")
+          : can.final !== true
+            ? (props.description ?? row?.title ?? (parts.settled ? props.about?.title : undefined))
+            : row === undefined
+              ? gt`This can't be undone.`
+              : gt`${row.title}. This can't be undone.`
       }
       submitLabel={same === null ? kinFormSave(can, m) : kinSameChoices(same, sent, m).bothLabel}
       busy={busy}
@@ -192,7 +202,9 @@ export function EngineFormDialog(props: {
             ? gt`You can't change this from this device.`
             : uploading
               ? m(KIN_ENGINE_FILES.waits)
-              : null
+              : props.idle === true
+                ? ""
+                : null
       }
       problem={answer?._tag === "unsent" ? answer.say : null}
       typed={Object.keys(typed).length > 0}
@@ -241,6 +253,7 @@ export function EngineFormDialog(props: {
             draft={draft[field.name]}
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
             note={field.type._tag === "person" ? unseen(field.name, m) : null}
+            mark={markOf(field)}
             currency={amountCurrency(field)}
             country={host.country}
             busy={busy}

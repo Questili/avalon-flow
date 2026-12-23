@@ -283,9 +283,12 @@ export type PrintToKeep = {
  */
 /** A decision made ahead of its write, and all that it rests on. */
 export type Ahead = {
-  readonly seq: number;
-  readonly definition: number;
-  readonly day: string;
+  /** The records, definition, moment and company details as they were. */
+  readonly on: string;
+  /** It answers these very ones and no others, however alike. */
+  readonly who: Who;
+  readonly commands: ReadonlyArray<Cmd>;
+  readonly numbers: Numbers | undefined;
   /** The store's own: nothing else reads it. */
   readonly decided: unknown;
 };
@@ -332,7 +335,7 @@ export interface SpaceStore {
       readonly dry?: boolean;
       /** Files made for this request alone, which nobody could open before. */
       readonly newFiles?: ReadonlySet<string>;
-      /** What `ahead` said of these same commands. It counts only while nothing has changed since. */
+      /** What `ahead` said of these. It counts only while nothing it went by has changed since. */
       readonly ahead?: Ahead | undefined;
       readonly numbers?: Numbers;
     },
@@ -372,6 +375,14 @@ export interface SpaceStore {
   ) => Io<SiftedOutcome>;
   /** Brings back records just as they were removed, each one that can come, with its parts. */
   readonly putBack: SpaceStore["takeBack"];
+  /** For each step of this record that makes one for each of a list: how many it would add now. */
+  readonly adds: (org: string, who: Who, id: string) => Io<ReadonlyMap<string, number>>;
+  /** Adds the next of each of these repeating records that this day brings, each by itself, and names those. */
+  readonly rounds: (
+    org: string,
+    who: Who,
+    ask: { readonly via: string; readonly ids: ReadonlyArray<string>; readonly since: string },
+  ) => Io<ReadonlyArray<string>>;
   /** Puts a record's print into the field that keeps it, on a locked step too. False: not saved. */
   readonly keepPrint: (org: string, who: Who, ask: PrintToKeep) => Io<boolean>;
   readonly history: (org: string, who: Who, id: string) => Io<ReadonlyArray<Change> | undefined>;

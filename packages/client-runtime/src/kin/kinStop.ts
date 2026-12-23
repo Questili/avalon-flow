@@ -122,7 +122,7 @@ export type KinStopRowView =
     });
 
 interface KinStopRowBase {
-  /** One or two short lines: the state, then who stopped it and when. */
+  /** The state, then who stopped it and when; none while agents simply work. */
   readonly lines: ReadonlyArray<string>;
   readonly reason: string | null;
   /** Null for someone who may not stop or resume. */
@@ -163,7 +163,7 @@ export function kinStopRow(input: {
   if (!state.paused)
     return {
       _tag: "running",
-      lines: [input.everyAgentPaused === true ? KIN_AGENTS_PAGE.paused : KIN_STOP.running],
+      lines: input.everyAgentPaused === true ? [KIN_AGENTS_PAGE.paused] : [],
       reason: null,
       action: canAct
         ? {

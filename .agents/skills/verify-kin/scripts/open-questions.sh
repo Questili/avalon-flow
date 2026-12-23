@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Finance asks the owner about tasks:4 on a card; an ask with a default is refused, and asking about
-# tasks:4 again replaces the first, so one stays open. The owner sees it in Waiting on you; Zoya, a
+# tasks:4 again replaces the first, so one stays open. The owner sees it on Home; Zoya, a
 # member, doesn't. Its day passes: Finance is woken once and told it is unanswered, and the card
 # stays open until it expires a week on. A second ask is withdrawn once; a second close is refused.
 source "$(dirname "$0")/lib.sh"
@@ -19,16 +19,9 @@ until_db() {
   done
   fail "$3 (\"$1\" never gave \"$2\")"
 }
-# Waiting on you in the chat list, opened when it is folded; a person with nothing waiting has none.
 waiting() {
   kv as "$1" web open home >/dev/null
-  local page
-  page="$(kv as "$1" web snapshot --full)"
-  if contains "$page" 'button "Waiting on you' && ! contains "$page" '[expanded]'; then
-    kv as "$1" web click --name "Waiting on you" >/dev/null
-    page="$(kv as "$1" web snapshot --full)"
-  fi
-  echo "$page"
+  kv as "$1" web snapshot --full
 }
 ANSWERS='[{"label":"Drop it"},{"label":"Keep it"}]'
 
@@ -60,9 +53,9 @@ QID="$(ask "$ASK" ask_id)"
 [[ "$(q "select count(*) from kin_asks a where ending is null and exists (select 1 from json_each(a.about_json) where value = 'tasks:4') and question like '%($RUN)%'")" == 1 ]] ||
   fail "more or less than one ask about tasks:4 is open"
 
-# The owner sees it in Waiting on you; Zoya, a member, doesn't.
-expect_in "$(waiting owner)" "Drop it or keep it? ($RUN)" "Waiting on you doesn't show Finance's ask"
-expect_not_in "$(waiting zoya)" "$RUN" "Zoya's Waiting on you shows the owner's question"
+# The owner sees it on Home; Zoya, a member, doesn't.
+expect_in "$(waiting owner)" "Drop it or keep it? ($RUN)" "Home doesn't show Finance's ask"
+expect_not_in "$(waiting zoya)" "$RUN" "Zoya's Home shows the owner's question"
 
 # Its day passes: Finance is woken once, told the owner hasn't answered, and the card stays open.
 kv clock advance "$(hours_to "$(ask "$ASK" due_at)")h" >/dev/null
@@ -79,14 +72,14 @@ expect_in "$told" "Drop it or keep it? ($RUN)" "Finance's turn wasn't told the a
 kv clock advance 1d >/dev/null
 sleep 10 # a second sweep after the move; nothing more must be queued
 [[ "$(q "select count(*) from kin_events where dedupe_key = 'ask:$QID:due'")" == 1 ]] || fail "the day's wake was queued more or less than once"
-expect_in "$(waiting owner)" "Drop it or keep it? ($RUN)" "Waiting on you dropped the ask after its day"
+expect_in "$(waiting owner)" "Drop it or keep it? ($RUN)" "Home dropped the ask after its day"
 
-# A week after its day it expires: the card says so and leaves Waiting on you.
+# A week after its day it expires: the card says so and leaves Home.
 kv clock advance "$(hours_to "$(ask "$ASK" expires_at)")h" >/dev/null
 until_db "select ending from kin_asks where ask_id = '$QID'" expired "the ask never expired"
 expect_in "$(q "select state_json from kin_widgets where widget_id = (select widget_id from kin_asks where ask_id = '$QID')")" \
   "No answer by" "the expired card doesn't say it went unanswered"
-expect_not_in "$(waiting owner)" "Drop it or keep it? ($RUN)" "Waiting on you still shows the expired ask"
+expect_not_in "$(waiting owner)" "Drop it or keep it? ($RUN)" "Home still shows the expired ask"
 
 # Finance withdraws another ask; its card takes no more answers, and a second close is refused.
 SEND="Shall I send Orbit Dental the overdue reminder for invoices:1? ($RUN)"
