@@ -295,8 +295,8 @@ function span(ms: number): string {
   return days === 1 ? "1 day" : `${days} days`;
 }
 
-/** "due" counts down to the due time; "start" to when a heads-up card starts the work; "run" to a scheduled task's next run. */
-export type KinCountdownKind = "due" | "start" | "run";
+/** "due" counts down to the due time; "start" to when a heads-up card starts the work. */
+export type KinCountdownKind = "due" | "start";
 
 /** The countdown line. `nowMs` comes from the minute tick, so this changes at most once a minute. */
 export function kinDeferralCountdown(
@@ -305,7 +305,6 @@ export function kinDeferralCountdown(
   kind: KinCountdownKind = "due",
 ): string {
   const remaining = targetMs - nowMs;
-  if (kind === "run") return remaining <= 0 ? "Running soon" : `Next run in ${span(remaining)}`;
   const verb = kind === "due" ? "Due" : "Starting";
   return remaining <= 0 ? `${verb} now` : `${verb} in ${span(remaining)}`;
 }

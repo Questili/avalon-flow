@@ -5,6 +5,7 @@ import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import {
   kinPickAdded,
   kinPickAddForm,
+  kinPickAddNow,
   type KinPickAdd,
 } from "@t3tools/client-runtime/kin/engine/picks";
 import type { KinEngineDoable, KinEngineRow } from "@t3tools/contracts";
@@ -113,7 +114,13 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
           give(kinPickAdded(into.add, said, commands, m));
         return said;
       }}
-      onAdd={(add, words, picked) => {
+      onAdd={async (add, words, picked) => {
+        const now = kinPickAddNow(add, words);
+        if (now !== null) {
+          const said = await send([now]);
+          const part = said._tag === "done" ? kinPickAdded(add, said, [now], m) : null;
+          if (part !== null) return picked(part);
+        }
         awaitEngineAdd(key, picked);
         navigation.dispatch(
           StackActions.push("KinEngineForm", {

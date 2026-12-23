@@ -17,6 +17,7 @@ import type { KinCellPart } from "@t3tools/client-runtime/kin/engine/lookTypes";
 import {
   kinPickAdded,
   kinPickAddForm,
+  kinPickAddNow,
   kinPickNear,
   kinRowBeside,
   type KinPickAdd,
@@ -172,11 +173,26 @@ export function EngineFormDialog(props: {
     setTyped((held) => ({ ...held, [name]: next }));
     if (answer !== null) setAnswer(null);
   };
-  const link = ({ field }: Adding, made: KinCellPart) => {
+  const link = ({ field }: Pick<Adding, "field">, made: KinCellPart) => {
     const held = draft[field.name];
     const many = "many" in field.type && field.type.many && typeof held === "object";
     put(field.name, many ? [...held.filter((one) => one.id !== made.id), made] : [made]);
     setAdding(null);
+  };
+  const addTo = async (field: Adding["field"], add: Adding["add"], words: string) => {
+    const now = kinPickAddNow(add, words);
+    if (now !== null) {
+      setBusy(true);
+      const next = await host.act([now], []);
+      setBusy(false);
+      const made = next._tag === "done" ? kinPickAdded(add, next, [now], m) : null;
+      if (made !== null) {
+        link({ field }, made);
+        return requestAnimationFrame(() => focus(field.name));
+      }
+    }
+    // Its own form says what stood in the way.
+    setAdding({ field, add, can: kinPickAddForm(add, words) });
   };
   return (
     <KinSettingsFormDialog
@@ -267,7 +283,7 @@ export function EngineFormDialog(props: {
             space={props.space}
             saves={host.saves}
             near={kinPickNear(can.asks, draft, field.name)}
-            onAdd={(add, words) => setAdding({ field, add, can: kinPickAddForm(add, words) })}
+            onAdd={(add, words) => void addTo(field, add, words)}
             onChange={(next) => put(field.name, next)}
           />
         ))}

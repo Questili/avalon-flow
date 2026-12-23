@@ -86,7 +86,6 @@ import {
   formatKinDeferralTime,
   kinActionFailureNotice,
   kinCardStatusAfter,
-  kinDeferralCountdown,
 } from "./kinDeferralPresentation.ts";
 import { kinMemoryUndoFailureText } from "./kinMemoryChangesPresentation.ts";
 
@@ -2287,7 +2286,7 @@ describe("reminder and scheduled task cards", () => {
   it("shows when a scheduled task runs, how the last run went, and its controls", () => {
     const active = kinScheduledTaskCardView(scheduled({}), zone)!;
     expect(active.lines).toEqual(["Weekdays at 8:00.", "Next run Tue, Nov 10, 8:00 AM."]);
-    expect(active.countdown).toEqual({ to: Date.parse("2026-11-10T02:30:00.000Z"), kind: "run" });
+    expect(active.countdown).toBeNull();
     expect(active.actions.map((action) => action.id)).toEqual([
       "run_now",
       "pause",
@@ -2384,8 +2383,7 @@ describe("reminder and scheduled task cards", () => {
     expect(held(scheduled({ status: "deleted", nextRunAt: null }))?.lines).toEqual(["Deleted."]);
   });
 
-  it("counts down to the next run and says what Kin did after a tap", () => {
-    expect(kinDeferralCountdown(3 * 60 * 60_000, 0, "run")).toBe("Next run in 3 h");
+  it("says what Kin did after a tap", () => {
     expect(kinCardStatusAfter({ status: "sent" }, "snooze_1h", 2)).toEqual({
       revision: 2,
       notice: { kind: "sent", text: "Snoozed." },

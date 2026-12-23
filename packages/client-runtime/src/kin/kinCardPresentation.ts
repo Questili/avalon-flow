@@ -552,8 +552,7 @@ export function kinScheduledTaskCardView(
     title,
     agent: null,
     lines,
-    countdown:
-      open && card.status === "active" && nextMs !== null ? { to: nextMs, kind: "run" } : null,
+    countdown: null,
     actions: canAct
       ? [
           ...(running ? [] : [actions.run_now]),

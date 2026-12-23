@@ -21,6 +21,7 @@ import {
   kinPickAdded,
   kinPickAddForm,
   kinPickAddLabel,
+  kinPickAddNow,
   kinPicked,
   kinPickNear,
   kinPickRead,
@@ -308,6 +309,12 @@ describe("adding what a field points at", () => {
     const form = kinPickAddForm(picked.add!, " Heron ");
     const made = kinFormCommand(form, kinFormStart(form));
     if (!made.ok || made.command === null) throw new Error("not sent");
+    expect(kinPickAddNow(picked.add!, " Heron ")).toEqual(made.command);
+    expect(kinPickAddNow(picked.add!, " ")).toBeNull();
+    const [name] = picked.add!.can.asks;
+    const length = { ...name!, name: "length", need: true };
+    const more = { ...picked.add!.can, asks: [name!, length] };
+    expect(kinPickAddNow({ ...picked.add!, can: more }, "Heron")).toBeNull();
     const wrote = [{ id: "boats:2", kind: "boats", rev: 1 }];
     expect(kinPickAdded(picked.add!, { _tag: "done", seq: 2, wrote }, [made.command])).toEqual({
       id: "boats:2",

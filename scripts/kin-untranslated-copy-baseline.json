@@ -115,7 +115,7 @@
   "packages/client-runtime/src/kin/kinChoicePresentation.ts": 19,
   "packages/client-runtime/src/kin/kinCompanyProfile.ts": 32,
   "packages/client-runtime/src/kin/kinDates.ts": 4,
-  "packages/client-runtime/src/kin/kinDeferralPresentation.ts": 35,
+  "packages/client-runtime/src/kin/kinDeferralPresentation.ts": 33,
   "packages/client-runtime/src/kin/kinDevice.ts": 2,
   "packages/client-runtime/src/kin/kinDevices.ts": 10,
   "packages/client-runtime/src/kin/kinDocs.ts": 37,
