@@ -162,7 +162,7 @@ export function engineDrawn(input: {
   /** What it is grouped by now: the reader's choice, else the list's own. */
   readonly group: string | undefined;
   readonly unfolded: boolean;
-  readonly slots: Pick<RowSlots, "lane"> & {
+  readonly slots: Pick<RowSlots, "lane" | "choosing"> & {
     readonly control: (row: KinRowLook) => React.ReactNode;
     readonly end: (row: KinRowLook) => React.ReactNode;
   };
@@ -355,6 +355,7 @@ export function engineDrawn(input: {
       },
       end: (row) => input.slots.end(lookOf(row)),
       ...(input.slots.lane === undefined ? {} : { lane: input.slots.lane }),
+      ...(input.slots.choosing === undefined ? {} : { choosing: input.slots.choosing }),
       said: (row) => loud(lookOf(row)),
       quiet: (row) =>
         lookOf(row).tone === "done" || (tickCol !== undefined && isTicked(lookOf(row), tickCol)),

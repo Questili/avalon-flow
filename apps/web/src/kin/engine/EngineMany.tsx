@@ -178,8 +178,8 @@ export function EngineManyDialog(props: {
   const { check, options, way, ways } = form;
   const what = options?.ok === true ? options.value : null;
   const groups = [
-    { label: KIN_MANY_COPY.fields, ways: ways.filter((one) => one.does === "set") },
     { label: KIN_MANY_COPY.actions, ways: ways.filter((one) => one.does !== "set") },
+    { label: KIN_MANY_COPY.fields, ways: ways.filter((one) => one.does === "set") },
   ].filter((group) => group.ways.length > 0);
   return (
     <KinSettingsFormDialog

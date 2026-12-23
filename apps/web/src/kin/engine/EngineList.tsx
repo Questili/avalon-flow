@@ -194,6 +194,7 @@ export function EngineList(props: {
       control: picking ? boxOf : tickOf,
       end: picking ? () => null : menuOf,
       lane: foldedAfter,
+      choosing: picking,
     },
   });
 
