@@ -271,6 +271,7 @@ export const resolveListSpec = Effect.fn("SpaceViews.resolveListSpec")(function*
     const field = about && linksTo(room, one.list.kind, about.kind)[0]?.name;
     if (field !== undefined && !room.rights.reads(one.list.kind, field)) return [];
     const words = room.c.kinds[one.list.kind]!;
+    const source = homeOf(room, one.list.kind);
     return [
       enrichSpec(room, {
         id: one.id,
@@ -288,6 +289,7 @@ export const resolveListSpec = Effect.fn("SpaceViews.resolveListSpec")(function*
           : { insteadOf: `${one.id.slice(0, one.id.lastIndexOf("."))}.${one.block.instead_of}` }),
         list: one.list,
         ...(field === undefined ? {} : { linked: { field, to: about!.id } }),
+        ...(source === undefined || source.space === outline.space ? {} : { from: source.name }),
         size: isPast(room.c, one.list) ? SHORT_PAGE : FIRST_PAGE,
         withAdd: about !== undefined,
         about,
