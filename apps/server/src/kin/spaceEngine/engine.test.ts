@@ -1476,6 +1476,22 @@ roles:
       field: "place",
     });
   });
+  it("lets whoever hid a record show it again, and nobody else", () => {
+    const c = company(...starters.map((one) => starter(one).body));
+    const s = world(c, [
+      add("projects", { name: "Site", lead: "zoya", people: ["dev"] }),
+      add("tasks", { what: "Pay review", project: "projects:1", owner: "dev" }),
+    ]);
+    const as = (id: string): Who => ({ id, owner: false, roles: [...withAlso(c, ["team"])] });
+    const mark = (state: State, who: Who, word: string) =>
+      decide(c, state, who, [{ do: "edit", id: "tasks:1", with: { private: word } }]);
+    const hidden = saved(mark(s, as("zoya"), "yes"));
+    expect(recIn(hidden.by.tasks!, "tasks:1")!.f.marked_by).toBe("zoya");
+    expect(mark(hidden, as("dev"), "no")).toHaveProperty("no");
+    const shown = saved(mark(hidden, as("zoya"), "no"));
+    // Saying the same again changes nobody's name.
+    expect(recIn(saved(mark(shown, owner, "no")).by.tasks!, "tasks:1")!.f.marked_by).toBe("zoya");
+  });
   it("takes no currency there isn't", () => {
     for (const currency of ["constructor", "__proto__", "toString", "XXX"])
       expect(addOne({ currency })).toContain("three letters");

@@ -12,7 +12,7 @@ import {
   whole,
   type Rec,
 } from "../engine.ts";
-import { ANY, type C, type Field, type Node, type Read, type Step } from "../lang.ts";
+import { ANY, type C, type Field, type Node, type Read, type Step, whoSet } from "../lang.ts";
 import type { Cmd, Raw, Who } from "../types.ts";
 import {
   alikeColumn,
@@ -527,7 +527,7 @@ export class Loader {
             ];
       if (cmd.do === "add")
         for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, ids);
-      for (const name of changed)
+      for (const name of [...changed, ...whoSet(k, changed)])
         for (const { check, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
           if (c.kinds[check.kind]!.d.posted && check.kind !== k.name) continue;
           judge(all.indexOf(check), yield* this.#back(ids, steps, from));

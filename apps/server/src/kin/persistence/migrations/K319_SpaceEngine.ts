@@ -185,7 +185,7 @@ export default Effect.gen(function* () {
     at INTEGER NOT NULL,
     PRIMARY KEY (org_id, person, space, role)
   ) STRICT, WITHOUT ROWID`;
-  // Whoever leaves loses every role, and coming back doesn't bring one back.
+  // Whoever leaves loses every role. Coming back brings none by itself (`giveRolesBack`).
   yield* sql`CREATE TRIGGER IF NOT EXISTS kin_engine_roles_left
     AFTER UPDATE OF removed_at ON kin_people
     WHEN OLD.removed_at IS NULL AND NEW.removed_at IS NOT NULL

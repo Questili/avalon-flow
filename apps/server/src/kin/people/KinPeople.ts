@@ -122,6 +122,7 @@ import { liveScopes } from "../access/liveScopes.ts";
 import { leaverBack, leaverCards, leaverChatOwn } from "./leaver.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
 import * as Handovers from "./KinHandovers.ts";
+import { giveRolesBack } from "./rolesBack.ts";
 import { personConnections, revokeMailboxes } from "../connections/ConnectionRows.ts";
 import { KinConnections, MAILBOX_GONE } from "../connections/ConnectionsService.ts";
 
@@ -580,7 +581,7 @@ export const make = Effect.gen(function* () {
           }
           yield* sql`INSERT INTO kin_people_invites (invite_id, org_id, person_id, display_name, handle, secret_hash, created_at, expires_at, sees_json, sees_by_person_id, made_by_session_id)
         VALUES (${inviteId}, ${input.orgId}, ${input.personId ?? null}, ${input.displayName}, ${handle},
-          ${hash(secret).toString("hex")}, ${now}, ${expiresAt}, ${sees}, ${sees === null ? null : caller.personId}, ${madeBy})`.pipe(
+          ${hash(secret).toString("hex")}, ${now}, ${expiresAt}, ${sees}, ${sees === null && input.personId === undefined ? null : caller.personId}, ${madeBy})`.pipe(
             Effect.mapError(toPersistenceSqlError("KinPeople.createInvite")),
           );
           yield* refresh.touch(input.orgId, "people");
@@ -652,16 +653,21 @@ export const make = Effect.gen(function* () {
   /**
    * The same person let back in: the level, places, leads and chats their access was removed
    * from come back as they were, history included, and their tasks note who let them back.
+   * What they could do in Spaces comes back only on an owner's word: a link from anyone else opens
+   * none of it.
    */
   const bringBack = Effect.fn("KinPeople.bringBack")(function* (
     orgId: KinOrgId,
     personId: KinPersonId,
+    letBackBy: string | null,
   ) {
     const [gone] = yield* sql<{
       removedAt: number | null;
       was: string | null;
       kept: string | null;
+      roles: string | null;
     }>`SELECT removed_at AS "removedAt",
+        json_extract(removed_access_json, '$.roles') AS roles,
         COALESCE(json_extract(removed_access_json, '$.from'),
           json_extract(removed_access_json, '$.access')) AS was,
         json_extract(removed_access_json, '$.access') AS kept
@@ -679,6 +685,11 @@ export const make = Effect.gen(function* () {
     yield* scopesMoved(orgId, "KinPeople.backScopes");
     const removedAt = gone?.removedAt ?? null;
     if (removedAt === null) return;
+    if (letBackBy !== null && (yield* level(orgId, KinPersonId.make(letBackBy))))
+      yield* giveRolesBack(orgId, personId, letBackBy, gone?.roles ?? null).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.mapError(sqlError("KinPeople.backRoles")),
+      );
     // Removal stamps each with the same instant, so this undoes that removal and nothing older.
     const restored = yield* sql<{ chatId: string; memberId: string }>`
       UPDATE kin_chat_members SET left_at = NULL
@@ -799,7 +810,8 @@ export const make = Effect.gen(function* () {
           );
           if (!consumed.length) return yield* missing;
           const personId = KinPersonId.make(row.person_id ?? NodeCrypto.randomUUID());
-          if (row.person_id) yield* bringBack(identity.owner.orgId, personId);
+          if (row.person_id)
+            yield* bringBack(identity.owner.orgId, personId, row.sees_by_person_id);
           if (!row.person_id) {
             const handle = yield* uniqueHandle(identity.owner.orgId, row.handle, now);
             // A new teammate starts with client names and shared docs, money off, unless the
@@ -1676,7 +1688,10 @@ export const make = Effect.gen(function* () {
           if (before === null) {
             // Removed, they hold no level anywhere; what they had is kept for a new link to restore.
             yield* sql`UPDATE kin_people SET removed_access_json = json_object('access', access,
-                'clients', sees_clients, 'money', sees_money),
+                'clients', sees_clients, 'money', sees_money,
+                'roles', (SELECT json_group_array(json_array(r.space, r.role))
+                  FROM kin_engine_roles r WHERE r.org_id = ${input.orgId}
+                    AND r.person = ${input.personId})),
                 access = 'member', sees_clients = 1, sees_money = 0,
                 removed_at = ${now}
               WHERE org_id = ${input.orgId} AND person_id = ${input.personId}`.pipe(
