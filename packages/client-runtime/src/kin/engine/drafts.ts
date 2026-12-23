@@ -154,6 +154,12 @@ const AREAS: Readonly<Record<string, Parameters<M>[0]>> = {
 export function kinDraftPlace(m: M, place: string): string {
   const clean = place.trim();
   if (!clean || clean === "the text") return m(COPY.definition);
+  // A check of several Spaces together says first which one it is in.
+  const [, space, inside] = /^([a-z]\w*): (.+)$/.exec(clean) ?? [];
+  if (space !== undefined && inside !== undefined) {
+    const at = kinDraftPlace(m, inside);
+    return at.startsWith(wordsOf(space)) ? at : `${wordsOf(space)} · ${at}`;
+  }
   const parts = clean.split(".").filter(Boolean);
   const [section, name, sub, detail] = parts;
   if (section === "kinds" && name) {
