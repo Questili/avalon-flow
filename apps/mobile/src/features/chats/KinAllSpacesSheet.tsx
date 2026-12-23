@@ -36,6 +36,8 @@ import {
 import { kinHomeTabAtom } from "./state/kinHomeTab";
 import { engineIcon } from "./engine/engineIcon";
 import { EngineArchivedSpaces } from "./engine/govern/EngineArchived";
+import { useKinEngineOwner } from "./engine/govern/useKinEngineGovern";
+import { useEngineAskChief } from "./engine/useEngineBuild";
 import { useKinPhoneDock } from "./state/useKinPhoneDock";
 import type { KinWorkTarget } from "./state/useKinWork";
 
@@ -84,6 +86,13 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
     navigation.navigate("KinEngine", { ...target, space: card.opens });
   };
 
+  const chief = useEngineAskChief(target);
+  const mayStart = useKinEngineOwner(target.environmentId) || chief !== null;
+  const openNew = () => {
+    navigation.goBack();
+    navigation.navigate("KinEngineNew", { ...target });
+  };
+
   /** Under its name: that it is paused, or the Spaces to be found in it. */
   const describe = (card: KinSpacePlace) => {
     if (card.paused) return { description: gt`Paused` };
@@ -127,12 +136,12 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
             <EmptyState
               variant="plain"
               title={gt`No spaces yet`}
-              detail={gt`Ask your chief of staff in Chats to build a Space for whatever your team tracks.`}
-              actionLabel={gt`Open Chats`}
-              onAction={() => {
-                appAtomRegistry.set(kinHomeTabAtom, { tab: "chats" });
-                navigation.goBack();
-              }}
+              detail={
+                mayStart
+                  ? gt`A Space keeps track of whatever your team works on.`
+                  : gt`An owner can make one for whatever your team works on.`
+              }
+              {...(mayStart ? { actionLabel: gt`New Space`, onAction: openNew } : {})}
             />
           ) : (
             <>
@@ -258,6 +267,10 @@ export function KinAllSpacesScreen({ route }: StaticScreenProps<KinAllSpacesPara
                   ))}
                 </ListSection>
               ) : null}
+
+              <ListSection>
+                <ListActionRow tone="accent" icon="plus" label={gt`New Space`} onPress={openNew} />
+              </ListSection>
 
               {dock.customized ? (
                 <ListSection>

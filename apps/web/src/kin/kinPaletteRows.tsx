@@ -1,5 +1,6 @@
 import { kinSpacePlaces } from "@t3tools/client-runtime/kin/engine/places";
 import { useAtomValue } from "@effect/atom-react";
+import { kinNewSpaceAsk } from "@t3tools/client-runtime/kin/engine/drafts";
 import { kinChatListRows } from "@t3tools/client-runtime/kin/kinChatListRows";
 import {
   type KinInboxState,
@@ -15,7 +16,7 @@ import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { useNavigate } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   BellIcon,
   CalendarClockIcon,
@@ -260,6 +261,7 @@ export function useKinCreateRows(_overKin: boolean): ReadonlyArray<CommandPalett
   const host = useKinHost();
   const target = kinHostKeptTarget(host);
   const gt = useGT();
+  const m = useMessages();
   const openAgentChat = useKinOpenAgentChat();
   const leadsRead = useAtomValue(
     target === null
@@ -280,7 +282,7 @@ export function useKinCreateRows(_overKin: boolean): ReadonlyArray<CommandPalett
           target.environmentId,
           target.orgId,
           chief.agentId,
-          gt({ context: "chat box, the person finishes the sentence" })`I'd like a new Space for `,
+          kinNewSpaceAsk(m, ""),
         );
         if (problem !== null) toastManager.add({ type: "error", title: problem });
       },
