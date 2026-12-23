@@ -1,9 +1,4 @@
-import {
-  kinDayName,
-  KinOrgId,
-  type KinEngineWaitItem,
-  type KinEngineWaitsResult,
-} from "@t3tools/contracts";
+import { KinOrgId, type KinEngineWaitItem, type KinEngineWaitsResult } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -444,9 +439,7 @@ const readTitles = Effect.fn("SpaceWaits.titles")(function* (
           ? ids.map((id) => names.get(id) ?? "Someone").join(", ")
           : one.raw === null
             ? ""
-            : one.holds === "date"
-              ? `${kindLabel}, ${kinDayName(String(one.raw))}`
-              : String(one.raw).trim();
+            : String(one.raw).trim();
     return words || kindLabel;
   };
 });
