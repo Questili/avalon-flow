@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { KinChatService } from "../chat/KinChatServiceKey.ts";
-import { SHARED_REFUSAL, aborted, peopleBehind } from "../lead/Audience.ts";
+import { SHARED_REFUSAL, aborted, peopleBehind, turnChat } from "../lead/Audience.ts";
 import { connectionAskForHolders } from "../connections/ConnectionRows.ts";
 import * as Handovers from "../people/KinHandovers.ts";
 import { ownerLevel } from "../people/KinAccess.ts";
@@ -48,6 +48,7 @@ import {
 import { filesGiven } from "../spaceEngine/build/agentFiles.ts";
 import { commandsOf } from "../spaceEngine/build/records.ts";
 import { runWhich, whichWaits } from "../spaceEngine/feeds/which.ts";
+import { isOwnChat } from "../spaceEngine/service/ownAmounts.ts";
 import {
   ASK_ACTIONS,
   CARD_HANDOVERS,
@@ -735,6 +736,7 @@ const spaceActEntry = define({
       input.commands,
     );
     const { commands } = yield* commandsOf(store, orgId, who, company, given.commands);
+    const chat = yield* turnChat(ctx.lead);
     const prepared = yield* prepareActCard({
       orgId,
       askerId,
@@ -742,6 +744,7 @@ const spaceActEntry = define({
       draw: ctx.turn.drawn,
       commands,
       files: given.files,
+      ownChat: chat !== undefined && (yield* isOwnChat(orgId, chat.chatId)),
     });
     return {
       plan: prepared.plan,

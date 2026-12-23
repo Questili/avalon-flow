@@ -327,18 +327,19 @@ export const runImport = Effect.fn("SpaceEngineTools.import")(function* (
   const words = yield* importWords(asker, c, plan, dry, skipped, input.note?.trim() || undefined);
   const where = outlinesFor(company).find((one) => one.space === kind.space)?.name ?? kind.space;
   const question = `Add ${words.count} to ${where}?`;
-  const detail = words.lines.join("\n");
+  const { detail } = words;
   yield* postImportCard(lead, orgId, {
     question,
     detail,
     button: cutText(`Add ${words.count}`, 40),
     fingerprint: check.fingerprint,
     more: input.more === true,
+    own: turn.asker.owner ? undefined : words.own,
     sealed: {
       personId,
       input: checked,
       file: read?.from,
-      title: cutText(`Added ${words.count}. ${words.most}`, 160),
+      title: words.added,
       text: `To take all of it back: Import in ${where}, Undo.`,
       rows: plan.rows.map((row) => row.cells.map((cell) => cell.trim()).join("\u001f")),
     },

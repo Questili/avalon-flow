@@ -15,15 +15,18 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { KinChatService } from "../../chat/KinChatServiceKey.ts";
+import { cardHiddenFrom } from "../../chat/privateCards.ts";
 import { turnChat } from "../../lead/Audience.ts";
 import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { sealPlans, type SpaceActFile } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
-import { unreadableBy } from "../../work/teamView.ts";
+import { choiceCardState } from "../../widgets/choiceCard.ts";
+import { isOwnChat } from "../service/ownAmounts.ts";
+import { SpaceRecords } from "../service/SpaceRecords.ts";
 import type { Cmd } from "../types.ts";
-import { prepareActCard } from "./actCard.ts";
+import { prepareActCard, resolveSpaceStore } from "./actCard.ts";
 import { SpaceBuildHost } from "./build.ts";
 import type { ManageChange, Proposed } from "./govern.ts";
 import { listed } from "./words.ts";
@@ -293,15 +296,32 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     },
     commands,
     files,
+    ownChat: yield* isOwnChat(orgId, chat.chatId),
   });
   const { question, detail, button, line } = prepared;
-  // The chat would hide this card from the one person it waits for (`canPersonReadCard`).
+  const asks = {
+    question,
+    detail,
+    options: [
+      { label: button, kind: "yes" as const },
+      { label: "Not now", kind: "no" as const },
+    ],
+    actions: [{ label: button, line }, undefined],
+  };
+  // The chat would hide this card from the one person it waits for.
   if (!owner) {
-    const shut = yield* unreadableBy(orgId, askerId, [question, detail, line].join("\n"));
+    const shut = yield* cardHiddenFrom({
+      orgId,
+      personId: askerId,
+      isOwner: false,
+      card: choiceCardState(asks),
+      ask: undefined,
+      plans: [prepared.plan],
+    }).pipe(Effect.provideService(SpaceRecords, yield* resolveSpaceStore));
     if (shut !== undefined)
       return yield* new KinChatError({
         reason: "invalid_state",
-        message: `Nothing was saved, and no card was posted: ${shut} in a chat. Save the rest without it, and ask them to add this one themselves with the buttons in ${listed(prepared.plan.spaces.map((one) => one.name))}.`,
+        message: `Nothing was saved, and no card was posted: ${shut}. Save the rest without it, and ask them to add this one themselves with the buttons in ${listed(prepared.plan.spaces.map((one) => one.name))}.`,
       });
   }
   const plan = more === true ? { ...prepared.plan, more } : prepared.plan;
@@ -321,13 +341,7 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
     {
       chatId,
       clientMessageId: `space-act:${lead.wakeupId}:${seal}`,
-      question,
-      detail,
-      options: [
-        { label: button, kind: "yes" as const },
-        { label: "Not now", kind: "no" as const },
-      ],
-      actions: [{ label: button, line }, undefined],
+      ...asks,
     },
     (posted) =>
       Effect.flatMap(Clock.currentTimeMillis, (now) =>

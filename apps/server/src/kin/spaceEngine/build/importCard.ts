@@ -18,8 +18,9 @@ import { KinLevelGate } from "../../lead/LevelGate.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
 import { cutText } from "../../text.ts";
-import { type ImportPlan, sealPlans } from "../../widgets/cardPlans.ts";
+import { type ImportPlan, type OwnAmounts, sealPlans } from "../../widgets/cardPlans.ts";
 import type { Lead } from "../../work/leadWork.ts";
+import { isOwnChat } from "../service/ownAmounts.ts";
 import { askerIn } from "../service/SpaceEngine.ts";
 import { settledAs } from "../settled.ts";
 import {
@@ -144,6 +145,7 @@ export const postImportCard = Effect.fn("SpaceImportCard.post")(function* (
     readonly button: string;
     readonly fingerprint: string;
     readonly more: boolean;
+    readonly own?: OwnAmounts | undefined;
   } & (
     | { readonly sealed: SealedImport }
     | { readonly undo: ReadonlyArray<string>; readonly also: ReadonlyArray<string> }
@@ -155,6 +157,7 @@ export const postImportCard = Effect.fn("SpaceImportCard.post")(function* (
   const gate = yield* KinLevelGate;
   const chatId = KinChatId.make(chat.chatId);
   const { fingerprint } = card;
+  const own = (yield* isOwnChat(orgId, chatId)) ? card.own : undefined;
   const sealed = "sealed" in card ? card.sealed : undefined;
   const ask = shortHash(toJson([lead.wakeupId, sealed?.personId ?? "undo", fingerprint]), 24);
   const older = yield* sealed === undefined
@@ -196,6 +199,7 @@ export const postImportCard = Effect.fn("SpaceImportCard.post")(function* (
                 fingerprint,
                 ...("undo" in card ? { undo: card.undo, also: card.also } : {}),
                 ...(card.more ? { more: true as const } : {}),
+                ...(own === undefined ? {} : { own }),
               },
             },
           ],

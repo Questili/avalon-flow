@@ -418,6 +418,25 @@ export const SpaceActFile = Schema.Struct({
 });
 export type SpaceActFile = typeof SpaceActFile.Type;
 /**
+ * The amounts on a card made for one person in their own chat, each by its field, and every text
+ * that says one with the same text without it (`spaceEngine/service/ownAmounts.ts`).
+ */
+export const OwnAmounts = Schema.Struct({
+  person: Schema.String,
+  amounts: Schema.Array(
+    Schema.Struct({
+      kind: Schema.String,
+      field: Schema.String,
+      /** The record it is on, once there is one. */
+      id: Schema.optionalKey(Schema.String),
+      /** They gave it themselves on this card, doing these. */
+      set: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
+  ),
+  said: Schema.Array(Schema.Struct({ text: Schema.String, words: Schema.String })),
+});
+export type OwnAmounts = typeof OwnAmounts.Type;
+/**
  * One general sealed proposal for any act or batch of acts in any Space: covers the exact commands,
  * every touched or referenced record's version and visible snapshot, and every touched Space's version.
  */
@@ -434,6 +453,7 @@ export const SpaceActPlan = Schema.Struct({
   line: Schema.String,
   /** What the card says once it is done. */
   did: Schema.optionalKey(Schema.Struct({ title: Schema.String, text: Schema.String })),
+  own: Schema.optionalKey(OwnAmounts),
   agentName: Schema.String,
   draw: CardDraw,
 });
@@ -483,6 +503,7 @@ const ImportPlan = Schema.Struct({
   also: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Its agent has more to do once they are in, so the tap wakes it. */
   more: Schema.optionalKey(Schema.Literal(true)),
+  own: Schema.optionalKey(OwnAmounts),
 });
 export type ImportPlan = typeof ImportPlan.Type;
 

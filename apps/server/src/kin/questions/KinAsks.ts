@@ -46,6 +46,7 @@ import {
   canChatAudienceReadWidget,
   canPersonReadCard,
   canPersonReadChoiceWidget,
+  hiddenSpaceCards,
   sendAskLine,
 } from "../chat/privateCards.ts";
 import { KinChatRepository } from "../chat/KinChatRepository.ts";
@@ -2156,7 +2157,8 @@ export const askTurn = Effect.fn("KinAsks.turn")(function* (input: {
     targetPerson !== undefined &&
     (row.recipient === "owner_level"
       ? yield* ownerLevel(row.orgId, targetPerson)
-      : targetPerson === row.personId);
+      : targetPerson === row.personId &&
+        (yield* hiddenSpaceCards(row.orgId, row.personId, [row.widgetId])).size === 0);
   const fullAllowed =
     (row.chatId === input.chatId &&
       (directPerson === undefined || directPerson === row.personId) &&
