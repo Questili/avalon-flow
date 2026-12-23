@@ -129,19 +129,6 @@ export const personHoldNow = Effect.fn("KinQuiet.holdNow")(function* (
   return undefined;
 });
 
-/** Messages post immediately during quiet hours; never withholds. */
-export const holdIfQuiet = Effect.fn("KinQuiet.hold")(
-  (_input: {
-    readonly orgId: KinOrgId;
-    readonly chatId: KinChatId;
-    readonly personId: KinPersonId;
-    readonly kind: string;
-    readonly body: string;
-    readonly audience: WriteAudience;
-    readonly wakeupId?: string | undefined;
-  }) => Effect.succeed(false),
-);
-
 /**
  * When a held line reaches them, in their own zone: "07:00 their time (Tue 17 Nov)", in `locale`
  * (the company's `textLocale` for people, `KIN_TEXT_LOCALE` for an agent).

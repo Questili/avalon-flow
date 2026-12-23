@@ -536,9 +536,6 @@ export const kinToolModeOptionLabel = (
           : KIN_CONNECTIONS_COPY.modeWaitsForTap,
   );
 
-export const kinToolModeLabel = (mode: KinConnectionToolMode, resolve: M = mSource) =>
-  kinToolModeOptionLabel(mode, true, resolve);
-
 /** The off tools with a suggested mark, unchanged since shown: one tap sets them. */
 export const kinSuggestedModes = (rows: ReadonlyArray<KinToolRow>): Modes =>
   rows.flatMap((row) =>

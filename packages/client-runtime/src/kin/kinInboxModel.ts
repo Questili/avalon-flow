@@ -805,11 +805,6 @@ export function applyKinChatEvent(
   }
 }
 
-/** A message from outside the stream, such as a send reply. It never advances `contiguousSeq`. */
-export function addKinChatMessage(state: KinChatState, message: KinMessage): KinChatState {
-  return { ...state, messages: mergeMessages(state.messages, [message]) };
-}
-
 /** An older page from `kin.chat.history`. */
 export function applyKinChatHistory(state: KinChatState, page: KinChatHistoryResult): KinChatState {
   return {

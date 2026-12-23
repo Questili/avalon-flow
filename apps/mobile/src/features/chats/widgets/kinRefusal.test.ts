@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinAllowTap, kinMainButtonTone } from "./kinRefusal";
+import { kinAllowTap } from "./kinRefusal";
 
 describe("a card after a refusal", () => {
   it("offers Allow first, Try again after no answer, and nothing after a refusal", () => {
@@ -11,13 +11,5 @@ describe("a card after a refusal", () => {
       kinAllowTap({ kind: "refused", text: "The team does not allow this host.", retry: false }),
     ).toBeNull();
     expect(kinAllowTap({ kind: "invalid", text: "Not a host.", retry: false })).toBeNull();
-  });
-
-  it("steps the main button back while a refusal shows", () => {
-    expect(kinMainButtonTone(null)).toBe("primary");
-    expect(kinMainButtonTone({ kind: "sent", text: "Sent." })).toBe("primary");
-    expect(kinMainButtonTone({ kind: "error", text: "Couldn't remove this post." })).toBe(
-      "outline",
-    );
   });
 });

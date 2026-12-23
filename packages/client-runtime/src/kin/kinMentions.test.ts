@@ -1,56 +1,7 @@
 import type { KinChatMembersResult } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  kinMentionedMembers,
-  kinMentionMarkdown,
-  kinMentionNames,
-  type KinMentionName,
-} from "./kinMentions.ts";
-
-// Copied from the server's `apps/server/src/kin/chat/mentions.test.ts`: the same rule, both sides.
-describe("kinMentionedMembers, the server's parseMentions cases", () => {
-  const candidates: ReadonlyArray<KinMentionName> = [
-    { memberId: "growth", name: "Growth" },
-    { memberId: "growth-lead", name: "Growth lead" },
-    { memberId: "tech-lead", name: "Tech lead" },
-    { memberId: "priya", name: "Priya" },
-  ];
-
-  it("matches longest name first so @Growth lead never also names Growth", () => {
-    expect(kinMentionedMembers("@Growth lead can you check?", candidates)).toEqual(["growth-lead"]);
-    expect(kinMentionedMembers("@Growth and @Growth lead", candidates)).toEqual([
-      "growth",
-      "growth-lead",
-    ]);
-  });
-
-  it("returns mentions in order of appearance, deduplicated, across agents and people", () => {
-    expect(kinMentionedMembers("Hey @Priya, ask @Tech lead and @Priya again", candidates)).toEqual([
-      "priya",
-      "tech-lead",
-    ]);
-  });
-
-  it("ignores emails, partial words, inline code, and fenced code blocks", () => {
-    expect(kinMentionedMembers("mail@Priya @Priyank `@Tech lead`", candidates)).toEqual([]);
-    expect(kinMentionedMembers("```\n@Tech lead\n```\nHello @growth lead!", candidates)).toEqual([
-      "growth-lead",
-    ]);
-  });
-
-  it("names every matching member when a name is shared, while a fuller form names only its match", () => {
-    const shared = [
-      { memberId: "z-sam-1", name: "Sam" },
-      { memberId: "z-sam-1", name: "Sam Patel" },
-      { memberId: "a-sam-2", name: "Sam" },
-      { memberId: "a-sam-2", name: "Sam Lee" },
-    ];
-    expect(kinMentionedMembers("@Sam can you check?", shared)).toEqual(["z-sam-1", "a-sam-2"]);
-    expect(kinMentionedMembers("@Sam Patel can you check?", shared)).toEqual(["z-sam-1"]);
-    expect(kinMentionedMembers("@Sam Lee can you check?", shared)).toEqual(["a-sam-2"]);
-  });
-});
+import { kinMentionMarkdown, kinMentionNames, type KinMentionName } from "./kinMentions.ts";
 
 describe("kinMentionNames", () => {
   it("reads each current member's name and each person's differing handle, as the server does", () => {
@@ -94,6 +45,20 @@ describe("kinMentionMarkdown", () => {
       "**@Finance** and **@zoya-s**, check?",
     );
     expect(kinMentionMarkdown("@Sam?", names, ["sam-2"])).toBe("**@Sam**?");
+  });
+
+  it("reads names as the server does: the longest first, whole words only, a shared name as each", () => {
+    const both = [...names, { memberId: "fin-lead", name: "Finance lead" }];
+    expect(kinMentionMarkdown("@Finance lead, check?", both, ["fin-lead"])).toBe(
+      "**@Finance lead**, check?",
+    );
+    expect(kinMentionMarkdown("@Finance lead, check?", both, ["fin"])).toBe(
+      "@Finance lead, check?",
+    );
+    expect(kinMentionMarkdown("@Financer and @finance", names, all)).toBe(
+      "@Financer and **@finance**",
+    );
+    expect(kinMentionMarkdown("@Sam", names, ["sam-1"])).toBe("**@Sam**");
   });
 
   it("leaves alone what the host did not name", () => {

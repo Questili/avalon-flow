@@ -91,17 +91,6 @@ function kinMentionSpans(
   return spans.sort((a, b) => a.at - b.at);
 }
 
-/** The members `body` names, in order of first appearance: what the server stores as `mentions`. */
-export function kinMentionedMembers(
-  body: string,
-  names: ReadonlyArray<KinMentionName>,
-): ReadonlyArray<string> {
-  const ordered: Array<string> = [];
-  for (const span of kinMentionSpans(body, names))
-    for (const memberId of span.memberIds) if (!ordered.includes(memberId)) ordered.push(memberId);
-  return ordered;
-}
-
 /**
  * A message's markdown with each `@Name` that named someone the host says it named (`mentioned`,
  * the message's own `mentions`) set in bold. Code, links and web addresses stay as written.

@@ -131,13 +131,6 @@ const blank = (value: KinDraftValue | undefined) => {
   return typeof value === "string" ? value.trim() === "" : value.length === 0;
 };
 
-/** Needed fields still blank, in the form's order, so an app can go to the first. */
-export const kinFormMissing = (
-  doable: KinEngineDoable,
-  draft: KinEngineDraft,
-): ReadonlyArray<string> =>
-  doable.asks.filter((field) => field.need && blank(draft[field.name])).map((field) => field.name);
-
 /** The word on a form's button: its title already says what is being done. */
 export const kinFormSave = (doable: KinEngineDoable, m: M = mSource): string =>
   doable.confirm || doable.asks.length === 0

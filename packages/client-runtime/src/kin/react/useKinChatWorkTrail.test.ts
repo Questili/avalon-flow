@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinWorkTrail, kinWorkTrailElapsed } from "./useKinChatWorkTrail.ts";
+import { kinWorkTrail } from "./useKinChatWorkTrail.ts";
 
 const START = Date.parse("2026-11-26T09:00:00.000Z");
 const iso = (ms: number) => new Date(START + ms).toISOString();
@@ -65,10 +65,7 @@ describe("kinWorkTrail", () => {
       ["Finance", "Working…", "Reconcile the November invoices", null],
     ]);
     // The queued hand-off isn't moving yet, so the running one's start sets the timer.
-    expect([trail.startedAt, kinWorkTrailElapsed(trail.elapsedMs!)]).toEqual([
-      iso(-30_000),
-      "2:35",
-    ]);
+    expect([trail.startedAt, trail.elapsedMs]).toEqual([iso(-30_000), 155_000]);
     expect(trail.stoppable).toEqual({
       targets: [{ agentId: ada, wakeupId: "w1" }],
       stopping: false,

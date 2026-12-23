@@ -8,7 +8,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { deliverHeld } from "./heldDelivery.ts";
-import { cancelHeld, holdFor, holdIfQuiet, holdLine, personHoldNow } from "./quietHold.ts";
+import { cancelHeld, holdFor, holdLine, personHoldNow } from "./quietHold.ts";
 
 it.effect(
   "never withholds messages during quiet hours, while still recording deferred check-in lines",
@@ -27,12 +27,10 @@ it.effect(
       const input = { orgId, personId, chatId, body, audience: "chat" } as const;
       const hits = sql`SELECT rule, attempted, place, person_id FROM kin_gate_hits ORDER BY rowid`;
       yield* TestClock.setTime(Date.parse("2026-11-16T12:00:00Z"));
-      assert.isFalse(yield* holdIfQuiet({ ...input, kind: "notice" }));
       assert.isUndefined(yield* holdFor({ orgId, personId, chatId }));
       assert.isUndefined(yield* personHoldNow(orgId, personId));
       yield* TestClock.setTime(Date.parse("2026-11-16T23:00:00Z"));
       // Quiet hours mute alerts only; messages post immediately.
-      assert.isFalse(yield* holdIfQuiet({ ...input, kind: "notice" }));
       assert.isUndefined(yield* holdFor({ orgId, personId, chatId }));
       // No quiet hours hold until someone sets them.
       assert.isUndefined(yield* personHoldNow(orgId, personId));

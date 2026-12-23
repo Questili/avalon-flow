@@ -113,12 +113,6 @@ export function kinWorkTrail(input: {
   };
 }
 
-/** "2:05": the trail's one timer, in minutes and seconds. */
-export function kinWorkTrailElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
 /**
  * The chat's work trail at `now` (the app's own clock: a 15 s tick on the line, a second clock
  * only on the timer it draws), so the trail never repaints faster than its words change.

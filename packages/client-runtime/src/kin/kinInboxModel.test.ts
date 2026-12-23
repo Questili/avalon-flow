@@ -15,7 +15,6 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  addKinChatMessage,
   applyKinChatEvent,
   applyKinChatHistory,
   applyKinInboxEvent,
@@ -382,8 +381,8 @@ describe("kin chat feed", () => {
   it("tracks the highest contiguous seq, not the highest seen", () => {
     let state = applyKinChatEvent(emptyKinChat, backlog([message(1), message(2)], 2));
     expect(state.contiguousSeq).toBe(2);
-    // A send reply lands before the stream delivers seq 3.
-    state = addKinChatMessage(state, message(4));
+    // Seq 4 lands before the stream delivers seq 3.
+    state = applyKinChatEvent(state, { _tag: "message", message: message(4) });
     expect(state.contiguousSeq).toBe(2);
     state = applyKinChatEvent(state, { _tag: "message", message: message(3) });
     expect(state.contiguousSeq).toBe(4);

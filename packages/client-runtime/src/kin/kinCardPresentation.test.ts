@@ -50,8 +50,6 @@ import {
   kinChoiceInlineDirty,
   kinChoiceInlineView,
   kinReviewStatusLine,
-  createKinHeldPress,
-  kinMailCancels,
   kinQuotedInZone,
   kinAddressPieces,
   kinSendEditFailure,
@@ -1097,12 +1095,6 @@ describe("choice cards", () => {
         },
       });
     const open = mail({});
-    // Cancel on a mail asks first and waits for Undo; Confirm, and other cards' answers, don't.
-    expect([kinMailCancels(open, "option-2"), kinMailCancels(open, "option-1")]).toEqual([
-      true,
-      false,
-    ]);
-    expect(kinMailCancels(choice(), "option-2")).toBe(false);
     // Settled, it says who chose to send it, sent it once it went, or chose not to, to everyone.
     const by = (optionId: string, send: Record<string, unknown> = {}) =>
       mail(send, {
@@ -2486,50 +2478,6 @@ describe("memory change card", () => {
         }),
       ),
     ).toBe("This changed again since, so it wasn't undone.");
-  });
-});
-
-describe("a held press", () => {
-  // Timers the test runs by hand: what is set, and what is still waiting.
-  const timers = () => {
-    const set = new Map<number, () => void>();
-    let next = 0;
-    return {
-      set: (run: () => void, _ms: number) => {
-        next += 1;
-        set.set(next, run);
-        return next;
-      },
-      clear: (handle: number) => void set.delete(handle),
-      elapse: () => [...set.values()].forEach((run) => run()),
-      size: () => set.size,
-    };
-  };
-
-  it("sends once when its time runs out, never after Undo, and at once when flushed", () => {
-    const sent: Array<string> = [];
-    const clock = timers();
-    const press = createKinHeldPress({
-      delayMs: 5_000,
-      send: () => sent.push("cancel"),
-      timers: clock,
-    });
-    press.hold();
-    press.hold();
-    expect([press.waiting(), clock.size()]).toEqual([true, 1]);
-    press.undo();
-    clock.elapse();
-    expect([sent, press.waiting()]).toEqual([[], false]);
-    press.hold();
-    clock.elapse();
-    clock.elapse();
-    expect(sent).toEqual(["cancel"]);
-    // Leaving the screen sends a waiting press now, and only once.
-    press.hold();
-    press.flush();
-    press.flush();
-    clock.elapse();
-    expect([sent, clock.size()]).toEqual([["cancel", "cancel"], 0]);
   });
 });
 

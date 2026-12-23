@@ -40,7 +40,6 @@ import {
   kinUseRow,
   kinToolCopy,
   kinToolHoldCopy,
-  kinToolModeLabel,
   kinToolModeOptionLabel,
   kinToolAudienceOptionLabel,
   kinToolOwnerOnlyCopy,
@@ -574,7 +573,6 @@ describe("one account's mail permissions", () => {
   it("labels Allowed consistently on web and phone (never Read) and states main-calendar scope in plain words", () => {
     expect(kinToolModeOptionLabel("read", true)).toBe("Allowed");
     expect(kinToolModeOptionLabel("read", false)).toBe("Allowed");
-    expect(kinToolModeLabel("read")).toBe("Allowed");
     expect(kinToolModeOptionLabel("ask", true)).toBe("Ask me first");
     expect(kinToolModeOptionLabel("ask", false)).toBe("Waits for your tap");
     expect(kinToolModeOptionLabel("off", true)).toBe("Off");
