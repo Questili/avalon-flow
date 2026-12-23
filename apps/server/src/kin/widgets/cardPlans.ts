@@ -461,6 +461,18 @@ const SpaceWhichPlan = Schema.Struct({
 });
 export type SpaceWhichPlan = typeof SpaceWhichPlan.Type;
 
+/** Rows an agent checked, to add in one tap (`spaceEngine/build/importCard.ts`). */
+const ImportPlan = Schema.Struct({
+  kind: Schema.Literal("space_import"),
+  /** Where the rows are kept. */
+  ask: Schema.String,
+  /** What they came to when the card was made: a tap that comes to anything else adds nothing. */
+  fingerprint: Schema.String,
+  /** Its agent has more to do once they are in, so the tap wakes it. */
+  more: Schema.optionalKey(Schema.Literal(true)),
+});
+export type ImportPlan = typeof ImportPlan.Type;
+
 export const CardPlan = Schema.Union([
   RuleHeldPlan,
   FilingPlan,
@@ -482,6 +494,7 @@ export const CardPlan = Schema.Union([
     /** Its agent has more to do once it is live, so the tap wakes it. */
     more: Schema.optionalKey(Schema.Literal(true)),
   }),
+  ImportPlan,
   Schema.Struct({
     kind: Schema.Literal("space_manage"),
     space: Schema.String,

@@ -113,16 +113,21 @@ export const transferFields = (
   const kind = c.kinds[kindName];
   if (kind === undefined) return [];
   const fields: Array<KinEngineTransferField> = [];
-  const may = (move: string) => rights.may(kindName, move);
+  const said = (name: string) =>
+    kind.fields[name] !== undefined &&
+    !kind.fields[name].d.auto &&
+    rights.fills(kindName, "add", name);
+  const way = (to: string | undefined, giving: ReadonlyArray<string>) =>
+    wayTo(kind, (move) => rights.may(kindName, move), to, giving, said);
   const giving = new Map(
     (numbered ? numberFields(kind) : []).flatMap(({ name, d }) => {
       const by = d.at === undefined ? [] : [d.at];
-      return rights.reads(kindName, name) && wayTo(kind, may, undefined, by) ? [[name, by]] : [];
+      return rights.reads(kindName, name) && way(undefined, by) ? [[name, by]] : [];
     }),
   );
   const starts = new Set(
     kind.stages.filter((stage) =>
-      [[], ...giving.values()].some((by) => wayTo(kind, may, stage, by) !== undefined),
+      [[], ...giving.values()].some((by) => way(stage, by) !== undefined),
     ),
   );
   for (const field of Object.values(kind.fields)) {

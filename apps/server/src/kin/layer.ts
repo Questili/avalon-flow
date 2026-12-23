@@ -46,6 +46,7 @@ import * as FileSystem from "effect/FileSystem";
 import { ServerConfig } from "../config.ts";
 import {
   answerChoice,
+  choiceAhead,
   dismissChoice,
   refusedChoice,
   resumeInterruptedSends,
@@ -199,6 +200,14 @@ const enabled = Layer.effect(
           ),
         ),
       (input) => dismissChoice(input).pipe(Effect.provide(services)),
+      (input) =>
+        choiceAhead(input).pipe(
+          Effect.provide(services),
+          // The tap itself tries again, and says what is wrong.
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Kin couldn't ready a card's answer", Cause.pretty(cause)),
+          ),
+        ),
     );
     yield* resumeInterruptedSends(owner.orgId, yield* Clock.currentTimeMillis).pipe(
       Effect.provide(services),

@@ -70,12 +70,11 @@ export const commandsFor = (kind: string, rows: ReadonlyArray<Planned>) => {
     if (Object.keys(row.numbers).length > 0) numbers[`r${row.row}`] = row.numbers;
     const named = row.sides.map((side, at) => ({ side, as: `r${row.row}b${at}` }));
     for (const { side, as } of named) {
-      const isNumbered = Object.keys(side.numbers).length > 0;
-      if (isNumbered) numbers[as] = side.numbers;
+      if (Object.keys(side.numbers).length > 0) numbers[as] = side.numbers;
       commands.push({
         do: "add",
         kind: side.kind,
-        ...(isNumbered || side.moves.length > 0 ? { as } : {}),
+        as,
         with: { ...side.values, [side.link]: `$r${row.row}` },
         ...(side.notSameAs.length === 0 ? {} : { notSameAs: side.notSameAs }),
       });

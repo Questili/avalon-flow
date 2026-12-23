@@ -108,7 +108,10 @@ export type ImportRows = {
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
 };
 export type ImportInput = Omit<KinEngineTransferCheckInput, "source"> & {
-  readonly source: KinEngineTransferSource | ImportRows;
+  readonly source:
+    | KinEngineTransferSource
+    | ImportRows
+    | { readonly _tag: "bytes"; readonly name: string; readonly bytes: Uint8Array };
 };
 
 const TOO_MANY = `Up to ${KIN_ENGINE_TRANSFER_MAX_ROWS} rows can be imported at once. Split the file and import each part.`;
@@ -127,7 +130,8 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
   }
   let bytes: Uint8Array;
   let upload: KinImportUpload | undefined;
-  if (source._tag === "paste") bytes = new TextEncoder().encode(source.text);
+  if (source._tag === "bytes") bytes = source.bytes;
+  else if (source._tag === "paste") bytes = new TextEncoder().encode(source.text);
   else if (source._tag === "file") bytes = Buffer.from(source.data, "base64");
   else {
     const held = yield* heldImportFile(asker.orgId, asker.person.personId, source.upload);
@@ -276,7 +280,14 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       kind: of,
       at,
       fields: side?.fields ?? ownFields,
-      may: (move: string) => rights.may(of.name, move),
+      way: (to: string | undefined, giving: ReadonlyArray<string>) =>
+        wayTo(
+          of,
+          (move) => rights.may(of.name, move),
+          to,
+          giving,
+          (name) => fieldByName.has(at(name)),
+        ),
       numbers: numberFields(of).flatMap(({ name, d }) =>
         fieldByName.has(at(name)) ? [{ name: at(name), field: name, d }] : [],
       ),
@@ -736,7 +747,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
 
   for (const of of holding)
     for (const at of rowsFor(of.at("stage")))
-      at.moves.set(of.kind.name, wayTo(of.kind, of.may, undefined, givingOf(at, of)) ?? []);
+      at.moves.set(of.kind.name, of.way(undefined, givingOf(at, of)) ?? []);
   for (const field of fields) {
     if (field.kind === "link" || field.kind === "links" || field.kind === "currency") continue;
     for (const [at, raw] of filled(field)) {
@@ -744,7 +755,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       if (field.kind === "stage") {
         const of = holdingOf(field.name);
         const giving = givingOf(at, of);
-        const way = (to: string) => wayTo(of.kind, of.may, to, giving);
+        const way = (to: string) => of.way(to, giving);
         const choices = (field.choices ?? []).filter((one) => way(one.id));
         const stage = choiceIn(field, raw, headerOf(field.name));
         const moves = stage && way(stage.id);
@@ -1188,8 +1199,12 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     })),
     fingerprint: sha256Hex(keyOf([company.definition, input.space, commands, brought])),
   };
-  return { check, commands, numbers: brought, fileName, upload, kindLabel };
+  return { check, commands, numbers: brought, fileName, upload, kindLabel, rows: csv.rows };
 });
+
+export const IMPORT_CHANGED =
+  "Something here changed since you checked. Check again before importing.";
+export const IMPORT_UNSETTLED = "Some rows still need a fix or a choice before importing.";
 
 type Ready = {
   readonly batch: string;
@@ -1224,12 +1239,8 @@ export const readyImport = Effect.fn("SpaceTransfer.ready")(function* (
     };
   const { fingerprint, requestId: _, ...asked } = input;
   const plan = yield* planImport(asker, asked, true);
-  if (plan.check.fingerprint !== fingerprint)
-    return yield* invalid(
-      "Something here changed since you checked. Check again before importing.",
-    );
-  if (!plan.check.ready)
-    return yield* invalid("Some rows still need a fix or a choice before importing.");
+  if (plan.check.fingerprint !== fingerprint) return yield* invalid(IMPORT_CHANGED);
+  if (!plan.check.ready) return yield* invalid(IMPORT_UNSETTLED);
   const ahead = yield* asker.store.ahead(asker.org, asker.who, plan.commands, plan.numbers);
   return { batch, plan, ahead } satisfies Ready;
 });
