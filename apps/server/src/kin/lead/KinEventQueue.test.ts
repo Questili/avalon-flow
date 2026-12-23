@@ -815,6 +815,30 @@ describe("KinEventQueue", () => {
           "owner-more",
           "owner-again",
         ]);
+        yield* finish("again");
+        // Due in the same second as other news, a reminder still runs apart from it: beside words
+        // from outside it would wait for a tap instead of reaching the person it is for.
+        yield* queue.enqueue(yield* event("news"));
+        yield* queue.enqueue(
+          yield* decodeEvent({
+            _tag: "deferral.due",
+            eventId: "reminder",
+            orgId: "a",
+            agentId: "lead-a",
+            receivedAt: DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis)),
+            dedupeKey: "reminder",
+            provenance: { _tag: "system" },
+            subject: { type: "deferral", itemId: "reminder", phase: "due" },
+            lateByMs: 0,
+          }),
+        );
+        yield* TestClock.adjust("20 seconds");
+        const turns: Array<ReadonlyArray<string>> = [];
+        for (const wake of ["one", "two"]) {
+          turns.push(ids(yield* Effect.scoped(queue.claim(input(wake)))));
+          yield* finish(wake);
+        }
+        assert.sameDeepMembers(turns, [["news"], ["reminder"]]);
       }).pipe(Effect.provide(layer)),
   );
 

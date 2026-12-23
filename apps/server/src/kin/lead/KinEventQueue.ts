@@ -1136,6 +1136,9 @@ const make = Effect.gen(function* () {
           ${sql.literal(passiveAsk("e"))} AS passive,
           ${retryAlone} AS solo, ${sql.literal(CHECK_IN_PAGE)} AS page,
           e.tag IN ('chat.message', 'widget.action', 'chat.reaction') AS asked,
+          -- What someone asked to be done now. Beside a check-in or a mail digest it would read
+          -- outside text first, and then wait for a tap instead of reaching the person it is for.
+          (e.tag = 'deferral.due' AND json_extract(e.json, '$.subject.type') IS 'deferral') AS timed,
           ${sql.literal(personAsked("e"))} AS person_asked,
           e.waited, MAX(e.queued_at, e.released_at) AS due
         FROM (${openEvents(input, now, { limited, includeRelease: true, passed })}) e
@@ -1146,11 +1149,11 @@ const make = Effect.gen(function* () {
         SELECT *, CASE WHEN person_asked THEN MIN(priority) FILTER (WHERE person_asked) OVER ()
           ELSE priority END AS turn_priority FROM eligible
       ), first AS (
-        SELECT event_id, lane, solo FROM ranked WHERE NOT passive
+        SELECT event_id, lane, solo, timed FROM ranked WHERE NOT passive
         ORDER BY waited DESC, turn_priority, received_at, priority, event_id LIMIT 1
       ), selected AS (
         SELECT e.* FROM ranked e JOIN first f
-          ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane IS f.lane AND NOT e.solo END
+          ON CASE WHEN f.solo THEN e.event_id = f.event_id ELSE e.lane IS f.lane AND NOT e.solo AND e.timed = f.timed END
       ), brief AS (
         -- The check-in page is a turn of its own. It waits for one turn on the messages
         -- waiting as it came due or its hold released; then it runs, and later ones wait.
