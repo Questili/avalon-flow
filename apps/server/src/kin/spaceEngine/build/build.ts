@@ -52,7 +52,7 @@ import { keptBeside, secondKinds } from "./reuse.ts";
 import { besideOf, together, type Together } from "./together.ts";
 import { defsOf, neededDrafts, withoutSpace } from "./whole.ts";
 import { readyMade, starterSources } from "../starters/starters.ts";
-import { makeSpaceGovern, type CompanyPerson } from "./govern.ts";
+import { makeSpaceGovern, type CompanyPerson, type TellOpened } from "./govern.ts";
 import { capital, fieldWord, listed, roleWord } from "./words.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
 
@@ -90,6 +90,7 @@ export type BuildDeps = {
   readonly check: (ask: CheckAsk) => Stream.Stream<KinEngineCheckProgress>;
   /** Changes whenever the engine or the checker does. */
   readonly engine: string;
+  readonly opened?: TellOpened;
   /** Hears a check of this draft that is already running, or starts it. */
   readonly checks?: ReturnType<typeof makeJoinedChecks>;
 };
@@ -978,6 +979,17 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       const published = yield* spaceCard(store, asker, draft.space);
       if (published === undefined)
         return yield* invalid("It was published, but can't be shown yet. Open Spaces.");
+      if (deps.opened !== undefined && asked.gives?.length) {
+        const by = (yield* deps.people(asker.orgId)).find((one) => one.id === asker.personId);
+        for (const person of new Set(asked.gives.map((one) => one.person)))
+          if (person !== null)
+            yield* deps.opened({
+              orgId: asker.orgId,
+              person,
+              by: by?.name ?? "An owner",
+              spaces: [{ space: draft.space, name: published.name }],
+            });
+      }
       const asks = yield* unheld(asker.orgId, state);
       return { ...published, ...(asks.length === 0 ? {} : { asks }) };
     },
@@ -988,6 +1000,7 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
     drafts,
     engine: deps.engine,
     people: deps.people,
+    opened: deps.opened,
     owners,
     card: spaceCard.bind(undefined, store),
     saveBack: save,

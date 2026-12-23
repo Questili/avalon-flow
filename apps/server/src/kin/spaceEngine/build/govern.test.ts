@@ -146,8 +146,14 @@ const started = Effect.gen(function* () {
   const store = yield* SpaceRecords.SpaceRecords;
   const engine = yield* SpaceEngine.SpaceEngine;
   let checks = 0;
+  /** Who was told a Space opened for them. */
+  const told: string[] = [];
   const build = makeSpaceBuild({
     store,
+    opened: ({ person, by, spaces }) =>
+      Effect.sync(() => {
+        told.push(`${person}: ${spaces.map((one) => one.name).join(", ")} from ${by}`);
+      }),
     drafts: yield* sqlDrafts,
     engine: ENGINE_ID,
     people: (org) => peopleIn(org).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
@@ -193,7 +199,7 @@ const started = Effect.gen(function* () {
   });
   const opens = (name: string, space: string) =>
     Effect.map(Effect.exit(engine.page(as(name), { orgId, space })), (one) => one._tag);
-  return { sql, store, engine, build, asks, saidBy, putLive, publishBody, act, done, opens };
+  return { sql, store, engine, build, told, asks, saidBy, putLive, publishBody, act, done, opens };
 });
 
 it.effect("a role opens one Space, on an open page, until it is taken or they leave", () =>
@@ -612,7 +618,7 @@ it.effect("goes back and forward without losing a payment, and archives and retu
 
 it.effect("a role that would show nothing says so, and is given with the one that opens it", () =>
   Effect.gen(function* () {
-    const { store, engine, build, done } = yield* started;
+    const { store, engine, build, told, done } = yield* started;
     const flats = `space: flats
 name: Flats
 kinds:
@@ -775,6 +781,7 @@ screens:
 
     const both = yield* build.manage(rhea, "site", 1, { ...give, beside: card.beside!.roles });
     assert.strictEqual(both.text, "Zoya has Crew in Site and Team in Flats now.");
+    assert.deepEqual(told.slice(-2), ["zoya: Site from Rhea", "zoya: Site, Flats from Rhea"]);
     assert.deepEqual(yield* sees(), names);
     assert.deepEqual(
       (yield* crew).needs!.map((one) => one.people),

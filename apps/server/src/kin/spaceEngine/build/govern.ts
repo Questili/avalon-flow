@@ -68,8 +68,17 @@ export type Proposed = {
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const NO_SPACE = "There is no Space like that here any more.";
 
+/** Tells someone which Spaces they can open now, and whose tap it was. */
+export type TellOpened = (input: {
+  readonly orgId: string;
+  readonly person: string;
+  readonly by: string;
+  readonly spaces: ReadonlyArray<{ readonly space: string; readonly name: string }>;
+}) => Effect.Effect<void>;
+
 type Governing = {
   readonly store: SpaceStore;
+  readonly opened?: TellOpened | undefined;
   readonly drafts: DraftStore;
   readonly engine: string;
   readonly people: (orgId: string) => Effect.Effect<ReadonlyArray<CompanyPerson>, SqlError>;
@@ -309,7 +318,7 @@ export const makeSpaceGovern = (deps: Governing) => {
   ) {
     const spaces = [...new Set(changes.map((one) => one.space))];
     const now = yield* peopleIn(asker, spaces);
-    const { everyone } = yield* naming(asker.orgId);
+    const { everyone, named } = yield* naming(asker.orgId);
     const wanted = new Map<
       string,
       { space: string; person: string | null; gave: Set<string>; took: Set<string> }
@@ -354,6 +363,30 @@ export const makeSpaceGovern = (deps: Governing) => {
     );
     if (!done)
       return yield* invalid(`${now.name} or who is in it changed just now. Read it again first.`);
+    const parts = now.roles.flatMap((role) => role.in.map((part) => ({ role, part })));
+    const newTo = Map.groupBy(
+      [...wanted.values()].filter(
+        ({ space, person, gave }) =>
+          person !== null &&
+          gave.size > 0 &&
+          !parts.some(
+            ({ role, part }) =>
+              part.space === space &&
+              (role.everyone !== undefined || role.people.some((one) => one.id === person)),
+          ),
+      ),
+      (one) => one.person!,
+    );
+    for (const [person, some] of deps.opened === undefined ? [] : newTo)
+      yield* deps.opened!({
+        orgId: asker.orgId,
+        person,
+        by: named(asker.personId).name,
+        spaces: some.map(({ space }) => ({
+          space,
+          name: parts.find((one) => one.part.space === space)!.part.name,
+        })),
+      });
     return yield* peopleIn(asker, spaces);
   });
   const setRoles = Effect.fn("SpaceGovern.setRoles")(function* (
