@@ -32,7 +32,7 @@ import {
 } from "./reader.ts";
 import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
-import { canHave, eyes, maySet, shows, topKind, type Eyes } from "./sight.ts";
+import { allReads, canHave, eyes, grantsOf, maySet, shows, topKind, type Eyes } from "./sight.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
 export * from "./reader.ts";
@@ -109,6 +109,14 @@ function endOf(x: Cx, n: Node, r: Rec): string | null {
   if (n.op === "bin") return at === run(x, n.a, r) ? endOf(x, n.a, r) : at;
   return addDate(at, 1, "days");
 }
+/** The first field they filled in that decides whether they could open it. */
+const sharedBy = (c: C, who: Who, kind: string, sent: ReadonlySet<string>) => {
+  const sees = grantsOf(c, who, kind).flatMap((g) => (g.do.has("add") && g.see ? [g.see] : []));
+  const field = sees
+    .flatMap((see) => allReads(c, see, kind))
+    .find((r) => !r.steps.length && sent.has(r.name) && canHave(c, who, kind, r.name))?.name;
+  return field === undefined ? {} : { at: kind, field };
+};
 /** Every rule in the company, and which changes make each worth asking again. */
 export function checksOf(c: C) {
   const had = checks.get(c);
@@ -852,7 +860,11 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       if (autoMade.has(id)) continue;
       const r = find(s, id)!;
       if (!c.kinds[r.kind]!.part && !e.through(r).some((g) => g.do.has("add")))
-        return refusal(sent.get(id)!.step, { no: "You can't add this here.", rule: "role" });
+        return refusal(sent.get(id)!.step, {
+          no: "You can only add ones you could open afterwards.",
+          rule: "role",
+          ...sharedBy(c, who, r.kind, sent.get(id)!.fields),
+        });
     }
   // A new holder takes over a unique place before rules check the end state.
   // The latest goes first, so of two new holders in one save the last asked for keeps the place.
