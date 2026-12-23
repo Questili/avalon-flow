@@ -365,7 +365,7 @@ finish() {
   rm -rf "$OLD_AGENT.done"
   if [ -d "$OLD_AGENT" ]; then mv -T "$OLD_AGENT" "$OLD_AGENT.done"; fi
   rm -rf "$OLD_AGENT.done" /opt/kin-agent /etc/kin-agent /root/kin-ops "$LOG"
-  say "done: this host has nothing left from before the rename but its account's name and the values saved in its data."
+  say "done: this host has nothing left from before the rename but its account's name and the values saved in its data. The old build is gone, so --undo-move no longer works."
 }
 
 # After a failure once the server was stopped: whatever can run again does, and this says what.

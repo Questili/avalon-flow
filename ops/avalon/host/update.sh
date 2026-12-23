@@ -752,6 +752,7 @@ undo_move() {
     return 1
   fi
   say "you are back on the version from before the move, with the lists, files and settings of that moment. It is running and healthy."
+  say "mail and posts sent after the move really went out, but the app no longer knows it. Check your sent mail before you tap Send or Confirm on an older card."
   [ -z "$kept" ] || say "what was written after the move is only in $kept. Nothing deletes that file."
   if before_rename && [ -d "$AGENT_TOOLS_DIR" ]; then
     say "what sandboxed agents wrote in their folders after the move stays in ${AGENT_TOOLS_DIR%/tools}/work. Nothing deletes it, and it is there again if you move again."
