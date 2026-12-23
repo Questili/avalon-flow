@@ -26,6 +26,7 @@ import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../../componen
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Notice } from "../../../components/ui/Notice";
@@ -76,6 +77,8 @@ export interface KinEnginePageProps {
   readonly onPrint?: ((option: KinEnginePrintOption) => void) | undefined;
   /** Takes out a list as it is narrowed now, or everything here when it names none. */
   readonly onExport?: ((list: KinExportList | null) => void) | undefined;
+  /** Opens what happened to the record this page is about. */
+  readonly onHistory?: (() => void) | undefined;
   readonly pull?: { readonly refreshing: boolean; readonly onRefresh: () => void };
   /** Over the page: what is old, offline or being reconnected. */
   readonly notice?: ReactNode;
@@ -624,7 +627,12 @@ function Page(props: KinEnginePageProps & { readonly lists: EngineLists }) {
           )}
           ListFooterComponent={
             about === null || draft !== undefined || props.place === null ? null : (
-              <View className="px-4 pt-6">
+              <View className="gap-6 px-4 pt-6">
+                {props.onHistory === undefined ? null : (
+                  <ListSection>
+                    <ListRow icon="clock" label={gt`What happened`} onPress={props.onHistory} />
+                  </ListSection>
+                )}
                 <EngineNotes
                   target={props.place.target}
                   record={about.row}

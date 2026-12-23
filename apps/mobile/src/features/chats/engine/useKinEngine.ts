@@ -29,6 +29,7 @@ const hooks = makeKinEngineHooks(kinHookApp);
 export const {
   engineDefinitions,
   kinEngineShownAtom,
+  useKinEngineAct,
   useKinEngineDraft,
   useKinEngineList,
   useKinEnginePage,
@@ -172,7 +173,7 @@ export const dismissKinEngineDone = () => registry.set(kinEngineDoneAtom, null);
 export function useKinEngineSend(target: KinWorkTarget, space: string) {
   const gt = useGT();
   const { environmentId, orgId } = target;
-  const { act } = hooks.useKinEngineAct(target);
+  const { act } = useKinEngineAct(target);
   const backOf = async (
     command: KinEngineCommand,
     before: EngineBefore,
