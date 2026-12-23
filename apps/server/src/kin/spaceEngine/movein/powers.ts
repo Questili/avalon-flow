@@ -152,7 +152,8 @@ export const todaysPowers = Effect.fn("SpaceMovein.todaysPowers")(function* (
       if (row.list === "projects" && on.has(row.recordId))
         may(row, member.money === 1 ? new Set([...PROJECT, "notes"]) : PROJECT, []);
       else if (row.list === "clients" && clients && theirs(row)) may(row, CLIENT, []);
-      else if (row.list === "goals" && member.company === 1) may(row, GOAL, ANY);
+      else if (row.list === "goals" && member.company === 1)
+        may(row, GOAL, ["open", "done", "dropped"]);
       else if (row.list === "deals" && clients && theirs(row)) may(row, DEAL, ANY);
       else if (
         row.list === "contacts" &&

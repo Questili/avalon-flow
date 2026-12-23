@@ -195,7 +195,7 @@ figures:
 roles:
   team:
     goals: {
-        see: "counts != 'revenue received' and stage != 'dropped'",
+        see: "counts in ('projects done', 'tasks done', 'new clients', 'typed by hand') and target_number > 0 and stage != 'dropped'",
         show: [what, counts, target_number, so_far, counted, behind, unit, starts, due, stage],
         # What the whole company did, as everyone reads it today.
         in_full: [counted],
@@ -210,7 +210,7 @@ roles:
   goals_keeper:
     goals:
       {
-        see: "counts != 'revenue received' and stage != 'dropped'",
+        see: "counts in ('projects done', 'tasks done', 'new clients', 'typed by hand') and target_number > 0 and stage != 'dropped'",
         show: [what, counts, target_number, so_far, counted, behind, unit, starts, due, stage],
         in_full: [counted],
         do: [add, edit, reach, drop, reopen],
