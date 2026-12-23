@@ -125,7 +125,7 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   done: "stage = 'paid'"                                # every stage must be able to reach done
   waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}
   repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
-  follows: client                                       # or [client, project]; hides record if viewer can't open linked one
+  follows: client                                       # or [client, project]; hides record if viewer can't open linked one. A role that doesn't open clients too then shows none of these: say so to the owner, who gives both in one tap
 
 One place for several Spaces (top-level holds)
   holds: [invoices, spending]                           # they become tabs beside this Space's own pages; each keeps its own records, rules and roles. One holder each, one level.

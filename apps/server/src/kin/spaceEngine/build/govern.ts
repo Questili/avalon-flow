@@ -7,6 +7,7 @@ import {
   type KinEnginePeople,
   type KinEngineRole,
   type KinEngineRoleChange,
+  type KinEngineRoleNeed,
   type KinEngineVersion,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -15,7 +16,8 @@ import type { SqlError } from "effect/sql/SqlError";
 import { compileSources } from "../company.ts";
 import type { Def } from "../lang.ts";
 import { iconPart } from "../service/icons.ts";
-import { offeredIn } from "../roles.ts";
+import { needsOf } from "../roleNeeds.ts";
+import { heldIn, offeredIn } from "../roles.ts";
 import type { HeldRole, RolesGiven, SpaceNote, SpaceStore } from "../types.ts";
 import { readBody, type ProblemLine } from "./body.ts";
 import type { Asker, DraftState } from "./build.ts";
@@ -33,12 +35,15 @@ export type CompanyPerson = {
   /** Still here. Those who left are only named in what they did. */
   readonly here: boolean;
 };
+type GivenBeside = { readonly space: string; readonly version: number; readonly role: string };
 export type ManageChange =
   | {
       readonly do: "give_role" | "take_role";
       readonly role: string;
       /** Null for everyone on the team. */
       readonly person: string | null;
+      /** Roles of other Spaces given in the same tap, so that this one has something to show. */
+      readonly beside?: ReadonlyArray<GivenBeside> | undefined;
     }
   | { readonly do: "move_into"; readonly into: string }
   | { readonly do: "take_out" | "pause" | "resume" | "archive" | "bring_back" };
@@ -122,19 +127,59 @@ export const makeSpaceGovern = (deps: Governing) => {
     const here = new Set([null, ...team.map((one) => one.id)]);
     const defs = defsOf(company.sources);
     const asked = company.sources.filter((one) => spaces.includes(one.space));
-    const held = (yield* store.held(asker.orgId)).filter(
-      (one) => spaces.includes(one.space) && here.has(one.person),
-    );
+    const allHeld = (yield* store.held(asker.orgId)).filter((one) => here.has(one.person));
+    const held = allHeld.filter((one) => spaces.includes(one.space));
+    const { c } = company;
+    /** The roles someone has anywhere, or everyone does. */
+    const rolesOf = (person: string | null) =>
+      allHeld.flatMap((one) =>
+        one.person === null || one.person === person ? [heldIn(one.space, one.role)] : [],
+      );
+    const needsIn = (space: string, role: string) => {
+      const lacking = (besides: ReadonlyArray<string>, kinds: ReadonlyArray<string>) =>
+        needsOf(c, space, role, besides).some((one) =>
+          [...one.none, ...one.some].some((kind) => kinds.includes(kind)),
+        );
+      return needsOf(c, space, role).flatMap(({ on, none, some }): Array<KinEngineRoleNeed> => {
+        const kinds = [...none, ...some];
+        const many = (of: ReadonlyArray<string>) => listed(of.map((kind) => manyOf(c.def, kind)));
+        const keeper = c.kinds[on]!.space;
+        const kept = company.sources.find((one) => one.space === keeper)!;
+        const people = team.filter((one) => lacking(rolesOf(one.id), kinds)).map((one) => one.id);
+        const keeps = defs.get(keeper)!;
+        return [
+          {
+            follow: manyOf(c.def, on),
+            ...(none.length ? { none: many(none) } : {}),
+            ...(some.length ? { some: many(some) } : {}),
+            space: keeper,
+            name: keeps.name,
+            version: kept.version,
+            roles: offeredIn(keeps)
+              .filter((one) => !lacking([heldIn(keeper, one)], kinds))
+              .map((one) => ({
+                role: one,
+                name: roleWord(one),
+                says: [...roleSays(c, keeper, one)],
+              })),
+            people,
+            everyone: lacking(rolesOf(null), kinds),
+          },
+        ];
+      });
+    };
     const partOf = ({ space, version }: { readonly space: string; readonly version: number }) => {
       const own = defs.get(space)!;
       // One that another brings is only shown by itself while somebody was given it by itself.
       const given = Object.keys(own.roles ?? {}).filter((role) =>
         held.some((one) => one.space === space && one.role === role),
       );
-      return [...new Set([...offeredIn(own), ...given])].map((role) => ({
-        role,
-        part: { space, name: own.name, version, says: [...roleSays(company.c, space, role)] },
-      }));
+      return [...new Set([...offeredIn(own), ...given])].map((role) => {
+        const needs = needsIn(space, role);
+        const says = [...roleSays(c, space, role)];
+        const part = { space, name: own.name, version, says, ...(needs.length ? { needs } : {}) };
+        return { role, part };
+      });
     };
     const parts = Map.groupBy(
       spaces.flatMap((one) => asked.filter((source) => source.space === one).flatMap(partOf)),
@@ -221,24 +266,26 @@ export const makeSpaceGovern = (deps: Governing) => {
     return { spaces: all.filter((one) => one.roles.length > 0) };
   });
 
-  /** Gives and takes roles in these Spaces, all or none, and says who holds what after it. */
+  /** Gives and takes roles, all or none, and says who holds what in those Spaces after it. */
   const give = Effect.fn("SpaceGovern.give")(function* (
     asker: Asker,
-    spaces: ReadonlyArray<string>,
     /** The versions whose words the owner read. */
     read: ReadonlyArray<{ readonly space: string; readonly version: number }>,
     changes: ReadonlyArray<KinEngineRoleChange>,
   ) {
+    const spaces = [...new Set(changes.map((one) => one.space))];
     const now = yield* peopleIn(asker, spaces);
     const { everyone } = yield* naming(asker.orgId);
     const wanted = new Map<
       string,
       { space: string; person: string | null; gave: Set<string>; took: Set<string> }
     >();
-    for (const { role, person, has } of changes) {
-      const seen = now.roles.find((one) => one.role === role);
-      if (seen === undefined) {
-        if (has) return yield* invalid(`${now.name} has no role like that any more.`);
+    for (const { space, role, person, has } of changes) {
+      const part = now.roles
+        .find((one) => one.role === role)
+        ?.in.find((one) => one.space === space);
+      if (part === undefined) {
+        if (has) return yield* invalid("There is no role like that any more. Read it again first.");
         continue;
       }
       if (has && person !== null) {
@@ -247,23 +294,16 @@ export const makeSpaceGovern = (deps: Governing) => {
         if (them.owner)
           return yield* invalid(`${them.name} is an owner here and already sees everything.`);
       }
-      for (const part of seen.in) {
-        const known = read.find((one) => one.space === part.space);
-        if (has && known?.version !== part.version)
-          return yield* invalid(
-            `${part.name} changed since you read what this role may do. Read it again first.`,
-          );
-        const key = `${part.space}/${person ?? ""}`;
-        const one = wanted.get(key) ?? {
-          space: part.space,
-          person,
-          gave: new Set(),
-          took: new Set(),
-        };
-        (has ? one.gave : one.took).add(role);
-        (has ? one.took : one.gave).delete(role);
-        wanted.set(key, one);
-      }
+      const known = read.find((one) => one.space === space);
+      if (has && known?.version !== part.version)
+        return yield* invalid(
+          `${part.name} changed since you read what this role may do. Read it again first.`,
+        );
+      const key = `${space}/${person ?? ""}`;
+      const one = wanted.get(key) ?? { space, person, gave: new Set(), took: new Set() };
+      (has ? one.gave : one.took).add(role);
+      (has ? one.took : one.gave).delete(role);
+      wanted.set(key, one);
     }
     const done = yield* store.setRoles(
       asker.orgId,
@@ -285,14 +325,12 @@ export const makeSpaceGovern = (deps: Governing) => {
   const setRoles = Effect.fn("SpaceGovern.setRoles")(function* (
     asker: Asker,
     input: {
-      readonly space: string;
-      readonly beside?: ReadonlyArray<string> | undefined;
       readonly read: ReadonlyArray<{ readonly space: string; readonly version: number }>;
       readonly changes: ReadonlyArray<KinEngineRoleChange>;
     },
   ) {
     yield* owners(asker);
-    return yield* give(asker, yield* together(asker.orgId, input), input.read, input.changes);
+    return yield* give(asker, input.read, input.changes);
   });
 
   const versions = Effect.fn("SpaceGovern.versions")(function* (asker: Asker, space: string) {
@@ -549,9 +587,34 @@ export const makeSpaceGovern = (deps: Governing) => {
         if (them?.owner === true)
           return yield* invalid(`${who} is an owner here and already sees everything.`);
         if (has) return yield* invalid(`${capital(who)} already has ${seen.name} in ${def.name}.`);
+        const needs = seen.in
+          .flatMap((part) => part.needs ?? [])
+          .filter((one) => (them === null ? one.everyone : one.people.includes(them.id)));
+        const first = [
+          ...new Map(
+            needs.flatMap((one) =>
+              one.roles
+                .slice(0, 1)
+                .map((role) => [`${one.space}/${role.role}`, { ...role, in: one }] as const),
+            ),
+          ).values(),
+        ];
         return {
           version,
           question: `Give ${who} the role ${seen.name} in ${def.name}?`,
+          ...(first.length === 0
+            ? {}
+            : {
+                beside: {
+                  yes: first.length === 1 ? "Give both" : "Give all",
+                  only: `Only ${seen.name}`,
+                  roles: first.map((one): GivenBeside => ({
+                    space: one.in.space,
+                    version: one.in.version,
+                    role: one.role,
+                  })),
+                },
+              }),
           detail: [
             ...(them === null
               ? [
@@ -559,6 +622,15 @@ export const makeSpaceGovern = (deps: Governing) => {
                 ]
               : []),
             ...seen.in.flatMap((part) => roleText(part.says)),
+            ...needs.flatMap((one) => [
+              needSays(one, them === null ? null : them.name),
+              ...one.roles
+                .slice(0, 1)
+                .flatMap((role) => [
+                  `${role.name} in ${one.name} opens that, and shows this:`,
+                  ...roleText(role.says),
+                ]),
+            ]),
           ].join("\n"),
           yes: "Give it",
         };
@@ -681,13 +753,29 @@ export const makeSpaceGovern = (deps: Governing) => {
     }
     const { role, person } = change;
     const has = change.do === "give_role";
-    const now = yield* give(asker, [space], [{ space, version }], [{ role, person, has }]);
+    const beside = change.beside ?? [];
+    const now = yield* give(
+      asker,
+      [{ space, version }, ...beside],
+      [{ space, role }, ...beside].map((one) => ({
+        space: one.space,
+        role: one.role,
+        person,
+        has,
+      })),
+    );
+    const besides = beside.map(
+      (one) => `${roleWord(one.role)} in ${defsOf(company.sources).get(one.space)?.name}`,
+    );
     const name =
       person === null
         ? "Everyone"
         : ([...now.team, ...now.owners].find((one) => one.id === person)?.name ?? "They");
     return has
-      ? { title: "Role given", text: `${name} has ${roleWord(role)} in ${def.name} now.` }
+      ? {
+          title: "Role given",
+          text: `${name} has ${listed([`${roleWord(role)} in ${def.name}`, ...besides])} now.`,
+        }
       : {
           title: "Role taken away",
           text:
@@ -712,6 +800,22 @@ export const makeSpaceGovern = (deps: Governing) => {
     manage,
   };
 };
+/** Why a role would show someone nothing, or everyone when `name` is null. */
+const needSays = (
+  { follow, none, some, name: keeper, roles }: KinEngineRoleNeed,
+  name: string | null,
+) =>
+  [
+    name === null
+      ? `Not everyone can open ${follow} yet, and whoever can't would see `
+      : `${name} can't open ${follow} yet, so they would see `,
+    [
+      ...(none === undefined ? [] : [`no ${none}`]),
+      ...(some === undefined ? [] : [`only the ${some} that aren't linked to one`]),
+    ].join(", and "),
+    ".",
+    ...(roles.length === 0 ? [` No role in ${keeper} opens them by itself.`] : []),
+  ].join("");
 /** As many as the store gives at once. */
 const NOTES_PAGE = 50;
 

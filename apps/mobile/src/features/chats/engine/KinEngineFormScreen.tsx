@@ -78,6 +78,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   };
   return (
     <EngineForm
+      target={target}
       doable={params.doable}
       row={params.row}
       about={params.about}

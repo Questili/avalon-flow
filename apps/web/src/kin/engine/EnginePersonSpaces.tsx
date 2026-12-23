@@ -1,5 +1,11 @@
-import { kinRoleOnlyIn } from "@t3tools/client-runtime/kin/engine/rolePeople";
-import type { KinEnginePeople, KinEngineRole } from "@t3tools/contracts";
+import {
+  kinNeedChanges,
+  kinRoleChanges,
+  kinRoleNeeds,
+  kinRoleOnlyIn,
+  type KinNeedPicks,
+} from "@t3tools/client-runtime/kin/engine/rolePeople";
+import type { KinEnginePeople, KinEngineRole, KinEngineRoleChange } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
@@ -7,6 +13,7 @@ import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
 import { KinSettingsRow, KinSettingsSection } from "../settings/KinSettingsLayout";
 import type { KinWorkTarget } from "../useKinWork";
+import { EngineRoleNeeds } from "./EngineRoleNeeds";
 import { EngineRoleSays } from "./EngineRoleSays";
 import { useKinEnginePersonSpaces } from "./kinEngineGovernHooks";
 
@@ -14,6 +21,7 @@ import { useKinEnginePersonSpaces } from "./kinEngineGovernHooks";
 export function EnginePersonSpaces(props: {
   readonly target: KinWorkTarget;
   readonly person: string;
+  readonly name: string;
 }) {
   const gt = useGT();
   const { spaces, may, busy, problem, setRoles } = useKinEnginePersonSpaces(
@@ -66,9 +74,9 @@ export function EnginePersonSpaces(props: {
                   key={role.role}
                   role={role}
                   disabled={busy || !may}
-                  onChange={(has) =>
-                    void setRoles(space, [{ role: role.role, person: props.person, has }])
-                  }
+                  person={props.person}
+                  name={props.name}
+                  onChange={(changes) => void setRoles(space, changes)}
                 />
               ))}
             </div>
@@ -81,13 +89,22 @@ export function EnginePersonSpaces(props: {
 
 function PersonRole(props: {
   readonly role: KinEngineRole;
+  readonly person: string;
+  readonly name: string;
   readonly disabled: boolean;
-  readonly onChange: (has: boolean) => void;
+  readonly onChange: (changes: ReadonlyArray<KinEngineRoleChange>) => void;
 }) {
   const { role } = props;
   const gt = useGT();
   const named = role.people[0];
   const all = role.everyone !== undefined;
+  const [picks, setPicks] = useState<KinNeedPicks>({});
+  /** Switched on, and nothing given until the owner has seen what it wouldn't show. */
+  const [asking, setAsking] = useState(false);
+  const has = all || named !== undefined;
+  const short = kinRoleNeeds(role, props.person);
+  const needs = has || asking ? short : [];
+  const fixes = kinNeedChanges(needs, picks, props.person);
   const only = named?.only ?? (named === undefined ? role.everyone?.only : undefined);
   return (
     <section
@@ -98,9 +115,14 @@ function PersonRole(props: {
         <h4 className="min-w-0 truncate text-sm font-medium text-foreground">{role.name}</h4>
         <Switch
           aria-label={role.name}
-          checked={named !== undefined || all}
+          checked={has || asking}
           disabled={props.disabled || (all && named === undefined)}
-          onCheckedChange={props.onChange}
+          onCheckedChange={(on) => {
+            setPicks({});
+            setAsking(on && short.length > 0);
+            if (!on && !has) return;
+            if (!on || short.length === 0) props.onChange(kinRoleChanges(role, props.person, on));
+          }}
         />
       </div>
       {all ? (
@@ -114,6 +136,38 @@ function PersonRole(props: {
         </p>
       )}
       <EngineRoleSays role={role} />
+      {needs.length === 0 ? null : (
+        <>
+          <EngineRoleNeeds
+            needs={needs}
+            name={props.name}
+            picks={picks}
+            disabled={props.disabled}
+            onPick={(space, one) => setPicks((was) => ({ ...was, [space]: one }))}
+          />
+          {has && fixes.length === 0 ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="self-start"
+              disabled={props.disabled}
+              onClick={() => {
+                setAsking(false);
+                props.onChange([
+                  ...(has ? [] : kinRoleChanges(role, props.person, true)),
+                  ...fixes,
+                ]);
+              }}
+            >
+              {has || fixes.length === 0
+                ? gt({ context: "button, gives someone a role" })`Give role`
+                : fixes.length === 1
+                  ? gt({ context: "button, gives someone two roles" })`Give both`
+                  : gt({ context: "button, gives someone several roles" })`Give all`}
+            </Button>
+          )}
+        </>
+      )}
     </section>
   );
 }

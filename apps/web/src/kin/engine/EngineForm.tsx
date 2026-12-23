@@ -29,6 +29,8 @@ export function EngineField(props: {
   readonly field: KinEngineFormField;
   readonly draft: KinDraftValue | undefined;
   readonly problem: string | null;
+  /** Worth knowing about what is picked, and no reason not to. */
+  readonly note?: string | null;
   /** What a bare amount is read in, shown beside its name. */
   readonly currency: string | undefined;
   readonly busy: boolean;
@@ -215,6 +217,11 @@ export function EngineField(props: {
           {m(KIN_ENGINE_COPY.several)}
         </p>
       ) : null}
+      {props.note == null ? null : (
+        <p role="status" className="text-pretty text-xs text-warning-foreground">
+          {props.note}
+        </p>
+      )}
     </div>
   );
 }

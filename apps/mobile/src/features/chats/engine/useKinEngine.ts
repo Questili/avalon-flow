@@ -33,6 +33,7 @@ export const {
   useKinEngineList,
   useKinEnginePage,
   useKinEngineSpaces,
+  useKinEngineUnseen,
 } = hooks;
 export const kinBarOrderAtom = makeKinBarOrder(kinClient, kinEngineShownAtom);
 

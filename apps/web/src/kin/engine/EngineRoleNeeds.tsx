@@ -1,0 +1,66 @@
+import {
+  kinNeedPick,
+  kinNeedSays,
+  type KinNeedPicks,
+} from "@t3tools/client-runtime/kin/engine/rolePeople";
+import type { KinEngineRoleNeed } from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react";
+
+import { Toggle } from "../../components/ui/toggle";
+import { EngineRoleLines } from "./EngineRoleSays";
+
+/**
+ * What a role would leave someone unable to see, and the role of another Space that fixes it, given
+ * in the same tap. It is picked in plain sight and can be let go of.
+ */
+export function EngineRoleNeeds(props: {
+  readonly needs: ReadonlyArray<KinEngineRoleNeed>;
+  /** Null for everyone on the team. */
+  readonly name: string | null;
+  readonly picks: KinNeedPicks;
+  readonly disabled: boolean;
+  readonly onPick: (space: string, role: string | null) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return props.needs.map((need) => {
+    const picked = kinNeedPick(need, props.picks);
+    return (
+      <div
+        key={`${need.space}:${need.follow}`}
+        className="flex flex-col gap-2.5 rounded-lg border border-border px-3.5 py-3 text-start"
+        data-engine-role-need={need.space}
+      >
+        <p role="status" className="text-pretty text-sm text-warning-foreground">
+          {kinNeedSays(need, props.name, m)}
+        </p>
+        {need.roles.length === 0 ? (
+          <p className="text-pretty text-sm text-muted-foreground">
+            {gt`No role in ${{ space: need.name }} opens them by itself.`}
+          </p>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-muted-foreground">
+                {gt({ context: "before roles given together with another" })`Give this too:`}
+              </span>
+              {need.roles.map((one) => (
+                <Toggle
+                  key={one.role}
+                  variant="choice"
+                  size="sm"
+                  pressed={picked?.role === one.role}
+                  disabled={props.disabled}
+                  onPressedChange={(on) => props.onPick(need.space, on ? one.role : null)}
+                >
+                  {gt`${{ role: one.name }} in ${{ space: need.name }}`}
+                </Toggle>
+              ))}
+            </div>
+            {picked === undefined ? null : <EngineRoleLines lines={picked.says} />}
+          </>
+        )}
+      </div>
+    );
+  });
+}

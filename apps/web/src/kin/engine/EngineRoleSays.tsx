@@ -7,14 +7,33 @@ import { Button } from "../../components/ui/button";
 /** Kinds a role can say outright before the rest wait behind a tap. */
 const SHOWN = 3;
 
-/** What a role gives, in the host's words, kind by kind; by Space first when it reaches several. */
-export function EngineRoleSays(props: { readonly role: KinEngineRole }) {
+/**
+ * What a role gives, in the host's words, kind by kind. One that reaches several Spaces names them
+ * first, and says what it gives in each once asked, or at once when `whole`.
+ */
+export function EngineRoleSays(props: { readonly role: KinEngineRole; readonly whole?: boolean }) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
   const parts = props.role.in;
+  if (parts.length > 1 && props.whole !== true && !open)
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-muted-foreground">
+        <span>{gt`In ${{ spaces: parts.map((part) => part.name).join(", ") }}`}</span>
+        <Button
+          size="xs"
+          variant="outline"
+          aria-label={gt`What ${{ role: props.role.name }} can see and do`}
+          onClick={() => setOpen(true)}
+        >
+          {gt`What they see and do`}
+        </Button>
+      </div>
+    );
   return (
     <div className="flex flex-col gap-3.5">
       {parts.map((part) => (
         <div key={part.space} className="flex flex-col gap-1.5">
-          {parts.length === 1 ? null : (
+          {parts.length === 1 || part.says[0]?.of === part.name ? null : (
             <h4 className="text-xs font-medium text-muted-foreground">{part.name}</h4>
           )}
           <EngineRoleLines lines={part.says} />

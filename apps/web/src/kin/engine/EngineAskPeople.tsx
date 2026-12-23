@@ -1,12 +1,14 @@
 import {
+  kinPickNeeds,
   kinPickRole,
   kinRolePickChanges,
+  type KinNeedPicks,
   type KinRolePicks,
 } from "@t3tools/client-runtime/kin/engine/rolePeople";
 import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
 import { kinWorkPrincipalKey } from "@t3tools/client-runtime/kin/kinWork";
 import { KinPersonId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { PlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -17,6 +19,7 @@ import { KinPeoplePickerButton } from "../KinPeoplePicker";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { KinWorkTarget } from "../useKinWork";
 import { ManageGap, ManageNotice } from "./engineManageParts";
+import { EngineRoleNeeds } from "./EngineRoleNeeds";
 import { EngineRoleSays } from "./EngineRoleSays";
 import { useKinEnginePeople } from "./kinEngineGovernHooks";
 
@@ -34,7 +37,9 @@ export function EngineAskPeople(props: {
 }) {
   const { target, spaces, online } = props;
   const gt = useGT();
+  const locale = useLocale();
   const [picks, setPicks] = useState<KinRolePicks>({});
+  const [needPicks, setNeedPicks] = useState<KinNeedPicks>({});
   const { people, refresh, may, busy, problem, setRoles } = useKinEnginePeople(
     target,
     spaces[0]!,
@@ -45,11 +50,17 @@ export function EngineAskPeople(props: {
   const read = people.value;
   // With nobody but owners in the company there is nobody to ask about.
   if (read.team.length === 0) return null;
-  const changes = kinRolePickChanges(picks);
+  const changes = kinRolePickChanges(read, picks, needPicks);
   const blocked = busy || !online || !may;
   const names = [...new Set(read.roles.flatMap((role) => role.in.map((part) => part.name)))];
+  const nameOf = (who: ReadonlyArray<string | null>) =>
+    who.includes(null)
+      ? null
+      : new Intl.ListFormat(locale).format(
+          read.team.filter((one) => who.includes(one.id)).map((one) => one.name),
+        );
   const give = async () => {
-    if (!(await setRoles(read, changes, spaces.slice(1)))) return;
+    if (!(await setRoles(read, changes))) return;
     toastManager.add({ type: "success", title: gt`They can open it now.` });
     props.onDone();
   };
@@ -64,7 +75,9 @@ export function EngineAskPeople(props: {
           }
         />
         <p className="text-pretty text-sm text-muted-foreground">
-          {gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`}
+          {names.length === 1
+            ? gt`Only owners can open it now. Everyone means the whole team, and whoever joins later.`
+            : gt`Only owners can open them now. Everyone means the whole team, and whoever joins later.`}
         </p>
       </div>
       <ManageNotice online={online} may={may} problem={problem} />
@@ -75,6 +88,7 @@ export function EngineAskPeople(props: {
         const rest = read.team.filter((one) => !shown.includes(one));
         const pick = (person: string | null) =>
           setPicks((was) => kinPickRole(was, role.role, person));
+        const lacks = kinPickNeeds(read, role, picks);
         return (
           <section
             key={role.role}
@@ -131,6 +145,13 @@ export function EngineAskPeople(props: {
                 />
               )}
             </div>
+            <EngineRoleNeeds
+              needs={lacks.map((one) => one.need)}
+              name={nameOf(lacks[0]?.who ?? [])}
+              picks={needPicks}
+              disabled={blocked}
+              onPick={(space, one) => setNeedPicks((was) => ({ ...was, [space]: one }))}
+            />
           </section>
         );
       })}

@@ -990,6 +990,16 @@ export const CardPlan = Schema.Union([
         role: Schema.String,
         /** Null for everyone on the team. */
         person: Schema.NullOr(Schema.String),
+        /** Roles of other Spaces the same tap gives. */
+        beside: Schema.optional(
+          Schema.Array(
+            Schema.Struct({
+              space: Schema.String,
+              version: Schema.Number,
+              role: Schema.String,
+            }),
+          ),
+        ),
       }),
       Schema.Struct({ do: Schema.Literal("move_into"), into: Schema.String }),
       Schema.Struct({

@@ -1,9 +1,17 @@
-import { kinRoleOnlyIn } from "@t3tools/client-runtime/kin/engine/rolePeople";
+import {
+  kinNeedChanges,
+  kinRoleChanges,
+  kinRoleNeeds,
+  kinRoleOnlyIn,
+  type KinNeedPicks,
+} from "@t3tools/client-runtime/kin/engine/rolePeople";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
-import type { KinEnginePeople, KinEngineRole } from "@t3tools/contracts";
+import type { KinEnginePeople, KinEngineRole, KinEngineRoleChange } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
+import { View } from "react-native";
 
+import { Button } from "../../../../components/ui/Button";
 import { ListRow } from "../../../../components/ui/ListRow";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../../components/ui/ListToggleRow";
@@ -13,6 +21,7 @@ import { kinHaptics } from "../../kinHaptics";
 import { useKinHostAt } from "../../state/useKinHost";
 import type { KinWorkTarget } from "../../state/useKinWork";
 import { GovernNotice } from "./EngineGovernParts";
+import { EngineRoleNeeds } from "./EngineRoleNeeds";
 import { EngineRoleSays } from "./EngineRoleSays";
 import { governBlocked } from "./governState";
 import { useKinEngineOwner, useKinEnginePersonSpaces } from "./useKinEngineGovern";
@@ -60,8 +69,8 @@ function PersonSpaces({ target, person, name }: PersonProps) {
         : [gt`Only in ${{ spaces: kinRoleOnlyIn(role, only).join(", ") }}.`]),
     ].join(" ");
   };
-  const change = async (space: KinEnginePeople, role: string, has: boolean) => {
-    if (await setRoles(space, [{ role, person, has }])) kinHaptics.success();
+  const change = async (space: KinEnginePeople, changes: ReadonlyArray<KinEngineRoleChange>) => {
+    if (await setRoles(space, changes)) kinHaptics.success();
     else kinHaptics.error();
   };
   const shown = spaces.value.spaces.find((one) => one.space === open);
@@ -88,24 +97,84 @@ function PersonSpaces({ target, person, name }: PersonProps) {
         >
           <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
             <GovernNotice online={online} may={may} problem={problem} onDismiss={clear} />
-            {shown.roles.map((role) => {
-              const named = role.people.length > 0;
-              const footer = note(role);
-              return (
-                <ListSection key={role.role} {...(footer === "" ? {} : { footer })}>
-                  <ListToggleRow
-                    label={role.name}
-                    value={named || role.everyone !== undefined}
-                    disabled={blocked || (role.everyone !== undefined && !named)}
-                    onValueChange={(has) => void change(shown, role.role, has)}
-                  />
-                  <EngineRoleSays role={role} />
-                </ListSection>
-              );
-            })}
+            {shown.roles.map((role) => (
+              <PersonRole
+                key={role.role}
+                role={role}
+                person={person}
+                name={name}
+                footer={note(role)}
+                disabled={blocked}
+                onChange={(changes) => void change(shown, changes)}
+              />
+            ))}
           </SheetScrollView>
         </Sheet>
       )}
     </>
+  );
+}
+
+function PersonRole(props: {
+  readonly role: KinEngineRole;
+  readonly person: string;
+  readonly name: string;
+  readonly footer: string;
+  readonly disabled: boolean;
+  readonly onChange: (changes: ReadonlyArray<KinEngineRoleChange>) => void;
+}) {
+  const { role, person, footer } = props;
+  const gt = useGT();
+  const [picks, setPicks] = useState<KinNeedPicks>({});
+  /** Switched on, and nothing given until the owner has seen what it wouldn't show. */
+  const [asking, setAsking] = useState(false);
+  const all = role.everyone !== undefined;
+  const named = role.people.length > 0;
+  const has = all || named;
+  const short = kinRoleNeeds(role, person);
+  const needs = has || asking ? short : [];
+  const fixes = kinNeedChanges(needs, picks, person);
+  return (
+    <View className="gap-3">
+      <ListSection {...(footer === "" ? {} : { footer })}>
+        <ListToggleRow
+          label={role.name}
+          value={has || asking}
+          disabled={props.disabled || (all && !named)}
+          onValueChange={(on) => {
+            setPicks({});
+            setAsking(on && short.length > 0);
+            if (!on && !has) return;
+            if (!on || short.length === 0) props.onChange(kinRoleChanges(role, person, on));
+          }}
+        />
+        <EngineRoleSays role={role} />
+      </ListSection>
+      <EngineRoleNeeds
+        needs={needs}
+        name={props.name}
+        picks={picks}
+        disabled={props.disabled}
+        onPick={(space, one) => setPicks((was) => ({ ...was, [space]: one }))}
+      />
+      {needs.length === 0 || (has && fixes.length === 0) ? null : (
+        <Button
+          fullWidth
+          tone="secondary"
+          label={
+            has || fixes.length === 0
+              ? gt({ context: "button, gives someone a role" })`Give role`
+              : fixes.length === 1
+                ? gt({ context: "button, gives someone two roles" })`Give both`
+                : gt({ context: "button, gives someone several roles" })`Give all`
+          }
+          disabled={props.disabled}
+          onPress={() => {
+            setAsking(false);
+            props.onChange([...(has ? [] : kinRoleChanges(role, person, true)), ...fixes]);
+          }}
+        />
+      )}
+    </View>
   );
 }

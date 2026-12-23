@@ -131,9 +131,8 @@ const one = (
   },
   has: boolean,
 ) => ({
-  space: change.space,
   read: [{ space: change.space, version: change.version }],
-  changes: [{ role: change.role, person: change.person, has }],
+  changes: [{ space: change.space, role: change.role, person: change.person, has }],
 });
 
 const started = Effect.gen(function* () {
@@ -454,9 +453,8 @@ it.effect(
 
       const old = yield* Effect.flip(
         build.setRoles(rhea, {
-          space: "desk",
           read: [read[0]!, { space: "memos", version: 9 }],
-          changes: [{ role: "team", person: "dev", has: true }],
+          changes: read.map(({ space }) => ({ space, role: "team", person: "dev", has: true })),
         }),
       );
       assert.include(old.message, "Notes changed since");
@@ -470,11 +468,11 @@ it.effect(
       assert.strictEqual(yield* opens("dev", "bills"), "Failure", "all or none in the store too");
 
       yield* build.setRoles(rhea, {
-        space: "desk",
         read,
         changes: [
-          { role: "team", person: null, has: true },
-          { role: "boss", person: "zoya", has: true },
+          { space: "bills", role: "team", person: null, has: true },
+          { space: "memos", role: "team", person: null, has: true },
+          { space: "bills", role: "boss", person: "zoya", has: true },
         ],
       });
       assert.deepEqual((yield* store.who(orgId, { id: "dev", owner: false })).roles, [
@@ -485,9 +483,8 @@ it.effect(
       assert.strictEqual(yield* opens("dev", "bills"), "Success");
       assert.strictEqual(yield* opens("dev", "memos"), "Success");
       const only = yield* build.setRoles(rhea, {
-        space: "memos",
         read: [],
-        changes: [{ role: "team", person: null, has: false }],
+        changes: [{ space: "memos", role: "team", person: null, has: false }],
       });
       assert.isUndefined(only.roles[0]!.everyone);
       assert.deepEqual((yield* build.people(rhea, { space: "desk" })).roles[0]!.everyone?.only, [
@@ -613,6 +610,174 @@ it.effect("goes back and forward without losing a payment, and archives and retu
     assert.strictEqual(yield* opens("dev", "orders"), "Success");
     assert.deepEqual(yield* received(), before);
     assert.strictEqual((yield* cells(first!)).how, "Card");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a role that would show nothing says so, and is given with the one that opens it", () =>
+  Effect.gen(function* () {
+    const { store, engine, build, done } = yield* started;
+    const flats = `space: flats
+name: Flats
+kinds:
+  flats:
+    title: name
+    words: {one: Flat, many: Flats}
+    fields:
+      name: {type: text, need: true}
+      lead: {type: person}
+roles:
+  team:
+    flats: {see: all, show: [name], do: []}
+  lead:
+    flats: {see: "lead = me", do: [edit]}
+  guest: {}
+screens:
+  home:
+    all: {list: flats, show: [name]}
+`;
+    const site = `space: site
+name: Site
+uses: {flats: {}}
+kinds:
+  visits:
+    title: why
+    words: {one: Visit, many: Visits}
+    follows: flat
+    fields:
+      why: {type: text, need: true}
+      flat: {type: link, to: flats, need: true}
+      who: {type: person}
+  orders:
+    title: item
+    words: {one: Material, many: Materials}
+    follows: flat
+    fields:
+      item: {type: text, need: true}
+      flat: {type: link, to: flats}
+roles:
+  crew:
+    visits: {see: "who = me", do: [add, edit]}
+    orders: {see: all, do: []}
+screens:
+  home:
+    all: {list: visits, show: [why, flat, who]}
+`;
+    yield* store.publish(orgId, {
+      sources: [
+        { space: "flats", version: 1, body: flats },
+        { space: "site", version: 1, body: site },
+      ],
+      over: 0,
+      checkId: "check-0",
+      by: "rhea",
+    });
+    const [flat, other] = yield* done(
+      "rhea",
+      { do: "add", kind: "flats", with: { name: "Lake flat", lead: "zoya" } },
+      { do: "add", kind: "flats", with: { name: "Hill flat" } },
+    );
+    const visit = (to: string) => ({ why: "Measure", flat: to, who: "zoya" });
+    const made = yield* done(
+      "rhea",
+      { do: "add", kind: "visits", with: visit(flat!) },
+      { do: "add", kind: "visits", with: visit(other!) },
+      { do: "add", kind: "orders", with: { item: "Tiles", flat: other! } },
+      { do: "add", kind: "orders", with: { item: "Tape" } },
+    );
+    const names = ["lake", "hill", "tiles", "tape"];
+    const sees = Effect.fnUntraced(function* (name = "zoya") {
+      const who = yield* store.who(orgId, { id: name, owner: false });
+      const rows = yield* Effect.forEach(made, (id) => store.record(orgId, who, id));
+      return names.filter((_, at) => rows[at] !== undefined);
+    });
+    const asks = (given: Record<string, string>, name = "rhea") =>
+      Effect.map(engine.unseen(as(name), { orgId, kind: "visits", given }), (one) => one.people);
+    const flatWord = "flat";
+    assert.deepEqual(yield* asks(visit(flat!)), [{ person: "zoya", name: "Zoya", link: flatWord }]);
+
+    const crew = Effect.map(build.people(rhea, { space: "site" }), (one) => one.roles[0]!.in[0]!);
+    const needs = (yield* crew).needs!;
+    assert.deepEqual(
+      needs.map((one) => ({ ...one, roles: one.roles.map(({ role }) => role) })),
+      [
+        {
+          follow: "flats",
+          none: "visits",
+          some: "materials",
+          space: "flats",
+          name: "Flats",
+          version: 1,
+          roles: ["team", "lead"],
+          people: ["dev", "zoya"],
+          everyone: true,
+        },
+      ],
+    );
+
+    // The card says it, and gives neither role before the owner's tap picks which.
+    const give = { do: "give_role", role: "crew", person: "zoya" } as const;
+    const card = yield* build.propose(rhea, "site", give);
+    assert.include(
+      card.detail,
+      "Zoya can't open flats yet, so they would see no visits, and only the materials that aren't linked to one.",
+    );
+    assert.include(card.detail, "Team in Flats opens that, and shows this:");
+    assert.strictEqual(card.beside!.yes, "Give both");
+    assert.strictEqual(card.beside!.only, "Only Crew");
+    assert.deepEqual(card.beside!.roles, [{ space: "flats", version: 1, role: "team" }]);
+    yield* build.manage(rhea, "site", 1, give);
+    assert.deepEqual(yield* sees(), ["tape"], "alone it shows only what names no flat");
+    yield* build.setRoles(
+      rhea,
+      one({ space: "site", version: 1, role: "crew", person: "zoya" }, false),
+    );
+
+    const both = yield* build.manage(rhea, "site", 1, { ...give, beside: card.beside!.roles });
+    assert.strictEqual(both.text, "Zoya has Crew in Site and Team in Flats now.");
+    assert.deepEqual(yield* sees(), names);
+    assert.deepEqual(
+      (yield* crew).needs!.map((one) => one.people),
+      [["dev"]],
+    );
+    assert.deepEqual(yield* asks(visit(flat!)), []);
+
+    // One who opens only some of them: nothing is missing from the role, and each record tells.
+    const swap = (role: string, has: boolean) => ({ space: "flats", role, person: "zoya", has });
+    yield* build.setRoles(rhea, {
+      read: [{ space: "flats", version: 1 }],
+      changes: [swap("team", false), swap("lead", true)],
+    });
+    assert.deepEqual(yield* sees(), ["lake", "tape"]);
+    assert.deepEqual(
+      (yield* crew).needs!.map((one) => one.people),
+      [["dev"]],
+    );
+    assert.deepEqual(yield* asks(visit(flat!)), []);
+    assert.deepEqual(yield* asks(visit(other!)), [
+      { person: "zoya", name: "Zoya", link: flatWord },
+    ]);
+    // Someone who can't open that flat, or can't add here, isn't told who can.
+    assert.deepEqual(yield* asks({ ...visit(other!), who: "dev" }, "zoya"), [
+      { person: "dev", name: "Dev" },
+    ]);
+    assert.deepEqual(yield* asks(visit(other!), "dev"), []);
+
+    // The same for everyone, each of whom may still hold a role of their own.
+    const all = { ...give, person: null };
+    const everyone = yield* build.propose(rhea, "site", all);
+    assert.include(
+      everyone.detail,
+      "Not everyone can open flats yet, and whoever can't would see no visits,",
+    );
+    yield* build.manage(rhea, "site", 1, { ...all, beside: everyone.beside!.roles });
+    assert.deepEqual(
+      (yield* crew).needs!.map(({ people, everyone: still }) => [people, still]),
+      [[[], false]],
+    );
+    assert.deepEqual(yield* sees("dev"), ["tiles", "tape"]);
+    assert.isUndefined(
+      (yield* build.propose(rhea, "flats", { ...give, role: "lead", person: "dev" })).beside,
+    );
   }).pipe(Effect.provide(layer)),
 );
 
