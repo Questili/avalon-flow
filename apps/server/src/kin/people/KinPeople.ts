@@ -497,7 +497,7 @@ export const make = Effect.gen(function* () {
     const day = formatKinWhen(match.removedAt, "date", { zone, locale: KIN_TEXT_LOCALE });
     return yield* new KinChatError({
       reason: "conflict",
-      message: `Bring back ${match.displayName} (removed ${day})? They were on the team before: make a new link for them from their row in Team, and they get back what they had.`,
+      message: `Bring back ${match.displayName} (removed ${day})? They were on the team before: make a new link for them from their row in Team, and they get back their chats and what they looked after. Then give them their Spaces again.`,
     });
   });
   const createInvite = Effect.fn("KinPeople.createInvite")(function* (

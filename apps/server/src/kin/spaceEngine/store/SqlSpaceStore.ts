@@ -208,14 +208,16 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     session?.cache.set(`live:${org}`, live);
     return live;
   });
+  // A read may be part of a larger write, and its number is used again if that is undone.
   const remember = (org: string, live: Live) =>
-    Effect.sync(() => {
-      const had = kept.get(org);
-      if (!had || had.definition < live.definition) kept.set(org, live);
-      return live;
-    });
-  // Remembered only from a read, where the definition is certainly committed.
-  const committed = (org: string) => Effect.flatMap(liveOf(org), (live) => remember(org, live));
+    sql.afterCommit(
+      Effect.sync(() => {
+        const had = kept.get(org);
+        if (!had || had.definition < live.definition) kept.set(org, live);
+      }),
+    );
+  const committed = (org: string) =>
+    Effect.tap(liveOf(org), (live) => (kept.get(org) === live ? Effect.void : remember(org, live)));
   const asking = Effect.fn("SpaceStore.asking")(function* (org: string, live: Live, who: Who) {
     const session = yield* CurrentReadSession;
     const key = `asking:${org}`;

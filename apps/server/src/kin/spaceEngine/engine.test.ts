@@ -34,6 +34,7 @@ import { LEAVE } from "./fixtures/leave.ts";
 import { parity, randomly } from "./parity.ts";
 import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
 import { holding, recIn, withRec } from "./recList.ts";
+import { takesNotes } from "./takes.ts";
 import type { Cmd, Raw } from "./types.ts";
 import { yaml } from "./yaml.ts";
 
@@ -163,6 +164,28 @@ kinds:
       `kinds.clinic_bills.takes.sent_mail.about: "heading" can't hold this. It needs a link.`,
       `kinds.clinic_bills.takes.sent_mail.how_is: bucket has no choice "fax".`,
     ]);
+    expect(
+      saysOf(costs("clinic", "Clinic", "received_mail: { from: heading, about: bucket }")),
+    ).toEqual([
+      `kinds.clinic_bills.takes.received_mail.about: "bucket" can't hold this. It needs a link.`,
+    ]);
+  });
+
+  it("says when mail from an address a Space keeps would count as a stranger's", () => {
+    const notes = (more: string) =>
+      takesNotes(
+        compileSources([
+          {
+            space: "care",
+            body: `{space: care, name: Care, kinds: {patients: {fields: {name: {type: text}, mail: {type: text, as: email}${more}}}`,
+          },
+        ]).c,
+      );
+    expect(notes("}}")).toEqual([
+      `Mail from an address in patients.mail counts as a stranger's. If those are people you deal with: {"set": {"kinds.patients.takes.received_mail": {"from": "mail"}}}, with "about" for the link it is about.`,
+    ]);
+    expect(notes("}, takes: {received_mail: {from: mail}}}")).toEqual([]);
+    expect(notes(", number: {type: serial, pattern: 'P/{000}'}}}")).toEqual([]);
   });
 });
 

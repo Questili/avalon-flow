@@ -110,7 +110,7 @@ const readSource = Effect.fn("SpaceTransfer.readSource")(function* (
     );
   if (source._tag === "file")
     upload = yield* holdImportFile(asker.orgId, asker.person.personId, bytes, sha256Hex(bytes));
-  return { csv, fileName: source._tag === "paste" ? "Pasted rows" : source.name, upload };
+  return { csv, fileName: source.name ?? "Pasted rows", upload };
 });
 
 /** The move that takes a new record straight to this step, if this person has one that asks nothing. */

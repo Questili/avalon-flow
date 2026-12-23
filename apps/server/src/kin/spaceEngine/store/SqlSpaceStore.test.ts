@@ -778,6 +778,28 @@ it.effect("keeps a settled hire true whichever record changes what it stands on"
   }).pipe(Effect.provide(memory)),
 );
 
+it.effect("forgets a definition read inside a write that is undone", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* published(store, "org", COMPANIES.invoices!);
+    const spaces = Effect.map(store.company("org"), (one) => one.sources.map(({ space }) => space));
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* published(store, "org", [NOTES]);
+          assert.deepStrictEqual(yield* spaces, ["notes"]);
+          return yield* Effect.fail("undone");
+        }),
+      )
+      .pipe(Effect.flip);
+    assert.deepStrictEqual(yield* spaces, ["invoices"]);
+    // The next one published takes the number the undone one had.
+    yield* published(store, "org", COMPANIES.shop!);
+    assert.deepStrictEqual(yield* spaces, ["shop"]);
+  }).pipe(Effect.provide(memory)),
+);
+
 it.effect("leaves nothing half written after a resend, a refusal, a dry run or a crash", () =>
   Effect.gen(function* () {
     const store = yield* newStore;

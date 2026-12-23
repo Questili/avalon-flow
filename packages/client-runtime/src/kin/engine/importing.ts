@@ -263,7 +263,8 @@ export function useKinImport(input: {
     const { said, sheet, sheets } = answer.value;
     setAdds(said ?? null);
     setBook(sheet === undefined || sheets === undefined ? null : { file, sheet, sheets });
-    return look({ _tag: "paste", text: answer.value.csv }, file.name, NO_ANSWERS);
+    const name = file.name.slice(-FILE_NAME_MAX);
+    return look({ _tag: "paste", text: answer.value.csv, name }, file.name, NO_ANSWERS);
   };
   const open = (source: KinEngineTransferSource, label: string) => {
     setAdds(null);

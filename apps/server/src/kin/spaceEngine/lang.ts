@@ -104,6 +104,8 @@ export type FieldDef = {
   to?: string;
   part?: boolean;
   many?: boolean;
+  /** A person field that takes an agent too. */
+  agents?: boolean;
   time?: boolean;
   unit?: string;
   signed?: boolean;
