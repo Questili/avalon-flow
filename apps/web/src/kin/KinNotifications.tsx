@@ -22,7 +22,7 @@ import { useClientSettings } from "../hooks/useSettings";
 import { hasNotificationSound, unlockNotificationAudio } from "../threadNotifications";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
 import { focusAfterPageLine, KinPageLine } from "./KinPageLine";
-import { KIN_PLACE_PATH, kinRecordPlace } from "./kinPlaces";
+import { kinChatRecordPlace } from "./kinPlaces";
 import { closeSettledKinAlerts } from "./kinSystemAlerts";
 import { useKinInbox } from "./useKinHost";
 
@@ -169,9 +169,10 @@ export function openDestination(
       params: { ...where, chatId: destination.chatId },
       search: destination.messageId === null ? {} : { message: destination.messageId },
     });
-  if (destination._tag === "tasks") return navigate({ to: KIN_PLACE_PATH.tasks, params: where });
-  const { key, kind } = destination;
-  return navigate({ ...kinRecordPlace({ key, kind }), params: where });
+  if (destination._tag === "tasks")
+    return navigate({ to: "/kin/$environmentId/$orgId", params: where });
+  const place = kinChatRecordPlace(destination);
+  return navigate({ ...place, params: { ...where, ...place.params } });
 }
 
 /**

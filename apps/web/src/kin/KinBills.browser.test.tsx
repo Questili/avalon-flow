@@ -65,19 +65,14 @@ vi.mock(import("./useKinBills"), () => ({
   useKinCanScanBills: (() => state.canScan) as never,
 }));
 
-vi.mock(import("./useKinMoney"), async (importOriginal) => ({
+vi.mock(import("./useKinCompany"), async (importOriginal) => ({
   ...(await importOriginal()),
-  useKinLists: (() => ({
-    state: { _tag: "ready", value: { lists: [] }, stale: false },
-    refresh: () => {},
-  })) as never,
   useKinHomeCurrency: (() => "INR") as never,
 }));
 
 import "~/index.css";
 import { render } from "../../test/render";
 import { KinBillsPage } from "./KinBills";
-import { KinBillsLink } from "./KinBillsLink";
 
 // Invented company, people and payees only.
 const target = { environmentId: EnvironmentId.make("env-1"), orgId: KinOrgId.make("ambermill") };
@@ -143,28 +138,17 @@ function setup() {
 }
 
 describe("bills added in bulk", () => {
-  it("offers Scanned bills on Expenses before the first batch, only to who may scan", async () => {
-    setup();
-    state.none = true;
-    state.canScan = true;
-    const onOpen = vi.fn();
-    await using view = await render(<KinBillsLink {...target} onOpen={onOpen} />);
-    await userEvent.click(page.getByRole("button", { name: /Scanned bills/ }));
-    await expect.element(page.getByText("No bills scanned yet")).toBeVisible();
-    expect(onOpen).toHaveBeenCalledWith(null);
-    state.canScan = false;
-    await view.rerender(<KinBillsLink {...target} onOpen={onOpen} />);
-    await expect
-      .element(page.getByRole("button", { name: /Scanned bills/ }))
-      .not.toBeInTheDocument();
-  });
-
   it("offers each bill what its state allows, and sends the tap that was made", async () => {
     const host = setup();
-    const onOpenKey = vi.fn();
+    const onOpenRecord = vi.fn();
     await using screen = await render(
       <AppAtomRegistryProvider>
-        <KinBillsPage {...target} batchId="b-1" onOpenKey={onOpenKey} onOpenBatch={() => {}} />
+        <KinBillsPage
+          {...target}
+          batchId="b-1"
+          onOpenRecord={onOpenRecord}
+          onOpenBatch={() => {}}
+        />
       </AppAtomRegistryProvider>,
     );
     await expect
@@ -189,7 +173,7 @@ describe("bills added in bulk", () => {
     await userEvent.click(screen.getByRole("button", { name: "Drop: Sample Cloud, $49.00" }));
     expect(host.act).toHaveBeenLastCalledWith(expect.objectContaining({ key: SHA(1) }), "drop");
     await userEvent.click(screen.getByRole("button", { name: "Edit: Sample Cloud, $49.00" }));
-    expect(onOpenKey).toHaveBeenLastCalledWith("EXP-4");
+    expect(onOpenRecord).toHaveBeenLastCalledWith("EXP-4");
 
     await userEvent.click(
       screen.getByRole("button", { name: /^Add anyway: Tidewater Freight, \S+2,350\.00$/ }),
@@ -201,7 +185,7 @@ describe("bills added in bulk", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /^Open original: Tidewater Freight, \S+2,350\.00$/ }),
     );
-    expect(onOpenKey).toHaveBeenLastCalledWith("EXP-2");
+    expect(onOpenRecord).toHaveBeenLastCalledWith("EXP-2");
 
     await userEvent.click(screen.getByRole("button", { name: "Read again: Bill 3" }));
     expect(host.act).toHaveBeenLastCalledWith(
@@ -256,7 +240,7 @@ describe("bills added in bulk", () => {
     ];
     await using screen = await render(
       <AppAtomRegistryProvider>
-        <KinBillsPage {...target} batchId="b-1" onOpenKey={() => {}} onOpenBatch={() => {}} />
+        <KinBillsPage {...target} batchId="b-1" onOpenRecord={() => {}} onOpenBatch={() => {}} />
       </AppAtomRegistryProvider>,
     );
     await expect.element(screen.getByText("Needs its date")).toBeVisible();
@@ -320,7 +304,7 @@ describe("bills added in bulk", () => {
     };
     const page_ = () => (
       <AppAtomRegistryProvider>
-        <KinBillsPage {...target} batchId="b-1" onOpenKey={() => {}} onOpenBatch={() => {}} />
+        <KinBillsPage {...target} batchId="b-1" onOpenRecord={() => {}} onOpenBatch={() => {}} />
       </AppAtomRegistryProvider>
     );
     await using screen = await render(page_());

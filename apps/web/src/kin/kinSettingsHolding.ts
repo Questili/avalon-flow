@@ -2,7 +2,6 @@ import type { KinSettingsPage } from "@t3tools/client-runtime/kin/kinNavigation"
 
 // A whole page found by name: it opens with no row to land on.
 const KIN_SETTING_PAGES: Readonly<Record<string, KinSettingsPage>> = {
-  "kin-sections": "sections",
   "kin-memory": "memory",
   "kin-rules": "rules",
   "kin-host": "host",

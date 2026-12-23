@@ -4,14 +4,11 @@ import { kinInvoiceChatRecordId } from "@t3tools/contracts";
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
 import type {
   KinBankSendersResult,
-  KinBillSendersResult,
-  KinCompanyProfile,
   KinListDefineInput,
   KinListDefinition,
   KinListId,
   KinListTotals,
   KinListsResult,
-  KinMessageRef,
   KinMoney,
   KinMoneySummary,
   KinRecord,
@@ -25,7 +22,6 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { mSource, type M } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 
-import type { KinBillSenderAction } from "../kinBillSenders.ts";
 import { kinAccessMeAtom } from "../kinAccess.ts";
 import type { KinClient } from "../kinClient.ts";
 import { kinRatesOf, type KinRates } from "../kinCurrency.ts";
@@ -47,7 +43,6 @@ import {
 import { KIN_LIST_NEW } from "../kinListNew.ts";
 import { kinListBeside, kinListBesideFor, type KinListBeside } from "../kinMoneyLists.ts";
 import type { KinMoneyUse, KinScreenTarget } from "../kinScreenReads.ts";
-import { kinWorkAgent, type KinWorkPlace } from "../kinWorkHome.ts";
 import { kinWorkReadState, type KinWorkReadState } from "../kinWorkForms.ts";
 import { kinFinancialYearStart, kinSubscriptionsView } from "../kinSubscriptions.ts";
 import {
@@ -62,7 +57,10 @@ import {
   kinWorkChangeSeq,
   type KinWorkChange,
 } from "../kinWorkStream.ts";
+import { makeKinCompanyHooks } from "./kinCompanyHooks.ts";
 import type { KinHookApp, KinUseMoneyLive, KinUseOpenChat } from "./kinHookApp.ts";
+
+export type { KinPreviewFile } from "./kinCompanyHooks.ts";
 import { runKinCommand } from "../kinRunCommand.ts";
 
 const ALL_ENTRIES = { ...KIN_LIST_DEFAULT_FILTER, show: "all" as const };
@@ -89,14 +87,7 @@ const noMoneyAtom: Atom.Atom<AsyncResult.AsyncResult<KinMoneySummary, unknown>> 
   AsyncResult.initial(),
 );
 
-const noCompanyAtom: Atom.Atom<AsyncResult.AsyncResult<KinCompanyProfile, unknown>> = Atom.make(
-  AsyncResult.initial(),
-);
-
 const noBankSendersAtom: Atom.Atom<AsyncResult.AsyncResult<KinBankSendersResult, unknown>> =
-  Atom.make(AsyncResult.initial());
-
-const noBillSendersAtom: Atom.Atom<AsyncResult.AsyncResult<KinBillSendersResult, unknown>> =
   Atom.make(AsyncResult.initial());
 
 const schedule = (run: () => void, ms: number) =>
@@ -114,12 +105,6 @@ export type KinWorkFilesState =
   | { readonly _tag: "failed" }
   | { readonly _tag: "ready"; readonly files: ReadonlyArray<KinWorkFile> };
 
-export interface KinPreviewFile {
-  readonly name: string;
-  readonly mimeType: string;
-  readonly base64: string;
-}
-
 /** Every list there is, as one app's `useKinLists` answers it. */
 export interface KinListsHandle {
   readonly state: KinWorkReadState<KinListsResult>;
@@ -134,6 +119,15 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
   const { kinClient, kinReads, registry, runtime, useAtomCommand, kinHostConnected, newId } = app;
   const { useNowMinuteMs, useKinOpenChat, useKinMoneyLive, kinWorkLiveAtom, kinWorkChoicesAtom } =
     uses;
+  const {
+    useKinAskAgent,
+    useKinCompanyProfile,
+    useKinBillSenders,
+    useKinHomeCurrency,
+    useKinCountryNeeded,
+    useKinCompanyCountry,
+    useKinRecipes,
+  } = makeKinCompanyHooks(app, { useKinOpenChat });
   const kinWorkEpochAtom = createKinWorkEpochAtom(kinWorkLiveAtom);
   /**
    * Keep or decline money an agent suggested, with the same Keep and Not needed a suggested task
@@ -676,33 +670,6 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     };
   }
 
-  /** Opens the chat with the agent a place hands over to, with a message ready to send. */
-  function useKinAskAgent(
-    { environmentId, orgId }: KinScreenTarget,
-    place: KinWorkPlace | null = "money",
-  ) {
-    const openChat = useKinOpenChat();
-    const canRestore = useAtomValue(kinClient.leadRestore.permissionAtom(environmentId));
-    const result = useAtomValue(kinReads.askLeads({ environmentId, orgId }, canRestore));
-    const agent = kinWorkAgent(Option.getOrNull(AsyncResult.value(result))?.leads ?? [], place);
-    if (agent === null) return null;
-    return {
-      name: agent.name,
-      ask: (message: string | KinMessageRef) =>
-        openChat(environmentId, orgId, agent.ownerChatId, message),
-    };
-  }
-
-  /** The company's legal and bank details. `enabled` is off where the host would refuse. */
-  function useKinCompanyProfile(target: KinScreenTarget, enabled: boolean) {
-    const atom = kinClient.companyProfile({
-      environmentId: target.environmentId,
-      input: { orgId: target.orgId },
-    });
-    const state = kinWorkReadState(useAtomValue(enabled ? atom : noCompanyAtom));
-    return { state, refresh: () => registry.refresh(atom) };
-  }
-
   /** Bank alert addresses for the company. `enabled` is off where the host would refuse. */
   function useKinBankSenders({ environmentId, orgId }: KinScreenTarget, enabled: boolean) {
     const atom = kinClient.bankSenders({ environmentId, input: { orgId } });
@@ -729,26 +696,6 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     };
   }
 
-  /** Billing senders for the company. `enabled` is off where the host would refuse. */
-  function useKinBillSenders({ environmentId, orgId }: KinScreenTarget, enabled: boolean) {
-    const atom = kinClient.billSenders({ environmentId, input: { orgId } });
-    const state = kinWorkReadState(useAtomValue(enabled ? atom : noBillSendersAtom));
-    const commands = {
-      approve: useAtomCommand(kinClient.billSendersApprove, { reportFailure: false }),
-      decline: useAtomCommand(kinClient.billSendersDecline, { reportFailure: false }),
-      remove: useAtomCommand(kinClient.billSendersRemove, { reportFailure: false }),
-      add: useAtomCommand(kinClient.billSendersAdd, { reportFailure: false }),
-    };
-    const change = (action: KinBillSenderAction | "add", address: string) => {
-      const command = commands[action === "addBack" ? "add" : action];
-      return kinListSend({
-        online: () => kinHostConnected(environmentId),
-        send: () => command({ environmentId, input: { orgId, address } }),
-      });
-    };
-    return { state, change, refresh: () => registry.refresh(atom) };
-  }
-
   /** The owner's home currency and rates, for the estimates beside foreign amounts. Null for a teammate. */
   function useKinRates(target: KinScreenTarget, enabled = true) {
     // A teammate never asks: the host would refuse, and no figure reaches them anyway.
@@ -757,24 +704,7 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     return profile.state._tag === "ready" ? kinRatesOf(profile.state.value) : null;
   }
 
-  /** The company's home currency, which a form starts amounts in: every member reads it, rates or not. */
-  function useKinHomeCurrency(target: KinScreenTarget) {
-    return useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.homeCurrency;
-  }
-
-  /** Whether the company was made new and its country is not chosen: no money is recorded until it is. */
-  function useKinCountryNeeded(target: Pick<KinScreenTarget, "environmentId">) {
-    return useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.countryNeeded === true;
-  }
-
-  /** The company's country, which decides whether forms ask for India's tax fields. */
-  function useKinCompanyCountry(target: KinScreenTarget) {
-    return useAtomValue(kinAccessMeAtom(runtime, target.environmentId))?.country;
-  }
-
   const noReceiptsAtom: ReturnType<typeof kinClient.receipts> = Atom.make(AsyncResult.initial());
-  const noRecipesAtom: ReturnType<typeof kinClient.recipes> = Atom.make(AsyncResult.initial());
-
   /** Money's receipts, newest first, kept current by Work's changes. */
   function useKinReceipts(target: KinScreenTarget, options: { readonly enabled: boolean }) {
     const read = kinReads.chosen(
@@ -784,16 +714,6 @@ export function makeKinMoneyHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinMoneyU
     );
     const state = kinWorkReadState(useAtomValue(read.atom ?? noReceiptsAtom));
     return { state, refresh: read.refresh };
-  }
-
-  /** The company's document templates; `enabled` is off where the host would refuse. */
-  function useKinRecipes(target: KinScreenTarget, enabled: boolean) {
-    const atom = kinClient.recipes({
-      environmentId: target.environmentId,
-      input: { orgId: target.orgId },
-    });
-    const state = kinWorkReadState(useAtomValue(enabled ? atom : noRecipesAtom));
-    return { state, refresh: () => registry.refresh(atom) };
   }
 
   /**

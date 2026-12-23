@@ -1,39 +1,5 @@
 import { scheduleKinBounded } from "@t3tools/shared/kinBoundedTimer";
-import { useLocation, useRouter, type ParsedLocation } from "@tanstack/react-router";
 import { useEffect } from "react";
-
-import { KinWorkItemSheet } from "./kinPlacePanels";
-
-// The task's code: the one thing a first screen loads ahead, for the task row a person may tap next.
-const loadKinTaskCode = () => KinWorkItemSheet.load();
-
-// A navigation has its own location object, even when Back revisits the same address.
-// Keep the title off the URL and history state, and only for the transition the click started.
-const openingTitles = new WeakMap<
-  ParsedLocation,
-  { readonly key: string; readonly title: string }
->();
-
-export function pressKinTask() {
-  void loadKinTaskCode();
-}
-
-export function useKinOpenTaskRow() {
-  const router = useRouter();
-  return (key: string, title: string, open: () => void) => {
-    pressKinTask();
-    const from = router.state.location;
-    open();
-    const to = router.state.location;
-    if (to !== from) openingTitles.set(to, { key, title });
-  };
-}
-
-export function useKinOpeningTitle(key: string) {
-  const location = useLocation({ structuralSharing: false });
-  const row = openingTitles.get(location);
-  return row?.key === key ? row.title : null;
-}
 
 const saveData = () =>
   (navigator as Navigator & { readonly connection?: { readonly saveData?: boolean } }).connection
@@ -102,6 +68,3 @@ export function useKinLoadAhead(
     whenIdle(() => (afterNetwork === "quiet" ? whenNetworkQuiet(start) : start()));
   }, [drawn, load, afterNetwork]);
 }
-
-/** The task's code, where task rows show (Tasks, Today). */
-export const useKinNextTaskCode = (drawn: boolean) => useKinLoadAhead(drawn, loadKinTaskCode);

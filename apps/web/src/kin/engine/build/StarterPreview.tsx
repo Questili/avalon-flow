@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { KinLoadFailed, KinWorkNotice } from "../../KinWorkParts";
 import { SpaceSkeleton } from "../../space/SpaceSkeleton";
 import { useNowMinuteMs } from "../../useKinClock";
-import { useKinCompanyCountry, useKinHomeCurrency } from "../../useKinMoney";
+import { useKinCompanyCountry, useKinHomeCurrency } from "../../useKinCompany";
 import type { KinWorkTarget } from "../../useKinWork";
 import { StillListRead, type EngineHost } from "../engineHost";
 import { EnginePage, type EnginePageState } from "../EnginePage";

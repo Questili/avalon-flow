@@ -15,7 +15,7 @@ import { openKinSettings } from "../kinSettingsAddress";
 import { KinWorkNotice } from "../KinWorkParts";
 import { useNowMinuteMs } from "../useKinClock";
 import { useKinHostAt } from "../useKinHost";
-import { useKinCompanyCountry, useKinHomeCurrency } from "../useKinMoney";
+import { useKinCompanyCountry, useKinHomeCurrency } from "../useKinCompany";
 import { useKinOwnerLevel } from "../useKinOwnerLevel";
 import { useKinWorkDirectory, type KinWorkTarget } from "../useKinWork";
 import { DraftPickerContext } from "./build/draftPickerContext";

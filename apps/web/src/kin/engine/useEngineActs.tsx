@@ -19,9 +19,10 @@ import { useState } from "react";
 
 import { KinSettingsDialog } from "../settings/KinSettingsControls";
 import { toastKinDone, toastKinUndo } from "../kinUndoToast";
-import { UNDO_FOR } from "../space/kit";
 import { EngineFormDialog, Refusal } from "./EngineFormDialog";
 import type { EngineHost } from "./engineHost";
+
+const UNDO_FOR = 10_000;
 
 interface Asking {
   readonly can: KinEngineDoable;

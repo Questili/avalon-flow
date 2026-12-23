@@ -73,7 +73,8 @@ import { KinAgentReach } from "./KinReach";
 import { kinGroupFormAtom } from "./kinGroupForm";
 import { kinLeadFormAtom } from "./kinLeadForm";
 import { kinPeoplePickAtom } from "./kinPeoplePickerState";
-import { KIN_PLACE_PATH } from "./kinPlaces";
+import { kinChatRecordPlace } from "./kinPlaces";
+import { KIN_FILES_PATH } from "./kinPlaceSearch";
 import type { KinAgentPageTarget } from "./kinAgentPageLink";
 import { KinLoadFailed } from "./KinWorkParts";
 import { kinNewLeadTarget } from "./KinNewLeadButton";
@@ -430,7 +431,7 @@ function AgentPageBody(props: {
             {page.playbooks.map((playbook) => (
               <li key={playbook.key}>
                 <Link
-                  to={KIN_PLACE_PATH.files}
+                  to={KIN_FILES_PATH}
                   params={{ environmentId, orgId }}
                   search={{ doc: playbook.key }}
                   onClick={props.onClose}
@@ -709,7 +710,7 @@ function AgentCharacter(props: {
               onClick={() => {
                 props.onClose();
                 void navigate({
-                  to: KIN_PLACE_PATH.files,
+                  to: KIN_FILES_PATH,
                   params: { environmentId, orgId },
                   search: { doc: character.key, history: true },
                 });
@@ -866,13 +867,7 @@ function AgentInHand(props: {
 }
 
 const changePlace = (change: KinAgentChange) =>
-  change.registerId === "docs"
-    ? { to: KIN_PLACE_PATH.files, search: { doc: change.key } }
-    : change.registerId === "clients"
-      ? { to: KIN_PLACE_PATH.clients, search: { client: change.key } }
-      : change.registerId === "projects"
-        ? { to: KIN_PLACE_PATH.clients, search: { project: change.key } }
-        : { to: KIN_PLACE_PATH.tasks, search: { task: change.key } };
+  kinChatRecordPlace({ key: change.key, kind: change.registerId === "docs" ? "doc" : "entry" });
 
 /** The agent's last changes to records, read from `kin_record_changes`, each with its way back. */
 function AgentChanged(props: {
@@ -926,7 +921,7 @@ function AgentChanged(props: {
                 </span>
                 <Link
                   to={place.to}
-                  params={{ environmentId, orgId }}
+                  params={{ environmentId, orgId, ...place.params }}
                   search={place.search}
                   onClick={props.onClose}
                   className="text-sm break-words text-foreground underline-offset-4 hover:underline"

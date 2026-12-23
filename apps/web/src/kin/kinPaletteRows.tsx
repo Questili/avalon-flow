@@ -6,7 +6,6 @@ import {
   KIN_WAITING_TITLE,
   selectKinInboxView,
 } from "@t3tools/client-runtime/kin/kinInboxModel";
-import type { KinPlaces } from "@t3tools/client-runtime/kin/kinPlaces";
 import { kinSetUpChief } from "@t3tools/client-runtime/kin/kinSetUp";
 import { kinDirectory } from "@t3tools/client-runtime/kin/kinScreenState";
 import type { KinSynced } from "@t3tools/client-runtime/kin/kinStreams";
@@ -32,13 +31,11 @@ import { kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { KinAvatar } from "./KinAvatar";
 import { kinClient } from "./kinClient";
 import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
-import { kinPlacesAtom } from "./kinPlacesAtom";
 import { KinWorkStateIcon } from "./KinWorkStateIcon";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinOpenAgentChat } from "./useKinOpenChat";
 import { kinScheduled } from "./useKinScheduled";
 
-const noPlacesAtom = Atom.make<KinPlaces | null>(null);
 const noEngineAtom: ReturnType<typeof kinEngineShownAtom> = Atom.make({ spaces: [], drafts: [] });
 const noLeadsAtom: ReturnType<typeof kinClient.leads> = Atom.make(AsyncResult.initial());
 const MAX_DIGIT_SHORTCUT = 9;
@@ -50,7 +47,6 @@ const MAX_DIGIT_SHORTCUT = 9;
 export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const navigate = useNavigate();
   const target = kinHostKeptTarget(useKinHost());
-  const shown = useAtomValue(target === null ? noPlacesAtom : kinPlacesAtom(target));
   const canSchedule = useAtomValue(
     kinScheduled.listRead.permissionAtom(target?.environmentId ?? null),
   );
@@ -59,12 +55,8 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
   const gt = useGT();
 
   if (target === null) return [];
-  const destinations = shown?.destinations ?? [];
-  if (destinations.length === 0 && engine.spaces.length === 0 && engine.drafts.length === 0)
-    return [];
 
   const mod = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
-  const hasFiles = destinations.includes("files");
   const ordered = orderEngineSpaces(kinSpacePlaces(engine.spaces), navPrefs.prefs);
 
   const row = (
@@ -99,35 +91,27 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       },
       { description: shortcutFor(slot++) },
     ),
-  ];
-
-  if (hasFiles) {
-    items.push(
-      row(
+    row(
+      "files",
+      gt`Files: every document and file, in its folder`,
+      FolderIcon,
+      [
+        "go",
+        "open",
         "files",
-        gt`Files: every document and file, in its folder`,
-        FolderIcon,
-        [
-          "go",
-          "open",
-          "files",
-          "folders",
-          "docs",
-          "documents",
-          "notes",
-          "pdf",
-          "upload",
-          "playbooks",
-        ],
-        async () => {
-          await navigate({ to: "/kin/$environmentId/$orgId/files", params: target });
-        },
-        { description: shortcutFor(slot++) },
-      ),
-    );
-  }
-
-  items.push(
+        "folders",
+        "docs",
+        "documents",
+        "notes",
+        "pdf",
+        "upload",
+        "playbooks",
+      ],
+      async () => {
+        await navigate({ to: "/kin/$environmentId/$orgId/files", params: target });
+      },
+      { description: shortcutFor(slot++) },
+    ),
     row(
       "waiting",
       KIN_WAITING_TITLE,
@@ -138,7 +122,7 @@ export function useKinPlaceRows(): ReadonlyArray<CommandPaletteActionItem> {
       },
       { description: shortcutFor(slot++) },
     ),
-  );
+  ];
 
   for (const space of ordered.visible) {
     const shortcut = shortcutFor(slot++);

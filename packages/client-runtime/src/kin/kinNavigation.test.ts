@@ -9,7 +9,6 @@ import * as Schema from "effect/Schema";
 
 import { kinPlaceReach } from "./kinJoin.ts";
 import {
-  KIN_SETTINGS_PAGE_TITLES,
   kinDestinations,
   kinDockBack,
   kinDockSelection,
@@ -286,8 +285,6 @@ describe("kinSettingsGroups", () => {
       "check-ins",
       "memory",
       "company",
-      "sections",
-      "deals",
       "connections",
       "host",
     ]);
@@ -304,18 +301,9 @@ describe("kinSettingsGroups", () => {
     expect(kinSettingsPageOf("rules", owner)).toBe("rules");
     expect(kinSettingsPageOf("rules", groups("coOwner"))).toBe("profile");
     expect(kinSettingsPageOf("rules", groups("member"))).toBe("profile");
-    // A teammate with Clients on reads the deal stages, and nothing else of the company's.
-    const member = kinSettingsGroups({
-      ...ROLES.member,
-      notifications: false,
-      deals: true,
-    });
-    expect(member.map((group) => [group.id, group.pages])).toEqual([
-      ["you", ["profile", "appearance"]],
-      ["company", ["deals", "connections"]],
-    ]);
-    expect(kinSettingsPageOf("deals", member)).toBe("deals");
-    expect(kinSettingsPageOf("deals", groups("member"))).toBe("profile");
+    // Pages from before Spaces open the profile, for the owner too.
+    for (const gone of ["deals", "sections"])
+      expect(kinSettingsPageOf(gone, owner)).toBe("profile");
   });
 
   it("lists seven pages at most, each holding the older pages as its tabs", () => {
@@ -330,7 +318,7 @@ describe("kinSettingsGroups", () => {
       ["notifications", "Notifications", ["notifications"]],
       ["team", "Team", ["team"]],
       ["agents", "Agents & automation", ["agents", "check-ins", "memory"]],
-      ["workspace", "Workspace", ["company", "rules", "sections", "deals"]],
+      ["workspace", "Workspace", ["company", "rules"]],
       ["connections", "Connections", ["connections"]],
       ["activity", "Avalon Flow's computer", ["host"]],
     ]);
@@ -343,13 +331,9 @@ describe("kinSettingsGroups", () => {
     // A hub's own address opens its first tab; a teammate's hub of one page is named for it.
     expect(kinSettingsPageOf("workspace", owner)).toBe("company");
     expect(kinSettingsPageOf("activity", owner)).toBe("host");
-    const member = kinSettingsGroups({
-      ...ROLES.member,
-      notifications: false,
-      deals: true,
-    });
-    expect(member[1]?.hubs.map((hub) => hub.title)).toEqual(["Prospects", "Connections"]);
-    expect(kinSettingsPageOf("workspace", member)).toBe("deals");
+    const member = kinSettingsGroups({ ...ROLES.member, notifications: false });
+    expect(member[1]?.hubs.map((hub) => hub.title)).toEqual(["Connections"]);
+    expect(kinSettingsPageOf("workspace", member)).toBe("profile");
     expect(kinSettingsPageOf("agents", member)).toBe("profile");
     const peopleHolder = kinSettingsGroups({
       ...ROLES.member,
@@ -507,36 +491,15 @@ describe("Settings in three groups", () => {
     expect(kinSettingsSectionOf("memory")).toBe("teamAgents");
     expect(kinSettingsSectionOf("rules")).toBe("workspace");
     expect(kinSettingsSectionOf("host")).toBe("workspace");
-    expect(KIN_SETTINGS_PAGE_TITLES.sections).toBe("Spaces");
-    expect(KIN_SETTINGS_PAGE_TITLES.deals).toBe("Prospects");
-    // Owners see Workspace tabs as Company details, Standing rules, Spaces (Prospects lives inside Spaces).
     expect(
       kinSettingsMenuEntries(groups).map((entry) => [entry.section, entry.id, entry.pages]),
     ).toEqual([
       ["account", "profile", ["profile", "notifications", "appearance"]],
       ["teamAgents", "team", ["team", "agents", "check-ins"]],
       ["teamAgents", "rules", ["memory"]],
-      ["workspace", "workspace", ["company", "rules", "sections"]],
+      ["workspace", "workspace", ["company", "rules"]],
       ["workspace", "connections", ["connections"]],
       ["workspace", "activity", ["host"]],
-    ]);
-    // A teammate with only Prospects keeps Prospects directly reachable as a single-page entry.
-    const dealsOnly = kinSettingsGroups({
-      ...ROLES.member,
-      notifications: false,
-      deals: true,
-    });
-    expect(
-      kinSettingsMenuEntries(dealsOnly).map((entry) => [
-        entry.id,
-        entry.title,
-        entry.singleOther,
-        entry.pages,
-      ]),
-    ).toEqual([
-      ["profile", "Profile", false, ["profile", "appearance"]],
-      ["workspace", "Prospects", true, ["deals"]],
-      ["connections", "Connections", false, ["connections"]],
     ]);
   });
 });

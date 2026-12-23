@@ -83,7 +83,7 @@ import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { kinClient } from "./state/kinClient";
 import { KinPersonReachSections } from "./KinReachSections";
 import { refreshKinTeam, useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
-import { useKinSectionNamed, useKinShell } from "./state/useKinShell";
+import { useKinSectionNamed } from "./state/useKinShell";
 import { useKinOpenCounts, useKinProfiles } from "./state/useKinProfiles";
 import { KinWorkToggleRow } from "./components/KinWorkPieces";
 import { useKinSeesClients } from "./state/kinChatOnly";
@@ -224,7 +224,6 @@ function KinTeammateDetails(props: {
   );
   const offered = kinTeammateActions(teammate, props.viewer, managesPeople);
   const profiles = useKinProfiles(props.target.environmentId, props.target.orgId).held;
-  const shell = useKinShell(props.target.environmentId);
   const named = useKinSectionNamed(props.target.environmentId);
   useKinOpenCounts(props.target);
   const profile = profiles?.profiles.find((held) => held.personId === teammate.personId) ?? null;
@@ -369,7 +368,7 @@ function KinTeammateDetails(props: {
               if (choice === undefined || busy) return;
               askKind(
                 choice.access,
-                kinAccessChangeCopy(teammate.name, choice.access, teammate.backAs !== null, shell),
+                kinAccessChangeCopy(teammate.name, choice.access, teammate.backAs !== null),
               );
             }}
           >

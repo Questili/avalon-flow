@@ -19,7 +19,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinBillSenders";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
 import { Button } from "../../components/ui/button";
@@ -29,8 +29,7 @@ import { KinConfirm } from "../KinConfirm";
 import { kinClient } from "../kinClient";
 import { KinGateFailed } from "../KinWorkParts";
 import { kinHostConnected, useKinGate } from "../useKinHost";
-import { useKinBillSenders } from "../useKinMoney";
-import { useKinSectionOn } from "../useKinShell";
+import { useKinBillSenders } from "../useKinCompany";
 import type { KinWorkTarget } from "../useKinWork";
 import { KinSenderAddress } from "./KinSenderAddress";
 import { KinSettingsField, KinSettingsFormDialog } from "./KinSettingsControls";
@@ -104,8 +103,6 @@ export function KinBillSendersSection(props: KinWorkTarget) {
   const [query, setQuery] = useState("");
   const [notReadingOpen, setNotReadingOpen] = useState(false);
   const [allShown, setAllShown] = useState(false);
-  const moneyOn = useKinSectionOn(environmentId, "money");
-  const moneyOffId = useId();
 
   if (!permissions.visible || state._tag === "refused") return null;
 
@@ -201,12 +198,6 @@ export function KinBillSendersSection(props: KinWorkTarget) {
     </Button>
   ) : undefined;
   const question = ask === null ? null : kinBillSenderConfirm(ask.action, ask.address);
-  const moneyOff = moneyOn ? null : (
-    <p id={moneyOffId} role="note" className="px-4 py-3 text-pretty text-sm text-muted-foreground">
-      {KIN_BILL_SENDERS.moneyOff}
-    </p>
-  );
-
   const senderRow = (row: KinBillSenderRowView) => (
     <BillSenderRow
       key={row.address}
@@ -215,7 +206,6 @@ export function KinBillSendersSection(props: KinWorkTarget) {
       busy={busy !== null}
       onAct={(action) => setAsk({ action, address: row.address })}
       reading={reading.has(row.address)}
-      readOffReason={moneyOn ? null : moneyOffId}
       readLine={readLines[row.address] ?? null}
       onReadSince={() => {
         const since = readLines[row.address]?.since ?? kinBillSenderSinceDefault(now);
@@ -227,17 +217,11 @@ export function KinBillSendersSection(props: KinWorkTarget) {
   return (
     <>
       {total === 0 ? (
-        section(
-          <>
-            {moneyOff}
-            <KinSettingsEmpty action={addButton}>{KIN_BILL_SENDERS.empty}</KinSettingsEmpty>
-          </>,
-        )
+        section(<KinSettingsEmpty action={addButton}>{KIN_BILL_SENDERS.empty}</KinSettingsEmpty>)
       ) : (
         <>
           {section(
             <>
-              {moneyOff}
               {total < LIST.searchFrom && addButton === undefined ? null : (
                 <div className="flex items-center gap-2 px-4 py-3">
                   {total < LIST.searchFrom ? null : (
@@ -369,7 +353,6 @@ function BillSenderRow(props: {
   readonly onAct: (action: KinBillSenderAction) => void;
   readonly reading: boolean;
   /** Set while Money is off: the id of the line that says why Read since waits. */
-  readonly readOffReason: string | null;
   readonly readLine: ReadLine | null;
   readonly onReadSince: () => void;
 }) {
@@ -413,9 +396,8 @@ function BillSenderRow(props: {
                       key="readSince"
                       size="xs"
                       variant="outline"
-                      disabled={props.reading || props.readOffReason !== null}
+                      disabled={props.reading}
                       aria-busy={props.reading}
-                      aria-describedby={props.readOffReason ?? undefined}
                       aria-label={`${props.reading ? KIN_BILL_SENDERS.readSince.working : KIN_BILL_SENDERS.readSince.open} ${row.address}`}
                       onClick={props.onReadSince}
                     >

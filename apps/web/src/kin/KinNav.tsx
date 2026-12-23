@@ -45,7 +45,6 @@ import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
 import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
 import { useKinNewSpaceAsk } from "./kinNavSpaces";
 import { useKinOpenSpaceWaits } from "./useKinSidebarAttention";
-import { useKinDestinations } from "./useKinDestinations";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { kinScheduled } from "./useKinScheduled";
@@ -84,7 +83,6 @@ function KinNavList(props: KinWorkTarget) {
   const { environmentId, orgId } = props;
   const gt = useGT();
   const m = useMessages();
-  const places = useKinDestinations(props);
   const unreadCount = useAtomValue(kinInboxUnreadAtom(environmentId));
   const waitingCount = useAtomValue(kinInboxWaitingCountAtom(environmentId));
   const spaceWaits = useKinOpenSpaceWaits(props);
@@ -97,7 +95,7 @@ function KinNavList(props: KinWorkTarget) {
 
   const isHome =
     pathname === "/kin" || pathname === "/kin/" || /^\/kin\/[^/]+\/[^/]+\/?$/.test(pathname);
-  const isFiles = /^\/kin\/[^/]+\/[^/]+\/(?:files|docs)(?:$|[/?#])/.test(pathname);
+  const isFiles = /^\/kin\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
   const isWaiting = /^\/kin\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
   const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
 
@@ -166,11 +164,7 @@ function KinNavList(props: KinWorkTarget) {
         }),
   };
 
-  const top: ReadonlyArray<KinNavRow> = [
-    chatsRow,
-    ...(places.destinations.includes("files") ? [filesRow] : []),
-    waitingRow,
-  ];
+  const top: ReadonlyArray<KinNavRow> = [chatsRow, filesRow, waitingRow];
 
   const ordered = orderEngineSpaces(kinSpacePlaces(engine.spaces), navPrefs.prefs);
 
