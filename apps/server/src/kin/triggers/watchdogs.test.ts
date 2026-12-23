@@ -505,6 +505,9 @@ describe("chases", () => {
       ],
       () =>
         Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`INSERT INTO kin_trigger_settings VALUES (${orgId}, 'Asia/Kolkata', '08:00', '18:00',
+            '02:00', 0, 1, '09:00', '{"from":"22:00","to":"07:00"}')`;
           const service = yield* build;
           const github = withGithub(fakeGithub([issue(3, "open"), issue(4, "closed")], []));
           yield* service.run("objective_at_risk", orgId).pipe(github);

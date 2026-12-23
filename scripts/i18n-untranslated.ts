@@ -17,7 +17,8 @@ const SPLIT = new Set([
   "apps/mobile-nitro/src/features",
 ]);
 
-const lint = NodeChildProcess.spawnSync("vp", ["lint", "--format=json", ...ROOTS], {
+// The config names the Effect build's plugin, which plain `vp lint` doesn't know.
+const lint = NodeChildProcess.spawnSync("effect-tsgo", ["vp", "lint", "--format=json", ...ROOTS], {
   encoding: "utf8",
   maxBuffer: 512 * 1024 * 1024,
 });

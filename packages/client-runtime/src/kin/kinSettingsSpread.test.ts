@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { kinSettingDiffers, kinSettingSetAll, kinSettingSpread } from "./kinSettingsSpread.ts";
+import { kinSettingSetAll, kinSettingSpread } from "./kinSettingsSpread.ts";
 
 describe("kinSettingSpread", () => {
   it.each([
@@ -22,15 +22,6 @@ describe("kinSettingSpread", () => {
       (a, b) => a.join() === b.join(),
     );
     expect(spread.kind).toBe("same");
-  });
-});
-
-describe("kinSettingDiffers", () => {
-  it("names only the thing that differs from the rest", () => {
-    const spread = kinSettingSpread(["ask", "ask", "off"]);
-    expect(kinSettingDiffers("off", spread)).toBe(true);
-    expect(kinSettingDiffers("ask", spread)).toBe(false);
-    expect(kinSettingDiffers("off", kinSettingSpread(["off", "off"]))).toBe(false);
   });
 });
 

@@ -14,7 +14,6 @@ import {
   KIN_FILES_MAX_BYTES,
   kinFileActionLabel,
   kinFileAuthor,
-  kinFileViewerSearch,
   kinFileViewerTarget,
   kinFileVersions,
   kinFileActions,
@@ -69,10 +68,6 @@ describe("kinFileViewerTarget", () => {
     expect(kinFileViewerTarget({ doc: "D-4", section: "" })).toEqual({ _tag: "doc", key: "D-4" });
     expect(kinFileViewerTarget({ doc: "not a key" })).toBeNull();
     expect(kinFileViewerTarget({})).toBeNull();
-    expect(kinFileViewerSearch({ _tag: "doc", key: "D-4" as never, section: "pricing" })).toEqual({
-      doc: "D-4",
-      section: "pricing",
-    });
   });
 });
 

@@ -42,13 +42,6 @@ export function kinSettingSpread<T>(
   return { kind: "mixed", common: common.value };
 }
 
-/** Whether one thing's own page says "Different for this …": only when the rest agree more. */
-export const kinSettingDiffers = <T>(
-  value: T,
-  spread: KinSettingSpread<T>,
-  same: (a: T, b: T) => boolean = Object.is,
-) => spread.kind === "mixed" && !same(value, spread.common);
-
 /** Setting one value for all: only the things that don't have it yet, so nothing is rewritten. */
 export const kinSettingSetAll = <I, T>(
   items: ReadonlyArray<I>,

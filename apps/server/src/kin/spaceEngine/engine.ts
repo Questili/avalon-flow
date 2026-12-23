@@ -744,9 +744,9 @@ export function draft(
     }
   const far = cmd.do === "edit" && !k.part ? beyond(c, s, e, was!, now) : undefined;
   if (far) {
-    const called = partLabel(k, far).toLowerCase();
+    const does = vals[far] == null ? "empty" : "make this change to";
     return no(
-      vals[far] == null ? `You can't empty ${called} here.` : `You can't change ${called} to that.`,
+      `Your role doesn't let you ${does} "${partLabel(k, far)}". An owner can.`,
       "role",
       far,
     );

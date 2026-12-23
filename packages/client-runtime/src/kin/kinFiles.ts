@@ -812,12 +812,6 @@ export function kinFileViewerTarget(search: {
   return { _tag: "doc", key: search.doc, ...(section === null ? {} : { section }) };
 }
 
-/** The address' search for a target, the inverse of `kinFileViewerTarget`. */
-export const kinFileViewerSearch = (target: KinFileViewerTarget) =>
-  target._tag === "file"
-    ? { file: target.id }
-    : { doc: target.key, ...(target.section === undefined ? {} : { section: target.section }) };
-
 export interface KinFileVersionView {
   readonly id: string;
   readonly at: string;

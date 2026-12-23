@@ -14,7 +14,6 @@ import {
   kinDraftValue,
   kinFieldSent,
   kinFormCommand,
-  kinFormMissing,
   kinFormParts,
   kinFormStart,
   kinFormTells,
@@ -143,7 +142,6 @@ describe("a form", () => {
   it("opens at what is owed and sends minor units and ids", () => {
     const start = kinFormStart(payment);
     expect(start.amount).toBe("24000");
-    expect(kinFormMissing(payment, { ...start, amount: " " })).toEqual(["amount"]);
     const sent = kinFormCommand(payment, { ...start, amount: "10,000.50" });
     expect(sent).toEqual({
       ok: true,

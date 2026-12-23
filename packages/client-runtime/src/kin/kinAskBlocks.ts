@@ -18,10 +18,8 @@ import {
   type KinWidget,
   type KinWidgetsActInput,
 } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
 import { mSource, msg, type M } from "gt-i18n";
 
-import { readKinAskInPlace, type KinAskInPlaceCard, type KinAsksGetResult } from "./kinAskRead.ts";
 import { kinChoiceActInput, kinChoiceCardState } from "./kinChoicePresentation.ts";
 
 export type { KinAskInPlaceCard, KinAsksGetResult } from "./kinAskRead.ts";
@@ -522,37 +520,6 @@ export function kinAskInPlace(
     return { kind: "line" };
   }
   return { kind: "card", askId: ref.askId };
-}
-
-/**
- * The in-place cards read so far, by ask id: each read when its line is drawn, then kept. A newer
- * revision or a close of its card drops it (`seen`), so the next draw reads it again.
- */
-export function makeKinAskCards<E, R>(
-  read: (askId: string) => Effect.Effect<KinAsksGetResult, E, R>,
-) {
-  const cards = new Map<string, KinAskInPlaceCard>();
-  return {
-    /** The card already read for this ask, if any: drawn without a read. */
-    peek: (askId: string): KinAskInPlaceCard | undefined => cards.get(askId),
-    get: (askId: string): Effect.Effect<KinAskInPlaceCard, E, R> =>
-      Effect.suspend(() => {
-        const known = cards.get(askId);
-        if (known !== undefined) return Effect.succeed(known);
-        return readKinAskInPlace(read(askId)).pipe(
-          Effect.tap((card) => Effect.sync(() => cards.set(askId, card))),
-        );
-      }),
-    /** A card event from any chat: a newer revision or a close of a read card drops it. */
-    seen(widget: Pick<KinWidget, "widgetId" | "revision" | "closedAt">) {
-      for (const [askId, card] of cards) {
-        if (card.kind !== "card" || card.ask.widget.widgetId !== widget.widgetId) continue;
-        if (widget.revision !== card.ask.widget.revision || widget.closedAt !== null) {
-          cards.delete(askId);
-        }
-      }
-    },
-  };
 }
 
 const answerLengthFormat = new Intl.NumberFormat();

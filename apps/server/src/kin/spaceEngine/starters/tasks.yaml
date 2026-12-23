@@ -26,7 +26,7 @@ kinds:
         }
       owner: { words: Assigned to, type: person, agents: true, need: true, start: "me" }
       asked_by: { words: Asked by, type: person, auto: true, start: "me" }
-      given_by: { words: Given by, type: person, auto: true }
+      given_by: { words: Given by, type: person, who_set: owner }
       with: { words: With, type: person, many: true, agents: true }
       due: { words: Due, type: date, time: true }
       urgent: { words: Urgent, type: choice, of: ["yes", "no"], start: "'no'" }
@@ -577,18 +577,18 @@ examples:
       - {
           add: tasks,
           as: left,
-          with:
-            {
-              what: Five,
-              marked_by: rhea,
-              owner: zoya,
-              asked_by: zoya,
-              given_by: zoya,
-              project: hers,
-            },
+          with: { what: Five, marked_by: rhea, owner: zoya, asked_by: zoya, project: hers },
         }
+      # Rhea gave it as she added it; this is one Zoya gave.
+      - { edit: left, with: { given_by: zoya } }
       - { add: tasks, as: other, with: { what: Six, marked_by: zoya } }
       - { add: tasks, as: work, with: { what: Seven, marked_by: rhea, deal: dark } }
+      - { add: tasks, as: bug, with: { what: Seven B, marked_by: rhea, type: issue, deal: dark } }
+      - {
+          add: tasks,
+          as: call,
+          with: { what: Seven C, marked_by: rhea, type: meeting, deal: dark },
+        }
       - {
           add: tasks,
           as: secret,
@@ -611,6 +611,8 @@ examples:
             {
               other.kept: "no",
               work.kept: "yes",
+              bug.kept: "yes",
+              call.kept: "yes",
               secret.kept: "no",
               open.kept: "yes",
               word.kept: "yes",

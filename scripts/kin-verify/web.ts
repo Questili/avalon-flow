@@ -132,6 +132,18 @@ async function untilUrl(page: Page, done: (url: URL) => boolean, timeoutMs: numb
   );
 }
 
+/** Reads the page, again once it has loaded when it was leaving for another, as after a sign-out. */
+async function readPage<A>(page: Page, read: () => A): Promise<A> {
+  for (const _ of [1, 2, 3])
+    try {
+      return await page.evaluate(read);
+    } catch (error) {
+      if (!String(error).includes("Execution context was destroyed")) throw error;
+      await page.waitForLoadState("load", { timeout: 8000 });
+    }
+  return page.evaluate(read);
+}
+
 /** Settles after navigation or a click: network quiet, then a beat for React to paint. */
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => undefined);
@@ -205,7 +217,7 @@ async function applyClock(page: Page, instance: Instance, web: string) {
     readJson<{ offsetMs: number }>(NodePath.join(instance.userdata, "kin-dev-clock.json"))
       ?.offsetMs ?? 0,
   );
-  const held = await page.evaluate(() => localStorage.getItem("kin-dev-clock-offset") ?? "0");
+  const held = await readPage(page, () => localStorage.getItem("kin-dev-clock-offset") ?? "0");
   if (held === offset) return;
   await page.evaluate((value) => localStorage.setItem("kin-dev-clock-offset", value), offset);
   await page.reload();
@@ -361,7 +373,7 @@ interface DomElement {
 /** Where a person can act: the topmost open dialog or sheet (it blocks the rest), else the page. */
 async function reachable(page: Page): Promise<Page | Locator> {
   // A dialog or menu behind another is inert or aria-hidden; the one left is the one in front.
-  const top = await page.evaluate(() => {
+  const top = await readPage(page, () => {
     const document = (
       globalThis as unknown as {
         document: { querySelectorAll(selector: string): Iterable<DomElement> };
@@ -537,7 +549,7 @@ export async function waitFor(
   const deadline = Date.now() + options.timeoutMs;
   while (Date.now() < deadline) {
     const body = await session.page.locator("body").innerText();
-    const fieldValues = await session.page.evaluate(() => {
+    const fieldValues = await readPage(session.page, () => {
       const document = (
         globalThis as unknown as {
           document: { querySelectorAll(selector: string): Iterable<DomElement> };

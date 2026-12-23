@@ -3,8 +3,8 @@
 # His browser then says his access ended instead of asking to pair, and Zoya's chat with him leaves
 # her list; opened, it keeps its history with "That person is no longer on the team." where she'd
 # type, the host refuses her a new message there, and her Message someone doesn't offer him.
-# A new link from Meera brings him back as the same person: his level, his chat with its history,
-# and, once an owner gives him Tasks again, his task. Zoya's chat with him takes her words again.
+# A new link from Meera brings him back as the same person: his level, his roles in the Spaces he
+# worked in, his chat with its history and his task. Zoya's chat with him takes her words again.
 # What an agent asked him closes with him, its card saying so, and that agent is told once that
 # its ask ended, while his task stays his and starts no one. Adding
 # "Arjun Rao" again offers to bring him back instead of making a second person, and yes is the link.
@@ -45,6 +45,9 @@ expect_in "$asked" "kin_ask: ok" "Chief of staff couldn't ask Arjun: $asked"
 [[ "$(q "select coalesce(ending, 'open') from kin_asks where question = '$ASK'")" == open ]] ||
   fail "Chief of staff's question to Arjun isn't open"
 access="$(q "select access from kin_people where person_id = '$ARJUN'")"
+roles_of() { rows "select space, role from kin_engine_roles where person = '$ARJUN' order by space, role"; }
+roles="$(roles_of)"
+[[ -n "$roles" ]] || fail "Arjun has no role to lose"
 pair="$(kv as zoya rpc kin.chats.withPerson "{\"personId\":\"$ARJUN\"}" |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).chatId))')"
 kv as zoya rpc kin.messages.send "{\"chatId\":\"$pair\",\"clientMessageId\":\"gone-$RUN\",\"body\":\"Proof g$RUN: see you Monday\"}" >/dev/null
@@ -91,6 +94,7 @@ AID="$(q "select ask_id from kin_asks where question = '$ASK'")"
 [[ "$(q "select count(*) from kin_events where rowid > $events and dedupe_key <> 'ask:$AID:moot' and (json like '%$task%' or json like '%$ARJUN%')")" == 0 ]] ||
   fail "an agent started work on $task or for Arjun when he was removed"
 
+[[ -z "$(roles_of)" ]] || fail "Arjun kept roles in Spaces after his access ended: $(roles_of)"
 expect_not_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun stayed listed after his access ended"
 GONE="That person is no longer on the team."
 kv as zoya web open "$pair" >/dev/null
@@ -137,11 +141,9 @@ done
 rm -f "$SESSION"
 kv as arjun web open chat:chief >/dev/null
 kv as arjun web wait "$SAID" >/dev/null || fail "Arjun's chat came back without its history"
-# Leaving took his roles, and coming back brings none: an owner gives them again.
+# Leaving took his roles; a link an owner made gives back the ones he had, no more.
+[[ "$(roles_of)" == "$roles" ]] || fail "Arjun came back with other roles: had $roles, has $(roles_of)"
 kv as arjun web open engine/tasks >/dev/null
-kv as arjun web wait "This Space isn't open to you" >/dev/null || fail "Arjun came back into Tasks without anyone giving him the role"
-role arjun tasks team true
-role arjun projects team true
 kv as arjun web wait "$TITLE" >/dev/null || fail "Arjun's task isn't his after he came back"
 expect_in "$(zoya_list)" "$ROW" "Zoya's chat with Arjun didn't come back when he did"
 kv as zoya web open "$pair" >/dev/null

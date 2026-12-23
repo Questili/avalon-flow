@@ -17,13 +17,13 @@ import {
   kinAskView,
   kinAskWidgetView,
   kinChatDirect,
-  makeKinAskCards,
   type KinAskCard,
   type KinAsksGetResult,
   type KinAskView,
   type KinAskViewer,
   kinAskWordsTooLong,
 } from "./kinAskBlocks.ts";
+import { readKinAskInPlace } from "./kinAskRead.ts";
 
 import { clearKinAsk, fillKinAsk, kinAskAnswerAtom, kinAskSend } from "./kinAskAnswer.ts";
 
@@ -415,35 +415,14 @@ describe("an ask line in a group chat", () => {
         const owners = { askRef: { ...line.askRef, ownerLevel: true } } as typeof line;
         expect(kinAskInPlace(owners, zoya)).toEqual({ kind: "line" });
 
-        const reads: Array<string> = [];
-        let revision = 1;
-        const cards = makeKinAskCards((askId) =>
-          Effect.sync(() => {
-            reads.push(askId);
-            return found(revision);
-          }),
-        );
-        expect(yield* cards.get("ask-14")).toEqual({ kind: "card", ask: found(1) });
-        yield* cards.get("ask-14");
-        expect(reads).toEqual(["ask-14"]);
-        cards.seen(widget(1));
-        expect(cards.peek("ask-14")).toBeDefined();
-        revision = 2;
-        cards.seen(widget(2));
-        expect(cards.peek("ask-14")).toBeUndefined();
-        expect(yield* cards.get("ask-14")).toEqual({ kind: "card", ask: found(2) });
-        cards.seen(widget(2, "2026-11-30T09:00:00.000Z"));
-        expect(cards.peek("ask-14")).toBeUndefined();
-
-        const gone = makeKinAskCards(() =>
-          Effect.fail(new KinChatError({ reason: "not_found", message: "No such ask." })),
-        );
-        expect(yield* gone.get("ask-14")).toEqual({ kind: "line" });
-        const down = makeKinAskCards(() =>
-          Effect.fail(new KinChatError({ reason: "unavailable", message: "Host is busy." })),
-        );
-        expect((yield* Effect.flip(down.get("ask-14"))).reason).toBe("unavailable");
-        expect(down.peek("ask-14")).toBeUndefined();
+        expect(yield* readKinAskInPlace(Effect.succeed(found(1)))).toEqual({
+          kind: "card",
+          ask: found(1),
+        });
+        const failing = (reason: "not_found" | "unavailable") =>
+          readKinAskInPlace(Effect.fail(new KinChatError({ reason, message: "Not now." })));
+        expect(yield* failing("not_found")).toEqual({ kind: "line" });
+        expect((yield* Effect.flip(failing("unavailable"))).reason).toBe("unavailable");
 
         expect(kinAskWidgetView(widget(1), zoya)?.kind).toBe("blocks");
         // The host's addressee wins over whom the card awaits.
