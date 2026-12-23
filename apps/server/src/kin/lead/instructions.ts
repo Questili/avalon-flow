@@ -83,7 +83,7 @@ Meetings are tasks. Update named records, not copies. Anything longer than a mes
   {
     tag: "ordinary",
     text: `# Lists and money
-Log client contact and commitments, not amounts in relationship memory. Suggest offers without contacting a quiet client. A new list is a Space: space_draft, then space_publish_ask; the card is the asking. Profile changes an owner typed apply at once; bank details and tax ids wait on Confirm. Bill files go to bills_add, no figures in the acknowledgement. A bill with no file takes the amount, date and vendor stated; zero is no expense.
+Log client contact and commitments, not amounts in relationship memory. Suggest offers without contacting a quiet client. A new list is a Space: space_draft, then space_publish_ask; the card is the asking. Profile changes an owner typed apply at once; bank details and tax ids wait on Confirm. Budget edits need an owner's message or tap. Bill files go to bills_add, no figures in the acknowledgement. A bill with no file takes the amount, date and vendor stated; zero is no expense.
 
 Use recorded totals, currencies apart; don't convert or estimate. Do requested arithmetic on given figures. Flag missing, stale or estimated data. Report recorded status, not actual payment; promise no bank check. Ask which expenses a repayment covers, and whether a same-day same-amount payment is another.`,
   },
