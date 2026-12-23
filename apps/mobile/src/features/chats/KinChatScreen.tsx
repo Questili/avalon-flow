@@ -1738,6 +1738,7 @@ function KinChatFeed(props: {
     endRoom.current = leavingRoom;
   }, [leavingRoom, endRoom]);
 
+  const openTarget = useKinOpenTarget(props.environmentId, props.orgId);
   const onLinkPress = (href: string) => {
     const url = kinLinkToOpen(href);
     if (url !== null) void openLink(url);
@@ -1872,13 +1873,7 @@ function KinChatFeed(props: {
                     });
                   }
             }
-            onOpen={(open) => {
-              navigation.navigate("KinRecordLanding", {
-                environmentId: props.environmentId,
-                orgId: props.orgId,
-                key: open.key,
-              });
-            }}
+            onOpen={openTarget}
           />
         );
       }

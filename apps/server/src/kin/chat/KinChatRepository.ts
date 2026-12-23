@@ -3180,7 +3180,8 @@ const make = Effect.gen(function* () {
                 reason: "not_found",
                 message: "Avalon Flow record not found.",
               });
-            yield* keepNames(input.orgId, input.messageId, named.json);
+            // A notice's own names are kept before it (`keepNoticeNames`).
+            if (named.json !== null) yield* keepNames(input.orgId, input.messageId, named.json);
             yield* keepFigures(input, placed.figures);
             const turnOf = postingWakeupId ?? (author._tag === "agent" ? (posted ?? null) : null);
             yield* recordMessageOutsideMedia({

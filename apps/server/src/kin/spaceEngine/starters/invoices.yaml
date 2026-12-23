@@ -2633,6 +2633,12 @@ examples:
               place_of_supply: Karnataka,
             },
         }
+      - { add: quotes, as: typed, with: { what: Reprint, typed_total: 1180, typed_tax: 180 } }
+      - { expect: { typed.tax: 180, typed.one_rate: 18 } }
+      - { edit: typed, with: { typed_tax: 100 } }
+      - { expect: { typed.tax: 100, typed.one_rate: 0 } }
+      - { edit: typed, with: { typed_tax: null } }
+      - { expect: { typed.tax: 180, typed.one_rate: 18 } }
       - { add: quotes, as: q, with: { what: Labels, client: kaveri } }
       - { add: quote_lines, as: art, with: { quote: q, what: Artwork, qty: 12, rate: 850.35 } }
       - {

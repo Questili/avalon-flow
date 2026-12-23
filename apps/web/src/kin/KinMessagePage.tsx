@@ -39,7 +39,13 @@ interface Where {
 }
 
 /** A name in a message, as an in-app link to what it names; its hover says the entry's state. */
-function KinInAppLink(props: Where & { readonly link: KinMessageLink; readonly label: string }) {
+export function KinInAppLink(
+  props: Where & {
+    readonly link: KinMessageLink;
+    readonly label: string;
+    readonly className?: string;
+  },
+) {
   const { link, label } = props;
   const params = { environmentId: props.environmentId, orgId: props.orgId };
   const title = kinLinkTitle(link);
@@ -96,6 +102,7 @@ function KinInAppLink(props: Where & { readonly link: KinMessageLink; readonly l
           params={{ ...params, ...place.params }}
           search={place.search}
           title={title}
+          className={props.className}
           onClick={(event) => open(to, label, event)}
         >
           {label}

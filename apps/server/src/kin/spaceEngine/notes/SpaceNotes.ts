@@ -27,6 +27,7 @@ import type { PendingUploadOwner } from "../../../assets/AttachmentUpload.ts";
 import { KinAttachmentStore } from "../../chat/KinAttachmentStore.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
+import type { NamedKey } from "../../chat/messageLinks.ts";
 import { parseMentions, type MentionCandidate } from "../../chat/mentions.ts";
 import { ownerLevelPeople } from "../../people/KinAccess.ts";
 import { noticeHolder } from "../../pulse/holderNotice.ts";
@@ -108,6 +109,7 @@ export interface SpaceNotesDeps {
     readonly orgId: KinOrgId;
     readonly personId: KinPersonId;
     readonly body: string;
+    readonly names: ReadonlyArray<NamedKey>;
     readonly key: string;
   }) => Effect.Effect<void, SqlError, SqlClient.SqlClient>;
 }
@@ -344,7 +346,13 @@ export const makeSpaceNotes = Effect.fn("SpaceNotes.make")(function* (deps: Spac
       const title = (yield* store.titles(orgId, who, [note.recordId])).get(note.recordId)?.trim();
       const on = title || kindWords(kind, company.c.kinds[kind]?.d).one;
       const body = `${note.author.name} named you in a comment on ${on}${space === undefined ? "" : ` (${space.name})`}.`;
-      yield* tell({ orgId, personId, body, key: note.noteId });
+      yield* tell({
+        orgId,
+        personId,
+        body,
+        names: title ? [{ text: title, key: note.recordId }] : [],
+        key: note.noteId,
+      });
     }
   });
 
@@ -469,7 +477,7 @@ const make = Effect.gen(function* () {
     sql: yield* SqlClient.SqlClient,
     attachments: yield* Effect.serviceOption(KinAttachmentStore),
     chatService: chats,
-    tell: Effect.fnUntraced(function* ({ orgId, personId, body, key }) {
+    tell: Effect.fnUntraced(function* ({ orgId, personId, body, names, key }) {
       const by = yield* carrier(orgId);
       if (by === undefined) return;
       yield* noticeHolder({
@@ -477,6 +485,7 @@ const make = Effect.gen(function* () {
         personId,
         agentId: by.agentId,
         body,
+        names,
         key: shortHash(["engine-note", orgId, personId, key].join("\0"), 32),
       }).pipe(Effect.provideService(KinChatService, chats));
     }),

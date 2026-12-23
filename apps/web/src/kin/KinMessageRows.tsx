@@ -4,12 +4,10 @@ import {
   kinChangedMark,
   kinIsRawDiagnosticNoise,
   kinMessageLabel,
-  kinNoteParts,
   kinViaCodingAgentBadge,
   kinWithdrawnLine,
   kinPlainText,
   type KinFeedRow,
-  type KinNoticeOpen,
   KIN_CHAT_COPY,
 } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { kinMessageSummary } from "@t3tools/client-runtime/kin/kinAttachments";
@@ -23,6 +21,7 @@ import {
   kinPageHead,
   kinStreamLayout,
   type KinMessageLayout,
+  kinNoticeParts,
 } from "@t3tools/client-runtime/kin/kinMessagePage";
 import {
   KIN_UNSENT_OUTSIDE_MEDIA,
@@ -57,6 +56,7 @@ import {
   KinOrgId,
   type EnvironmentId,
   type KinMessage,
+  type KinMessageLink,
   type KinMessageRef,
   KinPersonId,
   type KinReactionEmoji,
@@ -84,10 +84,9 @@ import { KinCardGroup } from "./KinCardGroup";
 import { kinClient } from "./kinClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { KinMessageAttachments } from "./KinMessageAttachments";
-import { KinLinkedMarkdown, KinMessagePage } from "./KinMessagePage";
+import { KinInAppLink, KinLinkedMarkdown, KinMessagePage } from "./KinMessagePage";
 import { KIN_ENGINE_PATH, KIN_FILES_PATH } from "./kinPlaceSearch";
 import { kinChatRecordPlace } from "./kinPlaces";
-import { useKinChatOpen } from "./KinSidePanel";
 import { KinTurnReceipt } from "./KinTurnReceipt";
 
 type MessageRow = Extract<KinFeedRow, { readonly type: "message" }>;
@@ -774,30 +773,8 @@ function KinWithdrawnRow(props: {
   );
 }
 
-type Assignment = {
-  readonly target: KinNoticeOpen;
-  readonly environmentId: EnvironmentId;
-  readonly orgId: string;
-};
-
-function KinAssignmentLink(props: Assignment & { readonly children: string }) {
-  const { target, environmentId, orgId } = props;
-  const place = kinChatRecordPlace(target);
-  const open = useKinChatOpen(props);
-  return (
-    <Link
-      to={place.to}
-      params={{ environmentId, orgId, ...place.params }}
-      search={place.search}
-      preload={false}
-      title={target.label}
-      onClick={(event) => open(target, target.key, event)}
-      className="rounded-sm px-1.5 py-2 text-center text-xs wrap-anywhere text-muted-foreground underline underline-offset-2 outline-none ring-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset pointer-coarse:min-h-11"
-    >
-      {props.children}
-    </Link>
-  );
-}
+const NOTICE_LINK =
+  "rounded-sm underline underline-offset-2 outline-none ring-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset";
 
 /** A line from Kin itself, such as a reply that failed: muted, centred, never a bubble. */
 export function KinSystemRow(props: {
@@ -808,10 +785,14 @@ export function KinSystemRow(props: {
   readonly onOpenAgents?: (() => void) | null;
   readonly onRetry: (() => void) | null;
   readonly retryDisabled: boolean;
-  readonly open?: Assignment | null;
+  /** Where the line is, and what it names that this reader may open. */
+  readonly names?: {
+    readonly environmentId: EnvironmentId;
+    readonly orgId: string;
+    readonly links: ReadonlyArray<KinMessageLink> | undefined;
+  };
 }) {
   const m = useMessages();
-  const open = props.open ?? null;
   const title = props.title ?? null;
   const onOpenAgents = props.onOpenAgents ?? null;
   if (title === null && props.onRetry === null && kinIsRawDiagnosticNoise(props.body)) return null;
@@ -831,14 +812,30 @@ export function KinSystemRow(props: {
         </div>
       </div>
     );
-  const parts = kinNoteParts(props.body);
-  const inline = open !== null && parts[0]?.text === props.body && parts[0].href === null;
+  const { names } = props;
+  const { whole, parts } = kinNoticeParts(props.body, names?.links);
   return (
     <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-2 px-4 py-1">
-      {inline ? null : (
+      {whole !== null && names !== undefined ? (
+        <KinInAppLink
+          {...names}
+          link={whole}
+          label={props.body}
+          className={`${NOTICE_LINK} px-1.5 py-2 text-center text-xs wrap-anywhere text-muted-foreground pointer-coarse:min-h-11`}
+        />
+      ) : (
         <p className="text-center text-xs text-muted-foreground">
           {parts.map((part, index) =>
-            part.href === null ? (
+            part.link !== null && names !== undefined ? (
+              <KinInAppLink
+                {...names}
+                // oxlint-disable-next-line react/no-array-index-key -- a note's parts never move
+                key={index}
+                link={part.link}
+                label={part.text}
+                className={NOTICE_LINK}
+              />
+            ) : part.href === null ? (
               part.text
             ) : (
               <a
@@ -847,16 +844,13 @@ export function KinSystemRow(props: {
                 href={part.href}
                 target="_blank"
                 rel="noreferrer noopener"
-                className="underline underline-offset-2 hover:text-foreground"
+                className={NOTICE_LINK}
               >
                 {part.text}
               </a>
             ),
           )}
         </p>
-      )}
-      {open === null ? null : (
-        <KinAssignmentLink {...open}>{inline ? props.body : open.target.label}</KinAssignmentLink>
       )}
       {props.onRetry === null ? null : (
         <Button size="sm" variant="outline" disabled={props.retryDisabled} onClick={props.onRetry}>

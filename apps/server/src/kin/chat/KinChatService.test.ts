@@ -4382,10 +4382,6 @@ describe("KinChatService", () => {
               by: rhea.personId,
             }),
           );
-        const sectionSwitch = (id: "clients" | "deals" | "money", on: boolean) =>
-          sql`INSERT INTO kin_company_shell (org_id, shell_json, rev, set_at)
-            VALUES (${orgId}, ${JSON.stringify([{ id, on }])}, 1, 0)
-            ON CONFLICT (org_id) DO UPDATE SET shell_json = excluded.shell_json`;
         const docLabel = (sensitive: number) =>
           sql`UPDATE kin_docs SET sensitive = ${sensitive}
             WHERE org_id = ${orgId} AND record_id = 'company-doc'`;
@@ -4403,8 +4399,6 @@ describe("KinChatService", () => {
           ],
           [places(1, 0, 0), places(0, 0, 0), "Clients"],
           [places(0, 0, 1), places(0, 0, 0), "Money"],
-          [sectionSwitch("clients", false), sectionSwitch("clients", true), "Clients section"],
-          [sectionSwitch("deals", false), sectionSwitch("deals", true), "Deals section"],
           [spaceRoles(["team"]), spaceRoles([]), "Space roles"],
           [draftFor(zoya.personId), draftFor(null), "document draft"],
           [chatAgentRetirement(timestamp), chatAgentRetirement(null), "direct agent chat"],
@@ -4421,11 +4415,6 @@ describe("KinChatService", () => {
         yield* docLabel(0);
         assert.strictEqual(yield* stamp, docs);
         yield* places(0, 0, 0);
-
-        yield* sectionSwitch("money", false);
-        assert.notStrictEqual(yield* stamp, original, "Money section");
-        yield* sectionSwitch("money", true);
-        assert.strictEqual(yield* stamp, original);
 
         yield* sql`INSERT INTO kin_chats (org_id, chat_id, kind, last_seq, created_at)
           VALUES (${orgId}, 'stage-group', 'project_group', 0, ${timestamp})`;

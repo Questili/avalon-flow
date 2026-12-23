@@ -863,18 +863,26 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ...outgrown(was.c, c, records),
     ];
     // Only an owner publishes, so every record has its name here.
-    const named = Effect.fnUntraced(function* (found: ReadonlyArray<Unfit>) {
+    const named = Effect.fnUntraced(function* (
+      found: ReadonlyArray<Unfit>,
+      held: ReadonlyArray<Rec>,
+    ) {
       if (found.length === 0) return [];
       const ids = found.flatMap((one) => one.ids);
-      const names = yield* called(org, live, { id: "", owner: true, roles: [] }, ids);
+      const names = new Map(yield* called(org, live, { id: "", owner: true, roles: [] }, ids));
+      // An archived Space's records are in no live one, so only its own versions name them.
+      for (const { id, kind, f } of held) {
+        const title = f[(was.c.kinds[kind] ?? c.kinds[kind])?.d.title ?? ""];
+        if (!names.has(id) && typeof title === "string" && title !== "") names.set(id, title);
+      }
       return found.map(({ place, say }): Misfit => ({ place, say: say(names) }));
     });
-    if (lost.length > 0) return yield* named(lost);
+    if (lost.length > 0) return yield* named(lost, records);
     const through = yield* provide(readThrough(c, live.catalog));
     const now = { c, state: yield* everything(org, c, through, moved) };
     const held = Object.values(now.state.by).flat();
     const strays = [...strayPlaces(was.c, c, held), ...strayValues(was.c, c, held)];
-    return yield* named(strays.length > 0 ? strays : brokenRules(liveBefore, now));
+    return yield* named(strays.length > 0 ? strays : brokenRules(liveBefore, now), held);
   });
   /** Why a record that has to change with a new version can't. */
   const stuck = Effect.fn("SpaceStore.stuck")(function* (

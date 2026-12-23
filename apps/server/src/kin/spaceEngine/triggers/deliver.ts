@@ -34,7 +34,8 @@ import { outsideSource, stampEvent, stampNotice, stampReads } from "../../lead/O
 import { holderChat } from "../../pulse/holderNotice.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { shortHash } from "../../shortHash.ts";
-import { quoteLine } from "../../text.ts";
+import { cutLine, quoteLine } from "../../text.ts";
+import { keepNoticeNames } from "../../chat/messageLinks.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import { textLocale } from "../../work/companyProfile.ts";
 import { outsideIn } from "../build/outside.ts";
@@ -543,7 +544,15 @@ const manyContext = (
         : when._tag === "given"
           ? givenSays(company, when, facts, `${facts.length} ${many}`, given)
           : `${facts.length} ${many} are ${late === facts.length ? "late" : late === 0 ? "due soon" : "late or due soon"}`;
-  return { headline: `${spaceName}: ${said}.`, records: facts.map((fact) => fact.recordId) };
+  const names = facts.flatMap(({ recordId }) => {
+    const title = given?.titles.get(recordId);
+    return title === undefined ? [] : [{ text: cutLine(title, TITLE_MAX), key: recordId }];
+  });
+  return {
+    headline: `${spaceName}: ${said}.`,
+    records: facts.map((fact) => fact.recordId),
+    names: names.slice(0, SHOWN),
+  };
 };
 
 const contextOf = (
@@ -579,7 +588,13 @@ const contextOf = (
         : when._tag === "given"
           ? givenSays(company, when, [fact], one, given)
           : lateSays(company, fact, one, today, locale);
-  return { headline: `${spaceName}: ${said}.`, record: { id: recordId, ...seen } };
+  return {
+    headline: `${spaceName}: ${said}.`,
+    record: { id: recordId, ...seen },
+    ...(seen.title === undefined
+      ? {}
+      : { names: [{ text: cutLine(seen.title, TITLE_MAX), key: recordId }] }),
+  };
 };
 
 /** The chat a trigger speaks in and everyone who reads it there, or why it can't. */
@@ -821,7 +836,9 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
             const messageId = KinMessageId.make(
               `space-trig:${shortHash(`${orgId}\0${triggerId}\0${fireKey}\0${chatId}`, 32)}`,
             );
-            const body = formatNoticeBody(contextFor(open, seen, given), say);
+            const about = contextFor(open, seen, given);
+            const body = formatNoticeBody(about, say);
+            yield* keepNoticeNames(orgId, messageId, about.names ?? []);
             yield* postSystemNotice(deps, orgId, chatId, messageId, body, now);
             yield* stampNotice(orgId, messageId, outside);
           }
@@ -863,6 +880,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       `space-trig:${shortHash(`${orgId}\0${triggerId}\0${fireKey}`, 32)}`,
     );
     const body = formatNoticeBody(ctx, action.say);
+    yield* keepNoticeNames(orgId, messageId, ctx.names ?? []);
     yield* postSystemNotice(deps, orgId, to.chatId, messageId, body, now);
     yield* stampNotice(orgId, messageId, outside);
     yield* note(left, "ran", `${ctx.headline}${missed}`, { messageId });

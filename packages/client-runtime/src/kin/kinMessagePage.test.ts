@@ -13,6 +13,7 @@ import {
   kinStreamLayout,
   kinDraftMarkdown,
   kinLinkedMarkdown,
+  kinNoticeParts,
   kinLinkTitle,
   kinLinkOf,
   kinMessageCopyText,
@@ -320,6 +321,25 @@ describe("kinLinkedMarkdown", () => {
     expect(kinLinkOf("https://x.example", links)).toBeNull();
     expect(kinLinkedMarkdown("Ask Finance.", links, "plain")).toBe("Ask [Finance](kin-link:0).");
     expect(kinLinkOf("kin-link:0", links)?.text).toBe("Finance");
+  });
+
+  it("a notice about one thing opens it from the whole line, and one about several from each name", () => {
+    const [, client, project] = links as [KinMessageLink, KinMessageLink, KinMessageLink];
+    expect(kinNoticeParts("Rhea gave you client “Orbit Dental”.", [client]).whole).toBe(client);
+    // An old notice whose key isn't shown still opens what it was about.
+    expect(kinNoticeParts("Rhea gave you the retainer.", [project]).whole).toBe(project);
+    const many = kinNoticeParts("“Orbit Dental retainer” and “Orbit Dental”.", [client, project]);
+    expect(many.whole).toBeNull();
+    expect(many.parts.map(({ text, link }) => [text, link])).toEqual([
+      ["“", null],
+      ["Orbit Dental retainer", project],
+      ["” and “", null],
+      ["Orbit Dental", client],
+      ["”.", null],
+    ]);
+    expect(kinNoticeParts("Nothing here.").parts).toEqual([
+      { text: "Nothing here.", href: null, link: null },
+    ]);
   });
 
   it("takes a mention's @ into its link, so @Name reads as one thing", () => {
