@@ -46,6 +46,10 @@ const unavailable = new KinChatError({
   message: "Spaces are unavailable right now.",
 });
 
+const MOVED = "move";
+/** A step named only for where it leads, such as "to interview", is no verb to put before a noun. */
+const stepWord = (word: string) => (/^to\b/i.test(word) ? MOVED : word);
+
 const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const sealable = Schema.decodeUnknownEffect(Schema.Array(SpaceActCmd));
 
@@ -454,13 +458,15 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
     touched.set(key, one);
     const verb =
       cmd.do === "move"
-        ? moveWord(c.def, kind, cmd.by)
+        ? stepWord(moveWord(c.def, kind, cmd.by))
         : cmd.do === "edit"
           ? "update"
           : cmd.do === "reverse"
             ? "remove"
             : cmd.do;
-    if (!one.verbs.includes(verb)) one.verbs.push(verb);
+    // Its "Step" line says where it went, so an unworded step adds nothing beside "Add".
+    const isSaid = one.verbs.includes(verb) || (verb === MOVED && one.verbs.length > 0);
+    if (!isSaid) one.verbs.push(verb);
     if (cmd.do !== "reverse") Object.assign(one.typed, cmd.with);
   }
   const groups = [...touched.values()].map((one, at) => ({ ...one, after: would[at]! }));
