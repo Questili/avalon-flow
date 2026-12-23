@@ -41,7 +41,7 @@ import { wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
 import { inTurns } from "../turns.ts";
-import { fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
+import { GOING, fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
 import type {
   Change,
   Cmd,
@@ -284,17 +284,22 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     session.cache.set(triedKey, true);
     // Working a whole kind out beforehand only pays when much of it is read more than once.
     const uses = session.uses.get(kind);
-    if (uses && uses.filter((where) => !query().staysFew(kind, where)).length < 2) return;
+    const few = uses?.filter((where) => query().staysFew(kind, where)).length ?? 0;
+    // Lists of what is unfinished read little, yet each would ask again who may see it.
+    const going = uses !== undefined && uses.length - few < 2;
+    if (going && (few < 2 || !query().asksSight(kind))) return;
     // Skip temp-table DDL when a kind has few rows: scanning it directly is cheaper.
     const table = live.names.table(kind);
     const big = yield* sql.unsafe(`SELECT 1 FROM ${table} LIMIT 1 OFFSET 199`);
     if (big.length === 0) return;
     const tempTable = `_kin_pass_${session.tables.length + 1}`;
-    const built = query().materialize(kind, plan.values, plan.fields, tempTable);
+    const built = going
+      ? query().materialize(kind, [], [], tempTable, true)
+      : query().materialize(kind, plan.values, plan.fields, tempTable);
     if (!built) return;
     session.tables.push(tempTable);
     yield* run(built.statement);
-    session.passes.set(passKey, built.pass);
+    session.passes.set(going ? `${kind}:${GOING}` : passKey, built.pass);
   });
   const opens = (live: Live, who: Who, kind: string) =>
     live.c.kinds[kind] !== undefined &&

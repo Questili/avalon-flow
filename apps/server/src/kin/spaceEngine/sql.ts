@@ -117,6 +117,8 @@ type FromOptions = {
   readonly usePass?: boolean;
   readonly known?: { readonly link: string; readonly truth: Truth };
   readonly up?: Up | undefined;
+  /** What is asked of them keeps to steps at which none is finished. */
+  readonly going?: boolean | undefined;
   readonly passCheck?: ReadonlyArray<Node>;
 };
 /** One way to be given a value: on records seen through `grants`, worked out over `lens`. */
@@ -133,14 +135,16 @@ export type After = { readonly v: Bound; readonly rid: number };
 const LISTS: ReadonlySet<string> = new Set(["people", "texts", "links", "files"]);
 const ALL: Sight.Lens = new Map();
 export const SHOWN: Lens = { id: "shown", only: ALL };
+/** Beside a kind, who may see its unfinished records alone. */
+export const GOING = "going";
 const NAMED: Lens = { id: "named", only: ALL, named: true };
 const NOWHERE: Place = { a: "", kind: "", ready: new Map() };
 const OWN_COLUMN =
   /\b(x\d+)\.(f_\d+|v_\d+|rid|rev|stage|cur|gone_at|added_by|added_at|changed_at|stage_since)\b/g;
 /** Making a table for a few records costs about as much as this much reading. */
 const A_SMALL_TABLE = 80;
-/** Up to this many records, asking for each what its links lead to beats asking for all at once. */
-const A_FEW = 8;
+/** Up to a page of records, asking for each what its links lead to beats asking for all there are. */
+const A_FEW = 200;
 const FACTS = {
   added_by: "added_by",
   added_at: "added_at",
@@ -708,17 +712,23 @@ export class Query {
    * company keeps records, so what is worked out on them needs no preparing.
    */
   staysFew(kind: string, where: Node | undefined): boolean {
-    const { done } = this.c.kinds[kind]!;
-    if (where === undefined || done === undefined) return false;
+    if (where === undefined || this.c.kinds[kind]!.done === undefined) return false;
     const have = this.lensFor(where, kind);
     if (!have) return false;
+    const going = new Set(this.#going(kind));
+    return this.#sifted(kind, where, have).first.some((one) => {
+      const steps = one.t === "test" ? this.#steps(kind, one.node) : undefined;
+      return steps !== undefined && steps.every((stage) => going.has(stage));
+    });
+  }
+  /** The steps at which no record of a kind can be finished. */
+  #going(kind: string): ReadonlyArray<string> {
+    const { done, stages } = this.c.kinds[kind]!;
+    if (done === undefined) return [];
     const last = new Set(
       testsOf(this.#truth(done, {})).flatMap((one) => this.#steps(kind, one) ?? []),
     );
-    return this.#sifted(kind, where, have).first.some((one) => {
-      const steps = one.t === "test" ? this.#steps(kind, one.node) : undefined;
-      return steps !== undefined && steps.every((stage) => !last.has(stage));
-    });
+    return stages.filter((stage) => !last.has(stage));
   }
   /** The steps a test of a record's step lets through; undefined when it tests something else. */
   #steps(kind: string, n: Node): ReadonlyArray<string> | undefined {
@@ -777,10 +787,15 @@ export class Query {
     lens: Lens | undefined,
     many = false,
     known?: { readonly link: string; readonly truth: Truth },
+    /** Asked only of records at a step where none is finished. */
+    going = false,
   ): string {
     // Whoever may see what was worked out once for this whole read.
     const seen =
-      many && lens?.id === SHOWN.id ? this.#passes?.get(`${kind}:${SHOWN.id}`) : undefined;
+      many && lens?.id === SHOWN.id
+        ? (this.#passes?.get(`${kind}:${SHOWN.id}`) ??
+          (going ? this.#passes?.get(`${kind}:${GOING}`) : undefined))
+        : undefined;
     if (seen) return `${a}.gone_at IS NULL AND ${a}.rid IN (SELECT rid FROM ${seen.table})`;
     return joined([
       `${a}.gone_at IS NULL`,
@@ -904,7 +919,9 @@ export class Query {
     for (const want of layers.flat()) collect(values[want.name]!.node, want.lens);
 
     const baseConds = (a: string) => [
-      opts.baseLens && !pass && this.live(kind, a, opts.baseLens.lens, !picked, opts.known),
+      opts.baseLens &&
+        !pass &&
+        this.live(kind, a, opts.baseLens.lens, !picked, opts.known, opts.going),
       ...where(a),
     ];
     const conditions = joined(baseConds(base));
@@ -1604,6 +1621,7 @@ export class Query {
         ],
         baseLens: { live: true, lens },
         up,
+        going: many && this.staysFew(n.kind, n.where),
       },
     );
     const row: Place = { ...src.place, outer: at };
@@ -1973,6 +1991,7 @@ export class Query {
     valueNames: ReadonlyArray<string>,
     fieldNames: ReadonlyArray<string>,
     tempTable: string,
+    going = false,
   ): { readonly statement: Statement; readonly pass: PreparedPass } | undefined {
     const k = this.c.kinds[kind];
     if (!k) return undefined;
@@ -1982,7 +2001,12 @@ export class Query {
     );
     if (readable.length === 0 && !this.asksSight(kind)) return undefined;
     const needs = readable.map((name) => ({ node: this.node(kind, name), lens }));
-    const src = this.from(kind, () => [], needs, {
+    const steps = going
+      ? `stage IN (${this.#going(kind)
+          .map((stage) => this.bind(stage))
+          .join(", ")})`
+      : undefined;
+    const src = this.from(kind, (a) => [steps && `${a}.${steps}`], needs, {
       // Whoever sees only some records needs only those records' own sums.
       filtered: lens !== undefined,
       usePass: false,
@@ -2110,6 +2134,7 @@ export class Query {
         usePass,
         passCheck,
         baseLens: { live: true, lens: this.#mine },
+        going: canPushWhere && !ask.linked && this.staysFew(kind, def?.where),
       },
     );
     const at = src.place;
