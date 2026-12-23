@@ -3,7 +3,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { goalsNow } from "../../work/goals.ts";
+import { goalsNow } from "../movein/old/goals.ts";
 import { allSeeClients, listMoneySeenBy, seenBy, viewerOfPeople } from "../movein/old/teamView.ts";
 import type { C } from "../lang.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";

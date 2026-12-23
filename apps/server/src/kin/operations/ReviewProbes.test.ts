@@ -924,22 +924,6 @@ describe("Review probes: spaces backbone step 1", () => {
             remaining.map((r) => r.opId),
             ["op_recent"],
           );
-
-          // 3. Slim task update args omit descriptions/notes/bodies.
-          const summary = Operations.summarizeWorkUpdateArgs("W-9", {
-            orgId,
-            key: "W-9",
-            rev: 2,
-            state: "done",
-            title: "Secret title text",
-            note: "Private note body that must not enter kin_operations",
-          });
-          assert.deepStrictEqual(summary, {
-            key: "W-9",
-            fields: ["note", "state", "title"],
-            state: "done",
-          });
-          assert.notInclude(JSON.stringify(summary), "Private note body");
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
       }).pipe(Effect.scoped),
   );

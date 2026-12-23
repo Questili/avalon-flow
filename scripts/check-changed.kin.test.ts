@@ -76,17 +76,13 @@ it.each([
   ],
 ] as const)("runs cross-file checks for %s", (file, checks) => {
   const tests = {
-    coverage: [
-      "apps/server/src/kin/work/counted.test.ts",
-      "apps/server/src/kin/featureMap/featureMap.test.ts",
-    ],
+    coverage: ["apps/server/src/kin/featureMap/featureMap.test.ts"],
     wire: [
       "apps/server/src/kin/wireBudget.test.ts",
-      "apps/server/src/kin/work/counted.test.ts",
       "apps/server/src/kin/featureMap/featureMap.test.ts",
       "evals/mcp-tool-use/kin-checks.test.ts",
     ],
-    rpc: ["apps/server/src/kin/tasksKey/reach.test.ts", "apps/server/src/kin/rpcAccess.test.ts"],
+    rpc: ["apps/server/src/kin/rpcAccess.test.ts"],
     pattern: ["evals/mcp-tool-use/pattern.test.ts"],
     case: ["evals/mcp-tool-use/kin-checks.test.ts"],
     leaver: ["apps/server/src/kin/people/leaver.test.ts"],
@@ -104,7 +100,6 @@ it.each([
     ],
     limits: [
       "apps/server/src/kin/triggers/scheduledTasks.test.ts",
-      "apps/server/src/kin/work/KinRecords.test.ts",
       "apps/server/src/kin/connections/MailEndToEnd.test.ts",
       "apps/server/src/kin/host/sessionUpkeep.test.ts",
       "apps/server/src/kin/reply/KinReplyBridge.test.ts",
@@ -134,7 +129,6 @@ it.each([
       "apps/server/src/kin/arrivals/KinMailRules.test.ts",
       "apps/server/src/kin/lead/ChatWake.test.ts",
       "apps/server/src/kin/memory/sensitivity.test.ts",
-      "apps/server/src/kin/work/statements/bankSenders.test.ts",
     ],
     migrations: ["apps/server/src/kin/persistence/migratedSqlite.test.ts"],
     toolkits: ["apps/server/src/kin/lead/AgentSession.test.ts"],
@@ -189,7 +183,7 @@ it.effect("runs every adapter's seat snapshots when what builds a seat changes",
 
 it("checks a Kin model only when its folder or its runner changed", () => {
   assert.deepStrictEqual(modelsFor(["verification/kin/checkin/CheckIn.tla"]), ["checkin"]);
-  assert.deepStrictEqual(modelsFor(["verification/kin/money/view.ts"]), ["money"]);
+  assert.deepStrictEqual(modelsFor(["verification/kin/send/view.ts"]), ["send"]);
   assert.deepStrictEqual(modelsFor(["scripts/kin-model.ts"]), Object.keys(MODEL_COVERS));
   assert.deepStrictEqual(modelsFor(["apps/server/src/kin/work/money.ts", "docs/kin/RULES.md"]), []);
 });
@@ -217,8 +211,8 @@ it("shards reply across invariants and each temporal property without dropping a
   assert.deepStrictEqual([...coveredProps].toSorted(), [...all.properties].toSorted());
   assert.throws(() => resolveRules(replyCfg, "NotARule"), /Unknown rule NotARule/);
   // Smaller models stay unsharded.
-  assert.deepStrictEqual(ciModelJobs(["verification/kin/tasks/Tasks.tla"]), [
-    { label: "tasks", model: "tasks", rules: "" },
+  assert.deepStrictEqual(ciModelJobs(["verification/kin/send/Send.tla"]), [
+    { label: "send", model: "send", rules: "" },
   ]);
 });
 
@@ -288,7 +282,7 @@ it("re-checks invariants cleanly when a combined TLC pass stops on a temporal pr
 it("runs no model on a change to covered code, and still asks to re-confirm it", () => {
   const cardAnswers = "apps/server/src/kin/work/cardAnswers.ts";
   assert.deepStrictEqual(modelsFor([cardAnswers]), []);
-  assert.deepStrictEqual(modelsToReconfirm([cardAnswers]), ["send", "money", "questions"]);
+  assert.deepStrictEqual(modelsToReconfirm([cardAnswers]), ["send", "questions"]);
 });
 
 it("asks to re-confirm a model whose covered code changed without it", () => {
@@ -308,7 +302,7 @@ it.effect("keeps branch and model steps ordered when a model is skipped", () =>
       "HEAD",
       [
         "verification/kin/checkin/CheckIn.tla",
-        "verification/kin/money/view.ts",
+        "verification/kin/send/view.ts",
         "apps/server/src/kin/lead/KinEventQueue.ts",
       ],
       (name, args) => ({ name, run: Effect.succeed({ ok: true, output: args.join(" ") }) }),
@@ -316,15 +310,12 @@ it.effect("keeps branch and model steps ordered when a model is skipped", () =>
 
     assert.deepStrictEqual(
       checks.steps.map(({ name }) => name),
-      ["PR reminders", "kin branch", "kin bounded work", "kin model money"],
+      ["PR reminders", "kin branch", "kin bounded work", "kin model send"],
     );
-    assert.deepStrictEqual(
-      yield* checks.steps.find(({ name }) => name === "kin model money")!.run,
-      {
-        ok: true,
-        output: "exec node scripts/kin-model.ts money --if-java",
-      },
-    );
+    assert.deepStrictEqual(yield* checks.steps.find(({ name }) => name === "kin model send")!.run, {
+      ok: true,
+      output: "exec node scripts/kin-model.ts send --if-java",
+    });
     assert.isFalse(checks.cacheable);
     assert.include(checks.notes[0], "checkin: NOT RUN");
     assert.include(checks.notes[1], "reply: covered code changed");
@@ -616,7 +607,6 @@ it.each([
       "apps/server/src/kin/lead/deferredTools.test.ts",
       "apps/server/src/kin/mcp/layer.test.ts",
       "apps/server/src/kin/wireBudget.test.ts",
-      "apps/server/src/kin/work/counted.test.ts",
       "apps/server/src/kin/featureMap/featureMap.test.ts",
       "evals/mcp-tool-use/kin-checks.test.ts",
       // Whole-tree tests that read all of apps/server/src (kin) rather than import it.
@@ -631,7 +621,6 @@ it.each([
       "apps/server/src/kin/arrivals/KinMailRules.test.ts",
       "apps/server/src/kin/lead/ChatWake.test.ts",
       "apps/server/src/kin/memory/sensitivity.test.ts",
-      "apps/server/src/kin/work/statements/bankSenders.test.ts",
     ].sort(),
   );
 });

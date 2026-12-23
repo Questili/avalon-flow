@@ -109,7 +109,6 @@ import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
-import * as KinRecords from "../work/KinRecords.ts";
 import { docOpen } from "../docs/access.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
 import * as ConnectionSecrets from "./ConnectionSecrets.ts";
@@ -349,7 +348,7 @@ const keptAsks = (cards: Array<Card>) =>
   );
 const layerFor = <R>(fake: FakeMail, gates: Gates, gate: GateLayer<R>, cards: Array<Card> = []) =>
   ArrivalFeed.layer.pipe(
-    Layer.provideMerge(Layer.mergeAll(Connections.layer, KinRecords.layer, SpaceRecords.layer)),
+    Layer.provideMerge(Layer.mergeAll(Connections.layer, SpaceRecords.layer)),
     Layer.provideMerge(gate),
     Layer.provideMerge(gatedSecrets(gates)),
     Layer.provide(McpGateway.layer),
@@ -706,7 +705,6 @@ type Env =
   | ConnectionSecrets.KinConnectionSecrets
   | KinConnections
   | KinIdentity
-  | KinRecords.KinRecords
   | SpaceRecords.SpaceRecords
   | BillFiles.KinAttachmentStore
   | ChatService.KinChatService

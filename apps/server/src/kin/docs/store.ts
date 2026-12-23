@@ -26,9 +26,8 @@ import { KinChatService } from "../chat/KinChatServiceKey.ts";
 import { changeStampKey, outsideStamp, stampEvent } from "../lead/OutsideContent.ts";
 import { closeDocCards } from "../open/closeDocCards.ts";
 import { accessSql } from "../people/KinAccess.ts";
-import { recordIdFor, type Writer } from "../work/KinRecords.ts";
-import { CodingAgentTap, markedKey } from "../work/keyCall.ts";
-import { keyRefusal } from "../work/keyGuard.ts";
+import { recordIdFor, type Writer } from "./writer.ts";
+import { CodingAgentCall, CodingAgentTap } from "../work/keyCall.ts";
 import { parseFields, type FieldValue } from "../work/lists.ts";
 import {
   actorOf,
@@ -186,7 +185,7 @@ const logDocChange = Effect.fn("KinDocsStore.logChange")(function* (
       ${writer.via}, ${kind}, ${yield* encodeFieldChanges(fields)},
       ${writer.wakeupId ?? null}, ${writer.chatId ?? null},
       ${writer.actor._tag === "agent" ? (writer.askedBy ?? null) : null},
-      ${(yield* markedKey(writer)) ?? null}
+      ${(yield* CodingAgentCall) ?? null}
     )`;
   // What the agent's turn had read from outside, so another turn told of this change is told that.
   if (writer.actor._tag === "agent")
@@ -378,15 +377,16 @@ export const updateDoc = Effect.fn("KinDocsStore.update")(function* (
           reason: "not_found",
           message: `No doc ${key.slice(0, 40)}.`,
         });
-      if ((yield* markedKey(writer)) !== undefined && (yield* CodingAgentTap) === undefined) {
-        const refused = keyRefusal({
-          list: "docs",
-          money: { paidOverTime: false, carriesAmount: false },
-          state: patch.state ?? row.state,
-          numbered: false,
+      if (
+        (patch.state ?? row.state) === "dropped" &&
+        (yield* CodingAgentCall) !== undefined &&
+        (yield* CodingAgentTap) === undefined
+      )
+        return yield* new KinChatError({
+          reason: "not_allowed",
+          message:
+            "A coding agent's key never deletes or archives anything: the person does that in Avalon Flow.",
         });
-        if (refused !== undefined) return yield* refused;
-      }
       // Who may change it is settled before its revision is said: a hidden doc answers as none.
       const write = { row, changes: true, input: patch };
       if (writer.teammate === true && writer.actor._tag === "person")

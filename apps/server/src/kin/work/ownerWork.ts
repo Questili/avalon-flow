@@ -10,7 +10,7 @@ import { type PersonIdentity, KinIdentity } from "../chat/KinIdentity.ts";
 import { holds } from "../people/handoverRows.ts";
 import { TapHandover } from "./tapHandover.ts";
 import { ownerLevel, requireOwnerLevel } from "../people/KinAccess.ts";
-import type { Writer } from "./KinRecords.ts";
+import type { Writer } from "../docs/writer.ts";
 import { ownerOnly, workFailure } from "./recordRows.ts";
 import { placesOf } from "./teamView.ts";
 export { ownerOnly } from "./recordRows.ts";

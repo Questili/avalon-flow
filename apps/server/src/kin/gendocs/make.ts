@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Docs from "../docs/docs.ts";
-import type { Writer } from "../work/KinRecords.ts";
+import type { Writer } from "../docs/writer.ts";
 import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";

@@ -10,10 +10,10 @@ import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import { MAIL_TOOL } from "./connections/MailProvider.ts";
 import { KinLeadToolkit } from "./lead/mcp/tools.ts";
 import { SHARED_TOOLS } from "./lead/SharedTools.ts";
+import { spaceManageAskTool } from "./spaceEngine/build/tools.ts";
 import { TASKS_KEY_TOOLS } from "./tasksKey/mcp.ts";
 import { ASK_ACTIONS } from "./widgets/cardPlans.ts";
 import { LISTS } from "./work/lists.ts";
-import { PRESETS } from "./work/registers.ts";
 
 type Node = ESTree.Node;
 
@@ -147,13 +147,12 @@ it("every tool or action named by a Kin refusal exists", () => {
     orchestrator.delegate_task.name,
     ...Object.values(MAIL_TOOL),
     ...Object.values(ASK_ACTIONS),
-    ...Object.keys(PRESETS),
-    ...Object.values(PRESETS).flatMap(({ fields }) => fields.map(({ key }) => key)),
     ...Object.values(LISTS).flatMap(({ fields }) => fields),
     ...Object.keys(MemoryItemFrontMatter.fields),
     ...playbookKeys(),
     ...KinPulseHandleAction.literals,
     ...KinLeadToolkit.tools.kin_send.parametersSchema.fields.level.literals,
+    ...spaceManageAskTool.parametersSchema.fields.change.literals,
   ]);
   const missing = new Set<string>();
   for (const file of NodeFS.globSync("**/*.ts", {

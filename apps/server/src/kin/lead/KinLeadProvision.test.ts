@@ -46,7 +46,6 @@ import * as Provision from "./KinLeadProvision.ts";
 import { ownerLevelAgentPage, ownerLevelSetCharacter } from "./agentPage.ts";
 import { seedCharacters } from "./characters.ts";
 import { seedPlaybooks } from "../work/playbookSeeds.ts";
-import * as KinRecords from "../work/KinRecords.ts";
 import { KinLevelGate, layer as levelGateLayer } from "./LevelGate.ts";
 import * as KinEventQueue from "./KinEventQueue.ts";
 import * as Presence from "../reply/KinPresence.ts";
@@ -1554,8 +1553,7 @@ describe("KinLeadProvision", () => {
       );
     }).pipe(
       Effect.provide(
-        KinRecords.layer.pipe(
-          Layer.provideMerge(Layer.mock(KinLevelGate)({})),
+        Layer.mock(KinLevelGate)({}).pipe(
           Layer.provideMerge(KinEventQueue.layer),
           Layer.provideMerge(paired),
         ),
@@ -2022,11 +2020,7 @@ describe("KinLeadProvision", () => {
         assert.isFalse(secondPage.teamAgent);
       }).pipe(
         Effect.provide(
-          KinRecords.layer.pipe(
-            Layer.provideMerge(levelGateLayer),
-            Layer.provideMerge(KinEventQueue.layer),
-            Layer.provideMerge(paired),
-          ),
+          levelGateLayer.pipe(Layer.provideMerge(KinEventQueue.layer), Layer.provideMerge(paired)),
         ),
       ),
   );
@@ -2073,11 +2067,7 @@ describe("KinLeadProvision", () => {
         assert.strictEqual(yield* Provision.teamAgent(orgId), specialist.agentId);
       }).pipe(
         Effect.provide(
-          KinRecords.layer.pipe(
-            Layer.provideMerge(levelGateLayer),
-            Layer.provideMerge(KinEventQueue.layer),
-            Layer.provideMerge(paired),
-          ),
+          levelGateLayer.pipe(Layer.provideMerge(KinEventQueue.layer), Layer.provideMerge(paired)),
         ),
       ),
   );

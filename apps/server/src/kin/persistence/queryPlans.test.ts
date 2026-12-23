@@ -18,7 +18,6 @@ import { visible } from "../files/visibility.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { laneFor } from "../reply/replyLane.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
-import * as KinRecords from "../work/KinRecords.ts";
 import * as KinPersistence from "./KinPersistence.ts";
 
 // The server's own SQLite on the migrated schema with no statistics, as every host runs once
@@ -29,7 +28,6 @@ const ownerId = KinPersonId.make("owner");
 const memberId = KinPersonId.make("zoya");
 
 const layer = Layer.mergeAll(
-  KinRecords.layer,
   Layer.mock(KinIdentity)({
     owner: { _tag: "person", orgId, personId: ownerId },
     isAgentThread: () => false,

@@ -41,6 +41,23 @@ export const recordsOpen = Effect.fn("KinDocs.recordsOpen")(function* (
   return open;
 });
 
+/** Of these records, the ones no teammate below the owner level may open; none with no teammate. */
+export const keptToOwners = Effect.fn("KinDocs.keptToOwners")(function* (
+  orgId: KinOrgId,
+  ids: ReadonlyArray<string | null>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const kept = new Set(ids.filter((id): id is string => id !== null && isSpaceRecordId(id)));
+  if (kept.size === 0) return kept;
+  const people = yield* sql<{ id: KinPersonId }>`SELECT p.person_id AS id FROM kin_people p
+    WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND NOT ${sql.literal(isOwnerLevelSql("p"))}`;
+  if (people.length === 0) return new Set<string>();
+  for (const { id } of people)
+    for (const open of (yield* recordsOpen(orgId, viewerOfPeople([id]), [...kept])).keys())
+      kept.delete(open);
+  return kept;
+});
+
 /** Whether every one of these people may open this doc or record of a Space now. */
 export const openToAll = Effect.fn("KinDocs.openToAll")(function* (
   orgId: KinOrgId,

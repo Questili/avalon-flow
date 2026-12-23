@@ -50,7 +50,7 @@ import * as ServerConfig from "../../config.ts";
 import { KinDocsToolkit } from "./mcp/docTools.ts";
 import { sectionsOf } from "./docBody.ts";
 import * as Docs from "./docs.ts";
-import * as KinRecords from "../work/KinRecords.ts";
+import type { Writer } from "./writer.ts";
 import * as LeadDocs from "./leadDocs.ts";
 import {
   findOfferings,
@@ -126,7 +126,7 @@ const docWidget = (chatId: KinChatId, state: unknown) => ({
 const gate = Layer.mock(KinLevelGate)({
   showCard: (_, input) => Effect.succeed(docWidget(input.chatId, input.state)),
 });
-const engine = Layer.mergeAll(KinRecords.layer, identity, gate).pipe(
+const engine = Layer.mergeAll(identity, gate).pipe(
   Layer.provideMerge(KinEventQueue.layer),
   Layer.provideMerge(KinPersistence.layer),
   Layer.provideMerge(makeMigratedSqliteLayer()),
@@ -199,12 +199,12 @@ const turn = Effect.fn("KinDocsTest.turn")(function* (
       'claimed', 'wake')`;
 });
 
-const agentWriter = (agentId: KinAgentId): KinRecords.Writer => ({
+const agentWriter = (agentId: KinAgentId): Writer => ({
   actor: { _tag: "agent", agentId },
   via: "lead",
   askedBy: ownerId,
 });
-const personWriter = (personId: KinPersonId): KinRecords.Writer => ({
+const personWriter = (personId: KinPersonId): Writer => ({
   actor: { _tag: "person", personId },
   via: "owner",
   askedBy: personId,
@@ -1785,11 +1785,10 @@ it.effect(
               {
                 actor: { _tag: "person", personId: ownerId },
                 via: "owner",
-                codingAgentKey: "key-1",
               },
               { key: companyDoc.key },
               { archived: true },
-            ),
+            ).pipe(Effect.provideService(CodingAgentCall, "key-1")),
           ),
         ),
         "not_allowed",
@@ -2327,7 +2326,7 @@ it.effect(
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
         VALUES (${orgId}, 'invented-outside-turn', 0, 'web:news.example.com')`;
-      const inTurn = (wakeupId: string): KinRecords.Writer => ({
+      const inTurn = (wakeupId: string): Writer => ({
         ...agentWriter(lead),
         wakeupId,
       });
@@ -2386,7 +2385,7 @@ it.effect(
     return Effect.gen(function* () {
       yield* seed;
       const sql = yield* SqlClient.SqlClient;
-      const byHand: KinRecords.Writer = {
+      const byHand: Writer = {
         actor: { _tag: "person", personId: ownerId },
         via: "owner",
       };
@@ -2481,7 +2480,7 @@ it.effect(
         "```",
         "",
       ].join("\n");
-      const create = (text: string, writer: KinRecords.Writer, origin: string) =>
+      const create = (text: string, writer: Writer, origin: string) =>
         Docs.create(
           orgId,
           writer,
@@ -2548,9 +2547,9 @@ it.effect(
       // Another doc may show that file, but only for a writer who can read the doc it is from.
       yield* sql`INSERT INTO kin_doc_files (org_id, record_id, attachment_id, mime_type, page_sha256, created_at)
         VALUES (${orgId}, 'not-a-doc', 'kin-chat-stray-png', 'image/png', NULL, ${at})`;
-      const reuse = (writer: KinRecords.Writer, id: string, origin: string) =>
+      const reuse = (writer: Writer, id: string, origin: string) =>
         create(`# Invented reuse\n\n![Logo](kin-file:${id})`, writer, origin);
-      const mate: KinRecords.Writer = { actor: { _tag: "person", personId: mateId }, via: "owner" };
+      const mate: Writer = { actor: { _tag: "person", personId: mateId }, via: "owner" };
       for (const [writer, id] of [
         [mate, "kin-chat-logo-png"],
         [agentWriter(lead), "kin-chat-stray-png"],
@@ -3171,7 +3170,7 @@ it.effect(
       );
       assert.strictEqual(
         "message" in companyRefusal ? companyRefusal.message : "",
-        "Nothing was written: a company doc is the owner's. Make it the client's or deal's doc instead (leave out company), with draft; its card has Send to Owner for the person in this chat to tap.",
+        "Nothing was written: a company doc is the owner's. File it under a client or project instead (leave out company), with draft; its card has Send to Owner for the person in this chat to tap.",
       );
       const retried = yield* LeadDocs.create(scopeOf(lead), { ...companyDraft, project: fitout });
       assert.deepInclude(retried, { changed: true });
@@ -3776,7 +3775,6 @@ it.effect("a draft whose card can't be shown is filed, and the agent is told so"
   }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        KinRecords.layer,
         identity,
         Layer.mock(KinLevelGate)({
           showCard: () =>
