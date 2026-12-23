@@ -1323,10 +1323,11 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
             ? String(row.origin_key).slice(6)
             : (linkedTo(row, "quotes")?.record_id ?? null);
           one.is("quote", one.link(quote), "links");
-          if (row.date_at === null && stage === "issued") tell("no_issued_day", id);
+          const went = stage === "issued" || (stage === "void" && number !== null);
+          if (row.date_at === null && (went || sent !== undefined)) tell("no_issued_day", id);
           one.is(
             "issued",
-            dayOf(row.date_at ?? (stage === "issued" ? (sent?.at ?? row.created_at) : null)),
+            dayOf(row.date_at ?? sent?.at ?? (went ? row.created_at : null)),
             "date",
           );
           one.is("due", dayOf(row.due_at), "due");

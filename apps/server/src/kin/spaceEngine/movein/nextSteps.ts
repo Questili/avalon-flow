@@ -1,8 +1,17 @@
 import type { BroughtOver } from "../compare/bringOver.ts";
 import { stateOf } from "../compare/compare.ts";
-import type { LeftOut, Topic } from "../compare/left.ts";
+import { type LeftOut, leftovers, type Topic } from "../compare/left.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
-import { checksOf, cx, decide, type Cell, type Cmd, type Rec, type State } from "../engine.ts";
+import {
+  checksOf,
+  cx,
+  decide,
+  kindOfId,
+  type Cell,
+  type Cmd,
+  type Rec,
+  type State,
+} from "../engine.ts";
 import type { C, Field } from "../lang.ts";
 import type { OldWorld, Want } from "./readOld.ts";
 import type { Back, Checked } from "./readBack.ts";
@@ -39,17 +48,8 @@ const answer = (state: State, me: string, field: Field, now: Cell): Cell | undef
   }
 };
 
-/** What breaks a rule of its Space already, and what an owner has read about that. */
-const KNOWN: ReadonlySet<Topic> = new Set<Topic>([
-  "paid_over",
-  "credit_differs",
-  "every_few_days",
-  "no_amount",
-  "partner_unknown",
-  "receipt_empty",
-  "bank_unbalanced",
-  "bank_twice",
-]);
+/** An issued invoice that breaks a rule already, and the owner has read how to put it right. */
+const KNOWN: ReadonlySet<Topic> = new Set<Topic>(["paid_over", "credit_differs"]);
 
 /** The moved company as the engine works on it: with its own details, and what each record did before. */
 export const movedState = (c: C, brought: BroughtOver, company: CompanyDetails, now: number) => {
@@ -83,8 +83,10 @@ export const movedState = (c: C, brought: BroughtOver, company: CompanyDetails, 
 };
 
 export type NextSteps = Checked & {
-  /** Told already, and what its next change will ask for. */
-  readonly toFix: ReadonlyArray<{ readonly say: string; readonly records: ReadonlyArray<string> }>;
+  /** What can't be put right after the move, and can before it. */
+  readonly stuck: ReadonlyArray<string>;
+  /** What can still be put right where it is, for the owner to say yes to. */
+  readonly asks: ReadonlyArray<LeftOut>;
 };
 
 /**
@@ -114,7 +116,8 @@ export const tryNextSteps = (input: {
   const wordsOf = (field: Field) => String(field.d.words ?? field.name);
   let checked = 0;
   const wrong: Array<string> = [];
-  const toFix = new Map<string, Set<string>>();
+  const stuck: Array<string> = [];
+  const asks = leftovers();
 
   /** Whether an old field somebody can still fill in is where this answer came from. */
   const fillable = (want: Want | undefined, field: string) =>
@@ -133,34 +136,42 @@ export const tryNextSteps = (input: {
       if (bare.length === 0) continue;
       for (const rec of bare) lacking.add(rec.id);
       const theirs = bare.every((rec) => fillable(wants.get(rec.id), field.name));
-      wrong.push(
-        `${bare.length} ${many(kind.name)} came over without "${wordsOf(field)}", and no step can be taken on them until it is there: ${named(bare.map(nameOf))}. ${
-          theirs
-            ? "Fill it in on each in the app you use today, then rehearse again."
-            : "The move has to fill it in; nothing you change in the app does."
-        }`,
-      );
+      const said = `${bare.length} ${many(kind.name)} came over without "${wordsOf(field)}", and no step can be taken on them until it is there: ${named(bare.map(nameOf))}.`;
+      if (theirs)
+        stuck.push(`${said} Fill it in on each in the version you use today, then rehearse again.`);
+      else wrong.push(said);
     }
 
   const x = cx(c, state);
-  const broken = new Set<string>();
+  /** Whether nobody can change it, by itself or through what it belongs to. */
+  const shut = (rec: Rec): boolean => {
+    const kind = c.kinds[rec.kind]!;
+    const above = kind.part === undefined ? undefined : rec.f[kind.part.field];
+    const up =
+      above == null
+        ? undefined
+        : state.by[kindOfId(String(above))]!.find((one) => one.id === above);
+    return (
+      kind.d.posted === true ||
+      kind.d.stages?.[rec.stage]?.locks === true ||
+      (up !== undefined && shut(up))
+    );
+  };
   for (const check of checksOf(c).all) {
     const bad = state.by[check.kind]!.filter(
       // A line of a confirmed statement can't be changed by design; nothing is wrong with it.
       (rec) => !rec.undone && rec.kind !== "bank_lines" && check.bad(x, rec),
     );
-    for (const rec of bad) broken.add(`${check.kind}.${check.name}|${rec.id}`);
-    const known = bad.filter(isTold);
-    if (known.length > 0)
-      toFix.set(check.say, new Set([...(toFix.get(check.say) ?? []), ...known.map(nameOf)]));
-    const strange = bad.filter((rec) => !isTold(rec) && !lacking.has(rec.id));
-    if (strange.length > 0)
-      wrong.push(
-        `${strange.length} ${many(check.kind)} came over already breaking a rule of their Space ("${check.say}"): ${named(strange.map(nameOf))}. Put that right in the app you use today, then rehearse again.`,
+    const open = bad.filter((rec) => !shut(rec) || isTold(rec));
+    for (const rec of open) asks.leave("asks_first", rec.id, `${nameOf(rec)}: ${check.say}`);
+    const closed = bad.filter((rec) => !open.includes(rec) && !lacking.has(rec.id));
+    if (closed.length > 0)
+      stuck.push(
+        `${closed.length} ${many(check.kind)} can't be changed after the move and would break a rule already ("${check.say}"): ${named(closed.map(nameOf))}. Put them right in the version you use today, then rehearse again.`,
       );
   }
 
-  const stuck = new Map<string, Set<string>>();
+  const refused = new Map<string, Set<string>>();
   const attempt = (
     rec: Rec,
     step: string,
@@ -176,7 +187,7 @@ export const tryNextSteps = (input: {
       (said.rule === "needs" && !asked.has(said.field ?? ""));
     if (!brings) return;
     const why = `${step} ${many(rec.kind)} is refused with "${said.no}"`;
-    stuck.set(why, (stuck.get(why) ?? new Set()).add(nameOf(rec)));
+    refused.set(why, (refused.get(why) ?? new Set()).add(nameOf(rec)));
   };
   for (const kind of Object.values(c.kinds)) {
     if (kind.part !== undefined || kind.d.posted === true) continue;
@@ -219,11 +230,6 @@ export const tryNextSteps = (input: {
         );
     }
   }
-  for (const [why, names] of stuck)
-    wrong.push(`${why}: ${named([...names])}. The move has to bring them over whole.`);
-  return {
-    checked,
-    wrong,
-    toFix: [...toFix].map(([say, names]) => ({ say, records: [...names] })),
-  };
+  for (const [why, names] of refused) wrong.push(`${why}: ${named([...names])}`);
+  return { checked, wrong, stuck, asks: asks.all() };
 };

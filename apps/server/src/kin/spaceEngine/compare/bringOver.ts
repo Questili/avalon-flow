@@ -1520,7 +1520,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         const invoice = row.registerId === "invoices";
         const stage = stageNow(row.registerId, row.state);
         const sent = stepsBefore(row, row.registerId).findLast((one) => one.stage === "issued");
-        const issued = day(row.dateAt ?? (stage === "issued" ? (sent?.at ?? row.createdAt) : null));
+        // One that was taken back keeps the day it went out, or it could never be put back.
+        const docNumber =
+          fieldText(fields, "number") ?? issuedNumbers.get(row.recordId)?.number ?? null;
+        const wentOut = stage === "issued" || (stage === "void" && docNumber !== null);
+        const issued = day(row.dateAt ?? sent?.at ?? (wentOut ? row.createdAt : null));
         if (row.dateAt === null && issued !== null && invoice)
           leave("no_issued_day", row, `, ${issued}`);
         const charged = yield* chargedOn(row, fields, invoice ? "invoice" : "quote");
@@ -1536,8 +1540,6 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         // With no due day, an issued invoice shows the day its client's terms give, to all who open it.
         const termed = invoice && row.dueAt === null ? (clientDays(row) ?? null) : null;
         if (termed !== null && stage === "draft") leave("draft_terms", row);
-        const docNumber =
-          fieldText(fields, "number") ?? issuedNumbers.get(row.recordId)?.number ?? null;
         const shared = {
           number: docNumber,
           what: row.title,

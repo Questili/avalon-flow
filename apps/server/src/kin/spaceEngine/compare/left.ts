@@ -151,7 +151,7 @@ export const LEFT = {
   draft_terms: say(
     "changed",
     "Draft invoices with no due day, for a client with terms",
-    "Pick the due day when you issue each one. The client's terms aren't written on it, because not everyone who opens it may read them.",
+    "Fill in Due on each before you issue it, or it goes out with none and nobody is told when it is late. The client's terms aren't written on it, because not everyone who opens it may read them.",
   ),
   step_before: say(
     "changed",
@@ -243,6 +243,11 @@ export const LEFT = {
     "What your own lists did by themselves",
     "The entries came over. Ask for these again in the list's Space.",
   ),
+  asks_first: say(
+    "changed",
+    "Things whose next change will ask you to put something right first",
+    "They came over as they are. Each says what it will ask.",
+  ),
   number_style: say(
     "changed",
     "Numbers given in another style than your present one",
@@ -322,6 +327,8 @@ export type LeftOut = Say & {
   /** The old rows it speaks for, by their ids. */
   readonly ids: ReadonlyArray<string>;
 };
+
+export const entries = (n: number) => (n === 1 ? "1 entry" : `${n} entries`);
 
 /** Gathers what is left, one line to a topic. */
 export const leftovers = () => {

@@ -44,6 +44,8 @@ import type { OldTable } from "./ledger.ts";
 
 /** The check an owner can put right by hand, so the report says how. */
 export const SIGHT = "Who can read what, for every person and every value";
+/** Each of its lines says itself what to do in the version in use today. */
+export const STUCK = "Nothing arrives stuck: broken already, and shut to changes";
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
@@ -58,16 +60,14 @@ export type VerificationReport = {
   readonly checks: ReadonlyArray<VerificationCheck>;
   readonly differences: ReadonlyArray<Difference>;
   readonly mismatches: ReadonlyArray<string>;
-  /** Numbers that differ for a reason, each with both, for the owner to say yes to. */
-  readonly figures: ReadonlyArray<LeftOut>;
+  /** What only shows once it is all there, with the reason, for the owner to say yes to. */
+  readonly seen: ReadonlyArray<LeftOut>;
   /** Each money list's total by currency, in its smallest unit, the same before and after. */
   readonly totals: ReadonlyArray<{
     readonly what: string;
     readonly currency: string;
     readonly minor: string;
   }>;
-  /** Records that moved whole but break a rule of their Space, so their next change asks for a fix. */
-  readonly toFix: ReadonlyArray<{ readonly say: string; readonly records: ReadonlyArray<string> }>;
 };
 
 /** Leftovers another check speaks for: old changes, numbering, sight and what lies beside the lists. */
@@ -435,6 +435,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     back,
   });
   say("Every step an owner can take next, tried on every record", next.checked, next.wrong);
+  say(STUCK, next.checked, next.stuck);
   const mismatches = checks.flatMap((one) => one.mismatches);
   return {
     ok: mismatches.length === 0,
@@ -442,7 +443,6 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     differences: compared?.differences ?? [],
     mismatches,
     totals: money.totals,
-    figures: shown?.named ?? [],
-    toFix: next.toFix,
+    seen: [...(shown?.named ?? []), ...next.asks],
   } satisfies VerificationReport;
 });

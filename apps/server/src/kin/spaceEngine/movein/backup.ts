@@ -134,12 +134,22 @@ export const backupDiffers = Effect.fn("SpaceMovein.backupDiffers")(function* ()
   return { checked, wrong };
 });
 
+const before = (dbPath: string) => {
+  const ext = NodePath.extname(dbPath) || ".sqlite";
+  return { name: `${NodePath.basename(dbPath, ext)}.before-spaces-`, ext };
+};
 export const defaultBackupPath = (dbPath: string, now: number) => {
   const stamp = DateTime.formatIso(DateTime.makeUnsafe(now)).replaceAll(":", "-").slice(0, 19);
-  const ext = NodePath.extname(dbPath) || ".sqlite";
-  return NodePath.join(
-    NodePath.dirname(dbPath),
-    `${NodePath.basename(dbPath, ext)}.before-spaces-${stamp}${ext}`,
-  );
+  const { name, ext } = before(dbPath);
+  return NodePath.join(NodePath.dirname(dbPath), `${name}${stamp}${ext}`);
+};
+/** The backups earlier runs made beside the database. A run that was killed can't take its own away. */
+export const backupsBeside = (dbPath: string): ReadonlyArray<string> => {
+  const { name } = before(dbPath);
+  const folder = NodePath.dirname(NodePath.resolve(dbPath));
+  return NodeFS.readdirSync(folder)
+    .filter((one) => one.startsWith(name))
+    .toSorted()
+    .map((one) => NodePath.join(folder, one));
 };
 export const rehearsalPath = (dbPath: string) => `${NodePath.resolve(dbPath)}.spaces-rehearsal`;
