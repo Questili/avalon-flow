@@ -240,6 +240,13 @@ export function eyes(c: C, s: State, who: Who): Eyes {
 }
 export const seer = (c: C, s: State, who: Who) => eyes(c, s, who).see;
 
+/** Whether this one grant gives a field or value, on the records it opens. No other grant answers for it. */
+const gives = (c: C, who: Asker, g: CGrant, kind: string, name: string) =>
+  shows(c, g, kind, name) && (!c.kinds[kind]!.values[name] || !!wayOf(c, who, g, kind, name));
+/** The grants of theirs that give a field or value. */
+export const givers = (c: C, who: Asker, kind: string, name: string): ReadonlyArray<CGrant> =>
+  grantsOf(c, who, kind).filter((g) => gives(c, who, g, kind, name));
+
 const valueNodes = new WeakMap<Node, Node>();
 const valueNode = (kind: string, name: string, n: Node): Node => {
   let v = valueNodes.get(n);
@@ -251,11 +258,7 @@ export function fieldFor(e: Eyes, r: Rec, name: string): Cell | undefined {
   const { c, who } = e;
   const k = c.kinds[r.kind]!;
   const v = k.values[name];
-  if (!who.owner) {
-    const on = e.through(r).filter((g) => shows(c, g, r.kind, name));
-    if (!on.length) return undefined;
-    if (v && !on.some((g) => wayOf(c, who, g, r.kind, name))) return undefined;
-  }
+  if (!who.owner && !e.through(r).some((g) => gives(c, who, g, r.kind, name))) return undefined;
   if (v) return run(e.shown, valueNode(k.name, name, v.node), r);
   const f = k.facts[name];
   if (f) return run(e.open, f, r);
@@ -273,11 +276,7 @@ export const showsLink = (e: Eyes, r: Rec, to: string): boolean =>
   );
 /** Could this person be given this field or value on some record? */
 export const canHave = (c: C, who: Asker, kind: string, name: string): boolean =>
-  who.owner ||
-  grantsOf(c, who, kind).some(
-    (g) =>
-      shows(c, g, kind, name) && (!c.kinds[kind]!.values[name] || !!wayOf(c, who, g, kind, name)),
-  );
+  who.owner || givers(c, who, kind, name).length > 0;
 export const listOpen = (c: C, who: Asker, l: CList): boolean =>
   who.owner ||
   (grantsOf(c, who, l.kind).length > 0 &&

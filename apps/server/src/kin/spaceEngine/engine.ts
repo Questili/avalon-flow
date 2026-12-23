@@ -40,6 +40,8 @@ import {
   allReads,
   canHave,
   eyes,
+  fieldFor,
+  givers,
   grantsOf,
   knows,
   maySet,
@@ -405,7 +407,7 @@ const spoken = (cmd: Cmd): readonly [Cmd, ReadonlyArray<readonly [string, string
   return [{ ...cmd, with: Object.fromEntries(plain) }, said];
 };
 type No = { no: string; rule: string; field?: string; fix?: string[] };
-type Drafted = { s1: State; was?: Rec; now: Rec; see: Eyes["see"]; act: string };
+type Drafted = { s1: State; was?: Rec; now: Rec; e: Eyes; act: string };
 const none = new Set<string>();
 const NO_NUMBERS: Readonly<Record<string, string>> = {};
 
@@ -436,6 +438,20 @@ const partsOf = (c: C, s: State, r: Rec): Rec[] =>
 
 const fillIn = (k: CKind, field: string) => `Fill in ${partLabel(k, field).toLowerCase()} first.`;
 
+/** Whether a role that adds these shows them this field. */
+const isShownNew = (c: C, who: Who, kind: string, name: string): boolean =>
+  who.owner || givers(c, who, kind, name).some((g) => !!c.kinds[kind]!.part || g.do.has("add"));
+/** Whether they are shown this field of the record they change, or of a new one when there is none yet. */
+const isShown = (
+  e: Eyes,
+  made: ReadonlySet<string>,
+  kind: string,
+  was: Rec | undefined,
+  name: string,
+): boolean =>
+  was && !made.has(was.id)
+    ? fieldFor(e, was, name) !== undefined
+    : isShownNew(e.c, e.who, kind, name);
 /** The refusal for the first field none of these grants may set. */
 const unset = (
   c: C,
@@ -702,10 +718,10 @@ export function draft(
     ((d.need && !(isShut && isBlank(was!.f[name]))) || d.need_at?.includes(now.stage));
   // One they can fill in comes first. One they aren't shown is never named.
   const empties = Object.values(k.fields).filter(isEmpty);
-  const known = empties.find((f) => canHave(c, who, kind, f.name));
+  const known = empties.find((f) => isShown(e, made, kind, was, f.name));
   if (known) return no(fillIn(k, known.name), "needs", known.name);
   if (empties.length) return no(PLAIN, "hidden");
-  return { s1, was, now, see: e.see, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;
+  return { s1, was, now, e, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;
 }
 
 /** Swaps "$name" for the record an earlier command of this request added under that name. */
@@ -770,7 +786,7 @@ function bringing(
     const kept: Record<string, string> = {};
     for (const [field, text] of Object.entries(sent)) {
       const d = kind.fields[field]?.d;
-      if (d?.type !== "serial" || !canHave(c, who, kind.name, field))
+      if (d?.type !== "serial" || !isShownNew(c, who, kind.name, field))
         return refusal(step, { no: "You can't change that here.", rule: "role", field });
       const pattern = patternOf(d);
       const read = readNumber(pattern, text);
@@ -848,7 +864,8 @@ export function decide(
     const its = cmd.do === "add" ? brought.get(cmd.as ?? "") : broughtBy.get(cmd.id);
     const d = draft(c, s, who, cmd, made, {}, false, its?.numbers);
     if ("no" in d) return refusal(step, d);
-    const { was, now, see } = d;
+    const { was, now, e: eye } = d;
+    const { see } = eye;
     if (its) broughtBy.set(now.id, its);
     const k = c.kinds[now.kind]!;
     for (const [field, currency] of said) {
@@ -876,7 +893,9 @@ export function decide(
               !made.has(r.id) &&
               (!see || see(r)) &&
               (!k.same!.where || run(sx, k.same!.where, r) === true) &&
-              k.same!.fields.every((f) => !differs(r.f[f], now.f[f])) &&
+              k.same!.fields.every(
+                (f) => !differs(r.f[f], now.f[f]) && fieldFor(eye, r, f) !== undefined,
+              ) &&
               !cmd.notSameAs?.includes(r.id),
           )
         : [];
@@ -903,8 +922,7 @@ export function decide(
       for (const part of left) {
         const held = linkedBy(c, s, part);
         if (held.length) {
-          const by = eyes(c, s, who);
-          const seen = held.filter((r) => showsLink(by, r, part.id));
+          const seen = held.filter((r) => showsLink(eye, r, part.id));
           return refusal(
             step,
             seen.length
@@ -948,7 +966,7 @@ export function decide(
         const clashes = s.by[mk.kind]!.filter((r) => !r.undone && r.f[mk.link!] === now.id);
         if (clashes.length) {
           const ev = eyes(c, s, who);
-          const visible = clashes.filter((r) => !ev.see || ev.see(r));
+          const visible = clashes.filter((r) => showsLink(ev, r, now.id));
           if (!visible.length) return refusal(step, { no: PLAIN, rule: "hidden" });
           return refusal(step, {
             no: "This was already made.",
@@ -1033,7 +1051,7 @@ export function decide(
         if (nextDate === TOO_FAR)
           return refusal(
             step,
-            canHave(c, who, k.name, k.repeat.every)
+            isShown(eye, made, k.name, was, k.repeat.every)
               ? {
                   no: "The next one would come after the year 9999. Make it come sooner.",
                   rule: "type",
@@ -1061,7 +1079,9 @@ export function decide(
           if ("no" in rd)
             return refusal(
               step,
-              rd.field && !canHave(c, who, k.name, rd.field) ? { no: PLAIN, rule: "hidden" } : rd,
+              rd.field && !isShown(eye, made, k.name, was, rd.field)
+                ? { no: PLAIN, rule: "hidden" }
+                : rd,
             );
           const spawned: Rec = { ...rd.now, anchorDay: anchor };
           s = put(rd.s1, spawned, true);

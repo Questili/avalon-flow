@@ -1814,12 +1814,7 @@ export class Query {
     if (!known) return undefined;
     const node = this.node(kind, name);
     if (this.who.owner) return { node, grants: [], lens: undefined, all: true };
-    const every = Sight.grantsOf(this.c, this.who, kind);
-    const grants = every.filter(
-      (g) =>
-        Sight.shows(this.c, g, kind, name) &&
-        (!k.values[name] || Sight.wayOf(this.c, this.who, g, kind, name) !== undefined),
-    );
+    const grants = Sight.givers(this.c, this.who, kind, name);
     if (grants.length === 0) return undefined;
     return { node, grants, lens: SHOWN, all: this.showsAll(Sight.topKind(this.c, kind), grants) };
   }
