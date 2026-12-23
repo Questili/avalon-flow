@@ -72,7 +72,7 @@ import { AppBar } from "../components/KinAppBar";
 import { KinTabChips } from "../components/KinTabChips";
 import { KinKeyboardRoom } from "../components/KinKeyboardRoom";
 import { useKinBottomInset } from "../components/KinScrollView";
-import { kinTabActions, kinTabFoot, useKinTab } from "../components/KinTab";
+import { kinTabFoot, useKinTab } from "../components/KinTab";
 import { kinHaptics } from "../kinHaptics";
 import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
 import { EngineListHead } from "./EngineListHead";
@@ -768,7 +768,7 @@ function Page(
             ? (props.bar?.title ?? look.title)
             : (page.space.kinds.find((one) => one.kind === about.row.kind)?.one ?? look.title)
         }
-        actions={kinTabActions(tab, actions)}
+        actions={actions}
         menus={menus}
         {...(props.onBack === undefined ? {} : { onBack: props.onBack })}
         {...(searches ? { search: bar } : {})}

@@ -341,7 +341,7 @@ function KinHomeTabs(props: {
         }}
       />
       <KinComputerAttention value={attention}>
-        <KinTabContext value={docked ? { bottomClearance, settings, holdDraft } : null}>
+        <KinTabContext value={docked ? { bottomClearance, holdDraft } : null}>
           {nextMounted.map((id) => (
             <KinLiveActive key={`${id}:${nextThemes.fresh[id] ?? 0}`} active={id === tab}>
               <Activity mode={id === tab ? "visible" : "hidden"}>

@@ -86,7 +86,7 @@ import { useKinRetry } from "./state/useKinReconnect";
 import { useKinWorkDirectory, type KinWorkTarget } from "./state/useKinWork";
 import { useKinBottomInset } from "./components/KinScrollView";
 import { useKinListPull } from "./components/useKinListPull";
-import { kinTabActions, kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
+import { kinTabBar, kinTabFoot, useKinTab } from "./components/KinTab";
 import { useKinWhatWeSellStart } from "./state/useKinDocs";
 
 const KinFileSendSheet = lazy(() =>
@@ -620,8 +620,7 @@ export function KinFilesPage(
         title={title}
         subtitle={above.length === 0 ? null : kinFilesTrail(above)}
         refresh={{ accessibilityLabel: "Refresh", onPress: refresh }}
-        actions={kinTabActions(
-          atTop ? tab : null,
+        actions={
           trash || (recent && (searching || entries.length === 0))
             ? []
             : recent
@@ -639,8 +638,8 @@ export function KinFilesPage(
                     icon: "trash",
                     onPress: () => push({ trash: "1" }),
                   },
-                ],
-        )}
+                ]
+        }
         menus={
           canAdd
             ? [

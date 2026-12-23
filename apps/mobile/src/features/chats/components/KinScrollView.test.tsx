@@ -28,8 +28,6 @@ vi.mock("../../../components/ui/useBarInset", () => ({
 import { KinScrollView } from "./KinScrollView";
 import { KinTabContext } from "./KinTab";
 
-const settings = { accessibilityLabel: "Settings", icon: "gearshape", onPress: () => {} } as const;
-
 function paddingBottom(node: ReactNode) {
   drawn.length = 0;
   renderToStaticMarkup(node);
@@ -49,7 +47,7 @@ describe("KinScrollView", () => {
     platform.OS = "android";
     expect(
       paddingBottom(
-        <KinTabContext value={{ bottomClearance: 0, settings }}>
+        <KinTabContext value={{ bottomClearance: 0 }}>
           <KinScrollView contentContainerStyle={{ paddingBottom: 32 }} />
         </KinTabContext>,
       ),

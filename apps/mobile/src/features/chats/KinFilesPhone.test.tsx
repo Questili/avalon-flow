@@ -592,11 +592,10 @@ const click = (container: HTMLElement, text: string) =>
   });
 const tab = {
   bottomClearance: 80,
-  settings: { accessibilityLabel: "Settings", onPress: () => {} },
 };
 
 describe("Files on the phone", () => {
-  it("is the Files tab at the top: no Back, Settings in the bar", async () => {
+  it("is the Files tab at the top: no Back", async () => {
     state.list = { path: [], items: [company] };
     const screen = await render(
       <KinTabContext value={tab as never}>
@@ -604,7 +603,6 @@ describe("Files on the phone", () => {
       </KinTabContext>,
     );
     expect(screen.querySelector("header")?.dataset.back).toBe("no");
-    expect(screen.querySelector("header")?.textContent).toContain("Settings");
   });
 
   it("keeps Recent files in the grid, opening it as a separate read-only page", async () => {

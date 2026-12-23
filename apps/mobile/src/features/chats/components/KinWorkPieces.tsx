@@ -26,7 +26,7 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { Notice } from "../../../components/ui/Notice";
 import { ScreenContent } from "../../../components/ui/ScreenContent";
 import { KinScrollView } from "./KinScrollView";
-import { kinTabActions, useKinTab } from "./KinTab";
+import { useKinTab } from "./KinTab";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import { cn } from "../../../lib/cn";
 import { retryKinAccess } from "../state/kinClient";
@@ -167,10 +167,7 @@ export function KinWorkFrame(
   }, [showTop]);
   return (
     <View collapsable={false} className="flex-1 bg-screen">
-      <AppBar
-        {...bar}
-        {...(tab === null ? {} : { actions: kinTabActions(tab, bar.actions ?? []) })}
-      />
+      <AppBar {...bar} />
       <ScreenContent surface="screen">
         <KinScrollView
           underFooter={footer !== undefined}
