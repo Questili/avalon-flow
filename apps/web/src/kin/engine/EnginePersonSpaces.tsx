@@ -135,7 +135,6 @@ function PersonRole(props: {
           {gt`Only in ${{ spaces: kinRoleOnlyIn(role, only).join(", ") }}.`}
         </p>
       )}
-      <EngineRoleSays role={role} />
       {needs.length === 0 ? null : (
         <>
           <EngineRoleNeeds
@@ -168,6 +167,7 @@ function PersonRole(props: {
           )}
         </>
       )}
+      <EngineRoleSays role={role} />
     </section>
   );
 }

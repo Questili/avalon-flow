@@ -621,15 +621,21 @@ export const makeSpaceGovern = (deps: Governing) => {
                   "Everyone on the team now, and anyone who joins later. Agents and guests don't get it.",
                 ]
               : []),
+            ...needs.map((one) =>
+              [
+                needSays(one, them === null ? null : them.name),
+                ...one.roles
+                  .slice(0, 1)
+                  .map(
+                    (role) =>
+                      `With ${role.name} in ${one.name} they see those of the ${one.follow} it opens.`,
+                  ),
+              ].join(" "),
+            ),
             ...seen.in.flatMap((part) => roleText(part.says)),
-            ...needs.flatMap((one) => [
-              needSays(one, them === null ? null : them.name),
-              ...one.roles
-                .slice(0, 1)
-                .flatMap((role) => [
-                  `${role.name} in ${one.name} opens that, and shows this:`,
-                  ...roleText(role.says),
-                ]),
+            ...first.flatMap((one) => [
+              `${one.name} in ${one.in.name} gives this:`,
+              ...roleText(one.says),
             ]),
           ].join("\n"),
           yes: "Give it",

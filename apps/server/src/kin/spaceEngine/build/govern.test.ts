@@ -729,7 +729,11 @@ screens:
       card.detail,
       "Zoya can't open flats yet, so they would see no visits, and only the materials that aren't linked to one.",
     );
-    assert.include(card.detail, "Team in Flats opens that, and shows this:");
+    assert.include(
+      card.detail,
+      "aren't linked to one. With Team in Flats they see those of the flats it opens.\nVisits: sees",
+    );
+    assert.include(card.detail, "\nTeam in Flats gives this:\nFlats: sees all of them.");
     assert.strictEqual(card.beside!.yes, "Give both");
     assert.strictEqual(card.beside!.only, "Only Crew");
     assert.deepEqual(card.beside!.roles, [{ space: "flats", version: 1, role: "team" }]);
