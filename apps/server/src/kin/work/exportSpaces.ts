@@ -68,7 +68,10 @@ export const spacesFor = ({ asker, company }: Spaces) =>
             const roles = held.filter((one) => one.space === space);
             const versions = yield* asker.store.versions(asker.org, space);
             const names = yield* asker.people([
-              ...new Set([...roles.map((one) => one.person), ...versions.map((one) => one.by)]),
+              ...new Set([
+                ...roles.flatMap((one) => one.person ?? []),
+                ...versions.map((one) => one.by),
+              ]),
             ]);
             const row = {
               space,
@@ -76,7 +79,7 @@ export const spacesFor = ({ asker, company }: Spaces) =>
               state,
               version,
               roles: roles.map((one) => ({
-                person: names.get(one.person) ?? one.person,
+                person: one.person === null ? "Everyone" : (names.get(one.person) ?? one.person),
                 role: one.role,
                 since: iso(one.at),
               })),

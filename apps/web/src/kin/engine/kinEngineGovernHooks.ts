@@ -5,6 +5,7 @@ import { kinEngineHooks } from "./kinEngineHooks";
 
 export const {
   useKinEnginePeople,
+  useKinEnginePersonSpaces,
   useKinEngineVersions,
   useKinEngineNotes,
   useKinEngineArchive,

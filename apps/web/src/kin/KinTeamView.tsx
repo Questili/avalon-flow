@@ -84,7 +84,9 @@ import { kinTeamAddRequestAtom } from "./kinTeamForm";
 import { openKinProfile } from "./kinProfileState";
 import { KinPersonReach, KinReachList } from "./KinReach";
 import { KIN_REACH_COPY } from "@t3tools/client-runtime/kin/kinReach";
+import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { useKinHostAt } from "./useKinHost";
+import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import { useKinSectionNamed, useKinShell } from "./useKinShell";
 import { useKinOpenCounts, useKinWorkDirectory } from "./useKinWork";
 import { useKinGate } from "./useKinHost";
@@ -435,6 +437,7 @@ function KinTeammatePage(props: {
   const [cancelling, setCancelling] = useState(false);
   const removal = kinRemoveAccessCopy(teammate.name);
   const personId = teammate.personId;
+  const ownerLevel = useKinOwnerLevel(props.environmentId);
   const agentsLine = kinTeammateAgentsLine(teammate);
   const removable = offered.remove && personId !== null;
 
@@ -499,6 +502,9 @@ function KinTeammatePage(props: {
       ) : null}
       {teammate.places === null || personId === null ? null : (
         <KinTeammatePlaces {...target} places={teammate.places} personId={personId} />
+      )}
+      {teammate.places === null || personId === null || !ownerLevel ? null : (
+        <EnginePersonSpaces target={target} person={personId} name={teammate.name} />
       )}
       {personId === null ? null : (
         <KinTeammateProjects {...target} personId={personId} onOpen={props.onClose} />

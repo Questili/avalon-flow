@@ -502,6 +502,8 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     });
     assert.isTrue(saved.json.ok, saved.text);
     const visit = saved.json.saved[1];
+    // It is hers and she has no role that opens it: saved, and the agent can tell the owner.
+    assert.include(saved.json.note, `Zoya can't open ${visit.id}. It is saved`);
 
     // The same call sent twice is one act; the same words after the record moved on are a new one.
     const say = (why: string) =>
@@ -511,6 +513,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     yield* say("Measure");
     const anew = yield* say("Paint");
     assert.strictEqual(anew.json.saved[0].fields.why, "Paint", anew.text);
+    assert.isUndefined(anew.json.note, "nobody was given anything by it");
     assert.isUndefined(anew.json.already);
     const noDay = yield* call("space_find", { kind: "visits", from: "2026-02-30" });
     assert.isTrue(noDay.failed, noDay.text);
@@ -584,18 +587,18 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const given = yield* call("space_manage_ask", give);
     assert.isTrue(given.json.asked, given.text);
     assert.include(given.json.card, "Give Zoya the role Sales in Site visits?");
-    assert.include(
-      given.json.card,
-      "Sees only visits where “who” is them, and can add and edit them",
-    );
-    assert.lengthOf(posted, before + 1);
+    assert.include(given.json.card, "Visits: sees those with them as who. Can add, edit");
+    const toAll = yield* call("space_manage_ask", { ...give, person: "everyone" });
+    assert.include(toAll.json.card, "Give everyone the role Sales in Site visits?");
+    assert.include(toAll.json.card, "Agents and guests don't get it.");
+    assert.lengthOf(posted, before + 2);
     const holds = () =>
-      Effect.map(build.people(owner, "visits"), (seen) =>
+      Effect.map(build.people(owner, { space: "visits" }), (seen) =>
         seen.roles.flatMap((role) => role.people.map((one) => one.name)),
       );
     assert.deepEqual(yield* holds(), []);
     const [row] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM kin_card_plans
-      WHERE widget_id = ${posted.at(-1)!.widgetId}`;
+      WHERE widget_id = ${posted[before]!.widgetId}`;
     const plan = JSON.parse(row!.plan);
     const answer = (personId: KinPersonId) =>
       manageFromCard({ orgId, personId }, plan).pipe(Effect.provideService(SpaceBuildHost, build));
@@ -713,6 +716,14 @@ roles:
   assert.deepStrictEqual(said("[what, seats]", "[what]"), [
     ["Desk will no longer see seats on jobs."],
   ]);
+  const fixed = "[what, seats], fixed: [seats], do: [add, edit]";
+  const freed = cardLines({
+    before: side(live.replace("[what, seats]", fixed)),
+    after: side(live.replace("[what, seats]", fixed.replace("fixed: [seats], ", ""))),
+    look: [],
+    naming: { home: "INR" },
+  });
+  assert.deepStrictEqual(freed, [["Desk can change seats on jobs."]]);
   assert.deepStrictEqual(said("name: Jobs", "name: Work"), [
     ["Changes only words or how pages are laid out."],
   ]);

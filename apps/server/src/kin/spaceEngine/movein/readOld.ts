@@ -1,4 +1,9 @@
-import { formatKinMoney, KIN_CAMPAIGN_SOURCE, type KinOrgId } from "@t3tools/contracts";
+import {
+  formatKinMoney,
+  KIN_CAMPAIGN_SOURCE,
+  kinBankDirection,
+  type KinOrgId,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -15,6 +20,7 @@ import { projectNoteOf } from "./old/recordComments.ts";
 import { ownerZone, termsDays } from "./old/recordRows.ts";
 import { teamLists } from "./old/teamView.ts";
 import type { Topic } from "../compare/left.ts";
+import type { Opened } from "../compare/members.ts";
 import type { C, Def, Field } from "../lang.ts";
 import { starterSources } from "../starters/starters.ts";
 import { readText } from "../textShapes.ts";
@@ -233,7 +239,11 @@ const inWords = (value: unknown): string =>
         ? value
         : JSON.stringify(value);
 
-export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrgId, c: C) {
+export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
+  orgId: KinOrgId,
+  c: C,
+  opened: ReadonlyMap<string, Opened>,
+) {
   const sql = yield* SqlClient.SqlClient;
   const all = (table: string, order: string) =>
     sql.unsafe<Row>(`SELECT * FROM ${table} WHERE org_id = ? ORDER BY ${order}`, [orgId]);
@@ -970,6 +980,63 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
 
   const main = new Map<string, Want>();
   const paymentWants = new Map<string, Want>();
+  const answers = Map.groupBy(
+    yield* all("kin_bank_statement_entries", "statement_id, row_index, seq"),
+    (one) => `${one.statement_id}|${one.row_index}`,
+  );
+  const matchedTo = [...answers.values()].flat();
+  /** A bank line and what it was matched to: the match says it, so a link beside it says nothing. */
+  const bankPairs = new Set(
+    matchedTo.flatMap((one) =>
+      one.target_record_id === null || one.action === "ignore" || one.action === "row"
+        ? []
+        : [
+            `${one.bank_record_id} ${one.target_record_id}`,
+            `${one.target_record_id} ${one.bank_record_id}`,
+          ],
+    ),
+  );
+  const readFiles = yield* all("kin_bank_statements", "created_at, statement_id");
+  /** What the bank took for a bill in another currency, when one line alone says so. */
+  const tookFor = (bill: Row) => {
+    const lines = new Set<string>();
+    for (const one of matchedTo) {
+      if (one.target_record_id !== bill.record_id) continue;
+      if (one.action !== "expense_paid" && one.action !== "expense_linked") continue;
+      const file = readFiles.find((file) => file.statement_id === one.statement_id);
+      if (file === undefined || file.applied_at === null || file.undone_at !== null) continue;
+      const others = matchedTo.some(
+        (other) =>
+          other.bank_record_id === one.bank_record_id &&
+          other.target_record_id !== one.target_record_id &&
+          String(other.action).startsWith("expense_"),
+      );
+      const review = json(file.review_json);
+      const said = isObject(review) && isObject(review.statement) ? review.statement.rows : [];
+      const abroad = (Array.isArray(said) ? said : []).find(
+        (line: { readonly index: number }) => line.index === one.row_index,
+      )?.foreign as { readonly currency: string; readonly amountMinor: number } | null | undefined;
+      const same =
+        abroad?.currency === bill.currency &&
+        abroad?.amountMinor === Math.abs(Number(bill.amount_minor));
+      const linked = (links.get(String(bill.record_id)) ?? []).some(
+        (link) => link.relation === "evidence" && link.target === one.bank_record_id,
+      );
+      if (!others && same && linked) lines.add(String(one.bank_record_id));
+    }
+    const line = lines.size === 1 ? at.get([...lines][0]!) : undefined;
+    if (line === undefined || String(line.currency) !== home || line.amount_minor === null)
+      return null;
+    for (const sees of opened.values())
+      if (sees.has(String(bill.record_id)) && !sees.has(String(line.record_id))) {
+        tell("bank_charge", String(bill.record_id));
+        return null;
+      }
+    return {
+      row: line,
+      minor: Number(line.amount_minor) * (Number(bill.amount_minor) < 0 ? -1 : 1),
+    };
+  };
   const paidFor = new Map<string, Want>();
   const readings = Map.groupBy(yield* all("kin_number_values", "record_id, as_of, seq"), (one) =>
     String(one.record_id),
@@ -1517,7 +1584,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         lines.push(plain ? target : `${says}: ${target}`);
         continue;
       }
-      if (heldByDoc(to)) continue;
+      if (heldByDoc(to) || bankPairs.has(`${id} ${target}`)) continue;
       const other = at.get(target);
       if (!goes(other)) {
         lost(target, id);
@@ -1719,13 +1786,17 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       if (rest !== 0 && counted) {
         const back = partner ? (one.text("repaidOn")?.slice(0, 10) ?? null) : null;
         if (row.date_at === null || (partner && back === null)) tell("paid_no_day", id);
+        const took = cur === home || (paymentsOn.get(id) ?? []).length > 0 ? null : tookFor(row);
         paidFor.set(
           id,
           under("money_out", made_, row, cur, {
             expense: [{ ref: made_ }, []],
             how: [partner ? "paid back" : "company paid", ["state"]],
             amount: [rest, ["amount"]],
-            left_bank: [cur === home ? rest : null, ["amount"]],
+            left_bank: [
+              cur === home ? rest : (took?.minor ?? null),
+              took === null ? ["amount"] : [{ row: String(took.row.record_id), at: "amount" }],
+            ],
             paid_on: [dated, ["date", "fields.repaidOn"]],
           }),
         );
@@ -1849,42 +1920,108 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
   }
 
   // Bank: every line of a statement that was read, then the entries no statement speaks for.
-  const accounts = new Map<string, Want>();
+  type Bank = {
+    readonly want: Want;
+    readonly name: string;
+    readonly card: boolean;
+    readonly cur: string;
+    readonly digits: string | null;
+    readonly banks: Set<string>;
+    readonly numbers: Set<string>;
+    /** Where its statements begin and end, by day and balance, for a file that names no account. */
+    readonly ends: Set<string>;
+    from: { counts: boolean; day: string };
+  };
+  const accounts: Array<Bank> = [];
+  const plain = (text: string | null) => (text ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const openAt = (one: Bank, opening: number, from: Bank["from"]) => {
+    const { cells } = one.want;
+    if (from.counts === one.from.counts ? from.day >= one.from.day : !from.counts) return;
+    one.from = from;
+    const from_ = [{ row: one.want.row, at: "bank" }];
+    cells.set("opening", { value: opening, from: from_ });
+    cells.set("opened_on", { value: from.day, from: from_ });
+  };
   const account = (
     name: string,
-    from: { readonly bank: string | null; readonly digits: string | null; readonly card: boolean },
+    is: {
+      readonly bank: string | null;
+      readonly digits: string | null;
+      readonly number: string | null;
+      readonly card: boolean;
+    },
     cur: string,
     opening: number,
-    opened: string,
+    from: Bank["from"],
+    ends: ReadonlyArray<string>,
     base: Pick<Want, "by" | "at" | "changed" | "row">,
   ) => {
-    const same = from.digits
-      ? `${(from.bank ?? "").toLowerCase()}:${from.digits}`
-      : `${name.toLowerCase()}|${cur}`;
-    const known = accounts.get(same);
-    if (known !== undefined) return known;
-    const one = want(
-      {
-        kind: "accounts",
-        old: null,
-        parent: null,
-        name: `the account ${name}`,
-        key: null,
-        stage: null,
-        cur,
-        gone: null,
-        ...base,
-      },
-      {
-        name: [name, ["bank"]],
-        bank: [from.bank, ["bank"]],
-        last_digits: [from.digits, ["bank"]],
-        type: [from.card ? "card" : "account", ["bank"]],
-        opening: [opening, ["bank"]],
-        opened_on: [opened, ["bank"]],
-      },
+    const bank = plain(is.bank);
+    const fits = (one: Bank) => one.card === is.card && one.cur === cur;
+    const known =
+      accounts.find(
+        (one) =>
+          fits(one) &&
+          ends.some((at) => one.ends.has(at)) &&
+          (one.digits === null || is.digits === null),
+      ) ??
+      accounts.find(
+        (one) =>
+          fits(one) &&
+          (is.digits === null
+            ? one.digits === null && one.name.toLowerCase() === name.toLowerCase()
+            : one.digits === is.digits &&
+              (bank === "" || one.banks.size === 0 || one.banks.has(bank)) &&
+              (is.number === null || one.numbers.size === 0 || one.numbers.has(is.number))),
+      );
+    if (known !== undefined) {
+      for (const at of ends) known.ends.add(at);
+      if (bank !== "") known.banks.add(bank);
+      if (is.number !== null) known.numbers.add(is.number);
+      openAt(known, opening, from);
+      return known;
+    }
+    const taken = accounts.filter(
+      (one) => one.digits === is.digits && one.want.cells.get("bank")?.value === is.bank,
     );
-    accounts.set(same, one);
+    const last =
+      is.digits === null || taken.length === 0
+        ? is.digits
+        : taken.length === 1
+          ? `${is.digits} ${is.card ? "card" : cur}`
+          : `${is.digits} (${taken.length})`;
+    const one: Bank = {
+      want: want(
+        {
+          kind: "accounts",
+          old: null,
+          parent: null,
+          name: `the account ${name}`,
+          key: null,
+          stage: null,
+          cur,
+          gone: null,
+          ...base,
+        },
+        {
+          name: [name, ["bank"]],
+          bank: [is.bank, ["bank"]],
+          last_digits: [last, ["bank"]],
+          type: [is.card ? "card" : "account", ["bank"]],
+          opening: [opening, ["bank"]],
+          opened_on: [from.day, ["bank"]],
+        },
+      ),
+      name,
+      card: is.card,
+      cur,
+      digits: is.digits,
+      banks: new Set(bank === "" ? [] : [bank]),
+      numbers: new Set(is.number === null ? [] : [is.number]),
+      ends: new Set(ends),
+      from,
+    };
+    accounts.push(one);
     return one;
   };
   const answered = new Set<string>();
@@ -1894,12 +2031,15 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
     statement: Want,
     base: Pick<Want, "by" | "at" | "changed" | "row">,
     cells: Parameters<typeof want>[1],
-    answers: ReadonlyArray<Row>,
+    answered_: ReadonlyArray<Row> | "twice",
     by: string | null,
   ) => {
     const cur = statement.cur;
     let line: Want;
-    const ignored = row?.state === "dropped" || answers.some((one) => one.action === "ignore");
+    const twice = answered_ === "twice";
+    const answers = twice ? [] : answered_;
+    const ignored =
+      twice || row?.state === "dropped" || answers.some((one) => one.action === "ignore");
     const explained = row?.state === "done" || (answers.length > 0 && !ignored);
     if (row === undefined)
       line = want(
@@ -1938,7 +2078,12 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         to.kind === "url" || to.kind === "pull_request" ? [String(to.target)] : [],
       );
       for (const to of links.get(one.id) ?? [])
-        if (to.kind !== "url" && to.kind !== "pull_request" && !heldByDoc(to))
+        if (
+          to.kind !== "url" &&
+          to.kind !== "pull_request" &&
+          !heldByDoc(to) &&
+          !bankPairs.has(`${one.id} ${to.target}`)
+        )
           tell(to.kind === "record" ? "link_rest" : "link_source", one.id);
       if (webs.length > 0) one.more("Links", "links", webs, "webLinks");
       one.claim("worked out", ["sensitive"]);
@@ -1955,12 +2100,14 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
     }
     if (!ignored && !explained) return;
     for (const one of ignored || answers.length === 0 ? [undefined] : answers) {
-      const pay = one?.payment_id == null ? undefined : paymentWants.get(String(one.payment_id));
+      const before = json(one?.prior_json ?? null);
+      const paidBy = one?.payment_id ?? (isObject(before) ? (before.matched ?? null) : null);
+      const pay = paidBy === null ? undefined : paymentWants.get(String(paidBy));
       const moneyIn = pay?.kind === "payments" ? pay : undefined;
       const moneyOut =
         moneyIn !== undefined || one === undefined
           ? undefined
-          : one.payment_id !== null
+          : paidBy !== null
             ? pay
             : paidFor.get(String(one.target_record_id));
       const answer = want(
@@ -1988,7 +2135,14 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
                 : (ACTION_SORT[String(one?.action)] ?? "other"),
             ["bank"],
           ],
-          note: [row === undefined ? null : notes(row), ["notes"]],
+          note: [
+            twice
+              ? "This line is in another statement too, and counts there."
+              : row === undefined
+                ? null
+                : notes(row),
+            ["notes"],
+          ],
           by: [by, ["bank"]],
         },
       );
@@ -2011,43 +2165,156 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       }
     }
   };
-  const answers = Map.groupBy(
-    yield* all("kin_bank_statement_entries", "statement_id, row_index, seq"),
-    (one) => `${one.statement_id}|${one.row_index}`,
-  );
-  for (const one of yield* all("kin_bank_statements", "created_at, statement_id")) {
+  type Line = Readonly<Record<string, string | number | null>>;
+  const inward = (line: Line) => line.direction === "credit";
+  const bankEntries = rows.filter((row) => row.register_id === bankId && goes(row));
+  /** The number at the end of an account's name, when it ends in four digits. */
+  const endsIn = (text: string | null) => text?.match(/([0-9]{4})[^0-9]*$/)?.[1] ?? null;
+  const reference = (text: string | number | null | undefined) =>
+    plain(String(text ?? "")).replace(/^0+/, "");
+  /** Whether an entry of the old list is this line of a file, by what both of them say. */
+  const isLine = (row: Row, line: Line, said: Readonly<Record<string, unknown>>, cur: string) => {
+    if (Number(row.amount_minor) !== Number(line.amountMinor) || row.date_at === null) return false;
+    if (String(row.currency ?? cur) !== cur || day(Number(row.date_at)) !== line.date) return false;
+    const way = fieldOf(row, "direction");
+    if (way !== null && kinBankDirection(way) !== (inward(line) ? "credit" : "debit")) return false;
+    const [ends, number] = [endsIn(fieldOf(row, "account")), s(said.account)];
+    if (ends !== null && number !== null && ends !== number) return false;
+    const [a, b] = [reference(fieldOf(row, "reference")), reference(line.reference)];
+    if (a !== "" && b !== "") return a === b;
+    const [title, words] = [plain(String(row.title)), plain(String(line.description ?? ""))];
+    return (
+      String(row.origin_key).startsWith("alert:") ||
+      words.includes(title.slice(0, 20)) ||
+      `${title}${plain(String(row.notes ?? ""))}`.includes(words.slice(0, 20))
+    );
+  };
+  const files = readFiles.flatMap((one) => {
     const id = String(one.statement_id);
     const review = json(one.review_json);
     const said = isObject(review) ? review.statement : undefined;
     if (one.status !== "read" || !isObject(said) || !Array.isArray(said.rows)) {
       tell("statements_unread", id);
-      continue;
+      return [];
     }
     const cur = s(said.currency) || home;
-    const read = said.rows as ReadonlyArray<Readonly<Record<string, string | number | null>>>;
+    const read = said.rows as ReadonlyArray<Line>;
     for (const line of read)
       if (Number(line.amountMinor) <= 0) tell("bank_no_amount", `${id}#${line.index}`);
     const good = read.filter((line) => Number(line.amountMinor) > 0);
+    const card = said.kind === "card";
+    /** What a line does to what is ours: a card's file counts what is owed, so its sign turns. */
+    const net = good.reduce(
+      (sum, line) => sum + Number(line.amountMinor) * (inward(line) ? 1 : -1),
+      0,
+    );
+    const ours = (minor: number | null) =>
+      minor === null || minor === 0 ? minor : card ? -minor : minor;
+    // With no closing balance printed, the last line's is it, whichever end of the file that is.
+    const [top, bottom] = [read[0], read.at(-1)];
+    const after = (line: Line | undefined) => ours(n(line?.balanceMinor ?? null));
+    const start = (line: Line | undefined) => {
+      const left = after(line);
+      return left === null || line === undefined
+        ? null
+        : left - Number(line.amountMinor) * (inward(line) ? 1 : -1);
+    };
+    const down =
+      start(top) !== null && after(bottom) !== null && start(top)! + net === after(bottom)!;
+    const up =
+      start(bottom) !== null && after(top) !== null && start(bottom)! + net === after(top)!;
+    const lastFirst =
+      up &&
+      (!down || String(top?.date ?? "") > String(bottom?.date ?? "") || said.balanceStep === -1);
+    const printed = ours(n(said.closingMinor));
+    const closing =
+      printed ??
+      (lastFirst ? after(top) : after(bottom)) ??
+      after(read.findLast((line) => n(line.balanceMinor ?? null) !== null));
+    const opening =
+      ours(n(said.openingMinor)) ??
+      start(lastFirst ? bottom : top) ??
+      (closing === null ? null : closing - net);
+    const off = isObject(said.check) && said.check.status === "off";
+    const adds = closing !== null && opening !== null && closing === opening + net && !off;
+    const counts = one.applied_at !== null && one.undone_at === null;
+    if (counts && !adds) tell("bank_unbalanced", id);
     const days = good.map((line) => String(line.date)).toSorted();
-    const first = days[0];
-    const last = days.at(-1);
-    const from = s(said.from);
-    const until = s(said.to);
+    const [first, last] = [days[0], days.at(-1)];
+    const [from, until] = [s(said.from), s(said.to)];
     const starts =
       from !== null && (first === undefined || from <= first)
         ? from
         : (first ?? day(Number(one.created_at)));
     const ends = until !== null && (last === undefined || until >= last) ? until : (last ?? starts);
-    const opening = n(said.openingMinor) ?? 0;
-    const net = good.reduce(
-      (sum, line) => sum + Number(line.amountMinor) * (line.direction === "credit" ? 1 : -1),
-      0,
-    );
-    const closing = n(said.closingMinor) ?? opening + net;
-    const adds = closing === opening + net;
-    const applied = one.applied_at !== null;
-    if (applied && one.undone_at === null && !adds) tell("bank_unbalanced", id);
-    const stage = one.undone_at !== null ? "undone" : applied && adds ? "confirmed" : "to_check";
+    const own = new Set<string>();
+    /** The old list's entry of each line: the answered one, else the one that says the same. */
+    const entryOf = new Map<string, string>();
+    for (const line of good) {
+      const [answer] = answers.get(`${id}|${line.index}`) ?? [];
+      const found = at.get(String(answer?.bank_record_id));
+      if (found === undefined || !goes(found)) continue;
+      entryOf.set(String(line.index), String(found.record_id));
+      own.add(String(found.record_id));
+    }
+    // A file that isn't confirmed and names no account can't say whose lines they are.
+    const sure =
+      one.applied_at !== null || s(said.account) !== null || said.accountId === undefined;
+    for (const line of sure ? good : []) {
+      if (entryOf.has(String(line.index))) continue;
+      const alike = bankEntries.filter(
+        (row) => !own.has(String(row.record_id)) && isLine(row, line, said, cur),
+      );
+      const balance = (row: Row) => {
+        const held = fieldsOf.get(String(row.record_id))?.balance;
+        return isMoney(held) && held.minor === line.balanceMinor;
+      };
+      const found = alike.find(balance) ?? alike[0];
+      if (found === undefined) continue;
+      entryOf.set(String(line.index), String(found.record_id));
+      own.add(String(found.record_id));
+    }
+    const stage =
+      one.undone_at !== null
+        ? "undone"
+        : one.applied_at === null
+          ? "to_check"
+          : adds
+            ? "confirmed"
+            : "no_balance";
+    return [
+      {
+        one,
+        id,
+        said,
+        cur,
+        card,
+        good,
+        net,
+        ours,
+        opening,
+        closing,
+        starts,
+        ends: ends < starts ? starts : ends,
+        stage,
+        entryOf,
+      },
+    ];
+  });
+  // An entry two files hold is one line: where it was answered, else in one that counts, else the first.
+  const homeOf = new Map<string, string>();
+  const claim = (which: (file: (typeof files)[number], line: string) => boolean) => {
+    for (const file of files)
+      for (const [line, row] of file.entryOf)
+        if (!homeOf.has(row) && which(file, line)) homeOf.set(row, `${file.id}|${line}`);
+  };
+  claim((file, line) => answers.has(`${file.id}|${line}`));
+  claim((file) => file.stage === "confirmed");
+  claim(() => true);
+  for (const file of files) {
+    const { one, id, said, cur, card, good, net, ours, starts, ends, stage } = file;
+    const opening = file.opening ?? 0;
+    const closing = file.closing ?? opening + net;
     const base = {
       row: id,
       by: s(one.applied_by) ?? "",
@@ -2056,8 +2323,19 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
     };
     const digits = s(said.account);
     const name =
-      s(one.account) ??
+      (s(one.account) === digits ? null : s(one.account)) ??
       ([said.bank, said.account].filter(Boolean).join(" ").trim() || "Bank account");
+    const counts = stage === "confirmed";
+    const chain = counts ? [`${opening}`, `${closing}`] : [];
+    const held = account(
+      name,
+      { bank: s(said.bank), digits, number: s(said.accountId), card },
+      cur,
+      counts ? opening : 0,
+      { counts, day: starts },
+      chain,
+      base,
+    );
     const statement = want(
       {
         ...base,
@@ -2069,25 +2347,13 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         stage,
         cur,
         since: Number(one.undone_at ?? one.applied_at ?? one.created_at),
-        before: stage === "undone" ? "confirmed" : stage === "confirmed" ? "to_check" : null,
+        before: stage === "undone" ? "confirmed" : stage === "to_check" ? null : "to_check",
         gone: null,
       },
       {
-        account: [
-          {
-            ref: account(
-              name,
-              { bank: s(said.bank), digits, card: said.kind === "card" },
-              cur,
-              opening,
-              starts,
-              base,
-            ),
-          },
-          ["bank"],
-        ],
+        account: [{ ref: held.want }, ["bank"]],
         starts: [starts, ["bank"]],
-        ends: [ends < starts ? starts : ends, ["bank"]],
+        ends: [ends, ["bank"]],
         opening: [opening, ["bank"]],
         closing: [closing, ["bank"]],
         file: [one.attachment_id!, ["bank"]],
@@ -2095,11 +2361,12 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       },
     );
     for (const line of good) {
-      const matched = answers.get(`${id}|${line.index}`) ?? [];
-      const found = at.get(String(matched[0]?.bank_record_id));
-      const row = goes(found) ? found : undefined;
-      const own = row === undefined ? undefined : fieldsOf.get(String(row.record_id));
-      const balance = own?.balance;
+      const index = String(line.index);
+      const held = file.entryOf.get(index);
+      const twice = held !== undefined && homeOf.get(held) !== `${id}|${index}`;
+      if (twice) tell("bank_twice", `${id}#${index}`);
+      const row = twice || held === undefined ? undefined : at.get(held);
+      const own = row === undefined ? undefined : fieldsOf.get(held!);
       const mine =
         row === undefined
           ? base
@@ -2115,21 +2382,26 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         mine,
         {
           statement: [{ ref: statement }, []],
-          day: [line.date!, ["bank"]],
+          day: [line.date!, ["bank", "date"]],
           what: [(row?.title || line.description) ?? "Bank line", ["title"]],
-          direction: [line.direction === "credit" ? "in" : "out", ["bank"]],
+          direction: [inward(line) ? "in" : "out", ["bank", "fields.direction"]],
           amount: [line.amountMinor!, ["amount"]],
-          balance: [isMoney(balance) ? balance.minor : (line.balanceMinor ?? null), ["bank"]],
-          reference: [s(own?.reference) ?? line.reference ?? null, ["bank"]],
+          balance: [
+            ours(isMoney(own?.balance) ? own.balance.minor : n(line.balanceMinor ?? null)),
+            ["bank", "fields.balance"],
+          ],
+          reference: [s(own?.reference) ?? line.reference ?? null, ["bank", "fields.reference"]],
         },
-        matched.filter((entry) => entry.action !== "row"),
-        s(one.applied_by) ?? (row === undefined ? null : mine.by || null),
+        twice
+          ? "twice"
+          : (answers.get(`${id}|${index}`) ?? []).filter((entry) => entry.action !== "row"),
+        twice
+          ? s(one.applied_by)
+          : (s(one.applied_by) ?? (row === undefined ? null : mine.by || null)),
       );
     }
   }
-  const loose = rows.filter(
-    (row) => row.register_id === bankId && goes(row) && !answered.has(String(row.record_id)),
-  );
+  const loose = bankEntries.filter((row) => !answered.has(String(row.record_id)));
   for (const group of Map.groupBy(
     loose,
     (row) => `${fieldOf(row, "account") ?? "Bank account"}|${String(row.currency ?? home)}`,
@@ -2141,7 +2413,12 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
     const days = good.map((row) => day(Number(row.date_at ?? row.created_at))).toSorted();
     const cur = String(good[0]!.currency ?? home);
     const name = fieldOf(good[0], "account") ?? "Bank account";
-    const inward = (row: Row) => fieldOf(row, "direction") === "credit";
+    const cameIn = (row: Row) => {
+      const way = fieldOf(row, "direction");
+      const says = way === null ? null : kinBankDirection(way);
+      if (says === null) tell("bank_no_direction", String(row.record_id));
+      return says === "credit";
+    };
     const base = {
       row: String(good[0]!.record_id),
       by: someone(good[0]!.created_by_kind, good[0]!.created_by_id) ?? "",
@@ -2149,9 +2426,26 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       changed: Number(good.at(-1)!.updated_at),
     };
     const net = good.reduce(
-      (sum, row) => sum + Number(row.amount_minor) * (inward(row) ? 1 : -1),
+      (sum, row) => sum + Number(row.amount_minor) * (cameIn(row) ? 1 : -1),
       0,
     );
+    const digits = endsIn(name);
+    const same = accounts.filter(
+      (one) => one.cur === cur && one.digits !== null && one.digits === digits,
+    );
+    const held =
+      (same.length === 1 ? same[0] : undefined) ??
+      accounts.find((one) => one.cur === cur && one.name.toLowerCase() === name.toLowerCase()) ??
+      account(
+        name,
+        { bank: null, digits, number: null, card: false },
+        cur,
+        0,
+        { counts: false, day: days[0]! },
+        [],
+        base,
+      );
+    // Entries no file speaks for have no balance either, so they never count as one.
     const statement = want(
       {
         ...base,
@@ -2160,15 +2454,12 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         parent: null,
         name: `the entries of ${name}`,
         key: null,
-        stage: "confirmed",
+        stage: "no_balance",
         cur,
         gone: null,
       },
       {
-        account: [
-          { ref: account(name, { bank: null, digits: null, card: false }, cur, 0, days[0]!, base) },
-          ["bank"],
-        ],
+        account: [{ ref: held.want }, ["bank"]],
         starts: [days[0]!, ["bank"]],
         ends: [days.at(-1)!, ["bank"]],
         opening: [0, []],
@@ -2179,6 +2470,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
     for (const row of good) {
       const own = fieldsOf.get(String(row.record_id))!;
       const by = someone(row.created_by_kind, row.created_by_id);
+      const balance = isMoney(own.balance) ? own.balance.minor : null;
       bankLine(
         row,
         statement,
@@ -2190,12 +2482,15 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
         },
         {
           statement: [{ ref: statement }, []],
-          day: [day(Number(row.date_at ?? row.created_at)), ["bank"]],
+          day: [day(Number(row.date_at ?? row.created_at)), ["bank", "date"]],
           what: [row.title || "Bank line", ["title"]],
-          direction: [inward(row) ? "in" : "out", ["bank"]],
+          direction: [cameIn(row) ? "in" : "out", ["bank", "fields.direction"]],
           amount: [row.amount_minor!, ["amount"]],
-          balance: [isMoney(own.balance) ? own.balance.minor : null, ["bank"]],
-          reference: [s(own.reference), ["bank"]],
+          balance: [
+            held.card && balance !== null && balance !== 0 ? -balance : balance,
+            ["bank", "fields.balance"],
+          ],
+          reference: [s(own.reference), ["bank", "fields.reference"]],
         },
         [],
         by,
@@ -2203,9 +2498,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
     }
   }
   // A list's own rules have no place in a Space made from it.
-  const RULES = "computed rollups lookups children actions moves check numbering remindOn".split(
-    " ",
-  );
+  const RULES = "computed rollups lookups children actions check numbering remindOn".split(" ");
   for (const [register, { row, def }] of registers) {
     if (row.built_in !== 0 || register === bankId || register === "goals") continue;
     const starter = KIND[register];
@@ -2249,7 +2542,19 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       readonly categoryLabels?: Readonly<Record<string, string>>;
       readonly states?: unknown;
       readonly stateLabels?: Readonly<Record<string, string>>;
+      readonly moves?: ReadonlyArray<{ readonly from: string; readonly to: string }>;
     };
+    if (labels.moves !== undefined) {
+      const way = (from: string, to: string) => `${from} to ${to}`;
+      const asked = new Set(labels.moves.map((move) => way(move.from, move.to)));
+      const there = new Set(
+        Object.values(made.d.moves ?? {}).flatMap((move) =>
+          move.from.map((from) => way(from, move.to)),
+        ),
+      );
+      if (asked.symmetricDifference(there).size > 0)
+        wrong.push(`${String(row.name)}: an entry moves on another way than it did`);
+    }
     for (const one of Array.isArray(labels.categories) ? labels.categories.map(String) : [])
       if (!made.fields.category?.d.of?.map(String).includes(labels.categoryLabels?.[one] ?? one))
         wrong.push(`${String(row.name)}: the category ${one} is gone`);
@@ -2267,7 +2572,9 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (orgId: KinOrg
       ? []
       : (kindOfList(register) ?? []),
   );
-  return { archived, wants, told, wrong, docLinks, stageFor, dealAt, home, zone };
+  const lists = new Map([...kindsOfLists].map(([register, kind]) => [kind, register]));
+  const listOf = (kind: string) => lists.get(kind);
+  return { archived, wants, told, wrong, docLinks, listOf, stageFor, dealAt, home, zone };
 });
 export type OldWorld = Effect.Success<ReturnType<typeof readOld>>;
 

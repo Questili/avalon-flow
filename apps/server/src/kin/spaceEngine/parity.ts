@@ -35,6 +35,7 @@ import {
 import { columnOf, holdsOf, tableOf } from "./store/catalog.ts";
 import { pageAndSums, tallied } from "./store/answers.ts";
 import { sharedPassPlans } from "./store/readSession.ts";
+import { withAlso } from "./roles.ts";
 import type { Raw } from "./types.ts";
 
 type Row = Record<string, unknown>;
@@ -379,7 +380,7 @@ export function parity(
   const roles = Object.keys(c.roles);
   const people: Who[] = [
     { id: "owner", owner: true, roles: [] },
-    ...roles.map((role) => ({ id: "ana", owner: false, roles: [role] })),
+    ...roles.map((role) => ({ id: "ana", owner: false, roles: withAlso(c, [role]) })),
     ...(roles.length > 1 ? [{ id: "ana", owner: false, roles }] : []),
   ];
   const today = states[0]?.today ?? "2026-12-22";

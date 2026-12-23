@@ -33,6 +33,8 @@ export const roleWord = (role: string) => capital(spaced(role));
 
 export const listed = (words: ReadonlyArray<string>) =>
   words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+export const either = (words: ReadonlyArray<string>) =>
+  words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
 export const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
 export const typeOf = (c: C, kind: string, name: string): T | undefined =>

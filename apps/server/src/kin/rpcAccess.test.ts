@@ -147,6 +147,7 @@ const MEMBER = [
   "kin.engine.transfer.runs",
   "kin.engine.transfer.undo",
   "kin.engine.undo",
+  "kin.engine.unseen",
   "kin.engine.views.delete",
   "kin.engine.views.keep",
   "kin.engine.views.list",

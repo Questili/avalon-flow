@@ -21,11 +21,13 @@ import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { useBarOverlap } from "../../../components/ui/useBarInset";
 import type { EngineFileChoices, EngineFileUpload } from "./EngineFileField";
 import { EngineFormField, type EngineChoices } from "./EngineFormFields";
+import type { KinWorkTarget } from "../state/useKinWork";
 import type { EngineAdd } from "./engineAdds";
 import { EngineAnswerBody } from "./EngineSheets";
 import { engineCurrencyOf } from "./enginePage";
 import type { EngineBefore } from "./engineUndo";
 import { engineConfirmed, useEngineActs, type EngineSend } from "./useEngineActs";
+import { useKinEngineUnseen } from "./useKinEngine";
 
 /** Above what was typed there is room to name this many records. */
 const NAMED_AT_MOST = 3;
@@ -33,6 +35,7 @@ const NAMED_AT_MOST = 3;
 const ABOVE_FIELD = 12;
 
 export interface EngineFormProps {
+  readonly target: KinWorkTarget;
   /** What is being done, with every field it asks for. */
   readonly doable: KinEngineDoable;
   readonly row: KinEngineRow | null;
@@ -85,6 +88,7 @@ export function EngineForm(props: EngineFormProps) {
     m,
   };
   const sent = kinFormCommand(doable, draft, row, typing);
+  const unseen = useKinEngineUnseen(props.target, doable, draft, row?.id);
   const { answer } = acts;
   const refusal =
     answer?._tag === "refused" ? kinRefusal(answer, doable, m, props.about?.id) : null;
@@ -184,6 +188,7 @@ export function EngineForm(props: EngineFormProps) {
         field={field}
         value={draft[field.name] ?? ""}
         problem={problemOf(field.name)}
+        note={field.type._tag === "person" ? unseen(field.name, m) : null}
         currency={currency}
         country={props.country}
         disabled={busy}

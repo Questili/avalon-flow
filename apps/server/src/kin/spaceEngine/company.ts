@@ -1,5 +1,14 @@
 // Several Spaces as one company: one map of kinds, each with one home, and what each Space adds to another's.
-import { compile, named, Problem, type C, type Def, type FieldDef, type KindDef } from "./lang.ts";
+import {
+  compile,
+  grantsIn,
+  named,
+  Problem,
+  type C,
+  type Def,
+  type FieldDef,
+  type KindDef,
+} from "./lang.ts";
 import type { Source } from "./types.ts";
 import { yaml } from "./yaml.ts";
 
@@ -112,7 +121,8 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
       const home = homes.get(k);
       const place = alone ? `kinds.${k}` : `${d.space}: kinds.${k}`;
       if (home) report(place, `${home} already has a kind called "${k}". Use that one.`, [k]);
-      else if (!isName(k)) report(place, `"${k}" can't be a name. Use small letters and _.`);
+      else if (!isName(k) || k === "also")
+        report(place, `"${k}" can't be a name. Use small letters and _.`);
       else if (!isMap(kind)) report(place, "A kind needs its fields.");
       else {
         const made = bare(kind) as KindDef;
@@ -191,9 +201,9 @@ export function combine(defs: ReadonlyArray<Def>, alone: boolean): Combined {
       def.figures[own(f)] = src;
       added.set(`figures.${own(f)}`, d.space);
     }
-    for (const [r, grants] of Object.entries(d.roles ?? {})) {
+    for (const r of Object.keys(d.roles ?? {})) {
       const role = (def.roles[r] ??= named());
-      for (const [k, g] of Object.entries(grants ?? {})) {
+      for (const [k, g] of grantsIn(d, r)) {
         const home = homes.get(k);
         if (home && home !== d.space)
           report(`${d.space}: roles.${r}.${k}`, `Only ${home} says who may see and change ${k}.`);

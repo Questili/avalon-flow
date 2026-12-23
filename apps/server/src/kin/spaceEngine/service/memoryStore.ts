@@ -30,7 +30,7 @@ import { keepPrint } from "../keepPrint.ts";
 import { takeBack } from "../takeBack.ts";
 import { requestKey } from "../store/requestKey.ts";
 import { titlesOf } from "../store/titles.ts";
-import { heldIn, withHeldRoles } from "../roles.ts";
+import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
 import type {
   Change,
   Company,
@@ -40,6 +40,7 @@ import type {
   Outcome,
   Raw,
   RawRow,
+  RolesGiven,
   Noted,
   Source,
   SpaceNote,
@@ -60,7 +61,8 @@ type Room = {
   state: State;
   seq: number;
   readonly paused: Set<string>;
-  readonly roles: Map<string, Map<string, ReadonlyArray<string>>>;
+  /** By person, null being everyone, then by Space. */
+  readonly roles: Map<string | null, Map<string, ReadonlyArray<string>>>;
   readonly log: Array<Change>;
   readonly answered: Map<string, Outcome>;
   readonly moved: PubSub.PubSub<Moved>;
@@ -69,6 +71,16 @@ type Room = {
   readonly notes: Array<Noted>;
 };
 type Bag = Readonly<Record<string, number>>;
+
+const rolesIn = (room: Room, person: string) =>
+  withAlso(
+    room.company.c,
+    [person, null].flatMap((id) =>
+      [...(room.roles.get(id) ?? [])].flatMap(([space, roles]) =>
+        roles.map((role) => heldIn(space, role)),
+      ),
+    ),
+  );
 
 const PAGE = 50;
 const isBag = (value: Raw): value is Bag =>
@@ -344,27 +356,33 @@ export const makeMemoryStore = (options: {
     who: (org, person) =>
       Effect.sync(() => ({
         ...person,
-        roles: [...(roomOf(org).roles.get(person.id) ?? [])].flatMap(([space, roles]) =>
-          roles.map((role) => heldIn(space, role)),
-        ),
+        roles: person.owner ? [] : rolesIn(roomOf(org), person.id),
       })),
-    setRoles: (org, input) =>
-      Effect.suspend(() => {
-        const room = roomOf(org);
-        const live = room.company.sources.find((one) => one.space === input.space);
-        if (input.version !== undefined && live?.version !== input.version)
-          return Effect.succeed(false);
+    setRoles: Effect.fnUntraced(function* (org, some) {
+      const room = roomOf(org);
+      const all = [some].flat() as ReadonlyArray<RolesGiven>;
+      const isLive = ({ space, version }: RolesGiven) =>
+        version === undefined ||
+        room.company.sources.some((one) => one.space === space && one.version === version);
+      if (!all.every(isLive)) return false;
+      for (const input of all) {
         const held = room.roles.get(input.person) ?? new Map<string, ReadonlyArray<string>>();
         const had = held.get(input.space) ?? [];
         const roles = typeof input.roles === "function" ? input.roles(had) : input.roles;
         const gave = roles.filter((role) => !had.includes(role));
         const took = had.filter((role) => !roles.includes(role));
-        if (gave.length + took.length === 0) return Effect.succeed(true);
+        if (gave.length + took.length === 0) continue;
         room.roles.set(input.person, held.set(input.space, roles));
         const { space, person, by } = input;
-        return Effect.as(
-          definitionMoved(room, {}, by, [{ did: "roles", space, person, gave, took }]),
-          true,
+        yield* definitionMoved(room, {}, by, [{ did: "roles", space, person, gave, took }]);
+      }
+      return true;
+    }),
+    holding: (org) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        return new Map(
+          [...room.roles.keys()].flatMap((id) => (id === null ? [] : [[id, rolesIn(room, id)]])),
         );
       }),
     record: (org, who, id) =>

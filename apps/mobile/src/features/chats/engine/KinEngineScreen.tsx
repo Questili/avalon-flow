@@ -38,6 +38,7 @@ import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
+import { EngineAskPeople } from "./govern/EngineAskPeople";
 import { EngineGoneScreen } from "./govern/EngineArchived";
 import { useEngineManageMenuItems } from "./govern/useKinEngineGovern";
 import { KinEnginePage } from "./KinEnginePage";
@@ -311,10 +312,13 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
   };
   const pull = useKinListPull(false, again);
   const { draft } = held;
+  const online = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
+  /** What just went live with nobody but owners in it. */
+  const [asks, setAsks] = useState<ReadonlyArray<string>>([]);
   useKinCheckOnArrival({
     made: params.made ?? null,
     draft: draft._tag === "ready" ? draft.value : null,
-    online: kinHostLink(useKinHostAt(target.environmentId)) === "connected",
+    online,
     refresh: held.refresh,
     check: held.check,
   });
@@ -324,19 +328,26 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
   const { value } = draft;
   const name = value.name ?? gt`Draft`;
   const about: ReactNode = (
-    <EngineDraft
-      draft={value}
-      progress={held.progress}
-      checking={held.checking}
-      busy={held.busy}
-      problem={held.problem}
-      onCheck={held.check}
-      onPublish={(card, answer) => void held.publish(card, answer)}
-      onConnect={() => navigation.navigate("KinConnections", { ...target })}
-      onOpenLive={() =>
-        navigation.dispatch(StackActions.replace("KinEngine", { ...target, space: value.space }))
-      }
-    />
+    <>
+      <EngineDraft
+        draft={value}
+        progress={held.progress}
+        checking={held.checking}
+        busy={held.busy}
+        problem={held.problem}
+        onCheck={held.check}
+        onPublish={(card, answer) =>
+          void held.publish(card, answer).then((done) => setAsks(done?.asks ?? []))
+        }
+        onConnect={() => navigation.navigate("KinConnections", { ...target })}
+        onOpenLive={() =>
+          navigation.dispatch(StackActions.replace("KinEngine", { ...target, space: value.space }))
+        }
+      />
+      {asks.length === 0 ? null : (
+        <EngineAskPeople target={target} spaces={asks} online={online} onDone={() => setAsks([])} />
+      )}
+    </>
   );
   // A draft with mistakes in it has no page yet; what needs fixing still shows.
   if (page._tag !== "ready")

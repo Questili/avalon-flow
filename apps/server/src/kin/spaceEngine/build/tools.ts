@@ -37,6 +37,7 @@ import type { C, Def, FieldDef } from "../lang.ts";
 import { near } from "../parse.ts";
 import { holdersOf, outlinesFor } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
+import { givenTo } from "../service/unseen.ts";
 import { triggerMaker } from "../triggers/wake.ts";
 import type { SpaceActFile } from "../../widgets/cardPlans.ts";
 import type {
@@ -53,6 +54,7 @@ import { filesGiven, fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { problem, treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
 import { canText } from "./can.ts";
+import { peopleIn } from "./layer.ts";
 import { postActCard, postCards, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
@@ -200,7 +202,8 @@ export const SpaceManageAskInput = Schema.Struct({
     description: "With give_role or take_role: a role from space_map, such as sales.",
   }),
   person: Schema.optional(Schema.String).annotate({
-    description: "With give_role or take_role: whose, by name.",
+    description:
+      "With give_role or take_role: whose, by name, or everyone for the whole team now and later.",
   }),
 });
 export const SpaceManageAskResult = Schema.Struct({
@@ -321,6 +324,8 @@ export const SpaceDoResult = Schema.Union([
     saved: Schema.Array(FoundRow),
     /** The same call already saved this in this turn; nothing was done twice. */
     already: Schema.optional(Schema.Literal(true)),
+    /** Who was given one of these and can't open it. */
+    note: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     ok: Schema.Literal(false),
@@ -542,10 +547,13 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
       }`,
     );
   }
-  const held = live === undefined ? undefined : yield* build.people(asker, input.space);
-  const roles = held?.roles.map(
-    (one) => `${one.role}: ${listedNames(one.people.map((person) => person.name)) || "nobody"}`,
-  );
+  const held = live === undefined ? undefined : yield* build.people(asker, { space: input.space });
+  const roles = held?.roles
+    .filter((one) => one.in.some((part) => part.space === input.space))
+    .map((one) => {
+      const names = one.people.map((person) => person.name);
+      return `${one.role}: ${listedNames(one.everyone === undefined ? names : ["everyone", ...names]) || "nobody"}`;
+    });
   const past =
     live === undefined && !away.some((one) => one.space === input.space)
       ? []
@@ -826,6 +834,8 @@ const runManageAsk = Effect.fnUntraced(function* (
         `Say which role and whose: {"space": "${space}", "change": "${input.change}", "role": "sales", "person": "Zoya"}.`,
       );
     const found = yield* personNamed(orgId, person);
+    if (found._tag !== "found" && person.trim().toLowerCase() === "everyone")
+      return { do: input.change, role, person: null } satisfies ManageChange;
     if (found._tag !== "found") return yield* invalid(personMiss(person, found));
     return { do: input.change, role, person: found.item.id } satisfies ManageChange;
   });
@@ -1209,13 +1219,56 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
               : Effect.void,
           ),
         );
-  if ("ok" in done)
+  if ("ok" in done) {
+    const note = yield* unseenNote(store, orgId, who, commands, done.wrote);
     return {
       ok: true as const,
       saved: yield* rows(done.wrote.map((one) => one.id)),
       ...(done.repeat ? { already: true as const } : {}),
+      ...(note === undefined ? {} : { note }),
     };
+  }
   return yield* explainFailure(done);
+});
+
+/** People these commands gave a record to who can't open it, now that it is saved. */
+const unseenNote = Effect.fnUntraced(function* (
+  store: SpaceStore,
+  orgId: KinOrgId,
+  who: Who,
+  commands: ReadonlyArray<Cmd>,
+  wrote: ReadonlyArray<{ readonly id: string }>,
+) {
+  const { c } = yield* store.company(orgId);
+  const set = new Set(
+    commands.flatMap((one) => ("with" in one ? Object.keys(one.with ?? {}) : [])),
+  );
+  const given = (yield* Effect.forEach([...new Set(wrote.map((one) => one.id))], (id) =>
+    Effect.map(store.record(orgId, who, id), (row) =>
+      row === undefined
+        ? []
+        : givenTo(
+            c,
+            row.kind,
+            Object.fromEntries(Object.entries(row.cells).filter(([name]) => set.has(name))),
+            who.id,
+          ).map((person) => ({ id, person })),
+    ),
+  )).flat();
+  if (given.length === 0) return undefined;
+  const team = yield* peopleIn(orgId);
+  const shut = yield* Effect.forEach(given, ({ id, person }) =>
+    Effect.gen(function* () {
+      const them = team.find((one) => one.id === person && one.here);
+      if (them === undefined || them.owner) return [];
+      const seen = yield* store.record(orgId, yield* store.who(orgId, them), id);
+      return seen === undefined ? [`${them.name} can't open ${id}`] : [];
+    }),
+  );
+  const lines = [...new Set(shut.flat())];
+  return lines.length === 0
+    ? undefined
+    : `${lines.join(". ")}. It is saved, but they won't see it. Say so: an owner can give them a role that opens it, and what it is linked to.`;
 });
 
 const runMap = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceMapInput.Type) {

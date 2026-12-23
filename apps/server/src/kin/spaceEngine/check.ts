@@ -55,7 +55,7 @@ import { waysOut } from "./checker/wayOut.ts";
 import { playExamples } from "./examples.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
-import { roleNotes } from "./checker/roleNotes.ts";
+import { needNotes, roleNotes } from "./checker/roleNotes.ts";
 import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
@@ -1088,7 +1088,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   // 3. Parts nobody can use.
   out.exercised.dead += used.size;
   for (const { at, why } of unseen()) report("dead", at, why, () => []);
-  out.notices = [...new Set(out.notices)];
+  const known = new Set(old ? needNotes(old) : []);
+  out.notices = [...new Set([...out.notices, ...needNotes(c).filter((one) => !known.has(one))])];
   const roleWorlds = Object.values(c.roles).reduce(
     (n, grants) => n + 1 + Object.values(grants).filter((g) => g.see).length,
     0,
