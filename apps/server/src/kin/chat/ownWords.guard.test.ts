@@ -22,6 +22,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/chat/KinChatService.ts": [6, 0, 0, SHOWN],
   "kin/chat/KinGroups.ts": [1, 0, 0, SHOWN],
   "kin/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
+  // Which messages can carry the names an agent wrote, so its links show; a person's have none.
+  "kin/chat/messageLinks.ts": [1, 0, 0, SHOWN],
   "kin/chat/messageSearch.ts": [4, 0, 0, SHOWN],
   "kin/chat/messageView.ts": [1, 0, 0, SHOWN],
   "kin/chat/systemNotice.ts": [1, 2, 0, SHOWN],

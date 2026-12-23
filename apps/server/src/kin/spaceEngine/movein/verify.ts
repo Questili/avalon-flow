@@ -239,6 +239,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
           AND n.author_kind = c.author_kind AND n.author_id = c.author_id
           AND n.files_json = c.files_json AND n.created_at = c.created_at
           AND n.removed_at IS c.removed_at AND n.removed_by_id IS c.removed_by_id
+          AND n.coding_agent_key IS c.coding_agent_key
         WHERE c.org_id = ${orgId}) AS kept,
       (SELECT COUNT(*) FROM kin_record_comment_files f JOIN kin_record_comments c
         ON c.org_id = f.org_id AND c.comment_id = f.comment_id
