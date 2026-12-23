@@ -464,7 +464,7 @@ const handoverEntry = define({
 const filingShown = (plan: FilingPlan) =>
   plan.apply
     ? { button: "Apply", line: "Make the changes shown in Files" }
-    : { button: "Leave as is", line: "Keep the files where they are" };
+    : { button: "Not now", line: "Keep the files where they are" };
 const filingEntry = define({
   name: "files.filing",
   kind: "filing",
