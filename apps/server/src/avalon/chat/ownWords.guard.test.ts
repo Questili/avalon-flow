@@ -26,6 +26,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/chat/messageLinks.ts": [1, 0, 0, SHOWN],
   "avalon/chat/messageSearch.ts": [4, 0, 0, SHOWN],
   "avalon/chat/messageView.ts": [1, 0, 0, SHOWN],
+  // An agent's answer to what someone wrote stays; nothing is trusted for it.
+  "avalon/chat/ownMessages.ts": [1, 0, 0, SHOWN],
   "avalon/chat/systemNotice.ts": [1, 2, 0, SHOWN],
   "avalon/connections/Sending.ts": [1, 0, 0, SHOWN],
   "avalon/connections/privateTurn.ts": [0, 2, 0, OWN_WORD],

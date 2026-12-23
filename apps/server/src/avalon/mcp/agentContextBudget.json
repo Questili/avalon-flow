@@ -1,11 +1,11 @@
 {
-  "mcpToolListJsonBytes": 72956,
-  "avalonToolListJsonBytes": 3315,
+  "mcpToolListJsonBytes": 73087,
+  "avalonToolListJsonBytes": 3333,
   "avalonInstructionsBytes": {
-    "owner": 9932,
-    "confined": 9921
+    "owner": 9978,
+    "confined": 9967
   },
-  "avalonSharedInstructionsHash": "82c4b89ab35cc4c5aa6efdfeaec8a0fe5cb6d5fe2d0fd47164e5524124f03edf",
+  "avalonSharedInstructionsHash": "e5d021b43f6d31da523ee82a6eefda67d0a92e82723e96608e18a513d15fed7b",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {
@@ -49,11 +49,11 @@
       "schema": 836
     },
     "doc_create": {
-      "desc": 776,
+      "desc": 787,
       "schema": 1239
     },
     "doc_edit": {
-      "desc": 525,
+      "desc": 531,
       "schema": 845
     },
     "doc_history": {
@@ -66,7 +66,7 @@
     },
     "doc_move": {
       "desc": 268,
-      "schema": 758
+      "schema": 761
     },
     "files_list": {
       "desc": 215,
@@ -121,15 +121,15 @@
       "schema": 733
     },
     "avalon_cancel": {
-      "desc": 255,
+      "desc": 264,
       "schema": 81
     },
     "avalon_chart": {
-      "desc": 1424,
+      "desc": 1427,
       "schema": 2080
     },
     "avalon_chat_post": {
-      "desc": 357,
+      "desc": 360,
       "schema": 292
     },
     "avalon_chat_read": {
@@ -137,7 +137,7 @@
       "schema": 271
     },
     "avalon_chat_search": {
-      "desc": 260,
+      "desc": 263,
       "schema": 125
     },
     "avalon_computer": {
@@ -149,7 +149,7 @@
       "schema": 231
     },
     "avalon_connection_call": {
-      "desc": 765,
+      "desc": 774,
       "schema": 178
     },
     "avalon_connection_key": {
@@ -169,12 +169,12 @@
       "schema": 88
     },
     "avalon_defer": {
-      "desc": 470,
+      "desc": 473,
       "schema": 716
     },
     "avalon_document": {
-      "desc": 960,
-      "schema": 718
+      "desc": 966,
+      "schema": 721
     },
     "avalon_github_comment": {
       "desc": 218,
@@ -197,7 +197,7 @@
       "schema": 451
     },
     "avalon_github_review_ask": {
-      "desc": 640,
+      "desc": 643,
       "schema": 134
     },
     "avalon_github_watch": {
@@ -205,7 +205,7 @@
       "schema": 302
     },
     "avalon_hand_off": {
-      "desc": 1037,
+      "desc": 1040,
       "schema": 376
     },
     "avalon_journal": {
@@ -233,11 +233,11 @@
       "schema": 182
     },
     "avalon_relay": {
-      "desc": 754,
+      "desc": 757,
       "schema": 618
     },
     "avalon_schedule": {
-      "desc": 620,
+      "desc": 629,
       "schema": 752
     },
     "avalon_schedule_control": {
@@ -257,7 +257,7 @@
       "schema": 134
     },
     "avalon_visual": {
-      "desc": 2137,
+      "desc": 2167,
       "schema": 138
     },
     "avalon_widget_upsert": {
@@ -281,7 +281,7 @@
       "schema": 442
     },
     "memory_write": {
-      "desc": 1205,
+      "desc": 1208,
       "schema": 1781
     },
     "message_replace": {
@@ -359,19 +359,19 @@
   },
   "avalonLeadPromptBytes": {
     "ownerReply": 1709,
-    "setUp": 3109,
-    "checkIn": 3475,
-    "pulse": 3515,
-    "scheduled": 3763,
-    "reminder": 3174,
-    "groupReply": 2768
+    "setUp": 3112,
+    "checkIn": 3490,
+    "pulse": 3533,
+    "scheduled": 3784,
+    "reminder": 3183,
+    "groupReply": 2774
   },
-  "avalonToolIndexBytes": 7091,
+  "avalonToolIndexBytes": 7168,
   "avalonTurnStartBytes": {
-    "claudeAgent": 24998,
-    "codex": 24860,
-    "acpRegistry": 25249,
-    "antigravity": 25249,
-    "opencode": 24824
+    "claudeAgent": 25149,
+    "codex": 25011,
+    "acpRegistry": 25400,
+    "antigravity": 25400,
+    "opencode": 24975
   }
 }

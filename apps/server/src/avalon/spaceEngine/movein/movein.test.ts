@@ -1,4 +1,5 @@
 // Loaded first: the chat and trigger modules import each other.
+import { readBell } from "../../bell/bell.ts";
 import { allTold } from "../../bell/bell.testkit.ts";
 import "../../chat/AvalonChatService.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- isolated temp sqlite files for backup/crash tests.
@@ -2090,11 +2091,9 @@ describe("Space movein one-time transfer", () => {
         assert.include(news, "Private board note");
         assert.notInclude(news, "Design the menu page");
         yield* sweepOrg(orgId, NOW);
-        const sql = yield* SqlClient.SqlClient;
-        const said = yield* sql<{ body: string }>`SELECT body FROM avalon_messages
-          WHERE org_id = ${orgId} AND author_kind = 'system'`;
-        assert.include(said.map((one) => one.body).join(), "Private board note");
-        assert.notInclude(said.map((one) => one.body).join(), "Design the menu page");
+        const said = (yield* readBell(orgId, ownerId)).items.map((one) => one.title);
+        assert.include(said, "Private board note");
+        assert.notInclude(said, "Design the menu page");
       }).pipe(inUse(dbPath));
     }).pipe(Effect.scoped),
   );

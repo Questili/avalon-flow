@@ -121,7 +121,6 @@
   "packages/client-runtime/src/avalon/avalonDocs.ts": 37,
   "packages/client-runtime/src/avalon/avalonGitHub.ts": 75,
   "packages/client-runtime/src/avalon/avalonGroups.ts": 1,
-  "packages/client-runtime/src/avalon/avalonHandOver.ts": 2,
   "packages/client-runtime/src/avalon/avalonHost.ts": 1,
   "packages/client-runtime/src/avalon/avalonHostCare.ts": 11,
   "packages/client-runtime/src/avalon/avalonIntro.ts": 4,

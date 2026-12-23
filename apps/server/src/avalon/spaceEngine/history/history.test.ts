@@ -863,14 +863,21 @@ screens:
         assert.deepEqual(yield* marks(place), ["web:evil.example"]);
       }
 
-      // A coding agent's key and a file.
+      // A coding agent's key, and what a file says that is too long to have been read on its card.
       for (const [via, stamp] of [
         ["key:key-1", "coding-agent:Work laptop"],
         ["import:imp-1", "import"],
       ] as const) {
         const made = yield* act(
           "rhea",
-          [{ do: "add", kind: "places", as: "it", with: { name: via } }],
+          [
+            {
+              do: "add",
+              kind: "places",
+              as: "it",
+              with: { name: via, about: `${bad}. `.repeat(6) },
+            },
+          ],
           via,
         );
         assert.deepEqual(yield* marks(idOf(made, "it")), [stamp]);
