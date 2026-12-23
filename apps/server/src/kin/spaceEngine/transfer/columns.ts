@@ -243,6 +243,9 @@ export const guessColumns = (
     }
   });
 
+  const one = kind ? fold(kindWords(kindName, kind.d as { words?: unknown }).one) : "";
+  const isTitleWord = (folded: string) =>
+    TITLE_WORDS.includes(folded) || ["item name", one, `${one} name`].includes(folded);
   // Last, a plain word such as "Amount", where only one field left could hold it.
   headers.forEach((header, index) => {
     if (targets[index] !== "skip") return;
@@ -251,7 +254,7 @@ export const guessColumns = (
     const title = left.find((field) => field.name === kind?.d.title);
     const alike = left.filter((field) => PLAIN_WORDS[field.kind]?.includes(folded) === true);
     const only =
-      title !== undefined && TITLE_WORDS.includes(folded)
+      title !== undefined && isTitleWord(folded)
         ? title
         : alike.length === 1
           ? alike[0]

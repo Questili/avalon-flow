@@ -843,6 +843,17 @@ describe("SpaceTransfer", () => {
         read.columns.map((one) => one.target),
         ["code", "worth", "keeper", "skip"],
       );
+      const spoken = yield* checkPaste(
+        "rhea",
+        "shelf",
+        "boxes",
+        "Item Name\tAmount\tOwner\nB-2\t40/-\tRhea Kapoor\nB-3\tRs 1,250 /-\tRhea Kapoor",
+      );
+      assert.deepStrictEqual(
+        spoken.columns.map((one) => one.target),
+        ["code", "worth", "keeper"],
+      );
+      assert.deepStrictEqual(spoken.problems, []);
     }).pipe(Effect.provide(testLayer)),
   );
 
