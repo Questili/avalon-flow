@@ -738,6 +738,19 @@ const make = Effect.gen(function* () {
     return lane;
   }, context);
 
+  /** Whether the confirmed call's result will wake this same chat, so the tap itself needn't. */
+  const resultComesHere = Effect.fn("KinAsks.resultComesHere")(function* (
+    row: AskRow,
+    personId: KinPersonId,
+  ) {
+    if (row.chatId !== row.askerChatId) return false;
+    const running = yield* sql`SELECT 1 FROM kin_connection_asks WHERE org_id = ${row.orgId}
+      AND widget_id = ${row.widgetId} AND state = 'sending' AND shared_held = 1`;
+    if (running.length === 0) return false;
+    const lane = yield* confirmerLane(row.orgId, row.agentId, personId);
+    return lane._tag === "delivered" && lane.chatId === row.chatId;
+  });
+
   const tellSend = Effect.fn("KinAsks.tellSend")(function* (
     orgId: KinOrgId,
     widgetId: string,
@@ -1812,7 +1825,8 @@ const make = Effect.gen(function* () {
     };
     const awaitSend =
       plan?.kind === "mail_send" &&
-      (yield* mailOutcome(row.orgId, row.widgetId))?.state === "sending";
+      ((yield* mailOutcome(row.orgId, row.widgetId))?.state === "sending" ||
+        (yield* resultComesHere(row, input.personId)));
     yield* finishEnding(row, "answered", now, ran ?? { title: "Answered", text: option.label }, {
       ...(awaitSend ? { awaitSend: true as const } : {}),
       answer: {
