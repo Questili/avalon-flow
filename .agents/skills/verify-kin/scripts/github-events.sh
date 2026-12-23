@@ -10,7 +10,8 @@ FAKE="$VERIFY/github"
 WORK="$VERIFY/scratch-$RUN"
 mkdir -p "$WORK" "$VERIFY/turns"
 REPO="invented-owner/kin-demo"
-world() { KIN_FAKE_GH="$FAKE/state" node "$FAKE/fakeGitHub.ts" world "$@"; }
+AHEAD="$(($(clock_moved_minutes) * 60000))"
+world() { KIN_FAKE_GH_AHEAD_MS="$AHEAD" KIN_FAKE_GH="$FAKE/state" node "$FAKE/fakeGitHub.ts" world "$@"; }
 q() { kv db "$1" | tail -1; }
 wait_for() { # <sql> <expected> <what>
   for _ in $(seq 1 90); do [[ "$(q "$1")" == "$2" ]] && return 0; sleep 1; done
@@ -18,7 +19,8 @@ wait_for() { # <sql> <expected> <what>
 }
 # One look that started after now has finished: whatever was there by now has been weighed.
 looked() {
-  local since=$(($(date +%s) * 1000))
+  local since
+  since="$(now_ms)"
   wait_for "select checked_at > $since from kin_github_watch" 1 "the watch didn't look again"
 }
 trap 'kv as owner rpc kin.github.disconnect "{}" >/dev/null 2>&1 || true' EXIT

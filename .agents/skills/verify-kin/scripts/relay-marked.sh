@@ -34,7 +34,7 @@ TITLE="$(record owner tasks tasks:3 | jq -er .about.row.title)"
 ASK="Proof m$RUN: can tasks:3 move to Thursday?"
 out="$(kv tool chief kin_relay "{\"to\":\"Zoya Sheikh\",\"text\":\"$ASK\"}" --as-turn-of owner)"
 expect_in "$out" "kin_relay: ok" "the relay was refused: $out"
-relay="$(q "select relay_json from kin_messages where body = '$ASK'")"
+relay="$(q "select relay_json from kin_messages where body like 'Proof m$RUN:%'")"
 expect_in "$relay" '"personId":"kin-default-owner"' "the relay doesn't say Rhea sent it: $relay"
 kv as zoya web open chat:chief >/dev/null
 seen="$(article zoya "Proof m$RUN: can $TITLE move to Thursday?")"
@@ -47,7 +47,7 @@ expect_in "$(kv push sent)" "Rhea, via Chief of staff: Proof m$RUN" "Zoya's push
 ANSWER="Proof a$RUN: yes, tasks:3 goes out Wednesday."
 out="$(kv tool chief kin_relay "{\"to\":\"Rhea Kapoor\",\"text\":\"$ANSWER\"}" --as-turn-of zoya --say "Tell Rhea it goes out Wednesday.")"
 expect_in "$out" "kin_relay: ok" "Zoya's answer was refused: $out"
-back="$(q "select relay_json from kin_messages where body like '%$ANSWER%' and author_kind = 'agent'")"
+back="$(q "select relay_json from kin_messages where body like '%Proof a$RUN:%' and author_kind = 'agent'")"
 expect_in "$back" "\"personId\":\"$ZOYA\"" "the answer in Rhea's chat doesn't say Zoya sent it: $back"
 kv as owner web open chat:chief >/dev/null
 seen="$(article owner "Proof a$RUN: yes, $TITLE goes out Wednesday.")"

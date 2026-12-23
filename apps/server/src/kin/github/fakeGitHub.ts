@@ -1823,7 +1823,11 @@ const main = async () => {
       ? (JSON.parse(fs.readFileSync(state, "utf8")) as FakeWorld)
       : emptyWorld(user, Date.now()),
   );
-  world.world.now = Math.max(world.world.now, Date.now());
+  // An instance whose clock was moved on says by how much, so what happens here isn't in its past.
+  world.world.now = Math.max(
+    world.world.now,
+    Date.now() + Number(process.env.KIN_FAKE_GH_AHEAD_MS ?? 0),
+  );
   const args = process.argv.slice(2);
   let code = 0;
   let out = "";
