@@ -305,7 +305,7 @@ const Given = Schema.Record(
   Schema.NullOr(Schema.Union([FieldValue, Schema.Array(Schema.String)])),
 ).annotate({
   description:
-    'Fields: amounts ("1,200.50"), days (2026-12-22), times (2026-12-22T10:00), links (id or "$name"), people (name or "me"), files (id from Files, or the name of one sent in this chat), null clears.',
+    'Amounts "1,200.50", days 2026-12-22, times 2026-12-22T10:00, links (id or "$name"), people (name or "me"), files (Files id or name sent here), null clears.',
 });
 export const SpaceDoInput = Schema.Struct({
   commands: Schema.Array(
@@ -313,10 +313,10 @@ export const SpaceDoInput = Schema.Struct({
       Schema.Struct({
         do: Schema.Literal("add"),
         kind: Schema.String,
-        as: Schema.optional(Schema.String).annotate({ description: 'Ref for "$name" links.' }),
+        as: Schema.optional(Schema.String).annotate({ description: 'For "$name".' }),
         with: Given,
         notSameAs: Schema.optional(Schema.Array(Schema.String)).annotate({
-          description: "Ids confirmed not duplicates.",
+          description: "Not duplicates.",
         }),
       }),
       Schema.Struct({
@@ -329,20 +329,19 @@ export const SpaceDoInput = Schema.Struct({
         do: Schema.Literal("move"),
         id: Schema.String,
         rev: Schema.optional(NonNegativeInt),
-        by: Schema.String.annotate({ description: "Move name from space_map." }),
+        by: Schema.String.annotate({ description: "From space_map." }),
         with: Schema.optional(Given),
       }),
       Schema.Struct({
         do: Schema.Literal("reverse").annotate({
-          description: "Removes a record and its parts. Refused while anything else links to it.",
+          description: "With parts, if unlinked.",
         }),
         id: Schema.String,
       }),
     ]),
   ).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
   more: Schema.optional(Schema.Literal(true)).annotate({
-    description:
-      "You have more to do once this is saved: if it waits for a tap, the tap wakes you.",
+    description: "More to do: its tap wakes you.",
   }),
 });
 export const SpaceDoResult = Schema.Union([
