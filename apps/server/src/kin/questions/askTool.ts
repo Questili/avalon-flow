@@ -155,19 +155,21 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
     company &&
     privatePerson === null &&
     (asker === null ? typeof target !== "string" : target === asker);
+  // A check-in or a due follow-up has nobody asking: whose chat it runs in reads its reply anyway.
+  const reader = asker ?? direct;
   if (
     confined &&
     !companyCard &&
-    (asker === null ||
-      target !== asker ||
-      direct !== asker ||
-      (privatePerson !== null && privatePerson !== asker))
+    (reader === undefined ||
+      target !== reader ||
+      direct !== reader ||
+      (privatePerson !== null && privatePerson !== reader))
   ) {
-    const name = asker === null ? undefined : yield* personLabel(lead, asker);
+    const name = reader === undefined ? undefined : yield* personLabel(lead, reader);
     return yield* denied(
       name === undefined
         ? "Not asked: put it to them in their own chat with you when they next write."
-        : target === asker
+        : target === reader
           ? "Not asked: put it to " + name + " in your reply here."
           : "Not asked yet. Send it with kin_relay instead: " +
             name +

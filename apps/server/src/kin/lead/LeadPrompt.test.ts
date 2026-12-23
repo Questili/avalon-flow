@@ -2928,7 +2928,7 @@ it.effect("quotes a choice tap as the owner's words, not its JSON", () =>
       clientMessageId: null,
     });
     const prompt = yield* KinLeadPrompt;
-    const built = yield* prompt.build({
+    const build = prompt.build({
       ...input,
       events: [
         decodeEvent({
@@ -2945,9 +2945,38 @@ it.effect("quotes a choice tap as the owner's words, not its JSON", () =>
         }),
       ],
     });
+    const built = yield* build;
     const quoted = built.split("> BEGIN QUOTE: owner message")[1] ?? "";
     expect(quoted).toContain('Chose \\"Ship it\\" on \\"Release today?\\"');
     expect(quoted).not.toContain("option-1");
+
+    // A tap that did nothing says why, in the turn it starts.
+    const widgetId = KinWidgetId.make("choice:card");
+    yield* repo.insertWidget({
+      orgId,
+      chatId,
+      widgetId,
+      messageId: KinMessageId.make("tap"),
+      type: "choice",
+      widgetClass: "native",
+      feed: null,
+      source: null,
+      audience: "chat",
+      state: {
+        question: "Release today?",
+        detail: null,
+        options: [{ optionId: "option-1", label: "Ship it", kind: "yes" }],
+        outcome: { title: "Nothing was done", text: "Orders is paused, so nothing was done." },
+      },
+      awaiting: [],
+      pinnedAt: null,
+      updatedAt: timestamp,
+      closedAt: timestamp,
+    });
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE kin_messages SET widget_id = ${widgetId} WHERE message_id = 'tap'`;
+    const refused = (yield* build).split("> BEGIN QUOTE: owner message")[1] ?? "";
+    expect(refused).toContain("Nothing was done: Orders is paused, so nothing was done.");
   }).pipe(Effect.provide(layer)),
 );
 

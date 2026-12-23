@@ -1808,6 +1808,15 @@ kinds:
       quote: {type: link, to: quotes, part: true, need: true}
       item: {type: text, need: true}
       price: {type: money, need: true}
+  deposits:
+    title: note
+    currency: quote
+    words: {one: Deposit, many: Deposits}
+    posted: true
+    fields:
+      quote: {type: link, to: quotes, need: true}
+      amount: {type: money, need: true}
+      note: {type: text}
 roles:
   writer:
     quotes: {see: all, show: [name, note], do: [add, edit]}
@@ -1865,6 +1874,25 @@ screens:
         ],
       }).pipe(withMulti);
       yield* tapped(rhea, drafted, multiBuild);
+      // Taking back what points at a record, then moving that record: its own lines are known.
+      const held = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [
+          { do: "add", kind: "quotes", as: "q", with: { name: "Paid", currency: "USD" } },
+          { do: "add", kind: "quote_lines", with: { quote: "$q", item: "Copy", price: 40000 } },
+          { do: "add", kind: "deposits", with: { quote: "$q", amount: 100, note: "First" } },
+        ],
+      }).pipe(withMulti);
+      yield* tapped(rhea, held, multiBuild);
+      const undone = yield* postActCard(actLead, orgId, {
+        askerId: rhea,
+        commands: [
+          { do: "reverse", id: "deposits:1" },
+          { do: "move", id: "quotes:3", by: "send" },
+        ],
+      }).pipe(withMulti);
+      const undoneTap = yield* tapped(rhea, undone, multiBuild);
+      assert.notStrictEqual(undoneTap.title, "Nothing was done", undoneTap.text);
       const sent = yield* postActCard(actLead, orgId, {
         askerId: rhea,
         commands: [{ do: "move", id: "quotes:2", by: "send" }],

@@ -1178,6 +1178,16 @@ export class KinLeadPrompt extends Context.Service<
               });
             const message = stored.value;
             if (message.status !== "posted") continue;
+            const undone = yield* tapsUndone(
+              orgId,
+              message.chatId,
+              message.kind === "widget_action" && message.widgetId !== null
+                ? [message.widgetId]
+                : [],
+            ).pipe(
+              Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.catch(readFailed("Kin card outcome unavailable")),
+            );
             // A copy Kin passed on (`origin`) is a request, never the owner side's own word here.
             const said = message.author._tag === "human" && message.origin === undefined;
             // Their level now, or null when it couldn't be read. A chat's stored `owner` role only
@@ -1224,7 +1234,7 @@ export class KinLeadPrompt extends Context.Service<
                           ? {}
                           : { afterReading: message.relay.afterReading }),
                       }),
-                  body: spoken(message),
+                  body: spoken(withOutcome(message, undone ?? new Map())),
                   ...attachedNames(message),
                 },
                 { whole: [], chat: message.chatId },

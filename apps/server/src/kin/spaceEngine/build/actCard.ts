@@ -677,9 +677,10 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
           return ty === "link" || ty === "links" ? idsIn(value) : [];
         }),
   );
-  for (const id of [...targets, ...named]) {
-    if (id.startsWith("$") || sealed.has(id)) continue;
-    const row = yield* read(id);
+  for (const id of new Set([...targets, ...named])) {
+    if (id.startsWith("$")) continue;
+    // One another target links to is sealed already, but not its parts.
+    const row = sealed.get(id) ?? (yield* read(id));
     if (row === undefined) continue;
     sealed.set(id, row);
     if (whole.has(id))
