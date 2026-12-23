@@ -49,7 +49,7 @@ import {
 } from "./teamView.ts";
 import { bankKnown } from "./bankKnown.ts";
 import { DAY_MS } from "../../../durations.ts";
-import { entryAfterReading } from "../../../lead/OutsideContent.ts";
+import { entryAfterReading } from "./outsideChange.ts";
 import { iso } from "../../../dayText.ts";
 export { iso } from "../../../dayText.ts";
 

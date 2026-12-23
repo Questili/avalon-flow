@@ -2661,7 +2661,7 @@ it.effect("the owner's Approve writes a sent-up proposal, or queues a turn to ma
           ...upInput("zoya", "Like the Proposal from Arjun Nair, two shoots"),
           intent: "harbourline summer proposal",
         }),
-        "Not for Zoya Sheikh: it repeats a private entry or a client's terms they can't see.",
+        "Not for Zoya Sheikh: it names a private doc they can't see.",
       );
 
       // Her own figure rides up in the draft; one she didn't give is still not for her.

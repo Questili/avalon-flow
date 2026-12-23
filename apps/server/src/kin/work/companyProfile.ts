@@ -432,16 +432,6 @@ export const rememberRefused = Effect.fn("KinCompanyProfile.rememberRefused")(fu
 export const countryChosenLine = (country: string, currency: string) =>
   `This company's country is chosen now: ${country}, so Avalon Flow keeps its books in ${currency}. What Avalon Flow refused you before for want of it can be recorded now.`;
 
-/**
- * Whether a document may print a client's tax number: never for a company that said it is not
- * registered for its tax, nor while one whose Company details keep its number has none.
- */
-export const printsClientTaxNumber = (
-  profile: Pick<KinCompanyProfile, "taxRegistered" | "gstin" | "country">,
-) =>
-  profile.taxRegistered !== false &&
-  (profile.gstin !== null || regionOf(profile.country)?.keepsTaxNumber !== true);
-
 /** What an agent is told of a company its owner said is not registered for its tax; else nothing. */
 export const notRegisteredFact = (
   profile: Pick<KinCompanyProfile, "taxRegistered" | "country" | "tax">,
@@ -576,18 +566,7 @@ export const setProfile = Effect.fn("KinCompanyProfile.set")(function* (
         ON CONFLICT (org_id) DO UPDATE SET profile_json = excluded.profile_json,
           rev = kin_company_profile.rev + 1, updated_at = excluded.updated_at,
           updated_by_kind = excluded.updated_by_kind, updated_by_id = excluded.updated_by_id`;
-      // Lists made while waiting took no currency of their own (`registers.ts` `listCurrency`).
-      const rewritten =
-        pending && !stillPending
-          ? yield* sql`UPDATE kin_registers SET definition_json = json_remove(
-                json_set(definition_json, '$.currency', ${next.homeCurrency}), '$.currencyPending'),
-                rev = rev + 1
-              WHERE org_id = ${orgId} AND json_extract(definition_json, '$.currencyPending') = 1
-              RETURNING register_id`
-          : [];
-      const observer = yield* KinRefreshObserver;
-      yield* observer.touch(orgId, "company");
-      if (rewritten.length > 0) yield* observer.touch(orgId, "workLists");
+      yield* (yield* KinRefreshObserver).touch(orgId, "company");
       return yield* readProfile(orgId);
     }),
   );

@@ -22,7 +22,7 @@ import {
   type KinWorkPrincipal,
 } from "@t3tools/contracts";
 import { cutLine } from "../../../text.ts";
-import { CODING_AGENT_NAME } from "../../../work/keyCall.ts";
+import { CODING_AGENT_NAME } from "./codingAgent.ts";
 import { proposalWaits } from "../../../connections/ConnectionRows.ts";
 import { PreparedJson, shownMail } from "../../../connections/Sending.ts";
 import { readableChoiceWidgetIds } from "../../../chat/privateCards.ts";

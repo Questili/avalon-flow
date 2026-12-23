@@ -10,7 +10,6 @@
     "kin:subset": "node --env-file-if-exists=../.env mcp-tool-use/kin-cases.ts --set subset run.ts --no-step-limit --first-per-area --samples 3",
     "kin:characters": "node --env-file-if-exists=../.env mcp-tool-use/kin-cases.ts --set characters run.ts --no-step-limit --samples 3",
     "kin:questions": "node --env-file-if-exists=../.env mcp-tool-use/kin-cases.ts --set questions run.ts --no-step-limit --samples 3",
-    "kin:bank-alert": "node mcp-tool-use/kin-bank-alert.ts",
     "kin:ask": "node --env-file-if-exists=../.env mcp-tool-use/kin-cases.ts --set ask run.ts --no-step-limit --samples 3",
     "kin:github": "node --env-file-if-exists=../.env mcp-tool-use/kin-cases.ts --set github run.ts --no-step-limit --samples 3",
     "kin:baseline": "node --env-file-if-exists=../.env mcp-tool-use/kin-cases.ts run.ts --no-step-limit --samples 8 --top-up 8",

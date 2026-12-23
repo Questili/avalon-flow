@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { homeCurrency } from "../../../work/companyProfile.ts";
-import { aboutInHome, recordedRate } from "../../../work/recordedRate.ts";
+import { aboutInHome, recordedRate } from "./recordedRate.ts";
 import { addUp, dayIn, monthOf, shiftMonth } from "../../../work/money.ts";
 import { countedEntry, keyWithheld, moneyDay, ownerZone, startOfDay } from "./recordRows.ts";
 

@@ -18,9 +18,7 @@ import * as ServerConfig from "../../config.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as KinEnabled from "../KinEnabled.ts";
 import { characters, setCharacter } from "../lead/characters.ts";
-import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
-import * as KinRecords from "../work/KinRecords.ts";
 import { announceToServer, cliChanges } from "./announce.ts";
 
 class KinCharacterCliError extends Schema.TaggedError<KinCharacterCliError>()(
@@ -128,9 +126,7 @@ export const characterCommand = Command.make("character", {
           );
         }).pipe(
           Effect.provide(
-            KinRecords.layer.pipe(
-              Layer.provideMerge(KinEventQueue.layer),
-              Layer.provideMerge(KinPersistence.layer),
+            KinPersistence.layer.pipe(
               Layer.provideMerge(SqlitePersistence.layerConfig),
               Layer.provideMerge(ServerConfig.layer(config)),
               Layer.provide(changes.layer),

@@ -17,7 +17,6 @@ import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
 import { KinIdentity } from "../../chat/KinIdentity.ts";
-import { KinRecords } from "../../work/KinRecords.ts";
 import { KinDocRenderer } from "../../gendocs/render.ts";
 import { SaveInput, SaveResult } from "../agentSave.ts";
 import { KinFiles } from "../KinFiles.ts";
@@ -40,7 +39,6 @@ const shared = {
     KinIdentity,
     KinChatService,
     KinFiles,
-    KinRecords,
     ThreadManagementService,
     SqlClient.SqlClient,
   ],

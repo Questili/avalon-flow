@@ -9,16 +9,16 @@ import {
   type KinOrgId,
 } from "@t3tools/contracts";
 import { fieldText, isMoney, parseFields } from "./lists.ts";
-import { homeCurrency } from "./companyProfile.ts";
-import { dayIn } from "./money.ts";
-import { playbookThreshold } from "./playbooks.ts";
+import { homeCurrency } from "../../../work/companyProfile.ts";
+import { dayIn } from "../../../work/money.ts";
+import { playbookThreshold } from "../../../work/playbooks.ts";
 import { aboutInHome } from "./recordedRate.ts";
 import { countedPayment, ownerZone, startOfDay } from "./recordRows.ts";
 
 const isMeasure = (text: string | null): text is KinGoalMeasure =>
   text !== null && (KIN_GOAL_MEASURES as ReadonlyArray<string>).includes(text);
 
-export const isMoneyMeasure = (measure: KinGoalMeasure): measure is "revenue_received" =>
+const isMoneyMeasure = (measure: KinGoalMeasure): measure is "revenue_received" =>
   measure === "revenue_received";
 
 interface GoalRow {
@@ -40,7 +40,6 @@ const paceAt = (target: number, start: number, end: number | null, at: number) =
  * Every goal not dropped, with progress counted now. `money` false leaves out goals that count
  * money, for people the owner keeps money from.
  */
-// oxlint-disable-next-line t3code/kin-viewer-scoped-reads -- goals are the whole team's by design; `money` hides what members may not see.
 export const goalsNow = Effect.fn("KinGoals.now")(function* (
   orgId: KinOrgId,
   at: number,
@@ -132,10 +131,14 @@ export const goalsNow = Effect.fn("KinGoals.now")(function* (
   return { goals, behindPercent };
 });
 
-export const ownerLevelReceivedByCurrency = Effect.fn("KinGoals.ownerLevelReceivedByCurrency")(
-  function* (orgId: KinOrgId, startsOn: string, untilDay: string, currency?: string) {
-    const sql = yield* SqlClient.SqlClient;
-    return yield* sql<KinMoney>`SELECT SUM(p.amount_minor) AS minor, p.currency
+const ownerLevelReceivedByCurrency = Effect.fn("KinGoals.ownerLevelReceivedByCurrency")(function* (
+  orgId: KinOrgId,
+  startsOn: string,
+  untilDay: string,
+  currency?: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<KinMoney>`SELECT SUM(p.amount_minor) AS minor, p.currency
     FROM kin_record_payments p
     JOIN kin_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
     WHERE p.org_id = ${orgId} AND ${countedPayment(sql)} AND p.withheld = 0
@@ -143,10 +146,9 @@ export const ownerLevelReceivedByCurrency = Effect.fn("KinGoals.ownerLevelReceiv
       AND p.paid_on >= ${startsOn} AND p.paid_on <= ${untilDay}
       ${currency === undefined ? sql`` : sql`AND p.currency = ${currency}`}
     GROUP BY p.currency ORDER BY p.currency`;
-  },
-);
+});
 
-export const ownerLevelProgressOf = Effect.fn("KinGoals.progress")(function* (
+const ownerLevelProgressOf = Effect.fn("KinGoals.progress")(function* (
   orgId: KinOrgId,
   measure: KinGoalMeasure,
   period: {

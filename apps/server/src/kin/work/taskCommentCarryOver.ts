@@ -3,8 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { type KinChatId, type KinOrgId, KinPersonId } from "@t3tools/contracts";
-import { KEY_SENT_STORED } from "../chat/keySent.ts";
 import { shortHash } from "../shortHash.ts";
+import { ensureNotesSchema } from "../spaceEngine/notes/store.ts";
 import {
   canPersonSeeRecord,
   recordParticipantIds,
@@ -22,7 +22,6 @@ type CommentRow = {
   readonly body: string;
   readonly filesJson: string;
   readonly createdAt: number;
-  readonly codingAgentKey: string | null;
 };
 
 type StoredAttachment = { readonly id?: unknown };
@@ -48,53 +47,22 @@ const parseAttachments = (filesJson: string): ReadonlyArray<StoredAttachment> =>
  */
 export const migrateTaskCommentsForRecord = Effect.fn("KinTaskCommentCarryOver.migrateRecord")(
   function* (orgId: KinOrgId, recordId: string, chatId: KinChatId) {
+    yield* ensureNotesSchema();
     const sql = yield* SqlClient.SqlClient;
-    const hasEngineNotes = yield* sql`SELECT 1 FROM sqlite_master
-      WHERE type = 'table' AND name = 'kin_engine_record_notes'`;
-    const hasLegacyNotes = yield* sql`SELECT 1 FROM sqlite_master
-      WHERE type = 'table' AND name = 'kin_record_comments'`;
-    if (hasEngineNotes.length === 0 && hasLegacyNotes.length === 0) return;
-
-    const comments: Array<CommentRow> = [];
-    if (hasEngineNotes.length > 0) {
-      const engineRows = yield* sql<CommentRow>`SELECT
-          n.org_id AS "orgId",
-          n.note_id AS "commentId",
-          n.record_id AS "recordId",
-          n.seq AS seq,
-          n.author_kind AS "authorKind",
-          n.author_id AS "authorId",
-          n.body AS body,
-          n.files_json AS "filesJson",
-          n.created_at AS "createdAt",
-          NULL AS "codingAgentKey"
-        FROM kin_engine_record_notes n
-        WHERE n.org_id = ${orgId} AND n.record_id = ${recordId}
-          AND n.removed_at IS NULL
-        ORDER BY n.created_at ASC, n.seq ASC`;
-      comments.push(...engineRows);
-    }
-    if (comments.length === 0 && hasLegacyNotes.length > 0) {
-      const commentColumns = yield* sql<{ name: string }>`PRAGMA table_info(kin_record_comments)`;
-      const hasCodingKey = commentColumns.some(({ name }) => name === "coding_agent_key");
-      const legacyRows = yield* sql<CommentRow>`SELECT
-          c.org_id AS "orgId",
-          c.comment_id AS "commentId",
-          c.record_id AS "recordId",
-          c.seq AS seq,
-          c.author_kind AS "authorKind",
-          c.author_id AS "authorId",
-          c.body AS body,
-          c.files_json AS "filesJson",
-          c.created_at AS "createdAt",
-          ${hasCodingKey ? sql`c.coding_agent_key` : sql`NULL`} AS "codingAgentKey"
-        FROM kin_record_comments c
-        WHERE c.org_id = ${orgId} AND c.record_id = ${recordId}
-          AND c.removed_at IS NULL
-          AND c.comment_id NOT GLOB 'pnote_*'
-        ORDER BY c.created_at ASC, c.seq ASC`;
-      comments.push(...legacyRows);
-    }
+    const comments = yield* sql<CommentRow>`SELECT
+        n.org_id AS "orgId",
+        n.note_id AS "commentId",
+        n.record_id AS "recordId",
+        n.seq AS seq,
+        n.author_kind AS "authorKind",
+        n.author_id AS "authorId",
+        n.body AS body,
+        n.files_json AS "filesJson",
+        n.created_at AS "createdAt"
+      FROM kin_engine_record_notes n
+      WHERE n.org_id = ${orgId} AND n.record_id = ${recordId}
+        AND n.removed_at IS NULL
+      ORDER BY n.created_at ASC, n.seq ASC`;
     if (comments.length === 0) return;
 
     const first = comments[0]!;
@@ -257,10 +225,7 @@ export const migrateTaskCommentsForRecord = Effect.fn("KinTaskCommentCarryOver.m
       const createdAtIso = iso(comment.createdAt);
       const attachments = parseAttachments(comment.filesJson);
       const attachmentsJson = attachments.length > 0 ? encodeAttachmentsJson(attachments) : null;
-      const clientMessageId =
-        comment.codingAgentKey !== null
-          ? `${KEY_SENT_STORED}${comment.codingAgentKey}:${shortHash(comment.commentId, 24)}`
-          : `send:migrated-cmt:${comment.commentId}`;
+      const clientMessageId = `send:migrated-cmt:${comment.commentId}`;
 
       if (comment.authorKind === "person") {
         const member = personMemberId.get(comment.authorId);

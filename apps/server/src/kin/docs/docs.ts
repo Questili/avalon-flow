@@ -39,7 +39,7 @@ import {
 } from "./docBody.ts";
 import { keepDocFiles } from "./docFiles.ts";
 import { draftOnCard } from "../work/draftOpening.ts";
-import type { Writer } from "../work/KinRecords.ts";
+import type { Writer } from "./writer.ts";
 import { fieldText, parseFields } from "../work/lists.ts";
 import { guardPlaybook } from "../work/playbooks.ts";
 import {
@@ -58,7 +58,7 @@ import {
   type KinViewer,
 } from "../work/teamView.ts";
 import { SensitiveRefusal } from "../work/sensitiveReads.ts";
-import { markedKey } from "../work/keyCall.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
 import {
   docKeyedAs,
   docMoneyDocsOf,
@@ -811,7 +811,7 @@ const revise = Effect.fn("KinDocs.revise")(function* (
     next.outsideSource !== undefined ? next.outsideSource : provenance.outsideSource;
   const isHandEdit = isDirectPersonHandEdit(
     writer.actor._tag,
-    isKeyRequest(next.originKey) || (yield* markedKey(writer)) !== undefined,
+    isKeyRequest(next.originKey) || (yield* CodingAgentCall) !== undefined,
   );
   const readByAgent =
     !isHandEdit &&
@@ -1102,7 +1102,7 @@ export const editSectionByHand = Effect.fn("KinDocs.editSectionByHand")(function
         writer,
         isDirectPersonHandEdit(
           "person",
-          isKeyRequest(input.originKey) || (yield* markedKey(writer)) !== undefined,
+          isKeyRequest(input.originKey) || (yield* CodingAgentCall) !== undefined,
         )
           ? { outsideSource: null }
           : {},

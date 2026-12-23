@@ -10,7 +10,7 @@ import { confirmedOf, PreparedJson } from "../connections/Sending.ts";
 import { ownerLevelSql } from "../people/KinAccess.ts";
 import { cutAt } from "../work/draftOpening.ts";
 import { docSensitiveNow } from "../docs/docRules.ts";
-import { sensitiveNow } from "../work/recordRows.ts";
+import { keptToOwners } from "../docs/homes.ts";
 
 /** Each side of an edit is given whole up to this; a longer one is cut and says so. */
 const EDIT_SIDE_MAX = 6_000;
@@ -239,10 +239,9 @@ export const draftEdits = Effect.fn("DreamMaterial.draftEdits")(function* (
     payload: string;
     decidedAt: number;
     handle: string;
-    private: number;
+    about: string | null;
   }>`SELECT k.ask_id AS "askId", k.payload_json AS payload, k.decided_at AS "decidedAt",
-      p.handle, COALESCE((SELECT ${sensitiveNow(sql)} FROM kin_records r
-        WHERE r.org_id = k.org_id AND r.record_id = k.entry_record_id), 0) AS private
+      p.handle, k.entry_record_id AS about
     FROM kin_connection_asks k
     JOIN kin_connections c ON c.org_id = k.org_id AND c.connection_id = k.connection_id
     JOIN kin_people p ON p.org_id = k.org_id AND p.person_id = k.decided_by
@@ -252,6 +251,10 @@ export const draftEdits = Effect.fn("DreamMaterial.draftEdits")(function* (
       AND NOT EXISTS (SELECT 1 FROM kin_private_turns pt
         WHERE pt.org_id = k.org_id AND pt.wakeup_id = k.wakeup_id)
     ORDER BY k.decided_at, k.ask_id`;
+  const kept = yield* keptToOwners(
+    orgId,
+    mails.map((mail) => mail.about),
+  );
   for (const mail of mails) {
     const drafted = Option.getOrUndefined(decodePrepared(mail.payload));
     if (drafted?._tag !== "email") continue;
@@ -267,7 +270,7 @@ export const draftEdits = Effect.fn("DreamMaterial.draftEdits")(function* (
       about: `Mail to ${sent.to.join(", ")}`,
       before,
       after,
-      sensitive: mail.private === 1,
+      sensitive: mail.about !== null && kept.has(mail.about),
     });
   }
   const newest = edits.toSorted((a, b) => b.at - a.at || (a.ref < b.ref ? -1 : 1));
