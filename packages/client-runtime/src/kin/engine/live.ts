@@ -143,6 +143,9 @@ export function makeKinEngineLivePages<R, ER, E>(
     ).pipe(Atom.setIdleTTL(0));
   });
 
+  const definitions = (environmentId: EnvironmentId, viewer: string, orgId: KinOrgId) =>
+    definitionsAtom(JSON.stringify([environmentId, viewer, orgId]));
+
   const movesFor = (environmentId: EnvironmentId, target: LiveTarget) =>
     movesAtom(
       JSON.stringify([
@@ -188,19 +191,23 @@ export function makeKinEngineLivePages<R, ER, E>(
       ),
     ).pipe(Atom.setIdleTTL(0)),
   );
+  /**
+   * When to read a page again. One that was never drawn has no change to listen from: it may not be
+   * open to them yet, so it waits for a role or a new version, and is read once more by that.
+   */
   const behindAtom = Atom.family((page: string) =>
-    Atom.make((get) => {
+    Atom.make((get): string => {
       const seq = get(fromAtom(page));
-      if (seq === null) return 0;
       const [environmentId, target] = JSON.parse(page) as [EnvironmentId, LiveTarget];
-      return get(movesFor(environmentId, { ...target, seq }));
+      if (seq === null) return `${get(definitions(environmentId, target.viewer, target.orgId))}:0`;
+      const until = Option.getOrElse(get.self<string>(), () => "0:0").split(":")[0]!;
+      return `${until}:${get(movesFor(environmentId, { ...target, seq }))}`;
     }).pipe(Atom.setIdleTTL(0)),
   );
 
   return {
     movesFor,
-    definitions: (environmentId: EnvironmentId, viewer: string, orgId: KinOrgId) =>
-      definitionsAtom(JSON.stringify([environmentId, viewer, orgId])),
+    definitions,
     page: createKinQueryAtomFamily(runtime, {
       label: "kin:engine:livePage",
       execute: ({ viewer: _viewer, ...input }: KinEnginePageAsk) => readPage(input),

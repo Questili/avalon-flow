@@ -690,8 +690,16 @@ screens:
       const rows = yield* Effect.forEach(made, (id) => store.record(orgId, who, id));
       return names.filter((_, at) => rows[at] !== undefined);
     });
-    const asks = (given: Record<string, string>, name = "rhea") =>
-      Effect.map(engine.unseen(as(name), { orgId, kind: "visits", given }), (one) => one.people);
+    // As the form sends it: every person and link picked is a list, one or many.
+    const asks = ({ flat: to, who }: Record<string, string>, name = "rhea") =>
+      Effect.map(
+        engine.unseen(as(name), {
+          orgId,
+          kind: "visits",
+          given: { flat: [to!], who: [who!] },
+        }),
+        (one) => one.people,
+      );
     const flatWord = "flat";
     assert.deepEqual(yield* asks(visit(flat!)), [{ person: "zoya", name: "Zoya", link: flatWord }]);
 

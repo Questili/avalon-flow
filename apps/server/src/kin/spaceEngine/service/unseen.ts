@@ -89,7 +89,11 @@ const shutTo = (
     stage: stage ?? at.stages[0] ?? "",
     cur: "",
     f: Object.fromEntries(
-      Object.keys(at.fields).map((name) => [name, (given[name] ?? null) as Cell]),
+      Object.entries(at.fields).map(([name, { ty }]) => {
+        const said = given[name] ?? null;
+        const isOne = ty.t === "person" || ty.t === "link";
+        return [name, (isOne ? (idsIn(said)[0] ?? null) : said) as Cell];
+      }),
     ),
     by: "",
     at: "",
