@@ -263,7 +263,6 @@ describe("kin_place", () => {
       "remove a teammate from the billing list",
       "remove a teammate and export my data",
       "delete the company",
-      "delete an agent",
     ])("does not offer an unrelated route for %s", (ask) => {
       expect(findPlaces(ask, role)).toEqual(noPlace);
     });
@@ -619,6 +618,11 @@ describe("kin_place", () => {
     },
   );
 
+  it("lists managing an agent first near a longer ask to pause one", () => {
+    const answer = placeAnswer("pause an agent (Books) until Friday", "owner");
+    expect("near" in answer ? answer.near[0]?.id : undefined).toBe("agent-manage");
+  });
+
   it("never lists managing an agent near a lead's or member's ask", () => {
     for (const about of [
       "retire the sales agent",
@@ -641,7 +645,6 @@ describe("kin_place", () => {
     ["remove a teammate and export my data", ["company-export"], []],
     ["change my password", [], []],
     ["delete the company", [], []],
-    ["delete an agent", [], []],
     ["the weather", [], []],
     ["delete my account", [], []],
     ["export to Tally", [], []],

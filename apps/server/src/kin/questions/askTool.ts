@@ -439,9 +439,7 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
     input.fill !== undefined
       ? [
           {
-            label: input.fill.every((field) => field.value !== undefined)
-              ? "Use these"
-              : "Answer in the chat",
+            label: input.fill.every((field) => field.value !== undefined) ? "Use these" : "Answer",
           },
           { label: "Not now" },
         ]

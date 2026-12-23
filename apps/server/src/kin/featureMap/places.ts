@@ -505,9 +505,13 @@ export const KIN_PLACES = [
     "id": "agent-manage",
     "name": "Pause, resume, retire or restore one agent",
     "synonyms": [
-      "Pause one agent",
+      "Pause an agent",
       "Turn one agent off",
-      "Retire an agent"
+      "Retire an agent",
+      "Remove an agent",
+      "Delete an agent",
+      "Archive an agent",
+      "Get rid of an agent"
     ],
     "web": [
       "chat",

@@ -34,6 +34,14 @@ import { KinWorkspace, type StoredRecipe } from "./workspace.ts";
 const sha256 = sha256Hex;
 const invalid = (message: string) => new KinChatError({ reason: "invalid_state", message });
 const NOTHING = "Nothing was made.";
+/** A lone file goes out under its document's title: "January accounts.pdf", never "report.pdf". */
+const namedFor = (title: string, made: string) => {
+  const stem = title
+    .replaceAll(/[/\\:*?"<>|\p{Cc}]+/gu, " ")
+    .replaceAll(/\s+/g, " ")
+    .replaceAll(/^[ .]+|[ .]+$/g, "");
+  return stem === "" ? made : `${capText(stem, 100)}${/\.[a-z0-9]+$/i.exec(made)?.[0] ?? ""}`;
+};
 
 /** Who asked: an agent in its turn, or the owner from a client. */
 export type Requester =
@@ -322,7 +330,7 @@ export const makeDocument = Effect.fn("KinDocMaker.make")(function* (request: Ma
             sensitive,
             file: {
               attachmentId: attachments.get(file.name)!,
-              name: file.name,
+              name: rendered.files.length === 1 ? namedFor(request.title, file.name) : file.name,
               mimeType: file.mimeType,
               bytes: file.bytes.length,
               sha256: file.sha256,

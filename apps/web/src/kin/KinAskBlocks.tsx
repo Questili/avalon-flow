@@ -220,9 +220,12 @@ export function KinAskInputs(props: {
   readonly onUploading: (id: string, uploading: boolean) => void;
   readonly disabled: boolean;
   readonly environmentId: EnvironmentId;
+  readonly onEnter: () => void;
 }) {
   const { ask, filled } = props;
   if (ask.length === 0) return null;
+  // Enter answers a card that asks one thing; one with a suggested value is approved by its button.
+  const only = ask.length === 1 && ask[0]!.kind === "value" && ask[0]!.suggestion === null;
   return (
     <div className="flex flex-col gap-2 pt-1">
       {ask.map((input) =>
@@ -246,6 +249,7 @@ export function KinAskInputs(props: {
             value={filled[input.id] ?? (input.kind === "value" ? (input.suggestion ?? "") : "")}
             disabled={props.disabled}
             onChange={(value) => props.onFill(input.id, value)}
+            onEnter={only ? props.onEnter : undefined}
           />
         ),
       )}
@@ -266,6 +270,7 @@ function KinAskField(props: {
   readonly value: string;
   readonly disabled: boolean;
   readonly onChange: (value: string) => void;
+  readonly onEnter: (() => void) | undefined;
 }) {
   const { input } = props;
   const id = useId();
@@ -294,6 +299,10 @@ function KinAskField(props: {
           value={props.value}
           disabled={props.disabled}
           onChange={(event) => props.onChange(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            if (props.value.trim() !== "") props.onEnter?.();
+          }}
         />
       )}
     </div>
