@@ -479,7 +479,6 @@ export const CardPlan = Schema.Union([
     kind: Schema.Literal("space_publish"),
     draftId: Schema.String,
     checkId: Schema.String,
-    answer: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     kind: Schema.Literal("space_manage"),

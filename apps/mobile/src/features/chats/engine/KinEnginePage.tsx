@@ -6,7 +6,11 @@ import {
   kinActSays,
   kinActsBeside,
 } from "@t3tools/client-runtime/kin/engine/act";
-import { kinEngineDay, kinEngineTime } from "@t3tools/client-runtime/kin/engine/cells";
+import {
+  kinEngineDay,
+  kinEngineNow,
+  kinEngineTime,
+} from "@t3tools/client-runtime/kin/engine/cells";
 import { kinFormCommand } from "@t3tools/client-runtime/kin/engine/forms";
 import {
   KIN_MANY_NONE,
@@ -165,8 +169,8 @@ function Page(
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const now = useNowMinuteMs();
   const { draft, lists, onForm, onOpen, zone } = props;
+  const now = kinEngineNow(props.page.today, useNowMinuteMs(), zone ?? undefined);
   const acts = useEngineActs(async (commands, was) => {
     const said = await props.send(commands, was);
     // Rows stay still under a finger, but not past the change that finger just made.
@@ -885,6 +889,7 @@ function Page(
       )}
       {!changing || choosingIn === undefined ? null : (
         <EngineManySheet
+          now={now}
           target={props.target}
           space={page.space.space}
           pick={kinManyPick(page.space.space, listOf(choosingIn), chosen)}

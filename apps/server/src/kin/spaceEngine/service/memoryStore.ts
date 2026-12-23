@@ -628,6 +628,7 @@ export const makeMemoryStore = (options: {
         ask.by,
         ask.notes ?? [],
       );
+      if (ask.gives?.length) yield* store.setRoles(org, ask.gives);
       return { ok: true as const, definition: room.company.definition };
     }),
     // Drafts are drawn over made-up records, which nothing has to fit.

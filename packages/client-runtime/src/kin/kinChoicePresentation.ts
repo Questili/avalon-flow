@@ -91,6 +91,8 @@ export interface KinChoiceCardView {
     readonly text: string;
     /** Where what it made lives, to open from the card: a list, in its place. */
     readonly open: KinChoiceOpen | null;
+    /** The Space it put live. */
+    readonly space: string | null;
     /** Spaces that went live with nobody but owners in them. */
     readonly unheld: ReadonlyArray<string>;
     /** The tap did nothing: nobody chose, and nothing waits to be approved. */
@@ -848,6 +850,7 @@ export function kinChoiceCardView(
             title: line(card.outcome.title),
             text: card.outcome.text.trim(),
             open: card.outcome.open ?? null,
+            space: card.outcome.space ?? null,
             unheld: card.outcome.unheld ?? [],
             refused: card.outcome.refused === true,
           },

@@ -14,8 +14,9 @@ message your Chief of staff on your phone:
 > more than we have, and let teammates see only their own loans.
 
 The Chief of staff checks what your company already keeps so it links to existing records instead of
-making duplicates, asks a few short questions, confirms one example with real numbers, and saves a
-draft. Nothing changes for your team while it is being built.
+making duplicates, asks at most three questions about rules and access, and saves a draft. Say who
+should have it and one tap both publishes and shares it. Nothing changes for your team while it is
+being built.
 
 ## Try a draft and publish it
 
@@ -30,15 +31,17 @@ it** on the draft). It can take a few minutes and carries on if you leave:
   web, or ask your Chief of staff in chat.
 - **Didn't finish:** if limits left something untried, the draft can't go live yet.
 
-Once it passes, Avalon Flow writes a publish card itself—never the agent—in your chat and on the
-draft. It says who will see or do more (on its own first card if there is a lot to say), what
-changes or stops, which totals change, and any live records that need a look. For numbers and
-amounts, it asks one example question without showing the draft's answer; if the Space got a
-different answer, nothing is published so you can tell your Chief of staff what it should be.
+Once it passes, Avalon Flow writes one card itself—never the agent—in your chat and on the draft.
+
+- **A new Space:** who can open it and what each role can't see, what it does by itself, and
+  anything still to connect.
+- **A change to a live one:** what people will notice, starting with who sees or does more. When
+  there is more than fits, it says so, and **Look at it first** has the rest.
 
 Only an owner's tap publishes a Space (typing "yes" in chat doesn't count), and only that exact
 draft over the live version it was checked against. If a draft depends on another unpublished draft,
-both are checked and published together.
+both are checked and published together. A card closes by itself once its draft changes or goes live
+another way.
 
 ## Use a Space
 
@@ -114,9 +117,8 @@ A record can also wait on a role, such as everyone who approves time off. Each o
 **Home** until one answers. An approval can leave out whoever asked, and when nobody with the role
 can answer, the owners are asked.
 
-The publish card lists every one in words, and ends with who sees the Space, what it does by itself
-and what it connects to. If something it needs isn't connected, such as mail, **Connect** is right
-there. You can publish first: what needs it waits until then.
+The publish card lists every new one in words. If something it needs isn't connected, such as mail,
+**Connect** is on the draft. You can publish first: what needs it waits until then.
 
 Each one acts as the owner who published it, with that owner's access, and anything an agent would
 change or send still waits for a tap. To see what each has done, or switch one off without changing
@@ -160,8 +162,9 @@ An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Peo
 - **Links never grant access**, and counts and totals cover only what you can open unless an owner
   approved a specific value in full on the publish card.
 
-When a new Space goes live, you are asked once who should have it, in the chat or on the draft where
-you published it: tap **Everyone** or some names under a role, or **Only owners for now**.
+If you said who should have a new Space when you asked for it, publishing gives it to them. If not,
+the Space opens once it is live and asks you once: tap **Everyone** or some names under a role, or
+**Only owners for now**.
 
 Some records follow others, such as a visit its project, and stay hidden from anyone who can't open
 those. If a role would show someone nothing for that reason, you are told before you give it, and

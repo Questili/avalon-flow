@@ -1185,6 +1185,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             .filter((source) => !isKept(source) && !said.some((one) => one.space === source.space))
             .map(({ space, version }) => ({ did: "published" as const, space, version, said: [] }));
           yield* logged(org, "publish", ask.by, definition, [...unsaid, ...said]);
+          for (const one of ask.gives ?? [])
+            if (!(yield* setOne(org, one))) return yield* new Stale();
           return { ok: true as const, definition };
         }),
       )
@@ -1192,6 +1194,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         Effect.catchTags({
           "SpaceStore.Undone": ({ misfits }) =>
             Effect.succeed({ ok: false as const, say: misfits.map((one) => one.say).join(" ") }),
+          "SpaceStore.Stale": () =>
+            Effect.succeed({
+              ok: false as const,
+              say: "Someone it gives a role to has left, so nothing was published. Ask again.",
+            }),
         }),
       );
 

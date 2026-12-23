@@ -1,5 +1,6 @@
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { kinEngineNow } from "@t3tools/client-runtime/kin/engine/cells";
 import {
   KIN_COLUMN_COPY,
   kinPastedLines,
@@ -83,6 +84,7 @@ function Live(props: { readonly target: KinWorkTarget; readonly params: Params }
       block={block}
       column={column}
       seq={state.value.seq}
+      today={state.value.today}
       onRefresh={refresh}
     />
   );
@@ -94,6 +96,7 @@ function Filling(props: {
   readonly block: KinEngineListBlock;
   readonly column: KinEngineColumn;
   readonly seq: number;
+  readonly today: string | undefined;
   readonly onRefresh: () => void;
 }) {
   const { block, column, params, target } = props;
@@ -102,11 +105,11 @@ function Filling(props: {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
-  const now = useNowMinuteMs();
   const online = kinHostLink(useKinHostAt(target.environmentId)) === "connected";
   const currency = useKinHomeCurrency(target) ?? undefined;
   const country = useKinCompanyCountry(target);
   const { zone } = useKinWorkZone(target);
+  const now = kinEngineNow(props.today, useNowMinuteMs(), zone ?? undefined);
   const bottomInset = useKinBottomInset() + useContentBottomInset();
   const say = useSaid(target, props.onRefresh);
   const context: KinLookContext = {

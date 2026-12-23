@@ -65,7 +65,6 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
           onDismissUpdated={() => undefined}
           progress={null}
           checking={false}
-          joinedCheck={false}
           busy={false}
           online
           mayPublish
@@ -74,7 +73,6 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
           onCheck={() => undefined}
           onFixOne={onFixOne}
           onFixAll={onFixAll}
-          onClarifyAnswer={null}
           onOpenLive={() => undefined}
           onConnect={vi.fn()}
           onPublish={() => undefined}
@@ -99,63 +97,38 @@ describe("EngineDraftFrame and DraftRoleBar", () => {
     expect(onFixAll).toHaveBeenCalledOnce();
   });
 
-  it("gates publish on worked-example answer, sends optional why note, and offers Chief recovery on mismatch", async () => {
+  it("says what an update changes, links what it needs, and sends the note with one tap", async () => {
     const onPublish = vi.fn();
-    const onClarify = vi.fn();
+    const onConnect = vi.fn();
     const card: KinEnginePublishCard = {
       draftId: "bookings",
       checkId: "chk-1",
       name: "Bookings",
-      lines: ["Staff will see some visits (but not fee).", "Adds room field to visits."],
-      question: {
-        ask: "After two visits are completed, how many remain open?",
-        answers: ["0", "1", "2"],
-      },
-      can: {
-        sees: "Owners, Asha (Staff).",
-        itself: ["Tells you when a visit is late."],
-        connects: [{ need: "mail", label: "mail", ready: false }],
-      },
+      isNew: false,
+      lines: ["Tells you when a visit is late.", "Adds room to visits."],
+      itself: [],
+      connects: [{ need: "mail", label: "mail", ready: false }],
     };
-    const onConnect = vi.fn();
     await using screen = await render(
       <div className="bg-background p-4 text-foreground">
         <EnginePublish
           card={card}
-          first={false}
           busy={false}
           online
           mayPublish
-          statesChecked={420}
-          problem="This Space comes to a different answer. Say what it should be, and your agent will change it."
-          onClarifyAnswer={onClarify}
+          problem={null}
           onConnect={onConnect}
           onPublish={onPublish}
         />
       </div>,
     );
 
-    const publishButton = screen.getByRole("button", { name: "Put this version live" });
-    await expect.element(publishButton).toBeDisabled();
-    await expect.element(screen.getByText("Tells you when a visit is late.")).toBeVisible();
+    await expect.element(screen.getByText("Update Bookings?")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Connect mail" }));
     expect(onConnect).toHaveBeenCalledOnce();
-    await expect.element(screen.getByText(/Tried in 420 situations/)).toBeVisible();
-
-    await userEvent.click(screen.getByRole("radio", { name: "0" }));
-    await userEvent.type(
-      screen.getByLabelText("Note for version history (optional)"),
-      "Track room per visit",
-    );
-    await expect.element(publishButton).toBeEnabled();
-    await userEvent.click(publishButton);
-    expect(onPublish).toHaveBeenCalledWith(card, "0", "Track room per visit");
-
-    await userEvent.click(screen.getByRole("button", { name: "Tell Chief of staff" }));
-    expect(onClarify).toHaveBeenCalledWith(
-      "After two visits are completed, how many remain open?",
-      "0",
-    );
+    await userEvent.type(screen.getByLabelText("Why this change (optional)"), "Track rooms");
+    await userEvent.click(screen.getByRole("button", { name: "Update", exact: true }));
+    expect(onPublish).toHaveBeenCalledWith(card, "Track rooms");
   });
 
   it("switches roles and enables Reset sample records only when sandbox is dirty", async () => {

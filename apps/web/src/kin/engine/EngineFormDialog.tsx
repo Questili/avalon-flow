@@ -1,3 +1,4 @@
+import { kinEngineToday } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinActSays, type KinEngineAnswer } from "@t3tools/client-runtime/kin/engine/act";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
@@ -256,6 +257,7 @@ export function EngineFormDialog(props: {
             mark={markOf(field)}
             currency={amountCurrency(field)}
             country={host.country}
+            today={kinEngineToday(host)}
             busy={busy}
             first={can.id === "add" && begin !== undefined ? field === begin : at === 0}
             stray={engineFileStray(fileFields.indexOf(field), fileFields.length)}

@@ -19,9 +19,8 @@ import { liveHolds } from "../pulse/holds.ts";
 import { screenFacts } from "../pulse/people.ts";
 import type { PulseReadResult, SharedPulseBasis } from "../pulse/sharedBasis.ts";
 import { iso, type SensedFact } from "../pulse/senses/shared.ts";
-import { validZone } from "../triggers/quietHold.ts";
-import { dayIn, timeIn } from "../work/money.ts";
-import { endOfDay, fieldDateAt, ownerZone } from "../work/recordRows.ts";
+import { timeIn } from "../work/money.ts";
+import { fieldDateAt, ownerZone } from "../work/recordRows.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { recordOfWait, waitKey } from "../spaceEngine/waits/facts.ts";
 import { readMySpaceWaits } from "../spaceEngine/waits/query.ts";
@@ -43,19 +42,6 @@ export type OpenViewer = {
 
 /** Why an open waiting row no longer counts: its card's approval, send or question settled. */
 export type WaitingSettled = "approval_not_live" | "send_not_open" | "question_settled";
-
-/** The person's day end: the start of tomorrow in their zone, or the company's. */
-export const dayEndFor = Effect.fn("KinOpen.dayEnd")(function* (
-  orgId: KinOrgId,
-  personId: KinPersonId,
-  at: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
-    WHERE org_id = ${orgId} AND person_id = ${personId} ORDER BY person_id`;
-  const zone = validZone(row?.zone) ?? (yield* ownerZone(orgId));
-  return endOfDay(dayIn(at, zone), zone) + 1;
-});
 
 /** Of these open waiting rows, the ones whose card settled another way, and how. */
 const settledWaiting = Effect.fn("KinOpen.settledWaiting")(function* (
@@ -171,10 +157,8 @@ export const sources = Effect.fn("KinOpen.sources")(function* (input: {
         });
   const facts = screenFacts(pulse.facts, input.acceptSenses);
   const waiting = yield* waitingWithSettled(orgId, viewer.personId, at);
-  const sql = yield* SqlClient.SqlClient;
-  const [personRow] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM kin_people
-    WHERE org_id = ${orgId} AND person_id = ${viewer.personId} LIMIT 1`;
-  const zone = validZone(personRow?.zone) ?? (yield* ownerZone(orgId));
+  // A Space's dates are on the company's clock, here as on its own pages.
+  const zone = yield* ownerZone(orgId);
   const store = yield* spaceStore();
   const who = yield* store.who(orgId, { id: viewer.personId, owner: viewer.ownerLevel });
   const spaceWaits = yield* readMySpaceWaits({

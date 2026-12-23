@@ -54,9 +54,9 @@ import type {
 import { filesGiven, fromChat, resolveSpaceFiles } from "./agentFiles.ts";
 import { treeOf } from "./body.ts";
 import { SpaceBuildHost, type Asker, type SpaceBuild } from "./build.ts";
-import { canText } from "./can.ts";
+import { cardText } from "./can.ts";
 import { peopleIn } from "./layer.ts";
-import { postActCard, postCards, postManageCard } from "./chatCard.ts";
+import { postActCard, postCard, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
 import { markShown } from "./outside.ts";
@@ -184,13 +184,24 @@ export const SpaceCheckResult = Schema.Struct({
   next: Schema.String,
 });
 
-export const SpacePublishAskInput = Schema.Struct({ space: SpaceId });
+export const SpacePublishAskInput = Schema.Struct({
+  space: SpaceId,
+  give: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        role: Schema.String,
+        person: Schema.String.annotate({ description: "By name, or everyone." }),
+      }),
+    ),
+  ).annotate({
+    description:
+      "Who gets which role in the same tap, once an owner said who should have it. Everyone is the whole team, now and later. Without it only owners open a new Space.",
+  }),
+});
 export const SpacePublishAskResult = Schema.Struct({
   asked: Schema.Literal(true),
   /** What the card says, written by the app. */
-  cards: Schema.Array(Schema.Array(Schema.String)),
-  /** What the last card ends with: who sees it, what it does by itself and what it needs connected. */
-  can: Schema.optional(Schema.Array(Schema.String)),
+  card: Schema.Array(Schema.String),
   next: Schema.String,
 });
 
@@ -818,6 +829,14 @@ export const checkSpace = Effect.fn("SpaceEngineTools.checkSpace")(function* (
   };
 });
 
+/** Someone here by name, or null for everyone on the team. */
+const whose = Effect.fnUntraced(function* (orgId: KinOrgId, person: string) {
+  const found = yield* personNamed(orgId, person);
+  if (found._tag === "found") return found.item.id;
+  if (person.trim().toLowerCase() === "everyone") return null;
+  return yield* invalid(personMiss(person, found));
+});
+
 const runPublishAsk = Effect.fnUntraced(function* (
   lead: Lead,
   input: typeof SpacePublishAskInput.Type,
@@ -851,18 +870,16 @@ const runPublishAsk = Effect.fnUntraced(function* (
       );
     }
   }
-  const { cards } = yield* build.askToPublish(asker, input.space);
-  yield* postCards(lead, orgId, cards);
-  const can = cards.find((card) => card.can !== undefined)?.can;
+  const gives = yield* Effect.forEach(input.give ?? [], ({ role, person }) =>
+    Effect.map(whose(orgId, person), (id) => ({ role, person: id })),
+  );
+  const { card, brief } = yield* build.askToPublish(asker, input.space, gives);
+  const detail = cardText(brief, card);
+  yield* postCard(lead, orgId, card, detail);
   return {
     asked: true as const,
-    cards: cards.map((card) => card.lines),
-    ...(can === undefined ? {} : { can: canText(can).split("\n") }),
-    next: `${cards.length > 1 ? "The cards are" : "The card is"} in this chat, for an owner to tap. Nothing is live until then. ${
-      cards.some((card) => card.question !== undefined)
-        ? "It asks them one question; don't tell them the answer. "
-        : ""
-    }Don't repeat the card.`,
+    card: detail.split("\n"),
+    next: "The card is in this chat. Nothing is live until an owner taps it. Don't repeat it.",
   };
 });
 
@@ -886,11 +903,7 @@ const runManageAsk = Effect.fnUntraced(function* (
       return yield* invalid(
         `Say which role and whose: {"space": "${space}", "change": "${input.change}", "role": "sales", "person": "Zoya"}.`,
       );
-    const found = yield* personNamed(orgId, person);
-    if (found._tag !== "found" && person.trim().toLowerCase() === "everyone")
-      return { do: input.change, role, person: null } satisfies ManageChange;
-    if (found._tag !== "found") return yield* invalid(personMiss(person, found));
-    return { do: input.change, role, person: found.item.id } satisfies ManageChange;
+    return { do: input.change, role, person: yield* whose(orgId, person) } satisfies ManageChange;
   });
   const change: ManageChange = yield* changeOf();
   const shown = yield* build.propose(asker, space, change);

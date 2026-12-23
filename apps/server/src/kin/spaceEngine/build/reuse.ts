@@ -1,6 +1,5 @@
 import type { Def, KindDef } from "../lang.ts";
 import { problem, treeOf, type ProblemLine } from "./body.ts";
-import type { Say } from "./card.ts";
 import { capital, manyOf } from "./words.ts";
 
 const SHARED_FIELDS = 3;
@@ -79,13 +78,11 @@ export const secondKinds = ({ keepBoth, ...input }: Drafted): ReadonlyArray<Prob
     ];
   });
 /** What an owner is told before the tap that keeps both. */
-export const keptBeside = ({ keepBoth, ...input }: Drafted): ReadonlyArray<Say> =>
-  [...seconds(input)]
-    .flatMap(({ id, other, theirId }) =>
-      keepBoth.includes(id)
-        ? [
-            `Keeps ${manyOf(input.draft, id)} apart from the ${manyOf(other, theirId)} in ${other.name}.`,
-          ]
-        : [],
-    )
-    .map((long) => ({ long, short: long }));
+export const keptBeside = ({ keepBoth, ...input }: Drafted): ReadonlyArray<string> =>
+  [...seconds(input)].flatMap(({ id, other, theirId }) =>
+    keepBoth.includes(id)
+      ? [
+          `Keeps ${manyOf(input.draft, id)} apart from the ${manyOf(other, theirId)} in ${other.name}.`,
+        ]
+      : [],
+  );

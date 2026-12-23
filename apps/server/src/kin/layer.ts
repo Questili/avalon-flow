@@ -7,6 +7,7 @@ import * as KinRecoveryHttp from "./auth/recoveryHttp.ts";
 import * as KinExportHttp from "./work/exportHttp.ts";
 import * as KinFilesHttp from "./files/http.ts";
 import * as Spaces from "./spaceEngine/layer.ts";
+import { followPublishCards } from "./spaceEngine/build/chatCard.ts";
 import * as KinOutsideMediaHttp from "./media/http.ts";
 import * as KinOutsideMedia from "./media/KinOutsideMedia.ts";
 import * as KinVisualFonts from "./visualFonts.ts";
@@ -144,6 +145,13 @@ const enabled = Layer.effect(
       Effect.provide(services),
       Effect.catchCause((cause) =>
         Effect.logWarning("Kin stopped closing cards about finished records", Cause.pretty(cause)),
+      ),
+      Effect.forkIn(yield* Effect.scope),
+    );
+    yield* followPublishCards(owner.orgId, chat).pipe(
+      Effect.provide(services),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Kin stopped closing old publish cards", Cause.pretty(cause)),
       ),
       Effect.forkIn(yield* Effect.scope),
     );

@@ -1819,7 +1819,6 @@ unlisted:
   "phone:KinFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
   "rpc:kin.files.chips": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:kin.files.check": Served on every host; the web and phone Files screens don't use it yet.
-  "rpc:kin.engine.draftPage": Served; no screen asks for it.
   "phone:KinWorkdaysForm": One holiday line's sheet on Company details' working days, listed with "company".
   "rpc:kin.engine.waits": Served; what waits on a person across Spaces. The clients read it through Home's list instead.
   "rpc:kin.engine.triggerCreate": Served; an automation is made by asking an agent, and no screen has a form for it yet.

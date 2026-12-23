@@ -1,5 +1,6 @@
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import { kinActIdle, kinActLabel, kinActsBeside } from "@t3tools/client-runtime/kin/engine/act";
+import { kinEngineNow } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_LIST_QUERY, type KinListQuery } from "@t3tools/client-runtime/kin/engine/lists";
 import {
   kinPageHolds,
@@ -71,8 +72,10 @@ export function EnginePage(props: {
   /** The one place this Space is part of, or its own pages. */
   readonly place?: EnginePlaceBar | undefined;
 }) {
-  const { state, record, host, place } = props;
+  const { state, record, place } = props;
   const home = state._tag === "ready" ? state.page : null;
+  const { now, zone } = props.host;
+  const host = { ...props.host, now: kinEngineNow(home?.today, now, zone) };
   return (
     <div
       className={cn("flex min-h-0 flex-1 flex-col", SPACE_CANVAS)}

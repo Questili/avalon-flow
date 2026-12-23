@@ -2,7 +2,6 @@ import { useKinCheckOnArrival } from "@t3tools/client-runtime/kin/engine/adjustF
 import {
   KIN_DRAFT_OWNER,
   kinDraftChanged,
-  kinDraftClarify,
   kinDraftFixAll,
   kinDraftFixOne,
   kinDraftStanding,
@@ -39,7 +38,6 @@ import {
   useKinEngineDraftWatch,
   useKinEnginePublish,
 } from "./build/kinEngineBuildHooks";
-import { EngineAskPeople } from "./EngineAskPeople";
 import { EngineDraftFrame } from "./EngineDraft";
 import { StillListRead, type EngineHost, type EngineListReadProps } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
@@ -53,7 +51,8 @@ export function LiveEngineDraft(
     readonly record: string | null;
     readonly main: boolean;
     readonly onOpen: (record: string | null) => void;
-    readonly onLive: () => void;
+    /** Goes to the live Space, asking there who should have these. */
+    readonly onLive: (asks?: ReadonlyArray<string>) => void;
     /** Opened from Settings: the revision they just made, checked by itself, or 0. */
     readonly made: number | null;
     readonly onSettings: () => void;
@@ -72,9 +71,7 @@ export function LiveEngineDraft(
   const [sandboxVersion, setSandboxVersion] = useState(0);
   const [dirtyLocal, setDirtyLocal] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [startedCheckHere, setStartedCheckHere] = useState(false);
-  /** What was just published here with nobody but owners in it. */
-  const [asks, setAsks] = useState<ReadonlyArray<string>>([]);
+  const [reset, setReset] = useState(false);
   const [updatedNotice, setUpdatedNotice] = useState<string | null>(null);
 
   const read = useKinEngineDraft(target, draftId);
@@ -125,7 +122,6 @@ export function LiveEngineDraft(
   });
 
   const handleCheck = () => {
-    setStartedCheckHere(true);
     publish.clear();
     read.check();
   };
@@ -201,6 +197,7 @@ export function LiveEngineDraft(
       const answer = await tryAct.act(commands);
       if (answer._tag === "done") {
         setDirtyLocal(true);
+        setReset(false);
         setSandboxVersion((n) => n + 1);
       }
       return answer;
@@ -223,21 +220,16 @@ export function LiveEngineDraft(
       props.onOpen(null);
       setSandboxVersion((n) => n + 1);
       studioRead.refresh();
-      toastManager.add({ type: "success", title: gt`Sample records reset.` });
+      setReset(true);
     }
   };
 
   const handlePublish = async (
     card: NonNullable<KinEngineDraftView["card"]>,
-    answer: string | undefined,
     why: string | undefined,
   ) => {
-    const result = await publish.publish(card, answer, why);
-    if (result.ok) {
-      setAsks(result.asks ?? []);
-      read.refresh();
-      studioRead.refresh();
-    }
+    const result = await publish.publish(card, why);
+    if (result.ok) props.onLive(result.asks);
   };
 
   const showRoleBar = view !== null && view.problems.length === 0 && view.live !== true;
@@ -269,9 +261,6 @@ export function LiveEngineDraft(
                 onDismissUpdated={() => setUpdatedNotice(null)}
                 progress={read.progress}
                 checking={read.checking || pulse?.checking === true}
-                joinedCheck={
-                  !startedCheckHere && (view.checking === true || pulse?.checking === true)
-                }
                 busy={publish.busy}
                 online={online}
                 mayPublish={publish.may}
@@ -291,25 +280,10 @@ export function LiveEngineDraft(
                           kinDraftFixAll(m, name, kinDraftStanding(view, read.progress).problems),
                         )
                 }
-                onClarifyAnswer={
-                  askChief === null || asking
-                    ? null
-                    : (question, chosen) =>
-                        void sendToChief(kinDraftClarify(m, name, question, chosen))
-                }
-                onOpenLive={props.onLive}
+                onOpenLive={() => props.onLive()}
                 onConnect={() => openKinSettings(router.history, "connections")}
-                onPublish={(card, answer, why) => void handlePublish(card, answer, why)}
+                onPublish={(card, why) => void handlePublish(card, why)}
               />
-
-              {asks.length === 0 ? null : (
-                <EngineAskPeople
-                  target={target}
-                  spaces={asks}
-                  online={online}
-                  onDone={() => setAsks([])}
-                />
-              )}
 
               {showRoleBar ? (
                 <DraftRoleBar
@@ -331,6 +305,10 @@ export function LiveEngineDraft(
                   interactive
                 />
               ) : null}
+
+              <span role="status" className="sr-only">
+                {reset ? gt`Sample records reset.` : ""}
+              </span>
 
               {roleRefused ? (
                 <KinWorkNotice

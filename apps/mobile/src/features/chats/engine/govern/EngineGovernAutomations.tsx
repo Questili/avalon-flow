@@ -11,7 +11,7 @@ import { ListSection } from "../../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../../components/ui/ListToggleRow";
 import { kinHaptics } from "../../kinHaptics";
 import type { KinWorkTarget } from "../../state/useKinWork";
-import { EngineNeedRow } from "../EngineCan";
+import { EngineNeedRow } from "../EngineNeedRow";
 import { engineLocale } from "../enginePage";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
 import { governBlocked } from "./governState";

@@ -554,6 +554,9 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         ]);
 
         const waits = yield* SpaceWaits.SpaceWaits;
+        // Dev is somewhere it is tomorrow already: a Space's dates go by the company's day.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE kin_people SET time_zone = 'Pacific/Kiritimati' WHERE person_id = ${dev}`;
 
         // Dev sees his late task + today's booking, not what is due later or has no day yet (NOT Hidden VIP, NOT Rhea's private task).
         const devWaits = yield* waits.waits(as(dev), orgId);

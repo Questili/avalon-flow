@@ -1,3 +1,4 @@
+import { kinEngineToday } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_COLUMN_COPY, kinPastedLines } from "@t3tools/client-runtime/kin/engine/column";
 import type { KinEngineListPlace } from "@t3tools/client-runtime/kin/engine/hooks";
 import type { KinViewQuery } from "@t3tools/client-runtime/kin/engine/lists";
@@ -155,6 +156,7 @@ export function EngineColumn(props: {
               const box = filling.boxOf(row);
               return (
                 <ColumnRow
+                  today={kinEngineToday(props.context)}
                   key={row.id}
                   row={row}
                   column={column}
@@ -181,6 +183,7 @@ function ColumnRow(
   props: Box & {
     readonly row: KinEngineRow;
     readonly column: KinEngineColumn;
+    readonly today: string;
     readonly onPut: (row: KinEngineRow, value: KinDraftValue) => void;
     readonly onKey: (event: KeyboardEvent<HTMLElement>) => void;
     readonly onPaste: (row: KinEngineRow, text: string) => void;
@@ -250,7 +253,7 @@ function ColumnRow(
           </Select>
         ) : type._tag === "date" ? (
           <span className="grid">
-            <EngineDayField control={control} value={value} onChange={put} />
+            <EngineDayField control={control} today={props.today} value={value} onChange={put} />
           </span>
         ) : (
           <Input
