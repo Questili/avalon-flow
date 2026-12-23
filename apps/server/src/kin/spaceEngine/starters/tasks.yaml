@@ -553,6 +553,69 @@ examples:
           expect:
             { a.hidden: "yes", b.hidden: "yes", c.hidden: "no", d.hidden: "no", e.hidden: "no" },
         }
+  - say: Marking a task private keeps it for you only if you hold it, asked for it, gave it or are on its project. A promise on a private deal stays with the owners.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: clients, as: orbit, with: { name: Orbit Dental } }
+      - { add: deals, as: dark, with: { name: Buyout, client: orbit, private: "yes" } }
+      - { add: deals, as: plain, with: { name: Website, client: orbit } }
+      - { add: projects, as: site, with: { name: Website } }
+      - { add: projects, as: hers, with: { name: Hers, lead: zoya, people: [dev] } }
+      - { add: tasks, as: held, with: { what: One, marked_by: rhea, asked_by: zoya } }
+      - { add: tasks, as: asked, with: { what: Two, marked_by: rhea, owner: zoya } }
+      - {
+          add: tasks,
+          as: gave,
+          with: { what: Three, marked_by: rhea, owner: zoya, asked_by: zoya, given_by: rhea },
+        }
+      - {
+          add: tasks,
+          as: ours,
+          with: { what: Four, marked_by: rhea, owner: zoya, asked_by: zoya, project: site },
+        }
+      - {
+          add: tasks,
+          as: left,
+          with:
+            {
+              what: Five,
+              marked_by: rhea,
+              owner: zoya,
+              asked_by: zoya,
+              given_by: zoya,
+              project: hers,
+            },
+        }
+      - { add: tasks, as: other, with: { what: Six, marked_by: zoya } }
+      - { add: tasks, as: work, with: { what: Seven, marked_by: rhea, deal: dark } }
+      - {
+          add: tasks,
+          as: secret,
+          with: { what: Eight, marked_by: rhea, type: promise, deal: dark },
+        }
+      - { add: tasks, as: open, with: { what: Nine, marked_by: rhea, type: promise, deal: plain } }
+      - { add: tasks, as: word, with: { what: Ten, marked_by: rhea, type: promise } }
+      - {
+          expect:
+            {
+              held.kept: "yes",
+              asked.kept: "yes",
+              gave.kept: "yes",
+              ours.kept: "yes",
+              left.kept: "no",
+            },
+        }
+      - {
+          expect:
+            {
+              other.kept: "no",
+              work.kept: "yes",
+              secret.kept: "no",
+              open.kept: "yes",
+              word.kept: "yes",
+            },
+        }
   - say: Taking a task out of its project keeps the step it is at and takes it out of the milestone too. A task in no project has nothing to be taken out of.
     today: 2026-12-22
     me: rhea
