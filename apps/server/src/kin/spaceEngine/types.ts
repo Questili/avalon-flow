@@ -449,6 +449,8 @@ export interface SpaceStore {
     sources: ReadonlyArray<Source>,
     moving?: Moving,
   ) => Io<ReadonlyArray<Misfit>>;
+  /** The number a serial field would give next, were this definition live. */
+  readonly numberUnder: (org: string, c: C, kind: string, field: string) => Io<string>;
   readonly kept: (org: string) => Io<ReadonlyArray<KeptSpace>>;
   /** Newest first. */
   readonly versions: (org: string, space: string) => Io<ReadonlyArray<SpaceVersion>>;

@@ -426,7 +426,7 @@ const doing = (value: unknown, own: ReadonlySet<string> = WORDS_ONLY): string =>
   );
 
 /** What works differently on records people already keep: how a field is filled, or what a step does. */
-function worksOf(before: Side, after: Side) {
+function worksOf(before: Side, after: Side, numbers: Numbers = new Map()) {
   const more: string[] = [];
   const less: string[] = [];
   const how: string[] = [];
@@ -486,9 +486,16 @@ function worksOf(before: Side, after: Side) {
       .filter(([name, field]) => {
         const has = now.fields[name];
         const { tap: _, ...rest } = field;
-        return has && doing(untapped.includes(name) ? rest : field) !== doing(has);
+        if (!has || doing(untapped.includes(name) ? rest : field) === doing(has)) return false;
+        if (!numbers.has(`${kind}.${name}`)) return true;
+        return doing({ ...rest, pattern: "" }) !== doing({ ...has, pattern: "" });
       })
       .map(([name]) => fieldWord(after.def, kind, name));
+    for (const name of Object.keys(was.fields)) {
+      const next = numbers.get(`${kind}.${name}`);
+      if (next !== undefined)
+        how.push(`The next ${fieldWord(after.def, kind, name)} on ${many} is ${next}.`);
+    }
     if (fields.length)
       how.push(
         `Changes how ${listed(fields)} ${fields.length === 1 ? "is" : "are"} filled in on ${many}.`,
@@ -624,6 +631,9 @@ function brief(
   return cut ? [...lines, REST] : lines;
 }
 
+/** The number each serial field, as "kind.field", gives next where its pattern changed. */
+type Numbers = ReadonlyMap<string, string>;
+
 /** What people will notice once this is live, worst first: all of it, and what of it a chat card holds. */
 export function cardLines(input: {
   readonly before: Side;
@@ -639,6 +649,7 @@ export function cardLines(input: {
   readonly acts?: ReadonlyArray<string>;
   /** Spaces it moves in or takes out. */
   readonly places?: ReadonlyArray<string>;
+  readonly numbers?: Numbers;
   readonly naming: Naming;
 }): { readonly lines: ReadonlyArray<string>; readonly brief: ReadonlyArray<string> } {
   const { people = [], acts = [], places = [] } = input;
@@ -672,7 +683,7 @@ export function cardLines(input: {
     ...accessOf(before, after, holds),
   ];
   const stops = stopsOf(before, after, isNew, holds);
-  const works = worksOf(input.before, input.after);
+  const works = worksOf(input.before, input.after, input.numbers);
   const totals = totalsOf(input.before, input.after);
   const { adds, quiet } = addsOf(before, after, isNew, holds);
   const itself = itselfSays({

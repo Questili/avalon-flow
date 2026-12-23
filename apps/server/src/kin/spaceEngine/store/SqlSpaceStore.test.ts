@@ -25,6 +25,7 @@ import {
 } from "../engine.ts";
 import { ANY, type C, type T } from "../lang.ts";
 import type { Ahead, Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
+import { compileSources } from "../company.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
 import { withReadSession } from "./readSession.ts";
 
@@ -1948,6 +1949,8 @@ roles:
     ]);
     assert.deepStrictEqual(yield* given([null]), ["S-2026-0014"]);
     // One that didn't fit then may fit a later pattern.
+    const later = compileSources([slips("Old {0}", 2)]).c;
+    assert.strictEqual(yield* store.numberUnder("org", later, "slips", "code"), "Old 15");
     yield* published(store, "org", [slips("Old {0}", 2)]);
     assert.deepStrictEqual(yield* given([null]), ["Old 15"]);
     yield* published(store, "org", [slips("{company_year}/{000}", 3)]);

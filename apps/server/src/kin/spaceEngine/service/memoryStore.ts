@@ -4,6 +4,7 @@ import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 
 import {
+  nextNumber,
   addsNow,
   byField,
   byMonth,
@@ -652,6 +653,11 @@ export const makeMemoryStore = (options: {
         const { company, state } = roomOf(org);
         const answer = decide(company.c, state, moving.who, moving.commands);
         return "no" in answer ? [{ place: "the records", say: answer.no }] : [];
+      }),
+    numberUnder: (org, c, kind, field) =>
+      Effect.sync(() => {
+        const held = c.kinds[kind]!;
+        return nextNumber(held, held.fields[field]!, roomOf(org).state).text;
       }),
     kept: (org) =>
       Effect.sync(() => {

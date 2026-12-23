@@ -24,6 +24,7 @@ import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
 import { near } from "../parse.ts";
 import { heldIn, offeredIn } from "../roles.ts";
+import { numberFields, patternOf } from "../serials.ts";
 import { iconPart } from "../service/icons.ts";
 import { drawSpaces } from "../service/pageBuilder.ts";
 import type {
@@ -722,14 +723,28 @@ export const makeSpaceBuild = (deps: BuildDeps) => {
       gives.map((one) => ({ ...one, space: draft.space })),
       everyone,
     );
+    const was = compileSources(state.against).c;
+    const numbers = yield* Effect.forEach(
+      Object.values(c.kinds).flatMap((kind) =>
+        numberFields(kind).flatMap(({ name, d }) => {
+          const had = was.kinds[kind.name]?.fields[name]?.d;
+          return had?.type === "serial" && patternOf(had) !== patternOf(d)
+            ? [[kind.name, name] as const]
+            : [];
+        }),
+      ),
+      ([kind, field]) =>
+        Effect.map(
+          store.numberUnder(asker.orgId, c, kind, field),
+          (next) => [`${kind}.${field}`, next] as const,
+        ),
+    );
     const unshared = fresh.filter((space) => space !== draft.space || given.length === 0);
     const { lines, brief } = cardLines({
       // Compiled as the new side is, whose roles go by the names their author gave them.
-      before: sideOf(
-        withAsleep(compileSources(state.against).c, unmet(company, state.against)),
-        awakeSources(company),
-      ),
+      before: sideOf(withAsleep(was, unmet(company, state.against)), awakeSources(company)),
       after: sideOf(c, awake),
+      numbers: new Map(numbers),
       look: yield* needsLook(state, c, { id: asker.personId, owner: true, roles: [] }),
       held: new Set(holders.map((one) => heldIn(one.space, one.role))),
       gives: { space: draft.space, to: Map.groupBy(given, (one) => one.role) },

@@ -15,6 +15,7 @@ import { asleepBy, isListed, withAsleep } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import {
+  nextNumber,
   addsNow,
   canHave,
   decide,
@@ -979,11 +980,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return row!.definition;
   });
 
-  /**
-   * Moves every count past the numbers there already are. A record can have come with one that only a
-   * new pattern would write, and a field that was typed can become one the app counts.
-   */
-  const countOn = Effect.fn("SpaceStore.countOn")(function* (org: string, c: C, today: string) {
+  /** Every count, and where it stands once past the numbers there already are. */
+  const counted = Effect.fn("SpaceStore.counted")(function* (org: string, c: C, today: string) {
     const catalog = yield* provide(readCatalog(org));
     const counters = yield* sql<{ name: string; n: number }>`SELECT name, n
       FROM kin_engine_counters WHERE org_id = ${org}`;
@@ -991,8 +989,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     let now: Record<string, number> = had;
     for (const kind of Object.values(c.kinds))
       for (const field of numberFields(kind)) {
-        const table = catalog.get(kind.name)!;
-        const at = columnOf(table.live.get(field.name)!.field);
+        const table = catalog.get(kind.name);
+        const held = table?.live.get(field.name)?.field;
+        if (table === undefined || held === undefined) continue;
+        const at = columnOf(held);
         const rows = yield* sql.unsafe<{ text: string }>(
           `SELECT ${at} AS text FROM ${tableOf(table.kind)} WHERE ${at} IS NOT NULL`,
         );
@@ -1003,6 +1003,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           today,
         );
       }
+    return { had, now };
+  });
+  /**
+   * Moves every count past the numbers there already are. A record can have come with one that only a
+   * new pattern would write, and a field that was typed can become one the app counts.
+   */
+  const countOn = Effect.fn("SpaceStore.countOn")(function* (org: string, c: C, today: string) {
+    const { had, now } = yield* counted(org, c, today);
     for (const [name, n] of Object.entries(now))
       if (n !== had[name])
         yield* sql`INSERT INTO kin_engine_counters (org_id, name, n) VALUES (${org}, ${name}, ${n})
@@ -1141,6 +1149,16 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     if ("ok" in outcome) return;
     return yield* new Undone({ misfits: [yield* stuck(org, live, commands, outcome)] });
   });
+  const numberUnder: SpaceStore["numberUnder"] = Effect.fn("SpaceStore.numberUnder")(
+    function* (org, c, kind, field) {
+      const today = (yield* options.moment(org)).slice(0, 10);
+      const company = options.company ? yield* options.company(org) : undefined;
+      const { now } = yield* counted(org, c, today);
+      const state = { ...empty(c, today), n: now, ...(company ? { company } : {}) };
+      const held = c.kinds[kind]!;
+      return nextNumber(held, held.fields[field]!, state).text;
+    },
+  );
   const misfits: SpaceStore["misfits"] = (org, sources, moving) =>
     reading(
       Effect.gen(function* () {
@@ -1412,6 +1430,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     history,
     publish,
     misfits,
+    numberUnder,
     kept: keptSpaces,
     versions: versionsOf,
     held,
