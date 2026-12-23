@@ -8,7 +8,7 @@ kv as owner web open engine/plans >/dev/null
 kv as owner web wait "$GOAL" >/dev/null || fail "Plans doesn't list the new goal"
 for person in zoya dev; do
   refused "$person" "[{\"do\":\"add\",\"kind\":\"goals\",\"with\":{\"what\":\"Not mine $RUN\",\"counts\":\"typed by hand\",\"target_number\":1,\"due\":\"$(day 9)\"}}]" \
-    "You can't do this here." "$person could set a goal"
+    "Not found." "$person could set a goal"
   cant_open "$person" plans "$goal"
 done
 
@@ -18,7 +18,7 @@ before="$(owed)"
 [[ "$before" -gt 100000 ]] || fail "$INVOICE owes $before, too little to take an advance off"
 advance="$(added owner advances "{\"client\":\"clients:2\",\"amount\":{\"minor\":100000,\"currency\":\"INR\"},\"paid_on\":\"$(day 0)\",\"towards\":\"Advance $RUN\"}")"
 use="[{\"do\":\"add\",\"kind\":\"payments\",\"with\":{\"invoice\":\"$INVOICE\",\"how\":\"from advance\",\"advance\":\"$advance\",\"amount\":{\"minor\":100000,\"currency\":\"INR\"},\"paid_on\":\"$(day 0)\"}}]"
-refused zoya "$use" "You can't do this here." "Zoya could set an advance against an invoice"
+refused zoya "$use" "Not found." "Zoya could set an advance against an invoice"
 paid="$(acted owner "$use")"
 [[ "$(owed)" == $((before - 100000)) ]] || fail "after the advance $INVOICE owes $(owed), not $((before - 100000))"
 again="${use/\"minor\":100000/\"minor\":90000}"

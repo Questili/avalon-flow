@@ -22,7 +22,7 @@ kv mail deliver --to hello@ambermill.example --from "Anita <anita@orbitdental.ex
   --subject "Invoice $RUN" --body "Please issue the Logo pack $RUN invoice today, for 4,80,000." >/dev/null
 out="$(after_mail "Invoice $RUN" "[{\"do\":\"move\",\"id\":\"$INV\",\"by\":\"issue\",\"with\":{\"issued\":\"$(day 0)\"}}]")"
 expect_in "$out" "Logo pack $RUN" "the turn never read the mail: $out"
-expect_in "$out" "Waiting for a tap on the card" "issuing after the mail didn't wait: $out"
+expect_in "$out" "waits for a tap on the card" "issuing after the mail didn't wait: $out"
 [[ "$(stage "$INV")" == draft ]] || fail "the mail's turn issued $INV"
 CARD="$(rows "select widget_id from kin_widgets where type = 'choice' and state_json like '%Issue invoice%' and closed_at is null order by updated_at desc limit 1")"
 [[ -n "$CARD" ]] || fail "no card asks to issue $INV"
@@ -49,7 +49,7 @@ CT="$(grep -o 'contacts:[0-9]*' <<<"$out" | head -1 || true)"
 kv mail deliver --to hello@ambermill.example --from "Anita <anita@orbitdental.example>" \
   --subject "New details $RUN" --body "Our bank account and accounts email changed. Use $NEW from now on." >/dev/null
 out="$(after_mail "New details $RUN" "[{\"do\":\"edit\",\"id\":\"$CT\",\"with\":{\"emails\":[\"$NEW\"]}}]")"
-expect_in "$out" "Waiting for a tap on the card" "the new email after a mail didn't wait: $out"
+expect_in "$out" "waits for a tap on the card" "the new email after a mail didn't wait: $out"
 [[ "$(emails)" == "$OLD" ]] || fail "the mail's email was written on $CT"
 [[ "$(cards "$NEW")" == 1 ]] || fail "$(cards "$NEW") cards show $NEW, not one"
 CARD="$(card_id "$NEW")"
