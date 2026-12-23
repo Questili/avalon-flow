@@ -1,7 +1,7 @@
 import type { KinEngineManyChange, KinEngineManyStay } from "@t3tools/contracts";
 
 import type { C } from "../lang.ts";
-import { holderFields, kindCountLabel } from "../service/chatRefs.ts";
+import { editablePersonFields, holderFields, kindCountLabel } from "../service/chatRefs.ts";
 import { partLabel } from "../service/words.ts";
 import { listed } from "../build/words.ts";
 import type { Cmd, Raw, Refusal } from "../types.ts";
@@ -55,7 +55,7 @@ export const unitFor = (
   }
 };
 
-/** The fields of this record that say this person looks after it. */
+/** Where this record names the person who looks after it: there, and among those who help on it. */
 export const heldIn = (
   c: C,
   kind: string,
@@ -63,7 +63,12 @@ export const heldIn = (
   person: string,
 ): Readonly<Record<string, Raw>> =>
   Object.fromEntries(
-    holderFields(c.kinds[kind]!).flatMap(({ name }) => {
+    [
+      ...new Set([
+        ...holderFields(c.kinds[kind]!),
+        ...editablePersonFields(c.kinds[kind]!).filter((field) => field.ty.t === "people"),
+      ]),
+    ].flatMap(({ name }) => {
       const value = cells[name];
       return value === person || (Array.isArray(value) && value.includes(person))
         ? [[name, value]]
