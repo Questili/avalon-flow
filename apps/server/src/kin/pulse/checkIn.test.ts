@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ArrivalStore from "../arrivals/ArrivalStore.ts";
+import { inStudio, openStudio } from "../connections/studio.testkit.ts";
 import { classify, type ArrivalHeaders } from "../arrivals/classify.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
@@ -98,14 +99,6 @@ const seed = Effect.gen(function* () {
         worker_projects_json, owner_chat_id, domain)
       VALUES (${agent}, ${orgId}, ${agent}, 0, '{}', '[]', ${`chat-${agent}`}, ${domain})`;
   }
-  for (const [id, prefix] of [
-    ["work", "W"],
-    ["clients", "C"],
-    ["contacts", "CT"],
-    ["invoices", "INV"],
-  ] as const)
-    yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, ${id}, ${id}, ${prefix}, 1, 0)`;
   yield* publishJobs(orgId, owner, { [mate]: "hand" });
 });
 
@@ -113,30 +106,6 @@ const companyClock = Effect.fn("test.companyClock")(function* (zone: string, qui
   const sql = yield* SqlClient.SqlClient;
   yield* sql`UPDATE kin_trigger_settings SET time_zone = ${zone}, quiet_hours_json = ${quiet}
     WHERE org_id = ${orgId}`;
-});
-
-const record = Effect.fn("test.record")(function* (row: {
-  readonly key: string;
-  readonly list: string;
-  readonly title: string;
-  readonly state?: string;
-  readonly ownerId?: string;
-  readonly ownerKind?: string;
-  readonly dueAt?: number;
-  readonly partyId?: string;
-  readonly fields?: string;
-  readonly origin?: string;
-  readonly createdAt?: number;
-}) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, state, owner_kind,
-      owner_id, party_id, due_at, fields_json, created_by_kind, created_by_id, origin_key,
-      created_at, updated_at)
-    VALUES (${orgId}, ${`r-${row.key}`}, ${row.list}, ${row.key}, ${row.title},
-      ${row.state ?? "open"}, ${row.ownerKind ?? "agent"}, ${row.ownerId ?? chief},
-      ${row.partyId ?? null}, ${row.dueAt ?? null}, ${row.fields ?? "{}"}, 'person', ${owner},
-      ${row.origin ?? `origin-${row.key}`}, ${row.createdAt ?? MONDAY - 30 * DAY},
-      ${row.createdAt ?? MONDAY - 30 * DAY})`;
 });
 
 /** A job that waits on someone, the owner unless said, due at a minute on the company's UTC clock. */
@@ -195,7 +164,7 @@ const storeArrival = Effect.fn("test.storeArrival")(function* (
       hasFile: false,
       ...options.headers,
     },
-    yield* ArrivalStore.rowsFor(orgId, connectionId, [companyMail]),
+    yield* ArrivalStore.rowsFor(orgId, connectionId, [companyMail], undefined, [line.subject!]),
   );
   assert.isTrue(
     yield* ArrivalStore.claim(
@@ -1655,25 +1624,27 @@ describe("pulse check-ins", () => {
   it.effect("a check-in carries new outside lines, matched ones first, as metadata", () =>
     Effect.gen(function* () {
       yield* seed;
-      yield* record({ key: "C-1", list: "clients", title: "Lumen" });
-      yield* record({
-        key: "CT-1",
-        list: "contacts",
-        title: "Priya",
-        partyId: "r-C-1",
-        fields: '{"email":"priya@lumen.example"}',
-      });
-      // A contact's second address matches too; a main one another contact has stays theirs.
-      yield* record({
-        key: "CT-2",
-        list: "contacts",
-        title: "Ravi",
-        partyId: "r-C-1",
-        fields: JSON.stringify({
-          email: "ravi@lumen.example",
-          emails: ["ravi@lumen.example", "ravi.home@lumen.example", "priya@lumen.example"],
-        }),
-      });
+      yield* openStudio(orgId, owner);
+      yield* inStudio(
+        orgId,
+        owner,
+        { do: "add", kind: "clients", as: "lumen", with: { name: "Lumen" } },
+        {
+          do: "add",
+          kind: "contacts",
+          with: { name: "Priya", client: "$lumen", emails: ["priya@lumen.example"] },
+        },
+        // A contact's second address matches too; a main one another contact has stays theirs.
+        {
+          do: "add",
+          kind: "contacts",
+          with: {
+            name: "Ravi",
+            client: "$lumen",
+            emails: ["ravi@lumen.example", "ravi.home@lumen.example", "priya@lumen.example"],
+          },
+        },
+      );
       yield* addMailbox();
       yield* addMailbox("other-mail");
       const newsletter = outsideMail("t1:a", "Shop <news@shop.example>", "Weekend sale");
@@ -1725,8 +1696,8 @@ describe("pulse check-ins", () => {
         [...marks.keys()],
         [priya.id, ravi.id, forged.id, newsletter.id, signIn.id, pending.id],
       );
-      assert.strictEqual(marks.get(priya.id), "contact CT-1 Priya of client C-1 Lumen");
-      assert.strictEqual(marks.get(ravi.id), "contact CT-2 Ravi of client C-1 Lumen");
+      assert.strictEqual(marks.get(priya.id), "contact contacts:1 Priya of client clients:1 Lumen");
+      assert.strictEqual(marks.get(ravi.id), "contact contacts:2 Ravi of client clients:1 Lumen");
       assert.isUndefined(marks.get(newsletter.id));
       assert.notInclude(event!.json, "123456");
       const signInLine = parsed.outside.find((line: KinPulseOutsideLine) => line.id === signIn.id);
@@ -1760,14 +1731,17 @@ describe("pulse check-ins", () => {
   it.effect("a check-in past its cap counts the mail it leaves out, its held slots' too", () =>
     Effect.gen(function* () {
       yield* seed;
-      yield* record({ key: "C-1", list: "clients", title: "Tidewater Freight" });
-      yield* record({
-        key: "CT-1",
-        list: "contacts",
-        title: "Arjun",
-        partyId: "r-C-1",
-        fields: '{"email":"arjun@tidewater.example"}',
-      });
+      yield* openStudio(orgId, owner);
+      yield* inStudio(
+        orgId,
+        owner,
+        { do: "add", kind: "clients", as: "client", with: { name: "Tidewater Freight" } },
+        {
+          do: "add",
+          kind: "contacts",
+          with: { name: "Arjun", client: "$client", emails: ["arjun@tidewater.example"] },
+        },
+      );
       const many = (prefix: string, count: number) =>
         Array.from({ length: count }, (_, n) =>
           mail(`${prefix}${n}:a`, `Migration <noreply-${n}@tidewater.example>`, "Synced"),
@@ -1825,42 +1799,30 @@ describe("pulse check-ins", () => {
     }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("mail naming an issued number is matched to that entry, only where one shows it", () =>
+  it.effect("mail naming an issued number is matched to that paper", () =>
     Effect.gen(function* () {
       yield* seed;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at) VALUES (${orgId}, 'quotes', 'quotes', 'Q', 1, 0)`;
-      yield* record({
-        key: "INV-1",
-        list: "invoices",
-        title: "Retainer",
-        state: "waiting",
-        fields: '{"number":"INV/26-27/004"}',
+      yield* openStudio(orgId, owner);
+      yield* inStudio(orgId, owner, {
+        do: "add",
+        kind: "invoices",
+        with: { what: "Retainer", total: { minor: 5900000, currency: "INR" } },
       });
-      yield* record({
-        key: "INV-2",
-        list: "invoices",
-        title: "Audit",
-        fields: '{"number":"2026-17"}',
-      });
-      yield* record({ key: "Q-1", list: "quotes", title: "Audit", fields: '{"number":"2026-17"}' });
+      yield* inStudio(orgId, owner, { do: "move", id: "invoices:1", by: "issue" });
       yield* addMailbox();
       const subjects = [
-        ["Invoice INV/26-27/004", true],
-        ["Re: Invoice INV/26-27/004 paid.", true],
-        ["Re: INV-1 for the retainer", true],
-        ["Invoice INV/26-27/0041", false],
-        ["Invoice XINV/26-27/004", false],
-        ["Invoice inv/26-27/004", false],
-        // The invoice and the quote both show 2026-17: neither is guessed.
-        ["Re: 2026-17", false],
+        ["Invoice INV/26-27/001", true],
+        ["Re: Invoice INV/26-27/001 paid.", true],
+        ["Re: invoices:1 for the retainer", true],
+        ["Invoice INV/26-27/0011", false],
+        ["Invoice XINV/26-27/001", false],
+        ["Invoice inv/26-27/001", false],
       ] as const;
       const lines = subjects.map(([subject], index) =>
         outsideMail(`number-${index}:a`, "accounts@other.example", subject),
       );
       for (const line of lines) yield* storeArrival(line, "accounts@other.example");
-      assert.include(yield* checkIn(SLOT, mailOutside(lines)), { _tag: "queued", outside: 7 });
+      assert.include(yield* checkIn(SLOT, mailOutside(lines)), { _tag: "queued", outside: 6 });
       const [event] = yield* pulseEvents;
       assert.deepStrictEqual(
         JSON.parse(event!.json).outside.map((line: KinPulseOutsideLine) => [
@@ -1869,7 +1831,7 @@ describe("pulse check-ins", () => {
         ]),
         subjects.map(([subject, matched]) => [
           subject,
-          matched ? "names invoice INV/26-27/004 (INV-1)" : null,
+          matched ? "names invoice INV/26-27/001 (invoices:1)" : null,
         ]),
       );
     }).pipe(Effect.provide(layer)),

@@ -54,7 +54,6 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../config.ts";
@@ -82,14 +81,10 @@ import * as Floor from "../floor/KinFloor.ts";
 import * as BillFiles from "../chat/KinAttachmentStore.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as Bills from "../bills/bills.ts";
-import { confirm as confirmWork } from "../work/ownerWork.ts";
 import { readSince } from "../bills/billMail/billCatchUp.ts";
 import * as BillSenders from "../bills/billMail/billSenders.ts";
 import { readBillMail } from "../bills/billMail/billMailReads.ts";
-import { moneySummary } from "../work/moneyViews.ts";
-import { KIN_OWNER_LEVEL } from "../work/teamView.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
-import * as KinShell from "../shell/KinShell.ts";
 import { KinRefreshObserver } from "../chat/KinRefreshHub.ts";
 import { KinDocRenderer } from "../gendocs/render.ts";
 import { KinWorkspace } from "../gendocs/workspace.ts";
@@ -107,19 +102,17 @@ import * as Memory from "../memory/Memory.ts";
 import type { MemoryItem } from "../memory/MemoryCache.ts";
 import { fingerprint } from "../memory/sensitivity.ts";
 import * as KinPulse from "../pulse/KinPulse.ts";
+import { inStudio, joinStudio, openStudio, studioRecord, studioRows } from "./studio.testkit.ts";
 import { outsideText } from "../pulse/prompt.ts";
 import { fromConnections } from "../pulse/outside.ts";
 import * as KinPersistence from "../persistence/KinPersistence.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
 import { askTurnText, KinAsks } from "../questions/KinAsks.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
-import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import * as KinRecords from "../work/KinRecords.ts";
 import { docOpen } from "../docs/access.ts";
 import * as BankAlertReader from "../work/statements/BankAlertReader.ts";
 import { ownerLevelAsked } from "../people/KinAccess.ts";
-import { presetDefinition } from "../work/registers.ts";
-import { waitingCards } from "../work/recordComments.ts";
 import * as ConnectionSecrets from "./ConnectionSecrets.ts";
 import { DRAFT_NOTICES, LEFT_DRAFT, MAYBE_DRAFT, UNSEEN_DRAFT } from "./MailProvider.ts";
 import {
@@ -481,22 +474,33 @@ const seed = Effect.gen(function* () {
   yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, thread_id, models_json,
       worker_projects_json, owner_chat_id, domain)
     VALUES (${finance}, ${orgId}, 'Finance', 0, 'fin-thread', '{}', '[]', 'fin-owner', 'finance')`;
-  yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'clients', 'Clients', 'C', 0), (${orgId}, 'contacts', 'Contacts', 'CT', 0),
-      (${orgId}, 'invoices', 'Invoices', 'INV', 0), (${orgId}, 'docs', 'Docs', 'DOC', 0)`;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json, amount_minor, currency)
-        VALUES (${orgId}, 'rec_lumen', 'clients', 'C-1', 'Lumen Studio', 'person', ${owner}, 'person',
-        'c1', 0, 0, NULL, '{}', NULL, NULL),
-          (${orgId}, 'rec_ravi', 'contacts', 'CT-1', 'Ravi Menon', 'person', ${owner}, 'person',
-        'ct1', 0, 0, 'rec_lumen', '{"email":"Ravi@Lumen.example"}', NULL, NULL),
-          (${orgId}, 'rec_inv', 'invoices', 'INV-1', 'Lumen Studio: November', 'person', ${owner},
-        'person', 'inv', 0, 0, 'rec_lumen', '{}', 5900000, 'INR')`;
+  yield* openStudio(orgId, owner);
+  yield* joinStudio(orgId, owner, member);
+  yield* inStudio(
+    orgId,
+    owner,
+    { do: "add", kind: "clients", as: "lumen", with: { name: "Lumen Studio" } },
+    {
+      do: "add",
+      kind: "contacts",
+      with: { name: "Ravi Menon", client: "$lumen", emails: ["Ravi@Lumen.example"] },
+    },
+    {
+      do: "add",
+      kind: "invoices",
+      with: {
+        what: "Lumen Studio: November",
+        client: "$lumen",
+        total: { minor: 5900000, currency: "INR" },
+      },
+    },
+  );
   yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json)
         VALUES (${orgId}, 'rec_doc', 'DOC-1', 'Invoice INV/26-27/001', 'person', ${owner}, 'person', 'doc', 0, 0, NULL, '{}')`;
   yield* sql`INSERT INTO kin_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode, recipe,
       recipe_commit, entry_record_id, inputs_sha256, number, sensitive, doc_origin,
       worktree_path, branch, chat_id, audience, created_at)
-    VALUES (${orgId}, 'job-1', ${lead}, 'boot', 'recipe', 'invoice', 'c0', 'rec_inv', 'in',
+    VALUES (${orgId}, 'job-1', ${lead}, 'boot', 'recipe', 'invoice', 'c0', 'invoices:1', 'in',
       'INV/26-27/001', 1, 'recipe:invoice', '/nowhere', 'kin-doc', 'cos-owner', 'owner_only', 0)`;
   yield* docVersion(1);
 });
@@ -1071,11 +1075,6 @@ const createAndReadGap = Effect.fn("test.createAndReadGap")(function* () {
   const sources = yield* arrivalSources();
   yield* sources.get("kin-arrivals")!;
   yield* sources.get("kin-mail-gaps")!;
-});
-
-const setMoney = Effect.fn("test.setMoney")(function* (on: boolean) {
-  const { rev } = yield* KinShell.get(orgId);
-  yield* KinShell.set(orgId, owner, rev, [{ id: "money", on }]);
 });
 
 const arrivalRows = Effect.gen(function* () {
@@ -4077,12 +4076,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           to: HELLO,
           who: CLIENT,
           subject: "Launch date",
-          matched: "contact CT-1 Ravi Menon of client C-1 Lumen Studio",
+          matched: "contact contacts:1 Ravi Menon of client clients:1 Lumen Studio",
         });
-        assert.deepStrictEqual(
-          yield* sql`SELECT party_id AS "partyId", kind, note FROM kin_client_touches`,
-          [{ partyId: "rec_lumen", kind: "email", note: "Launch date" }],
-        );
 
         // Woken by it, the agent names the other account: the reply still goes from the thread's.
         yield* wake({ eventId: events[0]!.eventId });
@@ -4707,11 +4702,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     return yield* sql<{ state: string; reason: string | null }>`SELECT state, reason
       FROM kin_bill_mail ORDER BY queued_at, connection_id, message_id`;
   });
-  const billingCards = Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    return yield* sql`SELECT widget_id FROM kin_bill_senders WHERE widget_id IS NOT NULL`;
-  });
-
   it.effect("offers a billing sender card for bills@ and keeps the owner's mail rule match", () =>
     setUp((fake) =>
       Effect.gen(function* () {
@@ -4761,57 +4751,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     ),
   );
 
-  it.effect("offers a held billing sender card only after Money is back on", () =>
-    setUp((fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const mailbox = yield* connect(fake, "google", ACCOUNTS);
-        yield* readMail(mailbox);
-        yield* TestClock.adjust("1 minute");
-        fake.deliver({ ...pdfMail, subject: "Inkspot Cloud invoice", to: ACCOUNTS });
-        yield* readMail(mailbox);
-        assert.lengthOf(yield* sql`SELECT 1 FROM kin_bill_senders WHERE state = 'candidate'`, 1);
-        yield* setMoney(false);
-        const tick = yield* arrivalTick();
-        yield* tick;
-        assert.deepStrictEqual(yield* billingCards, []);
-        yield* setMoney(true);
-        yield* TestClock.adjust("1 minute");
-        yield* tick;
-        assert.lengthOf(yield* billingCards, 1);
-      }),
-    ),
-  );
-
-  it.effect("reads a queued bill once on the first tick after Money is back on", () =>
-    setUp((fake) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const mailbox = yield* connect(fake, "google", ACCOUNTS);
-        yield* readMail(mailbox);
-        yield* approved();
-        yield* TestClock.adjust("1 minute");
-        fake.deliver({ ...pdfMail, to: ACCOUNTS });
-        yield* readMail(mailbox);
-        assert.deepStrictEqual(yield* billLedger, [{ state: "waiting", reason: null }]);
-
-        yield* setMoney(false);
-        const tick = yield* arrivalTick();
-        yield* tick;
-        assert.deepStrictEqual(yield* billLedger, [{ state: "waiting", reason: null }]);
-        assert.deepStrictEqual(yield* sql`SELECT 1 FROM kin_bill_reads`, []);
-
-        yield* setMoney(true);
-        yield* TestClock.adjust("5 seconds");
-        yield* tick;
-        assert.deepStrictEqual(yield* billLedger, [{ state: "done", reason: null }]);
-        yield* TestClock.adjust("1 minute");
-        yield* tick;
-        assert.lengthOf(yield* sql`SELECT 1 FROM kin_bill_reads`, 1);
-        assert.lengthOf(yield* sql`SELECT 1 FROM kin_events WHERE tag = 'bills.read'`, 1);
-      }),
-    ),
-  );
   const mailChange = (state: "removed" | "declined") =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -4830,7 +4769,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     ["google", ACCOUNTS],
     ["microsoft", HELLO],
   ] as const)(
-    "queues verified PDF mail from %s and counts it as To pay when Rhea keeps it",
+    "queues verified PDF mail from %s and writes it to the company's bills when Rhea keeps it",
     ([vendor, to]) => {
       const reads: Array<URL> = [];
       return setUp(
@@ -4883,20 +4822,8 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               },
             );
             yield* Bills.turnEnded(orgId, KinWakeupId.make(turn!.id));
-            const [expense] = yield* sql<{
-              confirmed: number;
-              ownerId: string;
-              note: string;
-              state: string;
-              dateAt: number | null;
-            }>`
-          SELECT confirmed, owner_id AS "ownerId", notes AS note, state, date_at AS "dateAt"
-          FROM kin_records WHERE register_id = 'expenses'`;
-            assert.include(expense, { confirmed: 0, ownerId: owner, state: "open", dateAt: null });
-            assert.match(
-              expense!.note,
-              /^Read by Avalon Flow from a mail from billing@inkspot\.example, received .+\.$/,
-            );
+            const [expense] = yield* studioRows(orgId, "expenses");
+            assert.isUndefined(expense);
             const [card] = yield* sql<{
               body: string;
               state: string;
@@ -4905,23 +4832,28 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           WHERE w.type = 'bill_batch'`;
             assert.strictEqual(card?.body, "1 bill from mail: 1 read.");
             assert.include(JSON.parse(card!.state), { text: card?.body, from: "mail" });
-            for (const text of [row!.name, expense!.note, card!.body, card!.state]) {
+            for (const text of [row!.name, card!.body, card!.state]) {
               assert.notInclude(text, billMail.subject);
               assert.notInclude(text, "Inkspot Billing Team");
             }
-            const summary = moneySummary(orgId, NOW, KIN_OWNER_LEVEL);
-            const before = yield* summary;
-            assert.deepStrictEqual(before.spent.thisMonth.total, []);
-            assert.isUndefined(before.toPay);
             const kept = yield* Bills.keepRead(people(owner), {
               orgId,
               batchId: row!.batchId,
               clientRequestId: "keep-mail",
             });
             assert.lengthOf(kept.kept, 1);
-            const after = yield* summary;
-            assert.deepStrictEqual(after.spent.thisMonth.total, []);
-            assert.deepStrictEqual(after.toPay?.total, [{ minor: 1000, currency: "USD" }]);
+            const [written, ...others] = yield* studioRows(orgId, "expenses");
+            assert.deepStrictEqual(others, []);
+            assert.include(written?.cells, {
+              vendor: "Inkspot Cloud",
+              amount: 1000,
+              looks_after: owner,
+              bought: "2026-11-16",
+            });
+            assert.match(
+              String(written?.cells.notes),
+              /^Read by Avalon Flow from a mail from billing@inkspot\.example, received .+\.$/,
+            );
             const body = fake.deliver({ ...billMail, to, at: NOW + 2, authResults });
             yield* readMail(box);
             yield* drain();
@@ -5206,103 +5138,93 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       ),
     );
 
-    it.effect(
-      "resumes a committed mailbox gap once, without reopening an already paid bill",
-      () => {
-        const searches: URL[] = [];
-        return setUp(
-          (fake) =>
-            Effect.gen(function* () {
-              const sql = yield* SqlClient.SqlClient;
-              const box = yield* connect(fake, vendor, to);
-              yield* approved();
-              yield* readMail(box);
-              const known = fake.deliver({ ...pdfMail, to, at: NOW, authResults: billAuth(to) });
-              yield* catchUp();
-              yield* drain();
-              const [read] = yield* sql<{
-                batchId: string;
-                eventId: string;
-              }>`SELECT batch_id AS "batchId",
+    it.effect("resumes a committed mailbox gap once, without reopening a closed bill", () => {
+      const searches: URL[] = [];
+      return setUp(
+        (fake) =>
+          Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const box = yield* connect(fake, vendor, to);
+            yield* approved();
+            yield* readMail(box);
+            const known = fake.deliver({ ...pdfMail, to, at: NOW, authResults: billAuth(to) });
+            yield* catchUp();
+            yield* drain();
+            const [read] = yield* sql<{
+              batchId: string;
+              eventId: string;
+            }>`SELECT batch_id AS "batchId",
               event_id AS "eventId" FROM kin_bill_reads`;
-              yield* wake({ eventId: read!.eventId }, finance);
-              const [turn] = yield* sql<{ id: string }>`SELECT wakeup_id AS id FROM kin_wakeups
+            yield* wake({ eventId: read!.eventId }, finance);
+            const [turn] = yield* sql<{ id: string }>`SELECT wakeup_id AS id FROM kin_wakeups
               WHERE status = 'running'`;
-              const wakeupId = KinWakeupId.make(turn!.id);
-              yield* Bills.answer(
-                { orgId, agentId: finance, wakeupId },
-                {
-                  bill: "B1",
-                  readable: true,
-                  read: { vendor: "Inkspot Cloud", date: since, currency: "USD", amount: "10.00" },
-                },
-              );
-              yield* Bills.turnEnded(orgId, wakeupId);
-              yield* Bills.keepRead(people(owner), {
-                orgId,
-                batchId: read!.batchId,
-                clientRequestId: "keep-known-gap-bill",
-              });
-              const expenses = sql`SELECT key, state, confirmed FROM kin_records
-              WHERE register_id = 'expenses'`;
-              const [expense] = yield* sql<{ key: string }>`SELECT key FROM kin_records
-              WHERE register_id = 'expenses'`;
-              const records = yield* KinRecords.KinRecords;
-              yield* records.update(
-                orgId,
-                { actor: { _tag: "person", personId: owner }, via: "owner" },
-                expense!.key,
-                { state: "done" },
-              );
-              const paid = [{ key: expense!.key, state: "done", confirmed: 1 }];
-              assert.deepStrictEqual(yield* expenses, paid);
+            const wakeupId = KinWakeupId.make(turn!.id);
+            yield* Bills.answer(
+              { orgId, agentId: finance, wakeupId },
+              {
+                bill: "B1",
+                readable: true,
+                read: { vendor: "Inkspot Cloud", date: since, currency: "USD", amount: "10.00" },
+              },
+            );
+            yield* Bills.turnEnded(orgId, wakeupId);
+            yield* Bills.keepRead(people(owner), {
+              orgId,
+              batchId: read!.batchId,
+              clientRequestId: "keep-known-gap-bill",
+            });
+            const [kept] = yield* studioRows(orgId, "expenses");
+            yield* inStudio(orgId, owner, { do: "move", id: kept!.id, by: "void" });
+            const expenses = studioRows(orgId, "expenses").pipe(
+              Effect.map((rows) => rows.map((row) => [row.id, row.stage])),
+            );
+            const paid = [[kept!.id, "void"]];
 
-              yield* TestClock.adjust("8 days");
-              const copy = fake.deliver({
-                ...pdfMail,
-                to,
-                at: NOW + 60_000,
-                authResults: billAuth(to),
-              });
-              yield* readMail(box);
-              assert.deepStrictEqual(
-                yield* caughtIds,
-                [known.id],
-                "the gap committed before catch-up",
-              );
-              const gap = (yield* arrivalRows).filter((row) => row.class === "gap");
-              assert.lengthOf(gap, 1);
-              searches.length = 0;
+            yield* TestClock.adjust("8 days");
+            const copy = fake.deliver({
+              ...pdfMail,
+              to,
+              at: NOW + 60_000,
+              authResults: billAuth(to),
+            });
+            yield* readMail(box);
+            assert.deepStrictEqual(
+              yield* caughtIds,
+              [known.id],
+              "the gap committed before catch-up",
+            );
+            const gap = (yield* arrivalRows).filter((row) => row.class === "gap");
+            assert.lengthOf(gap, 1);
+            searches.length = 0;
 
-              // Rebuild the scheduler and feed with the persisted cursor and gap, no in-memory work.
-              yield* yield* gapTick();
-              yield* yield* arrivalTick();
-              assert.deepStrictEqual(yield* caughtIds, [copy.id, known.id]);
-              assert.deepStrictEqual(yield* billLedger, [
-                { state: "done", reason: null },
-                { state: "done", reason: null },
-              ]);
-              assert.lengthOf(yield* sql`SELECT 1 FROM kin_bill_reads`, 1);
-              assert.lengthOf(yield* sql`SELECT 1 FROM kin_widgets WHERE type = 'bill_batch'`, 1);
-              assert.deepStrictEqual(yield* expenses, paid);
-              assert.lengthOf(searches, 1);
+            // Rebuild the scheduler and feed with the persisted cursor and gap, no in-memory work.
+            yield* yield* gapTick();
+            yield* yield* arrivalTick();
+            assert.deepStrictEqual(yield* caughtIds, [copy.id, known.id]);
+            assert.deepStrictEqual(yield* billLedger, [
+              { state: "done", reason: null },
+              { state: "done", reason: null },
+            ]);
+            assert.lengthOf(yield* sql`SELECT 1 FROM kin_bill_reads`, 1);
+            assert.lengthOf(yield* sql`SELECT 1 FROM kin_widgets WHERE type = 'bill_batch'`, 1);
+            assert.deepStrictEqual(yield* expenses, paid);
+            assert.lengthOf(searches, 1);
 
-              yield* yield* gapTick();
-              assert.lengthOf(searches, 1);
-              assert.deepStrictEqual(
-                (yield* arrivalRows).filter((row) => row.class === "gap"),
-                gap,
-              );
-              assert.deepStrictEqual(fake.sent(), []);
-            }),
-          {
-            mailRead: (url) => {
-              if (searchList(url)) searches.push(url);
-            },
+            yield* yield* gapTick();
+            assert.lengthOf(searches, 1);
+            assert.deepStrictEqual(
+              (yield* arrivalRows).filter((row) => row.class === "gap"),
+              gap,
+            );
+            assert.deepStrictEqual(fake.sent(), []);
+          }),
+        {
+          mailRead: (url) => {
+            if (searchList(url)) searches.push(url);
           },
-        );
-      },
-    );
+        },
+      );
+    });
 
     it.effect.each(["paused", "removed", "needs_sign_in"] as const)(
       "doesn't search a pending mailbox gap while the mailbox is %s",
@@ -6075,57 +5997,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     );
   });
 
-  it.effect("refuses Read since with Money off before searching mail", () => {
-    const searches: Array<URL> = [];
-    return setUp(
-      (fake) =>
-        Effect.gen(function* () {
-          yield* connect(fake, "google", ACCOUNTS);
-          yield* approved();
-          yield* setMoney(false);
-          fake.deliver({ ...pdfMail, to: ACCOUNTS });
-          assert.include(yield* Effect.flip(catchUp()), {
-            message: "Turn Money on to read bills from mail.",
-          });
-          assert.deepStrictEqual(searches, []);
-          assert.deepStrictEqual(yield* caughtIds, []);
-        }),
-      {
-        mailRead: (url) => {
-          if (searchList(url)) searches.push(url);
-        },
-      },
-    );
-  });
-
-  it.effect.each(["Approve", "Decline then Add"] as const)(
-    "with Money off, Settings can %s without queueing held mail",
-    (action) =>
-      setUp((fake) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const mailbox = yield* connect(fake, "google", ACCOUNTS);
-          yield* readMail(mailbox);
-          yield* TestClock.adjust("1 minute");
-          fake.deliver({ ...pdfMail, subject: "Inkspot Cloud invoice", to: ACCOUNTS });
-          yield* readMail(mailbox);
-          assert.lengthOf(yield* sql`SELECT 1 FROM kin_bill_sender_mail`, 1);
-          yield* setMoney(false);
-          if (action === "Approve") {
-            yield* BillSenders.decide(orgId, owner, inkspot, "approved");
-          } else {
-            yield* BillSenders.decide(orgId, owner, inkspot, "declined");
-            assert.isUndefined(yield* BillSenders.add(orgId, owner, inkspot));
-          }
-          const list = yield* BillSenders.list(orgId, owner);
-          assert.include(list.rows[0], { address: inkspot, state: "approved" });
-          assert.deepStrictEqual(yield* billLedger, []);
-          yield* BillSenders.decide(orgId, owner, inkspot, "removed");
-          assert.deepStrictEqual((yield* BillSenders.list(orgId, owner)).rows, []);
-        }),
-      ),
-  );
-
   it.effect(
     "refuses catch-up for Zoya, agent:finance, a removed person or an unapproved sender",
     () => {
@@ -6180,8 +6051,12 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           { asked_by_person_id: coOwner },
         ]);
         yield* drain();
-        const [bill] = yield* sql<{ eventId: string; addedBy: string; chatId: string }>`
-          SELECT b.event_id AS "eventId", b.added_by_person_id AS "addedBy", m.chat_id AS "chatId"
+        const [bill] = yield* sql<{
+          eventId: string;
+          batchId: string;
+          addedBy: string;
+          chatId: string;
+        }>`SELECT b.event_id AS "eventId", b.batch_id AS "batchId", b.added_by_person_id AS "addedBy", m.chat_id AS "chatId"
           FROM kin_bill_reads b JOIN kin_messages m ON m.message_id = ('bills:' || b.batch_id)`;
         assert.include(bill, { addedBy: coOwner, chatId });
         yield* wake({ eventId: bill!.eventId }, finance);
@@ -6198,10 +6073,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           },
         );
         yield* Bills.turnEnded(orgId, wakeupId);
-        assert.deepStrictEqual(
-          yield* sql`SELECT owner_id, confirmed FROM kin_records WHERE register_id = 'expenses'`,
-          [{ owner_id: coOwner, confirmed: 0 }],
-        );
+        yield* Bills.keepRead(people(coOwner), {
+          orgId,
+          batchId: bill!.batchId,
+          clientRequestId: "keep-meera",
+        });
+        const [expense] = yield* studioRows(orgId, "expenses");
+        assert.strictEqual(expense?.cells.looks_after, coOwner);
       }),
     ),
   );
@@ -6463,6 +6341,18 @@ describe("Kin mail end to end, on a fake mailbox", () => {
                 WHERE org_id = ${orgId} AND agent_id = ${finance} AND tag = 'pulse'`,
               [],
             );
+            // The owner still hears of it, once for the sender and day; a member never does.
+            const at = yield* Clock.currentTimeMillis;
+            const skipped = (viewer: KinPulse.Viewer) =>
+              KinPulse.read({ orgId, at, viewer }).pipe(
+                Effect.map(({ facts }) => facts.filter((f) => f.sense === "bill_mail_skipped")),
+              );
+            const [notice, ...more] = yield* skipped({ _tag: "owner" });
+            assert.deepStrictEqual(more, []);
+            assert.include(notice?.consequence, "3 mails from billing@inkspot.example");
+            assert.include(notice?.consequence, "may be forged");
+            assert.include(notice?.consequence, "Confirm directly with the biller");
+            assert.deepStrictEqual(yield* skipped({ _tag: "people", people: [member] }), []);
           }),
         {
           mailRead: (url) => {
@@ -6625,12 +6515,17 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const listed = yield* Bills.list(people(owner), { orgId, batchId });
           const unconfirmedBill = listed.bills.find((b) => b.mail?.unconfirmed === true);
           assert.strictEqual(unconfirmedBill?.state, "read");
-          assert.isDefined(unconfirmedBill?.expense);
           // Still keepable one at a time in Review.
-          yield* confirmWork(people(owner), {
+          yield* Bills.keepEntered(people(owner), {
             orgId,
-            key: unconfirmedBill!.expense!.key,
-            rev: unconfirmedBill!.expense!.rev,
+            sha256: unconfirmedBill!.sha256,
+            clientRequestId: "keep-unconfirmed",
+            entered: {
+              vendor: "Inkspot Hardware",
+              date: "2026-11-16",
+              amount: "25.00",
+              currency: "USD",
+            },
           });
           const after = yield* Bills.list(people(owner), { orgId, batchId });
           assert.deepStrictEqual(
@@ -6689,10 +6584,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             },
           );
           yield* Bills.turnEnded(orgId, KinWakeupId.make(turn1!.id));
-          const [unconfirmedExpense] = yield* sql<{
-            recordId: string;
-            key: string;
-          }>`SELECT record_id AS "recordId", key FROM kin_records WHERE register_id = 'expenses'`;
           // Confirmed mail with the same bill arrives second.
           fake.deliver({
             ...pdfMail,
@@ -6744,19 +6635,14 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           }>`SELECT state, record_id AS "recordId"
             FROM kin_bill_reads WHERE sha256 = ${second!.sha256}`;
           assert.strictEqual(winner?.state, "read");
-          assert.isString(winner?.recordId);
-          assert.notStrictEqual(winner?.recordId, unconfirmedExpense!.recordId);
+          // Neither was kept, so the company's bills hold neither.
           assert.deepStrictEqual(superseded, {
             state: "duplicate",
             recordId: null,
-            duplicateOf: winner!.recordId,
+            duplicateOf: `bill:${second!.sha256}`,
             problem: "Replaced by a confirmed bill for the same expense.",
           });
-          // Old unconfirmed suggestion was withdrawn, confirmed suggestion is active.
-          assert.deepStrictEqual(
-            yield* sql`SELECT state FROM kin_records WHERE record_id = ${unconfirmedExpense!.recordId}`,
-            [{ state: "dropped" }],
-          );
+          assert.deepStrictEqual(yield* studioRows(orgId, "expenses"), []);
           // Superseded unconfirmed bill remains visible in Review with its reason.
           const listed = yield* Bills.list(people(owner), { orgId, batchId: first!.batchId });
           const shownOld = listed.bills.find((b) => b.sha256 === first!.sha256);
@@ -7391,7 +7277,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const stuck = fake.deliver({
             to: ACCOUNTS,
             from: "Accounts <accounts@other.example>",
-            subject: "INV-1 remittance",
+            subject: "Remittance for invoices:1",
             body: "Paid today.",
             at: NOW + 150_000,
           });
@@ -7563,19 +7449,12 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             `mail from ${CLIENT}: Billing contact`,
           ]);
 
-          // An open Tasks list reads again once a mail for an entry is drawn (`KinRecords.announce`).
-          const taken = sql<{ seq: number }>`SELECT seq FROM sqlite_sequence
-            WHERE name = 'kin_record_changes'`.pipe(Effect.map(([row]) => row?.seq ?? 0));
-          // As a host that logged changes before: `announce` takes the number after the last.
-          yield* sql`INSERT INTO sqlite_sequence (name, seq) VALUES ('kin_record_changes', 7)`;
-          const before = yield* taken;
           yield* callTool(ACCOUNTS, "mail_send", {
             to: ["ravi@lumen.example"],
             subject: "Invoice INV/26-27/001",
             body: "Hi Ravi,\n\nThe November invoice is attached.\n\nArjun",
-            attachments: ["INV-1"],
+            attachments: ["invoices:1"],
           });
-          assert.strictEqual(yield* taken, before + 1);
           const card = cards.at(-1)!;
           // Drafted after the search, which read both accounts: either may be named.
           assert.oneOf(card.question, [
@@ -7594,7 +7473,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             attachments: ["INV-26-27-001.pdf"],
           });
           assert.deepStrictEqual(
-            yield* sql`SELECT state FROM kin_connection_asks WHERE entry_record_id = 'rec_inv'`,
+            yield* sql`SELECT state FROM kin_connection_asks WHERE entry_record_id = 'invoices:1'`,
             [{ state: "sent" }],
           );
 
@@ -7623,7 +7502,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             to: ["ravi@lumen.example"],
             subject: "Invoice INV/26-27/001",
             body: "Hi Ravi,\n\nThe invoice again, from our other address.\n\nArjun",
-            attachments: ["INV-1"],
+            attachments: ["invoices:1"],
           });
           assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
             state: "sent",
@@ -7653,41 +7532,29 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   );
 
   it.effect(
-    "a quote reads as sent once its mail has gone, once, and never on a cancel or a failure",
+    "an invoice reads as sent once its mail has gone, once, and never on a cancel or a failure",
     () =>
       setUp((fake, cards) =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const connections = yield* KinConnections;
-          yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, built_in,
-            created_at, definition_json)
-          VALUES (${orgId}, 'quotes', 'Quotes', 'QT', 0, 0,
-            ${JSON.stringify(presetDefinition("quotes", "INR"))})`;
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json,
-            amount_minor, currency, state)
-          VALUES (${orgId}, 'rec_qt', 'quotes', 'QT-1', 'Lumen Studio: redesign', 'person',
-            ${owner}, 'person', 'qt', 0, 0, 'rec_lumen', '{}', 5900000, 'INR', 'open')`;
-          yield* sql`UPDATE kin_doc_jobs SET entry_record_id = 'rec_qt' WHERE worker_id = 'job-1'`;
-          const state = sql<{ state: string }>`SELECT state FROM kin_records
-          WHERE record_id = 'rec_qt'`.pipe(Effect.map(([row]) => row!.state));
-          const marks = sql<{ n: number }>`SELECT count(*) AS n FROM kin_record_changes
-          WHERE record_id = 'rec_qt' AND kind = 'updated'`.pipe(Effect.map(([row]) => row!.n));
+          const now = Effect.map(studioRecord(orgId, "invoices:1"), (row) => row!);
+          const state = Effect.map(now, (row) => row.stage);
           yield* connect(fake, "google", ACCOUNTS);
           yield* wake({ person: owner });
           const draft = {
             to: ["ravi@lumen.example"],
-            subject: "Quote QT-1",
-            body: "Hi Ravi,\n\nThe redesign quote is attached.\n\nArjun",
-            attachments: ["QT-1"],
+            subject: "Your invoice",
+            body: "Hi Ravi,\n\nThe invoice is attached.\n\nArjun",
+            attachments: ["invoices:1"],
           };
 
-          // Cancelled: nothing went, so the quote stays a draft.
+          // Cancelled: nothing went, so the invoice stays a draft.
           yield* callTool(ACCOUNTS, "mail_send", draft);
           yield* tap(cards.at(-1)!.widgetId, owner, false);
-          assert.strictEqual(yield* state, "open");
+          assert.strictEqual(yield* state, "draft");
 
-          // Refused by the mailbox: nothing went, the quote stays a draft.
+          // Refused by the mailbox: nothing went, the invoice stays a draft.
           yield* callTool(ACCOUNTS, "mail_send", { ...draft, body: `${draft.body}\n` });
           fake.failWith(ACCOUNTS, 400);
           const failed = yield* tap(cards.at(-1)!.widgetId, owner);
@@ -7696,7 +7563,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             return assert.fail("no fresh card after a failed send");
           assert.strictEqual(failed.state, "failed");
           assert.lengthOf(fake.sent(), 0);
-          assert.strictEqual(yield* state, "open");
+          assert.strictEqual(yield* state, "draft");
 
           // The retry that goes marks it sent, once; a repeat of that send marks nothing more.
           const retry = yield* connections.freshAsk(orgId, failed.fresh, NOW);
@@ -7705,25 +7572,53 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           yield* stored({ ...cards.at(-1)!, widgetId: "w-retry", send: retry.card.send });
           assert.deepStrictEqual(yield* tap("w-retry", owner), { state: "sent", reason: null });
           assert.lengthOf(fake.sent(), 1);
-          assert.strictEqual(yield* state, "waiting");
-          assert.strictEqual(yield* marks, 1);
+          assert.strictEqual(yield* state, "sent");
+          const { rev } = yield* now;
           const [went] = yield* sql<{ askId: string }>`SELECT ask_id AS "askId"
           FROM kin_connection_asks WHERE state = 'sent'`;
           yield* connections.sendAsk(orgId, went!.askId);
-          assert.strictEqual(yield* marks, 1);
+          assert.strictEqual((yield* now).rev, rev);
 
           // Sent edited from the card's editor: marked too.
-          yield* sql`UPDATE kin_records SET state = 'open' WHERE record_id = 'rec_qt'`;
-          yield* callTool(ACCOUNTS, "mail_send", { ...draft, subject: "Quote QT-1, revised" });
+          yield* inStudio(orgId, owner, { do: "move", id: "invoices:1", by: "redraft" });
+          yield* callTool(ACCOUNTS, "mail_send", { ...draft, subject: "Your invoice, revised" });
           const card = cards.at(-1)!;
           yield* stored(card);
           const edited = yield* sendEdited(cards, card, owner, {
             to: draft.to,
-            body: "Hi Ravi,\n\nThe revised quote is attached.\n\nArjun",
+            body: "Hi Ravi,\n\nThe revised invoice is attached.\n\nArjun",
           });
           assert.deepStrictEqual(edited.outcomes, [{ state: "sent", reason: null }]);
-          assert.strictEqual(yield* state, "waiting");
-          assert.strictEqual(yield* marks, 2);
+          assert.strictEqual(yield* state, "sent");
+
+          // Changed since the card was drawn: the mail goes, the invoice isn't marked by it.
+          yield* inStudio(orgId, owner, { do: "move", id: "invoices:1", by: "redraft" });
+          yield* callTool(ACCOUNTS, "mail_send", { ...draft, subject: "Your invoice, again" });
+          yield* inStudio(orgId, owner, {
+            do: "edit",
+            id: "invoices:1",
+            rev: (yield* now).rev,
+            with: { what: "Lumen Studio: November, revised" },
+          });
+          assert.include(yield* tap(cards.at(-1)!.widgetId, owner), { state: "sent" });
+          assert.strictEqual(yield* state, "draft");
+
+          // Its Space paused, or the invoice void since: nothing goes.
+          yield* callTool(ACCOUNTS, "mail_send", { ...draft, subject: "Your invoice, last" });
+          const last = cards.at(-1)!;
+          const before = fake.sent().length;
+          const store = yield* SpaceRecords.spaceStore();
+          yield* store.pause(orgId, "studio", true, owner);
+          assert.deepInclude(yield* Effect.flip(tap(last.widgetId, owner)), {
+            message:
+              "Studio is paused for this company, so this wasn't sent. Turn it back on and confirm again.",
+          });
+          yield* store.pause(orgId, "studio", false, owner);
+          yield* inStudio(orgId, owner, { do: "move", id: "invoices:1", by: "void" });
+          assert.include(yield* tap(last.widgetId, owner), {
+            reason: "Invoice Lumen Studio: November, revised is void now, so nothing was sent.",
+          });
+          assert.lengthOf(fake.sent(), before);
         }),
       ),
   );
@@ -7861,139 +7756,23 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       ),
   );
 
-  // The chat card's Confirm and the Tasks row's "Approve and send" are the same tap.
-  it.effect(
-    "an owner-level Confirm keeps the suggested invoice it mails, as the card showed it",
-    () =>
-      setUp((fake, cards) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-            VALUES (${orgId}, 'work', 'Work', 'W', 0)`;
-          yield* sql`UPDATE kin_registers SET definition_json = ${JSON.stringify(
-            presetDefinition("invoices", "INR"),
-          )} WHERE org_id = ${orgId} AND register_id = 'invoices'`;
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-              owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json, confirmed)
-            VALUES (${orgId}, 'rec_w1', 'work', 'W-1', 'Invented follow-up', 'person', ${owner},
-              'person', 'w1', 0, 0, '{}', 0)`;
-          const flag = (recordId: string) =>
-            sql<{ confirmed: number; state: string }>`SELECT confirmed, state FROM kin_records
-              WHERE record_id = ${recordId}`.pipe(Effect.map(([row]) => row!));
-          const guess = sql`UPDATE kin_records SET confirmed = 0, state = 'open'
-            WHERE record_id = 'rec_inv'`;
-          const keptBy = sql<{ actor: string | null }>`SELECT actor_id AS actor
-            FROM kin_record_changes WHERE record_id = 'rec_inv' AND kind = 'updated'
-              AND fields_json LIKE '%confirmed%' ORDER BY seq DESC LIMIT 1`.pipe(
-            Effect.map(([row]) => row?.actor),
-          );
-          yield* connect(fake, "google", ACCOUNTS);
-          let n = 0;
-          // The owner's own agent drafts it, asked by the co-owner in her chat.
-          const draftOf = (attached: string) =>
-            Effect.gen(function* () {
-              n += 1;
-              yield* wake({ person: coOwner });
-              yield* callTool(ACCOUNTS, "mail_send", {
-                to: ["ravi@lumen.example"],
-                subject: `November invoice ${n}`,
-                body: "Hi Ravi,\n\nThe invoice is attached.\n\nArjun",
-                attachments: [attached],
-              });
-              return cards.at(-1)!;
-            });
-          const drafted = draftOf("INV-1");
-          const sent = { state: "sent" as const, reason: null };
-
-          // Her Confirm sends it and keeps it, as hers; an open invoice stays open, unnumbered.
-          yield* guess;
-          const card = yield* drafted;
-          const toggle = (rev: number, id: "money" | "invoices", on: boolean) =>
-            KinShell.KinShell.use((shell) => shell.set(orgId, owner, rev, [{ id, on }])).pipe(
-              Effect.provide(KinShell.layer),
-              Effect.provideService(KinRefreshObserver, { touch: () => Effect.void }),
-            );
-          const reason =
-            "Invoices and quotes is turned off for this company, so this wasn't sent. Turn it on in Settings › Sections and confirm again.";
-          const beforeOff = fake.sent().length;
-          yield* toggle(0, "money", false);
-          assert.deepInclude(yield* Effect.flip(tap(card.widgetId, coOwner)), { message: reason });
-          yield* toggle(1, "invoices", false);
-          assert.deepInclude(yield* Effect.flip(tap(card.widgetId, coOwner)), { message: reason });
-          assert.strictEqual(fake.sent().length, beforeOff);
-          assert.strictEqual((yield* flag("rec_inv")).confirmed, 0);
-          yield* toggle(2, "invoices", true);
-          assert.deepStrictEqual(yield* tap(card.widgetId, coOwner), sent);
-          assert.deepStrictEqual(yield* flag("rec_inv"), { confirmed: 1, state: "open" });
-          assert.strictEqual(yield* keptBy, coOwner);
-
-          // A refused send keeps nothing.
-          yield* guess;
-          const refused = yield* drafted;
-          fake.failWith(ACCOUNTS, 400);
-          yield* tap(refused.widgetId, coOwner);
-          fake.failWith(ACCOUNTS, null);
-          assert.strictEqual((yield* flag("rec_inv")).confirmed, 0);
-
-          // Changed since the card was drawn: the mail goes, the entry stays a guess.
-          yield* guess;
-          const stale = yield* drafted;
-          yield* sql`UPDATE kin_records SET title = 'Lumen Studio: November, revised', rev = rev + 1
-            WHERE record_id = 'rec_inv'`;
-          assert.deepStrictEqual(yield* tap(stale.widgetId, coOwner), sent);
-          assert.strictEqual((yield* flag("rec_inv")).confirmed, 0);
-          // Dropped since: nothing goes, as for any void invoice, and nothing is kept.
-          yield* guess;
-          const dropped = yield* drafted;
-          yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = 'rec_inv'`;
-          assert.include(yield* tap(dropped.widgetId, coOwner), {
-            reason: "Invoice INV-1 is void now, so nothing was sent.",
-          });
-          assert.strictEqual((yield* flag("rec_inv")).confirmed, 0);
-
-          // Another kind of entry on the mail is left as it is.
-          yield* sql`UPDATE kin_doc_jobs SET entry_record_id = 'rec_w1' WHERE worker_id = 'job-1'`;
-          const task = yield* draftOf("W-1");
-          assert.deepStrictEqual(yield* tap(task.widgetId, coOwner), sent);
-          assert.strictEqual((yield* flag("rec_w1")).confirmed, 0);
-          yield* sql`UPDATE kin_doc_jobs SET entry_record_id = 'rec_inv' WHERE worker_id = 'job-1'`;
-
-          // Sent as the owner edited it on his stored card: kept the same way.
-          yield* guess;
-          const toEdit = yield* drafted;
-          yield* stored(toEdit);
-          const edited = yield* sendEdited(cards, toEdit, owner, {
-            to: ["ravi@lumen.example"],
-            body: "Hi Ravi,\n\nNovember's invoice is attached.\n\nArjun",
-          });
-          assert.deepStrictEqual(edited.outcomes, [sent]);
-          assert.strictEqual((yield* flag("rec_inv")).confirmed, 1);
-        }),
-      ),
-  );
-
-  it.effect("a mail about the one open task its turn names shows on that task's row", () =>
+  it.effect("a mail about the one open task its turn names is tied to that task", () =>
     setUp((fake, cards) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-          VALUES (${orgId}, 'work', 'Work', 'W', 0)`;
-        for (const [n, state] of [
-          [1, "open"],
-          [2, "doing"],
-          [3, "done"],
-        ] as const)
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title,
-              owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at,
-              fields_json, state)
-            VALUES (${orgId}, ${`rec_w${n}`}, 'work', ${`W-${n}`}, ${`Invented task ${n}`},
-              'person', ${owner}, 'person', ${`w${n}`}, 0, 0, '{}', ${state})`;
+        yield* inStudio(
+          orgId,
+          owner,
+          ...[1, 2, 3].map((n) => ({
+            do: "add" as const,
+            kind: "tasks",
+            with: { what: `Invented task ${n}`, holder: owner },
+          })),
+        );
+        yield* inStudio(orgId, owner, { do: "move", id: "tasks:3", by: "finish" });
         const entry = sql<{ entry: string | null }>`SELECT entry_record_id AS entry
           FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`.pipe(
           Effect.map(([row]) => row?.entry ?? null),
-        );
-        const row = waitingCards(orgId, owner, [{ recordId: "rec_w1", key: "W-1" }]).pipe(
-          Effect.map((found) => found.get("rec_w1")?.widgetId),
         );
         yield* connect(fake, "microsoft", HELLO);
         const draft = (subject: string, to = "ravi@lumen.example") =>
@@ -8010,46 +7789,43 @@ describe("Kin mail end to end, on a fake mailbox", () => {
 
         yield* wake({
           person: owner,
-          says: "Draft a short mail to Ravi about W-1, for my approval.",
+          says: "Draft a short mail to Ravi about tasks:1, for my approval.",
         });
         const first = yield* draft("Pilot check");
         assert.strictEqual(first.note, withButtons(ASKED));
         yield* stored(first);
-        assert.strictEqual(yield* entry, "rec_w1");
-        assert.strictEqual(yield* row, first.widgetId);
+        assert.strictEqual(yield* entry, "tasks:1");
 
         // The redraft about the same task replaces it, there and in the chat.
-        yield* wake({ person: owner, says: "Redraft the W-1 mail as one short sentence." });
+        yield* wake({ person: owner, says: "Redraft the tasks:1 mail as one short sentence." });
         const second = yield* draft("Pilot check, short");
         assert.strictEqual(second.note, `${withButtons(ASKED)} ${REPLACED(1)}`);
         yield* stored(second);
         assert.isTrue(yield* isClosed(first.widgetId));
-        assert.strictEqual(yield* row, second.widgetId);
 
         // About the same task to other people, it is another mail: both stand.
         yield* TestClock.adjust("1 minute");
-        yield* wake({ person: owner, says: "Also mail Asha about W-1." });
+        yield* wake({ person: owner, says: "Also mail Asha about tasks:1." });
         const other = yield* draft("Pilot check", "asha@lumen.example");
         assert.strictEqual(other.note, withButtons(ASKED));
         yield* stored(other);
         assert.isFalse(yield* isClosed(second.widgetId));
-        assert.strictEqual(yield* row, other.widgetId);
 
-        // A refused send's fresh card stays on the task's row.
+        // A refused send's fresh card stays tied to the task.
         fake.failWith(HELLO, 400);
         const failed = yield* tap(other.widgetId, owner);
         fake.failWith(HELLO, null);
         if (failed === undefined || !("state" in failed) || failed.fresh === undefined)
           return assert.fail("no fresh card after a failed send");
         assert.isDefined(yield* (yield* KinConnections).freshAsk(orgId, failed.fresh, NOW));
-        assert.strictEqual(yield* entry, "rec_w1");
+        assert.strictEqual(yield* entry, "tasks:1");
 
         // No task, or not exactly one open one, ties nothing; the draft's own words count too.
         for (const [says, subject, tied] of [
-          ["Mail Ravi about W-1 and W-2.", "Two tasks", null],
-          ["Mail Ravi about W-3.", "A done task", null],
-          ["Mail Ravi about W-9.", "No such task", null],
-          ["Mail Ravi the dry-run plan.", "Dry run plan (W-2)", "rec_w2"],
+          ["Mail Ravi about tasks:1 and tasks:2.", "Two tasks", null],
+          ["Mail Ravi about tasks:3.", "A done task", null],
+          ["Mail Ravi about tasks:9.", "No such task", null],
+          ["Mail Ravi the dry-run plan.", "Dry run plan (tasks:2)", "tasks:2"],
         ] as const) {
           yield* wake({ person: owner, says });
           yield* draft(subject);
@@ -8057,10 +7833,10 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         }
         assert.lengthOf(fake.sent(), 0);
 
-        // Its task dropped since, a mail tied by its turn, not by a file, still goes as before.
+        // Its task done since, a mail tied by its turn, not by a file, still goes as before.
         const plan = cards.findLast((one) => !one.widgetId.startsWith("closed:"))!;
         yield* stored(plan);
-        yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = 'rec_w2'`;
+        yield* inStudio(orgId, owner, { do: "move", id: "tasks:2", by: "finish" });
         assert.deepStrictEqual(yield* tap(plan.widgetId, owner), { state: "sent", reason: null });
         assert.lengthOf(fake.sent(), 1);
       }),
@@ -8073,13 +7849,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       setUp((fake, cards) =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const records = yield* KinRecords.KinRecords;
           const issuedAt = NOW - 20 * DAY_MS;
-          const due = NOW - 5 * DAY_MS;
-          yield* sql`UPDATE kin_records
-          SET state = 'waiting', confirmed = 1, due_at = ${due},
-            fields_json = '{"number":"INV/26-27/001"}'
-          WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
           yield* connect(fake, "google", ACCOUNTS);
 
           const nextTurn = (says?: string) =>
@@ -8097,7 +7867,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             to: ["ravi@lumen.example"],
             subject: "Invoice INV/26-27/001",
             body: "Hi Ravi, November's invoice is attached.",
-            attachments: ["INV-1"],
+            attachments: ["invoices:1"],
           });
           assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
             state: "sent",
@@ -8105,11 +7875,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           });
           const threadId = fake.sent()[0]!.threadId;
 
-          const invoiceSent = Effect.gen(function* () {
-            const row = yield* records.get(orgId, "INV-1");
-            return (yield* records.detail(row!)).sent ?? [];
-          });
-
+          const invoiceSent = sentMail({ orgId, recordIds: ["invoices:1"] });
           assert.lengthOf(yield* invoiceSent, 1);
 
           // Reply in the invoice's own thread without re-attaching or repeating the number.
@@ -8121,14 +7887,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           });
           const [replyAsk] = yield* sql<{ entry: string | null }>`SELECT entry_record_id AS entry
           FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`;
-          assert.strictEqual(replyAsk?.entry, "rec_inv");
+          assert.strictEqual(replyAsk?.entry, "invoices:1");
           assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
             state: "sent",
             reason: null,
           });
 
           assert.lengthOf(yield* invoiceSent, 2);
-          assert.lengthOf(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), 2);
           // A later reminder with the attachment still counts once, not twice.
           yield* TestClock.setTime(NOW);
           yield* nextTurn("Send a copy with the PDF.");
@@ -8136,14 +7901,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             to: ["ravi@lumen.example"],
             subject: "Reminder: INV/26-27/001",
             body: "Hi Ravi, attaching INV/26-27/001 again.",
-            attachments: ["INV-1"],
+            attachments: ["invoices:1"],
           });
           assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
             state: "sent",
             reason: null,
           });
           assert.lengthOf(yield* invoiceSent, 3);
-          assert.lengthOf(yield* sentMail({ orgId, recordIds: ["rec_inv"] }), 3);
         }),
       ),
   );
@@ -8154,28 +7918,26 @@ describe("Kin mail end to end, on a fake mailbox", () => {
       setUp((fake, cards) =>
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const records = yield* KinRecords.KinRecords;
-          const due = NOW - 12 * DAY_MS;
-          yield* sql`UPDATE kin_records
-            SET state = 'waiting', confirmed = 1, due_at = ${due},
-              fields_json = '{"number":"INV/26-27/004"}'
-            WHERE org_id = ${orgId} AND record_id = 'rec_inv'`;
-          yield* sql`DELETE FROM kin_doc_jobs WHERE org_id = ${orgId} AND entry_record_id = 'rec_inv'`;
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title,
-              owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at,
-              party_id, fields_json, amount_minor, currency, state, confirmed, due_at)
-            VALUES
-              (${orgId}, 'rec_inv2', 'invoices', 'INV-2', 'Lumen Studio: December', 'person',
-                ${owner}, 'person', 'inv2', 0, 0, 'rec_lumen', '{"number":"INV/26-27/002"}',
-                2500000, 'INR', 'waiting', 1, ${due}),
-              (${orgId}, 'rec_orbit', 'clients', 'C-2', 'Orbit Dental Care', 'person',
-                ${owner}, 'person', 'c2', 0, 0, NULL, '{}', NULL, NULL, 'open', 1, NULL),
-              (${orgId}, 'rec_anita', 'contacts', 'CT-2', 'Anita', 'person',
-                ${owner}, 'person', 'ct2', 0, 0, 'rec_orbit',
-                '{"email":"anita@orbitdental.example"}', NULL, NULL, 'open', 1, NULL),
-              (${orgId}, 'rec_inv3', 'invoices', 'INV-3', 'Orbit Dental: Retainer', 'person',
-                ${owner}, 'person', 'inv3', 0, 0, 'rec_orbit', '{"number":"INV/26-27/005"}',
-                4720000, 'INR', 'waiting', 1, ${due})`;
+          const paper = (what: string, client: string) => ({
+            do: "add" as const,
+            kind: "invoices",
+            with: { what, client, total: { minor: 2500000, currency: "INR" } },
+          });
+          yield* sql`DELETE FROM kin_doc_jobs WHERE entry_record_id = 'invoices:1'`;
+          yield* inStudio(
+            orgId,
+            owner,
+            { do: "add", kind: "clients", as: "orbit", with: { name: "Orbit Dental Care" } },
+            {
+              do: "add",
+              kind: "contacts",
+              with: { name: "Anita", client: "$orbit", emails: ["anita@orbitdental.example"] },
+            },
+            paper("Lumen Studio: December", "clients:1"),
+            paper("Orbit Dental: Retainer", "$orbit"),
+          );
+          for (const id of ["invoices:1", "invoices:2", "invoices:3"])
+            yield* inStudio(orgId, owner, { do: "move", id, by: "issue" });
           fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
           yield* connect(fake, "google", ACCOUNTS);
           yield* connectOwn(fake, member, MEERA);
@@ -8191,22 +7953,18 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             FROM kin_connection_asks ORDER BY rowid DESC LIMIT 1`.pipe(
             Effect.map(([row]) => row?.entry ?? null),
           );
-          const sentFor = (key: string) =>
-            Effect.gen(function* () {
-              const row = yield* records.get(orgId, key);
-              return (yield* records.detail(row!)).sent ?? [];
-            });
+          const sentFor = (id: string) => sentMail({ orgId, recordIds: [id] });
 
-          // Seed a sent thread linked to INV-2 (for P4), and an inbound thread whose subject
-          // names Orbit Dental's INV/26-27/005 (for P3).
+          // Seed a sent thread linked to invoices:2 (for P4), and an inbound thread whose subject
+          // names Orbit Dental's INV/26-27/003 (for P3).
           yield* TestClock.setTime(NOW - 2 * DAY_MS);
-          yield* nextTurn(owner, "Send INV-2.");
+          yield* nextTurn(owner, "Send invoices:2.");
           yield* callTool(ACCOUNTS, "mail_send", {
             to: ["ravi@lumen.example"],
             subject: "Invoice INV/26-27/002",
             body: "Hi Ravi, sending details for INV/26-27/002.",
           });
-          assert.strictEqual(yield* lastEntry, "rec_inv2");
+          assert.strictEqual(yield* lastEntry, "invoices:2");
           assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
             state: "sent",
             reason: null,
@@ -8215,17 +7973,17 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const outsideThread = fake.deliver({
             to: ACCOUNTS,
             from: "Outside <stranger@other.example>",
-            subject: "Question about INV/26-27/005",
+            subject: "Question about INV/26-27/003",
             body: "Hi, can you clarify our schedule?",
             at: NOW - DAY_MS,
           }).threadId;
 
-          // Seed pulse facts for P1 (no chatId batch with invoice_overdue:INV-1 + client_quiet:C-1).
+          // Seed pulse facts for P1 (no chatId batch with invoice_overdue:invoices:1 + client_quiet:clients:1).
           yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense, subject_record_id,
               scope_json, first_seen_at, last_seen_at)
             VALUES
-              (${orgId}, ${`invoice_overdue:INV-1:base=${due}`}, 'invoice_overdue', 'rec_inv', '{}', 0, 0),
-              (${orgId}, 'client_quiet:C-1', 'client_quiet', 'rec_lumen', '{}', 0, 0)`;
+              (${orgId}, ${`invoice_overdue:invoices:1`}, 'invoice_overdue', 'invoices:1', '{}', 0, 0),
+              (${orgId}, 'client_quiet:clients:1', 'client_quiet', 'clients:1', '{}', 0, 0)`;
 
           yield* TestClock.setTime(NOW);
           const cases = [
@@ -8240,7 +7998,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
                   receivedAt: stamp,
                   dedupeKey: "holders:p1",
                   provenance: { _tag: "system" },
-                  factKeys: [`invoice_overdue:INV-1:base=${due}`, "client_quiet:C-1"],
+                  factKeys: [`invoice_overdue:invoices:1`, "client_quiet:clients:1"],
                 };
                 yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
                     received_at, queued_at, state)
@@ -8261,10 +8019,10 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               expected: null,
             },
             {
-              name: "P2: waking human message naming INV-1 does not link an unrelated kickoff mail",
+              name: "P2: waking human message naming invoices:1 does not link an unrelated kickoff mail",
               setup: nextTurn(
                 owner,
-                "INV-1 can wait a week. Email Ravi about Tuesday's kickoff call.",
+                "invoices:1 can wait a week. Email Ravi about Tuesday's kickoff call.",
               ),
               account: ACCOUNTS,
               tool: "mail_send",
@@ -8277,7 +8035,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               expected: null,
             },
             {
-              name: "P3: outside party's reply subject naming INV/26-27/005 does not link the reply",
+              name: "P3: outside party's reply subject naming INV/26-27/003 does not link the reply",
               setup: nextTurn(owner, "Reply to the thread about our schedule."),
               account: ACCOUNTS,
               tool: "mail_reply",
@@ -8288,18 +8046,18 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               confirmAs: owner,
               expected: null,
               checkAfter: Effect.gen(function* () {
-                assert.lengthOf(yield* sentFor("INV-3"), 0);
+                assert.lengthOf(yield* sentFor("invoices:3"), 0);
               }),
             },
             {
-              name: "rule 5: mail naming INV/26-27/005 to a non-client recipient does not link",
-              setup: nextTurn(owner, "Ask our accountant about INV/26-27/005."),
+              name: "rule 5: mail naming INV/26-27/003 to a non-client recipient does not link",
+              setup: nextTurn(owner, "Ask our accountant about INV/26-27/003."),
               account: ACCOUNTS,
               tool: "mail_send",
               args: {
                 to: ["ravi@lumen.example"],
-                subject: "Check INV/26-27/005",
-                body: "Please check INV/26-27/005.",
+                subject: "Check INV/26-27/003",
+                body: "Please check INV/26-27/003.",
               },
               expected: null,
             },
@@ -8311,19 +8069,19 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               args: {
                 to: ["ravi@lumen.example"],
                 subject: "Open invoices",
-                body: "Both INV/26-27/004 and INV/26-27/002 are still open.",
+                body: "Both INV/26-27/001 and INV/26-27/002 are still open.",
               },
               expected: null,
             },
             {
               name: "member's chat naming an invoice does not link",
-              setup: nextTurn(member, "Email Ravi about INV/26-27/004."),
+              setup: nextTurn(member, "Email Ravi about INV/26-27/001."),
               account: MEERA,
               tool: "mail_send",
               args: {
                 to: ["ravi@lumen.example"],
-                subject: "About INV/26-27/004",
-                body: "Checking on INV-1 (INV/26-27/004).",
+                subject: "About INV/26-27/001",
+                body: "Checking on invoices:1 (INV/26-27/001).",
               },
               expected: null,
             },
@@ -8339,7 +8097,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
                   receivedAt: stamp,
                   dedupeKey: "same:multi",
                   provenance: { _tag: "system" },
-                  factKeys: [`invoice_overdue:INV-1:base=${due}`, "client_quiet:C-1"],
+                  factKeys: [`invoice_overdue:invoices:1`, "client_quiet:clients:1"],
                 };
                 yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
                     received_at, queued_at, state)
@@ -8371,7 +8129,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
                   receivedAt: stamp,
                   dedupeKey: "same:sole",
                   provenance: { _tag: "system" },
-                  factKeys: [`invoice_overdue:INV-1:base=${due}`],
+                  factKeys: [`invoice_overdue:invoices:1`],
                 };
                 yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
                     received_at, queued_at, state)
@@ -8389,46 +8147,46 @@ describe("Kin mail end to end, on a fake mailbox", () => {
                 subject: "Gentle reminder",
                 body: "Hi Ravi, quick nudge on the pending balance.",
               },
-              expected: "rec_inv",
+              expected: "invoices:1",
             },
             {
               name: "rule 5: client contact on Cc (case-insensitive) satisfies recipient gate",
-              setup: nextTurn(owner, "Loop in Ravi on INV/26-27/004."),
+              setup: nextTurn(owner, "Loop in Ravi on INV/26-27/001."),
               account: ACCOUNTS,
               tool: "mail_send",
               args: {
                 to: ["stranger@other.example"],
                 cc: ["RAVI@lumen.example"],
-                subject: "Invoice INV/26-27/004",
-                body: "Following up on INV/26-27/004.",
+                subject: "Invoice INV/26-27/001",
+                body: "Following up on INV/26-27/001.",
               },
-              expected: "rec_inv",
+              expected: "invoices:1",
             },
             {
-              name: "P4: reply in INV-2's thread whose body names INV-1 links to INV-1, not INV-2",
-              setup: nextTurn(owner, "Follow up in the thread about INV-1."),
+              name: "P4: reply in invoices:2's thread whose body names invoices:1 links to invoices:1, not invoices:2",
+              setup: nextTurn(owner, "Follow up in the thread about invoices:1."),
               account: ACCOUNTS,
               tool: "mail_reply",
               args: {
                 threadId: inv2Thread,
-                body: "Hi Ravi, following up on INV-1 (INV/26-27/004) which is still open.",
+                body: "Hi Ravi, following up on invoices:1 (INV/26-27/001) which is still open.",
               },
-              expected: "rec_inv",
+              expected: "invoices:1",
             },
             {
-              name: "j5: confirmed unattached reminder naming INV/26-27/004 to client contact (case-insensitive) links and updates morning Money",
+              name: "j5: confirmed unattached reminder naming INV/26-27/001 to client contact (case-insensitive) links and updates morning Money",
               setup: nextTurn(owner, "Remind them."),
               account: ACCOUNTS,
               tool: "mail_send",
               args: {
                 to: ["RAVI@lumen.example"],
-                subject: "Reminder: invoice INV/26-27/004 is overdue",
-                body: "Hi Ravi, invoice INV/26-27/004 is 12 days overdue.",
+                subject: "Reminder: invoice INV/26-27/001 is overdue",
+                body: "Hi Ravi, invoice INV/26-27/001 is 12 days overdue.",
               },
               confirmAs: owner,
-              expected: "rec_inv",
+              expected: "invoices:1",
               checkAfter: Effect.gen(function* () {
-                assert.lengthOf(yield* sentFor("INV-1"), 1);
+                assert.lengthOf(yield* sentFor("invoices:1"), 1);
               }),
             },
           ];
@@ -9987,15 +9745,14 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
         yield* connect(fake, "google", ACCOUNTS);
         yield* connectOwn(fake, member, MEERA);
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-          VALUES (${orgId}, 'work', 'Work', 'W', 0)`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json)
-          VALUES (${orgId}, 'rec_w7', 'work', 'W-7', 'Follow up with Lumen', 'person', ${member},
-            'person', 'w7', 0, 0, 'rec_lumen', '{}')`;
+        yield* inStudio(orgId, owner, {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Follow up with Lumen", holder: member, client: "clients:1" },
+        });
         yield* sql`INSERT INTO kin_pulse_facts (org_id, fact_key, sense, subject_record_id,
             scope_json, first_seen_at, last_seen_at)
-          VALUES (${orgId}, 'task_late:W-7:due=1', 'task_late', 'rec_w7', '{}', 0, 0)`;
+          VALUES (${orgId}, 'task_late:tasks:1', 'task_late', 'tasks:1', '{}', 0, 0)`;
         const chatId = `cos-${member}`;
         const event = {
           _tag: "pulse",
@@ -10003,9 +9760,9 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           agentId: lead,
           eventId: "pulse-draft",
           receivedAt: stamp,
-          dedupeKey: "draft:mate:task_late:W-7:due=1:2026-11-16",
+          dedupeKey: "draft:mate:task_late:tasks:1:2026-11-16",
           provenance: { _tag: "system" },
-          factKeys: ["task_late:W-7:due=1"],
+          factKeys: ["task_late:tasks:1"],
           chatId,
           origin: { agentId: lead, chatId, personId: member },
         };
@@ -10029,34 +9786,14 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.strictEqual(cards.at(-1)!.chatId, chatId);
         const [ask] = yield* sql<{ entry: string | null }>`SELECT entry_record_id AS entry
           FROM kin_connection_asks ORDER BY proposed_at DESC LIMIT 1`;
-        assert.strictEqual(ask?.entry, "rec_w7");
+        assert.strictEqual(ask?.entry, "tasks:1");
         assert.lengthOf(fake.sent(), 0);
 
-        const warnings: unknown[] = [];
-        const sent = yield* tap(cards.at(-1)!.widgetId, member).pipe(
-          Effect.provideService(Statement.CurrentTransformer, (statement) =>
-            Effect.succeed(
-              /SELECT key FROM kin_records\s+WHERE org_id = \? AND record_id = \?/.test(
-                statement.compile()[0],
-              )
-                ? sql.unsafe("SELECT * FROM missing_task_fixture")
-                : statement,
-            ),
-          ),
-          Effect.provide(
-            Logger.layer([
-              Logger.make(({ logLevel, message }) => {
-                if (logLevel === "Warn") warnings.push(message);
-              }),
-            ]),
-          ),
-        );
+        const sent = yield* tap(cards.at(-1)!.widgetId, member);
         assert.deepStrictEqual(sent, { state: "sent", reason: null });
         assert.lengthOf(fake.sent(), 1);
-        assert.deepStrictEqual(yield* sql`SELECT note FROM kin_client_touches`, [
-          { note: OWN_MAIL_TOUCH },
-        ]);
-        assert.include(JSON.stringify(warnings), "Kin couldn't read the task key for sent mail");
+        const [touch] = yield* studioRows(orgId, "touches");
+        assert.strictEqual(touch?.cells.note, OWN_MAIL_TOUCH);
       }),
     ),
   );
@@ -10064,7 +9801,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   it.effect("a member's own mail leaves the company only a bare touch, in her name", () =>
     setUp((fake, cards) =>
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
         const connections = yield* KinConnections;
         fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
         yield* connect(fake, "google", ACCOUNTS);
@@ -10083,9 +9819,15 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.deepStrictEqual(yield* sentMail({ orgId }), []);
         yield* wake({ person: owner });
         assert.isUndefined((yield* connections.tools(scope, {})).recentlySent);
-        const touches = yield* sql<{ note: string; person: string; by: string }>`SELECT
-            note, person_id AS person, logged_by_id AS by FROM kin_client_touches`;
-        assert.deepStrictEqual(touches, [{ note: OWN_MAIL_TOUCH, person: member, by: member }]);
+        const touches = yield* studioRows(orgId, "touches");
+        assert.lengthOf(touches, 1);
+        assert.include(touches[0]!.cells, {
+          client: "clients:1",
+          contact: "contacts:1",
+          how: "email",
+          note: OWN_MAIL_TOUCH,
+          by: member,
+        });
       }),
     ),
   );
@@ -10093,7 +9835,6 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   it.effect("an invoice keeps only company sends on its record, not one from an own mailbox", () =>
     setUp((fake, cards) =>
       Effect.gen(function* () {
-        const records = yield* KinRecords.KinRecords;
         fake.addAccount({ provider: "google", address: ARJUN_OWN, name: "Arjun" });
         yield* connect(fake, "google", ACCOUNTS);
         yield* connectOwn(fake, owner, ARJUN_OWN);
@@ -10109,10 +9850,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           state: "sent",
           reason: null,
         });
-        const sentOn = Effect.gen(function* () {
-          const row = yield* records.get(orgId, "INV-1");
-          return (yield* records.detail(row!)).sent ?? [];
-        });
+        const sentOn = sentMail({ orgId, recordIds: ["invoices:1"] });
         assert.lengthOf(yield* sentOn, 0);
         yield* callTool(ACCOUNTS, "mail_send", { ...mail, subject: "November, again" });
         assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
@@ -10155,7 +9893,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           receivedAt: stamp,
           dedupeKey: "woken",
           provenance: { _tag: "system" },
-          factKeys: ["task_late:W-7:due=1"],
+          factKeys: ["task_late:tasks:7"],
           chatId,
           origin: { agentId: lead, chatId, personId: member },
         };
@@ -10308,17 +10046,20 @@ describe("Kin mail end to end, on a fake mailbox", () => {
     () =>
       setUp((fake, cards) =>
         Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
           fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
           yield* connectOwn(fake, member, MEERA);
           // Lumen Studio's only contact has no email: a lookup would name the client to say so.
-          yield* sql`UPDATE kin_records SET fields_json = '{"billing":"true"}'
-            WHERE record_id = 'rec_ravi'`;
+          yield* inStudio(orgId, owner, {
+            do: "edit",
+            id: "contacts:1",
+            rev: 1,
+            with: { emails: [] },
+          });
           yield* wake({ person: member });
           const refused = yield* callTool(MEERA, "mail_send", {
             subject: "The invoice",
             body: "x",
-            attachments: ["INV-1"],
+            attachments: ["invoices:1"],
           }).pipe(Effect.flip);
           assert.notInclude(refused.message, "Lumen Studio");
           assert.notInclude(refused.message, "billing contact");
@@ -10336,8 +10077,13 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         const sql = yield* SqlClient.SqlClient;
         fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
         yield* connectOwn(fake, member, MEERA);
-        // The owner's doc hangs on an entry that is not money, so only who may read it decides.
-        yield* sql`UPDATE kin_records SET register_id = 'docs' WHERE record_id = 'rec_inv'`;
+        // The owner's doc hangs on a record that is not money, so only who may read it decides.
+        yield* inStudio(orgId, owner, {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Someone else's task", holder: owner },
+        });
+        yield* sql`UPDATE kin_doc_jobs SET entry_record_id = 'tasks:1' WHERE worker_id = 'job-1'`;
         yield* wake({ person: member });
         const refused = yield* callTool(MEERA, "mail_send", {
           to: ["ravi@lumen.example"],
@@ -10369,7 +10115,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               mimeType: "application/pdf",
               bytes: 1,
               label: null,
-              entryRecordId: "rec_inv",
+              entryRecordId: "tasks:1",
             },
           ],
         };
@@ -10542,23 +10288,22 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         fake.addAccount({ provider: "google", address: MEERA, name: "Meera" });
         yield* connect(fake, "google", ACCOUNTS);
         yield* connectOwn(fake, member, MEERA);
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-          VALUES (${orgId}, 'work', 'Work', 'W', 0)`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json)
-          VALUES (${orgId}, 'rec_w7', 'work', 'W-7', 'Follow up with Lumen', 'person', ${member},
-            'person', 'w7', 0, 0, 'rec_lumen', '{}')`;
-        yield* wake({ person: owner, says: "Mail Ravi about W-7." });
+        yield* inStudio(orgId, owner, {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Follow up with Lumen", holder: member, client: "clients:1" },
+        });
+        yield* wake({ person: owner, says: "Mail Ravi about tasks:1." });
         yield* callTool(ACCOUNTS, "mail_send", {
           to: ["ravi@lumen.example"],
-          subject: "W-7",
+          subject: "tasks:1",
           body: "x",
         });
         const company = cards.at(-1)!;
-        yield* wake({ person: member, says: "Mail Ravi about W-7." });
+        yield* wake({ person: member, says: "Mail Ravi about tasks:1." });
         yield* callTool(MEERA, "mail_send", {
           to: ["ravi@lumen.example"],
-          subject: "W-7",
+          subject: "tasks:1",
           body: "y",
         });
         const asks = yield* sql<{ widget: string; state: string }>`SELECT widget_id AS widget,
@@ -10572,14 +10317,11 @@ describe("Kin mail end to end, on a fake mailbox", () => {
   it.effect("a quote or invoice from a person's own mailbox needs the owner level", () =>
     setUp(() =>
       Effect.gen(function* () {
-        const task = yield* addTask(orgId, owner, { title: "Send the plan" });
-        const [bill] = yield* writeAs(orgId, owner, [
-          {
-            do: "add",
-            kind: "invoices",
-            with: { what: "Design sprint", typed_total: { minor: 50_000, currency: "INR" } },
-          },
-        ]);
+        yield* inStudio(orgId, owner, {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Send the plan", holder: member },
+        });
         const invoice = {
           _tag: "email" as const,
           to: ["ravi@lumen.example"],
@@ -10600,7 +10342,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
               mimeType: "application/pdf",
               bytes: 1,
               label: null,
-              entryRecordId: bill!,
+              entryRecordId: "invoices:1",
             },
           ],
         };
@@ -10614,7 +10356,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         assert.isNull(
           yield* rule(member, member, {
             ...invoice,
-            attachments: invoice.attachments.map((one) => ({ ...one, entryRecordId: task })),
+            attachments: invoice.attachments.map((one) => ({ ...one, entryRecordId: "tasks:1" })),
           }),
         );
         assert.isNull(yield* rule(coOwner, coOwner));
@@ -11151,9 +10893,9 @@ describe("Kin mail end to end, on a fake mailbox", () => {
             Connections.MONEY_CONFIRM,
           );
           // Void since its card: nothing goes.
-          yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = 'rec_inv'`;
+          yield* inStudio(orgId, owner, { do: "move", id: "invoices:1", by: "void" });
           assert.include(yield* tap(card.widgetId, owner), {
-            reason: "Entry INV-1 is closed now, so nothing was sent.",
+            reason: "Invoice Lumen Studio: November is void now, so nothing was sent.",
           });
           // Saved from a personal mailbox: refused, as by its key.
           yield* sql`UPDATE kin_doc_versions SET file_json = json_set(file_json, '$.source',
@@ -11178,17 +10920,31 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const { put } = yield* withFiles;
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json, amount_minor, currency)
-        VALUES (${orgId}, 'rec_acme', 'clients', 'C-2', 'Acme', 'person', ${owner}, 'person',
-                'c2', 0, 0, NULL, '{}', NULL, NULL),
-          (${orgId}, 'rec_inv2', 'invoices', 'INV-2', 'Acme: November', 'person', ${owner},
-                'person', 'inv2', 0, 0, 'rec_acme', '{}', 100000, 'INR')`;
+          yield* inStudio(
+            orgId,
+            owner,
+            { do: "add", kind: "clients", as: "acme", with: { name: "Acme" } },
+            {
+              do: "add",
+              kind: "contacts",
+              with: { name: "Ines", client: "$acme", emails: ["ines@acme.example"] },
+            },
+            {
+              do: "add",
+              kind: "invoices",
+              with: {
+                what: "Acme: November",
+                client: "$acme",
+                total: { minor: 100_000, currency: "INR" },
+              },
+            },
+          );
           yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json)
         VALUES (${orgId}, 'rec_doc2', 'DOC-3', 'Invoice INV/26-27/002', 'person', ${owner}, 'person', 'doc2', 0, 0, NULL, '{}')`;
           yield* sql`INSERT INTO kin_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode, recipe,
               recipe_commit, entry_record_id, inputs_sha256, number, sensitive, doc_origin,
               worktree_path, branch, chat_id, audience, created_at)
-            SELECT org_id, 'job-2', agent_id, wakeup_id, mode, recipe, recipe_commit, 'rec_inv2',
+            SELECT org_id, 'job-2', agent_id, wakeup_id, mode, recipe, recipe_commit, 'invoices:2',
               inputs_sha256, 'INV/26-27/002', sensitive, doc_origin, worktree_path, branch, chat_id,
               audience, created_at FROM kin_doc_jobs WHERE worker_id = 'job-1'`;
           yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, file_json,
@@ -11202,11 +10958,11 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const refused = yield* callTool(ACCOUNTS, "mail_send", {
             subject: "Invoices",
             body: "Both attached.",
-            attachments: ["INV-1", acme],
+            attachments: ["invoices:1", acme],
           }).pipe(Effect.flip);
           assert.strictEqual(
             refused.message,
-            "mail_send needs to: these are for different clients.",
+            "mail_send needs to: these records are for different recipients.",
           );
           assert.lengthOf(cards, 0);
           assert.lengthOf(fake.sent(), 0);
@@ -11462,7 +11218,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         // The file changed under a saved edit: nothing goes, the fresh card holds the person's
         // words as theirs, and its Discard puts the agent's draft back to go with the new file.
         const invoice = { ...draft, subject: "Invoice" };
-        yield* callTool(ACCOUNTS, "mail_send", { ...invoice, attachments: ["INV-1"] });
+        yield* callTool(ACCOUNTS, "mail_send", { ...invoice, attachments: ["invoices:1"] });
         const filed = cards.at(-1)!;
         yield* stored(filed);
         const words = {
@@ -11655,7 +11411,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           // way to one mail that is both: the words on each come back.
           yield* wake({ person: owner });
           const invoice = { to: ["ravi@lumen.example"], subject: "Invoice", body: "Attached." };
-          yield* callTool(ACCOUNTS, "mail_send", { ...invoice, attachments: ["INV-1"] });
+          yield* callTool(ACCOUNTS, "mail_send", { ...invoice, attachments: ["invoices:1"] });
           const filed = cards.at(-1)!;
           yield* stored(filed);
           yield* saveEdited(filed, owner, 1, { ...invoice, body: "The November invoice." });
@@ -11671,7 +11427,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
           const both = yield* callTool(ACCOUNTS, "mail_reply", {
             threadId: inbound.threadId,
             body: "Friday it is. The invoice is attached.",
-            attachments: ["INV-1"],
+            attachments: ["invoices:1"],
           });
           assert.strictEqual(
             both.note,
@@ -12087,7 +11843,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         const invoice = {
           subject: "Invoice INV/26-27/001",
           body: "Hi Ravi,\n\nThe November invoice is attached.\n\nArjun",
-          attachments: ["INV-1"],
+          attachments: ["invoices:1"],
         };
         yield* nextWake;
         yield* callTool(ACCOUNTS, "mail_send", { ...invoice, to: ["ravl@lumen.example"] });
@@ -12569,7 +12325,7 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         const filed = yield* callTool(HELLO, "mail_reply", {
           threadId: inbound.threadId,
           body: "The invoice is attached.",
-          attachments: ["INV-1"],
+          attachments: ["invoices:1"],
         }).pipe(Effect.map(() => cards.at(-1)!));
         const claimed = yield* sql.withTransaction(
           connections.answerAsk({
@@ -12600,17 +12356,15 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         });
         yield* refiled.bind("w-refiled");
         yield* stored({ ...filed, widgetId: "w-refiled", send: refiled.card.send });
-        const row = (yield* waitingCards(orgId, owner, [
-          { recordId: "rec_inv", key: "INV-1" },
-        ])).get("rec_inv");
-        assert.strictEqual(row?.widgetId, "w-refiled");
-        assert.deepStrictEqual(row?.mayHaveGone, refiled.card.send.mayHaveGone);
         assert.include(yield* tap("w-refiled", owner).pipe(Effect.flip), { reason: "conflict" });
         assert.lengthOf(fake.sent(), 5);
-        assert.deepStrictEqual(yield* tap("w-refiled", owner, true, row?.mayHaveGone), {
-          state: "sent",
-          reason: null,
-        });
+        assert.deepStrictEqual(
+          yield* tap("w-refiled", owner, true, refiled.card.send.mayHaveGone ?? undefined),
+          {
+            state: "sent",
+            reason: null,
+          },
+        );
         assert.lengthOf(fake.sent(), 6);
 
         // Send edited mail with words of their own, refused by an expired sign-in at dispatch:
@@ -12804,20 +12558,20 @@ describe("Kin mail end to end, on a fake mailbox", () => {
         });
 
         // The invoice to Ravi ends unknown.
-        const first = yield* reply("Here is the invoice.", ["INV-1"]);
+        const first = yield* reply("Here is the invoice.", ["invoices:1"]);
         fake.setDown(HELLO, true);
         yield* tap(first.widgetId, owner);
         fake.setDown(HELLO, false);
         const toRavi = yield* tryOn(first.widgetId);
         // The same invoice, moved wholly to Zoya: nobody it goes to was reached, so no tick.
-        const toZoya = yield* reply("Here is the invoice, Zoya.", ["INV-1"]);
+        const toZoya = yield* reply("Here is the invoice, Zoya.", ["invoices:1"]);
         assert.deepStrictEqual(toZoya.send?.mayHaveGone, toRavi);
         yield* saveEdited(toZoya, owner, 1, words(toZoya, ["zoya@lumen.example"]));
         assert.notProperty(yield* shownOn(toZoya.widgetId), "mayHaveGone");
         assert.deepStrictEqual(yield* tap(toZoya.widgetId, owner), { state: "sent", reason: null });
         assert.deepStrictEqual(fake.sent().at(-1)?.to, ["zoya@lumen.example"]);
         // That known send reached only Zoya: the next invoice to Ravi still warns of his try.
-        const again = yield* reply("Here is the invoice again.", ["INV-1"]);
+        const again = yield* reply("Here is the invoice again.", ["invoices:1"]);
         assert.deepStrictEqual(again.send?.mayHaveGone, toRavi);
         yield* tap(again.widgetId, owner, false);
         // A reply in the thread to Ravi, in another letter case, is to the same person.
@@ -13258,7 +13012,7 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
             to: ["ravi@lumen.example"],
             subject: "Invoice INV/26-27/001",
             body: "The November invoice is attached.",
-            attachments: ["INV-1"],
+            attachments: ["invoices:1"],
           });
           const card = yield* latest;
           // The invoice is made again after the card was drawn, far past Gmail's size.
@@ -14199,10 +13953,6 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
     () =>
       withTaps((fake, { turn, latest, press, ended }) =>
         Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const records = yield* KinRecords.KinRecords;
-          yield* sql`UPDATE kin_registers SET next_number = 2
-            WHERE org_id = ${orgId} AND register_id = 'clients'`;
           const inbound = fake.deliver({
             to: ACCOUNTS,
             from: BRIGHTWELL,
@@ -14224,17 +13974,6 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
           const followUpWake = `wake-${wakes}`;
           assert.include(prompt, FOLLOWS);
           assert.isFalse(yield* ownerLevelAsked(orgId, lead, followUpWake));
-          const created = yield* records.create(
-            orgId,
-            { actor: { _tag: "agent", agentId: lead }, wakeupId: followUpWake, via: "lead" },
-            {
-              list: "clients",
-              title: "Brightwell Follow-up",
-              owner: { _tag: "person", personId: owner },
-              originKey: "after-confirm-client",
-            },
-          );
-          assert.strictEqual(created.row.confirmed, 0);
           yield* callTool(ACCOUNTS, "mail_send", {
             to: ["anita@orbitdental.example"],
             subject: "Second follow-up",
@@ -14465,49 +14204,6 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
       ),
   );
 
-  it.effect(
-    "a company mail's Tasks row points at the chat its card is in, and a member who joins the asking chat doesn't see it",
-    () =>
-      withTaps((fake, { latest }) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-            VALUES (${orgId}, 'work', 'Work', 'W', 0)`;
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title,
-              owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at,
-              fields_json, state)
-            VALUES (${orgId}, 'rec_w1', 'work', 'W-1', 'Hold reefer slots', 'person', ${owner},
-              'person', 'w1', 0, 0, '{}', 'open')`;
-          yield* teamTurn([owner, coOwner], "Mail Brightwell about W-1.");
-          yield* callTool(ACCOUNTS, "mail_send", {
-            to: ["ops@brightwell.example"],
-            subject: "Reefer slots for Thursday",
-            body: "Held.",
-          });
-          const card = yield* latest;
-          assert.strictEqual(card.chatId, "cos-owner");
-          const rows = (personId: KinPersonId) =>
-            waitingCards(orgId, personId, [{ recordId: "rec_w1", key: "W-1" }]).pipe(
-              Effect.map((found) => found.get("rec_w1")),
-            );
-          const rheas = yield* rows(owner);
-          assert.strictEqual(rheas?.widgetId, card.widgetId);
-          // Its Tasks row opens the card where it is: Rhea's own chat, not the team chat.
-          const where = rheas?.chatId;
-          // Zoya, a member, joins the team chat: the company mail's recipients and subject stay hidden.
-          yield* sql`INSERT INTO kin_chat_members (member_id, org_id, chat_id, principal_kind,
-              person_id, role, joined_at)
-            VALUES ('team-zoya', ${orgId}, 'team', 'person', ${member}, 'member', ${stamp})`;
-          const zoyas = yield* rows(member);
-          assert.deepStrictEqual(
-            { rheaRowChat: where, zoyaSees: zoyas?.preview ?? null },
-            { rheaRowChat: "cos-owner", zoyaSees: null },
-          );
-          assert.lengthOf(fake.sent(), 0);
-        }),
-      ),
-  );
-
   it.effect("a mail ask card's Confirm is the option of kind yes, as clients read it", () =>
     withTaps((_fake, { turn, latest }) =>
       Effect.gen(function* () {
@@ -14529,52 +14225,6 @@ describe("one ask: a company mailbox's Confirm card is an ask to the owners", ()
     ),
   );
   describe("lifted from adversarial pass 2", () => {
-    it.effect("a company mail whose card expired no longer shows as waiting on its Tasks row", () =>
-      withTaps((fake, { chat, latest }) =>
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-              VALUES (${orgId}, 'work', 'Work', 'W', 0)`;
-          yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title,
-                owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at,
-                fields_json, state)
-              VALUES (${orgId}, 'rec_w1', 'work', 'W-1', 'Hold reefer slots', 'person', ${owner},
-                'person', 'w1', 0, 0, '{}', 'open')`;
-          yield* teamTurn([owner, coOwner], "Mail Brightwell about W-1.");
-          yield* callTool(ACCOUNTS, "mail_send", {
-            to: ["ops@brightwell.example"],
-            subject: "Reefer slots for Thursday",
-            body: "Held.",
-          });
-          const card = yield* latest;
-          const rows = (personId: KinPersonId) =>
-            waitingCards(orgId, personId, [{ recordId: "rec_w1", key: "W-1" }]).pipe(
-              Effect.map((found) => found.get("rec_w1")),
-            );
-          // While the card waits, Rhea's Tasks row offers it.
-          assert.strictEqual((yield* rows(owner))?.widgetId, card.widgetId);
-          const [ask] = yield* sql<{ expiresAt: number }>`SELECT expires_at AS "expiresAt"
-              FROM kin_asks WHERE widget_id = ${card.widgetId}`;
-          yield* TestClock.setTime(ask!.expiresAt);
-          yield* chat.sweepAsks(orgId, ask!.expiresAt);
-          const closed = Option.getOrThrow(
-            yield* (yield* Chat.KinChatRepository).getWidget({ orgId, widgetId: card.widgetId }),
-          );
-          assert.isNotNull(closed.closedAt);
-          // The card expired: neither owner's Tasks row still offers its Confirm and Cancel.
-          const rhea = yield* rows(owner);
-          const meera = yield* rows(coOwner);
-          assert.deepStrictEqual(
-            {
-              rhea: rhea === undefined ? null : rhea.options.map((one) => one.label),
-              meera: meera === undefined ? null : meera.options.map((one) => one.label),
-            },
-            { rhea: null, meera: null },
-          );
-          assert.lengthOf(fake.sent(), 0);
-        }),
-      ),
-    );
     it.effect(
       "a Confirm that comes back stale never leaves its fresh proposal without a card",
       () =>
@@ -14726,7 +14376,7 @@ describe("large files, as each provider takes them", () => {
     to: ["ravi@lumen.example"],
     subject: "Invoice INV/26-27/001",
     body: "Hi Ravi,\n\nThe November invoice is attached.\n\nArjun",
-    attachments: ["INV-1"],
+    attachments: ["invoices:1"],
   };
   /** The invoice's file as stored now: its bytes, base64, as the fake keeps a sent file. */
   const storedInvoice = Effect.gen(function* () {
@@ -14796,7 +14446,7 @@ describe("large files, as each provider takes them", () => {
           yield* callTool(HELLO, "mail_reply", {
             threadId: inbound.threadId,
             body: "Here it is again.",
-            attachments: ["INV-1"],
+            attachments: ["invoices:1"],
           });
           assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
             state: "sent",
@@ -15138,7 +14788,7 @@ describe("large files, as each provider takes them", () => {
           yield* callTool(HELLO, "mail_reply", {
             threadId: inbound.threadId,
             body: "The invoice is attached.",
-            attachments: ["INV-1"],
+            attachments: ["invoices:1"],
           });
           assert.deepStrictEqual(yield* tap(cards.at(-1)!.widgetId, owner), {
             state: "sent",

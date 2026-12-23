@@ -65,6 +65,7 @@ import { keepTick, pulseEpoch, senseAfresh } from "./lastTick.ts";
 import { fromConnections, noOutside, poll } from "./outside.ts";
 import { morningPages, pageMinuteSince } from "./personMorning.ts";
 import { iso, type SenseContext, type SensedFact } from "./senses/shared.ts";
+import { skippedBillSenses } from "./senses/skippedBills.ts";
 import { systemSenses } from "./senses/system.ts";
 import { DAY_MS } from "./thresholds.ts";
 import { agentParty, checkInHandling, markTold, untold } from "./told.ts";
@@ -136,8 +137,10 @@ const senseIn = Effect.fn("KinPulse.sense")(function* (ctx: SenseContext, yieldB
   const pause = yieldBetween ? yieldToLoop : Effect.void;
   const system = yield* systemSenses(ctx);
   yield* pause;
+  const bills = yield* skippedBillSenses(ctx);
+  yield* pause;
   const waits = yield* spaceWaitSenses(ctx);
-  const facts = [...system, ...waits];
+  const facts = [...system, ...bills, ...waits];
   return facts.toSorted(
     (a, b) =>
       Number(b.sense === "sense_overflow") - Number(a.sense === "sense_overflow") ||
