@@ -379,7 +379,12 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
     };
   }
 
-  const request = askRequest(lead, chatId, target, "kin_ask", input);
+  const files = input.files?.length
+    ? yield* ownFilesNamed(lead, chatId, yield* turnAsker(lead), input.files)
+    : [];
+  // A photo sent since under the same name makes it another question.
+  const sent = files.length === 0 ? input : { ...input, files: files.map((file) => file.id) };
+  const request = askRequest(lead, chatId, target, "kin_ask", sent);
   const previous = yield* asks.retry(request);
   if (previous !== undefined) return askReceipt(previous);
   const taskKeys = target === asker && target === direct ? yield* turnTaskKeys(lead) : [];
@@ -471,9 +476,6 @@ export const askQuestion = Effect.fn("KinAskTool.ask")(function* (
     if ("refused" in due) return yield* refuseAsk(due.refused);
     dueAt = due.at;
   }
-  const files = input.files?.length
-    ? yield* ownFilesNamed(lead, chatId, yield* turnAsker(lead), input.files)
-    : [];
   // Sent in an earlier message, they are outside words this turn passes on all the same.
   yield* markChatAttachments(lead, files);
   const opened = yield* asks.open({

@@ -3372,6 +3372,7 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
             return {
               text: told.text ?? "",
               shown: yield* heldResultShown(h.orgId, told.askId, chatId),
+              wakes: told.wakes.length,
               settled: told.wakes.filter((one) =>
                 String((JSON.parse(one.json) as { dedupeKey?: string }).dedupeKey).endsWith(
                   ":settled",
@@ -3390,6 +3391,7 @@ describe("Round 6: a connection closed to teammates in a chat they read", () => 
           assert.include(own.text, "confirmed list_orders on PostHog, and it ran");
           assert.include(own.text, RESULT);
           assert.lengthOf(own.settled, 1);
+          assert.strictEqual(own.wakes, 1, "the tap and its result wake her chat once");
           assert.include(own.settled[0]!.stamp ?? "", "list_orders");
           assert.include(own.shown?.outside ?? "", "PostHog");
           // Nowhere else: not the group it was asked in, not Zoya's own chat.
