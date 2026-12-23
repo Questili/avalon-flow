@@ -473,7 +473,8 @@ export const makeMemoryStore = (options: {
         );
       }),
     // Nobody waits for this store, so nothing is decided before it is asked.
-    ahead: () => Effect.succeed({ seq: -1, definition: -1, day: "", decided: undefined }),
+    ahead: (_org, who, commands, numbers) =>
+      Effect.succeed({ on: "", who, commands, numbers, decided: undefined }),
     act: (org, who, ask) =>
       Effect.suspend(() => {
         const room = roomOf(org);

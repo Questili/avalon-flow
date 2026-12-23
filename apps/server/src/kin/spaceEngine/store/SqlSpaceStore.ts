@@ -469,20 +469,24 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   });
 
   /** What a loader found, as the engine reads it. */
+  /** What an answer goes by beside the records: the moment, the company's currency and its details. */
+  const around = Effect.fn("SpaceStore.around")(function* (org: string) {
+    const now = yield* options.moment(org);
+    const home = options.home ? yield* options.home(org) : undefined;
+    const company = options.company ? yield* options.company(org) : undefined;
+    return { now, ...(home === undefined ? {} : { home }), ...(company ? { company } : {}) };
+  });
   const loadedState = Effect.fn("SpaceStore.loadedState")(function* (
     org: string,
     c: C,
     loader: Loader,
   ) {
-    const moment = yield* options.moment(org);
+    const goesBy = yield* around(org);
     const counters = yield* sql<{ name: string; n: number }>`SELECT name, n
       FROM kin_engine_counters WHERE org_id = ${org}`;
-    const company = options.company ? yield* options.company(org) : undefined;
     const state: State = {
-      ...empty(c, moment.slice(0, 10)),
-      now: moment,
-      ...(options.home ? { home: yield* options.home(org) } : {}),
-      ...(company ? { company } : {}),
+      ...empty(c, goesBy.now.slice(0, 10)),
+      ...goesBy,
       n: Object.fromEntries(counters.map((one) => [one.name, one.n])),
     };
     for (const { rec } of [...loader.recs.values()].toSorted((a, b) => a.rid - b.rid))
@@ -655,12 +659,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return { loader, state, answer };
   });
   type Decided = Effect.Success<ReturnType<typeof deciding>>;
-  /** What a decision rests on: every change ever made, the definition and the day. */
+  /** What a decision rests on, in one word: every change ever made, the definition and what is around it. */
   const restsOn = Effect.fn("SpaceStore.restsOn")(function* (org: string, live: Live) {
     const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
       FROM kin_engine_changes WHERE org_id = ${org}`;
-    const day = (yield* options.moment(org)).slice(0, 10);
-    return { seq: last!.seq, definition: live.definition, day };
+    return fingerprint([last!.seq, live.definition, yield* around(org)]);
   });
   const ahead: SpaceStore["ahead"] = (org, who, commands, numbers) =>
     NodeSqliteClient.readOnly(
@@ -668,7 +671,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         Effect.gen(function* () {
           const live = yield* liveOf(org);
           const on = yield* restsOn(org, live);
-          return { ...on, decided: yield* deciding(org, live, who, commands, numbers) };
+          const decided = yield* deciding(org, live, who, commands, numbers);
+          return { on, who, commands, numbers, decided };
         }),
       ),
     );
@@ -699,12 +703,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               step: 0,
             } satisfies Outcome;
 
-          const on = ask.ahead && (yield* restsOn(org, live));
           const stands =
             ask.ahead !== undefined &&
-            ask.ahead.seq === on?.seq &&
-            ask.ahead.definition === on.definition &&
-            ask.ahead.day === on.day;
+            ask.ahead.who === who &&
+            ask.ahead.commands === ask.commands &&
+            ask.ahead.numbers === ask.numbers &&
+            ask.ahead.on === (yield* restsOn(org, live));
           const decided = stands
             ? (ask.ahead!.decided as Decided)
             : yield* deciding(org, live, who, ask.commands, ask.numbers);
@@ -1039,7 +1043,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return yield* reading(
       Effect.gen(function* () {
         const on = yield* restsOn(org, yield* liveOf(org));
-        return { ...on, found: yield* misfits(org, sources, moving) };
+        return { on, found: yield* misfits(org, sources, moving) };
       }),
     );
   });
@@ -1077,12 +1081,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             if (had && had.body !== source.body)
               return no(`Version ${source.version} of ${source.space} is already published.`);
           }
-          const on = before && (yield* restsOn(org, live));
-          const stands =
-            before !== undefined &&
-            before.seq === on?.seq &&
-            before.definition === on.definition &&
-            before.day === on.day;
+          const stands = before !== undefined && before.on === (yield* restsOn(org, live));
           if (ask.moving?.commands.length) yield* settled(org, live, ask.moving);
           const definition = yield* bumped(org);
           if (ask.holds === true) {
