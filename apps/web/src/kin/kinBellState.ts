@@ -7,7 +7,6 @@ import {
   KinPersonId,
 } from "@t3tools/contracts";
 import type { useNavigate, useRouter } from "@tanstack/react-router";
-import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { kinChatRecordPlace } from "./kinPlaces";
@@ -15,14 +14,8 @@ import { KIN_ENGINE_PATH } from "./kinPlaceSearch";
 import { openKinProfile } from "./kinProfileState";
 import { openKinSettings } from "./kinSettingsAddress";
 
-/** The bell on this browser's connection. */
+/** What this person was told, on this browser's connection. */
 export const kinBell = makeKinBellClient(connectionAtomRuntime);
-
-/** Which of the two bells is open: the sidebar's, or the one over Chats on a narrow window. */
-export const kinBellOpenAtom = Atom.make<"sidebar" | "chats" | null>(null).pipe(
-  Atom.keepAlive,
-  Atom.withLabel("kin:bell-open"),
-);
 
 /** Opens what a row, or an alert about it, names. */
 export function openKinBellTarget(

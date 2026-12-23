@@ -75,7 +75,7 @@ import {
   kinWhenFormat,
 } from "@t3tools/contracts";
 import { Link, Navigate, useRouter } from "@tanstack/react-router";
-import { useGT, useLocale, useMessages } from "gt-react";
+import { msg, useGT, useLocale, useMessages } from "gt-react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -114,6 +114,7 @@ import {
   EmptyTitle,
 } from "../components/ui/empty";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
+import { useSidebar } from "../components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { Spinner } from "../components/ui/spinner";
 import { hasDesktopWindowChrome } from "./kinDesktopWindow";
@@ -203,6 +204,9 @@ import {
 } from "@t3tools/client-runtime/kin/react/useKinChatSession";
 import { makeKinChatFeedStateHooks } from "@t3tools/client-runtime/kin/react/useKinChatFeedState";
 import { useKinChatStops } from "@t3tools/client-runtime/kin/react/useKinChatStops";
+import { useKinSlowRefresh } from "@t3tools/client-runtime/kin/react/useKinSlowRefresh";
+import { KIN_FILES } from "@t3tools/client-runtime/kin/kinFiles";
+import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { makeKinChatReactionHooks } from "@t3tools/client-runtime/kin/react/useKinChatReactions";
 import {
   useKinChatWorkTrail,
@@ -350,6 +354,7 @@ function Conversation(props: ChatViewProps) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <KinChatHeader
+        chats={{ environmentId: props.environmentId, orgId: props.orgId }}
         title={title}
         avatar={avatar}
         face={session.headerFace ?? undefined}
@@ -476,6 +481,8 @@ function Conversation(props: ChatViewProps) {
 
 /** Who the chat is with, and their open tasks. What the lead is doing right now reads under the feed. */
 function KinChatHeader(props: {
+  /** Whose list Back opens on a narrow window. */
+  readonly chats: { readonly environmentId: EnvironmentId; readonly orgId: string };
   /** Null while a direct chat's agent isn't named yet. */
   readonly title: string | null;
   readonly avatar: KinAvatarView | null;
@@ -489,6 +496,7 @@ function KinChatHeader(props: {
 }) {
   const gt = useGT();
   const backLabel = gt`Back to chats`;
+  const { isMobile } = useSidebar();
   const subtitle = props.tasks;
   const titleId = useId();
   const face =
@@ -505,16 +513,18 @@ function KinChatHeader(props: {
   const open = props.onOpenProfile;
   return (
     <WorkspacePageHeader electron={hasDesktopWindowChrome}>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label={backLabel}
-        title={backLabel}
-        className="[-webkit-app-region:no-drag]"
-        render={<Link to="/kin" />}
-      >
-        <ArrowLeftIcon />
-      </Button>
+      {!isMobile ? null : (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={backLabel}
+          title={backLabel}
+          className="[-webkit-app-region:no-drag]"
+          render={<Link to="/kin/$environmentId/$orgId/chats" params={props.chats} />}
+        >
+          <ArrowLeftIcon />
+        </Button>
+      )}
       {open === null ? face : null}
       {/* The details button sits in the heading, never a heading or a nav in a button. */}
       <WorkspaceBreadcrumb
@@ -1094,9 +1104,22 @@ function KinChatFeed(props: {
                 composerRef.current?.focus();
               })
             }
-            onDiscard={() =>
+            onDiscard={(canUndo) =>
               void kinOutbox.discard(item.entry.clientMessageId).then((body) => {
-                if (body !== null) kinLocalPreviews.forget(item.entry.clientMessageId);
+                if (body === null) return;
+                kinLocalPreviews.forget(item.entry.clientMessageId);
+                if (!canUndo) return;
+                const toast = toastManager.add({
+                  title: lineWords(msg("Message deleted")),
+                  timeout: KIN_UNDO_MS,
+                  actionProps: {
+                    children: lineWords(KIN_FILES.undo),
+                    onClick: () => {
+                      toastManager.close(toast);
+                      restoreDraft(draftKey, body);
+                    },
+                  },
+                });
               })
             }
           />
@@ -1116,9 +1139,10 @@ function KinChatFeed(props: {
     }
   };
 
+  const slow = useKinSlowRefresh(connected && !chat.live);
   const notice =
     kinStaleNotice(
-      { connected, offline: ready.offline, live: chat.live, savedAt: chat.savedAt },
+      { connected, offline: ready.offline, live: chat.live, savedAt: chat.savedAt, slow },
       "idle",
       (date) => offlineTime.format(date),
     )?.message ?? null;
@@ -1354,7 +1378,7 @@ function KinChatFeed(props: {
         ) : (
           <>
             {paused === null ? null : <KinPausedLine environmentId={environmentId} {...paused} />}
-            {connected && chat.live && trail.steps.length > 0 ? (
+            {connected && chat.live && trail.saysMore ? (
               <ComposerSurface.Shell className="mb-2">
                 <KinWorkTrail
                   environmentId={environmentId}

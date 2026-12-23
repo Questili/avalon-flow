@@ -220,14 +220,14 @@ async function renderPalette(path = chatsPath) {
     { router: path },
   );
   openCommandPalette();
-  await expect.element(page.getByRole("option", { name: /^Chats:/ })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /^Home/ })).toBeVisible();
   return screen;
 }
 
 const onMac = () => vi.spyOn(Navigator.prototype, "platform", "get").mockReturnValue("MacIntel");
 
 describe("Avalon Flow's rows in the command palette", () => {
-  it("lists Chats, Files, Waiting on you, and live Spaces in personal order with zero legacy entries", async () => {
+  it("lists Home, Files, and live Spaces in personal order with zero legacy entries", async () => {
     setup(
       [makeSpace("bookings", "Bookings"), makeSpace("stock", "Stock", true)],
       [{ draftId: "draft-1", name: "Suppliers", changes: false }],
@@ -236,9 +236,8 @@ describe("Avalon Flow's rows in the command palette", () => {
     await using screen = await renderPalette();
 
     const values = groupsSeen.values.at(-1) ?? [];
-    expect(values).toContain("action:kin-chats");
+    expect(values).toContain("action:kin-home");
     expect(values).toContain("action:kin-files");
-    expect(values).toContain("action:kin-waiting");
     expect(values).toContain("action:kin-engine-bookings");
     expect(values).toContain("action:kin-engine-stock");
     expect(values).toContain("action:kin-engine-draft-draft-1");
@@ -260,8 +259,8 @@ describe("Avalon Flow's rows in the command palette", () => {
       expect(values).not.toContain(legacy);
     }
 
-    await expect.element(page.getByRole("option", { name: /Stock.*Paused · ⌘5/ })).toBeVisible();
-    await userEvent.click(page.getByRole("option", { name: /Bookings.*⌘4/ }));
+    await expect.element(page.getByRole("option", { name: /Stock.*Paused · ⌘4/ })).toBeVisible();
+    await userEvent.click(page.getByRole("option", { name: /Bookings.*⌘3/ }));
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname).toBe(
         `/kin/${target.environmentId}/${target.orgId}/engine/bookings`,

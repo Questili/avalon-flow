@@ -561,8 +561,7 @@ const waitingBaseColumns = `waiting_id AS "waitingId", org_id AS "orgId", person
 const waitingColumns = `${waitingBaseColumns},
  (SELECT a.ask_id FROM kin_asks a WHERE a.org_id = kin_waiting.org_id
     AND a.widget_id = kin_waiting.widget_id) AS "askId",
- (SELECT CASE WHEN a.recipient = 'owner_level' THEN 'Owners'
-    WHEN a.due_woken_at IS NOT NULL THEN 'Due' ELSE 'Waiting' END FROM kin_asks a
+ (SELECT CASE WHEN a.due_woken_at IS NOT NULL THEN 'Due' END FROM kin_asks a
     WHERE a.org_id = kin_waiting.org_id AND a.widget_id = kin_waiting.widget_id) AS "status", (SELECT json_extract(g.state_json, '$.question') FROM kin_widgets g WHERE g.widget_id = kin_waiting.widget_id) AS "question",
  COALESCE((SELECT json_object('agent', COALESCE(l.name, a.display_name, q.agent_id),
    'default', CASE WHEN q.safe = 1 THEN q.default_label END,

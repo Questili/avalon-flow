@@ -5,7 +5,7 @@ export const KIN_PLACES = [
     "id": "chat-list",
     "name": "Chats with agents and people, a few on top and the rest under Settled; pin one to keep it up",
     "web": [
-      "home"
+      "chats"
     ],
     "phone": [
       "KinChats"
@@ -23,7 +23,7 @@ export const KIN_PLACES = [
     "id": "chat-desktop-notifications",
     "name": "Desktop notices for messages and cards while Avalon Flow is not in front",
     "web": [
-      "home"
+      "chats"
     ],
     "phone": [],
     "roles": {
@@ -205,17 +205,23 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "waiting-on-you",
-    "name": "Waiting on you",
+    "id": "home",
+    "name": "Home, what needs you first and what is new under it",
+    "synonyms": [
+      "Home",
+      "Waiting on you",
+      "Needs you",
+      "Updates",
+      "Notifications",
+      "Reminders",
+      "Alerts",
+      "What is due or late"
+    ],
     "web": [
-      "index",
-      "waiting",
-      "section:Waiting on you",
-      "chat"
+      "home"
     ],
     "phone": [
-      "tab:chats",
-      "KinWaiting"
+      "tab:home"
     ],
     "roles": {
       "owner": "both",
@@ -223,7 +229,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Counts everything that waits on the viewer: questions, mails ready to send, drafts sent up and approvals. A co-owner also sees, folded and read-only, what waits on the owner (\"Waiting for <name>\"); every answer to those stays the owner's, refused for her at the host.",
+    "note": "First everything that waits on the viewer: questions, mails ready to send, drafts sent up, approvals and records in Spaces. A co-owner also sees, folded and read-only, what waits on the owner (\"Waiting for <name>\"); every answer to those stays the owner's, refused for her at the host. Then what the app told them: given, due or late records, automations, follow-ups, devices and access. A line leaves when its record is done or no longer theirs to see.",
     "form": false
   },
   {
@@ -252,13 +258,11 @@ export const KIN_PLACES = [
     "id": "open-questions",
     "name": "An agent's question on a card, with its day and its end",
     "web": [
-      "waiting",
-      "section:Waiting on you",
+      "home",
       "card:Choice"
     ],
     "phone": [
-      "tab:chats",
-      "KinWaiting",
+      "tab:home",
       "card:Choice"
     ],
     "roles": {
@@ -267,7 +271,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "kin_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with kin_ask close, with their words as the answer when they replied in words. On the web, \"Dismiss all\" on Waiting on you dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
+    "note": "kin_ask puts one person's question on a card in their chat with the agent (a member's work approval in a group posts there, only they can tap): choices, fields to fill, or their own words. There is no default answer: an ask that names one is refused and waits for nobody. A new ask about the same record replaces the agent's open one. At its day the asker is woken once, told it is unanswered, and the card stays open; it ends unanswered a week after. An answer wakes the asker where the card lives; other chats hear only that it ended. The asker closes its own with kin_ask close, with their words as the answer when they replied in words. On the web, \"Dismiss all\" on Home dismisses what waits on the person (kin.asks.dismissAll); the phone has no such action yet.",
     "form": false
   },
   {
@@ -638,11 +642,10 @@ export const KIN_PLACES = [
     "id": "pulse",
     "name": "Needs attention (the pulse)",
     "web": [
-      "waiting"
+      "home"
     ],
     "phone": [
-      "tab:chats",
-      "KinWaiting"
+      "tab:home"
     ],
     "roles": {
       "owner": "both",
@@ -650,7 +653,7 @@ export const KIN_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "What needs someone, from every Space they can open, on the Waiting page and in the check-ins. A figure from a Space someone can't open never reaches them.",
+    "note": "What needs someone, from every Space they can open, on Home and in the check-ins. A figure from a Space someone can't open never reaches them.",
     "form": false
   },
   {
@@ -1830,7 +1833,7 @@ export const KIN_PLACES = [
       "dialog:New Space"
     ],
     "phone": [
-      "tab:chats",
+      "tab:home",
       "KinAllSpaces",
       "KinEngineNew",
       "KinEngineStarter"
@@ -1931,7 +1934,7 @@ export const KIN_PLACES = [
       "section:Spaces"
     ],
     "phone": [
-      "tab:chats",
+      "tab:home",
       "KinAllSpaces"
     ],
     "roles": {

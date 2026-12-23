@@ -355,13 +355,11 @@ export function kinChatListSections(
   return { mainDesk, activeBreakouts, teamChats, settled };
 }
 
-/** Subtle section headers and Quick drop shortcut copy shared by web and phone chat lists. */
+/** The chat list's sections, named for screen readers only. */
 export const KIN_CHATS_SECTIONS = {
   mainDesk: msg("Main desk"),
   activeBreakouts: msg("Active breakouts"),
   teamChats: msg("Team & chats"),
-  quickDrop: msg("Quick drop"),
-  quickDropLabel: msg("Open Chief of staff to drop a note or file"),
 } as const;
 
 const rowActivityAt = (row: KinChatListRow) => row.chat.lastMessageAt ?? row.chat.createdAt;

@@ -806,7 +806,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           reminded: 0,
           doneNotified: 0,
         });
-        assert.deepStrictEqual(yield* bellOf(rhea), ["Quick fix · Tasks · Dev finished it"]);
+        assert.deepStrictEqual(yield* bellOf(rhea), ["Quick fix · Dev finished it"]);
 
         // 4. Child record completing a parent (payment settling an issued invoice) notifies asker once.
         const store = yield* SpaceRecords.SpaceRecords;
@@ -849,7 +849,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         });
         const [paid, ...before] = yield* bellOf(rhea);
         assert.match(paid!, /^INV\/.* · Invoices · Dev finished it$/);
-        assert.deepStrictEqual(before, ["Quick fix · Tasks · Dev finished it"]);
+        assert.deepStrictEqual(before, ["Quick fix · Dev finished it"]);
       }).pipe(Effect.provide(makeLayer())),
   );
 
@@ -889,7 +889,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         assert.strictEqual((yield* sweepOrg(orgId, morning + 60_000)).reminded, 0);
         assert.sameMembers(
           [...(yield* bellOf(dev))],
-          ["Send deck · Tasks · Due today", "Call Ira · Tasks · Due tomorrow"],
+          ["Send deck · Due today", "Call Ira · Due tomorrow"],
         );
         // Zoya's page waits for her quiet hours to end, then says both, and no reminder does.
         assert.deepStrictEqual(yield* linesFor(zoya), []);
@@ -908,7 +908,7 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         yield* sweepOrg(orgId, morning + DAY_MS);
         const rows = yield* bellOf(dev, morning + DAY_MS);
         assert.include(rows, "Goa · Trips · Due tomorrow");
-        assert.include(rows, "Send deck · Tasks · Was due 22 Dec");
+        assert.include(rows, "Send deck · Was due 22 Dec");
         assert.lengthOf(rows, 3);
         assert.deepStrictEqual(yield* linesFor(dev), []);
       }).pipe(Effect.provide(makeLayer())),
@@ -940,15 +940,11 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         yield* actAs(rhea, [{ do: "move", id: oldId, by: "reopen" }]);
         yield* sweepOrg(orgId, BASE_MS + 60_000);
         yield* actAs(dev, [{ do: "move", id: oldId, by: "finish" }]);
-        assert.deepStrictEqual(yield* told(BASE_MS + 120_000), [
-          "Old work · Tasks · Dev finished it",
-        ]);
+        assert.deepStrictEqual(yield* told(BASE_MS + 120_000), ["Old work · Dev finished it"]);
         yield* actAs(rhea, [{ do: "move", id: oldId, by: "reopen" }]);
         yield* sweepOrg(orgId, BASE_MS + 180_000);
         yield* actAs(dev, [{ do: "move", id: oldId, by: "finish" }]);
-        assert.deepStrictEqual(yield* told(BASE_MS + 240_000), [
-          "Old work · Tasks · Dev finished it",
-        ]);
+        assert.deepStrictEqual(yield* told(BASE_MS + 240_000), ["Old work · Dev finished it"]);
 
         // A bill sent and paid between two looks, while Rhea herself is busy elsewhere.
         yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {

@@ -581,7 +581,7 @@ const deferredFooters = new WeakMap<
   { readonly body: MessageRow; readonly footer: ReplyFooterRow }
 >();
 
-function deferredFooter(row: MessageRow) {
+export function deferredFooter(row: MessageRow) {
   let held = deferredFooters.get(row);
   if (held === undefined) {
     held = {

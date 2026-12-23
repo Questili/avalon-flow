@@ -54,7 +54,7 @@ interface KinWaitingAskProps {
   readonly environmentId: EnvironmentId;
   /** The inbox's chats, to tell whether the ask's chat is someone's own; empty until read. */
   readonly chats: ReadonlyArray<KinChatSummary>;
-  /** Reads Waiting on you again from the host. */
+  /** Reads Home again from the host. */
   readonly onReread: () => void;
 }
 
@@ -62,7 +62,7 @@ interface ResolvedKinWaitingAskProps extends Omit<KinWaitingAskProps, "ask" | "n
   readonly ask: KinWaitingAskView;
 }
 
-/** An open question in Waiting on you: an ask by its id, else the question as before. */
+/** An open question on Home: an ask by its id, else the question as before. */
 export function KinWaitingAsk(props: KinWaitingAskProps) {
   const ask =
     props.ask ?? (props.nowMs === undefined ? null : kinWaitingAskView(props.item, props.nowMs));
@@ -84,7 +84,7 @@ function KinWaitingAskFacts(props: { readonly ask: KinWaitingAskView }) {
 }
 
 /**
- * An ask in Waiting on you, short: its status and its main button, or every answer of a choice.
+ * An ask on Home, short: its status and its main button, or every answer of a choice.
  * The row above it is the way to the whole card (its chat, or the card in place). The card is
  * read once by id, as its in-place line reads it.
  */
@@ -146,6 +146,8 @@ function KinWaitingOneAsk(props: ResolvedKinWaitingAskProps & { readonly askId: 
       props.onReread();
     } else setProblem(outcome.notice.text);
   };
+  const quiet = props.ask.status === null && problem === null && !rereading;
+  if (quiet && (main === null || (main.line == null && !canAct))) return null;
   return (
     <div className="flex flex-col gap-1.5 px-2 pb-2">
       <KinWaitingAskFacts ask={props.ask} />
@@ -247,7 +249,7 @@ export function KinAskDialog(props: {
 }
 
 /**
- * An agent's open question in Waiting on you: what it will do and when, its answers to tap here,
+ * An agent's open question on Home: what it will do and when, its answers to tap here,
  * and Dismiss. A tap answers it as the card's own would; the row leaves once the host settles it.
  * A tap the host refuses as settled or changed hides the answers and reads the list again.
  */

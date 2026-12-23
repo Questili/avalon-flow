@@ -285,7 +285,7 @@ describe("registerKinListCommands", () => {
     expect(events.every((event) => event.defaultPrevented)).toBe(true);
   });
 
-  it("routes ⌘1..⌘9 to Chats, Files, Waiting on you, and visible engine Spaces in personal order", () => {
+  it("routes ⌘1..⌘9 to Home, Files, and visible engine Spaces in personal order", () => {
     using sw = renderSwitch({
       spaces: [
         { id: "bookings", name: "Bookings" },
@@ -305,22 +305,17 @@ describe("registerKinListCommands", () => {
     });
     digit(3);
     expect(sw.navigate).toHaveBeenLastCalledWith({
-      to: "/kin/$environmentId/$orgId/waiting",
-      params: KIN_TARGET,
-    });
-    digit(4);
-    expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/engine/$space",
       params: { ...KIN_TARGET, space: "bookings" },
     });
-    digit(5);
+    digit(4);
     expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/engine/$space",
       params: { ...KIN_TARGET, space: "stock" },
     });
 
     sw.navigate.mockClear();
-    digit(6);
+    digit(5);
     expect(sw.navigate).not.toHaveBeenCalled();
   });
 
@@ -339,15 +334,10 @@ describe("registerKinListCommands", () => {
 
     digit(3);
     expect(sw.navigate).toHaveBeenLastCalledWith({
-      to: "/kin/$environmentId/$orgId/waiting",
-      params: KIN_TARGET,
-    });
-    digit(4);
-    expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/engine/$space",
       params: { ...KIN_TARGET, space: "clinic" },
     });
-    digit(5);
+    digit(4);
     expect(sw.navigate).toHaveBeenLastCalledWith({
       to: "/kin/$environmentId/$orgId/engine/$space",
       params: { ...KIN_TARGET, space: "stock" },

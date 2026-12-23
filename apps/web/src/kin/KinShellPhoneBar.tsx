@@ -1,24 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import { kinPlaceCount, kinSpacePlaces } from "@t3tools/client-runtime/kin/engine/places";
-import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
+import { KIN_HOME } from "@t3tools/client-runtime/kin/kinHome";
 import type { KinScreenTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 import { Link, useLocation } from "@tanstack/react-router";
-import { useGT } from "gt-react";
-import { ShieldAlertIcon, FolderIcon, type LucideIcon, MessagesSquareIcon } from "lucide-react";
+import { useGT, useMessages } from "gt-react";
+import { FolderIcon, HouseIcon, type LucideIcon, MessagesSquareIcon } from "lucide-react";
 
 import { useSidebar } from "../components/ui/sidebar";
 import { cn } from "../lib/utils";
 import { engineIcon } from "./engine/engineIcon";
 import { kinBarOrderAtom, kinEngineShownAtom } from "./engine/kinEngineHooks";
 import { orderEngineSpaces, useKinEngineNavPrefs } from "./kinEngineNavPrefs";
-import { kinInboxUnreadAtom, kinInboxWaitingCountAtom } from "./kinListSwitch";
+import { kinInboxUnreadAtom } from "./kinListSwitch";
+import { useKinHomeMark } from "./useKinHomeMark";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 import { useKinOpenSpaceWaits } from "./useKinSidebarAttention";
 
 type ShellTabTarget =
   | { readonly to: "/kin/$environmentId/$orgId"; readonly params: KinScreenTarget }
-  | { readonly to: "/kin/$environmentId/$orgId/waiting"; readonly params: KinScreenTarget }
+  | { readonly to: "/kin/$environmentId/$orgId/chats"; readonly params: KinScreenTarget }
   | { readonly to: "/kin/$environmentId/$orgId/files"; readonly params: KinScreenTarget }
   | {
       readonly to: "/kin/$environmentId/$orgId/engine/$space";
@@ -31,12 +32,13 @@ interface ShellTab {
   readonly icon: LucideIcon;
   readonly active: boolean;
   readonly target: ShellTabTarget;
+  /** An empty text is a dot. */
   readonly badge?: { readonly text: string; readonly label: string; readonly urgent: boolean };
 }
 
 const BAR_SPACES = 2;
 
-/** Narrow-screen bottom bar: Chats, Waiting, the person's first Spaces, and Files. */
+/** Narrow-screen bottom bar: Home, Chats, the person's first Spaces, and Files. */
 export function KinShellPhoneBar() {
   const gt = useGT();
   const { isMobile } = useSidebar();
@@ -55,10 +57,11 @@ export function KinShellPhoneBar() {
 
 function KinShellPhoneTabs(target: KinScreenTarget) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, orgId } = target;
   const pathname = useLocation({ select: (location) => location.pathname });
   const unread = useAtomValue(kinInboxUnreadAtom(environmentId));
-  const waiting = useAtomValue(kinInboxWaitingCountAtom(environmentId));
+  const mark = useKinHomeMark(target);
   const spaceWaits = useKinOpenSpaceWaits(target);
   const engine = useAtomValue(kinEngineShownAtom(target));
   const { prefs } = useKinEngineNavPrefs(target);
@@ -73,23 +76,36 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
   const topSpaces = first.slice(0, BAR_SPACES);
   const unknown = prefs.order.length === 0 && start === null;
   const engineAt = /^\/kin\/[^/]+\/[^/]+\/engine\/([^/?#]+)(\/draft)?/.exec(pathname);
-  const isWaiting = /^\/kin\/[^/]+\/[^/]+\/waiting(?:$|[/?#])/.test(pathname);
   const isFiles = /^\/kin\/[^/]+\/[^/]+\/files(?:$|[/?#])/.test(pathname);
-  const isChats =
-    pathname === "/kin" ||
-    pathname === "/kin/" ||
-    /^\/kin\/[^/]+\/[^/]+\/?$/.test(pathname) ||
-    (!isWaiting && !isFiles && engineAt === null && !pathname.includes("/scheduled"));
+  const isHome = /^\/kin(?:\/[^/]+\/[^/]+)?\/?$/.test(pathname);
+  const isChats = !isHome && !isFiles && engineAt === null && !pathname.includes("/scheduled");
 
   const unreadBadge = kinAttentionBadge(unread);
-  const waitingBadge = kinAttentionBadge(waiting + spaceWaits.total);
   const tabs: ReadonlyArray<ShellTab | null> = [
+    {
+      id: "home",
+      label: m(KIN_HOME.title),
+      icon: HouseIcon,
+      active: isHome,
+      target: { to: "/kin/$environmentId/$orgId", params: { environmentId, orgId } },
+      ...(mark.count !== null
+        ? {
+            badge: {
+              text: mark.count,
+              label: gt`${{ count: mark.count }} waiting on you`,
+              urgent: true,
+            },
+          }
+        : mark.news
+          ? { badge: { text: "", label: gt`New`, urgent: false } }
+          : {}),
+    },
     {
       id: "chats",
       label: gt`Chats`,
       icon: MessagesSquareIcon,
       active: isChats,
-      target: { to: "/kin/$environmentId/$orgId", params: { environmentId, orgId } },
+      target: { to: "/kin/$environmentId/$orgId/chats", params: { environmentId, orgId } },
       ...(unreadBadge === null
         ? {}
         : {
@@ -97,22 +113,6 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
               text: unreadBadge,
               label: gt`${{ count: unreadBadge }} unread`,
               urgent: false,
-            },
-          }),
-    },
-    {
-      id: "waiting",
-      label: gt`Waiting`,
-      icon: ShieldAlertIcon,
-      active: isWaiting,
-      target: { to: "/kin/$environmentId/$orgId/waiting", params: { environmentId, orgId } },
-      ...(waitingBadge === null
-        ? {}
-        : {
-            badge: {
-              text: waitingBadge,
-              label: `${KIN_WAITING_TITLE}, ${waitingBadge}`,
-              urgent: true,
             },
           }),
     },
@@ -178,7 +178,10 @@ function KinShellPhoneTabs(target: KinScreenTarget) {
             <span
               aria-hidden
               className={cn(
-                "absolute -top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs leading-none font-semibold tabular-nums",
+                "absolute rounded-full",
+                tab.badge.text === ""
+                  ? "-top-0.5 -right-1 size-2"
+                  : "-top-1.5 -right-2.5 flex h-4 min-w-4 items-center justify-center px-1 text-3xs leading-none font-semibold tabular-nums",
                 tab.badge.urgent ? "bg-warning text-black" : "bg-primary text-primary-foreground",
               )}
             >

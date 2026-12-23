@@ -512,7 +512,7 @@ export function kinAskInPlace(
   viewer: Pick<KinAskViewer, "personId">,
 ): KinAskInPlace {
   const ref = message.askRef;
-  // An owner-level ask is read from Waiting on you; its `personId` is only the card's home.
+  // An owner-level ask is read from Home; its `personId` is only the card's home.
   if (
     ref === undefined ||
     "ownerLevel" in ref ||

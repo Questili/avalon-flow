@@ -222,7 +222,7 @@ export function registerKinListCommands(
   const stopDestinations = registerCommands(
     {},
     {
-      // Over Kin, ⌘1..⌘9 (Ctrl elsewhere) jump to Chats, Files, Waiting on you, and the
+      // Over Kin, ⌘1..⌘9 (Ctrl elsewhere) jump to Home, Files, and the
       // person's visible Spaces in their order, even while a narrow sidebar sheet is closed.
       capture: true,
       when: () => kinListShownAt(router.state.location.pathname) === "kin",
@@ -243,7 +243,6 @@ export function registerKinListCommands(
         const targets: Array<() => void> = [
           () => void router.navigate({ to: "/kin/$environmentId/$orgId", params: kept }),
           () => void router.navigate({ to: "/kin/$environmentId/$orgId/files", params: kept }),
-          () => void router.navigate({ to: "/kin/$environmentId/$orgId/waiting", params: kept }),
           ...ordered.visible.map(
             (place) => () =>
               void router.navigate({
@@ -312,7 +311,7 @@ export const kinInboxUnreadAtom = Atom.family((environmentId: EnvironmentId) =>
   }).pipe(Atom.withLabel(`kin:inbox-unread:${environmentId}`)),
 );
 
-/** How many items are waiting on the viewer in the Kin inbox, for the Waiting on you badge. */
+/** How many items are waiting on the viewer in the Kin inbox, for Home's badge. */
 export const kinInboxWaitingCountAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get): number => {
     const result = get(kinClient.inbox({ environmentId, input: {} }));

@@ -1,6 +1,5 @@
 import { kinComputerNoticeId, kinNoticesOnlyChat } from "@t3tools/contracts";
 import { KIN_MY_MAILBOX_COPY } from "@t3tools/client-runtime/kin/kinConnections";
-import { KIN_WAITING_TITLE } from "@t3tools/client-runtime/kin/kinInboxModel";
 import { KIN_RULES_COPY } from "@t3tools/client-runtime/kin/kinRules";
 import { createNativeStackScreen } from "@react-navigation/native-stack";
 import type { StaticScreenProps } from "@react-navigation/native";
@@ -67,7 +66,6 @@ import { KinSharedFileScreen } from "./KinSharedFileScreen";
 import { KinJoinScreen } from "./KinJoinScreen";
 import { KinRecoverScreen } from "./KinRecoverScreen";
 import { KinTeamScreen } from "./KinTeamScreen";
-import { KinBellScreen } from "./KinBellScreen";
 import { KinDevicesScreen } from "./KinDevicesScreen";
 import { KinProfileEditScreen, KinProfileScreen } from "./KinProfileScreen";
 import { KinTeammateScreen } from "./KinTeammateScreen";
@@ -239,13 +237,9 @@ export const KIN_SCREENS = {
     screen: KinWaitingScreen,
     linking: {
       path: "kin/:environmentId/:orgId/waiting",
-      alias: ["kin/waiting"],
+      // Where a push and an old link lead.
+      alias: ["kin/waiting", "kin/:environmentId/:orgId/bell"],
     },
-    options: pageRoute({ title: KIN_WAITING_TITLE }),
-  }),
-  KinBell: createNativeStackScreen({
-    screen: KinBellScreen,
-    linking: "kin/:environmentId/:orgId/bell",
     options: pageRoute(),
   }),
   KinMemory: createNativeStackScreen({
