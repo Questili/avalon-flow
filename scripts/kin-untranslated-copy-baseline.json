@@ -146,7 +146,6 @@
   "packages/client-runtime/src/kin/kinTasksKeys.ts": 17,
   "packages/client-runtime/src/kin/kinTeam.ts": 33,
   "packages/client-runtime/src/kin/kinTemplates.ts": 20,
-  "packages/client-runtime/src/kin/kinTurnReceipt.ts": 2,
   "packages/client-runtime/src/kin/kinUpdated.ts": 2,
   "packages/client-runtime/src/kin/kinWaiting.ts": 2,
   "packages/client-runtime/src/kin/kinWork.ts": 21,

@@ -235,7 +235,7 @@ export const manageFromCard = Effect.fn("SpaceManageCard.manage")(function* (
 /** An owner's tap on a publish card. A tap that no longer fits publishes nothing and says why. */
 export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
   tap: { readonly orgId: KinOrgId; readonly personId: KinPersonId },
-  plan: { readonly draftId: string; readonly checkId: string },
+  plan: { readonly draftId: string; readonly checkId: string; readonly more?: boolean | undefined },
 ) {
   const build = yield* SpaceBuildHost;
   if (build === undefined) return yield* offNow;
@@ -248,8 +248,13 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
         card.asks === undefined
           ? "It is under Spaces."
           : "Only owners can open it until you share it.",
-      space: card.space,
-      ...(card.asks === undefined ? {} : { unheld: card.asks }),
+      // While its agent carries on here, whoever tapped stays to see it finish.
+      ...(plan.more === true
+        ? {}
+        : {
+            space: card.space,
+            ...(card.asks === undefined ? {} : { unheld: card.asks }),
+          }),
     })),
     Effect.catchTags({
       KinChatError: (error) =>
