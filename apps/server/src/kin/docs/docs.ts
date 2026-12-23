@@ -1030,11 +1030,15 @@ const handAuthorRefusal = Effect.fn("KinDocs.handAuthorRefusal")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   ownerLevel: boolean,
-  row: Pick<RecordRow, "recordId" | "key" | "originKey" | "projectId" | "category">,
+  row: Pick<
+    RecordRow,
+    "recordId" | "key" | "originKey" | "partyId" | "projectId" | "category" | "fieldsJson"
+  >,
 ) {
   if (row.originKey.startsWith(CHARACTER_ORIGIN)) return characterByHand;
   if (ownerLevel) return undefined;
-  if (kindOf(row) === "playbook" || row.originKey === OFFERINGS_ORIGIN) return notHandEditor;
+  if (kindOf(row) === "playbook" || row.originKey === OFFERINGS_ORIGIN || isCompanyDoc(row))
+    return notHandEditor;
   const sql = yield* SqlClient.SqlClient;
   const theirs =
     row.projectId === null
@@ -1056,7 +1060,10 @@ export const handRefusal = Effect.fn("KinDocs.handRefusal")(function* (
   orgId: KinOrgId,
   personId: KinPersonId,
   ownerLevel: boolean,
-  row: Pick<RecordRow, "recordId" | "key" | "originKey" | "projectId" | "category">,
+  row: Pick<
+    RecordRow,
+    "recordId" | "key" | "originKey" | "partyId" | "projectId" | "category" | "fieldsJson"
+  >,
   latest: Pick<VersionRow, "bodyKind">,
 ) {
   if (row.originKey.startsWith(CHARACTER_ORIGIN)) return characterByHand;
