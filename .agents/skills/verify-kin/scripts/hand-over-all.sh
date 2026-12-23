@@ -37,7 +37,7 @@ back() { [[ "$(held_by owner "$ZOYA")" == "$hers" && "$(held_by owner "$ARJUN")"
 eventually back || fail "undone, Zoya looks after $(held_by owner "$ZOYA"), not $hers"
 cant_open arjun tasks "$secret"
 
-# Given again, they are back with him, and his phone hears of all of them in one line.
+# Given again, they are back with him, and his phone hears of all of them at once: a tap opens his bell.
 flush_news
 told() { kv push sent --json | jq -c --arg t "$TOKEN" '[.[] | select(.device as $d | $t | startswith($d)) | select(.body | contains("Rhea Kapoor gave"))]'; }
 before="$(told | jq length)"
@@ -52,6 +52,8 @@ eventually heard || fail "Arjun's phone never heard he was given $hers tasks"
 sleep 3
 [[ "$(told | jq length)" == "$((before + 1))" ]] || fail "Arjun's phone heard of it more than once: $(told)"
 expect_in "$(told | jq -r '.[-1].title')" "$hers notifications" "the notice doesn't say how many"
+lands="$(keep push-tap.json kv push tap last --to arjun | jq -r '.opens[0]')"
+[[ "$lands" == */bell ]] || fail "a tap on it opens $lands, not his bell"
 kv as owner rpc kin.engine.many.undo "{\"batch\":\"$batch\"}" >/dev/null
 eventually back || fail "Zoya didn't get her work back"
-pass "the owner gave Arjun all $hers of Zoya's records from her page and undid it; given again, his phone heard once; Arjun's count and hand-over leave her private task out"
+pass "the owner gave Arjun all $hers of Zoya's records from her page and undid it; given again, his phone heard once and a tap opens his bell; Arjun's count and hand-over leave her private task out"

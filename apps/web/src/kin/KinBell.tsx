@@ -9,9 +9,14 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
 import { BellIcon } from "lucide-react";
 
+import {
+  resolveSidebarStageBackdropVariant,
+  useEnvironmentStageLabel,
+} from "../components/SidebarStageBackdrop";
 import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../components/ui/popover";
 import { useSidebar } from "../components/ui/sidebar";
+import { useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import { useAtomCommand } from "../state/use-atom-command";
 import { kinBell, kinBellOpenAtom, openKinBellTarget } from "./kinBellState";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
@@ -35,6 +40,11 @@ function KinBellButton({
   const [open, setOpen] = useAtom(kinBellOpenAtom);
   const count = kinAttentionBadge(useKinBellUnread(kinBell, target));
   const { isMobile, setOpenMobile } = useSidebar();
+  const backdrop = resolveSidebarStageBackdropVariant(
+    useEnvironmentStageLabel(),
+    useEnvironmentIdentificationMode(),
+  );
+  const onPicture = place === "sidebar" && backdrop !== null;
   const close = () => {
     setOpen(null);
     if (isMobile) setOpenMobile(false);
@@ -45,7 +55,8 @@ function KinBellButton({
         render={
           <Button
             size="icon-xs"
-            variant="ghost"
+            variant={onPicture ? "media-navigation" : "ghost"}
+            className={onPicture ? "relative top-auto translate-y-0" : undefined}
             data-kin-bell={place}
             aria-label={m(count === null ? KIN_BELL.title : KIN_BELL.unread(count))}
           />

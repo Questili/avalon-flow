@@ -21,7 +21,7 @@ told() { [[ "$(in_bell zoya "$TITLE" "Rhea Kapoor gave it to you")" == 1 ]]; }
 eventually told || fail "Zoya's bell doesn't say once who gave her the task: $(bell zoya)"
 in_no_chat "$TITLE"
 kv as zoya web click --name "Notifications, " >/dev/null || fail "Zoya's page shows no unread bell"
-kv as zoya web click --name "$TITLE Tasks · Rhea Kapoor gave it to you" >/dev/null || fail "her bell doesn't list the task"
+kv as zoya web click --name "Rhea Kapoor gave it to you" --nth 1 >/dev/null || fail "her bell doesn't list the task"
 opened() { on_page zoya 'complementary "'"$TITLE"'"'; }
 eventually opened || fail "a tap on it didn't open the task"
 kv as arjun web open engine/tasks >/dev/null
