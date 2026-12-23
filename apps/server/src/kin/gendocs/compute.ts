@@ -184,7 +184,7 @@ const inWords = (value: bigint, indian: boolean): string => {
   return parts.join(" ");
 };
 /** "Rupees One Thousand and Ninety Nine Paise Only"; "Yen One Thousand Two Hundred Only". */
-const amountInWords = (value: Money) => {
+export const amountInWords = (value: Money) => {
   const c = kinCurrency(value.currency);
   const indian = c.grouping === "indian";
   const minor = BigInt(value.minor);
@@ -246,6 +246,14 @@ const stateOf = (gstin: unknown, place: unknown): string | null | undefined => {
   return undefined;
 };
 const stateName = (code: string) => `${STATES[code] ?? code} (${code})`;
+/** The state a company sells from, by its name alone, and what that state's half of GST is called. */
+export const homeStateOf = (gstin: string | null, place: string | null) => {
+  const code = stateOf(gstin, place);
+  const name = code == null ? undefined : STATES[code];
+  return name === undefined || code == null
+    ? undefined
+    : { name, tax: UT_WITHOUT_LEGISLATURE.has(code) ? "UTGST" : "SGST" };
+};
 
 /**
  * The GST on a supply, split by where the two parties are: CGST and SGST (or UTGST) within a

@@ -264,7 +264,7 @@ const seedCompany = Effect.gen(function* () {
   const { rev: _rev, updatedAt: _at, ...profile } = yield* readProfile(orgId);
   yield* sql`INSERT INTO kin_company_profile (org_id, profile_json, rev, updated_at,
       updated_by_kind, updated_by_id)
-    VALUES (${orgId}, ${JSON.stringify({ ...profile, country: "IN", homeCurrency: "INR", financialYearStartMonth: 4 })},
+    VALUES (${orgId}, ${JSON.stringify({ ...profile, country: "IN", gstin: "29AABCT1234F1Z5", homeCurrency: "INR", financialYearStartMonth: 4 })},
       1, ${NOW}, 'person', ${ownerId})`;
   yield* receiptsList(orgId);
   const applied = yield* (yield* KinImport.KinImport).apply(

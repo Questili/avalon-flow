@@ -19,6 +19,18 @@ export type CompanyDetails = {
   readonly last_month_end?: string | null | undefined;
   readonly home_currency?: string | undefined;
   readonly name?: string | null | undefined;
+  /** Its own number for the tax it charges. */
+  readonly tax_number?: string | null | undefined;
+  /** What that number is called where it is, such as "VAT number". */
+  readonly tax_id_name?: string | null | undefined;
+  /** The tax it charges, such as "VAT". */
+  readonly tax_name?: string | null | undefined;
+  /** What its own state's half of a tax is called, where a sale within a state is taxed in two halves. */
+  readonly state_tax_name?: string | null | undefined;
+  /** The code most of what it sells goes under. */
+  readonly tax_code?: string | null | undefined;
+  /** What lets it sell abroad without tax: its number and day. */
+  readonly export_undertaking?: string | null | undefined;
 };
 
 export type CompanyDetailName =
@@ -31,7 +43,13 @@ export type CompanyDetailName =
   | "three_months_ago"
   | "last_month_end"
   | "home_currency"
-  | "name";
+  | "name"
+  | "tax_number"
+  | "tax_id_name"
+  | "tax_name"
+  | "state_tax_name"
+  | "tax_code"
+  | "export_undertaking";
 
 export const COMPANY_DETAIL_TYPES: Readonly<Record<CompanyDetailName, T>> = {
   country: { t: "text" },
@@ -44,6 +62,12 @@ export const COMPANY_DETAIL_TYPES: Readonly<Record<CompanyDetailName, T>> = {
   last_month_end: { t: "date", time: false },
   home_currency: { t: "text" },
   name: { t: "text" },
+  tax_number: { t: "text" },
+  tax_id_name: { t: "text" },
+  tax_name: { t: "text" },
+  state_tax_name: { t: "text" },
+  tax_code: { t: "text" },
+  export_undertaking: { t: "text" },
 };
 
 /** Company details whose value moves with `today`, so a rule may not read them. */
@@ -115,7 +139,13 @@ export const companyDetailValue = (
     case "home_currency":
       return details?.home_currency ?? home;
     case "name":
-      return details?.name ?? null;
+    case "tax_number":
+    case "tax_id_name":
+    case "tax_name":
+    case "state_tax_name":
+    case "tax_code":
+    case "export_undertaking":
+      return details?.[name] ?? null;
     case "year_start":
       return details?.year_start ?? `${yearStartYear(today, startMonth)}-${pad2(startMonth)}-01`;
     case "year_end":

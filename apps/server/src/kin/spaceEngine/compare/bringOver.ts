@@ -18,6 +18,7 @@ import { entryInputs } from "../../gendocs/entryInputs.ts";
 import { waitingSince } from "../../work/crm.ts";
 import { seriesOf } from "../../gendocs/numbering.ts";
 import { companyMoney, homeCurrency } from "../../work/companyProfile.ts";
+import { clientPlace, companyFacts } from "../service/companyFacts.ts";
 import { stagesOf } from "../../work/dealStages.ts";
 import {
   type FieldValue,
@@ -675,6 +676,9 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
   const moneyOutByExpense = new Map<string, string>();
   const serialCounters: Record<string, number> = {};
   const { financialYearStartMonth: startMonth } = yield* companyMoney(orgId);
+  const company = yield* companyFacts(orgId);
+  const placeOf = (fields: FieldValues) =>
+    clientPlace(company, fieldText(fields, "gstin"), fieldText(fields, "placeOfSupply"));
   for (const kind of ["invoices", "quotes", "credit_notes", "receipts"]) {
     const list = lists.get(kind);
     const rule =
@@ -891,6 +895,11 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
     bill_to_email: fieldText(fields, "billToEmail"),
   });
   /** Lines stand for the amount only when they come to exactly it; else the typed amount stays. */
+  /** How many taxes a sale was split into: two, each rounded by itself, inside the company's own state. */
+  const taxPartsOf = (row: RecordRow) =>
+    company.state_tax_name && placeOf(fieldsOf(byRecord.get(row.partyId ?? ""))) === company.state
+      ? 2
+      : 1;
   const withLines = Effect.fn("SpaceBringOver.withLines")(function* (row: RecordRow, kind: string) {
     const said = yield* linesOf(orgId, row);
     if (said === undefined) return null;
@@ -905,13 +914,14 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
       0,
     );
     const rate = said.tax ?? 0;
+    const parts = taxPartsOf(row);
     const oneRate = lines.every(
       ({ line }) => line.taxRate == null || Number(line.taxRate) === rate,
     );
     if (
       lines.length === 0 ||
       !oneRate ||
-      net + Math.round((net * rate) / 100) !== row.amountMinor
+      net + parts * Math.round((net * rate) / (100 * parts)) !== row.amountMinor
     ) {
       if (lines.length > 0) leave(oneRate ? "lines_total" : "lines_tax", row);
       return null;
@@ -1204,7 +1214,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
           gstin: fieldText(fields, "gstin"),
           tax_number: null,
           accounts_for_tax: yes(fieldText(fields, "accountsForTax") === "true"),
-          place_of_supply: fieldText(fields, "placeOfSupply"),
+          place_of_supply: placeOf(fields),
           notes,
           private: yes(row.sensitive === 1),
           check_in_days: checkIn.byClient[row.recordId] ?? null,
@@ -1419,6 +1429,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (orgId: Ki
             ? {
                 ...shared,
                 quote: to(quote, row),
+                tax_parts: taxPartsOf(row),
                 issued,
                 due: day(row.dueAt),
                 days_to_pay: stage === "draft" || row.dateAt === null ? null : termed,
