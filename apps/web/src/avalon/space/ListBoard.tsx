@@ -14,6 +14,17 @@ import { SPACE_HAIRLINE, SPACE_RAISED, SPACE_WELL } from "./surfaces";
 import { Amount, FieldValue } from "./values";
 
 const DRAG_TYPE = "application/x-avalon-space-row";
+/** Opens on the first lane that holds something, when it would start past the edge. */
+const startAtFirstCard = (board: HTMLElement | null) => {
+  const lane = board?.querySelector("[data-filled]");
+  if (!board || !lane) return;
+  const shown = board.getBoundingClientRect();
+  const at = lane.getBoundingClientRect();
+  if (at.right > shown.right)
+    board.scrollLeft +=
+      at.left - shown.left - Number.parseFloat(getComputedStyle(board).paddingLeft);
+};
+
 /**
  * Lanes are the group's values and share the width; on a phone one lane fills the screen and the
  * next peeks in. A card moves by drag, or Shift and an arrow, where the reader may move it.
@@ -70,6 +81,7 @@ export function ListBoard(props: Drawn) {
   };
   return (
     <div
+      ref={startAtFirstCard}
       className="-mx-3 flex snap-x snap-mandatory scroll-px-3 items-start gap-2.5 overflow-x-auto px-3 max-sm:[scrollbar-width:none] sm:mx-0 sm:grid sm:snap-none sm:auto-cols-[minmax(15rem,1fr)] sm:grid-flow-col sm:px-0 sm:pb-1 sm:[scrollbar-width:thin] max-sm:[&::-webkit-scrollbar]:hidden"
       role="list"
       aria-label={avalonSpaceBlockTitle(block)}
@@ -87,6 +99,7 @@ export function ListBoard(props: Drawn) {
             key={column.value ?? ""}
             role="listitem"
             aria-label={`${groupName(kit, groupField, column.value)}, ${count}`}
+            data-filled={count > 0 || undefined}
             className={cn(
               "flex min-h-32 w-[84%] max-w-80 shrink-0 snap-start flex-col rounded-xl border border-border/60 p-1.5 transition-[background-color,border-color] duration-150 motion-reduce:transition-none sm:w-auto sm:max-w-none dark:border-foreground/[0.06]",
               SPACE_WELL,

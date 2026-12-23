@@ -35,7 +35,6 @@ import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { AVALON_PROFILE_COPY } from "@t3tools/client-runtime/avalon/avalonProfiles";
-import { AVALON_HAND_OVER } from "@t3tools/client-runtime/avalon/avalonHandOver";
 import { AVALON_BRIEFS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { avalonAwayLine } from "@t3tools/client-runtime/avalon/avalonAway";
 import { avalonActiveDevices } from "@t3tools/client-runtime/avalon/avalonDevices";
@@ -68,6 +67,7 @@ import { AvalonAvatar } from "./components/AvalonAvatar";
 import { AvalonPageFold } from "./components/AvalonPageFold";
 import { AvalonDeviceList } from "./AvalonDevicesScreen";
 import { AvalonInviteLink } from "./components/AvalonInviteLink";
+import { EngineHeldSection } from "./engine/EngineMany";
 import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { avalonClient } from "./state/avalonClient";
 import { AvalonPersonReachSections } from "./AvalonReachSections";
@@ -216,7 +216,6 @@ function AvalonTeammateDetails(props: {
   const offered = avalonTeammateActions(teammate, props.viewer, managesPeople);
   const profiles = useAvalonProfiles(props.target.environmentId, props.target.orgId).held;
   const profile = profiles?.profiles.find((held) => held.personId === teammate.personId) ?? null;
-  const openTasks = avalonOwnerLevel(props.viewer) ? (profile?.load?.open ?? 0) : 0;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -240,10 +239,7 @@ function AvalonTeammateDetails(props: {
     const copy = avalonRemoveAccessCopy(teammate.name);
     Dialog.confirm({
       title: copy.title,
-      message:
-        openTasks === 0
-          ? copy.detail
-          : `${copy.detail}\n\n${AVALON_HAND_OVER.removeOffer(openTasks, teammate.name)}`,
+      message: copy.detail,
       confirmText: copy.confirm,
       destructive: true,
       onConfirm: () => void actions.removeAccess(personId),
@@ -443,6 +439,9 @@ function AvalonTeammateDetails(props: {
           }
         })
       )}
+      {personId !== null && avalonOwnerLevel(props.viewer) ? (
+        <EngineHeldSection target={props.target} person={personId} name={teammate.name} />
+      ) : null}
       {page.remove ? (
         <ListSection>
           <ListActionRow

@@ -165,7 +165,7 @@ export function engineDrawn(input: {
   /** What it is grouped by now: the reader's choice, else the list's own. */
   readonly group: string | undefined;
   readonly unfolded: boolean;
-  readonly slots: Pick<RowSlots, "lane"> & {
+  readonly slots: Pick<RowSlots, "lane" | "choosing"> & {
     readonly control: (row: AvalonRowLook) => React.ReactNode;
     readonly end: (row: AvalonRowLook) => React.ReactNode;
   };
@@ -194,8 +194,8 @@ export function engineDrawn(input: {
         );
   // An amount equal to the one the row ends with is said there.
   function repeats(row: AvalonRowLook, cell: AvalonCellLook) {
-    const whole = row.cells.find((one) => one.name === cell.name)?.text;
-    return cell.role === "amount" && row.trailing !== null && whole === row.trailing.text;
+    const textOf = (name: string | undefined) => row.cells.find((one) => one.name === name)?.text;
+    return cell.role === "amount" && textOf(cell.name) === textOf(row.trailing?.name);
   }
   // The word that stands out is said once, before the line, never again inside it.
   function loudCell(row: AvalonRowLook, cell: AvalonCellLook) {
@@ -207,11 +207,8 @@ export function engineDrawn(input: {
     const near = row.second.find((one) => one.tone === "near" && one.text !== null);
     return near === undefined ? null : { text: near.text ?? "", tone: "soon" as const };
   }
-  const trailing = look.rows.find((row) => row.trailing !== null)?.trailing ?? null;
-  const total =
-    trailing !== null && (trailing.role === "amount" || trailing.role === "number")
-      ? trailing.name
-      : undefined;
+  const isEnded = look.rows.some((row) => row.trailing !== null);
+  const total = isEnded ? look.ends?.name : undefined;
   const names: string[] = [];
   const add = (name: string) => {
     if (name !== total && name !== by?.name && name !== "title" && !names.includes(name))
@@ -219,14 +216,13 @@ export function engineDrawn(input: {
   };
   if (shape === "table") for (const column of look.columns) add(column.name);
   else for (const row of look.rows) for (const cell of cellsOf(row)) add(cell.name);
-  if (trailing !== null) add(trailing.name);
   const stage = look.rows.find((row) => row.lead._tag === "stage");
   const stageColumn = stage && look.block.columns.find((one) => one.name === "stage");
   if (stageColumn !== undefined && shape === "rows") add(stageColumn.name);
   const on = calendar ? look.block.on : undefined;
   const until = look.block.columns.find((one) => one.name === on)?.until;
   const drawnRow = (row: AvalonRowLook): AvalonSpaceRow => {
-    const cells = [...cellsOf(row), ...(row.trailing === null ? [] : [row.trailing])];
+    const cells = cellsOf(row);
     const values: Record<string, AvalonSpaceValue> = { title: row.title };
     if (stageColumn !== undefined)
       values[stageColumn.name] = row.row.cells[stageColumn.name] as string;
@@ -234,7 +230,10 @@ export function engineDrawn(input: {
       if (cell.name !== "title") values[cell.name] = drawnValue(cell, row.row.cells[cell.name]);
     // A row that ends with no amount says nothing there, not a dash.
     // One whose amount is in another column ends with that one, in the same place.
-    if (total !== undefined && shape === "rows") values[total] ??= row.trailing?.text ?? "";
+    if (total !== undefined && shape !== "table") {
+      const end = row.trailing?.text ?? null;
+      values[total] = shape === "rows" ? (end ?? "") : end;
+    }
     if (on !== undefined) {
       const raw = row.row.cells[on];
       values[on] = typeof raw === "string" ? raw : null;
@@ -358,6 +357,7 @@ export function engineDrawn(input: {
       },
       end: (row) => input.slots.end(lookOf(row)),
       ...(input.slots.lane === undefined ? {} : { lane: input.slots.lane }),
+      ...(input.slots.choosing === undefined ? {} : { choosing: input.slots.choosing }),
       said: (row) => loud(lookOf(row)),
       quiet: (row) =>
         lookOf(row).tone === "done" || (tickCol !== undefined && isTicked(lookOf(row), tickCol)),

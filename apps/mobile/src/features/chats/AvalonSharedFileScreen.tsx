@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import {
+  AVALON_IMPORT_FILE,
+  avalonImportFileName,
+} from "@t3tools/client-runtime/avalon/engine/importFile";
 import { AVALON_FILE_SEND } from "@t3tools/client-runtime/avalon/avalonFileSend";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { EnvironmentId, AvalonOrgId } from "@t3tools/contracts";
@@ -18,6 +22,7 @@ import {
   useAvalonFileSendMaxBytes,
 } from "./components/AvalonSendToChatSheet";
 import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
+import { useEngineMayImport } from "./engine/importCalls";
 import { AVALON_SHARED_FILE } from "./state/avalonSharedFile";
 import { useAvalonSharedFileHold } from "./state/avalonSharedFileCopy";
 import { avalonClient } from "./state/avalonClient";
@@ -94,6 +99,8 @@ function AvalonSharedFileOffers(props: {
     ? top.value.items.find((item) => item.role === "unfiled")
     : undefined;
   const [sending, setSending] = useState(false);
+  const rows = avalonImportFileName(shared);
+  const canImport = useEngineMayImport(environmentId);
   const offers = avalonSharedFileLanding(shared)?.offers ?? [];
   const base = { environmentId: String(environmentId), orgId: String(orgId) };
   const sharedParams = { file: shared.uri, fileName: shared.name, fileType: shared.mimeType };
@@ -130,6 +137,20 @@ function AvalonSharedFileOffers(props: {
             onPress={() => setSending(true)}
           />
         ) : null}
+        {rows === null || !canImport ? null : (
+          <ListRow
+            icon="tray.and.arrow.down"
+            label={m(AVALON_IMPORT_FILE.action)}
+            onPress={() =>
+              // This screen stays under the import and holds the system's copy for it.
+              navigation.navigate("AvalonEngineImportTo", {
+                ...base,
+                name: rows,
+                file: { from: "phone", uri: shared.uri },
+              })
+            }
+          />
+        )}
         {offers.includes("AvalonBillsAdd") ? (
           <ListRow
             icon="doc.text"

@@ -440,7 +440,7 @@ export function avalonPhoneSettingsSections(
 /** Where the phone says what moved off it, written once so web and phone can both show it. */
 export const AVALON_SET_UP_ON_COMPUTER = {
   line: msg(
-    "Company details, brand and templates, the daily limit, and an agent's character and model are set up in Avalon Flow on your computer.",
+    "Brand and templates, the daily limit, and an agent's character and model are set up in Avalon Flow on your computer.",
   ),
   agents: msg(
     "The model new agents start on, and agents on other providers, are set up in Avalon Flow on your computer.",

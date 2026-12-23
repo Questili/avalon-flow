@@ -1,7 +1,14 @@
 import {
+  AVALON_IMPORT_FILE,
+  avalonImportLeftOut,
+  avalonImportSums,
+  type AvalonImportGiven,
+} from "@t3tools/client-runtime/avalon/engine/importFile";
+import {
   useAvalonImport,
   type AvalonImportCalls,
 } from "@t3tools/client-runtime/avalon/engine/importing";
+import { avalonImportSpaces } from "@t3tools/client-runtime/avalon/engine/transfer";
 import {
   avalonImportBase64,
   avalonImportTooBig,
@@ -11,7 +18,8 @@ import {
   type AvalonEngineCard,
   type AvalonEngineTransferSource,
 } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { CheckIcon, ClipboardPasteIcon, RotateCcwIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -36,6 +44,7 @@ import type { AvalonWorkTarget } from "../useAvalonWork";
 import { EngineImportReview } from "./EngineImportReview";
 import { EngineImportRuns, EngineImportUndone } from "./EngineImportRuns";
 import { importCalls } from "./engineTransferCalls";
+import { avalonEngineShownAtom } from "./avalonEngineHooks";
 
 /**
  * Brings a spreadsheet's rows into one kind of record: checked whole, settled row by row, added all
@@ -46,27 +55,38 @@ export function EngineImportPanel(props: {
   readonly space: AvalonEngineCard;
   /** The one kind to bring in, when a list already says which. */
   readonly kind?: string | undefined;
+  /** A file already in hand, checked as soon as this opens. */
+  readonly given?: AvalonImportGiven | undefined;
   readonly online: boolean;
   readonly zone?: string | undefined;
   readonly calls?: AvalonImportCalls | undefined;
 }) {
   const gt = useGT();
-  const { online, space, target } = props;
+  const m = useMessages();
+  const { online, target } = props;
+  const all = useAtomValue(avalonEngineShownAtom(target)).spaces;
   const calls = props.calls ?? importCalls(target.environmentId);
   const importing = useAvalonImport({
     orgId: target.orgId,
-    space,
+    spaces: avalonImportSpaces(props.space, all),
     kind: props.kind,
+    given: props.given,
     online,
     calls,
     newId: avalonHookApp.newId,
   });
   const { adds, applied, blocked, book, busy, kinds, locked, picked, review, undone } = importing;
-  const { problem, setProblem } = importing;
+  const { into: space, problem, setProblem } = importing;
+  const { paused } = space;
   const [asking, setAsking] = useState<{ readonly batch: string; readonly label: string } | null>(
     null,
   );
-  const { paused } = space;
+  const list = new Intl.ListFormat(useLocale());
+  const said = (sums: ReturnType<typeof avalonImportSums>) =>
+    list.format(sums.each.map(({ count, label }) => m(AVALON_IMPORT_FILE.sum(count, label))));
+  const coming =
+    review === null ? null : avalonImportSums({ ...review.check, added: review.check.willAdd });
+  const leftOut = review === null ? [] : avalonImportLeftOut(review.check);
   const kindName = kinds.find((one) => one.kind === picked)?.many ?? "";
 
   return (
@@ -95,8 +115,8 @@ export function EngineImportPanel(props: {
           <SpaceHeading title={gt`Import finished`} />
           <p className="text-sm text-muted-foreground">
             {applied.skipped > 0
-              ? gt`Added ${{ added: applied.added }} to ${{ kind: applied.kindLabel }} and skipped ${{ skipped: applied.skipped }}.`
-              : gt`Added ${{ added: applied.added }} to ${{ kind: applied.kindLabel }}.`}
+              ? gt`Added ${{ added: said(avalonImportSums(applied)) }}. Skipped ${{ skipped: applied.skipped }}.`
+              : gt`Added ${{ added: said(avalonImportSums(applied)) }}.`}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -142,6 +162,19 @@ export function EngineImportPanel(props: {
                 </SelectPopup>
               </Select>
             </div>
+          )}
+          {importing.given === null || locked !== null ? null : (
+            <Button
+              className="self-start"
+              disabled={blocked}
+              aria-busy={busy === "checking"}
+              onClick={() => void importing.given?.take()}
+            >
+              {busy === "checking" ? <Spinner /> : null}
+              <span className="min-w-0 truncate">
+                {m(AVALON_IMPORT_FILE.use(importing.given.name))}
+              </span>
+            </Button>
           )}
           {locked === null ? (
             <Choose
@@ -221,11 +254,30 @@ export function EngineImportPanel(props: {
             onAnswer={(change) => void importing.answer(change)}
           />
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <p className="text-xs text-muted-foreground">
-              {review.check.ready
-                ? gt`They are added together, or not at all.`
-                : gt`Nothing is added until every row fits or is skipped.`}
-            </p>
+            <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1 text-xs text-muted-foreground wrap-anywhere">
+              {leftOut.length === 0 ? null : (
+                <p className="font-medium text-foreground" data-engine-import-left-out>
+                  {m(
+                    AVALON_IMPORT_FILE.leftOut(
+                      list.format(
+                        leftOut.map(
+                          (one) => one.header || m(AVALON_IMPORT_FILE.column(one.number)),
+                        ),
+                      ),
+                      leftOut.length,
+                    ),
+                  )}
+                </p>
+              )}
+              {review.check.ready && coming !== null && coming.each.length > 1 ? (
+                <p>{gt`This adds ${{ added: said(coming) }}.`}</p>
+              ) : null}
+              <p>
+                {review.check.ready
+                  ? gt`They are added together, or not at all.`
+                  : gt`Nothing is added until every row fits or is skipped.`}
+              </p>
+            </div>
             <Button
               disabled={!review.check.ready || blocked}
               aria-busy={busy === "importing"}
@@ -237,11 +289,11 @@ export function EngineImportPanel(props: {
                 ? gt`Importing…`
                 : busy === "checking"
                   ? gt`Checking…`
-                  : !review.check.ready
+                  : !review.check.ready || coming === null
                     ? gt`Import`
-                    : review.check.willAdd === 1
+                    : coming.total === 1
                       ? gt`Import 1 record`
-                      : gt`Import ${{ count: review.check.willAdd }} records`}
+                      : gt`Import ${{ count: coming.total }} records`}
             </Button>
           </div>
         </div>

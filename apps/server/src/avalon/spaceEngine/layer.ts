@@ -3,6 +3,7 @@ import * as Layer from "effect/Layer";
 import * as SpaceBuild from "./build/layer.ts";
 import * as SpaceFeeds from "./feeds/SpaceFeeds.ts";
 import * as SpaceFiles from "./files/SpaceFiles.ts";
+import * as SpaceMany from "./many/SpaceMany.ts";
 import * as SpaceNotes from "./notes/SpaceNotes.ts";
 import * as SpacePrints from "./prints/SpacePrints.ts";
 import * as SpaceSearch from "./search/SpaceSearch.ts";
@@ -19,6 +20,7 @@ export const layer = Layer.mergeAll(
   SpaceBuild.layer,
   SpaceSearch.layer,
   SpaceTransfer.layer,
+  SpaceMany.layer,
   SpaceLive.layer,
 ).pipe(
   Layer.provideMerge(SpaceViews.layer),

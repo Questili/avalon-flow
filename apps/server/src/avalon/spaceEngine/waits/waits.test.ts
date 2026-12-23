@@ -984,6 +984,79 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
         );
       }).pipe(Effect.provide(makeLayer())),
   );
+
+  it.effect("says what a waiting record is for, but not to someone who can't open that", () =>
+    Effect.gen(function* () {
+      yield* seedOrg();
+      yield* actAs(rhea, [
+        { do: "add", kind: "clients", as: "c", with: { name: "Invented Lumen" } },
+        { do: "add", kind: "projects", as: "p", with: { name: "Booking app", client: "$c" } },
+        {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Build it", owner: dev, project: "$p", due: "2026-12-20" },
+        },
+        {
+          do: "add",
+          kind: "tasks",
+          with: { what: "Call them", owner: rhea, client: "$c", due: "2026-12-20" },
+        },
+      ]);
+      const waits = yield* SpaceWaits.SpaceWaits;
+      const forWhat = (person: AvalonPersonId) =>
+        Effect.map(waits.waits(as(person), orgId), ({ items }) =>
+          items.map((item) => [item.title, item.of]),
+        );
+      assert.deepStrictEqual(yield* forWhat(rhea), [["Call them", "Invented Lumen"]]);
+      assert.deepStrictEqual(yield* forWhat(dev), [["Build it", undefined]]);
+      yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
+        space: "projects",
+        person: dev,
+        roles: ["team"],
+        by: rhea,
+      });
+      assert.deepStrictEqual(yield* forWhat(dev), [["Build it", "Booking app"]]);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("falls to the owners when whoever holds it has left, or may no longer open it", () =>
+    Effect.gen(function* () {
+      yield* seedOrg();
+      yield* actAs(rhea, [
+        { do: "add", kind: "tasks", with: { what: "Late", owner: dev, due: "2026-12-20" } },
+        { do: "add", kind: "tasks", with: { what: "Soon", owner: dev, due: "2026-12-23" } },
+        { do: "add", kind: "tasks", with: { what: "Hers", owner: zoya, due: "2026-12-20" } },
+      ]);
+      const waits = yield* SpaceWaits.SpaceWaits;
+      const lists = (person: AvalonPersonId) =>
+        waits
+          .waits(as(person), orgId)
+          .pipe(Effect.map(({ items }) => items.map((item) => item.title)));
+      assert.deepStrictEqual(yield* lists(rhea), []);
+
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE avalon_people SET removed_at = '2026-12-22T09:00:00.000Z'
+        WHERE org_id = ${orgId} AND person_id = ${dev}`;
+      assert.deepStrictEqual(yield* lists(rhea), ["Late"]);
+      assert.deepStrictEqual(yield* lists(zoya), ["Hers"]);
+      const loads = yield* readWaitLoads(orgId, "2026-12-22T10:00", "2026-12-29");
+      assert.strictEqual(loads.get(dev), undefined);
+      assert.deepStrictEqual(loads.get(rhea), { open: 2, late: 1, soon: 2 });
+      yield* sweepOrg(orgId, BASE_MS);
+      assert.deepStrictEqual(
+        (yield* noticesFor(rhea)).map((note) => note.body),
+        ["Past due: Late. Due tomorrow: Soon."],
+      );
+
+      yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
+        space: "tasks",
+        person: zoya,
+        roles: [],
+        by: rhea,
+      });
+      assert.deepStrictEqual(yield* lists(rhea), ["Late", "Hers"]);
+    }).pipe(Effect.provide(makeLayer())),
+  );
 });
 
 describe("SpaceWaits: a wait on a role", () => {
@@ -1077,6 +1150,28 @@ describe("SpaceWaits: a wait on a role", () => {
 
       yield* actAs(nita, [{ do: "move", id: goa, by: "approve" }]);
       assert.deepStrictEqual(yield* lists(), { ...NOBODY, nita: ["Home"] });
+      // Called after two things, it is listed by both.
+      const store = yield* SpaceRecords.SpaceRecords;
+      const body = LEAVE.replace("title: called", "title: [called, first_day]");
+      const named = yield* store.publish(orgId, {
+        sources: [{ space: "leave", version: 2, body }],
+        over: (yield* store.company(orgId)).definition,
+        checkId: "check-3",
+        by: rhea,
+      });
+      assert.isTrue(named.ok, JSON.stringify(named));
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, nita: ["Home · 24 Dec 2026"] });
+      // Called after a day alone, it is named as a link to it would be.
+      const byDay = yield* store.publish(orgId, {
+        sources: [
+          { space: "leave", version: 3, body: LEAVE.replace("title: called", "title: first_day") },
+        ],
+        over: (yield* store.company(orgId)).definition,
+        checkId: "check-4",
+        by: rhea,
+      });
+      assert.isTrue(byDay.ok, JSON.stringify(byDay));
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, nita: ["Request, 24 Dec 2026"] });
       yield* actAs(nita, [{ do: "move", id: home, by: "refuse", with: { answer: "Busy" } }]);
       assert.deepStrictEqual(yield* lists(), NOBODY);
     }).pipe(Effect.provide(makeLayer())),

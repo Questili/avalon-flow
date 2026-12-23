@@ -1,3 +1,4 @@
+import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import {
   avalonImportCanBlank,
   avalonImportRowsNamed,
@@ -14,7 +15,7 @@ import {
   type AvalonEngineTransferPreviewRow,
   type AvalonEngineTransferRowProblem,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -371,15 +372,24 @@ function LinkAsk(props: {
 
 function LookAlikes({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
   const gt = useGT();
+  const m = useMessages();
   const { lookAlikes, lookAlikeRows } = check.asks;
   if (lookAlikes.length === 0) return null;
+  const joining = lookAlikes.flatMap((one) => (one.joins === undefined ? [] : [one.row]));
+  const join = (rows: ReadonlyArray<number>) =>
+    onAnswer({ joinRows: avalonImportWithRows(answers.joinRows, rows) });
   const more = lookAlikeRows.length - lookAlikes.length;
   return (
     <SpaceSurface className="flex flex-col gap-3 p-4" data-engine-import-lookalikes>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SpaceHeading title={gt`These may be here already`} count={lookAlikeRows.length} />
         {lookAlikeRows.length < 2 ? null : (
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
+            {joining.length < 2 ? null : (
+              <Button size="xs" variant="ghost" disabled={busy} onClick={() => join(joining)}>
+                {m(AVALON_IMPORT_FILE.joinAll)}
+              </Button>
+            )}
             {lookAlikes.every((one) => one.uniqueBlock) ? null : (
               <Button
                 size="xs"
@@ -404,6 +414,7 @@ function LookAlikes({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
             key={one.row}
             one={one}
             busy={busy}
+            onJoin={() => join([one.row])}
             onKeep={() => onAnswer({ keepBoth: avalonImportWithRows(answers.keepBoth, [one.row]) })}
             onSkip={() => onSkip([one.row])}
           />
@@ -421,10 +432,12 @@ function LookAlikes({ check, answers, busy, onAnswer, onSkip }: SkipProps) {
 function LookAlike(props: {
   readonly one: AvalonEngineTransferLookAlike;
   readonly busy: boolean;
+  readonly onJoin: () => void;
   readonly onKeep: () => void;
   readonly onSkip: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { one, busy } = props;
   const like = one.existing.map((held) => held.title).join(", ");
   return (
@@ -438,6 +451,11 @@ function LookAlike(props: {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        {one.joins === undefined ? null : (
+          <Button size="xs" variant="outline" disabled={busy} onClick={props.onJoin}>
+            {m(AVALON_IMPORT_FILE.joins(one.joins))}
+          </Button>
+        )}
         {one.uniqueBlock ? null : (
           <Button size="xs" variant="outline" disabled={busy} onClick={props.onKeep}>
             {gt`Add anyway`}
@@ -622,7 +640,9 @@ function Preview({ check }: { readonly check: AvalonEngineTransferCheck }) {
               </TableCell>
               <TableCell>
                 <Badge size="sm" variant={LOOKS[row.status]}>
-                  {words[row.status]}
+                  {row.status === "ok" && row.joins !== undefined
+                    ? gt`With row ${{ row: row.joins }}`
+                    : words[row.status]}
                 </Badge>
               </TableCell>
               {Object.entries(row.values).map(([name, value]) => (

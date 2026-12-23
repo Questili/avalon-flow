@@ -594,6 +594,8 @@ const samples = {
   AvalonChatPinsInput: [pinsInput],
   AvalonChatPinInput: [{ ...pinsInput, key: "projects:73" }],
   AvalonChatUnpinInput: [{ ...pinsInput, pinId }],
+  AvalonChatPinnedInInput: [{ orgId: pinsInput.orgId, key: "projects:73" }],
+  AvalonChatPinnedInResult: [{ pins: [] }, { pins: [{ chatId: pinsInput.chatId, pinId }] }],
   AvalonChatPinsResult: [{ pins: [] }, { pins: livePins }],
   AvalonChatHistoryInput: [{ chatId: "chat-1", beforeSeq: 2, limit: 100 }],
   AvalonChatHistoryResult: [

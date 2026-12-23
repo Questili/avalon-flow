@@ -81,6 +81,21 @@ export type Stayed = {
   readonly why: "locked" | "changed" | "linked" | "rule" | "not allowed";
 };
 
+/** Which of many changes go in together. Each is named by its place in what was asked. */
+export type SiftedOutcome = {
+  readonly goes: ReadonlyArray<number>;
+  readonly same: ReadonlyArray<number>;
+  readonly stays: ReadonlyArray<{ readonly at: number; readonly no: Refusal }>;
+  /** What would be written, with what came of it by itself. */
+  readonly wrote: ReadonlyArray<{
+    readonly id: string;
+    readonly kind: string;
+    readonly made: boolean;
+  }>;
+  /** Of those that go, how many `reader` couldn't open afterwards. */
+  readonly unseen: number;
+};
+
 /** One Space as its author wrote it. Several of these make a company. */
 export type Source = { readonly space: string; readonly version: number; readonly body: string };
 
@@ -100,7 +115,7 @@ export type RawRow = {
   readonly currency: string | null;
   /** Every field and value the asker may read, shown on a list or not. One they may not read is absent. */
   readonly cells: Readonly<Record<string, Raw>>;
-  /** The asker's roles that show them this record, so the page offers only what those roles may do. Absent for an owner. */
+  /** Which of the asker's grants open this record to them, by where a role says it, so the page offers only what those allow. Absent for an owner. */
   readonly through?: ReadonlyArray<string>;
   /** The asker added it and nobody has changed it, so they may still remove it. Absent for an owner. */
   readonly asAdded?: boolean;
@@ -319,6 +334,17 @@ export interface SpaceStore {
       }
     | { readonly no: string }
   >;
+  /**
+   * What `act` would take of many changes at once and why it would turn the others away, each on
+   * its own terms. Saves nothing: send those that go to `act`.
+   */
+  readonly sift: (
+    org: string,
+    who: Who,
+    ask: { readonly units: ReadonlyArray<ReadonlyArray<Cmd>>; readonly reader?: Who | undefined },
+  ) => Io<SiftedOutcome>;
+  /** Brings back records just as they were removed, each one that can come, with its parts. */
+  readonly putBack: SpaceStore["takeBack"];
   /** Puts a record's print into the field that keeps it, on a locked step too. False: not saved. */
   readonly keepPrint: (org: string, who: Who, ask: PrintToKeep) => Io<boolean>;
   readonly history: (org: string, who: Who, id: string) => Io<ReadonlyArray<Change> | undefined>;

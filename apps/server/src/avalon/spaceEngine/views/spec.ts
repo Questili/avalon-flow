@@ -1,334 +1,78 @@
-import {
-  AVALON_DEFAULT_HOME_CURRENCY,
-  type AvalonEngineDoable,
-  type AvalonEngineListBlock,
-  type AvalonEngineRow,
-  type AvalonEngineViewChoice,
-  type AvalonEngineViewFilter,
-  type AvalonEngineViewMode,
-  type AvalonEngineViewSpec,
+import type {
+  AvalonEngineViewChoice,
+  AvalonEngineViewFilter,
+  AvalonEngineViewMode,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import {
-  type CompanyDetailName,
-  type CompanyDetails,
-  companyDetailValue,
-} from "../companyDetails.ts";
-import { ANY, type C, type CList } from "../lang.ts";
-import { outlinesFor, type SpaceOutline } from "../service/compose.ts";
-import { rightsOf, type Rights } from "../service/rights.ts";
-import {
-  addDoable,
-  cellOf,
-  columnOf,
-  untilOf,
-  factCells,
-  factsOf,
-  fitting,
-  isLong,
-  isPast,
-  mentioned,
-  nameOf,
-  recordDoables,
-  standing,
-  titleOf,
-  typeIn,
-  type Lookup,
-} from "../service/shapes.ts";
-import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import { groupsOf } from "../service/groups.ts";
-import { kindWords, labelOf } from "../service/words.ts";
-import type { Company, ListAnswer, Raw, RawRow } from "../types.ts";
+  canSet,
+  listBlock,
+  listSpec,
+  manyOf,
+  readLookup,
+  readsIn,
+  type ListSpec,
+  type Room,
+} from "../service/lists.ts";
+import { factsOf, isLong, typeIn } from "../service/shapes.ts";
+import type { ListAnswer, RawRow } from "../types.ts";
 
-type BlockDef = {
-  readonly list?: string;
-  readonly show?: ReadonlyArray<string>;
-  readonly as?: ReadonlyArray<string> | string;
-  readonly by?: string;
-  readonly on?: string;
-  readonly words?: unknown;
-  readonly instead_of?: string;
-};
-
-export interface ResolvedListSpec {
-  readonly id: string;
-  readonly kind: string;
-  readonly label: string;
-  readonly many: string;
-  readonly show: ReadonlyArray<string>;
+/** A list as a page has it, with every way this reader could lay it out. */
+export type ResolvedListSpec = Omit<ListSpec, "views"> & {
   readonly views: ReadonlyArray<AvalonEngineViewMode>;
+  readonly many: string;
   readonly boardBy?: string | undefined;
   readonly calendarOn?: string | undefined;
-  /** What the Space itself groups and places this list by. The two above are what a reader could pick. */
-  readonly by?: string | undefined;
-  readonly on?: string | undefined;
-  readonly list?: CList | undefined;
-  readonly linked?: { readonly field: string; readonly to: string } | undefined;
-  readonly from?: string | undefined;
-  readonly insteadOf?: string | undefined;
-  readonly size: number;
-  readonly withAdd: boolean;
   readonly about?: RawRow | undefined;
-}
+};
 
-export interface ViewRoom {
-  readonly asker: SpaceAsker;
-  readonly details: CompanyDetails | undefined;
-  readonly company: Company;
-  readonly c: C;
-  readonly outlines: ReadonlyArray<SpaceOutline>;
-  readonly rights: Rights;
-  readonly home: string;
-}
-
-const FIRST_PAGE = 40;
-const SHORT_PAGE = 10;
-const PICK = "pick.";
-const LINKED = "linked.";
 const ALL_MODES: ReadonlyArray<AvalonEngineViewMode> = ["rows", "board", "calendar", "table"];
 const GROUPABLE = new Set(["choice", "person", "link", "bool", "date"]);
 
-export const openViewRoom = Effect.fn("SpaceViews.openRoom")(function* (asker: SpaceAsker) {
-  const company = yield* asker.store.company(asker.org);
-  const details = asker.store.details && (yield* asker.store.details(asker.org));
-  const outlines = outlinesFor(company);
-  const rights = rightsOf(company.c, asker.who);
-  const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
-  return { asker, details, company, c: company.c, outlines, rights, home } satisfies ViewRoom;
-});
-
-const homeOf = (room: ViewRoom, kind: string) =>
-  room.outlines.find((outline) => outline.kinds.includes(kind));
-
-const pausedFor = (room: ViewRoom, kind: string) => {
-  const home = homeOf(room, kind);
-  return home !== undefined && room.company.paused.has(home.space);
-};
-
-const blocksOf = (room: ViewRoom, outline: SpaceOutline, screen: string) =>
-  Object.entries(outline.screens[screen] ?? {}).flatMap(([name, held]) => {
-    if (typeof held !== "object" || held === null) return [];
-    const block = held as BlockDef;
-    const id = `${screen}.${name}`;
-    const list = room.c.lists.find((one) => one.id === `${outline.space}__${id}`);
-    if (block.list !== undefined && (list === undefined || !room.rights.list(list))) return [];
-    return [{ id, name, block, list }];
-  });
-
-const linksTo = (room: ViewRoom, kind: string, to: string) =>
-  Object.values(room.c.kinds[kind]!.fields).filter(
-    (field) =>
-      (field.ty.t === "link" || field.ty.t === "links") &&
-      (field.ty.to === to || field.ty.to === ANY),
-  );
-
-const plainColumns = (room: ViewRoom, kind: string, without?: string) => {
-  const held = room.c.kinds[kind]!;
-  const names = Object.keys(held.fields).filter(
-    (name) => name !== without && name !== held.d.title && !isLong(held, name),
-  );
-  const first = (...types: ReadonlyArray<string>) =>
-    names.find((name) => types.includes(held.fields[name]!.ty.t));
-  const chosen = [
-    held.d.title,
-    held.stages.length > 0 ? "stage" : undefined,
-    nameOf(held.waits[0]?.who) ?? first("person"),
-    nameOf(held.waits[0]?.until) ?? first("date"),
-    first("money"),
-  ];
-  return [...new Set(chosen.filter((name) => name !== undefined))];
-};
-
-const hasCard = (room: ViewRoom, outline: SpaceOutline) =>
-  room.asker.who.owner || outline.kinds.some((kind) => room.rights.opens(kind));
-
-const screenFor = (
-  outline: SpaceOutline,
-  asked: string | undefined,
-  about?: RawRow,
-): string | undefined => {
-  if (about !== undefined)
-    return Object.entries(outline.screens).find(([, screen]) => screen.of === about.kind)?.[0];
-  const name =
-    asked ?? Object.keys(outline.screens).find((one) => outline.screens[one]!.of === undefined);
-  return name !== undefined && outline.screens[name]?.of === undefined ? name : undefined;
-};
-
-const enrichSpec = (
-  room: ViewRoom,
-  raw: {
-    readonly id: string;
-    readonly kind: string;
-    readonly label: string;
-    readonly show: ReadonlyArray<string>;
-    readonly views: ReadonlyArray<string>;
-    readonly by?: string | undefined;
-    readonly on?: string | undefined;
-    readonly list?: CList | undefined;
-    readonly linked?: { readonly field: string; readonly to: string } | undefined;
-    readonly from?: string | undefined;
-    readonly insteadOf?: string | undefined;
-    readonly size: number;
-    readonly withAdd: boolean;
-    readonly about?: RawRow | undefined;
-  },
-): ResolvedListSpec => {
+export const resolveListSpec = Effect.fn("SpaceViews.resolveListSpec")(function* (
+  room: Room,
+  input: Parameters<typeof listSpec>[1],
+) {
+  const found = yield* listSpec(room, input);
+  if (found === undefined) return undefined;
+  const { about, spec } = found;
   const { c, rights } = room;
-  const kind = c.kinds[raw.kind]!;
-  const reads = (name: string | undefined): name is string =>
-    name !== undefined && typeIn(kind, name) !== undefined && rights.reads(raw.kind, name);
-  const show = raw.show.filter((name) => reads(name) && name !== raw.linked?.field);
-  const settable = (name: string): boolean => {
-    const ty = typeIn(kind, name);
-    if (!ty) return false;
-    if (name === "stage")
-      return Object.keys(kind.d.moves ?? {}).some((move) => rights.may(raw.kind, move));
-    return (
-      (ty.t === "choice" || ty.t === "person" || ty.t === "link") &&
-      columnOf(c, rights, raw.kind, name).editable
-    );
-  };
+  const kind = c.kinds[spec.kind]!;
+  const reads = readsIn(room, spec.kind);
+  const settable = (name: string) => canSet(room, spec.kind, name);
+  const show = spec.show.filter((name) => reads(name) && name !== spec.linked?.field);
   const boardBy =
-    reads(raw.by) && settable(raw.by)
-      ? raw.by
+    reads(spec.by) && settable(spec.by)
+      ? spec.by
       : reads("stage") && settable("stage")
         ? "stage"
-        : show.find((name) => settable(name));
-  const facts = factsOf(c, rights, raw.kind);
+        : show.find(settable);
+  const facts = factsOf(c, rights, spec.kind);
   const isDate = (name: string | undefined): name is string =>
     reads(name) && typeIn(kind, name)?.t === "date";
-  const calendarOn = isDate(raw.on)
-    ? raw.on
-    : isDate(facts.due)
-      ? facts.due
-      : show.find((name) => isDate(name));
+  const calendarOn = [spec.on, facts.due, ...show].find(isDate);
   const allowed = (mode: AvalonEngineViewMode) =>
     mode === "rows" ||
     mode === "table" ||
-    (mode === "board" && boardBy !== undefined) ||
-    (mode === "calendar" && calendarOn !== undefined);
-  const declared = raw.views.filter(
-    (mode): mode is AvalonEngineViewMode =>
-      ALL_MODES.includes(mode as AvalonEngineViewMode) && allowed(mode as AvalonEngineViewMode),
+    (mode === "board" ? boardBy !== undefined : calendarOn !== undefined);
+  const declared = ALL_MODES.filter((mode) => spec.views.includes(mode)).toSorted(
+    (a, b) => spec.views.indexOf(a) - spec.views.indexOf(b),
   );
-  const views = [...new Set([...declared, ...ALL_MODES.filter(allowed)])];
   return {
-    ...raw,
-    by: raw.by === boardBy ? raw.by : undefined,
-    on: raw.on === calendarOn ? raw.on : undefined,
+    ...spec,
+    about,
+    by: spec.by === boardBy ? spec.by : undefined,
+    on: spec.on === calendarOn ? spec.on : undefined,
     show,
-    views: views.length === 0 ? ["rows"] : views,
-    ...(boardBy === undefined ? {} : { boardBy }),
-    ...(calendarOn === undefined ? {} : { calendarOn }),
-    many: kindWords(raw.kind, kind.d as never).many.toLowerCase(),
-  };
-};
-
-export const resolveListSpec = Effect.fn("SpaceViews.resolveListSpec")(function* (
-  room: ViewRoom,
-  input: {
-    readonly space: string;
-    readonly screen: string;
-    readonly record?: string | undefined;
-    readonly block: string;
-  },
-) {
-  if (input.block.startsWith(PICK)) {
-    const kind = input.block.slice(PICK.length);
-    const outline = room.outlines.find((one) => one.space === input.space);
-    if (!outline || !Object.hasOwn(room.c.kinds, kind) || !room.rights.opens(kind))
-      return undefined;
-    return enrichSpec(room, {
-      id: input.block,
-      kind,
-      label: kindWords(kind, room.c.kinds[kind]!.d as never).many,
-      show: plainColumns(room, kind),
-      views: ["rows"],
-      size: FIRST_PAGE,
-      withAdd: true,
-    });
-  }
-  const asked = room.outlines.find((outline) => outline.space === input.space);
-  if (!asked || !hasCard(room, asked)) return undefined;
-  let outline = asked;
-  let screen: string | undefined;
-  let about: RawRow | undefined;
-  if (input.record === undefined) {
-    screen = screenFor(asked, input.screen);
-    if (screen === undefined) return undefined;
-  } else {
-    about = yield* room.asker.store.record(room.asker.org, room.asker.who, input.record);
-    if (about === undefined) return undefined;
-    const home = homeOf(room, about.kind) ?? asked;
-    outline = screenFor(asked, input.screen, about) === undefined ? home : asked;
-    if (!hasCard(room, outline)) return undefined;
-    screen = screenFor(outline, input.screen, about) ?? about.kind;
-  }
-  const held = blocksOf(room, outline, screen);
-  const written = held.flatMap((one) => {
-    if (one.list === undefined) return [];
-    const field = about && linksTo(room, one.list.kind, about.kind)[0]?.name;
-    if (field !== undefined && !room.rights.reads(one.list.kind, field)) return [];
-    const words = room.c.kinds[one.list.kind]!;
-    const source = homeOf(room, one.list.kind);
-    return [
-      enrichSpec(room, {
-        id: one.id,
-        kind: one.list.kind,
-        label:
-          one.name === "all" && one.block.words === undefined
-            ? kindWords(one.list.kind, words.d as never).many
-            : labelOf(one.name, one.block),
-        show: one.list.show,
-        views: typeof one.block.as === "string" ? [one.block.as] : (one.block.as ?? ["rows"]),
-        by: one.block.by,
-        on: one.block.on,
-        ...(one.block.instead_of === undefined
-          ? {}
-          : { insteadOf: `${one.id.slice(0, one.id.lastIndexOf("."))}.${one.block.instead_of}` }),
-        list: one.list,
-        ...(field === undefined ? {} : { linked: { field, to: about!.id } }),
-        ...(source === undefined || source.space === outline.space ? {} : { from: source.name }),
-        size: isPast(room.c, one.list) ? SHORT_PAGE : FIRST_PAGE,
-        withAdd: about !== undefined,
-        about,
-      }),
-    ];
-  });
-  const linked =
-    about === undefined
-      ? []
-      : Object.keys(room.c.kinds).flatMap((kind) => {
-          const fields = linksTo(room, kind, about.kind);
-          return fields
-            .filter(
-              (field) =>
-                room.rights.opens(kind) &&
-                room.rights.reads(kind, field.name) &&
-                !written.some((spec) => spec.kind === kind && spec.linked?.field === field.name),
-            )
-            .map((field) => {
-              const { many } = kindWords(kind, room.c.kinds[kind]!.d as never);
-              return enrichSpec(room, {
-                id: `${LINKED}${kind}.${field.name}`,
-                kind,
-                label:
-                  fields.length > 1 ? `${many}: ${labelOf(field.name, field.d as never)}` : many,
-                show: plainColumns(room, kind, field.name),
-                views: ["rows"],
-                linked: { field: field.name, to: about.id },
-                from: homeOf(room, kind)?.name ?? many,
-                size: SHORT_PAGE,
-                withAdd: true,
-                about,
-              });
-            });
-        });
-  return [...written, ...linked].find((spec) => spec.id === input.block);
+    views: [...new Set([...declared, ...ALL_MODES])].filter(allowed),
+    boardBy,
+    calendarOn,
+    many: manyOf(room, spec.kind),
+  } satisfies ResolvedListSpec;
 });
 
-const sortable = (room: ViewRoom, kindName: string, name: string): boolean => {
+const sortable = (room: Room, kindName: string, name: string): boolean => {
   const kind = room.c.kinds[kindName]!;
   const ty = typeIn(kind, name);
   if (!ty || !room.rights.reads(kindName, name)) return false;
@@ -339,7 +83,7 @@ const sortable = (room: ViewRoom, kindName: string, name: string): boolean => {
   return !["link", "links", "file", "files", "people", "texts"].includes(ty.t);
 };
 
-const groupable = (room: ViewRoom, kindName: string, name: string): boolean => {
+const groupable = (room: Room, kindName: string, name: string): boolean => {
   const kind = room.c.kinds[kindName]!;
   const ty = typeIn(kind, name);
   return ty !== undefined && room.rights.reads(kindName, name) && GROUPABLE.has(ty.t);
@@ -350,7 +94,7 @@ const groupable = (room: ViewRoom, kindName: string, name: string): boolean => {
  * viewer. Returns false rather than throwing so saved views referencing hidden fields can be hidden.
  */
 export const viewAllowed = Effect.fn("SpaceViews.viewAllowed")(function* (
-  room: ViewRoom,
+  room: Room,
   spec: ResolvedListSpec,
   ask: {
     readonly filters?: ReadonlyArray<AvalonEngineViewFilter> | undefined;
@@ -374,7 +118,7 @@ export const viewAllowed = Effect.fn("SpaceViews.viewAllowed")(function* (
     }
   }
   if (linkIds.length > 0) {
-    const open = yield* room.asker.store.titles(room.asker.org, room.asker.who, linkIds);
+    const open = yield* room.store.titles(room.org, room.who, linkIds);
     if (linkIds.some((id) => !open.has(id))) return false;
   }
   return true;
@@ -382,7 +126,7 @@ export const viewAllowed = Effect.fn("SpaceViews.viewAllowed")(function* (
 
 /** Drops any part of a kept preference that this viewer can no longer use after role/schema changes. */
 export const sanitizeChoice = (
-  room: ViewRoom,
+  room: Room,
   spec: ResolvedListSpec,
   choice: AvalonEngineViewChoice,
   validViewIds: ReadonlySet<string>,
@@ -409,144 +153,14 @@ export const sanitizeChoice = (
   return out;
 };
 
-/** Draws a `AvalonEngineListBlock` from SQL rows, counts and groups, identical to `pageBuilder.ts`. */
+/** A view's rows, counts and groups, drawn as a page would. */
 export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
-  room: ViewRoom,
+  room: Room,
   spec: ResolvedListSpec,
   answer: ListAnswer,
   group: string | undefined,
 ) {
-  const { c, rights, asker } = room;
-  const kind = c.kinds[spec.kind]!;
-  const reads = (name: string | undefined): name is string =>
-    name !== undefined && typeIn(kind, name) !== undefined && rights.reads(spec.kind, name);
-  const facts = factsOf(c, rights, spec.kind);
-  const lasting = spec.calendarOn === undefined ? undefined : kind.fields[spec.calendarOn]?.d.lasts;
-  const lasts = reads(lasting) ? lasting : undefined;
-  const cells = [
-    ...new Set([
-      ...spec.show,
-      ...factCells(facts),
-      ...[
-        spec.boardBy,
-        spec.calendarOn,
-        lasts,
-        group,
-        ...[...spec.show, spec.calendarOn].map((name) =>
-          name === undefined ? undefined : untilOf(kind, rights, spec.kind, name),
-        ),
-      ].filter((name): name is string => name !== undefined),
-    ]),
-  ];
-  const { records, people, files } = mentioned(c, answer.rows);
-  if (group !== undefined) {
-    const ty = typeIn(kind, group);
-    for (const one of answer.groups ?? []) {
-      if (typeof one.value !== "string") continue;
-      if (ty?.t === "link") records.add(one.value);
-      if (ty?.t === "person") people.add(one.value);
-    }
-  }
-  people.add(asker.who.id);
-  const lookup: Lookup = {
-    titles: yield* asker.store.titles(asker.org, asker.who, [...records]),
-    people: yield* asker.people([...people]),
-    files: yield* asker.store.files(asker.org, [...files]),
-    home: room.home,
-  };
-  const asking = {
-    c,
-    rights,
-    me: asker.who.id,
-    today: asker.today,
-    lookup,
-    company: (name: CompanyDetailName) =>
-      companyDetailValue(room.details, asker.today, room.home, name),
-  };
-  const add = spec.withAdd ? addDoable(asking, spec.kind, spec.about) : undefined;
-  const can: ReadonlyArray<AvalonEngineDoable> = pausedFor(room, spec.kind)
-    ? []
-    : [
-        ...(add === undefined ? [] : [add]),
-        ...(answer.count === 0 ? [] : recordDoables(asking, spec.kind, { edits: spec.show })),
-      ];
-  const totalName = reads(spec.list?.total) ? spec.list!.total : undefined;
-  const totalCell = (value: Raw | undefined) =>
-    totalName === undefined || value === undefined
-      ? {}
-      : { total: cellOf(typeIn(kind, totalName)!, value, null, lookup) };
-  const parentLocked =
-    kind.part !== undefined &&
-    spec.about?.kind === kind.part.to &&
-    spec.about.stage !== null &&
-    c.kinds[spec.about.kind]!.d.stages?.[spec.about.stage]?.locks === true;
-  const columns = [
-    ...new Set([
-      ...spec.show,
-      ...(spec.by === undefined ? [] : [spec.by]),
-      ...(group === undefined ? [] : [group]),
-    ]),
-  ].map((name) => columnOf(c, rights, spec.kind, name));
-  const blockViews = spec.views.filter(
-    (one): one is "rows" | "board" | "calendar" => one !== "table",
-  );
-  const rows: ReadonlyArray<AvalonEngineRow> = answer.rows.map((row) => {
-    const rowCells = cells.filter((name) => row.cells[name] !== undefined);
-    return {
-      id: row.id,
-      kind: row.kind,
-      rev: row.rev,
-      title: titleOf(c, row, lookup),
-      cells: Object.fromEntries(
-        rowCells.map((name) => [
-          name,
-          cellOf(typeIn(kind, name)!, row.cells[name], row.currency, lookup),
-        ]),
-      ),
-      can: pausedFor(room, row.kind)
-        ? []
-        : fitting(
-            c,
-            rights,
-            row,
-            can,
-            { me: asker.who.id, now: asker.now ?? `${asker.today}T00:00` },
-            parentLocked,
-          ),
-      ...(row.stage === null || rowCells.includes("stage") || !rights.reads(row.kind, "stage")
-        ? {}
-        : { stage: row.stage }),
-      ...standing(c, row, asker.who.id, asker.now ?? `${asker.today}T00:00`),
-    };
-  });
-  const block: AvalonEngineListBlock = {
-    _tag: "list",
-    id: spec.id,
-    label: spec.label,
-    kind: spec.kind,
-    views: blockViews.length === 0 ? ["rows"] : blockViews,
-    columns,
-    ...(spec.by === undefined ? {} : { by: spec.by }),
-    ...(spec.on === undefined ? {} : { on: spec.on }),
-    ...(lasts === undefined ? {} : { lasts }),
-    can,
-    ...(Object.keys(facts).length === 0 ? {} : { facts }),
-    rows,
-    count: answer.count,
-    ...totalCell(answer.total),
-    ...(answer.groups && group !== undefined
-      ? {
-          groups: groupsOf(c, spec.kind, group, answer.groups, lookup).map(
-            ({ total: sum, ...one }) => ({ ...one, ...totalCell(sum) }),
-          ),
-        }
-      : {}),
-    ...(answer.next === undefined ? {} : { next: answer.next }),
-    empty: spec.list?.where === undefined ? `No ${spec.many} yet.` : `No ${spec.many} here now.`,
-    ...(spec.from === undefined ? {} : { from: spec.from }),
-    ...(spec.insteadOf === undefined ? {} : { insteadOf: spec.insteadOf }),
-  };
-  return block;
+  const views = spec.views.filter((one) => one !== "table");
+  const drawn = listBlock(room, spec, spec.about, { ...spec, views, group }, answer);
+  return drawn.draw(yield* readLookup(room, drawn.rows, [drawn.grouped]));
 });
-
-export type CleanViewSpec = AvalonEngineViewSpec;

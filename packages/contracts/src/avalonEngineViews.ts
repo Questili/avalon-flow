@@ -191,3 +191,11 @@ export const AVALON_ENGINE_VIEW_RPC_ACCESS = {
   "avalon.engine.views.delete": "person",
   "avalon.engine.views.keep": "person",
 } as const;
+
+export const AVALON_ENGINE_VIEW_RPC_AGGREGATES = {
+  "avalon.engine.views.query": "avalon-spaces",
+  "avalon.engine.views.list": "avalon-spaces",
+  "avalon.engine.views.save": "avalon-spaces",
+  "avalon.engine.views.delete": "avalon-spaces",
+  "avalon.engine.views.keep": "avalon-spaces",
+} as const;

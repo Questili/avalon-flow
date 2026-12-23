@@ -10,13 +10,9 @@ import {
   AvalonTaskCardState,
   AvalonOwnerCheckCard,
   AvalonVisualCardState,
-  AvalonUiRef,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-
-/** An unplaced `avalon_ui` figure's own card: its reference only, never changed after it posts. */
-export const AVALON_UI_CARD_TYPE = "ui";
 
 const schemas = new Map<string, Schema.Codec<unknown>>([
   ["task", AvalonTaskCardState],
@@ -28,7 +24,6 @@ const schemas = new Map<string, Schema.Codec<unknown>>([
   ["doc", AvalonDocCardState],
   ["chart", AvalonChartCardState],
   ["visual", AvalonVisualCardState],
-  [AVALON_UI_CARD_TYPE, AvalonUiRef],
 ]);
 
 export const validateState = Effect.fn("AvalonWidgetRegistry.validateState")(function* (

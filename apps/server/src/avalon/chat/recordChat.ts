@@ -19,6 +19,7 @@ import {
   systemWho,
   type ViewedRecord,
 } from "../spaceEngine/service/chatRefs.ts";
+import { stageLabel } from "../spaceEngine/service/words.ts";
 import { timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
 
@@ -75,6 +76,7 @@ export const chatRefOf = Effect.fn("AvalonRecordChat.ref")(function* (
     space: rec.space,
     title: recordTitle(rec.cKind, rec.row),
     state,
+    stage: stage === null ? null : stageLabel(rec.cKind, stage),
     dueAt: dueIso,
     dueAllDay,
     late,

@@ -16,6 +16,7 @@ import { AVALON_ONLY } from "../../../lib/avalonOnly";
 import { useOpenWorkspaceDetail } from "../../layout/useOpenWorkspaceDetail";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
 import {
+  AVALON_OPEN_RECORD,
   avalonTaskCardWithoutThread,
   type AvalonTaskCardView,
   type AvalonTaskTone,
@@ -111,6 +112,7 @@ export function AvalonTaskDetails({
   readonly environmentId: EnvironmentId;
   readonly readOnly: boolean;
 }) {
+  const m = useMessages();
   const open = useAvalonWorkLink();
   const key = task.workKey;
   return (
@@ -118,7 +120,7 @@ export function AvalonTaskDetails({
       {key === null ? null : (
         <View className="flex-row">
           <Chip
-            label={key}
+            label={m(AVALON_OPEN_RECORD)}
             onPress={() => open("AvalonRecordLanding", { environmentId, orgId: task.orgId, key })}
           />
         </View>

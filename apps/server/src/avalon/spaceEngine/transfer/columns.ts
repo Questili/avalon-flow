@@ -9,7 +9,20 @@ import { kindWords, labelOf, optionLabel } from "../service/words.ts";
 
 const AS_ALIASES: Readonly<Record<string, ReadonlyArray<string>>> = {
   email: ["email", "e mail", "email address", "mail", "emails"],
-  phone: ["phone", "phone number", "mobile", "telephone", "tel", "cell", "phones"],
+  phone: [
+    "phone",
+    "phone number",
+    "mobile",
+    "telephone",
+    "tel",
+    "cell",
+    "phones",
+    "whatsapp",
+    "contact no",
+    "contact number",
+    "mob",
+    "ph",
+  ],
   address: ["address", "street address", "billing address", "postal address"],
   web: ["website", "web", "url", "link", "site"],
   place: ["state", "state name", "state code"],
@@ -24,7 +37,23 @@ const PLAIN_WORDS: Partial<Record<AvalonEngineTransferField["kind"], ReadonlyArr
   person: ["person", "owner", "who", "assignee", "assigned to"],
   number: ["number", "quantity", "qty", "count"],
 };
-const TITLE_WORDS = ["name", "title", "subject", "description", "what"];
+/** Words sheets use for one another, whatever the field itself is called. */
+const SAME_WORDS = [
+  ["due", "due date", "due by", "due on", "deadline"],
+  ["quantity", "qty"],
+  ["role", "designation", "job title", "position"],
+  ["rate", "unit price", "price"],
+];
+export const TITLE_WORDS = [
+  "name",
+  "title",
+  "subject",
+  "description",
+  "what",
+  "item",
+  "item name",
+  "particulars",
+];
 const LONG_WORDS = [
   "notes",
   "note",
@@ -151,14 +180,15 @@ const isMultiTarget = (field: AvalonEngineTransferField) =>
 const LOOKED_AT = 50;
 const FITS_ENOUGH = 0.8;
 /** Fields that hold the same sort of thing, so what is in a column can't tell one from another. */
-const familyOf = ({ name, kind }: AvalonEngineTransferField) =>
+const familyOf = ({ name, kind, choices }: AvalonEngineTransferField) =>
   kind === "date" || kind === "datetime"
     ? "date"
     : kind === "number" || kind === "money"
       ? "amount"
       : kind === "person" || kind === "people"
         ? "person"
-        : kind === "choice" || kind === "yesno"
+        : // A column of yes and no says nothing of what it is about.
+          kind === "choice" && !(choices ?? []).some((one) => fold(one.label) === "yes")
           ? name
           : undefined;
 
@@ -170,6 +200,8 @@ export const guessColumns = (
   c: C,
   kindName: string,
   fits: (field: AvalonEngineTransferField, cell: string, header: string) => boolean,
+  /** For what belongs to the record a row is about: only what a column's name or its addresses say. */
+  beside = false,
 ): ReadonlyArray<AvalonEngineTransferColumn> => {
   const kind = c.kinds[kindName];
   const taken = new Set<string>();
@@ -193,6 +225,8 @@ export const guessColumns = (
       words.add(fold(kw.one));
       words.add(fold(field.linkKind));
     }
+    for (const alike of SAME_WORDS)
+      if (alike.includes(fold(field.label))) for (const word of alike) words.add(word);
     words.delete("");
     return { field, words };
   });
@@ -245,7 +279,8 @@ export const guessColumns = (
   headers.forEach((header, index) => {
     if (targets[index] !== "skip") return;
     const folded = fold(header);
-    if (folded === "") return;
+    // One letter begins too many words to mean any.
+    if (folded.length < 2) return;
     const remaining = fields
       .filter((field) => isMultiTarget(field) || !taken.has(field.name))
       .filter((field) => couldHold(field, index))
@@ -274,42 +309,75 @@ export const guessColumns = (
 
   const own = kindWords(kindName, (kind?.d ?? {}) as { words?: unknown });
   const ownWords = new Set(["of", "the", ...fold(`${own.one} ${own.many}`).split(" ")]);
+  // Where a record is only numbered, the one text it can't be without is what people call it by.
+  const texts = fields.filter((field) => field.kind === "text" && field.need && !field.hasStart);
+  const called = fields.some((field) => field.name === kind?.title[0])
+    ? kind?.title[0]
+    : texts.length === 1
+      ? texts[0]!.name
+      : undefined;
   // Last, a plain word such as "Amount", where only one field left could hold it.
   headers.forEach((header, index) => {
     if (targets[index] !== "skip") return;
     const folded = fold(header);
     const left = fields.filter((field) => !isMultiTarget(field) && !taken.has(field.name));
-    const title = left.find((field) => field.name === kind?.d.title);
+    const title = left.find((field) => field.name === called);
+    // A plain "Date" is the day it happened, where the Space offers today for one of them.
+    const usual =
+      folded === "date"
+        ? Object.values(kind?.fields ?? {}).filter(
+            ({ d, ty }) => ty.t === "date" && !d.auto && /^(?:today|now)$/.test(String(d.suggest)),
+          )
+        : [];
     const alike = left.filter((field) =>
-      kind?.fields[field.name]?.d.long === true
-        ? LONG_WORDS.includes(folded)
-        : PLAIN_WORDS[field.kind]?.includes(folded) === true,
+      usual.length === 1
+        ? field.name === usual[0]!.name
+        : kind?.fields[field.name]?.d.long === true
+          ? LONG_WORDS.includes(folded)
+          : PLAIN_WORDS[field.kind]?.includes(folded) === true,
     );
     const only =
-      alike.length > 1 ? alike.filter((field) => LONG_WORDS.includes(fold(field.label))) : alike;
-    // "Client name", and "Client" by itself, name a client.
+      alike.length > 1
+        ? alike.filter((field) =>
+            [...LONG_WORDS, ...(PLAIN_WORDS[field.kind] ?? [])].includes(fold(field.label)),
+          )
+        : alike;
+    // "Client name", and "Client" by itself, name a client; so does "Contact person" a contact.
     const bare = folded
       .split(" ")
       .filter((word) => !ownWords.has(word))
       .join(" ");
-    const hit =
-      title !== undefined && (TITLE_WORDS.includes(bare) || bare === "")
+    const named =
+      TITLE_WORDS.includes(bare) || bare === "" || (bare === "person" && bare !== folded);
+    // Under a kind's bare name stands whatever reaches it: a number, an address, else its name.
+    const reached =
+      beside && folded !== "" && bare === "" && !heldIn[index]!.some((cell) => /\p{L}/u.test(cell))
+        ? fields.find((field) => kind?.fields[field.name]?.d.as && holds(field, index))
+        : undefined;
+    const hit = reached
+      ? reached
+      : title !== undefined && named
         ? title
         : only.length === 1
           ? only[0]
           : undefined;
-    if (hit === undefined) return;
+    if (hit === undefined || folded === "") return;
     targets[index] = hit.name;
     guessed[index] = true;
-    taken.add(hit.name);
+    if (!isMultiTarget(hit)) taken.add(hit.name);
   });
 
   // What is in a column says what it is, where as many columns fit as fields are still needed.
   const left = fields.filter((field) => !taken.has(field.name) && !targets.includes(field.name));
   /** Text written one way, such as an email address, tells itself apart too. */
   const familyIn = (field: AvalonEngineTransferField) => {
-    const as = field.kind === "text" ? kind?.fields[field.name]?.d.as : undefined;
-    return as === undefined || as === "phone" || fits(field, "x", "") ? familyOf(field) : as;
+    const written = field.kind === "text" || field.kind === "texts";
+    const as = written ? kind?.fields[field.name]?.d.as : undefined;
+    return as === undefined || as === "phone" || fits(field, "x", "")
+      ? beside
+        ? undefined
+        : familyOf(field)
+      : as;
   };
   for (const [family, some] of Map.groupBy(left, familyIn)) {
     if (family === undefined) continue;
@@ -333,11 +401,17 @@ export const guessColumns = (
   }
 
   // A record that must have a name goes by the first column that gives every row its own words.
-  const title = fields.find((field) => field.name === kind?.d.title);
+  const title = fields.find((field) => field.name === kind?.title[0]);
   const waits = fields.some(
     (field) => field.need && field.kind === "link" && !taken.has(field.name),
   );
-  if (title?.need === true && title.kind === "text" && !taken.has(title.name) && !waits) {
+  if (
+    !beside &&
+    title?.need === true &&
+    title.kind === "text" &&
+    !taken.has(title.name) &&
+    !waits
+  ) {
     const looked = Math.min(rows.length, LOOKED_AT);
     const at = headers.findIndex((_, index) => {
       const cells = heldIn[index]!;

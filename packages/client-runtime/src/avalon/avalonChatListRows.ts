@@ -563,15 +563,9 @@ export function avalonChatListAgents(
 /** Above the agents not yet talked to: each row opens a chat with that agent. */
 export const AVALON_CHATS_AGENTS_TITLE = "Agents you can message";
 
-/** One line on the first Chats screen until the person dismisses it on this phone. */
-export const AVALON_CHATS_INTRO = {
-  line: "Avalon Flow is your company's assistant: tell one of its agents what you need, and it gets started.",
-  dismiss: "Dismiss",
-} as const;
-
 /** A teammate's first look, before anyone has started a chat with them. */
 export const AVALON_TEAMMATE_WELCOME = {
-  title: "Welcome to the team",
+  title: "No chats yet",
   detail: "When someone on your team starts a chat with you, it shows up here.",
 };
 

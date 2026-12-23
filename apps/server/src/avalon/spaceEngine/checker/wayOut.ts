@@ -1,7 +1,7 @@
 // wayOut.ts: every unfinished record needs a way to a finished step that nothing in the company can block.
 // It is looked for in the rules themselves, for any company at all, so no company has to be built to find it.
 import { linkedKind } from "../world.ts";
-import { takenBy, type C, type CKind, type Field, type Node, type T } from "../lang.ts";
+import { takenBy, whoSet, type C, type CKind, type Field, type Node, type T } from "../lang.ts";
 import { isKept as goesOn } from "../engine.ts";
 import { withFilled } from "./always.ts";
 import {
@@ -197,6 +197,11 @@ export function waysOut(now: C, live?: C): WaysOut {
         const set = new Map([...w.set, ...more]);
         p.writes = [...p.writes.slice(0, -1), { ...w, id: p.nextWrite(), set, touch }];
       };
+      /** Whoever does this is written beside what it changes, unless it says the same again. */
+      const signed = (kind: CKind, names: Iterable<string>) => {
+        const who = whoSet(kind, names);
+        if (who.length) fillIn(who.map((name) => [name, p.anything(kind.fields[name]!.ty, false)]));
+      };
       const worked = (node: Node, f: Field, id: string): Val => {
         const w = p.writes.at(-1)!;
         const isMoving = meets(footOf(c, node, w.kind).far, w.touch);
@@ -360,6 +365,7 @@ export function waysOut(now: C, live?: C): WaysOut {
           if (f.d.type === "serial" && !f.d.at) fillIn([[f.name, p.something()]]);
           if (f.start && !given.has(f.name)) fillIn([[f.name, worked(f.start, f, id)]]);
         }
+        signed(kind, given.keys());
         const up = kind.part && p.read(id, kind.part.field, p.writes.length);
         const held = up && isSym(up) ? unlocked(p.rep(up.sym)) : undefined;
         if (held) return held;
@@ -424,6 +430,7 @@ export function waysOut(now: C, live?: C): WaysOut {
             set: given,
             touch: touched([...given.keys(), "changed_at"]),
           });
+          signed(kind, given.keys());
           const wrong = comesAgain(kind, id, v0) ?? saved(v0);
           if (wrong) return wrong;
           continue;
@@ -445,6 +452,7 @@ export function waysOut(now: C, live?: C): WaysOut {
             const v = p.writes.length;
             const touch = touched([...given.keys(), "changed_at"]);
             push({ obj: id, kind: kind.name, each: { by, isAll }, set: given, touch });
+            signed(kind, given.keys());
             const wrong = saved(v);
             if (wrong) return wrong;
           }
@@ -452,15 +460,26 @@ export function waysOut(now: C, live?: C): WaysOut {
         }
         const move = kind.d.moves![act.by!]!;
         const set = new Map<string, Val>([["stage", word(move.to)], ...given]);
-        for (const name of move.clears ?? []) set.set(name, null);
         const facts = ["changed_at", "stage_since"];
-        push({ obj: id, kind: kind.name, set, touch: touched([...set.keys(), ...facts]) });
+        const clears = move.clears ?? [];
+        push({
+          obj: id,
+          kind: kind.name,
+          set,
+          touch: touched([...set.keys(), ...clears, ...facts]),
+        });
         const refused = onlyIf(kind, act.by!, id);
         if (refused) return refused;
+        fillIn(clears.map((name) => [name, null]));
         for (const { name, node } of kind.sets[act.by!] ?? [])
           fillIn([[name, worked(node, kind.fields[name]!, id)]]);
         for (const f of Object.values(kind.fields))
           if (f.d.type === "serial" && f.d.at === act.by) fillIn([[f.name, p.something()]]);
+        signed(kind, [
+          ...given.keys(),
+          ...clears,
+          ...(kind.sets[act.by!] ?? []).map((x) => x.name),
+        ]);
         const v = p.writes.length;
         for (const name of move.asks ?? []) {
           const why = { say: `it needs ${said(name)}`, needs: { of: act.of, field: name } };
@@ -1093,7 +1112,7 @@ const isEqual = (q: Company, a: Val, b: Val): boolean => {
 type Pair = { by: string[]; where?: Node | undefined; from?: Node; to?: Node; say: string };
 const pairsOf = (k: CKind): Pair[] => [
   ...(k.unique ? [{ by: k.unique.fields, where: k.unique.where, say: k.unique.say }] : []),
-  ...(k.apart ? [k.apart] : []),
+  ...(k.apart ? k.apart.by.map((by) => ({ ...k.apart!, by })) : []),
 ];
 const pairFoot = (c: C, k: CKind, { by, where, from, to }: Pair) => {
   const feet = [where, from, to].flatMap((n) => (n ? [footOf(c, n, k.name)] : []));

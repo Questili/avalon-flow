@@ -37,6 +37,7 @@ import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
 import { AvalonUpdatedLine } from "./AvalonUpdatedLine";
 import { AvalonWaitingBody } from "./AvalonWaitingPage";
 import { avalonWaitingWatcher } from "./avalonWaitingWatcher";
+import { closeAvalonImportFile, avalonImportFileAtom } from "./engine/importFile";
 import { avalonEngineQuickAddAtom } from "./engine/useEngineSearch";
 import {
   AVALON_SETTINGS_TITLE,
@@ -60,6 +61,9 @@ const EngineQuickAddHost = avalonLazy(() =>
 );
 const AvalonPeoplePickerLazy = avalonLazy(() =>
   import("./AvalonPeopleChat").then((module) => ({ default: module.AvalonPeoplePickerHost })),
+);
+const EngineImportFileHost = avalonLazy(() =>
+  import("./engine/EngineImportFile").then((module) => ({ default: module.EngineImportFileHost })),
 );
 const AvalonConnectServer = avalonLazy(() =>
   import("./AvalonConnectServer").then((module) => ({ default: module.AvalonConnectServer })),
@@ -91,6 +95,7 @@ export function AvalonDialogsWhenOpen() {
   const lead = useAtomValue(avalonLeadFormAtom);
   const group = useAtomValue(avalonGroupFormAtom);
   const engineQuickAdd = useAtomValue(avalonEngineQuickAddAtom);
+  const importing = useAtomValue(avalonImportFileAtom);
   return (
     <>
       <AvalonLazy
@@ -122,6 +127,9 @@ export function AvalonDialogsWhenOpen() {
         onDismiss={() => appAtomRegistry.set(avalonEngineQuickAddAtom, null)}
       >
         {engineQuickAdd === null ? null : <EngineQuickAddHost />}
+      </AvalonLazy>
+      <AvalonLazy line fallback={<AvalonLoadingLine />} onDismiss={closeAvalonImportFile}>
+        {importing === null ? null : <EngineImportFileHost />}
       </AvalonLazy>
     </>
   );

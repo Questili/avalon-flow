@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   AVALON_COMPANY,
+  AVALON_COMPANY_SETTINGS,
   avalonCompanyCountrySuggestion,
   avalonCompanyDraftEdit,
   avalonCompanyDraftOf,
@@ -197,7 +198,6 @@ function Profile(
           waiting ? m(AVALON_COMPANY.countryRequired) : null,
           profile.legalName === null ? m(AVALON_COMPANY.templateName) : null,
           m(AVALON_COMPANY.templateOptional),
-          m(AVALON_COMPANY.finishOnComputer),
         ]
           .filter(Boolean)
           .join("\n")}
@@ -226,6 +226,15 @@ function Profile(
           );
         })
       )}
+      {canEdit ? (
+        <ListSection>
+          <ListActionRow
+            icon="pencil"
+            label={empty ? AVALON_COMPANY_SETTINGS.add : AVALON_COMPANY_SETTINGS.editTitle}
+            onPress={() => navigation.navigate("AvalonCompanyForm", { environmentId, orgId })}
+          />
+        </ListSection>
+      ) : null}
       <AvalonWorkdaysSection
         environmentId={environmentId}
         orgId={orgId}

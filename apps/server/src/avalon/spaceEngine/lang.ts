@@ -78,7 +78,8 @@ export type Read = { steps: Step[]; kind: string; name: string };
 
 /** One label, or one for each language. */
 export type Words = string | Record<string, string>;
-export type OnlyIf = { say: string; is: string };
+/** A test and what is said when it fails. `tell` says it to everyone it stops, also over what they can't open. */
+export type OnlyIf = { say: string; is: string; tell?: boolean };
 export type WaitDef = { on: string; by?: string; while?: string; say?: string };
 export type FieldDef = {
   type: string;
@@ -94,6 +95,8 @@ export type FieldDef = {
   need_at?: string[];
   /** Filled by its start, a move or the app. No form asks for it. */
   auto?: boolean;
+  /** The field this person was the last to change. The app writes it, however that field changed. */
+  who_set?: string;
   /** What an agent writes in this field waits for a person's tap. */
   tap?: boolean;
   start?: string;
@@ -103,6 +106,8 @@ export type FieldDef = {
   to?: string;
   part?: boolean;
   many?: boolean;
+  /** A person field that takes an agent too. */
+  agents?: boolean;
   time?: boolean;
   unit?: string;
   signed?: boolean;
@@ -136,7 +141,8 @@ export type Worked =
 export type Late = true | ReadonlyArray<string>;
 export const formulaOf = (worked: Worked) => (typeof worked === "object" ? worked.is : worked);
 export type KindDef = {
-  title?: string;
+  /** What a record is called after: a field or value, or two in a list, as a product and its branch. */
+  title?: string | string[];
   words?: Record<string, Words>;
   /** Asked once when a record is added, never again, so it may read today. */
   only_if?: OnlyIf | Record<string, OnlyIf>;
@@ -145,7 +151,8 @@ export type KindDef = {
   posted?: boolean;
   currency?: string;
   fields: Record<string, FieldDef>;
-  stages?: Record<string, { locks?: boolean }>;
+  /** `always` is so for as long as a record is at the stage, whatever changes anywhere. */
+  stages?: Record<string, { locks?: boolean; always?: OnlyIf | Record<string, OnlyIf> }>;
   moves?: Record<
     string,
     {
@@ -171,12 +178,27 @@ export type KindDef = {
   /** The one tap a list offers beside each record: a move that finishes it, or a yes or no to tick. */
   tick?: string;
   values?: Record<string, Worked>;
-  rules?: Record<string, { say: string; is: string }>;
+  rules?: Record<string, OnlyIf>;
   unique?:
     | string[]
-    | { fields: string[]; where?: string; say?: string; takes_over?: Record<string, string> };
+    | {
+        fields: string[];
+        where?: string;
+        say?: string;
+        tell?: boolean;
+        takes_over?: Record<string, string>;
+      };
   same?: string[] | { fields: string[]; where?: string; say?: string };
-  apart?: { by: string[]; from: string; to: string; where?: string; say?: string };
+  /** No two that share all of `by` overlap, or no two that share any one of `each`. */
+  apart?: {
+    by?: string[];
+    each?: string[];
+    from: string;
+    to: string;
+    where?: string;
+    say?: string;
+    tell?: boolean;
+  };
   done?: string;
   waits?: WaitDef | Record<string, WaitDef>;
   repeats?: RepeatDef;
@@ -200,7 +222,10 @@ export const alsoIn = (def: Pick<Def, "roles">, role: string): ReadonlyArray<str
   return Array.isArray(also) ? also : [];
 };
 /** A role's own grants, without what else is written beside them. */
-export const grantsIn = (def: Pick<Def, "roles">, role: string): ReadonlyArray<[string, Grant]> =>
+export const grantsIn = (
+  def: Pick<Def, "roles">,
+  role: string,
+): ReadonlyArray<[string, Grant | Grant[]]> =>
   Object.entries(def.roles?.[role] ?? {}).filter(([kind]) => kind !== ALSO);
 const MOST_LEAD = 3;
 /** One block of a screen: a list, some figures, some buttons or a record's own fields. */
@@ -236,8 +261,11 @@ export type Def = {
   >;
   kinds: Record<string, KindDef>;
   figures?: Record<string, Worked>;
-  /** What each role sees and does, by kind. Beside the kinds may stand `also`: read it with `alsoIn`. */
-  roles?: Record<string, Record<string, Grant>>;
+  /**
+   * What each role sees and does, by kind. A list opens some records one way and others another, as
+   * one's own with more of them shown. Beside the kinds may stand `also`: read it with `alsoIn`.
+   */
+  roles?: Record<string, Record<string, Grant | Grant[]>>;
   screens?: Record<string, Record<string, unknown> | null>;
   /** What it does by itself, as whoever published it. */
   automations?: Record<string, AutomationDef>;
@@ -269,6 +297,13 @@ export type Field = {
   applies?: ReadonlyArray<{ readonly field: string; readonly is: ReadonlyArray<string> }>;
   from?: string;
 };
+/** The fields that say who last changed one of these. */
+export const whoSet = (k: CKind, names: Iterable<string>): string[] => {
+  const those = Object.values(k.fields).filter((f) => f.d.who_set !== undefined);
+  if (!those.length) return [];
+  const set = new Set(names);
+  return those.filter((f) => set.has(f.d.who_set!)).map((f) => f.name);
+};
 export type Wait = {
   name: string;
   on: string;
@@ -280,20 +315,35 @@ export type Wait = {
   say?: string;
 };
 export type Val = { name: string; node: Node; i: number; late?: Late };
-export type Rule = { name: string; say: string; kind: string; node: Node; reads: Read[] };
+export type Rule = {
+  name: string;
+  say: string;
+  /** Everyone it stops is told why. */
+  tell?: boolean;
+  kind: string;
+  /** Where its kind says it, as `rules.<name>`. */
+  at: string;
+  /** The stage it holds at, when the kind wrote it there; its formula is then "not at that stage, or" what was written. */
+  while?: string;
+  node: Node;
+  reads: Read[];
+};
 export type Uniq = {
   fields: string[];
   where?: Node | undefined;
   say: string;
+  tell?: boolean;
   reads: Read[];
   takesOver?: ReadonlyArray<{ readonly name: string; readonly node: Node }> | undefined;
 };
 export type Apart = {
-  by: string[];
+  /** Two meet when all the fields of any one of these are the same. */
+  by: ReadonlyArray<string[]>;
   from: Node;
   to: Node;
   where?: Node | undefined;
   say: string;
+  tell?: boolean;
   reads: Read[];
 };
 export type RepeatDef = string | { on: string; every: string; when?: string };
@@ -318,6 +368,8 @@ export type Makes = {
 export type CKind = {
   name: string;
   d: KindDef;
+  /** What a record is called after, the main one first. */
+  title: ReadonlyArray<string>;
   fields: Record<string, Field>;
   values: Record<string, Val>;
   rules: Rule[];
@@ -342,6 +394,8 @@ export type CKind = {
   cur: string;
 };
 export type CGrant = {
+  /** Where its role says it, as `roles.staff.orders`, or `roles.staff.orders.2` in a list of them. */
+  at: string;
   see?: Node | undefined;
   show?: Set<string> | undefined;
   full: Set<string>;
@@ -365,7 +419,8 @@ export type C = {
     string,
     { node: Node; dated: boolean; splits: string[]; late?: Late; words?: Words }
   >;
-  roles: Record<string, Record<string, CGrant>>;
+  /** What each role gives on a kind: every grant for its own records, as if each were held apart. */
+  roles: Record<string, Record<string, ReadonlyArray<CGrant>>>;
   /** The roles each brings with it, by its name and by its name in its Space. Read through `roles.ts`. */
   also: Record<string, ReadonlyArray<string>>;
   lists: CList[];
@@ -1293,6 +1348,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     kinds[k] = {
       name: k,
       d,
+      title: d.title === undefined ? [] : [d.title].flat(),
       fields: named(),
       values: named(),
       rules: [],
@@ -1322,7 +1378,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         kinds[k]!.fields[f] = {
           name: f,
           ty: fieldType(k, f, fd, `kinds.${k}.fields.${f}`),
-          d: fd,
+          d: fd.who_set === undefined ? fd : { ...fd, auto: true },
           ...(from ? { from } : {}),
         };
         if (fd.part) kinds[k]!.part = { field: f, to: fd.to! };
@@ -1339,14 +1395,20 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     };
     const once = (from: KindDef["only_if"], step: string, place: string) => {
       if (!from) return;
-      const several = typeof (from as OnlyIf).is === "string" ? { only_if: from as OnlyIf } : from;
       ck.only[step] = [];
-      for (const [name, x] of Object.entries(several as Record<string, OnlyIf>))
+      for (const [name, { say, is, tell }] of testsIn(from, "only_if"))
         guard(() => {
-          if (typeof x?.say !== "string" || typeof x.is !== "string")
-            throw new Problem(place, "`only_if` needs `say`, the words, and `is`, the test.");
-          const node = want(formula(x.is, place, k), "bool", { place, stack: [] }, "`only_if`");
-          ck.only[step]!.push({ name, say: x.say, kind: k, node, reads: [] });
+          const node = want(formula(is, place, k), "bool", { place, stack: [] }, "`only_if`");
+          const written = place.slice(at.length + 1);
+          ck.only[step]!.push({
+            name,
+            say,
+            kind: k,
+            at: written,
+            node,
+            reads: [],
+            ...(tell ? { tell } : {}),
+          });
         });
     };
     once(d.only_if, "add", `${at}.only_if`);
@@ -1398,6 +1460,16 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             );
           f.suggest = node;
         });
+      const { who_set: watched } = f.d;
+      if (watched !== undefined)
+        guard(() => {
+          const place = `${at}.fields.${f.name}.who_set`;
+          if (f.ty.t !== "person" || src !== undefined)
+            throw new Problem(place, "Only a field for one person, with no `start`, has this.");
+          const other = needs([watched], place).map((name) => ck.fields[name]!.d)[0]!;
+          if (other.auto || other.type === "serial")
+            throw new Problem(place, `"${watched}" is filled by the app, so nobody sets it.`);
+        });
       if (f.d.auto && f.d.need && src === undefined)
         problems.push(
           new Problem(
@@ -1441,8 +1513,47 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       guard(() => {
         const p = `${at}.rules.${r}`,
           node = want(formula(x.is, p, k), "bool", { place: p, stack: [] }, "A rule");
-        ck.rules.push({ name: r, say: x.say, kind: k, node, reads: [] });
+        ck.rules.push({
+          name: r,
+          say: x.say,
+          kind: k,
+          at: `rules.${r}`,
+          node,
+          reads: [],
+          ...(x.tell ? { tell: true } : {}),
+        });
       });
+    for (const [stage, x] of Object.entries(d.stages ?? {}))
+      for (const [name, { say, is, tell }] of testsIn(x?.always, stage))
+        guard(() => {
+          const written = `stages.${stage}.always${name === stage ? "" : `.${name}`}`;
+          const p = `${at}.${written}`;
+          if (["unique", "apart"].includes(name) || ck.rules.some((r) => r.name === name))
+            throw new Problem(
+              p,
+              `Another rule of ${k} is called "${name}". Give each its own name.`,
+            );
+          const held = want(formula(is, p, k), "bool", { place: p, stack: [] }, "`always`");
+          const choices: T = { t: "choice", of: ck.stages };
+          const elsewhere: Node = {
+            op: "cmp",
+            o: "!=",
+            a: { op: "stage", kind: k, ty: choices },
+            b: { op: "lit", v: stage, ty: { t: "choice", of: [stage] } },
+            day: false,
+            ty: { t: "bool" },
+          };
+          ck.rules.push({
+            name,
+            say,
+            kind: k,
+            at: written,
+            while: stage,
+            node: { op: "or", a: elsewhere, b: held, ty: { t: "bool" } },
+            reads: [],
+            ...(tell ? { tell } : {}),
+          });
+        });
     if (d.unique) {
       const uniqDef = d.unique;
       guard(() => {
@@ -1475,6 +1586,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               ? want(formula(u.where, p, k), "bool", { place: p, stack: [] }, "`where`")
               : undefined,
           say: ("say" in u && u.say) || "This is already here.",
+          ...("tell" in u && u.tell ? { tell: true } : {}),
           reads: [],
           ...(takesOver ? { takesOver } : {}),
         };
@@ -1489,11 +1601,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         if (u.takesOver)
           throw new Problem(`${p}.takes_over`, "`takes_over` can't be combined with `lasts`.");
         ck.apart = {
-          by: u.fields.filter((f) => f !== span),
+          by: [u.fields.filter((f) => f !== span)],
           from: formula(span, p, k),
           to: formula(`${span} + ${ck.fields[span]!.d.lasts}`, p, k),
           where: u.where,
           say: u.say,
+          ...(u.tell ? { tell: true } : {}),
           reads: [],
         };
         ck.unique = undefined;
@@ -1503,12 +1616,18 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         const p = `${at}.apart`,
           u = d.apart!,
           s = { place: p, stack: [] };
+        if (!u.by === !u.each)
+          throw new Problem(
+            p,
+            "Give either `by` or `each`. `by`: no two that share all of these overlap. `each`: no two that share any one of these do, as when a person and a room are each in one place at a time.",
+          );
         ck.apart = {
-          by: needs(u.by, p),
+          by: u.each ? needs(u.each, p).map((f) => [f]) : [needs(u.by!, p)],
           from: want(formula(u.from, p, k), "date", s, "`from`"),
           to: want(formula(u.to, p, k), "date", s, "`to`"),
           where: u.where ? want(formula(u.where, p, k), "bool", s, "`where`") : undefined,
           say: u.say ?? "These overlap.",
+          ...(u.tell ? { tell: true } : {}),
           reads: [],
         };
       });
@@ -1787,9 +1906,18 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               near(stage, ck.stages),
             ),
           );
-    if (d.title && !names(k).includes(d.title))
+    for (const one of ck.title)
+      if (!names(k).includes(one))
+        problems.push(new Problem(`${at}.title`, `${k} has no "${one}".`, near(one, names(k))));
+    if (
+      d.title !== undefined &&
+      (ck.title.length < 1 || new Set(ck.title).size !== ck.title.length || ck.title.length > 2)
+    )
       problems.push(
-        new Problem(`${at}.title`, `${k} has no "${d.title}".`, near(d.title, names(k))),
+        new Problem(
+          `${at}.title`,
+          `A title is one name, or two different ones such as [product, branch].`,
+        ),
       );
     if (d.repeats) {
       const rep = d.repeats;
@@ -1890,55 +2018,65 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   const roles: C["roles"] = named();
   for (const [r, grants] of Object.entries(def.roles ?? {})) {
     roles[r] = named();
-    for (const [k, g] of Object.entries(grants))
-      guard(() => {
-        const p = `roles.${r}.${k}`,
-          ck = kindOf(k, p),
-          d = def.kinds[k]!;
-        const can = [
-          ...(d.posted ? ["add", "reverse"] : ["add", "edit"]),
-          ...Object.keys(d.moves ?? {}),
-        ];
-        for (const x of g.do ?? [])
-          if (!can.includes(x))
-            throw new Problem(p + ".do", `${k} has nothing called "${x}".`, near(x, can));
-        if (typeof g.show === "string" && g.show !== "all")
-          throw new Problem(p + ".show", "`show` is all, or a list of names.", ["all"]);
-        if (Array.isArray(g.show))
-          for (const x of g.show)
-            if (!names(k).includes(x))
-              throw new Problem(p + ".show", `${k} has no "${x}".`, near(x, names(k)));
-        const full = g.in_full ?? [];
-        for (const x of full)
-          if (!ck.values[x])
+    for (const [k, given] of Object.entries(grants)) {
+      if (Array.isArray(given) && given.length === 0)
+        problems.push(
+          new Problem(`roles.${r}.${k}`, `Say which ${k} they open, or leave ${k} out.`),
+        );
+      for (const [at, g] of [given].flat().entries())
+        guard(() => {
+          const p = `roles.${r}.${k}${Array.isArray(given) ? `.${at + 1}` : ""}`,
+            ck = kindOf(k, p),
+            d = def.kinds[k]!;
+          const can = [
+            ...(d.posted ? ["add", "reverse"] : ["add", "edit"]),
+            ...Object.keys(d.moves ?? {}),
+          ];
+          for (const x of g.do ?? [])
+            if (!can.includes(x))
+              throw new Problem(p + ".do", `${k} has nothing called "${x}".`, near(x, can));
+          if (typeof g.show === "string" && g.show !== "all")
+            throw new Problem(p + ".show", "`show` is all, or a list of names.", ["all"]);
+          if (Array.isArray(g.show))
+            for (const x of g.show)
+              if (!names(k).includes(x))
+                throw new Problem(p + ".show", `${k} has no "${x}".`, near(x, names(k)));
+          const full = g.in_full ?? [];
+          for (const x of full)
+            if (!ck.values[x])
+              throw new Problem(
+                p + ".in_full",
+                `${k} has no worked-out value "${x}".`,
+                near(x, Object.keys(ck.values)),
+              );
+          for (const x of g.fixed ?? [])
+            if (!ck.fields[x] || (Array.isArray(g.show) && !g.show.includes(x)))
+              throw new Problem(
+                p + ".fixed",
+                `${r} is shown no field "${x}" of ${k} to keep as it is.`,
+                near(x, Array.isArray(g.show) ? g.show : Object.keys(ck.fields)),
+              );
+          if (ck.part)
             throw new Problem(
-              p + ".in_full",
-              `${k} has no worked-out value "${x}".`,
-              near(x, Object.keys(ck.values)),
+              p,
+              `${k} are part of ${ck.part.to}, so leave them out here: a role that opens ${ck.part.to} opens them, and one that may edit ${ck.part.to} may add and change them. For a role that may only add them, use follows instead of part.`,
             );
-        for (const x of g.fixed ?? [])
-          if (!ck.fields[x] || (Array.isArray(g.show) && !g.show.includes(x)))
-            throw new Problem(
-              p + ".fixed",
-              `${r} is shown no field "${x}" of ${k} to keep as it is.`,
-              near(x, Array.isArray(g.show) ? g.show : Object.keys(ck.fields)),
-            );
-        if (ck.part)
-          throw new Problem(
-            p,
-            `${k} are part of ${ck.part.to}, so leave them out here: a role that opens ${ck.part.to} opens them, and one that may edit ${ck.part.to} may add and change them. For a role that may only add them, use follows instead of part.`,
-          );
-        roles[r]![k] = {
-          see:
-            g.see === "all"
-              ? undefined
-              : want(formula(g.see, p + ".see", k), "bool", { place: p, stack: [] }, "`see`"),
-          show: Array.isArray(g.show) ? new Set([...g.show, ...full]) : undefined,
-          full: new Set(full),
-          fixed: new Set(g.fixed ?? []),
-          do: new Set(g.do ?? []),
-        };
-      });
+          roles[r]![k] = [
+            ...(roles[r]![k] ?? []),
+            {
+              at: p,
+              see:
+                g.see === "all"
+                  ? undefined
+                  : want(formula(g.see, p + ".see", k), "bool", { place: p, stack: [] }, "`see`"),
+              show: Array.isArray(g.show) ? new Set([...g.show, ...full]) : undefined,
+              full: new Set(full),
+              fixed: new Set(g.fixed ?? []),
+              do: new Set(g.do ?? []),
+            },
+          ];
+        });
+    }
   }
   const also: C["also"] = named();
   for (const d of defs)
@@ -2189,7 +2327,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       for (const u of [ck.unique, ck.apart, ck.same])
         if (u)
           u.reads = [
-            ...("fields" in u ? u.fields : u.by).map((name) => ({
+            ...("fields" in u ? u.fields : u.by.flat()).map((name) => ({
               steps: [],
               kind: ck.name,
               name,
@@ -2205,7 +2343,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               : []),
           ];
       const always = [
-        ...ck.rules.map((r) => [`rules.${r.name}`, r.reads] as const),
+        ...ck.rules.map((r) => [r.at, r.reads] as const),
         ["unique", ck.unique?.reads ?? []] as const,
         [ck.d.apart ? "apart" : "unique", ck.apart?.reads ?? []] as const,
         ["same", ck.same?.reads ?? []] as const,
@@ -2220,9 +2358,43 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               ["only_if"],
             ),
           );
+      for (const r of ck.rules) {
+        const outside = r.while && setOutside({ kinds }, r.node);
+        if (outside)
+          problems.push(
+            new Problem(
+              `kinds.${ck.name}.${r.at}`,
+              `This has to stay true whatever changes, but it goes by ${outside}, and nothing asks it again when that changes. Keep the answer on the record first, with \`start\` or a move's \`sets\`, and read that.`,
+            ),
+          );
+      }
     }
   if (!problems.length) problems.push(...takesProblems(c, defs));
   return { c, problems };
+}
+
+/** The tests written in one place: one that goes by `called`, or several by name. */
+export const testsIn = (
+  from: OnlyIf | Record<string, OnlyIf> | undefined,
+  called: string,
+): ReadonlyArray<readonly [string, OnlyIf]> => {
+  if (from === undefined) return [];
+  return typeof from.is === "string"
+    ? [[called, from as OnlyIf]]
+    : Object.entries(from as Record<string, OnlyIf>);
+};
+/** What a formula stands on that changes without any record changing, apart from the day. */
+function setOutside(c: Pick<C, "kinds">, n: Node): string | undefined {
+  if (n.op === "me") return "who is making a change (`me`)";
+  if (n.op === "company") return `\`company.${n.name}\``;
+  if (n.op === "workdays" || n.op === "add_workdays") return "the company's days off";
+  if (n.op === "state_of") return "the company's country";
+  if (n.op === "value") return setOutside(c, c.kinds[n.kind]!.values[n.name]!.node);
+  for (const m of inside(n)) {
+    const found = setOutside(c, m);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 /** Whether an answer depends on who is asking, itself or through a value it names. */

@@ -37,7 +37,7 @@ export const rowsFor = Effect.fn("AvalonArrivalStore.rows")(function* (
   orgId: AvalonOrgId,
   connectionId: string,
   own: ReadonlyArray<string>,
-  senders: ReadonlyArray<string> | undefined,
+  senders: ReadonlyArray<string>,
   subjects: ReadonlyArray<string>,
 ) {
   const sql = yield* SqlClient.SqlClient;

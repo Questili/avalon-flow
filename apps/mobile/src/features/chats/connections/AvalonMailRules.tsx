@@ -475,14 +475,19 @@ function MailRuleRequestEditor(
   useAvalonAskBeforeDiscard(typed);
   const cancel = () => {
     if (!typed) return props.onClose(null);
-    Dialog.alert(AVALON_FORM_DISCARD.title, undefined, [
-      { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
-      {
-        text: AVALON_FORM_DISCARD.discard,
-        style: "destructive",
-        onPress: () => props.onClose(null),
-      },
-    ]);
+    Dialog.alert(
+      AVALON_FORM_DISCARD.title,
+      undefined,
+      [
+        { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
+        {
+          text: AVALON_FORM_DISCARD.discard,
+          style: "destructive",
+          onPress: () => props.onClose(null),
+        },
+      ],
+      { cancelable: true },
+    );
   };
   return (
     <>

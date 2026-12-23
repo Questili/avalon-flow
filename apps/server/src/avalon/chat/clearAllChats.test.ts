@@ -44,7 +44,7 @@ import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { managedRoots, runClearAllChats } from "../cli/chatsCommand.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as Bills from "../bills/bills.ts";
-import { addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
+import { addTask, publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
 import { chatColumns, knownChatColumn, runClearInTransaction } from "./clearAllChats.ts";
 import { CARD_POINTERS, MESSAGE_POINTERS } from "./clearedRefs.ts";
@@ -548,6 +548,7 @@ const seedCompany = Effect.fn("test.seedCompany")(function* () {
   );
   yield* service.send(tara, { chatId: pair.chatId, body: "Just us", clientMessageId: "p1" });
 
+  yield* publishStarters(orgId, owner.personId);
   // The business those chats produced.
   for (const [registerId, prefix] of [
     ["test-clients", "TCL"],

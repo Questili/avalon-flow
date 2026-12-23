@@ -35,17 +35,6 @@ it.layer(layer)("Avalon retention", (it) => {
         for (const key of ["item:def-1", "end"])
           yield* sql`INSERT INTO avalon_lead_tool_calls (org_id, wakeup_id, call_key, request_hash) VALUES ('ambermill', ${wake.id}, ${key}, 'hash')`;
       }
-      // Held bank alert mail keeps 30 days; every other alert row stays.
-      for (const [id, outcome, days] of [
-        ["held-old", "held", 31],
-        ["held-recent", "held", 29],
-        ["unparsed-old", "unparsed", 31],
-        ["sender-old", "sender", 31],
-        ["recorded-old", "recorded", 31],
-      ] as const)
-        yield* sql`INSERT INTO avalon_bank_alerts (org_id, alert_id, connection_id, thread_id, sent_at,
-          outcome, seen_at) VALUES ('ambermill', ${id}, 'inbox', ${id}, ${now - days * DAY},
-          ${outcome}, ${now - days * DAY})`;
       for (const days of [8, 7, 6])
         yield* sql`INSERT INTO avalon_gate_hits (at, rule, attempted, place, org_id)
           VALUES (${now - days * DAY}, 'role', 'avalon.example', 'member', 'ambermill')`;
@@ -83,12 +72,6 @@ it.layer(layer)("Avalon retention", (it) => {
         { at: now - 7 * DAY },
         { at: now - 6 * DAY },
       ]);
-      assert.deepStrictEqual(
-        (yield* sql<{
-          id: string;
-        }>`SELECT alert_id AS id FROM avalon_bank_alerts ORDER BY alert_id`).map((row) => row.id),
-        ["held-recent", "recorded-old", "sender-old", "unparsed-old"],
-      );
       assert.deepStrictEqual(yield* sql`SELECT at FROM avalon_push_outcomes ORDER BY at`, [
         { at: now - 7 * DAY },
         { at: now - 6 * DAY },

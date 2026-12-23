@@ -153,11 +153,10 @@ export interface AvalonTeammate {
 /** What the Team list says beside someone who isn't simply here: quiet words, never a badge. */
 export type AvalonTeammateStatus = "Away" | "Invited" | "No access";
 
-/** "3 open tasks, 1 late", "1 open task" or "Nothing open". */
+/** "3 open, 1 late" or "Nothing open": anything in any Space that waits on them, not only tasks. */
 const avalonLoadLine = (load: { readonly open: number; readonly late: number }) => {
   if (load.open === 0) return "Nothing open";
-  const open = load.open === 1 ? "1 open task" : `${load.open} open tasks`;
-  return load.late === 0 ? open : `${open}, ${load.late} late`;
+  return load.late === 0 ? `${load.open} open` : `${load.open} open, ${load.late} late`;
 };
 
 /** The places a member's switches turn on, in the order the dock shows them. */

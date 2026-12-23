@@ -140,15 +140,16 @@ const task = (w: AvalonWidget, isKnown = known("env-home", "env-vps", "env-other
 
 describe("avalonCardView", () => {
   it("offers control only for a live local task, and keeps its Work link after completion", () => {
-    const info = { workKey: "W-12", workRecordId: "work-12", progress: "Checking totals" };
+    const info = { workKey: "tasks:12", workRecordId: "tasks:12", progress: "Checking totals" };
     for (const status of ["working", "waiting", "needs_decision"]) {
       const view = task(widget({ state: taskState({ ...info, status }) }));
       expect(view).toMatchObject({ ...info, controlId: "w1" });
       expect(view.accessibilityLabel).toContain("Checking totals");
+      expect(view.accessibilityLabel).not.toContain("tasks:12");
     }
     for (const status of ["blocked", "cancelled", "done", "failed"]) {
       expect(task(widget({ state: taskState({ ...info, status }) }))).toMatchObject({
-        workKey: "W-12",
+        workKey: "tasks:12",
         controlId: null,
         progress: null,
       });

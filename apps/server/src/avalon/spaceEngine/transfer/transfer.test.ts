@@ -24,6 +24,7 @@ import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import { escapeCsvCell } from "./csv.ts";
 import { exportTransfer } from "./exportCsv.ts";
+import { bestTab } from "./fit.ts";
 import * as SpaceViews from "../views/SpaceViews.ts";
 import * as SpaceTransfer from "./SpaceTransfer.ts";
 
@@ -92,6 +93,17 @@ const SHELF = {
           given: { type: "number", unit: "days", need: true },
           opens: { type: "date", need: true },
           shuts: { type: "date", need: true },
+        },
+      },
+      spots: {
+        title: ["crate", "side"],
+        fields: { crate: { type: "link", to: "crates" }, side: { type: "text" } },
+      },
+      stickers: {
+        title: "name",
+        fields: {
+          name: { type: "text", need: true },
+          spot: { type: "link", to: "spots", need: true },
         },
       },
       slips: {
@@ -639,6 +651,41 @@ describe("SpaceTransfer", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("finds a record by the name of what it is called after, and its second name", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const spot = (side: string) => ({
+        do: "add" as const,
+        kind: "spots",
+        with: { crate: "$crate", side },
+      });
+      yield* act("rhea", [
+        { do: "add", kind: "crates", as: "crate", with: { name: "Blue crate" } },
+        spot("left"),
+        spot("right"),
+      ]);
+      const sheet = "Name\tSpot\nFragile\tBlue crate · right";
+      const made = yield* importPaste("rhea", "shelf", "stickers", sheet);
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const sticker = yield* store.record(orgId, rhea, made.ids[0]!);
+      assert.strictEqual(sticker?.cells.spot, "spots:2");
+      // Two rows are one spot only where both its names agree.
+      const rows = ["top\tTape", "top\tGlue", "base\tFelt"].map((one) => `Blue crate\t${one}`);
+      const spots = yield* checkPaste(
+        "rhea",
+        "shelf",
+        "spots",
+        ["Crate\tSide\tSticker", ...rows].join("\n"),
+        { mapping: { columns: ["crate", "side", "stickers.name"] } },
+      );
+      assert.deepStrictEqual(
+        [spots.asks.lookAlikes, spots.willAdd, spots.beside?.[0]?.count],
+        [[], 2, 3],
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("an amount takes its currency from the far end of a chain of links", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -750,6 +797,229 @@ describe("SpaceTransfer", () => {
           name,
         );
     }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a client list brings each client's contact with it, and takes both back", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const plain = [
+        "Client\tEmail\tPhone\tCity",
+        "Aster Foods\tana@aster.test / pay@aster.test\t98765 43210\tPune",
+        "Bluebell School\t\t9.876501234E+09\tDelhi",
+        "Cobalt Works\t-\t\tPune",
+      ].join("\n");
+      const checked = yield* checkPaste("rhea", "clients", "clients", plain);
+      assert.deepStrictEqual(checked.mapping.columns, [
+        "name",
+        "contacts.emails",
+        "contacts.phones",
+        "skip",
+      ]);
+      assert.isTrue(checked.ready, JSON.stringify([checked.problems, checked.asks]));
+      assert.strictEqual(
+        checked.fields.find((one) => one.name === "contacts.emails")?.label,
+        "Contact's emails",
+      );
+      // Nothing is made for the client whose cells are empty.
+      assert.strictEqual(checked.willAdd, 3);
+      assert.deepStrictEqual(checked.beside, [{ kind: "contacts", label: "Contacts", count: 2 }]);
+      const made = yield* importPaste("rhea", "clients", "clients", plain);
+      assert.deepStrictEqual([made.added, made.beside?.[0]?.count], [3, 2]);
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const contacts = (yield* store.list(orgId, rhea, { kind: "contacts" }))!.rows;
+      assert.sameDeepMembers(
+        contacts.map(({ cells }) => [cells.name, cells.emails, cells.phones]),
+        [
+          ["Aster Foods", ["ana@aster.test", "pay@aster.test"], ["98765 43210"]],
+          ["Bluebell School", null, ["9876501234"]],
+        ],
+      );
+      const { runs } = yield* transfer.runs(as("rhea"), { orgId, space: "clients" });
+      assert.deepStrictEqual([runs[0]!.added, runs[0]!.beside?.[0]?.count], [3, 2]);
+      const undone = yield* transfer.undo(as("rhea"), { orgId, batch: made.batch });
+      assert.deepStrictEqual([undone.removed, undone.left], [5, 0]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "rows about one client are joined, and asked about where they say different things",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const sheet = [
+          "Company\tName\tEmail\tAddress",
+          "Aster Foods\tAna\tana@aster.test\t1 Lake Road",
+          "Aster Foods\tBen\tben@aster.test\t",
+          "\tCy\tcy@aster.test\t",
+          "Bluebell\tDee\tdee@bluebell.test\t2 Hill Road",
+          "Bluebell\tEli\teli@bluebell.test\t9 Far Street",
+          "Bluebell\tDee\tdee@bluebell.test\t2 Hill Road",
+        ].join("\n");
+        const asked = yield* checkPaste("rhea", "clients", "clients", sheet);
+        assert.deepStrictEqual(asked.mapping.columns, [
+          "name",
+          "contacts.name",
+          "contacts.emails",
+          "address",
+        ]);
+        assert.include(asked.notices.join(), "Rows 2, 3 are about the same client as a row above");
+        assert.deepStrictEqual(asked.problems, []);
+        assert.deepStrictEqual(
+          asked.asks.lookAlikes.map((one) => [one.row, one.joins]),
+          [
+            [5, 4],
+            [6, undefined],
+          ],
+        );
+        assert.include(
+          asked.asks.lookAlikes[0]!.reason,
+          '"2 Hill Road" there and "9 Far Street" here',
+        );
+        const answers = { joinRows: [5], skipRows: [6] };
+        const settled = yield* checkPaste("rhea", "clients", "clients", sheet, answers);
+        assert.isTrue(settled.ready, JSON.stringify([settled.problems, settled.asks]));
+        assert.deepStrictEqual([settled.willAdd, settled.beside?.[0]?.count], [2, 5]);
+        // Kept apart, it is a client of its own.
+        const apart = yield* checkPaste("rhea", "clients", "clients", sheet, {
+          keepBoth: [5],
+          skipRows: [6],
+        });
+        assert.strictEqual(apart.willAdd, 3, JSON.stringify(apart.asks));
+        // What follows a row that is left out is about that row, not the one above it.
+        const without = yield* checkPaste("rhea", "clients", "clients", sheet, {
+          skipRows: [2, 5, 6],
+        });
+        assert.strictEqual(without.skippedCount, 4);
+        yield* importPaste("rhea", "clients", "clients", sheet, answers);
+        const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+        const clients = (yield* store.list(orgId, rhea, { kind: "clients" }))!.rows;
+        const nameOf = new Map(clients.map((one) => [one.id, [one.cells.name, one.cells.address]]));
+        const contacts = (yield* store.list(orgId, rhea, { kind: "contacts" }))!.rows;
+        assert.sameDeepMembers(
+          contacts.map(({ cells }) => [cells.name, nameOf.get(String(cells.client))]),
+          [
+            ["Ana", ["Aster Foods", "1 Lake Road"]],
+            ["Ben", ["Aster Foods", "1 Lake Road"]],
+            ["Cy", ["Aster Foods", "1 Lake Road"]],
+            ["Dee", ["Bluebell", "2 Hill Road"]],
+            ["Eli", ["Bluebell", "2 Hill Road"]],
+          ],
+        );
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an invoice said once for each line is one invoice with its lines", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      const sheet = [
+        "Invoice No\tClient\tFor\tDue\tParticulars\tQty\tRate",
+        "7\tOrbit Dental\tDesign\t30 Dec 2026\tLogo\t1\t$ 1,200.50",
+        "7\tOrbit Dental\tDesign\t30 Dec 2026\tCards\t2\t$ 40",
+        "8\tOrbit Dental\tDesign\t30 Dec 2026\tSigns\t3\t1.5L",
+        "\t\t\t\tTotal\t6\t",
+      ].join("\n");
+      const checked = yield* checkPaste("rhea", "invoices", "invoices", sheet);
+      assert.deepStrictEqual(checked.mapping.columns, [
+        "skip",
+        "client",
+        "what",
+        "due",
+        "lines.what",
+        "lines.qty",
+        "lines.rate",
+      ]);
+      assert.include(checked.notices.join(), "Left out a total: Total 6");
+      // A bare $ names no currency, so the one it was read as is shown.
+      assert.isTrue(checked.asks.currency);
+      const mapping = { ...checked.mapping, currency: "USD" };
+      const usd = yield* checkPaste("rhea", "invoices", "invoices", sheet, { mapping });
+      assert.isTrue(usd.ready, JSON.stringify([usd.problems, usd.asks]));
+      assert.deepStrictEqual([usd.willAdd, usd.beside?.[0]?.count], [2, 3]);
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const made = yield* transfer.apply(as("rhea"), {
+        orgId,
+        space: "invoices",
+        kind: "invoices",
+        fingerprint: usd.fingerprint,
+        requestId: nextReq(),
+        source: { _tag: "paste", text: sheet },
+        mapping: usd.mapping,
+      });
+      const rhea = yield* store.who(orgId, { id: "rhea", owner: true });
+      const lines = (yield* store.list(orgId, rhea, { kind: "lines" }))!.rows;
+      assert.sameDeepMembers(
+        lines.map(({ cells }) => [cells.what, cells.qty, cells.rate]),
+        [
+          ["Logo", 1, { USD: 120_050 }],
+          ["Cards", 2, { USD: 4_000 }],
+          ["Signs", 3, { USD: 15_000_000 }],
+        ],
+      );
+      const undone = yield* transfer.undo(as("rhea"), { orgId, batch: made.batch });
+      assert.deepStrictEqual([undone.removed, undone.left], [5, 0]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "a file is offered the kind it suits, and a workbook the sheet that suits the kind",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const transfer = yield* SpaceTransfer.SpaceTransfer;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const best = (who: string, name: string, text: string) =>
+          Effect.map(
+            transfer.fit(as(who), { orgId, name, data: Buffer.from(text).toString("base64") }),
+            (one) => one.best.map(({ kind }) => kind),
+          );
+        const clients = "Client,Email,Phone,City\nAster Foods,ana@aster.test,98765 43210,Pune";
+        const tasks = "Task,Assigned to,Deadline\nShip header,Dev,12 Dec 2026\nCall Orbit,Rhea,";
+        const spent = "Date,Particulars,Category,Amount\n2026-12-01,Taxi,Travel,1250";
+        assert.deepStrictEqual(yield* best("rhea", "list.csv", clients), ["clients"]);
+        assert.deepStrictEqual(yield* best("rhea", "sheet.csv", tasks), ["tasks"]);
+        assert.deepStrictEqual(yield* best("rhea", "sheet.csv", spent), ["expenses"]);
+        for (const unsure of ["a,b,c\nq,w,e\nr,t,y", "Name\nPune\nDelhi", "Step,What\n1,Open it"])
+          assert.deepStrictEqual(yield* best("rhea", "sheet.csv", unsure), [], unsure);
+        // What someone can't add to is never offered.
+        assert.deepStrictEqual(yield* best("dev", "sheet.csv", spent), []);
+
+        const asker = yield* engine.asker(as("rhea"), orgId);
+        const tabs = [
+          { name: "READ ME", rows: [["How to use this"], ["One row a client"], ["Send it back"]] },
+          {
+            name: "Lists",
+            rows: [
+              ["Source", "City"],
+              ["Referral", "Pune"],
+              ["Website", "Delhi"],
+            ],
+          },
+          { name: "Sheet3", rows: clients.split("\n").map((line) => line.split(",")) },
+          { name: "Sheet4", rows: tasks.split("\n").map((line) => line.split(",")) },
+        ];
+        const tab = (space: string, kind: string) => bestTab(asker, { space, kind }, tabs);
+        assert.strictEqual(yield* tab("clients", "clients"), "Sheet3");
+        assert.strictEqual(yield* tab("tasks", "tasks"), "Sheet4");
+      }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "a column of ticks is no field's by itself, and names of records are their link's",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const ticks = yield* checkPaste("rhea", "clients", "clients", "Name\tVisited\nAster\t✓");
+        assert.deepStrictEqual(ticks.mapping.columns, ["name", "skip"]);
+        const ticked = yield* checkPaste("rhea", "clients", "clients", "Name\tProspect\nAster\t✓");
+        assert.isTrue(ticked.ready, JSON.stringify(ticked.problems));
+        const party = "Subject\tParty\nSigns\tOrbit Dental\nCards\tLumen Grove";
+        const linked = yield* checkPaste("rhea", "invoices", "invoices", party);
+        assert.deepStrictEqual(linked.mapping.columns, ["what", "client"]);
+      }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a file or a list too large is said so or brought whole, never cut", () =>
@@ -892,6 +1162,17 @@ describe("SpaceTransfer", () => {
         read.columns.map((one) => one.target),
         ["code", "worth", "keeper", "skip"],
       );
+      const spoken = yield* checkPaste(
+        "rhea",
+        "shelf",
+        "boxes",
+        "Item Name\tAmount\tOwner\nB-2\t40/-\tRhea Kapoor\nB-3\tRs 1,250 /-\tRhea Kapoor",
+      );
+      assert.deepStrictEqual(
+        spoken.columns.map((one) => one.target),
+        ["code", "worth", "keeper"],
+      );
+      assert.deepStrictEqual(spoken.problems, []);
     }).pipe(Effect.provide(testLayer)),
   );
 

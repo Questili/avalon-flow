@@ -6,6 +6,8 @@ import {
   type AvalonEngineTransferCheckInput,
   type AvalonEngineTransferExport,
   type AvalonEngineTransferExportInput,
+  type AvalonEngineTransferFit,
+  type AvalonEngineTransferFitInput,
   type AvalonEngineTransferRunsInput,
   type AvalonEngineTransferRunsPage,
   type AvalonEngineTransferUndoInput,
@@ -20,6 +22,7 @@ import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { SpaceEngine } from "../service/SpaceEngine.ts";
 import { SpaceViews } from "../views/SpaceViews.ts";
 import { exportTransfer } from "./exportCsv.ts";
+import { bestPlaces } from "./fit.ts";
 import { applyImport, planImport } from "./importPlan.ts";
 import { listTransferRuns, undoTransferBatch } from "./batches.ts";
 import { settledAs } from "../settled.ts";
@@ -38,6 +41,10 @@ export class SpaceTransfer extends Context.Service<
       people: People,
       input: AvalonEngineTransferApplyInput,
     ) => Answer<AvalonEngineTransferApplied>;
+    readonly fit: (
+      people: People,
+      input: AvalonEngineTransferFitInput,
+    ) => Answer<AvalonEngineTransferFit>;
     readonly runs: (
       people: People,
       input: AvalonEngineTransferRunsInput,
@@ -79,6 +86,16 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
+  const fit = Effect.fn("SpaceTransfer.fit")(
+    function* (people: People, input: AvalonEngineTransferFitInput) {
+      const asker = yield* engine.asker(people, input.orgId);
+      const bytes = Buffer.from(input.data, "base64");
+      return { best: yield* bestPlaces(asker, { name: input.name, bytes }) };
+    },
+    settled,
+    withSql,
+  );
+
   const runs = Effect.fn("SpaceTransfer.runs")(
     function* (people: People, input: AvalonEngineTransferRunsInput) {
       const asker = yield* engine.asker(people, input.orgId);
@@ -106,7 +123,7 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  return SpaceTransfer.of({ check, apply, runs, undo, exportCsv });
+  return SpaceTransfer.of({ check, apply, fit, runs, undo, exportCsv });
 });
 
 export const layer = Layer.effect(SpaceTransfer, make);

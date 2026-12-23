@@ -27,11 +27,20 @@ export const TEXT_SHAPES: ReadonlyArray<string> = [
   ...BY_COUNTRY,
 ];
 
+/** What says where mail, bills or money go: a stranger's words asking to change one are how money is stolen. */
+export const SAYS_WHERE_TO: ReadonlySet<string> = new Set([
+  "email",
+  "address",
+  "tax_number",
+  "bank_code",
+]);
+
 const LONGEST_NAME = 60;
 const readPlace = (text: string, country: Country, old: boolean): TextRead => {
   const places = avalonPlaces(country);
   if (places.length === 0) return { value: text };
-  const all = avalonPlacesNamed(country, text);
+  // No place is written this long, and looking for one takes far longer the longer the text.
+  const all = text.length > 200 ? [] : avalonPlacesNamed(country, text);
   // MH is a state here before it is the Marshall Islands.
   const home = all.filter((one) => one.home);
   const named = home.length === 1 && !old ? home : all;

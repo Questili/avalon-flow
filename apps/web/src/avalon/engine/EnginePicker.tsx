@@ -28,7 +28,7 @@ import { useAvalonEngineDraftTryOptions } from "./build/avalonEngineBuildHooks";
 import { useAvalonEngineOptions } from "./avalonEngineHooks";
 
 /** Shown with its code where it has one, as a place does. */
-type Option = SpaceOption & { readonly code?: string };
+type Option = SpaceOption & { readonly code?: string; readonly beside?: string };
 
 interface Picks {
   readonly held: ReadonlyArray<SpaceOption>;
@@ -183,7 +183,11 @@ function Picker(
           </ComboboxEmpty>
           <ComboboxList>
             {(one: Option) => (
-              <ComboboxItem key={one.id} value={one} title={one.name}>
+              <ComboboxItem
+                key={one.id}
+                value={one}
+                title={[one.name, one.beside].filter(Boolean).join(", ")}
+              >
                 {one.id === ADD ? (
                   <span className="flex min-w-0 items-center gap-2">
                     <PlusIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -194,6 +198,11 @@ function Picker(
                 )}
                 {one.code === undefined ? null : (
                   <span className="shrink-0 text-xs text-muted-foreground">{one.code}</span>
+                )}
+                {one.beside === undefined ? null : (
+                  <span className="max-w-1/2 min-w-0 truncate text-xs text-muted-foreground">
+                    {one.beside}
+                  </span>
                 )}
               </ComboboxItem>
             )}

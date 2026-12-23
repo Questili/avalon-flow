@@ -376,7 +376,10 @@ async function reachable(page: Page): Promise<Page | Locator> {
     ].filter(
       (element) =>
         element.offsetParent !== null &&
-        element.closest('[aria-hidden="true"], [inert], [data-base-ui-inert]') === null,
+        // A notice blocks nothing behind it.
+        element.closest(
+          '[aria-hidden="true"], [inert], [data-base-ui-inert], [role=region][aria-label=Notifications]',
+        ) === null,
     );
     open.at(-1)?.setAttribute("data-avalon-verify-top", "");
     return open.length > 0;
@@ -384,7 +387,16 @@ async function reachable(page: Page): Promise<Page | Locator> {
   return top ? page.locator("[data-avalon-verify-top]") : page;
 }
 
-const CONTAINERS = ["region", "article", "listitem", "group", "dialog", "form", "row"] as const;
+const CONTAINERS = [
+  "complementary",
+  "region",
+  "article",
+  "listitem",
+  "group",
+  "dialog",
+  "form",
+  "row",
+] as const;
 
 /** The last visible card, row or section whose accessible name contains `text`. */
 async function within(page: Page, text: string): Promise<Locator> {

@@ -3,6 +3,7 @@ import { StyleSheet } from "react-native";
 
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
+import { AvalonKeyboardRoom } from "./AvalonKeyboardRoom";
 import { useAvalonTab } from "./AvalonTab";
 
 /**
@@ -16,6 +17,7 @@ export function useAvalonBottomInset(): number {
 
 /**
  * Every Avalon page's scroll view: its own bottom padding, plus Android's gesture bar.
+ * A page with fields says so with `automaticallyAdjustKeyboardInsets`, on both platforms.
  * `underFooter` is for a page whose pinned footer already clears that bar.
  */
 export function AvalonScrollView(
@@ -23,16 +25,23 @@ export function AvalonScrollView(
 ) {
   const { underFooter, ...rest } = props;
   const inset = useAvalonBottomInset();
-  if (underFooter === true || inset === 0) return <ScreenScrollView {...rest} />;
   const style = StyleSheet.flatten(rest.contentContainerStyle) ?? {};
   const own = style.paddingBottom ?? style.paddingVertical ?? style.padding ?? 0;
-  return (
-    <ScreenScrollView
-      {...rest}
-      contentContainerStyle={{
-        ...style,
-        paddingBottom: (typeof own === "number" ? own : 0) + inset,
-      }}
-    />
+  const page =
+    underFooter === true || inset === 0 ? (
+      <ScreenScrollView {...rest} />
+    ) : (
+      <ScreenScrollView
+        {...rest}
+        contentContainerStyle={{
+          ...style,
+          paddingBottom: (typeof own === "number" ? own : 0) + inset,
+        }}
+      />
+    );
+  return rest.automaticallyAdjustKeyboardInsets === true ? (
+    <AvalonKeyboardRoom>{page}</AvalonKeyboardRoom>
+  ) : (
+    page
   );
 }

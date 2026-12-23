@@ -19,6 +19,7 @@ import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonServer } from "../../AvalonServer.ts";
 import { SpaceSearch } from "../search/SpaceSearch.ts";
 import { SpaceFiles } from "../files/SpaceFiles.ts";
+import { SpaceMany } from "../many/SpaceMany.ts";
 import { SpaceNotes } from "../notes/SpaceNotes.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import { SpacePrints } from "../prints/SpacePrints.ts";
@@ -56,6 +57,7 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       context,
       engine: Context.get(context, SpaceEngine),
       transfer: Context.get(context, SpaceTransfer),
+      many: Context.get(context, SpaceMany),
       people: yield* Context.get(context, AvalonIdentity).resolve(session),
     };
   });
@@ -289,6 +291,26 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       const { build, asker } = yield* building(input.orgId);
       return yield* build.adjustUndo(asker, input);
     }),
+    "avalon.engine.many.options": Effect.fn("SpaceEngine.rpc.manyOptions")(function* (input) {
+      const { many, people } = yield* services;
+      return yield* many.options(people, input);
+    }),
+    "avalon.engine.many.check": Effect.fn("SpaceEngine.rpc.manyCheck")(function* (input) {
+      const { many, people } = yield* services;
+      return yield* many.check(people, input);
+    }),
+    "avalon.engine.many.apply": Effect.fn("SpaceEngine.rpc.manyApply")(function* (input) {
+      const { many, people } = yield* services;
+      return yield* many.apply(people, input);
+    }),
+    "avalon.engine.many.undo": Effect.fn("SpaceEngine.rpc.manyUndo")(function* (input) {
+      const { many, people } = yield* services;
+      return yield* many.undo(people, input);
+    }),
+    "avalon.engine.many.held": Effect.fn("SpaceEngine.rpc.manyHeld")(function* (input) {
+      const { many, people } = yield* services;
+      return yield* many.held(people, input);
+    }),
     "avalon.engine.transfer.check": Effect.fn("SpaceEngine.rpc.transferCheck")(function* (input) {
       const { transfer, people } = yield* services;
       return yield* transfer.check(people, input);
@@ -296,6 +318,10 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
     "avalon.engine.transfer.apply": Effect.fn("SpaceEngine.rpc.transferApply")(function* (input) {
       const { transfer, people } = yield* services;
       return yield* transfer.apply(people, input);
+    }),
+    "avalon.engine.transfer.fit": Effect.fn("SpaceEngine.rpc.transferFit")(function* (input) {
+      const { transfer, people } = yield* services;
+      return yield* transfer.fit(people, input);
     }),
     "avalon.engine.transfer.runs": Effect.fn("SpaceEngine.rpc.transferRuns")(function* (input) {
       const { transfer, people } = yield* services;

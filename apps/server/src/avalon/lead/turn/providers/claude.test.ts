@@ -2342,7 +2342,7 @@ it.effect(
       yield* sql`INSERT INTO avalon_helper_batches (org_id, wakeup_id, agent_id, started_at,
           deadline_at)
         VALUES (${orgId}, 'wake-owner', ${agentId}, 0, 1)`;
-      assert.isUndefined(yield* denial(child, "mcp__t3-code__records_query", { register: "x" }));
+      assert.isUndefined(yield* denial(child, "mcp__t3-code__space_find", { kind: "x" }));
       assert.isUndefined(yield* denial(child, "ToolSearch", { query: "mail" }));
       for (const [tool, toolInput] of [
         ["Bash", shell],
@@ -2380,7 +2380,7 @@ it.effect(
       yield* sql`INSERT INTO avalon_wakeup_outside_reads (org_id, wakeup_id, read_at, source)
         VALUES (${orgId}, 'wake-owner', 0, 'conn_mail')`;
       assert.strictEqual(yield* denial(asker, "Bash", shell), SESSION_REFUSAL.outside);
-      assert.isUndefined(yield* denial(asker, "mcp__t3-code__records_query", { register: "x" }));
+      assert.isUndefined(yield* denial(asker, "mcp__t3-code__space_find", { kind: "x" }));
       yield* sql`DELETE FROM avalon_wakeup_outside_reads WHERE wakeup_id = 'wake-owner'`;
       yield* sql`DELETE FROM avalon_events WHERE event_id = 'wake-owner:ask'`;
       yield* sql`UPDATE avalon_helper_batches SET for_person_id = NULL WHERE wakeup_id = 'wake-owner'`;

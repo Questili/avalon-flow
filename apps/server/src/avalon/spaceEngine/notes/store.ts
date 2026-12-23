@@ -66,9 +66,15 @@ export const ensureNotesSchema = Effect.fn("SpaceNotes.ensureSchema")(function* 
     removed_at INTEGER,
     removed_by_kind TEXT CHECK (removed_by_kind IN ('person', 'agent')),
     removed_by_id TEXT,
+    coding_agent_key TEXT,
     PRIMARY KEY (org_id, note_id),
     UNIQUE (org_id, record_id, seq)
   ) STRICT`;
+  // The person's coding agent wrote it through this key: never read as the person's own words.
+  const [keyed] = yield* sql`SELECT 1 FROM pragma_table_info('avalon_engine_record_notes')
+    WHERE name = 'coding_agent_key'`;
+  if (keyed === undefined)
+    yield* sql`ALTER TABLE avalon_engine_record_notes ADD COLUMN coding_agent_key TEXT`;
   yield* sql`CREATE INDEX IF NOT EXISTS avalon_engine_record_notes_record
     ON avalon_engine_record_notes (org_id, record_id, seq)`;
   yield* sql`CREATE TABLE IF NOT EXISTS avalon_engine_record_note_files (

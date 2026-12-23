@@ -24,7 +24,7 @@ import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { isRowDone, recordTitle, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
-import { columnOf, readCatalog, tableOf } from "../spaceEngine/store/catalog.ts";
+import { readCatalog, tableOf, titleColumns } from "../spaceEngine/store/catalog.ts";
 import { latestByThread } from "../arrivals/ArrivalStore.ts";
 import { checkInMailMark } from "../arrivals/classify.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
@@ -229,14 +229,14 @@ const recordsNamed = Effect.fn("AvalonPulseOutside.recordsNamed")(function* (
   const named: Array<{ readonly id: string; readonly title: string }> = [];
   for (const kind of Object.values(c.kinds)) {
     const table = catalog.get(kind.name);
-    const titled = kind.d.title === undefined ? undefined : table?.live.get(kind.d.title);
-    if (table === undefined || titled?.holds !== "text") continue;
-    const title = `t.${columnOf(titled.field)}`;
+    const titled = table === undefined ? [] : titleColumns(kind, table);
+    if (table === undefined || titled.length === 0) continue;
+    const title = titled[0]!;
     for (const { id } of yield* sql.unsafe<{ id: string }>(
       `SELECT i.id FROM ${tableOf(table.kind)} t JOIN avalon_engine_ids i ON i.rid = t.rid
         WHERE i.org_id = ? AND t.gone_at IS NULL AND length(${title}) >= 4
-          AND instr(?, lower(${title})) > 0 ORDER BY length(${title}) DESC, i.rid`,
-      [orgId, words],
+          ${titled.map((one) => `AND instr(?, lower(${one})) > 0`).join(" ")} ORDER BY length(${title}) DESC, i.rid`,
+      [orgId, ...titled.map(() => words)],
     )) {
       const row = yield* store.record(orgId, who, id);
       if (row !== undefined && !isRowDone(kind, row))

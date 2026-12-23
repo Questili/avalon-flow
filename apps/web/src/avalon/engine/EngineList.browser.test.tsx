@@ -181,6 +181,44 @@ describe("EngineList views", () => {
     document.documentElement.classList.remove("dark");
   });
 
+  it("puts a calendar's day in order of time, and says each time", async () => {
+    const at = new Map([
+      ["tasks:1", "2026-12-24T14:00"],
+      ["tasks:2", "2026-12-24T09:30"],
+    ]);
+    const timed = <B extends AvalonEnginePageView["blocks"][number]>(block: B): B =>
+      block._tag !== "list"
+        ? block
+        : {
+            ...block,
+            views: ["rows", "calendar"],
+            on: "due",
+            lanes: undefined,
+            columns: block.columns.map((one) =>
+              one.name === "due" ? { ...one, type: { _tag: "date", time: true } } : one,
+            ),
+            rows: block.rows
+              .filter((row) => at.has(row.id))
+              .map((row) => ({ ...row, cells: { ...row.cells, due: at.get(row.id)! } })),
+          };
+    const view = AVALON_ENGINE_SAMPLES.taskBoard;
+    await page.viewport(1440, 900);
+    await using screen = await render(
+      <Screen view={{ ...view, blocks: view.blocks.map(timed) }} />,
+    );
+    await screen.getByRole("button", { name: /View:.*List/ }).click();
+    await page.getByRole("menuitemradio", { name: "Calendar" }).click();
+    const rows = () =>
+      [...screen.container.querySelectorAll<HTMLElement>("[data-avalon-row]")].map((row) => [
+        row.dataset.avalonRow,
+        /9:30|2:00/.exec(row.innerText)?.[0],
+      ]);
+    await expect.poll(rows).toEqual([
+      ["tasks:2", "9:30"],
+      ["tasks:1", "2:00"],
+    ]);
+  });
+
   it("filters by date, blank, group and sort, renders human chips, and saves personal or shared views", async () => {
     await page.viewport(1440, 900);
     const listBlock = AVALON_ENGINE_SAMPLES.taskBoard.blocks.find(

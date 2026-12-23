@@ -67,7 +67,11 @@ import { readWhole } from "../../apps/server/src/avalon/spaceEngine/build/whole.
 import { compileSources } from "../../apps/server/src/avalon/spaceEngine/company.ts";
 import { rightsOf } from "../../apps/server/src/avalon/spaceEngine/service/rights.ts";
 import { starterSources } from "../../apps/server/src/avalon/spaceEngine/starters/starters.ts";
-import { formatAgentPrompt } from "../../apps/server/src/avalon/spaceEngine/triggers/evaluate.ts";
+import {
+  formatAgentPrompt,
+  GIVEN,
+  ownersInstruction,
+} from "../../apps/server/src/avalon/spaceEngine/triggers/evaluate.ts";
 import { MATERIAL } from "../../apps/server/src/avalon/you/projection.ts";
 import { PEOPLE_LABEL } from "../../apps/server/src/avalon/lead/peopleRead.ts";
 import { NOTHING_TIMED } from "../../apps/server/src/avalon/widgets/choiceCard.ts";
@@ -1200,14 +1204,16 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
     .replaceAll("{{UNDO_RULE}}", UNDO_RULE)
     .replaceAll("{{WORK_RULE}}", WORK_RULE)
     .replaceAll("{{PULSE_RULE}}", PULSE_RULE)
-    // What an automation tells the agent it wakes, inside the event's JSON: `{{SPACE_TRIGGER:{"name":…,"say":…,"ctx":…}}}`.
+    // What an automation tells the agent it wakes, inside the event's JSON: `{{SPACE_TRIGGER:{"name":…,"say":…,"ctx":…}}}`. Without `say`, a person gave it the record.
     .replace(/\{\{SPACE_TRIGGER:(\{.*?\})\}\}(?!\})/g, (_, json: string) => {
       const { name, say, ctx } = JSON.parse(json) as {
         name: string;
-        say: string;
+        say?: string;
         ctx: Parameters<typeof formatAgentPrompt>[1];
       };
-      return JSON.stringify(formatAgentPrompt(name, ctx, say)).slice(1, -1);
+      return JSON.stringify(
+        formatAgentPrompt(say === undefined ? GIVEN : ownersInstruction(name, say), ctx),
+      ).slice(1, -1);
     })
     // What a record waiting on someone says in the pulse: `{{SPACE_WAIT:<title>|<Space>|<days late, 0 for today>|<its words>}}`.
     .replace(

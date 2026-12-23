@@ -14,19 +14,19 @@ QUEUE=
 # once the moved clock is past the invite's week (see the skill's notes).
 ALL=(told-once-quiet-hours remove-and-bring-back assign-member-sees relay-owner-to-member
   member-request-to-owner private-task-hidden member-no-money send-card-once overdue-invoice-reminder
-  checkin-new-agent lead-adds-milestone lead-is-a-label owner-money-forms private-client-unnamed
+  checkin-new-agent lead-adds-milestone owner-money-forms private-client-unnamed
   character-and-undo character-after-mail my-instructions github-delegated-task work-change-five-people member-attaches-file agent-page
-  project-people-loop member-sees-agent-name lead-undoes-only-me open-questions github-protect-branch
-  member-messages-teammate member-own-task member-refused-client member-suggests-playbook quote-invoice-loop
+  project-people-loop hand-over-all member-sees-agent-name open-questions github-protect-branch
+  member-messages-teammate member-own-task member-refused-client member-suggests-playbook quote-invoice-loop mail-becomes-record
   schedule-after-mail issue-and-payee-after-mail outside-mail-links-wait
   hours-two-zones relay-marked asker-is-giver teammate-reminder
-  money-place-follows away-held hand-over-all teammate-request-routed retire-team-agent
+  money-place-follows away-held teammate-request-routed retire-team-agent
   batch-all-or-nothing decision-found-again late-task-told promise-kept
   task-chat-push-lands dismiss-all-mine edited-mail-reaches-agent owner-devices
   question-in-own-words retry-agent-reply task-discuss secret-value-nowhere own-key-connection
   outside-mail-relay-card
   outside-mail-tool-marks phone-view-holds
-  invoice-multiturn-pdf role-card-parity viewport-context-fence)
+  report-pdf-keeps role-card-parity viewport-context-fence)
 if [[ "${1:-}" == "--list" ]]; then printf '%s\n' "${ALL[@]}"; exit 0; fi
 if [[ "${1:-}" == "--instance" ]]; then INSTANCE=$2; shift 2; fi
 if [[ "${1:-}" == "--queue" ]]; then QUEUE=$2; shift 2; fi

@@ -6,6 +6,17 @@ import type {
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { avalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
+import {
+  AVALON_MANY_COPY,
+  AVALON_MANY_NONE,
+  avalonManyHas,
+  avalonManyHeld,
+  avalonManyHold,
+  avalonManyPick,
+  avalonManyToggle,
+  type AvalonManyChosen,
+  type AvalonManyHeld,
+} from "@t3tools/client-runtime/avalon/engine/many";
 import { avalonViewLook } from "@t3tools/client-runtime/avalon/engine/viewLook";
 import { avalonBoardDrop, type AvalonListQuery } from "@t3tools/client-runtime/avalon/engine/lists";
 import type { AvalonEngineCard, AvalonEngineRow, AvalonEngineViewMode } from "@t3tools/contracts";
@@ -15,6 +26,7 @@ import { useState } from "react";
 
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../../components/ui/input-group";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { AvalonTaskTick } from "../AvalonTaskRowParts";
@@ -31,6 +43,7 @@ import { EngineViewsMenu } from "./EngineViewsBar";
 import { engineDrawn, type EngineShape, type useEngineKit } from "./engineDrawn";
 import type { EngineHost, EngineListRead } from "./engineHost";
 import { useAvalonEngineViews } from "./avalonEngineViewsHooks";
+import { EngineManyBar, EngineManyDialog } from "./EngineMany";
 import { EngineListMenu } from "./EngineTransferMenu";
 import type { EngineActs } from "./useEngineActs";
 
@@ -72,6 +85,9 @@ export function EngineList(props: {
   const [searching, setSearching] = useState(props.state.query.search !== undefined);
   const [linkLabels, setLinkLabels] = useState<Readonly<Record<string, string>>>({});
 
+  const [chosen, setChosen] = useState<AvalonManyHeld>();
+  const [changing, setChanging] = useState(false);
+
   const livePlace = state.still === true ? undefined : state.place;
   const views = useAvalonEngineViews({
     target: host.target,
@@ -95,7 +111,12 @@ export function EngineList(props: {
   const retry = views.live ? views.retry : state.retry;
   const hold = views.live ? views.hold : state.hold;
 
-  const shape: EngineShape = views.view;
+  const picking = chosen !== undefined && livePlace !== undefined;
+  const picked = avalonManyHeld(ask, chosen);
+  const choose = (what: AvalonManyChosen) => setChosen(avalonManyHold(ask, what));
+
+  // Records are chosen from rows: a board's cards move and a calendar's days repeat them.
+  const shape: EngineShape = picking && views.view !== "table" ? "rows" : views.view;
   const {
     block: effectiveBlock,
     boardBy,
@@ -126,6 +147,14 @@ export function EngineList(props: {
       </span>
     );
   };
+  const boxOf = (row: AvalonRowLook) => (
+    <Checkbox
+      checked={avalonManyHas(picked, row.id)}
+      aria-label={m(AVALON_MANY_COPY.select(row.title || row.row.title))}
+      onCheckedChange={() => choose(avalonManyToggle(picked, row.id))}
+      onClick={(event) => event.stopPropagation()}
+    />
+  );
   const steps = block.columns.find((one) => one.name === "stage")?.type;
   const lastStage = steps?._tag === "choice" ? steps.of.at(-1)?.id : undefined;
   const menuOf = (row: AvalonRowLook) => {
@@ -156,7 +185,8 @@ export function EngineList(props: {
     kit: props.kit,
     group,
     unfolded,
-    opener: (row) => () => host.open(row.row),
+    opener: (row) => () =>
+      picking ? choose(avalonManyToggle(picked, row.id)) : host.open(row.row),
     move: async (row, to) => {
       const drop = avalonBoardDrop(effectiveBlock, boardBy, row, to === "" ? null : to);
       if (drop._tag === "ask") {
@@ -166,9 +196,10 @@ export function EngineList(props: {
       return drop._tag === "send" && acts.send([drop.command], row.row);
     },
     slots: {
-      control: tickOf,
-      end: menuOf,
+      control: picking ? boxOf : tickOf,
+      end: picking ? () => null : menuOf,
       lane: foldedAfter,
+      choosing: picking,
     },
   });
 
@@ -238,7 +269,17 @@ export function EngineList(props: {
     </InputGroup>
   );
 
-  const tools = (
+  const list = livePlace === undefined ? undefined : avalonExportList(livePlace, block, ask);
+  const tools = picking ? (
+    <EngineManyBar
+      chosen={picked}
+      total={count}
+      disabled={blocked}
+      onChoose={choose}
+      onChange={() => setChanging(true)}
+      onClose={() => setChosen(undefined)}
+    />
+  ) : (
     <>
       {!narrows ? null : (
         <Button
@@ -308,7 +349,7 @@ export function EngineList(props: {
           {look.add.label}
         </Button>
       )}
-      {livePlace === undefined || host.made === true || quiet ? null : (
+      {list === undefined || host.made === true || quiet ? null : (
         <EngineListMenu
           target={host.target}
           space={props.space}
@@ -316,8 +357,9 @@ export function EngineList(props: {
           online={host.online}
           may={host.may}
           kind={block.kind}
-          list={avalonExportList(livePlace, block, ask)}
+          list={list}
           exportOnly={props.about !== undefined}
+          onSelect={host.saved === undefined || empty ? undefined : () => choose(AVALON_MANY_NONE)}
         />
       )}
     </>
@@ -432,14 +474,34 @@ export function EngineList(props: {
       ) : shape === "table" ? (
         <ListTable
           {...drawn}
+          rowStart={
+            picking
+              ? (row) => {
+                  const chosenRow = byId.get(row.key);
+                  return chosenRow === undefined ? null : boxOf(chosenRow);
+                }
+              : undefined
+          }
           rowEnd={
-            look.rows.some((row) => row.can.length > 0)
+            !picking && look.rows.some((row) => row.can.length > 0)
               ? (row) => drawn.slots?.end?.(row)
               : undefined
           }
         />
       ) : (
         <ListRows {...drawn} />
+      )}
+      {!changing || livePlace === undefined || list === undefined ? null : (
+        <EngineManyDialog
+          host={host}
+          space={livePlace.space}
+          pick={avalonManyPick(livePlace.space, list, picked)}
+          onSaved={() => {
+            setChanging(false);
+            setChosen(undefined);
+          }}
+          onClose={() => setChanging(false)}
+        />
       )}
       {more === null ? null : (
         <div className="flex items-center justify-center pt-1">

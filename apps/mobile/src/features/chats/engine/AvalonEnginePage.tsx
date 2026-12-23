@@ -7,12 +7,23 @@ import {
 import { avalonEngineDay, avalonEngineTime } from "@t3tools/client-runtime/avalon/engine/cells";
 import { avalonFormCommand } from "@t3tools/client-runtime/avalon/engine/forms";
 import {
+  AVALON_MANY_NONE,
+  avalonManyHas,
+  avalonManyHeld,
+  avalonManyHold,
+  avalonManyPick,
+  avalonManyToggle,
+  type AvalonManyChosen,
+  type AvalonManyHeld,
+} from "@t3tools/client-runtime/avalon/engine/many";
+import {
   avalonExportList,
   avalonImportKinds,
   type AvalonExportList,
 } from "@t3tools/client-runtime/avalon/engine/transfer";
 import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_PINS_COPY } from "@t3tools/client-runtime/avalon/avalonPins";
 import type {
   AvalonLookContext,
   AvalonPageLook,
@@ -49,6 +60,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { NativeScrollView } from "../../../native/NativeScrollViewMarker";
 import { AppBar } from "../components/AvalonAppBar";
 import { AvalonTabChips } from "../components/AvalonTabChips";
+import { AvalonKeyboardRoom } from "../components/AvalonKeyboardRoom";
 import { useAvalonBottomInset } from "../components/AvalonScrollView";
 import { avalonTabActions, avalonTabFoot, useAvalonTab } from "../components/AvalonTab";
 import { avalonHaptics } from "../avalonHaptics";
@@ -61,6 +73,8 @@ import {
   type EngineListState,
   type EnginePlace,
 } from "./EngineLists";
+import { EngineManyBar, EngineManySheet, useMayChangeMany } from "./EngineMany";
+import { EnginePinSheet } from "./EnginePin";
 import { EngineNotes } from "./EngineNotes";
 import { EngineBoard, EngineRow, type EngineRowActs } from "./EngineRows";
 import { EngineAnswerSheet, EngineMovesSheet } from "./EngineSheets";
@@ -151,15 +165,26 @@ function Page(
   const [asking, setAsking] = useState<readonly [list: string, ask: EngineListAsk] | null>(null);
   const [picked, setPicked] = useState<ReadonlyMap<string, string>>(NO_NAMES);
   const [tabs, setTabs] = useState<Readonly<Record<string, string>>>({});
+  const [choosing, setChoosing] = useState<{
+    readonly list: string;
+    readonly held: AvalonManyHeld;
+  } | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [pinning, setPinning] = useState(false);
+  const mayMany = useMayChangeMany(props.target.environmentId);
   const bottomInset = useAvalonBottomInset() + useContentBottomInset();
   const tab = useAvalonTab();
-  useHardwareBack(holding !== null || acts.answer !== null, () => {
+  useHardwareBack(holding !== null || acts.answer !== null || choosing !== null, () => {
     if (acts.answer !== null) {
       if (acts.busy === null) acts.clear();
       return true;
     }
     if (holding !== null) {
       setHolding(null);
+      return true;
+    }
+    if (choosing !== null) {
+      setChoosing(null);
       return true;
     }
     return false;
@@ -193,7 +218,15 @@ function Page(
       const state = block._tag === "list" ? lists.get(block.id) : undefined;
       return state === undefined
         ? block
-        : avalonViewLook(state, context, { about: page.about?.row, undated: gt`No date` }).look;
+        : // Records are chosen from rows: a board and a calendar show only some of a list at once.
+          avalonViewLook(
+            block.id === choosing?.list ? { ...state, view: "rows" } : state,
+            context,
+            {
+              about: page.about?.row,
+              undated: gt`No date`,
+            },
+          ).look;
     }),
   };
   const clock = avalonWhenParts(now, zone ?? "UTC");
@@ -246,11 +279,17 @@ function Page(
           }),
     );
   };
-  const set = (row: AvalonEngineRow, label: string, name: string, value: string | boolean | null) =>
+  const set = (
+    row: AvalonEngineRow,
+    label: string,
+    name: string,
+    value: string | boolean | null,
+    said = gt`Changed`,
+  ) =>
     void acts.run(
       label,
       [{ do: "edit", id: row.id, rev: row.rev, with: { [name]: value } }],
-      before(row, gt`Changed`),
+      before(row, said),
     );
   const pick = (row: AvalonRowLook, move: EngineMove) => {
     if (move.doable !== null) return act(move.doable, row.row);
@@ -263,11 +302,42 @@ function Page(
       );
     }
   };
+  const choosingIn = choosing === null ? undefined : lists.get(choosing.list);
+  const chosen =
+    choosing === null || choosingIn === undefined
+      ? AVALON_MANY_NONE
+      : avalonManyHeld(choosingIn.query, choosing.held);
+  const choose = (list: string, what: AvalonManyChosen) => {
+    const state = lists.get(list);
+    if (state !== undefined) setChoosing({ list, held: avalonManyHold(state.query, what) });
+  };
+  const listOf = ({ block, query }: EngineListState) =>
+    avalonExportList(
+      {
+        space: page.space.space,
+        screen: page.screen.id,
+        ...(props.place?.record === undefined ? {} : { record: props.place.record }),
+      },
+      block,
+      query,
+    );
   const rowActs: EngineRowActs = {
+    choosing:
+      choosing === null
+        ? undefined
+        : {
+            list: choosing.list,
+            has: (id) => avalonManyHas(chosen, id),
+            onToggle: (row) => choose(choosing.list, avalonManyToggle(chosen, row.id)),
+          },
     busy: acts.busy,
     onOpen: (row) => onOpen(row.row),
     onAct: (doable, row) => act(doable, row.row),
-    onToggle: fixed ? null : (row, column, value) => set(row.row, column.label, column.name, value),
+    onToggle: fixed
+      ? null
+      : (row, { label, name }, value) =>
+          // A tick is told by what it says: "Booking page: Done".
+          set(row.row, label, name, value, value === true || value === "yes" ? label : undefined),
     onHold: (list, row) => {
       if (fixed) return;
       avalonHaptics.longPress();
@@ -343,21 +413,10 @@ function Page(
       : [
           ...states
             .filter(({ block }) => about === null || block.count > 0)
-            .map(({ block, query }) => ({
-              id: `export:${block.id}`,
-              title: block.label,
-              onPress: () =>
-                onExport(
-                  avalonExportList(
-                    {
-                      space: page.space.space,
-                      screen: page.screen.id,
-                      ...(place.record === undefined ? {} : { record: place.record }),
-                    },
-                    block,
-                    query,
-                  ),
-                ),
+            .map((state) => ({
+              id: `export:${state.block.id}`,
+              title: state.block.label,
+              onPress: () => onExport(listOf(state)),
             })),
           ...(about === null
             ? [
@@ -388,6 +447,16 @@ function Page(
   const moreItems: ReadonlyArray<AppBarMenuItem> = [
     ...more.filter((doable) => !ends(doable)).map(menuItem),
     ...printItems,
+    ...(about === null || draft !== undefined
+      ? []
+      : [
+          {
+            id: "pin",
+            title: m(AVALON_PINS_COPY.pinToChat),
+            icon: "pin" as const,
+            onPress: () => setPinning(true),
+          },
+        ]),
     ...importItems,
     ...(exportItems.length === 0
       ? []
@@ -490,6 +559,11 @@ function Page(
             picked={linked(state)}
             currency={props.currency}
             onAsk={(ask) => setAsking([item.list.id, ask])}
+            onSelect={
+              fixed || props.place === null || !mayMany
+                ? undefined
+                : () => choose(item.list.id, AVALON_MANY_NONE)
+            }
             now={new Date(now)}
             zone={zone}
             today={clock.isoDay}
@@ -647,98 +721,100 @@ function Page(
         {...(searches ? { search: bar } : {})}
       />
       <ScreenContent surface="screen">
-        <LegendList<EngineItem>
-          renderScrollComponent={NativeScrollView}
-          {...(props.pull ?? {})}
-          className="flex-1"
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{
-            paddingTop: 12,
-            paddingBottom: tab === null ? 24 + bottomInset : avalonTabFoot(tab.bottomClearance),
-          }}
-          data={unused === null ? items : NOTHING_YET}
-          keyExtractor={(item) => item.id}
-          getItemType={(item) => item.kind}
-          extraData={{ page, busy: acts.busy, tabs, locale }}
-          estimatedItemSize={64}
-          onEndReached={() => {
-            if (trailingFoot?.kind !== "foot") return;
-            const state = lists.get(trailingFoot.list.id);
-            if (state !== undefined && !state.loading && state.failed === null) state.more?.();
-          }}
-          onEndReachedThreshold={0.5}
-          onScrollBeginDrag={hold}
-          ListEmptyComponent={
-            unused === null ? null : (
-              <View className="px-4">
-                <EmptyState
-                  variant="plain"
-                  title={unused.title}
-                  detail={unused.detail}
-                  action={
-                    unused.add === null || fixed ? undefined : (
-                      <Button
-                        tone="primary"
-                        icon="plus"
-                        label={unused.add.label}
-                        onPress={() => act(unused.add!, null)}
-                      />
-                    )
-                  }
-                />
+        <AvalonKeyboardRoom>
+          <LegendList<EngineItem>
+            renderScrollComponent={NativeScrollView}
+            {...(props.pull ?? {})}
+            className="flex-1"
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              paddingTop: 12,
+              paddingBottom: tab === null ? 24 + bottomInset : avalonTabFoot(tab.bottomClearance),
+            }}
+            data={unused === null ? items : NOTHING_YET}
+            keyExtractor={(item) => item.id}
+            getItemType={(item) => item.kind}
+            extraData={{ page, busy: acts.busy, tabs, locale, choosing }}
+            estimatedItemSize={64}
+            onEndReached={() => {
+              if (trailingFoot?.kind !== "foot") return;
+              const state = lists.get(trailingFoot.list.id);
+              if (state !== undefined && !state.loading && state.failed === null) state.more?.();
+            }}
+            onEndReachedThreshold={0.5}
+            onScrollBeginDrag={hold}
+            ListEmptyComponent={
+              unused === null ? null : (
+                <View className="px-4">
+                  <EmptyState
+                    variant="plain"
+                    title={unused.title}
+                    detail={unused.detail}
+                    action={
+                      unused.add === null || fixed ? undefined : (
+                        <Button
+                          tone="primary"
+                          icon="plus"
+                          label={unused.add.label}
+                          onPress={() => act(unused.add!, null)}
+                        />
+                      )
+                    }
+                  />
+                </View>
+              )
+            }
+            ListHeaderComponent={
+              <View className="gap-3 px-4 pb-1">
+                {about === null && props.bar !== null && props.bar.tabs.length > 0 ? (
+                  <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
+                ) : null}
+                {draft}
+                {props.notice}
+                {page.space.paused ? (
+                  <Notice
+                    icon="pause"
+                    message={gt`This Space is paused. You can look, but nothing in it can change until an owner starts it again.`}
+                  />
+                ) : null}
               </View>
-            )
-          }
-          ListHeaderComponent={
-            <View className="gap-3 px-4 pb-1">
-              {about === null && props.bar !== null && props.bar.tabs.length > 0 ? (
-                <AvalonTabChips label={props.bar.label} tabs={props.bar.tabs} />
-              ) : null}
-              {draft}
-              {props.notice}
-              {page.space.paused ? (
-                <Notice
-                  icon="pause"
-                  message={gt`This Space is paused. You can look, but nothing in it can change until an owner starts it again.`}
-                />
-              ) : null}
-            </View>
-          }
-          renderItem={({ item, index }) => (
-            <View
-              className={
-                index === 0 && item.kind === "head"
-                  ? "px-4 pb-2"
-                  : item.kind === "add" && item.first
-                    ? "px-4 pt-4"
-                    : SPACING[item.kind]
-              }
-              // Rows stay where they are from the moment a finger reaches for one.
-              {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
-            >
-              {draw(item)}
-            </View>
-          )}
-          ListFooterComponent={
-            about === null || draft !== undefined || props.place === null ? null : (
-              <View className="gap-6 px-4 pt-6">
-                {props.onHistory === undefined ? null : (
-                  <ListSection>
-                    <ListRow icon="clock" label={gt`What happened`} onPress={props.onHistory} />
-                  </ListSection>
-                )}
-                <EngineNotes
-                  target={props.target}
-                  record={about.row}
-                  space={page.space}
-                  zone={zone}
-                />
+            }
+            renderItem={({ item, index }) => (
+              <View
+                className={
+                  index === 0 && item.kind === "head"
+                    ? "px-4 pb-2"
+                    : item.kind === "add" && item.first
+                      ? "px-4 pt-4"
+                      : SPACING[item.kind]
+                }
+                // Rows stay where they are from the moment a finger reaches for one.
+                {...(item.kind === "row" || item.kind === "board" ? { onTouchStart: hold } : {})}
+              >
+                {draw(item)}
               </View>
-            )
-          }
-        />
+            )}
+            ListFooterComponent={
+              about === null || draft !== undefined || props.place === null ? null : (
+                <View className="gap-6 px-4 pt-6">
+                  {props.onHistory === undefined ? null : (
+                    <ListSection>
+                      <ListRow icon="clock" label={gt`What happened`} onPress={props.onHistory} />
+                    </ListSection>
+                  )}
+                  <EngineNotes
+                    target={props.target}
+                    record={about.row}
+                    space={page.space}
+                    zone={zone}
+                  />
+                </View>
+              )
+            }
+          />
+        </AvalonKeyboardRoom>
         {acts.problem === null ? null : (
           <View
             pointerEvents="box-none"
@@ -748,7 +824,18 @@ function Page(
             <Notice floating tone="danger" message={acts.problem} onDismiss={acts.clear} />
           </View>
         )}
-        {acts.problem === null ? props.over : null}
+        {choosing !== null && choosingIn !== undefined ? (
+          <EngineManyBar
+            chosen={chosen}
+            total={choosingIn.block.count}
+            bottom={bottomInset + (tab?.bottomClearance ?? 0) + 12}
+            onChoose={(what) => choose(choosing.list, what)}
+            onChange={() => setChanging(true)}
+            onClose={() => setChoosing(null)}
+          />
+        ) : acts.problem === null ? (
+          props.over
+        ) : null}
       </ScreenContent>
       {answer === null ? null : (
         <EngineAnswerSheet
@@ -760,6 +847,29 @@ function Page(
             onOpen(row);
           }}
           onKeepBoth={() => void acts.keepBoth()}
+        />
+      )}
+      {!pinning || about === null ? null : (
+        <EnginePinSheet
+          target={props.target}
+          record={about.row.id}
+          title={look.title}
+          onClose={() => setPinning(false)}
+        />
+      )}
+      {!changing || choosingIn === undefined ? null : (
+        <EngineManySheet
+          target={props.target}
+          space={page.space.space}
+          pick={avalonManyPick(page.space.space, listOf(choosingIn), chosen)}
+          onChanged={() => {
+            for (const state of lists.values()) state.showNew();
+          }}
+          onSaved={() => {
+            setChanging(false);
+            setChoosing(null);
+          }}
+          onClose={() => setChanging(false)}
         />
       )}
       {asking === null || asked === undefined ? null : asking[1].kind === "view" ? (

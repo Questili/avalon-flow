@@ -116,16 +116,21 @@ export function AvalonTasksKeysSection(
 
   const confirmRemove = (row: AvalonTasksKeyRow) => {
     const removal = avalonTasksKeyRemoveCopy(row.label, holder);
-    Dialog.alert(removal.title, removal.detail, [
-      { text: cancel, style: "cancel" },
-      {
-        text: removal.confirm,
-        style: "destructive",
-        onPress: () => {
-          void remove(row);
+    Dialog.alert(
+      removal.title,
+      removal.detail,
+      [
+        { text: cancel, style: "cancel" },
+        {
+          text: removal.confirm,
+          style: "destructive",
+          onPress: () => {
+            void remove(row);
+          },
         },
-      },
-    ]);
+      ],
+      { cancelable: true },
+    );
   };
 
   const hasKeys = rows !== null && rows.length > 0;

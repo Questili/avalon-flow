@@ -1,0 +1,188 @@
+import { useAtomValue } from "@effect/atom-react";
+import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { avalonBillSenderToday } from "@t3tools/client-runtime/avalon/avalonBillSenders";
+import {
+  AVALON_COMPANY,
+  AVALON_COMPANY_SETTINGS,
+  avalonCompanyDraftEdit,
+  avalonCompanyDraftOf,
+  avalonCompanyEditSections,
+  avalonCompanyInput,
+  type AvalonCompanyFieldId,
+} from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
+import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
+import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
+import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import type { AvalonCompanyProfile } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
+import { useState, type ComponentType } from "react";
+
+import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
+import { ListSection } from "../../components/ui/ListSection";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { AvalonCountryPicker } from "./components/AvalonCountryPicker";
+import { AvalonDayField } from "./components/AvalonDayField";
+import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/AvalonFormShell";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
+import {
+  AvalonGateView,
+  AvalonWorkLoading,
+  AvalonWorkTextField,
+  useAvalonAskBeforeDiscard,
+} from "./components/AvalonWorkPieces";
+import { avalonClient } from "./state/avalonClient";
+import { avalonHostConnected, useAvalonGate } from "./state/useAvalonHost";
+import { useAvalonCompanyProfile } from "./state/useAvalonMoney";
+import type { AvalonWorkTarget } from "./state/useAvalonWork";
+
+type Editing = AvalonWorkTarget & {
+  readonly profile: AvalonCompanyProfile;
+  readonly refresh: () => void;
+};
+
+/** Opens a form on the company's details for someone who may change them, and says why not otherwise. */
+export function AvalonCompanyEditing(
+  props: AvalonWorkTarget & { readonly title: string; readonly form: ComponentType<Editing> },
+) {
+  const { environmentId, orgId } = props;
+  const gate = useAvalonGate(
+    avalonClient.companyRead.permissionStateAtom(environmentId),
+    environmentId,
+  );
+  const canEdit = useAtomValue(avalonClient.companyProfileSet.permissionAtom(environmentId));
+  const { state, refresh } = useAvalonCompanyProfile(props, gate === null);
+  const Form = props.form;
+  if (gate === null && canEdit && state._tag === "ready")
+    return (
+      <Form environmentId={environmentId} orgId={orgId} profile={state.value} refresh={refresh} />
+    );
+  return (
+    <FormMessage title={props.title}>
+      {gate !== null || !canEdit || state._tag === "refused" ? (
+        <AvalonGateView
+          gate={gate ?? "refused"}
+          refused={AVALON_COMPANY.onlyOwner}
+          label={AVALON_COMPANY.title}
+        />
+      ) : state._tag === "loading" ? (
+        <AvalonWorkLoading label={AVALON_COMPANY.loading} />
+      ) : (
+        <AvalonLoadFailed
+          variant="sheet"
+          title={AVALON_COMPANY.loadFailed}
+          cause={state._tag === "failed" ? state.cause : null}
+          onRetry={refresh}
+        />
+      )}
+    </FormMessage>
+  );
+}
+
+export type AvalonCompanyFormParams = { readonly environmentId: string; readonly orgId: string };
+
+export function AvalonCompanyFormScreen({ route }: StaticScreenProps<AvalonCompanyFormParams>) {
+  const target = targetOf(route.params);
+  return target === null ? (
+    <FormMessage title={AVALON_COMPANY_SETTINGS.editTitle}>{NO_LINK}</FormMessage>
+  ) : (
+    <AvalonCompanyEditing
+      {...target}
+      title={AVALON_COMPANY_SETTINGS.editTitle}
+      form={CompanyForm}
+    />
+  );
+}
+
+function CompanyForm(props: Editing) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const { environmentId, orgId, profile } = props;
+  const set = useAtomCommand(avalonClient.companyProfileSet, { reportFailure: false });
+  const [now] = useState(avalonNow);
+  const [opened] = useState(() => avalonCompanyDraftOf(profile));
+  const [draft, setDraft] = useState(opened);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const leave = useAvalonAskBeforeDiscard(avalonFormTyped(opened, draft));
+  const change = (id: AvalonCompanyFieldId, value: string | boolean) => {
+    setDraft(avalonCompanyDraftEdit(draft, id, value));
+    setProblem(null);
+  };
+  const save = async () => {
+    const checked = avalonCompanyInput(orgId, profile, draft);
+    setProblem(checked.ok ? null : Object.values(checked.problems).join("\n"));
+    if (!checked.ok) return;
+    const { input } = checked;
+    if (input !== null) {
+      setSaving(true);
+      const outcome = await avalonListSend({
+        online: () => avalonHostConnected(environmentId),
+        send: () => set({ environmentId, input }),
+      });
+      setSaving(false);
+      props.refresh();
+      if (!outcome.ok)
+        return setProblem(outcome.changed ? AVALON_COMPANY.changed : outcome.problem);
+    }
+    leave();
+    navigation.goBack();
+  };
+  return (
+    <FormShell
+      title={AVALON_COMPANY_SETTINGS.editTitle}
+      submit={AVALON_COMPANY.save}
+      saving={saving}
+      canSave
+      problem={problem}
+      onSave={() => void save()}
+    >
+      {avalonCompanyEditSections(profile, draft).map((section) => (
+        <ListSection key={section.title} title={section.title}>
+          {section.fields.map((field) =>
+            field.choice ? (
+              <ListChoiceRow
+                key={field.id}
+                label={field.label}
+                selected={draft[field.id] !== ""}
+                disabled={saving}
+                onPress={() => change(field.id, draft[field.id] === "")}
+              />
+            ) : field.id === "country" ? (
+              <AvalonCountryPicker
+                key={field.id}
+                label={field.label}
+                value={draft.country === "" ? null : draft.country}
+                disabled={saving}
+                onPick={(code) => change("country", code)}
+              />
+            ) : field.day ? (
+              <AvalonDayField
+                key={field.id}
+                label={field.label}
+                day={draft[field.id] === "" ? null : draft[field.id]}
+                zone={null}
+                now={now}
+                none={AVALON_COMPANY.notSet}
+                choices={[{ label: gt`Today`, day: avalonBillSenderToday(now) }]}
+                latest={avalonBillSenderToday(now)}
+                disabled={saving}
+                onPick={(day) => change(field.id, day ?? "")}
+              />
+            ) : (
+              <AvalonWorkTextField
+                key={field.id}
+                label={field.label}
+                value={draft[field.id]}
+                {...(field.placeholder === undefined ? {} : { placeholder: field.placeholder })}
+                {...(field.code ? { keyboard: "plain" as const } : {})}
+                multiline={field.multiline === true}
+                disabled={saving || (field.id === "gstin" && draft.notRegistered !== "")}
+                onChangeText={(text) => change(field.id, text)}
+              />
+            ),
+          )}
+        </ListSection>
+      ))}
+    </FormShell>
+  );
+}

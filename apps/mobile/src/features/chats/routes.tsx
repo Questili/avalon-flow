@@ -9,6 +9,8 @@ import { pageRoute, sheetRoute } from "../layout/route-options";
 import { AvalonEngineFormScreen } from "./engine/AvalonEngineFormScreen";
 import { AvalonEngineHistoryScreen } from "./engine/AvalonEngineHistoryScreen";
 import { AvalonEngineManageScreen } from "./engine/govern/AvalonEngineManageScreen";
+import { AvalonEngineImportToScreen } from "./engine/AvalonEngineImportToScreen";
+import { useImportFromViewer } from "./engine/useImportFromViewer";
 import { AvalonEngineImportScreen } from "./engine/AvalonEngineImportScreen";
 import { AvalonEngineNewScreen, AvalonEngineStarterScreen } from "./engine/AvalonEngineNewScreen";
 import { AvalonEngineScreen } from "./engine/AvalonEngineScreen";
@@ -22,6 +24,7 @@ import { AvalonChatScreen } from "./AvalonChatScreen";
 import { AvalonChatsScreen, AvalonCompanyChatsScreen } from "./AvalonChatsScreen";
 import { AvalonBillSenderAddScreen } from "./AvalonBillSenders";
 import { AvalonCompanyScreen } from "./AvalonCompanyScreen";
+import { AvalonCompanyFormScreen } from "./AvalonCompanyForm";
 import { AvalonWorkdaysFormScreen } from "./AvalonWorkdays";
 import { AvalonHostScreen } from "./AvalonHostScreen";
 import { AvalonScheduledItemScreen, AvalonScheduledScreen } from "./AvalonScheduledScreen";
@@ -67,6 +70,9 @@ import { AvalonDevicesScreen } from "./AvalonDevicesScreen";
 import { AvalonProfileEditScreen, AvalonProfileScreen } from "./AvalonProfileScreen";
 import { AvalonTeammateScreen } from "./AvalonTeammateScreen";
 import { AvalonWaitingScreen } from "./AvalonWaitingScreen";
+import { setAvalonViewerActions } from "../../lib/avalonViewerActions";
+
+setAvalonViewerActions(useImportFromViewer);
 
 /** Previously delivered links can name the notices router, its former group sheet or a DM event. */
 function ChatRoute(props: Parameters<typeof AvalonChatScreen>[0]) {
@@ -206,6 +212,10 @@ export const AVALON_SCREENS = {
     screen: AvalonEngineImportScreen,
     options: pageRoute(),
   }),
+  AvalonEngineImportTo: createNativeStackScreen({
+    screen: AvalonEngineImportToScreen,
+    options: pageRoute(),
+  }),
   AvalonEngineHistory: createNativeStackScreen({
     screen: AvalonEngineHistoryScreen,
     options: pageRoute(),
@@ -258,6 +268,10 @@ export const AVALON_SCREENS = {
     screen: AvalonCompanyScreen,
     linking: "kin/:environmentId/:orgId/company",
     options: pageRoute({ title: "Company details" }),
+  }),
+  AvalonCompanyForm: createNativeStackScreen({
+    screen: AvalonCompanyFormScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   AvalonWorkdaysForm: createNativeStackScreen({
     screen: AvalonWorkdaysFormScreen,

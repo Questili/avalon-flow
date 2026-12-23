@@ -1,6 +1,7 @@
 import type { AvalonChatTaskRef, AvalonChatTaskState } from "@t3tools/contracts";
-import { mSource, msg, select, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
+import { avalonRecordStep } from "./avalonPins.ts";
 import { avalonWorkDueDays, avalonWorkDueText, type AvalonWorkNames } from "./avalonWork.ts";
 
 export type AvalonTaskChatContext = { readonly key: string; readonly title: string };
@@ -9,6 +10,8 @@ export type AvalonTaskChatContext = { readonly key: string; readonly title: stri
 export interface AvalonTaskPinView {
   readonly title: string;
   readonly state: AvalonChatTaskState;
+  /** The step it is on, in its Space's words; null where it has none. */
+  readonly step: string | null;
   /** "Fri 18 Dec"; null with no date or once it is closed. */
   readonly due: string | null;
   readonly late: boolean;
@@ -31,6 +34,7 @@ export function avalonTaskPinView(
   return {
     title: task.title,
     state: task.state,
+    step: avalonRecordStep(task),
     due: closed || task.dueAt === null ? null : avalonWorkDueText(task, names, now),
     late: !closed && (task.late || (days !== null && days < 0)),
     steps: closed ? null : (task.steps ?? null),
@@ -74,18 +78,7 @@ export const avalonTaskChatAddsText = (title: string, resolve: M = mSource): str
 /** The pinned task's parts in words: state, due, steps, holder and the next step; null where absent. */
 export function avalonTaskPinWords(view: AvalonTaskPinView, resolve: M = mSource) {
   return {
-    state: resolve(
-      msg`${select(
-        { state: view.state },
-        {
-          open: "Not started",
-          doing: "In progress",
-          waiting: "Waiting",
-          done: "Done",
-          other: "Dropped",
-        },
-      )}`,
-    ),
+    state: view.step,
     due:
       view.due === null
         ? null

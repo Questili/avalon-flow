@@ -18,7 +18,6 @@ import {
   listOpen,
   usualSort,
   run,
-  topKind,
   type Eyes,
   type Rec,
   type State,
@@ -27,6 +26,8 @@ import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import type { C } from "../lang.ts";
 import { keepPrint } from "../keepPrint.ts";
+import { putBack } from "../many/putBack.ts";
+import { siftFor } from "../many/sift.ts";
 import { takeBack } from "../takeBack.ts";
 import { requestKey } from "../store/requestKey.ts";
 import { titlesOf } from "../store/titles.ts";
@@ -112,7 +113,6 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
     if (value !== undefined) cells[name] = value;
   }
   const grants = at.through(record);
-  const top = topKind(c, record.kind);
   return {
     id: record.id,
     kind: record.kind,
@@ -123,10 +123,7 @@ const rowOf = (room: Room, at: Eyes, record: Rec): RawRow => {
     ...(at.who.owner
       ? {}
       : {
-          through: at.who.roles.filter((role) => {
-            const grant = c.roles[role]?.[top];
-            return grant !== undefined && grants.includes(grant);
-          }),
+          through: grants.map((grant) => grant.at),
           asAdded: isAsAdded(record, at.who),
         }),
   };
@@ -346,6 +343,25 @@ export const makeMemoryStore = (options: {
     return PubSub.publish(room.moved, { seq: room.seq, kinds: [], definition: true });
   };
 
+  /** Records leaving or coming back just as they were, those that can. */
+  const returning = Effect.fnUntraced(function* (
+    put: typeof takeBack,
+    org: string,
+    who: Who,
+    ask: Parameters<SpaceStore["takeBack"]>[2],
+  ) {
+    const room = roomOf(org);
+    const { c } = room.company;
+    if (ask.records.some(({ id }) => room.paused.has(c.kinds[kindOfId(id)]?.space ?? "")))
+      return { no: "This Space is paused." };
+    const answer = put(c, room.state, who, ask.records);
+    if (answer.wrote.length > 0) yield* write(room, answer, who, ask.via);
+    return {
+      gone: answer.wrote.map((rec) => rec.id),
+      stayed: answer.stayed,
+      hidden: answer.hidden,
+    };
+  });
   const store: SpaceStore = {
     details: options.company && (() => Effect.sync(options.company!)),
     company: (org) =>
@@ -491,19 +507,17 @@ export const makeMemoryStore = (options: {
         room.answered.set(key, outcome);
         return Effect.as(write(room, answer, who, ask.via), outcome);
       }),
-    takeBack: Effect.fn("MemoryStore.takeBack")(function* (org, who, ask) {
-      const room = roomOf(org);
-      const { c } = room.company;
-      if (ask.records.some(({ id }) => room.paused.has(c.kinds[kindOfId(id)]?.space ?? "")))
-        return { no: "This Space is paused." };
-      const answer = takeBack(c, room.state, who, ask.records);
-      if (answer.wrote.length > 0) yield* write(room, answer, who, ask.via);
-      return {
-        gone: answer.wrote.map((rec) => rec.id),
-        stayed: answer.stayed,
-        hidden: answer.hidden,
-      };
-    }),
+    sift: (org, who, { units, reader }) =>
+      Effect.sync(() => {
+        const room = roomOf(org);
+        const sifted = siftFor(room.company.c, room.state, who, units);
+        return {
+          ...sifted.outcome,
+          unseen: reader === undefined ? 0 : sifted.unseenBy(room.state, reader),
+        };
+      }),
+    takeBack: (org, who, ask) => returning(takeBack, org, who, ask),
+    putBack: (org, who, ask) => returning(putBack, org, who, ask),
     keepPrint: Effect.fn("MemoryStore.keepPrint")(function* (org, who, { via, ...ask }) {
       const room = roomOf(org);
       const { c } = room.company;

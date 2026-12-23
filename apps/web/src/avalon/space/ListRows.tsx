@@ -112,7 +112,7 @@ export function ListRows(props: Drawn) {
                             </span>
                           )}
                           {words.length === 0 ? null : (
-                            <span className="min-w-0 truncate">{words.join(" · ")}</span>
+                            <span className="line-clamp-2 min-w-0">{words.join(" · ")}</span>
                           )}
                         </span>
                       )}
@@ -145,7 +145,7 @@ export function ListRows(props: Drawn) {
                         )}
                       </span>
                     ) : null}
-                    {open !== undefined && !props.slots?.end?.(row) ? (
+                    {open !== undefined && slots?.choosing !== true && !slots?.end?.(row) ? (
                       <ChevronRightIcon
                         aria-hidden
                         className="size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover/row:text-foreground rtl:rotate-180"

@@ -15,7 +15,16 @@ import type { Source } from "../types.ts";
 import { joinSteps } from "./addSteps.ts";
 import { pinnedInCompany, stageIsDone } from "./inspect.ts";
 import { numbersOfKind, replaceNumbers } from "./numbers.ts";
-import { asMap, ensureMap, flowList, keyOf, movesIn, setLabel, stringList } from "./yamlParts.ts";
+import {
+  asMap,
+  ensureMap,
+  flowList,
+  grantsAt,
+  keyOf,
+  movesIn,
+  setLabel,
+  stringList,
+} from "./yamlParts.ts";
 
 export type PlannedStageMove = AvalonEngineAdjustStageMove & { readonly kind: string };
 export type PlannedChoiceMove = AvalonEngineAdjustChoiceMove & { readonly kind: string };
@@ -427,12 +436,12 @@ export function rewriteSpaceBody(input: {
               const rolesMap = asMap(doc, ["roles"]);
               for (const rolePair of rolesMap?.items ?? []) {
                 if (!isMap(rolePair.value)) continue;
-                const kindGrant = rolePair.value.get(kindName, true);
-                if (!isMap(kindGrant)) continue;
-                const doSeq = kindGrant.get("do", true);
-                if (!isSeq(doSeq)) continue;
-                const keptDo = stringList(doSeq).filter((act) => !removedMoveIds.has(act));
-                kindGrant.set("do", flowList(doc, keptDo));
+                for (const grant of grantsAt(rolePair.value, kindName)) {
+                  const doSeq = grant.get("do", true);
+                  if (!isSeq(doSeq)) continue;
+                  const keptDo = stringList(doSeq).filter((act) => !removedMoveIds.has(act));
+                  grant.set("do", flowList(doc, keptDo));
+                }
               }
               const screensMap = asMap(doc, ["screens"]);
               for (const scrPair of screensMap?.items ?? []) {

@@ -9,6 +9,7 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  AvalonChatId,
   AvalonOrgId,
   AvalonPersonId,
   AvalonRecordId,
@@ -34,6 +35,7 @@ import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as AvalonShell from "./old/AvalonShell.ts";
 import { readProfile } from "../../work/companyProfile.ts";
+import { migrateTaskCommentsForRecord } from "../../work/taskCommentCarryOver.ts";
 import * as AvalonImport from "./old/AvalonImport.testkit.ts";
 import * as AvalonRecords from "./old/AvalonRecords.ts";
 import { logTouch } from "./old/touches.ts";
@@ -50,6 +52,7 @@ import { columnsOf, fieldsOf } from "../store/load.ts";
 import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import * as AvalonChat from "../../chat/layer.ts";
 import { heldFiles } from "../../chat/keptFiles.ts";
+import { typedSql } from "../../chat/keySent.ts";
 import * as AvalonPulse from "../../pulse/AvalonPulse.ts";
 import { liveHolds } from "../../pulse/holds.ts";
 import { untold } from "../../pulse/told.ts";
@@ -459,12 +462,12 @@ const seedWhatIsEasyToLose = Effect.fnUntraced(function* (rows: {
     WHERE org_id = ${orgId} AND record_id = ${expRow.recordId}`;
   yield* sql`INSERT INTO avalon_record_comments (org_id, comment_id, record_id, seq, author_kind,
       author_id, body, files_json, request_hash, created_at, removed_at, removed_by_kind,
-      removed_by_id)
+      removed_by_id, coding_agent_key)
     VALUES (${orgId}, 'cmt_1', ${taskRow.recordId}, 1, 'person', 'zoya', 'Client liked the second one',
         ${JSON.stringify([{ type: "file", id: "att_note", name: "menu.pdf", mimeType: "application/pdf", sizeBytes: 10 }])},
-        'h1', ${NOW - 5 * DAY}, NULL, NULL, NULL),
+        'h1', ${NOW - 5 * DAY}, NULL, NULL, NULL, 'key-zoya'),
       (${orgId}, 'cmt_2', ${taskRow.recordId}, 2, 'person', 'dev', 'Wrong task', '[]', 'h2',
-        ${NOW - 4 * DAY}, ${NOW - 3 * DAY}, 'person', 'dev')`;
+        ${NOW - 4 * DAY}, ${NOW - 3 * DAY}, 'person', 'dev', NULL)`;
   yield* sql`INSERT INTO avalon_record_comment_files (org_id, attachment_id, comment_id)
     VALUES (${orgId}, 'att_note', 'cmt_1')`;
   yield* sql`INSERT INTO avalon_record_links (org_id, record_id, kind, target, relation, label, created_at)
@@ -1483,6 +1486,9 @@ const MISTAKES: Readonly<Record<string, Mistake>> = {
   "table: a comment's words": db(
     "UPDATE avalon_engine_record_notes SET body = 'zz' WHERE author_id = 'zoya'",
   ),
+  "table: a coding agent's comment as the person's own": db(
+    "UPDATE avalon_engine_record_notes SET coding_agent_key = NULL",
+  ),
   "table: a word to search by": db(
     "DELETE FROM avalon_engine_words_of WHERE word_id = (SELECT MIN(word_id) FROM avalon_engine_words_of)",
   ),
@@ -1874,7 +1880,7 @@ describe("Space movein one-time transfer", () => {
       const newest = yield* latest.pipe(at_(dbPath));
       yield* SqlClient.SqlClient.use((sql) =>
         sql`DROP INDEX idx_avalon_scopes_ref`.pipe(
-          Effect.andThen(sql`DELETE FROM avalon_sql_migrations WHERE migration_id = 321`),
+          Effect.andThen(sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 321`),
         ),
       ).pipe(at_(dbPath));
       const before = contentsOf(dbPath);
@@ -1965,6 +1971,14 @@ describe("Space movein one-time transfer", () => {
           "att_note",
           "att_rcpt_figma",
         ]);
+        // What Zoya's coding agent wrote is never taken for what Zoya typed.
+        const chatId = AvalonChatId.make("chat-task-1");
+        yield* migrateTaskCommentsForRecord(orgId, there.wanted.task!, chatId);
+        assert.deepStrictEqual(
+          yield* sql`SELECT body, ${sql.literal(typedSql("m"))} AS typed FROM avalon_messages m
+            WHERE author_person_id = 'zoya' AND chat_id = ${chatId}`,
+          [{ body: "Client liked the second one", typed: 0 }],
+        );
       }).pipe(
         (work) =>
           SqlClient.SqlClient.use((sql) =>

@@ -227,6 +227,8 @@ export const AvalonEngineListBlock = Schema.TaggedStruct("list", {
   rows: Schema.Array(AvalonEngineRow),
   count: NonNegativeInt,
   total: Schema.optional(AvalonEngineCell),
+  /** The column `total` adds up, which is what its rows end with. */
+  totals: Schema.optional(Name),
   groups: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -384,27 +386,27 @@ const Sent = Schema.NullOr(
     Schema.Struct({ minor: Schema.Int, currency: Schema.String }),
   ]),
 );
-const SentFields = Schema.Record(Schema.String, Sent);
+export const AvalonEngineSentFields = Schema.Record(Schema.String, Sent);
 export const AvalonEngineCommand = Schema.Union([
   Schema.Struct({
     do: Schema.Literal("add"),
     kind: Name,
     as: Schema.optional(Name),
-    with: SentFields,
+    with: AvalonEngineSentFields,
     notSameAs: Schema.optional(Schema.Array(RecordId)),
   }),
   Schema.Struct({
     do: Schema.Literal("edit"),
     id: RecordId,
     rev: Schema.optional(NonNegativeInt),
-    with: SentFields,
+    with: AvalonEngineSentFields,
   }),
   Schema.Struct({
     do: Schema.Literal("move"),
     id: RecordId,
     rev: Schema.optional(NonNegativeInt),
     by: Name,
-    with: Schema.optional(SentFields),
+    with: Schema.optional(AvalonEngineSentFields),
   }),
   Schema.Struct({ do: Schema.Literal("reverse"), id: RecordId }),
 ]);

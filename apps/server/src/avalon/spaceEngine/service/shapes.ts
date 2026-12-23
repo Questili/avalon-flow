@@ -180,48 +180,60 @@ export const cellOf = (
   }
 };
 
+/** A title of two, or the one of them there is. */
+const joined = (parts: ReadonlyArray<string>) => parts.join(" · ");
+/** What it is called as far as its own words go: a link, a person or a file is named elsewhere. */
+export const ownTitle = (kind: CKind, cells: Readonly<Record<string, unknown>>): string =>
+  joined(
+    kind.title.flatMap((name) => {
+      const value = cells[name];
+      const said = typeof value === "string" || typeof value === "number" ? String(value) : "";
+      return said.trim() === "" || ["link", "person", "file"].includes(typeIn(kind, name)?.t ?? "")
+        ? []
+        : [said.trim()];
+    }),
+  );
 /**
  * What a record goes by before it has its number, as a draft that gets one when it is issued: the
  * first link and the first words among what its form asks, who it is for and what it is about.
  */
-const standInOf = (kind: CKind) => {
-  if (kind.d.title === undefined || kind.fields[kind.d.title]?.d.type !== "serial")
-    return undefined;
-  const asked = (kind.d.asks ?? []).filter((name) => kind.fields[name] !== undefined);
-  const first = (type: string) => asked.find((name) => kind.fields[name]!.ty.t === type);
+const standInOf = (kind: CKind): ReadonlyArray<string> => {
+  if (kind.title.length !== 1 || kind.fields[kind.title[0]!]?.d.type !== "serial") return [];
+  const first = (type: string) =>
+    (kind.d.asks ?? []).find((name) => kind.fields[name]?.ty.t === type);
   const about = first("text");
-  return about === undefined ? undefined : { about, link: first("link") };
+  return about === undefined ? [] : [first("link"), about].filter((name) => name !== undefined);
 };
 /** The cells a record's title is made from. */
-export const titleFields = (kind: CKind): ReadonlyArray<string> => {
-  const standIn = standInOf(kind);
-  return [kind.d.title, standIn?.link, standIn?.about].filter((name) => name !== undefined);
-};
-
+export const titleFields = (kind: CKind) => [...kind.title, ...standInOf(kind)];
+/** What a reader is told a record is called. A part they aren't shown, or can't open, is left out. */
 export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
   const kind = c.kinds[row.kind]!;
-  const name = kind.d.title;
-  const value = name === undefined ? undefined : row.cells[name];
-  const type = name === undefined ? undefined : typeIn(kind, name);
   const plain = kindWords(kind.name, kind.d as never).one;
-  if (type === undefined || value === null || value === undefined) {
-    const standIn = standInOf(kind);
-    const about = standIn === undefined ? undefined : row.cells[standIn.about];
-    if (typeof about !== "string" || about.trim() === "") return plain;
-    const link = standIn!.link === undefined ? undefined : row.cells[standIn!.link];
-    const whose = typeof link === "string" ? lookup.titles.get(link) : undefined;
-    return whose === undefined ? about.trim() : `${whose}: ${about.trim()}`;
-  }
-  if (type.t === "date" && typeof value === "string") return `${plain}, ${avalonDayName(value)}`;
-  const cell = cellOf(type, value, row.currency, lookup);
-  if (typeof cell === "string" || typeof cell === "number") return String(cell);
-  if (cell !== null && typeof cell === "object" && cell._tag === "links")
-    return cell.to[0]?.title ?? plain;
-  if (cell !== null && typeof cell === "object" && cell._tag === "people")
-    return cell.who.map((one) => one.name).join(", ") || plain;
-  if (cell !== null && typeof cell === "object" && cell._tag === "files")
-    return cell.files.map((one) => one.name).join(", ") || plain;
-  return plain;
+  const isUnnumbered = kind.title.every((name) => (row.cells[name] ?? null) === null);
+  const said = (isUnnumbered ? standInOf(kind) : kind.title).flatMap((name) => {
+    const value = row.cells[name];
+    const type = typeIn(kind, name);
+    if (type === undefined || value === null || value === undefined) return [];
+    if (type.t === "date" && typeof value === "string")
+      return [{ day: true, words: avalonDayName(value) }];
+    const cell = cellOf(type, value, row.currency, lookup);
+    if (typeof cell === "string" || typeof cell === "number") return [{ words: String(cell) }];
+    if (cell === null || typeof cell !== "object") return [];
+    const words =
+      cell._tag === "links"
+        ? cell.to[0]?.title
+        : cell._tag === "people"
+          ? cell.who.map((one) => one.name).join(", ")
+          : cell._tag === "files"
+            ? cell.files.map((one) => one.name).join(", ")
+            : undefined;
+    return words ? [{ words, shut: cell._tag === "links" && cell.to[0]?.id === null }] : [];
+  });
+  const open = said.filter((one) => !("shut" in one && one.shut));
+  const parts = open.length > 0 ? open : said;
+  if (parts.length === 1 && "day" in parts[0]!) return `${plain}, ${parts[0].words}`;
+  return joined(parts.map((one) => one.words)) || plain;
 };
 
 const changeable = (kind: CKind, name: string) => {
@@ -614,8 +626,7 @@ const refusedNow = (
       : name in row.cells &&
         name in kind.fields &&
         !asks.includes(name) &&
-        !clears.includes(name) &&
-        (!after || !sets.has(name)));
+        (!after || !(sets.has(name) || clears.includes(name))));
   const rec = {
     ...plainRecord(row.id, kind.name, to),
     cur: row.currency ?? "",

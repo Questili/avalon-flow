@@ -95,6 +95,7 @@ it.effect("a record is pinned only where everyone can open it, and shows as they
       space: "tasks",
       title: "Juniper board pack 73451",
       state: "open",
+      stage: "Not started",
       late: false,
     });
     if (pinned?._tag !== "record") return assert.fail("Expected a record pin");
@@ -204,6 +205,24 @@ it.effect("keeps a pin to its chat and out of archived groups", () =>
       [],
     );
     assert.lengthOf((yield* pins.list([rhea], input)).pins, 1);
+
+    // From the record: only the reader's own chats, and nothing of a record they can't open.
+    const about = { orgId: input.orgId, key: one };
+    const both = yield* pins.pin([rhea], { ...elsewhere, key: one });
+    const here = { chatId: input.chatId, pinId: pinned.pinId };
+    const there = { chatId: other.chatId, pinId: both.pins[0]!.pinId };
+    const sorted = (found: { readonly pins: ReadonlyArray<typeof here> }) =>
+      new Set(found.pins.map((pin) => `${pin.chatId} ${pin.pinId}`));
+    assert.deepStrictEqual(
+      sorted(yield* pins.pinnedIn([rhea], about)),
+      sorted({ pins: [here, there] }),
+    );
+    assert.deepStrictEqual((yield* pins.pinnedIn([zoya], about)).pins, [here]);
+    yield* writeAs(input.orgId, rhea.personId, [
+      { do: "edit", id: one, with: { shared: "no", private: "yes" } },
+    ]);
+    assert.deepStrictEqual((yield* pins.pinnedIn([zoya], about)).pins, []);
+
     yield* sql`UPDATE avalon_chats SET archived_at = 1 WHERE chat_id = ${input.chatId}`;
     for (const who of [rhea, zoya])
       assert.strictEqual((yield* Effect.flip(pins.list([who], input))).reason, "not_found");
@@ -211,5 +230,6 @@ it.effect("keeps a pin to its chat and out of archived groups", () =>
       (yield* Effect.flip(pins.unpin([rhea], { ...input, pinId: pinned.pinId }))).reason,
       "not_found",
     );
+    assert.deepStrictEqual((yield* pins.pinnedIn([rhea], about)).pins, [there]);
   }).pipe(Effect.provide(layer)),
 );

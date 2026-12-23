@@ -1561,9 +1561,7 @@ export class Query {
       { filtered: true, usePass: false, baseLens: { live: true, lens: this.#mine } },
     );
     const a = src.place.a;
-    const roles = this.who.owner
-      ? []
-      : this.who.roles.filter((role) => Sight.grantOf(this.c, role, kind) !== undefined);
+    const grants = this.who.owner ? [] : Sight.grantsOf(this.c, this.who, kind);
     const parts = [
       `${a}.rid AS rid`,
       `(SELECT id FROM avalon_engine_ids WHERE rid = ${a}.rid) AS id`,
@@ -1572,10 +1570,7 @@ export class Query {
       ...(this.who.owner
         ? []
         : [`(${a}.rev = 1 AND ${a}.added_by = ${this.bind(this.who.id)}) AS as_added`]),
-      ...roles.map(
-        (role, at) =>
-          `${this.through([Sight.grantOf(this.c, role, kind)!], kind, a) ?? "1"} AS r${at}`,
-      ),
+      ...grants.map((grant, at) => `${this.through([grant], kind, a) ?? "1"} AS r${at}`),
     ];
     for (const [at, { col }] of cols.entries()) {
       parts.push(`${this.given(col, src.place)} AS c${at}`);
@@ -1590,7 +1585,7 @@ export class Query {
       ty: col.node.ty,
       at,
     }));
-    return { ...this.done(`${src.with}SELECT ${parts.join(", ")} ${src.from}`), columns, roles };
+    return { ...this.done(`${src.with}SELECT ${parts.join(", ")} ${src.from}`), columns, grants };
   }
 
   /**

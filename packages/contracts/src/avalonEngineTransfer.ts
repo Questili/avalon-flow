@@ -31,12 +31,17 @@ const CellEdit = Schema.String.check(Schema.isMaxLength(4_000));
 const BatchId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/));
 const RowKey = Schema.String.check(Schema.isPattern(/^[1-9]\d{0,5}$/));
 
-const TransferTarget = Schema.Union([
-  Schema.Literal("skip"),
-  Schema.Literal("currency"),
-  Schema.Literal("stage"),
-  Name,
-]);
+/**
+ * Where a column goes: "skip", "currency", "stage", a field of the kind, or a field of the one record
+ * of another kind a row holds beside it, as "kind.field".
+ */
+const TransferTarget = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9_]{0,59}(?:\.[a-z][a-z0-9_]{0,59})?$/),
+);
+/** Records of another kind that come in beside these: how many, and what they are called. */
+const Beside = Schema.optional(
+  Schema.Array(Schema.Struct({ kind: Name, label: Words, count: NonNegativeInt })),
+);
 
 export const AvalonEngineTransferSource = Schema.Union([
   Schema.TaggedStruct("file", {
@@ -51,6 +56,8 @@ export const AvalonEngineTransferSource = Schema.Union([
   }),
   Schema.TaggedStruct("paste", {
     text: Schema.String.check(Schema.isMaxLength(AVALON_IMPORT_MAX_FILE_BYTES)),
+    /** The file these rows were read from, when they were not pasted by hand. */
+    name: Schema.optional(Text),
   }),
 ]);
 export type AvalonEngineTransferSource = typeof AvalonEngineTransferSource.Type;
@@ -62,7 +69,9 @@ export const AvalonEngineTransferMapping = Schema.Struct({
   dateFormat: Schema.optional(AvalonImportDateFormat),
   /** One answer for every row, for a field no column holds. */
   same: Schema.optional(
-    Schema.Record(Name, CellEdit).check(Schema.isMaxProperties(AVALON_IMPORT_MAX_COLUMNS)),
+    Schema.Record(TransferTarget, CellEdit).check(
+      Schema.isMaxProperties(AVALON_IMPORT_MAX_COLUMNS),
+    ),
   ),
 });
 export type AvalonEngineTransferMapping = typeof AvalonEngineTransferMapping.Type;
@@ -122,7 +131,7 @@ export type AvalonEngineTransferRowProblem = typeof AvalonEngineTransferRowProbl
 export const AvalonEngineTransferLinkAsk = Schema.Struct({
   row: NonNegativeInt,
   line: NonNegativeInt,
-  field: Name,
+  field: TransferTarget,
   fieldLabel: Words,
   typed: Schema.String,
   candidates: Schema.Array(Schema.Struct({ id: RecordId, title: Schema.String })),
@@ -144,6 +153,8 @@ export const AvalonEngineTransferLookAlike = Schema.Struct({
   ),
   /** True when the kind's unique rule forbids adding an exact duplicate unless edited or skipped. */
   uniqueBlock: Schema.Boolean,
+  /** The row above that may be the same record; `joinRows` says it is, by what that row says. */
+  joins: Schema.optional(NonNegativeInt),
 });
 export type AvalonEngineTransferLookAlike = typeof AvalonEngineTransferLookAlike.Type;
 
@@ -151,6 +162,8 @@ export const AvalonEngineTransferPreviewRow = Schema.Struct({
   row: NonNegativeInt,
   line: NonNegativeInt,
   status: Schema.Literals(["ok", "problem", "ask", "skipped"]),
+  /** The row whose record this one adds to. */
+  joins: Schema.optional(NonNegativeInt),
   values: Schema.Record(Schema.String, Schema.String),
 });
 export type AvalonEngineTransferPreviewRow = typeof AvalonEngineTransferPreviewRow.Type;
@@ -161,7 +174,7 @@ const EditsMap = Schema.Record(
 ).check(Schema.isMaxProperties(AVALON_ENGINE_TRANSFER_MAX_ROWS));
 const LinksMap = Schema.Record(
   RowKey,
-  Schema.Record(Name, RecordId).check(Schema.isMaxProperties(40)),
+  Schema.Record(TransferTarget, RecordId).check(Schema.isMaxProperties(40)),
 ).check(Schema.isMaxProperties(AVALON_ENGINE_TRANSFER_MAX_ROWS));
 const Rows = Schema.Array(NonNegativeInt).check(
   Schema.isMaxLength(AVALON_ENGINE_TRANSFER_MAX_ROWS),
@@ -178,6 +191,8 @@ export const AvalonEngineTransferCheckInput = Schema.Struct({
   links: Schema.optional(LinksMap),
   /** Rows to add although each looks like a record already here. */
   keepBoth: Schema.optional(Rows),
+  /** Rows that are the record of the row above they look like, whatever they say differently. */
+  joinRows: Schema.optional(Rows),
 });
 export type AvalonEngineTransferCheckInput = typeof AvalonEngineTransferCheckInput.Type;
 
@@ -192,10 +207,11 @@ export const AvalonEngineTransferCheck = Schema.Struct({
   mapping: AvalonEngineTransferMapping,
   ready: Schema.Boolean,
   willAdd: NonNegativeInt,
+  beside: Beside,
   skippedCount: NonNegativeInt,
   asks: Schema.Struct({
     /** Needed fields that no column holds, each with nothing said for every row. */
-    fields: Schema.optional(Schema.Array(Name)),
+    fields: Schema.optional(Schema.Array(TransferTarget)),
     dateFormat: Schema.optional(Schema.Boolean),
     dateExamples: Schema.optional(Schema.Array(Schema.String)),
     currency: Schema.optional(Schema.Boolean),
@@ -230,6 +246,8 @@ export const AvalonEngineTransferApplyInput = Schema.Struct({
   links: Schema.optional(LinksMap),
   /** Rows to add although each looks like a record already here. */
   keepBoth: Schema.optional(Rows),
+  /** Rows that are the record of the row above they look like, whatever they say differently. */
+  joinRows: Schema.optional(Rows),
 });
 export type AvalonEngineTransferApplyInput = typeof AvalonEngineTransferApplyInput.Type;
 
@@ -239,12 +257,29 @@ export const AvalonEngineTransferApplied = Schema.Struct({
   kind: Name,
   kindLabel: Words,
   added: NonNegativeInt,
+  beside: Beside,
   skipped: NonNegativeInt,
   seq: NonNegativeInt,
   ids: Schema.Array(RecordId),
   repeat: Schema.Boolean,
 });
 export type AvalonEngineTransferApplied = typeof AvalonEngineTransferApplied.Type;
+
+/** A file whose rows could go to any kind of any Space. */
+export const AvalonEngineTransferFitInput = Schema.Struct({
+  orgId: AvalonOrgId,
+  name: Text,
+  data: Schema.String.check(
+    Schema.isMaxLength(Math.ceil(AVALON_IMPORT_MAX_FILE_BYTES / 3) * 4 + 4),
+  ),
+});
+export type AvalonEngineTransferFitInput = typeof AvalonEngineTransferFitInput.Type;
+
+/** The one or two kinds its columns and what is in them suit best; none when nothing stands out. */
+export const AvalonEngineTransferFit = Schema.Struct({
+  best: Schema.Array(Schema.Struct({ space: Name, kind: Name })),
+});
+export type AvalonEngineTransferFit = typeof AvalonEngineTransferFit.Type;
 
 export const AvalonEngineTransferRun = Schema.Struct({
   batch: BatchId,
@@ -256,6 +291,7 @@ export const AvalonEngineTransferRun = Schema.Struct({
   byName: Words,
   at: NonNegativeInt,
   added: NonNegativeInt,
+  beside: Beside,
   undone: Schema.NullOr(
     Schema.Struct({
       at: NonNegativeInt,
@@ -359,6 +395,11 @@ export const AvalonEngineTransferRpcs = [
     success: AvalonEngineTransferApplied,
     error,
   }),
+  Rpc.make("avalon.engine.transfer.fit", {
+    payload: AvalonEngineTransferFitInput,
+    success: AvalonEngineTransferFit,
+    error,
+  }),
   Rpc.make("avalon.engine.transfer.runs", {
     payload: AvalonEngineTransferRunsInput,
     success: AvalonEngineTransferRunsPage,
@@ -379,6 +420,7 @@ export const AvalonEngineTransferRpcs = [
 export const AVALON_ENGINE_TRANSFER_RPC_SCOPES = {
   "avalon.engine.transfer.check": AuthAvalonChatScope,
   "avalon.engine.transfer.apply": AuthAvalonChatScope,
+  "avalon.engine.transfer.fit": AuthAvalonChatScope,
   "avalon.engine.transfer.runs": AuthAvalonChatScope,
   "avalon.engine.transfer.undo": AuthAvalonChatScope,
   "avalon.engine.transfer.export": AuthAvalonChatScope,

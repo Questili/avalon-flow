@@ -109,10 +109,15 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
   // Spending a link for someone else signs out whoever is in, so it asks by name first.
   const askSwitch = (joinTarget: AvalonJoinTarget, environmentId: Standing["environmentId"]) => {
     const copy = avalonJoinSwitchCopy(readAvalonSignedInAs(environmentId), "phone");
-    Dialog.alert(m(copy.title), m(copy.detail), [
-      { text: m(standingCopy.cancel), style: "cancel" },
-      { text: m(copy.action), style: "destructive", onPress: () => void redeem(joinTarget) },
-    ]);
+    Dialog.alert(
+      m(copy.title),
+      m(copy.detail),
+      [
+        { text: m(standingCopy.cancel), style: "cancel" },
+        { text: m(copy.action), style: "destructive", onPress: () => void redeem(joinTarget) },
+      ],
+      { cancelable: true },
+    );
   };
 
   const join = (value: string) => {
@@ -135,6 +140,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
         { text: gt`Cancel`, style: "cancel" },
         { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
       ],
+      { cancelable: true },
     );
   };
 

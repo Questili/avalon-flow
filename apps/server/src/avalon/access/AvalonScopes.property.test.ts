@@ -303,13 +303,15 @@ const install = (w: World) =>
     const tag = `w${companies}`;
     const seeded = yield* seedCompany(
       tag,
-      NAMES.map((id, at) => ({ id, ...peopleOf(w)[at]! })),
+      NAMES.map((id, at) => ({ id, ...peopleOf(w)[at]!, removed: false })),
     );
     for (const [at, id] of PROJECTS.entries())
       yield* seeded.addHome(id, "projects", {
         lead: seeded.person(w.projects[at]!.lead),
         crew: w.projects[at]!.members.map(seeded.person),
       });
+    // A project can't take on someone who has left, so they leave while still named on it.
+    for (const [at, id] of NAMES.entries()) if (peopleOf(w)[at]!.removed) yield* seeded.leave(id);
     yield* seeded.scopes.syncMemberships(seeded.orgId);
     for (const id of PROJECTS) yield* seeded.scopes.openWithRecord(seeded.orgId, seeded.record(id));
     const scope = (key: ScopeKey): AvalonScopeId =>

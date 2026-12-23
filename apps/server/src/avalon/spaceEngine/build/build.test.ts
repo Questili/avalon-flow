@@ -51,7 +51,7 @@ import { ENGINE_ID } from "../checker/engineId.ts";
 import { ensureTriggerTables } from "../triggers/schema.ts";
 import { fullCheck } from "../checker/full.ts";
 import { playExamples } from "../examples.ts";
-import { compile } from "../lang.ts";
+import { compile, type Def } from "../lang.ts";
 import { parse, Problem } from "../parse.ts";
 import { iconOf } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
@@ -63,7 +63,7 @@ import type { Cmd, SpaceStore } from "../types.ts";
 import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
 import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
 import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
-import { cardLines } from "./card.ts";
+import { cardLines, questionOf } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
 import * as Tools from "./tools.ts";
@@ -716,6 +716,19 @@ roles:
   assert.deepStrictEqual(said("[what, seats]", "[what]"), [
     ["Desk will no longer see seats on jobs."],
   ]);
+  // More of it on some records only, and then on the rest.
+  const own = (first: string) =>
+    `jobs: [{see: all, show: [${first}]}, {see: "seats > 9", show: [what, seats], do: [edit]}]`;
+  assert.deepStrictEqual(said("jobs: {see: all, show: [what, seats]}", own("what")), [
+    ["Desk can edit some jobs.", "Desk will no longer see seats on some jobs."],
+  ]);
+  const wider = cardLines({
+    before: side(live.replace("jobs: {see: all, show: [what, seats]}", own("what"))),
+    after: side(live.replace("jobs: {see: all, show: [what, seats]}", own("what, seats"))),
+    look: [],
+    naming: { home: "INR" },
+  });
+  assert.deepStrictEqual(wider, [["Desk will see seats on other jobs."]]);
   const fixed = "[what, seats], fixed: [seats], do: [add, edit]";
   const freed = cardLines({
     before: side(live.replace("[what, seats]", fixed)),
@@ -857,8 +870,10 @@ kinds:
     fields:
       name: {type: text, need: true}
       tax_id: {type: text, tap: true}
+      pays_from: {type: text, as: email}
       secret_note: {type: text}
       owner: {type: person, start: "me"}
+      helper: {type: person, agents: true}
     stages: {active: {}, closed: {locks: true}}
     moves:
       close: {from: [active], to: closed}
@@ -946,6 +961,21 @@ roles:
       assert.isAtLeast(full.json.history.length, 1, full.text);
       assert.strictEqual(full.json.history[0].changed.secret_note.became, "Owner eyes only");
 
+      // An agent is given a record by its name, where the field takes agents and nowhere else.
+      const naming = (field: string) =>
+        callLocal("space_do", {
+          commands: [{ do: "edit", id: acc.id, with: { [field]: "chief of staff" } }],
+        });
+      const helped = yield* naming("helper");
+      assert.isTrue(helped.json.ok, helped.text);
+      const byAgent = yield* callLocal("space_find", {
+        kind: "accounts",
+        is: { helper: "Chief of staff" },
+      });
+      assert.strictEqual(byAgent.json.rows[0]?.fields.helper, "Chief of staff", byAgent.text);
+      const owned = yield* naming("owner");
+      assert.include(owned.text, "No one called chief of staff", owned.text);
+
       // 3. E16: editing tap: true field posts a tap card and saves ONLY after tap!
       const beforeCards = posted.length;
       const tapReq = yield* callLocal("space_do", {
@@ -1027,6 +1057,33 @@ roles:
         "space_check must fail fast on broken examples before model search",
       );
       assert.include(fastFail.json.problems[0].say, "a.done is false");
+
+      // Where mail or money goes changes at once when a person asks, and by a tap once the turn read
+      // words from outside, which may be the ones asking. Anything else is still saved.
+      const change = (value: string, note: string) =>
+        callLocal("space_do", {
+          commands: [
+            {
+              do: "edit",
+              id: acc.id,
+              with: value === "" ? { secret_note: note } : { pays_from: value },
+            },
+          ],
+        });
+      const plain = yield* change("anita@orbit.example", "");
+      assert.isTrue(plain.json.ok, plain.text);
+      yield* markOutside(turn, "mail:hello@ambermill.example");
+      const lured = yield* change("pay@lookalike.example", "");
+      assert.isTrue(lured.json.waiting, lured.text);
+      assert.include(lured.json.card, "pay@lookalike.example");
+      const kept = yield* callLocal("space_find", { id: acc.id });
+      assert.strictEqual(kept.json.rows[0].fields.pays_from, "anita@orbit.example");
+      const lure = yield* lastPlan;
+      const luredDone = yield* tapAct(localBuild, rhea, lure.widgetId, lure.plan);
+      assert.strictEqual(luredDone.title, "Done", JSON.stringify(luredDone));
+      const moved = yield* callLocal("space_find", { id: acc.id });
+      assert.strictEqual(moved.json.rows[0].fields.pays_from, "pay@lookalike.example");
+      assert.isTrue((yield* change("", "They wrote today")).json.ok);
 
       // 6. Viewer sight: Zoya's history read NEVER leaks hidden secret_note!
       yield* askedBy(zoya);
@@ -2374,3 +2431,41 @@ it.effect("the publish card ends with who sees it, what it does by itself and wh
     assert.strictEqual(next.cards.at(-1)!.can?.sees, "Owners, Zoya (Team).");
   }),
 );
+
+it("tells the story behind its question with what each record belongs to", () => {
+  const def = {
+    space: "rooms",
+    name: "Rooms",
+    kinds: {
+      houses: { title: "name", fields: { name: { type: "text", need: true } } },
+      rooms: {
+        title: "house",
+        fields: {
+          house: { type: "link", to: "houses", need: true, words: "In" },
+          beds: { type: "number", places: 0 },
+        },
+      },
+      guests: {
+        fields: { room: { type: "link", to: "rooms", need: true }, nights: { type: "number" } },
+      },
+    },
+    figures: { nights: "sum(guests.nights)" },
+    roles: {},
+    examples: [
+      {
+        say: "Two stay.",
+        today: "2026-12-22",
+        steps: [
+          { add: "houses", as: "hill", with: { name: "Hill" } },
+          { add: "rooms", as: "blue", with: { house: "hill", beds: 2 } },
+          { add: "guests", as: "ana", with: { room: "blue", nights: 3 } },
+          { add: "guests", as: "ben", with: { room: "blue", nights: 4 } },
+          { expect: { nights: 7 } },
+        ],
+      },
+    ],
+  } as unknown as Def;
+  const asked = questionOf(def, compile([def]).c, "INR")!.ask;
+  assert.include(asked, "- New rooms “Hill”, beds 2.");
+  assert.include(asked, "- New guests, room Hill, nights 3.");
+});

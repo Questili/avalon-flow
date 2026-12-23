@@ -12,13 +12,15 @@ import { takenPrivateSql } from "../chat/keySent.ts";
 import { linkAccessStamp } from "../chat/messageLinks.ts";
 import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
+import { withReadSession } from "../spaceEngine/store/readSession.ts";
 
 const sessionDigest = (data: unknown) => sha256Hex(JSON.stringify(data));
 
 export const sessionAudience = Effect.fn("AvalonSessionAudience.read")(
   function* (orgId: AvalonOrgId, chatId: string) {
     const sql = yield* SqlClient.SqlClient;
-    return yield* sql.withTransaction(
+    return yield* withReadSession(
+      sql,
       Effect.gen(function* () {
         const [chat] = yield* sql`SELECT kind, team_id, direct_key, task_record_id, shared_from_seq,
     cleared_seq, cleared_change_seq, ${historyFloor(sql, orgId, chatId)} AS floor

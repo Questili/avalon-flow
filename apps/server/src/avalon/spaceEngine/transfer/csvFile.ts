@@ -4,6 +4,7 @@ import {
   AVALON_IMPORT_MAX_COLUMNS,
   AVALON_IMPORT_MAX_FILE_BYTES,
   AVALON_IMPORT_MAX_ROWS,
+  AVALON_SPOKEN_CURRENCIES,
   AVALON_TEXT_LOCALE,
   AvalonChatError,
   avalonCurrency,
@@ -12,6 +13,7 @@ import {
   type AvalonImportMapping,
 } from "@t3tools/contracts";
 import { isCurrency } from "../../work/money.ts";
+import { tableOf, type Csv, type CsvRow } from "./table.ts";
 
 /** A spreadsheet saved as CSV: its text, its rows, and the amounts and days in its cells. */
 
@@ -28,27 +30,6 @@ const tooManyRows = (rows: string) =>
 
 const NOT_TEXT =
   "Avalon Flow reads files saved as CSV in UTF-8 or UTF-16, and this one is neither. Save it again as CSV UTF-8 and choose it again.";
-
-export type CsvRow = { readonly line: number; readonly cells: ReadonlyArray<string> };
-
-export type Csv = {
-  readonly headers: ReadonlyArray<string>;
-  readonly rows: ReadonlyArray<CsvRow>;
-  /** Lines above the column names: a title, a day, who made it. */
-  readonly above?: ReadonlyArray<string>;
-};
-
-const LOOKED_AT = 15;
-const filled = (row: CsvRow) => row.cells.filter((one) => one.trim() !== "").length;
-/**
- * Which row names the columns: the first that fills at least half of what the fullest near the top
- * does. Sheets often begin with a title. With two columns, one filled cell may well be a name.
- */
-const headAt = (records: ReadonlyArray<CsvRow>) => {
-  const top = records.slice(0, LOOKED_AT);
-  const widest = Math.max(0, ...top.map(filled));
-  return widest < 3 ? 0 : top.findIndex((row) => filled(row) * 2 > widest);
-};
 
 const decodeText = (bytes: Uint8Array): string | AvalonChatError => {
   const decode = (label: string, from: number) => {
@@ -150,24 +131,12 @@ export const readCsv = (bytes: Uint8Array): Csv | AvalonChatError => {
     return invalid(
       tooManyRows(`more than ${AVALON_IMPORT_MAX_ROWS.toLocaleString(AVALON_TEXT_LOCALE)}`),
     );
-  const at = headAt(records);
-  const head = records[at];
-  const rows = records.slice(at + 1);
-  if (head === undefined) return invalid("The file is empty.");
-  if (head.cells.length > AVALON_IMPORT_MAX_COLUMNS)
+  const table = tableOf(records);
+  if (table === undefined) return invalid("The file is empty.");
+  if (table.headers.length > AVALON_IMPORT_MAX_COLUMNS)
     return invalid(`The file has more than ${AVALON_IMPORT_MAX_COLUMNS} columns.`);
-  if (rows.length === 0) return invalid("The file has a header row and nothing under it.");
-  const above = records.slice(0, at).map((row) =>
-    row.cells
-      .map((one) => one.trim())
-      .filter((one) => one !== "")
-      .join(" "),
-  );
-  return {
-    headers: head.cells.map((one) => one.trim()),
-    rows,
-    ...(above.length > 0 ? { above } : {}),
-  };
+  if (table.rows.length === 0) return invalid("The file has a header row and nothing under it.");
+  return table;
 };
 
 /** Symbols that name one currency only: `€`, `£`, `S$`; never a bare `$` or `¥`, which many use. */
@@ -210,13 +179,19 @@ type ColumnMark = DecimalMark | "mixed";
 /** A bare $ or ¥ names no currency. The column or the person's choice supplies it. */
 const moneyReadings = (raw: string) => {
   // A spreadsheet's text marker ('12,500) is not part of the amount.
-  let text = raw.trim().replace(/^'\s*/, "");
-  if (text === "") return undefined;
+  // Nor is the "/-" that says there are no paise.
+  let text = raw.trim().replace(/^'\s*|\s*\/-$/g, "");
   let currency: string | undefined;
+  for (const [word, named] of AVALON_SPOKEN_CURRENCIES) {
+    const without = text.replace(word, "").trim();
+    if (without !== text) currency = named;
+    text = without;
+  }
+  if (text === "") return undefined;
   const code = /^([A-Za-z]{3})\s*|\s*([A-Za-z]{3})$/.exec(text);
   if (code !== null) {
     const found = (code[1] ?? code[2] ?? "").toUpperCase();
-    if (!isCurrency(found)) return undefined;
+    if (!isCurrency(found) || (currency !== undefined && currency !== found)) return undefined;
     currency = found;
     text = text.replace(code[0], "");
   }

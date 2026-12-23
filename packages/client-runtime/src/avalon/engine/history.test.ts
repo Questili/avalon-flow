@@ -6,6 +6,7 @@ import {
   avalonEngineHistoryJoined,
   avalonEngineHistoryLine,
   avalonEngineUndoActive,
+  avalonEngineUndoLeft,
   readAvalonEngineHistory,
 } from "./history.ts";
 
@@ -87,6 +88,10 @@ describe("engine history helpers", () => {
       avalonEngineUndoActive({ seq: 3, until: now + 5_000, allowed: true }, now),
     ).not.toBeNull();
     expect(avalonEngineUndoActive({ seq: 3, until: now - 1, allowed: true }, now)).toBeNull();
+    expect(avalonEngineUndoLeft(now + 5_000, now)).toBe(5_000);
+    expect(avalonEngineUndoLeft(now - 1, now)).toBe(0);
+    // A device whose clock is a month slow still shows the page: no timer runs longer than this.
+    expect(avalonEngineUndoLeft(now + 31 * 86_400_000, now)).toBe(2_147_483_647);
   });
 
   it("keeps every line when new changes push some off the first page after earlier ones were read", async () => {

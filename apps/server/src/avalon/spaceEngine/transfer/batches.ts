@@ -1,10 +1,14 @@
-import { AvalonChatError, type AvalonEngineTransferUndoInput } from "@t3tools/contracts";
+import {
+  AvalonChatError,
+  type AvalonEngineTransferCheck,
+  type AvalonEngineTransferUndoInput,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { outlinesFor } from "../service/compose.ts";
-import { isPausedFor } from "../service/pageBuilder.ts";
+import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { kindWords } from "../service/words.ts";
@@ -23,6 +27,8 @@ type Added = {
   readonly kind: string;
   /** What the kind was called then, should it be gone from the Space since. */
   readonly kindLabel: string;
+  /** How many of the records are of other kinds, added beside these. */
+  readonly beside?: AvalonEngineTransferCheck["beside"];
   readonly file: string | null;
   readonly by: string;
   readonly added: number;
@@ -45,6 +51,12 @@ const json = (value: unknown) => JSON.stringify(value);
 const addedIn = (text: string) => JSON.parse(text) as Added;
 const undoneIn = (text: string) => JSON.parse(text) as Undone;
 const recordsIn = (text: string) => JSON.parse(text) as ReadonlyArray<AddedRecord>;
+
+/** How many of what was added are the kind asked for, and how many stand beside them. */
+export const besideIn = (added: number, beside: Added["beside"]) =>
+  beside === undefined
+    ? { added }
+    : { added: added - beside.reduce((all, one) => all + one.count, 0), beside };
 
 /** Writes an import down. Called in the transaction that adds its records. */
 export const rememberBatch = Effect.fn("SpaceTransfer.remember")(function* (
@@ -147,7 +159,7 @@ export const listTransferRuns = Effect.fn("SpaceTransfer.runs")(function* (
         by: added.by,
         byName: nameOf(added.by),
         at: when,
-        added: added.added,
+        ...besideIn(added.added, added.beside),
         undone: undone && {
           at: undoneAt,
           by: undone.by,

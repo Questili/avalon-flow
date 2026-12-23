@@ -85,7 +85,8 @@ Fields (under kinds.<k>.fields)
   code: {type: serial, pattern: "INV-{year}-{0000}", at: issue} # {company_year} = the financial year, as 26-27, counted afresh each year
   pdf: {type: file, print: invoice}                     # keeps the PDF each time that print (one of the kind's prints) is made
   ref: {type: text, auto: true, start: "'x'", need_at: [sent], words: Reference} # auto: never asked on forms
-  title: who                                            # on kind: the field people know one by. A text, or a person, link or date when no text names it
+  hidden_by: {type: person, who_set: private}           # the app writes who last changed that field, so a role can say "hidden_by = me"
+  title: who                                            # on kind: the field people know one by. A text, or a person, link or date when no text names it; [product, branch] for one people know by two
   asks: [name, client, due]                             # on kind: 3-6 fields shown first on form; rest under More
   tick: finish                                          # on kind, only for to-dos: the circle a list shows beside each one. A move that asks nothing, or a choice of ["yes", "no"]. Never a move that cancels, voids or closes
 
@@ -123,10 +124,13 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   currency: own                                         # or a link (currency: invoice); records take currency in with (not a list by/show field)
   rules:                                                # ALWAYS true after every save; CANNOT read today or now
     ok: {say: "Overpaid.", is: "paid <= total"}
-  only_if: {say: "Not in the past.", is: "day >= today"} # checked ONCE on add (not edit) or on a move; MAY read today/now
-  unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values); where ignores excluded stages
+  only_if: {say: "Not in the past.", is: "day >= today"} # checked ONCE on add (not edit) or on a move, on the record as the move leaves it (already at its new stage); MAY read today/now
+  stages: {settled: {always: {say: "It isn't paid.", is: "owed = 0"}}} # true for as long as it is at that stage: any save that would break it is refused, on this record or another (a payment reversed). Move the record back first. Like rules, no today, me or company
+  # tell: true on a rule, only_if, always, unique or apart: everyone it stops reads its say, even when it rests on records they can't open. Only when say gives nothing away
+  unique: {fields: [name], where: "stage != 'closed'", say: "Already active."} # stored fields only (not values); where ignores excluded stages; "Tea towel" and " tea TOWEL" are the same, accents too
   # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save, instead of refusing.
   apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # A plain day at the end stays free for the next one, as at a hotel. When the last day is used up too (time off, a hire by the day): to: "last_day + 1"
+  # each: [doctor, room, patient] instead of by: no two that share any ONE of them overlap. Never write an overlap as a count() rule.
   done: "stage = 'paid'"                                # every stage must be able to reach done
   waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}. on: a person field, or a role here: everyone who holds it until one of them acts, or the owners when nobody can
   # Approval: waits: {on: approver, while: "stage = 'asked' and who != me", say: "Approve or refuse"} and on the move only_if "who != me". me = whoever is asked, so nobody is asked about their own. No by: it shows at once.
@@ -146,7 +150,9 @@ Figures, roles and screens (top-level)
     paid: "sum(payments.amount on paid_on where stage = 'paid')" # "on <date>" goes BEFORE "where"; enables "in 2026-12" & "by month"
   roles:
     staff:                                              # unlisted kinds/fields are hidden; owners see and do all
-      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all opens every one; show: all shows every field; fixed: shown, but this role never sets it. They can only add ones they could open afterwards
+      orders: {see: "holder = me", show: [name, stage, total], in_full: [stock_left], fixed: [total], do: [add, edit, send]} # see: all opens every one; show: all shows every field; in_full: a total over every record, also ones they can't open; fixed: shown, but this role never sets it. An add or edit has to leave a record this role still opens; a step may lead anywhere
+    crew:                                               # a list gives more on some records: here everyone's by name, and all of one's own. Each stands by itself, as if two roles
+      orders: [{see: all, show: [name, stage]}, {see: "holder = me", show: all, do: [edit, send]}]
     boss: {also: [staff], orders: {see: all, do: []}}     # whoever holds boss holds staff too, and only boss is offered to people. One role per kind of person, each enough by itself
       # Omit part: true child kinds from roles; if a role must hide child fields, use follows: instead of part: true.
   screens:
@@ -184,14 +190,14 @@ Formulas
   today, now (due < now fits dates and timestamps), me, added_by, added_at, changed_at, stage_since.
   company.state, .country, .tax_registered, .tax_rate, .year_start, .year_end (its last day), .three_months_ago, .last_month_end, .home_currency, .name,
     .tax_number, .tax_id_name (GSTIN, VAT number), .tax_name (GST, VAT), .state_tax_name (SGST; blank where a tax isn't split by state), .tax_code (its usual HSN or SAC), .export_undertaking, .prices_include_tax (yes or no). Any may be blank.
-  One hop through a link (item.name). Blank != 0. Different currencies never add.
+  One hop through a link (item.name). Blank != 0, and a test on a blank is neither yes nor no: put not blank(x) and ... first. Different currencies never add.
   Money formulas only use 0 or another money field (no non-zero money literals; store thresholds/fees as a money field on a record).
 
 Examples (space_check fails any rule/value/stage no example settles, and returns ready-to-paste examples)
-  steps: {add: k, as: a, with: {...}}, {edit: a, with: {...}}, {move: a, by: m, with: {...}}, {reverse: a},
+  steps: {add: k, as: a, with: {...}}, {edit: a, with: {...}}, {move: a, by: m, with: {...}, as: b}, {reverse: a}, # as on a move names the record it makes. A time is "2026-12-24T09:30"
     {together: [{add: ...}, {add: ...}]}, {day: 2026-12-25},
     {expect: {a.val: 10, a.done: false, paid: 500, "paid in 2026-12": 500}},
-    {refuse: {add: k, with: {...}}, because: rule_name} # because: rule/only_if name, only_if, unique, apart, locked, needs, from, type.
+    {refuse: {add: k, with: {...}}, because: rule_name} # because: rule/only_if name, the stage of an unnamed always, only_if, unique, apart, locked, needs, from, type.
   Cover: every value & figure (for "on" money figures expect BOTH bare figure AND one "in YYYY-MM"; multi-currency as "47200 + 200 USD"),
     record.done at every stage, 1 refusal per rule/only_if/unique/apart, boundary just inside & outside each test.
 

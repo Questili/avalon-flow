@@ -58,6 +58,11 @@ export type FileOutcome =
       readonly sheet: string | null;
       /** Every sheet of the file, to read another. */
       readonly sheets: ReadonlyArray<string>;
+      /** The top of each sheet, to tell which one is wanted; only while none is asked for. */
+      readonly tabs: ReadonlyArray<{
+        readonly name: string;
+        readonly rows: ReadonlyArray<ReadonlyArray<string>>;
+      }>;
     }
   | { readonly _tag: "needs_password" }
   | { readonly _tag: "wrong_password" }
@@ -124,6 +129,22 @@ const statementLines = async (tabs: ReadonlyArray<Tab>) => {
   return tabs[0] === undefined ? [] : tabs[0].read();
 };
 
+const TAB_ROWS = 40;
+const rowsOf = async (tab: Tab) =>
+  sheetRows((await tab.read()).map((line) => line.map((cell) => (cell.shown ?? cell.text).trim())));
+/** The top of every sheet. One too large to read is left for whoever asks for it by name. */
+const tabTops = async (tabs: ReadonlyArray<Tab>) => {
+  const tops: Array<{ name: string; rows: ReadonlyArray<ReadonlyArray<string>> }> = [];
+  for (const tab of tabs) {
+    const rows = await rowsOf(tab).catch((error: unknown) => {
+      if (isTooLarge(error)) return [];
+      throw error;
+    });
+    tops.push({ name: tab.name, rows: rows.slice(0, TAB_ROWS) });
+  }
+  return tops;
+};
+
 /** Rows of any spreadsheet: a bank's statement when it proves to be one, else the sheet as it is. */
 export const readSheetFile = async (
   bytes: Uint8Array,
@@ -165,9 +186,7 @@ export const readSheetFile = async (
       (tab) => options.sheet === undefined || tab.name === options.sheet,
     );
     for (const tab of named) {
-      const rows = sheetRows(
-        (await tab.read()).map((line) => line.map((cell) => (cell.shown ?? cell.text).trim())),
-      );
+      const rows = await rowsOf(tab);
       if (rows.length > STATEMENT_CAPS.rows)
         return tooLarge(`This sheet has more than ${STATEMENT_CAPS.rows} rows.`);
       if (rows.length > 1)
@@ -176,6 +195,7 @@ export const readSheetFile = async (
           rows,
           sheet: tab.name === "" ? null : tab.name,
           sheets: (tabs as ReadonlyArray<Tab>).map((one) => one.name).filter((name) => name !== ""),
+          tabs: options.sheet === undefined ? await tabTops(tabs as ReadonlyArray<Tab>) : [],
         };
     }
     return { _tag: "unreadable", reason: "This sheet has no rows." };

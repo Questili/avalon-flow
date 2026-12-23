@@ -167,8 +167,10 @@ export const AvalonEngineStatementTableInput = Schema.Struct({
     Schema.isMaxLength(Math.ceil(AVALON_IMPORT_MAX_FILE_BYTES / 3) * 4 + 4),
   ),
   password: Schema.optional(AvalonStatementPassword),
-  /** Which sheet of a workbook to read, when not the first. */
+  /** Which sheet of a workbook to read, when somebody says. */
   sheet: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+  /** The kind its rows go to, which says which sheet is wanted when nobody does. */
+  into: Schema.optional(Schema.Struct({ space: Name, kind: Name })),
 });
 export type AvalonEngineStatementTableInput = typeof AvalonEngineStatementTableInput.Type;
 export const AvalonEngineStatementTable = Schema.Union([

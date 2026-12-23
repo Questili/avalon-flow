@@ -61,6 +61,7 @@ import { pickAvalonPicture } from "./state/avalonPicture";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonProfiles } from "./state/useAvalonProfiles";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "./state/useAvalonWork";
+import { EngineHeldSection } from "./engine/EngineMany";
 import { AvalonAwayCompactRow } from "./components/AvalonAway";
 import { AvalonPageFold } from "./components/AvalonPageFold";
 import { AvalonTasksKeysSection } from "./components/AvalonTasksKeysSection";
@@ -280,6 +281,13 @@ export function AvalonProfileScreen({ route }: StaticScreenProps<AvalonProfilePa
         mayEdit={target.mayEdit}
         holding={target.holding}
       />
+      {target.mine || target.mayEdit ? (
+        <EngineHeldSection
+          target={{ environmentId: target.environmentId, orgId: target.orgId }}
+          person={profile.personId}
+          name={target.mine ? null : profile.displayName}
+        />
+      ) : null}
       {!showGithub ? null : (
         <AvalonPageFold
           title={AVALON_GITHUB_LOGIN.label}
@@ -398,16 +406,21 @@ function AvalonGithubUsername(props: {
                 label={copy.remove}
                 disabled={busy}
                 onPress={() =>
-                  Dialog.alert(copy.removeTitle, copy.removeDetail(true), [
-                    { text: cancel, style: "cancel" },
-                    {
-                      text: copy.remove,
-                      style: "destructive",
-                      onPress: () => {
-                        void save("");
+                  Dialog.alert(
+                    copy.removeTitle,
+                    copy.removeDetail(true),
+                    [
+                      { text: cancel, style: "cancel" },
+                      {
+                        text: copy.remove,
+                        style: "destructive",
+                        onPress: () => {
+                          void save("");
+                        },
                       },
-                    },
-                  ])
+                    ],
+                    { cancelable: true },
+                  )
                 }
               />
             )}
@@ -603,10 +616,15 @@ function ProfileForm(props: {
 
   useAvalonPreventRemove(dirty && busy === null, ({ data }) => {
     if (saved.current) return navigation.dispatch(data.action);
-    Dialog.alert("Discard changes?", "What you typed will be lost.", [
-      { text: "Keep editing", style: "cancel" },
-      { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
-    ]);
+    Dialog.alert(
+      "Discard changes?",
+      "What you typed will be lost.",
+      [
+        { text: "Keep editing", style: "cancel" },
+        { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
+      ],
+      { cancelable: true },
+    );
   });
 
   const send = (changes: Omit<AvalonPeopleUpdateProfileInput, "orgId" | "personId">) =>

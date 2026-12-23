@@ -2,15 +2,32 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
-import { allReads, checksOf, grantsOf, kindOfId, whole, type Rec } from "../engine.ts";
-import { ANY, type C, type Node, type Read, type Step } from "../lang.ts";
+import {
+  alikeText,
+  allReads,
+  checksOf,
+  grantsOf,
+  isKept,
+  kindOfId,
+  whole,
+  type Rec,
+} from "../engine.ts";
+import { ANY, type C, type Field, type Node, type Read, type Step, whoSet } from "../lang.ts";
 import type { Cmd, Raw, Who } from "../types.ts";
-import { columnOf, tableOf, type Catalog, type KindTable } from "./catalog.ts";
+import {
+  alikeColumn,
+  alikeFields,
+  columnOf,
+  tableOf,
+  type Catalog,
+  type KindTable,
+} from "./catalog.ts";
 
 export type Loaded = { readonly rec: Rec; readonly rid: number };
 type Ids = ReadonlySet<string>;
 type Values = Map<string, Set<string>>;
 type Fresh = { readonly kind: string; readonly values: Values };
+type Judge = (check: number, ids: Ids) => void;
 
 const BLANK = JSON.stringify(null);
 const isSaid = (value: unknown): value is { readonly minor: number; readonly currency: string } =>
@@ -258,8 +275,13 @@ export class Loader {
         yield* this.#formula(now, grant.see, at.name);
     }
   }
-  /** Records that could be the same as, or clash with, these. */
-  *#alike(ids: Ids, kind: string, fields: ReadonlyArray<string>): Reads<void> {
+  /** Records that could be the same as these, or clash with them: there `alike` texts count as one. */
+  *#alike(
+    ids: Ids,
+    kind: string,
+    fields: ReadonlyArray<string>,
+    alike: ReadonlySet<string> = new Set(),
+  ): Reads<void> {
     const conditions: Array<string> = [];
     const values: Array<unknown> = [];
     const table = this.#table(kind);
@@ -270,12 +292,14 @@ export class Loader {
       );
       const column = table.live.get(field)!;
       if (unknown || column.holds === "list" || column.holds === "links") continue;
-      const at = `t.${columnOf(column.field)}`;
+      const isAlike = alike.has(field);
+      const at = `t.${(isAlike ? alikeColumn : columnOf)(column.field)}`;
       const some = JSON.stringify(
         [...held].flatMap((text) => {
           const value = JSON.parse(text) as unknown;
           if (value === null) return [];
           const plain = isSaid(value) ? value.minor : value;
+          if (isAlike && typeof plain === "string") return [alikeText(plain)];
           return typeof plain === "number" ? [whole(plain, column.places)] : [plain];
         }),
       );
@@ -289,6 +313,73 @@ export class Loader {
     }
     if (conditions.length === 0) yield* this.#all(kind);
     else yield* this.#fetch(kind, conditions.join(" AND "), values);
+  }
+
+  /** What a formula could put in this link. */
+  *#fills(ids: Ids, node: Node, kind: string, field: Field): Reads<Set<string>> {
+    const out = new Set<string>();
+    if (field.ty.t !== "link") return out;
+    const target = field.ty.to;
+    for (const read of allReads(this.c, node, kind)) {
+      const ty = this.c.kinds[read.kind]?.fields[read.name]?.ty;
+      if (ty?.t !== "link" || (target !== ANY && ty.to !== target)) continue;
+      for (const id of yield* this.#forward(ids, read.steps))
+        for (const text of this.#holds(id, read.name)) out.add(text);
+    }
+    return out;
+  }
+  /** What a new record's own starts read, and the links they fill in. */
+  *#started(id: string, given: Ids): Reads<void> {
+    const { kind, values } = this.#fresh.get(id)!;
+    const self = new Set([id]);
+    // A link can start as another link's own link, so a second look finds what the first uncovered.
+    for (const _ of [1, 2])
+      for (const field of Object.values(this.c.kinds[kind]!.fields)) {
+        if (!field.start || given.has(field.name)) continue;
+        yield* this.#formula(self, field.start, kind);
+        if (field.ty.t !== "link") continue;
+        const held = values.get(field.name) ?? new Set([BLANK]);
+        for (const text of yield* this.#fills(self, field.start, kind, field)) held.add(text);
+        values.set(field.name, held);
+      }
+  }
+  /** Reads what these formulas read, and says which links they fill in on the other record. */
+  *#copied(
+    ids: Ids,
+    from: string,
+    to: string,
+    copies: ReadonlyArray<{ readonly name: string; readonly node: Node }>,
+  ): Reads<Values> {
+    const values: Values = new Map();
+    for (const { name, node } of copies) {
+      yield* this.#formula(ids, node, from);
+      const field = this.c.kinds[to]!.fields[name]!;
+      if (field.ty.t === "link") values.set(name, yield* this.#fills(ids, node, from, field));
+    }
+    return values;
+  }
+  /** A record the app adds by itself: the links it will hold, then every check that notices it. */
+  *#added(id: string, kind: string, values: Values, judge: Judge): Reads<void> {
+    const k = this.c.kinds[kind]!;
+    const self = new Set([id]);
+    const { all, when } = checksOf(this.c);
+    this.#fresh.set(id, { kind, values });
+    yield* this.#started(id, new Set(values.keys()));
+    const linked = new Set(
+      Object.values(k.fields).flatMap((field) =>
+        field.ty.t === "link" || field.ty.t === "links" ? this.#links(id, field.name) : [],
+      ),
+    );
+    yield* this.ensure(linked);
+    yield* this.#sight([id, ...linked].filter((one) => this.recs.has(one) || this.#fresh.has(one)));
+    for (const [n, check] of all.entries()) if (check.kind === kind) judge(n, self);
+    for (const name of ["#", "stage", ...Object.keys(k.fields), ...Object.keys(k.facts)])
+      for (const { check, steps, from } of when.get(`${kind}.${name}`) ?? []) {
+        if (this.c.kinds[check.kind]!.d.posted && check.kind !== kind) continue;
+        judge(all.indexOf(check), yield* this.#back(self, steps, from));
+      }
+    for (const rule of k.only.add ?? []) yield* this.#follow(self, rule.reads);
+    if (k.unique || k.apart) yield* this.#all(kind);
   }
 
   /** Removing one takes its parts along, and is refused while anything else links to any of them. */
@@ -374,25 +465,14 @@ export class Loader {
     const touched = new Set(idOf.filter((_, at) => kindAt(at)));
     for (const [at, cmd] of commands.entries()) {
       const k = kindAt(at);
-      if (!k || cmd.do !== "add") continue;
-      const self = new Set([idOf[at]!]);
-      const values = this.#fresh.get(idOf[at]!)!.values;
-      // A link can start as another link's own link, so a second look finds what the first uncovered.
-      for (const _ of [1, 2])
-        for (const field of Object.values(k.fields)) {
-          if (!field.start || (cmd.with && field.name in cmd.with)) continue;
-          yield* this.#formula(self, field.start, k.name);
-          if (field.ty.t !== "link") continue;
-          const target = field.ty.to;
-          const held = values.get(field.name) ?? new Set([BLANK]);
-          for (const read of allReads(c, field.start, k.name) as ReadonlyArray<Read>) {
-            const ty = c.kinds[read.kind]?.fields[read.name]?.ty;
-            if (ty?.t !== "link" || (target !== ANY && ty.to !== target)) continue;
-            for (const id of yield* this.#forward(self, read.steps))
-              for (const text of this.#holds(id, read.name)) held.add(text);
-          }
-          values.set(field.name, held);
-        }
+      if (!k) continue;
+      const id = idOf[at]!;
+      if (cmd.do === "add") yield* this.#started(id, new Set(Object.keys(cmd.with ?? {})));
+      if (cmd.do !== "move") continue;
+      const sets = yield* this.#copied(new Set([id]), k.name, k.name, k.sets[cmd.by] ?? []);
+      const values = this.#given.get(id)!;
+      for (const [name, held] of sets)
+        values.set(name, new Set([...(values.get(name) ?? []), ...held]));
     }
 
     const linked = new Set<string>();
@@ -409,7 +489,7 @@ export class Loader {
 
     const judged = new Map<string, Set<string>>();
     const { all, when } = checksOf(c);
-    const judge = (check: number, ids: Ids) => {
+    const judge: Judge = (check, ids) => {
       const key = String(check);
       const had = judged.get(key);
       if (had) for (const id of ids) had.add(id);
@@ -437,7 +517,7 @@ export class Loader {
       for (const one of sets) yield* this.#formula(ids, one.node, k.name);
       const changed =
         cmd.do === "add" || cmd.do === "reverse"
-          ? ["stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
+          ? ["#", "stage", ...Object.keys(k.fields), ...Object.keys(k.facts)]
           : [
               ...(cmd.do === "move"
                 ? ["stage", "stage_since", ...(k.d.moves?.[cmd.by]?.clears ?? [])]
@@ -449,7 +529,7 @@ export class Loader {
             ];
       if (cmd.do === "add")
         for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, ids);
-      for (const name of changed)
+      for (const name of [...changed, ...whoSet(k, changed)])
         for (const { check, steps, from } of when.get(`${k.name}.${name}`) ?? []) {
           if (c.kinds[check.kind]!.d.posted && check.kind !== k.name) continue;
           judge(all.indexOf(check), yield* this.#back(ids, steps, from));
@@ -471,56 +551,33 @@ export class Loader {
       const self = new Set([idOf[at]!]);
       if (cmd.do === "move" && k.makes[cmd.by]) {
         const mk = k.makes[cmd.by]!;
-        const target = c.kinds[mk.kind]!;
-        for (const { node } of mk.with) yield* this.#formula(self, node, k.name);
+        const values = yield* this.#copied(self, k.name, mk.kind, mk.with);
         if (mk.link) {
           yield* this.#childrenOf(mk.kind, mk.link, self);
           yield* this.#sight(this.#linking(mk.kind, mk.link, self));
+          values.set(mk.link, new Set([JSON.stringify(idOf[at])]));
         }
         const madeId = `${mk.kind}:made ${at}`;
-        const madeValues: Values = new Map();
-        this.#fresh.set(madeId, { kind: mk.kind, values: madeValues });
         if (cmd.as !== undefined) as.set(`$${cmd.as}`, madeId);
-        const madeSelf = new Set([madeId]);
-        for (const [n, check] of all.entries()) if (check.kind === mk.kind) judge(n, madeSelf);
-        for (const field of Object.values(target.fields))
-          if (field.start) yield* this.#formula(madeSelf, field.start, mk.kind);
-        for (const rule of target.only.add ?? []) yield* this.#follow(madeSelf, rule.reads);
-        for (const name of [
-          "#",
-          "stage",
-          ...Object.keys(target.fields),
-          ...Object.keys(target.facts),
-        ])
-          for (const { check, steps, from } of when.get(`${mk.kind}.${name}`) ?? []) {
-            if (c.kinds[check.kind]!.d.posted && check.kind !== mk.kind) continue;
-            judge(all.indexOf(check), yield* this.#back(madeSelf, steps, from));
-          }
-        if (target.unique || target.apart) yield* this.#all(mk.kind);
+        yield* this.#added(madeId, mk.kind, values, judge);
         if (mk.parts) {
-          const partKind = c.kinds[mk.parts.to]!;
-          yield* this.#childrenOf(mk.parts.from, mk.parts.fromField, self);
-          const srcParts = this.#linking(mk.parts.from, mk.parts.fromField, self);
-          for (const { node } of mk.parts.with) yield* this.#formula(srcParts, node, mk.parts.from);
-          const partId = `${mk.parts.to}:made ${at}`;
-          this.#fresh.set(partId, { kind: mk.parts.to, values: new Map() });
-          const partSelf = new Set([partId]);
-          for (const [n, check] of all.entries())
-            if (check.kind === mk.parts!.to) judge(n, partSelf);
-          for (const rule of partKind.only.add ?? []) yield* this.#follow(partSelf, rule.reads);
-          if (partKind.unique || partKind.apart) yield* this.#all(mk.parts.to);
+          const { from, fromField, to, toField } = mk.parts;
+          yield* this.#childrenOf(from, fromField, self);
+          const parts = this.#linking(from, fromField, self);
+          const copied = yield* this.#copied(parts, from, to, mk.parts.with);
+          copied.set(toField, new Set([JSON.stringify(madeId)]));
+          yield* this.#added(`${to}:made ${at}`, to, copied, judge);
         }
       }
       if (k.repeat?.every && (cmd.do === "move" || cmd.do === "edit")) {
         if (k.repeat.when) yield* this.#formula(self, k.repeat.when, k.name);
         const repId = `${k.name}:rep ${at}`;
-        this.#fresh.set(repId, { kind: k.name, values: new Map() });
         if (cmd.do === "move" && cmd.as !== undefined && !k.makes[cmd.by])
           as.set(`$${cmd.as}`, repId);
-        const repSelf = new Set([repId]);
-        for (const [n, check] of all.entries()) if (check.kind === k.name) judge(n, repSelf);
-        for (const rule of k.only.add ?? []) yield* this.#follow(repSelf, rule.reads);
-        if (k.unique || k.apart) yield* this.#all(k.name);
+        const kept: Values = new Map();
+        for (const field of Object.values(k.fields))
+          if (isKept(k, field)) kept.set(field.name, new Set(this.#holds(idOf[at]!, field.name)));
+        yield* this.#added(repId, k.name, kept, judge);
       }
     }
     for (const [n, ids] of judged) {
@@ -528,7 +585,8 @@ export class Loader {
       if (ids.size === 0) continue;
       const k = c.kinds[check.kind]!;
       if (check.compares) {
-        yield* this.#alike(ids, k.name, check.name === "apart" ? k.apart!.by : k.unique!.fields);
+        for (const fields of check.name === "apart" ? k.apart!.by : [k.unique!.fields])
+          yield* this.#alike(ids, k.name, fields, alikeFields(k));
         yield* this.#follow(this.#of(k.name), check.reads);
         if (check.name === "unique" && k.unique?.takesOver) {
           const allOf = this.#of(k.name);

@@ -276,14 +276,14 @@ describe("an agent's reply opens what it names from its words, never from button
     ]);
     expect(links).toEqual([
       ["Open Files", "files"],
-      ["Open Sales", "space/sales"],
-      ["Open Invented C-2", "clients?client=C-2"],
-      ["Open Invented P-3", "clients?project=P-3"],
-      ["Open Invented INV-4", "money?task=INV-4"],
-      ["Open Invented DL-5", "clients?task=DL-5"],
+      ["Open Sales", "engine/sales"],
+      ["Open Invented C-2", "record/C-2"],
+      ["Open Invented P-3", "record/P-3"],
+      ["Open Invented INV-4", "record/INV-4"],
+      ["Open Invented DL-5", "record/DL-5"],
       ["Open Invented D-6", "files?doc=D-6"],
-      ["Open Invented W-7", "tasks?task=W-7"],
-      ["Open a private record", "money?task=INV-8"],
+      ["Open Invented W-7", "record/W-7"],
+      ["Open a private record", "record/INV-8"],
     ]);
   });
 

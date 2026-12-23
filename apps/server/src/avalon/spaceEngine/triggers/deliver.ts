@@ -2,9 +2,6 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
-  AvalonEvent,
-  AvalonEventId,
-  AvalonMemoryItemId,
   AvalonMessageId,
   AvalonPersonId,
   type AvalonEngineTriggerWhen,
@@ -20,7 +17,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AvalonChatHub } from "../../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
-import { iso } from "../../dayText.ts";
 import { DAY_MS, HOUR_MS } from "../../durations.ts";
 import {
   AvalonEventQueue,
@@ -30,11 +26,12 @@ import {
   AvalonEventQueueUnknownEvent,
 } from "../../lead/AvalonEventQueue.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
-import { outsideSource, stampEvent, stampNotice, stampReads } from "../../lead/OutsideContent.ts";
+import { stampNotice } from "../../lead/OutsideContent.ts";
 import { holderChat } from "../../pulse/holderNotice.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { shortHash } from "../../shortHash.ts";
-import { quoteLine } from "../../text.ts";
+import { cutLine, quoteLine } from "../../text.ts";
+import { keepNoticeNames } from "../../chat/messageLinks.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import { textLocale } from "../../work/companyProfile.ts";
 import { outsideIn } from "../build/outside.ts";
@@ -45,13 +42,16 @@ import type { Company, FigureAsk, Raw, SpaceStore } from "../types.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING } from "../waits/query.ts";
 import { formatDueDay, SHOWN } from "../waits/tell.ts";
+import { agentsAmong, askedIn, queueWake, writerAgent } from "./askAgent.ts";
 import {
+  GIVEN,
   figureNumber,
   formatAgentPrompt,
   formatFigureValue,
   formatNoticeBody,
   kindManyWord,
   kindOneWord,
+  ownersInstruction,
   stageWord,
   TITLE_MAX,
   type FireContext,
@@ -60,7 +60,6 @@ import { readLate } from "./late.ts";
 import { dateLabel } from "./say.ts";
 import { decodeChain, encodeChain, type DecodedTrigger, type StoredFireStatus } from "./schema.ts";
 import { whoIs } from "./them.ts";
-import { TRIGGER_WAKE } from "./wake.ts";
 
 /**
  * How far one agent turn may lead to another through Spaces. What a woken agent changes waits for a
@@ -72,7 +71,6 @@ export const MAX_AGENT_TURNS_PER_HOUR = 20;
 export const MAX_NOTICES_PER_HOUR = 60;
 
 const encodeKeys = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
-const decodeEvent = Schema.decodeUnknownEffect(AvalonEvent);
 const isChatError = Schema.is(AvalonChatError);
 const isQueueRefusal = Schema.is(
   Schema.Union([
@@ -322,6 +320,8 @@ export type FireCandidate = {
   readonly chain: ChainInfo;
   /** The save it came with, when what one save brought is told together. */
   readonly save?: string;
+  /** What the change it came from keeps as its `via`. */
+  readonly via?: string;
 };
 type RecordFact = Extract<Fact, { readonly _tag: "record" }>;
 
@@ -545,7 +545,15 @@ const manyContext = (
         : when._tag === "given"
           ? givenSays(company, when, facts, `${facts.length} ${many}`, given)
           : `${facts.length} ${many} are ${late === facts.length ? "late" : late === 0 ? "due soon" : "late or due soon"}`;
-  return { headline: `${spaceName}: ${said}.`, records: facts.map((fact) => fact.recordId) };
+  const names = facts.flatMap(({ recordId }) => {
+    const title = given?.titles.get(recordId);
+    return title === undefined ? [] : [{ text: cutLine(title, TITLE_MAX), key: recordId }];
+  });
+  return {
+    headline: `${spaceName}: ${said}.`,
+    records: facts.map((fact) => fact.recordId),
+    names: names.slice(0, SHOWN),
+  };
 };
 
 const contextOf = (
@@ -581,7 +589,13 @@ const contextOf = (
         : when._tag === "given"
           ? givenSays(company, when, [fact], one, given)
           : lateSays(company, fact, one, today, locale);
-  return { headline: `${spaceName}: ${said}.`, record: { id: recordId, ...seen } };
+  return {
+    headline: `${spaceName}: ${said}.`,
+    record: { id: recordId, ...seen },
+    ...(seen.title === undefined
+      ? {}
+      : { names: [{ text: cutLine(seen.title, TITLE_MAX), key: recordId }] }),
+  };
 };
 
 /** The chat a trigger speaks in and everyone who reads it there, or why it can't. */
@@ -770,8 +784,52 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
     }> = [];
     const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
     const not: Array<string> = [];
+    const asked: Array<{
+      readonly name: string;
+      readonly agentId: AvalonAgentId;
+      readonly chatId: AvalonChatId;
+      readonly by: AvalonPersonId;
+      readonly open: ReadonlyArray<FireCandidate>;
+      readonly about: FireContext;
+      readonly outside: ReadonlyArray<string>;
+    }> = [];
+    const agents =
+      by === undefined ? new Set<string>() : yield* agentsAmong(orgId, [...them.keys()]);
     let reminded = false;
     for (const [id, all] of them) {
+      if (by !== undefined && agents.has(id)) {
+        const agentId = AvalonAgentId.make(id);
+        const giver = { id: AvalonPersonId.make(by), name: names.get(by) ?? "Someone" };
+        const name = names.get(id) ?? "The agent";
+        // What it took on in its own turn it is already doing.
+        const given: Array<FireCandidate> = [];
+        for (const one of all)
+          if (one.chain.depth <= MAX_CHAIN_DEPTH && (yield* writerAgent(orgId, one.via)) !== id)
+            given.push(one);
+        if (given.length === 0) continue;
+        const where = yield* askedIn(orgId, giver, agentId, now);
+        const open = yield* openTo(deps.store, orgId, giver.id, given, moment);
+        const seen =
+          open.length === 1
+            ? yield* seenBy(deps.store, orgId, giver.id, company, open[0]!.fact, moment)
+            : undefined;
+        if (where.chatId === undefined) not.push(`${name} ${where.why}`);
+        else if (open.length === 0 || typeof seen === "string")
+          not.push(`${giver.name} can't open what ${name} was given`);
+        else {
+          const titles = yield* titlesFor(deps.store, orgId, giver.id, open);
+          asked.push({
+            name,
+            agentId,
+            chatId: where.chatId,
+            by: giver.id,
+            open,
+            about: contextFor(open, seen, { to: id, giver: giver.name, titles }),
+            outside: yield* outsideOf(open),
+          });
+        }
+        continue;
+      }
       const theirs = all.filter((one) => !reminds(one, id));
       reminded ||= theirs.length < all.length;
       if (theirs.length === 0 || !(yield* activePerson(orgId, id))) continue;
@@ -804,7 +862,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       }
     }
     const missed = not.length === 0 ? "" : ` Not told: ${not.join("; ")}.`;
-    if (told.length === 0)
+    if (told.length === 0 && asked.length === 0)
       return yield* skip(
         missed === ""
           ? reminded
@@ -812,8 +870,11 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
             : "Nobody to tell."
           : `Nobody was told.${missed}`,
       );
-    const { headline } = contextFor(facts, facts.length === 1 ? told[0]!.seen : undefined);
-    const whom = told.map(({ name, open }) =>
+    const { headline } =
+      told.length === 0
+        ? asked[0]!.about
+        : contextFor(facts, facts.length === 1 ? told[0]!.seen : undefined);
+    const whom = [...told, ...asked].map(({ name, open }) =>
       open.length === facts.length ? name : `${name} (${open.length} of them)`,
     );
     yield* sql
@@ -823,9 +884,32 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
             const messageId = AvalonMessageId.make(
               `space-trig:${shortHash(`${orgId}\0${triggerId}\0${fireKey}\0${chatId}`, 32)}`,
             );
-            const body = formatNoticeBody(contextFor(open, seen, given), say);
+            const about = contextFor(open, seen, given);
+            const body = formatNoticeBody(about, say);
+            yield* keepNoticeNames(orgId, messageId, about.names ?? []);
             yield* postSystemNotice(deps, orgId, chatId, messageId, body, now);
             yield* stampNotice(orgId, messageId, outside);
+          }
+          for (const { agentId, chatId, by: personId, open, about, outside } of asked) {
+            const key = `${fireKey}:${agentId}`;
+            const eventId = yield* queueWake({
+              queue: deps.eventQueue,
+              orgId,
+              trigger,
+              fireKey: key,
+              agentId,
+              chatId,
+              personId,
+              what: formatAgentPrompt(GIVEN, about),
+              about,
+              spaceName,
+              outside,
+              at: now,
+            });
+            // What it does next is traced back here (`traceChain`), one row for each agent.
+            yield* note([{ ...open[0]!, fireKey: key }], "baseline", "Told with others.", {
+              eventId,
+            });
           }
           yield* note(left, "ran", `${headline} Told ${listed(whom)}.${missed}`);
         }),
@@ -865,45 +949,26 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       `space-trig:${shortHash(`${orgId}\0${triggerId}\0${fireKey}`, 32)}`,
     );
     const body = formatNoticeBody(ctx, action.say);
+    yield* keepNoticeNames(orgId, messageId, ctx.names ?? []);
     yield* postSystemNotice(deps, orgId, to.chatId, messageId, body, now);
     yield* stampNotice(orgId, messageId, outside);
     yield* note(left, "ran", `${ctx.headline}${missed}`, { messageId });
   });
   const wake = Effect.fnUntraced(function* (agentId: AvalonAgentId, say: string) {
-    if (Option.isNone(deps.eventQueue))
-      return yield* new AvalonChatError({
-        reason: "unavailable",
-        message: "Agents are unavailable.",
-      });
-    const dedupeKey = `${TRIGGER_WAKE}${triggerId}:${fireKey}`;
-    const eventId = AvalonEventId.make(`space-trig-${shortHash(`${orgId}\0${dedupeKey}`, 32)}`);
-    const event = yield* decodeEvent({
-      _tag: "pulse",
+    const eventId = yield* queueWake({
+      queue: deps.eventQueue,
       orgId,
-      eventId,
+      trigger,
+      fireKey,
       agentId,
-      receivedAt: iso(now),
-      dedupeKey,
-      provenance: { _tag: "system" },
-      factKeys: [dedupeKey],
       chatId: to.chatId,
-      // Pins the turn's asker and audience to the maker: `triggerMaker` reads who that is again.
-      origin: { agentId, chatId: to.chatId, personId: trigger.madeBy },
-      checkIn: {
-        scheduleId: AvalonMemoryItemId.make(`space-trig-${triggerId}`),
-        title: trigger.name.slice(0, 200),
-        what: formatAgentPrompt(trigger.name, ctx, say),
-        slot: fireKey.slice(0, 200),
-      },
+      personId: trigger.madeBy,
+      what: formatAgentPrompt(ownersInstruction(trigger.name, say), ctx),
+      about: ctx,
+      spaceName,
+      outside,
+      at: now,
     });
-    yield* deps.eventQueue.value.enqueue(event);
-    // The turn it starts holds other people's words, and is held to what such a turn may do.
-    if (ctx.record !== undefined || ctx.records !== undefined)
-      yield* stampEvent(
-        orgId,
-        eventId,
-        outsideSource("space", [{ k: "space", name: spaceName }, ...outside.flatMap(stampReads)]),
-      );
     yield* note(left, "ran", `${ctx.headline} Asked the agent.${missed}`, { eventId });
   });
   const send =

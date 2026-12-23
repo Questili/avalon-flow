@@ -1,3 +1,4 @@
+import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { AVALON_OFFLINE_PAGE, avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_FILE_SEND,
@@ -9,7 +10,14 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon, DownloadIcon, HistoryIcon, SendIcon, XIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  DownloadIcon,
+  HistoryIcon,
+  SendIcon,
+  UploadIcon,
+  XIcon,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -17,6 +25,7 @@ import { Button } from "../components/ui/button";
 import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { avalonImportFromFiles } from "./engine/importFile";
 import { avalonClient } from "./avalonClient";
 import { avalonFileDownloadUrl } from "./avalonFileDownload";
 import { AvalonFileSendDialog } from "./AvalonFileSendDialog";
@@ -174,6 +183,7 @@ export function AvalonFileViewer(
   }
 
   const { item } = held;
+  const importRows = avalonImportFromFiles(props, item);
   let shown: ReactNode;
   if (open === null) {
     shown = (
@@ -263,6 +273,17 @@ export function AvalonFileViewer(
           >
             <SendIcon />
             <span className="hidden sm:inline">{m(AVALON_FILE_SEND.action)}</span>
+          </Button>
+        )}
+        {open === null || importRows === undefined ? null : (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={m(AVALON_IMPORT_FILE.action)}
+            onClick={importRows}
+          >
+            <UploadIcon />
+            <span className="hidden sm:inline">{m(AVALON_IMPORT_FILE.action)}</span>
           </Button>
         )}
         {/* One Download: the middle one for a file this page can't show, else this one. */}

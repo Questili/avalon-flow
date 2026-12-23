@@ -87,7 +87,7 @@ const titled = Effect.fn("AvalonDocs.titled")(function* (
   const kinds = Object.values(company.c.kinds).filter((kind) => !company.paused.has(kind.space));
   for (const kind of kinds.filter((one) => picks(one, kinds))) {
     const table = catalog.get(kind.name);
-    const column = kind.d.title === undefined ? undefined : table?.live.get(kind.d.title);
+    const column = kind.title[0] === undefined ? undefined : table?.live.get(kind.title[0]);
     if (table === undefined || column?.holds !== "text") continue;
     const title = sql`lower(trim(${sql.literal(`t.${columnOf(column.field)}`)}))`;
     const rows = yield* sql<{ id: string }>`SELECT i.id

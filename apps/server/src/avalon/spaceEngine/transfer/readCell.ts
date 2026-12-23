@@ -3,14 +3,23 @@ import type { AvalonEngineTransferField, AvalonImportDateFormat } from "@t3tools
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
 import { readText } from "../textShapes.ts";
-import { parseDateTimeCell, parseMoneyValue, parseNumberCell, parseYesNoCell } from "./csv.ts";
+import {
+  isTooLong,
+  parseDateTimeCell,
+  parseMoneyValue,
+  parseNumberCell,
+  parseYesNoCell,
+} from "./csv.ts";
 import type { Named, nameFinder } from "./matching.ts";
 
 const FITS = 5;
 
-export const splitMany = (raw: string) =>
+/** Several in one cell. Addresses and phone numbers are also parted by a slash, a bar or a new line. */
+export const splitMany = (raw: string, as?: string) =>
   raw
-    .split(/[;,]/)
+    .split(
+      as === "email" ? /[;,/|\s]+(?:(?:and|or|&)\s+)?/ : as === "phone" ? /[;,/|\r\n]/ : /[;,]/,
+    )
     .map((one) => one.trim())
     .filter((one) => one !== "");
 
@@ -33,15 +42,35 @@ export const choiceIn = (field: AvalonEngineTransferField, raw: string, header: 
     .join(" ");
   const named = (words: string) =>
     (field.choices ?? []).find((one) => fold(one.id) === words || fold(one.label) === words);
-  return named(said) ?? named(bare);
+  const tick = parseYesNoCell(raw);
+  return (
+    named(said) ??
+    named(bare) ??
+    // A tick means yes where yes and no are what there is to choose from.
+    (tick === undefined || !named("yes") || !named("no") ? undefined : named(tick ? "yes" : "no"))
+  );
 };
 export const choicesOf = (field: AvalonEngineTransferField): Unfit => {
   const fits = (field.choices ?? []).map((one) => one.label);
   return { say: `Choose one of ${fits.join(", ")}.`, fits };
 };
 
+/** A phone number a sheet took for a number: 9876543210.0, or 9.19877E+11 with its end gone. */
+const LOST = "The spreadsheet cut this number short. Type it again in full.";
+const asTyped = (as: string | undefined, raw: string): { readonly text: string } | Unfit => {
+  const text = raw.replace(/^'\s*/, "").trim();
+  if (as !== "phone") return { text: raw };
+  const [, one, rest = "", power] = /^(\d)(?:\.(\d+))?E\+?(\d{1,2})$/i.exec(text) ?? [];
+  if (one !== undefined)
+    return rest.length >= Number(power)
+      ? { text: one + rest.slice(0, Number(power)) }
+      : { say: LOST };
+  return { text: text.replace(/^(\d{5,})\.0+$/, "$1") };
+};
+
 /** "6 days" as 6, when days is what the field counts in. */
 const withoutUnit = (raw: string, unit: string) => {
+  if (isTooLong(raw)) return raw;
   const [, amount, word] = /^(.*\d)\s*(\D+)$/u.exec(raw.trim()) ?? [];
   const one = (text: string) => text.trim().toLowerCase().replace(/s$/, "");
   return amount !== undefined && word !== undefined && one(word) === one(unit) ? amount : raw;
@@ -49,7 +78,7 @@ const withoutUnit = (raw: string, unit: string) => {
 
 /** Reads one cell as its field's type. Links and stages, which need more than the cell, are read elsewhere. */
 export const readCell = (
-  kind: CKind,
+  def: CKind["fields"][string],
   field: AvalonEngineTransferField,
   raw: string,
   how: {
@@ -65,14 +94,18 @@ export const readCell = (
     readonly country: string | null | undefined;
     readonly decimalMark: "." | "," | undefined;
     readonly dateFormat: AvalonImportDateFormat | undefined;
+    /** The year meant by a day that names none. */
+    readonly year: string;
+    /** Only telling what a column holds: a bare number there is no day. */
+    readonly guessing?: boolean;
   },
 ): CellRead => {
-  const def = kind.fields[field.name]!;
   switch (field.kind) {
     case "texts": {
       const items: Array<string> = [];
-      for (const one of splitMany(raw)) {
-        const read = readText(def.d.as, one, how.country);
+      for (const one of splitMany(raw, def.d.as)) {
+        const typed = asTyped(def.d.as, one);
+        const read = "say" in typed ? typed : readText(def.d.as, typed.text, how.country);
         if ("say" in read) return { ...read, value: one };
         items.push(read.value);
       }
@@ -101,7 +134,10 @@ export const readCell = (
     }
     case "date":
     case "datetime": {
-      const read = parseDateTimeCell(raw, how.dateFormat, field.kind === "datetime");
+      const read = parseDateTimeCell(raw, how.dateFormat, field.kind === "datetime", {
+        year: how.year,
+        serial: how.guessing !== true,
+      });
       return read === undefined
         ? { say: "This doesn't read as a date (use YYYY-MM-DD)." }
         : { value: read };
@@ -139,7 +175,9 @@ export const readCell = (
       }
       return { value: field.kind === "people" ? ids : ids[0] };
     }
-    default:
-      return readText(def.d.as, raw, how.country);
+    default: {
+      const typed = asTyped(def.d.as, raw);
+      return "say" in typed ? typed : readText(def.d.as, typed.text, how.country);
+    }
   }
 };

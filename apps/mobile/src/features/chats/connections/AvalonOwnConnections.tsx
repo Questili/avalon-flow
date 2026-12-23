@@ -84,18 +84,23 @@ export function AvalonOwnConnectionsSection(props: {
     if (!AsyncResult.isSuccess(done)) setProblem(avalonFailureText(done, doing, undefined, m));
   };
   const confirmRemove = (connection: AvalonOwnKeyConnection) =>
-    Dialog.alert(avalonOwnConnectionRemoveTitle(connection.label, m), m(COPY.removeDetail), [
-      { text: m(COPY.cancel), style: "cancel" },
-      {
-        text: m(COPY.remove),
-        style: "destructive",
-        onPress: () =>
-          void run(
-            remove({ environmentId, input: { orgId, connectionId: connection.connectionId } }),
-            "remove it",
-          ),
-      },
-    ]);
+    Dialog.alert(
+      avalonOwnConnectionRemoveTitle(connection.label, m),
+      m(COPY.removeDetail),
+      [
+        { text: m(COPY.cancel), style: "cancel" },
+        {
+          text: m(COPY.remove),
+          style: "destructive",
+          onPress: () =>
+            void run(
+              remove({ environmentId, input: { orgId, connectionId: connection.connectionId } }),
+              "remove it",
+            ),
+        },
+      ],
+      { cancelable: true },
+    );
   return (
     <>
       {problem === null ? null : <ErrorBanner message={problem} />}
@@ -172,14 +177,19 @@ export function AvalonTeammatesConnectionsSection(props: {
   };
   const choose = (connection: AvalonPersonKeyConnection) => {
     const ref = { orgId, connectionId: connection.connectionId };
-    Dialog.alert(avalonOwnConnectionRemoveTitle(connection.label, m), m(COPY.theirsRemoveDetail), [
-      { text: m(COPY.cancel), style: "cancel" },
-      {
-        text: m(COPY.remove),
-        style: "destructive" as const,
-        onPress: () => void run(remove({ environmentId, input: ref }), "remove it"),
-      },
-    ]);
+    Dialog.alert(
+      avalonOwnConnectionRemoveTitle(connection.label, m),
+      m(COPY.theirsRemoveDetail),
+      [
+        { text: m(COPY.cancel), style: "cancel" },
+        {
+          text: m(COPY.remove),
+          style: "destructive" as const,
+          onPress: () => void run(remove({ environmentId, input: ref }), "remove it"),
+        },
+      ],
+      { cancelable: true },
+    );
   };
   return (
     <>

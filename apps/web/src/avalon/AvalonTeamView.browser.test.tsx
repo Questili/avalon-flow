@@ -92,8 +92,8 @@ vi.mock("./AvalonGithubLogin", () => ({
   AvalonTeammateStatus: () => null,
 }));
 // Their Spaces read the engine; its own tests cover them.
+vi.mock("./engine/EngineMany", () => ({ EngineHeldRow: () => null }));
 vi.mock("./engine/EnginePersonSpaces", () => ({ EnginePersonSpaces: () => null }));
-vi.mock("./engine/avalonEngineHooks", () => ({}));
 vi.mock("./AvalonReach", () => ({ AvalonPersonReach: () => null, AvalonReachList: () => null }));
 vi.mock("../state/use-atom-command", async () => {
   const { AsyncResult } = await import("effect/reactivity");

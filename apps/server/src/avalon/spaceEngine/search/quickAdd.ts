@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 
 import { kindOfId } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
-import type { Drawing } from "../service/pageBuilder.ts";
+import type { Drawing } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import {
   addDoable,

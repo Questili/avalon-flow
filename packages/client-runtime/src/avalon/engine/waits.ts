@@ -1,6 +1,7 @@
 import {
   formatAvalonWhen,
   type AvalonEngineWaitItem,
+  type AvalonOpenItem,
   type AvalonOpenRead,
 } from "@t3tools/contracts";
 
@@ -8,18 +9,24 @@ import { AVALON_WAITING_TITLE } from "../avalonInboxModel.ts";
 import type { AvalonWaitingBannerView } from "../avalonScreenState.ts";
 
 const EMPTY_ITEMS: ReadonlyArray<AvalonEngineWaitItem> = [];
+const EMPTY_BATCHES: ReadonlyArray<AvalonOpenBillBatch> = [];
 const EMPTY_BY_SPACE: Readonly<Record<string, number>> = {};
+
+export type AvalonOpenBillBatch = Extract<AvalonOpenItem, { readonly _tag: "billBatch" }>;
 
 export interface AvalonOpenSpaceWaitsSummary {
   readonly items: ReadonlyArray<AvalonEngineWaitItem>;
   readonly total: number;
   readonly bySpace: Readonly<Record<string, number>>;
+  /** Batches of scanned bills still to be decided on; in `total` too. */
+  readonly batches: ReadonlyArray<AvalonOpenBillBatch>;
 }
 
 export const EMPTY_SPACE_WAITS: AvalonOpenSpaceWaitsSummary = {
   items: EMPTY_ITEMS,
   total: 0,
   bySpace: EMPTY_BY_SPACE,
+  batches: EMPTY_BATCHES,
 };
 
 /** All waiting records from live Spaces in the open list, in server priority order. */
@@ -31,10 +38,17 @@ export function avalonOpenSpaceWaits(
   return items.length === 0 ? EMPTY_ITEMS : items;
 }
 
-/** Total waiting records across live Spaces (uncapped when provided by the host). */
+const avalonOpenBillBatches = (read: AvalonOpenRead): ReadonlyArray<AvalonOpenBillBatch> => {
+  const batches = read.rows.flatMap((row) => (row.item._tag === "billBatch" ? [row.item] : []));
+  return batches.length === 0 ? EMPTY_BATCHES : batches;
+};
+
+/** Records across live Spaces and batches of scanned bills waiting on the viewer (uncapped). */
 export function avalonOpenSpaceWaitCount(read: AvalonOpenRead | null | undefined): number {
   if (read == null) return 0;
-  return read.counts.spaceWaits ?? avalonOpenSpaceWaits(read).length;
+  return (
+    (read.counts.spaceWaits ?? avalonOpenSpaceWaits(read).length) + (read.counts.billBatches ?? 0)
+  );
 }
 
 /** Per-Space count of records waiting on the viewer, for sidebar and dock badges. */
@@ -55,10 +69,11 @@ export function avalonOpenSpaceWaitsSummary(
 ): AvalonOpenSpaceWaitsSummary {
   if (read == null) return EMPTY_SPACE_WAITS;
   const items = avalonOpenSpaceWaits(read);
-  const total = read.counts.spaceWaits ?? items.length;
+  const total = avalonOpenSpaceWaitCount(read);
+  const batches = avalonOpenBillBatches(read);
   const bySpace = avalonOpenSpaceCounts(read);
   if (items.length === 0 && total === 0) return EMPTY_SPACE_WAITS;
-  return { items, total, bySpace };
+  return { items, total, bySpace, batches };
 }
 
 const formatDay = (by: string, now: Date) => {
@@ -88,7 +103,7 @@ export function avalonSpaceWaitParts(
           : `Due ${formatDay(item.by, now)}`;
   return {
     due,
-    rest: [item.spaceName, item.say ?? ""].filter((part) => part !== "").join(" · "),
+    rest: [item.of ?? "", item.spaceName, item.say ?? ""].filter((part) => part !== "").join(" · "),
   };
 }
 

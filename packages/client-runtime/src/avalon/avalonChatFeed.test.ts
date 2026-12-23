@@ -606,25 +606,11 @@ describe("rows", () => {
         notice(8, `${STORED_ID.failed}w3`),
       ]),
     ).toMatchObject([{ retry: null }, { retry: null }, { retry: null }]);
-    // A hand-off notice opens the one task or project it names; a list of several opens none.
     const handed = (seq: number, body: string) => ({
       ...notice(seq, `${STORED_ID.assignDash}${seq}`),
       body,
     });
-    expect(
-      systemRows([
-        { ...notice(8, `${STORED_ID.taskMoveDash}abc`), body: "Rhea gave you W-5 SMS reminders" },
-        handed(9, "A teammate added you to P-2 Sample retainer."),
-        handed(10, "A teammate gave you W-7 Sample logo files, due Fri 20 Nov."),
-        handed(11, "A teammate gave you 2 tasks:\n• W-8 Sample a\n• W-9 Sample b"),
-      ]).map((row) => (row.type === "system" ? row.open : undefined)),
-    ).toEqual([
-      { key: "W-5", kind: "task", label: "Open task" },
-      { key: "P-2", kind: "project", label: "Open project" },
-      { key: "W-7", kind: "task", label: "Open task" },
-      null,
-    ]);
-    // It reads by the task's name; the key only opens it.
+    // An old hand-off notice reads by the task's name, never its key.
     expect(
       systemRows([
         handed(10, "A teammate gave you W-7 Sample logo files, due Fri 20 Nov."),

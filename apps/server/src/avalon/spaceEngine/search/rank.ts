@@ -88,7 +88,7 @@ const secondarySnippet = (
   lookup: Lookup,
 ): string | undefined => {
   for (const field of Object.values(kind.fields)) {
-    if (field.name === kind.d.title || field.d.type === "serial") continue;
+    if (kind.title.includes(field.name) || field.d.type === "serial") continue;
     const raw = row.cells[field.name];
     if (raw === undefined || raw === null) continue;
     if (field.ty.t === "text" && typeof raw === "string" && raw.trim() !== "") {
@@ -255,7 +255,7 @@ export const verifyAndScore = (input: ScoreInput): AvalonEngineSearchHit | undef
   } else if (matchBy === "words") {
     const matchedField = fieldTexts.find(
       (one) =>
-        one.name !== kind.d.title &&
+        !kind.title.includes(one.name) &&
         query.normWords.some((word) => tokenMatches(tokensOf(one.text), word)),
     );
     snippet =

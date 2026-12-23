@@ -56,6 +56,7 @@ export * from "./avalonEngine.ts";
 export * from "./avalonEngineBuild.ts";
 export * from "./avalonEngineViews.ts";
 export * from "./avalonEngineTransfer.ts";
+export * from "./avalonEngineMany.ts";
 export * from "./avalonEngineSearch.ts";
 export * from "./avalonEngineNotes.ts";
 export * from "./avalonEngineAdjust.ts";

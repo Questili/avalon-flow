@@ -22,6 +22,8 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "avalon/chat/AvalonChatService.ts": [6, 0, 0, SHOWN],
   "avalon/chat/AvalonGroups.ts": [1, 0, 0, SHOWN],
   "avalon/chat/inboxGroupRows.ts": [1, 0, 0, SHOWN],
+  // Which messages can carry the names an agent wrote, so its links show; a person's have none.
+  "avalon/chat/messageLinks.ts": [1, 0, 0, SHOWN],
   "avalon/chat/messageSearch.ts": [4, 0, 0, SHOWN],
   "avalon/chat/messageView.ts": [1, 0, 0, SHOWN],
   "avalon/chat/systemNotice.ts": [1, 2, 0, SHOWN],

@@ -2,7 +2,7 @@ import {
   avalonAttachmentDisplayUrl,
   avalonLocalImageUrls,
 } from "@t3tools/client-runtime/avalon/avalonAttachments";
-import type { EnvironmentId, AvalonAttachment } from "@t3tools/contracts";
+import type { EnvironmentId, AvalonAttachment, AvalonOrgId } from "@t3tools/contracts";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useAssetUrls } from "../assets/assetUrls";
@@ -22,6 +22,7 @@ const NO_RESOURCES: ReadonlyArray<never> = [];
  */
 export function AvalonMessageAttachments(props: {
   readonly environmentId: EnvironmentId;
+  readonly orgId: AvalonOrgId | string;
   readonly attachments: ReadonlyArray<AvalonAttachment>;
   /** Where image previews open; the chat mounts the dialog host under the same key. */
   readonly previewKey: string;
@@ -145,6 +146,7 @@ export function AvalonMessageAttachments(props: {
             onOpenFile: (file: ChatFileAttachment) =>
               openAvalonFilePreview({
                 environmentId: props.environmentId,
+                orgId: props.orgId,
                 attachmentId: file.id,
                 name: file.name,
                 mimeType: file.mimeType,

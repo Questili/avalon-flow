@@ -58,15 +58,13 @@ trap restore EXIT
 
 # A task of Zoya's that went late yesterday: a fact nobody has told the owner yet.
 yesterday="$(node -e 'console.log(new Intl.DateTimeFormat("en-CA",{timeZone:process.argv[2]}).format(+process.argv[1]-86400000))' "$(now_ms)" "$ZONE")"
-created="$(kv tool chief record_create "{\"records\":[{\"title\":\"Invented poster $RUN\",\"owner\":\"Zoya Sheikh\",\"due\":\"$yesterday\"}]}" --raw)"
-task="$(grep -o 'W-[0-9]*' <<<"$created" | head -1)"
-[[ -n "$task" ]] || fail "couldn't make a late task ($created)"
+task="$(added owner tasks "{\"what\":\"Invented poster $RUN\",\"owner\":\"$ZOYA\",\"due\":\"$yesterday\"}")"
 
 # The first check-in gets the late task and names everything it was given: a fact the agent leaves
 # out goes back to the next check-in. Only a check-in started with Run now has scripted words.
 first="$(checkin "Told $RUN a" "$ZONE" "03:00")"
 [[ -n "$first" ]] || fail "couldn't save the first check-in"
-rows "select key from avalon_records" |
+rows "select id from avalon_engine_ids" |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const names=s.trim().split("\n").join(", ");
     require("node:fs").writeFileSync(process.argv[1],JSON.stringify({calls:[
       {name:"avalon_visual",arguments:{title:"Needs a look",html:`<p>${names}</p>`,height:120}},
@@ -80,7 +78,7 @@ done
 [[ -n "$first_event" ]] || fail "the first check-in queued nothing though $task is late"
 [[ "$(q "select state from avalon_events where event_id = '$first_event'")" == "done" ]] || fail "the first check-in's turn never ended"
 first_told="$(told_by "$first_event")"
-fact="$(grep -m1 "^task_late:$task:" <<<"$first_told" || true)"
+fact="$(grep -m1 "^space_wait:tasks:$task:due:" <<<"$first_told" || true)"
 [[ -n "$fact" ]] || fail "the first check-in didn't tell $task's late fact (told: $first_told)"
 # An unread check-in holds the next one back.
 kv as owner rpc avalon.messages.markRead "{\"chatId\":\"$OWNER_CHAT\",\"seq\":$(q "select last_seq from avalon_chats where chat_id = '$OWNER_CHAT'")}" >/dev/null
@@ -92,13 +90,13 @@ ran "$second"
 
 # Moving the due day is a new fact about the same task. Nothing else repeats.
 earlier="$(node -e 'console.log(new Date(Date.parse(process.argv[1])-86400000).toISOString().slice(0,10))' "$yesterday")"
-kv tool chief record_update "{\"key\":\"$task\",\"due\":\"$earlier\"}" >/dev/null
+acted owner "[{\"do\":\"edit\",\"id\":\"$task\",\"with\":{\"due\":\"$earlier\"}}]" >/dev/null
 third="$(checkin "Told $RUN c" "$ZONE")"
 ran "$third"
 third_event="$(event_of "$third")"
 [[ -n "$third_event" ]] || fail "a changed due day started no check-in"
 third_told="$(told_by "$third_event")"
-changed="$(grep -m1 "^task_late:$task:" <<<"$third_told" || true)"
+changed="$(grep -m1 "^space_wait:tasks:$task:due:" <<<"$third_told" || true)"
 [[ -n "$changed" && "$changed" != "$fact" ]] || fail "the new due day wasn't told ($third_told)"
 while read -r key; do
   expect_not_in "$third_told" "$key" "the changed check-in told $key again"

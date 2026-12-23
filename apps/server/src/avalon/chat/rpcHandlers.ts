@@ -438,6 +438,7 @@ export const makeAvalonChatHandlers = Effect.fn("makeAvalonChatHandlers")(functi
     "avalon.chat.pins": (input) => pins((service, people) => service.list(people, input)),
     "avalon.chat.pin": (input) => pins((service, people) => service.pin(people, input)),
     "avalon.chat.unpin": (input) => pins((service, people) => service.unpin(people, input)),
+    "avalon.chat.pinnedIn": (input) => pins((service, people) => service.pinnedIn(people, input)),
     "avalon.chat.members": (input) => group((groups, people) => groups.members(people, input)),
     "avalon.chat.working": (input) => group((groups, people) => groups.working(people, input)),
     "avalon.chat.stopAll": (input) =>

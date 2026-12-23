@@ -3,8 +3,10 @@ import {
   type AvalonChatId,
   type AvalonChatMember,
   type AvalonChatPin,
+  type AvalonChatTaskRef,
   type AvalonOrgId,
 } from "@t3tools/contracts";
+import { msg } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -53,19 +55,27 @@ export interface AvalonPinnableChat {
 export const AVALON_PINS_COPY = {
   stripLabel: "Pinned in this chat",
   sheetTitle: "Pinned in this chat",
-  pinToChat: "Pin to a chat",
-  unpinFromChat: "Unpin from chat",
+  pinToChat: msg("Pin to a chat"),
+  pinDetail: msg("Everyone in the chat sees it at the top."),
+  pin: msg("Pin"),
+  unpin: msg("Unpin"),
+  pinIn: (chat: string) => msg`Pin to ${{ chat }}`,
+  unpinFrom: (chat: string) => msg`Unpin from ${{ chat }}`,
   moreCount: (rest: number) => `+${rest}`,
   largeCount: (count: number) => `${count} pinned`,
-  noChats: "No chats you can pin to.",
-  loadingChats: "Loading chats…",
-  pinnedTo: (chatTitle: string) => `Pinned to ${chatTitle}.`,
+  noChats: msg("No chats you can pin to."),
+  loadingChats: msg("Loading chats…"),
+  loadFailed: msg("Couldn't load your chats"),
   pinFailed: "Couldn't pin that.",
   unpinFailed: "Couldn't unpin that.",
   unpinLabel: (title: string) => `Unpin ${title} from chat`,
   openListLabel: (count: number) =>
     count === 1 ? "Show pinned item" : `Show all ${count} pinned items`,
 } as const;
+
+/** The step a record is on, in its Space's words; null for one that has no steps and isn't done. */
+export const avalonRecordStep = ({ stage, state }: Pick<AvalonChatTaskRef, "stage" | "state">) =>
+  stage ?? (stage === null && state === "open" ? null : AVALON_TASK_STATE_WORDS[state]);
 
 const daysText = (days: number) => avalonCount(days, "day");
 const lateText = (days: number) => `${daysText(days)} late`;
@@ -84,18 +94,14 @@ export const avalonPinView = (
     return { title: "A pin you can't open", line: null, tone: "muted", opens: null };
 
   const { title } = pin;
+  const step = avalonRecordStep(pin);
   const opens = { key: pin.key, space: pin.space };
   if (pin.state === "done" || pin.state === "dropped")
-    return { title, line: AVALON_TASK_STATE_WORDS[pin.state], tone: "muted", opens };
+    return { title, line: step, tone: "muted", opens };
   const days = avalonWorkDueDays(pin, names, now);
   return {
     title,
-    line:
-      days === null
-        ? AVALON_TASK_STATE_WORDS[pin.state]
-        : days < 0
-          ? lateText(-days)
-          : taskDue(days),
+    line: days === null ? step : days < 0 ? lateText(-days) : taskDue(days),
     tone: pin.late || (days !== null && days < 0) ? "late" : "normal",
     opens,
   };

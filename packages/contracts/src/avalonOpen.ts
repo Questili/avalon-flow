@@ -2,7 +2,8 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { AuthAvalonChatScope, EnvironmentAuthorizationError } from "./auth.ts";
-import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { AvalonBillBatchId } from "./avalonBills.ts";
 import { AvalonChatError, AvalonOrgId, AvalonWaitingItem } from "./avalonChat.ts";
 import { AvalonEngineWaitItem } from "./avalonEngineWaits.ts";
 import { CanonicalUtcTimestamp } from "./avalonLead.ts";
@@ -30,11 +31,17 @@ export const AvalonOpenItem = Schema.Union([
   }),
   Schema.TaggedStruct("money", { invoices: PositiveInt }),
   Schema.TaggedStruct("spaceWait", { wait: AvalonEngineWaitItem }),
+  /** Scanned bills nobody has decided on yet, one row a batch. */
+  Schema.TaggedStruct("billBatch", {
+    batchId: AvalonBillBatchId,
+    addedAt: IsoDateTime,
+    bills: PositiveInt,
+  }),
 ]);
 export type AvalonOpenItem = typeof AvalonOpenItem.Type;
 
 export const AvalonOpenRow = Schema.Struct({
-  /** "fact:<factKey>" | "waiting:<waitingId>" | "task:<recordKey>" | "money:overdue" */
+  /** "fact:<factKey>" | "waiting:<waitingId>" | "task:<recordKey>" | "money:overdue" | "bills:<batchId>" */
   id: TrimmedNonEmptyString.check(Schema.isMaxLength(340)),
   late: Schema.Boolean,
   item: AvalonOpenItem,
@@ -55,6 +62,8 @@ export const AvalonOpenCounts = Schema.Struct({
   spaceWaits: Schema.optional(NonNegativeInt),
   /** Waiting records on this viewer per live Space id, for badges. */
   spaces: Schema.optional(Schema.Record(Schema.String, NonNegativeInt)),
+  /** Batches of scanned bills still open for this viewer, uncapped. */
+  billBatches: Schema.optional(NonNegativeInt),
 });
 export type AvalonOpenCounts = typeof AvalonOpenCounts.Type;
 
@@ -134,6 +143,7 @@ export function avalonOpenDiff(
     held.counts.waiting !== next.counts.waiting ||
     held.counts.tasks !== next.counts.tasks ||
     held.counts.spaceWaits !== next.counts.spaceWaits ||
+    held.counts.billBatches !== next.counts.billBatches ||
     JSON.stringify(held.counts.spaces ?? null) !== JSON.stringify(next.counts.spaces ?? null);
   if (removed.length === 0 && updated.length === 0 && !orderMoved && !countsMoved) return null;
   return {

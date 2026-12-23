@@ -1,7 +1,10 @@
 import {
   AvalonChatError,
   AvalonChatPinId,
+  type AvalonChatId,
   type AvalonChatPinInput,
+  type AvalonChatPinnedInInput,
+  type AvalonChatPinnedInResult,
   type AvalonChatPinsInput,
   type AvalonChatPinsResult,
   type AvalonChatUnpinInput,
@@ -64,6 +67,11 @@ export class AvalonChatPins extends Context.Service<
       people: People,
       input: AvalonChatUnpinInput,
     ) => Effect.Effect<AvalonChatPinsResult, AvalonChatError>;
+    /** The person's own chats a record is pinned in; none for a record they can't open. */
+    readonly pinnedIn: (
+      people: People,
+      input: AvalonChatPinnedInInput,
+    ) => Effect.Effect<AvalonChatPinnedInResult, AvalonChatError>;
   }
 >()("t3/avalon/chat/pins/AvalonChatPins") {}
 
@@ -139,7 +147,7 @@ const make = Effect.gen(function* () {
               ? ({ _tag: "gone", ...meta } as const)
               : ({ _tag: "gone", pinId } as const);
           }
-          const { key, space, title, state, dueAt, dueAllDay, late } = yield* chatRefOf(
+          const { key, space, title, state, stage, dueAt, dueAllDay, late } = yield* chatRefOf(
             orgId,
             record,
             now,
@@ -151,6 +159,7 @@ const make = Effect.gen(function* () {
             space,
             title,
             state,
+            stage,
             dueAt,
             dueAllDay,
             late,
@@ -198,6 +207,22 @@ const make = Effect.gen(function* () {
         WHERE org_id = ${orgId} AND chat_id = ${chatId} AND pin_id = ${pinId} RETURNING pin_id`;
       if (pins.length > 0) yield* refresh.touch(orgId, "pins");
       return yield* shownTo(person, yield* stored(input), yield* Clock.currentTimeMillis);
+    }, transaction),
+    pinnedIn: Effect.fn("AvalonPins.pinnedIn")(function* (people, { orgId, key }) {
+      const person = people.find((one) => one._tag === "person" && one.orgId === orgId);
+      if (person === undefined) return yield* notFound;
+      const who = yield* whoFor(orgId, person.personId);
+      const record = yield* resolveRecordForViewer(orgId, who, key);
+      if (record === undefined) return { pins: [] };
+      const pins = yield* sql<{ chatId: AvalonChatId; pinId: AvalonChatPinId }>`
+        SELECT p.chat_id AS "chatId", p.pin_id AS "pinId" FROM avalon_chat_pins p
+        JOIN avalon_chats c ON c.org_id = p.org_id AND c.chat_id = p.chat_id
+          AND c.archived_at IS NULL
+        JOIN avalon_chat_members m ON m.org_id = p.org_id AND m.chat_id = p.chat_id
+          AND m.person_id = ${person.personId} AND m.left_at IS NULL AND m.role <> 'guest'
+        WHERE p.org_id = ${orgId} AND p.record_id = ${record.id}
+        ORDER BY p.pinned_at DESC, p.rowid DESC`;
+      return { pins: yield* Effect.filter(pins, (pin) => actorCanSeeChat(person, pin.chatId)) };
     }, transaction),
   });
 });

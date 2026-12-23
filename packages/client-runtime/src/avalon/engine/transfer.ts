@@ -6,6 +6,7 @@ import type {
   AvalonEngineTransferExport,
   AvalonEngineTransferExportFile,
   AvalonEngineTransferExportInput,
+  AvalonEngineTransferFitInput,
   AvalonEngineTransferRunsInput,
   AvalonEngineTransferUndoInput,
 } from "@t3tools/contracts";
@@ -34,6 +35,13 @@ export function makeAvalonEngineTransferClient<R, ER>(
       "avalon.engine.transfer.apply",
       AvalonEngineTransferApplyInput
     >(runtime, { label: "avalon:engine:transfer:apply", tag: "avalon.engine.transfer.apply" }),
+    fit: createAvalonRpcCommand<R, ER, "avalon.engine.transfer.fit", AvalonEngineTransferFitInput>(
+      runtime,
+      {
+        label: "avalon:engine:transfer:fit",
+        tag: "avalon.engine.transfer.fit",
+      },
+    ),
     runs: createAvalonRpcCommand<
       R,
       ER,
@@ -64,6 +72,16 @@ export function makeAvalonEngineTransferClient<R, ER>(
 /** The kinds of record this person may bring in. */
 export const avalonImportKinds = (space: Pick<AvalonEngineCard, "kinds">) =>
   space.kinds.filter((one) => one.add === true);
+
+/** The Spaces an import opened from this one can go to: itself, and those inside it. */
+export const avalonImportSpaces = (
+  space: AvalonEngineCard,
+  all: ReadonlyArray<AvalonEngineCard>,
+): ReadonlyArray<AvalonEngineCard> => {
+  // A page's own card also lists what it borrows from other Spaces, which rows can't go to by it.
+  const own = all.find((one) => one.space === space.space) ?? space;
+  return [own, ...all.filter((one) => one.inside?.space === space.space)];
+};
 
 /** One list to export, as its reader has it on screen. */
 export interface AvalonExportList {

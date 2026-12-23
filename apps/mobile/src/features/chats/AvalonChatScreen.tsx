@@ -1,3 +1,4 @@
+import { avalonImportFileName } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { getMessages, msg, useLocale, useMessages } from "gt-react-native";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonReplyButtons } from "@t3tools/client-runtime/avalon/avalonReplyButtons";
@@ -264,6 +265,7 @@ import { avalonWaiting } from "./state/avalonWaiting";
 import { avalonWaitingWatcher } from "./state/avalonWaitingWatcher";
 import { type AvalonWaitingChat } from "@t3tools/client-runtime/avalon/avalonWaiting";
 import { useAvalonWaiting } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
+import { useEngineMayImport } from "./engine/importCalls";
 import { AvalonChatPinsStrip, useAvalonChatPins } from "./components/AvalonChatPins";
 import { AvalonChatRecordPin } from "./components/AvalonChatRecordPin";
 import { AvalonChatTaskPinLive } from "./components/AvalonChatTaskPin";
@@ -1761,6 +1763,7 @@ function AvalonChatFeed(props: {
     endRoom.current = leavingRoom;
   }, [leavingRoom, endRoom]);
 
+  const openTarget = useAvalonOpenTarget(props.environmentId, props.orgId);
   const onLinkPress = (href: string) => {
     const url = avalonLinkToOpen(href);
     if (url !== null) void openLink(url);
@@ -1895,13 +1898,7 @@ function AvalonChatFeed(props: {
                     });
                   }
             }
-            onOpen={(open) => {
-              navigation.navigate("AvalonRecordLanding", {
-                environmentId: props.environmentId,
-                orgId: props.orgId,
-                key: open.key,
-              });
-            }}
+            onOpen={openTarget}
           />
         );
       }
@@ -2463,6 +2460,8 @@ function AvalonFeedMessageActions(props: {
 }) {
   const { message } = props;
   const openTarget = useAvalonOpenTarget(props.environmentId, message.orgId);
+  const navigation = useNavigation();
+  const canImport = useEngineMayImport(props.environmentId);
   const { chips, onReact } = props.reacting;
   // Its words are the message's: each outside picture in them follows that message's decision.
   return (
@@ -2477,6 +2476,27 @@ function AvalonFeedMessageActions(props: {
         {...(props.onReply === undefined ? {} : { onReply: props.onReply })}
         opens={avalonReplyButtons(message)}
         onOpen={openTarget}
+        imports={
+          !canImport || message.status !== "posted"
+            ? []
+            : (message.attachments ?? []).flatMap((file) => {
+                const name = avalonImportFileName(file);
+                if (name === null) return [];
+                const params = {
+                  environmentId: String(props.environmentId),
+                  orgId: String(message.orgId),
+                  name,
+                  file: { from: "chat", id: file.id, type: file.mimeType },
+                } as const;
+                return [
+                  {
+                    id: file.id,
+                    name: file.name,
+                    onPress: () => navigation.navigate("AvalonEngineImportTo", params),
+                  },
+                ];
+              })
+        }
         onClose={props.onClose}
       />
     </AvalonOutsideMediaPlaceContext>

@@ -39,6 +39,8 @@ export interface SpaceWaitItem {
   readonly id: string;
   readonly wait: string;
   readonly title: string;
+  /** What it is for or part of, when `readSpaceWaits` was asked and its reader may know. */
+  readonly of?: string;
   /** Whoever it waits on: several for a role, whom only an owner is told, and others whether they are one. */
   readonly holders: ReadonlyArray<string>;
   /** Set when it waits on a role. */
@@ -53,6 +55,10 @@ export interface SpaceWaitItem {
 const encodeIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeIds = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 
+const decodeAbout = Schema.decodeSync(
+  Schema.fromJsonString(Schema.Array(Schema.NullOr(Schema.String))),
+);
+
 const catalogs = new WeakMap<C, Catalog>();
 /** What every statement here needs, read in one picture of the database. */
 const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: SpaceStore) {
@@ -65,15 +71,13 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
   }
   const used = yield* sql<{ code: string }>`SELECT code FROM avalon_engine_currencies
     WHERE org_id = ${orgId} ORDER BY code`;
-  const asksRoles = Object.values(company.c.kinds).some((kind) =>
-    kind.waits.some((wait) => wait.who === undefined),
+  const people = yield* sql<{ id: string; gone: number }>`SELECT person_id AS id,
+    removed_at IS NOT NULL AS gone FROM avalon_people WHERE org_id = ${orgId}`;
+  const here = new Set(people.flatMap((one) => (one.gone ? [] : [one.id])));
+  const roles = new Map(
+    [...(yield* holding(orgId, company.c))].filter(([person]) => here.has(person)),
   );
-  const here = new Set(
-    !asksRoles
-      ? []
-      : (yield* sql<{ id: string }>`SELECT person_id AS id FROM avalon_people
-          WHERE org_id = ${orgId} AND removed_at IS NULL`).map((one) => one.id),
-  );
+  const owners = yield* ownerLevelPeople(AvalonOrgId.make(orgId));
   return {
     c: company.c,
     company,
@@ -81,10 +85,18 @@ const roomFor = Effect.fn("SpaceWaits.room")(function* (orgId: string, store: Sp
     names: namesOf(catalog),
     currencies: used.map((one) => one.code),
     facts: yield* companyFacts(orgId),
-    holding: asksRoles
-      ? [...(yield* holding(orgId, company.c))].filter(([person]) => here.has(person))
-      : [],
-    owners: asksRoles ? yield* ownerLevelPeople(AvalonOrgId.make(orgId)) : new Set<string>(),
+    holding: [...roles],
+    owners,
+    /** People no record of this kind can wait on: they left, or no role of theirs opens it. */
+    shutOut: (kind: string): ReadonlySet<string> =>
+      new Set(
+        people.flatMap(({ id }) =>
+          owners.has(id) ||
+          roles.get(id)?.some((role) => Sight.grantsBy(company.c, role, kind).length > 0)
+            ? []
+            : [id],
+        ),
+      ),
   };
 });
 type Room = Effect.Success<ReturnType<typeof roomFor>>;
@@ -216,7 +228,7 @@ const waitingOver = (
   moment: string,
   kind: CKind,
   wait: Wait,
-  title: Node | undefined,
+  told: ReadonlyArray<Node | undefined>,
   ids?: ReadonlyArray<string>,
   /** Leaves `while` to `askedOver`, which asks it of each person in turn. */
   asked = false,
@@ -227,7 +239,7 @@ const waitingOver = (
     moment,
     kind,
     [kind.done, wait.who, wait.while],
-    [wait.until, title],
+    [wait.until, ...told],
     ids,
   );
   if (src === undefined) return undefined;
@@ -265,7 +277,7 @@ const askedOver = Effect.fn("SpaceWaits.asked")(function* (
   const holders = room.holding.flatMap(([person, roles]) => (roles.includes(role) ? [person] : []));
   const roles = withAlso(room.c, [role]);
   const openAs = Effect.fnUntraced(function* (who: Who) {
-    const src = waitingOver(room, who, moment, kind, wait, undefined, ids);
+    const src = waitingOver(room, who, moment, kind, wait, [], ids);
     if (src === undefined) return [];
     return (yield* run<{ id: string }>(src.select(`${idOf(src.a)} AS id`, src.open))).map(
       (row) => row.id,
@@ -297,6 +309,7 @@ type WaitRow = {
   readonly holders: ReadonlyArray<string>;
   readonly due: string | null;
   readonly title: string | number | null;
+  readonly about: ReadonlyArray<string | null>;
 };
 /** What waits by one rule, whom on and until when, as `who` may know it. */
 const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
@@ -307,6 +320,7 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   wait: Wait,
   input: {
     readonly title?: Node | undefined;
+    readonly about?: ReadonlyArray<Node | undefined>;
     readonly on?: string | undefined;
     readonly dueBy?: string | undefined;
     readonly ids?: ReadonlyArray<string> | undefined;
@@ -324,25 +338,49 @@ const rowsOver = Effect.fn("SpaceWaits.rows")(function* (
   const none = { rows: [] as ReadonlyArray<WaitRow>, mayHaveDay: false };
   if (asked !== undefined && ids!.length === 0) return none;
   const isAsked = wait.while !== undefined && asked !== undefined && asksWho(room.c, wait.while);
-  const src = waitingOver(room, who, moment, kind, wait, input.title, ids, isAsked);
+  const src = waitingOver(
+    room,
+    who,
+    moment,
+    kind,
+    wait,
+    [input.title, ...(input.about ?? [])],
+    ids,
+    isAsked,
+  );
   if (src === undefined) return none;
   const by = src.maybe(wait.until);
-  const rows = yield* run<Omit<WaitRow, "holders"> & { readonly holder: string | null }>(
+  const shutOut = room.shutOut(kind.name);
+  const isOn = (person: string) => {
+    const itself = `${src.holder} = ${src.q.bind(person)}`;
+    return shutOut.size > 0 && room.owners.has(person)
+      ? `(${itself} OR ${src.holder} IN (SELECT value FROM json_each(${src.q.bind(encodeIds([...shutOut]))})))`
+      : itself;
+  };
+  const rows = yield* run<
+    Omit<WaitRow, "holders" | "about"> & { readonly holder: string | null; readonly about: string }
+  >(
     src.select(
-      `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${by} AS due, ${src.words(input.title)} AS title`,
+      `${idOf(src.a)} AS id, ${src.holder ?? "NULL"} AS holder, ${by} AS due, ${src.words(input.title)} AS title, json_array(${(input.about ?? []).map(src.words).join(", ")}) AS about`,
       [
         ...src.open,
-        on !== undefined && src.holder !== undefined && `${src.holder} = ${src.q.bind(on)}`,
+        on !== undefined && src.holder !== undefined && isOn(on),
         dueBy !== undefined && `substr(${by}, 1, 10) <= ${src.q.bind(dueBy)}`,
       ],
     ),
   );
   return {
-    rows: rows.map(({ holder, due, ...row }): WaitRow => {
-      const all = holder === null ? (asked?.get(row.id) ?? []) : [holder];
+    rows: rows.map(({ holder, due, about, ...row }): WaitRow => {
+      const all =
+        holder === null
+          ? (asked?.get(row.id) ?? [])
+          : shutOut.has(holder)
+            ? [...room.owners]
+            : [holder];
       return {
         ...row,
         due: due === "" ? null : due,
+        about: decodeAbout(about),
         // Who holds a role is for owners to know.
         holders: asked === undefined || who.owner ? all : all.filter((one) => one === who.id),
       };
@@ -365,11 +403,24 @@ const standing = (
   return { state: by.slice(0, 10) === today ? "today" : "coming", daysOverdue: null };
 };
 
-type Titled = {
-  readonly id: string;
-  readonly raw: string | number | null;
-  readonly holds: string | undefined;
+type Titled = { readonly raw: string | number | null; readonly holds: string | undefined };
+const READ: ReadonlySet<string> = new Set(["text", "link", "links", "person", "people"]);
+/** The words a kind's records are called after, when it is words alone, so they are read with the row. */
+const wordsOf = (kind: CKind, nodeOf: (field: string) => Node) => {
+  const [field, second] = kind.title;
+  if (field === undefined || second !== undefined) return undefined;
+  const node = nodeOf(field);
+  return READ.has(node.ty.t) ? node : undefined;
 };
+/** A day, an amount, two things or a number not given yet: what a link to the record would say. */
+const titledBy = (
+  kind: CKind,
+  words: Node | undefined,
+  row: { readonly id: string; readonly title: string | number | null },
+): Titled =>
+  kind.title.length === 0 || (words !== undefined && row.title !== null)
+    ? { raw: row.title, holds: words?.ty.t }
+    : { raw: row.id, holds: "link" };
 const mentions = ({ raw, holds }: Titled): ReadonlyArray<string> => {
   if (typeof raw !== "string") return [];
   if (holds === "link" || holds === "person") return [raw];
@@ -386,9 +437,7 @@ const readTitles = Effect.fn("SpaceWaits.titles")(function* (
 ) {
   const linked = titled.filter((one) => one.holds === "link" || one.holds === "links");
   const named = titled.filter((one) => one.holds === "person" || one.holds === "people");
-  // One with nothing under its title yet goes by what it is about, which `titles` knows.
-  const unnamed = titled.flatMap((one) => (one.raw === null ? [one.id] : []));
-  const records = [...new Set([...linked.flatMap(mentions), ...unnamed])];
+  const records = [...new Set(linked.flatMap(mentions))];
   const titles =
     records.length === 0
       ? new Map<string, string>()
@@ -402,11 +451,20 @@ const readTitles = Effect.fn("SpaceWaits.titles")(function* (
         : one.holds === "person" || one.holds === "people"
           ? ids.map((id) => names.get(id) ?? "Someone").join(", ")
           : one.raw === null
-            ? (titles.get(one.id) ?? "")
+            ? ""
             : String(one.raw).trim();
     return words || kindLabel;
   };
 });
+
+/** The links that may say what a record is for: those it can't be without, then those it asks. */
+const aboutFields = (kind: CKind) => {
+  const links = [...new Set([...(kind.d.asks ?? []), ...Object.keys(kind.fields)])].filter(
+    (name) => !kind.title.includes(name) && kind.fields[name]?.ty.t === "link",
+  );
+  const needed = (name: string) => Number(kind.fields[name]!.d.need === true);
+  return links.toSorted((a, b) => needed(b) - needed(a)).slice(0, 3);
+};
 
 /**
  * Every record waiting on someone that `who` may know of, in Spaces that are live and not paused.
@@ -423,27 +481,34 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
   readonly dueBy?: string | undefined;
   readonly ids?: ReadonlyArray<string> | undefined;
   readonly kinds?: ReadonlySet<string> | undefined;
+  /** Also says what each is for: an invoice's client, a step's task. */
+  readonly withAbout?: boolean | undefined;
 }) {
   const { orgId, who, moment } = input;
   const store = yield* spaceStore();
   return yield* inOnePicture(
     Effect.gen(function* () {
       const room = yield* roomFor(orgId, store);
-      const found: Array<Omit<SpaceWaitItem, "title"> & { readonly titled: Titled }> = [];
+      const found: Array<
+        Omit<SpaceWaitItem, "title"> & {
+          readonly titled: Titled;
+          readonly about: ReadonlyArray<Titled>;
+        }
+      > = [];
       for (const { kind, spaceName, kindLabel } of waitingKinds(room.company, room.catalog)) {
         if (input.kinds !== undefined && !input.kinds.has(kind.name)) continue;
         for (const wait of kind.waits) {
           if (input.dueBy !== undefined && wait.until === undefined) continue;
-          const titleField = kind.d.title;
-          const title =
-            titleField === undefined
-              ? undefined
-              : new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
-                  kind.name,
-                  titleField,
-                );
+          const nodeOf = (field: string) =>
+            new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
+              kind.name,
+              field,
+            );
+          const title = wordsOf(kind, nodeOf);
+          const about = input.withAbout ? aboutFields(kind).map(nodeOf) : [];
           const { rows, mayHaveDay } = yield* rowsOver(room, who, moment, kind, wait, {
             title,
+            about,
             on: input.on,
             dueBy: input.dueBy,
             ids: input.ids,
@@ -463,7 +528,8 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               ...(due === null && mayHaveDay
                 ? { state: "undated" as const, daysOverdue: null }
                 : standing(due, moment)),
-              titled: { id: row.id, raw: row.title, holds: title?.ty.t },
+              titled: titledBy(kind, title, row),
+              about: row.about.map((raw) => ({ raw, holds: "link" })),
             });
         }
       }
@@ -471,12 +537,18 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
         store,
         orgId,
         who,
-        found.map((one) => one.titled),
+        found.flatMap((one) => [one.titled, ...one.about]),
       );
-      return found.map(({ titled, ...item }): SpaceWaitItem => ({
-        ...item,
-        title: words(titled, item.kindLabel),
-      }));
+      return found.map(({ titled, about, ...item }): SpaceWaitItem => {
+        const of = about
+          .map((one) => words(one, ""))
+          .find((name) => name !== "" && name !== PRIVATE);
+        return {
+          ...item,
+          title: words(titled, item.kindLabel),
+          ...(of === undefined ? {} : { of }),
+        };
+      });
     }),
   );
 });
@@ -544,7 +616,7 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
 }) {
   const reader = { _tag: "people" as const, people: [input.who.id] };
   const held = new Set(holdsFor(input.holds, reader).map((hold) => hold.recordId));
-  const mine = (yield* readSpaceWaits({ ...input, on: input.who.id })).filter(
+  const mine = (yield* readSpaceWaits({ ...input, on: input.who.id, withAbout: true })).filter(
     (one) => NEEDS_THEM_NOW.has(one.state) && !held.has(one.id),
   );
   const every = mine
@@ -556,6 +628,7 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       recordId: one.id,
       wait: one.wait,
       title: one.title,
+      ...(one.of === undefined ? {} : { of: one.of }),
       ...(one.say === undefined ? {} : { say: one.say }),
       ...(one.by === null ? {} : { by: one.by }),
       late: one.state === "late",
@@ -597,12 +670,14 @@ export const readWaitHolders = Effect.fn("SpaceWaits.holders")(function* (
             for (const holder of new Set([...asked.values()].flat())) add(holder);
             continue;
           }
-          const src = waitingOver(room, EVERYTHING, moment, kind, wait, undefined);
+          const src = waitingOver(room, EVERYTHING, moment, kind, wait, []);
           if (src === undefined) continue;
           const rows = yield* run<{ holder: string }>(
             src.select(`DISTINCT ${src.holder} AS holder`, src.open),
           );
-          for (const { holder } of rows) add(holder);
+          const shutOut = room.shutOut(kind.name);
+          for (const { holder } of rows)
+            for (const one of shutOut.has(holder) ? room.owners : [holder]) add(one);
         }
       return holders;
     }),
@@ -712,14 +787,12 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
       );
       const done = new Map<string, { readonly title: string; readonly spaceName: string }>();
       if (asked === undefined || input.ids.length === 0) return done;
-      const titleField = asked.kind.d.title;
-      const title =
-        titleField === undefined
-          ? undefined
-          : new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
-              input.kind,
-              titleField,
-            );
+      const title = wordsOf(asked.kind, (field) =>
+        new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
+          input.kind,
+          field,
+        ),
+      );
       const src = over(room, who, moment, asked.kind, [asked.done], [title], input.ids);
       if (src === undefined) return done;
       const rows = yield* run<{ id: string; title: string | number | null }>(
@@ -727,7 +800,7 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
           `COALESCE(${src.is(asked.done)}, 0) = 1`,
         ]),
       );
-      const titled = rows.map((row) => ({ id: row.id, raw: row.title, holds: title?.ty.t }));
+      const titled = rows.map((row) => titledBy(asked.kind, title, row));
       const words = yield* readTitles(store, orgId, who, titled);
       for (const [at, row] of rows.entries())
         done.set(row.id, {

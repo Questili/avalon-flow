@@ -350,37 +350,17 @@ function seedChatFixtures(input: {
         createdAt: isoAt(-35),
       });
 
-      //    c) A local-CSP HTML visual and a native calculator in the same message.
-      const program = {
-        v: 1,
+      //    c) A local-CSP HTML visual, and an earlier live figure's sentence, in the same message.
+      const earlier = {
         title: "Studio capacity",
         fallback: "Estimate weekly reviews at three per designer.",
-        root: "calculator",
-        state: [{ id: "designers", type: "number", min: 1, max: 12, initial: 4 }],
-        data: [],
-        nodes: [
-          { id: "calculator", kind: "calculator", children: ["staff", "reviews"] },
-          { id: "staff", kind: "slider", label: "Designers", bind: "designers", step: 1 },
-          {
-            id: "reviews",
-            kind: "metric",
-            label: "Weekly reviews",
-            value: {
-              op: "mul",
-              args: [
-                { op: "ref", ref: "$state.designers" },
-                { op: "literal", value: 3 },
-              ],
-            },
-          },
-        ],
       };
       const visualBody = [
         "Here is this week's project delivery snapshot for Lumen Grove Clinics and Orbit Dental Care.",
         "",
         `\`\`\`avalon_visual Studio delivery snapshot\n${VISUAL_FIGURE_ID}\n\`\`\``,
         "",
-        "```avalon_ui " + program.title,
+        "```avalon_ui " + earlier.title,
         UI_FIGURE_ID,
         "```",
       ].join("\n");
@@ -395,8 +375,7 @@ function seedChatFixtures(input: {
           _tag: "ui",
           v: 1,
           figureId: UI_FIGURE_ID,
-          title: program.title,
-          fallback: program.fallback,
+          ...earlier,
         },
       ];
       appendAgentMessage({
@@ -408,16 +387,6 @@ function seedChatFixtures(input: {
         createdAt: isoAt(-25),
         embeds: visualEmbed,
       });
-      db.prepare(`INSERT INTO avalon_turn_figures
-        (org_id, figure_id, wakeup_id, agent_id, chat_id, kind, embed_json, client_message_id, attachment_id, created_at, message_id)
-        VALUES (?, ?, 'uifuzz-wake', ?, ?, 'ui', ?, 'seed-uifuzz-msg-visual', NULL, ?, 'uifuzz-msg-visual')`).run(
-        org,
-        UI_FIGURE_ID,
-        chief.agentId,
-        chief.ownerChatId,
-        JSON.stringify({ _tag: "ui", program }),
-        baseMs,
-      );
       insertAttachmentLink.run(VISUAL_ATTACHMENT_ID, org, chief.ownerChatId, "uifuzz-msg-visual");
 
       //    d) Pending Send / Confirm choice card (feeds AvalonApprovalDock slot 1 of 2 & Needs you).

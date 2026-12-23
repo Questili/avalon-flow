@@ -4920,7 +4920,7 @@ it.effect("Looks upgrades K232 with one mark per org, person and record", () =>
   }).pipe(Effect.provide(Sqlite.layerMemory)),
 );
 
-it.effect("K229 carries only companies and endings with existing bank alerts", () =>
+it.effect("K229 keeps every old bank alert, and K322 leaves no list of senders or passwords", () =>
   Effect.gen(function* () {
     const sql = yield* legacyBankAlerts;
     const rows = yield* bankAlertRows(sql);
@@ -4941,29 +4941,27 @@ it.effect("K229 carries only companies and endings with existing bank alerts", (
       yield* sql`SELECT COUNT(*) AS n FROM avalon_bank_alerts WHERE sender_address IS NOT NULL`,
       [{ n: 0 }],
     );
-    const carried = yield* sql`SELECT org_id, address, bank_key, bank_name, accounts_json, state,
-      matched_from, seen_count, decided_by_person_id FROM avalon_bank_senders ORDER BY address`;
-    assert.lengthOf(carried, 2);
-    assert.strictEqual(new Set(carried.map((row) => row.address)).size, 2);
-    for (const { address, ...row } of carried) {
-      assert.match(String(address), /^alerts@hdfcbank[.]/);
-      assert.deepStrictEqual(row, {
-        org_id: "existing",
-        bank_key: "hdfc",
-        bank_name: "HDFC Bank",
-        accounts_json: '["4821","5530"]',
-        state: "approved",
-        matched_from: "carried",
-        seen_count: 0,
-        decided_by_person_id: null,
-      });
-    }
     assert.deepStrictEqual(yield* runAvalonMigrations(), []);
     // Run again by hand, as on a database whose migration record was lost: nothing changes.
-    const senders = yield* sql`SELECT * FROM avalon_bank_senders ORDER BY address`;
     yield* BankSendersMigration;
-    assert.deepStrictEqual(yield* sql`SELECT * FROM avalon_bank_senders ORDER BY address`, senders);
     assert.deepStrictEqual(yield* bankAlertRows(sql), rows);
+    yield* sql`UPDATE avalon_bank_alerts SET outcome = 'held' WHERE alert_id = 'a5'`;
+    for (const kind of ["ui", "chart"])
+      yield* sql`INSERT INTO avalon_turn_figures (org_id, figure_id, wakeup_id, agent_id, chat_id,
+          kind, embed_json, client_message_id, created_at)
+        VALUES ('existing', ${kind}, 'wake', 'lead', 'chat', ${kind}, '{}', ${kind}, 1)`;
+    yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 322`;
+    assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(322));
+    assert.deepStrictEqual(
+      yield* bankAlertRows(sql),
+      rows.filter((row) => row.alert_id !== "a5"),
+    );
+    assert.deepStrictEqual(yield* sql`SELECT kind FROM avalon_turn_figures`, [{ kind: "chart" }]);
+    assert.deepStrictEqual(
+      yield* sql`SELECT name FROM sqlite_master WHERE name IN
+        ('avalon_bank_senders', 'avalon_statement_passwords', 'avalon_statement_password_budget')`,
+      [],
+    );
   }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );
 
@@ -5834,39 +5832,6 @@ it.effect(
       );
       assert.isTrue(Exit.isFailure(refused));
     }).pipe(Effect.provide(layer)),
-);
-
-it.effect("K131 carries each statement's wrong passwords into its budget, and reruns cleanly", () =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient;
-    yield* runAvalonMigrations();
-    yield* sql`INSERT INTO avalon_orgs VALUES ('org', 'Invented Co', '2026-11-12T00:00:00.000Z')`;
-    for (const [id, card, chat] of [
-      ["st_a", 5, 0],
-      ["st_b", 2, 3],
-      ["st_c", 0, 0],
-    ] as const)
-      yield* sql`INSERT INTO avalon_bank_statements (org_id, statement_id, attachment_id, file_name,
-          chat_id, agent_id, wakeup_id, status, created_at, password_attempts,
-          chat_password_attempts)
-        VALUES ('org', ${id}, ${`att-${id}`}, 'invented.pdf', 'chat', 'lead', 'wake',
-          'needs_password', 1, ${card}, ${chat})`;
-    yield* sql`DELETE FROM avalon_statement_password_budget`;
-    yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 131`;
-    assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(131));
-    const budget = sql`SELECT budget_key AS key, remaining, refill_at IS NOT NULL AS "refills"
-      FROM avalon_statement_password_budget ORDER BY budget_key`;
-    // One out of tries takes a password again at once, as sending the file again let it before.
-    const carried = [
-      { key: "card:st:st_a", remaining: 0, refills: 1 },
-      { key: "card:st:st_b", remaining: 3, refills: 0 },
-      { key: "chat:st:st_b", remaining: 2, refills: 0 },
-    ];
-    assert.deepStrictEqual(yield* budget, carried);
-    yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 131`;
-    assert.deepStrictEqual(yield* runAvalonMigrations(), avalonMigrationsFrom(131));
-    assert.deepStrictEqual(yield* budget, carried);
-  }).pipe(Effect.provide(layer)),
 );
 
 it.effect(

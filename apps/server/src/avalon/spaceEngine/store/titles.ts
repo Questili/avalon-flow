@@ -78,7 +78,14 @@ export const titlesOf = Effect.fnUntraced(function* (
     files: yield* one.files([...files]),
     home: one.home,
   };
-  // What a name leans on was found after it, so the last found is named first.
-  for (const row of found.toReversed()) out.set(row.id, titleOf(c, row, lookup));
+  const rows = new Map(found.map((row) => [row.id, row]));
+  /** Names what a record is called after first. Taken out as it is named, so a circle ends. */
+  const name = (id: string) => {
+    const row = rows.get(id);
+    if (row === undefined || !rows.delete(id)) return;
+    for (const other of mentioned(c, [row]).records) name(other);
+    out.set(id, titleOf(c, row, lookup));
+  };
+  for (const { id } of found) name(id);
   return new Map([...out].filter(([id]) => these.has(id)));
 });

@@ -261,6 +261,7 @@ function LeadForm(props: {
           onPress: () => navigation.dispatch(data.action),
         },
       ],
+      { cancelable: true },
     );
   });
 

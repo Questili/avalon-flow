@@ -39,8 +39,12 @@ interface Where {
 }
 
 /** A name in a message, as an in-app link to what it names; its hover says the entry's state. */
-function AvalonInAppLink(
-  props: Where & { readonly link: AvalonMessageLink; readonly label: string },
+export function AvalonInAppLink(
+  props: Where & {
+    readonly link: AvalonMessageLink;
+    readonly label: string;
+    readonly className?: string;
+  },
 ) {
   const { link, label } = props;
   const params = { environmentId: props.environmentId, orgId: props.orgId };
@@ -98,6 +102,7 @@ function AvalonInAppLink(
           params={{ ...params, ...place.params }}
           search={place.search}
           title={title}
+          className={props.className}
           onClick={(event) => open(to, label, event)}
         >
           {label}

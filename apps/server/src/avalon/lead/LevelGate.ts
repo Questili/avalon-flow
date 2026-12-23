@@ -113,10 +113,6 @@ type AskToInput = AskInput & {
 };
 type ChartInput = Parameters<AvalonChatService["Service"]["chart"]>[1];
 type VisualInput = Parameters<AvalonChatService["Service"]["visual"]>[1];
-type UiInput = Parameters<AvalonChatService["Service"]["stageUi"]>[1] & {
-  /** Every word and number the figure shows as written (`compileUi`). */
-  readonly literals: ReadonlyArray<string>;
-};
 type ReadInput = Parameters<AvalonChatService["Service"]["read"]>[1];
 
 /**
@@ -223,14 +219,6 @@ export class AvalonLevelGate extends Context.Service<
       agent: AgentIdentity,
       input: VisualInput,
     ) => Effect.Effect<AvalonWidget | { readonly figure: string }, AvalonChatError>;
-    /**
-     * `avalon_ui`'s figure, gated like a post: what it shows as written is checked against everyone
-     * behind the turn. Its Space rows are read later for each viewer with their own rights.
-     */
-    readonly ui: (
-      agent: AgentIdentity,
-      input: UiInput,
-    ) => Effect.Effect<{ readonly figure: string }, AvalonChatError>;
     /** `avalon_picture`'s image, gated like a post; `seen` is what it shows, checked like a visual's. */
     readonly picture: (
       agent: AgentIdentity,
@@ -940,10 +928,6 @@ const make = Effect.gen(function* () {
     visual: Effect.fn("AvalonLevelGate.visual")(function* (agent, input) {
       yield* everyoneSees(agent, `${input.title}\n${input.html.replace(/<[^>]*>/g, " ")}`);
       return yield* gated("gated visual", agent, input.chatId, chat.visual(agent, input));
-    }),
-    ui: Effect.fn("AvalonLevelGate.ui")(function* (agent, { literals, ...input }) {
-      yield* everyoneSees(agent, literals.join("\n"));
-      return yield* gated("gated ui", agent, input.chatId, chat.stageUi(agent, input));
     }),
     picture: Effect.fn("AvalonLevelGate.picture")(function* (agent, { seen, ...input }) {
       yield* everyoneSees(agent, seen);

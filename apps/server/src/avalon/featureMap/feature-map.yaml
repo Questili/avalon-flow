@@ -152,7 +152,7 @@ features:
     web: [chat, card:Question]
     phone: [tab:chats, AvalonChat, card:Question]
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    tools: [avalon_ask, avalon_widget_upsert, avalon_chart, avalon_visual, avalon_ui]
+    tools: [avalon_ask, avalon_widget_upsert, avalon_chart, avalon_visual]
     proof:
       - .agents/skills/verify-avalon/scripts/role-card-parity.sh
       - apps/server/src/avalon/widgets/registry.test.ts
@@ -751,7 +751,7 @@ features:
     tools: [doc_history, doc_restore]
     proof:
       - packages/client-runtime/src/avalon/avalonDocChanges.test.ts
-      - .agents/skills/verify-avalon/scripts/invoice-multiturn-pdf.sh
+      - apps/server/src/avalon/docs/docs.test.ts
     walk: [web, phone]
 
   - id: doc-changes
@@ -837,14 +837,14 @@ features:
       - How our invoices look
     tab: settings
     web: [settings, section:Company details]
-    phone: [SettingsAvalon, AvalonCompany]
+    phone: [SettingsAvalon, AvalonCompany, AvalonCompanyForm]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     tools: [company_profile]
     note: >-
-      The phone reads one screen (legal name and address, tax, bank, time zone, Stop all agents)
-      and takes the phone's country in one tap while a new company has none; editing, brand,
-      templates and the data export are on the computer.
+      The phone shows and edits the details (legal name and address, tax, bank, country) and takes
+      its own country in one tap while a new company has none; brand and templates are on the
+      computer.
     depth_reason: >-
       A long settings form (legal details, brand, templates) that stays a page like the rest of
       Settings; the owner's rule says forms are sheets, so this is an open exception.
@@ -1586,7 +1586,7 @@ features:
     synonyms: [Import a file, Import a CSV, Import a spreadsheet, Export a list]
     tab: spaces
     web: [home, "section:Spaces", button:Import]
-    phone: [AvalonEngine, AvalonEngineImport]
+    phone: [AvalonEngine, AvalonEngineImport, AvalonEngineImportTo]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: In a Space's menu, for whoever its rules let import. Avalon Flow proposes where each column goes and says what it will add before anything is written. Export is beside it.
     proof:

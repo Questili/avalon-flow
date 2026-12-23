@@ -6,6 +6,7 @@ import {
   type AvalonPersonId,
   STORED_ID,
 } from "@t3tools/contracts";
+import { keepNoticeNames, type NamedKey } from "../chat/messageLinks.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -59,6 +60,8 @@ export const noticeHolder = Effect.fn("AvalonPulse.noticeHolder")(function* (inp
   readonly key: string;
   /** Drawn as a page under the reader's greeting (`AvalonMessage.form`). */
   readonly form?: "brief";
+  /** Which record each title in `body` means. */
+  readonly names?: ReadonlyArray<NamedKey>;
   readonly requestedBy?: { readonly senderId: AvalonPersonId; readonly sourceChatId: AvalonChatId };
 }) {
   const { orgId, personId, body, requestedBy } = input;
@@ -93,7 +96,8 @@ export const noticeHolder = Effect.fn("AvalonPulse.noticeHolder")(function* (inp
   });
   const posted = yield* sql
     .withTransaction(
-      post.pipe(
+      keepNoticeNames(orgId, messageId, input.names ?? []).pipe(
+        Effect.andThen(post),
         Effect.tap(() =>
           requestedBy === undefined
             ? Effect.void

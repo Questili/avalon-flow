@@ -96,7 +96,7 @@ export function useAvalonEngineChoices(target: AvalonWorkTarget, space: string):
     });
     if (!found.ok) return null;
     const { options, add, none } = avalonPicked(found.value);
-    return { options: options.map((one) => ({ id: one.id, text: one.name })), add, none };
+    return { options: options.map(({ name, ...one }) => ({ ...one, text: name })), add, none };
   };
 }
 

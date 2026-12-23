@@ -23,6 +23,7 @@ import { useEnvironmentServerConfig } from "../../state/entities";
 import { useRefreshAssetUrl } from "../../state/assets";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useAvalonViewerActions } from "../../lib/avalonViewerActions";
 import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
 
@@ -187,6 +188,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
       : null,
   ].filter((action) => action !== null);
   const selectedAction = activeMode === "source" ? "source" : "preview";
+  const avalonActions = useAvalonViewerActions(params);
   const fileMenu: AppBarMenu = {
     title: gt`File actions`,
     icon: "ellipsis",
@@ -217,6 +219,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
           destructive: "destructive" in action,
           onPress: action.onPress,
         })),
+      ...avalonActions,
     ],
   };
   const subtitle =

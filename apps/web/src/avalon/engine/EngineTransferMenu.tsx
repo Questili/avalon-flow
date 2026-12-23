@@ -2,8 +2,9 @@ import {
   avalonImportKinds,
   type AvalonExportList,
 } from "@t3tools/client-runtime/avalon/engine/transfer";
-import { useGT } from "gt-react";
-import { DownloadIcon, EllipsisIcon, UploadIcon } from "lucide-react";
+import { AVALON_MANY_COPY } from "@t3tools/client-runtime/avalon/engine/many";
+import { useGT, useMessages } from "gt-react";
+import { DownloadIcon, EllipsisIcon, ListChecksIcon, UploadIcon } from "lucide-react";
 import { useRef, useState, type RefObject } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -115,9 +116,12 @@ export function EngineListMenu(
     readonly list: AvalonExportList;
     /** On a record's page a new row wouldn't belong to that record, so nothing comes in there. */
     readonly exportOnly: boolean;
+    /** Chooses several of its records, to change them together. */
+    readonly onSelect: (() => void) | undefined;
   },
 ) {
   const gt = useGT();
+  const m = useMessages();
   const [open, setOpen] = useState<EngineTransferSheet | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   return (
@@ -136,6 +140,12 @@ export function EngineListMenu(
           }
         />
         <MenuPopup align="end">
+          {props.onSelect === undefined ? null : (
+            <MenuItem disabled={!props.online || !props.may} onClick={props.onSelect}>
+              <ListChecksIcon />
+              {m(AVALON_MANY_COPY.selectSeveral)}
+            </MenuItem>
+          )}
           <EngineTransferItems {...props} onOpen={setOpen} />
         </MenuPopup>
       </Menu>

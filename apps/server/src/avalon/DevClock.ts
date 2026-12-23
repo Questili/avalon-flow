@@ -27,6 +27,8 @@ export class AvalonDevClock extends Context.Service<
     readonly wallMillis: Effect.Effect<number>;
     /** The service with each of its effects and streams on the real clock. */
     readonly onRealClock: <S extends object>(service: S) => S;
+    /** The same on Avalon's clock, for calls that arrive on a fiber of T3's. */
+    readonly onAvalonClock: <S extends object>(service: S) => S;
   }
 >()("t3/avalon/DevClock/AvalonDevClock") {}
 
@@ -117,6 +119,7 @@ export const layer: Layer.Layer<AvalonDevClock, Config.ConfigError> = Layer.unwr
         reload: Effect.void,
         wallMillis: Clock.currentTimeMillis,
         onRealClock: (service) => service,
+        onAvalonClock: (service) => service,
       });
     const file = path.join(config.stateDir, DEV_CLOCK_FILE);
     const base = yield* Clock.Clock;
@@ -134,6 +137,7 @@ export const layer: Layer.Layer<AvalonDevClock, Config.ConfigError> = Layer.unwr
         reload,
         wallMillis: base.currentTimeMillis,
         onRealClock: onClock(base),
+        onAvalonClock: onClock(clock),
       }),
       Layer.effectDiscard(
         base

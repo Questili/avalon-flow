@@ -17,6 +17,7 @@ import type {
 } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { AsyncResult } from "effect/reactivity";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 
@@ -136,7 +137,7 @@ export function AvalonChatPinsStrip(props: { readonly pins: AvalonChatPinsContro
         name="pin"
         size={13}
         tintColorClassName={
-          !large && first.view.tone === "late" ? "accent-danger" : "accent-icon-muted"
+          !large && first.view.tone === "late" ? "accent-danger-foreground" : "accent-icon-muted"
         }
       />
       {large ? (
@@ -249,6 +250,7 @@ function AvalonPinSheetRow(props: {
   readonly onOpen: (opens: NonNullable<AvalonPinView["opens"]>) => void;
   readonly onUnpin: (pinId: AvalonChatPinId) => Promise<void>;
 }) {
+  const m = useMessages();
   const { item } = props;
   const opens = item.view.opens;
   // At the largest text sizes the button would leave the title no room, so it goes under it.
@@ -302,14 +304,18 @@ function AvalonPinSheetRow(props: {
           </Pressable>
         )}
         {item.canUnpin ? (
-          <Button
-            tone="secondary"
-            size="compact"
-            label={AVALON_PINS_COPY.unpinFromChat}
-            loading={props.unpinning === item.pin.pinId}
-            disabled={props.unpinning !== null}
-            onPress={() => void props.onUnpin(item.pin.pinId)}
-          />
+          // A button sits at the top of its row unless something else holds it in the middle.
+          <View>
+            <Button
+              tone="secondary"
+              size="compact"
+              label={m(AVALON_PINS_COPY.unpin)}
+              accessibilityLabel={AVALON_PINS_COPY.unpinLabel(item.view.title)}
+              loading={props.unpinning === item.pin.pinId}
+              disabled={props.unpinning !== null}
+              onPress={() => void props.onUnpin(item.pin.pinId)}
+            />
+          </View>
         ) : null}
       </View>
       {props.problem === null ? null : (

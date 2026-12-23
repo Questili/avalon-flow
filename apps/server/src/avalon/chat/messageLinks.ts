@@ -229,8 +229,12 @@ export const linkAccessStamp = Effect.fn("AvalonMessageLinks.accessStamp")(funct
   return shortHash(encodeIds([row?.grants ?? "null", String(definition), ...roles]), 16);
 });
 
+const isNotice = (message: AvalonMessage) =>
+  message.kind === "system" && message.author._tag === "system";
 const linkedTexts = (messages: ReadonlyArray<AvalonMessage>) =>
-  messages.filter((message) => message.kind === "text" && message.status !== "deleted");
+  messages.filter(
+    (message) => message.status !== "deleted" && (message.kind === "text" || isNotice(message)),
+  );
 
 /** What a batch of messages writes the title of, whoever may see it. */
 export type LinkTitles = {
@@ -433,6 +437,22 @@ export type NamedKey = (typeof NamedKeys.Type)[number];
 const decodeNames = Schema.decodeUnknownOption(Schema.fromJsonString(NamedKeys));
 export const encodeNames = Schema.encodeSync(Schema.fromJsonString(NamedKeys));
 
+/**
+ * Which record each title in a notice means, kept before the notice itself so the first to see it
+ * can open them. A title alone wouldn't do: what repeats has the same one every time.
+ */
+export const keepNoticeNames = Effect.fn("AvalonMessageLinks.keepNoticeNames")(function* (
+  orgId: AvalonOrgId,
+  messageId: string,
+  names: ReadonlyArray<NamedKey>,
+) {
+  if (names.length === 0) return;
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`INSERT INTO avalon_message_names (org_id, message_id, names_json)
+    VALUES (${orgId}, ${messageId}, ${encodeNames(names)})
+    ON CONFLICT (org_id, message_id) DO NOTHING`;
+});
+
 /** What every person in the chat may see: owner level only when all of them are. */
 export const chatReaders = Effect.fn("AvalonMessageLinks.chatReaders")(function* (
   orgId: AvalonOrgId,
@@ -594,12 +614,13 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
   const viewer = owner ? AVALON_OWNER_LEVEL : viewerOfPeople([reader.personId]);
   const sql = yield* SqlClient.SqlClient;
   const agentTexts = texts.filter((message) => message.author._tag === "agent");
+  const namedTexts = texts.filter((message) => message.author._tag !== "human");
   const named =
-    agentTexts.length === 0
+    namedTexts.length === 0
       ? []
       : (yield* sql<{ names: string }>`SELECT names_json AS names FROM avalon_message_names
           WHERE org_id = ${orgId}
-            AND message_id IN ${sql.in(agentTexts.map((message) => message.messageId))}`).flatMap(
+            AND message_id IN ${sql.in(namedTexts.map((message) => message.messageId))}`).flatMap(
           (row) => Option.getOrElse(decodeNames(row.names), (): ReadonlyArray<NamedKey> => []),
         );
   const keys = [
@@ -639,10 +660,14 @@ export const withLinks = Effect.fn("AvalonMessageLinks.withLinks")(function* (
     orgId,
     yield* withFiles(
       said.map((message) => {
-        if (message.kind !== "text" || message.status === "deleted") return message;
+        if (message.status === "deleted") return message;
+        const notice = isNotice(message);
+        if (message.kind !== "text" && !notice) return message;
         // A person's own words keep their keys as typed; an agent's read as names.
         const matches = match(message.body).filter(
-          ({ to }) => to._tag !== "chat" || to.chatId !== message.chatId,
+          // A notice is about what it names, not whoever did it.
+          ({ to }) =>
+            notice ? to._tag === "record" : to._tag !== "chat" || to.chatId !== message.chatId,
         );
         const links: ReadonlyArray<AvalonMessageLink> =
           message.author._tag === "agent"

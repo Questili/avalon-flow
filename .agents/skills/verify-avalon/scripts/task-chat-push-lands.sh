@@ -4,11 +4,7 @@
 source "$(dirname "$0")/lib.sh"
 TOKEN="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex"))' "push-$RUN")"
 kv as zoya rpc avalon.push.registerDevice "{\"token\":\"$TOKEN\",\"platform\":\"ios\",\"apsEnvironment\":\"development\"}" >/dev/null
-ZOYA_ID="$(kv people | awk -F'\t' '$1=="zoya"{print $3}')"
-[[ -n "$ZOYA_ID" ]] || fail "seeded person zoya not found"
-created="$(kv as owner rpc avalon.work.create "{\"title\":\"Push check $RUN\",\"owner\":{\"_tag\":\"person\",\"personId\":\"$ZOYA_ID\"},\"clientRequestId\":\"tp-create-$RUN\"}")"
-key="$(node -e 'const d = JSON.parse(process.argv[1]); if (!d.key) process.exit(1); console.log(d.key)' "$created")" \
-  || fail "the owner couldn't give Zoya a task: $created"
+key="$(added owner tasks "{\"what\":\"Push check $RUN\",\"owner\":\"$(id_of zoya)\"}")"
 # News from before (the new task itself) goes out first, so the message is news alone.
 flush_news
 discussed="$(kv as owner rpc avalon.work.discuss "{\"key\":\"$key\"}")"

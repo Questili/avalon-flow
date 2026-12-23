@@ -42,6 +42,7 @@ import type { EngineHost } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
 import { EngineNotes } from "./EngineNotes";
 import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
+import { EnginePinDialog } from "./EnginePin";
 import { EnginePrintDialog } from "./EnginePrint";
 import { EngineRecordFields } from "./EngineRecord";
 import { useEngineActs } from "./useEngineActs";
@@ -525,6 +526,7 @@ function EngineRecordPage(props: {
   const stages = kindCard?.stages ?? [];
   const prints = host.made === true || !host.online ? [] : (page.about?.prints ?? []);
   const [printing, setPrinting] = useState<AvalonEnginePrintOption | null>(null);
+  const [pinning, setPinning] = useState(false);
   const run = (one: AvalonEngineDoable) => void acts.run(one, one.id === "add" ? undefined : row);
   const first = look.can.main;
   const leads =
@@ -554,6 +556,9 @@ function EngineRecordPage(props: {
       lastStage={stages.at(-1)?.id}
       {...(kindCard === undefined ? {} : { kindLabel: kindCard.one })}
       onPrint={setPrinting}
+      onPin={
+        host.made === true || !host.online || row === undefined ? undefined : () => setPinning(true)
+      }
     />
   );
   return (
@@ -632,6 +637,15 @@ function EngineRecordPage(props: {
         <EngineNotes host={host} record={row} space={page.space} />
       )}
       {acts.dialog}
+      {pinning && row !== undefined ? (
+        <EnginePinDialog
+          target={host.target}
+          record={row.id}
+          title={title}
+          online={host.online}
+          onClose={() => setPinning(false)}
+        />
+      ) : null}
       {row === undefined ? null : (
         <EnginePrintDialog
           target={host.target}

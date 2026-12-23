@@ -147,8 +147,8 @@ export function avalonLinkedMarkdown(
 const mentionAt = (body: string, at: number) =>
   body[at - 1] === "@" && (at === 1 || !/[\p{L}\p{N}_]/u.test(body[at - 2]!)) ? at - 1 : at;
 
-/** Where each link goes: the first place its text is written outside code and links. */
-function placeLinks(body: string, links: ReadonlyArray<AvalonMessageLink>) {
+/** Where each link goes in a text: the first place it is written outside code and links. */
+export function placeLinks(body: string, links: ReadonlyArray<AvalonMessageLink>) {
   const taken: Array<{ at: number; end: number; index: number }> = [];
   for (const pattern of [FENCED, INDENTED_CODE, INLINE_CODE, MARKDOWN_LINK, BARE_URL])
     for (const match of body.matchAll(pattern))

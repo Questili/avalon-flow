@@ -32,17 +32,69 @@ export interface EngineRowActs {
     | null;
   /** Held, or its button pressed: everything that can be done to it. */
   readonly onHold: (list: AvalonListLook, row: AvalonRowLook) => void;
+  /** While records of one list are being chosen: which are, and a tap that chooses one or lets it go. */
+  readonly choosing?:
+    | {
+        readonly list: string;
+        readonly has: (id: string) => boolean;
+        readonly onToggle: (row: AvalonRowLook) => void;
+      }
+    | undefined;
 }
 
-/** One record as the app's own row. What leads it was decided once for its whole list. */
-export function EngineRow(props: {
+interface EngineRowProps {
   readonly list: AvalonListLook;
   readonly row: AvalonRowLook;
   readonly separated: boolean;
   /** A visible button for its moves, where moving is what the view is for. */
   readonly moves?: boolean;
   readonly acts: EngineRowActs;
-}) {
+}
+
+/** One record as the app's own row. What leads it was decided once for its whole list. */
+export function EngineRow(props: EngineRowProps) {
+  const { choosing } = props.acts;
+  return choosing?.list === props.list.id ? (
+    <ChoiceRow {...props} on={choosing.has(props.row.id)} onToggle={choosing.onToggle} />
+  ) : (
+    <ActRow {...props} />
+  );
+}
+
+/** A row while its list is being chosen from: all of it chooses, and nothing in it opens or acts. */
+function ChoiceRow(
+  props: EngineRowProps & {
+    readonly on: boolean;
+    readonly onToggle: (row: AvalonRowLook) => void;
+  },
+) {
+  const gt = useGT();
+  const { on, row } = props;
+  return (
+    <RecordRow
+      title={row.title}
+      accessibilityLabel={
+        on ? gt`Selected, ${{ row: row.spoken }}` : gt`Not selected, ${{ row: row.spoken }}`
+      }
+      separated={props.separated}
+      lead={
+        <SymbolView
+          name={on ? "checkmark.circle.fill" : "circle"}
+          size={22}
+          tintColorClassName={on ? "accent-primary" : "accent-icon-muted"}
+        />
+      }
+      line={row.second
+        .map((cell) => cell.text)
+        .filter(isText)
+        .join(" · ")}
+      amount={row.trailing?.text ?? undefined}
+      onPress={() => props.onToggle(row)}
+    />
+  );
+}
+
+function ActRow(props: EngineRowProps) {
   const gt = useGT();
   const { list, row, acts } = props;
   const { lead } = row;

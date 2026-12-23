@@ -27,18 +27,12 @@ import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import { DAY_MS } from "../durations.ts";
 import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { noticeHolder } from "../pulse/holderNotice.ts";
-import {
-  editablePersonFields,
-  everyRow,
-  isRowDone,
-  kindCountLabel,
-  systemWho,
-  whoFor,
-} from "../spaceEngine/service/chatRefs.ts";
+import { kindCountLabel, systemWho, whoFor } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { EVERYONE } from "../spaceEngine/store/held.ts";
-import type { C, CKind } from "../spaceEngine/lang.ts";
-import type { Cmd, RawRow } from "../spaceEngine/types.ts";
+import type { C } from "../spaceEngine/lang.ts";
+import { heldRecords } from "../spaceEngine/many/held.ts";
+import { commandsOf, unitFor, type Picked } from "../spaceEngine/many/units.ts";
 import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
 import { sharedChatOf } from "../triggers/deferralOrigin.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
@@ -71,14 +65,6 @@ type KindHeld = {
   readonly count: number;
 };
 
-type LeaverRecord = {
-  readonly space: string;
-  readonly kind: string;
-  readonly cKind: CKind;
-  readonly row: RawRow;
-  readonly patch: Readonly<Record<string, unknown>>;
-};
-
 /** "4 deals, 2 clients and 5 tasks": only the kinds there are, named from each Space's `words`. */
 const heldText = (held: ReadonlyArray<KindHeld>) => {
   const parts = held.filter((one) => one.count > 0).map((one) => one.label);
@@ -91,11 +77,12 @@ const recordCount = (held: ReadonlyArray<KindHeld>) =>
 
 const summarizeHeld = (
   c: C,
-  records: ReadonlyArray<Pick<LeaverRecord, "space" | "kind">>,
+  records: ReadonlyArray<Pick<Picked, "kind">>,
 ): ReadonlyArray<KindHeld> => {
   const counts = new Map<string, { space: string; kind: string; count: number }>();
   for (const rec of records) {
-    const entry = counts.get(rec.kind) ?? { space: rec.space, kind: rec.kind, count: 0 };
+    const { space } = c.kinds[rec.kind]!;
+    const entry = counts.get(rec.kind) ?? { space, kind: rec.kind, count: 0 };
     entry.count += 1;
     counts.set(rec.kind, entry);
   }
@@ -107,44 +94,17 @@ const summarizeHeld = (
     }));
 };
 
-/** Every unfinished record in a running Space that names `personId` in a field people can change. */
+/** Every unfinished record in a running Space that this person looks after. */
 const findLeaverRecords = Effect.fn("AvalonLeaver.findRecords")(function* (
   orgId: AvalonOrgId,
-  fromPersonId: string,
-  toPersonId?: string,
+  personId: string,
 ) {
-  const store = yield* spaceStore();
-  const company = yield* store.company(orgId);
-  const found = new Map<string, LeaverRecord>();
-  for (const cKind of Object.values(company.c.kinds)) {
-    if (company.paused.has(cKind.space) || cKind.d.posted) continue;
-    for (const field of editablePersonFields(cKind)) {
-      const rows = yield* everyRow(orgId, systemWho(), {
-        kind: cKind.name,
-        filters: [{ name: field.name, is: [fromPersonId] }],
-      });
-      for (const row of rows) {
-        if (isRowDone(cKind, row)) continue;
-        const value = row.cells[field.name];
-        const given =
-          toPersonId === undefined
-            ? {}
-            : {
-                [field.name]: Array.isArray(value)
-                  ? [...new Set(value.map((one) => (one === fromPersonId ? toPersonId : one)))]
-                  : toPersonId,
-              };
-        found.set(row.id, {
-          space: cKind.space,
-          kind: cKind.name,
-          cKind,
-          row,
-          patch: { ...found.get(row.id)?.patch, ...given },
-        });
-      }
-    }
-  }
-  return { company, records: [...found.values()] };
+  const company = yield* (yield* spaceStore()).company(orgId);
+  const records = yield* heldRecords(orgId, systemWho(), company, personId);
+  return {
+    company,
+    records: records.filter((one) => !company.paused.has(company.c.kinds[one.kind]!.space)),
+  };
 });
 
 /** Hands over every unfinished record held by `from` across every live Space to `to`. */
@@ -155,57 +115,40 @@ export const handOverLeaverSpaces = Effect.fn("AvalonLeaver.handOverSpaces")(fun
   readonly to: AvalonPersonId;
 }) {
   const store = yield* spaceStore();
-  const { company, records } = yield* findLeaverRecords(input.orgId, input.from, input.to);
+  const { company, records } = yield* findLeaverRecords(input.orgId, input.from);
   if (records.length === 0) {
     return { moved: [], given: [], left: [] } satisfies Record<string, ReadonlyArray<KindHeld>>;
   }
   const actor = yield* whoFor(input.orgId, input.by);
-  const commands: ReadonlyArray<Cmd> = records.map((rec) => ({
-    do: "edit",
-    id: rec.row.id,
-    rev: rec.row.rev,
-    with: rec.patch,
-  }));
-  const batchId = `leaver-handover:${input.from}:${input.to}:${yield* Clock.currentTimeMillis}`;
-  const batch = yield* store.act(input.orgId, actor, {
-    requestId: batchId,
-    via: "leaver",
-    commands,
-  });
-
-  let succeeded: ReadonlyArray<LeaverRecord> = [];
-  if ("ok" in batch) {
-    succeeded = records;
-  } else {
-    // If one record hits a Space rule (for example a unique constraint), still hand over every other record.
-    const each: Array<LeaverRecord> = [];
-    for (const rec of records) {
-      const outcome = yield* store.act(input.orgId, actor, {
-        requestId: `${batchId}:${rec.row.id}`,
-        via: "leaver",
-        commands: [{ do: "edit", id: rec.row.id, rev: rec.row.rev, with: rec.patch }],
-      });
-      if ("ok" in outcome) each.push(rec);
-    }
-    succeeded = each;
-  }
+  const units = records.map((one) => unitFor(one, { _tag: "give", to: input.to }, input.from));
+  // A record that a rule of its Space keeps stays, and the rest go together.
+  const { goes } = yield* store.sift(input.orgId, actor, { units });
+  const batch =
+    goes.length === 0
+      ? undefined
+      : yield* store.act(input.orgId, actor, {
+          requestId: `leaver-handover:${input.from}:${input.to}:${yield* Clock.currentTimeMillis}`,
+          via: "leaver",
+          commands: commandsOf(units, goes),
+        });
+  const succeeded = batch && "ok" in batch ? goes.map((at) => records[at]!) : [];
 
   const toWho = yield* whoFor(input.orgId, input.to);
   const open = yield* store.titles(
     input.orgId,
     toWho,
-    succeeded.map((rec) => rec.row.id),
+    succeeded.map((one) => one.id),
   );
   return {
     moved: summarizeHeld(company.c, succeeded),
     given: summarizeHeld(
       company.c,
-      succeeded.filter((rec) => open.has(rec.row.id)),
+      succeeded.filter((one) => open.has(one.id)),
     ),
     /** What a rule of its Space kept in the leaver's name. */
     left: summarizeHeld(
       company.c,
-      records.filter((rec) => !succeeded.includes(rec)),
+      records.filter((one) => !succeeded.includes(one)),
     ),
   };
 });
@@ -240,7 +183,7 @@ export const leaverCards = Effect.fn("AvalonLeaver.cards")(function* (input: {
   const sql = yield* SqlClient.SqlClient;
   const lead = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
   if (lead === undefined) return;
-  const spaces = [...new Set(records.map((rec) => rec.space))];
+  const spaces = [...new Set(records.map((one) => company.c.kinds[one.kind]!.space))];
   // Active teammates who can hold them: owner-level or holding a role in one of those Spaces.
   const receivers = yield* sql<{ personId: string; name: string }>`SELECT p.person_id AS
       "personId", p.display_name AS name FROM avalon_people p

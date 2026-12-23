@@ -88,6 +88,10 @@ export function avalonEngineUndoActive(
   return nowMs <= offer.until ? offer : null;
 }
 
+/** How long until an Undo closes, never past the longest a timer runs: a device's clock can be wrong. */
+export const avalonEngineUndoLeft = (until: number, nowMs: number) =>
+  Math.min(Math.max(0, until - nowMs), 2_147_483_647);
+
 /** The Undo on offer now, gone the moment its short window closes rather than at the clock's next minute. */
 export function useAvalonEngineUndoOffer(
   offer: AvalonEngineUndoOffer | undefined,
@@ -102,7 +106,7 @@ export function useAvalonEngineUndoOffer(
     if (seq === undefined || until === undefined) return;
     return avalonSchedule(
       () => setClosed(seq),
-      Math.max(0, until - DateTime.toEpochMillis(DateTime.nowUnsafe())),
+      avalonEngineUndoLeft(until, DateTime.toEpochMillis(DateTime.nowUnsafe())),
     );
   }, [seq, until]);
   return active === null || active.seq === closed ? null : active;

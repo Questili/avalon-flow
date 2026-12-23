@@ -1441,31 +1441,22 @@ it.effect.each([
         ["avalon_chart", { title: "Tasks", data: [] }],
         ["avalon_ask", { question: "Send this?" }],
         ["avalon_relay", { to: "Co-Owner", text: "Please review" }],
-        ["record_create", { records: [{ title: "My task", owner: "me" }] }],
-        ["record_assign", { key: "W-1", to: "Co-Owner" }],
-        ["record_hand_back", { key: "W-1", note: "Take it back" }],
-        ["record_comment", {}],
         ["doc_edit", {}],
         ["files_save", {}],
-        ["project_note", {}],
-        ["number_record", {}],
         ["avalon_send", { text: "My results", level: "quiet" }],
-        ["records_query", {}],
-        ["space_read", { space: "prospects" }],
-        ["space_shape", { space: "prospects", ops: [{ op: "name", name: "Mine" }] }],
+        ["space_find", {}],
+        ["space_do", {}],
       ] as const)
         assert.isTrue(yield* toolAdmitted(turn, name, args), name);
       for (const [name, args] of [
         ["company_sections", {}],
-        ["money_query", {}],
-        ["payment_record", {}],
         ["avalon_chat_post", { chatId: "chat-a" }],
         ["new_unclassified_tool", {}],
       ] as const)
         assert.isFalse(yield* toolAdmitted(turn, name, args), name);
       // Deleting the schedule mid-run closes the run's gate.
       yield* sql`UPDATE avalon_schedules SET deleted_at = ${at} WHERE org_id = ${orgId} AND schedule_id = ${itemId}`;
-      assert.isFalse(yield* toolAdmitted(turn, "records_query", {}));
+      assert.isFalse(yield* toolAdmitted(turn, "space_find", {}));
       yield* sql`UPDATE avalon_schedules SET deleted_at = NULL WHERE org_id = ${orgId} AND schedule_id = ${itemId}`;
 
       const repo = yield* Repository.AvalonChatRepository;

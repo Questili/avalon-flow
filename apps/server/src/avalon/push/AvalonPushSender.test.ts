@@ -4406,6 +4406,8 @@ kinds:
       finished: { type: choice, of: ["yes", "no"], start: "'no'" }
     done: "finished = 'yes'"
     waits: { on: holder, by: due }
+roles:
+  crew: { jobs: { see: "holder = me", show: [item, holder, due, finished] } }
 `;
       const published = yield* store.publish(orgId, {
         sources: [{ space: "jobs", version: 1, body }],
@@ -4414,6 +4416,7 @@ kinds:
         by: owner,
       });
       assert.isTrue(published.ok, JSON.stringify(published));
+      yield* store.setRoles(orgId, { space: "jobs", person: member, roles: ["crew"], by: owner });
       const act = (commands: Parameters<typeof store.act>[2]["commands"]) =>
         Effect.gen(function* () {
           const who = yield* store.who(orgId, { id: owner, owner: true });

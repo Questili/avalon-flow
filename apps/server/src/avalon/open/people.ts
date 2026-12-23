@@ -124,7 +124,7 @@ const openHash = (read: AvalonOpenRead) => viewHash(JSON.stringify([read.counts,
 
 /**
  * `avalon.open.subscribe`: the list `read` gives this person, then what moved in it, built by that
- * same read each time a source may have moved: the pulse, Spaces, their waiting cards, the turn of
+ * same read each time a source may have moved: the pulse, Spaces, scanned bills, their waiting cards, the turn of
  * their day, and the moment an approval waiting on them lapses. Chat events only wake a build;
  * nothing of theirs is sent. Unchanged, nothing is.
  */
@@ -150,6 +150,7 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
       const LAPSED = -4;
       const PEOPLE_MOVED = -5;
       const SPACE_MOVED = -6;
+      const BILLS_MOVED = -7;
       const access = hub.changes(input.orgId).pipe(
         Stream.map((now) => now.people ?? 0),
         Stream.changes,
@@ -157,6 +158,15 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
         Stream.drop(1),
         Stream.map(() => PEOPLE_MOVED),
       );
+      // Scanned bills share this topic; a teammate's list never holds them.
+      const bills = member
+        ? Stream.empty
+        : hub.changes(input.orgId).pipe(
+            Stream.map((now) => now.moneyStatements ?? 0),
+            Stream.changes,
+            Stream.drop(1),
+            Stream.map(() => BILLS_MOVED),
+          );
       const chats = yield* AvalonChatHub;
       const sql = yield* SqlClient.SqlClient;
       // Behind or failed, it builds once and listens again: the build reads what it missed.
@@ -221,8 +231,8 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
       let started = false;
       let shownAt: number | undefined;
       return coalesced(
-        Stream.mergeAll([pulse, access, waiting, owners, dayTurns, lapsed, spaces], {
-          concurrency: 7,
+        Stream.mergeAll([pulse, access, waiting, owners, dayTurns, lapsed, spaces, bills], {
+          concurrency: 8,
         }),
         (asked) =>
           Effect.gen(function* () {
@@ -230,7 +240,10 @@ export const subscribe = (people: ReadonlyArray<PersonIdentity>, input: AvalonOp
             const at = yield* Clock.currentTimeMillis;
             const tick = AvalonPulse.lastTick(input.orgId);
             const personalWake =
-              asked.includes(WAITING_MOVED) || asked.includes(DAY_TURNED) || asked.includes(LAPSED);
+              asked.includes(WAITING_MOVED) ||
+              asked.includes(DAY_TURNED) ||
+              asked.includes(LAPSED) ||
+              asked.includes(BILLS_MOVED);
             const reuse =
               !member &&
               !asked.includes(PEOPLE_MOVED) &&

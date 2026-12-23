@@ -1,73 +1,71 @@
 #!/usr/bin/env bash
-# The owner keeps W-6 to "Owners and people on it"; the project's lead and members find it nowhere: Tasks, the project page (which loads for each) and its count, search, pulse.
+# The owner marks one of his tasks in the booking project private: Dev (its lead), Zoya and Arjun
+# lose it from Tasks, the project's page, search, their agent's answers and the record itself, while
+# each still sees the rest. Made not private, it comes back. Zoya, who holds a task, hides her own
+# from them the same way.
 source "$(dirname "$0")/lib.sh"
 TITLE="Beta release to two pilot clinics"
-# A task each of them holds in P-1, by title: rows show who has it, not the key.
-holds() {
-  case "$1" in
-    dev) echo "Set up the appointments API" ;;
-    zoya) echo "Design the booking flow screens" ;;
-    arjun) echo "SMS reminder integration" ;;
-  esac
-}
-# Team excludes the reader's own tasks, so each waits for another teammate's seeded P-1 task.
-teammate_holds() {
+ID=tasks:6
+# A task each of them always sees, so an empty page can't pass for a hidden one.
+sees() {
   case "$1" in
     dev) echo "Design the booking flow screens" ;;
-    zoya | arjun) echo "Set up the appointments API" ;;
+    *) echo "Set up the appointments API" ;;
   esac
 }
-kv as owner web open "tasks?task=W-6" >/dev/null
-kv as owner web wait "Add a link" >/dev/null
-# Who sees a task sits under the sheet's More details fold.
-kv as owner web click --name "More" >/dev/null
-kv as owner web click --name "More details" --role menuitem >/dev/null
-kv as owner web click --name "Who can see this" >/dev/null
-kv as owner web click --name "Owners and people on it" --role menuitemradio >/dev/null
-kv as owner web wait "Only you, the owners and whoever has it" >/dev/null || fail "the owner's sheet never said who sees it now"
-kv as owner web open tasks >/dev/null
-expect_in "$(kv as owner web snapshot)" "$TITLE" "the owner lost his own private task"
+private() {
+  kv as owner web open "engine/tasks?record=$ID" >/dev/null
+  kv as owner web wait "What happened" >/dev/null || fail "the owner can't open his task"
+  acted owner "[{\"do\":\"edit\",\"id\":\"$ID\",\"with\":{\"private\":\"$1\"}}]" >/dev/null
+}
+trap 'act owner "[{\"do\":\"edit\",\"id\":\"$ID\",\"with\":{\"private\":\"no\"}}]" >/dev/null' EXIT
+team() {
+  kv as "$1" web open engine/tasks >/dev/null
+  kv as "$1" web click --name "Team, " --role button >/dev/null
+  kv as "$1" web wait "$(sees "$1")" >/dev/null || fail "$1's Team list never loaded"
+}
+project() {
+  kv as "$1" web open "engine/projects?record=projects:1" >/dev/null
+  kv as "$1" web wait "$(sees "$1")" >/dev/null || fail "$1's project page never listed its tasks"
+}
+everywhere() { # <person> <must or mustn't show it>
+  local check=expect_in
+  [[ "$2" == hidden ]] && check=expect_not_in
+  team "$1"
+  $check "$(kv as "$1" web snapshot --full)" "$TITLE" "$1's Tasks, while it is $2"
+  project "$1"
+  $check "$(kv as "$1" web snapshot --full)" "$TITLE" "$1's project page, while it is $2"
+  $check "$(found_by "$1" "Beta release")" "$ID" "$1's search, while it is $2"
+  local told
+  told="$(kv tool chief space_find '{"kind":"tasks"}' --as-turn-of "$1" --raw)"
+  expect_in "$told" "$(sees "$1")" "$1's agent read no tasks at all"
+  $check "$told" "$TITLE" "$1's agent, while it is $2"
+}
+
+# First it shows to all three, so what follows is the switch and nothing else.
+private no
+for person in dev zoya arjun; do everywhere "$person" shown; done
+private yes
 for person in dev zoya arjun; do
-  # Tasks opens on Mine; other people's visible tasks are under Team.
-  kv as "$person" web open tasks >/dev/null
-  kv as "$person" web wait "Mine" >/dev/null
-  kv as "$person" web click --name "Team" --within "Whose list" >/dev/null
-  kv as "$person" web wait "$(teammate_holds "$person")" >/dev/null || fail "$person's Team list never loaded"
-  expect_not_in "$(kv as "$person" web snapshot --full)" "$TITLE" "$person's Tasks shows it"
-  kv as "$person" web open "clients?project=P-1" >/dev/null
-  kv as "$person" web wait "Tasks · " >/dev/null || fail "$person's project page never listed its tasks"
-  page="$(kv as "$person" web snapshot --full)"
-  expect_not_in "$page" "$TITLE" "$person's project page shows it"
-  expect_not_in "$page" "W-6" "$person's project page shows its key"
-  # A page that failed to load hides everything: each must list a task this person holds.
-  expect_not_in "$page" "Couldn't load Work" "$person's project page can't load its tasks"
-  expect_in "$page" "$(holds "$person")" "$person's project page doesn't list their own task"
-  expect_not_in "$(kv as "$person" rpc avalon.search "{\"text\":\"Beta release\"}")" "W-6" "$person's search finds it"
-  expect_not_in "$(kv as "$person" rpc avalon.pulse.read)" "W-6" "$person's pulse names it"
+  everywhere "$person" hidden
+  cant_open "$person" tasks "$ID"
+  refused "$person" "[{\"do\":\"edit\",\"id\":\"$ID\",\"with\":{\"private\":\"no\"}}]" "Not found." "$person could change the private task"
 done
-# The project's lead sees a count; it must be the count of the tasks he is shown, the first few
-# on the page and the rest behind "All N open tasks".
-kv as dev web open "clients?project=P-1" >/dev/null
-kv as dev web wait "Tasks · " >/dev/null
-page="$(kv as dev web snapshot --full)"
-count="$(grep -oE 'heading "Tasks · [0-9]+ open"' <<<"$page" | grep -oE '[0-9]+' | head -1)"
-rows="$(sed -n '/heading "Tasks · /,/heading "People/p' <<<"$page" | grep 'button "' |
-  grep -c -v -e ' Milestone · ' -e 'button "Add a task"' -e 'button "All [0-9]* open task' || true)"
-[[ -n "$count" ]] || fail "Dev's project page gives no open count"
-if ((count > rows)) || contains "$page" "All $count open tasks"; then
-  expect_in "$page" "All $count open task" "Dev's project page says $count open, lists $rows and no way to the rest"
-  listed="$(kv as dev rpc avalon.work.list '{"project":"P-1","open":true,"limit":100}')"
-  shown="$(jq -er 'select(.nextCursor == null) | .records | length' <<<"$listed")" || fail "Dev's seeded task list was incomplete"
-  [[ "$count" == "$shown" ]] || fail "Dev's project page says $count open but Dev can read $shown tasks"
-  kv as dev web click --name "All $count open tasks" >/dev/null
-  kv as dev web wait "All $count open tasks" --gone >/dev/null
-  kv as dev web wait "$(holds dev)" >/dev/null || fail "Dev's full project task list never loaded"
-  tasks="$(kv as dev web snapshot)"
-  expect_not_in "$tasks" "$TITLE" "Dev's full project task list shows W-6"
-  while IFS= read -r title; do
-    expect_in "$tasks" "button \"$title" "Dev's full project task list omits $title"
-  done <<<"$(jq -r '.records[].title' <<<"$listed")"
-else
-  [[ "$count" == "$rows" ]] || fail "Dev's project page says $count open but lists $rows tasks"
+kv as owner web open engine/tasks >/dev/null
+kv as owner web wait "$TITLE" >/dev/null || fail "the owner lost his own private task"
+private no
+for person in dev zoya arjun; do record "$person" tasks "$ID" >/dev/null; done
+
+# Whoever holds a task keeps it private too.
+UNDO='[{"do":"edit","id":"tasks:2","with":{"private":"no"}}]'
+acted zoya '[{"do":"edit","id":"tasks:2","with":{"private":"yes"}}]' >/dev/null
+cant_open dev tasks tasks:2
+cant_open arjun tasks tasks:2
+record zoya tasks tasks:2 >/dev/null
+undone="$(act zoya "$UNDO")"
+if ! jq -e '._tag == "done"' >/dev/null 2>&1 <<<"$undone"; then
+  known "nothing writes who marked a task private, so Zoya can't show her own again: $undone"
+  acted owner "$UNDO" >/dev/null
 fi
-pass "W-6 is hidden from Dev, Zoya and Arjun everywhere; Dev's count ($count) matches his list"
+record dev tasks tasks:2 >/dev/null
+pass "$ID left Dev, Zoya and Arjun's Tasks, project page, search and agents while it was private, and came back; Zoya hid her own from Dev and Arjun"

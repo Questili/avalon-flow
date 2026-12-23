@@ -566,7 +566,6 @@ it.live(
           "avalon_ask",
           "avalon_chart",
           "avalon_visual",
-          "avalon_ui",
           "avalon_send",
           "avalon_skip",
           "avalon_react",

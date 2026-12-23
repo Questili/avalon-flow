@@ -2,7 +2,7 @@ import { makeAvalonPinsHooks } from "@t3tools/client-runtime/avalon/react/avalon
 
 import { avalonHookApp } from "./avalonHookApp";
 
-export const { useAvalonPinZones, useAvalonPins, useAvalonPinActions } =
+export const { useAvalonPinZones, useAvalonPins, useAvalonPinActions, useAvalonRecordPins } =
   makeAvalonPinsHooks(avalonHookApp);
 
 /** Recomputes day counts when this browser tab becomes visible or focused again. */

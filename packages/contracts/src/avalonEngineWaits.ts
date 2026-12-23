@@ -18,6 +18,8 @@ export const AvalonEngineWaitItem = Schema.Struct({
   recordId: RecordId,
   wait: Name,
   title: Schema.String,
+  /** What it is for or part of, by name: an invoice's client, a step's task. */
+  of: Schema.optional(Schema.String),
   say: Schema.optional(Words),
   /** Day ("2026-12-22") or moment ("2026-12-22T09:30") on the company's clock, when visible. */
   by: Schema.optional(Schema.String),

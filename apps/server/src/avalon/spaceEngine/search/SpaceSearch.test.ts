@@ -19,9 +19,11 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
+import type { Def } from "../lang.ts";
 import { starterSources } from "../starters/starters.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
+import { yaml } from "../yaml.ts";
 import * as SpaceSearch from "./SpaceSearch.ts";
 
 const orgId = AvalonOrgId.make("org");
@@ -337,6 +339,26 @@ describe("SpaceSearch", () => {
         const afterPause = yield* search.quickAdd(as("rhea"), { orgId });
         assert.isUndefined(afterPause.options.find((o) => o.kind === "tasks"));
       }).pipe(Effect.provide(kept)),
+  );
+
+  it.effect("answers someone who holds every role of every Space", () =>
+    Effect.gen(function* () {
+      const ids = yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      for (const { space, body } of sources) {
+        const roles = Object.keys((yaml(body) as Def).roles ?? {});
+        if (roles.length > 0)
+          yield* store.setRoles(orgId, { space, person: "dev", roles, by: "rhea" });
+      }
+      const search = yield* SpaceSearch.SpaceSearch;
+      const text = "use matte vinyl for orbit lobby zoya";
+      const found = yield* search.search(as("dev"), { orgId, text });
+      assert.deepEqual(
+        found.hits.map((hit) => hit.id),
+        [ids.banner],
+      );
+      assert.isNull((yield* search.resolveKey(as("dev"), { orgId, key: "NOPE-1" })).found);
+    }).pipe(Effect.provide(kept)),
   );
 });
 

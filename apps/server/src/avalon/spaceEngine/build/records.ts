@@ -14,9 +14,10 @@ import { parseAmount } from "../../work/money.ts";
 import { DECIMALS, kindOfId } from "../engine.ts";
 import type { C, T } from "../lang.ts";
 import { near } from "../parse.ts";
-import { isPausedFor } from "../service/pageBuilder.ts";
+import { isPausedFor } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import { UNNAMED_FILE } from "../service/shapes.ts";
+import { SAYS_WHERE_TO } from "../textShapes.ts";
 import type { Change, Cmd, Company, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { treeOf } from "./body.ts";
 import { fieldWord, manyOf, moveWord, typeOf } from "./words.ts";
@@ -245,16 +246,7 @@ export const filterValuesOf = Effect.fn("SpaceRecords.filterValues")(function* (
 ) {
   if (ty?.t !== "person" && ty?.t !== "people")
     return raw.map((one) => (one === "me" ? who.id : one));
-  const people = yield* peopleLookup(orgId);
-  return yield* Effect.forEach(raw, (one) =>
-    Effect.gen(function* () {
-      const text = String(one);
-      if (text === "me") return who.id;
-      if (people.has(text)) return text;
-      const found = yield* personNamed(orgId, text);
-      return found._tag === "found" ? found.item.id : yield* invalid(personMiss(text, found));
-    }),
-  );
+  return yield* Effect.forEach(raw, (one) => personId(orgId, who, String(one), true));
 });
 
 const hasMoney = (c: C, kind: string) =>
@@ -319,6 +311,8 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
   who: Who,
   company: Company,
   asked: ReadonlyArray<Cmd>,
+  /** The turn read words from outside, so what it was told may be theirs and not the asker's. */
+  readOutside = false,
 ) {
   const { c } = company;
   const home = yield* homeCurrency(orgId);
@@ -422,7 +416,7 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
             `${at}${name} takes its currency from a record you can't open, so its amount can't be read.`,
           );
         const read = parseAmount(String(value), unit, field.d.signed === true);
-        if ("error" in read) return yield* read.error;
+        if ("error" in read) return yield* invalid(`${at}${read.error.message}`);
         if (read.money.currency !== unit) {
           const major = (read.money.minor / 10 ** (DECIMALS[read.money.currency] ?? 2)).toString();
           const curHint =
@@ -435,9 +429,11 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
         }
         given[name] = read.money.minor;
       } else if (field?.ty.t === "person" && typeof value === "string")
-        given[name] = yield* personId(orgId, who, value);
+        given[name] = yield* personId(orgId, who, value, field.d.agents);
       else if (field?.ty.t === "people" && Array.isArray(value))
-        given[name] = yield* Effect.forEach(value, (one) => personId(orgId, who, String(one)));
+        given[name] = yield* Effect.forEach(value, (one) =>
+          personId(orgId, who, String(one), field.d.agents),
+        );
       else given[name] = value;
     }
 
@@ -467,11 +463,15 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
 
     // 3. E16: any field marked tap: true written or changed by an agent waits for a tap.
     for (const [name, value] of Object.entries(given)) {
-      if (!held.fields[name]?.d.tap) continue;
+      const field = held.fields[name];
+      const lured = readOutside && field?.d.as !== undefined && SAYS_WHERE_TO.has(field.d.as);
+      if (!field?.d.tap && !lured) continue;
       const before = existing?.cells[name] ?? null;
       if (command.do === "add" ? value === null || value === undefined : sameRaw(before, value))
         continue;
-      reasons.push(`Setting ${fieldWord(c.def, kind, name)} on ${many} waits for a person's tap.`);
+      reasons.push(
+        `Setting ${fieldWord(c.def, kind, name)} on ${many} waits for a person's tap${lured && !field.d.tap ? ", as this turn read text from outside" : ""}.`,
+      );
     }
 
     out.push(
@@ -489,6 +489,8 @@ const personId = Effect.fn("SpaceRecords.person")(function* (
   orgId: AvalonOrgId,
   who: Who,
   typed: string,
+  /** The field takes an agent too, by the name people call it. */
+  agents = false,
 ) {
   if (typed === "me") return who.id;
   const sql = yield* SqlClient.SqlClient;
@@ -498,7 +500,16 @@ const personId = Effect.fn("SpaceRecords.person")(function* (
     LIMIT 1`;
   if (direct !== undefined) return direct.id;
   const found = yield* personNamed(orgId, typed);
-  return found._tag === "found" ? found.item.id : yield* invalid(personMiss(typed, found));
+  if (found._tag === "found") return found.item.id;
+  const called = typed.replace(/ \(agent\)$/, "").trim();
+  const [agent, another] = agents
+    ? yield* sql<{ id: string }>`SELECT agent_id AS id FROM avalon_agents
+        WHERE org_id = ${orgId} AND retired_at IS NULL
+          AND display_name = ${called} COLLATE NOCASE LIMIT 2`
+    : [];
+  return agent !== undefined && another === undefined
+    ? agent.id
+    : yield* invalid(personMiss(typed, found));
 });
 
 export const figureText = (c: C, name: string, value: Raw, home: string): string => {

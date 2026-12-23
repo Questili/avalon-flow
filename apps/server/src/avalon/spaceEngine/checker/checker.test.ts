@@ -356,7 +356,47 @@ examples:
       "hand will see shelves.used, worked out from books they can't open",
     ]);
     expect(said([])).toEqual([
-      "hand will see shelves.used counting only the books they can open, so an owner's may differ",
+      "hand will see shelves.used counting only the books they can open, so an owner's may differ. To show them the same figure as an owner, put used in roles.hand.shelves.in_full",
+    ]);
+  });
+  it("says how a stage it can write no example for is answered today", () => {
+    const def = {
+      space: "trips",
+      name: "Trips",
+      kinds: {
+        trips: {
+          fields: { name: { type: "text" } },
+          stages: { out: {}, lost: {} },
+          moves: { lose: { from: ["out"], to: "lost" } },
+          done: "stage = 'lost'",
+        },
+      },
+      roles: {},
+    } as unknown as Def;
+    const { reached, refused } = check(def, { limits: SMALL });
+    const told = unnoticed(
+      def,
+      reached.map((seen) => ({ ...seen, path: () => undefined })),
+      refused,
+    ).found.filter(({ at }) => at.includes(".stages."));
+    expect(told.map(({ say }) => /done: (\w+)/.exec(say)?.[1])).toEqual(["false", "true"]);
+  });
+  it("says when a role sees records and not what they are called", () => {
+    const said = (show: string[]) =>
+      check({
+        space: "rooms",
+        name: "Rooms",
+        kinds: {
+          rooms: {
+            title: "name",
+            fields: { name: { type: "text", need: true }, floor: { type: "number" } },
+          },
+        },
+        roles: { hand: { rooms: { see: "all", show, do: [] } } },
+      } as unknown as Def).notices.filter((line) => line.includes("called"));
+    expect(said(["floor", "name"])).toEqual([]);
+    expect(said(["floor"])).toEqual([
+      "hand will see rooms and not what each is called, so every one reads the same. Unless that is meant, add name to roles.hand.rooms.show",
     ]);
   });
   it("says a role shows nothing by itself, with a fix that works as pasted", () => {

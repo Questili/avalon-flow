@@ -161,10 +161,15 @@ function GroupForm(props: {
       return;
     }
     if (saving) return;
-    Dialog.alert(creating ? "Discard this group?" : "Discard your picks?", undefined, [
-      { text: "Keep editing", style: "cancel" },
-      { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
-    ]);
+    Dialog.alert(
+      creating ? "Discard this group?" : "Discard your picks?",
+      undefined,
+      [
+        { text: "Keep editing", style: "cancel" },
+        { text: "Discard", style: "destructive", onPress: () => navigation.dispatch(data.action) },
+      ],
+      { cancelable: true },
+    );
   });
 
   const inGroup = new Set(

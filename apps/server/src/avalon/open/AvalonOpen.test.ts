@@ -462,3 +462,42 @@ it.effect(
       assert.notMatch(details, /SCAN\s+q\b/);
     }).pipe(Effect.provide(layer)),
 );
+
+it.effect(
+  "scanned bills wait on whoever added them until each is decided, and on no teammate",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const bill = (sha: string, state: string, by: AvalonPersonId, batch: string) =>
+        sql`INSERT INTO avalon_bill_reads (org_id, sha256, attachment_id, chat_id, message_id, name,
+          file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id, widget_id,
+          added_by_person_id, added_at, state)
+        VALUES (${orgId}, ${sha.repeat(64)}, ${`a-${sha}`}, 'chat-finance', 'm', 'Bill.jpg', 'image',
+          'image/jpeg', 8, ${batch}, 0, ${finance}, 'chat-finance', ${`w-${batch}`}, ${by}, ${NOW - HOUR},
+          ${state})`;
+      yield* bill("a", "duplicate", rhea, "b1");
+      yield* bill("b", "unreadable", rhea, "b1");
+      yield* bill("c", "waiting", rhea, "b1");
+      yield* bill("d", "waiting", rhea, "b2");
+      const batches = (person: AvalonPersonId, ownerLevel: boolean) =>
+        AvalonOpen.compute({ orgId, viewer: { personId: person, ownerLevel }, at: NOW }).pipe(
+          Effect.map((open) => ({
+            count: open.counts.billBatches,
+            rows: open.rows.flatMap(({ item }) =>
+              item._tag === "billBatch" ? [[item.batchId, item.bills]] : [],
+            ),
+          })),
+        );
+      const none = { count: undefined, rows: [] };
+      assert.deepStrictEqual(yield* batches(rhea, true), { count: 1, rows: [["b1", 2]] });
+      assert.deepStrictEqual(yield* batches(arjun, true), none);
+      assert.deepStrictEqual(yield* batches(meera, false), none);
+      // Whoever added them may no longer decide, so they wait on the owners.
+      yield* sql`UPDATE avalon_bill_reads SET added_by_person_id = ${meera}`;
+      assert.deepStrictEqual(yield* batches(arjun, true), { count: 1, rows: [["b1", 2]] });
+      assert.deepStrictEqual(yield* batches(meera, false), none);
+      yield* sql`UPDATE avalon_bill_reads SET dismissed_at = ${NOW} WHERE batch_id = 'b1'`;
+      assert.deepStrictEqual(yield* batches(rhea, true), none);
+    }).pipe(Effect.provide(layer)),
+);

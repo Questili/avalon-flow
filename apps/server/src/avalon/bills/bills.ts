@@ -78,6 +78,7 @@ import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { shownAsPicture } from "../lead/turn/content.ts";
 import { PDF_PAGE_IMAGES } from "../lead/turn/pdfPageImages.ts";
 import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
+import { needsPersonSql } from "./openBatches.ts";
 import { directChatWith } from "../triggers/deferralOrigin.ts";
 import { personNamed } from "../people/personNamed.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
@@ -3519,11 +3520,6 @@ const rowView = Effect.fn("AvalonBills.rowView")(function* (
 });
 
 const PAGE = 50;
-/** A bill a person still has to look at: read and not kept, a duplicate, or unreadable. */
-const needsPerson = (sql: SqlClient.SqlClient) => sql`(b.dismissed_at IS NULL
-  AND ${sql.literal(NOT_CUT)} AND b.record_id IS NULL
-  AND b.state IN ('read', 'duplicate', 'unreadable'))`;
-
 /** `avalon.bills.list`: the batches, newest first, or one batch's bills in the order added. */
 export const list = Effect.fn("AvalonBills.list")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -3573,7 +3569,7 @@ export const list = Effect.fn("AvalonBills.list")(function* (
     FROM avalon_bill_reads b
     WHERE b.org_id = ${input.orgId}
     GROUP BY b.batch_id ORDER BY ${
-      input.needsFirst === true ? sql`MAX(${needsPerson(sql)}) DESC,` : sql``
+      input.needsFirst === true ? sql`MAX(${sql.literal(needsPersonSql)}) DESC,` : sql``
     } MIN(b.added_at) DESC, b.batch_id DESC
     LIMIT ${PAGE + 1} OFFSET ${offset}`;
   const shown = batches.slice(0, PAGE);

@@ -224,8 +224,7 @@ function AvalonWaitingContent(props: {
     totalWaitsFor,
   } = view;
   const hasBelow = props.hasBelowItems === true;
-  const empty =
-    waiting.length === 0 && spaceWaits.items.length === 0 && orderedWaitsFor.length === 0;
+  const empty = waiting.length === 0 && spaceWaits.total === 0 && orderedWaitsFor.length === 0;
 
   if (signedOut !== null) {
     return (
@@ -422,6 +421,7 @@ function AvalonWaitingContent(props: {
             environmentId={environmentId}
             orgId={props.orgId}
             items={spaceWaits.items}
+            batches={spaceWaits.batches}
             nowMs={nowMs}
           />
           {orderedWaitsFor.length > 0 ? (
@@ -509,7 +509,7 @@ export function AvalonWaitingBody(
     view.signedOut === null &&
     view.state._tag === "ready" &&
     view.waiting.length === 0 &&
-    view.spaceWaits.items.length === 0 &&
+    view.spaceWaits.total === 0 &&
     view.orderedWaitsFor.length === 0;
   const caughtUp = noWaiting && props.hasBelowItems !== true;
   // Narrow, the chat list follows, so an empty waiting area takes only the room `above` needs.

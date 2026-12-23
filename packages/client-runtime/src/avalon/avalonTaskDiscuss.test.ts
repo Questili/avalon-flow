@@ -67,6 +67,14 @@ describe("avalonTaskPinView and avalonTaskChatReadOnly", () => {
     ).toMatchObject({ state: "Done", holder: "Priya", next: null });
   });
 
+  it("says the step in its Space's words, and nothing for a record that has no steps", () => {
+    const step = (over: Partial<AvalonChatTaskRef>) =>
+      avalonTaskPinWords(avalonTaskPinView(ref(over), zones, now)).state;
+    expect(step({ state: "open", stage: "Part paid" })).toBe("Part paid");
+    expect(step({ state: "open", stage: null })).toBeNull();
+    expect(step({ state: "done", stage: null })).toBe("Done");
+  });
+
   it("reads only a dropped task's chat", () => {
     expect(avalonTaskChatReadOnly(ref({ state: "dropped" }))).toBe(true);
     expect(avalonTaskChatReadOnly(ref({ state: "done" }))).toBe(false);

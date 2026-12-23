@@ -1,12 +1,19 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
-  makeAvalonEngineImportCalls,
   useAvalonImport,
   useAvalonImportRuns,
   type AvalonImportCalls,
 } from "@t3tools/client-runtime/avalon/engine/importing";
+import {
+  AVALON_IMPORT_FILE,
+  avalonImportLeftOut,
+  avalonImportSums,
+  type AvalonImportGiven,
+} from "@t3tools/client-runtime/avalon/engine/importFile";
+import { avalonImportSpaces } from "@t3tools/client-runtime/avalon/engine/transfer";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { avalonListed } from "@t3tools/client-runtime/avalon/avalonList";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import {
   formatAvalonWhen,
@@ -38,24 +45,26 @@ import {
 import { avalonHaptics } from "../avalonHaptics";
 import { targetOf } from "../components/AvalonFormShell";
 import { avalonHookApp } from "../state/avalonHookApp";
+import { importCalls, useEngineMayImport } from "./importCalls";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { pickEngineImportFile } from "./engineImportFile";
-import { EngineImportReview } from "./EngineImportReview";
+import { avalonImportGiven, type AvalonImportFrom } from "./importFile";
+import { EngineImportReview, PickRow } from "./EngineImportReview";
 import { engineLocale } from "./enginePage";
 import { EngineWaiting } from "./EngineWaiting";
 import { useAvalonEngineSpaces } from "./useAvalonEngine";
 
 /** Whether this phone may bring records into a Space. */
-export const { importCalls, useMayImport: useEngineMayImport } =
-  makeAvalonEngineImportCalls(avalonHookApp);
-
 type Params = {
   readonly environmentId: string;
   readonly orgId: string;
   readonly space: string;
   /** The kind of record to start on. */
   readonly kind?: string;
+  /** A file already in hand, and what it is called. */
+  readonly name?: string;
+  readonly file?: AvalonImportFrom;
 };
 
 /** Brings a file's rows, or rows copied from a spreadsheet, into a Space, and takes them back. */
@@ -84,31 +93,65 @@ function Load({ params, target }: { readonly target: AvalonWorkTarget; readonly 
   if (spaces._tag !== "ready")
     return <EngineWaiting state={spaces} title={gt`Import`} onRetry={spaces.refresh} />;
   const card = spaces.value.spaces.find((one) => one.space === params.space);
-  return card === undefined ? <Gone /> : <Import target={target} space={card} kind={params.kind} />;
+  return card === undefined ? (
+    <Gone />
+  ) : (
+    <Import
+      target={target}
+      spaces={avalonImportSpaces(card, spaces.value.spaces)}
+      kind={params.kind}
+      given={
+        params.file === undefined || params.name === undefined
+          ? undefined
+          : avalonImportGiven(target, params.name, params.file)
+      }
+    />
+  );
 }
 
 function Import(props: {
   readonly target: AvalonWorkTarget;
-  readonly space: AvalonEngineCard;
+  readonly spaces: ReadonlyArray<AvalonEngineCard>;
   readonly kind: string | undefined;
+  readonly given: AvalonImportGiven | undefined;
 }) {
-  const { space, target } = props;
+  const { spaces, target } = props;
   const navigation = useNavigation();
   const gt = useGT();
+  const m = useMessages();
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   const may = useEngineMayImport(target.environmentId);
   const { zone } = useAvalonWorkZone(target);
   const calls = importCalls(target.environmentId);
   const importing = useAvalonImport({
     orgId: target.orgId,
-    space,
+    spaces,
     kind: props.kind,
+    given: props.given,
     online: online && may,
     calls,
     newId: avalonHookApp.newId,
   });
-  const { applied, blocked, book, busy, kinds, locked, picked, problem, review, undone } =
-    importing;
+  const {
+    applied,
+    blocked,
+    book,
+    busy,
+    into: space,
+    kinds,
+    locked,
+    picked,
+    problem,
+    review,
+    undone,
+  } = importing;
+  const locale = useLocale();
+  const list = (words: ReadonlyArray<string>) => avalonListed(words, locale, m);
+  const said = (sums: ReturnType<typeof avalonImportSums>) =>
+    list(sums.each.map(({ count, label }) => m(AVALON_IMPORT_FILE.sum(count, label))));
+  const coming =
+    review === null ? null : avalonImportSums({ ...review.check, added: review.check.willAdd });
+  const leftOut = review === null ? [] : avalonImportLeftOut(review.check);
   // Nothing is saved until the last tap, so leaving a file half settled asks first.
   useAvalonAskBeforeDiscard(review !== null);
 
@@ -161,7 +204,7 @@ function Import(props: {
         <ListSection title={gt`Import finished`}>
           <ListRowLayout
             icon="checkmark.circle"
-            label={gt`Added ${{ added: applied.added }} to ${{ kind: applied.kindLabel }}`}
+            label={gt`Added ${{ added: said(avalonImportSums(applied)) }}`}
             {...(applied.skipped > 0
               ? { description: gt`Skipped ${{ skipped: applied.skipped }}` }
               : {})}
@@ -174,6 +217,20 @@ function Import(props: {
             disabled={blocked}
             onPress={() => undo(applied.batch, applied.kindLabel)}
           />
+          {importing.given === null ? null : (
+            <ListActionRow
+              tone="accent"
+              label={m(AVALON_IMPORT_FILE.open(space.name))}
+              disabled={busy !== null}
+              onPress={() =>
+                navigation.navigate("AvalonEngine", {
+                  environmentId: String(target.environmentId),
+                  orgId: String(target.orgId),
+                  space: space.space,
+                })
+              }
+            />
+          )}
           <ListActionRow
             tone="accent"
             label={gt`Import another`}
@@ -218,15 +275,27 @@ function Import(props: {
             onAnswer={(change) => void importing.answer(change)}
           />
           <View className="gap-2">
+            {leftOut.length === 0 ? null : (
+              <Text textRole="footnote" className="px-2 text-foreground">
+                {m(
+                  AVALON_IMPORT_FILE.leftOut(
+                    list(
+                      leftOut.map((one) => one.header || m(AVALON_IMPORT_FILE.column(one.number))),
+                    ),
+                    leftOut.length,
+                  ),
+                )}
+              </Text>
+            )}
             <Button
               fullWidth
               tone="primary"
               label={
-                !review.check.ready
+                !review.check.ready || coming === null
                   ? gt`Import`
-                  : review.check.willAdd === 1
+                  : coming.total === 1
                     ? gt`Import 1 record`
-                    : gt`Import ${{ count: review.check.willAdd }} records`
+                    : gt`Import ${{ count: coming.total }} records`
               }
               loading={busy === "importing" || busy === "checking"}
               disabled={!review.check.ready || blocked}
@@ -236,25 +305,37 @@ function Import(props: {
               {busy === "checking"
                 ? gt`Checking every row again…`
                 : review.check.ready
-                  ? gt`They are added together, or not at all.`
+                  ? coming !== null && coming.each.length > 1
+                    ? gt`This adds ${{ added: said(coming) }}, together or not at all.`
+                    : gt`They are added together, or not at all.`
                   : gt`Nothing is added until every row fits or is skipped.`}
             </Text>
           </View>
         </>
       ) : (
         <>
-          {kinds.length < 2 ? null : (
-            <ListSection title={gt`Import into`}>
-              {kinds.map((one) => (
-                <ListChoiceRow
-                  key={one.kind}
-                  label={one.many}
-                  selected={one.kind === picked}
-                  disabled={busy !== null}
-                  onPress={() => importing.pickKind(one.kind)}
-                />
-              ))}
+          {/* Where a file in hand goes was picked on the way here. */}
+          {kinds.length < 2 || importing.given !== null ? null : (
+            <ListSection>
+              <PickRow
+                label={gt`Import into`}
+                shown={kinds.find((one) => one.kind === picked)?.many ?? ""}
+                current={picked}
+                choices={kinds.map((one) => ({ id: one.kind, label: one.many }))}
+                disabled={busy !== null}
+                onPick={importing.pickKind}
+              />
             </ListSection>
+          )}
+          {importing.given === null || locked !== null ? null : (
+            <Button
+              fullWidth
+              tone="primary"
+              label={m(AVALON_IMPORT_FILE.use(importing.given.name))}
+              loading={busy === "checking"}
+              disabled={blocked || !may}
+              onPress={() => void importing.given?.take()}
+            />
           )}
           {locked === null ? (
             <Choose
@@ -454,7 +535,7 @@ function Runs(props: {
               icon="doc.text"
               label={label}
               description={[
-                gt`${{ added: run.added }} added by ${{ name: run.byName }}, ${{ when }}`,
+                gt`${{ added: avalonImportSums(run).total }} added by ${{ name: run.byName }}, ${{ when }}`,
                 ...(run.undone === null
                   ? []
                   : [

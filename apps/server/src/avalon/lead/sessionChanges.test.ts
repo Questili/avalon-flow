@@ -271,7 +271,6 @@ it.effect(
         avalon_ask: "write-only",
         avalon_chart: "write-only",
         avalon_visual: "write-only",
-        avalon_ui: "write-only",
         avalon_send: "write-only",
         avalon_skip: "write-only",
         avalon_react: "write-only",

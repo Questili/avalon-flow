@@ -20,13 +20,13 @@ import {
   AVALON_CHOICE_DISMISS_ACTION,
   AVALON_CHOICE_UNDISMISS_ACTION,
   AVALON_FIGURE_SCHEME,
-  type AvalonUiProgram,
   AVALON_PEOPLE_CHAT_TEAM_PREFIX,
   AVALON_REPLY_FAILURE_PREFIX,
   avalonIsPeopleChat,
   AvalonAskSubmit,
   type AvalonAskId,
   AvalonChatError,
+  AvalonEmbed,
   AvalonChatId,
   type AvalonEventId,
   AvalonMemberId,
@@ -123,7 +123,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
-import { AVALON_UI_CARD_TYPE, validateState } from "../widgets/registry.ts";
+import { validateState } from "../widgets/registry.ts";
 import * as DeferralCard from "../widgets/deferralCard.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { cardTapFailureId } from "../lead/cardTapDeliveries.ts";
@@ -704,18 +704,6 @@ export type AvalonChatServiceShape = {
       readonly intent: "answer" | "evidence";
     },
   ) => Effect.Effect<AvalonWidget | { readonly figure: string }, ServiceError>;
-  /**
-   * `avalon_ui`'s figure, staged for the turn's reply in its own chat: the compiled program stays on
-   * the host and the message gets only its reference. Outside such a turn it is refused.
-   */
-  readonly stageUi: (
-    identity: AgentIdentity,
-    input: {
-      readonly chatId: AvalonChatId;
-      readonly clientMessageId: string;
-      readonly program: AvalonUiProgram;
-    },
-  ) => Effect.Effect<{ readonly figure: string }, ServiceError>;
   /**
    * `avalon_picture`'s image and its doc's chip, on the turn's reply in that chat, or on a message
    * of its own outside one. `attachmentId` is the image it carries: a retry's is the earlier one.
@@ -2004,11 +1992,7 @@ const make = Effect.gen(function* () {
     reaction: { readonly emoji: AvalonReactionEmoji } | null,
     committed?: DeferralCard.DeferralCommitted,
   ) {
-    if (
-      widget.type === "chart" ||
-      widget.type === AVALON_VISUAL_CARD_TYPE ||
-      widget.type === AVALON_UI_CARD_TYPE
-    )
+    if (widget.type === "chart" || widget.type === AVALON_VISUAL_CARD_TYPE)
       return yield* invalidState;
     // A deferral tap that committed answers its exact repeat as it did, whatever the card shows now.
     if (widget.type === "deferral") {
@@ -3370,7 +3354,6 @@ const make = Effect.gen(function* () {
         | "chart"
         | typeof AVALON_DOC_CARD
         | typeof AVALON_VISUAL_CARD_TYPE
-        | typeof AVALON_UI_CARD_TYPE
         | typeof AVALON_MAIL_RULE_CARD_TYPE;
       readonly intent: AvalonAgentIntent;
       readonly state: Effect.Effect<unknown, AvalonChatError>;
@@ -3540,25 +3523,22 @@ const make = Effect.gen(function* () {
   const storedPicture = Schema.fromJsonString(Repository.StagedPicture);
   const encodePicture = Schema.encodeEffect(storedPicture);
   const decodePicture = Schema.decodeEffect(storedPicture);
-  const storedEmbed = Schema.fromJsonString(Repository.StagedFigure);
+  const storedEmbed = Schema.fromJsonString(AvalonEmbed);
   const decodeEmbed = Schema.decodeEffect(storedEmbed);
   const encodeEmbed = Schema.encodeEffect(storedEmbed);
   const stageFigure = Effect.fn("AvalonChatService.stageFigure")(function* (
     agent: AgentIdentity & { wakeupId: NonNullable<AgentIdentity["wakeupId"]> },
     input: { chatId: AvalonChatId; clientMessageId: string },
-    embed: Exclude<Repository.StagedFigure, { _tag: "broken" }>,
+    embed: Exclude<AvalonEmbed, { _tag: "broken" }>,
   ) {
     const member = yield* memberFor(agent, input.chatId);
     yield* canWrite(agent, member);
     const rows = yield* figureRows(agent, input.chatId, false);
     const existing = rows.find((row) => row.clientId === input.clientMessageId);
-    const title = (
-      embed._tag === "chart"
-        ? embed.chart.title
-        : embed._tag === "ui"
-          ? embed.program.title
-          : embed.title
-    ).replace(/[[\]\\]/g, "");
+    const title = (embed._tag === "chart" ? embed.chart.title : embed.title).replace(
+      /[[\]\\]/g,
+      "",
+    );
     const result = (id: string) => ({ figure: `![${title}](${AVALON_FIGURE_SCHEME}${id})` });
     if (existing !== undefined) return { ...result(existing.id), kept: false };
     const id = `f_${Buffer.from(SecureRandom.randomBytesUnsafe(8)).toString("base64url").slice(0, 10)}`;
@@ -5662,8 +5642,6 @@ const make = Effect.gen(function* () {
         input.type === "chart" ||
         // Only avalon_visual posts one, and its page is stored once.
         input.type === AVALON_VISUAL_CARD_TYPE ||
-        // Only an unplaced avalon_ui figure posts one, and it names its stored program.
-        input.type === AVALON_UI_CARD_TYPE ||
         input.type === AVALON_MONEY_IN_CHECK_CARD ||
         (input.type === "task" && input.widgetId === undefined)
       )
@@ -6057,27 +6035,6 @@ const make = Effect.gen(function* () {
         }
         const embed = yield* decodeEmbed(row.json).pipe(Effect.mapError(cardTapError));
         if (embed._tag === "broken") continue;
-        if (embed._tag === "ui") {
-          // Past what the reply holds, a UI figure is its own card: still only its reference.
-          const card = yield* postCard(agent, {
-            chatId,
-            intent,
-            clientMessageId: `${STORED_ID.figure}${row.id}`,
-            type: AVALON_UI_CARD_TYPE,
-            state: validateState(AVALON_UI_CARD_TYPE, {
-              _tag: "ui",
-              v: 1,
-              figureId: row.id,
-              title: embed.program.title,
-              fallback: embed.program.fallback,
-            }),
-          });
-          yield* sql`UPDATE avalon_turn_figures SET message_id = ${card.messageId}
-              WHERE org_id = ${agent.orgId} AND figure_id = ${row.id} AND message_id IS NULL`.pipe(
-            Effect.mapError(toPersistenceSqlError("AvalonChatService.settleFigures")),
-          );
-          continue;
-        }
         const widget = yield* postCard(agent, {
           chatId,
           intent,
@@ -6123,20 +6080,6 @@ const make = Effect.gen(function* () {
         intent: input.intent,
         state: validateState("chart", chart),
       });
-    }, transaction),
-    stageUi: Effect.fn("AvalonChatService.stageUi")(function* (identity, input) {
-      const wakeupId = yield* figureLane(identity, input.chatId);
-      if (wakeupId === null)
-        return yield* new AvalonChatError({
-          reason: "invalid_state",
-          message:
-            "avalon_ui shows in your reply to the chat this turn answers; call it in that turn.",
-        });
-      const { figure } = yield* stageFigure({ ...identity, wakeupId }, input, {
-        _tag: "ui",
-        program: input.program,
-      });
-      return { figure };
     }, transaction),
     visual: Effect.fn("AvalonChatService.visual")(function* (identity, input) {
       const page = yield* VisualCard.visualPage(input);

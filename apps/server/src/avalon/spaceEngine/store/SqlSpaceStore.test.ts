@@ -60,6 +60,221 @@ const NOTES: Source = {
     },
   }),
 };
+/** Bookings that hold a person, a room and a machine, each of them one at a time. */
+const DESK: Source = {
+  space: "desk",
+  version: 1,
+  body: JSON.stringify({
+    space: "desk",
+    name: "Desk",
+    kinds: {
+      machines: { title: "name", fields: { name: { type: "text", need: true } } },
+      bookings: {
+        fields: {
+          who: { type: "person", need: true },
+          room: { type: "choice", of: ["blue", "green", "red"] },
+          machine: { type: "link", to: "machines" },
+          starts: { type: "date", need: true },
+          ends: { type: "date", need: true },
+        },
+        stages: { booked: {}, cancelled: {} },
+        moves: {
+          cancel: { from: ["booked"], to: "cancelled" },
+          again: { from: ["cancelled"], to: "booked" },
+        },
+        apart: {
+          each: ["who", "room", "machine"],
+          from: "starts",
+          to: "ends + 1",
+          where: "stage = 'booked'",
+        },
+      },
+    },
+    roles: {
+      team: {
+        machines: { see: "all", show: "all", do: ["add"] },
+        bookings: { see: "who = me", show: "all", do: ["add", "edit", "cancel", "again"] },
+      },
+    },
+  }),
+};
+/** Shelves with a floor and a ceiling, reached only by what a move, its parts or a repeat adds. */
+const DEPOT: Source = {
+  space: "depot",
+  version: 1,
+  body: JSON.stringify({
+    space: "depot",
+    name: "Depot",
+    kinds: {
+      shelves: {
+        title: "name",
+        fields: { name: { type: "text", need: true } },
+        values: {
+          held: "sum(goods.qty)",
+          promised: "sum(order_lines.qty)",
+          due: "sum(chores.load)",
+        },
+        rules: {
+          floor: { say: "Not that many.", is: "held >= 0" },
+          ceiling: { say: "Too many.", is: "held <= 9" },
+          room: { say: "Too much promised.", is: "promised <= 5" },
+          day: { say: "Too much to do.", is: "due <= 6" },
+        },
+      },
+      goods: {
+        posted: true,
+        fields: {
+          shelf: { type: "link", to: "shelves", need: true },
+          qty: { type: "number", places: 0, signed: true, need: true },
+          trip: { type: "link", to: "trips", auto: true },
+        },
+      },
+      trips: {
+        fields: {
+          from: { type: "link", to: "shelves", need: true },
+          to: { type: "link", to: "shelves", need: true },
+          qty: { type: "number", places: 0, need: true },
+        },
+        stages: { asked: {}, out: {}, in: {} },
+        moves: {
+          send: {
+            from: ["asked"],
+            to: "out",
+            makes: { kind: "goods", link: "trip", with: { shelf: "from", qty: "0 - qty" } },
+          },
+          land: {
+            from: ["out"],
+            to: "in",
+            makes: { kind: "goods", link: "trip", with: { shelf: "to", qty: "qty" } },
+          },
+        },
+      },
+      quotes: {
+        fields: { name: { type: "text", need: true } },
+        stages: { open: {}, agreed: {} },
+        moves: {
+          agree: {
+            from: ["open"],
+            to: "agreed",
+            makes: {
+              kind: "orders",
+              link: "quote",
+              with: { name: "name" },
+              parts: {
+                from: "quote_lines",
+                to: "order_lines",
+                with: { shelf: "shelf", qty: "qty" },
+              },
+            },
+          },
+          reopen: { from: ["agreed"], to: "open" },
+        },
+      },
+      quote_lines: {
+        fields: {
+          quote: { type: "link", to: "quotes", part: true, need: true },
+          shelf: { type: "link", to: "shelves", need: true },
+          qty: { type: "number", places: 0, need: true },
+        },
+      },
+      orders: {
+        fields: {
+          name: { type: "text", need: true },
+          quote: { type: "link", to: "quotes", auto: true },
+        },
+      },
+      order_lines: {
+        fields: {
+          order: { type: "link", to: "orders", part: true, need: true },
+          shelf: { type: "link", to: "shelves", need: true },
+          qty: { type: "number", places: 0, need: true },
+        },
+      },
+      chores: {
+        fields: {
+          shelf: { type: "link", to: "shelves", need: true },
+          load: { type: "number", places: 0, need: true },
+          on: { type: "date", need: true },
+          every: { type: "choice", of: ["week", "month"] },
+        },
+        stages: { todo: {}, done: { locks: true } },
+        moves: { finish: { from: ["todo"], to: "done" } },
+        repeats: { every: "every", on: "on", when: "stage = 'done'" },
+      },
+    },
+  }),
+};
+/** Hires that stay paid, whole and few once they are settled, whoever changes what that stands on. */
+const HIRES: Source = {
+  space: "hires",
+  version: 1,
+  body: JSON.stringify({
+    space: "hires",
+    name: "Hires",
+    kinds: {
+      hires: {
+        title: "name",
+        fields: {
+          name: { type: "text", need: true },
+          lead: { type: "person", need: true, start: "me" },
+          fee: { type: "money", need: true },
+          until: { type: "date" },
+        },
+        stages: {
+          open: {},
+          settled: {
+            always: {
+              paid: { say: "It isn't paid.", is: "owed = 0", tell: true },
+              whole: { say: "Something has to go out.", is: "count(items) > 0" },
+              few: {
+                say: "Too many yards.",
+                is: "count(yards where this.fee >= 0 and stage = 'used') < 4",
+              },
+            },
+          },
+        },
+        moves: {
+          settle: { from: ["open"], to: "settled" },
+          reopen: { from: ["settled"], to: "open" },
+        },
+        values: { owed: "fee - sum(money.amount)" },
+      },
+      items: {
+        fields: {
+          hire: { type: "link", to: "hires", part: true, need: true },
+          what: { type: "text", need: true },
+        },
+        unique: { fields: ["hire", "what"], say: "That is on this hire already." },
+      },
+      money: {
+        posted: true,
+        fields: {
+          hire: { type: "link", to: "hires", need: true },
+          amount: { type: "money", need: true },
+        },
+      },
+      yards: {
+        fields: { place: { type: "text" } },
+        stages: { used: {}, empty: {} },
+        moves: {
+          clear: { from: ["used"], to: "empty" },
+          use: { from: ["empty"], to: "used" },
+        },
+      },
+    },
+    roles: {
+      desk: {
+        // Everyone's by name, and one's own with its money.
+        hires: [
+          { see: "all", show: ["name", "stage", "until"], do: ["add"] },
+          { see: "lead = me", show: "all", do: ["add", "edit", "settle", "reopen"] },
+        ],
+        yards: { see: "all", do: ["add"] },
+      },
+      till: { money: { see: "all", do: ["add", "reverse"] } },
+    },
+  }),
+};
 const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   ...(process.env.STORE_ALL
     ? Object.fromEntries(
@@ -69,6 +284,9 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   invoices: fixture("invoices"),
   shop: fixture("shop"),
   notes: [NOTES],
+  desk: [DESK],
+  depot: [DEPOT],
+  hires: [HIRES],
   work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),
@@ -117,7 +335,14 @@ const someValue = (d: Dice, s: State, ty: T): Raw => {
     case "files":
       return ["f1"];
     default:
-      return d.pick(["Nila Foods", "Émile", "plain", "x'); DROP TABLE avalon_people; --"]);
+      return d.pick([
+        "Nila Foods",
+        "Émile",
+        "EMILE",
+        " émile",
+        "plain",
+        "x'); DROP TABLE avalon_people; --",
+      ]);
   }
 };
 const SHAPED: Readonly<Record<string, string>> = {
@@ -478,6 +703,102 @@ it.effect("holds a link to any record to its own company, and lists what links t
       .unsafe(`UPDATE avalon_k_${table!.kind} SET f_${table!.field} = ?`, [theirs!.rid])
       .pipe(Effect.flip);
     assert.strictEqual(crossed.reason._tag, "ConstraintError");
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("keeps a settled hire true whichever record changes what it stands on", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", [HIRES]);
+    const yard: Cmd = { do: "add", kind: "yards", with: { place: "North" } };
+    yield* act(store, "org", "r1", [
+      yard,
+      yard,
+      yard,
+      { do: "add", kind: "hires", as: "h", with: { name: "Marquee", fee: 900 } },
+      { do: "add", kind: "items", with: { hire: "$h", what: "Tent" } },
+      { do: "add", kind: "money", with: { hire: "$h", amount: 900 } },
+      { do: "move", id: "$h", by: "settle" },
+    ]);
+    const refused = Effect.fn(function* (requestId: string, cmd: Cmd, who = owner) {
+      const outcome = yield* store.act("org", who, { requestId, via: "app", commands: [cmd] });
+      return "no" in outcome ? [outcome.rule, outcome.no] : "saved";
+    });
+    // None of these names the hire, so the store has to find it by itself.
+    assert.deepStrictEqual(yield* refused("r2", yard), ["few", "Too many yards."]);
+    const back: Cmd = { do: "reverse", id: "money:1" };
+    assert.deepStrictEqual(yield* refused("r3", back), ["paid", "It isn't paid."]);
+    assert.deepStrictEqual(yield* refused("r4", { do: "reverse", id: "items:1" }), [
+      "whole",
+      "Something has to go out.",
+    ]);
+    // Told, in its words alone, to someone who can't open the hire it is about.
+    const till = { id: "ben", owner: false, roles: ["till"] };
+    assert.deepStrictEqual(yield* refused("r5", back, till), ["hidden", "It isn't paid."]);
+    // An Undo of the payment, and a yard that comes back once another took its place.
+    const app = { via: "app" };
+    const undone = yield* store.takeBack("org", owner, {
+      ...app,
+      records: [{ id: "money:1", rev: 1 }],
+    });
+    assert.deepStrictEqual(undone, {
+      gone: [],
+      stayed: [{ id: "money:1", why: "rule" }],
+      hidden: 0,
+    });
+    assert.strictEqual(yield* refused("r6", { do: "reverse", id: "yards:1" }), "saved");
+    assert.strictEqual(yield* refused("r7", yard), "saved");
+    const again = yield* store.putBack("org", owner, {
+      ...app,
+      records: [{ id: "yards:1", rev: 2 }],
+    });
+    assert.deepStrictEqual(again, {
+      gone: [],
+      stayed: [{ id: "yards:1", why: "rule" }],
+      hidden: 0,
+    });
+    // Two at once are too many where either alone would do.
+    const both = (requestId: string, by: string) =>
+      store.act("org", owner, {
+        requestId,
+        via: "app",
+        commands: ["yards:2", "yards:3"].map((id) => ({ do: "move" as const, id, by })),
+      });
+    assert.property(yield* both("m1", "clear"), "ok");
+    assert.strictEqual(yield* refused("m2", yard), "saved");
+    assert.include(yield* both("m3", "use"), { no: "Too many yards." });
+    assert.strictEqual(yield* refused("m4", { do: "move", id: "yards:2", by: "use" }), "saved");
+    // A new version that asks more of what is settled looks at what already is.
+    const more = { ...HIRES, version: 2, body: HIRES.body.replace("(items) > 0", "(items) > 1") };
+    const { definition } = yield* store.company("org");
+    const newer = { sources: [more], over: definition, checkId: "c", by: "rhea", holds: true };
+    const stopped = yield* store.publish("org", newer);
+    assert.include("say" in stopped ? stopped.say : "", "Something has to go out.");
+
+    yield* act(store, "org", "r8", [{ do: "move", id: "hires:1", by: "reopen" }]);
+    assert.strictEqual(yield* refused("r9", back, till), "saved");
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("forgets a definition read inside a write that is undone", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const sql = yield* SqlClient.SqlClient;
+    yield* published(store, "org", COMPANIES.invoices!);
+    const spaces = Effect.map(store.company("org"), (one) => one.sources.map(({ space }) => space));
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          yield* published(store, "org", [NOTES]);
+          assert.deepStrictEqual(yield* spaces, ["notes"]);
+          return yield* Effect.fail("undone");
+        }),
+      )
+      .pipe(Effect.flip);
+    assert.deepStrictEqual(yield* spaces, ["invoices"]);
+    // The next one published takes the number the undone one had.
+    yield* published(store, "org", COMPANIES.shop!);
+    assert.deepStrictEqual(yield* spaces, ["shop"]);
   }).pipe(Effect.provide(memory)),
 );
 
@@ -1131,22 +1452,175 @@ it.effect("names a record that is called after another one, and says nothing it 
     ]);
     const asked = ["replies:1", "visits:1", "visits:2", "bills:1", "bills:2"];
     assert.deepStrictEqual([...(yield* store.titles("org", owner, asked))].toSorted(), [
-      ["bills:1", "Lumen: Signs"],
+      ["bills:1", "Lumen · Signs"],
       ["bills:2", "B-001"],
       ["replies:1", "Lumen"],
       ["visits:1", "Lumen"],
       ["visits:2", "Visits"],
     ]);
-    const guest: Who = { id: "ana", owner: false, roles: ["guest"] };
-    assert.deepStrictEqual(
-      [...(yield* store.titles("org", guest, asked))],
-      [
-        ["bills:2", "B-001"],
-        ["bills:1", "Signs"],
-        ["visits:2", "Visits"],
-        ["visits:1", "Private"],
-      ],
+    // Asked for together, in whatever order, a record still waits for the one it is called after.
+    for (const all of [
+      ["clients:1", "visits:1", "replies:1"],
+      ["replies:1", "visits:1", "clients:1"],
+    ])
+      assert.deepStrictEqual(
+        [...(yield* store.titles("org", owner, all)).values()],
+        ["Lumen", "Lumen", "Lumen"],
+      );
+    const body = NOTED.replace(
+      "day: { type: date } } }",
+      "day: { type: date } }, rules: { dated: { say: Say the day., is: not blank(day) } } }",
     );
+    const next = [{ space: "noted", version: 2, body }];
+    assert.deepStrictEqual(yield* store.misfits("org", next), [
+      {
+        place: "kinds.visits.rules.dated",
+        say: "2 visits break a rule of that version, “Say the day.”: “Lumen” and “Visits”.",
+      },
+    ]);
+    const guest: Who = { id: "ana", owner: false, roles: ["guest"] };
+    assert.deepStrictEqual([...(yield* store.titles("org", guest, asked))].toSorted(), [
+      ["bills:1", "Signs"],
+      ["bills:2", "B-001"],
+      ["visits:1", "Private"],
+      ["visits:2", "Visits"],
+    ]);
+  }).pipe(Effect.provide(memory)),
+);
+
+const STOCK = `space: stock
+name: Stock
+kinds:
+  products: { title: name, fields: { name: { type: text, need: true } } }
+  branches: { title: name, fields: { name: { type: text, need: true }, open: { type: choice, of: ["yes", "no"], start: "'yes'" } } }
+  shelves:
+    title: [product, branch]
+    words: { one: Shelf, many: Shelves }
+    fields: { product: { type: link, to: products }, branch: { type: link, to: branches }, place: { type: text } }
+  counts: { title: [shelf, day], fields: { shelf: { type: link, to: shelves }, day: { type: date } } }
+roles:
+  guest: { products: { see: all, do: [] }, branches: { see: "open = 'yes'", do: [] }, shelves: { see: all, do: [] } }
+  blind: { products: { see: all, do: [] }, branches: { see: all, do: [] }, shelves: { see: all, show: [product], do: [] } }
+`;
+it.effect("takes a name once, however it is typed, and tells it from another", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    const goods = (unique: string, version: number): Source => ({
+      space: "shop",
+      version,
+      body: `space: shop
+name: Shop
+kinds:
+  goods: { title: name, fields: { name: { type: text, need: true }, note: { type: text } }${unique} }
+  posts: { posted: true, fields: { ref: { type: text } }, unique: { fields: [ref], say: Posted already. } }
+roles: {}
+`,
+    });
+    const one = ", unique: { fields: [name], say: There is one. }";
+    yield* published(store, "org", [goods("", 1)]);
+    let n = 0;
+    const put = Effect.fnUntraced(function* (kind: string, field: string, text: string) {
+      const outcome = yield* act(store, "org", `r${(n += 1)}`, [
+        { do: "add", kind, with: { [field]: text } },
+      ]);
+      return "no" in outcome ? outcome.no : "saved";
+    });
+    assert.strictEqual(yield* put("goods", "name", "Tea towel"), "saved");
+    assert.strictEqual(yield* put("goods", "name", "Crème brûlée"), "saved");
+    assert.strictEqual(yield* put("goods", "name", "tea  TOWEL"), "saved");
+    const { definition } = yield* store.company("org");
+    const ask = {
+      sources: [goods(one, 2)],
+      over: definition,
+      checkId: "c",
+      by: "rhea",
+      holds: true,
+    };
+    const stopped = yield* store.publish("org", ask);
+    assert.include(stopped.ok ? "" : stopped.say, "“Tea towel” and “tea  TOWEL”");
+    assert.strictEqual(
+      "ok" in (yield* act(store, "org", "gone", [{ do: "reverse", id: "goods:3" }])),
+      true,
+    );
+    // The names already there count from the first save of the new version.
+    yield* published(store, "org", [goods(one, 2)]);
+    for (const text of [
+      "Tea towel",
+      "TEA TOWEL",
+      " tea\u00a0towel ",
+      "Creme Brulee",
+      "Cre\u0300me brûlée",
+    ])
+      assert.strictEqual(yield* put("goods", "name", text), "There is one.", text);
+    // A mark that is a letter of its own, or a sign, is another name.
+    for (const text of ["Tea-towel", "Tea towels", "की", "का", "C++", "C"])
+      assert.strictEqual(yield* put("goods", "name", text), "saved", text);
+    const edit = yield* act(store, "org", "edit", [
+      { do: "edit", id: "goods:1", with: { name: "TEA TOWEL" } },
+    ]);
+    assert.isTrue("ok" in edit);
+    assert.strictEqual(yield* put("goods", "name", "tea towel"), "There is one.");
+    // One changed while its text wasn't compared is looked at again once it is.
+    yield* published(store, "org", [goods("", 3)]);
+    yield* act(store, "org", "away", [{ do: "edit", id: "goods:1", with: { name: "Dish cloth" } }]);
+    yield* published(store, "org", [goods(one, 4)]);
+    assert.strictEqual(yield* put("goods", "name", "dish CLOTH"), "There is one.");
+    assert.strictEqual(yield* put("goods", "name", "tea towel"), "saved");
+    // Posted ones, whose rows never change, are compared the same way.
+    assert.strictEqual(yield* put("posts", "ref", "Ab 1"), "saved");
+    assert.strictEqual(yield* put("posts", "ref", "AB 1"), "Posted already.");
+  }).pipe(Effect.provide(memory)),
+);
+
+it.effect("calls a record after two things, and leaves out the one a reader may not know", () =>
+  Effect.gen(function* () {
+    const store = yield* newStore;
+    yield* published(store, "org", [{ space: "stock", version: 1, body: STOCK }]);
+    yield* act(store, "org", "r1", [
+      { do: "add", kind: "products", with: { name: "Mug" } },
+      { do: "add", kind: "branches", with: { name: "Andheri" } },
+      { do: "add", kind: "branches", with: { name: "Secret site", open: "no" } },
+      { do: "add", kind: "shelves", with: { product: "products:1", branch: "branches:1" } },
+      { do: "add", kind: "shelves", with: { product: "products:1", branch: "branches:2" } },
+      { do: "add", kind: "shelves", with: { branch: "branches:2" } },
+      { do: "add", kind: "shelves", with: {} },
+      { do: "add", kind: "counts", with: { shelf: "shelves:1", day: "2026-12-01" } },
+    ]);
+    const shelves = ["shelves:1", "shelves:2", "shelves:3", "shelves:4"];
+    const called = (who: Who) =>
+      Effect.map(store.titles("org", who, [...shelves, "counts:1"]), (titles) =>
+        [...shelves, "counts:1"].flatMap((id) => titles.get(id) ?? []),
+      );
+    assert.deepStrictEqual(yield* called(owner), [
+      "Mug · Andheri",
+      "Mug · Secret site",
+      "Secret site",
+      "Shelf",
+      "Mug · Andheri · 1 Dec 2026",
+    ]);
+    const one = (role: string): Who => ({ id: "ben", owner: false, roles: [role] });
+    assert.deepStrictEqual(yield* called(one("guest")), [
+      "Mug · Andheri",
+      "Mug",
+      "Private",
+      "Shelf",
+    ]);
+    assert.deepStrictEqual(yield* called(one("blind")), ["Mug", "Mug", "Shelf", "Shelf"]);
+    const wrong = (title: string) =>
+      Effect.map(
+        store.publish("org", {
+          sources: [
+            { space: "stock", version: 2, body: STOCK.replace("[product, branch]", title) },
+          ],
+          over: 1,
+          checkId: "c",
+          by: "rhea",
+        }),
+        (done) => (done.ok ? "" : done.say),
+      );
+    for (const title of ["[product, product]", "[product, branch, place]", "[]"])
+      assert.include(yield* wrong(title), "A title is one name, or two different ones", title);
+    assert.include(yield* wrong("[product, brunch]"), 'shelves has no "brunch".');
   }).pipe(Effect.provide(memory)),
 );
 

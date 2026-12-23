@@ -8,6 +8,7 @@ import type {
 import {
   avalonPickAddLabel,
   type AvalonPickAdd,
+  type AvalonPickOption,
 } from "@t3tools/client-runtime/avalon/engine/picks";
 import { avalonRetryText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonPlaces, avalonPlacesLike, type AvalonEngineFormField } from "@t3tools/contracts";
@@ -35,7 +36,7 @@ import { FITS_BESIDE } from "./EngineBlocks";
 import { EngineFileField, type EngineFileChoices, type EngineFileUpload } from "./EngineFileField";
 
 export interface EngineFound {
-  readonly options: ReadonlyArray<AvalonCellPart>;
+  readonly options: ReadonlyArray<AvalonCellPart & Pick<AvalonPickOption, "beside">>;
   /** Set when one of these can be added from here. */
   readonly add?: AvalonPickAdd | null;
   /** What the host says when there is nothing to choose, with who can add one. */
@@ -170,6 +171,7 @@ function PickField(props: {
               <ListChoiceRow
                 key={option.id}
                 label={option.text}
+                {...(option.beside === undefined ? {} : { description: option.beside })}
                 selected={picked.has(option.id)}
                 disabled={props.disabled}
                 onPress={() => pick(option)}
@@ -306,6 +308,7 @@ export function EngineFormField(props: {
                     ? gt`Any time`
                     : (avalonEngineTime(`${day}T${time}`, context) ?? undefined)
                 }
+                is24Hour={avalonEngineTime(`${day}T13:00`, context)?.includes("13")}
                 disabled={disabled}
                 onPick={(next) => onChange(`${day}T${next}`)}
               />

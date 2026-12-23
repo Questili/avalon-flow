@@ -37,12 +37,14 @@ function calendarGroups(
     const day = dayOf(row.values[on], dayIn);
     if (day === null) none.push(row);
     else {
-      // Rows keep the host's order within a day.
       const held = days.get(day);
       if (held) held.push(row);
       else days.set(day, [row]);
     }
   }
+  // By time within a day; those with none keep the host's order.
+  for (const held of days.values())
+    held.sort((a, b) => String(a.values[on]).localeCompare(String(b.values[on])));
   return [
     ...[...days.keys()]
       .sort((a, b) => a - b)

@@ -1,13 +1,13 @@
 import {
   isCalendarDay,
   avalonSpaceValueKey,
+  formatAvalonMoney,
   parseAvalonMoney,
   type AvalonSpaceField,
   type AvalonSpaceList,
   type AvalonSpaceValue,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { avalonMoneyDraft } from "./avalonLists.ts";
 import { avalonLocalDay } from "./avalonWorkClients.ts";
 
 export const avalonSpaceClearable = (list: AvalonSpaceList, name: string) =>
@@ -19,7 +19,8 @@ export function avalonSpaceDraft(
   value: AvalonSpaceValue | undefined,
   zone?: string,
 ) {
-  if (value && typeof value === "object" && "minor" in value) return avalonMoneyDraft(value, "");
+  if (value && typeof value === "object" && "minor" in value)
+    return formatAvalonMoney(value.minor, value.currency);
   if (
     field.kind === "date" &&
     typeof value === "string" &&

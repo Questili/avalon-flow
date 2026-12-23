@@ -27,16 +27,13 @@ const { state } = vi.hoisted(() => ({
     item: null as unknown,
     lines: null as unknown,
     under: null as unknown,
-    lists: { _tag: "loading" } as Record<string, unknown>,
     places: { answered: true, destinations: ["chats", "tasks", "files"] },
     scheduled: false,
-    canMakeList: false,
     starter: null as unknown,
     host: { _tag: "host", connected: true } as Record<string, unknown>,
     undone: [] as Array<string>,
     brought: [] as Array<string>,
     pushed: [] as Array<{ readonly name: string; readonly params: Record<string, unknown> }>,
-    asked: [] as Array<string>,
     local: null as unknown,
     undrawable: false,
     answer: null as unknown,
@@ -253,11 +250,7 @@ vi.mock("./state/avalonChatOnly", () => ({ avalonPlacesAtom: () => ({ read: "pla
 vi.mock("./state/avalonScheduled", () => ({
   avalonScheduled: { listRead: { permissionAtom: () => ({ read: "scheduled" }) } },
 }));
-vi.mock("./state/useAvalonMoney", () => ({
-  useAvalonLists: () => ({ state: state.lists, waiting: false, refresh: () => {} }),
-  useAvalonListNew: () => ({ allowed: state.canMakeList }),
-  useAvalonAskAgent: () => ({ name: "Finance", ask: (text: string) => state.asked.push(text) }),
-}));
+vi.mock("./engine/importCalls", () => ({ useEngineMayImport: () => false }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => async () => state.answer }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
@@ -555,15 +548,12 @@ afterEach(async () => {
   state.lines = null;
   state.under = null;
   state.starter = null;
-  state.canMakeList = false;
   state.scheduled = false;
   state.places = { answered: true, destinations: ["chats", "tasks", "files"] };
-  state.lists = { _tag: "loading" };
   state.host = { _tag: "host", connected: true };
   state.pushed = [];
   state.undone = [];
   state.brought = [];
-  state.asked = [];
   state.local = null;
   state.undrawable = false;
   state.answer = null;

@@ -27,7 +27,7 @@ const PEOPLE: ReadonlyArray<PersonSeed> = [
   { id: "tove", access: "member" },
   { id: "ravi", access: "member" },
   { id: "bram", access: "member" },
-  { id: "gale", access: "member", removed: true, money: true },
+  { id: "gale", access: "member", money: true },
 ];
 const FINANCE = avalonDeptScopeId("finance");
 const SALES = avalonDeptScopeId("sales");
@@ -40,6 +40,7 @@ const company = (tag: string) =>
       lead: world.person("tove"),
       crew: [world.person("ravi"), world.person("gale")],
     });
+    yield* world.leave("gale");
     yield* world.scopes.syncMemberships(world.orgId);
     yield* world.scopes.openWithRecord(world.orgId, world.record("harbor"));
     const harbor = avalonProjectScopeId(world.record("harbor"));

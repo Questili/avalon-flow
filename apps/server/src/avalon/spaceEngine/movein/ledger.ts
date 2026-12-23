@@ -56,8 +56,8 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   ),
   avalon_record_comments: moves(
     `org_id comment_id record_id seq author_kind author_id body files_json request_hash created_at
-     removed_at removed_by_kind removed_by_id`,
-    "asked_by_person_id coding_agent_key outside_source",
+     removed_at removed_by_kind removed_by_id coding_agent_key`,
+    "asked_by_person_id outside_source",
   ),
   avalon_record_comment_files: moves("org_id attachment_id comment_id", ""),
   avalon_client_touches: moves(
@@ -181,7 +181,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
   ...each(
     `avalon_agent_defaults avalon_agent_instructions avalon_agent_threads avalon_agents
      avalon_approver_key_confirmations avalon_approver_keys avalon_audit avalon_auth_key_repairs
-     avalon_auth_paired_sessions avalon_auth_pairing_link_makers avalon_auth_session_keys avalon_bank_senders
+     avalon_auth_paired_sessions avalon_auth_pairing_link_makers avalon_auth_session_keys
      avalon_bill_mail avalon_bill_requests avalon_bill_sender_mail avalon_bill_senders avalon_budget
      avalon_budget_charges avalon_budget_limits avalon_cache_parts avalon_chat_levels avalon_chat_members
      avalon_client_builds avalon_company_profile avalon_company_settings avalon_connection_calls
@@ -205,7 +205,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      avalon_reference_rate_status avalon_reference_rates avalon_retirement_holds avalon_routine_preferences
      avalon_scheduled_admissions avalon_scheduled_control avalon_scheduled_memory avalon_scheduled_results
      avalon_scheduled_tasks avalon_schedules avalon_scope_members avalon_secret_allow avalon_session_bindings avalon_session_seen
-     avalon_sql_migrations avalon_statement_password_budget avalon_statement_passwords
+     avalon_sql_migrations
      avalon_task_charges avalon_tasks_keys avalon_team_agents avalon_team_memory avalon_team_seqs avalon_trigger_fires
      avalon_trigger_inbox avalon_trigger_settings avalon_triggers avalon_trouble_agents avalon_troubles
      avalon_visual_hosts avalon_visual_outside avalon_visual_seal avalon_waiting avalon_wakeup_outside_reads

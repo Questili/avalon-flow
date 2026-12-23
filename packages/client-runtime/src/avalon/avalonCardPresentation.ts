@@ -69,6 +69,7 @@ import {
 export const AVALON_MISSING_CARD_TEXT = "This card hasn't loaded yet.";
 /** A card this build can't read: newer than the app, so never drawn empty. */
 export const AVALON_UPDATE_CARD_TEXT = msg("Update Avalon Flow to see this card.");
+export const AVALON_OPEN_RECORD = msg("Open its record");
 
 type TaskStatus = AvalonTaskCardState["status"];
 
@@ -260,7 +261,6 @@ function avalonTaskCardView(
   const progress = active ? (state.progress ?? null) : null;
   const parts = [
     `Task: ${title}`,
-    state.workKey ?? null,
     label,
     progress,
     detail,

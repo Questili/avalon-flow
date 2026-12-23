@@ -33,7 +33,7 @@
       "schema": 587
     },
     "bill_set": {
-      "desc": 636,
+      "desc": 643,
       "schema": 1074
     },
     "bills_add": {
@@ -50,7 +50,7 @@
     },
     "doc_create": {
       "desc": 1108,
-      "schema": 1420
+      "schema": 1453
     },
     "doc_edit": {
       "desc": 781,
@@ -61,12 +61,12 @@
       "schema": 220
     },
     "doc_link": {
-      "desc": 201,
-      "schema": 232
+      "desc": 203,
+      "schema": 257
     },
     "doc_move": {
       "desc": 349,
-      "schema": 823
+      "schema": 831
     },
     "files_list": {
       "desc": 261,
@@ -256,10 +256,6 @@
       "desc": 385,
       "schema": 176
     },
-    "avalon_ui": {
-      "desc": 1585,
-      "schema": 68
-    },
     "avalon_visual": {
       "desc": 2137,
       "schema": 138
@@ -342,7 +338,7 @@
     },
     "space_manage_ask": {
       "desc": 228,
-      "schema": 571
+      "schema": 617
     },
     "space_publish_ask": {
       "desc": 125,

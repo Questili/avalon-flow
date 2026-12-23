@@ -214,6 +214,8 @@ export const AvalonChatTaskRef = Schema.Struct({
   space: AvalonSpaceRefId,
   title: Schema.String,
   state: AvalonChatTaskState,
+  /** What its Space calls the step it is on; null where it has none. Absent from older hosts. */
+  stage: Schema.optionalKey(Schema.NullOr(Schema.String)),
   dueAt: Schema.NullOr(IsoDateTime),
   dueAllDay: Schema.Boolean,
   late: Schema.Boolean,
@@ -1758,6 +1760,7 @@ export const AvalonChatPin = Schema.Union([
     space: AvalonSpaceRefId,
     title: Schema.String,
     state: AvalonChatTaskState,
+    stage: Schema.optionalKey(Schema.NullOr(Schema.String)),
     dueAt: Schema.NullOr(IsoDateTime),
     dueAllDay: Schema.Boolean,
     late: Schema.Boolean,
@@ -1787,6 +1790,13 @@ export const AvalonChatPinsResult = Schema.Struct({
   pins: Schema.Array(AvalonChatPin),
 });
 export type AvalonChatPinsResult = typeof AvalonChatPinsResult.Type;
+export const AvalonChatPinnedInInput = Schema.Struct({ orgId: AvalonOrgId, key: AvalonRecordName });
+export type AvalonChatPinnedInInput = typeof AvalonChatPinnedInInput.Type;
+/** The asker's own chats this record is pinned in. */
+export const AvalonChatPinnedInResult = Schema.Struct({
+  pins: Schema.Array(Schema.Struct({ chatId: AvalonChatId, pinId: AvalonChatPinId })),
+});
+export type AvalonChatPinnedInResult = typeof AvalonChatPinnedInResult.Type;
 
 export const AVALON_CHAT_WS_METHODS = {
   orgsList: "avalon.orgs.list",
@@ -1806,6 +1816,7 @@ export const AVALON_CHAT_WS_METHODS = {
   chatPins: "avalon.chat.pins",
   chatPin: "avalon.chat.pin",
   chatUnpin: "avalon.chat.unpin",
+  chatPinnedIn: "avalon.chat.pinnedIn",
   messagesSend: "avalon.messages.send",
   messagesRetry: "avalon.messages.retry",
   messagesMarkRead: "avalon.messages.markRead",
@@ -1911,6 +1922,11 @@ export const AvalonChatRpcs = [
     success: AvalonChatPinsResult,
     error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
   }),
+  Rpc.make(AVALON_CHAT_WS_METHODS.chatPinnedIn, {
+    payload: AvalonChatPinnedInInput,
+    success: AvalonChatPinnedInResult,
+    error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
+  }),
   Rpc.make(AVALON_CHAT_WS_METHODS.messagesSend, {
     payload: AvalonMessagesSendInput,
     success: AvalonMessage,
@@ -1977,6 +1993,7 @@ export const AVALON_CHAT_RPC_SCOPES = {
   [AVALON_CHAT_WS_METHODS.chatPins]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.chatPin]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.chatUnpin]: AuthAvalonChatScope,
+  [AVALON_CHAT_WS_METHODS.chatPinnedIn]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.messagesSend]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.messagesRetry]: AuthAvalonChatScope,
   [AVALON_CHAT_WS_METHODS.messagesMarkRead]: AuthAvalonChatScope,

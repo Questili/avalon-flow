@@ -34,7 +34,6 @@ import type { AppBarProps } from "../../components/ui/AppBar.types";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { Notice } from "../../components/ui/Notice";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -92,7 +91,6 @@ import {
   type AvalonChatListRow,
   AVALON_CHATS_AGENTS_TITLE,
   AVALON_CHATS_EMPTY,
-  AVALON_CHATS_INTRO,
 } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { avalonNowMs } from "@t3tools/client-runtime/avalon/avalonNow";
 import {
@@ -106,11 +104,6 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { avalonClient } from "./state/avalonClient";
 import { avalonWaiting } from "./state/avalonWaiting";
 import { useAvalonWaitingCount } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
-import {
-  dismissAvalonIntroAtom,
-  avalonIntroDismissedAtom,
-  avalonIntroPersonKey,
-} from "./state/avalonIntroDismissed";
 import {
   avalonChatsSettledOpenAtom,
   setAvalonChatsSettledOpenAtom,
@@ -265,11 +258,6 @@ function AvalonChatsForHost({
             if (problem !== null) Dialog.alert(problem);
           });
         }}
-        intro={
-          state._tag === "ready" && myPersonId !== null ? (
-            <AvalonWhatAvalonIs environmentId={state.environmentId} personId={myPersonId} />
-          ) : null
-        }
         memory={
           <>
             {state._tag === "ready" && orgId !== null && myPersonId !== null ? (
@@ -390,35 +378,6 @@ function AvalonJoinedName(props: {
   );
 }
 
-/** One line saying what Avalon is, on the first Chats screen, until this person dismisses it here. */
-function AvalonWhatAvalonIs(props: {
-  readonly environmentId: EnvironmentId;
-  readonly personId: string;
-}) {
-  const person = avalonIntroPersonKey(props.environmentId, props.personId);
-  const dismissed = useAtomValue(avalonIntroDismissedAtom);
-  const dismiss = useAtomSet(dismissAvalonIntroAtom);
-  const [gone, setGone] = useState(false);
-  // Right after joining, the joined banner is the one banner; this line waits until it goes.
-  const joinedHere = useAtomValue(avalonJoinedNameAtom) === props.environmentId;
-  // Hidden until the saved answer loads, so a dismissed line never flashes back.
-  if (joinedHere || gone || !AsyncResult.isSuccess(dismissed) || dismissed.value.has(person))
-    return null;
-  return (
-    <View className="px-4 pb-2 pt-2">
-      <Notice
-        icon="info.circle"
-        message={AVALON_CHATS_INTRO.line}
-        dismissLabel={AVALON_CHATS_INTRO.dismiss}
-        onDismiss={() => {
-          setGone(true);
-          dismiss(person);
-        }}
-      />
-    </View>
-  );
-}
-
 /** The list's bar with its "+": a chat with a teammate for everyone; a group or lead by grant. */
 function useAvalonChatsBar(
   target: AvalonWorkTarget | null,
@@ -489,7 +448,6 @@ export function AvalonChatsView(props: {
   readonly state: AvalonInboxScreenState;
   readonly directory: AvalonDirectory;
   readonly onRetry: () => void;
-  readonly intro?: ReactNode;
   readonly onNewChat?: () => void;
   /** The owner's way in to what the leads remember, above the chats. */
   readonly memory?: ReactNode;
@@ -596,7 +554,6 @@ export function AvalonChatsView(props: {
                   }
                 />
               )}
-              {props.intro == null ? null : <View className="-mx-4">{props.intro}</View>}
               {agents === null ? null : <View className="-mx-4">{agents}</View>}
             </>
           )}

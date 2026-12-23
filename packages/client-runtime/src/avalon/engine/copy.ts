@@ -10,6 +10,7 @@ export const AVALON_ENGINE_COPY = {
   today: msg("Today"),
   tomorrow: msg("Tomorrow"),
   yesterday: msg("Yesterday"),
+  inAll: msg({ context: "under a total: of every month or part, not just one" })`In all`,
   late: msg({ context: "a task or record whose day has passed" })`Late`,
   someHidden: msg("Some hidden"),
   done: msg("Finished"),

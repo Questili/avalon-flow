@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   AvalonAgentId,
   AvalonChatId,
+  AvalonMessageId,
   AvalonOrgId,
   AvalonPersonId,
   ProviderInstanceId,
@@ -35,6 +36,7 @@ import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
 import * as AvalonChatHub from "../../chat/AvalonChatHub.ts";
 import * as AvalonChatRepository from "../../chat/AvalonChatRepository.ts";
 import { AvalonIdentity, type PersonIdentity } from "../../chat/AvalonIdentity.ts";
+import { withLinks } from "../../chat/messageLinks.ts";
 import { AvalonServer, type Services } from "../../AvalonServer.ts";
 import { recordAudience, turnAudience } from "../../lead/Audience.ts";
 import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
@@ -57,6 +59,7 @@ import { placed } from "../build/place.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { makeAvalonEngineHandlers } from "../service/rpcHandlers.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
+import { SpaceMany } from "../many/SpaceMany.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
 import * as SpaceTriggers from "./SpaceTriggers.ts";
 import { spaceTriggerHandlers, spaceTriggerTool, TRIGGER_OWNER_REFUSED } from "./tools.ts";
@@ -1112,11 +1115,12 @@ describe("SpaceTriggers", () => {
     version: number,
     automations: string,
     by: AvalonPersonId = rhea,
+    base = LOANS_YAML,
   ) {
     const store = yield* SpaceRecords.SpaceRecords;
     const { definition } = yield* store.company(orgId);
     const pub = yield* store.publish(orgId, {
-      sources: [{ space: "loans", version, body: `${LOANS_YAML}automations:\n${automations}` }],
+      sources: [{ space: "loans", version, body: `${base}automations:\n${automations}` }],
       over: definition,
       checkId: `check-${version}`,
       by,
@@ -1291,6 +1295,57 @@ describe("SpaceTriggers", () => {
     }).pipe(Effect.provide(baseLayer)),
   );
 
+  it.effect("what a person gives an agent wakes it in their own chat, acting for them", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      yield* publishLoans(
+        2,
+        "  yours: { when: { given: loans, to: holder }, tell: holder }\n",
+        rhea,
+        LOANS_YAML.replace("type: person, start: me", "type: person, agents: true, start: me"),
+      );
+      yield* triggers.tickOrg(orgId);
+      const give = (item: string, via?: string) =>
+        writeLoan(zoya, false, [{ do: "add", kind: "loans", with: { item, holder: lead } }], via);
+      yield* give("Crane");
+      yield* triggers.tickOrg(orgId);
+      yield* triggers.tickOrg(orgId);
+      const woken = yield* queuedEvents();
+      assert.lengthOf(woken, 1);
+      const event = JSON.parse(woken[0]!.json) as {
+        chatId: string;
+        origin: { personId: string };
+        checkIn: { what: string };
+      };
+      assert.strictEqual(event.chatId, zoyaChat);
+      assert.strictEqual(event.origin.personId, zoya);
+      assert.include(event.checkIn.what, "Zoya gave you loan “Crane”.");
+      assert.lengthOf(yield* noticesIn(zoyaChat), 0);
+
+      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+        VALUES ('wake-g', ${orgId}, ${lead}, ${leadThreadId}, 'test', 0, 'running', ${JSON.stringify([woken[0]!.eventId])}, 'shared')`;
+      yield* sql`UPDATE avalon_events SET state = 'claimed', wakeup_id = 'wake-g' WHERE event_id = ${woken[0]!.eventId}`;
+      const turn = { orgId, agentId: lead, wakeupId: "wake-g" };
+      assert.strictEqual(yield* triggerMaker(turn), zoya);
+
+      // What it takes on in its own turn, and what comes from someone it has no chat with, wake nothing.
+      yield* give("Dolly", "turn:wake-g");
+      yield* triggers.tickOrg(orgId);
+      yield* sql`UPDATE avalon_chats SET archived_at = ${`${DAY_1}T01:00:00.000Z`} WHERE chat_id = ${zoyaChat}`;
+      yield* give("Easel");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 1);
+      const { triggers: all } = yield* triggers.list(as(rhea), { orgId });
+      const { runs } = yield* triggers.runs(as(rhea), { orgId, triggerId: all[0]!.triggerId });
+      assert.include(runs[0]!.summary, "Chief has no chat with Zoya");
+
+      yield* sql`UPDATE avalon_people SET removed_at = 1 WHERE person_id = ${zoya}`;
+      assert.isNull(yield* triggerMaker(turn));
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
   it.effect("tells a person what is given to them, who gave it, and nobody what they did", () =>
     Effect.gen(function* () {
       yield* seedCompany();
@@ -1355,6 +1410,23 @@ describe("SpaceTriggers", () => {
       assert.deepStrictEqual(yield* news(zoyaChat), [
         "Equipment Loans: Rhea gave you 2 loans: “Lens” and “Tripod”.",
       ]);
+      // Each name opens its own record, though another has the same one, and never Rhea's page.
+      const { wrote: twins } = yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { item: "Lens", holder: zoya } },
+      ]);
+      yield* news(zoyaChat);
+      const linksFor = Effect.fnUntraced(function* (personId: AvalonPersonId) {
+        const { messageId } = (yield* noticesIn(zoyaChat)).at(-1)!;
+        const kept = yield* (yield* AvalonChatRepository.AvalonChatRepository).getMessage({
+          orgId,
+          messageId: AvalonMessageId.make(messageId),
+        });
+        const [seen] = yield* withLinks(orgId, { _tag: "person", personId }, [
+          Option.getOrThrow(kept),
+        ]);
+        return (seen!.links ?? []).map(({ text, to }) => [text, to._tag === "record" && to.key]);
+      });
+      assert.deepStrictEqual(yield* linksFor(zoya), [["Lens", twins[0]!.id]]);
       yield* writeLoan(
         rhea,
         true,
@@ -1549,6 +1621,7 @@ describe("SpaceTriggers", () => {
         // The handlers read every Spaces service when made; these calls reach only the triggers.
         const untouched = Context.empty().pipe(
           Context.add(SpaceTransfer, {} as SpaceTransfer["Service"]),
+          Context.add(SpaceMany, {} as SpaceMany["Service"]),
         );
         const services = Context.make(AvalonIdentity, rpcIdentity).pipe(
           Context.add(SpaceEngine.SpaceEngine, rpcEngine),

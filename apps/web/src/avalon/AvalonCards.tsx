@@ -13,6 +13,7 @@ import {
   type AvalonBillBatchCardView,
 } from "@t3tools/client-runtime/avalon/avalonBills";
 import {
+  AVALON_OPEN_RECORD,
   AVALON_CARD_RECEIPT_COPY,
   AVALON_MISSING_CARD_TEXT,
   AVALON_OWNER_CHECK_COPY,
@@ -501,8 +502,6 @@ type TaskCardProps = {
   readonly task: AvalonTaskCardView;
   readonly readOnly: boolean;
 };
-
-const AVALON_OPEN_RECORD = msg("Open its record");
 
 export function AvalonTaskDetails({ task, environmentId, readOnly }: TaskCardProps) {
   const m = useMessages();

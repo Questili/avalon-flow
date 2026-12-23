@@ -1076,9 +1076,7 @@ function AvalonChatFeed(props: {
                       });
                     }
               }
-              open={
-                item.open === null ? null : { target: item.open, environmentId, orgId: props.orgId }
-              }
+              names={{ environmentId, orgId: props.orgId, links: item.message.links }}
             />
             {inPlace.kind === "card" ? (
               <div className="mx-auto w-full max-w-4xl px-4 pb-1">

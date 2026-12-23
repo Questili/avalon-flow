@@ -914,6 +914,7 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
             with: { name: "Kabir Anand", account: "$acc", private: "yes" },
           },
           { do: "add", kind: "bills", with: { account: "$acc", amount: 730000 } },
+          { do: "add", kind: "loans_out", with: { what: "Drill", holder: "rhea", due: TODAY } },
           { do: "add", kind: "bills", with: { account: "$acc", amount: 910000, private: "yes" } },
         ],
       });
@@ -929,6 +930,8 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
       assert.include((yield* unreadableBy(orgId, dev, repeated)) ?? "", "a field they can't see");
       assert.include((yield* unreadableBy(orgId, dev, "Is it 5500 each?")) ?? "", "a field they");
       assert.isUndefined(yield* unreadableBy(orgId, dev, repeated, dev));
+      // A date is no secret figure: a hidden record due this year doesn't stop words about the year.
+      assert.isUndefined(yield* unreadableBy(orgId, dev, `Do we open in 2026, by ${TODAY}?`));
       // Her own words never tell the asker that a record hidden from her exists.
       assert.isUndefined(yield* unreadableBy(orgId, dev, "Did Kabir Anand reply?", dev));
     }).pipe(Effect.provide(testLayer)),

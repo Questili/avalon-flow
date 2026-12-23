@@ -5,6 +5,7 @@ import {
   avalonViewControls,
   type AvalonViewQuery,
 } from "@t3tools/client-runtime/avalon/engine/lists";
+import { AVALON_MANY_COPY } from "@t3tools/client-runtime/avalon/engine/many";
 import type {
   AvalonListLook,
   AvalonListView,
@@ -49,7 +50,7 @@ import type { EngineListState } from "./EngineLists";
 const WORTH_NARROWING = 6;
 const VIEW_ICONS: Record<AvalonListView, string> = {
   rows: "list.bullet",
-  board: "square.grid.2x2",
+  board: "rectangle.split.3x1",
   calendar: "calendar.badge.clock",
 };
 
@@ -289,6 +290,8 @@ export function EngineListHead(props: {
   /** What an amount is typed in. */
   readonly currency: string;
   readonly onAsk: (ask: EngineListAsk) => void;
+  /** Chooses several of its records, to change them together. */
+  readonly onSelect: (() => void) | undefined;
   readonly now: Date;
   readonly zone: string | null;
   readonly today: string;
@@ -430,6 +433,22 @@ export function EngineListHead(props: {
           },
         ]
       : []),
+    ...(props.onSelect === undefined || list.count === 0
+      ? []
+      : [
+          {
+            id: "select",
+            inline: true,
+            items: [
+              {
+                id: "select:several",
+                title: m(AVALON_MANY_COPY.selectSeveral),
+                icon: "checkmark.circle",
+                onPress: props.onSelect,
+              },
+            ],
+          },
+        ]),
   ];
   const narrowings = [
     ...filters.flatMap(({ item, on }) =>

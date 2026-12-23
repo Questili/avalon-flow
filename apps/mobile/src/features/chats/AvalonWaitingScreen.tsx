@@ -365,16 +365,24 @@ export function AvalonWaitingScreen(props?: { readonly actions?: ReadonlyArray<A
                 });
               };
               const spaceSection =
-                orgId === null || spaceWaits.items.length === 0 ? null : (
+                orgId === null || spaceWaits.total === 0 ? null : (
                   <EngineWaitsList
                     environmentId={ready.environmentId}
                     orgId={orgId}
                     items={spaceWaits.items}
+                    batches={spaceWaits.batches}
                     nowMs={nowMs}
                     onOpen={openSpaceWait}
+                    onOpenBatch={(batch) =>
+                      navigation.navigate("AvalonBills", {
+                        environmentId: String(ready.environmentId),
+                        orgId: String(orgId),
+                        batch,
+                      })
+                    }
                   />
                 );
-              if (view.waiting.length === 0 && spaceWaits.items.length === 0) {
+              if (view.waiting.length === 0 && spaceWaits.total === 0) {
                 return (
                   <>
                     {dismissFeedback}

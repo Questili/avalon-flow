@@ -64,7 +64,14 @@ const make = Effect.gen(function* () {
     filesOpenTo(AvalonOrgId.make(org), who.id, ids).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
     );
-  const store = yield* makeSqlSpaceStore({ moment, home, company, filesOpen });
+  const peopleHere = (org: string, ids: ReadonlyArray<string>) =>
+    sql<{ id: string }>`SELECT person_id AS id FROM avalon_people
+      WHERE org_id = ${org} AND removed_at IS NULL AND person_id IN ${sql.in(ids)}
+      UNION ALL SELECT agent_id AS id FROM avalon_agents
+      WHERE org_id = ${org} AND retired_at IS NULL AND agent_id IN ${sql.in(ids)}`.pipe(
+      Effect.map((rows) => new Set(rows.map((row) => row.id))),
+    );
+  const store = yield* makeSqlSpaceStore({ moment, home, company, filesOpen, peopleHere });
   // Docs, folders and task chats open to whoever opens the record they are filed under, so who
   // that is changes in the record's own transaction. `followSpaces` keeps the rest: a new
   // definition, and rules that read further than one link.
@@ -74,6 +81,12 @@ const make = Effect.gen(function* () {
     linksFrom(org, ids).pipe(
       Effect.map((links) => [...new Set([...ids, ...links.map((link) => link.to)])]),
       Effect.provideService(SqlClient.SqlClient, sql),
+    );
+  const returning = (done: ReturnType<SpaceStore["takeBack"]>, org: string) =>
+    sql.withTransaction(
+      Effect.tap(done, (went) =>
+        "gone" in went && went.gone.length > 0 ? follow(org, went.gone) : Effect.void,
+      ),
     );
   return {
     ...store,
@@ -93,12 +106,8 @@ const make = Effect.gen(function* () {
                 : Effect.void,
             ),
           ),
-    takeBack: (org, who, ask) =>
-      sql.withTransaction(
-        Effect.tap(store.takeBack(org, who, ask), (done) =>
-          "gone" in done && done.gone.length > 0 ? follow(org, done.gone) : Effect.void,
-        ),
-      ),
+    takeBack: (org, who, ask) => returning(store.takeBack(org, who, ask), org),
+    putBack: (org, who, ask) => returning(store.putBack(org, who, ask), org),
     setRoles: (org, input) =>
       sql.withTransaction(
         Effect.tap(store.setRoles(org, input), (set) => (set ? follow(org) : Effect.void)),

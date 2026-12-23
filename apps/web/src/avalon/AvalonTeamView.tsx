@@ -72,6 +72,7 @@ import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { openAvalonProfile } from "./avalonProfileState";
 import { AvalonPersonReach, AvalonReachList } from "./AvalonReach";
 import { AVALON_REACH_COPY } from "@t3tools/client-runtime/avalon/avalonReach";
+import { EngineHeldRow } from "./engine/EngineMany";
 import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { useAvalonHostAt } from "./useAvalonHost";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
@@ -543,6 +544,9 @@ function AvalonTeammatePage(props: {
       ) : null}
       {offered.cancel === null && !removable ? null : (
         <AvalonSettingsSection>
+          {!removable || !ownerLevel ? null : (
+            <EngineHeldRow target={target} person={personId} name={teammate.name} />
+          )}
           {offered.cancel === null ? null : (
             <AvalonSettingsRow
               title={AVALON_TEAMMATE_PAGE.unopened}

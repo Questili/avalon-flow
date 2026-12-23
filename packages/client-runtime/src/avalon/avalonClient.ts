@@ -10,6 +10,7 @@ import {
   type AvalonDesktopNotice,
   type AvalonDesktopNoticesInput,
   type AvalonChatMembersInput,
+  type AvalonChatPinnedInInput,
   type AvalonChatPinsInput,
   type AvalonCompanyProfileInput,
   type AvalonRecipesInput,
@@ -230,6 +231,11 @@ export function makeAvalonClient<R, ER>(
     tag: AVALON_CHAT_WS_METHODS.chatPins,
   });
   const readPins = avalonGuardedRead(pinsRead);
+  const pinnedInRead = createAvalonRpcCommand(runtime, {
+    label: "avalon:chat-pinned-in:read",
+    tag: AVALON_CHAT_WS_METHODS.chatPinnedIn,
+  });
+  const readPinnedIn = avalonGuardedRead(pinnedInRead);
   const workingRead = createAvalonRpcCommand(runtime, {
     label: "avalon:chat-working:read",
     tag: AVALON_CHAT_WS_METHODS.chatWorking,
@@ -1123,6 +1129,14 @@ export function makeAvalonClient<R, ER>(
         const timeZone = avalonRefreshOn("timeZone")(target);
         return Atom.make((get) => `${get(pins)}|${get(people)}|${get(timeZone)}`);
       },
+    }),
+    chatPinnedIn: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:chat-pinned-in",
+      execute: Effect.fn("AvalonClient.chatPinnedIn")(function* (input: AvalonChatPinnedInInput) {
+        return yield* readPinnedIn(input);
+      }),
+      staleTimeMs: 30_000,
+      refreshTrigger: avalonRefreshOn("pins"),
     }),
     chatPin: createAvalonRpcCommand(runtime, {
       label: "avalon:chat-pin",

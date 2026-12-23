@@ -147,14 +147,19 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonRulesTarget) {
     if (read === null || view === null) return;
     const ask = view.ask;
     if ((await editor.save(read, edits, confirmed)) !== "ask" || ask === null) return;
-    Dialog.alert(ask.title, ask.detail, [
-      { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
-      {
-        text: ask.action,
-        style: "destructive",
-        onPress: () => void save(true),
-      },
-    ]);
+    Dialog.alert(
+      ask.title,
+      ask.detail,
+      [
+        { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
+        {
+          text: ask.action,
+          style: "destructive",
+          onPress: () => void save(true),
+        },
+      ],
+      { cancelable: true },
+    );
   };
 
   return (
@@ -551,14 +556,19 @@ function AvalonRulesCurrent(props: {
           size="compact"
           label={AVALON_RULES_COPY.stale.discard}
           onPress={() =>
-            Dialog.alert(AVALON_FORM_DISCARD.title, AVALON_RULES_COPY.stale.discardDetail, [
-              { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
-              {
-                text: AVALON_FORM_DISCARD.discard,
-                style: "destructive",
-                onPress: props.onTakeCurrent,
-              },
-            ])
+            Dialog.alert(
+              AVALON_FORM_DISCARD.title,
+              AVALON_RULES_COPY.stale.discardDetail,
+              [
+                { text: AVALON_FORM_DISCARD.keep, style: "cancel" },
+                {
+                  text: AVALON_FORM_DISCARD.discard,
+                  style: "destructive",
+                  onPress: props.onTakeCurrent,
+                },
+              ],
+              { cancelable: true },
+            )
           }
         />
       </View>

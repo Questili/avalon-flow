@@ -284,6 +284,26 @@ describe("adding what a field points at", () => {
     });
   });
 
+  it("says whose each one is, as two may have one name", () => {
+    const link = { _tag: "link", kind: "people", many: false } as const;
+    const owner = { name: "owner", label: "Owner", type: link, worked: false, editable: true };
+    const whose = (title: string) =>
+      ({ owner: { _tag: "links", to: [{ id: "p:1", title }] } }) as const;
+    const [marlin] = boats.rows;
+    const { options } = avalonPicked({
+      ...boats,
+      columns: [...boats.columns, owner],
+      rows: [
+        { ...marlin!, cells: whose("Asha") },
+        { ...marlin!, id: "boats:2", cells: whose("Marlin") },
+      ],
+    });
+    expect(options).toEqual([
+      { id: "boats:1", name: "Marlin", beside: "Asha" },
+      { id: "boats:2", name: "Marlin" },
+    ]);
+  });
+
   it("offers nothing to someone who may not add one", () => {
     expect(avalonPickAddLabel(avalonPicked({ ...boats, can: [] }), "Heron")).toBeNull();
   });

@@ -76,14 +76,15 @@ const same = (one: AvalonEngineDoable, other: AvalonEngineDoable) =>
 const distinct = (all: ReadonlyArray<AvalonEngineDoable>) =>
   all.filter((one, at) => all.findIndex((other) => same(one, other)) === at);
 
-/** What a list's rows start with: first match wins, and only the definition decides. */
+/** What a list's rows start with in this view: first match wins, and only the definition decides. */
 export function avalonListLead(
   block: Pick<AvalonEngineListBlock, "views" | "on" | "columns" | "facts">,
+  view = block.views[0],
 ): AvalonLookLeadKind {
   const { facts, columns } = block;
   const on = columns.find((one) => one.name === block.on);
   if (facts?.posted) return "entry";
-  if (block.views[0] === "calendar" && on?.type._tag === "date" && on.type.time) return "time";
+  if (view === "calendar" && on?.type._tag === "date" && on.type.time) return "time";
   if (facts?.tick !== undefined) return "tick";
   if (facts?.check !== undefined) return "name";
   if (facts?.level !== undefined) return "level";
@@ -375,19 +376,23 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
       ? { ...cell, text: null, tone: "quiet" as const }
       : cell;
   });
-  // A choice such as "Overdue" is the word for it; "Yes" and a number are not.
-  const word = cells.find(
-    (one) => saysSo.has(one.name) && one.column.type._tag === "choice" && !isYesNo(one),
-  )?.text;
+  // A choice such as "Overdue" is the word for it, and so is the name of what is a "Yes".
+  const marked = cells.find((one) => saysSo.has(one.name) && one.column.type._tag === "choice");
+  const word = marked && isYesNo(marked) ? marked.label : marked?.text;
   const late = isLate ? (word ?? m(COPY.late)) : null;
   const title = rowTitle(plan, row, cells);
   // A row whose own amount is blank, or works out to nothing, says another it does have.
   const says = (one: AvalonCellLook) => !saysNothing(one, row.cells[one.name]);
   const own = cells.find((one) => one.name === plan.trailing?.name && one.text !== null);
-  const trailing =
+  const last =
     own !== undefined && says(own)
       ? own
       : (cells.findLast((one) => one.column.type._tag === "money" && says(one)) ?? own);
+  // Beside another amount, or in place of the list's own, an amount has to say which it is.
+  const isOneOfSome =
+    last?.name !== plan.trailing?.name ||
+    cells.filter((one) => one.column.type._tag === "money" && says(one)).length > 1;
+  const trailing = last && isOneOfSome ? { ...last, text: labelled(last) } : last;
   const led = lead._tag === "none" ? undefined : plan.leadColumn?.name;
   const level = lead._tag === "level" ? block.facts?.level?.left : undefined;
   const rank = (one: AvalonCellLook) => (one.name === level ? -1 : SECOND[one.role]!);
@@ -401,7 +406,10 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     one.column.type._tag === "date" &&
     one.column.worked &&
     ![due, block.on, plan.leadColumn?.name].includes(one.name);
-  const isLateWord = (one: AvalonCellLook) => late && isYesNo(one) && one.label === m(COPY.late);
+  const isLateWord = (one: AvalonCellLook) => late !== null && isYesNo(one) && one.label === late;
+  // Beside a warning, none left is what it is about.
+  const isNoneLeft = (one: AvalonCellLook) =>
+    late !== null && one.column.type._tag === "number" && row.cells[one.name] === 0;
   // An open circle already says it hasn't moved from its first step.
   const isUnmoved = (one: AvalonCellLook) =>
     lead._tag === "tick" &&
@@ -411,9 +419,9 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   const second = [...since, ...stays(cells, row, context)]
     .filter(
       (one) =>
-        !(saysNothing(one, row.cells[one.name]) && one.name !== level) &&
+        !(saysNothing(one, row.cells[one.name]) && one.name !== level && !isNoneLeft(one)) &&
         one.text !== title &&
-        one !== trailing &&
+        one !== last &&
         one.name !== led &&
         one.name !== plan.group &&
         !isLateWord(one) &&
@@ -437,7 +445,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     leadSpoken(lead, context),
     title,
     ...second.filter((one) => one.name !== level).map((one) => one.text),
-    trailing === undefined || trailing.name === level ? null : labelled(trailing),
+    last === undefined || last.name === level ? null : labelled(last),
     word === undefined ? late : null,
   ].filter((one) => one !== null);
   return {
@@ -455,8 +463,9 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   };
 }
 
-/** What a row ends with: its last amount, else its last number that says what it counts. */
-const trailingOf = (columns: ReadonlyArray<AvalonEngineColumn>) =>
+/** What a row ends with: what its list adds up, else its last amount, or number that says what it counts. */
+const trailingOf = ({ columns, totals }: AvalonEngineListBlock) =>
+  columns.find((one) => one.name === totals && one.type._tag === "money") ??
   columns.findLast((one) => one.type._tag === "money") ??
   columns.findLast((one) => one.type._tag === "number" && one.type.unit !== undefined);
 
@@ -564,7 +573,7 @@ export function avalonListLook(
 ): AvalonListLook {
   const { rows } = block;
   const { about } = options;
-  const lead = avalonListLead(block);
+  const lead = avalonListLead(block, options.view);
   const leadColumn = leadColumnOf(block, lead);
   const written = titleColumnOf(block, context);
   const repeats =
@@ -573,7 +582,7 @@ export function avalonListLook(
       (written !== null &&
         written === leadColumn &&
         (lead === "entry" || lead === "time" || lead === "stage")));
-  const trailing = trailingOf(block.columns);
+  const trailing = trailingOf(block);
   const titleColumn = repeats
     ? (block.columns.find(
         (one) =>
@@ -639,6 +648,7 @@ export function avalonListLook(
     table: columns.length + 1 >= TABLE_COLUMNS,
     titleColumn,
     columns,
+    ends: trailing ?? null,
     same: shared.flatMap((one) => (one.say === null ? [] : [one.say])),
     rows: rows.map((row) => rowLook(plan, row)),
     lanes: group === undefined ? [] : lanesOf(plan, block, group),
@@ -668,20 +678,22 @@ export function avalonFigureLook(
       : figure.type;
   const text = avalonCellText(type, figure.value, context);
   const amounts = avalonAmountTexts(figure.value, context);
+  // Split by month and drawn as one number, it is the sum of all of them.
+  const inAll = figure.period ?? (figure.parts ? resolver(context)(COPY.inAll) : null);
   const partly = figure.partly ? resolver(context)(COPY.someHidden) : null;
   return {
     name: figure.name,
     label: figure.label,
     text,
     each: amounts.length > 0 ? amounts : text === null ? [] : [text],
-    period: figure.period ?? null,
+    period: inAll,
     partly,
     from: figure.from ?? null,
     late: figure.late === true,
     spoken: [
       figure.from,
       figure.label,
-      figure.period,
+      inAll,
       text ?? resolver(context)(COPY.none),
       partly ?? undefined,
       figure.late ? resolver(context)(COPY.late) : undefined,
@@ -834,7 +846,7 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
     ...about.row,
     cells: Object.assign({}, ...own.map((one) => one.row.cells), about.row.cells),
   };
-  const { isLate } = lateness(columns, row);
+  const { isLate, saysSo } = lateness(columns, row);
   const stages = page.space.kinds.find((one) => one.kind === row.kind)?.stages ?? [];
   const key = page.blocks.flatMap((block) => {
     if (block._tag !== "record" || block.lead === undefined) return [];
@@ -842,7 +854,10 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
     return block.lead.flatMap((name) => cells.find((one) => one.name === name) ?? []);
   });
   // "Overdue" says more than the step it was worked out from, so it takes that step's place.
-  const status = key.find((one) => one.column.type._tag === "choice");
+  const status = key.find(
+    (one) => one.column.type._tag === "choice" && (saysSo.has(one.name) ? isLate : !isYesNo(one)),
+  );
+  const word = status && isYesNo(status) ? status.label : status?.text;
   const levelled =
     facts?.level === undefined || key.length > 0
       ? NO_LEAD
@@ -862,11 +877,11 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
           context,
         );
   const lead: AvalonRowLead =
-    status?.text == null || stands._tag !== "stage"
+    word == null || stands._tag !== "stage"
       ? stands
       : {
           ...stands,
-          text: status.text,
+          text: word,
           tone: isLate ? "late" : stands.tone,
         };
   const due = facts?.due === undefined ? null : row.cells[facts.due];
@@ -876,7 +891,11 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
   if (lead._tag === "none" && !isLate && key.length === 0) return null;
   return {
     lead,
-    key: key.filter((one) => one !== status || lead._tag !== "stage"),
+    key: key.filter(
+      (one) =>
+        (one !== status || lead._tag !== "stage") &&
+        !(isYesNo(one) && saysNothing(one, row.cells[one.name])),
+    ),
     text: lead._tag === "level" || lead._tag === "stage" ? lead.text : null,
     late: !isLate ? null : days > 0 ? m(COPY.daysLate(days)) : m(COPY.late),
   };
@@ -890,6 +909,22 @@ function place(block: AvalonBlockLook, record: boolean): number {
     return record && block.lead === "entry" ? 1 : 2;
   }
   return block._tag === "record" ? 4 : 5;
+}
+
+/** With no records anywhere, the first thing to add is the one that needs no other to be there. */
+function needsFirst(
+  kind: string,
+  adds: ReadonlyArray<AvalonEngineDoable | null>,
+  met: ReadonlySet<string> = new Set(),
+): string {
+  const seen = new Set([...met, kind]);
+  for (const ask of adds.find((one) => one?.kind === kind)?.asks ?? []) {
+    const { type } = ask;
+    if (!ask.need || type._tag !== "link") continue;
+    if (!seen.has(type.kind) && adds.some((one) => one?.kind === type.kind))
+      return needsFirst(type.kind, adds, seen);
+  }
+  return kind;
 }
 
 /**
@@ -909,11 +944,12 @@ export function avalonUnused(
   const { main, more } = pageActions(page);
   const adds = [main, ...more].filter((one) => one !== null && one.id === "add");
   const kinds = page.blocks.flatMap((one) => (one._tag === "list" ? [one.kind] : []));
-  const kind =
+  const wanted =
     kinds.find((one) => adds.some((add) => add?.kind === one)) ??
     adds[0]?.kind ??
     kinds[0] ??
     page.space.kinds[0]?.kind;
+  const kind = wanted === undefined ? undefined : needsFirst(wanted, adds);
   const many = page.space.kinds.find((one) => one.kind === kind)?.many;
   if (many === undefined) return null;
   const add = adds.find((one) => one?.kind === kind) ?? null;

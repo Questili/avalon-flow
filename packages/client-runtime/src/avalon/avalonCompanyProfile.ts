@@ -34,7 +34,6 @@ export const AVALON_COMPANY = {
   templateOptional: msg(
     "Address and bank details are optional for the starter invoice. Other templates may ask for different fields.",
   ),
-  finishOnComputer: msg("Add missing details in Settings › Company details on your computer."),
   optional: msg("Optional for the starter invoice"),
   notRegistered: "Not registered for GST",
   timeZone: "Time zone",

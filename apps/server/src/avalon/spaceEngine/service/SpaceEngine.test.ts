@@ -737,6 +737,24 @@ it.effect(
     }).pipe(Effect.provide(STORES.database)),
 );
 
+it.effect("names only who is in the company, and lets who left go back where they were", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const sql = yield* SqlClient.SqlClient;
+    const task = (owner: string) =>
+      act("rhea", [{ do: "add", kind: "tasks", as: "t", with: { what: "Call them", owner } }]);
+    const give = (id: string, owner: string) => act("rhea", [{ do: "edit", id, with: { owner } }]);
+    const no = { _tag: "refused" as const, say: "This person isn't in the company." };
+    for (const who of ["rhea-ambermill", "gone"]) assert.deepInclude(yield* task(who), no);
+    const id = idOf(yield* task("nita"), "t");
+    const other = idOf(yield* task("dev"), "t");
+    yield* sql`UPDATE avalon_people SET removed_at = '2026-12-22' WHERE person_id = 'nita'`;
+    assert.deepInclude(yield* give(other, "nita"), no);
+    assert.strictEqual((yield* give(id, "dev"))._tag, "done");
+    assert.strictEqual((yield* give(id, "nita"))._tag, "done");
+  }).pipe(Effect.provide(STORES.database)),
+);
+
 it.effect("counts working days by the company's own days off and holidays, as they are now", () =>
   Effect.gen(function* () {
     yield* seed;

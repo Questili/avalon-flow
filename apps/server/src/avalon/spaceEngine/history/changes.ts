@@ -136,7 +136,7 @@ export const seenChanges = Effect.fn("SpaceHistory.seenChanges")(function* (
           FROM json_each(${q.bind(listed(ask.under))})) under
         CROSS JOIN avalon_engine_changes h ON h.rid = under.rid
       WHERE ${ask.before === undefined ? "1" : `h.seq < ${q.bind(ask.before)}`}
-        AND (h.op IN ('add', 'reverse') OR under.keys IS NULL OR EXISTS (
+        AND (h.op IN ('add', 'reverse') OR h.via GLOB 'undo:*:back' OR under.keys IS NULL OR EXISTS (
           SELECT 1 FROM json_each(h.became) moved
           WHERE moved.key IN (SELECT value FROM json_each(under.keys))))
       ORDER BY h.seq DESC LIMIT ${q.bind(ask.limit)}`),

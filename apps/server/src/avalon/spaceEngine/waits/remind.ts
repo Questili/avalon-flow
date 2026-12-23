@@ -18,7 +18,9 @@ import { EVERYTHING, readSpaceWaits, readWaitHolders, type SpaceWaitItem } from 
 import {
   formatDueDay,
   mayTellNow,
+  namesOfTold,
   oneOrSeveral,
+  type Told,
   SHOWN,
   waitAboutKey,
   type carrier,
@@ -126,18 +128,17 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
       .toSorted((a, b) => (a.item.by! < b.item.by! ? -1 : a.item.by! > b.item.by! ? 1 : 0));
     if (fresh.length === 0) continue;
     const say = fresh.length === 1 ? fresh[0]!.item.say : undefined;
-    const body = oneOrSeveral(
-      fresh.map(({ item, line }) => {
-        const group = item.state === "late" || item.state === "today" ? item.state : "soon";
-        return {
-          line,
-          group,
-          title: item.title,
-          as: (titles: string) => ended(`${GROUPS[group]}: ${titles}`),
-        };
-      }),
-      (count) => `${count} more in Waiting on you.`,
-    );
+    const lines = fresh.map(({ item, line }): Told => {
+      const group = item.state === "late" || item.state === "today" ? item.state : "soon";
+      return {
+        line,
+        group,
+        title: item.title,
+        id: item.id,
+        as: (titles) => ended(`${GROUPS[group]}: ${titles}`),
+      };
+    });
+    const body = oneOrSeveral(lines, (count) => `${count} more in Waiting on you.`);
     // Said and noted as said together, or neither.
     const sent = yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -146,6 +147,7 @@ export const sweepReminders = Effect.fn("SpaceWaits.sweepReminders")(function* (
           personId: person.personId,
           agentId: input.by.agentId,
           body: say === undefined ? body : `${body} ${ended(say)}`,
+          names: namesOfTold(lines),
           key: shortHash(
             ["engine-wait", orgId, id, at, ...fresh.map(({ fact }) => fact.key)].join("\0"),
             32,

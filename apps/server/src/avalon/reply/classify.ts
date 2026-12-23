@@ -301,7 +301,7 @@ const TOOL_LABELS: ReadonlyArray<readonly [RegExp, string | null]> = [
   [/(?:^|__|\.)message_replace$/, "Updating a message"],
   [/(?:^|__|\.)agent_update$/, "Updating an agent"],
   [/(?:^|__|\.)avalon_chart$/, "Drawing a chart"],
-  [/(?:^|__|\.)(?:avalon_visual|avalon_ui)$/, "Putting a visual together"],
+  [/(?:^|__|\.)avalon_visual$/, "Putting a visual together"],
   [/(?:^|__|\.)avalon_schedule$/, "Setting up a schedule"],
   [/(?:^|__|\.)avalon_schedule_control$/, "Updating a schedule"],
   [/(?:^|__|\.)avalon_cancel$/, "Cancelling it"],

@@ -27,6 +27,8 @@ export function ListTable(
   props: Drawn & {
     /** A row's own controls, in a last column that never opens the row. */
     readonly rowEnd?: ((row: AvalonSpaceRow) => ReactNode) | undefined;
+    /** Before a row's name: the box that chooses it. */
+    readonly rowStart?: ((row: AvalonSpaceRow) => ReactNode) | undefined;
   },
 ) {
   const { block, kit, groups } = props;
@@ -153,7 +155,14 @@ export function ListTable(
                             cellFold(name, index),
                           )}
                         >
-                          {index === 0 ? (
+                          {index === 0 && props.rowStart !== undefined ? (
+                            <span className="flex min-w-0 items-center gap-3">
+                              {props.rowStart(row)}
+                              <span className="line-clamp-2 font-medium wrap-anywhere">
+                                {nameOf(props, row)}
+                              </span>
+                            </span>
+                          ) : index === 0 ? (
                             open === undefined ? (
                               <span className="line-clamp-2 font-medium">{nameOf(props, row)}</span>
                             ) : (

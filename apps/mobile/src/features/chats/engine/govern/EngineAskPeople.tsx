@@ -5,10 +5,11 @@ import {
   type AvalonNeedPicks,
   type AvalonRolePicks,
 } from "@t3tools/client-runtime/avalon/engine/rolePeople";
+import { avalonListed } from "@t3tools/client-runtime/avalon/avalonList";
 import { avalonWorkPrincipalKey } from "@t3tools/client-runtime/avalon/avalonWork";
 import { avalonPeoplePickerChoices } from "@t3tools/client-runtime/avalon/avalonWorkList";
 import { AvalonPersonId } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -44,6 +45,7 @@ export function EngineAskPeople(props: {
   const { target, spaces, online } = props;
   const gt = useGT();
   const locale = useLocale();
+  const m = useMessages();
   const [picks, setPicks] = useState<AvalonRolePicks>({});
   const [needPicks, setNeedPicks] = useState<AvalonNeedPicks>({});
   const [finding, setFinding] = useState<string | null>(null);
@@ -66,8 +68,10 @@ export function EngineAskPeople(props: {
   const nameOf = (who: ReadonlyArray<string | null>) =>
     who.includes(null)
       ? null
-      : new Intl.ListFormat(locale).format(
+      : avalonListed(
           read.team.filter((one) => who.includes(one.id)).map((one) => one.name),
+          locale,
+          m,
         );
   const give = async () => {
     if (await setRoles(read, changes)) {
@@ -152,7 +156,11 @@ export function EngineAskPeople(props: {
       </View>
       {found === undefined ? null : (
         <Sheet title={gt`Give ${{ role: found.name }}`} open onClose={() => setFinding(null)}>
-          <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
+          <SheetScrollView
+            keyboardShouldPersistTaps="always"
+            keyboardDismissMode="on-drag"
+            contentContainerStyle={SHEET_CONTENT}
+          >
             <AvalonPeoplePicker
               several
               choices={avalonPeoplePickerChoices(

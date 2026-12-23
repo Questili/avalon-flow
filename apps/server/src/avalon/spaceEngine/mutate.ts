@@ -21,7 +21,7 @@ export type Break = {
   readonly say: string;
   readonly place: Place;
   /** The formula as it is and as the break has it; absent when a whole rule is dropped. */
-  readonly node?: { readonly path: Path; readonly now: Node };
+  readonly node?: { readonly path: Path; readonly now: Node | ReadonlyArray<string[]> };
 };
 export type Unnoticed = { readonly at: string; readonly say: string; readonly steps: string[] };
 
@@ -123,14 +123,12 @@ function places(c: C): Place[] {
     const base = ["kinds", kind];
     for (const v of Object.keys(k.values))
       out.push({ at: `kinds.${kind}.values.${v}`, path: [...base, "values", v, "node"], kind });
-    k.rules.forEach((r, i) =>
-      out.push({
-        at: `kinds.${kind}.rules.${r.name}`,
-        path: [...base, "rules", String(i), "node"],
-        kind,
-        rule: r.name,
-      }),
-    );
+    k.rules.forEach((r, i) => {
+      const rule = [...base, "rules", String(i)];
+      // Which stage an `always` stands at was never a formula, so nobody could have slipped in it.
+      const path = [...rule, "node", ...(r.while ? ["b"] : [])];
+      out.push({ at: `kinds.${kind}.${r.at}`, path, kind, rule: r.name });
+    });
     for (const [step, rs] of Object.entries(k.only))
       rs.forEach((r, i) =>
         out.push({
@@ -164,6 +162,19 @@ export function breaks(c: C): Break[] {
       const place = { at: `kinds.${kind}.apart`, path, kind, rule: "apart" };
       out.push({ at: place.at, say: slipped.say, place, node: { path, now: slipped.now } });
     }
+    const by = k.apart?.by ?? [];
+    if (by.length > 1)
+      for (const shared of by) {
+        const place = { at: `kinds.${kind}.apart`, path: [], kind, rule: "apart" };
+        const now = by.filter((other) => other !== shared);
+        const node = { path: ["kinds", kind, "apart", "by"], now };
+        out.push({
+          at: place.at,
+          say: `"${shared.join()}" were left out of \`each\``,
+          place,
+          node,
+        });
+      }
     for (const rule of ["unique", "apart"] as const)
       if (k[rule])
         out.push({
@@ -182,8 +193,9 @@ const broken = (def: Def | ReadonlyArray<Def>, b: Break): C => {
   } else if (b.place.rule === "unique" || b.place.rule === "apart") {
     delete c.kinds[b.place.kind!]![b.place.rule];
   } else {
-    const rule = at(c, b.place.path.slice(0, -1));
-    rule.node = TRUE(rule.node);
+    const holder = at(c, b.place.path.slice(0, -1));
+    const name = b.place.path.at(-1)!;
+    holder[name] = TRUE(holder[name]);
   }
   return c;
 };
@@ -359,16 +371,18 @@ function unshownStages(c: C, reached: ReadonlyArray<Seen>): Unnoticed[] {
           .filter((stage) => !said.has(`${k.name}.${stage}`))
           .map((stage) => {
             let ready: Example | undefined;
+            let done: boolean | undefined;
             for (const seen of reached) {
               const hit = seen.s.by[k.name]?.find((r) => !r.undone && r.stage === stage);
               if (!hit) continue;
+              const isIt = isDone(cx(c, seen.s, "owner"), k, hit);
+              done ??= isIt;
               const steps = pathSteps(c, seen);
               if (!steps) continue;
-              const x = cx(c, seen.s, "owner");
               const candidate: Example = {
-                say: `${k.name} at ${stage} is ${isDone(x, k, hit) ? "finished" : "not finished"}`,
+                say: `${k.name} at ${stage} is ${isIt ? "finished" : "not finished"}`,
                 today: seen.s.today,
-                steps: [...steps, { expect: { [`${asId(hit.id)}.done`]: isDone(x, k, hit) } }],
+                steps: [...steps, { expect: { [`${asId(hit.id)}.done`]: isIt } }],
               };
               if (!playExamples(c, { ...c.def, examples: [candidate] }).length) {
                 ready = candidate;
@@ -377,7 +391,7 @@ function unshownStages(c: C, reached: ReadonlyArray<Seen>): Unnoticed[] {
             }
             const snippet = ready
               ? `\nPaste under examples (check the expected answer):\n${formatExampleYaml(ready)}`
-              : `\nAdd an expect step once a record reaches "${stage}", such as:\n  - {expect: {${k.name}_1.done: false}}`;
+              : `\nAdd an expect step once a record reaches "${stage}"${done === undefined ? ", saying whether its `done` is true or false." : `, such as this (check the answer):\n  - {expect: {${k.name}_1.done: ${done}}}`}`;
             return {
               at: `kinds.${k.name}.stages.${stage}`,
               say: `No example says whether one of the ${k.name} at "${stage}" is finished.${snippet}`,

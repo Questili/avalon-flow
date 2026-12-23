@@ -53,6 +53,11 @@ key); press and hold a row on a phone for quick moves.
 - **Rules and look-alikes:** every save checks the Space's rules at once. A refusal says why and
   lists records you can open to fix it—or gives only a plain refusal if hidden records caused it. A
   look-alike entry lets you open the existing record or choose **Keep both**.
+- **Change several at once:** choose **Select several** in a list's menu, tick records or take
+  everything the list matches, then set one field, make one move or delete. You are told how many
+  will change, and which can't and why, before anything is saved. They change together, and one
+  **Undo** takes it all back.
+- **Pin to a chat:** in a record's menu. Everyone in that chat finds it at the top.
 - **Undo:** a short banner offers **Undo** after edits and reversible moves; irreversible changes
   ask you to confirm first.
 - **Through an agent:** ask any agent in your own direct chat to find records, read a figure, or
@@ -162,6 +167,9 @@ Bookings") and tap the confirmation card.
 
 Taking a role away works at once, and the records they added stay. Removing someone from the team
 takes their Space roles too.
+
+Before someone leaves, open them under **Settings → Team**, or open their profile. If they still look
+after open records, **Hand over** gives those to one other person, in every Space you can open.
 
 ## Change a Space or go back
 

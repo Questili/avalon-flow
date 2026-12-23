@@ -27,6 +27,8 @@ export interface RowSlots {
   readonly under?: (row: AvalonSpaceRow) => React.ReactNode;
   /** What this reader may do to it, after the record. */
   readonly end?: (row: AvalonSpaceRow) => React.ReactNode;
+  /** Rows are being chosen, so none leads anywhere. */
+  readonly choosing?: boolean;
   /** Said at the end of a board lane's header, such as the finished lanes folded into it. */
   readonly lane?: (value: string | null) => React.ReactNode;
   /** Finished, good or bad: the name steps back. */

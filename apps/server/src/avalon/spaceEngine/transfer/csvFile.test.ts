@@ -7,6 +7,13 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { parseAmount } from "../../work/money.ts";
+import {
+  detectDateFormats,
+  namesNoCurrency,
+  parseDateTimeCell,
+  parseMoneyValue,
+  parseYesNoCell,
+} from "./csv.ts";
 import * as ImportFile from "./csvFile.ts";
 
 const isChatError = Schema.is(AvalonChatError);
@@ -80,6 +87,51 @@ describe("reading a CSV", () => {
       assert.include(read(plain).headers, "Company");
   });
 
+  it("reads names over two rows, and leaves totals out of the records, saying so", () => {
+    const read = (...lines: ReadonlyArray<string>) =>
+      readOk(new TextEncoder().encode(lines.join("\n")));
+    const merged = read(
+      "Client list 2026,,,,",
+      "",
+      "Name,Contact,,,City",
+      ",Person,Email,Phone,",
+      "Acme,Ana,ana@acme.test,98765,Pune",
+      "",
+      "Orbit,Ben,ben@orbit.test,98766,Delhi",
+      "Name,Contact,,,City",
+      "Cobalt,Cy,,98767,Pune",
+      "Total,3,,,",
+      "Prepared by Rhea,,,,",
+    );
+    assert.deepStrictEqual(merged.headers, [
+      "Name",
+      "Contact Person",
+      "Contact Email",
+      "Contact Phone",
+      "City",
+    ]);
+    assert.deepStrictEqual(
+      merged.rows.map((one) => one.cells[0]),
+      ["Acme", "Orbit", "Cobalt"],
+    );
+    assert.deepStrictEqual(merged.above, ["Client list 2026"]);
+    assert.deepStrictEqual(
+      merged.left?.map((one) => one.line),
+      [8, 10, 11],
+    );
+    // Two of a name are told apart by what stands over them; otherwise that row is only a title.
+    assert.deepStrictEqual(
+      read("Billing,,Shipping,", "City,State,City,State", "Pune,MH,Delhi,DL").headers,
+      ["Billing City", "Billing State", "Shipping City", "Shipping State"],
+    );
+    // An unnamed sum at the end is a total too; a client may still be called Total.
+    assert.strictEqual(read("Name,Due", "Acme,500", "Orbit,700", ",1200").rows.length, 2);
+    assert.strictEqual(read("Name,Due", "Acme,500", "Orbit,700", "Total,1200").rows.length, 2);
+    assert.strictEqual(read("Name,Due", "Acme,500", "Total,700", "Orbit,300").rows.length, 3);
+    assert.strictEqual(read("Name,Due", "Acme,500", "Total Energies,900").rows.length, 2);
+    assert.strictEqual(read("Name,Type,City", "Acme,,", "Orbit,x,y").rows.length, 2);
+  });
+
   it("refuses past its caps and what isn't text, in plain sentences", () => {
     const header = "Company\n";
     const rows = (count: number) => header + "Invented Row\n".repeat(count);
@@ -111,6 +163,11 @@ describe("reading a CSV", () => {
 describe("reading a cell", () => {
   it("reads amounts with their currency and days in the chosen format", () => {
     const money: ReadonlyArray<readonly [string, ReturnType<typeof ImportFile.parseMoneyCell>]> = [
+      ["Rs 1,250", { amount: "1250", currency: "INR" }],
+      ["Rs. 300/-", { amount: "300", currency: "INR" }],
+      ["300 rs", { amount: "300", currency: "INR" }],
+      ["40/-", { amount: "40", currency: undefined }],
+      ["Rs 40 USD", undefined],
       ["18000", { amount: "18000", currency: undefined }],
       ["€18.000,50", { amount: "18000.50", currency: "EUR" }],
       ["18 000 NOK", { amount: "18000", currency: "NOK" }],
@@ -155,5 +212,47 @@ describe("reading a cell", () => {
       ],
       ["2026-04-03", undefined, "2026-04-03", "2026-03-04", undefined],
     );
+  });
+
+  it("reads amounts, days and ticks the ways people write them, and guesses none", () => {
+    const money = (raw: string, signed = false) => {
+      const read = parseMoneyValue(raw, { fallbackCurrency: "INR", signed });
+      return read.ok ? read.minor : read.say;
+    };
+    assert.deepStrictEqual(
+      ["₹ 1,20,000.50", "1.5L", "₹2 lakh", "10k", "1.2 crore", "₹1.5L/-"].map((raw) => money(raw)),
+      [12_000_050, 15_000_000, 20_000_000, 1_000_000, 1_200_000_000, 15_000_000],
+    );
+    assert.deepStrictEqual(
+      ["(500)", "₹ -500", "500-", "(₹ 1,200.50)", "\u2212500"].map((raw) => money(raw, true)),
+      [-50_000, -50_000, -50_000, -120_050, -50_000],
+    );
+    assert.strictEqual(money("(500)"), "This can't be below zero.");
+    // A ledger writes "Cr" for credit, and people write it for crore.
+    assert.include(money("12,500.00 Cr"), "crore or credit");
+    assert.strictEqual(money("50 SEK"), 5_000);
+    assert.deepStrictEqual(
+      ["$ 40", "500", "1.5L", "Rs 500", "US$ 40", "40 USD"].map(namesNoCurrency),
+      [true, true, true, false, false, false],
+    );
+
+    const day = (raw: string) =>
+      parseDateTimeCell(raw, undefined, false, { year: "2026", serial: true });
+    for (const raw of ["12 Dec", "12-Dec-26", "Dec 12, 2026", "Sat, 12th December 2026", "46368"])
+      assert.strictEqual(day(raw), "2026-12-12", raw);
+    for (const raw of ["Dec-26", "31 Feb 2026", "May 2026", "110001"])
+      assert.isUndefined(day(raw), raw);
+    assert.isUndefined(parseDateTimeCell("46368", undefined, false));
+    // One day whichever comes first, so there is nothing to ask.
+    assert.deepStrictEqual(detectDateFormats(["12/12/26", "2026-12-01"]).formats, ["dmy"]);
+    assert.deepStrictEqual(detectDateFormats(["12/12/26", "03/04/26"]).examples, ["03/04/26"]);
+    assert.deepStrictEqual(["Yes", "Y", "✓", "✔️", "✗", "maybe"].map(parseYesNoCell), [
+      true,
+      true,
+      true,
+      true,
+      false,
+      undefined,
+    ]);
   });
 });

@@ -23,18 +23,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { sha256Hex } from "../../shortHash.ts";
 import { companyFacts } from "../service/companyFacts.ts";
+import { begin } from "../service/lists.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { fromSql, Query, type After, type Statement } from "../sql.ts";
 import { pageAndSums, tallied, toRow, type Row } from "../store/answers.ts";
 import { namesOf, readCatalog } from "../store/catalog.ts";
 import type { ListAnswer } from "../types.ts";
-import {
-  drawViewListBlock,
-  openViewRoom,
-  resolveListSpec,
-  sanitizeChoice,
-  viewAllowed,
-} from "./spec.ts";
+import { drawViewListBlock, resolveListSpec, sanitizeChoice, viewAllowed } from "./spec.ts";
 import { buildViewListSql, decodeViewCursor, encodeViewCursor } from "./sqlView.ts";
 import { settledAs } from "../settled.ts";
 
@@ -105,7 +100,7 @@ const make = Effect.gen(function* () {
 
   const query = Effect.fn("SpaceViews.query")(
     function* (asker: SpaceAsker, input: AvalonEngineViewQueryInput) {
-      const room = yield* openViewRoom(asker);
+      const room = yield* begin(asker);
       const spec = yield* resolveListSpec(room, input);
       if (!spec) return yield* notTheirs;
       const ok = yield* viewAllowed(room, spec, {
@@ -210,7 +205,7 @@ const make = Effect.gen(function* () {
 
   const list = Effect.fn("SpaceViews.list")(
     function* (asker: SpaceAsker, input: AvalonEngineViewsListInput) {
-      const room = yield* openViewRoom(asker);
+      const room = yield* begin(asker);
       const spec = yield* resolveListSpec(room, input);
       if (!spec) return yield* notTheirs;
       const rows = yield* sql<SavedRow>`SELECT view_id, owner_id, shared, name, spec, updated_at
@@ -267,7 +262,7 @@ const make = Effect.gen(function* () {
 
   const save = Effect.fn("SpaceViews.save")(
     function* (asker: SpaceAsker, input: AvalonEngineViewSaveInput) {
-      const room = yield* openViewRoom(asker);
+      const room = yield* begin(asker);
       const spec = yield* resolveListSpec(room, input);
       if (!spec) return yield* notTheirs;
       if (input.shared && !asker.who.owner) return yield* ownersOnly;
@@ -327,7 +322,7 @@ const make = Effect.gen(function* () {
 
   const remove = Effect.fn("SpaceViews.remove")(
     function* (asker: SpaceAsker, input: AvalonEngineViewDeleteInput) {
-      const room = yield* openViewRoom(asker);
+      const room = yield* begin(asker);
       const spec = yield* resolveListSpec(room, input);
       if (!spec) return yield* notTheirs;
       const [existing] = yield* sql<{
@@ -356,7 +351,7 @@ const make = Effect.gen(function* () {
 
   const keep = Effect.fn("SpaceViews.keep")(
     function* (asker: SpaceAsker, input: AvalonEngineViewKeepInput) {
-      const room = yield* openViewRoom(asker);
+      const room = yield* begin(asker);
       const spec = yield* resolveListSpec(room, input);
       if (!spec) return yield* notTheirs;
       const rows = yield* sql<{ view_id: string }>`SELECT view_id FROM avalon_engine_saved_views

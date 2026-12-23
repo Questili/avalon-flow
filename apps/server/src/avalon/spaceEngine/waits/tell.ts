@@ -91,6 +91,7 @@ export interface Told {
   /** The whole sentence, for when it is the only thing to say. */
   readonly line: string;
   readonly title: string;
+  readonly id: string;
   /** What is said of this one and its like: "Past due: Rent and Hall." */
   readonly as: (titles: string) => string;
   /** Those with the same one are said together. */
@@ -107,5 +108,8 @@ export const oneOrSeveral = (all: ReadonlyArray<Told>, rest: (count: number) => 
         ),
         ...(all.length > SHOWN ? [rest(all.length - SHOWN)] : []),
       ].join(" ");
+
+export const namesOfTold = (all: ReadonlyArray<Told>) =>
+  all.slice(0, SHOWN).map(({ title, id }) => ({ text: title, key: id }));
 
 export const waitAboutKey = (recordId: string, wait: string) => `engine-wait:${recordId}:${wait}`;

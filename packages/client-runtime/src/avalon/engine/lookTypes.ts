@@ -146,6 +146,8 @@ export interface AvalonListLook {
   readonly titleColumn: AvalonEngineColumn | null;
   /** The rest, matching each row's `cells`. */
   readonly columns: ReadonlyArray<AvalonEngineColumn>;
+  /** What its rows end with, though a row with nothing there ends with another amount it has. */
+  readonly ends: AvalonEngineColumn | null;
   /** Left out because every record has the same value; said once, above the list. */
   readonly same: ReadonlyArray<AvalonCellLook>;
   readonly rows: ReadonlyArray<AvalonRowLook>;

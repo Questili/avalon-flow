@@ -49,6 +49,7 @@ export const AVALON_BILLS = {
   theRest: "Kept, dropped or still reading",
   batchTitle: (addedAt: string, now: Date) =>
     `Bills added on ${avalonBillDay(addedAt, now)}, ${timeOfDay.format(new Date(addedAt))}`,
+  toLookAt: (bills: number) => (bills === 1 ? "1 bill to look at" : `${bills} bills to look at`),
   newest: (addedAt: string, now: Date) => `Newest on ${avalonBillDay(addedAt, now)}`,
   state: {
     reading: "Reading…",

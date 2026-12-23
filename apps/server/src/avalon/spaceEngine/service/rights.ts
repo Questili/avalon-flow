@@ -1,4 +1,4 @@
-import { canHave, grantsOf, listOpen, maySet, mayRead, topKind } from "../engine.ts";
+import { canHave, grantsOf, listOpen, maySet, mayRead } from "../engine.ts";
 import type { C, CGrant, CList } from "../lang.ts";
 import { leavesOut } from "../sight.ts";
 import type { RawRow, Who } from "../types.ts";
@@ -12,23 +12,17 @@ export const rightsOf = (c: C, who: Who) => {
       isPart(kind) ? "edit" : act === "reverse" && !c.kinds[kind]!.d.posted ? "add" : act,
     );
   /**
-   * What counts for one record. A store that doesn't say which roles show it gets only what every
-   * one of the person's roles for the kind allows.
+   * What counts for one record. A store that doesn't say which grants open it gets only what every
+   * one of the person's grants for the kind allows.
    */
   const mayWith = (row: RawRow, act: string) => {
     if (who.owner) return true;
     const { d, part } = c.kinds[row.kind]!;
     if (act === "reverse" && !d.posted && !part && row.asAdded !== true) return false;
-    const top = topKind(c, row.kind);
-    const held = who.roles.flatMap((role) => {
-      const grant = c.roles[role]?.[top];
-      return grant === undefined ? [] : [{ role, grant }];
-    });
+    const held = grantsOf(c, who, row.kind);
     if (row.through === undefined)
-      return held.length > 0 && held.every(({ grant }) => gives(grant, row.kind, act));
-    return held.some(
-      ({ role, grant }) => row.through!.includes(role) && gives(grant, row.kind, act),
-    );
+      return held.length > 0 && held.every((grant) => gives(grant, row.kind, act));
+    return held.some((grant) => row.through!.includes(grant.at) && gives(grant, row.kind, act));
   };
   return {
     opens: (kind: string) => who.owner || grantsOf(c, who, kind).length > 0,

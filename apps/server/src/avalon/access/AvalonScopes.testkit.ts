@@ -97,6 +97,10 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
         (id) => Effect.sync(() => homes.set(name, id)),
       );
 
+    /** Someone leaves. A record can't name them after this, so name them first. */
+    const leave = (id: string) =>
+      sql`UPDATE avalon_people SET removed_at = ${AT} WHERE person_id = ${person(id)}`;
+
     let serial = 0;
     const addDoc = (seed: DocSeed) =>
       sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind,
@@ -219,6 +223,7 @@ export const seedCompany = (tag: string, people: ReadonlyArray<PersonSeed>) =>
       orgId,
       person,
       record,
+      leave,
       addHome,
       addDoc,
       addMailVersion,

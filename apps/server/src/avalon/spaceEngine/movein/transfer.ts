@@ -22,7 +22,16 @@ import { todaysFigures } from "../compare/figures.ts";
 import { EVERYONE } from "../store/held.ts";
 import { membersOf, openedBy, type RoleGiven } from "../compare/members.ts";
 import { compile, type C, type Def } from "../lang.ts";
-import { columnOf, fitTables, tableOf, toColumn, type Catalog } from "../store/catalog.ts";
+import { alikeText } from "../reader.ts";
+import {
+  alikeColumn,
+  alikeFields,
+  columnOf,
+  fitTables,
+  tableOf,
+  toColumn,
+  type Catalog,
+} from "../store/catalog.ts";
 import type { Source } from "../types.ts";
 import { yaml } from "../yaml.ts";
 import { ensureKeysTable, normalizeKey } from "../search/keys.ts";
@@ -157,6 +166,8 @@ const insertRecords = Effect.fn("SpaceMovein.insertRecords")(function* (input: {
     const table = catalog.get(kind)!;
     const fields = input.c.kinds[kind]!.fields;
     const columns = [...table.live.values()];
+    const compared = alikeFields(input.c.kinds[kind]!);
+    const alike = columns.filter((column) => compared.has(column.name));
     const rows = records.map((rec) => {
       const rid = rids.get(rec.id)!;
       const changedAt = moment(rec.from.changedAt);
@@ -188,6 +199,10 @@ const insertRecords = Effect.fn("SpaceMovein.insertRecords")(function* (input: {
           const held = toColumn(column, rec.cells[column.name], rids);
           return typeof held === "bigint" ? Number(held) : held;
         }),
+        ...alike.map(({ name }) => {
+          const text = rec.cells[name];
+          return typeof text === "string" ? alikeText(text) : null;
+        }),
       ];
     });
     yield* insertMany(
@@ -206,6 +221,7 @@ const insertRecords = Effect.fn("SpaceMovein.insertRecords")(function* (input: {
         "repeated",
         "gone_at",
         ...columns.map((column) => columnOf(column.field)),
+        ...alike.map((column) => alikeColumn(column.field)),
       ],
       rows,
     );
@@ -323,7 +339,7 @@ const renamedIn = Effect.fn("SpaceMovein.renamed")(function* (
   const renamed = leftovers();
   for (const rec of brought.records) {
     const kind = c.kinds[rec.kind]!;
-    const title = kind.d.title;
+    const [title] = kind.title;
     if (title === undefined || kind.fields[title]?.d.type !== "serial") continue;
     const was = called.get(rec.from.recordId);
     if (was === undefined || brought.idOf.get(rec.from.recordId) !== rec.id) continue;

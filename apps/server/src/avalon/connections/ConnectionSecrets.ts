@@ -59,6 +59,8 @@ const secretName = (connectionId: string) => `${STORED_ID.connectionDash}${conne
 const picturesName = (vendor: string) => `${STORED_ID.picturesDash}${vendor}`;
 // The store keeps each secret as `<name>.bin`; connection ids are `conn_` and 24 hex digits.
 const storedName = new RegExp(String.raw`^${STORED_ID.connectionDash}(conn_[0-9a-f]{24})\.bin$`);
+// Statement passwords an earlier version kept; a password is typed for each file now.
+const statementPassword = /^(avalon-statement-[0-9a-f]{24})\.bin$/;
 
 /**
  * Connection credentials, kept only in the server's secret store (a 0600 file in its 0700
@@ -101,6 +103,8 @@ export class AvalonConnectionSecrets extends Context.Service<
     readonly removePicturesKey: (vendor: string) => Effect.Effect<void, AvalonChatError>;
     /** The connection ids that have a credential stored, for the sweep at start. */
     readonly stored: () => Effect.Effect<ReadonlyArray<string>, AvalonChatError>;
+    /** Deletes every statement password still kept, for the same sweep. */
+    readonly removeStatementPasswords: () => Effect.Effect<void, AvalonChatError>;
   }
 >()("t3/avalon/connections/ConnectionSecrets/AvalonConnectionSecrets") {}
 
@@ -168,6 +172,15 @@ const make = Effect.gen(function* () {
         return match === null ? [] : [match[1]!];
       });
     }),
+    removeStatementPasswords: Effect.fn("AvalonConnectionSecrets.removeStatementPasswords")(
+      function* () {
+        for (const file of yield* fs.readDirectory(config.secretsDir)) {
+          const name = statementPassword.exec(file)?.[1];
+          if (name !== undefined) yield* store.remove(name);
+        }
+      },
+      Effect.mapError(() => unavailable),
+    ),
   });
 });
 

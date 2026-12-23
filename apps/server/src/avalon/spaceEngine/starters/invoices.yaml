@@ -752,7 +752,7 @@ kinds:
         foot: This is a quotation, not a tax invoice.
   quote_lines:
     title: what
-    words: { one: Line, many: Lines, add: Add line }
+    words: { one: Quote line, many: Quote lines, add: Add line }
     currency: quote
     fields:
       quote: { words: Quote, type: link, to: quotes, need: true, part: true }
@@ -977,7 +977,7 @@ screens:
         show: [number, what, client, status, due_on, days_late, owed],
         as: [rows, table, calendar],
         on: due,
-        sort: due,
+        sort: due_on,
         total: owed,
       }
     drafts:
@@ -2633,6 +2633,12 @@ examples:
               place_of_supply: Karnataka,
             },
         }
+      - { add: quotes, as: typed, with: { what: Reprint, typed_total: 1180, typed_tax: 180 } }
+      - { expect: { typed.tax: 180, typed.one_rate: 18 } }
+      - { edit: typed, with: { typed_tax: 100 } }
+      - { expect: { typed.tax: 100, typed.one_rate: 0 } }
+      - { edit: typed, with: { typed_tax: null } }
+      - { expect: { typed.tax: 180, typed.one_rate: 18 } }
       - { add: quotes, as: q, with: { what: Labels, client: kaveri } }
       - { add: quote_lines, as: art, with: { quote: q, what: Artwork, qty: 12, rate: 850.35 } }
       - {

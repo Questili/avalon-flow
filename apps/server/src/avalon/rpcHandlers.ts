@@ -39,6 +39,7 @@ import { makeAvalonChatHandlers } from "./chat/rpcHandlers.ts";
 import { makeAvalonConnectionHandlers } from "./connections/rpcHandlers.ts";
 import { makeAvalonOutsideMediaHandlers } from "./media/rpcHandlers.ts";
 import { makeAvalonMemoryHandlers } from "./memory/rpcHandlers.ts";
+import { AvalonDevClock } from "./DevClock.ts";
 import { AvalonServer, type Services } from "./AvalonServer.ts";
 import { accessOf } from "./people/AvalonAccess.ts";
 import { heldHandovers } from "./people/handoverRows.ts";
@@ -189,12 +190,21 @@ export const makeAvalonHandlers = Effect.fn("makeAvalonHandlers")(function* (
   const sessions = yield* Effect.serviceOption(SessionStore);
   const decisionModel = yield* Effect.serviceOption(AvalonDecisionModel);
   const services = Option.flatMap(avalon, (avalon) => avalon.services);
+  const onAvalonClock = <S extends object>(handlers: S): S =>
+    Option.match(services, {
+      onNone: () => handlers,
+      onSome: (context) =>
+        Option.match(Context.getOption(context, AvalonDevClock), {
+          onNone: () => handlers,
+          onSome: (clock) => clock.onAvalonClock(handlers),
+        }),
+    });
   const touchMemberSession = makeMemberSessionTouch(session, Option.getOrUndefined(sessions));
   const chat = yield* makeAvalonChatHandlers(session);
   const handlers = group.of({
     ...(yield* makeAvalonPeopleHandlers(session)),
-    ...(yield* makeAvalonEngineHandlers(session)),
-    ...(yield* makeAvalonEngineLiveHandlers(session)),
+    ...onAvalonClock(yield* makeAvalonEngineHandlers(session)),
+    ...onAvalonClock(yield* makeAvalonEngineLiveHandlers(session)),
     ...(yield* makeAvalonCompanySettingsHandlers(session)),
     ...(yield* makeAvalonTasksKeyHandlers(session)),
     ...chat,
@@ -270,7 +280,6 @@ const outsideFamilies = [
   "github",
   "social",
   "docs",
-  "bankSenders",
   "billSenders",
   "bills",
 ] as const;
@@ -282,15 +291,12 @@ const prefixes = outsideFamilies.map((family) => `avalon.${family}.`);
 const isOutside = (rpc: AvalonRpc): rpc is OutsideRpc =>
   prefixes.some((prefix) => rpc._tag.startsWith(prefix));
 const outsideGroup = RpcGroup.make(...AvalonRpcs.filter(isOutside));
-type UiRpc = Extract<AvalonRpc, { readonly _tag: `avalon.ui.${string}` }>;
-const isUi = (rpc: AvalonRpc): rpc is UiRpc => rpc._tag.startsWith("avalon.ui.");
-const uiGroup = RpcGroup.make(...AvalonRpcs.filter(isUi));
 type EngineRpc = Extract<AvalonRpc, { readonly _tag: `avalon.engine.${string}` }>;
 const isEngine = (rpc: AvalonRpc): rpc is EngineRpc => rpc._tag.startsWith("avalon.engine.");
 const engineGroup = RpcGroup.make(...AvalonRpcs.filter(isEngine));
-type OtherRpc = Exclude<AvalonRpc, WorkRpc | OutsideRpc | UiRpc | EngineRpc>;
+type OtherRpc = Exclude<AvalonRpc, WorkRpc | OutsideRpc | EngineRpc>;
 const isOther = (rpc: AvalonRpc): rpc is OtherRpc =>
-  !isWork(rpc) && !isOutside(rpc) && !isUi(rpc) && !isEngine(rpc);
+  !isWork(rpc) && !isOutside(rpc) && !isEngine(rpc);
 const otherGroup = RpcGroup.make(...AvalonRpcs.filter(isOther));
 
 export const makeAvalonHandlerContext = Effect.fn("AvalonRpc.handlers")(function* (
@@ -300,12 +306,10 @@ export const makeAvalonHandlerContext = Effect.fn("AvalonRpc.handlers")(function
   const work: Pick<typeof handlers, WorkRpc["_tag"]> = handlers;
   const other: Pick<typeof handlers, RpcGroup.Rpcs<typeof otherGroup>["_tag"]> = handlers;
   const outside: Pick<typeof handlers, OutsideRpc["_tag"]> = handlers;
-  const ui: Pick<typeof handlers, UiRpc["_tag"]> = handlers;
   const engine: Pick<typeof handlers, EngineRpc["_tag"]> = handlers;
   return Context.mergeAll(
     yield* workGroup.toHandlers(work),
     yield* outsideGroup.toHandlers(outside),
-    yield* uiGroup.toHandlers(ui),
     yield* engineGroup.toHandlers(engine),
     yield* otherGroup.toHandlers(other),
   );

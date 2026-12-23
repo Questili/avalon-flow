@@ -11,6 +11,7 @@ import {
   type AvalonReactionEmoji,
   type AvalonWidget,
   avalonWhenFormat,
+  type AvalonMessageLinkTarget,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
@@ -50,12 +51,10 @@ import {
   avalonFoldedWords,
   avalonMessageLabel,
   avalonMessageLinks,
-  avalonNoteParts,
   avalonPlainText,
   avalonViaCodingAgentBadge,
   avalonWithdrawnLine,
   type AvalonFeedRow,
-  type AvalonNoticeOpen,
   AVALON_CHAT_COPY,
 } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
@@ -109,6 +108,7 @@ import {
   avalonStreamLayout,
   type AvalonMessageLayout,
 } from "@t3tools/client-runtime/avalon/avalonMessagePage";
+import { avalonNoticeParts } from "@t3tools/client-runtime/avalon/avalonNotice";
 import { AVALON_VISUAL_CARD_TYPE } from "@t3tools/shared/avalonVisual";
 import { AgentMessageFoldHeader, MessageAttachmentList } from "../../threads/ThreadFeed";
 import { attachmentImageGallery } from "../../threads/messageImageGallery";
@@ -1113,8 +1113,8 @@ export function AvalonSystemLine(props: {
   readonly row: SystemRow;
   readonly onRetry: (() => void) | null;
   readonly retryDisabled: boolean;
-  /** Opens the task or project the line names, when it names one. */
-  readonly onOpen: (open: AvalonNoticeOpen) => void;
+  /** Opens what the line names. */
+  readonly onOpen: (to: AvalonMessageLinkTarget) => void;
   /** Opens a web address in the line, as one in an agent's message opens. */
   readonly onLinkPress: (href: string) => void;
   /** Opens Agents, for the notice that no agent is running. */
@@ -1126,7 +1126,7 @@ export function AvalonSystemLine(props: {
     readonly direct: boolean | undefined;
   };
 }) {
-  const { open, title } = props.row;
+  const { title } = props.row;
   const resolve = useMessages();
   const [asking, setAsking] = useState(false);
   if (props.onRetry === null && avalonIsRawDiagnosticNoise(props.row.message.body)) return null;
@@ -1154,17 +1154,22 @@ export function AvalonSystemLine(props: {
       </View>
     );
   const text = avalonSystemLineText(props.row, resolve);
-  const parts = avalonNoteParts(text);
-  const inline =
-    open !== null && askId === undefined && parts[0]?.text === text && parts[0].href === null;
+  const { whole, parts } = avalonNoticeParts(text, props.row.message.links);
+  const inline = whole !== null && askId === undefined;
   const lineText = (
     <Text
       textRole="caption"
       className={cn("text-center text-foreground-muted", inline && "underline")}
     >
       {parts.map((part, index) => {
-        const { href } = part;
-        return href === null ? (
+        const { href, link } = part;
+        const open =
+          href !== null
+            ? () => props.onLinkPress(href)
+            : link !== null && !inline
+              ? () => props.onOpen(link.to)
+              : null;
+        return open === null ? (
           part.text
         ) : (
           <Text
@@ -1172,7 +1177,7 @@ export function AvalonSystemLine(props: {
             key={index}
             accessibilityRole="link"
             className="underline"
-            onPress={() => props.onLinkPress(href)}
+            onPress={open}
           >
             {part.text}
           </Text>
@@ -1185,9 +1190,8 @@ export function AvalonSystemLine(props: {
       {inline ? (
         <Pressable
           accessibilityRole="link"
-          accessibilityHint={open.label}
           className="min-h-11 justify-center active:opacity-70"
-          onPress={() => props.onOpen(open)}
+          onPress={() => props.onOpen(whole.to)}
         >
           {lineText}
         </Pressable>
@@ -1197,13 +1201,6 @@ export function AvalonSystemLine(props: {
         <Pressable accessibilityRole="button" onPress={() => setAsking(true)}>
           {lineText}
         </Pressable>
-      )}
-      {open === null || inline ? null : (
-        <Chip
-          label={open.label}
-          icon={open.kind === "project" ? "folder.fill" : "checkmark.circle"}
-          onPress={() => props.onOpen(open)}
-        />
       )}
       {props.onRetry === null ? null : (
         <Chip

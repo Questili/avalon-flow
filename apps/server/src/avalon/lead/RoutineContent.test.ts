@@ -384,7 +384,7 @@ it.effect("morning keeps the four-day-old commitment beside the live company mai
         Effect.provideService(Statement.SpanPropagationEnabled, true),
       );
       // A fixed cost, whatever the records: one load of the company's Spaces is 11 of these.
-      assert.lengthOf(statements, 36);
+      assert.lengthOf(statements, 37);
       assert.include(facts.dueToday[0], {
         title: "Rhea to sign in to the Accounts mailbox",
         written: "Thu 5 Nov, 4 days ago",
@@ -638,7 +638,9 @@ it.effect(
         const sql = yield* SqlClient.SqlClient;
         yield* sql`INSERT INTO avalon_orgs VALUES ('other-org', 'Other', ${timestamp})`;
         const other = AvalonOrgId.make("other-org");
-        const by = AvalonPersonId.make("owner");
+        const by = AvalonPersonId.make("other-owner");
+        yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES (${by}, ${other}, 'other', 'Other', ${timestamp}, 'owner')`;
         yield* addTask(other, by, { title: "Invented other work" });
         assert.strictEqual(
           yield* addTask(other, by, { title: "Invented other secret", also: { private: "yes" } }),
@@ -750,7 +752,7 @@ it.effect("a company with nothing linked reads GitHub only for its reviews and a
         statements.filter((statement) => statement.includes("avalon_connections")),
         1,
       );
-      assert.lengthOf(statements, 22);
+      assert.lengthOf(statements, 23);
     }),
     {
       linkReader: {

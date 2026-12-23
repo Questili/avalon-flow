@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AVALON_WEEKDAYS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { AVALON_COMPANY } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
@@ -22,17 +21,11 @@ import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
-import {
-  AvalonGateView,
-  AvalonWorkLoading,
-  AvalonWorkTextField,
-  useAvalonAskBeforeDiscard,
-} from "./components/AvalonWorkPieces";
+import { AvalonWorkTextField, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/AvalonFormShell";
+import { AvalonCompanyEditing } from "./AvalonCompanyForm";
 import { avalonClient } from "./state/avalonClient";
-import { avalonHostConnected, useAvalonGate } from "./state/useAvalonHost";
-import { useAvalonCompanyProfile } from "./state/useAvalonMoney";
+import { avalonHostConnected } from "./state/useAvalonHost";
 import type { AvalonWorkTarget } from "./state/useAvalonWork";
 
 /** Which days the company works, under Company details. */
@@ -80,39 +73,7 @@ export function AvalonWorkdaysFormScreen({ route }: StaticScreenProps<AvalonWork
   return target === null ? (
     <FormMessage title={m(AVALON_WORKDAYS.edit)}>{NO_LINK}</FormMessage>
   ) : (
-    <WorkdaysRead {...target} />
-  );
-}
-
-function WorkdaysRead(props: AvalonWorkTarget) {
-  const m = useMessages();
-  const gate = useAvalonGate(
-    avalonClient.companyRead.permissionStateAtom(props.environmentId),
-    props.environmentId,
-  );
-  const canEdit = useAtomValue(avalonClient.companyProfileSet.permissionAtom(props.environmentId));
-  const { state, refresh } = useAvalonCompanyProfile(props, gate === null);
-  if (gate === null && canEdit && state._tag === "ready")
-    return <WorkdaysForm {...props} profile={state.value} refresh={refresh} />;
-  return (
-    <FormMessage title={m(AVALON_WORKDAYS.edit)}>
-      {gate !== null || !canEdit || state._tag === "refused" ? (
-        <AvalonGateView
-          gate={gate ?? "refused"}
-          refused={AVALON_COMPANY.onlyOwner}
-          label={AVALON_COMPANY.title}
-        />
-      ) : state._tag === "loading" ? (
-        <AvalonWorkLoading label={AVALON_COMPANY.loading} />
-      ) : (
-        <AvalonLoadFailed
-          variant="sheet"
-          title={AVALON_COMPANY.loadFailed}
-          cause={state._tag === "failed" ? state.cause : null}
-          onRetry={refresh}
-        />
-      )}
-    </FormMessage>
+    <AvalonCompanyEditing {...target} title={m(AVALON_WORKDAYS.edit)} form={WorkdaysForm} />
   );
 }
 

@@ -257,8 +257,6 @@ export const SHARED_TOOLS = {
   // Like a chart, in the sealed frame; its figures are checked against everyone behind the
   // turn (`AvalonLevelGate.visual`).
   avalon_visual: "allowed",
-  // Its words are checked against everyone behind the turn (`AvalonLevelGate.ui`).
-  avalon_ui: "allowed",
   avalon_chat_read: inAskedChat,
   // Helpers read as this turn, so each of their calls passes this turn's gates (`helperTurn`).
   avalon_helpers: "allowed",

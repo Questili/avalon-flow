@@ -1,32 +1,46 @@
 import { fieldWord, listed, manyOf, oneOf } from "../build/words.ts";
 import { checksOf, cx, type Rec, type State } from "../engine.ts";
 import { largest, placesOf, show, walk, type C, type Node } from "../lang.ts";
-import type { Misfit } from "../types.ts";
 
 const NAMED = 5;
 
-/** "2 visits are at…: Shop and Sign." */
-const said = (c: C, kind: string, records: ReadonlyArray<Rec>, what: (one: boolean) => string) => {
-  const title = c.kinds[kind]!.d.title;
-  const names = records.slice(0, NAMED).map((rec) => {
-    const words = title === undefined ? undefined : rec.f[title];
-    return typeof words === "string" && words !== "" ? `“${words}”` : rec.id;
-  });
-  const more = records.length - names.length;
+/** Records a new version would leave wrong, before anyone has looked up what they are called. */
+export type Unfit = {
+  readonly place: string;
+  readonly ids: ReadonlyArray<string>;
+  /** "2 visits are at…: Shop and Sign." */
+  readonly say: (called: ReadonlyMap<string, string>) => string;
+};
+const said = (
+  c: C,
+  place: string,
+  kind: string,
+  records: ReadonlyArray<Rec>,
+  what: (one: boolean) => string,
+): Unfit => {
+  const ids = records.slice(0, NAMED).map((rec) => rec.id);
+  const more = records.length - ids.length;
   const one = records.length === 1;
   const who = one ? oneOf(c.def, kind) : manyOf(c.def, kind);
-  return `${records.length} ${who} ${what(one)}: ${listed([...names, ...(more > 0 ? [`${more} more`] : [])])}.`;
+  return {
+    place,
+    ids,
+    say: (called) => {
+      const names = ids.map((id) => (called.has(id) ? `“${called.get(id)!}”` : id));
+      return `${records.length} ${who} ${what(one)}: ${listed([...names, ...(more > 0 ? [`${more} more`] : [])])}.`;
+    },
+  };
 };
 
 /** Live records whose kind, step, choice or sort of value the new definition doesn't have. */
-export function lostPlaces(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
-  const out: Array<Misfit> = [];
+export function lostPlaces(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Unfit> {
+  const out: Array<Unfit> = [];
   for (const [kind, all] of Map.groupBy(records, (rec) => rec.kind)) {
     const before = was.kinds[kind]!;
     const after = now.kinds[kind];
     const place = `kinds.${kind}`;
     const lost = (at: string, some: ReadonlyArray<Rec>, what: (one: boolean) => string) => {
-      if (some.length > 0) out.push({ place: at, say: said(was, kind, some, what) });
+      if (some.length > 0) out.push(said(was, at, kind, some, what));
     };
     if (after === undefined) {
       lost(
@@ -78,7 +92,7 @@ export function lostPlaces(was: C, now: C, records: ReadonlyArray<Rec>): Readonl
  * The same for a Space that comes back when what it was can't be read any more: records already in
  * the new tables, at a step or with a choice the new definition doesn't have.
  */
-export function strayPlaces(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
+export function strayPlaces(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Unfit> {
   const strays = records.filter((rec) => was.kinds[rec.kind] === undefined && !rec.undone);
   return [...Map.groupBy(strays, (rec) => rec.kind)].flatMap(([kind, all]) => {
     const { stages, fields } = now.kinds[kind]!;
@@ -93,12 +107,12 @@ export function strayPlaces(was: C, now: C, records: ReadonlyArray<Rec>): Readon
     if (lost.length === 0) return [];
     const what = (one: boolean) =>
       `${one ? "is" : "are"} at a step or ${one ? "has" : "have"} a choice that version doesn't have`;
-    return [{ place: `kinds.${kind}`, say: said(now, kind, lost, what) }];
+    return [said(now, `kinds.${kind}`, kind, lost, what)];
   });
 }
 
 /** Records with a number of more decimals than its field keeps now: it would be read cut short. */
-export function strayValues(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
+export function strayValues(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Unfit> {
   const live = records.filter((rec) => was.kinds[rec.kind] !== undefined && !rec.undone);
   return [...Map.groupBy(live, (rec) => rec.kind)].flatMap(([kind, all]) =>
     Object.values(now.kinds[kind]!.fields).flatMap(({ name, ty }) => {
@@ -110,13 +124,13 @@ export function strayValues(was: C, now: C, records: ReadonlyArray<Rec>): Readon
       if (stray.length === 0) return [];
       const what = (one: boolean) =>
         `${one ? "has" : "have"} ${fieldWord(now.def, kind, name)} with more decimals than that version keeps`;
-      return [{ place: `kinds.${kind}.fields.${name}`, say: said(now, kind, stray, what) }];
+      return [said(now, `kinds.${kind}.fields.${name}`, kind, stray, what)];
     }),
   );
 }
 
 /** Records, reversed ones too, with a number that no longer fits once its field keeps more decimals. */
-export function outgrown(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Misfit> {
+export function outgrown(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyArray<Unfit> {
   return [...Map.groupBy(records, (rec) => rec.kind)].flatMap(([kind, all]) =>
     Object.entries(was.kinds[kind]!.fields).flatMap(([name, { ty }]) => {
       const next = now.kinds[kind]?.fields[name]?.ty;
@@ -129,7 +143,7 @@ export function outgrown(was: C, now: C, records: ReadonlyArray<Rec>): ReadonlyA
       if (over.length === 0) return [];
       const what = (one: boolean) =>
         `${one ? "has" : "have"} ${fieldWord(was.def, kind, name)} too large to keep with ${places} decimals`;
-      return [{ place: `kinds.${kind}.fields.${name}`, say: said(was, kind, over, what) }];
+      return [said(was, `kinds.${kind}.fields.${name}`, kind, over, what)];
     }),
   );
 }
@@ -164,7 +178,7 @@ function broken(c: C, state: State, skip: (kind: string) => boolean) {
     if (check.compares && skip(check.kind)) continue;
     const recs = (state.by[check.kind] ?? []).filter((rec) => !rec.undone && check.bad(x, rec));
     if (recs.length === 0) continue;
-    const at = `kinds.${check.kind}.${check.compares ? "" : "rules."}${check.name}`;
+    const at = `kinds.${check.kind}.${check.place}`;
     out.set(at, { say: check.say, kind: check.kind, at, recs });
   }
   return out;
@@ -174,7 +188,7 @@ function broken(c: C, state: State, skip: (kind: string) => boolean) {
 export function brokenRules(
   was: { readonly c: C; readonly state: State },
   now: { readonly c: C; readonly state: State },
-): ReadonlyArray<Misfit> {
+): ReadonlyArray<Unfit> {
   const same = (kind: string) =>
     was.c.kinds[kind] !== undefined && clashes(was.c, kind) === clashes(now.c, kind);
   const found = [...broken(now.c, now.state, same).values()];
@@ -185,15 +199,13 @@ export function brokenRules(
     const fresh = recs.filter((rec) => !already.has(rec.id));
     if (fresh.length === 0) return [];
     return [
-      {
-        place: at,
-        say: said(
-          now.c,
-          kind,
-          fresh,
-          (one) => `${one ? "breaks" : "break"} a rule of that version, “${say}”`,
-        ),
-      },
+      said(
+        now.c,
+        at,
+        kind,
+        fresh,
+        (one) => `${one ? "breaks" : "break"} a rule of that version, “${say}”`,
+      ),
     ];
   });
 }

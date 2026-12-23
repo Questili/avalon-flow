@@ -15,11 +15,9 @@ import {
   type AvalonMessage,
   type AvalonOrgsListResult,
   type AvalonPersonId,
-  type AvalonRecordKey,
   type AvalonWaitingItem,
   type AvalonWidget,
   avalonIsBrief,
-  avalonIsMoveNotice,
   avalonNoticeWords,
   avalonThreadLinksAsWords,
   avalonPlainTables,
@@ -280,8 +278,6 @@ export type AvalonFeedRow =
       readonly openAgents: boolean;
       /** The viewer's message to send again when the lead didn't answer it; null offers nothing. */
       readonly retry: AvalonMessagesRetryInput | null;
-      /** The task or project a hand-off notice is about, to open from the line; null for none. */
-      readonly open: AvalonNoticeOpen | null;
     }
   /**
    * Words carried into this chat (`relay`): `sent_by` what one agent asked another, `reply_from`
@@ -360,27 +356,6 @@ const avalonRelayAfterReading = (relay: NonNullable<AvalonMessage["relay"]>) =>
 
 const isSystem = (message: AvalonMessage) =>
   message.kind === "system" || message.author._tag === "system";
-
-/** What a notice opens: a task ("W-7", "M-2") or a project ("P-2"). */
-export type AvalonNoticeOpen = {
-  readonly key: AvalonRecordKey;
-  readonly kind: "task" | "project";
-  readonly label: string;
-};
-const NOTICE_KEY = /\b([A-Z]{1,4})-(\d{1,6})\b/;
-/** The one entry a hand-off notice names, to open from it; a list of several opens none. */
-const avalonNoticeOpen = (message: Pick<AvalonMessage, "messageId" | "body">) => {
-  if (!avalonIsMoveNotice(message.messageId) || message.body.includes("\n")) return null;
-  const found = NOTICE_KEY.exec(message.body);
-  if (found === null) return null;
-  const key: AvalonRecordKey = `${found[1]}-${found[2]}`;
-  const project = found[1] === "P";
-  return {
-    key,
-    kind: project ? "project" : "task",
-    label: project ? "Open project" : "Open task",
-  } satisfies AvalonNoticeOpen;
-};
 
 // The no-agent notice leads with a heading paragraph ("No agent is running\n\nNobody is …").
 const NOTICE_HEADING = /^([^\n.:!?]{1,60})\n\n([\s\S]+)$/;
@@ -869,7 +844,6 @@ export function buildAvalonFeedRows(
             }),
         openAgents: noAgent,
         retry,
-        open: avalonNoticeOpen(message),
       });
       previousAuthor = null;
       return;

@@ -1,34 +1,35 @@
 #!/usr/bin/env bash
-# The owner marks C-3 private; in Zoya's turn, touch_log, record_get and records_query given its key or name answer as for no client, and its name reaches neither the tools nor her chat.
+# The owner keeps a client to owners. Zoya, who works with clients, asks her agent for it by id and
+# by name: every answer is the one a client nobody has gets, and its name reaches no tool, search or
+# page of hers. The same tools still work on a client she sees.
 source "$(dirname "$0")/lib.sh"
 CANARY="Canary $RUN Private Co"
-rev="$(kv db "select rev from avalon_records where key = 'C-3'" | tail -1)"
-kv as owner rpc avalon.work.updateParty "{\"key\":\"C-3\",\"rev\":$rev,\"name\":\"$CANARY\",\"sensitive\":true}" >/dev/null ||
-  fail "the owner couldn't mark C-3 private"
-log() {
-  kv tool chief touch_log "{\"client\":\"$1\",\"kind\":\"call\",\"note\":\"Proof $RUN call\",\"sourceEventId\":\"\$event\"}" --as-turn-of zoya 2>&1 || true
+ID="$(added owner clients "{\"name\":\"$CANARY\",\"private\":\"yes\"}")"
+SEEN="$(added owner clients "{\"name\":\"Open $RUN Co\"}")"
+find_it() { kv tool chief space_find "$1" --as-turn-of zoya --raw 2>&1 || true; }
+log() { agent_does chief "[{\"do\":\"add\",\"kind\":\"touches\",\"with\":{\"client\":\"$1\",\"how\":\"call\",\"at\":\"$(day 0)\",\"note\":\"Proof $RUN call\"}}]" --as-turn-of zoya; }
+same() { # <label> <answer for the hidden one> <its words> <answer for a missing one> <its words>
+  local hidden="${2//$3/IT}" missing="${4//$5/IT}"
+  hidden="$(jq -c '.response.result | {isError, text: .content[0].text}' <<<"$hidden")"
+  missing="$(jq -c '.response.result | {isError, text: .content[0].text}' <<<"$missing")"
+  [[ -n "$hidden" && "$hidden" == "$missing" ]] || fail "$1 answers unlike one nobody has: $hidden vs $missing"
 }
-hidden="$(log C-3)"
-missing="$(log C-999)"
-# By name, the answer repeats only what she typed, as for a name no client has.
-byName="$(log "$CANARY")"
-noName="$(log "Nobody $RUN Private Co")"
-got="$(kv tool chief record_get '{"key":"C-3"}' --as-turn-of zoya 2>&1 || true)"
-listed="$(kv tool chief records_query '{"list":"clients"}' --as-turn-of zoya 2>&1 || true)"
-for out in "$hidden" "$missing" "$got" "$listed"; do
+same "its id" "$(find_it "{\"id\":\"$ID\"}")" "$ID" "$(find_it '{"id":"clients:999"}')" "clients:999"
+hidden="$(log "$ID")"
+same "logging a call on it" "$hidden" "$ID" "$(log clients:999)" "clients:999"
+expect_in "$hidden" 'Nothing was saved. Not found.' "a call was logged on the private client"
+listed="$(find_it '{"kind":"clients"}')"
+expect_in "$listed" "Open $RUN Co" "Zoya's agent lists no clients at all"
+named="$(find_it "{\"kind\":\"clients\",\"search\":\"Canary $RUN\"}")"
+for out in "$listed" "$named"; do
   expect_not_in "$out" "$CANARY" "a tool in Zoya's turn named the private client"
+  expect_not_in "$out" "$ID\"" "a tool in Zoya's turn gave the private client's id"
 done
-expect_in "$hidden" "No client called C-3" "touch_log on the private key didn't answer as for no client: $hidden"
-[[ "${hidden//C-3/K}" == "${missing//C-999/K}" ]] ||
-  fail "a private key answers unlike a missing one: '$hidden' vs '$missing'"
-[[ "${byName//$CANARY/N}" == "${noName//Nobody $RUN Private Co/N}" ]] ||
-  fail "the private client's name answers unlike a name no client has: '$byName' vs '$noName'"
-expect_not_in "$listed" "C-3" "records_query listed the private client to Zoya"
-# The tool still works for a client she sees.
-seen="$(log C-1)"
-expect_in "$seen" "touch_log: ok" "touch_log on a client Zoya sees was refused: $seen"
-expect_not_in "$(kv db "select note from avalon_client_touches t join avalon_records r on r.record_id = t.party_id where r.key = 'C-3'")" \
-  "Proof $RUN" "a contact was logged against the private client"
-kv as zoya web open chat:chief >/dev/null
-expect_not_in "$(kv as zoya web snapshot --full)" "$CANARY" "Zoya's chat names the private client"
-pass "a private client's key and name reach no tool result or chat in Zoya's turn"
+expect_not_in "$(found_by zoya "Canary $RUN")" "$ID" "Zoya's search finds it"
+cant_open zoya clients "$ID"
+kv as zoya web open engine/clients >/dev/null
+kv as zoya web wait "Open $RUN Co" >/dev/null || fail "Zoya's Clients never loaded"
+expect_not_in "$(kv as zoya web snapshot --full)" "$CANARY" "Zoya's Clients page shows it"
+expect_in "$(log "$SEEN")" '"ok":true' "a call on a client Zoya sees was refused"
+record owner clients "$ID" >/dev/null
+pass "a private client answers Zoya's tools, search and pages exactly as one nobody has; a client she sees still takes her call"

@@ -4,7 +4,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { companyFacts } from "../service/companyFacts.ts";
-import type { Drawing } from "../service/pageBuilder.ts";
+import type { Drawing } from "../service/lists.ts";
 import { rightsOf } from "../service/rights.ts";
 import { grantsOf, shows, topKind } from "../sight.ts";
 import { Query, type Statement } from "../sql.ts";

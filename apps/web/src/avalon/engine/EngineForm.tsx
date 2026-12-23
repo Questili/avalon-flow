@@ -51,7 +51,7 @@ export function EngineField(props: {
   readonly space: string;
   readonly saves: number;
   /** Adds a record to point at, for a field that links to a kind this person may add. */
-  readonly onAdd: (add: AvalonPickAdd, typed: string) => void;
+  readonly onAdd: ((add: AvalonPickAdd, typed: string) => void) | undefined;
   readonly onChange: (draft: AvalonDraftValue) => void;
 }) {
   const { field, country, problem: said, onChange } = props;

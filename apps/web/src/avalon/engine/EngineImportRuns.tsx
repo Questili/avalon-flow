@@ -1,3 +1,4 @@
+import { avalonImportSums } from "@t3tools/client-runtime/avalon/engine/importFile";
 import {
   useAvalonImportRuns,
   type AvalonImportCalls,
@@ -69,7 +70,7 @@ export function EngineImportRuns(props: {
                     {run.file ?? run.kindLabel}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {gt`${{ added: run.added }} added by ${{ name: run.byName }}, ${{ when: formatAvalonWhen(run.at, "dateTimeYear", { zone: props.zone, locale }) }}`}
+                    {gt`${{ added: avalonImportSums(run).total }} added by ${{ name: run.byName }}, ${{ when: formatAvalonWhen(run.at, "dateTimeYear", { zone: props.zone, locale }) }}`}
                   </p>
                   {run.undone === null ? null : (
                     <p className="text-xs text-muted-foreground">

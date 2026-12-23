@@ -66,20 +66,25 @@ export function useAvalonRemoteImages(
             if (!outside(href)) return open(href);
             const own = (await inline(href)).uri;
             if (own !== "") return show(href, own);
-            Dialog.alert(gt`Open this address?`, avalonOutsideAddress(href), [
-              { text: gt`Cancel`, style: "cancel" },
-              {
-                text: m(AVALON_OUTSIDE_MEDIA_COPY.load.image),
-                onPress: () =>
-                  void inline(href, true).then(({ uri }) => {
-                    if (uri !== "") show(href, uri);
-                  }),
-              },
-              {
-                text: gt({ context: "verb, opens an address" })`Open`,
-                onPress: () => void tryOpenWebLink(avalonOutsideAddress(href)),
-              },
-            ]);
+            Dialog.alert(
+              gt`Open this address?`,
+              avalonOutsideAddress(href),
+              [
+                { text: gt`Cancel`, style: "cancel" },
+                {
+                  text: m(AVALON_OUTSIDE_MEDIA_COPY.load.image),
+                  onPress: () =>
+                    void inline(href, true).then(({ uri }) => {
+                      if (uri !== "") show(href, uri);
+                    }),
+                },
+                {
+                  text: gt({ context: "verb, opens an address" })`Open`,
+                  onPress: () => void tryOpenWebLink(avalonOutsideAddress(href)),
+                },
+              ],
+              { cancelable: true },
+            );
           },
     outsidePreview: <FilePreviewModal source={preview} onRequestClose={() => setPreview(null)} />,
   };

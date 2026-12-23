@@ -9,20 +9,27 @@ export const TRIGGER_WAKE = "space_trigger:";
 
 type Turn = { readonly orgId: string; readonly agentId: string; readonly wakeupId: string };
 
-/** Who made the trigger behind this wake, while it is on and they are an owner still in that chat. */
+/**
+ * Whom a wake acts for, while its trigger is on and they are still in that chat: whoever gave the
+ * agent something, else the owner who made the trigger.
+ */
 const makerNow = Effect.fn("SpaceTriggers.makerNow")(function* (orgId: string, eventId: string) {
   const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ maker: string }>`SELECT t.made_by AS maker
+  const [row] = yield* sql<{ maker: string; gave: 0 | 1 }>`SELECT p.person_id AS maker,
+      json_extract(t.action_json, '$._tag') = 'tell_them' AS gave
     FROM avalon_engine_trigger_fires f
     JOIN avalon_engine_triggers t ON t.org_id = f.org_id AND t.trigger_id = f.trigger_id
     JOIN avalon_events e ON e.org_id = f.org_id AND e.event_id = f.event_id
-    JOIN avalon_people p ON p.org_id = t.org_id AND p.person_id = t.made_by AND p.removed_at IS NULL
-    JOIN avalon_chat_members m ON m.org_id = t.org_id AND m.person_id = t.made_by
+    JOIN avalon_people p ON p.org_id = t.org_id AND p.removed_at IS NULL
+      AND p.person_id = CASE json_extract(t.action_json, '$._tag')
+        WHEN 'tell_them' THEN json_extract(e.json, '$.origin.personId') ELSE t.made_by END
+    JOIN avalon_chat_members m ON m.org_id = t.org_id AND m.person_id = p.person_id
       AND m.principal_kind = 'person' AND m.left_at IS NULL
       AND m.chat_id = json_extract(e.json, '$.chatId')
     WHERE f.org_id = ${orgId} AND f.event_id = ${eventId} AND t.state = 'active' LIMIT 1`;
   if (row === undefined) return undefined;
   const maker = AvalonPersonId.make(row.maker);
+  if (row.gave === 1) return maker;
   return (yield* ownerLevel(orgId as AvalonOrgId, maker)) ? maker : undefined;
 });
 
@@ -31,8 +38,8 @@ export const stillWanted = (orgId: AvalonOrgId, eventId: string) =>
   Effect.map(makerNow(orgId, eventId), (maker) => maker !== undefined);
 
 /**
- * The owner whose own triggers alone woke this turn. It reads Spaces as they do; nobody asked for
- * anything in it, so what it wants to change waits for their tap.
+ * The one person whose own triggers, or what they gave it, alone woke this turn. It reads Spaces as
+ * they do; nobody asked for anything in it, so what it wants to change waits for their tap.
  */
 export const triggerMaker = Effect.fn("SpaceTriggers.triggerMaker")(function* (turn: Turn) {
   const sql = yield* SqlClient.SqlClient;

@@ -165,7 +165,7 @@ const storeArrival = Effect.fn("test.storeArrival")(function* (
       hasFile: false,
       ...options.headers,
     },
-    yield* ArrivalStore.rowsFor(orgId, connectionId, [companyMail], undefined, [line.subject!]),
+    yield* ArrivalStore.rowsFor(orgId, connectionId, [companyMail], [fromAddress], [line.subject!]),
   );
   assert.isTrue(
     yield* ArrivalStore.claim(
