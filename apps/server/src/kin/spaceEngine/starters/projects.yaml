@@ -177,9 +177,22 @@ roles:
     projects:
       {
         see: "hidden = 'no' and theirs = 'yes'",
-        show: [name, lead, people, target, notes, note_for_tasks, repos, stage],
+        show: [name, client, lead, people, target, notes, note_for_tasks, repos, stage],
         do: [edit, finish, drop, reopen],
       }
+  # Everyone on a project keeps its details, without handing it on or closing it.
+  project_editor: { also: [on_projects, works_on_projects, edits_projects] }
+  project_money_editor:
+    also: [on_projects, works_on_projects, edits_projects, project_money, edits_notes]
+  edits_projects:
+    projects:
+      {
+        see: "hidden = 'no' and theirs = 'yes'",
+        show: [name, target, starts, note_for_tasks, repos, audience, people],
+        do: [edit],
+      }
+  edits_notes:
+    projects: { see: "hidden = 'no' and theirs = 'yes'", show: [notes], do: [edit] }
   on_projects:
     projects:
       {

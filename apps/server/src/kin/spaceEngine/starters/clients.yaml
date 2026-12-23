@@ -140,7 +140,7 @@ figures:
   contacts_made: "count(touches on at)"
 roles:
   sales:
-    also: [client_keeper, touch_logger, contact_editor]
+    also: [client_keeper, touch_logger, contact_editor, adds_contacts]
     clients:
       {
         see: "private = 'no'",
@@ -198,8 +198,16 @@ roles:
     contacts:
       {
         see: "private = 'no' and client.private = 'no' and client.my_client = 'yes'",
+        show: [name, job, emails, phones, tags, notes, stage],
+        do: [edit, leave, reopen],
+      }
+  # A contact stays with the client it was added to.
+  adds_contacts:
+    contacts:
+      {
+        see: "private = 'no' and client.private = 'no' and client.my_client = 'yes'",
         show: [name, client, job, emails, phones, tags, notes, stage],
-        do: [add, edit, leave, reopen],
+        do: [add],
       }
 screens:
   home:

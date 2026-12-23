@@ -205,7 +205,7 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
       givenBy(role).every((one) => taken.has(heldIn(one.space, one.role)));
     const opensNew = new Map<string, Set<string>>();
     for (const [role, of] of leaking)
-      if (input.roles === undefined && givenBy(role).every((one) => isTentative(member, one)))
+      if (input.roles === undefined && givenBy(role).every((one) => isTentative(one)))
         for (const one of givenBy(role)) taken.add(heldIn(one.space, one.role));
       else
         for (const [name, bad] of of)
@@ -264,7 +264,7 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
       less.leave(
         "sees_less",
         `${member.id}|${at}`,
-        `${member.name}: "${wordsOf(kind, name)}" on ${rows.size} ${String(made.d.words?.many ?? kind).toLowerCase()}`,
+        `${member.name}: "${wordsOf(kind, name)}" in ${String(made.d.words?.many ?? kind)} (${rows.size})`,
       );
     }
   }

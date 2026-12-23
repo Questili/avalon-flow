@@ -621,6 +621,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
   const webNames = new Map<RecordRow, ReadonlyArray<string>>();
   const ownLinks = new Map<string, ReadonlyArray<string>>();
   const linkedOnce = new Set<string>();
+  /** A bank line and what it was matched to. The match says it, so a link beside it says nothing. */
+  const matchedInBank = new Set<string>();
   const dealStages = new Set(OPEN_DEALS);
   for (const one of (yield* stagesOf(orgId)).stages) {
     const id = dealStage(one.id);
@@ -1821,6 +1823,10 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       ORDER BY statement_id, row_index, seq`;
     const entriesByStmtRow = new Map<string, Array<BankEntryRow>>();
     for (const entry of entries) {
+      if (entry.targetRecordId !== null && entry.action !== "ignore" && entry.action !== "row") {
+        matchedInBank.add(`${entry.bankRecordId} ${entry.targetRecordId}`);
+        matchedInBank.add(`${entry.targetRecordId} ${entry.bankRecordId}`);
+      }
       const k = `${entry.statementId}\u0000${entry.rowIndex}`;
       const list = entriesByStmtRow.get(k) ?? [];
       list.push(entry);
@@ -2330,6 +2336,7 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       if (said !== undefined) leave("link_words", row, ` to ${doc}, "${said}"`);
       continue;
     }
+    if (link.kind === "record" && matchedInBank.has(`${row.recordId} ${link.target}`)) continue;
     if (row.registerId === bankRegisterId) {
       if (link.kind === "record")
         leave("link_rest", row, ` to ${titleOf.get(link.target) ?? "something deleted"}`);
@@ -2564,6 +2571,8 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
         noun: list.noun,
         states: [list.defaultState, ...list.states.filter((one) => one !== list.defaultState)],
         stateWords: list.stateLabels,
+        moves: list.moves,
+        acts: (list.actions?.length ?? 0) > 0,
         fields: list.fields.map((one) => ({
           key: one.key,
           words: one.label,
@@ -2592,7 +2601,6 @@ export const bringOver = Effect.fn("SpaceEngine.bringOver")(function* (
       ...(list.lookups ?? []).map(() => "looked-up fields"),
       ...(list.children ?? []).map(() => "lists inside it"),
       ...(list.actions ?? []).map(() => "buttons"),
-      ...(list.moves ?? []).map(() => "rules for moving on"),
       ...(list.check === undefined ? [] : ["its check on a number"]),
       ...(list.numbering === undefined ? [] : ["its own numbering"]),
       ...(list.remindOn === undefined ? [] : [`reminders on ${list.remindOn}`]),

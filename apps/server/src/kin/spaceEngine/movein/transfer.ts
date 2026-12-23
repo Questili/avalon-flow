@@ -46,7 +46,7 @@ import { oldTables, unnamed } from "./ledger.ts";
 import { carryMarks, outsideMarks } from "./marks.ts";
 import { carryDocLinks, carryNotes, leftBeside } from "./notes.ts";
 import { startQuietly } from "./quiet.ts";
-import { ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
+import { closeOldLists, ensureMoveinTable, readMoveinRecord, type MoveinRecord } from "./schema.ts";
 import { comparePowers, todaysPowers } from "./powers.ts";
 import { readBack } from "./readBack.ts";
 import { readOld } from "./readOld.ts";
@@ -422,7 +422,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     ...history.lost,
     ...(yield* leftBeside(orgId, now)),
     ...sight.less,
-    ...comparePowers({ c, old, back, members, today: powers, now: sight.now }).less,
+    ...comparePowers({ c, old, back, members, today: powers, now: sight.now }).told,
   ];
   mistake?.leftOut?.(leftOut);
   if (mistake?.written !== undefined) yield* mistake.written;
@@ -475,6 +475,7 @@ const moveInOne = Effect.fn("SpaceMovein.moveInOne")(function* (input: Move) {
     });
   yield* sql`INSERT INTO kin_engine_movein (org_id, moved_at, moved_by, definition, counts_json)
     VALUES (${orgId}, ${now}, ${input.by}, ${definition}, ${encodeJson(counts)})`;
+  yield* closeOldLists();
   if (input.beforeCommit !== undefined) yield* input.beforeCommit;
   return result;
 });

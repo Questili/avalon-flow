@@ -433,6 +433,7 @@ automations:
     needs: [mail]
 roles:
   project_lead:
+    also: [keeps_drafts]
     invoices:
       {
         see: "hidden = 'no' and theirs = 'yes'",
@@ -477,7 +478,7 @@ roles:
             private,
           ],
         in_full: [credited],
-        do: [add, edit],
+        do: [add],
       }
     payments: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
     advances: { see: "hidden = 'no' and theirs = 'yes'", do: [] }
@@ -509,7 +510,61 @@ roles:
             total,
             private,
           ],
-        do: [add, edit],
+        do: [add],
+      }
+  # A draft is theirs to work on. Once it goes out, only an owner changes it.
+  keeps_drafts:
+    invoices:
+      {
+        see: "stage = 'draft' and hidden = 'no' and theirs = 'yes'",
+        show:
+          [
+            number,
+            what,
+            project,
+            quote,
+            issued,
+            due,
+            days_to_pay,
+            bill_to_name,
+            bill_to_address,
+            bill_to_tax_number,
+            bill_to_place,
+            bill_to_email,
+            looks_after,
+            file,
+            typed_total,
+            typed_tax,
+            tax_percent,
+            notes,
+            private,
+          ],
+        do: [edit],
+      }
+    quotes:
+      {
+        see: "stage = 'draft' and hidden = 'no' and theirs = 'yes'",
+        show:
+          [
+            number,
+            what,
+            project,
+            dated,
+            valid_until,
+            bill_to_name,
+            bill_to_address,
+            bill_to_tax_number,
+            bill_to_place,
+            bill_to_email,
+            looks_after,
+            file,
+            typed_total,
+            typed_tax,
+            tax_percent,
+            notes,
+            private,
+          ],
+        do: [edit],
       }
   bookkeeper:
     invoices: { see: "hidden = 'no'", do: [] }

@@ -966,6 +966,17 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
     (one) => `${one.statement_id}|${one.row_index}`,
   );
   const matchedTo = [...answers.values()].flat();
+  /** A bank line and what it was matched to: the match says it, so a link beside it says nothing. */
+  const bankPairs = new Set(
+    matchedTo.flatMap((one) =>
+      one.target_record_id === null || one.action === "ignore" || one.action === "row"
+        ? []
+        : [
+            `${one.bank_record_id} ${one.target_record_id}`,
+            `${one.target_record_id} ${one.bank_record_id}`,
+          ],
+    ),
+  );
   const readFiles = yield* all("kin_bank_statements", "created_at, statement_id");
   /** What the bank took for a bill in another currency, when one line alone says so. */
   const tookFor = (bill: Row) => {
@@ -1554,7 +1565,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
         lines.push(plain ? target : `${says}: ${target}`);
         continue;
       }
-      if (heldByDoc(to)) continue;
+      if (heldByDoc(to) || bankPairs.has(`${id} ${target}`)) continue;
       const other = at.get(target);
       if (!goes(other)) {
         lost(target, id);
@@ -2041,7 +2052,12 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
         to.kind === "url" || to.kind === "pull_request" ? [String(to.target)] : [],
       );
       for (const to of links.get(one.id) ?? [])
-        if (to.kind !== "url" && to.kind !== "pull_request" && !heldByDoc(to))
+        if (
+          to.kind !== "url" &&
+          to.kind !== "pull_request" &&
+          !heldByDoc(to) &&
+          !bankPairs.has(`${one.id} ${to.target}`)
+        )
           tell(to.kind === "record" ? "link_rest" : "link_source", one.id);
       if (webs.length > 0) one.more("Links", "links", webs, "webLinks");
       one.claim("worked out", ["sensitive"]);
@@ -2456,9 +2472,7 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
     }
   }
   // A list's own rules have no place in a Space made from it.
-  const RULES = "computed rollups lookups children actions moves check numbering remindOn".split(
-    " ",
-  );
+  const RULES = "computed rollups lookups children actions check numbering remindOn".split(" ");
   for (const [register, { row, def }] of registers) {
     if (row.built_in !== 0 || register === bankId || register === "goals") continue;
     const starter = KIND[register];
@@ -2502,7 +2516,19 @@ export const readOld = Effect.fn("SpaceMovein.readOld")(function* (
       readonly categoryLabels?: Readonly<Record<string, string>>;
       readonly states?: unknown;
       readonly stateLabels?: Readonly<Record<string, string>>;
+      readonly moves?: ReadonlyArray<{ readonly from: string; readonly to: string }>;
     };
+    if (labels.moves !== undefined) {
+      const way = (from: string, to: string) => `${from} to ${to}`;
+      const asked = new Set(labels.moves.map((move) => way(move.from, move.to)));
+      const there = new Set(
+        Object.values(made.d.moves ?? {}).flatMap((move) =>
+          move.from.map((from) => way(from, move.to)),
+        ),
+      );
+      if (asked.symmetricDifference(there).size > 0)
+        wrong.push(`${String(row.name)}: an entry moves on another way than it did`);
+    }
     for (const one of Array.isArray(labels.categories) ? labels.categories.map(String) : [])
       if (!made.fields.category?.d.of?.map(String).includes(labels.categoryLabels?.[one] ?? one))
         wrong.push(`${String(row.name)}: the category ${one} is gone`);

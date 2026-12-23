@@ -19,8 +19,6 @@ export type Member = {
   readonly clients: number;
   readonly money: number;
   readonly books: number;
-  readonly sales: number;
-  readonly finance: number;
 };
 
 /** Everyone in the company who isn't an owner, with what they were let into. */
@@ -29,11 +27,7 @@ export const membersOf = Effect.fn("SpaceCompare.members")(function* (orgId: Kin
   return yield* sql<Member>`SELECT p.person_id AS id, p.display_name AS name,
       p.sees_clients AS clients, p.sees_money AS money,
       EXISTS (SELECT 1 FROM kin_handovers h WHERE h.org_id = p.org_id
-        AND h.person_id = p.person_id AND h.thing = 'books') AS books,
-      EXISTS (SELECT 1 FROM kin_scope_members s WHERE s.org_id = p.org_id
-        AND s.person_id = p.person_id AND s.scope_id = 'dept:sales') AS sales,
-      EXISTS (SELECT 1 FROM kin_scope_members s WHERE s.org_id = p.org_id
-        AND s.person_id = p.person_id AND s.scope_id = 'dept:finance') AS finance
+        AND h.person_id = p.person_id AND h.thing = 'books') AS books
     FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND p.access = 'member'
     ORDER BY p.person_id`;
 });
@@ -58,24 +52,32 @@ export const openedBy = Effect.fn("SpaceCompare.openedBy")(function* (
   return all;
 });
 
-/**
- * Roles nothing before stands for: a department alone let nobody into a list, and no team read the
- * company's goals. What somebody had opened of these depends on each record.
- */
-export const isTentative = (one: Member, { space, role }: Pick<RoleGiven, "space" | "role">) =>
-  (role === "sales" && one.clients === 0) ||
-  (role === "project_lead" && one.money === 0) ||
-  (role === "team" && space === "plans");
+/** Nothing let a whole team read the company's goals, so it is given only where it opens nothing new. */
+export const isTentative = ({ space, role }: Pick<RoleGiven, "space" | "role">) =>
+  role === "team" && space === "plans";
 
 /** The roles somebody could be given, by what they were let into before, in each Space with them. */
 export const rolesFor = (c: C, one: Member): ReadonlyArray<RoleGiven> =>
   [
     "team",
-    ...(one.clients === 1 || one.sales === 1 ? ["sales"] : []),
+    ...(one.clients === 1 ? ["sales"] : []),
     ...(one.clients === 1 && one.money === 1 ? ["sales_lead"] : []),
-    ...(one.money === 1 || one.finance === 1 ? ["project_lead"] : []),
+    ...(one.money === 1 ? ["project_lead"] : []),
     ...(one.money === 1 && one.books === 1 ? ["bookkeeper"] : []),
-  ].flatMap((role) => spacesWith(c, role).map((space) => ({ person: one.id, space, role })));
+  ].flatMap((role) =>
+    spacesWith(c, role).map((space) => ({
+      person: one.id,
+      space,
+      role: (space === "projects" ? ON_PROJECTS[role] : undefined) ?? role,
+    })),
+  );
+/** Today everyone on a project keeps its details and nobody but an owner closes it or hands it on. */
+const ON_PROJECTS: Readonly<Record<string, string>> = {
+  team: "project_editor",
+  project_lead: "project_money_editor",
+};
+/** What everyone on the team is given, whatever else they are. */
+const isTeams = ({ role }: RoleGiven) => role === "team" || role === ON_PROJECTS.team;
 
 /** The Spaces that have a role of this name, whatever it gives itself or brings. */
 const spacesWith = (c: C, role: string) =>
@@ -95,15 +97,14 @@ export const forEveryone = (
   given: ReadonlyArray<RoleGiven>,
   members: ReadonlyArray<Member>,
 ): ReadonlyArray<RoleGiven> => {
-  const teams = Map.groupBy(
-    given.filter((one) => one.role === "team"),
-    (one) => one.space,
-  );
-  const whole = new Set(
-    [...teams].flatMap(([space, held]) => (held.length === members.length ? [space] : [])),
+  const teams = Map.groupBy(given.filter(isTeams), (one) => one.space);
+  const whole = new Map(
+    [...teams].flatMap(([space, held]) =>
+      held.length === members.length ? [[space, held[0]!.role] as const] : [],
+    ),
   );
   return [
-    ...[...whole].map((space): RoleGiven => ({ person: null, space, role: "team" })),
-    ...given.filter((one) => one.role !== "team" || !whole.has(one.space)),
+    ...[...whole].map(([space, role]): RoleGiven => ({ person: null, space, role })),
+    ...given.filter((one) => !isTeams(one) || !whole.has(one.space)),
   ];
 };

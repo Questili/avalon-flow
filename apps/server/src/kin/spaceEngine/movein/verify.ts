@@ -72,6 +72,7 @@ const BESIDE: ReadonlySet<Topic> = new Set<Topic>([
   "number_style",
   "sees_less",
   "changes_less",
+  "changes_more",
   "outside_comments",
   "comments_left",
   "reminders_off",
@@ -282,14 +283,18 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   say("What someone can't read any more is said", missed.size, unsaid);
   const able = comparePowers({ c, old, back, members, today: input.powers, now: sight.now });
   say("Who can change what, for every person and every record", able.checked, able.gains);
-  const fewer = new Set(
-    input.leftOut.flatMap((one) => (one.topic === "changes_less" ? one.names : [])),
-  );
-  say(
-    "What someone can't change any more is said",
-    fewer.size,
-    able.less.flatMap((one) => one.names).filter((one) => !fewer.has(one)),
-  );
+  const powers = (left: ReadonlyArray<LeftOut>) =>
+    new Set(
+      left.flatMap(({ topic, names }) =>
+        topic === "changes_less" || topic === "changes_more"
+          ? names.map((name) => `${topic}: ${name}`)
+          : [],
+      ),
+    );
+  const [listed, due] = [powers(input.leftOut), powers(able.told)];
+  say("What someone changes more or less than today is said", listed.size, [
+    ...listed.symmetricDifference(due),
+  ]);
 
   const styles = input.leftOut.flatMap((one) => (one.topic === "number_style" ? one.ids : []));
   const counters = yield* countersNow({ orgId, c, old, back, told: styles });

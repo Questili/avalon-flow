@@ -975,6 +975,9 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
         typeof value === "number" ? (0 in odd ? odd[0] : 0) : 0 in odd ? [] : odd.today,
       );
       if (readsLess(asked.startsWith("invoices") ? "invoices" : "expenses")) return;
+      // Nothing they could add up is nothing they lose.
+      const none = typeof value === "number" ? value === 0 : value.every((one) => one.minor === 0);
+      if (!owner && now === NOT_SHOWN && none) return;
       same(
         "money: figures",
         who,

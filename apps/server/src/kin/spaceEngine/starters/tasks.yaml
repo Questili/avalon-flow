@@ -143,7 +143,7 @@ automations:
   late: { when: { late: tasks, wait: due }, tell: asked_by }
 roles:
   team:
-    also: [task_worker, adds_tasks]
+    also: [task_worker, adds_tasks, moves_tasks, hides_tasks]
     tasks: {
         see: "owner = me or with has me or attending has me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me or shared = 'yes' or project.theirs = 'yes'))",
         # Every word but `promised_in`, which can quote a private talk with a client.
@@ -233,7 +233,6 @@ roles:
             side,
             owner,
             due,
-            repeat_every,
             urgent,
             notes,
             why,
@@ -247,10 +246,38 @@ roles:
             suggested,
             finished,
             late,
-            private,
+            size,
+            ends,
+            repo,
+            promised_to,
+            repeat_every,
             stage,
           ],
         do: [edit, put_back, start, wait, finish, drop, reopen],
+      }
+  # Whoever works with clients says which one a task is for. In a project, the project does.
+  sales:
+    tasks:
+      {
+        see: "blank(project) and (owner = me or marked_by = me or (hidden = 'no' and (asked_by = me or given_by = me)))",
+        show: [client, due, repeat_every],
+        do: [edit],
+      }
+  # Someone on the project can keep one of its tasks to themselves, and whoever did can undo it.
+  # They also move a task on to another project they are on.
+  moves_tasks:
+    tasks:
+      {
+        see: "hidden = 'no' and project.theirs = 'yes'",
+        show: [project, due, repeat_every],
+        do: [edit],
+      }
+  hides_tasks:
+    tasks:
+      {
+        see: "marked_by = me or (hidden = 'no' and project.theirs = 'yes')",
+        show: [private, due, repeat_every],
+        do: [edit],
       }
 screens:
   home:

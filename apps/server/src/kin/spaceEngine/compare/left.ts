@@ -65,13 +65,13 @@ export const LEFT = {
   ),
   link_words: say(
     "changed",
-    "What a link between two records was called",
-    "The link came over without its own words.",
+    "Links between two things that you gave a name",
+    "The link came over. What you called it didn't.",
   ),
   link_rest: say(
     "changed",
-    "Links between two records that aren't tasks",
-    "Only the first link of each came over. These didn't.",
+    "Second and later links from one thing to others",
+    "Each came over with one link. These are the others.",
   ),
   link_source: say(
     "stays",
@@ -80,8 +80,8 @@ export const LEFT = {
   ),
   came_from: say(
     "stays",
-    "Where a thing came from: the chat, message or agent's turn, who asked there, and who gave its number",
-    "These are kept with the old lists. The record and its history no longer show them.",
+    "Things that said which chat or message they came from, and who asked",
+    "They came over whole, but no longer say that.",
   ),
   doc_of_promise: say(
     "changed",
@@ -150,8 +150,8 @@ export const LEFT = {
   ),
   step_before: say(
     "changed",
-    "Things closed with nothing saying the step before",
-    "If you undo that, each goes back to its first step.",
+    "Closed things that don't say what step they were at before",
+    "If you open one again, it goes back to its first step.",
   ),
   partner_unknown: say(
     "changed",
@@ -165,8 +165,8 @@ export const LEFT = {
   ),
   odd_fields: say(
     "changed",
-    "Entries holding something the old screens couldn't read",
-    "The old screens left all their fields empty because of it. In Spaces the fields are back, and the odd one is there as words.",
+    "Things the old screens showed as empty, because one part couldn't be read",
+    "In Spaces everything they say is back, and the odd part is there as words.",
   ),
   spent_day: say(
     "changed",
@@ -235,8 +235,8 @@ export const LEFT = {
   ),
   old_words: say(
     "changed",
-    "Old changes a Space has no field for, or can't read back exactly",
-    "The history says who and when. The old words are kept with the old lists, but no screen shows them.",
+    "Kinds of old change whose wording the history can't show",
+    "The history still says who made each one and when.",
   ),
   outside_comments: say(
     "changed",
@@ -284,6 +284,11 @@ export const LEFT = {
     "sight",
     "What someone can read today and can't after the move",
     "Give each person a role in the Space if they need it.",
+  ),
+  changes_more: say(
+    "sight",
+    "What someone can change after the move and can't today",
+    "Today only you or whoever gave a task says how often it comes back, and only you take something out of its project. After the move, whoever works on it can too.",
   ),
   changes_less: say(
     "sight",

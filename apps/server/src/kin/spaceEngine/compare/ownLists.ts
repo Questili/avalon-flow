@@ -65,6 +65,8 @@ export type OwnList = {
   readonly noun: string;
   readonly states: ReadonlyArray<string>;
   readonly stateWords: Readonly<Record<string, string | undefined>>;
+  /** The only ways from one state to another, when the list says which. */
+  readonly moves: ReadonlyArray<{ readonly from: string; readonly to: string }> | undefined;
   /** Its fields as the list defines them, whether or not an entry uses one yet. */
   readonly fields: ReadonlyArray<OwnField>;
   readonly categories: ReadonlyArray<string>;
@@ -73,6 +75,8 @@ export type OwnList = {
   readonly amount: boolean;
   readonly steps: boolean;
   readonly payments: boolean;
+  /** A step is taken by one of the list's own actions, never by hand. */
+  readonly acts: boolean;
   /** The whole team reads its shared entries. */
   readonly team: boolean;
   readonly entries: ReadonlyArray<OwnEntry>;
@@ -239,6 +243,21 @@ const COMMON = [
   "waiting_on",
   "repository",
 ] as const;
+const DROPS = "to_dropped";
+/** What only an owner changes of an entry on the team's list, or whoever holds it. */
+const OWNERS_KEEP: ReadonlySet<string> = new Set([
+  "due",
+  "date",
+  "ends",
+  "category",
+  "client",
+  "project",
+  "looks_after",
+  "waiting_on",
+  "repository",
+  "private",
+  "shared",
+]);
 const YES_NO = { type: "choice", of: ["yes", "no"], start: "'no'" };
 
 /**
@@ -301,12 +320,20 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
   fields.private = { words: "Owners only", ...YES_NO };
   read.set("private", { name: "private", read: plainText });
   if (list.team) {
-    fields.shared = { words: "Shared with the team", ...YES_NO };
+    // One added to the team's list is the team's.
+    fields.shared = { words: "Shared with the team", ...YES_NO, start: "'yes'" };
     read.set("shared", { name: "shared", read: plainText });
   }
 
   const states = [...new Set([...list.states, ...list.entries.map((one) => one.state)])];
   const stageWords = (one: string) => list.stateWords[one] ?? STATE_WORDS[one] ?? wordsOf(one);
+  const moves = states.flatMap((to) => {
+    const from = states.filter(
+      (one) =>
+        one !== to && (list.moves?.some((move) => move.from === one && move.to === to) ?? true),
+    );
+    return from.length === 0 ? [] : [{ to, from }];
+  });
   const ended = states.filter((one) => one === "done" || one === "dropped");
   // What waits on somebody has to name them, so the field is needed there.
   const waits =
@@ -324,13 +351,10 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
       : {}),
     fields,
     stages: Object.fromEntries(states.map((one) => [one, { words: stageWords(one) }])),
-    ...(states.length > 1
+    ...(moves.length > 0
       ? {
           moves: Object.fromEntries(
-            states.map((one) => [
-              `to_${one}`,
-              { words: stageWords(one), from: states.filter((other) => other !== one), to: one },
-            ]),
+            moves.map(({ to, from }) => [`to_${to}`, { words: stageWords(to), from, to }]),
           ),
         }
       : {}),
@@ -412,9 +436,42 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
     ...(list.team ? ["shared = 'yes'"] : []),
     ...(onProject === undefined ? [] : [onProject]),
   ].join(" or ");
+  const steps = list.acts ? [] : moves.map(({ to }) => `to_${to}`);
+  const [archives, goesOn] = [
+    steps.filter((one) => one === DROPS),
+    steps.filter((one) => one !== DROPS),
+  ];
   const roles = {
+    // Everyone on the team keeps what an entry says and moves it on. Whoever holds it gives it
+    // away, and only they or whoever made it drop it.
     ...(list.team && !has.payments
-      ? { team: { [kind]: { see: shared, show: [...open, "stage"], do: [] } } }
+      ? {
+          team: {
+            also: ["keeps_entries", "gives_own", ...(archives.length > 0 ? ["drops_own"] : [])],
+            [kind]: { see: shared, show: [...open, "stage"], do: ["add"] },
+          },
+          keeps_entries: {
+            [kind]: {
+              see: shared,
+              show: open.filter((one) => !OWNERS_KEEP.has(one)),
+              do: ["edit", ...goesOn],
+            },
+          },
+          gives_own: {
+            [kind]: { see: `${shared} and looks_after = me`, show: ["looks_after"], do: ["edit"] },
+          },
+          ...(archives.length > 0
+            ? {
+                drops_own: {
+                  [kind]: {
+                    see: `${shared} and (looks_after = me or added_by = me)`,
+                    show: ["name"],
+                    do: archives,
+                  },
+                },
+              }
+            : {}),
+        }
       : {}),
     ...(money === ""
       ? {}
