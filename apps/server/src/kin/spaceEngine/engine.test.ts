@@ -1496,6 +1496,47 @@ roles:
       field: "client",
     });
   });
+  it("names the field that is empty, not one they filled in", () => {
+    const c = company(`space: hours
+name: Hours
+kinds:
+  clients:
+    title: name
+    fields: { name: { type: text, need: true }, lead: { type: person } }
+  projects:
+    title: name
+    fields: { name: { type: text, need: true }, lead: { type: person } }
+  hours:
+    title: what
+    fields:
+      what: { type: text, need: true }
+      client: { type: link, to: clients }
+      project: { type: link, to: projects }
+      spent: { type: number, need: true }
+    rules:
+      has_project: { say: "Say which project a long day was for.", is: "spent <= 8 or not blank(project)" }
+roles:
+  team:
+    clients: { see: all }
+    projects: { see: "lead = me" }
+    hours: { see: "client.lead = me or project.lead = me", do: [add] }
+`);
+    const made = world(c, [
+      add("clients", { name: "Orbit", lead: "dev" }),
+      add("projects", { name: "Signs", lead: "zoya" }),
+    ]);
+    const hour = { what: "Drawing", client: "clients:1", spent: 2 };
+    expect(decide(c, made, person("team"), [add("hours", hour)])).toMatchObject({
+      no: "You can only add ones you could open afterwards. Fill in project first.",
+      field: "project",
+    });
+    const all = { ...hour, project: "projects:1" };
+    expect(decide(c, made, person("team"), [add("hours", all)])).toMatchObject({ ok: true });
+    expect(decide(c, made, owner, [add("hours", { ...hour, spent: 9 })])).toMatchObject({
+      rule: "has_project",
+      field: "project",
+    });
+  });
   it("lets nobody edit a record to where the role that lets them doesn't reach", () => {
     const c = company(`space: jobs
 name: Jobs

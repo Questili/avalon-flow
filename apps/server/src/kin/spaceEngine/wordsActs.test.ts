@@ -716,6 +716,119 @@ examples:
       - { expect: { open: 0 } }
 `;
 
+/** A visit made every month: what to do there, the pages it left, and what was paid for it. */
+const VISITS = `space: visits
+name: Visits
+kinds:
+  visits:
+    title: place
+    fields:
+      place: { type: text, need: true }
+      starts: { type: date, time: true, need: true }
+      ends: { type: date, time: true }
+      customer_since: { type: date }
+      report: { type: file }
+      every: { type: choice, of: [month] }
+    stages: { planned: {}, done: {} }
+    moves: { finish: { from: [planned], to: done } }
+    values: { left: "count(jobs where ticked = 'no')" }
+    done: "stage = 'done'"
+    repeats: { on: starts, every: every, when: "stage = 'done'" }
+  jobs:
+    title: what
+    tick: ticked
+    fields:
+      visit: { type: link, to: visits, need: true, part: true }
+      what: { type: text, need: true }
+      ticked: { type: choice, of: ["yes", "no"], start: "'no'" }
+      photo: { type: file }
+    rules:
+      named: { say: "Say what.", is: "what != visit.place" }
+  tools:
+    title: name
+    fields:
+      job: { type: link, to: jobs, need: true, part: true }
+      name: { type: text, need: true }
+  takings:
+    posted: true
+    fields:
+      visit: { type: link, to: visits, need: true, part: true }
+      amount: { type: money, need: true }
+figures:
+  taken: "sum(takings.amount)"
+`;
+
+describe("what comes along with the next one of a record that repeats", () => {
+  const cmds: Cmd[] = [
+    {
+      do: "add",
+      kind: "visits",
+      as: "mill",
+      with: {
+        place: "Mill",
+        starts: "2027-01-10T09:00",
+        ends: "2027-01-10T11:00",
+        customer_since: "2020-05-01",
+        report: "blob:report",
+        every: "month",
+      },
+    },
+    { do: "add", kind: "jobs", as: "oil", with: { visit: "$mill", what: "Oil", ticked: "yes" } },
+    { do: "add", kind: "jobs", with: { visit: "$mill", what: "Wipe", photo: "blob:photo" } },
+    { do: "add", kind: "tools", with: { job: "$oil", name: "Can" } },
+    { do: "add", kind: "takings", with: { visit: "$mill", amount: 5_000 } },
+  ];
+  const expected = {
+    visits: [
+      { starts: "2027-02-10T09:00", ends: "2027-02-10T11:00", customer_since: "2020-05-01" },
+    ],
+    jobs: [
+      { visit: "visits:2", what: "Oil", ticked: "no" },
+      { visit: "visits:2", what: "Wipe", ticked: "no" },
+    ],
+    tools: [{ job: "jobs:3", name: "Can" }],
+  };
+
+  it("is its parts unticked and its own dates, not its files or its money", () => {
+    const c = compiled(VISITS);
+    const s = stateAfter(c, empty(c, TODAY), OWNER, ...cmds, {
+      do: "move",
+      id: "visits:1",
+      by: "finish",
+    });
+    expect(s.by.visits!.slice(1).map((r) => r.f)).toMatchObject(expected.visits);
+    expect(s.by.jobs!.slice(2).map((r) => r.f)).toMatchObject(expected.jobs);
+    expect(s.by.tools!.slice(1).map((r) => r.f)).toMatchObject(expected.tools);
+    expect(s.by.visits![1]!.f.report ?? s.by.jobs![3]!.f.photo ?? null).toBeNull();
+    expect(s.by.takings).toHaveLength(1);
+  });
+
+  it.effect("is found by the database, which reads only what a save needs", () =>
+    Effect.gen(function* () {
+      const store = yield* makeSqlSpaceStore({ moment: () => Effect.succeed("2026-12-22T10:00") });
+      const sources = [{ space: "visits", version: 1, body: VISITS }];
+      yield* store.publish("org", { sources, over: 0, checkId: "c1", by: "rhea" });
+      for (const [n, commands] of [
+        cmds,
+        [{ do: "move", id: "visits:1", by: "finish" }] satisfies Cmd[],
+      ].entries()) {
+        const answer = yield* store.act("org", OWNER, {
+          requestId: `r${n}`,
+          via: "test",
+          commands,
+        });
+        assert.isTrue("ok" in answer, JSON.stringify(answer));
+      }
+      for (const [kind, rows] of Object.entries(expected)) {
+        const found = yield* store.list("org", OWNER, { kind, size: 9 });
+        const after = found!.rows.filter((one) => !["1", "2"].includes(one.id.split(":")[1]!));
+        const news = kind === "jobs" ? after : found!.rows.filter((one) => one.id.endsWith(":2"));
+        expect(news.map((one) => one.cells)).toMatchObject(rows);
+      }
+    }).pipe(Effect.provide(makeMigratedSqliteLayer())),
+  );
+});
+
 describe("G5: repeats keeping the original day of the month", () => {
   it("keeps anchor day across short months, never double-spawns on reopen, and passes parity + checker", () => {
     const { c, problems } = compileSources([{ space: "chores", body: REPEAT_SPACE }]);
