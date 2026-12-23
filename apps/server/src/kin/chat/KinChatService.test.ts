@@ -93,7 +93,13 @@ import * as ChatWake from "../lead/ChatWake.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import * as LevelGate from "../lead/LevelGate.ts";
 import * as Reach from "../lead/Reach.ts";
-import { attachChangeCard, proposeChange, readProfile } from "../work/companyProfile.ts";
+import { setCompanyZone } from "../triggers/routines.ts";
+import {
+  applyChange,
+  attachChangeCard,
+  proposeChange,
+  readProfile,
+} from "../work/companyProfile.ts";
 
 const decodeKinOrgId = Schema.decodeSync(KinOrgId);
 const decodeKinPersonId = Schema.decodeSync(KinPersonId);
@@ -4515,6 +4521,28 @@ describe("KinChatService", () => {
         assert.strictEqual(yield* profile(), "9999999999");
         assert.strictEqual(yield* company, 1);
       }).pipe(Effect.provide(Layer.provideMerge(LevelGate.layer, layer))),
+  );
+
+  it.effect("a time zone asked of an agent moves the company's clock on Confirm, once", () =>
+    Effect.gen(function* () {
+      const { person } = yield* seed();
+      const sql = yield* SqlClient.SqlClient;
+      yield* proposeChange({
+        orgId: person.orgId,
+        changeId: "pc_zone",
+        agentId,
+        wakeupId: "probe",
+        patch: { timeZone: "America/Chicago", tradeName: "Acme" },
+        baseRev: 0,
+        now: 0,
+      });
+      const lines = yield* applyChange(person.orgId, "pc_zone", person.personId, 1, setCompanyZone);
+      assert.match(lines.join("\n"), /Trade name: none → Acme\nTime zone: .+ → America\/Chicago/);
+      assert.deepStrictEqual(
+        yield* sql`SELECT time_zone AS zone FROM kin_trigger_settings WHERE org_id = ${person.orgId}`,
+        [{ zone: "America/Chicago" }],
+      );
+    }).pipe(Effect.provide(layer)),
   );
 
   it.effect(

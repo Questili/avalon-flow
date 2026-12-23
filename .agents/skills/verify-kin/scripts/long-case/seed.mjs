@@ -102,7 +102,7 @@ const people = {
 const agents = {};
 try {
   await owner.call("kin.people.setOwnerName", { orgId: ORG, displayName: "Aditya Varma" });
-  await owner.call("kin.triggers.setTimeZone", { orgId: ORG, timeZone: ZONE });
+  await owner.call("kin.triggers.setTimeZone", { orgId: ORG, timeZone: ZONE, chosen: true });
   const profile = await owner.call("kin.work.companyProfile", { orgId: ORG });
   await owner.call("kin.work.setCompanyProfile", {
     orgId: ORG,

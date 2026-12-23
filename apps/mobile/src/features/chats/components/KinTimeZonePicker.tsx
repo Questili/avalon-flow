@@ -8,16 +8,20 @@ import { ListRow } from "../../../components/ui/ListRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { SearchField } from "../../../components/ui/SearchField";
 
-/** A person's time zone, picked from a searchable list rather than typed. */
+/** A time zone, picked from a searchable list rather than typed. */
 export function KinTimeZonePicker(props: {
   readonly value: string;
+  readonly footer?: string;
   readonly onChange: (timeZone: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef<TextInputInstance>(null);
   return (
-    <ListSection title={KIN_PROFILE_COPY.timeZoneLabel}>
+    <ListSection
+      title={KIN_PROFILE_COPY.timeZoneLabel}
+      {...(props.footer === undefined ? {} : { footer: props.footer })}
+    >
       <ListRow
         icon="clock"
         label={props.value === "" ? "Pick a time zone" : props.value.replace(/_/g, " ")}

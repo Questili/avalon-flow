@@ -42,7 +42,7 @@ midday() {
   for id in $ids; do
     kv as owner rpc kin.people.updateProfile "{\"personId\":\"$id\",\"timeZone\":\"$zone\"}" >/dev/null
   done
-  kv as owner rpc kin.triggers.setTimeZone "{\"timeZone\":\"$zone\"}" >/dev/null
+  kv as owner rpc kin.triggers.setTimeZone "{\"chosen\":true,\"timeZone\":\"$zone\"}" >/dev/null
 }
 # The next script: from the list, or the first file in the queue this run renames to itself.
 next() {

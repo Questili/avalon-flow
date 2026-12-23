@@ -111,8 +111,11 @@ const make = Effect.gen(function* () {
       return yield* read(input.orgId);
     }, Effect.mapError(mapError)),
     set: Effect.fn("KinOwnerTimeZone.set")(function* (people, input) {
-      const { orgId, timeZone } = yield* decodeInput(input);
+      const { orgId, timeZone, chosen } = yield* decodeInput(input);
       yield* requireCompany(people, orgId);
+      // Apps from before `chosen` still send the owner's device zone each time they open.
+      const now = yield* read(orgId);
+      if (chosen !== true && now.fromHost !== true) return now;
       if (attached === undefined) return yield* unavailable;
       yield* attached.setTimeZone(orgId, timeZone).pipe(
         Effect.tapError((cause) => Effect.logWarning("Kin time zone not saved", { orgId, cause })),

@@ -13,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/kin/kinCompanyProfile";
 import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_MONEY } from "@t3tools/client-runtime/kin/kinMoney";
-import { kinZoneLabel } from "@t3tools/client-runtime/kin/kinTimeZone";
+import { kinZoneLabel, kinZoneName } from "@t3tools/client-runtime/kin/kinTimeZone";
 import { EnvironmentId, KinOrgId, type KinCompanyProfile } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
@@ -36,6 +36,7 @@ import {
   KinWorkLoading,
   KinWorkPrivateMark,
 } from "./components/KinWorkPieces";
+import { KinTimeZonePicker } from "./components/KinTimeZonePicker";
 import { KinCountryPicker } from "./components/KinCountryPicker";
 import { KinLoadFailed, KinLoadFailedRow } from "./components/KinLoadFailed";
 import { KinBillSendersSection } from "./KinBillSenders";
@@ -254,9 +255,13 @@ function Profile(
   );
 }
 
-/** What check-ins, due days and the agents' times follow; the owner's phone keeps it set. */
+/** What check-ins, due days and the agents' times follow, for the whole company. */
 function CompanyTimeZone(props: KinWorkTarget) {
   const gt = useGT();
+  const m = useMessages();
+  const canSet = useAtomValue(kinClient.timeZoneSet.permissionAtom(props.environmentId));
+  const set = useAtomCommand(kinClient.timeZoneSet, { reportFailure: false });
+  const [problem, setProblem] = useState<string | null>(null);
   const atom = kinClient.workZone({
     environmentId: props.environmentId,
     input: { orgId: props.orgId },
@@ -273,17 +278,37 @@ function CompanyTimeZone(props: KinWorkTarget) {
         />
       </ListSection>
     ) : null;
+  const about =
+    zone.fromHost === true
+      ? m(KIN_COMPANY.timeZoneFromHost)
+      : `${KIN_COMPANY.timeZoneUse} ${m(KIN_COMPANY.timeZoneStays)}`;
+  if (!canSet)
+    return (
+      <ListSection title={KIN_COMPANY.timeZone}>
+        <ListRowLayout icon="clock" label={kinZoneLabel(zone.timeZone)} description={about} />
+      </ListSection>
+    );
+  const choose = async (timeZone: string) => {
+    setProblem(null);
+    const outcome = await kinListSend({
+      online: () => kinHostConnected(props.environmentId),
+      send: () =>
+        set({
+          environmentId: props.environmentId,
+          input: { orgId: props.orgId, timeZone, chosen: true },
+        }),
+    });
+    appAtomRegistry.refresh(atom);
+    if (!outcome.ok) setProblem(outcome.problem);
+  };
   return (
-    <ListSection title={KIN_COMPANY.timeZone}>
-      <ListRowLayout
-        icon="clock"
-        label={kinZoneLabel(zone.timeZone)}
-        description={
-          zone.fromHost === true
-            ? KIN_COMPANY.timeZoneFromHost
-            : `${KIN_COMPANY.timeZoneUse} ${KIN_COMPANY.timeZoneFollows}`
-        }
+    <>
+      <KinTimeZonePicker
+        value={kinZoneName(zone.timeZone)}
+        footer={about}
+        onChange={(timeZone) => void choose(timeZone)}
       />
-    </ListSection>
+      {problem === null ? null : <Notice message={problem} tone="danger" />}
+    </>
   );
 }

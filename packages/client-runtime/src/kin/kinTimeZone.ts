@@ -111,8 +111,8 @@ const answered = (result: AtomCommandResult<unknown, unknown>) => {
 };
 
 /**
- * The owner's own device keeps the company's zone: once per app run and org, when none was set
- * (the host's stands in) or it differs, this device's zone is stored. A co-owner's never is.
+ * The owner's own device gives the company its first zone, while none is set and the host's stands
+ * in. After that only a person changes it, so an owner who travels never moves the company's day.
  * A new company takes this device's country too, where nothing about it is in doubt.
  */
 export function createKinOwnerTimeZoneSync<R, ER>(
@@ -162,7 +162,7 @@ export function createKinOwnerTimeZoneSync<R, ER>(
         });
       const stored = await runKinCommand(registry, read, target);
       if (stored._tag !== "Success") return settled(stored);
-      if (stored.value.fromHost !== true && kinSameTimeZone(stored.value.timeZone, device)) return;
+      if (stored.value.fromHost !== true) return;
       settled(
         await runKinCommand(registry, set, { environmentId, input: { orgId, timeZone: device } }),
       );

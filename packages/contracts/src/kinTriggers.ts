@@ -135,11 +135,16 @@ export type KinTriggerSettings = typeof KinTriggerSettings.Type;
 
 export const KinOwnerTimeZoneGetInput = Schema.Struct({ orgId: KinOrgId });
 export type KinOwnerTimeZoneGetInput = typeof KinOwnerTimeZoneGetInput.Type;
-export const KinOwnerTimeZone = Schema.Struct({ orgId: KinOrgId, timeZone: TimeZone });
+const companyZone = { orgId: KinOrgId, timeZone: TimeZone };
+/** `chosen` when a person picked it. Without it a device reports its own, kept only while none is set. */
+export const KinOwnerTimeZone = Schema.Struct({
+  ...companyZone,
+  chosen: Schema.optionalKey(Schema.Literal(true)),
+});
 export type KinOwnerTimeZone = typeof KinOwnerTimeZone.Type;
 /** The zone Kin uses; `fromHost` while the owner has set none and the host's stands in. */
 export const KinOwnerTimeZoneRead = Schema.Struct({
-  ...KinOwnerTimeZone.fields,
+  ...companyZone,
   fromHost: Schema.optionalKey(Schema.Literal(true)),
 });
 export type KinOwnerTimeZoneRead = typeof KinOwnerTimeZoneRead.Type;

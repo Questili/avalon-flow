@@ -1140,12 +1140,36 @@ export const KIN_PLACES = [
     "form": false
   },
   {
-    "id": "daily-limit",
-    "name": "Time zone and the daily spending limit",
+    "id": "company-time-zone",
+    "name": "The company's time zone",
     "synonyms": [
-      "Set the daily limit",
       "Company time zone",
       "Change the company time zone"
+    ],
+    "web": [
+      "settings",
+      "section:Company details",
+      "section:Time zone"
+    ],
+    "phone": [
+      "SettingsKin",
+      "KinCompany",
+      "section:Time zone"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "A new company takes it from its owner's first device. After that only a person changes it, here or by asking an agent; opening the app somewhere else never does.",
+    "form": false
+  },
+  {
+    "id": "daily-limit",
+    "name": "The daily spending limit",
+    "synonyms": [
+      "Set the daily limit"
     ],
     "web": [
       "settings",
