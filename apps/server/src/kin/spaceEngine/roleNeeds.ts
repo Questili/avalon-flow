@@ -66,12 +66,13 @@ export const cantAdd = (
 ): ReadonlyArray<{ readonly on: string; readonly kind: string }> => {
   const own = withAlso(c, [heldIn(space, role)]);
   const held = [...own, ...withAlso(c, besides)];
-  const added = own.flatMap((one) =>
-    Object.entries(c.roles[one] ?? {}).flatMap(([kind, grant]) =>
-      c.kinds[kind]?.space === space && grant.do.has("add") ? [kind] : [],
-    ),
-  );
-  return [...new Set(added)].flatMap((kind) =>
+  // Whoever edits a record adds its parts, such as the lines of a bill.
+  const added = Object.keys(c.kinds).filter((kind) => {
+    const { space: kept, part } = c.kinds[kind]!;
+    const top = topKind(c, kind);
+    return kept === space && own.some((one) => c.roles[one]?.[top]?.do.has(part ? "edit" : "add"));
+  });
+  return added.flatMap((kind) =>
     Object.values(c.kinds[kind]!.fields).flatMap(({ d }) => {
       if (d.type !== "link" || !d.need || d.auto || d.start !== undefined) return [];
       const on = topKind(c, d.to!);
