@@ -1130,13 +1130,14 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       for (const r of allReads(c, x.node, x.kind)) sl.live[r.kind]?.add(r.name);
     for (const [k, g] of own)
       for (const f of g.full) {
+        if (touched && !touched.shown(role, k, f)) continue;
         const h = hiddenKinds(role, c.kinds[k]!.values[f]!.node, k);
         if (h) notice(`${role} will see ${k}.${f}, worked out from ${h} they can't open`);
       }
     for (const [k, g] of own)
       for (const f of g.show ?? []) {
         const v = c.kinds[k]!.values[f];
-        if (!v || g.full.has(f)) continue;
+        if (!v || g.full.has(f) || (touched && !touched.shown(role, k, f))) continue;
         const { whole, some } = readsOf(role, v.node, k);
         const all = named(role, whole);
         if (all) notice(`${role} will see ${k}.${f}, worked out from ${all} they can't open`);
