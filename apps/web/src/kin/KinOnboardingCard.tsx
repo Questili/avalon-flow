@@ -29,6 +29,7 @@ import { Button } from "../components/ui/button";
 import { toastManager } from "../components/ui/toast";
 import { cn } from "../lib/utils";
 import { kinClient } from "./kinClient";
+import { isDismissedLocally, setDismissedLocally } from "./kinOnboardingDismissed";
 import { openKinSettings } from "./kinSettingsAddress";
 import { SPACE_HAIRLINE, SPACE_RAISED } from "./space/surfaces";
 import { useKinHost, useKinInbox } from "./useKinHost";
@@ -36,26 +37,9 @@ import { useKinOpenAgentChat, useKinOpenChat } from "./useKinOpenChat";
 import { useKinOwnerLevel } from "./useKinOwnerLevel";
 import type { KinWorkTarget } from "./useKinWork";
 
-const DISMISS_STORAGE_PREFIX = "kin:onboarding-dismissed:";
 const noInvitesAtom = Atom.make(AsyncResult.initial());
 const noConnectionsAtom = Atom.make(AsyncResult.initial());
 const noGithubAtom = Atom.make(AsyncResult.initial());
-
-function isDismissedLocally(key: string): boolean {
-  try {
-    return window.localStorage.getItem(`${DISMISS_STORAGE_PREFIX}${key}`) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function setDismissedLocally(key: string): void {
-  try {
-    window.localStorage.setItem(`${DISMISS_STORAGE_PREFIX}${key}`, "1");
-  } catch {
-    // Ignore storage quota / privacy mode errors.
-  }
-}
 
 function useReachableChiefAgent(target: KinWorkTarget) {
   const leadsResult = useAtomValue(

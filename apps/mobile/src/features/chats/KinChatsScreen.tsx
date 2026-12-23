@@ -16,6 +16,7 @@ import {
   type KinChatsSettleAfterHours,
   type KinLeadsListResult,
   type KinOrgId,
+  type KinPeopleProfilesResult,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -77,6 +78,8 @@ import {
   KIN_CHATS_EMPTY,
 } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { kinNowMs } from "@t3tools/client-runtime/kin/kinNow";
+import { kinOwnerNameAskedKey } from "@t3tools/client-runtime/kin/kinOnboarding";
+import { kinOwnerToName } from "@t3tools/client-runtime/kin/kinProfiles";
 import {
   kinDirectory,
   type KinChatRowView,
@@ -90,6 +93,10 @@ import { kinWaiting } from "./state/kinWaiting";
 import { useKinWaitingCount } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
 import { kinChatsSettledOpenAtom, setKinChatsSettledOpenAtom } from "./state/kinChatsSettledOpen";
 import { kinJoinedNameAtom } from "./state/kinJoin";
+import {
+  dismissKinOnboardingAtom,
+  kinOnboardingDismissedAtom,
+} from "./state/kinOnboardingDismissed";
 import { kinOpenSpaceWaitCount } from "@t3tools/client-runtime/kin/engine/waits";
 import { useKinFirstAgent } from "./state/useKinFirstAgent";
 import { useKinOpenAgentChat } from "./state/useKinOpenChat";
@@ -307,6 +314,9 @@ function KinChatsForHost({
           });
         }}
       />
+      {openTarget === null || myPersonId === null ? null : (
+        <KinOwnerName {...openTarget} personId={myPersonId} profiles={profiles} />
+      )}
     </View>
   );
 }
@@ -324,6 +334,7 @@ function KinJoinedName(props: {
   const canEdit = useAtomValue(kinClient.profileUpdate.permissionAtom(props.environmentId));
   const { held } = useKinProfiles(joined ? props.environmentId : null, props.orgId);
   const mine = held?.profiles.find((profile) => profile.personId === props.personId) ?? null;
+  const asked = useAtomSet(dismissKinOnboardingAtom);
   if (!joined || mine === null) return null;
   if (canEdit && mine.canEdit !== false) {
     return (
@@ -331,7 +342,11 @@ function KinJoinedName(props: {
         environmentId={props.environmentId}
         orgId={props.orgId}
         profile={mine}
-        onDone={() => setJoined(null)}
+        onDone={() => {
+          if (kinOwnerToName(held, props.personId) !== null)
+            asked(kinOwnerNameAskedKey(props.environmentId, props.orgId, props.personId));
+          setJoined(null);
+        }}
       />
     );
   }
@@ -346,6 +361,44 @@ function KinJoinedName(props: {
           orgId: props.orgId,
           personId: mine.personId,
         });
+      }}
+    />
+  );
+}
+
+/** Asks an owner still called "Owner" for their name, once on this phone. */
+function KinOwnerName(props: {
+  readonly environmentId: EnvironmentId;
+  readonly orgId: KinOrgId;
+  readonly personId: string;
+  readonly profiles: KinPeopleProfilesResult | null;
+}) {
+  const { environmentId, orgId, personId } = props;
+  const joined = useAtomValue(kinJoinedNameAtom) === environmentId;
+  const canEdit = useAtomValue(kinClient.profileUpdate.permissionAtom(environmentId));
+  const dismissed = useAtomValue(kinOnboardingDismissedAtom);
+  const dismiss = useAtomSet(dismissKinOnboardingAtom);
+  const focused = useIsFocused();
+  // Opens only over this screen, and stays up when the first agent's chat opens under it.
+  const [step, setStep] = useState<"waiting" | "asking" | "asked">("waiting");
+  const key = kinOwnerNameAskedKey(environmentId, orgId, personId);
+  const profile = kinOwnerToName(props.profiles, personId);
+  const due =
+    profile !== null &&
+    canEdit &&
+    !joined &&
+    AsyncResult.isSuccess(dismissed) &&
+    !dismissed.value.has(key);
+  if (step === "waiting" && due && focused) setStep("asking");
+  if (step !== "asking" || profile === null) return null;
+  return (
+    <KinJoinSetupSheet
+      environmentId={environmentId}
+      orgId={orgId}
+      profile={profile}
+      onDone={() => {
+        setStep("asked");
+        dismiss(key);
       }}
     />
   );

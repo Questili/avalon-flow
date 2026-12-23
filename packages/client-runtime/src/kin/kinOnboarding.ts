@@ -171,3 +171,7 @@ export function kinOnboardingDismissKey(
 ): string {
   return `${environmentId}:${orgId}:${personId}`;
 }
+
+/** The same, for the one question a new owner is asked: their name (`kinOwnerToName`). */
+export const kinOwnerNameAskedKey = (environmentId: string, orgId: string, personId: string) =>
+  `${kinOnboardingDismissKey(environmentId, orgId, personId)}:name`;

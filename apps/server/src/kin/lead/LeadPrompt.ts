@@ -3,6 +3,7 @@ import { sha256Hex } from "../shortHash.ts";
 import { cutText } from "../text.ts";
 import {
   KIN_COMPANY_CHAT_TEAM_ID,
+  KIN_OWNER_NAME_UNSET,
   KinOrgId,
   type KinAttachment,
   type KinMemoryItemId,
@@ -1634,7 +1635,7 @@ export class KinLeadPrompt extends Context.Service<
               .slice(0, 80)
               .join("");
           const ownerName = nameOf(theOwner);
-          const ownerUnnamed = ownerName === "" || ownerName === UNSET_OWNER_NAME;
+          const ownerUnnamed = ownerName === "" || ownerName === KIN_OWNER_NAME_UNSET;
           const named = [...asked].toSorted().map((personId) => {
             if (theOwner === personId)
               return ownerUnnamed
@@ -2378,8 +2379,6 @@ export class KinLeadPrompt extends Context.Service<
 }
 
 const decodeRoleTags = Schema.decodeUnknownOption(Schema.fromJsonString(KinRoleTags));
-/** The owner's display name until they set one (`KIN_OWNER_DISPLAY_NAME`'s default). */
-const UNSET_OWNER_NAME = "Owner";
 const OWNER_NAME_UNSET =
   " If the owner tells you their name, save it with people_update and use it from then on.";
 const SCHEDULED_AFTER_OUTSIDE =

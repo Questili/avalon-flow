@@ -341,6 +341,9 @@ export type KinChatsSettleAfterHours = typeof KinChatsSettleAfterHours.Type;
 export const KinChatOpensIn = Schema.Literals(["side", "main"]);
 export type KinChatOpensIn = typeof KinChatOpensIn.Type;
 
+/** What the owner is called until they say their name (`KIN_OWNER_DISPLAY_NAME`'s default). */
+export const KIN_OWNER_NAME_UNSET = "Owner";
+
 /** Who someone is, in their own words. Everyone in the org reads it. */
 export const KinPersonProfile = Schema.Struct({
   personId: KinPersonId,
