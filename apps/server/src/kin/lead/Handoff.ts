@@ -8,6 +8,7 @@ import {
   KinFileId,
   KIN_MESSAGE_FILE_REFS_CAP,
   KinMemberId,
+  KinMemoryItemId,
   type KinMessage,
   KinMessageId,
   KinPersonId,
@@ -20,6 +21,7 @@ import {
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import { typedName } from "../work/nameMatch.ts";
+import { Memory } from "../memory/Memory.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -58,7 +60,14 @@ import { teammatesLimited } from "./KinBudget.ts";
 import * as LeadAccess from "./LeadAccess.ts";
 import * as Reach from "./Reach.ts";
 import { directKey } from "./LeadAccess.ts";
-import { outsideStamp, renderSource, saysOutside, stampEvent } from "./OutsideContent.ts";
+import {
+  askedInOwnWords,
+  itemSource,
+  outsideStamp,
+  renderSource,
+  saysOutside,
+  stampEvent,
+} from "./OutsideContent.ts";
 import { holdRelay, RELAY_WAITING } from "./relayCard.ts";
 import { privateTo } from "../connections/privateTurn.ts";
 import { type TeammateAsk, forward, forwardEventId } from "./routeCard.ts";
@@ -411,6 +420,9 @@ const arrivesNote = Effect.fn("KinHandoff.arrivesNote")(function* (
     );
 });
 
+const SEND_AS_AGREED = (name: string, what: string) =>
+  `Not sent: what goes to ${name} now is this reminder's own words, already agreed. Send them again saying only this, with nothing you looked up: "${what}"`;
+
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const identity = yield* KinIdentity;
@@ -419,6 +431,7 @@ const make = Effect.gen(function* () {
   const queue = yield* KinEventQueue;
   const kinFiles = yield* Effect.serviceOption(KinFiles);
   const store = yield* Effect.serviceOption(KinAttachmentStore);
+  const memory = yield* Effect.serviceOption(Memory);
   const dailyTurns = yield* LeadAccess.dailyTurns;
   const lead = (scope: McpInvocationScope) =>
     resolveLead(scope).pipe(
@@ -426,6 +439,34 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
     );
   type Lead = Effect.Success<ReturnType<typeof lead>>;
+
+  /**
+   * What a follow-up due in this turn asks this person, once its setter typed it or tapped its
+   * card: those words may go out though the turn read a mail or a record made from one.
+   */
+  const agreedWords = Effect.fn("KinHandoff.agreedWords")(function* (
+    ctx: Lead,
+    personId: KinPersonId,
+  ) {
+    if (Option.isNone(memory)) return undefined;
+    const due = yield* sql<{ itemId: string }>`
+      SELECT json_extract(e.json, '$.subject.itemId') AS "itemId" FROM kin_events e
+      WHERE e.org_id = ${ctx.orgId} AND e.wakeup_id = ${ctx.wakeupId} AND e.tag = 'deferral.due'
+        AND json_extract(e.json, '$.subject.type') = 'deferral' ORDER BY e.event_id`;
+    if (due.length === 0) return undefined;
+    const [person] = yield* sql<{ handle: string }>`SELECT handle FROM kin_people
+      WHERE org_id = ${ctx.orgId} AND person_id = ${personId} ORDER BY person_id`;
+    for (const one of due) {
+      const itemId = KinMemoryItemId.make(one.itemId);
+      const item = Option.getOrUndefined(
+        yield* memory.value.readItemQuietly(ctx.orgId, itemId, "triggers").pipe(Effect.option),
+      );
+      if (item?.head.on_due !== "ask" || item.head.owner !== person?.handle) continue;
+      if ((yield* itemSource(ctx.orgId, itemId, item.head.source_event)) !== undefined) continue;
+      return { itemId, what: item.head.what ?? item.head.title };
+    }
+    return undefined;
+  });
 
   /**
    * The live leads of the caller's owner, the caller included, oldest first, each with a direct
@@ -1091,7 +1132,18 @@ const make = Effect.gen(function* () {
     // After someone's own mailbox the words wait on that person's card, as after outside text,
     // and never on a check-in that would deliver them later with no tap.
     const privateFor = yield* privateTo(ctx).pipe(access);
-    const held = read !== undefined || (privateFor !== null && privateFor !== to.personId);
+    const kept = privateFor !== null && privateFor !== to.personId;
+    const agreed =
+      read === undefined || kept ? undefined : yield* agreedWords(ctx, to.personId).pipe(access);
+    const asAgreed =
+      agreed !== undefined && !fileIds.length && askedInOwnWords(agreed.what, [input.text], 2 / 3);
+    if (agreed !== undefined && !asAgreed) {
+      const first = yield* sql`INSERT INTO kin_lead_tool_calls (org_id, wakeup_id, call_key,
+          request_hash) VALUES (${ctx.orgId}, ${ctx.wakeupId}, ${`relay:agreed:${agreed.itemId}`}, '')
+        ON CONFLICT DO NOTHING RETURNING call_key`;
+      if (first.length > 0) return yield* refuse(SEND_AS_AGREED(to.name, agreed.what));
+    }
+    const held = (read !== undefined && !asAgreed) || kept;
     const ownerTurn = (yield* effectiveAudience(ctx).pipe(access)) === "owner_only";
     const afterReading =
       read === undefined ? {} : { afterReading: renderSource(read, toOwnerSide) };

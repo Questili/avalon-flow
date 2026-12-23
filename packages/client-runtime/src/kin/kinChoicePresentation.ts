@@ -1705,7 +1705,10 @@ export function kinReviewStatusSaid(
   if (said.undone !== null) return { status: said.undone, summary: said.question };
   const isOutcome =
     view.outcome !== null && (said.ended === null || said.ended === view.outcome.text);
-  return { status: said.ended ?? line.text, summary: isOutcome ? null : said.question };
+  const status = said.ended ?? line.text;
+  // "Set" or "Started" alone leaves out who and when, which its text says.
+  const bare = isOutcome && status === view.outcome?.title && !status.includes(" ");
+  return { status, summary: bare ? view.outcome.text : isOutcome ? null : said.question };
 }
 
 export type KinChoiceCardStatus =

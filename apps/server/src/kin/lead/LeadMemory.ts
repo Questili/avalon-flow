@@ -833,7 +833,8 @@ const make = Effect.gen(function* () {
       JOIN kin_messages m ON m.org_id = e.org_id
         AND m.message_id = json_extract(e.json, '$.messageId')
         AND m.chat_id = json_extract(e.json, '$.chatId')
-      WHERE e.org_id = ${ctx.orgId} AND e.wakeup_id = ${ctx.wakeupId} AND e.event_id = ${eventId}`;
+      WHERE e.org_id = ${ctx.orgId} AND e.wakeup_id = ${ctx.wakeupId} AND e.event_id = ${eventId}
+        AND ${sql.literal(typedSql("m"))}`;
     return said === undefined ? undefined : splitTypedText(said.body).typedText;
   });
   /** A follow-up for someone they named, in their own words: outside text read since didn't ask it. */

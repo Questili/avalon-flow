@@ -1,3 +1,4 @@
+import { recordOutsideLabels } from "../memory/sensitivity.ts";
 import { KEY_MESSAGE_SOURCE_PREFIX, typedBy, typedSql } from "../chat/keySent.ts";
 import { capText } from "../text.ts";
 import type { KinAgentId, KinAttachment, KinChatId, KinOrgId } from "@t3tools/contracts";
@@ -926,6 +927,7 @@ export const clearItemSource = Effect.fn("KinOutsideContent.clearItemSource")(fu
   yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
     VALUES (${orgId}, ${itemSourceKey(itemId)}, '')
     ON CONFLICT (org_id, event_id) DO UPDATE SET outside_from = ''`;
+  yield* recordOutsideLabels(orgId, [{ itemId, outsideSource: null }]);
 });
 
 /**

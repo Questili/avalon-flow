@@ -925,6 +925,15 @@ describe("choice cards", () => {
       status: "Money recorded",
       summary: null,
     });
+    expect(
+      folded(
+        {
+          ...answeredDifferentHeading,
+          outcome: { ...answeredDifferentHeading.outcome!, title: "Set", text: "Dev, on Monday." },
+        },
+        "rhea",
+      ),
+    ).toEqual({ status: "Set", summary: "Dev, on Monday." });
     expect(folded(answeredWithHeading, "meera")).toEqual({
       status: "I'll hold off until Friday.",
       summary: null,

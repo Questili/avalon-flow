@@ -39,7 +39,7 @@ const READERS: Record<string, readonly [human: number, provenance: number, key: 
   "kin/lead/ChatSharing.ts": [2, 2, 0, AUDIENCE],
   "kin/lead/ChatWake.ts": [3, 0, 0, WAKES],
   // `fromOwnerAlone` reads the wake's events: the owner's own group words, copied, are still his.
-  "kin/lead/Handoff.ts": [2, 4, 0, OWN_WORD],
+  "kin/lead/Handoff.ts": [3, 4, 0, OWN_WORD],
   "kin/lead/KinBudget.ts": [0, 5, 0, SHOWN],
   "kin/lead/KinEventQueue.ts": [2, 9, 0, WAKES],
   "kin/lead/KinLevels.ts": [1, 3, 0, SHOWN],

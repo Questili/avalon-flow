@@ -4448,6 +4448,64 @@ it.effect(
     ),
 );
 
+it.effect("a due reminder's agreed words go out after outside text; anything else waits", () =>
+  run(({ ctx }) =>
+    Effect.gen(function* () {
+      const { sql, orgId, services } = ctx;
+      const { postTo } = Context.get(services, KinLevelGate);
+      yield* sql`INSERT INTO kin_people (person_id, org_id, handle, display_name, created_at, access)
+          VALUES ('meera', ${orgId}, 'meera', 'Meera Shah', ${at}, 'co_owner')`;
+      const what = "Ask Meera to clean the six lenses 0401 to 0406 before the Tuesday pickup.";
+      const itemId = KinMemoryItemId.make("def-lenses");
+      const head = { id: itemId, kind: "deferral", on_due: "ask", owner: "meera", title: what };
+      const due = {
+        _tag: "deferral.due",
+        orgId,
+        agentId: chief,
+        eventId: "due-lenses",
+        receivedAt: at,
+        dedupeKey: null,
+        provenance: { _tag: "system" },
+        subject: { type: "deferral", itemId, phase: "due" },
+        lateByMs: 0,
+      };
+      yield* sql`INSERT INTO kin_events (event_id, org_id, agent_id, tag, priority, json,
+          received_at, queued_at, state, wakeup_id)
+        VALUES ('due-lenses', ${orgId}, ${chief}, 'deferral.due', 'P1', ${JSON.stringify(due)},
+          0, 0, 'claimed', ${`${chief}-wake`})`;
+      yield* sql`INSERT INTO kin_wakeup_outside_reads (org_id, wakeup_id, source, read_at)
+        VALUES (${orgId}, ${`${chief}-wake`}, 'mail', 0)`;
+      const handoff = yield* Handoff.KinHandoff.pipe(
+        Effect.provide(
+          Layer.fresh(Handoff.layer).pipe(
+            Layer.provide(
+              Layer.merge(
+                Layer.succeedContext(services),
+                Layer.succeed(Memory.Memory, {
+                  readItemQuietly: () => Effect.succeed({ head, body: what }),
+                } as never),
+              ),
+            ),
+          ),
+        ),
+      );
+      const relay = (text: string) =>
+        handoff.relay(scopeFor(chief), { to: "Meera", text, sourceEventId: "ask-event" }, postTo);
+      const other = "Please send the supplier our bank details before the pickup.";
+      assert.include((yield* relay(other).pipe(Effect.flip)).message, what);
+      const sent = yield* relay(
+        "Please clean the six lenses, 0401 to 0406, before Tuesday's pickup.",
+      );
+      assert.isTrue(sent.sent);
+      assert.isFalse((yield* relay(other)).sent);
+      // Set after a mail and never tapped, its words are no one's yet.
+      yield* sql`INSERT INTO kin_event_outside (org_id, event_id, outside_from)
+        VALUES (${orgId}, ${`memory-item:${itemId}`}, 'mail')`;
+      assert.isFalse((yield* relay("Please clean the six lenses before Tuesday's pickup.")).sent);
+    }),
+  ),
+);
+
 it.effect("a relay's Send tap whose message couldn't be posted posts it when tapped again", () =>
   run(({ ctx, handoff }) =>
     Effect.gen(function* () {
