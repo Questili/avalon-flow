@@ -12,7 +12,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import type { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import * as Docs from "../docs/docs.ts";
-import type { Writer } from "../work/AvalonRecords.ts";
+import type { Writer } from "../docs/writer.ts";
 import { type CharacterMoney, defaultCharacterFor, shippedLines } from "./characterDefaults.ts";
 import { companyMoney } from "../work/companyProfile.ts";
 

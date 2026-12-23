@@ -1,7 +1,7 @@
 import type { AvalonEngineAdjustNumber } from "@t3tools/contracts";
 
 import { formulaOf, type CKind, type KindDef, type OnlyIf } from "../lang.ts";
-import { readable } from "../service/words.ts";
+import { labelOf } from "../service/words.ts";
 
 export type NumberToken = {
   readonly index: number;
@@ -120,27 +120,14 @@ const inferUnit = (formula: string, token: NumberToken, cKind: CKind): string | 
   return undefined;
 };
 
-const isRuleThreshold = (token: NumberToken): boolean => {
-  if (
-    token.value === 0 &&
-    (token.prev === "=" || token.prev === "!=" || token.next === "=" || token.next === "!=")
-  )
-    return false;
-  if (
-    token.value === 100 &&
-    (token.prev === "*" || token.prev === "/" || token.next === "*" || token.next === "/")
-  )
-    return false;
-  return true;
-};
+/** None, one and a percentage's 100 are what a rule means: another number there is another rule. */
+const isMeaning = ({ value, prev, next }: NumberToken): boolean =>
+  value === 0 ||
+  value === 1 ||
+  (value === 100 && [prev, next].some((one) => "*/".includes(one) && one !== ""));
 
 const isValueThreshold = (formula: string, token: NumberToken): boolean => {
-  if (token.value === 0) return false;
-  if (
-    token.value === 100 &&
-    (token.prev === "*" || token.prev === "/" || token.next === "*" || token.next === "/")
-  )
-    return false;
+  if (isMeaning(token)) return false;
   const before = formula.slice(0, token.start).trimEnd();
   if (/(?:today|now)\s*[+-]$/.test(before)) return true;
   if (["<", "<=", ">", ">="].includes(token.prev) || ["<", "<=", ">", ">="].includes(token.next))
@@ -157,7 +144,7 @@ export function numbersOfKind(def: KindDef, cKind: CKind): ReadonlyArray<AvalonE
   const out: Array<AvalonEngineAdjustNumber> = [];
   for (const [name, rule] of Object.entries(def.rules ?? {})) {
     for (const token of scanNumbers(rule.is)) {
-      if (!isRuleThreshold(token)) continue;
+      if (isMeaning(token)) continue;
       const unit = inferUnit(rule.is, token, cKind);
       out.push({
         id: `rule:${name}:${token.index}`,
@@ -177,7 +164,7 @@ export function numbersOfKind(def: KindDef, cKind: CKind): ReadonlyArray<AvalonE
       : Object.entries(def.only_if);
     for (const [name, rule] of entries) {
       for (const token of scanNumbers(rule.is)) {
-        if (!isRuleThreshold(token)) continue;
+        if (isMeaning(token)) continue;
         const unit = inferUnit(rule.is, token, cKind);
         out.push({
           id: `only_if:${name}:${token.index}`,
@@ -201,7 +188,7 @@ export function numbersOfKind(def: KindDef, cKind: CKind): ReadonlyArray<AvalonE
         id: `value:${name}:${token.index}`,
         where: "value",
         name,
-        label: readable(name),
+        label: labelOf(name, typeof worked === "object" ? worked : undefined),
         value: token.value,
         ...(unit === undefined ? {} : { unit }),
         formula,

@@ -112,13 +112,17 @@ export const layer = Layer.effectContext(
           .pipe(Effect.tap(() => studio.notify(asker.orgId, input.draftId))),
       ),
       people: Effect.fn("SpaceBuilding.people")((asker: SpaceAsker, input: Input<"people">) =>
-        build.people(askerOf(asker), input.space),
+        build.people(askerOf(asker), input),
+      ),
+      personSpaces: Effect.fn("SpaceBuilding.personSpaces")(
+        (asker: SpaceAsker, input: Input<"personSpaces">) =>
+          build.personSpaces(askerOf(asker), input.person),
       ),
       place: Effect.fn("SpaceBuilding.place")((asker: SpaceAsker, input: Input<"place">) =>
         build.place(askerOf(asker), input),
       ),
-      setRole: Effect.fn("SpaceBuilding.setRole")((asker: SpaceAsker, input: Input<"setRole">) =>
-        build.setRole(askerOf(asker), input),
+      setRoles: Effect.fn("SpaceBuilding.setRoles")((asker: SpaceAsker, input: Input<"setRoles">) =>
+        build.setRoles(askerOf(asker), input),
       ),
       versions: Effect.fn("SpaceBuilding.versions")((asker: SpaceAsker, input: Input<"versions">) =>
         build.versions(askerOf(asker), input.space),

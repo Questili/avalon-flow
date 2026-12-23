@@ -60,6 +60,10 @@ export const AvalonEngineTransferMapping = Schema.Struct({
   currency: Schema.optional(AvalonCurrency),
   decimalMark: Schema.optional(Schema.Literals([".", ","])),
   dateFormat: Schema.optional(AvalonImportDateFormat),
+  /** One answer for every row, for a field no column holds. */
+  same: Schema.optional(
+    Schema.Record(Name, CellEdit).check(Schema.isMaxProperties(AVALON_IMPORT_MAX_COLUMNS)),
+  ),
 });
 export type AvalonEngineTransferMapping = typeof AvalonEngineTransferMapping.Type;
 
@@ -187,6 +191,8 @@ export const AvalonEngineTransferCheck = Schema.Struct({
   willAdd: NonNegativeInt,
   skippedCount: NonNegativeInt,
   asks: Schema.Struct({
+    /** Needed fields that no column holds, each with nothing said for every row. */
+    fields: Schema.optional(Schema.Array(Name)),
     dateFormat: Schema.optional(Schema.Boolean),
     dateExamples: Schema.optional(Schema.Array(Schema.String)),
     currency: Schema.optional(Schema.Boolean),

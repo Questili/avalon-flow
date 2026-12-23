@@ -41,7 +41,6 @@ export const {
   avalonWorkAnswersOf,
   useAvalonWorkAnswer,
   useAvalonWorkChanges,
-  useAvalonTaskPinToggle,
   useAvalonMilestoneSetting,
   useAvalonMilestoneLinks,
 } = makeAvalonWorkHooks(avalonHookApp, {

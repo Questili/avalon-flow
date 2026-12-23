@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
+import type { AvalonExportList } from "@t3tools/client-runtime/avalon/engine/transfer";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import type { AvalonEngineDoable, AvalonEnginePageView, AvalonEngineRow } from "@t3tools/contracts";
@@ -18,6 +19,7 @@ import { AvalonTabChips } from "./components/AvalonTabChips";
 import { AvalonTasksUndoToast } from "./components/AvalonTasksUndoToast";
 import { AvalonWorkFrame, AvalonWorkStaleNotice } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
+import { EngineExportSheet, useEngineMayExport } from "./engine/EngineExport";
 import { engineAsksOf, engineFolded } from "./engine/enginePage";
 import { engineStageOf } from "./engine/engineUndo";
 import { AvalonEnginePage } from "./engine/AvalonEnginePage";
@@ -85,6 +87,10 @@ export function AvalonHomeSpaceTab(props: {
   const toastBottom = useAvalonBottomInset() + useContentBottomInset() + bottomClearance + 12;
   const done = useAtomValue(avalonEngineDoneAtom);
   const openFile = useEngineOpenFile(target);
+  const [exporting, setExporting] = useState<{ readonly list: AvalonExportList | null } | null>(
+    null,
+  );
+  const mayExport = useEngineMayExport(target.environmentId);
   const manage = useEngineManageMenuItems(
     target,
     state._tag === "ready" ? state.value.space : null,
@@ -138,7 +144,9 @@ export function AvalonHomeSpaceTab(props: {
       <AvalonEnginePage
         page={page}
         zone={zone}
-        place={{ target, record: undefined }}
+        target={target}
+        place={{}}
+        onExport={mayExport ? (list) => setExporting({ list }) : undefined}
         send={send}
         bar={bar}
         manage={manage}
@@ -183,6 +191,14 @@ export function AvalonHomeSpaceTab(props: {
           });
         }}
       />
+      {exporting === null ? null : (
+        <EngineExportSheet
+          target={target}
+          space={page.space}
+          list={exporting.list}
+          onClose={() => setExporting(null)}
+        />
+      )}
     </View>
   );
 }

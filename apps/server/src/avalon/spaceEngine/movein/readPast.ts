@@ -1,14 +1,14 @@
-import { formatAvalonMoney, type AvalonOrgId } from "@t3tools/contracts";
+import { formatAvalonMoney, avalonBankDirection, type AvalonOrgId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { momentIn } from "../compare/bringOver.ts";
-import type { C, Field } from "../lang.ts";
+import type { C } from "../lang.ts";
 import type { Catalog } from "../store/catalog.ts";
 import type { Back, Checked } from "./readBack.ts";
-import type { OldWorld } from "./readOld.ts";
+import { isRef, type OldWorld, type Want } from "./readOld.ts";
 
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const parsed = (text: string) => Option.getOrUndefined(decode(text));
@@ -89,6 +89,10 @@ export const readPast = Effect.fn("SpaceMovein.readPast")(function* (input: {
   const someone = (kind: string, id: string | null) =>
     id === null || kind === "system" ? "" : kind === "agent" ? `agent:${id}` : id;
 
+  const cardLine = (line: Want) => {
+    const account = line.parent?.cells.get("account")?.value;
+    return isRef(account) && (account.ref as Want).cells.get("type")?.value === "card";
+  };
   for (const want of old.wants) {
     const id = back.idOf(want);
     const row = id === undefined ? undefined : back.there.get(id);
@@ -153,7 +157,13 @@ export const readPast = Effect.fn("SpaceMovein.readPast")(function* (input: {
           ? [field]
           : [],
       );
-    const same = (field: Field, value: unknown, text: string): boolean => {
+    // A card's file says what is owed on it, and a Space what is left: the same number, turned.
+    const turned = want.kind === "bank_lines" && cardLine(want);
+    const same = (name: string, held: unknown, text: string): boolean => {
+      const field = fields[name]!;
+      const value = turned && name === "balance" ? 0 - Number(held) : held;
+      if (want.kind === "bank_lines" && name === "direction")
+        return avalonBankDirection(text) === (value === "in" ? "credit" : "debit");
       switch (field.ty.t) {
         case "num":
           return Number(text) === value;
@@ -230,16 +240,22 @@ export const readPast = Effect.fn("SpaceMovein.readPast")(function* (input: {
           ["became", flip(diff.to)],
         ] as const) {
           checked += 1;
-          const at = placed(diff.field)
+          // One old field may have made several: the one that says these words answers for it.
+          const could = placed(diff.field)
             .map((name) => [name, String(catalog.get(want.kind)!.live.get(name)?.field)] as const)
-            .find(([, field]) => field in said[side]);
+            .filter(([, field]) => field in said[side] && !answered[side].has(field));
+          const at =
+            could.find(([name, field]) => {
+              const value = said[side][field] ?? null;
+              return text === null ? value === null : value !== null && same(name, value, text);
+            }) ?? could[0];
           if (at === undefined) {
             lost.add(`${want.kind}|${diff.field}`);
             continue;
           }
           answered[side].add(at[1]);
           const value = said[side][at[1]] ?? null;
-          if (text === null ? value !== null : value === null || !same(fields[at[0]]!, value, text))
+          if (text === null ? value !== null : value === null || !same(at[0], value, text))
             bad(n + 1, `"${at[0]}" ${side} ${words(value)}, and the old log says "${text}"`);
         }
       }

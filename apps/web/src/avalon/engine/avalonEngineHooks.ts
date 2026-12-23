@@ -4,8 +4,12 @@ import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hoo
 import { avalonHookApp } from "../avalonHookApp";
 
 export const avalonEngineHooks = makeAvalonEngineHooks(avalonHookApp);
-export const { avalonEngineShownAtom, useAvalonEngineDraft, useAvalonEngineOptions } =
-  avalonEngineHooks;
+export const {
+  avalonEngineShownAtom,
+  useAvalonEngineDraft,
+  useAvalonEngineOptions,
+  useAvalonEngineUnseen,
+} = avalonEngineHooks;
 export const avalonBarOrderAtom = makeAvalonBarOrder(
   avalonHookApp.avalonClient,
   avalonEngineShownAtom,

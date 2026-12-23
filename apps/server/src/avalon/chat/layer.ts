@@ -14,7 +14,6 @@ import * as Presence from "../reply/AvalonPresence.ts";
 import * as Service from "./AvalonChatService.ts";
 import * as Groups from "./AvalonGroups.ts";
 import * as VisualHosts from "./AvalonVisualHosts.ts";
-import * as Records from "../work/AvalonRecords.ts";
 import { AvalonIdentity, AvalonIdentityConfig } from "./AvalonIdentity.ts";
 
 const identities = AvalonIdentity.layer.pipe(Layer.provide(AvalonIdentityConfig.layer));
@@ -45,6 +44,6 @@ const storage = Layer.merge(Hub.layer, RefreshHub.layer).pipe(
 export const layer = service.pipe(Layer.provideMerge(storage));
 
 export const layerWithWork = service.pipe(
-  Layer.provideMerge(Records.layer.pipe(Layer.provideMerge(Queue.layer))),
+  Layer.provideMerge(Queue.layer),
   Layer.provideMerge(storage),
 );

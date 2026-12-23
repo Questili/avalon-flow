@@ -22,10 +22,12 @@ const HEADERS = [
   "Bank",
 ];
 
+const csvOf = (rows: ReadonlyArray<ReadonlyArray<string>>) =>
+  rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(",")).join("\n");
+
 /** One line a row, every way an amount can be asked for beside it, so the owner maps the one wanted. */
 export const statementCsv = (statement: Statement) => {
   const { currency } = statement;
-  const cell = (value: string) => `"${value.replaceAll('"', '""')}"`;
   const lines = statement.rows.map((row) => {
     const amount = formatMinorExact(row.amountMinor, currency);
     const into = row.direction === "credit";
@@ -45,15 +47,16 @@ export const statementCsv = (statement: Statement) => {
       statement.bank ?? "",
     ];
   });
-  return [HEADERS, ...lines].map((line) => line.map(cell).join(",")).join("\n");
+  return csvOf([HEADERS, ...lines]);
 };
 
 export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(function* (
   bytes: Uint8Array,
   home: string,
   password: Redacted.Redacted<string> | undefined,
+  sheet: string | undefined,
 ) {
-  const outcome = yield* readIsolated(bytes, home, password);
+  const outcome = yield* readIsolated(bytes, home, password, undefined, sheet);
   switch (outcome._tag) {
     case "needs_password":
       return { _tag: "password", wrong: false } satisfies AvalonEngineStatementTable;
@@ -69,6 +72,14 @@ export const readStatementTable = Effect.fn("SpaceFeeds.statementTable")(functio
       return yield* invalid(
         "No table of rows was found in this file. Download it from the bank as CSV or Excel.",
       );
+    case "sheet":
+      return {
+        _tag: "table",
+        csv: csvOf(outcome.rows),
+        rows: outcome.rows.length - 1,
+        ...(outcome.sheet === null ? {} : { sheet: outcome.sheet }),
+        ...(outcome.sheets.length > 1 ? { sheets: outcome.sheets } : {}),
+      } satisfies AvalonEngineStatementTable;
     case "read": {
       const { statement } = outcome;
       if (statement.rows.length === 0) return yield* invalid("This file has no rows.");

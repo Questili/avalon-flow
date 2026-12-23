@@ -245,13 +245,11 @@ export function EngineHead(props: {
   /** Null when the bar already says it. */
   readonly title: string | null;
   readonly head: AvalonPageLook["head"];
-  readonly next: {
-    readonly label: string;
-    readonly busy: boolean;
-    readonly onPress: () => void;
-  } | null;
+  /** What to do next, then the one or two other moves. */
+  readonly next: EngineNext | null;
+  readonly beside: ReadonlyArray<EngineNext>;
 }) {
-  const { head, next } = props;
+  const { head, next, beside } = props;
   const lead = head?.lead ?? null;
   const stage = lead?._tag === "stage" ? lead : null;
   const late = head?.late ?? null;
@@ -316,15 +314,38 @@ export function EngineHead(props: {
           </Text>
         )}
       </View>
-      {next === null ? null : (
-        <Button
-          fullWidth
-          tone="primary"
-          label={next.label}
-          loading={next.busy}
-          onPress={next.onPress}
-        />
+      {next === null && beside.length === 0 ? null : (
+        <View className="flex-row flex-wrap gap-2">
+          {next === null ? null : (
+            <HeadButton next={next} tone="primary" alone={beside.length !== 1} />
+          )}
+          {beside.map((one) => (
+            <HeadButton key={one.id} next={one} tone="outline" alone={false} />
+          ))}
+        </View>
       )}
+    </View>
+  );
+}
+
+interface EngineNext {
+  readonly id: string;
+  readonly label: string;
+  readonly loading: boolean;
+  readonly disabled: boolean;
+  readonly onPress: () => void;
+}
+
+/** Two to a line at the same width. Large text gives each its own line. */
+function HeadButton(props: {
+  readonly next: EngineNext;
+  readonly tone: "primary" | "outline";
+  readonly alone: boolean;
+}) {
+  const { fontScale } = useWindowDimensions();
+  return (
+    <View className={props.alone || fontScale >= 1.3 ? "w-full" : "min-w-0 grow basis-[48%]"}>
+      <Button fullWidth tone={props.tone} {...props.next} />
     </View>
   );
 }

@@ -1,15 +1,17 @@
 // roleProof.ts: shows from the formulas alone that what a role can't open or isn't shown changes nothing it sees or is told.
 import {
   inside,
+  ANY,
   type C,
   type CGrant,
   type CKind,
   type KindDef,
   type Node,
   type Read,
+  type Rule,
   type Step,
 } from "../lang.ts";
-import { isKept } from "../engine.ts";
+import { type Check, isKept } from "../engine.ts";
 import { allReads, directReads, grantOf, isLink, maySet, shows } from "../sight.ts";
 
 // Answers go through `eyes`, so taking a hidden record away changes only who opens what, what is filled in or refused,
@@ -84,6 +86,7 @@ const FOLLOWED: Record<Node["op"], true> = {
   round: true,
   blank: true,
   days: true,
+  state_of: true,
   agg: true,
 };
 
@@ -107,10 +110,7 @@ export type RoleProof = {
   /** Kinds whose own access stands on records this role can't open. */
   readonly access: ReadonlyMap<string, ReadonlyArray<string>>;
 };
-type Watched = ReadonlyMap<
-  string,
-  ReadonlyArray<{ check: { kind: string; name: string; reads: ReadonlyArray<Read> } }>
->;
+type Watched = ReadonlyMap<string, ReadonlyArray<{ readonly check: Check }>>;
 
 /** What somebody holding all of these roles can count on, whatever records there are. */
 function holderOf(c: C, roles: ReadonlyArray<string>) {
@@ -404,6 +404,20 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
   return fills;
 }
 
+/** Kinds whose records can stand in the way of removing one of these: they link to it, or to a part of it. */
+const linkedFrom = (c: C, k: CKind): ReadonlyArray<string> =>
+  Object.values(c.kinds).flatMap((other) => [
+    ...(other.part?.to === k.name ? linkedFrom(c, other) : []),
+    ...(Object.values(other.fields).some(
+      ({ name, ty }) =>
+        (ty.t === "link" || ty.t === "links") &&
+        (ty.to === k.name || ty.to === ANY) &&
+        other.part?.field !== name,
+    )
+      ? [other.name]
+      : []),
+  ]);
+
 export function proveRole(c: C, role: string, when: Watched): RoleProof {
   const holes = new Map<string, Hole>();
   const copies = new Map<string, string>();
@@ -538,9 +552,17 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
         key.startsWith(`${k.name}.`) ? watching.map((w) => w.check) : [],
       ),
     ];
+    // What they change is open to them before and after, and so is any other that shares all its `see` goes by.
+    const seesBy = grant.see ? allReads(c, grant.see, k.name).filter((r) => r.kind) : [];
+    const staysOpen = (check: Check | Rule) => {
+      if (check.kind !== k.name || check.reads.some((r) => r.steps.length)) return false;
+      const shared = (check.name === "unique" ? k.unique?.fields : k.apart?.by) ?? [];
+      if (!("compares" in check && check.compares)) return true;
+      return seesBy.every((r) => !r.steps.length && shared.includes(r.name));
+    };
     for (const check of asked)
       if (
-        !alone.isOpen(check.kind) ||
+        (!alone.isOpen(check.kind) && !staysOpen(check)) ||
         check.reads.some(
           (r) => alone.passes(r.steps).length || (r.kind === k.name && filled.has(r.name)),
         )
@@ -567,6 +589,13 @@ export function proveRole(c: C, role: string, when: Watched): RoleProof {
         if (fills.some((f) => f.kind === kind && f.by === move)) rests.add(`${kind}.needs`);
     }
     if (k.unique?.takesOver && !alone.isOpen(k.name)) rests.add(`${k.name}.unique`);
+    // Taking their own record away again is refused while something links to it, seen or not.
+    if (
+      !k.d.posted &&
+      may(k.part ? "edit" : "add") &&
+      linkedFrom(c, k).some((of) => !alone.isOpen(of))
+    )
+      rests.add(`${k.name}.linked`);
     if (mayRepeat(k, may)) {
       const { on, every, when } = k.repeat!;
       const own = alone.given(k.name);

@@ -24,7 +24,6 @@ import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import * as Operations from "../operations/Operations.ts";
 import { pruneTaskChatsForLostAccess } from "../work/taskDiscuss.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
 import { isOwnerLevelSql, ownerLevel } from "./AvalonAccess.ts";
 import { handoverRows, heldHandovers, isSwitch } from "./handoverRows.ts";
 export { holders, holds, holdsSql } from "./handoverRows.ts";
@@ -73,8 +72,8 @@ export const forget = Effect.fn("AvalonHandovers.forget")(
 );
 
 /**
- * Writes the Money and Clients switches and what follows them: scopes, task discussions a
- * teammate may no longer read, Work's live view and the Team page. The one writer of those
+ * Writes the Money and Clients switches and what follows them: scopes, record chats a
+ * teammate may no longer read, and the Team page. The one writer of those
  * columns for a person with access, whether from a switch or a handover.
  */
 export const switchPlaces = Effect.fn("AvalonHandovers.switchPlaces")(
@@ -85,7 +84,6 @@ export const switchPlaces = Effect.fn("AvalonHandovers.switchPlaces")(
   ) {
     const sql = yield* SqlClient.SqlClient;
     const refresh = yield* AvalonRefreshObserver;
-    const records = yield* Effect.serviceOption(AvalonRecords);
     const chatRepo = yield* Effect.serviceOption(AvalonChatRepository);
     const chatHub = yield* Effect.serviceOption(AvalonChatHub);
     if (places.money === false && (Option.isNone(chatRepo) || Option.isNone(chatHub))) {
@@ -116,7 +114,6 @@ export const switchPlaces = Effect.fn("AvalonHandovers.switchPlaces")(
         Effect.provideService(AvalonChatRepository, chatRepo.value),
         Effect.provideService(AvalonChatHub, chatHub.value),
       );
-    if (Option.isSome(records)) yield* records.value.peopleMoved(orgId, [personId]);
     yield* refresh.touch(orgId, "people");
     // Their own screens read places and handovers from `avalon.access.me`, which follows `leads`.
     yield* refresh.touch(orgId, "leads");
@@ -170,7 +167,6 @@ export const make = Effect.gen(function* () {
   const refresh = yield* AvalonRefreshObserver;
   const chatRepo = yield* Effect.serviceOption(AvalonChatRepository);
   const chatHub = yield* Effect.serviceOption(AvalonChatHub);
-  const records = yield* Effect.serviceOption(AvalonRecords);
   const withServices = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
@@ -180,7 +176,6 @@ export const make = Effect.gen(function* () {
           ? Effect.provideService(e, AvalonChatRepository, chatRepo.value)
           : e,
       (e) => (Option.isSome(chatHub) ? Effect.provideService(e, AvalonChatHub, chatHub.value) : e),
-      (e) => (Option.isSome(records) ? Effect.provideService(e, AvalonRecords, records.value) : e),
     );
 
   /** Read inside the write, so a removal or a change of level that lands first counts. */
@@ -244,9 +239,6 @@ export const make = Effect.gen(function* () {
           else
             yield* sql`DELETE FROM avalon_handovers WHERE org_id = ${input.orgId}
             AND person_id = ${input.personId} AND thing = ${input.thing} AND scope = ${scope}`;
-          // The books widen what they read of Money (`teamView.ts`): their open lists follow at once.
-          if (input.thing === "books" && Option.isSome(records))
-            yield* records.value.peopleMoved(input.orgId, [input.personId]);
           const refresh = yield* AvalonRefreshObserver;
           yield* refresh.touch(input.orgId, "people");
           yield* refresh.touch(input.orgId, "leads");

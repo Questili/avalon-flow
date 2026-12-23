@@ -92,11 +92,10 @@ export const taskChat = Effect.fn("AvalonTaskWake.taskChat")(function* (threadId
     orgId: AvalonOrgId;
     agentId: AvalonAgentId;
     chatId: string;
-    workKey: string | null;
-    workRecordId: string | null;
+    recordId: string | null;
   }>`
     SELECT t.org_id AS "orgId", t.agent_id AS "agentId",
-      r.key AS "workKey",r.record_id AS "workRecordId",
+      c.task_record_id AS "recordId",
       CASE WHEN t.chat_id IS NULL OR c.task_record_id IS NOT NULL
         OR (t.ended_at IS NOT NULL
           AND substr(t.thread_id, 1, ${OWNER_CHAT_THREAD_PREFIX.length}) = ${OWNER_CHAT_THREAD_PREFIX})
@@ -107,7 +106,6 @@ export const taskChat = Effect.fn("AvalonTaskWake.taskChat")(function* (threadId
     FROM avalon_agent_threads t
     JOIN avalon_leads l ON l.org_id = t.org_id AND l.agent_id = t.agent_id
     LEFT JOIN avalon_chats c ON c.org_id = t.org_id AND c.chat_id = t.chat_id
-    LEFT JOIN avalon_records r ON r.org_id = c.org_id AND r.record_id = c.task_record_id AND r.register_id = 'work'
     WHERE t.thread_id = ${threadId}
     ORDER BY t.org_id, t.agent_id LIMIT 1`;
   return row === undefined ? undefined : { ...row, chatId: AvalonChatId.make(row.chatId) };

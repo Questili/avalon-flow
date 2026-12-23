@@ -542,7 +542,7 @@ function AvalonLeadCharterView(props: {
           {inHand.map((item, index) => (
             // Titles can repeat and items carry no id; the host's order is stable.
             <View
-              key={item.key ?? index}
+              key={item.record?.id ?? index}
               className={index === 0 ? undefined : "border-t border-border-subtle"}
             >
               <ListRowLayout

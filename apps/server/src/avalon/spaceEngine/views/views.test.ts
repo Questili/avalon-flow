@@ -85,14 +85,14 @@ const seed = Effect.gen(function* () {
     yield* store.setRoles(orgId, {
       space: "tasks",
       person,
-      roles: ["team", "task_worker"],
+      roles: ["team"],
       by: "rhea",
     });
     yield* store.setRoles(orgId, { space: "projects", person, roles: ["team"], by: "rhea" });
     yield* store.setRoles(orgId, {
       space: "deals",
       person,
-      roles: ["sales", "deal_keeper"],
+      roles: ["sales"],
       by: "rhea",
     });
   }
@@ -469,7 +469,7 @@ describe("SpaceViews", () => {
           ...place,
           name: "Active projects",
           shared: true,
-          spec: { view: "board", group: "stage" },
+          spec: { view: "table", group: "stage" },
         });
         const secretShared = yield* views.save(rhea, {
           ...place,
@@ -759,25 +759,19 @@ examples: []
           { value: "private", label: "Private", count: 3, total: 7 },
         ]);
 
-        // Read-only role on deals (only `sales` — can add, no moves, no edit) gets NO board view
-        yield* store.setRoles(orgId, {
-          space: "deals",
-          person: "zoya",
-          roles: ["sales"],
-          by: "rhea",
-        });
+        // Whoever may not move a project, only read it, gets no board of them.
         const zoyaReadOnly = yield* engine.asker(as("zoya"), orgId);
-        const zoyaDealsState = yield* views.list(zoyaReadOnly, {
+        const zoyaState = yield* views.list(zoyaReadOnly, {
           orgId,
-          space: "deals",
+          space: "projects",
           screen: "home",
-          block: "home.pipeline",
+          block: "home.all",
         });
-        assert.notInclude([...zoyaDealsState.views], "board");
-        assert.isUndefined(zoyaDealsState.boardBy);
-        assert.include([...zoyaDealsState.views], "rows");
-        assert.include([...zoyaDealsState.views], "table");
-        assert.include([...zoyaDealsState.views], "calendar");
+        assert.notInclude([...zoyaState.views], "board");
+        assert.isUndefined(zoyaState.boardBy);
+        assert.include([...zoyaState.views], "rows");
+        assert.include([...zoyaState.views], "table");
+        assert.include([...zoyaState.views], "calendar");
       }).pipe(Effect.provide(testLayer)),
   );
 });

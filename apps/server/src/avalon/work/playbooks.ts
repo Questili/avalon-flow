@@ -269,4 +269,4 @@ export const playbookIndex = Effect.fn("AvalonPlaybooks.index")(function* (orgId
 });
 
 export const playbooksNotListed = (more: number) =>
-  `${more} more ${more === 1 ? "playbook" : "playbooks"} not listed: docs_search with kinds ["docs"] finds one by what it covers.`;
+  `${more} more ${more === 1 ? "playbook" : "playbooks"} not listed: docs_search finds one by what it covers.`;

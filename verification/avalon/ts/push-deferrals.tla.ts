@@ -44,7 +44,7 @@ export function advanceTime() {
 // quietHold.ts:132-143,311-320: working hours suppress unprompted
 // alerts, NOT chat posts. Even legacy holds can drain while muted
 // (triggers/deferralFlow.ts:144-153). Tasks still batch for a burst
-// (work/assignNotices.ts:869-884,998-1006); DM holds are legacy.
+// DM holds are legacy.
 /** @fair */
 export function prepare(person: "owner" | "teammate") {
   if (lane === "deferral" || host === "down" || delivered || prepared !== "none") return;

@@ -108,6 +108,9 @@ function OwnersGone(props: React.ComponentProps<typeof EngineGonePage>) {
               onClose={() => setAsking(false)}
             >
               <ul className="flex list-disc flex-col gap-1 ps-4 text-start text-sm text-muted-foreground">
+                {away.everyone.map((role) => (
+                  <li key={role}>{gt`Everyone on the team gets ${{ role }} back.`}</li>
+                ))}
                 {away.people.map((one) => (
                   <li key={`${one.id}:${one.role}`}>
                     {gt`${{ person: one.name }} gets ${{ role: one.role }} back.`}

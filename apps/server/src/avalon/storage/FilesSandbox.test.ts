@@ -271,9 +271,8 @@ it.effect(
         );
         NodeFS.rmSync(source);
         // A doc, filed with no copy anywhere: its text is its version's in Docs.
-        yield* world.addRecord({
+        yield* world.addDoc({
           id: "plan",
-          list: "docs",
           shared: true,
           fields: { home: "company" },
         });

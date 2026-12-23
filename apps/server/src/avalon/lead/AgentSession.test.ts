@@ -243,7 +243,7 @@ it.effect(
 it.effect("an unknown T3 tool is not visible in an owner-only thread", () =>
   Effect.gen(function* () {
     assert.isFalse(yield* visibleOnAvalonEndpoint("t3_unclassified_tool", lead));
-    assert.isTrue(yield* visibleOnAvalonEndpoint("record_get", lead));
+    assert.isTrue(yield* visibleOnAvalonEndpoint("space_find", lead));
     assert.isTrue(yield* visibleOnAvalonEndpoint("delegate_task", lead));
   }),
 );

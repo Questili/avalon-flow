@@ -1,16 +1,11 @@
 import type { AvalonEngineTransferField, AvalonImportDateFormat } from "@t3tools/contracts";
 
 import { fold } from "../../work/nameMatch.ts";
-import { EMAIL } from "../email.ts";
 import type { CKind } from "../lang.ts";
+import { readText } from "../textShapes.ts";
 import { parseDateTimeCell, parseMoneyValue, parseNumberCell, parseYesNoCell } from "./csv.ts";
 import type { Named, nameFinder } from "./matching.ts";
 
-const AS_PATTERNS: Readonly<Record<string, readonly [RegExp, string]>> = {
-  email: [EMAIL, "This needs an email address."],
-  phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
-  web: [/^https?:\/\/\S+$/, "This needs a web address that starts with http."],
-};
 const FITS = 5;
 
 export const splitMany = (raw: string) =>
@@ -28,11 +23,28 @@ export type Unfit = {
 };
 export type CellRead = { readonly value: unknown } | Unfit;
 
-export const choiceIn = (field: AvalonEngineTransferField, raw: string) =>
-  (field.choices ?? []).find((one) => fold(one.id) === fold(raw) || fold(one.label) === fold(raw));
+/** The choice a cell names, also with a word of its column's beside it: "Sick leave" under "Leave type". */
+export const choiceIn = (field: AvalonEngineTransferField, raw: string, header: string) => {
+  const own = new Set(fold(`${field.label} ${header}`).split(" "));
+  const said = fold(raw);
+  const bare = said
+    .split(" ")
+    .filter((word) => !own.has(word))
+    .join(" ");
+  const named = (words: string) =>
+    (field.choices ?? []).find((one) => fold(one.id) === words || fold(one.label) === words);
+  return named(said) ?? named(bare);
+};
 export const choicesOf = (field: AvalonEngineTransferField): Unfit => {
   const fits = (field.choices ?? []).map((one) => one.label);
   return { say: `Choose one of ${fits.join(", ")}.`, fits };
+};
+
+/** "6 days" as 6, when days is what the field counts in. */
+const withoutUnit = (raw: string, unit: string) => {
+  const [, amount, word] = /^(.*\d)\s*(\D+)$/u.exec(raw.trim()) ?? [];
+  const one = (text: string) => text.trim().toLowerCase().replace(/s$/, "");
+  return amount !== undefined && word !== undefined && one(word) === one(unit) ? amount : raw;
 };
 
 /** Reads one cell as its field's type. Links and stages, which need more than the cell, are read elsewhere. */
@@ -41,26 +53,34 @@ export const readCell = (
   field: AvalonEngineTransferField,
   raw: string,
   how: {
+    /** What the sheet calls this column; nothing when the words came another way. */
+    readonly header: string;
     readonly people: ReturnType<typeof nameFinder<Named>>;
     /** The currency this amount is kept in, when something already says. */
     readonly kept: string | undefined;
     /** The one to take when the cell names none. */
     readonly currency: string | undefined;
     readonly home: string;
+    /** The company's own, which says how its places and numbers are written. */
+    readonly country: string | null | undefined;
     readonly decimalMark: "." | "," | undefined;
     readonly dateFormat: AvalonImportDateFormat | undefined;
   },
 ): CellRead => {
   const def = kind.fields[field.name]!;
-  const shape = def.d.as === undefined ? undefined : AS_PATTERNS[def.d.as];
   switch (field.kind) {
     case "texts": {
-      const items = splitMany(raw);
-      const bad = shape && items.find((one) => !shape[0].test(one));
-      return bad === undefined ? { value: items } : { say: shape![1], value: bad };
+      const items: Array<string> = [];
+      for (const one of splitMany(raw)) {
+        const read = readText(def.d.as, one, how.country);
+        if ("say" in read) return { ...read, value: one };
+        items.push(read.value);
+      }
+      return { value: items };
     }
     case "number": {
-      const read = parseNumberCell(raw, {
+      const unit = def.ty.t === "num" ? def.ty.unit : undefined;
+      const read = parseNumberCell(unit === undefined ? raw : withoutUnit(raw, unit), {
         decimalMark: how.decimalMark,
         places: def.ty.t === "num" ? def.ty.places : 0,
         signed: def.d.signed,
@@ -87,7 +107,7 @@ export const readCell = (
         : { value: read };
     }
     case "choice": {
-      const one = choiceIn(field, raw);
+      const one = choiceIn(field, raw, how.header);
       return one ? { value: one.id } : choicesOf(field);
     }
     case "yesno": {
@@ -118,6 +138,6 @@ export const readCell = (
       return { value: field.kind === "people" ? ids : ids[0] };
     }
     default:
-      return shape && !shape[0].test(raw) ? { say: shape[1] } : { value: raw };
+      return readText(def.d.as, raw, how.country);
   }
 };

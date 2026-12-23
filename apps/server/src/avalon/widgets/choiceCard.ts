@@ -14,11 +14,8 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-
-import { oneLine } from "../text.ts";
 
 import { DOC_BODY_MAX } from "../docs/docBody.ts";
 import { DRAFT_KINDS } from "../questions/approval.ts";
@@ -56,13 +53,6 @@ export const LeadAskInput = Schema.Struct({
       Schema.Struct({
         label: AvalonChoiceOption.fields.label,
         kind: Schema.optionalKey(Schema.Literals(["yes", "no"])),
-        run: Schema.optionalKey(
-          AvalonTrimmedText.check(Schema.isMaxLength(40)).pipe(
-            Schema.annotateEncoded({
-              description: "done, drop or create_list.",
-            }),
-          ),
-        ),
         action: Schema.optionalKey(Schema.Unknown),
       }),
     ),
@@ -125,7 +115,6 @@ export const AskResult = Schema.Struct({
 });
 
 const decode = Schema.decodeUnknownEffect(AvalonChoiceCardState);
-const decodeOption = Schema.decodeUnknownOption(AvalonChoiceCardState);
 const invalid = (message: string) => new AvalonChatError({ reason: "invalid_state", message });
 
 /** A label as a person reads it: two that read the same here look the same on any button. */
@@ -190,37 +179,9 @@ export const choiceExpired = (widget: Pick<AvalonWidget, "updatedAt" | "state">,
   !(Predicate.hasProperty(widget.state, "untilAnswered") && widget.state.untilAnswered === true) &&
   now - Date.parse(widget.updatedAt) >= AVALON_CHOICE_CARD_TTL_MS;
 
-/**
- * Sealed card-plan kinds whose stored outcome is built solely from server-fixed words and names
- * the reader already sees, so it may be appended to the person's tap line in recent chat.
- * Closed by default: every other card keeps only its plain tap line.
- */
-const RECENT_CHAT_OUTCOME_PLAN_KINDS: ReadonlySet<string> = new Set(["create_list"]);
-
-/** The card's stored outcome line, only when its executed sealed plan kind is allow-listed. */
-export const choiceOutcomeText = (
-  widget: Pick<AvalonWidget, "type" | "state">,
-  planKind: string | undefined,
-): string | undefined => {
-  if (widget.type !== "choice") return undefined;
-  if (planKind === undefined || !RECENT_CHAT_OUTCOME_PLAN_KINDS.has(planKind)) return undefined;
-  const card = Option.getOrUndefined(decodeOption(widget.state));
-  if (card?.outcome === undefined || card.send !== undefined) return undefined;
-  const text = oneLine(card.outcome.text).trim();
-  if (text !== "") return text;
-  const title = oneLine(card.outcome.title).trim();
-  return title === "" ? undefined : title;
-};
-
-/** Appends a card's stored outcome to a tap line, leaving the line unchanged when there is none. */
-export const withChoiceOutcome = (line: string, outcome?: string) => {
-  const trimmed = outcome === undefined ? "" : oneLine(outcome).trim();
-  return trimmed === "" ? line : `${line}: ${trimmed}`;
-};
-
-/** The owner's tap as the lead reads it: their reply, in words, plus its outcome when settled. */
-export const choiceResumeText = (label: string, question: string, outcome?: string) =>
-  withChoiceOutcome(`Chose "${label}" on "${question}"`, outcome);
+/** The owner's tap as the lead reads it: their reply, in words. */
+export const choiceResumeText = (label: string, question: string) =>
+  `Chose "${label}" on "${question}"`;
 
 /** The option a tap names, and its text. Fixed by the card, so a replayed tap reads the same. */
 export const readChoice = Effect.fn("AvalonChoiceCard.read")(function* (

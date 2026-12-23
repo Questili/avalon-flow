@@ -7,34 +7,36 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { companyFacts } from "../service/companyFacts.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Crm from "../../work/crm.ts";
-import * as Deals from "../../work/deals.ts";
-import { fieldList, fieldText, isMoney, parseFields } from "../../work/lists.ts";
+import * as Crm from "../movein/old/crm.ts";
+import * as Deals from "../movein/old/deals.ts";
+import { fieldList, fieldText, isMoney, parseFields } from "../movein/old/lists.ts";
 import { dayIn } from "../../work/money.ts";
-import { moneySummary } from "../../work/moneyViews.ts";
-import { partnersOwed } from "../../work/partnersOwed.ts";
-import * as ProjectSpine from "../../work/projectSpine.ts";
+import { moneySummary } from "../movein/old/moneyViews.ts";
+import { partnersOwed } from "../movein/old/partnersOwed.ts";
+import * as ProjectSpine from "../movein/old/projectSpine.ts";
 import {
   owedInvoices,
   type RecordRow,
   repeatOf,
   selectRecords,
   toRecord,
-} from "../../work/recordRows.ts";
+} from "../movein/old/recordRows.ts";
 import {
   crmSeenBy,
   AVALON_OWNER_LEVEL,
   type AvalonViewer,
   seenBy,
   viewerOfPeople,
-} from "../../work/teamView.ts";
+} from "../movein/old/teamView.ts";
 import type { C } from "../lang.ts";
+import { readText } from "../textShapes.ts";
 import { type Cell, cx, empty, type Rec, run, type State } from "../reader.ts";
 import { eyes, fieldFor } from "../sight.ts";
-import { heldIn, withHeldRoles } from "../roles.ts";
-import { fundingOf } from "../../work/reimbursement.ts";
+import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
+import { fundingOf } from "../movein/old/reimbursement.ts";
 import { type Brought, type BroughtOver, momentIn } from "./bringOver.ts";
 import type { LeftOut, Topic } from "./left.ts";
 import type { Opened, RoleGiven } from "./members.ts";
@@ -225,6 +227,7 @@ type Reader = {
 const readersOf = Effect.fn("SpaceCompare.readers")(function* (
   orgId: AvalonOrgId,
   roles: ReadonlyArray<RoleGiven>,
+  c: C,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const people = yield* sql<{ id: string; access: string }>`SELECT p.person_id AS id, p.access
@@ -235,7 +238,12 @@ const readersOf = Effect.fn("SpaceCompare.readers")(function* (
       ? {
           name: one.id,
           viewer: viewerOfPeople([AvalonPersonId.make(one.id)]),
-          roles: (heldBy.get(one.id) ?? []).map((held) => heldIn(held.space, held.role)),
+          roles: withAlso(
+            c,
+            [one.id, null].flatMap((id) =>
+              (heldBy.get(id) ?? []).map((held) => heldIn(held.space, held.role)),
+            ),
+          ),
         }
       : { name: one.id, viewer: AVALON_OWNER_LEVEL, roles: null },
   );
@@ -444,6 +452,12 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
     }
   }
   const rowOf = new Map(rows.map((row) => [row.recordId as string, row]));
+  const { country } = yield* companyFacts(orgId);
+  /** As its field keeps it, or as it was where that can't be read. */
+  const written = (as: string, said: string | null) => {
+    const read = said === null ? null : readText(as, said, country, true);
+    return read !== null && "value" in read ? read.value : said;
+  };
   for (const active of [true, false])
     for (const one of (yield* Crm.parties(orgId, now, { active, whole: true }, viewer)).rows) {
       const row = owner ? rowOf.get(one.recordId) : undefined;
@@ -468,8 +482,8 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
               tags: fieldList(parseFields(row.fieldsJson), "tags"),
               terms: detail.terms,
               address: detail.address,
-              gstin: detail.gstin,
-              place_of_supply: detail.placeOfSupply,
+              gstin: written("tax_number", detail.gstin),
+              place_of_supply: written("place", detail.placeOfSupply),
               accounts_for_tax: yes(detail.accountsForTax),
             }),
       });
@@ -898,7 +912,7 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
   const odd = under("odd_fields");
   const differences: Array<Difference> = [];
   const compared: Partial<Record<CheckName, number>> = {};
-  const readers = yield* readersOf(orgId, input.roles);
+  const readers = yield* readersOf(orgId, input.roles, c);
   const same = (
     check: CheckName,
     reader: string,
@@ -969,6 +983,9 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
         typeof value === "number" ? (0 in odd ? odd[0] : 0) : 0 in odd ? [] : odd.today,
       );
       if (readsLess(asked.startsWith("invoices") ? "invoices" : "expenses")) return;
+      // Nothing they could add up is nothing they lose.
+      const none = typeof value === "number" ? value === 0 : value.every((one) => one.minor === 0);
+      if (!owner && now === NOT_SHOWN && none) return;
       same(
         "money: figures",
         who,
@@ -1074,7 +1091,10 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
         );
       }
     }
-    if (owner || reader.roles!.includes(heldIn("deals", "sales"))) {
+    if (
+      owner ||
+      ["sales", "sales_lead"].some((role) => reader.roles!.includes(heldIn("deals", role)))
+    ) {
       const all = { from: "0000-01-01", to: "9999-01-01" };
       const deal = (name: string, value: string, asked: string, dated = false) => {
         const now = engine.figure(asked, dated ? all : undefined);

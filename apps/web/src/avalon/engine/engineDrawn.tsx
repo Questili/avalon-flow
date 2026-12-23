@@ -230,6 +230,7 @@ export function engineDrawn(input: {
   const stageColumn = stage && look.block.columns.find((one) => one.name === "stage");
   if (stageColumn !== undefined && shape === "rows") add(stageColumn.name);
   const on = calendar ? look.block.on : undefined;
+  const until = look.block.columns.find((one) => one.name === on)?.until;
   const drawnRow = (row: AvalonRowLook): AvalonSpaceRow => {
     const cells = [...cellsOf(row), ...(row.trailing === null ? [] : [row.trailing])];
     const values: Record<string, AvalonSpaceValue> = { title: row.title };
@@ -326,6 +327,14 @@ export function engineDrawn(input: {
     totalText: look.total,
     complete: look.next === null,
     opener: (row) => input.opener(lookOf(row)),
+    ...(until === undefined
+      ? {}
+      : {
+          until: (row) => {
+            const day = lookOf(row).row.cells[until];
+            return typeof day === "string" ? day : null;
+          },
+        }),
     ...(grouped
       ? {
           groupCount: (value: string | null) =>

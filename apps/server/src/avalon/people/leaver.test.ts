@@ -15,10 +15,8 @@ import {
   type AvalonScopeId,
   avalonDeptScopeId,
   AvalonWidgetId,
-  AVALON_LEFT_FIELD,
   ProviderInstanceId,
   ThreadId,
-  type AvalonWorkPrincipal,
   STORED_ID,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -48,25 +46,21 @@ import { withoutBackgroundLoops } from "../backgroundLoops.ts";
 import * as Avalon from "../layer.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
 import { factSnoozes, snoozeFact } from "../pulse/holds.ts";
-import { setEditor, teamRights } from "../spaces/editors.ts";
 import * as Retirement from "../lead/Retirement.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import type { Services } from "../AvalonServer.ts";
-import * as Shell from "../shell/AvalonShell.ts";
-import * as Deals from "../work/deals.ts";
-import * as ChatPromises from "../work/chatPromises.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
-import * as Clients from "../work/ownerClients.ts";
-import { partnersOwed } from "../work/partnersOwed.ts";
-import { presetList } from "../work/registers.ts";
-import * as BankSenders from "../work/statements/bankSenders.ts";
+import { systemWho } from "../spaceEngine/service/chatRefs.ts";
+import { SpaceRecords } from "../spaceEngine/service/SpaceRecords.ts";
 import { scopesOver } from "../access/AvalonScopes.ts";
 import { scopesNamed } from "../access/AvalonScopes.testkit.ts";
+import { addRecord, openStudio } from "../access/studio.testkit.ts";
+import { docVisible } from "../docs/access.ts";
+import * as Docs from "../docs/docs.ts";
 import * as OwnerDocs from "../docs/ownerDocs.ts";
-import { personSeesRecord } from "../work/recordSight.ts";
 import { AvalonAsks } from "../questions/AvalonAsks.ts";
+import { ownerLevel } from "./AvalonAccess.ts";
 import * as People from "./AvalonPeople.ts";
-import { runLeaver } from "./leaver.ts";
+import { handOverLeaverSpaces, runLeaver } from "./leaver.ts";
 
 // Invented: Rhea's Ambermill. Zoya sells and leaves; Arjun sells too; Meera is a co-owner; Dev
 // delivers with Clients off and holds no client.
@@ -87,12 +81,45 @@ const zoyaId = AvalonPersonId.make("zoya");
 const arjunId = AvalonPersonId.make("arjun");
 const meeraId = AvalonPersonId.make("meera");
 const devId = AvalonPersonId.make("dev");
-const HELD = "1 open deal, 1 prospect, 1 client, 1 follow-up and 1 promise";
+const HELD = "2 clients, 2 jobs and 1 quote";
+
+const CARE = `
+space: care
+name: Care
+kinds:
+  clients:
+    title: name
+    words: {one: client, many: clients}
+    fields:
+      name: {type: text, need: true}
+      owner: {type: person}
+  jobs:
+    title: name
+    words: {one: job, many: jobs}
+    fields:
+      name: {type: text, need: true}
+      holder: {type: person}
+    stages: {open: {}, done: {}}
+    moves:
+      finish: {from: [open], to: done}
+    done: "stage = 'done'"
+  quotes:
+    title: name
+    words: {one: quote, many: quotes}
+    fields:
+      name: {type: text, need: true}
+      owner: {type: person}
+roles:
+  team:
+    clients: {see: "1 = 1", show: all, do: [edit]}
+    jobs: {see: "1 = 1", show: all, do: [edit, finish]}
+    quotes: {see: "1 = 1", show: all, do: [edit]}
+`;
 
 const seed = Effect.fn("LeaverTest.seed")(function* (services: Context.Context<Services>) {
   const identity = Context.get(services, AvalonIdentity);
   const chats = Context.get(services, AvalonChatService);
-  const records = Context.get(services, AvalonRecords);
+  const store = Context.get(services, SpaceRecords);
   const sql = yield* SqlClient.SqlClient;
   yield* pairSession(ownerSession.sessionId);
   const owner = (yield* identity.resolve(ownerSession))[0]!;
@@ -137,38 +164,35 @@ const seed = Effect.fn("LeaverTest.seed")(function* (services: Context.Context<S
     orgId,
     personId,
   });
-  const zoya: AvalonWorkPrincipal = { _tag: "person", personId: zoyaId };
-  const byOwner = {
-    actor: { _tag: "person" as const, personId: owner.personId },
-    via: "owner" as const,
-  };
-  // Zoya looks after a prospect, a client and a deal, a follow-up and a promise; Dev a plain task.
-  const party = (name: string, prospect: boolean) =>
-    Clients.createParty([owner], {
-      orgId,
-      name,
-      clientRequestId: name,
-      ...(prospect ? { prospect: true } : {}),
-    }).pipe(Effect.map((made) => made.key));
-  const tallmoor = yield* party("Invented Tallmoor Logistics", true);
-  const brightwater = yield* party("Invented Brightwater", false);
-  for (const key of [tallmoor, brightwater])
-    yield* records.update(orgId, byOwner, key, { owner: zoya });
-  const deal = (yield* Deals.create([owner], {
-    orgId,
-    party: brightwater,
-    title: "Invented stock system",
-    clientRequestId: "deal",
-    owner: zoya,
-  })).deal.key;
-  const partyId = (yield* records.get(orgId, brightwater))!.recordId;
-  const task = (title: string, owner: AvalonWorkPrincipal, extra: object) =>
-    records
-      .create(orgId, byOwner, { title, owner, originKey: title, ...extra })
-      .pipe(Effect.map((made) => made.row.key));
-  const followUp = yield* task("Invented: call Brightwater back", zoya, { partyId });
-  const promise = yield* task("Invented: send the revised quote", zoya, { category: "obligation" });
-  yield* task("Invented: fix the booking page", { _tag: "person", personId: devId }, {});
+  // Zoya looks after two clients, a quote and two open jobs, and finished a third; Dev nothing.
+  yield* store.publish(orgId, {
+    sources: [{ space: "care", version: 1, body: CARE }],
+    over: (yield* store.company(orgId)).definition,
+    checkId: "leaver-care",
+    by: owner.personId,
+  });
+  for (const who of [zoyaId, arjunId])
+    yield* store.setRoles(orgId, {
+      space: "care",
+      person: who,
+      roles: ["team"],
+      by: owner.personId,
+    });
+  const added = yield* store.act(orgId, systemWho(owner.personId), {
+    requestId: "leaver-seed",
+    via: "app",
+    commands: [
+      { do: "add", kind: "clients", with: { name: "Invented Tallmoor Logistics", owner: zoyaId } },
+      { do: "add", kind: "clients", with: { name: "Invented Brightwater", owner: zoyaId } },
+      { do: "add", kind: "quotes", with: { name: "Invented stock system", owner: zoyaId } },
+      { do: "add", kind: "jobs", with: { name: "Invented: call back", holder: zoyaId } },
+      { do: "add", kind: "jobs", with: { name: "Invented: send the quote", holder: zoyaId } },
+      { do: "add", kind: "jobs", as: "over", with: { name: "Invented: old", holder: zoyaId } },
+      { do: "move", id: "$over", by: "finish" },
+    ],
+  });
+  if (!("ok" in added)) return assert.fail(JSON.stringify(added));
+  const keys = added.wrote.slice(0, 5).map((one) => one.id);
   // 10:00 on everyone's own clock, whatever zone the tests run in: a notice is posted, not held.
   yield* sql`UPDATE avalon_people SET time_zone = 'UTC' WHERE org_id = ${orgId}`;
   yield* TestClock.setTime(10 * 60 * 60 * 1000);
@@ -178,12 +202,12 @@ const seed = Effect.fn("LeaverTest.seed")(function* (services: Context.Context<S
     orgId,
     owner,
     chats,
-    records,
+    store,
     people,
     person,
     ownerChat: ownerChat.chatId,
-    keys: [tallmoor, brightwater, deal, followUp, promise],
-    deal,
+    keys,
+    deal: keys[2]!,
   };
 });
 const setup = Effect.gen(function* () {
@@ -270,7 +294,9 @@ const refusal = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   );
 const holders = (ctx: Ctx) =>
   Effect.forEach(ctx.keys, (key) =>
-    ctx.records.get(ctx.orgId, key).pipe(Effect.map((row) => row?.ownerId)),
+    ctx.store
+      .record(ctx.orgId, systemWho(), key)
+      .pipe(Effect.map((row) => row?.cells["owner"] ?? row?.cells["holder"])),
   );
 const bringBack = (ctx: Ctx, displayName: string, personId: AvalonPersonId) =>
   Effect.gen(function* () {
@@ -281,18 +307,11 @@ const bringBack = (ctx: Ctx, displayName: string, personId: AvalonPersonId) =>
     });
     yield* ctx.people.accept({ secret: link.secret });
   });
-/** What a record's Activity carries, newest first: who, and the fields each change named. */
-const activity = (ctx: Ctx, key: string) =>
-  ctx.sql<{ actor: string; fields: string }>`SELECT c.actor_id AS actor, c.fields_json AS fields
-    FROM avalon_record_changes c JOIN avalon_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-    WHERE r.org_id = ${ctx.orgId} AND r.key = ${key} ORDER BY c.seq DESC`.pipe(
-    Effect.map((rows) =>
-      rows.map((row) => ({
-        actor: row.actor,
-        fields: (JSON.parse(row.fields) as ReadonlyArray<{ field: string }>).map((f) => f.field),
-      })),
-    ),
-  );
+/** Who changed a record last, as its Activity says. */
+const lastActor = (ctx: Ctx, id: string) =>
+  ctx.store
+    .history(ctx.orgId, systemWho(), id)
+    .pipe(Effect.map((changes) => changes?.toSorted((a, b) => b.seq - a.seq)[0]?.by));
 
 it.effect(
   "bringing a co-owner back aborts a running private-group turn and retires its session",
@@ -351,26 +370,32 @@ it.effect(
 );
 
 it.effect(
-  "a demotion or a removal takes a person out of their scopes in the same write: no authority, no owner-only entry, nothing left to find",
+  "a demotion or a removal takes a person out of their scopes in the same write: no authority, no owner-only doc, nothing left to find",
   () =>
     run((ctx) =>
       Effect.gen(function* () {
-        const { orgId, sql, records } = ctx;
+        const { orgId, sql } = ctx;
         const scopes = scopesOver(sql);
-        const byOwner = {
-          actor: { _tag: "person" as const, personId: ctx.owner.personId },
-          via: "owner" as const,
-        };
-        const rhea: AvalonWorkPrincipal = { _tag: "person", personId: ctx.owner.personId };
+        yield* openStudio(orgId, "crew");
         const make = (title: string, extra: object) =>
-          records
-            .create(orgId, byOwner, { title, owner: rhea, originKey: title, ...extra })
-            .pipe(Effect.map((made) => made.row));
-        const kept = yield* make("Invented: renew the Ambermill lease", {});
-        const shared = yield* make("Invented: paint the stockroom", { team: true });
+          Docs.create(
+            orgId,
+            { actor: { _tag: "person", personId: ctx.owner.personId }, via: "owner" },
+            {},
+            {
+              title,
+              body: "Invented.",
+              summary: "Created",
+              owner: { _tag: "person", personId: ctx.owner.personId },
+              originKey: title,
+              ...extra,
+            },
+          ).pipe(Effect.map((made) => made.row));
+        const kept = yield* make("Invented: the Ambermill lease", { sensitive: true });
+        const shared = yield* make("Invented: how we paint", { company: true });
         const ids = [kept.recordId, shared.recordId];
         const scopeOf = (recordId: string) =>
-          sql<{ scope: string | null }>`SELECT scope_id AS scope FROM avalon_records
+          sql<{ scope: string | null }>`SELECT scope_id AS scope FROM avalon_docs
             WHERE org_id = ${orgId} AND record_id = ${recordId}`.pipe(
             Effect.map((rows) => rows[0]?.scope),
           );
@@ -378,11 +403,13 @@ it.effect(
           [yield* scopeOf(kept.recordId), yield* scopeOf(shared.recordId)],
           [AVALON_SCOPE_OWNERS, AVALON_SCOPE_COMPANY],
         );
-        // As every screen asks it: the owner level reads all, anyone else by scope and their own part.
+        // As every screen asks it: the owner level reads all, anyone else by scope.
         const sees = (personId: AvalonPersonId) =>
-          Effect.filter(ids, (id) => personSeesRecord(orgId, personId, id)).pipe(
-            Effect.map((seen) => seen.toSorted()),
-          );
+          Effect.filter(ids, (id) =>
+            Effect.flatMap(ownerLevel(orgId, personId), (top) =>
+              top ? Effect.succeed(true) : docVisible(orgId, [personId], id),
+            ),
+          ).pipe(Effect.map((seen) => seen.toSorted()));
         const finds = (personId: AvalonPersonId) =>
           OwnerDocs.search([ctx.person(personId)], {
             orgId,
@@ -394,13 +421,13 @@ it.effect(
             AND scope_id = ${AVALON_SCOPE_OWNERS} AND person_id = ${personId}`.pipe(
             Effect.map((rows) => rows.length > 0),
           );
-        /** Meera's own tap to open the kept task to Finance, and back to the owners. */
+        /** Meera's own tap to open the kept doc to Finance, and back to the owners. */
         const moves = (to: AvalonScopeId) =>
           scopes
             .transferScope(
               orgId,
               { _tag: "person", personId: meeraId, ownTap: true },
-              { table: "avalon_records", entityId: kept.recordId, nextScopeId: to },
+              { table: "avalon_docs", entityId: kept.recordId, nextScopeId: to },
             )
             .pipe(Effect.result);
 
@@ -410,8 +437,8 @@ it.effect(
         assert.strictEqual((yield* moves(avalonDeptScopeId("finance")))._tag, "Success");
         assert.strictEqual((yield* moves(AVALON_SCOPE_OWNERS))._tag, "Success");
 
-        // Made a member, with no other call: out of the owners' scope, the kept task gone from
-        // Work and Search, and nothing left for her to move.
+        // Made a member, with no other call: out of the owners' scope, the kept doc gone from
+        // Files and Search, and nothing left for her to move.
         yield* ctx.people.setAccess(ownerSession, { orgId, personId: meeraId, access: "member" });
         assert.isFalse(yield* inOwners(meeraId));
         assert.deepStrictEqual(yield* sees(meeraId), [shared.recordId]);
@@ -427,41 +454,20 @@ it.effect(
         assert.isTrue(yield* inOwners(meeraId));
         assert.deepStrictEqual(yield* sees(meeraId), ids.toSorted());
 
-        // Zoya reads what the team shares and her own; removed, she is in no scope and reads
-        // nothing by one, the shared task included.
+        // Zoya reads what the team shares, and what is filed under a project she leads; removed, she
+        // is in no scope, and what was filed under her project is closed to her.
         assert.deepStrictEqual(yield* sees(zoyaId), [shared.recordId]);
-        // Her own part too: a task she holds, a project she leads and what is filed under it.
-        const hers = yield* records.create(orgId, byOwner, {
-          title: "Invented: count the Ambermill stock",
-          owner: { _tag: "person", personId: zoyaId },
-          originKey: "hers",
-        });
-        const led = yield* records.create(orgId, byOwner, {
-          list: "projects",
-          title: "Invented Ambermill refit",
-          owner: { _tag: "person", personId: zoyaId },
-          originKey: "led",
-        });
-        const under = yield* make("Invented: order the refit shelving", {
-          projectId: led.row.recordId,
-        });
-        const part = [hers.row.recordId, led.row.recordId, under.recordId];
-        const reads = (recordId: string) => personSeesRecord(orgId, zoyaId, recordId);
-        for (const id of part) assert.isTrue(yield* reads(id), id);
-        // A label on what is under her project keeps it from her, lead or not.
-        yield* records.update(orgId, byOwner, under.key, { sensitive: true });
-        assert.isFalse(yield* reads(under.recordId));
-        yield* records.update(orgId, byOwner, under.key, { sensitive: false });
-        assert.isTrue(yield* reads(under.recordId));
+        const led = yield* addRecord(orgId, "projects", { name: "Ambermill refit", lead: zoyaId });
+        const under = yield* make("Invented: the refit shelving", { projectId: led });
+        assert.isTrue(yield* docVisible(orgId, [zoyaId], under.recordId));
         yield* ctx.people.removeAccess(ownerSession, { orgId, personId: zoyaId });
-        // Still named on all three, and gone: no part in an entry outlives her access.
-        for (const id of part) assert.isFalse(yield* reads(id), id);
+        // Still its lead by name, and gone: nothing filed there outlives her access.
+        assert.isFalse(yield* docVisible(orgId, [zoyaId], under.recordId));
         assert.deepStrictEqual(
           yield* sql`SELECT scope_id FROM avalon_scope_members
             WHERE org_id = ${orgId} AND person_id = ${zoyaId}`,
           [],
         );
-        assert.deepStrictEqual(yield* sees(zoyaId), []);
         assert.deepStrictEqual(yield* scopes.scopesOfPerson(orgId, zoyaId), new Set());
         // Back with a new link: the scopes her level and places give come back with her.
         yield* bringBack(ctx, "Zoya", zoyaId);
@@ -628,15 +634,15 @@ it.effect(
         // Removed again; its ask runs out after the clients were handed on: nothing comes back.
         yield* ctx.people.removeAccess(ownerSession, { orgId: ctx.orgId, personId: zoyaId });
         yield* runOut(ctx);
-        yield* Deals.handOverLeaver({
+        yield* handOverLeaverSpaces({
           orgId: ctx.orgId,
           by: ctx.owner.personId,
           from: zoyaId,
           to: meeraId,
         });
         assert.deepStrictEqual(
-          yield* Deals.leaverHeld(ctx.orgId, zoyaId),
-          { deals: 0, prospects: 0, clients: 0, followUps: 0, promises: 0 },
+          yield* holders(ctx),
+          ctx.keys.map(() => meeraId),
           "everything was handed on",
         );
         yield* pulse(ctx);
@@ -650,7 +656,7 @@ it.effect(
   () =>
     run((ctx) =>
       Effect.gen(function* () {
-        // Dev holds only a plain task: removing Dev asks nothing, as before.
+        // Dev holds nothing: removing Dev asks nothing.
         yield* ctx.people.removeAccess(ownerSession, { orgId: ctx.orgId, personId: devId });
         assert.deepStrictEqual(yield* cards(ctx), []);
 
@@ -717,7 +723,7 @@ it.effect(
             card.whileOpen,
             "Until someone chooses, they stay in Zoya's name and can still be found.",
           );
-          // Dev has Clients off: never offered.
+          // Dev, gone or not, can't open that Space: never offered.
           assert.deepStrictEqual(card.labels, [
             "Give them to Arjun",
             "Give them to Meera",
@@ -732,25 +738,7 @@ it.effect(
             "Failure",
         );
 
-        const followUp = (yield* ctx.records.get(ctx.orgId, ctx.keys[3]!))!;
-        const { row: proposal } = yield* ctx.records.create(
-          ctx.orgId,
-          { actor: { _tag: "agent", agentId: chief }, via: "lead" },
-          {
-            title: "Invented: prepare a Brightwater checklist",
-            originKey: "proposed-follow-up",
-            owner: { _tag: "person", personId: zoyaId },
-            partyId: followUp.partyId!,
-          },
-        );
-        yield* ctx.sql`UPDATE avalon_records SET confirmed = 0 WHERE org_id = ${ctx.orgId}
-          AND record_id = ${proposal.recordId}`;
-        const allMoved = HELD.replace("1 follow-up", "2 follow-ups");
         yield* tap(ctx, meeraId, owners, "Give them to Arjun");
-        assert.include(yield* ctx.records.get(ctx.orgId, proposal.key), {
-          ownerId: arjunId,
-          confirmed: 0,
-        });
         assert.deepStrictEqual(
           yield* ctx.sql`SELECT message_id FROM avalon_messages WHERE org_id = ${ctx.orgId}
             AND chat_id = ${zoyasChat.chatId} ORDER BY seq`,
@@ -770,7 +758,7 @@ it.effect(
         assert.isTrue(settled!.closed);
         assert.deepStrictEqual(settled!.outcome, {
           title: "Given to Arjun",
-          text: `Arjun now looks after ${allMoved} that Zoya looked after, and was told. ${after}`,
+          text: `Arjun now looks after ${HELD} that Zoya looked after, and was told. ${after}`,
         });
         // Answered once for all: Rhea's tap on it does nothing.
         assert.isTrue(
@@ -790,9 +778,7 @@ it.effect(
           told.map((row) => row.body),
           [`Meera gave you what Zoya looked after: ${HELD}. Each one's Activity says so.`],
         );
-        const given = (yield* activity(ctx, ctx.deal))[0]!;
-        assert.strictEqual(given.actor, meeraId);
-        assert.includeMembers([...given.fields], ["owner", AVALON_LEFT_FIELD]);
+        assert.strictEqual(yield* lastActor(ctx, ctx.deal), meeraId);
 
         // Zoya comes back with a new link: what was given stays with Arjun.
         yield* bringBack(ctx, "Zoya", zoyaId);
@@ -800,34 +786,17 @@ it.effect(
           yield* holders(ctx),
           ctx.keys.map(() => arjunId),
         );
-        assert.deepStrictEqual((yield* activity(ctx, ctx.deal))[0], given);
       }),
     ),
 );
 
 it.effect(
-  "leaving them as they are moves nothing and comes back with the leaver; a teammate and someone with Clients off are refused; coming back closes an unanswered card",
+  "leaving them as they are moves nothing and comes back with the leaver; a teammate is refused; coming back closes an unanswered card",
   () =>
     run((ctx) =>
       Effect.gen(function* () {
-        yield* ctx.sql`INSERT INTO avalon_company_shell (org_id, rev, shell_json, set_by, set_at)
-          VALUES (${ctx.orgId}, 1, '[{"id":"docs","on":false}]', ${zoyaId}, 0)`;
-        const shellRow = ctx.sql`SELECT * FROM avalon_company_shell WHERE org_id = ${ctx.orgId}`;
-        const shellBefore = yield* shellRow;
         yield* ctx.people.removeAccess(ownerSession, { orgId: ctx.orgId, personId: zoyaId });
-        assert.deepStrictEqual(yield* shellRow, shellBefore);
-        assert.isFalse(Shell.sectionOn(yield* Shell.get(ctx.orgId), "docs"));
         const [owners] = yield* cards(ctx);
-        // Arjun's Clients went off after the card was drawn: Rhea's tap is refused, nothing moves.
-        yield* ctx.people.setPlaces(ownerSession, {
-          orgId: ctx.orgId,
-          personId: arjunId,
-          clients: false,
-        });
-        assert.strictEqual(
-          yield* refusal(tap(ctx, ctx.owner.personId, owners!, "Give them to Arjun")),
-          "Arjun can't take them: Clients is off for Arjun. Give them to an owner or someone with Clients on.",
-        );
         // Meera is a member now, still let message the Chief of staff: the owner level's card is no
         // longer hers to find.
         yield* ctx.sql`INSERT INTO avalon_lead_access (org_id, agent_id, person_id, granted_by,
@@ -859,23 +828,12 @@ it.effect(
           ctx.keys.map(() => zoyaId),
         );
 
-        // Back with a new link, they are hers again; each says she left and came back.
+        // Back with a new link, they are hers again.
         yield* bringBack(ctx, "Zoya", zoyaId);
         assert.deepStrictEqual(
           yield* holders(ctx),
           ctx.keys.map(() => zoyaId),
         );
-        assert.deepStrictEqual(yield* shellRow, shellBefore);
-        for (const key of ctx.keys) {
-          const [back, gone] = yield* activity(ctx, key);
-          assert.deepStrictEqual(
-            [back, gone],
-            [
-              { actor: zoyaId, fields: ["accessBack"] },
-              { actor: ctx.owner.personId, fields: ["accessRemoved"] },
-            ],
-          );
-        }
 
         // Removed again, a new card; back before anyone answers, it is no longer needed.
         yield* TestClock.adjust("1 hour");
@@ -892,35 +850,6 @@ it.effect(
         });
       }),
     ),
-);
-
-it.effect("what the company owes a partner who leaves stays owed to them, by name", () =>
-  run((ctx) =>
-    Effect.gen(function* () {
-      yield* presetList(ctx.orgId, "expenses", 0);
-      yield* ctx.records.create(
-        ctx.orgId,
-        { actor: { _tag: "person", personId: ctx.owner.personId }, via: "owner" },
-        {
-          list: "expenses",
-          originKey: "invented-domain",
-          title: "Invented domain renewal",
-          owner: { _tag: "person", personId: ctx.owner.personId },
-          state: "done",
-          amount: { minor: 420_000, currency: "INR" },
-          dateAt: 0,
-          fields: { fundedBy: `person:${arjunId}` },
-        },
-      );
-      const owed = Effect.map(partnersOwed(ctx.orgId, "INR"), (partners) =>
-        partners.map((one) => [one.personId, one.name, one.owed]),
-      );
-      const before = yield* owed;
-      yield* ctx.people.removeAccess(ownerSession, { orgId: ctx.orgId, personId: arjunId });
-      assert.deepStrictEqual(before, [[arjunId, "Arjun", [{ minor: 420_000, currency: "INR" }]]]);
-      assert.deepStrictEqual(yield* owed, before);
-    }),
-  ),
 );
 
 it.effect(
@@ -1190,30 +1119,6 @@ it.effect("a leaver's pins stay in their chats and their own looks stay theirs",
   ),
 );
 
-it.effect("a co-owner's bank sender decision stays company history after access is removed", () =>
-  run((ctx) =>
-    Effect.gen(function* () {
-      const { orgId } = ctx;
-      const sender = {
-        address: "notices@harborbank.example",
-        bankName: "Harbor Bank",
-        accounts: ["4821"],
-      };
-      yield* BankSenders.add(orgId, meeraId, sender);
-      yield* ctx.people.removeAccess(ownerSession, { orgId, personId: meeraId });
-      const [row] = yield* BankSenders.list(orgId);
-      assert.include(row, {
-        address: sender.address,
-        state: "approved",
-        decidedByPersonId: meeraId,
-      });
-      assert.include(yield* Effect.flip(BankSenders.remove(orgId, meeraId, sender.address)), {
-        reason: "not_allowed",
-      });
-    }),
-  ),
-);
-
 it.effect("removal moots only the leaver's personal asks", () =>
   run((ctx) =>
     Effect.gen(function* () {
@@ -1255,44 +1160,28 @@ it.effect("removal moots only the leaver's personal asks", () =>
   ),
 );
 
-it.effect("leaving revokes space editing without handing over private promises or snoozes", () =>
+it.effect("leaving revokes a Space's role without handing over private snoozes", () =>
   run((ctx) =>
     Effect.gen(function* () {
       const { orgId, owner } = ctx;
-      const arjun = ctx.person(arjunId);
-      const { chatId } = yield* ctx.chats.createDirect(arjun, { orgId, agentId: chief });
-      const { messageId } = yield* ctx.chats.send(arjun, {
-        chatId,
-        body: "I’ll send the proof Friday.",
-        clientMessageId: "private-promise",
-      });
-      const promises = (who: PersonIdentity) =>
-        ChatPromises.list([who], { orgId, messageId, result: "open" });
-      assert.lengthOf((yield* promises(arjun)).promises, 1);
       const now = yield* Clock.currentTimeMillis;
       yield* snoozeFact(orgId, arjunId, "mail-gap", now, now + 60_000);
       yield* ctx.sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
         VALUES ('arjun-editor', ${orgId}, ${arjunId}, ${now})`;
-      yield* setEditor(orgId, "tasks", owner.personId, arjunId, true);
-      assert.isTrue((yield* teamRights(orgId, "tasks", arjunId)).edit);
       yield* ctx.sql`INSERT INTO avalon_engine_roles (org_id, space, person, role, by_id, at)
         VALUES (${orgId}, 'tasks', ${arjunId}, 'team', ${owner.personId}, ${now}),
           (${orgId}, 'tasks', ${owner.personId}, 'team', ${owner.personId}, ${now})`;
 
       yield* ctx.people.removeAccess(ownerSession, { orgId, personId: arjunId });
-      assert.isEmpty((yield* promises(arjun)).promises);
-      assert.isEmpty((yield* promises(owner)).promises);
       assert.isEmpty(yield* cards(ctx));
       assert.isFalse((yield* factSnoozes(orgId, owner.personId, now)).has("mail-gap"));
 
       yield* bringBack(ctx, "Arjun", arjunId);
-      assert.isFalse((yield* teamRights(orgId, "tasks", arjunId)).edit);
-      assert.deepStrictEqual(yield* ctx.sql`SELECT person FROM avalon_engine_roles`, [
-        { person: owner.personId },
-      ]);
-      assert.equal((yield* teamRights(orgId, "tasks", owner.personId)).editorRev, 2);
+      assert.deepStrictEqual(
+        yield* ctx.sql`SELECT person FROM avalon_engine_roles WHERE space = 'tasks'`,
+        [{ person: owner.personId }],
+      );
       assert.isTrue((yield* factSnoozes(orgId, arjunId, now)).has("mail-gap"));
-      assert.lengthOf((yield* promises(arjun)).promises, 1);
     }),
   ),
 );
@@ -1512,22 +1401,15 @@ it.effect(
           removedAt: gone!.removedAt,
           to: { personId: arjunId, name: "Arjun" },
         };
-        // Without `people`, Arjun is refused on both `handOverLeaver` and `runLeaver`.
-        assert.strictEqual(
-          (yield* Deals.handOverLeaver({ orgId, by: arjunId, from: zoyaId, to: arjunId }).pipe(
-            Effect.flip,
-          )).reason,
-          "not_allowed",
-        );
-        const leaverRefusal = yield* runLeaver(
+        const refused = runLeaver(
           { orgId, widget: { widgetId: card!.widgetId }, personId: arjunId },
           plan,
           ctx.chats,
-        ).pipe(Effect.flip);
-        assert.strictEqual(
-          leaverRefusal._tag === "AvalonChatError" ? leaverRefusal.reason : leaverRefusal._tag,
-          "not_allowed",
+        ).pipe(
+          Effect.flip,
+          Effect.map((error) => (error._tag === "AvalonChatError" ? error.reason : error._tag)),
         );
+        assert.strictEqual(yield* refused, "not_allowed");
 
         // Hand `people` to Arjun: `runLeaver` hands Zoya's open work over.
         yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
@@ -1545,12 +1427,7 @@ it.effect(
 
         // Taking `people` back refuses Arjun again at once.
         yield* sql`DELETE FROM avalon_handovers WHERE org_id = ${orgId} AND person_id = ${arjunId} AND thing = 'people'`;
-        assert.strictEqual(
-          (yield* Deals.handOverLeaver({ orgId, by: arjunId, from: zoyaId, to: arjunId }).pipe(
-            Effect.flip,
-          )).reason,
-          "not_allowed",
-        );
+        assert.strictEqual(yield* refused, "not_allowed");
       }),
     ),
 );

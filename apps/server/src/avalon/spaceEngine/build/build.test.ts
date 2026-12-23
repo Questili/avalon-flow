@@ -14,6 +14,7 @@ import {
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -39,6 +40,7 @@ import { AvalonLevelGate } from "../../lead/LevelGate.ts";
 import { recordAudience, turnAudience } from "../../lead/Audience.ts";
 import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import { markOutside, outsideStamp, stampKey } from "../../lead/OutsideContent.ts";
+import { turnSensitive } from "../../work/sensitiveReads.ts";
 import { directKey } from "../../lead/LeadAccess.ts";
 import * as AvalonToolGate from "../../mcp/AvalonToolGate.ts";
 import { registerLeadToolkit } from "../../mcp/registerToolkit.ts";
@@ -57,7 +59,6 @@ import { spaceStore } from "../service/SpaceRecords.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { CATALOGUE, runTap } from "../../widgets/actionCatalogue.ts";
 import type { SpaceActPlan } from "../../widgets/cardPlans.ts";
-import type { AvalonRecords } from "../../work/AvalonRecords.ts";
 import type { Cmd, SpaceStore } from "../types.ts";
 import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
 import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
@@ -335,7 +336,7 @@ const askedBy = Effect.fnUntraced(function* (person: AvalonPersonId) {
 
 // Other entries of the catalogue use these; a Space's never does.
 const unusedServices = Context.empty() as never as Context.Context<
-  AvalonChatHub | AvalonChatRepository | AvalonChatService | AvalonRecords
+  AvalonChatHub | AvalonChatRepository | AvalonChatService
 >;
 /** A tap on an act card, by the one path the product has for it. */
 const tapAct = Effect.fnUntraced(function* (
@@ -346,7 +347,6 @@ const tapAct = Effect.fnUntraced(function* (
 ) {
   return yield* runTap(CATALOGUE.get("space.act")!, plan, {
     tap: { orgId, personId, widget: { widgetId } } as never,
-    records: {} as never,
     chat: {} as never,
     owner: yield* ownerLevel(orgId, personId),
     draws: [plan.draw],
@@ -502,6 +502,8 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     });
     assert.isTrue(saved.json.ok, saved.text);
     const visit = saved.json.saved[1];
+    // It is hers and she has no role that opens it: saved, and the agent can tell the owner.
+    assert.include(saved.json.note, `Zoya can't open ${visit.id}. It is saved`);
 
     // The same call sent twice is one act; the same words after the record moved on are a new one.
     const say = (why: string) =>
@@ -511,6 +513,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     yield* say("Measure");
     const anew = yield* say("Paint");
     assert.strictEqual(anew.json.saved[0].fields.why, "Paint", anew.text);
+    assert.isUndefined(anew.json.note, "nobody was given anything by it");
     assert.isUndefined(anew.json.already);
     const noDay = yield* call("space_find", { kind: "visits", from: "2026-02-30" });
     assert.isTrue(noDay.failed, noDay.text);
@@ -584,18 +587,18 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const given = yield* call("space_manage_ask", give);
     assert.isTrue(given.json.asked, given.text);
     assert.include(given.json.card, "Give Zoya the role Sales in Site visits?");
-    assert.include(
-      given.json.card,
-      "Sees only visits where “who” is them, and can add and edit them",
-    );
-    assert.lengthOf(posted, before + 1);
+    assert.include(given.json.card, "Visits: sees those with them as who. Can add, edit");
+    const toAll = yield* call("space_manage_ask", { ...give, person: "everyone" });
+    assert.include(toAll.json.card, "Give everyone the role Sales in Site visits?");
+    assert.include(toAll.json.card, "Agents and guests don't get it.");
+    assert.lengthOf(posted, before + 2);
     const holds = () =>
-      Effect.map(build.people(owner, "visits"), (seen) =>
+      Effect.map(build.people(owner, { space: "visits" }), (seen) =>
         seen.roles.flatMap((role) => role.people.map((one) => one.name)),
       );
     assert.deepEqual(yield* holds(), []);
     const [row] = yield* sql<{ plan: string }>`SELECT plan_json AS plan FROM avalon_card_plans
-      WHERE widget_id = ${posted.at(-1)!.widgetId}`;
+      WHERE widget_id = ${posted[before]!.widgetId}`;
     const plan = JSON.parse(row!.plan);
     const answer = (personId: AvalonPersonId) =>
       manageFromCard({ orgId, personId }, plan).pipe(Effect.provideService(SpaceBuildHost, build));
@@ -713,6 +716,14 @@ roles:
   assert.deepStrictEqual(said("[what, seats]", "[what]"), [
     ["Desk will no longer see seats on jobs."],
   ]);
+  const fixed = "[what, seats], fixed: [seats], do: [add, edit]";
+  const freed = cardLines({
+    before: side(live.replace("[what, seats]", fixed)),
+    after: side(live.replace("[what, seats]", fixed.replace("fixed: [seats], ", ""))),
+    look: [],
+    naming: { home: "INR" },
+  });
+  assert.deepStrictEqual(freed, [["Desk can change seats on jobs."]]);
   assert.deepStrictEqual(said("name: Jobs", "name: Work"), [
     ["Changes only words or how pages are laid out."],
   ]);
@@ -1284,7 +1295,7 @@ roles:
         askerId: rhea,
         commands: [{ do: "reverse", id: receiptId }],
       }).pipe(withActHost);
-      assert.include(revCard.prepared.detail, "Posted → Reversed");
+      assert.include(revCard.prepared.detail, "Posted → Removed");
       yield* actStore.pause(orgId, "orders", true, rhea);
       const pausedTap = yield* tapped(rhea, revCard);
       assert.strictEqual(pausedTap.title, "Nothing was done");
@@ -1612,8 +1623,9 @@ it.effect(
       json = json_object('_tag', 'pulse', 'chatId', 'own-chat',
         'origin', json_object('agentId', ${lead}, 'chatId', 'own-chat', 'personId', ${rhea}))
       WHERE event_id = 'ask-event'`;
+      yield* sql`UPDATE avalon_chats SET kind = 'team_group', direct_key = NULL WHERE chat_id = 'own-chat'`;
       const find = callOn(on, "space_find", { id: client });
-      // Nobody asked and no trigger stands behind it.
+      // Nobody asked, it is nobody's own chat and no trigger stands behind it.
       assert.include((yield* find).text, "for one person at a time");
       yield* sql`INSERT INTO avalon_engine_triggers (org_id, trigger_id, space, name, when_json,
         action_json, made_by, state, started_at, created_at, updated_at)
@@ -1634,6 +1646,33 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
+it.effect(
+  "a check-in in a person's own chat reads Spaces for them, and changes nothing alone",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const { on, client } = yield* jobs;
+      yield* ensureTriggerTables();
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE avalon_chats SET kind = 'direct', direct_key = ${`${rhea}:${lead}`}
+      WHERE chat_id = 'own-chat'`;
+      yield* sql`UPDATE avalon_events SET tag = 'pulse', dedupe_key = 'check-in:x',
+      json = json_object('_tag', 'pulse', 'chatId', 'own-chat') WHERE event_id = 'ask-event'`;
+      const find = callOn(on, "space_find", { id: client });
+      const read = yield* find;
+      assert.strictEqual(read.json.rows?.[0]?.title, "Kumo", read.text);
+      const offered = yield* callOn(on, "space_do", {
+        commands: [{ do: "edit", id: client, with: { phone: "9" } }],
+      });
+      assert.isTrue(offered.json.waiting, offered.text);
+      assert.strictEqual((yield* find).json.rows[0].fields.phone, "1");
+      assert.isTrue((yield* callOn(on, "space_guide", {})).failed);
+      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
+      VALUES ('zoya-too', ${orgId}, 'own-chat', 'person', ${zoya}, 'member', 0)`;
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(find)));
+    }).pipe(Effect.provide(layer)),
+);
+
 /** A later turn of the same chat, asked by the same person. */
 const nextTurn = Effect.fnUntraced(function* (wakeupId: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -1644,6 +1683,36 @@ const nextTurn = Effect.fnUntraced(function* (wakeupId: string) {
   yield* sql`UPDATE avalon_events SET wakeup_id = ${wakeupId} WHERE event_id = 'ask-event'`;
   return { ...turn, wakeupId };
 });
+
+it.effect("a turn that reads what only owners may open keeps what it writes from the team", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const kept = yield* spaceStore();
+    const body = `${JOBS}  keeper:\n    clients: {see: all, show: [name]}\n`;
+    yield* kept.publish(orgId, {
+      sources: [{ ...jobsSource, body }],
+      over: 0,
+      checkId: "check",
+      by: rhea,
+    });
+    const { on, client, job } = yield* jobsOn(kept);
+    const reads = Effect.fnUntraced(function* (wakeupId: string, args: Record<string, unknown>) {
+      yield* nextTurn(wakeupId);
+      const answer = yield* callOn(on, "space_find", args);
+      assert.isFalse(answer.failed, answer.text);
+      return yield* turnSensitive(orgId, wakeupId);
+    });
+    const zoyaGets = (roles: ReadonlyArray<string>) =>
+      kept.setRoles(orgId, { space: "jobs", person: zoya, roles, by: rhea });
+    assert.isTrue(yield* reads("p1", { id: client }));
+    yield* zoyaGets(["crew", "keeper"]);
+    assert.isFalse(yield* reads("p2", { id: client }));
+    assert.isFalse(yield* reads("p3", { id: job }));
+    // The job is hers to open, the client it names is not.
+    yield* zoyaGets(["crew"]);
+    assert.isTrue(yield* reads("p4", { id: job }));
+  }).pipe(Effect.provide(layer)),
+);
 
 it.effect("words from outside keep their mark in a Space until someone writes over them", () =>
   Effect.gen(function* () {

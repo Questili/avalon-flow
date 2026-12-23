@@ -173,10 +173,7 @@ const TOOL_EXPOSURE_SOURCE = sources(["apps/server/src/mcp/McpToolExposure.ts"])
  */
 const RECORD_CREATE_SOURCES = sources([
   "apps/server/src/avalon/lead/eventIds.ts",
-  "apps/server/src/avalon/work/goals.ts",
-  "apps/server/src/avalon/work/leadFields.ts",
   "apps/server/src/avalon/work/leadSchemas.ts",
-  "apps/server/src/avalon/work/leadSpine.ts",
   "apps/server/src/avalon/work/leadWork.ts",
   "apps/server/src/avalon/work/lists.ts",
   "apps/server/src/avalon/work/nameMatch.ts",

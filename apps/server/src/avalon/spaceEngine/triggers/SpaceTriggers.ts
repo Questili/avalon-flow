@@ -33,7 +33,6 @@ import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../../lead/orgLeads.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { HOUR_MS } from "../../durations.ts";
 import { shortHash } from "../../shortHash.ts";
-import { personIn } from "../../spaces/AvalonSpaces.ts";
 import { directChatWith } from "../../triggers/deferralOrigin.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
@@ -73,6 +72,7 @@ import {
   type DecodedTrigger,
   type StoredTrigger,
 } from "./schema.ts";
+import { activePersonIn } from "../service/chatRefs.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, AvalonChatError>;
@@ -166,7 +166,7 @@ const make = Effect.gen(function* () {
     people: People,
     orgId: AvalonOrgId,
   ) {
-    const person = yield* personIn(people, orgId);
+    const person = yield* activePersonIn(people, orgId);
     if (!(yield* ownerLevel(orgId, person.personId))) return yield* ownersOnly;
     return person;
   });

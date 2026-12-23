@@ -27,6 +27,21 @@ export const ensureMoveinTable = Effect.fn("SpaceMovein.ensureTable")(function* 
   ) STRICT, WITHOUT ROWID`;
 });
 
+const CLOSED = "These lists are Spaces now. Add it or change it there.";
+/**
+ * Whatever still writes to the old lists is refused once a company has moved. It would be kept
+ * where no Space reads it, and nobody would know.
+ */
+export const closeOldLists = Effect.fn("SpaceMovein.closeOldLists")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  for (const table of ["avalon_records", "avalon_record_payments"])
+    for (const write of ["INSERT", "UPDATE"])
+      yield* sql.unsafe(`CREATE TRIGGER IF NOT EXISTS ${table}_moved_${write.toLowerCase()}
+        BEFORE ${write} ON ${table}
+        WHEN NEW.org_id IN (SELECT org_id FROM avalon_engine_movein)
+        BEGIN SELECT RAISE(ABORT, '${CLOSED}'); END`);
+});
+
 /** Reads whether this company has already completed its one-time move to Spaces. */
 export const readMoveinRecord = Effect.fn("SpaceMovein.readRecord")(function* (orgId: string) {
   const sql = yield* SqlClient.SqlClient;

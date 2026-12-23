@@ -6,7 +6,6 @@ import { AVALON_ATTACHMENT_ID_PREFIX, keptFileId } from "./attachmentIds.ts";
 import { actorCanSeeChat } from "./memberAccess.ts";
 import { memberReads } from "./sharing.ts";
 import { filesHeldBySpaces } from "../spaceEngine/store/files.ts";
-import { allLists } from "../work/registers.ts";
 
 /**
  * A chat's file that outlives its chat keeps two things the chat held: its name and type, and
@@ -172,14 +171,6 @@ export const heldFiles = Effect.fn("AvalonKeptFiles.heldFiles")(function* (
     UNION SELECT json_extract(media_json, '$.attachmentId') FROM avalon_social_posts
       WHERE org_id = ${orgId} AND json_extract(media_json, '$.attachmentId') IN ${wanted}`;
   const held = new Set(rows.map((row) => row.id));
-  // Only a list's file fields hold files: each read over that list's entries, by its index.
-  for (const list of (yield* allLists(orgId)).values())
-    for (const field of list.fields.filter((one) => one.type === "file")) {
-      const entries = yield* sql<{ id: string }>`SELECT v.value AS id
-        FROM avalon_records r, json_each(r.fields_json, ${`$."${field.key}"`}) v
-        WHERE r.org_id = ${orgId} AND r.register_id = ${list.id} AND v.value IN ${wanted}`;
-      for (const entry of entries) held.add(entry.id);
-    }
   for (const id of yield* filesHeldBySpaces(orgId, ids)) held.add(id);
   return held;
 });

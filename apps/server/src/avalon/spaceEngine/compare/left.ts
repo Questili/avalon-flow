@@ -65,13 +65,13 @@ export const LEFT = {
   ),
   link_words: say(
     "changed",
-    "What a link between two records was called",
-    "The link came over without its own words.",
+    "Links between two things that you gave a name",
+    "The link came over. What you called it didn't.",
   ),
   link_rest: say(
     "changed",
-    "Links between two records that aren't tasks",
-    "Only the first link of each came over. These didn't.",
+    "Second and later links from one thing to others",
+    "Each came over with one link. These are the others.",
   ),
   link_source: say(
     "stays",
@@ -80,8 +80,8 @@ export const LEFT = {
   ),
   came_from: say(
     "stays",
-    "Where a thing came from: the chat, message or agent's turn, who asked there, and who gave its number",
-    "These are kept with the old lists. The record and its history no longer show them.",
+    "Things that said which chat or message they came from, and who asked",
+    "They came over whole, but no longer say that.",
   ),
   doc_of_promise: say(
     "changed",
@@ -150,8 +150,8 @@ export const LEFT = {
   ),
   step_before: say(
     "changed",
-    "Things closed with nothing saying the step before",
-    "If you undo that, each goes back to its first step.",
+    "Closed things that don't say what step they were at before",
+    "If you open one again, it goes back to its first step.",
   ),
   partner_unknown: say(
     "changed",
@@ -163,10 +163,20 @@ export const LEFT = {
     "Expenses marked paid with no day",
     "The payment is on the day Money counts it today.",
   ),
+  place_unknown: say(
+    "changed",
+    "Places of supply that name no state or country",
+    "The words came over as they were. Pick the place from the list before the next invoice, so the right tax is charged.",
+  ),
+  tax_number_odd: say(
+    "changed",
+    "Tax numbers that aren't written as your country writes them",
+    "Each came over as it was. Put it right on the client, as its state is read from it.",
+  ),
   odd_fields: say(
     "changed",
-    "Entries holding something the old screens couldn't read",
-    "The old screens left all their fields empty because of it. In Spaces the fields are back, and the odd one is there as words.",
+    "Things the old screens showed as empty, because one part couldn't be read",
+    "In Spaces everything they say is back, and the odd part is there as words.",
   ),
   spent_day: say(
     "changed",
@@ -193,10 +203,30 @@ export const LEFT = {
     "Bank lines with no amount",
     "They didn't come over. They are kept with the old lists, and in the statement's file.",
   ),
+  figures: say(
+    "changed",
+    "Numbers that read differently after the move",
+    "Each is here with both, and why.",
+  ),
+  bank_charge: say(
+    "changed",
+    "Bills in another currency, and what the bank took for each",
+    "Someone who can open the bill can't open the bank, so the payment doesn't say it. The bank line it is matched to does.",
+  ),
+  bank_no_direction: say(
+    "changed",
+    "Bank entries that don't say whether money came in or went out",
+    "Each came over as money out. Put right the ones that came in.",
+  ),
+  bank_twice: say(
+    "changed",
+    "Bank lines that are in two of your files",
+    "Each counts once. The second copy came over as ignored.",
+  ),
   bank_unbalanced: say(
     "changed",
-    "Bank statements whose lines don't come to their closing balance",
-    "They wait to be checked, and count for nothing until you confirm them.",
+    "Bank statements you confirmed that don't come to their closing balance",
+    "Their lines came over and your answers with them. The account's balance is taken from the newest statement that adds up, as today.",
   ),
   budgets_monthly: say(
     "changed",
@@ -215,8 +245,8 @@ export const LEFT = {
   ),
   old_words: say(
     "changed",
-    "Old changes a Space has no field for, or can't read back exactly",
-    "The history says who and when. The old words are kept with the old lists, but no screen shows them.",
+    "Kinds of old change whose wording the history can't show",
+    "The history still says who made each one and when.",
   ),
   outside_comments: say(
     "changed",
@@ -264,6 +294,16 @@ export const LEFT = {
     "sight",
     "What someone can read today and can't after the move",
     "Give each person a role in the Space if they need it.",
+  ),
+  changes_more: say(
+    "sight",
+    "What someone can change after the move and can't today",
+    "Today only you take something out of its project. After the move, whoever works on it can too.",
+  ),
+  changes_less: say(
+    "sight",
+    "What someone can change today and can't after the move",
+    "They can still open these. Give each person a role in the Space that lets them, if they need it.",
   ),
 } as const satisfies Readonly<Record<string, Say>>;
 export type Topic = keyof typeof LEFT;

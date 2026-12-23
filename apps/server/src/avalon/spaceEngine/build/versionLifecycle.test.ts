@@ -318,7 +318,7 @@ it.effect("upgrade to a stricter rule refuses when a live record breaks it", () 
     } else {
       assert.include(checked.report.problems.map((one) => one.say).join(" "), "Unpaid");
     }
-    assert.strictEqual((yield* build.people(rhea, "orders")).version, 1);
+    assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -350,7 +350,7 @@ it.effect("upgrade tap refuses when a record written after check breaks v2's rul
       build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
     );
     assert.include(err.message, "Meanwhile");
-    assert.strictEqual((yield* build.people(rhea, "orders")).version, 1);
+    assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -494,7 +494,7 @@ it.effect("a slow stale check does not overwrite a newer check or wipe its publi
       const answer = card.question === undefined ? {} : { answer: draft.asked?.answer };
       yield* build.publish(rhea, { draftId: "orders", checkId: card.checkId, ...answer });
     }
-    assert.strictEqual((yield* build.people(rhea, "orders")).version, 1);
+    assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
   }).pipe(Effect.provide(layer)),
 );
 
@@ -633,7 +633,7 @@ it.effect("two offline devices clash on stale rev and a stale publish tap change
       build.publish(rhea, { draftId: "orders", checkId: lastCard.checkId, ...answer }),
     );
     assert.include(stale.message, "out of date");
-    assert.strictEqual((yield* build.people(rhea, "orders")).version, 1);
+    assert.strictEqual((yield* build.people(rhea, { space: "orders" })).version, 1);
   }).pipe(Effect.provide(layer)),
 );
 

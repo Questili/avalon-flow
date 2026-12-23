@@ -5,9 +5,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { parse } from "yaml";
 
 import { timeIn } from "../../work/money.ts";
+import { accessSql } from "../../people/AvalonAccess.ts";
 import { ownerZone } from "../../work/recordRows.ts";
 import { compile, type C, type Def } from "../lang.ts";
-import { heldIn, withHeldRoles } from "../roles.ts";
+import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { grantsOf } from "../sight.ts";
 import { Query } from "../sql.ts";
@@ -38,12 +39,50 @@ const liveSpaces = Effect.fn("SpaceFiles.liveSpaces")(function* (org: string) {
   kept.set(org, { from, c });
   return c;
 });
-export const rolesOf = Effect.fn("SpaceStore.rolesOf")(function* (org: string, person: string) {
+/** Whose name a role given to everyone is kept under. No person has it for an id. */
+export const EVERYONE = "*";
+/** SQL over a trusted `avalon_people` alias: who "everyone" is. Owners need no role, and an agent or a guest has no row. */
+const onTheTeam = (p: string) => `(${p}.removed_at IS NULL AND ${accessSql(p)} = 'member')`;
+
+/**
+ * The one answer to who holds what now, by person: what they were given, what everyone was given,
+ * and what those roles bring. Everything that reads a person's rights comes through here.
+ */
+export const holding = Effect.fn("SpaceStore.holding")(function* (
+  org: string,
+  c: C,
+  /** Only this person. */
+  person?: string,
+) {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ space: string; role: string }>`SELECT r.space, r.role
+  const rows = yield* sql<{ person: string; space: string; role: string }>`
+    SELECT COALESCE(p.person_id, r.person) AS person, r.space, r.role
     FROM avalon_engine_roles r JOIN avalon_engine_spaces s ON s.org_id = r.org_id AND s.space = r.space
-    WHERE r.org_id = ${org} AND r.person = ${person} ORDER BY r.space, r.role`;
-  return rows.map((row) => heldIn(row.space, row.role));
+      LEFT JOIN avalon_people p ON r.person = ${EVERYONE} AND p.org_id = r.org_id
+        AND ${sql.literal(onTheTeam("p"))}
+        ${person === undefined ? sql`` : sql`AND p.person_id = ${person}`}
+    WHERE r.org_id = ${org} AND (r.person <> ${EVERYONE} OR p.person_id IS NOT NULL)
+      ${person === undefined ? sql`` : sql`AND r.person IN (${person}, ${EVERYONE})`}
+    ORDER BY person, r.space, r.role`;
+  return new Map(
+    [...Map.groupBy(rows, (row) => row.person)].map(
+      ([id, some]) =>
+        [
+          id,
+          withAlso(
+            c,
+            some.map((row) => heldIn(row.space, row.role)),
+          ),
+        ] as const,
+    ),
+  );
+});
+export const rolesOf = Effect.fn("SpaceStore.rolesOf")(function* (
+  org: string,
+  person: string,
+  c: C,
+) {
+  return (yield* holding(org, c, person)).get(person) ?? [];
 });
 
 const asJson = (ids: ReadonlyArray<string>) => JSON.stringify([...new Set(ids)]);
@@ -58,7 +97,7 @@ export const spacesOpen = Effect.fn("SpaceFiles.spacesOpen")(function* (
 ) {
   if (spaces.length === 0) return new Set<string>();
   const c = yield* liveSpaces(org);
-  const who: Who = { ...person, roles: yield* rolesOf(org, person.id) };
+  const who: Who = { ...person, roles: yield* rolesOf(org, person.id, c) };
   return new Set(
     Object.values(c.kinds).flatMap((kind) =>
       spaces.includes(kind.space) && (who.owner || grantsOf(c, who, kind.name).length > 0)
@@ -100,7 +139,7 @@ export const filesThroughRecords = Effect.fn("SpaceFiles.throughRecords")(functi
   const c = yield* liveSpaces(org);
   const catalog = yield* readCatalog(org);
   const names = namesOf(catalog);
-  const who: Who = { ...person, roles: yield* rolesOf(org, person.id) };
+  const who: Who = { ...person, roles: yield* rolesOf(org, person.id, c) };
   const zone = yield* ownerZone(AvalonOrgId.make(org));
   const now = timeIn(yield* Clock.currentTimeMillis, zone).slice(0, 16);
   const codes = (yield* sql<{ code: string }>`SELECT code FROM avalon_engine_currencies

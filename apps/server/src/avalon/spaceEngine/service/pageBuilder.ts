@@ -16,12 +16,13 @@ import { addDate, nextMonth } from "../engine.ts";
 import { ANY, type CList, type T } from "../lang.ts";
 import type { Company, ListAnswer, ListAsk, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
-import { printOptionsOf } from "../prints/layout.ts";
+import { printOptionsOf } from "../prints/words.ts";
 import { rightsOf } from "./rights.ts";
 import {
   addDoable,
   cellOf,
   columnOf,
+  untilOf,
   factCells,
   nameOf,
   factsOf,
@@ -39,7 +40,8 @@ import {
   valueType,
   type Lookup,
 } from "./shapes.ts";
-import { kindWords, labelOf, readable } from "./words.ts";
+import { type CompanyDetailName, companyDetailValue } from "../companyDetails.ts";
+import { figureLabel, kindWords, labelOf, readable } from "./words.ts";
 import { groupsOf } from "./groups.ts";
 import { pickNone } from "./pickNone.ts";
 
@@ -135,13 +137,22 @@ const PERIODS: Readonly<Record<string, (today: string) => { from: string; before
 
 const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) {
   const company: Company = yield* drawing.store.company(drawing.org);
+  const details = drawing.store.details && (yield* drawing.store.details(drawing.org));
   const outlines = outlinesFor(company);
   const rights = rightsOf(company.c, drawing.who);
   const home = drawing.home ?? AVALON_DEFAULT_HOME_CURRENCY;
   const holders = holdersOf(outlines, company.paused);
-  return { ...drawing, home, company, c: company.c, outlines, holders, rights };
+  return { ...drawing, home, details, company, c: company.c, outlines, holders, rights };
 });
 type Room = Effect.Success<ReturnType<typeof begin>>;
+const askingOf = ({ c, rights, who, today, now, details, home }: Room) => ({
+  c,
+  rights,
+  me: who.id,
+  today,
+  now,
+  company: (name: CompanyDetailName) => companyDetailValue(details, today, home, name),
+});
 
 const askerOf = (room: Room) => ({
   me: room.who.id,
@@ -390,7 +401,14 @@ const readList = Effect.fnUntraced(function* (
     ...new Set([
       ...show,
       ...factCells(facts),
-      ...[by, on, lasts].filter((name) => name !== undefined),
+      ...[
+        by,
+        on,
+        lasts,
+        ...[...show, on].map((name) =>
+          name === undefined ? undefined : untilOf(kind, rights, spec.kind, name),
+        ),
+      ].filter((name) => name !== undefined),
     ]),
   ];
   const total = reads(spec.list?.total) ? spec.list.total : undefined;
@@ -400,7 +418,7 @@ const readList = Effect.fnUntraced(function* (
     about.stage !== null &&
     c.kinds[about.kind]!.d.stages?.[about.stage]?.locks === true;
   const draw = (lookup: Lookup): AvalonEngineListBlock => {
-    const asking = { c, rights, me: room.who.id, today: room.today, now: room.now, lookup };
+    const asking = { ...askingOf(room), lookup };
     const add = spec.withAdd ? addDoable(asking, spec.kind, about) : undefined;
     const can: ReadonlyArray<AvalonEngineDoable> = [
       ...(add === undefined ? [] : [add]),
@@ -485,7 +503,7 @@ const rowView = (
 };
 
 const readFigure = Effect.fnUntraced(function* (room: Room, space: string, written: string) {
-  const { fromSpace, name, key, how, period } = figureRef(space, written);
+  const { fromSpace, key, how, period } = figureRef(space, written);
   const figure = room.c.figures[key];
   if (figure === undefined || !room.rights.figure(key)) return;
   const span = how === "in" ? PERIODS[period]?.(room.today) : undefined;
@@ -509,7 +527,7 @@ const readFigure = Effect.fnUntraced(function* (room: Room, space: string, writt
       : room.outlines.find((outline) => outline.space === fromSpace)?.name;
   const drawn: AvalonEngineFigure = {
     name: written,
-    label: readable(name),
+    label: figureLabel(room.c, key),
     ...(source === undefined ? {} : { from: source }),
     type: valueType(type),
     value: cell(answer.value),
@@ -580,11 +598,12 @@ const openPage = Effect.fnUntraced(function* (room: Room, input: PageInput) {
 const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lookup: Lookup) => {
   const { c, rights } = room;
   const kind = c.kinds[about.kind]!;
-  const asking = { c, rights, me: room.who.id, today: room.today, now: room.now, lookup };
+  const asking = { ...askingOf(room), lookup };
   const adds = buttons
     .filter((button) => button.startsWith("add "))
     .flatMap((button) => addDoable(asking, button.slice(4), about) ?? []);
   const own = recordDoables(asking, about.kind, {
+    own: true,
     first: buttons,
     edits: Object.keys(kind.fields).filter((name) => rights.reads(about.kind, name)),
     row: about,
@@ -601,7 +620,7 @@ const aboutView = (room: Room, about: RawRow, buttons: ReadonlyArray<string>, lo
         (a, b) => place(a) - place(b),
       );
   const facts = factsOf(c, rights, about.kind);
-  const prints = printOptionsOf(kind);
+  const prints = printOptionsOf(kind, rights);
   return {
     row: rowView(room, about, factCells(facts), can, lookup),
     ...(about.stage === null || !rights.reads(about.kind, "stage") ? {} : { stage: about.stage }),
@@ -696,11 +715,7 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
       rows: [],
       draw: (lookup) => {
         const asking = {
-          c: room.c,
-          rights: room.rights,
-          me: room.who.id,
-          today: room.today,
-          now: room.now,
+          ...askingOf(room),
           lookup,
         };
         const adds = buttons

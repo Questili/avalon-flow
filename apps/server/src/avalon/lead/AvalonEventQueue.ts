@@ -38,7 +38,6 @@ import { chatSharedSql, historyFloor } from "../chat/sharing.ts";
 import { MINUTE_MS } from "../durations.ts";
 import { ownerInChatSql } from "../people/AvalonAccess.ts";
 import { fillAskedChats, settleReviews, settleTriage } from "../github/askedFor.ts";
-import { PREPARE_EVENT_SQL, PREPARES_PER_TURN } from "../pulse/prepareSenses.ts";
 import * as Reach from "./Reach.ts";
 import { CHAT_ANSWER_TAGS } from "./Audience.ts";
 import { passiveAsk } from "./passiveAsk.ts";
@@ -105,7 +104,7 @@ const SteerInput = Schema.Struct({
 
 /**
  * An event's lane, the chat a wake-up answers (asking chat, else the owner chat). Other chats'
- * deferrals, GitHub triggers, approved drafts, follow-ups, Avalon's head starts and bills get their own lanes:
+ * deferrals, GitHub triggers, approved drafts and bills get their own lanes:
  * nothing else mixes in. A teammate's own check-in takes their chat's lane. Never NULL: an event no
  * branch names is a lane of its own.
  */
@@ -127,8 +126,7 @@ const LANE_OF = `COALESCE(CASE WHEN e.tag = 'bills.read' THEN 'bills:' || e.even
     AND json_extract(e.json, '$.chatId') IS NOT NULL
   THEN json_extract(e.json, '$.chatId')
   WHEN e.tag = 'pulse' AND json_extract(e.json, '$.chatId') IS NOT NULL
-  THEN 'draft:' || json_extract(e.json, '$.chatId') || ':' || COALESCE(json_extract(e.json, '$.factKeys[0]'), '')
-  WHEN ${PREPARE_EVENT_SQL} THEN 'prepare:' || l.owner_chat_id
+  THEN 'told:' || json_extract(e.json, '$.chatId') || ':' || COALESCE(json_extract(e.json, '$.factKeys[0]'), '')
   WHEN e.tag = 'deferral.due' AND json_extract(e.json, '$.origin.chatId') IS NOT NULL
   THEN 'origin:' || json_extract(e.json, '$.origin.agentId') || ':' || json_extract(e.json, '$.origin.chatId')
     || ':' || COALESCE(json_extract(e.json, '$.origin.personId'), '')
@@ -1060,8 +1058,7 @@ const make = Effect.gen(function* () {
             : sql`SELECT event_id FROM selected o
         WHERE CASE WHEN (SELECT alone FROM brief) THEN o.asked = 0 ELSE o.page IS NOT 1 END
         ORDER BY passive, turn_priority, received_at, priority, event_id
-        LIMIT COALESCE((SELECT CASE WHEN ${limited} AND lane LIKE 'prepare:%' THEN ${PREPARES_PER_TURN} ELSE 50 END
-          FROM first), 0)`
+        LIMIT 50`
         }
   `;
 

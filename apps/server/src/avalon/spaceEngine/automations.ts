@@ -1,5 +1,6 @@
 // What a Space does by itself: when something happens, tell someone, or give an agent an instruction.
-import type { CKind, Def, Node } from "./lang.ts";
+import { alsoIn, grantsIn, type CKind, type Def, type Node } from "./lang.ts";
+import { offeredIn } from "./roles.ts";
 import { near, Problem } from "./parse.ts";
 
 const PERIODS = ["today", "this_month", "last_month", "this_year"] as const;
@@ -265,14 +266,15 @@ function readWho(
   { kinds, figures, names, figureKey, aggregates }: AutomationWorld,
 ) {
   if (who === "me") return;
-  const role = d.roles?.[who];
-  const roles = Object.keys(d.roles ?? {});
+  // What it brings counts too, and only a role people are given can be told anything.
+  const role = d.roles?.[who] && [who, ...alsoIn(d, who)].map((one) => new Map(grantsIn(d, one)));
+  const roles = offeredIn(d);
   if (when.on === "figure") {
     if (role === undefined)
       throw new Problem(at, `Nobody here is called "${who}".`, near(who, ["me", ...roles]));
     const node = figures[figureKey(when.figure)]?.node;
     for (const kind of node === undefined ? [] : aggregates(node))
-      if (role[kind]?.see !== "all")
+      if (!role.some((grants) => grants.get(kind)?.see === "all"))
         throw new Problem(
           at,
           `${who} can't open all the ${kind} "${when.figure}" adds up, so they can't be told what it comes to.`,
@@ -304,7 +306,7 @@ function readWho(
   }
   let opened = ck;
   while (opened.part !== undefined) opened = kinds[opened.part.to]!;
-  if (role !== undefined && role[opened.name] === undefined)
+  if (role !== undefined && !role.some((grants) => grants.has(opened.name)))
     throw new Problem(
       at,
       `${who} can't open ${when.kind}, so they would never be told. Let them see it under roles, or tell someone else.`,

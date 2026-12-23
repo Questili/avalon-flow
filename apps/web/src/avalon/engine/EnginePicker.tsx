@@ -6,6 +6,7 @@ import {
   type AvalonPickAdd,
 } from "@t3tools/client-runtime/avalon/engine/picks";
 import { AVALON_PICKER_COPY } from "@t3tools/client-runtime/avalon/avalonWorkList";
+import { avalonPlacesLike } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { use, useState } from "react";
@@ -25,6 +26,9 @@ import { PersonValue } from "../space/values";
 import { DraftPickerContext, type DraftPickerScope } from "./build/draftPickerContext";
 import { useAvalonEngineDraftTryOptions } from "./build/avalonEngineBuildHooks";
 import { useAvalonEngineOptions } from "./avalonEngineHooks";
+
+/** Shown with its code where it has one, as a place does. */
+type Option = SpaceOption & { readonly code?: string };
 
 interface Picks {
   readonly held: ReadonlyArray<SpaceOption>;
@@ -86,13 +90,37 @@ export function PeoplePicker(props: Picks & { readonly people: ReadonlyArray<Spa
   );
 }
 
+/** A state or a country, found by its name or code. */
+export function PlacePicker(
+  props: Pick<Picks, "control"> & {
+    readonly country: string | null | undefined;
+    readonly value: string;
+    readonly onChange: (name: string) => void;
+  },
+) {
+  const { country, value, control, onChange } = props;
+  const [text, setText] = useState("");
+  return (
+    <Picker
+      control={control}
+      many={false}
+      held={value === "" ? [] : [{ id: value, name: value }]}
+      text={text}
+      setText={setText}
+      options={avalonPlacesLike(country, text).map(({ name, code }) => ({ id: name, name, code }))}
+      more={false}
+      onChange={([one]) => onChange(one?.name ?? "")}
+    />
+  );
+}
+
 /** One field that shows its choice, as today's client and project fields do. */
 function Picker(
   props: Picks & {
     readonly text: string;
     readonly setText: (text: string) => void;
     /** Undefined while they are read, null when that failed. */
-    readonly options: ReadonlyArray<SpaceOption> | null | undefined;
+    readonly options: ReadonlyArray<Option> | null | undefined;
     readonly more: boolean;
     readonly retry?: () => void;
     readonly faces?: boolean;
@@ -109,7 +137,7 @@ function Picker(
   const held = props.held.map((one) => options?.find((other) => other.id === one.id) ?? one);
   const add = onAdd === undefined ? null : (props.add ?? null);
   const adds = avalonPickAddLabel({ options: options ?? [], add }, props.text, m);
-  const items = [
+  const items: ReadonlyArray<Option> = [
     ...(options ?? []).filter((one) => !many || !held.some((other) => other.id === one.id)),
     ...(adds === null ? [] : [{ id: ADD, name: adds }]),
   ];
@@ -154,7 +182,7 @@ function Picker(
                 : (props.none ?? m(AVALON_SPACE_COPY.noMatches))}
           </ComboboxEmpty>
           <ComboboxList>
-            {(one: SpaceOption) => (
+            {(one: Option) => (
               <ComboboxItem key={one.id} value={one} title={one.name}>
                 {one.id === ADD ? (
                   <span className="flex min-w-0 items-center gap-2">
@@ -163,6 +191,9 @@ function Picker(
                   </span>
                 ) : (
                   face(one)
+                )}
+                {one.code === undefined ? null : (
+                  <span className="shrink-0 text-xs text-muted-foreground">{one.code}</span>
                 )}
               </ComboboxItem>
             )}

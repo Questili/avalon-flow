@@ -149,6 +149,7 @@ const MEMBER = [
   "avalon.engine.transfer.runs",
   "avalon.engine.transfer.undo",
   "avalon.engine.undo",
+  "avalon.engine.unseen",
   "avalon.engine.views.delete",
   "avalon.engine.views.keep",
   "avalon.engine.views.list",

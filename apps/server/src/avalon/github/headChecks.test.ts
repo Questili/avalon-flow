@@ -5,14 +5,17 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
-import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { DAY_MS } from "../durations.ts";
-import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
-import * as Work from "../work/AvalonRecords.ts";
 import { emptyWorld, FakeGitHub } from "./fakeGitHub.ts";
 import { AvalonGitHubApi } from "./GitHubWatch.ts";
-import { checksAt, checksFollowUp, checksLine } from "./headChecks.ts";
+import {
+  CHECKS_OFFER,
+  checksAt,
+  checksFollowUp,
+  checksLine,
+  claimChecksWords,
+} from "./headChecks.ts";
 
 const orgId = AvalonOrgId.make("invented-org");
 const ownerId = AvalonPersonId.make("rhea");
@@ -23,11 +26,6 @@ const settings = `repos/${repo}/actions/permissions`;
 const checksPath = `repos/${repo}/commits/${sha}/check-runs?per_page=100`;
 const statusesPath = `repos/${repo}/commits/${sha}/status?per_page=100`;
 const database = makeMigratedSqliteLayer();
-const recordsLayer = Work.layer.pipe(
-  Layer.provideMerge(AvalonEventQueue.layer),
-  Layer.provide(Layer.succeed(AvalonRefreshObserver, { touch: () => Effect.void })),
-  Layer.provideMerge(database),
-);
 const seed = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const at = "2026-11-01T00:00:00Z";
@@ -46,21 +44,15 @@ const run = (name: string, conclusion: string | null, status = "completed") => (
 });
 const none = { _tag: "none" } as const;
 const running = { _tag: "running", done: 0, total: 1 } as const;
-const tasks = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* sql<{
-    key: string;
-    title: string;
-    state: string;
-    notes: string;
-    owner: string;
-    maker: string;
-  }>`
-    SELECT key, title, state, notes, owner_id AS owner, created_by_kind AS maker FROM avalon_records
-    WHERE org_id = ${orgId} AND origin_key = ${`checks-off:${repo}`}`;
-});
 const follow = (checks: typeof none | typeof running, repoName = repo) =>
-  checksFollowUp({ orgId, agentId, repo: repoName, headSha: sha, checks });
+  checksFollowUp({ orgId, repo: repoName, checks });
+/** What the chat is told after a change with these checks was reviewed. */
+const told = (checks: typeof none | typeof running, repoName = repo) =>
+  Effect.gen(function* () {
+    return (yield* follow(checks, repoName)) ? yield* claimChecksWords(orgId, repoName) : undefined;
+  });
+const OFF =
+  "Checks aren't running on tidewater/dispatch, so no tests ran. You can turn them on in [its Actions settings](https://github.com/tidewater/dispatch/settings/actions).";
 const fakeApi = (actions: 403 | 404 | boolean) => {
   const github = new FakeGitHub(emptyWorld("rhea", 0));
   github.addRepo({ full_name: repo });
@@ -203,69 +195,36 @@ it.effect(
 it.effect.each([403, 404] as const)("a %s on Actions is unknown, not disabled", (status) =>
   Effect.gen(function* () {
     yield* seed;
-    assert.isTrue(yield* follow(none));
-    assert.deepStrictEqual(yield* tasks, []);
-  }).pipe(Effect.provide(Layer.merge(recordsLayer, fakeApi(status)))),
+    assert.strictEqual(yield* told(none), CHECKS_OFFER);
+  }).pipe(Effect.provide(Layer.merge(database, fakeApi(status)))),
 );
 
-it.effect("eight days without checks opens one task, never for a repo with no checks seen", () =>
+it.effect("eight days without checks is told once, never for a repo with no checks seen", () =>
   Effect.gen(function* () {
     yield* seed;
-    assert.isFalse(yield* follow(running));
+    assert.isUndefined(yield* told(running));
     yield* TestClock.adjust(7 * DAY_MS);
-    assert.isFalse(yield* follow(none));
-    assert.deepStrictEqual(yield* tasks, []);
+    assert.isUndefined(yield* told(none));
     yield* TestClock.adjust(DAY_MS);
-    assert.isFalse(yield* follow(none));
-    assert.isFalse(yield* follow(none, "Tidewater/Dispatch"));
-    const [task] = yield* tasks;
-    assert.include(task, {
-      owner: ownerId,
-      maker: "system",
-      state: "open",
-      title: `Checks are off on ${repo}: tests aren't running on changes`,
-    });
-    assert.lengthOf(yield* tasks, 1);
-    const sql = yield* SqlClient.SqlClient;
-    const links = yield* sql`SELECT target FROM avalon_record_links WHERE org_id = ${orgId}`;
-    assert.deepStrictEqual(links, [{ target: `https://github.com/${repo}/settings/actions` }]);
-    assert.isTrue(yield* follow(none, "tidewater/notes"));
-    const allWork = yield* sql`SELECT key FROM avalon_records WHERE org_id = ${orgId}`;
-    assert.lengthOf(allWork, 1);
-  }).pipe(Effect.provide(Layer.merge(recordsLayer, fakeApi(true)))),
+    assert.strictEqual(yield* told(none), OFF);
+    assert.isUndefined(yield* told(none, "Tidewater/Dispatch"));
+    assert.strictEqual(yield* told(none, "tidewater/notes"), CHECKS_OFFER);
+    assert.isUndefined(yield* told(none, "tidewater/notes"));
+  }).pipe(Effect.provide(Layer.merge(database, fakeApi(true)))),
 );
 
-it.effect(
-  "Actions disabled opens one task, checks close it, and a new outage reopens the same task",
-  () =>
-    Effect.gen(function* () {
-      yield* seed;
-      assert.isFalse(yield* follow(none));
-      const [opened] = yield* tasks;
-      assert.strictEqual(opened?.state, "open");
-      yield* follow(running);
-      assert.include((yield* tasks)[0], { state: "done", notes: "Checks ran again on 1234567." });
-      yield* Effect.all([follow(none), follow(none, "Tidewater/Dispatch")], { concurrency: 2 });
-      const [reopened] = yield* tasks;
-      assert.include(reopened, { key: opened!.key, state: "open", owner: ownerId });
-      assert.lengthOf(yield* tasks, 1);
-    }).pipe(Effect.provide(Layer.merge(recordsLayer, fakeApi(false)))),
-);
-
-it.effect.each(["done", "dropped"] as const)("a person's %s task is not reopened", (state) =>
+it.effect("Actions turned off is told once, and again only after checks ran in between", () =>
   Effect.gen(function* () {
     yield* seed;
-    yield* follow(none);
-    const [task] = yield* tasks;
-    yield* (yield* Work.AvalonRecords).update(
-      orgId,
-      { actor: { _tag: "person", personId: ownerId }, via: "owner" },
-      task!.key,
-      { state, notes: "Set aside during the dispatch pilot." },
+    assert.strictEqual(yield* told(none), OFF);
+    assert.isUndefined(yield* told(none));
+    assert.isUndefined(yield* told(running));
+    const both = yield* Effect.all([told(none), told(none, "Tidewater/Dispatch")], {
+      concurrency: 2,
+    });
+    assert.lengthOf(
+      both.filter((words) => words !== undefined),
+      1,
     );
-    yield* follow(none);
-    yield* follow(running);
-    assert.lengthOf(yield* tasks, 1);
-    assert.include((yield* tasks)[0], { state, notes: "Set aside during the dispatch pilot." });
-  }).pipe(Effect.provide(Layer.merge(recordsLayer, fakeApi(false)))),
+  }).pipe(Effect.provide(Layer.merge(database, fakeApi(false)))),
 );

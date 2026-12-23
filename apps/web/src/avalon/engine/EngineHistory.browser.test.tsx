@@ -1,5 +1,5 @@
 import type { AvalonEngineHistoryEntry } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -22,8 +22,15 @@ const entry = (
   ...over,
 });
 
+/** The Undo window closes by the clock, not by the minute the page was drawn in. */
+const clockAtNow = () => {
+  vi.setSystemTime(NOW);
+  return { [Symbol.dispose]: () => void vi.useRealTimers() };
+};
+
 describe("EngineHistoryView", () => {
   it("shows newest three, unfolds earlier entries, loads older pages, and triggers undo", async () => {
+    using _clock = clockAtNow();
     const opened: Array<{ readonly id: string; readonly kind: string }> = [];
     const undoneSeqs: number[] = [];
     let loadedMore = 0;
@@ -144,6 +151,7 @@ describe("EngineHistoryView", () => {
   });
 
   it("explains why undo is unavailable when the server refuses it", async () => {
+    using _clock = clockAtNow();
     await using screen = await render(
       <div className="bg-background p-4 text-foreground">
         <EngineHistoryView

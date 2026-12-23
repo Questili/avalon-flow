@@ -10,6 +10,11 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
+import {
+  type CompanyDetailName,
+  type CompanyDetails,
+  companyDetailValue,
+} from "../companyDetails.ts";
 import { ANY, type C, type CList } from "../lang.ts";
 import { outlinesFor, type SpaceOutline } from "../service/compose.ts";
 import { rightsOf, type Rights } from "../service/rights.ts";
@@ -17,6 +22,7 @@ import {
   addDoable,
   cellOf,
   columnOf,
+  untilOf,
   factCells,
   factsOf,
   fitting,
@@ -65,6 +71,7 @@ export interface ResolvedListSpec {
 
 export interface ViewRoom {
   readonly asker: SpaceAsker;
+  readonly details: CompanyDetails | undefined;
   readonly company: Company;
   readonly c: C;
   readonly outlines: ReadonlyArray<SpaceOutline>;
@@ -81,10 +88,11 @@ const GROUPABLE = new Set(["choice", "person", "link", "bool", "date"]);
 
 export const openViewRoom = Effect.fn("SpaceViews.openRoom")(function* (asker: SpaceAsker) {
   const company = yield* asker.store.company(asker.org);
+  const details = asker.store.details && (yield* asker.store.details(asker.org));
   const outlines = outlinesFor(company);
   const rights = rightsOf(company.c, asker.who);
   const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
-  return { asker, company, c: company.c, outlines, rights, home } satisfies ViewRoom;
+  return { asker, details, company, c: company.c, outlines, rights, home } satisfies ViewRoom;
 });
 
 const homeOf = (room: ViewRoom, kind: string) =>
@@ -412,9 +420,15 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
     ...new Set([
       ...spec.show,
       ...factCells(facts),
-      ...[spec.boardBy, spec.calendarOn, lasts, group].filter(
-        (name): name is string => name !== undefined,
-      ),
+      ...[
+        spec.boardBy,
+        spec.calendarOn,
+        lasts,
+        group,
+        ...[...spec.show, spec.calendarOn].map((name) =>
+          name === undefined ? undefined : untilOf(kind, rights, spec.kind, name),
+        ),
+      ].filter((name): name is string => name !== undefined),
     ]),
   ];
   const { records, people, files } = mentioned(c, answer.rows);
@@ -433,7 +447,15 @@ export const drawViewListBlock = Effect.fn("SpaceViews.drawBlock")(function* (
     files: yield* asker.store.files(asker.org, [...files]),
     home: room.home,
   };
-  const asking = { c, rights, me: asker.who.id, today: asker.today, lookup };
+  const asking = {
+    c,
+    rights,
+    me: asker.who.id,
+    today: asker.today,
+    lookup,
+    company: (name: CompanyDetailName) =>
+      companyDetailValue(room.details, asker.today, room.home, name),
+  };
   const add = spec.withAdd ? addDoable(asking, spec.kind, spec.about) : undefined;
   const can: ReadonlyArray<AvalonEngineDoable> = pausedFor(room, spec.kind)
     ? []

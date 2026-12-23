@@ -13,7 +13,6 @@ import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { ownerLevel } from "../../people/AvalonAccess.ts";
 import { AvalonPushSender } from "../../push/AvalonPushSenderService.ts";
-import { personIn } from "../../spaces/AvalonSpaces.ts";
 import { validZone } from "../../triggers/quietHold.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
@@ -22,6 +21,7 @@ import { readMySpaceWaits } from "./query.ts";
 import { liveHolds } from "../../pulse/holds.ts";
 import { sweepOrg, type SweepSummary } from "./sweep.ts";
 import { settledAs } from "../settled.ts";
+import { activePersonIn } from "../service/chatRefs.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, AvalonChatError>;
@@ -61,7 +61,7 @@ const make = Effect.gen(function* () {
 
   const waits = Effect.fn("SpaceWaits.waits")(
     function* (people: People, orgId: AvalonOrgId) {
-      const person = yield* personIn(people, orgId);
+      const person = yield* activePersonIn(people, orgId);
       const owner = yield* ownerLevel(orgId, person.personId);
       const who = yield* store.who(orgId, { id: person.personId, owner });
       const [row] = yield* sql<{ zone: string | null }>`SELECT time_zone AS zone FROM avalon_people

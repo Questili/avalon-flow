@@ -4,7 +4,6 @@ import type {
   AvalonEngineCard,
   AvalonEngineDraftView,
   AvalonEnginePeople,
-  AvalonEngineRole,
   AvalonEngineVersion,
 } from "@t3tools/contracts";
 
@@ -111,16 +110,14 @@ export const governMenuEntries = (
         { id: "govern:manage", part: null, icon: "gearshape", kind: "manage" },
       ];
 
-/** Team members who do not already hold `role`. */
-export const governRoleCandidates = (
-  read: AvalonEnginePeople,
-  role: AvalonEngineRole,
-): ReadonlyArray<AvalonEnginePeople["team"][number]> =>
-  read.team.filter((one) => !role.people.some((had) => had.id === one.id));
+/** Whether anyone besides the owners has a role in this Space. */
+export const governHeld = (read: AvalonEnginePeople): boolean =>
+  read.roles.some((role) => role.everyone !== undefined || role.people.length > 0);
 
-/** Unique team members holding at least one role in this Space. */
-export const governRoleHoldersCount = (read: AvalonEnginePeople): number =>
-  new Set(read.roles.flatMap((role) => role.people.map((one) => one.id))).size;
+/** The Spaces these roles are given in, by name. */
+export const governNames = (read: AvalonEnginePeople): ReadonlyArray<string> => [
+  ...new Set(read.roles.flatMap((role) => role.in.map((part) => part.name))),
+];
 
 export type GovernVersionRowState = "live" | "same_as_live" | "can_go_back";
 
@@ -177,10 +174,12 @@ export const governArchivedLines = (
   away: AvalonEngineArchived,
   lines: {
     readonly getsBack: (person: string, role: string) => string;
+    readonly allGetBack: (role: string) => string;
     readonly replacesDraft?: string;
   },
 ): string => {
   const items = [
+    ...away.everyone.map(lines.allGetBack),
     ...away.people.map((one) => lines.getsBack(one.name, one.role)),
     ...(lines.replacesDraft === undefined ? [] : [lines.replacesDraft]),
   ];

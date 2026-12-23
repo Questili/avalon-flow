@@ -18,6 +18,10 @@ interface AvalonEngineOrgAsk {
 export interface AvalonEngineSpaceAsk extends AvalonEngineOrgAsk {
   readonly space: string;
 }
+export interface AvalonEnginePeopleAsk extends AvalonEngineSpaceAsk {
+  /** Other Spaces asked about together, such as those published with it. */
+  readonly beside?: ReadonlyArray<string>;
+}
 
 /**
  * What an owner reads and does about a Space itself. Every read follows `engineDefinitions`, which
@@ -37,6 +41,12 @@ export function makeAvalonEngineGovernClient<R, ER>(
     createAvalonRpcCommand(runtime, {
       label: "avalon:engine:people:read",
       tag: "avalon.engine.people",
+    }),
+  );
+  const readPersonSpaces = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:personSpaces:read",
+      tag: "avalon.engine.personSpaces",
     }),
   );
   const readVersions = avalonGuardedRead(
@@ -95,7 +105,15 @@ export function makeAvalonEngineGovernClient<R, ER>(
     }),
     enginePeople: createAvalonQueryAtomFamily(runtime, {
       label: "avalon:engine:people",
-      execute: ({ orgId, space }: AvalonEngineSpaceAsk) => readPeople({ orgId, space }),
+      execute: ({ orgId, space, beside }: AvalonEnginePeopleAsk) =>
+        readPeople({ orgId, space, ...(beside === undefined ? {} : { beside }) }),
+      staleTimeMs: FRESH_MS,
+      refreshTrigger,
+    }),
+    enginePersonSpaces: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:engine:personSpaces",
+      execute: ({ orgId, person }: AvalonEngineOrgAsk & { readonly person: string }) =>
+        readPersonSpaces({ orgId, person }),
       staleTimeMs: FRESH_MS,
       refreshTrigger,
     }),
@@ -148,9 +166,9 @@ export function makeAvalonEngineGovernClient<R, ER>(
       label: "avalon:engine:notes:older",
       tag: "avalon.engine.notes",
     }),
-    engineSetRole: createAvalonRpcCommand(runtime, {
-      label: "avalon:engine:setRole",
-      tag: "avalon.engine.setRole",
+    engineSetRoles: createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:setRoles",
+      tag: "avalon.engine.setRoles",
     }),
     engineGoBack: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:goBack",

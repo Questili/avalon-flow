@@ -10,7 +10,6 @@ import {
   type AvalonAskId,
   AvalonPersonId,
   type AvalonRpcs,
-  type AvalonWorkEvent,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -125,22 +124,8 @@ const seed = Effect.gen(function* () {
     VALUES ('growth', ${orgId}, 'Growth', 0, '{"instanceId":"codex","model":"gpt-5.1"}', '[]',
       ${chatId})`;
   const handlers = yield* makeAvalonHandlers(ownerSession);
-  const create = (title: string) =>
-    call(handlers, "avalon.work.create", {
-      orgId,
-      clientRequestId: `read-rpcs:${title}`,
-      title,
-    }) as Effect.Effect<{ readonly key: string; readonly rev: number }, Refusal>;
-  const mine = yield* create("Invented: book the venue");
-  const theirs = yield* create("Invented: send the floor plan");
-  yield* call(handlers, "avalon.work.assign", {
-    orgId,
-    key: theirs.key,
-    to: { _tag: "person", personId: memberId },
-  }) as Effect.Effect<unknown, Refusal>;
   return {
     orgId,
-    mine,
     owner: handlers,
     member: yield* makeAvalonHandlers(memberSession),
   };
@@ -149,28 +134,12 @@ const seed = Effect.gen(function* () {
 type Payload<Tag extends AvalonReadRpc> = Rpc.Payload<Extract<AvalonRpc, { readonly _tag: Tag }>>;
 /** One case per routed method: what a screen asks, and whether a teammate may ask it too. */
 const cases = (
-  orgId: Payload<"avalon.work.summary">["orgId"],
+  orgId: Payload<"avalon.pulse.read">["orgId"],
 ): { readonly [Tag in AvalonReadRpc]: { payload: Payload<Tag>; member: boolean } } => ({
-  "avalon.work.summary": { payload: { orgId }, member: true },
-  "avalon.work.list": { payload: { orgId, open: true, acceptCompactRows: true }, member: true },
-  "avalon.work.subscribe": { payload: { orgId, acceptRows: true }, member: true },
   "avalon.pulse.read": { payload: { orgId, includeHandled: true, limit: 8 }, member: true },
   "avalon.pulse.subscribe": { payload: { orgId, includeHandled: true, limit: 8 }, member: true },
   "avalon.people.list": { payload: { orgId }, member: true },
   "avalon.access.me": { payload: { orgId }, member: true },
-  "avalon.money.subscribe": {
-    payload: {
-      orgId,
-      parts: ["summary", "cash", "outlook", "budgets", "receipts", "goals", "lists"],
-    },
-    member: false,
-  },
-  "avalon.work.money": { payload: { orgId, upcomingRows: false }, member: false },
-  "avalon.work.cash": { payload: { orgId }, member: false },
-  "avalon.work.outlook": { payload: { orgId }, member: false },
-  "avalon.work.budgets": { payload: { orgId }, member: false },
-  "avalon.work.receipts": { payload: { orgId }, member: false },
-  "avalon.work.lists": { payload: { orgId }, member: false },
   "avalon.refreshes.subscribe": { payload: { orgId }, member: true },
   "avalon.org.get": { payload: { orgId }, member: true },
   "avalon.leads.list": { payload: { orgId }, member: true },
@@ -213,11 +182,7 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
     const sql = yield* SqlClient.SqlClient;
     const hits = sql`SELECT rule, attempted, place, person_id, detail FROM avalon_gate_hits ORDER BY rowid`;
     assert.isEmpty(yield* hits);
-    const ownerOnly = [
-      "avalon.work.cash",
-      "avalon.money.subscribe",
-      "avalon.host.statusList",
-    ] as const;
+    const ownerOnly = ["avalon.host.statusList"] as const;
     for (const tag of ownerOnly) {
       const denied = firstAnswer(tag, call(member, tag, cases(orgId)[tag].payload));
       const refusal = yield* Effect.match(denied, {
@@ -251,62 +216,6 @@ it.live("serves every routed method on a reader, for the owner and a teammate", 
         .every((one) => one.on !== "reader"),
     );
   }).pipe(Effect.provide(root)),
-);
-
-it.live("a screen reads its own write at once, and the row stream sends each change in order", () =>
-  Effect.gen(function* () {
-    const { orgId, owner, mine } = yield* seed;
-    const update = (rev: number, title: string) =>
-      call(owner, "avalon.work.update", { orgId, key: mine.key, rev, title }) as Effect.Effect<
-        { readonly rev: number },
-        Refusal
-      >;
-    const list = call(owner, "avalon.work.list", {
-      orgId,
-      open: true,
-      acceptCompactRows: true,
-    }) as Effect.Effect<{ readonly rows?: ReadonlyArray<{ key: string; title: string }> }, Refusal>;
-    let rev = mine.rev;
-    for (const round of [1, 2, 3, 4, 5]) {
-      const title = `Invented: book the venue, take ${round}`;
-      rev = (yield* update(rev, title)).rev;
-      const read = yield* onWriter(list);
-      assert.deepStrictEqual(read.writer, []);
-      assert.strictEqual(read.value.rows?.find((row) => row.key === mine.key)?.title, title);
-    }
-
-    const { transformer, ran } = recorder();
-    const rows = (
-      call(owner, "avalon.work.subscribe", { orgId, acceptRows: true }) as Stream.Stream<
-        AvalonWorkEvent,
-        Refusal
-      >
-    ).pipe(
-      Stream.provideService(Statement.CurrentTransformer, transformer),
-      Stream.provideService(Statement.SpanPropagationEnabled, true),
-    );
-    const pull = yield* Stream.toPull(rows);
-    const titleOf = (event: AvalonWorkEvent) =>
-      event._tag === "upsert" && event.record.key === mine.key ? event.record.title : undefined;
-    const heard: Array<string> = [];
-    const until = Effect.fn("test.until")(function* (title: string) {
-      while (!heard.includes(title))
-        for (const event of yield* pull) {
-          const seen = titleOf(event);
-          if (seen !== undefined) heard.push(seen);
-        }
-    });
-    yield* pull;
-    rev = (yield* update(rev, "Invented: first change")).rev;
-    yield* until("Invented: first change");
-    rev = (yield* update(rev, "Invented: second change")).rev;
-    yield* until("Invented: second change");
-    assert.deepStrictEqual(heard, ["Invented: first change", "Invented: second change"]);
-    assert.deepStrictEqual(
-      ran().filter((one) => one.on !== "reader"),
-      [],
-    );
-  }).pipe(Effect.scoped, Effect.provide(root)),
 );
 
 it.live(

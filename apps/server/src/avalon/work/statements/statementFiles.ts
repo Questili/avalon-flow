@@ -8,6 +8,7 @@ import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts";
 import { openZip } from "../../files/zipParts.ts";
 import { officeProblem } from "../../gendocs/officeCheck.ts";
 import { inflatedTooFar } from "./pdfStreamLimits.ts";
+import { formatCode, sheetRows, shownNumber } from "./sheetCells.ts";
 import { statementRegion } from "./statementRegion.ts";
 import {
   type Cell,
@@ -49,6 +50,14 @@ export type FileOutcome =
       readonly _tag: "pages";
       readonly pages: ReadonlyArray<StatementPage>;
       readonly facts: StatementFacts;
+    }
+  /** A sheet that isn't a bank's, as its own rows with the column names first. Only when asked for. */
+  | {
+      readonly _tag: "sheet";
+      readonly rows: ReadonlyArray<ReadonlyArray<string>>;
+      readonly sheet: string | null;
+      /** Every sheet of the file, to read another. */
+      readonly sheets: ReadonlyArray<string>;
     }
   | { readonly _tag: "needs_password" }
   | { readonly _tag: "wrong_password" }
@@ -102,6 +111,79 @@ const readsAsTable = (lines: ReadonlyArray<Line>) =>
   ["XXX", "JPY"].some(
     (currency) => readTable(lines, { currency, dateOrder: "dmy" })._tag === "read",
   );
+
+/** One sheet of a workbook, read only when it is wanted. */
+type Tab = { readonly name: string; readonly read: () => Promise<ReadonlyArray<Line>> };
+
+/** The first sheet with a statement table, else the first sheet. */
+const statementLines = async (tabs: ReadonlyArray<Tab>) => {
+  for (const tab of tabs) {
+    const lines = await tab.read();
+    if (readsAsTable(lines)) return lines;
+  }
+  return tabs[0] === undefined ? [] : tabs[0].read();
+};
+
+/** Rows of any spreadsheet: a bank's statement when it proves to be one, else the sheet as it is. */
+export const readSheetFile = async (
+  bytes: Uint8Array,
+  password?: string,
+  options: {
+    readonly precheck?: boolean;
+    readonly home?: string;
+    readonly sheet?: string;
+  } = {},
+): Promise<FileOutcome> => {
+  const format = formatOf(bytes);
+  if (options.sheet === undefined) {
+    const read = await readStatementFile(bytes, password, options);
+    if (format === "pdf" || format === undefined || bytes.byteLength > STATEMENT_CAPS.bytes)
+      return read;
+    if (
+      read._tag === "read" &&
+      (read.statement.check.status === "adds_up" || read.statement.bank !== null)
+    )
+      return read;
+  }
+  try {
+    const tabs =
+      format === "xlsx"
+        ? await xlsxTabs(bytes)
+        : format === "xls"
+          ? xlsTabs(bytes)
+          : [
+              {
+                name: "",
+                read: async () =>
+                  format === "html"
+                    ? htmlLines(decodeText(bytes))
+                    : delimitedLines(decodeText(bytes)),
+              },
+            ];
+    if (!Array.isArray(tabs)) return tabs as Failure;
+    const named = (tabs as ReadonlyArray<Tab>).filter(
+      (tab) => options.sheet === undefined || tab.name === options.sheet,
+    );
+    for (const tab of named) {
+      const rows = sheetRows(
+        (await tab.read()).map((line) => line.map((cell) => (cell.shown ?? cell.text).trim())),
+      );
+      if (rows.length > STATEMENT_CAPS.rows)
+        return tooLarge(`This sheet has more than ${STATEMENT_CAPS.rows} rows.`);
+      if (rows.length > 1)
+        return {
+          _tag: "sheet",
+          rows,
+          sheet: tab.name === "" ? null : tab.name,
+          sheets: (tabs as ReadonlyArray<Tab>).map((one) => one.name).filter((name) => name !== ""),
+        };
+    }
+    return { _tag: "unreadable", reason: "This sheet has no rows." };
+  } catch (error) {
+    if (isTooLarge(error)) return tooLarge(error.reason);
+    throw error;
+  }
+};
 
 /** Reads a statement file. `password` opens a protected PDF for this read only. */
 export const readStatementFile = async (
@@ -203,12 +285,15 @@ const linesOf = async (
   format === "pdf"
     ? pdfLines(bytes, password, precheck)
     : format === "xlsx"
-      ? xlsxLines(bytes)
+      ? linesIn(await xlsxTabs(bytes))
       : format === "xls"
-        ? xlsLines(bytes)
+        ? linesIn(xlsTabs(bytes))
         : format === "html"
           ? htmlLines(decodeText(bytes))
           : delimitedLines(decodeText(bytes));
+
+const linesIn = async (tabs: ReadonlyArray<Tab> | Failure) =>
+  Array.isArray(tabs) ? statementLines(tabs as ReadonlyArray<Tab>) : (tabs as Failure);
 
 // pdf.js reports a missing or wrong password with these codes (`PasswordResponses`).
 const NEED_PASSWORD = 1;
@@ -370,22 +455,22 @@ const place = (
   row.push(cell);
 };
 
-/** The first sheet of an XLSX, once Avalon has checked it is only a document. */
-const xlsxLines = async (bytes: Uint8Array): Promise<ReadonlyArray<Line> | Failure> => {
+/** An XLSX's sheets, once Avalon has checked it is only a document. */
+const xlsxTabs = async (bytes: Uint8Array): Promise<ReadonlyArray<Tab> | Failure> => {
   const problem = await officeProblem("xlsx", bytes);
   if (problem !== undefined)
     return {
       _tag: "unreadable",
       reason: `Avalon Flow doesn't open this spreadsheet: it ${problem}.`,
     };
-  return sheetLines(bytes).catch((error: unknown) => {
+  return openTabs(bytes).catch((error: unknown) => {
     if (isTooLarge(error)) throw error;
     return { _tag: "unreadable", reason: "The spreadsheet couldn't be read." } as const;
   });
 };
 
-/** The first sheet with a statement table, else the first sheet, each streamed from its part. */
-const sheetLines = async (bytes: Uint8Array): Promise<ReadonlyArray<Line>> => {
+/** The sheets in the order their tabs stand, each streamed from its part when it is read. */
+const openTabs = async (bytes: Uint8Array): Promise<ReadonlyArray<Tab>> => {
   const zip = openZip(bytes);
   const parse = async (name: string, on: Parameters<typeof xml>[0]) => {
     const part = zip.parts.find((one) => one.name === name);
@@ -415,15 +500,48 @@ const sheetLines = async (bytes: Uint8Array): Promise<ReadonlyArray<Line>> => {
       }
     },
   });
-  const sheets = zip.parts
+  const codes = new Map<number, string>();
+  const styles: Array<number> = [];
+  let inStyles = false;
+  await parse("xl/styles.xml", {
+    open: (name, attributes) => {
+      if (name === "numFmt") codes.set(Number(attributes.numFmtId), attributes.formatCode ?? "");
+      if (name === "cellXfs") inStyles = true;
+      if (name === "xf" && inStyles) styles.push(Number(attributes.numFmtId ?? 0));
+    },
+    close: (name) => {
+      if (name === "cellXfs") inStyles = false;
+    },
+  });
+  let from1904 = false;
+  const tabs: Array<{ readonly name: string; readonly id: string }> = [];
+  await parse("xl/workbook.xml", {
+    open: (name, attributes) => {
+      if (name === "workbookPr") from1904 = /^(?:1|true)$/.test(attributes.date1904 ?? "");
+      if (name === "sheet" && (attributes.state ?? "visible") === "visible")
+        tabs.push({ name: attributes.name ?? "", id: attributes["r:id"] ?? "" });
+    },
+  });
+  const targets = new Map<string, string>();
+  await parse("xl/_rels/workbook.xml.rels", {
+    open: (name, attributes) => {
+      if (name === "Relationship")
+        targets.set(attributes.Id ?? "", (attributes.Target ?? "").replace(/^\/?(?:xl\/)?/, "xl/"));
+    },
+  });
+  const parts = zip.parts
     .map((part) => part.name)
-    .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
-    .toSorted((left, right) => Number(/\d+/.exec(left)?.[0]) - Number(/\d+/.exec(right)?.[0]));
+    .filter((name) => /^xl\/worksheets\/[^/]+\.xml$/.test(name))
+    .toSorted(
+      (left, right) => Number(/\d+/.exec(left)?.[0] ?? 0) - Number(/\d+/.exec(right)?.[0] ?? 0),
+    );
   const read = async (name: string) => {
     const budget = cellBudget();
     const lines: Array<Array<Cell>> = [];
     let row: Array<Cell> = [];
-    let cell: { column: number | undefined; type: string; value: string } | undefined;
+    let cell:
+      | { column: number | undefined; type: string; style: number; value: string }
+      | undefined;
     let inValue = false;
     await parse(name, {
       open: (tag, attributes) => {
@@ -433,6 +551,7 @@ const sheetLines = async (bytes: Uint8Array): Promise<ReadonlyArray<Line>> => {
             // A cell without a reference follows the one before it.
             column: attributes.r === undefined ? row.length : columnIndex(attributes.r),
             type: attributes.t ?? "n",
+            style: Number(attributes.s ?? 0),
             value: "",
           };
         if (tag === "v" || tag === "t") inValue = true;
@@ -450,7 +569,21 @@ const sheetLines = async (bytes: Uint8Array): Promise<ReadonlyArray<Line>> => {
             place(
               row,
               cell.column,
-              finite ? { text: String(number), serial: number } : { text },
+              finite
+                ? {
+                    text: String(number),
+                    serial: number,
+                    shown: shownNumber(
+                      number,
+                      formatCode(styles[cell.style] ?? 0, codes),
+                      from1904,
+                    ),
+                  }
+                : cell.type === "b"
+                  ? { text, shown: text === "1" ? "Yes" : "No" }
+                  : cell.type === "e"
+                    ? { text, shown: "" }
+                    : { text },
               budget,
             );
           cell = undefined;
@@ -463,11 +596,11 @@ const sheetLines = async (bytes: Uint8Array): Promise<ReadonlyArray<Line>> => {
     });
     return lines;
   };
-  for (const name of sheets) {
-    const lines = await read(name);
-    if (readsAsTable(lines)) return lines;
-  }
-  return sheets.length === 0 ? [] : read(sheets[0]!);
+  const named = tabs.flatMap(({ name, id }) => {
+    const part = targets.get(id);
+    return part !== undefined && parts.includes(part) ? [{ name, read: () => read(part) }] : [];
+  });
+  return named.length > 0 ? named : parts.map((part) => ({ name: "", read: () => read(part) }));
 };
 
 // An old binary .xls: a compound file holding a BIFF8 workbook stream. Only cell values are read.
@@ -570,8 +703,8 @@ const workbookStream = (bytes: Uint8Array): Uint8Array | undefined => {
   return out.subarray(0, book.size);
 };
 
-/** Cell values of the first sheet with a statement table in a BIFF8 workbook. */
-const xlsLines = (bytes: Uint8Array): ReadonlyArray<Line> | Failure => {
+/** The sheets of a BIFF8 workbook and their cell values. */
+const xlsTabs = (bytes: Uint8Array): ReadonlyArray<Tab> | Failure => {
   const stream = workbookStream(bytes);
   if (stream === undefined) return { _tag: "unreadable", reason: "The XLS file couldn't be read." };
   const view = new DataView(stream.buffer, stream.byteOffset, stream.byteLength);
@@ -596,7 +729,15 @@ const xlsLines = (bytes: Uint8Array): ReadonlyArray<Line> | Failure => {
     cells.set(column, cell);
     sheet.set(row, cells);
   };
-  const number = (value: number) => ({ text: String(value), serial: value });
+  const codes = new Map<number, string>();
+  const styles: Array<number> = [];
+  const names: Array<string> = [];
+  let from1904 = false;
+  const number = (value: number, style: number) => ({
+    text: String(value),
+    serial: value,
+    shown: shownNumber(value, formatCode(styles[style] ?? 0, codes), from1904),
+  });
   const readRecord = (record: Record) => {
     const data = new DataView(record.data.buffer, record.data.byteOffset, record.data.byteLength);
     const u16 = (at: number) => data.getUint16(at, true);
@@ -606,6 +747,19 @@ const xlsLines = (bytes: Uint8Array): ReadonlyArray<Line> | Failure => {
           sheet = new Map();
           sheets.push(sheet);
         } else sheet = undefined;
+        break;
+      case 0x0022: // DATEMODE
+        from1904 = u16(0) === 1;
+        break;
+      case 0x041e: // FORMAT
+        codes.set(u16(0), unicodeString(record.data, 2, u16(2), true).text);
+        break;
+      case 0x00e0: // XF
+        styles.push(u16(2));
+        break;
+      case 0x0085: // BOUNDSHEET, only for worksheets: a chart's has no cells.
+        if (record.data[5] === 0)
+          names.push(unicodeString(record.data, 7, record.data[6]!, false).text);
         break;
       case 0x00fd: // LABELSST
         set(u16(0), u16(2), { text: strings[data.getUint32(6, true)] ?? "" });
@@ -617,10 +771,10 @@ const xlsLines = (bytes: Uint8Array): ReadonlyArray<Line> | Failure => {
         break;
       }
       case 0x0203: // NUMBER
-        set(u16(0), u16(2), number(data.getFloat64(6, true)));
+        set(u16(0), u16(2), number(data.getFloat64(6, true), u16(4)));
         break;
       case 0x027e: // RK
-        set(u16(0), u16(2), number(rk(data.getUint32(6, true))));
+        set(u16(0), u16(2), number(rk(data.getUint32(6, true)), u16(4)));
         break;
       case 0x00bd: {
         // MULRK
@@ -630,7 +784,7 @@ const xlsLines = (bytes: Uint8Array): ReadonlyArray<Line> | Failure => {
           column <= last && at + 6 <= record.data.length - 2;
           column += 1, at += 6
         )
-          set(u16(0), column, number(rk(data.getUint32(at + 2, true))));
+          set(u16(0), column, number(rk(data.getUint32(at + 2, true)), u16(at)));
         break;
       }
       case 0x0006: {
@@ -639,7 +793,7 @@ const xlsLines = (bytes: Uint8Array): ReadonlyArray<Line> | Failure => {
         const column = u16(2);
         if (u16(12) === 0xffff) {
           if (record.data[6] === 0) pendingFormula = { row, column };
-        } else set(row, column, number(data.getFloat64(6, true)));
+        } else set(row, column, number(data.getFloat64(6, true), u16(4)));
         break;
       }
       case 0x0207: // STRING
@@ -674,11 +828,10 @@ const xlsLines = (bytes: Uint8Array): ReadonlyArray<Line> | Failure => {
         return line;
       });
   };
-  for (const one of sheets) {
-    const lines = asLines(one);
-    if (readsAsTable(lines)) return lines;
-  }
-  return sheets.length === 0 ? [] : asLines(sheets[0]!);
+  return sheets.map((one, at) => ({
+    name: names.length === sheets.length ? names[at]! : "",
+    read: async () => asLines(one),
+  }));
 };
 
 /** An RK number: a 30-bit integer or the top of a double, maybe divided by 100. */

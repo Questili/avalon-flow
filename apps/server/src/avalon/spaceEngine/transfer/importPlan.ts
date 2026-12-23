@@ -13,19 +13,21 @@ import {
   type AvalonEngineTransferRowProblem,
   type AvalonEngineTransferSource,
   type AvalonImportUpload,
+  avalonDayName,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { sha256Hex } from "../../shortHash.ts";
-import { readCsv } from "../../work/importFile.ts";
+import { readCsv } from "./csvFile.ts";
 import { heldImportFile, holdImportFile, releaseImportFile } from "../../work/importUploads.ts";
 import { isCurrency } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
 import { cx, empty, run, type Rec } from "../engine.ts";
 import { outlinesFor } from "../service/compose.ts";
+import { companyFacts } from "../service/companyFacts.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import { rightsOf } from "../service/rights.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
@@ -164,18 +166,40 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const { csv, fileName, upload } = yield* readSource(asker, input.source);
   const kindLabel = kindWords(input.kind, kind.d as { words?: unknown }).many;
   const home = asker.home ?? AVALON_DEFAULT_HOME_CURRENCY;
+  const { country } = yield* companyFacts(asker.org);
 
-  const guessed = guessColumns(csv.headers, csv.rows, fields, c, input.kind);
+  const team = yield* loadPeople(asker.orgId);
+  const peopleNames = new Map(team.map((one) => [one.id, one.name]));
+  const people = nameFinder(team, { left: Number.POSITIVE_INFINITY, missed: false });
+  const fits = (field: AvalonEngineTransferField, cell: string, header: string) =>
+    (["dmy", "mdy"] as const).some(
+      (dateFormat) =>
+        !(
+          "say" in
+          readCell(kind, field, cell, {
+            header,
+            country,
+            people,
+            kept: undefined,
+            currency: undefined,
+            home,
+            decimalMark: undefined,
+            dateFormat,
+          })
+        ),
+    );
+  const guessed = guessColumns(csv.headers, csv.rows, fields, c, input.kind, fits);
   const targets = csv.headers.map((_, index) => {
     const chosen =
       input.mapping?.columns[index] ?? (input.mapping ? "skip" : guessed[index]!.target);
     return fieldByName.has(chosen) ? chosen : "skip";
   });
-  const { currency: asked, decimalMark, dateFormat: givenDates } = input.mapping ?? {};
+  const { currency: asked, decimalMark, dateFormat: givenDates, same } = input.mapping ?? {};
   const columnsFor = new Map<string, Array<number>>();
   for (const [index, target] of targets.entries())
     columnsFor.set(target, [...(columnsFor.get(target) ?? []), index]);
   const mapped = (name: string) => name !== "skip" && columnsFor.has(name);
+  const headerOf = (name: string) => csv.headers[columnsFor.get(name)?.[0] ?? -1] ?? "";
   const edits = input.edits ?? {};
   const textOf = (row: number, cells: ReadonlyArray<string>, name: string) => {
     const edited = edits[String(row)]?.[name];
@@ -184,10 +208,11 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       .map((index) => (cells[index] ?? "").trim())
       .filter((one) => one !== "");
     const many = ["texts", "people", "links"].includes(fieldByName.get(name)?.kind ?? "");
-    return many ? held.join("; ") : (held[0] ?? "");
+    return many ? held.join("; ") : (held[0] ?? same?.[name]?.trim() ?? "");
   };
 
   const problems: Array<AvalonEngineTransferRowProblem> = [];
+  const linked = new Map<string, string>();
   const linkAsks: Array<AvalonEngineTransferLinkAsk> = [];
   const lookAlikes: Array<AvalonEngineTransferLookAlike> = [];
   const refuse = (at: Reading, field: string | undefined, value: string, unfit: Unfit) => {
@@ -213,19 +238,31 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     return { row, line, cells, values: {}, state: skip.has(row) ? "skipped" : "ok" };
   });
   const reading = readings.filter((one) => one.state !== "skipped");
+  /** Asked for once, before any row is. */
+  const settledByRow = new Set(
+    [...Object.values(edits), ...Object.values(input.links ?? {})].flatMap((row) =>
+      Object.keys(row),
+    ),
+  );
+  const nowhere = new Set(
+    fields.flatMap(({ name, need, hasStart }) =>
+      need && !hasStart && !mapped(name) && !settledByRow.has(name) && !same?.[name]?.trim()
+        ? [name]
+        : [],
+    ),
+  );
   /** This field's words on each row that has any. A blank one that is needed is a problem. */
   const filled = function* (field: AvalonEngineTransferField) {
     for (const at of reading) {
       const raw = textOf(at.row, at.cells, field.name);
       if (raw !== "") yield [at, raw] as const;
-      else if (field.need && !field.hasStart)
+      else if (nowhere.has(field.name)) {
+        if (at.state === "ok") at.state = "ask";
+      } else if (field.need && !field.hasStart)
         refuse(at, field.name, "", { say: `Fill in ${field.label.toLowerCase()} first.` });
     }
   };
 
-  const team = yield* loadPeople(asker.orgId);
-  const peopleNames = new Map(team.map((one) => [one.id, one.name]));
-  const people = nameFinder(team, { left: Number.POSITIVE_INFINITY, missed: false });
   const effort: Effort = { left: COMPARED, missed: false };
   const finders = new Map<string, ReturnType<typeof nameFinder<Named>>>();
   const finderOf = Effect.fnUntraced(function* (name: string) {
@@ -253,6 +290,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       yield* turn;
       const chosen = input.links?.[String(at.row)]?.[field.name];
       if (field.kind === "link" && chosen !== undefined && finder?.id(chosen)) {
+        linked.set(chosen, finder.id(chosen)!.name);
         at.values[field.name] = chosen;
         continue;
       }
@@ -262,6 +300,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         const match = finder?.match(typed) ?? { _tag: "none" as const, nearest: [] };
         if (match._tag === "found") {
           ids.push(match.item.id);
+          linked.set(match.item.id, match.item.name);
           continue;
         }
         whole = false;
@@ -345,7 +384,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     for (const [at, raw] of filled(field)) {
       yield* turn;
       if (field.name === "stage") {
-        const stage = choiceIn(field, raw);
+        const stage = choiceIn(field, raw, headerOf(field.name));
         if (stage === undefined) refuse(at, field.name, raw, choicesOf(field));
         else if (stage.id !== kind.stages[0]) {
           const move = moveInto(kind, stage.id, (one) => rights.may(input.kind, one));
@@ -372,10 +411,12 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       const kept = type.t === "money" ? keptIn.get(type.cur)?.(at) : undefined;
       const said = at.values.currency;
       const read = readCell(kind, field, raw, {
+        header: headerOf(field.name),
         people,
         kept: mine && typeof said === "string" ? said : kept,
         currency: asked,
         home,
+        country,
         decimalMark,
         dateFormat: givenDates ?? (dates.formats.length === 1 ? dates.formats[0] : undefined),
       });
@@ -569,11 +610,33 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     ...(asked !== undefined || assumed ? { currency: asked ?? home } : {}),
     ...(decimalMark === undefined ? {} : { decimalMark }),
     ...(givenDates === undefined ? {} : { dateFormat: givenDates }),
+    ...(same === undefined ? {} : { same }),
   };
   const { commands } = commandsFor(input.kind, judged.rows);
   const previewed = fields
     .filter((one) => mapped(one.name) || (one.need && !one.hasStart))
     .slice(0, PREVIEW_FIELDS);
+  /** What a row will hold once added, so a name read as someone else's shows. */
+  const shownIn = (at: Reading, field: AvalonEngineTransferField) => {
+    const value = at.values[field.name];
+    const one = (part: unknown) => {
+      const id = String(part);
+      return field.kind === "date"
+        ? avalonDayName(id)
+        : (peopleNames.get(id) ??
+            linked.get(id) ??
+            field.choices?.find((choice) => choice.id === id)?.label ??
+            id);
+    };
+    return value === undefined ||
+      field.kind === "money" ||
+      field.kind === "datetime" ||
+      field.kind === "yesno"
+      ? textOf(at.row, at.cells, field.name)
+      : Array.isArray(value)
+        ? value.map(one).join(", ")
+        : one(value);
+  };
   const ready = judged.done && commands.length > 0 && reading.every((one) => one.state === "ok");
   const check: AvalonEngineTransferCheck = {
     space: input.space,
@@ -592,6 +655,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     willAdd: judged.rows.length,
     skippedCount: skip.size,
     asks: {
+      ...(nowhere.size === 0 ? {} : { fields: [...nowhere] }),
       ...(asksDates ? { dateFormat: true, dateExamples: [...dates.examples] } : {}),
       ...(assumed ? { currency: true } : {}),
       ...(asksMark ? { decimalMark: true } : {}),
@@ -608,9 +672,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       row: at.row,
       line: at.line,
       status: at.state,
-      values: Object.fromEntries(
-        previewed.map((one) => [one.name, textOf(at.row, at.cells, one.name)]),
-      ),
+      values: Object.fromEntries(previewed.map((one) => [one.name, shownIn(at, one)])),
     })),
     fingerprint: sha256Hex(keyOf([company.definition, input.space, commands])),
   };

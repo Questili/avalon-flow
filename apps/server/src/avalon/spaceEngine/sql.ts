@@ -15,6 +15,7 @@ import {
   type T,
 } from "./lang.ts";
 import * as Sight from "./sight.ts";
+import { stateBookOf } from "./textShapes.ts";
 import type { ListAsk, Raw, Who } from "./types.ts";
 
 /**
@@ -139,6 +140,7 @@ const inside = (n: Node): ReadonlyArray<Node> => {
     case "not":
     case "round":
     case "blank":
+    case "state_of":
     case "in":
       return [n.a];
     case "if":
@@ -1034,6 +1036,16 @@ export class Query {
       }
       case "blank":
         return `(${this.answer(n.a, at, { ...how, cur: undefined })} IS NULL)`;
+      case "state_of": {
+        const book = stateBookOf(this.company?.country);
+        if (book === undefined) return "NULL";
+        const p = this.alias();
+        return once(
+          { v: go(n.a) },
+          ({ v }) =>
+            `(SELECT ${p}.value FROM json_each(${this.bind(JSON.stringify(book.named))}) ${p} WHERE ${p}.key = CASE WHEN ${v} GLOB ${this.bind(book.number)} THEN substr(${v}, 1, 2) WHEN ${v} GLOB '[0-9]*' THEN NULL ELSE ${v} END)`,
+        );
+      }
       case "days": {
         const day = (m: Node) => `unixepoch(substr(${go(m)}, 1, 10))`;
         return `((${day(n.b)} - ${day(n.a)}) / 86400)`;
@@ -1510,6 +1522,9 @@ export class Query {
       `(SELECT id FROM avalon_engine_ids WHERE rid = ${a}.rid) AS id`,
       `${a}.rev AS rev`,
       `${a}.cur AS cur`,
+      ...(this.who.owner
+        ? []
+        : [`(${a}.rev = 1 AND ${a}.added_by = ${this.bind(this.who.id)}) AS as_added`]),
       ...roles.map(
         (role, at) =>
           `${this.through([Sight.grantOf(this.c, role, kind)!], kind, a) ?? "1"} AS r${at}`,

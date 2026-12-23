@@ -226,7 +226,9 @@ type SchemaName = {
 }[keyof typeof Avalon];
 
 const turnChange = {
-  key: "W-25",
+  key: "tasks:25",
+  kind: "record" as const,
+  space: "tasks",
   title: "Invented pricing page",
   what: "given to Finance",
   change: { agentId: "agent-1", seq: 12 },
@@ -239,39 +241,14 @@ const pinMeta = { pinId, pinnedAt: at, pinnedBy: "Rhea" };
 const livePins = [
   {
     ...pinMeta,
-    _tag: "task",
-    key: "W-142",
+    _tag: "record",
+    key: "tasks:142",
+    space: "tasks",
     title: "Check the cold room",
     state: "open",
     dueAt: at,
     dueAllDay: true,
-    steps: { done: 2, total: 5 },
     late: false,
-  },
-  {
-    ...pinMeta,
-    _tag: "project",
-    key: "P-73",
-    name: "Tidewater Freight",
-    state: "doing",
-    targetAt: at,
-    targetAllDay: false,
-    done: 7,
-    total: 12,
-    late: 2,
-  },
-  {
-    ...pinMeta,
-    _tag: "goal",
-    key: "G-22",
-    title: "Juniper Cold Chain rollouts",
-    state: "open",
-    measure: "manual",
-    unit: "rollouts",
-    current: 62,
-    target: 100,
-    dueOn: "2026-11-20",
-    behind: true,
   },
 ];
 const samples = {
@@ -618,7 +595,7 @@ const samples = {
     { _tag: "hidden", pinId },
   ],
   AvalonChatPinsInput: [pinsInput],
-  AvalonChatPinInput: [{ ...pinsInput, key: "P-73" }],
+  AvalonChatPinInput: [{ ...pinsInput, key: "projects:73" }],
   AvalonChatUnpinInput: [{ ...pinsInput, pinId }],
   AvalonChatPinsResult: [{ pins: [] }, { pins: livePins }],
   AvalonChatHistoryInput: [{ chatId: "chat-1", beforeSeq: 2, limit: 100 }],
@@ -780,7 +757,8 @@ const samples = {
   AvalonChatTaskState: ["open", "doing", "waiting", "done", "dropped"],
   AvalonChatTaskRef: [
     {
-      key: "W-12",
+      key: "tasks:12",
+      space: "tasks",
       title: "Fix deploy",
       state: "open",
       dueAt: at,
@@ -790,7 +768,8 @@ const samples = {
       steps: { done: 1, total: 3 },
     },
     {
-      key: "W-12",
+      key: "tasks:12",
+      space: "tasks",
       title: "Fix deploy",
       state: "open",
       dueAt: at,
@@ -802,7 +781,7 @@ const samples = {
       nextStep: "Roll back the cache",
     },
   ],
-  AvalonChatRecordRef: [{ registerId: "purchase_orders", key: "PO-1", title: "Spring order" }],
+  AvalonChatRecordRef: [{ space: "stock", key: "orders:1", title: "Spring order" }],
   AvalonDocMessageRefInput: [
     { _tag: "doc", key: "D-12", version: 1, section: null },
     { _tag: "doc", key: "D-12", version: 2, section: "terms" },
@@ -830,6 +809,7 @@ const samples = {
       sectionTitle: "Payment terms",
     },
   ],
+  AvalonRecordName: ["D-12", "task:12"],
   AvalonRecordMessageRef: [
     { _tag: "record", key: "W-4", title: "Send revised brief", kind: "task" },
     {

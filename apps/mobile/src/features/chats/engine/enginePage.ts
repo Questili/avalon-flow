@@ -1,4 +1,5 @@
-import { avalonLaneDrop, avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
+import { avalonRowCurrency } from "@t3tools/client-runtime/avalon/engine/forms";
+import { avalonBoardDrop } from "@t3tools/client-runtime/avalon/engine/lists";
 import type {
   AvalonActionsLook,
   AvalonListLook,
@@ -363,7 +364,7 @@ export function engineRowMoves(
   if (list.view !== "board") return moves;
   for (const lane of list.lanes) {
     if (lane.value === null) continue;
-    const drop = avalonLaneDrop(list, row, lane);
+    const drop = avalonBoardDrop(list.block, list.block.by, row, lane.value);
     // A lane that one of the moves above already leads to isn't said twice.
     if (drop._tag === "send" && drop.command.do === "edit")
       moves.push({

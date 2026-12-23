@@ -87,7 +87,9 @@ import { avalonTeamAddRequestAtom } from "./avalonTeamForm";
 import { openAvalonProfile } from "./avalonProfileState";
 import { AvalonPersonReach, AvalonReachList } from "./AvalonReach";
 import { AVALON_REACH_COPY } from "@t3tools/client-runtime/avalon/avalonReach";
+import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { useAvalonHostAt } from "./useAvalonHost";
+import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { useAvalonSectionNamed, useAvalonShell } from "./useAvalonShell";
 import { useAvalonOpenCounts, useAvalonWorkDirectory } from "./useAvalonWork";
 import { useAvalonGate } from "./useAvalonHost";
@@ -448,6 +450,7 @@ function AvalonTeammatePage(props: {
   const [cancelling, setCancelling] = useState(false);
   const removal = avalonRemoveAccessCopy(teammate.name);
   const personId = teammate.personId;
+  const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   const agentsLine = avalonTeammateAgentsLine(teammate);
   const removable = offered.remove && personId !== null;
 
@@ -512,6 +515,9 @@ function AvalonTeammatePage(props: {
       ) : null}
       {teammate.places === null || personId === null ? null : (
         <AvalonTeammatePlaces {...target} places={teammate.places} personId={personId} />
+      )}
+      {teammate.places === null || personId === null || !ownerLevel ? null : (
+        <EnginePersonSpaces target={target} person={personId} name={teammate.name} />
       )}
       {personId === null ? null : (
         <AvalonTeammateProjects {...target} personId={personId} onOpen={props.onClose} />

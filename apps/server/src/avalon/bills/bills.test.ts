@@ -3786,7 +3786,7 @@ describe("bills in bulk", () => {
         }).pipe(Effect.flip),
         {
           reason: "invalid_state",
-          message: "Only a bill not read cleanly is kept with figures typed in.",
+          message: "Only a bill not kept yet is kept with figures typed in.",
         },
       );
       assert.include(

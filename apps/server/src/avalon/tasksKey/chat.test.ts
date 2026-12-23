@@ -33,7 +33,6 @@ import { startedBy } from "../connections/privateTurn.ts";
 import { ownMessages } from "../questions/askPerson.ts";
 import { wokenByTheirWords } from "../questions/openQuestions.ts";
 import * as Presence from "../reply/AvalonPresence.ts";
-import { personInTurn, personSpokeInTurn } from "../work/dismissedHold.ts";
 import { askedBy, type Lead } from "../work/leadWork.ts";
 import { agentReply, askAgent, chatHistory, sendMessage } from "./chat.ts";
 import { admitted, layer, team } from "./tasksKey.testkit.ts";
@@ -164,8 +163,6 @@ it.effect(
         const turnOf = { orgId, agentId: finance, wakeupId };
         return {
           ownerLevelAsked: yield* ownerLevelAsked(orgId, finance, wakeupId),
-          personSpokeInTurn: yield* personSpokeInTurn(orgId, finance, wakeupId),
-          personInTurn: yield* personInTurn(orgId, finance, wakeupId, rhea.personId),
           askedBy: yield* askedBy(lead),
           wordOf: (yield* wordOf(turnOf))?.personId ?? null,
           startedBy: yield* startedBy(turnOf, rhea.personId),
@@ -198,8 +195,6 @@ it.effect(
       assert.strictEqual(stamp?.source, codingAgentSource("Invented laptop"));
       assert.deepStrictEqual(yield* consumers(keyOnly.wakeupId), {
         ownerLevelAsked: false,
-        personSpokeInTurn: false,
-        personInTurn: false,
         askedBy: null,
         wordOf: null,
         startedBy: false,
@@ -216,8 +211,6 @@ it.effect(
       const own = yield* turn();
       assert.deepStrictEqual(yield* consumers(own.wakeupId), {
         ownerLevelAsked: true,
-        personSpokeInTurn: true,
-        personInTurn: true,
         askedBy: rhea.personId,
         wordOf: rhea.personId,
         startedBy: true,
@@ -234,8 +227,6 @@ it.effect(
       assert.lengthOf(mixed.claimed, 2);
       assert.deepStrictEqual(yield* consumers(mixed.wakeupId), {
         ownerLevelAsked: false,
-        personSpokeInTurn: true,
-        personInTurn: true,
         askedBy: null,
         wordOf: null,
         startedBy: true,

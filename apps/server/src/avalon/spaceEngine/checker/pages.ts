@@ -7,8 +7,8 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { playInto } from "../build/played.ts";
-import type { Def } from "../lang.ts";
-import { heldIn } from "../roles.ts";
+import { alsoIn, type Def } from "../lang.ts";
+import { heldIn, offeredIn } from "../roles.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawPage } from "../service/pageBuilder.ts";
 import type { Source, Who } from "../types.ts";
@@ -40,8 +40,16 @@ export function undrawn(
     const person = example.me ?? "owner";
     const people: ReadonlyArray<readonly [string, Who]> = [
       ["an owner", { id: person, owner: true, roles: [] }],
-      ...Object.keys(def.roles ?? {}).map(
-        (role) => [role, { id: person, owner: false, roles: [heldIn(def.space, role)] }] as const,
+      ...offeredIn(def).map(
+        (role) =>
+          [
+            role,
+            {
+              id: person,
+              owner: false,
+              roles: [role, ...alsoIn(def, role)].map((one) => heldIn(def.space, one)),
+            },
+          ] as const,
       ),
     ];
     const screens = Object.entries(def.screens ?? {}).filter(([, one]) => one?.of === undefined);

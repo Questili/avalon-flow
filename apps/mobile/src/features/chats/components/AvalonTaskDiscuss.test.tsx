@@ -123,17 +123,6 @@ vi.mock("../../../components/ui/Sheet", () => ({
 }));
 vi.mock("./AvalonAvatar", () => ({ AvalonAvatar: () => <i data-avatar="true" /> }));
 vi.mock("../state/useAvalonPins", () => ({ useAvalonPinZones: () => ({ zone: "UTC" }) }));
-vi.mock("../state/useAvalonWork", () => ({
-  useAvalonTaskPinToggle: () => ({
-    allowed: false,
-    busy: false,
-    label: "Mark done",
-    notice: null,
-    toggle: () => {},
-    dismiss: () => {},
-  }),
-}));
-vi.mock("./AvalonTasksUndoToast", () => ({ AvalonTasksUndoToast: () => null }));
 vi.mock("../state/useAvalonOpenChat", () => ({
   useAvalonOpenChat: () => (_env: unknown, _org: unknown, chatId: string, draft?: string) =>
     nav.dispatched.push({ type: "navigate", name: "AvalonChat", params: { chatId, draft } }),
@@ -529,6 +518,7 @@ describe("opening a task's chat", () => {
 describe("the task pinned on top of its chat", () => {
   const task = {
     key: itemKey,
+    space: "tasks",
     title: "Finalize the picker screens",
     state: "doing" as const,
     dueAt: "2026-12-09T00:00:00.000Z",
@@ -609,6 +599,7 @@ describe("the task pinned on top of its chat", () => {
 describe("task chats in search", () => {
   const ref = {
     key: itemKey,
+    space: "tasks",
     title: "Print the old brochure run",
     state: "dropped" as const,
     dueAt: null,

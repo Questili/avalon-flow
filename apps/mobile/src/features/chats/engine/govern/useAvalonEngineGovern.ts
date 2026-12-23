@@ -20,6 +20,7 @@ import { governMenuEntries, type GovernMenuEntry } from "./governState";
 
 export const {
   useAvalonEnginePeople,
+  useAvalonEnginePersonSpaces,
   useAvalonEngineVersions,
   useAvalonEngineNotes,
   useAvalonEngineArchive,

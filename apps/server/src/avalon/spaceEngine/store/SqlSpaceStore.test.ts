@@ -142,7 +142,7 @@ const someCommand = (d: Dice, c: C, s: State): Cmd => {
   if (have.length === 0 || d.next() < 0.35)
     return { do: "add", kind: k.name, with: given(Object.keys(k.fields), false) };
   const { id, rev } = d.pick(have);
-  if (k.d.posted) return { do: "reverse", id };
+  if (k.d.posted || d.next() < 0.15) return { do: "reverse", id };
   const moves = Object.entries(k.d.moves ?? {});
   if (moves.length > 0 && d.next() < 0.5) {
     const fits = moves.filter(([, move]) => move.from.includes(find(s, id)!.stage));
@@ -723,7 +723,7 @@ it.effect(
           received: store.figure("org", who, { name: "invoices__received", by: "month" }),
         });
 
-      const books: Who = { id: "ana", owner: false, roles: ["books"] };
+      const books: Who = { id: "ana", owner: false, roles: ["bookkeeper"] };
       for (const who of [owner, books]) {
         const direct = yield* snapshot(who);
         const shared = yield* withReadSession(sql, snapshot(who));

@@ -29,7 +29,9 @@ const receipt = (undone: boolean): AvalonTurnChanges => ({
   count: 2,
   items: [
     {
-      key: "W-25",
+      key: "tasks:25",
+      kind: "record",
+      space: "tasks",
       title: "Send the October invoice",
       what: "created",
       change: { agentId: finance, seq: 11 },
@@ -37,7 +39,9 @@ const receipt = (undone: boolean): AvalonTurnChanges => ({
       undone,
     },
     {
-      key: "W-26",
+      key: "tasks:26",
+      kind: "record",
+      space: "tasks",
       title: "Chase the courier refund",
       what: "given to Meera",
       change: { agentId: finance, seq: 12 },
@@ -77,7 +81,9 @@ describe("a reply's receipt", () => {
     // Only the change Avalon can put back offers Undo.
     expect(list.getByRole("button").elements()).toHaveLength(1);
 
-    await userEvent.click(list.getByRole("button", { name: "Undo W-25: created" }));
+    await userEvent.click(
+      list.getByRole("button", { name: "Undo Send the October invoice: created" }),
+    );
     expect(mocks.undo).toHaveBeenCalledTimes(1);
     expect(mocks.undo).toHaveBeenCalledWith({
       environmentId: "env-1",

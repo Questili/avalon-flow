@@ -17,7 +17,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
-import { readCsv } from "../../work/importFile.ts";
+import { newCompanyProfileJson } from "../../work/companyProfile.ts";
+import { readCsv } from "./csvFile.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
@@ -80,6 +81,17 @@ const SHELF = {
             say: "A closed crate holds something.",
             is: "stage = 'open' or count(slips) > 0",
           },
+        },
+      },
+      leaves: {
+        title: "name",
+        fields: {
+          name: { type: "text", need: true },
+          who: { type: "person", need: true },
+          sort: { type: "choice", of: ["casual", "sick", "earned"], need: true },
+          given: { type: "number", unit: "days", need: true },
+          opens: { type: "date", need: true },
+          shuts: { type: "date", need: true },
         },
       },
       slips: {
@@ -153,7 +165,7 @@ const seed = Effect.gen(function* () {
   yield* store.setRoles(orgId, {
     space: "tasks",
     person: "dev",
-    roles: ["team", "task_worker"],
+    roles: ["team"],
     by: "rhea",
   });
   yield* store.setRoles(orgId, { space: "projects", person: "dev", roles: ["team"], by: "rhea" });
@@ -647,6 +659,55 @@ describe("SpaceTransfer", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a column is known by what it holds, and one that is nowhere is asked for once", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sheet = [
+        "Name\tEmployee\tLeave type\tYearly\tStart\tEnd",
+        "Zoya casual\tZoya\tCasual\t12\t2026-01-01\t2026-12-31",
+        "Dev sick\tDev\tSICK\t6 days\t2026-01-01\t2026-12-31",
+        "Dev earned\tDev Patel\tearned leave\t10\t2026-04-01\t2027-03-31",
+      ].join("\n");
+      const matched = yield* checkPaste("rhea", "shelf", "leaves", sheet);
+      assert.deepStrictEqual(matched.mapping.columns, [
+        "name",
+        "who",
+        "sort",
+        "given",
+        "opens",
+        "shuts",
+      ]);
+      assert.isTrue(matched.ready, JSON.stringify([matched.problems, matched.asks]));
+      // What will be kept shows, not what was typed.
+      assert.deepStrictEqual(matched.preview[1]!.values, {
+        name: "Dev sick",
+        who: "Dev Patel",
+        sort: "Sick",
+        given: "6",
+        opens: "1 Jan 2026",
+        shuts: "31 Dec 2026",
+      });
+
+      // Two amounts could each be the one asked for, so neither is taken.
+      const twice = "Name\tEmployee\tSort\tA\tB\nOne\tZoya\tSick\t4\t5\nTwo\tDev\tSick\t4\t5";
+      const unsure = yield* checkPaste("rhea", "shelf", "leaves", twice);
+      assert.deepStrictEqual(unsure.mapping.columns, ["name", "who", "sort", "skip", "skip"]);
+      assert.deepStrictEqual(unsure.asks.fields, ["given", "opens", "shuts"]);
+      assert.deepStrictEqual(unsure.problems, []);
+      assert.isFalse(unsure.ready);
+
+      const said = yield* checkPaste("rhea", "shelf", "leaves", twice, {
+        mapping: {
+          ...unsure.mapping,
+          columns: ["name", "who", "sort", "given", "skip"],
+          same: { opens: "2026-01-01", shuts: "2026-12-31" },
+        },
+      });
+      assert.isUndefined(said.asks.fields);
+      assert.isTrue(said.ready, JSON.stringify([said.problems, said.asks]));
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a file or a list too large is said so or brought whole, never cut", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -909,7 +970,7 @@ describe("SpaceTransfer", () => {
         assert.notInclude(devText, "HIDDEN");
         assert.notInclude(devText, "TOP_SECRET_NOTE");
         assert.notInclude(devText, seeded.secret);
-        // `address` and `gstin` are not in sales role's `show` list, so they are absent as columns.
+        // A teammate with Clients reads all but its terms and tax details.
         const devClientsFile = devClientsExport.files.find((f) => f.kind === "clients")!;
         assert.notInclude(devClientsFile.csv.split("\r\n")[0]!, "GSTIN");
 
@@ -1086,5 +1147,80 @@ describe("SpaceTransfer", () => {
         );
         assert.strictEqual(pausedCheck._tag, "Failure");
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("reads a state however the sheet says it, and names what it can't place", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_company_profile (org_id, profile_json, rev, updated_at,
+          updated_by_kind, updated_by_id)
+        VALUES (${orgId}, json_set(json_remove(${yield* newCompanyProfileJson}, '$.countryPending'),
+          '$.homeCurrency', 'INR', '$.country', 'IN'), 1, ${TODAY}, 'person', 'rhea')`;
+      const sheet = [
+        "Name\tGSTIN\tState",
+        "Kaveri Foods\t29 bbbbb 2222b1z5\t29",
+        "Harbour\t\tUSA",
+        "Pier\t\tka",
+        "Quay\t\tKARNATKA",
+        "Copse\t29BBBBB2222\tKerala",
+        "Dune\t\tGA",
+      ].join("\n");
+      const checked = yield* checkPaste("rhea", "clients", "clients", sheet);
+      assert.deepEqual(checked.mapping.columns, ["name", "gstin", "place_of_supply"]);
+      assert.deepEqual(
+        checked.problems
+          .map(({ row, field, say, fits }) => [row, field, say, fits])
+          .sort(([a], [b]) => Number(a) - Number(b)),
+        [
+          [
+            4,
+            "place_of_supply",
+            'There is no place called "KARNATKA". Did you mean Karnataka?',
+            ["Karnataka"],
+          ],
+          [
+            5,
+            "gstin",
+            "That isn't a GSTIN. It has 15 letters and digits, like 29ABCDE1234F1Z5.",
+            undefined,
+          ],
+        ],
+      );
+      const edits = {
+        "4": { place_of_supply: "karnataka" },
+        "5": { gstin: "29BBBBB2222B1Z5" },
+      };
+      yield* importPaste("rhea", "clients", "clients", sheet, { edits });
+      const transfer = yield* SpaceTransfer.SpaceTransfer;
+      const kept = yield* transfer.exportCsv(as("rhea"), {
+        orgId,
+        space: "clients",
+        kind: "clients",
+      });
+      const [head, ...rows] = kept.files[0]!.csv.split("\r\n").map((one) => one.split(","));
+      const at = (name: string) => head!.indexOf(name);
+      assert.sameDeepMembers(
+        rows
+          .filter((one) => one[at("Place of supply")] || one[at("GSTIN")])
+          .map((one) => [one[at("Name")], one[at("GSTIN")], one[at("Place of supply")]]),
+        [
+          ["Kaveri Foods", "29BBBBB2222B1Z5", "Karnataka"],
+          ["Harbour", "", "United States"],
+          ["Pier", "", "Karnataka"],
+          ["Quay", "", "Karnataka"],
+          ["Copse", "29BBBBB2222B1Z5", "Kerala"],
+          ["Dune", "", "Goa"],
+        ],
+      );
+      // Sales opens these clients and isn't shown their numbers, so nothing tells it a state either.
+      const theirs = yield* transfer.exportCsv(as("dev"), {
+        orgId,
+        space: "clients",
+        kind: "clients",
+      });
+      assert.include(theirs.files[0]!.csv, "Kaveri Foods");
+      assert.notMatch(theirs.files[0]!.csv, /Karnataka|Kerala|29BBBBB/);
+    }).pipe(Effect.provide(testLayer)),
   );
 });

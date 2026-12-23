@@ -103,7 +103,7 @@ const seed = Effect.gen(function* () {
     yield* store.setRoles(orgId, {
       space: "tasks",
       person,
-      roles: ["team", "task_worker"],
+      roles: ["team"],
       by: "rhea",
     });
     yield* store.setRoles(orgId, { space: "projects", person, roles: ["team"], by: "rhea" });
@@ -231,14 +231,7 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       assert.deepEqual(grouped.groups, [{ value: "private", label: "Private", count: 1 }]);
       noneHidden(grouped, [client, other]);
 
-      // His other role alone still says what is late, and never offers to change `suggested`.
-      const store = yield* SpaceRecords.SpaceRecords;
-      yield* store.setRoles(orgId, {
-        space: "tasks",
-        person: "dev",
-        roles: ["task_worker"],
-        by: "rhea",
-      });
+      // His role says what is late, and never offers to change `suggested`.
       const plain = yield* page("dev", "tasks", api);
       assert.include(plain.about?.row, { done: false, late: true });
       const asked = plain.about?.can.flatMap((one) => one.asks.map(({ name }) => name)) ?? [];
@@ -605,11 +598,11 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
           "You can't open this.",
         );
 
-        // Dev gets money_reader on Invoices ONLY: sees his project's non-private invoice, zero trace of Bank/Spending/private.
+        // Dev gets project_lead on Invoices ONLY: sees his project's non-private invoice, zero trace of Bank/Spending/private.
         yield* store.setRoles(orgId, {
           space: "invoices",
           person: "dev",
-          roles: ["money_reader"],
+          roles: ["project_lead"],
           by: "rhea",
         });
         const devSpaces = yield* engine.spaces(as("dev"), orgId);

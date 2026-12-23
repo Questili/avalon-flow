@@ -28,7 +28,6 @@ import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { salesRules } from "../sales/instructions.ts";
 import { salesRulesFor } from "../sales/seat.ts";
 import { companyMoney } from "../work/companyProfile.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
 import * as Docs from "../docs/docs.ts";
 import { choiceCardState } from "../widgets/choiceCard.ts";
 import { type CharacterMoney, defaultCharacterFor, shippedLines } from "./characterDefaults.ts";
@@ -67,7 +66,7 @@ const identity = Layer.mock(AvalonIdentity)({
       threadId: ThreadId.make("chief-thread"),
     }),
 });
-const layer = Layer.mergeAll(AvalonRecords.layer, identity, AvalonChatHub.layer).pipe(
+const layer = Layer.mergeAll(identity, AvalonChatHub.layer).pipe(
   Layer.provideMerge(chatRepository),
   Layer.provideMerge(AvalonEventQueue.layer),
   Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "avalon-characters-" })),

@@ -35,6 +35,7 @@ import {
 import { columnOf, holdsOf, tableOf } from "./store/catalog.ts";
 import { pageAndSums, tallied } from "./store/answers.ts";
 import { sharedPassPlans } from "./store/readSession.ts";
+import { withAlso } from "./roles.ts";
 import type { Raw } from "./types.ts";
 
 type Row = Record<string, unknown>;
@@ -80,7 +81,7 @@ export function madeUp(c: C, seed: number, today: string): State {
     ...empty(c, today),
     now: `${today}T10:30`,
     home: huge ? "USD" : AVALON_DEFAULT_HOME_CURRENCY,
-    ...(huge ? {} : { company: { state: "n", tax_rate: 18, year_start_month: 4 } }),
+    ...(huge ? {} : { company: { country: "IN", state: "n", tax_rate: 18, year_start_month: 4 } }),
   };
   const day = () => one(chance(0.05) ? FAR_DAYS : DAYS);
   const moment = () => `${day()}T${one(["00:00", "10:30", "23:59"])}`;
@@ -132,7 +133,7 @@ export function madeUp(c: C, seed: number, today: string): State {
       case "files":
         return [];
       default:
-        return one(["n", "a", "USD", "cash", "red"]);
+        return one(["n", "a", "USD", "cash", "red", "Karnataka", "29ABCDE1234F1Z5", "12-34"]);
     }
   };
   for (const r of Object.values(s.by).flat())
@@ -379,7 +380,7 @@ export function parity(
   const roles = Object.keys(c.roles);
   const people: Who[] = [
     { id: "owner", owner: true, roles: [] },
-    ...roles.map((role) => ({ id: "ana", owner: false, roles: [role] })),
+    ...roles.map((role) => ({ id: "ana", owner: false, roles: withAlso(c, [role]) })),
     ...(roles.length > 1 ? [{ id: "ana", owner: false, roles }] : []),
   ];
   const today = states[0]?.today ?? "2026-12-22";

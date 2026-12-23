@@ -9,7 +9,6 @@ import {
   type AvalonPulseHandleAction,
   AvalonPulseHandled,
   type AvalonPulseScope,
-  type AvalonShell as Shell,
   type AvalonWakeupId,
   type AvalonWorkPrincipal,
 } from "@t3tools/contracts";
@@ -24,7 +23,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Scheduler from "../../scheduling/Scheduler.ts";
-import { agentWorkLimits } from "../agentWorkLimits.ts";
 import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import { AvalonChatRepository } from "../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
@@ -32,7 +30,7 @@ import { AvalonRefreshObserver } from "../chat/AvalonRefreshHub.ts";
 import { AvalonConnections } from "../connections/ConnectionsService.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
-import { CHIEF_OF_STAFF_DOMAIN, ENGINEERING_DOMAIN, liveLead } from "../lead/orgLeads.ts";
+import { CHIEF_OF_STAFF_DOMAIN, liveLead } from "../lead/orgLeads.ts";
 import { ownerLevelPeople } from "../people/AvalonAccess.ts";
 import { AvalonPushSender } from "../push/AvalonPushSenderService.ts";
 import { shortHash } from "../shortHash.ts";
@@ -46,12 +44,7 @@ import { PRIVATE } from "../spaceEngine/service/shapes.ts";
 import { isWaitFact, waitOfFact } from "../spaceEngine/waits/facts.ts";
 import { agentQuietUntil } from "../triggers/quietHold.ts";
 import { postCountryAsk } from "../work/countryAsk.ts";
-import { dayIn } from "../work/money.ts";
-import { matchName } from "../work/nameMatch.ts";
-import { ownerZone, startOfDay } from "../work/recordRows.ts";
-import { alertsOnMail } from "../work/statements/alertMail.ts";
-import { draftWakes } from "./draftWake.ts";
-import { factCards } from "./factCards.ts";
+import { ownerZone } from "../work/recordRows.ts";
 import { handledOf, storedRows, type StoredRow } from "./factState.ts";
 import {
   asideOf,
@@ -70,18 +63,12 @@ import {
 import { keepTick, pulseEpoch, senseAfresh } from "./lastTick.ts";
 import { fromConnections, noOutside, poll } from "./outside.ts";
 import { morningPages, pageMinuteSince } from "./personMorning.ts";
-import {
-  HEAD_STARTS_PER_DAY,
-  PREPARE_EVENT_SQL,
-  PREPARE_SENSES,
-  URGENT_SENSES,
-} from "./prepareSenses.ts";
 import { iso, type SenseContext, type SensedFact } from "./senses/shared.ts";
+import { skippedBillSenses } from "./senses/skippedBills.ts";
 import { systemSenses } from "./senses/system.ts";
-import { DAY_MS } from "./thresholds.ts";
+import { DAY_MS } from "../durations.ts";
 import { agentParty, checkInHandling, markTold, untold } from "./told.ts";
 
-const FINANCE_DOMAIN = "finance";
 /** How long "I've got it" with no date holds a fact. */
 export const GOT_IT_MS = 3 * DAY_MS;
 const TICK_EVERY_MS = 15 * 60_000;
@@ -126,20 +113,15 @@ export type Viewer =
 export const context = Effect.fn("AvalonPulse.context")(function* (orgId: AvalonOrgId, at: number) {
   const sql = yield* SqlClient.SqlClient;
   const chief = yield* liveLead(sql, orgId, { prefer: CHIEF_OF_STAFF_DOMAIN });
-  const leads = yield* sql<{ agentId: string; domain: string }>`SELECT l.agent_id AS "agentId",
-      l.domain FROM avalon_leads l
+  const leads = yield* sql<{ agentId: string }>`SELECT l.agent_id AS "agentId" FROM avalon_leads l
     JOIN avalon_agents a ON a.org_id = l.org_id AND a.agent_id = l.agent_id
       AND a.role = 'lead' AND a.retired_at IS NULL
     WHERE l.org_id = ${orgId} ORDER BY a.created_at, l.agent_id`;
-  const finance = leads.find((lead) => lead.domain === FINANCE_DOMAIN);
-  const tech = leads.find((lead) => lead.domain === ENGINEERING_DOMAIN);
   return {
     orgId,
     at,
     zone: yield* ownerZone(orgId),
     chief: chief?.agentId,
-    finance: finance === undefined ? chief?.agentId : AvalonAgentId.make(finance.agentId),
-    tech: tech === undefined ? chief?.agentId : AvalonAgentId.make(tech.agentId),
     liveAgents: new Set(leads.map((lead) => lead.agentId)),
   } satisfies SenseContext;
 });
@@ -154,8 +136,10 @@ const senseIn = Effect.fn("AvalonPulse.sense")(function* (ctx: SenseContext, yie
   const pause = yieldBetween ? yieldToLoop : Effect.void;
   const system = yield* systemSenses(ctx);
   yield* pause;
+  const bills = yield* skippedBillSenses(ctx);
+  yield* pause;
   const waits = yield* spaceWaitSenses(ctx);
-  const facts = [...system, ...waits];
+  const facts = [...system, ...bills, ...waits];
   return facts.toSorted(
     (a, b) =>
       Number(b.sense === "sense_overflow") - Number(a.sense === "sense_overflow") ||
@@ -189,29 +173,14 @@ const withStored = (
   hold?: Hold | undefined,
   snooze?: AvalonPulseHandled | undefined,
 ): AvalonPulseFact => {
-  const {
-    yours,
-    quietForMs: _quietForMs,
-    endsAt: _endsAt,
-    section: _section,
-    hideNumber: _hideNumber,
-    overflow: _overflow,
-    extraSection: _extraSection,
-    paymentChoice: _paymentChoice,
-    ...shared
-  } = fact;
-  const own =
-    reader.viewer._tag === "people" && reader.viewer.people.length === 1
-      ? yours?.(reader.viewer.people[0]!)
-      : undefined;
+  const { endsAt: _endsAt, ...shared } = fact;
   return {
     ...shared,
-    ...(own === undefined ? {} : { consequence: own }),
     since:
       row !== undefined && row.firstSeenAt < DateTime.toEpochMillis(fact.since)
         ? iso(row.firstSeenAt)
         : fact.since,
-    handled: hold === undefined ? (snooze ?? handledOf(row, at, fact, reader)) : heldAs(hold),
+    handled: hold === undefined ? (snooze ?? handledOf(row, at, reader)) : heldAs(hold),
     ...(hold === undefined
       ? {}
       : {
@@ -247,48 +216,14 @@ export const standingNow = Effect.fn("AvalonPulse.standingNow")(function* (
   const holds = yield* liveHolds(orgId, at);
   return sensed.flatMap((one): Array<AvalonPulseFact> => {
     if (
-      handledOf(stored.get(one.key), at, one) !== null ||
+      handledOf(stored.get(one.key), at) !== null ||
       asideOf(one, holds, { _tag: "owner" }) !== undefined
     )
       return [];
-    const {
-      yours: _yours,
-      quietForMs: _quietForMs,
-      section: _section,
-      hideNumber: _hideNumber,
-      overflow: _overflow,
-      extraSection: _extraSection,
-      paymentChoice: _paymentChoice,
-      ...fact
-    } = one;
+    const { endsAt: _endsAt, ...fact } = one;
     return [{ ...fact, handled: null }];
   });
 });
-
-const PREPARES: ReadonlySet<string> = new Set(PREPARE_SENSES);
-
-const matches = (text: string | undefined, key: string | undefined, wanted: string) =>
-  key?.toLowerCase() === wanted.toLowerCase() ||
-  (text !== undefined && matchName(wanted, [{ name: text }])._tag === "found");
-
-/** Paused Spaces are already excluded by the Space brief reader; shell section switches are retired. */
-export const quiet = (
-  _fact: {
-    readonly sense: string;
-    readonly subject?: {
-      readonly recordId?: string | undefined;
-      readonly key?: string | undefined;
-    };
-    readonly section?: SensedFact["section"] | undefined;
-    readonly extraSection?: string | undefined;
-  },
-  _shell?: Shell,
-  _onDeals: ReadonlySet<string> = new Set(),
-) => false;
-
-/** Kept for callers not yet cut; live Spaces carry no legacy deal-promise table. */
-export const promisesOnDeals = (_orgId: AvalonOrgId, _shell?: Shell) =>
-  Effect.succeed(new Set<string>());
 
 /** Only what this viewer may see: for people, Space waits every one of them may open plus own mail. */
 const visibleTo = Effect.fn("AvalonPulse.visibleTo")(function* (
@@ -347,14 +282,11 @@ export const read = Effect.fn("AvalonPulse.read")(function* (input: {
   readonly excludeOverflow?: boolean | undefined;
   readonly withAside?: boolean | undefined;
   readonly personId?: string | null | undefined;
-  readonly limit?: number | undefined;
+  readonly limit?: number | "all" | undefined;
   readonly factKeys?: ReadonlySet<string> | undefined;
   readonly sensed?: ReadonlyArray<SensedFact> | undefined;
-  readonly shell?: Shell | undefined;
-  readonly onDeals?: ReadonlySet<string> | undefined;
   readonly ownerLevel?: ReadonlySet<string> | undefined;
   readonly stored?: ReadonlyMap<string, StoredRow> | undefined;
-  readonly eligibleWorkIds?: ReadonlySet<string> | undefined;
 }) {
   const { orgId, at, scope } = input;
   const zone = yield* ownerZone(orgId);
@@ -395,11 +327,7 @@ export const read = Effect.fn("AvalonPulse.read")(function* (input: {
   const scoped = visible.filter(
     (fact) =>
       (input.factKeys === undefined || input.factKeys.has(fact.key)) &&
-      (scope?.family === undefined || fact.family === scope.family) &&
-      (scope?.project === undefined ||
-        matches(fact.scope.projectTitle, fact.scope.projectKey, scope.project)) &&
-      (scope?.client === undefined ||
-        matches(fact.scope.clientTitle, fact.scope.clientKey, scope.client)),
+      (scope?.family === undefined || fact.family === scope.family),
   );
   const stored =
     input.stored ??
@@ -424,22 +352,19 @@ export const read = Effect.fn("AvalonPulse.read")(function* (input: {
       ),
     )
     .filter((fact) => input.includeHandled === true || fact.handled === null);
-  const narrowed = scope?.client !== undefined || scope?.project !== undefined;
   const shownHolds = holds.filter(
     (hold) =>
-      (input.viewer._tag === "owner" ||
-        hold.forPersonId !== null ||
-        visible.some((fact) => asides.get(fact.key)?.holdId === hold.holdId)) &&
-      (!narrowed ||
-        [scope?.client, scope?.project].some(
-          (name) => name !== undefined && matches(hold.title, hold.recordKey, name),
-        ) ||
-        scoped.some((fact) => asides.get(fact.key)?.holdId === hold.holdId)),
+      input.viewer._tag === "owner" ||
+      hold.forPersonId !== null ||
+      visible.some((fact) => asides.get(fact.key)?.holdId === hold.holdId),
   );
   return {
     asOf: iso(at),
     total: facts.length,
-    facts: facts.slice(0, Math.max(1, Math.min(input.limit ?? READ_CAP, 200))),
+    facts:
+      input.limit === "all"
+        ? facts
+        : facts.slice(0, Math.max(1, Math.min(input.limit ?? READ_CAP, 200))),
     ...((input.includeHandled === true || input.withAside === true) && shownHolds.length > 0
       ? { setAside: shownHolds.map((hold) => asideView(hold, input.viewer, personId)) }
       : {}),
@@ -585,7 +510,7 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
       }
       const handled = facts.filter(
         (fact) =>
-          handledOf(stored.get(fact.key), at, fact) !== null ||
+          handledOf(stored.get(fact.key), at) !== null ||
           asideOf(fact, holds, { _tag: "owner" }) !== undefined,
       );
       const expired = yield* sql`DELETE FROM avalon_pulse_snoozes
@@ -599,17 +524,6 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
         const wokeAt = stored.get(fact.key)?.wokeAt;
         return fact.wake === "now" && wokeAt != null ? [`${fact.key}:${wokeAt}`] : [];
       });
-      const dayBegan = startOfDay(dayIn(at, ctx.zone), ctx.zone);
-      const startedToday = new Map<string, number>();
-      const headStartsToday = Effect.fnUntraced(function* (agentId: AvalonAgentId) {
-        const known = startedToday.get(agentId);
-        if (known !== undefined) return known;
-        const [row] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_events e
-          WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.tag = 'pulse'
-            AND e.received_at >= ${dayBegan} AND ${sql.unsafe(PREPARE_EVENT_SQL)}`;
-        startedToday.set(agentId, row?.n ?? 0);
-        return row?.n ?? 0;
-      });
       const failedWakes = new Set<string>();
       for (let start = 0; start < latestWakeKeys.length; start += 500)
         for (const row of yield* sql<{ key: string }>`SELECT dedupe_key AS key FROM avalon_events
@@ -620,7 +534,7 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
       for (const fact of facts) {
         const row = stored.get(fact.key);
         if (fact.wake !== "now" || fact.actor._tag !== "agent") continue;
-        if (row === undefined || handledOf(row, at, fact) !== null) continue;
+        if (row === undefined || handledOf(row, at) !== null) continue;
         const personId = agentParty(fact.actor.agentId);
         const delivery = {
           orgId,
@@ -644,13 +558,6 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
             WHERE org_id = ${orgId} AND fact_key = ${fact.key}`;
           continue;
         }
-        const headStart = PREPARES.has(fact.sense);
-        if (
-          headStart &&
-          (yield* agentWorkLimits) &&
-          (yield* headStartsToday(fact.actor.agentId)) >= HEAD_STARTS_PER_DAY
-        )
-          continue;
         const eventId = AvalonEventId.make(
           `pulse-${shortHash(`${orgId}\0${fact.key}\0${at}`, 32)}`,
         );
@@ -666,11 +573,9 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
               provenance: { _tag: "system" },
               factKeys: [fact.key],
             }),
-            URGENT_SENSES.has(fact.sense)
-              ? undefined
-              : yield* agentQuietUntil(orgId, fact.actor.agentId, at).pipe(
-                  Effect.map((notBefore) => (notBefore === undefined ? undefined : { notBefore })),
-                ),
+            yield* agentQuietUntil(orgId, fact.actor.agentId, at).pipe(
+              Effect.map((notBefore) => (notBefore === undefined ? undefined : { notBefore })),
+            ),
           )
           .pipe(
             Effect.as(true),
@@ -680,48 +585,15 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
             }),
           );
         if (!enqueued) continue;
-        if (headStart)
-          startedToday.set(fact.actor.agentId, (yield* headStartsToday(fact.actor.agentId)) + 1);
         yield* markTold({ ...delivery, eventId });
         yield* sql`UPDATE avalon_pulse_facts SET woke_at = ${at}
           WHERE org_id = ${orgId} AND fact_key = ${fact.key}`;
         woken.push(fact.key);
       }
       const pages = yield* morningPages({ ctx, holds });
-      const open = facts.flatMap((sensed): Array<AvalonPulseFact> => {
-        const {
-          yours: _yours,
-          quietForMs: _quietForMs,
-          section: _section,
-          overflow: _overflow,
-          extraSection: _extraSection,
-          paymentChoice: _paymentChoice,
-          ...fact
-        } = sensed;
-        const handled = handledOf(stored.get(fact.key), at, sensed);
-        const aside =
-          asideOf(fact, holds, { _tag: "owner" }) !== undefined ||
-          (fact.actor._tag === "person" &&
-            asideOf(fact, holds, { _tag: "people", people: [fact.actor.personId] }) !== undefined);
-        return handled === null && !aside ? [{ ...fact, handled }] : [];
-      });
-      yield* factCards({
-        ctx,
-        sensed: facts,
-        open,
-        sees: (personId, some) =>
-          visibleTo(orgId, { _tag: "people", people: [personId] }, some, at, ctx.zone, personId),
-      });
       yield* postCountryAsk(ctx);
       const { leaverCardsAgain } = yield* Effect.promise(() => import("../people/leaver.ts"));
       yield* leaverCardsAgain(orgId);
-      const drafted = yield* draftWakes({
-        ctx,
-        open,
-        shell: { rev: 0, sections: [] },
-        sees: (personId, some) =>
-          visibleTo(orgId, { _tag: "people", people: [personId] }, some, at, ctx.zone, personId),
-      });
       if (moved > 0 || expired.length > 0 || sensedNow !== lastSensed.get(orgId))
         yield* refreshes.touch(orgId, "pulse");
       yield* sql.afterCommit(
@@ -736,7 +608,6 @@ export const tick = Effect.fn("AvalonPulse.tick")(function* (
         cleared: cleared.length,
         woken,
         pages,
-        drafted,
       };
     }),
   );
@@ -1110,7 +981,7 @@ export const layer = Layer.effectDiscard(
     const connections = yield* Effect.serviceOption(AvalonConnections);
     const outside = Option.isNone(connections)
       ? noOutside
-      : fromConnections(connections.value, sql, yield* alertsOnMail(connections.value));
+      : fromConnections(connections.value, sql);
     const polled = new Map<string, number>();
     yield* ticks.register(
       "avalon-pulse-outside",

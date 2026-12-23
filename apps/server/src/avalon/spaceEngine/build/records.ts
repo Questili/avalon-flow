@@ -364,14 +364,6 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
       return yield* invalid(
         `${paused} is paused. Nothing in it changes until an owner resumes it with space_manage_ask({"space": "${held.space}", "change": "resume"}).`,
       );
-    if (command.do === "reverse" && !held.d.posted) {
-      const alt = moves.length
-        ? `{"do": "move", "id": "${command.id}", "by": "${moves[0]}"}`
-        : `{"do": "edit", "id": "${command.id}", "with": {...}}`;
-      return yield* invalid(
-        `${at}${kind} is not a posted kind, so it can't be reversed. Use edit or a move instead: ${alt}.`,
-      );
-    }
     if (command.do === "move") {
       if (!moves.includes(command.by)) {
         const close = near(command.by, moves);
@@ -459,6 +451,10 @@ export const commandsOf = Effect.fn("SpaceRecords.commands")(function* (
       const verb = command.do === "reverse" ? "Reversing" : "Adding";
       reasons.push(`${verb} ${many} waits for a person's tap: once saved, it is never edited.`);
     }
+
+    // Taking a record away is a person's to do.
+    else if (command.do === "reverse" && !held.d.posted)
+      reasons.push(`Removing ${many} waits for a person's tap.`);
 
     // 2. Moves marked tap: true or assigning a serial number wait for a tap.
     if (command.do === "move") {

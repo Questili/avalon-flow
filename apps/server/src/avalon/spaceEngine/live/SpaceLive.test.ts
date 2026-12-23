@@ -101,7 +101,7 @@ const seed = Effect.gen(function* () {
     yield* store.setRoles(orgId, {
       space: "tasks",
       person,
-      roles: ["team", "task_worker"],
+      roles: ["team"],
       by: "rhea",
     });
     yield* store.setRoles(orgId, { space: "projects", person, roles: ["team"], by: "rhea" });
@@ -207,6 +207,16 @@ describe("SpaceLive (E4, E13, E14)", () => {
           { do: "edit", id: deal, with: { name: "HIDDEN deal v2" } },
           { do: "edit", id: app, with: { value: 1234567 } },
         ]);
+        const ownerHeard: Array<AvalonEngineLiveEvent> = [];
+        const ownerFiber = yield* live.live(as("rhea"), { orgId }).pipe(
+          Stream.runForEach((event) => Effect.sync(() => ownerHeard.push(event))),
+          Effect.forkChild,
+        );
+        yield* flushBursts;
+        assert.deepEqual(
+          ownerHeard.map((event) => event._tag),
+          ["ready"],
+        );
         yield* store.setRoles(orgId, {
           space: "deals",
           person: "nita",
@@ -214,6 +224,9 @@ describe("SpaceLive (E4, E13, E14)", () => {
           by: "rhea",
         });
         yield* flushBursts;
+        // The owner's pages list who has which role, so they hear every one that moves.
+        assert.isTrue(ownerHeard[1]?._tag === "changed" && ownerHeard[1].definition);
+        yield* Fiber.interrupt(ownerFiber);
         assert.lengthOf(
           collected,
           1,
@@ -307,7 +320,7 @@ describe("SpaceLive (E4, E13, E14)", () => {
         yield* store.setRoles(orgId, {
           space: "tasks",
           person: id,
-          roles: ["team", "task_worker"],
+          roles: ["team"],
           by: "rhea",
         });
         yield* store.setRoles(orgId, {
@@ -421,7 +434,7 @@ describe("SpaceLive (E4, E13, E14)", () => {
         const last = events.at(-1)!;
         assert.strictEqual(last._tag, "changed");
         const bytes = wireBytes(AvalonEngineLiveEvent, last);
-        assert.isAtMost(bytes, budget["rows.member.assign.bytes"]);
+        assert.isAtMost(bytes, budget["engine.change.bytes"]);
         totalFanoutBytes += bytes;
       }
       // All 25 fan-out events combined stay tiny (< 4 KB total across 25 open screens).
@@ -682,6 +695,16 @@ describe("SpaceLive (E4, E13, E14)", () => {
         yield* act("rhea", [{ do: "edit", id: api, with: { project: app } }]);
         yield* flushBursts;
         assert.lengthOf(appEvents, 3);
+
+        // A task elsewhere counts here once one of its links names this project.
+        yield* act("rhea", [
+          { do: "add", kind: "task_links", with: { task: otherTask, record: app } },
+        ]);
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 4);
+        yield* act("rhea", [{ do: "edit", id: otherTask, with: { what: "Draw wireframes v3" } }]);
+        yield* flushBursts;
+        assert.lengthOf(appEvents, 5);
         yield* Fiber.interrupt(appFiber);
 
         // 2) Indirect parent sight loss: Nita watches `tasks`; editing a secret parent (`otherApp`)
@@ -740,7 +763,7 @@ describe("SpaceLive (E4, E13, E14)", () => {
         assert.lengthOf(invEvents, 2);
         const sinceInv = yield* live.sinceLooked(as("rhea"), { orgId, space: "invoices" });
         assert.strictEqual(sinceInv.spaces[0]!.total, 1);
-        assert.include(sinceInv.spaces[0]!.items[0]!.summary, "reversed");
+        assert.include(sinceInv.spaces[0]!.items[0]!.summary, "removed");
         yield* Fiber.interrupt(invFiber);
 
         // 4) Removing a person terminates their open live stream on the next burst instead of leaking.

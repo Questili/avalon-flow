@@ -17,7 +17,7 @@ import { chooseOrg, requireCurrentSchema } from "../../cli/chatsCommand.ts";
 import * as AvalonEnabled from "../../AvalonEnabled.ts";
 import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import { isOrgOwner } from "../../lead/orgState.ts";
-import * as AvalonRecords from "../../work/AvalonRecords.ts";
+import * as AvalonRecords from "./old/AvalonRecords.ts";
 import { describeTransfer } from "./report.ts";
 import { applyTransfer, rehearseTransfer } from "./transfer.ts";
 

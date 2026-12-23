@@ -14,7 +14,7 @@ import { avalonHookApp } from "../avalonHookApp";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonOpenSpaceWaits } from "../useAvalonSidebarAttention";
-import { useAvalonHomeCurrency } from "../useAvalonMoney";
+import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonMoney";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { EngineGonePage } from "./EngineArchived";
 import { EngineManageMenu } from "./EngineManage";
@@ -75,6 +75,7 @@ function ViewerPage(props: AvalonWorkTarget & Opening) {
     zone: names.zone ?? undefined,
     now: useNowMinuteMs(),
     currency: useAvalonHomeCurrency(target),
+    country: useAvalonCompanyCountry(target),
     online: avalonHostLink(useAvalonHostAt(environmentId)) === "connected",
     may,
     ListRead: LiveListRead,

@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { addRecord, openStudio } from "../access/studio.testkit.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { toXlsx } from "../gendocs/tables.ts";
 import { rels, relationship, types, zip } from "../gendocs/zip.testkit.ts";
@@ -39,10 +40,10 @@ const folders = [
   "company",
   "unfiled",
   "clients",
-  "client:c1",
-  "project:p1",
-  "client:c2",
-  "project:p2",
+  "client:clients:1",
+  "project:projects:1",
+  "client:clients:2",
+  "project:projects:2",
   "money",
   "money.invoices",
   "money.quotes",
@@ -71,14 +72,11 @@ test("agent list, search and read honor each role and every folder gate", () =>
     yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at, access, sees_docs, removed_at)
       VALUES (${lead}, ${orgId}, 'project-lead', 'Project lead', '2026-11-01T00:00:00Z', 'member', 1, NULL),
         (${removed}, ${orgId}, 'former', 'Former member', '2026-11-01T00:00:00Z', 'member', 1, '2026-11-02T00:00:00Z')`;
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'clients', 'Clients', 'C', 1), (${orgId}, 'projects', 'Projects', 'P', 1)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-        created_by_kind, origin_key, created_at, updated_at, state, team_shared, party_id, sensitive)
-      VALUES (${orgId}, 'c1', 'clients', 'C-1', 'Copper', 'person', ${lead}, 'person', 'seed:c1', 1, 1, 'open', 1, NULL, 0),
-        (${orgId}, 'p1', 'projects', 'P-1', 'North', 'person', ${lead}, 'person', 'seed:p1', 1, 1, 'open', 1, 'c1', 0),
-        (${orgId}, 'c2', 'clients', 'C-2', 'Granite', 'person', ${rhea}, 'person', 'seed:c2', 1, 1, 'open', 0, NULL, 1),
-        (${orgId}, 'p2', 'projects', 'P-2', 'South', 'person', ${rhea}, 'person', 'seed:p2', 1, 1, 'open', 0, 'c2', 0)`;
+    yield* openStudio(orgId, "team");
+    yield* addRecord(orgId, "clients", { name: "Copper" });
+    yield* addRecord(orgId, "projects", { name: "North", client: "clients:1" });
+    yield* addRecord(orgId, "clients", { name: "Granite", kept: "yes" });
+    yield* addRecord(orgId, "projects", { name: "South", client: "clients:2", kept: "yes" });
     const entries = yield* Effect.forEach(folders, (role) =>
       Effect.gen(function* () {
         const folderId = yield* files.folderFor(orgId, role);

@@ -6,10 +6,7 @@ import {
   AvalonAgentId,
   AvalonCardAsker,
   AvalonChatId,
-  AvalonLeadTracking,
   type AvalonOrgId,
-  AvalonRecordKey,
-  AvalonRecordState,
   MemoryItemEvery,
 } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -26,16 +23,11 @@ import { ownerZone } from "../work/recordRows.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 
 const TrackedRow = Schema.Struct({
-  kind: AvalonLeadTracking.fields.kind,
+  kind: Schema.Literals(["reminder", "follow_up", "scheduled"]),
   title: Schema.String,
   dueAt: Schema.NullOr(Schema.Number),
   chatId: Schema.NullOr(AvalonChatId),
   agentId: Schema.NullOr(AvalonAgentId),
-  key: Schema.NullOr(AvalonRecordKey),
-  state: Schema.NullOr(AvalonRecordState),
-  dueAllDay: Schema.Number,
-  waitingOnKind: Schema.NullOr(Schema.Literals(["person", "agent"])),
-  waitingOnId: Schema.NullOr(Schema.String),
   anchorSeq: Schema.NullOr(Schema.Number),
   itemId: Schema.NullOr(Schema.String),
   /** A room's own card's `askedBy` and a routine card's `every`, as stored JSON. */
@@ -49,7 +41,7 @@ const TrackedRow = Schema.Struct({
 const decodeTracked = Schema.decodeUnknownEffect(Schema.Array(TrackedRow));
 
 /**
- * What each lead has in hand, from stored rows: its open Work, the deferrals still waiting to
+ * What each lead has set to come, from stored rows: the deferrals still waiting to
  * come due and the scheduled tasks still on. A deferral belongs to its chat's first-joined
  * lead, the one the trigger wakes for it (`orgLeads.liveLead`); a native schedule to its row's.
  */
@@ -65,24 +57,15 @@ export const tracked = Effect.fn("AvalonTracked.tracked")(function* (
       WHERE m.org_id = w.org_id AND m.chat_id = w.chat_id AND m.principal_kind = 'agent'
         AND m.left_at IS NULL
       ORDER BY m.joined_at, m.agent_id LIMIT 1)`;
-  // Its open Work entries, then its alarms.
   const rows = yield* sql`
-    SELECT 'work' AS kind, e.title, e.due_at AS "dueAt", e.source_chat_id AS "chatId",
-      e.owner_id AS "agentId",
-      CASE e.state WHEN 'doing' THEN 0 WHEN 'waiting' THEN 0 ELSE 1 END AS rank,
-      COALESCE(e.due_at, e.updated_at) AS at, e.key, e.state, e.due_all_day AS "dueAllDay",
-      CASE WHEN e.state = 'waiting' THEN e.waiting_on_kind END AS "waitingOnKind",
-      CASE WHEN e.state = 'waiting' THEN e.waiting_on_id END AS "waitingOnId",
-      NULL AS "anchorSeq", NULL AS "itemId", NULL AS "askedBy", NULL AS every,
-      0 AS "hostClock", NULL AS "ownerTime", 0 AS paused
-    FROM avalon_records e WHERE e.org_id = ${orgId} AND e.register_id = 'work'
-      AND e.owner_kind = 'agent' AND e.state NOT IN ('done', 'dropped')
-      AND ${alarmChatId === undefined}
-    UNION ALL
-    SELECT CASE r.on_due WHEN 'remind' THEN 'reminder' ELSE 'follow_up' END,
-      COALESCE(json_extract(w.state_json, '$.title'), ''), COALESCE(f.next_run_at, r.due_at),
-      w.chat_id, ${firstLead}, 2, COALESCE(f.next_run_at, r.due_at, r.updated_at), NULL, NULL, 0,
-      NULL, NULL, (SELECT m.seq FROM avalon_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), r.item_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'), 0, NULL, 0
+    SELECT CASE r.on_due WHEN 'remind' THEN 'reminder' ELSE 'follow_up' END AS kind,
+      COALESCE(json_extract(w.state_json, '$.title'), '') AS title,
+      COALESCE(f.next_run_at, r.due_at) AS "dueAt", w.chat_id AS "chatId",
+      ${firstLead} AS "agentId", 2 AS rank, COALESCE(f.next_run_at, r.due_at, r.updated_at) AS at,
+      (SELECT m.seq FROM avalon_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id)
+        AS "anchorSeq", r.item_id AS "itemId", json_extract(w.state_json, '$.askedBy') AS "askedBy",
+      json_extract(w.state_json, '$.every') AS every, 0 AS "hostClock", NULL AS "ownerTime",
+      0 AS paused
     FROM avalon_deferral_runs r
     JOIN avalon_widgets w ON w.org_id = r.org_id
       AND w.widget_id = 'deferral:' || r.org_id || ':' || r.item_id
@@ -93,7 +76,7 @@ export const tracked = Effect.fn("AvalonTracked.tracked")(function* (
       ${alarmChatId === undefined ? sql`` : sql`AND w.chat_id = ${alarmChatId} AND r.state <> 'asked'`}
     UNION ALL
     SELECT 'scheduled', COALESCE(json_extract(w.state_json, '$.title'), ''), NULL, w.chat_id,
-      ${firstLead}, 3, t.updated_at, NULL, NULL, 0, NULL, NULL, (SELECT m.seq FROM avalon_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), t.item_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'), 0, NULL, t.paused
+      ${firstLead}, 3, t.updated_at, (SELECT m.seq FROM avalon_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), t.item_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'), 0, NULL, t.paused
     FROM avalon_scheduled_tasks t
     JOIN avalon_widgets w ON w.org_id = t.org_id
       AND w.widget_id = 'scheduled:' || t.org_id || ':' || t.item_id
@@ -103,7 +86,7 @@ export const tracked = Effect.fn("AvalonTracked.tracked")(function* (
       ${alarmChatId === undefined ? sql`` : sql`AND w.chat_id = ${alarmChatId}`}
     UNION ALL
     SELECT 'scheduled', s.title, NULL, COALESCE(w.chat_id, s.chat_id), s.agent_id, 3, s.updated_at,
-      NULL, NULL, 0, NULL, NULL, (SELECT m.seq FROM avalon_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), s.schedule_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'),
+      (SELECT m.seq FROM avalon_messages m WHERE m.org_id = w.org_id AND m.message_id = w.message_id), s.schedule_id, json_extract(w.state_json, '$.askedBy'), json_extract(w.state_json, '$.every'),
       1, s.owner_time_json, NOT s.configured_on OR x.paused_at IS NOT NULL
     FROM (${scheduleState(sql)}) s
     LEFT JOIN avalon_scheduled_control x ON x.org_id=s.org_id AND x.id='native:' || s.schedule_id

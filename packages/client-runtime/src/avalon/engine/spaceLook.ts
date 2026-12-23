@@ -313,6 +313,32 @@ function rowTitle(
   return own ?? other?.text ?? (leadColumn === undefined ? m(COPY.untitled) : "");
 }
 
+/** A stay said once, "Dec 28 – Dec 30", in place of its first and last day. One day is just that day. */
+function stays(
+  cells: ReadonlyArray<AvalonCellLook>,
+  row: AvalonEngineRow,
+  context: AvalonLookContext,
+) {
+  const ends = new Map<string, AvalonCellLook>();
+  for (const first of cells) {
+    const { until } = first.column;
+    if (until === undefined || first.text === null || typeof row.cells[until] !== "string")
+      continue;
+    ends.set(until, first);
+  }
+  return cells.flatMap((one) => {
+    const { until } = one.column;
+    if (ends.has(one.name)) return [];
+    const last = until === undefined ? undefined : row.cells[until];
+    if (until === undefined || ends.get(until) !== one || last === row.cells[one.name])
+      return [one];
+    const end = avalonCellLook({ ...one.column, name: until }, last, context, one.tone);
+    // Its words are its own: another row may end on the same day and start on another.
+    const column = { ...end.column, type: { _tag: "text" as const } };
+    return [{ ...one, name: until, column, text: `${one.text} – ${end.text}` }];
+  });
+}
+
 const dayColumn = (name: string): AvalonEngineColumn => ({
   name,
   label: "",
@@ -382,7 +408,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     one.name === STAGE &&
     one.column.type._tag === "choice" &&
     row.cells[STAGE] === one.column.type.of[0]?.id;
-  const second = [...since, ...cells]
+  const second = [...since, ...stays(cells, row, context)]
     .filter(
       (one) =>
         !(saysNothing(one, row.cells[one.name]) && one.name !== level) &&
@@ -719,7 +745,7 @@ function barsLook(
 /**
  * One button stands out. A change of fields never does, nor does an act that asks first and ends
  * the record, such as cancelling it. Once a record is done, adding to it, correcting it and ending
- * it don't either: a paid invoice asks for nothing.
+ * it don't either, nor does anything its own page doesn't put forward: a paid invoice asks for nothing.
  */
 function pageActions(page: AvalonEnginePageView): AvalonActionsLook {
   const { about } = page;
@@ -737,8 +763,9 @@ function pageActions(page: AvalonEnginePageView): AvalonActionsLook {
     done &&
     (one.id === "add" || (one.asks.length > 0 && one.to !== undefined && one.to === about?.stage));
   const main =
-    all.find((one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one)) ??
-    null;
+    (done ? buttons : all).find(
+      (one) => one.id !== "edit" && one.id !== "reverse" && !ends(one) && !settled(one),
+    ) ?? null;
   const rest = all.filter((one) => one !== main);
   // What ends the record is never in the middle of a menu, where a finger could slip onto it.
   return { main, more: [...rest.filter((one) => !ends(one)), ...rest.filter(ends)] };

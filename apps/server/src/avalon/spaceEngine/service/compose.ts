@@ -17,7 +17,8 @@ export type SpaceOutline = {
   readonly screens: Readonly<Record<string, Record<string, unknown>>>;
 };
 
-const outlineOf = (sources: ReadonlyArray<Source>): ReadonlyArray<SpaceOutline> =>
+/** What each of these definitions calls itself and brings, live or put away. */
+export const outlineOf = (sources: ReadonlyArray<Source>): ReadonlyArray<SpaceOutline> =>
   sources.map((source) => {
     const space = yaml(source.body) as unknown as Def;
     return {

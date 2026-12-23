@@ -5,6 +5,7 @@ import { avalonEngineHooks } from "./avalonEngineHooks";
 
 export const {
   useAvalonEnginePeople,
+  useAvalonEnginePersonSpaces,
   useAvalonEngineVersions,
   useAvalonEngineNotes,
   useAvalonEngineArchive,

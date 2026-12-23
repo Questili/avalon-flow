@@ -1,9 +1,4 @@
-import type {
-  AvalonMessageLink,
-  AvalonMessageLinkTarget,
-  AvalonTurnChange,
-  AvalonTurnChanges,
-} from "@t3tools/contracts";
+import type { AvalonTurnChange, AvalonTurnChanges } from "@t3tools/contracts";
 
 /** How many entries the line names before "and N more". */
 const NAMED = 2;
@@ -46,8 +41,7 @@ export interface AvalonTurnReceiptRow {
   readonly id: string;
   readonly key: string;
   readonly kind: AvalonTurnChange["kind"];
-  /** A contact's client, whose page it opens on. */
-  readonly party?: string;
+  readonly space: string | undefined;
   readonly title: string;
   readonly what: string;
   /** `undo` offers Undo (`avalon.lead.undoChange` with `change`); `undone` says it was put back. */
@@ -66,7 +60,7 @@ export function avalonTurnReceiptRows(turn: AvalonTurnChanges | undefined): {
       id: `${item.change.agentId}:${item.change.seq}`,
       key: item.key,
       kind: item.kind,
-      ...(item.party === undefined ? {} : { party: item.party }),
+      space: item.space,
       title: item.title,
       what: item.what,
       undo: item.undone ? "undone" : item.undoable ? "undo" : "none",
@@ -74,20 +68,4 @@ export function avalonTurnReceiptRows(turn: AvalonTurnChanges | undefined): {
     })),
     more: turn.more === 0 ? null : `${turn.more} more ${turn.more === 1 ? "change" : "changes"}`,
   };
-}
-
-/**
- * Where a row opens: a contact on its client's page, else the kind the change carries, else the
- * reply's own link to that key; an entry neither names (an older host) opens in the task sheet, as
- * attention rows do.
- */
-export function avalonTurnReceiptTarget(
-  row: Pick<AvalonTurnChange, "key" | "kind" | "party">,
-  links: ReadonlyArray<AvalonMessageLink> | undefined,
-): Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }> {
-  if (row.party !== undefined) return { _tag: "record", key: row.party, kind: "client" };
-  if (row.kind !== undefined) return { _tag: "record", key: row.key, kind: row.kind };
-  for (const link of links ?? [])
-    if (link.to._tag === "record" && link.to.key === row.key) return link.to;
-  return { _tag: "record", key: row.key, kind: "task" };
 }

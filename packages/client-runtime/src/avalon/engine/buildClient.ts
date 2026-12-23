@@ -575,7 +575,9 @@ export function makeAvalonEngineBuildHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       });
       setBusy(false);
       if (!result.ok) setProblem(result.problem);
-      return { ok: result.ok, problem: result.ok ? null : result.problem };
+      return result.ok
+        ? { ok: true, problem: null, asks: result.value.asks }
+        : { ok: false, problem: result.problem, asks: undefined };
     };
     return { may, busy, problem, clear: () => setProblem(null), publish };
   }

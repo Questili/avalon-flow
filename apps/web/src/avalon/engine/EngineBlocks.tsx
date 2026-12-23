@@ -4,6 +4,7 @@ import type {
   AvalonFiguresLook,
   AvalonPageLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
+import { avalonActEnds } from "@t3tools/client-runtime/avalon/engine/act";
 import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
 import {
   avalonChartProblem,
@@ -203,9 +204,7 @@ export function EngineMore(props: {
   const m = useMessages();
   const prints = props.prints ?? [];
   if (props.can.length === 0 && prints.length === 0) return null;
-  // What takes the record away or ends it for good stands apart, last and in red.
-  const ends = (one: AvalonEngineDoable) =>
-    one.id === "reverse" || (one.confirm && one.to !== undefined && one.to === props.lastStage);
+  const ends = (one: AvalonEngineDoable) => avalonActEnds(one, props.lastStage);
   const calm = props.can.filter((one) => !ends(one));
   const grave = props.can.filter(ends);
   return (

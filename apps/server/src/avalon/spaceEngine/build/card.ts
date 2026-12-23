@@ -7,6 +7,8 @@ import {
 
 import type { Automation } from "../automations.ts";
 import { walk, type C, type Def, type Node, type OnlyIf } from "../lang.ts";
+import { asOffered } from "../roles.ts";
+import { maySet } from "../sight.ts";
 import { shortHash } from "../../shortHash.ts";
 import { treeOf } from "./body.ts";
 import { automationLine } from "./can.ts";
@@ -14,6 +16,7 @@ import { stepsIn } from "./played.ts";
 import {
   amountText,
   capital,
+  either,
   figureWord,
   fieldWord,
   listed,
@@ -94,9 +97,6 @@ const opensMore = (before: Side, after: Side, role: string, kind: string): boole
   );
 };
 
-const either = (words: ReadonlyArray<string>) =>
-  words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
-
 /** The amounts a role isn't shown on records it opens: what an owner most wants to be sure of. */
 const withheld = (side: Side, role: string, kind: string): ReadonlyArray<string> => {
   const shown = visible(side, role, kind);
@@ -140,6 +140,11 @@ function accessOf(before: Side | undefined, after: Side): ReadonlyArray<Access> 
       if (more.length)
         fields.push(`${listed(more.map((name) => fieldWord(after.def, kind, name)))} on ${many}`);
       for (const act of grant.do) if (!was.do.has(act)) acts.push(actWord(after.def, kind, act));
+      const freed = [...was.fixed].filter((name) => maySet(after.c, grant, kind, name));
+      if (freed.length && grant.do.size)
+        acts.push(
+          `change ${listed(freed.map((name) => fieldWord(after.def, kind, name)))} on ${many}`,
+        );
     }
     const sees = [
       ...(all.length ? [`all ${listed(all)}`] : []),
@@ -420,6 +425,9 @@ function worksOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
 const workings = ({ def }: Side) =>
   doing({ ...def, screens: undefined, examples: undefined }, new Set([...WORDS_ONLY].slice(0, -1)));
 
+/** Whether anything but words, pages and examples is different. */
+export const worksAnew = (before: Side, after: Side) => workings(before) !== workings(after);
+
 function sendsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   const kinds: string[] = [];
   for (const kind of Object.keys(after.def.kinds)) {
@@ -503,13 +511,13 @@ function totalsOf(before: Side | undefined, after: Side): ReadonlyArray<Say> {
   const changed: string[] = [];
   for (const [name, figure] of Object.entries(after.c.figures)) {
     const was = before?.c.figures[name];
-    if (was === undefined) added.push(figureWord(name));
+    if (was === undefined) added.push(figureWord(after.c, name));
     else if (meaningOf(before!.c, was.node) !== meaningOf(after.c, figure.node))
-      changed.push(figureWord(name));
+      changed.push(figureWord(after.c, name));
   }
   const gone = Object.keys(before?.c.figures ?? {})
     .filter((name) => after.c.figures[name] === undefined)
-    .map(figureWord);
+    .map((name) => figureWord(before!.c, name));
   return [
     ...(changed.length
       ? [
@@ -590,11 +598,14 @@ export function cardLines(input: {
   readonly places?: ReadonlyArray<Say>;
   readonly naming: Naming;
 }): ReadonlyArray<ReadonlyArray<string>> {
+  const byRole = (side: Side): Side => ({ ...side, c: asOffered(side.c) });
+  const before = input.before && byRole(input.before);
+  const after = byRole(input.after);
   const said: Said = {
-    access: accessOf(input.before, input.after),
+    access: accessOf(before, after),
     adds: [...(input.places ?? []), ...addsOf(input.before, input.after)],
     people: input.people ?? [],
-    stops: [...stopsOf(input.before, input.after), ...worksOf(input.before, input.after)],
+    stops: [...stopsOf(before, after), ...worksOf(input.before, input.after)],
     sends: [
       ...sendsOf(input.before, input.after),
       ...itselfOf(input.before, input.after, input.naming),
@@ -610,7 +621,7 @@ export function cardLines(input: {
   if (!groups.length)
     return [
       [
-        input.before !== undefined && workings(input.before) !== workings(input.after)
+        input.before !== undefined && worksAnew(input.before, input.after)
           ? "Changes how this works in a way this card can't name. Look at it first."
           : "Changes only words or how pages are laid out.",
       ],
@@ -664,7 +675,9 @@ function askings(
     if (record === undefined) return as;
     const title = record.with[c.kinds[record.kind]?.d.title ?? ""];
     return typeof title === "string" && !made.has(title)
-      ? title
+      ? typeOf(c, record.kind, c.kinds[record.kind]!.d.title!)?.t === "person"
+        ? capital(title)
+        : title
       : `the ${oneOf(c.def, record.kind)}`;
   };
   for (const step of steps) {
@@ -681,6 +694,8 @@ function askings(
         const type = typeOf(c, kind, name)?.t;
         const word = fieldWord(c.def, kind, name);
         if (value === null) return [`${word} cleared`];
+        if (type === "person" && name !== c.kinds[kind]?.d.title)
+          return [`${word} ${capital(String(value))}`];
         if (typeof value !== "number")
           return type === "date"
             ? [`${word} ${dayText(String(value).slice(0, 10))}`]
@@ -714,7 +729,7 @@ function askings(
       if (type?.t !== "money" && type?.t !== "num") continue;
       const label =
         part === undefined
-          ? `“${figureWord(head)}”`
+          ? `“${figureWord(c, `${def.space}__${head}`)}”`
           : `“${fieldWord(c.def, record!.kind, part)}” on ${nameOf(head)}`;
       const told = numbersIn(example.say).has(Math.abs(value));
       out.push({

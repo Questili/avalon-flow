@@ -7,7 +7,11 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonNavigation";
 import type { AvalonClientsTab } from "@t3tools/client-runtime/avalon/avalonWorkClients";
 import { avalonWorkEntryKind } from "@t3tools/client-runtime/avalon/avalonWork";
-import type { AvalonAgentId, AvalonMessageLinkTarget, AvalonRecordKey } from "@t3tools/contracts";
+import {
+  type AvalonAgentId,
+  type AvalonMessageLinkTarget,
+  AvalonRecordKey,
+} from "@t3tools/contracts";
 
 import {
   AVALON_PLACE_PATH,
@@ -73,7 +77,22 @@ export function avalonPlaceHome(
   return avalonPrimaryLayout(spaces, place, seesClients === true) ? place : null;
 }
 
-type AvalonRecordKind = Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>["kind"];
+export const AVALON_ENGINE_PATH = "/avalon/$environmentId/$orgId/engine/$space";
+type AvalonRecordLink = Omit<Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>, "_tag">;
+type AvalonRecordKind = Exclude<AvalonRecordLink["kind"], "record">;
+
+/** Where a record named in a chat opens: in its Space, else where its kind lives; null for a hidden one. */
+export function avalonChatRecordPlace({ key, kind, space }: AvalonRecordLink) {
+  if (space !== undefined)
+    return {
+      to: AVALON_ENGINE_PATH,
+      params: { space },
+      search: { record: key },
+    } as const;
+  return kind === "record"
+    ? null
+    : { ...avalonRecordPlace({ kind, key: AvalonRecordKey.make(key) }), params: {} };
+}
 
 /**
  * The page and search that open a record, from a message link, a notice or a search hit alike.

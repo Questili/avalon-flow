@@ -165,31 +165,6 @@ describe("what a lead has in hand", () => {
       avalonLeadTrackingDetail(friday, undefined, new Date("2026-11-18T09:00:00.000Z"), honolulu),
     ).toBe("Working on it now, due Fri, Nov 27");
   });
-
-  it("says a waiting task is waiting, as the Tasks list does, never that it is under way", () => {
-    const names = {
-      people: new Map([["ambermill-rhea", "Rhea"]]),
-      agents: new Map(),
-      me: AvalonPersonId.make("ambermill-rhea"),
-      zone: "UTC",
-    };
-    const waiting = {
-      kind: "work",
-      dueAt: "2026-11-19T23:59:59.999Z",
-      dueAllDay: true,
-      state: "waiting",
-      waitingOn: { _tag: "person", personId: AvalonPersonId.make("ambermill-rhea") },
-    } as const;
-    const now = new Date("2026-11-18T09:00:00.000Z");
-    expect(avalonLeadTrackingDetail(waiting, "UTC", now, names)).toBe(
-      "Waiting on you, due tomorrow",
-    );
-    expect(avalonLeadTrackingDetail(waiting, "UTC", now)).toBe("Waiting, due tomorrow");
-    expect(avalonLeadTrackingDetail({ ...waiting, state: "doing" }, "UTC", now, names)).toBe(
-      "Working on it now, due tomorrow",
-    );
-    expect(avalonLeadTrackingDetail({ kind: "work", state: "open" })).toBe("Working on it now");
-  });
 });
 
 describe("lead model", () => {

@@ -9,6 +9,7 @@ import * as DateTime from "effect/DateTime";
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
 import { fieldNode, largest, placesOf, type C, type Node, type T } from "./lang.ts";
 import { holding, recIn } from "./recList.ts";
+import { stateOf } from "./textShapes.ts";
 import type { Raw } from "./types.ts";
 
 export { largest, placesOf } from "./lang.ts";
@@ -351,6 +352,13 @@ function build(n: Node): Fn {
     case "blank": {
       const a = fn(n.a);
       return (x, r) => a(x, r) === null;
+    }
+    case "state_of": {
+      const a = fn(n.a);
+      return (x, r) => {
+        const v = a(x, r);
+        return typeof v === "string" ? stateOf(x.s.company?.country, v) : null;
+      };
     }
     case "days": {
       const a = fn(n.a);

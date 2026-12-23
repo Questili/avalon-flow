@@ -56,7 +56,6 @@ import { guarded } from "../connections/EgressGuard.ts";
 import * as McpGateway from "../connections/McpGateway.ts";
 import { DecisionModelError, AvalonDecisionModel, toolHold } from "../connections/marking.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
 import * as Operations from "./Operations.ts";
 import K268Operations from "../persistence/migrations/K268_Operations.ts";
 
@@ -176,7 +175,7 @@ const makeLayer = (
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
   );
-  const core = Layer.mergeAll(Operations.layer, AvalonShell.layer).pipe(
+  const core = Operations.layer.pipe(
     Layer.provideMerge(AvalonChatLayer.layerWithWork),
     Layer.provideMerge(
       AvalonAttachmentStore.layer.pipe(
@@ -930,22 +929,6 @@ describe("Review probes: spaces backbone step 1", () => {
             remaining.map((r) => r.opId),
             ["op_recent"],
           );
-
-          // 3. Slim task update args omit descriptions/notes/bodies.
-          const summary = Operations.summarizeWorkUpdateArgs("W-9", {
-            orgId,
-            key: "W-9",
-            rev: 2,
-            state: "done",
-            title: "Secret title text",
-            note: "Private note body that must not enter avalon_operations",
-          });
-          assert.deepStrictEqual(summary, {
-            key: "W-9",
-            fields: ["note", "state", "title"],
-            state: "done",
-          });
-          assert.notInclude(JSON.stringify(summary), "Private note body");
         }).pipe(Effect.provide(makeLayer(fakeMcp.fetch)));
       }).pipe(Effect.scoped),
   );

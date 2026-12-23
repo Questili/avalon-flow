@@ -1,15 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  AvalonAgentId,
-  AvalonChatId,
-  AvalonOrgId,
-  AvalonPersonId,
-  AvalonWidgetId,
-  type AvalonMessageId,
-} from "@t3tools/contracts";
+import { AvalonAgentId, AvalonChatId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -17,12 +11,12 @@ import { ServerConfig } from "../../../config.ts";
 import * as AvalonChatHub from "../../chat/AvalonChatHub.ts";
 import * as AvalonChatRepository from "../../chat/AvalonChatRepository.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
+import { personCanReadChat, visibleChatsForPerson } from "../../chat/memberAccess.ts";
 import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { handOverLeaverSpaces } from "../../people/leaver.ts";
 import { reopenAsked } from "../../questions/cardTask.ts";
-import { defaultTakenVia, runTaken } from "../../questions/defaultTaken.ts";
 import { planAsk } from "../../questions/openQuestions.ts";
 import {
   markSent,
@@ -33,7 +27,6 @@ import {
   type Attachment,
   type Prepared,
 } from "../../connections/Sending.ts";
-import { deliverHeld } from "../../triggers/heldDelivery.ts";
 import { recordReferences } from "../../triggers/startAgain.ts";
 import { githubClosed } from "../../work/githubEntries.ts";
 import { discussSpaceRecord, pruneTaskChatsForLostAccess } from "../../work/taskDiscuss.ts";
@@ -150,6 +143,7 @@ kinds:
     fields:
       name: { type: text, need: true }
       email: { type: text, as: email }
+      terms: { type: text, long: true }
   people_there:
     title: name
     words: { one: Contact, many: Contacts, add: New contact }
@@ -200,7 +194,7 @@ kinds:
     done: "stage = 'void'"
 roles:
   clerk:
-    accounts: { see: "1 = 1", show: all, do: [add] }
+    accounts: { see: "1 = 1", show: [name, email], do: [add] }
     people_there: { see: "private = 'no'", show: all, do: [add] }
     bills: { see: "private = 'no'", show: all, do: [add, send_out] }
 `;
@@ -444,7 +438,6 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
           now: NOW_MS,
         });
         assert.strictEqual(planned?.untaken, "money");
-        assert.isFalse(planned?.safe);
 
         // Hidden record detection: `bill` is private, so dev cannot read text naming it; rhea can.
         assert.strictEqual(
@@ -470,7 +463,6 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
           about: [repId],
         });
         assert.isFalse(yield* isRecordDone(orgId, repId));
-        assert.strictEqual(defaultTakenVia("q-1"), "default:q-1");
       }).pipe(Effect.provide(testLayer)),
   );
 
@@ -552,8 +544,18 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
           ),
         );
 
-        // Revoke dev's role in workshop and prune -> dev is removed from the record chat.
+        // Dev can open the record, so dev reads its chat, which names it as it is now.
+        const reader = { _tag: "person" as const, orgId, personId: dev };
+        const { chatId } = opened.chat;
+        assert.isTrue(yield* personCanReadChat(orgId, dev, chatId));
+        assert.isTrue((yield* visibleChatsForPerson(reader, [chatId])).has(chatId));
+        const about = Option.getOrThrow(yield* repo.getChat({ orgId, chatId })).task;
+        assert.deepInclude(about, { key: repairId, space: "workshop", state: "open" });
+
+        // Revoke dev's role in workshop and prune -> dev reads it no more, and is removed from the record chat.
         yield* store.setRoles(orgId, { space: "workshop", person: "dev", roles: [], by: "rhea" });
+        assert.isFalse(yield* personCanReadChat(orgId, dev, chatId));
+        assert.isFalse((yield* visibleChatsForPerson(reader, [chatId])).has(chatId));
         assert.isFalse(yield* canPersonSeeRecord(orgId, "dev", repairId));
         yield* pruneTaskChatsForLostAccess(orgId, [AvalonPersonId.make("dev")]);
         const afterMembers = (yield* repo.listMembers({
@@ -639,137 +641,6 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         );
         assert.strictEqual(named, repairId);
       }).pipe(Effect.provide(testLayer)),
-  );
-
-  it.effect(
-    "defaultTaken Undo reverts a Space move and heldDelivery renders Space assignment lines for visible open records only",
-    () =>
-      Effect.gen(function* () {
-        yield* seedCompany;
-        const sql = yield* SqlClient.SqlClient;
-        const store = yield* SpaceRecords.SpaceRecords;
-        const added = yield* store.act(orgId, systemWho("rhea"), {
-          requestId: "seed-undo-held",
-          via: "test",
-          commands: [
-            {
-              do: "add",
-              kind: "repairs",
-              as: "rep",
-              with: { title: "Replace focus ring", tech: "dev" },
-            },
-          ],
-        });
-        if (!("ok" in added)) throw new Error(JSON.stringify(added));
-        const repId = added.wrote.find((w) => w.as === "rep")!.id;
-
-        const questionId = "q-default-1";
-        const chatId = AvalonChatId.make("chat-undo-1");
-        yield* sql`INSERT INTO avalon_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
-            widget_id, question, options_json, default_label, safe, about, intent, asked_at, due_at,
-            act_at, state, raised_at)
-          VALUES (${questionId}, ${orgId}, 'bot1', 'rhea', ${chatId}, 'card', 'w-q-1',
-            'Close repair?', '[]', 'Mark done', 1, ${repId}, 'close', ${NOW_MS}, ${NOW_MS}, ${NOW_MS},
-            'default_taken', ${NOW_MS})`;
-        const moved = yield* store.act(orgId, systemWho("bot1"), {
-          requestId: "take-default-move",
-          via: defaultTakenVia(questionId),
-          commands: [{ do: "move", id: repId, by: "complete" }],
-        });
-        if (!("ok" in moved)) throw new Error(JSON.stringify(moved));
-        const movedRec = yield* store.record(orgId, systemWho(), repId);
-        assert.strictEqual(movedRec?.stage, "fixed");
-
-        const outcome = yield* runTaken(
-          {
-            orgId,
-            personId: AvalonPersonId.make("rhea"),
-            chatId,
-            widgetId: AvalonWidgetId.make("w-note-1"),
-          },
-          {
-            kind: "undo_default",
-            questionId,
-            agentId: "bot1",
-            recordId: repId,
-            key: repId,
-            title: "Replace focus ring",
-            label: "Mark done",
-            seq: moved.seq,
-            rev: movedRec!.rev,
-          },
-        );
-        assert.strictEqual(outcome.title, "Undone");
-        const restored = yield* store.record(orgId, systemWho(), repId);
-        assert.strictEqual(restored?.stage, "open");
-
-        yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
-            audience, agent_id, why_code, why_wakeup_id, waits, relay_json, held_at, deliver_at)
-          VALUES ('hold-1', ${orgId}, ${chatId}, 'dev', ${`avalon-given:${repId}:0:Rhea`},
-            'placeholder', 'chat', 'bot1', 'quiet_hours', NULL, 0, NULL, ${NOW_MS - 60_000}, ${NOW_MS - 1_000})`;
-        const posted: Array<{ readonly body: string; readonly messageId: AvalonMessageId }> = [];
-        const delivered = yield* deliverHeld(orgId, {
-          notice: (input) =>
-            Effect.sync(() => {
-              posted.push({ body: input.body, messageId: input.messageId });
-              return { messageId: input.messageId } as never;
-            }),
-          dismissArrival: () => Effect.void,
-        });
-        assert.strictEqual(delivered, 1);
-        assert.strictEqual(posted.length, 1);
-        assert.include(posted[0]!.body, "Replace focus ring");
-      }).pipe(Effect.provide(testLayer)),
-  );
-
-  it.effect("Undo on a taken default never does what its person may not do themselves", () =>
-    Effect.gen(function* () {
-      yield* seedCompany;
-      const sql = yield* SqlClient.SqlClient;
-      const store = yield* SpaceRecords.SpaceRecords;
-      const added = yield* store.act(orgId, systemWho("rhea"), {
-        requestId: "seed-undo-right",
-        via: "test",
-        commands: [{ do: "add", kind: "bills", as: "b", with: { amount: 100, private: "yes" } }],
-      });
-      if (!("ok" in added)) throw new Error(JSON.stringify(added));
-      const id = added.wrote[0]!.id;
-      const chatId = AvalonChatId.make("chat-undo-right");
-      yield* sql`INSERT INTO avalon_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
-          widget_id, question, options_json, default_label, safe, about, intent, asked_at, due_at,
-          act_at, state, raised_at)
-        VALUES ('q-right', ${orgId}, 'bot1', 'dev', ${chatId}, 'card', 'w-right', 'Cancel it?',
-          '[]', 'Cancel', 1, ${id}, 'close', ${NOW_MS}, ${NOW_MS}, ${NOW_MS}, 'default_taken',
-          ${NOW_MS})`;
-      const taken = yield* store.act(orgId, systemWho("bot1"), {
-        requestId: "take-right",
-        via: defaultTakenVia("q-right"),
-        commands: [{ do: "move", id, by: "cancel" }],
-      });
-      if (!("ok" in taken)) throw new Error(JSON.stringify(taken));
-      const row = (yield* store.record(orgId, systemWho(), id))!;
-      const outcome = yield* runTaken(
-        {
-          orgId,
-          personId: AvalonPersonId.make("dev"),
-          chatId,
-          widgetId: AvalonWidgetId.make("w-right-note"),
-        },
-        {
-          kind: "undo_default",
-          questionId: "q-right",
-          agentId: "bot1",
-          recordId: id,
-          key: id,
-          title: "Bill",
-          label: "Cancel",
-          seq: taken.seq,
-          rev: row.rev,
-        },
-      );
-      assert.include(outcome.text, "You can't change");
-      assert.strictEqual((yield* store.record(orgId, systemWho(), id))?.stage, "void");
-    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a mail's own address is one everyone in the chat can see, and never a guess", () =>
@@ -1030,7 +901,12 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         requestId: "seed-words",
         via: "test",
         commands: [
-          { do: "add", kind: "accounts", as: "acc", with: { name: "Orbit" } },
+          {
+            do: "add",
+            kind: "accounts",
+            as: "acc",
+            with: { name: "Orbit", terms: "Pays in\nsixty days, 5,500 a visit" },
+          },
           { do: "add", kind: "people_there", with: { name: "Asha Verma", account: "$acc" } },
           {
             do: "add",
@@ -1048,6 +924,11 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         "a private record",
       );
       assert.include((yield* unreadableBy(orgId, dev, "Is it 9,100 now?")) ?? "", "a sum");
+      // A field of a record she opens, but may not read, says no more than one she can't open.
+      const repeated = "Orbit pays in sixty days, 5,500 a visit, ok?";
+      assert.include((yield* unreadableBy(orgId, dev, repeated)) ?? "", "a field they can't see");
+      assert.include((yield* unreadableBy(orgId, dev, "Is it 5500 each?")) ?? "", "a field they");
+      assert.isUndefined(yield* unreadableBy(orgId, dev, repeated, dev));
       // Her own words never tell the asker that a record hidden from her exists.
       assert.isUndefined(yield* unreadableBy(orgId, dev, "Did Kabir Anand reply?", dev));
     }).pipe(Effect.provide(testLayer)),

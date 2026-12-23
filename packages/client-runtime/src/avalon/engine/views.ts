@@ -21,11 +21,12 @@ import { createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
-import type { AvalonHookApp } from "../react/avalonHookApp.ts";
+import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
 import { avalonSchedule } from "../react/avalonWorkHooks.ts";
 import type { AvalonEngineListPlace } from "./hooks.ts";
 import {
   AVALON_VIEW_QUERY,
+  avalonBoardLane,
   avalonHoldList,
   avalonListCapabilities,
   avalonListMore,
@@ -109,8 +110,12 @@ interface HeldRows {
 const storageKey = (orgId: string, viewer: string, place: AvalonEngineListPlace, blockId: string) =>
   `avalon:engine:viewChoice:v1:${orgId}:${viewer}:${place.space}:${place.screen}:${blockId}`;
 
+/** For an app with no `localStorage`: a list opened again starts as it was left. */
+const choices = new Map<string, AvalonEngineViewChoice>();
+
 function readLocalChoice(key: string | null): AvalonEngineViewChoice | null {
-  if (key === null || typeof globalThis.localStorage === "undefined") return null;
+  if (key === null) return null;
+  if (typeof globalThis.localStorage === "undefined") return choices.get(key) ?? null;
   try {
     const raw = globalThis.localStorage.getItem(key);
     return raw === null ? null : (JSON.parse(raw) as AvalonEngineViewChoice);
@@ -120,7 +125,8 @@ function readLocalChoice(key: string | null): AvalonEngineViewChoice | null {
 }
 
 function writeLocalChoice(key: string | null, choice: AvalonEngineViewChoice) {
-  if (key === null || typeof globalThis.localStorage === "undefined") return;
+  if (key === null) return;
+  if (typeof globalThis.localStorage === "undefined") return void choices.set(key, choice);
   try {
     if (Object.keys(choice).length === 0) globalThis.localStorage.removeItem(key);
     else globalThis.localStorage.setItem(key, JSON.stringify(choice));
@@ -134,6 +140,7 @@ const sameSpec = (a: AvalonEngineViewSpec, b: AvalonEngineViewSpec) =>
 
 export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   const client = makeAvalonEngineViewsClient(app.runtime);
+  const { useAvalonLiveScope } = makeAvalonLiveHooks(app);
 
   /**
    * Full server-backed views controller for a Space list: all filter types, grouping, sorting,
@@ -180,6 +187,10 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const [saving, setSaving] = useState(false);
     const [saveProblem, setSaveProblem] = useState<string | null>(null);
     const appliedKeptRef = useRef<string | null>(null);
+    const keptRef = useRef<string | null>(null);
+    // Whoever left and came back sees what is true now, not what stood under their finger then.
+    const { active } = useAvalonLiveScope(target);
+    if (!active && held !== null) setHeld(null);
 
     const placeKey = live
       ? JSON.stringify([
@@ -208,11 +219,7 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     const query = avalonViewQuery(asked);
     // In board mode, always ask the server to group by the board lane field so lane counts cover all matches.
     const effectiveGroup =
-      currentView === "board"
-        ? typeof query.group === "string"
-          ? query.group
-          : boardBy
-        : query.group;
+      currentView === "board" ? avalonBoardLane(base, query.group, boardBy) : query.group;
     const effectiveQuery: AvalonViewQuery = {
       ...query,
       ...(effectiveGroup === undefined ? {} : { group: effectiveGroup }),
@@ -227,8 +234,12 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         (currentView === "board" && base.groups === undefined && boardBy !== undefined));
 
     const persistChoice = (choice: AvalonEngineViewChoice) => {
-      writeLocalChoice(localKey, choice);
       if (!live) return;
+      // Typing a search or ticking a filter changes nothing that is kept.
+      const keeps = JSON.stringify([placeKey, choice]);
+      if (keptRef.current === keeps) return;
+      keptRef.current = keeps;
+      writeLocalChoice(localKey, choice);
       void avalonListSend({
         online: () => app.avalonHostConnected(environmentId),
         send: () =>
@@ -243,6 +254,8 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
               choice,
             },
           }),
+      }).then((kept) => {
+        if (!kept.ok) keptRef.current = null;
       });
     };
 
@@ -272,6 +285,7 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         if (appliedKeptRef.current !== placeKey) {
           appliedKeptRef.current = placeKey;
           const kept = result.value.kept;
+          keptRef.current = JSON.stringify([placeKey, kept ?? {}]);
           if (kept !== undefined) {
             writeLocalChoice(localKey, kept);
             const matched =
@@ -313,6 +327,8 @@ export function makeAvalonEngineViewsHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       place?.screen,
       place?.record,
       base.id,
+      // A page kept on the device shows before its host answers; the host's own read asks again.
+      base,
       seq,
     ]);
 

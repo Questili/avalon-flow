@@ -71,18 +71,6 @@ features:
       - apps/web/src/avalon/AvalonChatView.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonChatScreen.test.tsx
 
-  - id: money-in-check
-    name: Ask Finance whether incoming money matches the bank
-    tab: chats
-    web: [home, chat, card:Money in against the bank]
-    phone: [tab:chats, AvalonChat, card:Money in against the bank]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [money_in_check]
-    note: Uses stored bank evidence, says what it covers, and changes no money.
-    proof:
-      - apps/server/src/avalon/work/statements/moneyInCheck.test.ts
-    walk: [web, phone]
-
   - id: chat-kept-true
     name: An agent takes back or puts right its plain message nobody has read yet; the owner side can show what it said, the last version only
     tab: chats
@@ -151,7 +139,7 @@ features:
       it by telling the agent in its chat, or from the host with `avalon lead character`; its history
       brings back an older one. Other people's turns carry only its voice. "Undo it" in the owner's
       chat shows the agent what it changed lately, so it can put it back.
-    tools: [doc_edit, doc_restore, record_update, record_assign]
+    tools: [doc_edit, doc_restore]
     proof:
       - apps/server/src/avalon/lead/LeadPrompt.test.ts
       - apps/server/src/avalon/docs/docs.test.ts
@@ -170,7 +158,6 @@ features:
       - .agents/skills/verify-avalon/scripts/role-card-parity.sh
       - apps/server/src/avalon/widgets/registry.test.ts
       - apps/server/src/avalon/visualSeal.test.ts
-      - apps/server/src/avalon/ui/AvalonUi.test.ts
       - packages/client-runtime/src/avalon/avalonUiRuntime.test.ts
       - apps/web/src/avalon/AvalonUiBlock.browser.test.tsx
       - packages/client-runtime/src/avalon/avalonCardPresentation.test.ts
@@ -386,18 +373,6 @@ features:
       - apps/web/src/avalon/AvalonCards.browser.test.tsx
       - apps/mobile/src/features/chats/widgets/AvalonChoiceCard.test.tsx
 
-  - id: statements
-    name: Read a bank statement and match its rows
-    tab: chats
-    web: [chat, card:Statement]
-    phone: [tab:chats, AvalonChat, card:Statement]
-    roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [statement_read, statement_rows]
-    proof:
-      - apps/server/src/avalon/work/statements/statements.test.ts
-      - apps/server/src/avalon/work/statements/statementMatch.test.ts
-    walk: [web, phone]
-
   - id: bills
     name: Read many bills at once into suggested expenses
     tab: chats
@@ -407,7 +382,6 @@ features:
     tools: [bills_add, bill_read, bill_cut, bills_list, bill_set, bill_recut]
     note: The batch's card says what was read, the totals by category in each currency and the bills that need the person by name; Keep all keeps exactly the clean set it shows, and its Review opens the batch's list. It says when the reader's daily limit pauses reading. A photo or page holding several bills is cut into pieces, and each piece is read as its own bill.
     proof:
-      - apps/server/src/avalon/work/bills.test.ts
       - packages/client-runtime/src/avalon/avalonBills.test.ts
       - apps/web/src/avalon/AvalonBills.browser.test.tsx
       - apps/mobile/src/features/chats/state/avalonBillsPick.test.ts
@@ -606,7 +580,6 @@ features:
       a row leads with who has it, agents by name, except on the reader's own Tasks for their own,
       and leaves out what its heading or every row already says. On the web the open task's row
       leaves its question to the task beside it.
-    tools: [records_query, record_get]
     proof:
       - packages/client-runtime/src/avalon/avalonWorkList.test.ts
       - packages/client-runtime/src/avalon/avalonTasksList.test.ts
@@ -644,7 +617,6 @@ features:
       and notes wait under More. Give it to lets you pick one or more people right at the top on
       both web and phone. The web Due is a date button with a calendar. Teammates can add a task in
       any project they are on.
-    tools: [record_create]
     proof:
       - packages/client-runtime/src/avalon/avalonWorkForms.test.ts
       - .agents/skills/verify-avalon/scripts/assign-member-sees.sh
@@ -658,7 +630,6 @@ features:
     phone: [tab:tasks, AvalonWorkItem]
     form: true
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    tools: [record_update, record_link]
     depth_reason: >-
       The owner chose a full page for the task record (K125) so the next step, details, brief and
       activity all fit; its controls are menus and an inline edit on that page, not a form page.
@@ -670,7 +641,6 @@ features:
       (checklist lines, never tasks) show open ones first, then Show N more and one "N done" row
       that opens in place; all steps ticked leaves it open. There are no task codes.
     proof:
-      - apps/server/src/avalon/work/AvalonRecords.test.ts
       - packages/client-runtime/src/avalon/avalonWork.test.ts
       - packages/client-runtime/src/avalon/avalonWorkChanges.test.ts
       - packages/client-runtime/src/avalon/avalonTaskRecord.test.ts
@@ -684,7 +654,6 @@ features:
     phone: [tab:tasks, AvalonWorkItem, AvalonWorkAssign]
     form: true
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    tools: [record_assign]
     proof:
       - apps/server/src/avalon/lead/messagesToPeople.test.ts
       - .agents/skills/verify-avalon/scripts/assign-member-sees.sh
@@ -698,13 +667,11 @@ features:
     phone: [tab:tasks, AvalonWorkItem, AvalonWorkHandBack]
     form: true
     roles: { owner: none, co_owner: none, lead: both, member: both }
-    tools: [record_hand_back]
     note: >-
       It goes back to whoever gave it: the person who asked the agent for it, or the agent when it
       gave it on its own.
     proof:
       - packages/client-runtime/src/avalon/avalonWork.test.ts
-      - apps/server/src/avalon/work/AvalonRecords.test.ts
       - .agents/skills/verify-avalon/scripts/asker-is-giver.sh
     walk: [web, phone]
 
@@ -714,12 +681,13 @@ features:
     web: [tasks, "?task", section:Discuss]
     phone: [tab:tasks, AvalonWorkItem, section:Discuss]
     roles: { owner: both, co_owner: both, lead: both, member: both }
-    tools: [avalon_chat_post, avalon_chat_read, record_comment]
+    tools: [avalon_chat_post, avalon_chat_read]
     note: >-
       Discuss opens a direct chat for two, a task discussion for a group. Existing groups keep
       their history. Picking someone never grants task access.
     proof:
-      - apps/server/src/avalon/work/taskDiscuss.test.ts
+      - apps/server/src/avalon/mcp/taskChatTools.test.ts
+      - apps/server/src/avalon/spaceEngine/service/chatRefs.test.ts
       - packages/client-runtime/src/avalon/avalonChatListRows.test.ts
       - .agents/skills/verify-avalon/scripts/task-discuss.sh
       - apps/web/src/avalon/AvalonTaskDiscuss.browser.test.tsx
@@ -739,7 +707,6 @@ features:
       Anyone on a task's project, its lead or not, may mark it Private and undo their own mark; one
       line under it says who still sees it. Sharing with the team is owner-level.
     proof:
-      - apps/server/src/avalon/work/AvalonRecords.test.ts
       - .agents/skills/verify-avalon/scripts/private-task-hidden.sh
       - .agents/skills/verify-avalon/scripts/lead-undoes-only-me.sh
     walk: [web, phone]
@@ -766,9 +733,7 @@ features:
       A member, a project's lead too, reaches it read-only once the owner turns on Can see Money on
       their teammate sheet, and then sees only what is shared with the team and the quotes and
       invoices of projects they are on; without it, no amount. Leading a project opens no Money.
-    tools: [money_summary, money_query]
     proof:
-      - apps/server/src/avalon/work/money.test.ts
       - packages/client-runtime/src/avalon/avalonMoney.test.ts
       - .agents/skills/verify-avalon/scripts/member-no-money.sh
       - apps/web/src/avalon/AvalonWorkMoney.browser.test.tsx
@@ -786,7 +751,6 @@ features:
       co-owner only.
     proof:
       - packages/client-runtime/src/avalon/avalonMoneyHome.test.ts
-      - apps/server/src/avalon/work/money.test.ts
       - apps/web/src/avalon/AvalonWorkMoney.browser.test.tsx
     walk: [phone]
 
@@ -799,7 +763,6 @@ features:
     proof:
       - packages/client-runtime/src/avalon/avalonLists.test.ts
       - packages/client-runtime/src/avalon/avalonMoneyLists.test.ts
-      - apps/server/src/avalon/work/AvalonRecords.test.ts
       - apps/web/src/avalon/space/ListBlock.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonSpaceSlots.test.tsx
 
@@ -816,7 +779,6 @@ features:
     proof:
       - apps/mobile/src/features/chats/AvalonListEntryNew.test.tsx
       - packages/client-runtime/src/avalon/avalonLists.test.ts
-      - apps/server/src/avalon/work/AvalonRecords.test.ts
     walk: [web]
 
   - id: shared-list-edit
@@ -829,7 +791,6 @@ features:
     roles: { owner: both, co_owner: both, lead: both, member: both }
     proof:
       - packages/client-runtime/src/avalon/avalonLists.test.ts
-      - apps/server/src/avalon/work/AvalonRecords.test.ts
       - apps/mobile/src/features/chats/AvalonSpaceValues.test.tsx
     walk: [web]
 
@@ -841,7 +802,6 @@ features:
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     proof:
-      - apps/server/src/avalon/work/AvalonRecords.test.ts
       - apps/web/src/avalon/space/RecordBlock.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonSpaceValues.test.tsx
 
@@ -855,9 +815,7 @@ features:
     note: >-
       Record payment is an invoice's one main button and the only way to mark it paid; it starts at
       what is still owed. A draft invoice takes no payment until it is issued, and says what Issue does.
-    tools: [payment_record, money_propose]
     proof:
-      - apps/server/src/avalon/work/money.test.ts
       - .agents/skills/verify-avalon/scripts/quote-invoice-loop.sh
     walk: [web, phone]
 
@@ -872,7 +830,7 @@ features:
     depth_reason: >-
       An entry opens on the full record page (K125), and making its PDF is a step of that page
       with Back to the entry, as on web.
-    tools: [avalon_document, avalon_recipes, avalon_issue, avalon_recipe_undo]
+    tools: [avalon_document, avalon_recipes, avalon_recipe_undo]
     proof:
       - .agents/skills/verify-avalon/scripts/invoice-multiturn-pdf.sh
       - apps/server/src/avalon/gendocs/render.test.ts
@@ -887,7 +845,6 @@ features:
     phone: [tab:money, menu:Add, AvalonReceiptNew]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [avalon_receipt]
     proof: [apps/server/src/avalon/gendocs/compute.test.ts]
     walk: [web, phone]
 
@@ -915,7 +872,6 @@ features:
     roles: { owner: both, co_owner: both, lead: none, member: none }
     note: Also from the Expenses list. The first one makes the Expenses list.
     proof:
-      - apps/server/src/avalon/work/money.test.ts
       - packages/client-runtime/src/avalon/avalonMoneyForms.test.ts
       - apps/mobile/src/features/chats/state/avalonBillsPick.test.ts
     walk: [web]
@@ -932,7 +888,6 @@ features:
       - packages/client-runtime/src/avalon/avalonBills.test.ts
       - packages/client-runtime/src/avalon/avalonPhotoFit.test.ts
       - apps/web/src/avalon/AvalonCards.browser.test.tsx
-      - apps/server/src/avalon/work/bills.test.ts
     walk: [phone]
 
   - id: bills-review
@@ -959,7 +914,6 @@ features:
     proof:
       - packages/client-runtime/src/avalon/avalonBills.test.ts
       - apps/web/src/avalon/AvalonBills.browser.test.tsx
-      - apps/server/src/avalon/work/bills.test.ts
       - apps/mobile/src/features/chats/state/avalonBillsPick.test.ts
       - apps/server/src/avalon/rpcAccess.test.ts
 
@@ -982,7 +936,6 @@ features:
     phone: [tab:money, menu:Add, AvalonBudget]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [budget_set]
     proof:
       - packages/client-runtime/src/avalon/avalonBudget.test.ts
       - apps/web/src/avalon/AvalonPlaceCombobox.browser.test.tsx
@@ -1025,9 +978,7 @@ features:
     web: [money, "?dates"]
     phone: [tab:money, AvalonDates]
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [dates_query]
     proof:
-      - apps/server/src/avalon/work/money.test.ts
       - .agents/skills/verify-avalon/scripts/owner-money-forms.sh
       - apps/web/src/avalon/AvalonWorkDates.browser.test.tsx
     walk: [phone]
@@ -1060,47 +1011,24 @@ features:
       switch sits on the tab with each side's count, opening on Mine when it holds something.
       Each row leads with one fact: overdue money in red, a month without contact in amber, a late
       next step in red. The search box says how many clients it covers.
-    tools: [client_read]
     proof:
-      - apps/server/src/avalon/work/crm.test.ts
       - packages/client-runtime/src/avalon/avalonWorkClients.test.ts
       - apps/web/src/avalon/AvalonWorkClients.browser.test.tsx
       - apps/mobile/src/features/chats/state/useAvalonClientsList.test.tsx
 
   - id: space-prospects
-    name: Prospects, a space each person arranges for themselves, by a tap or through their agent
+    name: Prospects, where work someone may buy is followed up
     tab: clients
     web: [home, "button:Prospects"]
     phone: [tab:clients, button:Prospects, AvalonSpace]
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: >-
-      Opens from the dock at /space/prospects. Each person has their own layout, starting from
-      the starter one; the screen switches a part's view, undoes, or goes back to the starter.
-      What it shows is only what that person's Clients and Deals already let them read. It stays
-      out of the dock until they can see a prospect or a deal, or their agent brings it in. The
-      starter adds a deal with Deals' own form and opens a deal's whole page, Won and Lost
-      included. On the phone Clients opens the space even when unpinned; Clients keeps Deals
-      available for the first deal and older hosts.
-    tools:
-      [
-        space_catalogue,
-        space_read,
-        space_shape,
-        space_map,
-        space_guide,
-        space_draft,
-        space_check,
-        space_publish_ask,
-        space_manage_ask,
-        space_find,
-        space_do,
-      ]
+      Opens from the dock at /space/prospects. It shows each person only what their role in the Space
+      opens. On the phone Clients opens it even when it is not pinned.
     proof:
-      - apps/server/src/avalon/spaces/AvalonSpaces.test.ts
       - apps/web/src/avalon/space/SpaceDeal.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonSpaceRows.test.tsx
       - apps/mobile/src/features/chats/AvalonSpaceSlots.test.tsx
-      - apps/server/src/avalon/spaces/patch.test.ts
       - packages/contracts/src/avalonSpaceOutline.test.ts
 
   - id: client
@@ -1116,7 +1044,6 @@ features:
       the phone), then one counted row each for Contacts, Deals, Invoices and quotes, Files and
       Last contact. On the phone adding sits under the bar's Add and Edit under More.
     proof:
-      - apps/server/src/avalon/work/crm.test.ts
       - packages/client-runtime/src/avalon/avalonWorkClients.test.ts
       - .agents/skills/verify-avalon/scripts/member-no-money.sh
       - .agents/skills/verify-avalon/scripts/member-refused-client.sh
@@ -1147,7 +1074,6 @@ features:
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
     proof:
-      - apps/server/src/avalon/work/crm.test.ts
       - apps/web/src/avalon/AvalonContactDialog.browser.test.tsx
     walk: [phone]
 
@@ -1158,11 +1084,9 @@ features:
     phone: [tab:clients, AvalonClient, menu:Add, AvalonTouchForm]
     form: true
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [touch_log]
     note: A teammate's turn logs contact only with a client they all see; a private one answers as none.
     proof:
       - .agents/skills/verify-avalon/scripts/role-card-parity.sh
-      - apps/server/src/avalon/work/crm.test.ts
       - .agents/skills/verify-avalon/scripts/private-client-unnamed.sh
       - apps/web/src/avalon/AvalonFormDiscardGuards.browser.test.tsx
     walk: [phone]
@@ -1178,9 +1102,7 @@ features:
       lead or not, can edit its details and pin a note; its notes, price and terms need Can see
       Money. The lead is a label for who is asked first. Money and access controls stay with the
       owner level.
-    tools: [project_note]
     proof:
-      - apps/server/src/avalon/work/AvalonRecords.test.ts
       - .agents/skills/verify-avalon/scripts/private-task-hidden.sh
       - .agents/skills/verify-avalon/scripts/lead-adds-milestone.sh
       - packages/client-runtime/src/avalon/avalonWorkForms.test.ts
@@ -1197,10 +1119,7 @@ features:
       private and those under a private client. The web shows a board with Won and Lost at its
       end; at phone width and on the phone, a list by stage. Totals stay per currency. The
       phone's Mine / Everyone switch is on the tab, as on Clients.
-    tools: [deal_stages, pipeline_read]
     proof:
-      - apps/server/src/avalon/work/deals.test.ts
-      - apps/server/src/avalon/sales/pipeline.test.ts
       - packages/client-runtime/src/avalon/avalonDeals.test.ts
       - apps/web/src/avalon/AvalonDeals.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonSpaceSlots.test.tsx
@@ -1216,8 +1135,6 @@ features:
       the deal shows them under Concerns raised. What we hear counts, on the server, how many deals
       raised each and how many of those are open, won and lost, over the deals the reader sees.
     proof:
-      - apps/server/src/avalon/work/deals.test.ts
-      - apps/server/src/avalon/sales/pipeline.test.ts
       - packages/client-runtime/src/avalon/avalonDeals.test.ts
       - apps/web/src/avalon/space/SpaceDealFigures.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonSpaceSlots.test.tsx
@@ -1232,7 +1149,6 @@ features:
       A row of What we hear opens the deals that raised it, each with its client and its stage or
       Won or Lost, under the same who-sees-what and whose filter as the count; one opens its page.
     proof:
-      - apps/server/src/avalon/sales/pipeline.test.ts
       - packages/client-runtime/src/avalon/avalonDeals.test.ts
       - apps/mobile/src/features/chats/state/avalonLinkStack.test.ts
       - apps/web/src/avalon/space/SpaceDealFigures.browser.test.tsx
@@ -1249,7 +1165,6 @@ features:
       still sees it; a quote of its client is linked from a picker. Only the owner level marks it
       private.
     proof:
-      - apps/server/src/avalon/work/deals.test.ts
       - apps/web/src/avalon/AvalonDeals.browser.test.tsx
     walk: [phone]
 
@@ -1262,7 +1177,6 @@ features:
     roles: { owner: both, co_owner: both, lead: both, member: both }
     note: A new deal names its first next step, or says there is none yet.
     proof:
-      - apps/server/src/avalon/work/deals.test.ts
       - apps/web/src/avalon/space/SpaceDeal.browser.test.tsx
     walk: [phone]
 
@@ -1278,7 +1192,7 @@ features:
       anything is written. Earlier imports are listed with Undo. Also in the command palette, and
       on the host as `avalon import`.
     proof:
-      - apps/server/src/avalon/work/importFile.test.ts
+      - apps/server/src/avalon/spaceEngine/transfer/csvFile.test.ts
       - packages/client-runtime/src/avalon/avalonImport.test.ts
       - apps/web/src/avalon/AvalonImport.browser.test.tsx
     walk: [phone]
@@ -1294,7 +1208,6 @@ features:
       Title, value, expected day, came from and the quote, from a picker of its client's quotes;
       the client stays. Web and phone send the same change.
     proof:
-      - apps/server/src/avalon/work/deals.test.ts
       - packages/client-runtime/src/avalon/avalonDeals.test.ts
       - apps/web/src/avalon/AvalonDeals.browser.test.tsx
     walk: [phone]
@@ -1310,7 +1223,6 @@ features:
       Spaces › Prospects. On a phone, editors also open Prospects, Team layout, then Stages. Only
       owners remove stages, reassign open deals or set reminder timing.
     proof:
-      - apps/server/src/avalon/work/deals.test.ts
       - apps/web/src/avalon/AvalonDeals.browser.test.tsx
     walk: [phone]
 
@@ -1320,7 +1232,6 @@ features:
     web: [settings, section:Spaces]
     phone: [SettingsAvalon, AvalonSections]
     roles: { owner: both, co_owner: both, lead: none, member: none }
-    tools: [company_sections]
     note: >-
       Off hides Prospects, the sales pipeline, deal stages on client and project pages, New deal,
       deal search hits, nudges, the Monday pipeline and deal tools for everyone; nothing is deleted,
@@ -1331,7 +1242,6 @@ features:
     proof:
       - packages/client-runtime/src/avalon/avalonShell.test.ts
       - apps/web/src/avalon/AvalonDeals.browser.test.tsx
-      - apps/server/src/avalon/shell/AvalonShell.test.ts
     walk: [phone]
 
   - id: sections-settings
@@ -1370,9 +1280,7 @@ features:
       The owner, a co-owner or anyone on it puts people and agents on it and takes them off; also
       from a teammate's sheet and when making a project. The person is told once, with
       a link; taken off, its tasks leave their list at once.
-    tools: [record_update]
     proof:
-      - apps/server/src/avalon/work/AvalonRecords.test.ts
       - packages/client-runtime/src/avalon/avalonWorkClients.test.ts
       - .agents/skills/verify-avalon/scripts/project-people-loop.sh
     walk: [web, phone]
@@ -1463,7 +1371,6 @@ features:
     note: >-
       On the web Lists is in the sidebar; on the phone under More on Tasks. Without Money a person sees
       only the lists the company shares with the team.
-    tools: [list_define]
     proof:
       - apps/web/src/avalon/AvalonListsPage.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonFilesPhone.test.tsx
@@ -1589,7 +1496,6 @@ features:
       proposal card is posted; the host's refusals (a taken name or key prefix, Avalon Flow's own
       lists, a section turned off) show as it says them.
     proof:
-      - apps/server/src/avalon/work/listNew.test.ts
       - packages/client-runtime/src/avalon/avalonListNew.test.ts
       - apps/web/src/avalon/AvalonListsPage.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonFilesPhone.test.tsx
@@ -1733,7 +1639,6 @@ features:
       its alerts named. Teammates do not see the section.
     proof:
       - packages/client-runtime/src/avalon/avalonBankSenders.test.ts
-      - apps/server/src/avalon/work/statements/bankSenders.test.ts
       - apps/web/src/avalon/settings/AvalonBankSendersSection.browser.test.tsx
       - apps/web/src/avalon/AvalonSettingsMoved.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonBankSenders.test.tsx
@@ -1767,18 +1672,6 @@ features:
       - apps/server/src/avalon/connections/MailEndToEnd.test.ts
       - apps/web/src/avalon/settings/AvalonBillSendersSection.browser.test.tsx
     walk: [phone]
-
-  - id: statement-passwords
-    name: Saved statement passwords, and forgetting one
-    tab: settings
-    web: [settings, section:Connections, button:Statement passwords]
-    roles: { owner: web, co_owner: web, lead: none, member: none }
-    note: >-
-      Lists each bank account whose statement password Avalon Flow keeps, with when it was saved and never
-      the password, each with Forget; the confirmation says the password is asked for again with the
-      next statement. Only the owner or a co-owner sees the row; the phone has no screen for it yet.
-    proof:
-      - apps/web/src/avalon/settings/AvalonStatementPasswordsSection.browser.test.tsx
 
   - id: kins-computer
     name: Avalon Flow's computer, its space and backups, what stops agents now, and the fixes
@@ -2308,7 +2201,6 @@ features:
     walk: [web, phone]
 
   - id: bottom-bar
-    tools: [space_shape]
     name: Choose and reorder the tabs between Chats and Files
     synonyms:
       [Pin, Pin Space, Unpin, Unpin Space, Reorder bar, Reorder bottom bar, Bottom bar, Move Space]
@@ -2319,8 +2211,46 @@ features:
     note: Each person can follow the team default or save their own order. Owners and co-owners can change the team default.
     proof:
       - apps/mobile/src/features/chats/components/avalonDockTitles.test.ts
-      - apps/server/src/avalon/spaces/AvalonSpaces.test.ts
       - apps/web/src/avalon/AvalonNav.browser.test.tsx
+
+  - id: space-open
+    name: Open a Space, its lists and records, and add or change a record
+    synonyms: [Open a Space, Open a record, Add a record, Change a record]
+    tab: chats
+    web: [home, "section:Spaces"]
+    phone: [AvalonEngine, AvalonEngineRecord, AvalonEngineForm]
+    roles: { owner: both, co_owner: both, lead: both, member: both }
+    note: A Space shows each person the records their role in it opens, and offers only what that role may do.
+    tools: [space_map, space_find, space_do]
+    proof:
+      - apps/server/src/avalon/spaceEngine/store/SqlSpaceStore.test.ts
+      - apps/web/src/avalon/engine/EnginePage.browser.test.tsx
+      - apps/mobile/src/features/chats/engine/enginePage.test.ts
+
+  - id: space-draft
+    name: Look over a new or changed Space before it goes live
+    synonyms: [Space draft, Publish a Space, Build a Space]
+    tab: chats
+    web: [home, "section:Spaces"]
+    phone: [tab:chats, AvalonEngineDraft]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    note: An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it.
+    tools: [space_guide, space_draft, space_check, space_publish_ask]
+    proof:
+      - apps/web/src/avalon/engine/EngineAdjust.browser.test.tsx
+    walk: [phone]
+
+  - id: space-manage
+    name: Choose who uses a Space and in which role, go back to an earlier version, and turn its automations on or off
+    synonyms: [Space people, Space roles, Space automations, Space versions]
+    tab: chats
+    web: [home, "section:Spaces"]
+    phone: [AvalonEngine, AvalonEngineManage]
+    roles: { owner: both, co_owner: both, lead: none, member: none }
+    tools: [space_manage_ask, space_trigger]
+    proof:
+      - apps/web/src/avalon/engine/EngineHistory.browser.test.tsx
+      - apps/mobile/src/features/chats/engine/govern/govern.test.ts
 
   - id: spaces-off-bar
     name: Open a Space that is not pinned
@@ -2346,7 +2276,6 @@ features:
     rpcs: [avalon.spaces.proposeAction, avalon.spaces.confirmAction, avalon.spaces.cancelAction]
     note: Only actions offered on the open record are available. Held changes require the same person's confirmation.
     proof:
-      - apps/server/src/avalon/spaces/SpacesStressParity.test.ts
       - apps/web/src/avalon/space/RecordBlock.browser.test.tsx
       - apps/mobile/src/features/chats/AvalonSpaceValues.test.tsx
       - apps/mobile/src/features/chats/AvalonSpaceActions.test.tsx
@@ -2485,30 +2414,6 @@ features:
     tools:
       [
         list_people,
-        list_tasks,
-        create_task,
-        update_task,
-        create_project,
-        update_project,
-        create_client,
-        update_client,
-        log_contact,
-        list_deals,
-        create_deal,
-        update_deal,
-        add_promise,
-        close_promise,
-        write_doc,
-        list_invoices,
-        open_invoice,
-        draft_invoice,
-        list_lists,
-        list_entries,
-        add_entry,
-        update_entry,
-        read_numbers,
-        record_number,
-        list_waiting,
         list_needs_you,
         answer_card,
         list_chats,
@@ -2516,26 +2421,6 @@ features:
         ask_agent,
         get_agent_reply,
         send_message,
-        search,
-        list_my_tasks,
-        get_task,
-        set_task_state,
-        find,
-        open_project,
-        open_client,
-        read_doc,
-        money_summary,
-        search_memory,
-        tick_task_step,
-        hand_task_back,
-        nudge_task,
-        hand_over_tasks,
-        add_link,
-        set_project_note,
-        restore_doc_version,
-        undo_memory_change,
-        budgets,
-        save_goal,
       ]
     note: >-
       A person makes a key for their own coding agent (Claude Code, Codex, Cursor), which acts as
@@ -2562,7 +2447,6 @@ features:
       - apps/web/src/avalon/AvalonTasksKeys.browser.test.tsx
       - apps/server/src/avalon/tasksKey/TasksKeys.test.ts
       - apps/server/src/avalon/tasksKey/mcp.test.ts
-      - apps/server/src/avalon/tasksKey/reads.test.ts
     walk: [phone]
 
   - id: teammate-coding-agent-keys
@@ -2602,18 +2486,6 @@ features:
       - packages/client-runtime/src/avalon/avalonJoin.test.ts
       - apps/web/src/avalon/AvalonInviteRoute.browser.test.tsx
     walk: [phone]
-
-  - id: watched-numbers
-    name: Read and record watched numbers with an agent
-    tab: chats
-    roles: { owner: none, co_owner: none, lead: none, member: none }
-    tools: [number_record, numbers_read, numbers_watch]
-    note: >-
-      No screen on web or phone: a number's keeper tells its person in chat when it goes outside a
-      limit, and Needs you never lists it. Old Numbers addresses open Avalon Flow's home on web and Chats
-      on the phone.
-    proof:
-      - apps/server/src/avalon/numbers/AvalonNumbers.test.ts
 
 unlisted:
   "rpc:avalon.scopes.transfer": Served; moves a chat to another access scope. No screen offers it yet, and the server decides who may.
@@ -2655,3 +2527,6 @@ unlisted:
   "phone:AvalonFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
   "rpc:avalon.files.chips": Served on every host; the web and phone Files screens don't use it yet.
   "rpc:avalon.files.check": Served on every host; the web and phone Files screens don't use it yet.
+  "rpc:avalon.engine.waits": Served; what waits on a person across Spaces. The clients read it through the Waiting list instead.
+  "rpc:avalon.engine.triggerCreate": Served; an automation is made by asking an agent, and no screen has a form for it yet.
+  "rpc:avalon.engine.draftSave": Served; a draft is changed by asking an agent or in Adjust, and no screen saves its text by hand yet.

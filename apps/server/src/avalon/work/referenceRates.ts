@@ -347,18 +347,6 @@ export const effectiveRates = Effect.fn("ReferenceRates.effectiveRates")(functio
   return { rates, held };
 });
 
-/** The rate an estimate dated `day` uses for one currency, or none (`effectiveRates`). */
-export const effectiveRate = Effect.fn("ReferenceRates.effectiveRate")(function* (
-  orgId: AvalonOrgId,
-  currency: string,
-  home: string,
-  day: string,
-  monthEnded?: number,
-) {
-  const [found] = (yield* effectiveRates(orgId, home, [currency], day, monthEnded)).rates;
-  return found;
-});
-
 /**
  * What a company's profile shows of the reference rates: the newest day's rate into `home` for
  * every other currency held, and how the host's fetch went. Nothing before the first try.

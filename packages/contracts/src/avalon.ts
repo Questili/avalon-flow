@@ -36,6 +36,7 @@ export * from "./avalonWire.ts";
 export * from "./avalonWorkRows.ts";
 export * from "./avalonWorkMove.ts";
 export * from "./avalonFinance.ts";
+export * from "./avalonPlaces.ts";
 export * from "./avalonMoneyAnswers.ts";
 export * from "./avalonStatements.ts";
 export * from "./avalonSecretRequest.ts";

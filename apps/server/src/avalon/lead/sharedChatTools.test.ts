@@ -1,6 +1,6 @@
-import { handlers as workHandlers } from "../work/mcp/handlers.ts";
+import { handlers as companyHandlers } from "../lead/mcp/companyTools.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
-import { AvalonWorkToolkit } from "../work/mcp/tools.ts";
+import { AvalonCompanyToolkit } from "../lead/mcp/companyTools.ts";
 import { pairSession } from "../auth/ProofKeySessions.testkit.ts";
 import { avalonSecretsTest } from "./layer.testkit.ts";
 import { assert, it } from "@effect/vitest";
@@ -50,8 +50,6 @@ import * as Writer from "../memory/MemoryWriter.ts";
 import * as AvalonToolGate from "../mcp/AvalonToolGate.ts";
 import { recordingSchedules } from "../triggers/avalonSchedules.testkit.ts";
 import * as Handoff from "./Handoff.ts";
-import * as Reach from "./Reach.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
 import * as Lead from "./LeadMemory.ts";
 import { handlers as leadHandlers } from "./mcp/handlers.ts";
 import { AvalonLeadToolkit } from "./mcp/tools.ts";
@@ -60,6 +58,9 @@ import { CLOSED_TO_TEAMMATES_UNNAMED } from "../connections/turnMailbox.ts";
 import { MAIL_PRESETS } from "../connections/mailProviders.ts";
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { PRIVATE_DESTINATION, PRIVATE_UNOPENED, SHARED_REFUSAL } from "./Audience.ts";
+import { systemWho } from "../spaceEngine/service/chatRefs.ts";
+import * as SpaceRecords from "../spaceEngine/service/SpaceRecords.ts";
+import { publishStarters, worksInTasks } from "../spaceEngine/tasks.testkit.ts";
 import { AvalonChatToolkit, handlers as chatHandlers } from "../mcp/AvalonChatToolkit.ts";
 
 // Ambermill: Rhea owns it; Zoya and Dev are teammates in the "Plans" group with the Chief of staff.
@@ -129,7 +130,7 @@ const avalonServices = Layer.unwrap(
 );
 const layer = Layer.mergeAll(
   McpHttpServer.toolkitRegistration(AvalonLeadToolkit, leadHandlers),
-  McpHttpServer.toolkitRegistration(AvalonWorkToolkit, workHandlers),
+  McpHttpServer.toolkitRegistration(AvalonCompanyToolkit, companyHandlers),
   ConnectionsMcp.registration,
   McpHttpServer.toolkitRegistration(AvalonChatToolkit, chatHandlers),
   AvalonToolGate.layer,
@@ -184,7 +185,7 @@ const call = Effect.fn("test.call")(function* (name: string, args: Record<string
 });
 
 it.effect(
-  "through the agent's tools, direct and group chats enforce who may define lists and set or stop routines and reminders",
+  "through the agent's tools, direct and group chats enforce who may set or stop routines and reminders",
   () =>
     Effect.andThen(
       TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
@@ -280,50 +281,7 @@ it.effect(
             sourceEventId,
             ...extra,
           });
-        const askList = (sourceEventId: string, extra: Record<string, unknown> = {}) =>
-          call("list_define", {
-            sourceEventId,
-            name: "Suppliers",
-            noun: "supplier",
-            prefix: "SUP",
-            team: true,
-            ...extra,
-          });
-        const ask = "Create a team list of suppliers.";
-        const directList = yield* askList(yield* sayDirect(ask));
-        assert.isTrue(directList.ok, directList.text);
-        assert.include(directList.text, "proposed");
-        for (const speaker of [owner, teammate]) {
-          const groupList = yield* askList(yield* says(speaker, ask));
-          assert.isTrue(groupList.ok, groupList.text);
-          assert.include(groupList.text, "proposed");
-        }
-        // Money and private lists stay owner-level in shared and teammate turns.
-        const moneyRefused = yield* askList(yield* sayDirect("Track supplier spend."), {
-          name: "Spend",
-          prefix: "SPD",
-          amount: true,
-        });
-        assert.isFalse(moneyRefused.ok);
-        assert.include(moneyRefused.text, "Only an owner");
-        const privateRefused = yield* askList(yield* sayDirect("Make a private list."), {
-          name: "Secrets",
-          prefix: "SEC",
-          team: false,
-        });
-        assert.isFalse(privateRefused.ok);
-        assert.include(privateRefused.text, "Only an owner");
-        const request = yield* chats.send(owner, {
-          chatId: ownerChat,
-          body: ask,
-          clientMessageId: "owner-list",
-        });
-        const allowed = yield* askList(
-          `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message: request })}`,
-        );
-        assert.isTrue(allowed.ok, allowed.text);
-        assert.include(allowed.text, "proposed");
-
+        yield* publishStarters(orgId, owner.personId);
         const sourceEventId = yield* sayDirect("Every Monday at 9 list my open tasks.");
         const setPersonal = yield* personal(sourceEventId);
         assert.isTrue(setPersonal.ok, setPersonal.text);
@@ -400,37 +358,36 @@ it.effect(
         const before = yield* roomPosts();
         // A personal scheduled run uses the same tools and access as the teammate's typed turn:
         // own and shared tasks work, relays reach named teammates, and owner-only tools stay refused.
-        const ownTask = yield* call("record_create", {
-          records: [{ title: "My own reminder task", owner: "me" }],
+        const store = yield* SpaceRecords.spaceStore();
+        yield* worksInTasks(orgId, teammate.personId, owner.personId);
+        const added = yield* call("space_do", {
+          commands: [
+            { do: "add", kind: "tasks", with: { what: "My own reminder task", owner: "me" } },
+          ],
         });
-        assert.isTrue(ownTask.ok, ownTask.text);
-        const workRows = () => sql<{ key: string; owner_id: string; title: string; notes: string }>`
-          SELECT key, owner_id, title, notes FROM avalon_records WHERE org_id = ${orgId}
-            AND register_id = 'work' ORDER BY key`;
-        const [work] = yield* workRows();
-        assert.deepInclude(work, { owner_id: teammate.personId, title: "My own reminder task" });
-        const ownEdit = yield* call("record_update", { key: work!.key, notes: "My note" });
-        assert.isTrue(ownEdit.ok, ownEdit.text);
-        const sharedEdit = yield* call("record_update", { key: work!.key, alsoOn: ["dev"] });
-        assert.isTrue(sharedEdit.ok, sharedEdit.text);
-        assert.deepEqual(yield* workRows(), [{ ...work!, notes: "My note" }]);
+        assert.isTrue(added.ok, added.text);
+        const task = "tasks:1";
+        for (const change of [{ notes: "My note" }, { with: ["dev"] }]) {
+          const edit = yield* call("space_do", {
+            commands: [{ do: "edit", id: task, with: change }],
+          });
+          assert.isTrue(edit.ok, edit.text);
+        }
+        assert.deepInclude((yield* store.record(orgId, systemWho(), task))?.cells, {
+          owner: teammate.personId,
+          what: "My own reminder task",
+          notes: "My note",
+        });
         const relayed = yield* call("avalon_relay", {
           to: "Dev Kulkarni",
           text: "Reminder to send Friday status.",
           sourceEventId: scheduledEventId,
         });
         assert.isTrue(relayed.ok, relayed.text);
-        assert.deepStrictEqual(yield* call("money_query", { view: "cash" }), {
+        assert.deepStrictEqual(yield* call("company_profile", {}), {
           ok: false,
           text: REFUSAL_WORDS.ownerOnly,
         });
-        const moneyListScheduled = yield* askList(scheduledEventId, {
-          name: "Scheduled spend",
-          prefix: "SSP",
-          amount: true,
-        });
-        assert.isFalse(moneyListScheduled.ok);
-        assert.include(moneyListScheduled.text, "Only an owner");
         // Runaway bound: a scheduled run cannot create, modify or cancel schedules or reminders.
         assert.isFalse((yield* personal(scheduledEventId)).ok);
         assert.isFalse((yield* remind(scheduledEventId, "Runaway reminder")).ok);
@@ -594,103 +551,6 @@ it.effect(
           WHERE org_id = ${orgId} AND source_event = ${coOwnerSource}`,
           [{ said_by: teammate.personId, chat_id: group }],
         );
-      }).pipe(Effect.provide(layer)),
-    ),
-);
-
-it.effect(
-  "a teammate's agent puts on a project they lead only people and agents they may message, still here, and no pair kept apart",
-  () =>
-    Effect.andThen(
-      TestClock.setTime(Date.UTC(2026, 10, 16, 6)),
-      Effect.gen(function* () {
-        const services = Option.getOrThrow((yield* Avalon.AvalonServer).services);
-        const identity = Context.get(services, AvalonIdentity);
-        const chats = Context.get(services, AvalonChatService);
-        const records = Context.get(services, AvalonRecords.AvalonRecords);
-        const sql = yield* SqlClient.SqlClient;
-        yield* pairSession(AuthSessionId.make("owner"));
-        const [resolved] = yield* identity.resolve({
-          sessionId: AuthSessionId.make("owner"),
-          subject: "browser",
-          method: "browser-session-cookie",
-          scopes: AuthStandardClientScopes,
-        });
-        const owner = resolved!;
-        const { orgId } = owner;
-        for (const [id, name, removed] of [
-          ["zoya", "Zoya Sheikh", null],
-          ["dev", "Dev Kulkarni", null],
-          ["priya", "Priya Rao", null],
-          ["arjun", "Arjun Mehta", null],
-          ["gone", "Gone Person", 1],
-        ] as const)
-          yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at,
-              access, time_zone, removed_at, sees_clients)
-            VALUES (${id}, ${orgId}, ${id}, ${name}, ${at}, 'member', 'UTC', ${removed}, 1)`;
-        for (const [id, name] of [
-          [chief, "Chief of staff"],
-          [AvalonAgentId.make("finance"), "Finance"],
-        ] as const)
-          yield* sql`INSERT INTO avalon_agents (agent_id, org_id, display_name, role, owner_person_id, created_at)
-            VALUES (${id}, ${orgId}, ${name}, 'lead', ${owner.personId}, ${at})`;
-        yield* identity.registerAgentThread({ orgId, agentId: chief, threadId });
-        const ownerChat = (yield* chats.createDirect(owner, { orgId, agentId: chief })).chatId;
-        yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, thread_id, models_json,
-            worker_projects_json, owner_chat_id, domain)
-          VALUES (${chief}, ${orgId}, 'Chief of staff', 0, ${threadId}, '{}', '[]', ${ownerChat},
-            'chief-of-staff')`;
-        const zoya = { _tag: "person", orgId, personId: AvalonPersonId.make("zoya") } as const;
-        yield* sql`INSERT INTO avalon_session_bindings (session_id, org_id, person_id, bound_at)
-          VALUES ('teammate-fixture-session', ${orgId}, ${zoya.personId}, 0)`;
-        const direct = (yield* chats.createDirect(zoya, { orgId, agentId: chief })).chatId;
-        const { row: project } = yield* records.create(
-          orgId,
-          { actor: { _tag: "person", personId: owner.personId }, via: "owner" },
-          {
-            list: "projects",
-            title: "Invented clinic signage",
-            owner: { _tag: "person", personId: zoya.personId },
-            originKey: "signage",
-          },
-        );
-        const keep = (a: Reach.AvalonParty, b: Reach.AvalonParty) =>
-          Reach.setLimit({ orgId, by: owner.personId, a, b, restricted: true });
-        yield* keep(Reach.person(zoya.personId), Reach.person(AvalonPersonId.make("dev")));
-        yield* keep(Reach.person(zoya.personId), Reach.agent(AvalonAgentId.make("finance")));
-        yield* keep(
-          Reach.person(AvalonPersonId.make("priya")),
-          Reach.person(AvalonPersonId.make("arjun")),
-        );
-        const members = () =>
-          sql<{ members: string | null }>`SELECT json_extract(fields_json, '$.members') AS members
-            FROM avalon_records WHERE org_id = ${orgId} AND record_id = ${project.recordId}`.pipe(
-            Effect.map(([row]) => row?.members ?? null),
-          );
-        let said = 0;
-        const put = Effect.fn("test.put")(function* (names: ReadonlyArray<string>) {
-          said += 1;
-          const message = yield* chats.send(zoya, {
-            chatId: direct,
-            body: `Put ${names.join(" and ")} on the signage project.`,
-            clientMessageId: `put-${said}`,
-          });
-          const sourceEventId = `event:${yield* startAgentWakeup({ orgId, agentId: chief, threadId, message })}`;
-          return yield* call("record_update", { key: project.key, members: names, sourceEventId });
-        });
-        for (const names of [
-          ["Dev Kulkarni"],
-          ["Finance"],
-          ["Gone Person"],
-          ["Priya Rao", "Arjun Mehta"],
-        ]) {
-          const refused = yield* put(names);
-          assert.isFalse(refused.ok, `${names.join(", ")}: ${refused.text}`);
-        }
-        assert.strictEqual(yield* members(), null);
-        const placed = yield* put(["Priya Rao"]);
-        assert.isTrue(placed.ok, placed.text);
-        assert.strictEqual(yield* members(), JSON.stringify(["person:priya"]));
       }).pipe(Effect.provide(layer)),
     ),
 );

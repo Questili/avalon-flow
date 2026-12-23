@@ -13,9 +13,8 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import { AvalonChatHub, type AvalonChatHubEvent } from "../chat/AvalonChatHub.ts";
-import { reconnect } from "../followDomainEvents.ts";
 import { AvalonPushSender } from "./AvalonPushSender.ts";
-import { cardTopic, chatTopic, taskTopic } from "./AvalonPushTopics.ts";
+import { cardTopic, chatTopic } from "./AvalonPushTopics.ts";
 
 const phaseOf = (widget: AvalonWidget) =>
   typeof widget.state === "object" && widget.state !== null && "phase" in widget.state
@@ -199,37 +198,6 @@ const make = Effect.gen(function* () {
       }),
     ),
   ).pipe(Effect.forkScoped);
-});
-
-/**
- * A task done, dropped or handed on settles what pushes told of it: its own topic, and Avalon's
- * notices and quiet-hours bundles that name it among others, found by its key. Runs for as long as the caller's scope, from Avalon's layer, which holds
- * the tasks service this layer sits beside.
- */
-export const settleTasks = Effect.fn("AvalonPushDispatch.settleTasks")(function* <E>(
-  orgId: AvalonOrgId,
-  changes: Stream.Stream<{ readonly key?: string | undefined }, E>,
-) {
-  const sender = yield* AvalonPushSender;
-  yield* Stream.runForEach(changes, (tick) =>
-    tick.key === undefined
-      ? Effect.void
-      : sender.settle(orgId, { topics: [taskTopic(tick.key)], keys: [`task:${tick.key}`] }).pipe(
-          // One task's alerts left up; the rest still settle.
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Avalon push couldn't settle a task's alerts", {
-              orgId,
-              key: tick.key,
-              cause,
-            }),
-          ),
-        ),
-  ).pipe(
-    Effect.sandbox,
-    Effect.tapError((cause) => Effect.logWarning("Avalon push stopped following tasks", { cause })),
-    reconnect("task push"),
-    Effect.forkScoped,
-  );
 });
 
 export const layer = Layer.effectDiscard(make);

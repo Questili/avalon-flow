@@ -1,4 +1,8 @@
-import type { AvalonEngineListInput, AvalonOrgId } from "@t3tools/contracts";
+import type {
+  AvalonEngineListInput,
+  AvalonEngineUnseenInput,
+  AvalonOrgId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";
 import * as Stream from "effect/Stream";
@@ -41,6 +45,13 @@ export function makeAvalonEngineClient<R, ER>(
     }),
   );
 
+  const readUnseen = avalonGuardedRead(
+    createAvalonRpcCommand(runtime, {
+      label: "avalon:engine:unseen:read",
+      tag: "avalon.engine.unseen",
+    }),
+  );
+
   return {
     engineList: createAvalonRpcCommand<R, ER, "avalon.engine.list", AvalonEngineListInput>(
       runtime,
@@ -79,6 +90,15 @@ export function makeAvalonEngineClient<R, ER>(
     enginePublish: createAvalonRpcCommand(runtime, {
       label: "avalon:engine:publish",
       tag: "avalon.engine.publish",
+    }),
+    engineUnseen: createAvalonQueryAtomFamily(runtime, {
+      label: "avalon:engine:unseen",
+      execute: ({
+        viewer: _viewer,
+        ...input
+      }: AvalonEngineUnseenInput & { readonly viewer: AvalonEngineDraftAsk["viewer"] }) =>
+        readUnseen(input),
+      staleTimeMs: FRESH_MS,
     }),
     /** Never sent twice by itself: `makeAvalonEngineTap` keeps one `requestId` for a retry. */
     engineAct: createAvalonRpcCommand(runtime, {

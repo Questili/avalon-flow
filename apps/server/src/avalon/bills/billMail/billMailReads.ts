@@ -32,7 +32,6 @@ import { billingSenderOf } from "../../connections/MailSignals.ts";
 import { httpsLink, mailFileType, safeMailFileName } from "../../connections/MailTools.ts";
 import { cappedBackoffMs, HOUR_MS, MINUTE_MS } from "../../durations.ts";
 import { ownerLevelSql } from "../../people/AvalonAccess.ts";
-import { sectionOnFor } from "../../shell/AvalonShell.ts";
 import { capText } from "../../text.ts";
 import { addMailBills, mailBillsReady } from "../bills.ts";
 import { ownerZone } from "../../work/recordRows.ts";
@@ -148,9 +147,7 @@ const bodyFile = (message: MailMessage, address: string, date: string) => {
 export const readBillMail = Effect.fn("AvalonBillMail.readDue")(function* (
   orgId: AvalonOrgId,
   now: number,
-  moneyOn?: boolean,
 ) {
-  if (!(moneyOn ?? (yield* sectionOnFor(orgId, "money")))) return;
   const sql = yield* SqlClient.SqlClient;
   const due = yield* sql<Row>`SELECT connection_id AS "connectionId", message_id AS "messageId",
       address, asked_by_person_id AS "askedBy", tries

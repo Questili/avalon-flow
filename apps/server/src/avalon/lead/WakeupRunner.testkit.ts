@@ -80,6 +80,9 @@ import * as ThreadLaunch from "../../orchestration-v2/ThreadLaunchService.ts";
 import * as TaskFolders from "../../workspace/TaskFolders.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import { systemWho } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import type { Cmd } from "../spaceEngine/types.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProjectEnrichmentService from "../../project/ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "../../project/ProjectFaviconResolver.ts";
@@ -220,6 +223,27 @@ export const wake = Effect.fn("test.wake")(function* (id: string, chatId = "dire
   yield* Fiber.join(yield* run());
 });
 
+const TERMS = Array.from({ length: 30 }, (_, i) => `term_${i}`);
+const CARRY_SPACE = `
+space: carry
+name: Carry
+kinds:
+  places:
+    title: name
+    words: {one: Place, many: Places}
+    fields:
+      name: {type: text, need: true}
+${TERMS.map((term) => `      ${term}: {type: text}`).join("\n")}
+`;
+let carried = 0;
+const carryAct = Effect.fn("test.carryAct")(function* (commands: ReadonlyArray<Cmd>) {
+  const done = yield* (yield* spaceStore()).act(orgId, systemWho("meera"), {
+    requestId: `carry-${(carried += 1)}`,
+    via: "app",
+    commands,
+  });
+  if (!("ok" in done)) return yield* Effect.die(done);
+});
 export const seedCarry = Effect.gen(function* () {
   yield* seed;
   yield* seedDirectChats;
@@ -230,29 +254,34 @@ export const seedCarry = Effect.gen(function* () {
     VALUES (${orgId}, 'meera', 'meera', 'Meera', 'co_owner', '2026-11-26'),
       (${orgId}, 'zoya', 'zoya', 'Zoya', 'member', '2026-11-26')`;
   yield* sql`UPDATE avalon_leads SET owner_chat_id = 'direct' WHERE org_id = ${orgId}`;
-  yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'clients', 'Clients', 'CL', 0)`;
-  yield* sql`INSERT INTO avalon_records (org_id, record_id, key, register_id, title, owner_kind,
-    owner_id, created_by_kind, origin_key, created_at, updated_at)
-    VALUES (${orgId}, 'harborview', 'CL-7', 'clients', 'Harborview Cold Storage',
-      'person', 'owner', 'person', 'harborview', 0, 0),
-      (${orgId}, 'depot', 'CL-8', 'clients', 'Pier Depot',
-        'person', 'owner', 'person', 'depot', 0, 0)`;
+  const store = yield* spaceStore();
+  yield* store.publish(orgId, {
+    sources: [{ space: "carry", version: 1, body: CARRY_SPACE }],
+    over: (yield* store.company(orgId)).definition,
+    checkId: "carry",
+    by: "meera",
+  });
+  yield* carryAct([
+    { do: "add", kind: "places", with: { name: "Harborview Cold Storage" } },
+    { do: "add", kind: "places", with: { name: "Pier Depot" } },
+  ]);
   return sql;
 });
+const changedPlaces = ["places:1", "places:2"];
 export const harborviewChanged = Effect.fn("test.harborviewChanged")(function* (count = 1) {
-  const sql = yield* SqlClient.SqlClient;
   for (let i = 1; i <= count; i++)
-    yield* sql`INSERT INTO avalon_record_changes
-      (org_id, record_id, rev, at, actor_kind, actor_id, via, kind, fields_json)
-      VALUES (${orgId}, ${i % 2 === 1 ? "harborview" : "depot"}, ${i}, ${yield* Clock.currentTimeMillis},
-        'person', 'meera', 'owner', 'updated',
-        ${yield* encodeJson(
-          Array.from({ length: count === 1 ? 1 : 30 }, (_, field) => ({
-            field: `term ${field}`,
-            to: `Net 15 ${"warehouse ".repeat(70)}`,
-          })),
-        )})`;
+    yield* carryAct([
+      {
+        do: "edit",
+        id: changedPlaces[(i - 1) % 2]!,
+        with: Object.fromEntries(
+          TERMS.slice(0, count === 1 ? 1 : TERMS.length).map((term) => [
+            term,
+            `Net ${i} ${"warehouse ".repeat(70)}`,
+          ]),
+        ),
+      },
+    ]);
 });
 
 type HarnessOptions = {

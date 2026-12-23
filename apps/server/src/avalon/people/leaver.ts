@@ -36,6 +36,7 @@ import {
   whoFor,
 } from "../spaceEngine/service/chatRefs.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { EVERYONE } from "../spaceEngine/store/held.ts";
 import type { C, CKind } from "../spaceEngine/lang.ts";
 import type { Cmd, RawRow } from "../spaceEngine/types.ts";
 import { ScopedMemoryStore } from "../storage/ScopedMemoryStore.ts";
@@ -246,9 +247,11 @@ export const leaverCards = Effect.fn("AvalonLeaver.cards")(function* (input: {
     WHERE p.org_id = ${orgId} AND p.removed_at IS NULL AND p.person_id != ${gone.personId}
       AND (${sql.literal(isOwnerLevelSql("p"))}
         OR EXISTS (SELECT 1 FROM avalon_engine_roles r
-          WHERE r.org_id = p.org_id AND r.person = p.person_id AND r.space IN ${sql.in(spaces)}))
+          WHERE r.org_id = p.org_id AND r.person IN (p.person_id, ${EVERYONE})
+            AND r.space IN ${sql.in(spaces)}))
     ORDER BY (SELECT COUNT(DISTINCT r.space) FROM avalon_engine_roles r
-        WHERE r.org_id = p.org_id AND r.person = p.person_id AND r.space IN ${sql.in(spaces)}) DESC,
+        WHERE r.org_id = p.org_id AND r.person IN (p.person_id, ${EVERYONE})
+          AND r.space IN ${sql.in(spaces)}) DESC,
       CASE WHEN ${sql.literal(isOwnerLevelSql("p"))} THEN 0 ELSE 1 END,
       p.display_name, p.person_id`;
   const shown = receivers.slice(0, RECEIVERS_SHOWN);

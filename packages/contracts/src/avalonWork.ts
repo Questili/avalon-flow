@@ -21,6 +21,7 @@ import {
   AvalonWorkPageFields,
 } from "./avalonSchemas.ts";
 import {
+  AvalonRecordName,
   AvalonAgentId,
   AvalonAttachment,
   AvalonChat,
@@ -121,7 +122,8 @@ export type AvalonPartyKind = typeof AvalonPartyKind.Type;
 /** Another entry, as it is now, to open it by key. */
 export const AvalonRecordRef = Schema.Struct({
   recordId: AvalonRecordId,
-  key: AvalonRecordKey,
+  /** A doc's key, or the id of a Space's record. */
+  key: AvalonRecordName,
   title: AvalonTrimmedText,
 });
 export type AvalonRecordRef = typeof AvalonRecordRef.Type;
@@ -1177,7 +1179,7 @@ export const AvalonWorkDiscussInput = Schema.Struct({
   /** Open a separate Finance group, never a task chat or the direct Finance chat. */
   invoice: Schema.optional(Schema.Literal(true)),
   orgId: AvalonOrgId,
-  key: AvalonRecordKey,
+  key: AvalonRecordName,
   /** Opt into direct chats for pairs. A pick is nested so old hosts never treat it as an invite. */
   direct: Schema.optional(Schema.Struct({ personId: Schema.optional(AvalonPersonId) })),
   /** Older clients opening a task group with someone already able to see the task. */

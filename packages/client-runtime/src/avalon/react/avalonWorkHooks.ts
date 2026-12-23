@@ -3,7 +3,6 @@ import { msg, type M } from "gt-i18n";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentId,
-  AvalonChatTaskRef,
   AvalonOrgId,
   AvalonOwnerTimeZone,
   AvalonPartyPage,
@@ -14,29 +13,24 @@ import type {
   AvalonProjectPage,
   AvalonProjectRow,
   AvalonRecordDetail,
-  AvalonRecordState,
   AvalonWorkHistoryItem,
   AvalonRecordKey,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import { avalonAccessMeAtom } from "../avalonAccess.ts";
-import type { AvalonClient } from "../avalonClient.ts";
 import { avalonSectionNamed, avalonSectionOn } from "../avalonShell.ts";
 import { avalonHostLink, type AvalonRouteHost } from "../avalonHost.ts";
 import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonInvitedPeople, avalonOpenCountsFollower } from "../avalonTeam.ts";
 import {
   AVALON_WORK_MILESTONE,
-  avalonWorkClosed,
   avalonWorkNames,
   avalonWorkScreenState,
-  avalonWorkSettled,
-  avalonWorkStatusText,
   avalonWorkAnswerKept,
   avalonWorkAnswerOf,
   type AvalonWorkAnswers,
@@ -45,11 +39,9 @@ import {
   type AvalonWorkScreenState,
 } from "../avalonWork.ts";
 import {
-  AVALON_WORK_COPY,
   createAvalonWorkChanges,
   createAvalonWorkItemWatch,
   avalonWorkChangesStart,
-  avalonWorkStatePatch,
 } from "../avalonWorkChanges.ts";
 import {
   AVALON_PROJECTS_DEFAULT_FILTER,
@@ -890,108 +882,6 @@ export function makeAvalonWorkHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
     };
   }
 
-  const noItemAtom: ReturnType<AvalonClient["workItem"]> = Atom.make(AsyncResult.initial());
-
-  /**
-   * Inline done/reopen tick for a task chat's pinned task strip: reads the task's `can.states` and
-   * `rev` from `workItem`, keeps it fresh via `useAvalonWorkItemWatch`, toggles `state: "done" | "open"`,
-   * and exposes an Undo toast notice.
-   */
-  function useAvalonTaskPinToggle(
-    { environmentId, orgId }: AvalonScreenTarget,
-    task: Pick<AvalonChatTaskRef, "key" | "title" | "state">,
-  ) {
-    const taskKey = task.key as AvalonRecordKey;
-    const mayUpdate = useAtomValue(avalonClient.workUpdate.permissionAtom(environmentId));
-    const itemResult = useAtomValue(
-      mayUpdate
-        ? avalonClient.workItem({ environmentId, input: { orgId, key: taskKey } })
-        : noItemAtom,
-    );
-    const item = AsyncResult.isSuccess(itemResult) ? itemResult.value : null;
-    // Keep rev, state and permissions in step when an agent or teammate edits the task mid-chat.
-    useAvalonWorkItemWatch(
-      { environmentId, orgId },
-      taskKey,
-      item === null ? null : item.seq,
-      [],
-      mayUpdate,
-    );
-    const update = app.useAtomCommand(avalonClient.workUpdate, { reportFailure: false });
-    const [busy, setBusy] = useState(false);
-    const busyRef = useRef(false);
-    const seqRef = useRef(0);
-    // Bridge the brief window between our own save settling and the refreshed workItem arriving.
-    const [latest, setLatest] = useState<{
-      readonly key: string;
-      readonly rev: number;
-      readonly state: AvalonRecordState;
-    } | null>(null);
-    const [notice, setNotice] = useState<{
-      readonly id: number;
-      readonly kind: "saved" | "failed";
-      readonly text: string;
-      readonly undo: (() => void) | null;
-    } | null>(null);
-    const fresh =
-      latest !== null && latest.key === task.key && item !== null && latest.rev > item.rev
-        ? latest
-        : null;
-    const effectiveState = fresh?.state ?? item?.state;
-    // Derive nextState from the same workItem/save that supplies rev, matching avalonWorkStatusOffer
-    // (closed tasks — both done and dropped — offer Reopen, never Mark done).
-    const closed = effectiveState !== undefined && avalonWorkClosed(effectiveState);
-    const nextState: "done" | "open" = closed ? "open" : "done";
-    const allowed =
-      mayUpdate && item !== null && item.can !== undefined && item.can.states.includes(nextState);
-    const label = nextState === "done" ? AVALON_WORK_COPY.done : AVALON_WORK_COPY.reopen;
-    type StatePatch = ReturnType<typeof avalonWorkStatePatch>;
-    const run = async (rev: number, patch: StatePatch, undoTo: StatePatch | null) => {
-      if (busyRef.current) return;
-      busyRef.current = true;
-      setBusy(true);
-      const settled = avalonWorkSettled(
-        await update({
-          environmentId,
-          input: { orgId, key: taskKey, rev, ...patch },
-        }),
-      );
-      busyRef.current = false;
-      setBusy(false);
-      registry.refresh(avalonClient.workItem({ environmentId, input: { orgId, key: taskKey } }));
-      if (!settled.ok) {
-        setNotice({
-          id: ++seqRef.current,
-          kind: "failed",
-          text: settled.problem,
-          undo: null,
-        });
-        return;
-      }
-      const nextRev = settled.item.rev;
-      setLatest({ key: task.key, rev: nextRev, state: settled.item.state });
-      setNotice({
-        id: ++seqRef.current,
-        kind: "saved",
-        text: `${avalonWorkStatusText(settled.item, null)}: ${task.title}`,
-        undo: undoTo === null ? null : () => void run(nextRev, undoTo, null),
-      });
-    };
-    return {
-      // Keep the tick control mounted and disabled while waiting on the post-save refetch, so
-      // swapping state doesn't blink the button out or drop keyboard focus.
-      allowed: allowed || fresh !== null,
-      busy: busy || fresh !== null,
-      label,
-      notice: notice === null ? null : { ...notice, undo: busy ? null : notice.undo },
-      toggle: () => {
-        if (!allowed || busyRef.current || fresh !== null || item === null) return;
-        void run(item.rev, { state: nextState }, avalonWorkStatePatch(item));
-      },
-      dismiss: () => setNotice(null),
-    };
-  }
-
   return {
     avalonWorkLiveAtom,
     useAvalonWork,
@@ -1017,7 +907,6 @@ export function makeAvalonWorkHooks<R, ER>(app: AvalonHookApp<R, ER>, uses: Aval
     avalonWorkAnswersOf,
     useAvalonWorkAnswer,
     useAvalonWorkChanges,
-    useAvalonTaskPinToggle,
     useAvalonMilestoneSetting,
     useAvalonMilestoneLinks,
   };

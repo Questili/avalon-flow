@@ -9,8 +9,7 @@ import type {
 } from "./avalonWork.ts";
 
 // `avalon.work.subscribe` with `acceptRows`: what a client folds the stream into, and how a list page
-// it already read is kept equal to a fresh read of it. The server's property test folds with these
-// same functions (`apps/server/src/avalon/work/teamView.property.test.ts`).
+// it already read is kept equal to a fresh read of it.
 
 type Counts = Extract<AvalonWorkEvent, { readonly _tag: "counts" }>;
 type CountsBody = Omit<Counts, "_tag" | "seq" | "asOf" | "team">;

@@ -31,7 +31,6 @@ export const AVALON_CASE_SETS = {
     "avalon-space-engine.ndjson",
     "avalon-carry.ndjson",
     "avalon-mail-rules.ndjson",
-    "avalon-money-invoice-example.ndjson",
     "avalon-files.ndjson",
     "avalon-files-save.ndjson",
     "avalon-day-in-the-life.ndjson",

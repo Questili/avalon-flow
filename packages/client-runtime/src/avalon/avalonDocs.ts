@@ -1274,7 +1274,10 @@ export interface AvalonSearchHitView {
   readonly accessibilityLabel: string;
 }
 
-type AvalonRecordKind = Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>["kind"];
+type AvalonRecordKind = Exclude<
+  Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>["kind"],
+  "record"
+>;
 
 const SEARCH_HIT_RECORD: Record<Exclude<AvalonSearchKind, "memory">, AvalonRecordKind> = {
   work: "task",

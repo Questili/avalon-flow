@@ -123,6 +123,14 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
     readonly question: string;
     readonly detail: string;
     readonly yes: string;
+    /** Roles of other Spaces it can give in the same tap, or leave out. */
+    readonly beside?:
+      | {
+          readonly yes: string;
+          readonly only: string;
+          readonly roles: NonNullable<Extract<ManageChange, { readonly role: string }>["beside"]>;
+        }
+      | undefined;
   },
 ) {
   const chat = yield* turnChat(lead);
@@ -134,7 +142,14 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
   const sql = yield* SqlClient.SqlClient;
   const gate = yield* AvalonLevelGate;
   const chatId = AvalonChatId.make(chat.chatId);
-  const { version, question, detail, yes } = shown;
+  const { version, question, detail, yes, beside } = shown;
+  const taps =
+    beside === undefined || !("role" in change)
+      ? [{ label: yes, change }]
+      : [
+          { label: beside.yes, change: { ...change, beside: beside.roles } },
+          { label: beside.only, change },
+        ];
   const which = "person" in change ? `${change.role}:${change.person}` : "";
   yield* gate.ask(
     { ...lead, wakeupId: AvalonWakeupId.make(lead.wakeupId) },
@@ -144,7 +159,7 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
       question,
       detail,
       options: [
-        { label: yes, kind: "yes" as const },
+        ...taps.map(({ label }) => ({ label, kind: "yes" as const })),
         { label: "Not now", kind: "no" as const },
       ],
     },
@@ -155,12 +170,10 @@ export const postManageCard = Effect.fn("SpaceManageCard.post")(function* (
           chatId,
           widgetId: AvalonWidgetId.make(widget.widgetId),
           now,
-          plans: [
-            {
-              optionId: "option-1",
-              plan: { kind: "space_manage" as const, space, version, change },
-            },
-          ],
+          plans: taps.map((one, at) => ({
+            optionId: `option-${at + 1}`,
+            plan: { kind: "space_manage" as const, space, version, change: one.change },
+          })),
         }),
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
   );
@@ -208,7 +221,13 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
     });
     const draft = yield* build.draft(asker, plan.draftId);
     return draft.card === null
-      ? { title: `${card.name} is live`, text: "Open it from Spaces." }
+      ? {
+          title: `${card.name} is live`,
+          text:
+            card.asks === undefined
+              ? "Open it from Spaces."
+              : "Only owners can open it now. To give it to people, open it, then Who can open it.",
+        }
       : { title: "Noted", text: "One more card to read, then it goes live." };
   }).pipe(
     Effect.catchTags({

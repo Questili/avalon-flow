@@ -64,6 +64,7 @@ describe("a bill on the review list", () => {
     const cases: ReadonlyArray<[Partial<AvalonBillRow>, string, ReadonlyArray<string>]> = [
       [{ state: "reading", expense: undefined }, "Reading…", []],
       [{ state: "read" }, "Read", ["keep", "edit", "drop"]],
+      [{ state: "read", expense: undefined }, "Read", ["fix", "dismiss"]],
       [{ state: "kept" }, "Kept", ["openExpense"]],
       [{ state: "dropped" }, "Dropped", ["openExpense"]],
       [

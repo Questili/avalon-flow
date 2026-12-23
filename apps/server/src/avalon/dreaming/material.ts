@@ -9,18 +9,21 @@ import { isSqlError } from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { typedSql } from "../chat/keySent.ts";
-import { ownerLevelSql, ownerSideSql } from "../people/AvalonAccess.ts";
+import { isOwnerLevelSql, ownerLevelSql, ownerSideSql } from "../people/AvalonAccess.ts";
+import { keptToOwners } from "../docs/homes.ts";
+import { recentChanges } from "../spaceEngine/history/recent.ts";
+import { systemWho } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { MEMORY_ITEM_FOLDERS as itemFolders } from "../storage/ScopedMarkdownMemory.ts";
 import { parseFrontMatter } from "../memory/frontMatter.ts";
 import { SHARED_THREAD_PREFIX } from "../lead/Audience.ts";
 import { askedWhereOthersRead } from "../triggers/deferralOrigin.ts";
-import { touchesBetween } from "../work/touches.ts";
 import { changedParts, draftEdits, editSide } from "./edits.ts";
 
 /** One original the dream may cite. `saidBy` and `trust` come from server records, never the model. */
 export interface MaterialEntry {
   readonly ref: string;
-  readonly kind: "journal" | "chat" | "github" | "item" | "touch" | "edit";
+  readonly kind: "journal" | "chat" | "github" | "item" | "log" | "edit";
   readonly saidBy: string;
   readonly trust: MemoryTrust;
   readonly at: string;
@@ -104,6 +107,77 @@ export const journalEntries = (text: string) => {
   }
   return entries.filter((entry) => entry.text.trim() !== "");
 };
+
+/**
+ * What people and agents logged in the Spaces in `(from, until]`, oldest first: the records of a
+ * kind that only takes additions, such as contact made. What an import, a mail or the app itself
+ * wrote is nobody's statement, so it is left out.
+ */
+const loggedBetween = Effect.fn("AvalonDream.logged")(function* (
+  orgId: AvalonOrgId,
+  from: number,
+  until: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* spaceStore();
+  const { c } = yield* store.company(orgId);
+  const { items } = yield* recentChanges({
+    orgId,
+    who: systemWho(),
+    from: from + 1,
+    until: until + 1,
+    limit: Number.MAX_SAFE_INTEGER,
+  });
+  const added = items.filter(
+    ({ entry }) =>
+      entry.op === "add" &&
+      entry.who !== null &&
+      c.kinds[entry.record.kind]?.d.posted === true &&
+      (entry.via === undefined || entry.via.kind === "agent" || entry.via.kind === "coding_agent"),
+  );
+  if (added.length === 0) return [];
+  const people = new Map(
+    (yield* sql<{ id: string; handle: string; top: number }>`SELECT p.person_id AS id, p.handle,
+        ${sql.literal(isOwnerLevelSql("p"))} AS top FROM avalon_people p WHERE p.org_id = ${orgId}`).map(
+      (one) => [one.id, one] as const,
+    ),
+  );
+  const kept = yield* keptToOwners(
+    orgId,
+    added.map(({ entry }) => entry.record.id),
+  );
+  const logged: Array<MaterialEntry> = [];
+  for (const { entry, outside } of added.toReversed()) {
+    const { record, via } = entry;
+    const row = yield* store.record(orgId, systemWho(), record.id);
+    const person = people.get(entry.who?.id ?? "");
+    const said = entry.changes.flatMap(({ field, label, to }) => {
+      const type = c.kinds[record.kind]?.fields[field];
+      if (to === null || type?.d.auto === true) return [];
+      const linked = type?.ty.t === "link" ? row?.cells[field] : undefined;
+      return [`${label} ${to}${typeof linked === "string" ? ` (${linked})` : ""}`];
+    });
+    logged.push({
+      ref: `${STORED_ID.prefix}record:${record.id}`,
+      kind: "log",
+      saidBy: via?.kind === "agent" ? (via.id ?? "avalon") : (person?.handle ?? "external"),
+      trust:
+        outside || via?.kind === "coding_agent"
+          ? "external"
+          : via?.kind === "agent"
+            ? "agent"
+            : person === undefined
+              ? "external"
+              : person.top === 1
+                ? "owner"
+                : "member",
+      at: iso(entry.at),
+      text: `${record.one}: ${said.join("; ")}`,
+      ...(kept.has(record.id) ? { sensitive: true as const } : {}),
+    });
+  }
+  return logged;
+});
 
 /**
  * Originals in `(from, until]`: journal files, chat messages and GitHub events.
@@ -249,8 +323,7 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
         text: message.body,
       });
     }
-    // Events and client contact stay windowed by their stamps: neither keeps an order that can't go
-    // back (`avalon_events` is keyed by a hash, a touch by text, and a meeting counts once it passes).
+    // Events and what is logged in a Space stay windowed by their stamps.
     const events = yield* sql<{
       json: string;
     }>`SELECT e.json FROM avalon_events e WHERE e.org_id = ${orgId} AND e.tag = 'github'
@@ -269,29 +342,7 @@ export const collectMaterial = Effect.fn("DreamMaterial.collect")(
         text: `${event.eventName} ${event.repo}: ${event.summary}`,
       });
     }
-    // Contact with clients, for their relationship files: logged by a person, or Avalon's records.
-    const owner = (yield* sql<{ handle: string }>`SELECT p.handle FROM avalon_agents a
-      JOIN avalon_people p ON p.org_id = a.org_id AND p.person_id = a.owner_person_id
-      WHERE a.org_id = ${orgId} ORDER BY a.agent_id LIMIT 1`)[0]?.handle;
-    for (const touch of yield* touchesBetween(orgId, from, until)) {
-      const by = touch.by;
-      entries.push({
-        ref: `${STORED_ID.prefix}touch:${touch.id}`,
-        kind: "touch",
-        saidBy: by?.name ?? STORED_ID.self,
-        trust: touch.keyed
-          ? "external"
-          : by === null || by.kind === "agent"
-            ? "agent"
-            : by.name === owner
-              ? "owner"
-              : "member",
-        at: touch.at,
-        text: `${touch.client.name} (${touch.client.key}): ${touch.kind}${
-          touch.who === null ? "" : ` with ${touch.who}`
-        }${touch.note === "" ? "" : `: ${touch.note}`}`,
-      });
-    }
+    entries.push(...(yield* loggedBetween(orgId, from, until)));
     // What an owner-level person changed in an agent's draft is their own word on how it reads.
     const edits = yield* draftEdits(orgId, from, until, {
       from: fromMarks.docs,

@@ -1,12 +1,14 @@
 import { makeAvalonBarOrder } from "@t3tools/client-runtime/avalon/engine/barOrder";
 import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hooks";
 import { avalonPickedPart, avalonUploadPart } from "@t3tools/client-runtime/avalon/engine/files";
+import { makeAvalonEngineViewsHooks } from "@t3tools/client-runtime/avalon/engine/views";
 import { avalonPicked } from "@t3tools/client-runtime/avalon/engine/picks";
 import { createAvalonRpcCommand } from "@t3tools/client-runtime/avalon/avalonAccess";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { runAvalonCommand } from "@t3tools/client-runtime/avalon/avalonRunCommand";
 import type { AvalonAttachment, AvalonEngineCommand, AvalonFileItem } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { useEffect, useRef } from "react";
 
 import { avalonHookApp } from "../state/avalonHookApp";
@@ -28,11 +30,13 @@ const hooks = makeAvalonEngineHooks(avalonHookApp);
 export const {
   engineDefinitions,
   avalonEngineShownAtom,
+  useAvalonEngineAct,
   useAvalonEngineDraft,
-  useAvalonEngineList,
   useAvalonEnginePage,
   useAvalonEngineSpaces,
+  useAvalonEngineUnseen,
 } = hooks;
+export const { useAvalonEngineViews } = makeAvalonEngineViewsHooks(avalonHookApp);
 export const avalonBarOrderAtom = makeAvalonBarOrder(avalonClient, avalonEngineShownAtom);
 
 const recordRead = createAvalonRpcCommand(runtime, {
@@ -172,8 +176,9 @@ export const dismissAvalonEngineDone = () => registry.set(avalonEngineDoneAtom, 
 
 /** Sends what a person does, and keeps the way back for the page to offer. */
 export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
+  const gt = useGT();
   const { environmentId, orgId } = target;
-  const { act } = hooks.useAvalonEngineAct(target);
+  const { act } = useAvalonEngineAct(target);
   const backOf = async (
     command: AvalonEngineCommand,
     before: EngineBefore,
@@ -208,5 +213,15 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string) {
     });
     return said;
   };
-  return { send };
+  /** Says a record was added, with the way back while it is still just as it was added. */
+  const sayAdded = (
+    command: Extract<AvalonEngineCommand, { readonly do: "add" }>,
+    said: Awaited<ReturnType<typeof act>>,
+  ) => {
+    const made =
+      said._tag === "done" ? said.wrote.find((one) => one.kind === command.kind) : undefined;
+    if (made !== undefined)
+      sayAvalonEngineDone(target, gt`Added`, () => void undo([{ do: "reverse", id: made.id }]));
+  };
+  return { send, sayAdded };
 }

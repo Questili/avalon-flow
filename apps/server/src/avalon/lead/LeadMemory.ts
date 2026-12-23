@@ -88,7 +88,6 @@ import { cancelDeferralRun } from "../triggers/AvalonTriggerService.ts";
 import { withRuns } from "../triggers/deferralRuns.ts";
 import { scheduledTaskTriggerId } from "../widgets/scheduledTaskCard.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
-import { feedOf, isFeedSchedule } from "../numbers/numberRows.ts";
 import { slug } from "../docs/docBody.ts";
 import { turnSensitive } from "../work/sensitiveReads.ts";
 import { TurnEvent } from "./eventIds.ts";
@@ -2196,20 +2195,6 @@ const make = Effect.gen(function* () {
           const waits = yield* scheduleNeedsTap(ctx, input);
           const told = (itemId: AvalonMemoryItemId) =>
             waits ? { itemId, note: SCHEDULE_WAITS } : { itemId };
-          // A feed of watched numbers is the numbers card's to change, and its ids are its own.
-          if (
-            input.replaces !== undefined &&
-            (yield* feedOf(ctx.orgId, input.replaces).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            )) !== undefined
-          )
-            return yield* invalid(
-              "That schedule fetches watched numbers. Change it with numbers_watch, or archive the number to stop it.",
-            );
-          if (input.itemId !== undefined && isFeedSchedule(input.itemId))
-            return yield* invalid(
-              "That id is a feed's. Leave itemId out and Avalon Flow picks one.",
-            );
           // The company's check-ins keep their own ids (`pulse/checkInSeeds.ts`).
           if (input.itemId !== undefined && input.itemId.startsWith("checkin-"))
             return yield* invalid(

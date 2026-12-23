@@ -163,7 +163,7 @@ describe("migratedSqlite.testkit", () => {
       "apps/server/src/persistence/Sqlite.ts",
       "apps/server/src/persistence/Migrations/OrchestrationV2/Foundation.ts",
       "apps/server/src/orchestration-v2/messageSearchIndex.ts",
-      "apps/server/src/avalon/work/searchIndex.ts",
+      "apps/server/src/avalon/spaceEngine/movein/old/searchIndex.ts",
       "apps/server/src/avalon/people/AvalonAccess.ts",
       "apps/server/src/avalon/scheduled/personal.ts",
       "packages/shared/src/nodeSqliteClient.ts",

@@ -163,7 +163,6 @@ it.effect(
       expect(ownerAdmitted).toContain("memory.standing-rules");
       expect(ownerAdmitted).toContain("memory.index");
       expect(ownerAdmitted).toContain("work.open");
-      expect(ownerAdmitted).toContain("money.brief");
       expect(ownerAdmitted).not.toContain("memory.team-can-know");
       expect(ownerAdmitted).not.toContain("chat.declined");
       expect(ownerAdmitted).not.toContain("confined.events");
@@ -174,15 +173,14 @@ it.effect(
       expect(sharedAdmitted).not.toContain("memory.standing-rules");
       expect(sharedAdmitted).not.toContain("memory.index");
       expect(sharedAdmitted).not.toContain("work.open");
-      expect(sharedAdmitted).not.toContain("money.brief");
-      expect(sharedAdmitted).not.toContain("money.set-aside");
+      expect(sharedAdmitted).not.toContain("pulse.set-aside");
 
       // Confined turns admit ONLY confined providers.
       expect(confinedAdmitted).toEqual(["confined.agent-name", "confined.events"]);
 
       // Standing inspection omits live-turn-only providers.
       expect(inspectAdmitted).not.toContain("work.open");
-      expect(inspectAdmitted).not.toContain("money.set-aside");
+      expect(inspectAdmitted).not.toContain("pulse.set-aside");
       expect(inspectAdmitted).toContain("memory.index");
     }),
 );

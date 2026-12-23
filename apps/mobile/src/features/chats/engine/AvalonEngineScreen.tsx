@@ -38,6 +38,7 @@ import { EngineExportSheet, useEngineMayExport } from "./EngineExport";
 import { EnginePrintSheet } from "./EnginePrint";
 import { engineAsksOf, engineFolded } from "./enginePage";
 import { engineStageOf } from "./engineUndo";
+import { EngineAskPeople } from "./govern/EngineAskPeople";
 import { EngineGoneScreen } from "./govern/EngineArchived";
 import { useEngineManageMenuItems } from "./govern/useAvalonEngineGovern";
 import { AvalonEnginePage } from "./AvalonEnginePage";
@@ -98,6 +99,8 @@ function Waiting(props: {
   readonly title: string;
   readonly onRetry: () => void;
   readonly tabs?: ReactNode;
+  /** It stands in for one record's page, not a Space's. */
+  readonly record?: boolean;
   /** The page it stands in for can be searched. */
   readonly searches?: boolean;
 }) {
@@ -126,13 +129,17 @@ function Waiting(props: {
       ) : (
         <EmptyState
           variant="plain"
-          title={m(
-            state._tag === "gone" ? AVALON_SPACE_COPY.gone : AVALON_SPACE_COPY.noAccessTitle,
-          )}
+          title={
+            props.record
+              ? gt`This isn't here any more`
+              : m(state._tag === "gone" ? AVALON_SPACE_COPY.gone : AVALON_SPACE_COPY.noAccessTitle)
+          }
           detail={
-            state._tag === "gone"
-              ? m(AVALON_SPACE_COPY.goneDetail)
-              : gt`An owner can open it to you.`
+            props.record
+              ? gt`It was removed, or it's no longer shared with you.`
+              : state._tag === "gone"
+                ? m(AVALON_SPACE_COPY.goneDetail)
+                : gt`An owner can open it to you.`
           }
         />
       )}
@@ -192,6 +199,7 @@ function LivePage({ target, params }: PageProps) {
         state={state}
         title={name ?? ""}
         searches={record === undefined}
+        record={record !== undefined}
         onRetry={refresh}
         tabs={
           bar === null || record !== undefined || bar.tabs.length === 0 ? null : (
@@ -215,7 +223,8 @@ function LivePage({ target, params }: PageProps) {
       <AvalonEnginePage
         page={page}
         zone={zone}
-        place={{ target, record }}
+        target={target}
+        place={{ record }}
         send={send}
         manage={manage}
         bar={bar}
@@ -244,6 +253,11 @@ function LivePage({ target, params }: PageProps) {
         onBack={() => navigation.goBack()}
         onOpen={open}
         onOpenFile={openFile}
+        onHistory={
+          record === undefined
+            ? undefined
+            : () => navigation.navigate("AvalonEngineHistory", { ...target, space, record })
+        }
         onForm={(doable, row, only) => {
           const about = page.about?.row;
           // A list's row carries only the columns it shows, so a change starts from the whole record.
@@ -300,10 +314,13 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
   };
   const pull = useAvalonListPull(false, again);
   const { draft } = held;
+  const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
+  /** What just went live with nobody but owners in it. */
+  const [asks, setAsks] = useState<ReadonlyArray<string>>([]);
   useAvalonCheckOnArrival({
     made: params.made ?? null,
     draft: draft._tag === "ready" ? draft.value : null,
-    online: avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected",
+    online,
     refresh: held.refresh,
     check: held.check,
   });
@@ -313,19 +330,28 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
   const { value } = draft;
   const name = value.name ?? gt`Draft`;
   const about: ReactNode = (
-    <EngineDraft
-      draft={value}
-      progress={held.progress}
-      checking={held.checking}
-      busy={held.busy}
-      problem={held.problem}
-      onCheck={held.check}
-      onPublish={(card, answer) => void held.publish(card, answer)}
-      onConnect={() => navigation.navigate("AvalonConnections", { ...target })}
-      onOpenLive={() =>
-        navigation.dispatch(StackActions.replace("AvalonEngine", { ...target, space: value.space }))
-      }
-    />
+    <>
+      <EngineDraft
+        draft={value}
+        progress={held.progress}
+        checking={held.checking}
+        busy={held.busy}
+        problem={held.problem}
+        onCheck={held.check}
+        onPublish={(card, answer) =>
+          void held.publish(card, answer).then((done) => setAsks(done?.asks ?? []))
+        }
+        onConnect={() => navigation.navigate("AvalonConnections", { ...target })}
+        onOpenLive={() =>
+          navigation.dispatch(
+            StackActions.replace("AvalonEngine", { ...target, space: value.space }),
+          )
+        }
+      />
+      {asks.length === 0 ? null : (
+        <EngineAskPeople target={target} spaces={asks} online={online} onDone={() => setAsks([])} />
+      )}
+    </>
   );
   // A draft with mistakes in it has no page yet; what needs fixing still shows.
   if (page._tag !== "ready")
@@ -345,6 +371,7 @@ function DraftPage({ target, params, draftId }: PageProps & { readonly draftId: 
     <AvalonEnginePage
       page={page.value}
       zone={zone}
+      target={target}
       place={null}
       send={() =>
         Promise.resolve({ _tag: "unsent", say: gt`Nothing in a draft is saved.`, retry: false })

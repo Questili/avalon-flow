@@ -19,8 +19,6 @@ import {
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonRecipeClearLabelResult,
-  type AvalonRecipeDefaultInput,
-  type AvalonRecipeDefaultResult,
   type AvalonRecipeLabelInput,
   type AvalonRecipesInput,
   type AvalonRecipesResult,
@@ -29,6 +27,8 @@ import {
   AvalonRecordId,
   AvalonRecordKey,
   type AvalonSearchInput,
+  type AvalonSearchKind,
+  type AvalonWorkLookedInput,
   avalonSlimDocRow,
 } from "@t3tools/contracts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
@@ -38,10 +38,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { linksInto } from "../access/recordLinks.ts";
 import { AvalonDocFiling } from "../files/docFiling.ts";
 import { AvalonIdentity, type PersonIdentity } from "../chat/AvalonIdentity.ts";
 import { makeDocument } from "../gendocs/make.ts";
-import { defaultRecipes, setDefaultRecipe as setDefault } from "../gendocs/recipeDefaults.ts";
 import { recipeLabelled, setLabel, undoRecipe as undoLabelled } from "../gendocs/recipeLabels.ts";
 import { AvalonWorkspace } from "../gendocs/workspace.ts";
 import { changedSections, outlineOf, patchOf } from "./docBody.ts";
@@ -50,14 +50,20 @@ import * as Docs from "./docs.ts";
 import {
   docClientMoneySeen,
   docHomeGone,
-  docHomeNow,
   docInheritedSensitive,
   docOwnMoneyDraft,
   docPictureOrigin,
   docSeenBy,
 } from "./access.ts";
-import { docLookedAt } from "./looks.ts";
-import { docKindWords } from "./search.ts";
+import { recordNamed, recordsOpen } from "./homes.ts";
+import { docLook, docLookedAt } from "./looks.ts";
+import {
+  docKindWords,
+  docSearchIndexed,
+  type DocSearchHit,
+  keysOfSearch,
+  searchDocs,
+} from "./search.ts";
 import { docLinkedFromOf, docLinksOf, docSeq, docsSeq, selectDocs, updateDoc } from "./store.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import { fieldText, parseFields } from "../work/lists.ts";
@@ -69,7 +75,6 @@ import {
 } from "../work/offerings.ts";
 import {
   asViewer,
-  inList,
   millis,
   ownerAtSave,
   ownerOnly,
@@ -82,6 +87,7 @@ import {
 import {
   chatLinksFor,
   iso,
+  notFound,
   principalId,
   type RecordRow,
   unavailable,
@@ -90,18 +96,17 @@ import {
 import { AvalonMemoryChanges } from "../memory/MemoryChanges.ts";
 import { ownerLevel, ownerLevelSql } from "../people/AvalonAccess.ts";
 import { holds } from "../people/handoverRows.ts";
-import { EVERY_RECORD_KIND, search as runSearch } from "../work/search.ts";
-import { keysOfSearch, searchIndexed } from "../work/searchIndex.ts";
 import {
   AVALON_OWNER_LEVEL,
   MONEY_DOC_KINDS,
   stableBinding,
   keyedViewer,
   teamSeq,
-  teamVisible,
   viewerOfPeople,
   type AvalonViewer,
 } from "../work/teamView.ts";
+
+const asJson = (value: unknown) => JSON.stringify(value);
 
 /**
  * What people's clients read and do in Docs: read, compare, restore and search. The owner and
@@ -184,9 +189,9 @@ const docRowOf = (
     : doc;
 };
 
-const filingOf = (orgId: AvalonOrgId, viewer: AvalonViewer) =>
+const filingOf = (orgId: AvalonOrgId, viewer: AvalonViewer, rows: ReadonlyArray<RecordRow>) =>
   viewer._tag === "people" && viewer.people.length === 1 && viewer.people[0] !== undefined
-    ? Docs.projectFilingOf(orgId, viewer.people[0])
+    ? Docs.projectFilingOf(orgId, viewer.people[0], rows)
     : Effect.undefined;
 
 type Marks = Effect.Success<ReturnType<typeof marksOf>>;
@@ -212,13 +217,9 @@ const unseenClients = Effect.fn("AvalonDocs.unseenClients")(function* (
   rows: ReadonlyArray<{ readonly partyId: string | null }>,
 ) {
   const ids = rows.flatMap((row) => (row.partyId === null ? [] : [row.partyId]));
-  const hidden = new Set<string>();
-  if (viewer._tag === "ownerLevel" || ids.length === 0) return hidden;
-  for (const person of viewer.people) {
-    const seen = yield* teamVisible(orgId, person, ids);
-    for (const id of ids) if (!seen.has(id)) hidden.add(id);
-  }
-  return hidden;
+  if (viewer._tag === "ownerLevel" || ids.length === 0) return new Set<string>();
+  const open = yield* recordsOpen(orgId, viewer, ids);
+  return new Set(ids.filter((id) => !open.has(id)));
 });
 
 const badCursor = new AvalonChatError({
@@ -363,7 +364,7 @@ const detailOf = Effect.fn("AvalonDocs.detail")(function* (
     !(yield* ownerLevelRecordInherited(orgId, row.recordId));
   const baseRow = docRowOf(row, latest, now, {
     hidden: yield* unseenClients(orgId, viewer, [row]),
-    filing: yield* filingOf(orgId, viewer),
+    filing: yield* filingOf(orgId, viewer, [row]),
     marks: yield* marksOf(orgId, viewer, [row]),
     sourceViewer,
   });
@@ -398,11 +399,12 @@ const listWhere = Effect.fn("AvalonDocs.listWhere")(function* (
   const partyId =
     input.party === undefined
       ? undefined
-      : (yield* inList(input.orgId, input.party, "clients")).recordId;
+      : (yield* recordNamed(input.orgId, viewer, input.party)).recordId;
   const projectId =
     input.project === undefined
       ? undefined
-      : (yield* inList(input.orgId, input.project, "projects")).recordId;
+      : (yield* recordNamed(input.orgId, viewer, input.project)).recordId;
+  const within = partyId === undefined ? [] : yield* linksInto(input.orgId, partyId);
   const text = input.text?.trim().toLowerCase() ?? "";
   const keys = keysOfSearch(text);
   return sql.and([
@@ -411,14 +413,16 @@ const listWhere = Effect.fn("AvalonDocs.listWhere")(function* (
     input.archived === true ? sql`r.state = 'dropped'` : sql`r.state != 'dropped'`,
     ...(partyId === undefined
       ? []
-      : [sql`r.party_id IN (${partyId}, ${docHomeNow(sql, partyId)})`]),
+      : [
+          // Its projects' docs are its own too.
+          sql`(r.party_id = ${partyId} OR r.project_id IN (
+            SELECT value FROM json_each(${asJson(within)})))`,
+        ]),
     // A client's money docs reach a teammate only with the Money switch, or as her own draft.
     ...(partyId === undefined || viewer._tag === "ownerLevel"
       ? []
       : viewer.people.map((person) => docClientMoneySeen(sql, person))),
-    ...(projectId === undefined
-      ? []
-      : [sql`r.project_id IN (${projectId}, ${docHomeNow(sql, projectId)})`]),
+    ...(projectId === undefined ? [] : [sql`r.project_id = ${projectId}`]),
     ...(input.owner === undefined
       ? []
       : [sql`r.owner_kind = ${input.owner._tag} AND r.owner_id = ${principalId(input.owner)}`]),
@@ -496,7 +500,7 @@ export const list = Effect.fn("AvalonDocs.list")(
     const filing =
       input.archived === true || rows.length === 0
         ? undefined
-        : yield* filingOf(input.orgId, viewer);
+        : yield* filingOf(input.orgId, viewer, rows);
     const drafts =
       viewer._tag === "ownerLevel" ? yield* draftsOf(input.orgId, rows) : new Map<string, string>();
     return {
@@ -516,6 +520,24 @@ export const list = Effect.fn("AvalonDocs.list")(
   },
   Effect.catchTags({ SqlError: () => unavailable }),
 );
+
+/** What changed since they looked starts after this. A coding agent's read never moves it. */
+export const looked = Effect.fn("AvalonOwnerDocs.looked")(function* (
+  people: ReadonlyArray<PersonIdentity>,
+  input: AvalonWorkLookedInput,
+) {
+  if ((yield* CodingAgentCall) !== undefined) return yield* notFound("with that id");
+  const upTo = yield* millis(input.upTo, "upTo");
+  const { person, teammate } = yield* viewerOf(people, input.orgId);
+  yield* docLook(
+    input.orgId,
+    person.personId,
+    input.recordId,
+    upTo,
+    teammate ? viewerOfPeople([person.personId]) : AVALON_OWNER_LEVEL,
+  );
+  return {};
+});
 
 export const get = Effect.fn("AvalonDocs.get")(
   function* (
@@ -755,23 +777,21 @@ export const startWhatWeSell = Effect.fn("AvalonDocs.startWhatWeSell")(
   Effect.catchTags({ SqlError: () => unavailable }),
 );
 
-/** At most this many remembered items lead a search; entries fill the rest. */
+/** At most this many remembered items lead a search; docs fill the rest. */
 const MEMORY_HITS = 5;
+
+/** Docs, and what is remembered when asked for `everything`. Spaces have a search of their own. */
 export const search = Effect.fn("AvalonDocs.search")(
   function* (people: ReadonlyArray<PersonIdentity>, input: AvalonSearchInput, offset = 0) {
     const now = yield* Clock.currentTimeMillis;
     const limit = offset + (input.limit ?? 20);
-    const asked = input.kinds ?? [];
-    const recordKinds = asked.filter((kind) => kind !== "memory");
-    const everything = input.everything === true;
-    const allLists = everything && asked.length === 0;
-    const { viewer, refused } = allLists
-      ? yield* placeRefusals(people, input.orgId)
-      : { viewer: yield* viewerOf(people, input.orgId), refused: undefined };
+    const asks = (kind: AvalonSearchKind) =>
+      input.kinds === undefined || input.kinds.length === 0 || input.kinds.includes(kind);
+    const viewer = yield* viewerOf(people, input.orgId);
     const team = viewer.teammate ? viewer.person.personId : undefined;
     // Memory is the owner level's alone: a teammate's search never reads it.
     const memory =
-      everything && team === undefined && (asked.length === 0 || asked.includes("memory"))
+      input.everything === true && team === undefined && asks("memory")
         ? yield* Effect.serviceOption(AvalonMemoryChanges).pipe(
             Effect.flatMap((changes) =>
               changes._tag === "None"
@@ -785,42 +805,27 @@ export const search = Effect.fn("AvalonDocs.search")(
             Effect.orElseSucceed(() => null),
           )
         : [];
-    const memoryHits = memory ?? [];
-    const deals = input.deals === true || recordKinds.length === 0 || recordKinds.includes("work");
-    const found =
-      asked.length > 0 && recordKinds.length === 0
-        ? { hits: [], indexed: yield* searchIndexed(), keyedCount: 0 }
-        : yield* runSearch(input.orgId, {
-            text: input.text,
-            kinds:
-              recordKinds.length > 0 ? recordKinds : everything ? EVERY_RECORD_KIND : undefined,
-            closed: input.closed,
-            limit,
-            viewer: team === undefined ? "owner" : "team",
-            scope: team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]),
-            deals,
-            allKeys: allLists,
-            bankTransactions: allLists && refused?.money === false,
-          });
-    const recordHits = found.hits.map((hit) => ({
+    const found = asks("docs")
+      ? yield* searchDocs(input.orgId, {
+          text: input.text,
+          closed: input.closed,
+          limit,
+          viewer: team === undefined ? "owner" : "team",
+          scope: team === undefined ? AVALON_OWNER_LEVEL : viewerOfPeople([team]),
+        })
+      : { hits: [], indexed: yield* docSearchIndexed() };
+    const keyed = found.hits.filter((hit) => hit.keyed);
+    const worded = found.hits.filter((hit) => !hit.keyed);
+    const shown = ({ keyed: _, updatedAt, ...hit }: DocSearchHit) => ({
+      ...hit,
       recordId: hit.recordId as never,
-      key: hit.key,
-      kind: hit.kind,
-      ...(hit.bankTransaction === true ? { bankTransaction: true as const } : {}),
       title: hit.title as never,
-      snippet: hit.snippet,
-      ...(hit.section === undefined
-        ? {}
-        : { section: { id: hit.section.id, title: hit.section.title } }),
-      ...(hit.client === undefined ? {} : { client: AvalonRecordKey.make(hit.client) }),
-      sensitive: hit.sensitive,
-      closed: hit.closed,
-      updatedAt: iso(hit.updatedAt),
-    }));
+      updatedAt: iso(updatedAt),
+    });
     return {
       hits: [
-        ...recordHits.slice(0, found.keyedCount),
-        ...memoryHits.map((hit) => ({
+        ...keyed.map(shown),
+        ...(memory ?? []).map((hit) => ({
           recordId: AvalonRecordId.make(`memory:${hit.itemId}`),
           key: hit.itemId,
           kind: "memory" as const,
@@ -830,7 +835,7 @@ export const search = Effect.fn("AvalonDocs.search")(
           closed: false,
           updatedAt: iso(hit.recordedAt),
         })),
-        ...recordHits.slice(found.keyedCount),
+        ...worded.map(shown),
       ].slice(offset, limit),
       indexed: found.indexed,
       asOf: iso(now),
@@ -848,7 +853,6 @@ export const recipes = Effect.fn("AvalonDocs.recipes")(function* (
   yield* theOwner(people, input.orgId);
   const stored = yield* (yield* AvalonWorkspace).recipes(input.orgId);
   const labelled = yield* Effect.forEach(stored, (recipe) => recipeLabelled(input.orgId, recipe));
-  const defaults = yield* defaultRecipes(input.orgId, stored);
   return {
     recipes: stored.map((recipe, index) => ({
       name: recipe.name,
@@ -862,10 +866,9 @@ export const recipes = Effect.fn("AvalonDocs.recipes")(function* (
         ...(one.description === undefined ? {} : { description: one.description }),
       })),
       outputs: [...recipe.outputs],
-      list: recipe.list,
-      numbered: recipe.numbered,
+      list: null,
+      numbered: false,
       sensitive: recipe.sensitive,
-      ...(defaults.has(recipe.name) ? { default: true as const } : {}),
       ...(labelled[index] === true ? { labelled: true as const, files: [...recipe.files] } : {}),
       changedAt: recipe.changedAt === null ? null : iso(recipe.changedAt),
       changedBy: recipe.changed,
@@ -877,8 +880,8 @@ export const recipes = Effect.fn("AvalonDocs.recipes")(function* (
 const PREVIEW_BYTES = 5 * 1024 * 1024;
 
 /**
- * The owner's "Make invoice", "Preview" and "Export month": a recipe's document made in the call,
- * with no agent turn, filed as the owner's (or, for a preview, returned and never filed).
+ * A recipe's document made in the call, with no agent turn, filed as the owner's (or, for a
+ * preview, returned and never filed).
  */
 export const render = Effect.fn("AvalonDocs.render")(function* (
   people: ReadonlyArray<PersonIdentity>,
@@ -894,7 +897,6 @@ export const render = Effect.fn("AvalonDocs.render")(function* (
   const made = yield* makeDocument({
     orgId: input.orgId,
     recipe: input.recipe,
-    entry: input.entry,
     given: input.inputs ?? {},
     doc: input.doc,
     title,
@@ -916,8 +918,8 @@ export const render = Effect.fn("AvalonDocs.render")(function* (
       title: doc.title,
       version: doc.version,
     })),
-    number: made.number,
-    draft: made.draft,
+    number: null,
+    draft: false,
     sensitive: made.sensitive,
     preview:
       input.preview === true
@@ -1049,18 +1051,4 @@ export const labelRecipe = Effect.fn("AvalonDocs.labelRecipe")(function* (
     input.sensitive,
     ownerAtSave(person, (yield* AvalonIdentity).owner),
   )) satisfies AvalonRecipeClearLabelResult;
-}, workFailure);
-
-/** The owner makes a recipe the one its list's documents are made with. */
-export const setDefaultRecipe = Effect.fn("AvalonDocs.setDefaultRecipe")(function* (
-  people: ReadonlyArray<PersonIdentity>,
-  input: AvalonRecipeDefaultInput,
-) {
-  const person = yield* theOwner(people, input.orgId);
-  return (yield* setDefault(
-    input.orgId,
-    input.recipe,
-    person.personId,
-    ownerAtSave(person, (yield* AvalonIdentity).owner),
-  )) satisfies AvalonRecipeDefaultResult;
 }, workFailure);

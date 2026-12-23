@@ -13,7 +13,7 @@ import {
 import type { C, CKind, T } from "../lang.ts";
 import { rightsOf } from "../service/rights.ts";
 import { isLong, PRIVATE, stageLabels, titleOf, typeIn, UNNAMED_FILE } from "../service/shapes.ts";
-import { kindWords, labelOf, optionLabel, readable } from "../service/words.ts";
+import { kindWords, partLabel, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
 
 /** How long a person's own last act can be undone on the server. */
@@ -165,9 +165,7 @@ const formatDateValue = (value: string): string => {
 
 const fieldLabel = (kind: CKind | undefined, name: string): string => {
   if (name === "stage") return "Stage";
-  const from = kind?.d.fields[name] ?? kind?.d.values?.[name];
-  const words = typeof from === "object" ? (from as { words?: unknown }) : undefined;
-  return labelOf(name, words);
+  return kind === undefined ? readable(name) : partLabel(kind, name);
 };
 
 const stageLabel = (kind: CKind | undefined, stage: string): string => {
@@ -221,7 +219,7 @@ const formatTypedValue = (
     case "num": {
       const formatted =
         typeof value === "number" && type.places !== undefined
-          ? value.toFixed(type.places)
+          ? String(Number(value.toFixed(type.places)))
           : String(value);
       return type.unit ? `${formatted} ${type.unit}` : formatted;
     }
@@ -376,7 +374,7 @@ export const buildHistoryEntry = (input: {
   } else if (change.op === "add") {
     summary = own ? `Added this ${oneLower}` : `Added ${targetRef}`;
   } else if (change.op === "reverse") {
-    summary = own ? `Reversed this ${oneLower}` : `Reversed ${targetRef}`;
+    summary = own ? `Removed this ${oneLower}` : `Removed ${targetRef}`;
   } else if (change.op === "move" && stageChange?.to) {
     const moved =
       stageChange.from !== null
@@ -507,11 +505,10 @@ export const planUndo = (input: {
 
   const words = kindWords(kind.name, kind.d as never);
   const oneLower = words.one.toLowerCase();
-  const manyLower = words.many.toLowerCase();
   const rights = rightsOf(c, who);
 
   if (latest.op === "reverse")
-    return none("posted", `A reversed ${oneLower} can't be put back. Add a new one instead.`, {
+    return none("posted", `A removed ${oneLower} can't be put back. Add a new one instead.`, {
       isMine: true,
       withinWindow: true,
       seq: latest.seq,
@@ -519,28 +516,20 @@ export const planUndo = (input: {
     });
 
   if (latest.op === "add") {
-    if (kind.d.posted) {
-      if (!rights.mayWith(row, "reverse"))
-        return none("not_allowed", `You don't have permission to reverse this ${oneLower}.`, {
-          isMine: true,
-          withinWindow: true,
-          seq: latest.seq,
-          until,
-        });
-      return {
-        ok: true,
-        commands: [{ do: "reverse", id: row.id }],
-        say: `Undid adding this ${oneLower}.`,
+    if (!rights.mayWith(row, "reverse"))
+      return none("not_allowed", `You don't have permission to remove this ${oneLower}.`, {
+        isMine: true,
+        withinWindow: true,
         seq: latest.seq,
         until,
-      };
-    }
-    return none("rule", `New ${manyLower} can't be deleted with Undo.`, {
-      isMine: true,
-      withinWindow: true,
+      });
+    return {
+      ok: true,
+      commands: [{ do: "reverse", id: row.id }],
+      say: `Undid adding this ${oneLower}.`,
       seq: latest.seq,
       until,
-    });
+    };
   }
 
   const changedFieldNames = Object.keys(latest.was).filter((name) => name !== "stage");

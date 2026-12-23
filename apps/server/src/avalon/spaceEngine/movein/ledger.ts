@@ -89,8 +89,8 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      avalon_money_payments avalon_money_sequences avalon_process_date_candidates avalon_process_date_decisions
      avalon_process_runs avalon_process_versions avalon_receipt_proposals avalon_recommendations avalon_record_cursors
      avalon_register_change_heads avalon_routine_folds avalon_social_groups avalon_social_posts avalon_space_bars
-     avalon_space_editor_versions avalon_space_editors avalon_space_processes avalon_space_shapes avalon_team_seqs
-     avalon_turn_figures avalon_watch_looks avalon_watches`,
+     avalon_space_editor_versions avalon_space_editors avalon_space_processes avalon_space_shapes
+     avalon_watch_looks avalon_watches`,
     { is: "ended" },
   ),
   ...each(
@@ -168,6 +168,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      avalon_doc_search_docsize avalon_doc_search_idx avalon_doc_search_rows`,
     { is: "index" },
   ),
+  avalon_turn_figures: { is: "stays", names: { embed_json: "inside" } },
   avalon_event_outside: { is: "stays", names: { event_id: "inside" } },
   avalon_widgets: { is: "stays", names: { state_json: "inside" } },
   avalon_workers: { is: "stays", names: { project_id: "own" } },
@@ -199,7 +200,7 @@ export const LEDGER: Readonly<Record<string, Verdict>> = {
      avalon_scheduled_admissions avalon_scheduled_control avalon_scheduled_memory avalon_scheduled_results
      avalon_scheduled_tasks avalon_schedules avalon_scope_members avalon_secret_allow avalon_session_bindings avalon_session_seen
      avalon_sql_migrations avalon_statement_password_budget avalon_statement_passwords
-     avalon_task_charges avalon_tasks_keys avalon_team_agents avalon_team_memory avalon_trigger_fires
+     avalon_task_charges avalon_tasks_keys avalon_team_agents avalon_team_memory avalon_team_seqs avalon_trigger_fires
      avalon_trigger_inbox avalon_trigger_settings avalon_triggers avalon_trouble_agents avalon_troubles
      avalon_visual_hosts avalon_visual_outside avalon_visual_seal avalon_waiting avalon_wakeup_outside_reads
      avalon_wakeup_sensitive_reads avalon_wakeups avalon_worker_attempts avalon_worker_charges

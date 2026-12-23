@@ -7,6 +7,7 @@ import type {
   AvalonEngineFeedTurnInput,
   AvalonEngineNote,
   AvalonEnginePeople,
+  AvalonEngineRoleChange,
   AvalonEngineTrigger,
   AvalonEngineVersion,
 } from "@t3tools/contracts";
@@ -21,6 +22,7 @@ import type { AvalonScreenTarget } from "../avalonScreenReads.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
 import { avalonNotesJoined, makeAvalonEngineGovernClient } from "./governClient.ts";
 import type { AvalonEngineHears } from "./live.ts";
+import { avalonRolesRead } from "./rolePeople.ts";
 
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 interface SpaceVersions {
@@ -75,38 +77,66 @@ export function makeAvalonEngineGovernHooks<R, ER>(
     return { busy, problem, clear: () => setProblem(null), run };
   }
 
-  /** Who can open a Space, in the host's own words for each role, and giving or taking one. */
-  function useAvalonEnginePeople(target: AvalonScreenTarget, space: string) {
+  /** Gives and takes roles, all or none. The host refuses if a role has changed since `read`. */
+  function useSettingRoles(target: AvalonScreenTarget, refresh: () => void) {
     const { environmentId, orgId } = target;
-    const { viewer, atom: waiting } = useAvalonLiveScope(target);
-    const atom: Read<AvalonEnginePeople> =
-      viewer === null
-        ? waiting
-        : client.enginePeople({ environmentId, input: { orgId, space, viewer } });
-    const people = avalonWorkReadState(useAtomValue(atom));
-    const refresh = useAtomRefresh(atom);
     const { run, ...sending } = useSending(environmentId);
-    const may = useAtomValue(client.engineSetRole.permissionAtom(environmentId));
+    const may = useAtomValue(client.engineSetRoles.permissionAtom(environmentId));
     return {
-      people,
-      refresh,
       may,
       ...sending,
-      /** `read` is what the owner was looking at: the host refuses if the role has changed since. */
-      setRole: async (
+      setRoles: async (
         read: AvalonEnginePeople,
-        change: { readonly role: string; readonly person: string; readonly has: boolean },
+        [first, ...rest]: ReadonlyArray<AvalonEngineRoleChange>,
       ) => {
+        if (first === undefined) return true;
         const done = await run(() =>
-          runAvalonCommand(app.registry, client.engineSetRole, {
+          runAvalonCommand(app.registry, client.engineSetRoles, {
             environmentId,
-            input: { orgId, space, version: read.version, ...change },
+            input: {
+              orgId,
+              read: avalonRolesRead(read),
+              changes: [first, ...rest],
+            },
           }),
         );
         refresh();
         return done !== null;
       },
     };
+  }
+
+  /** Who can open a Space, in the host's own words for each role, and giving or taking one. */
+  function useAvalonEnginePeople(
+    target: AvalonScreenTarget,
+    space: string,
+    beside?: ReadonlyArray<string>,
+  ) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<AvalonEnginePeople> =
+      viewer === null
+        ? waiting
+        : client.enginePeople({
+            environmentId,
+            input: { orgId, space, viewer, ...(beside === undefined ? {} : { beside }) },
+          });
+    const people = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    return { people, refresh, ...useSettingRoles(target, refresh) };
+  }
+
+  /** The Spaces one teammate can open, by role, and giving or taking one from their own page. */
+  function useAvalonEnginePersonSpaces(target: AvalonScreenTarget, person: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useAvalonLiveScope(target);
+    const atom: Read<{ readonly spaces: ReadonlyArray<AvalonEnginePeople> }> =
+      viewer === null
+        ? waiting
+        : client.enginePersonSpaces({ environmentId, input: { orgId, person, viewer } });
+    const spaces = avalonWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    return { spaces, refresh, ...useSettingRoles(target, refresh) };
   }
 
   /**
@@ -357,6 +387,7 @@ export function makeAvalonEngineGovernHooks<R, ER>(
 
   return {
     useAvalonEnginePeople,
+    useAvalonEnginePersonSpaces,
     useAvalonEngineVersions,
     useAvalonEngineNotes,
     useAvalonEngineArchive,

@@ -5,7 +5,6 @@ import type {
   AvalonEngineListBlock,
   AvalonEngineListInput,
   AvalonEngineRow,
-  AvalonEngineValueType,
   AvalonEngineViewFilter,
   AvalonEngineViewMode,
   AvalonEngineViewSort,
@@ -79,21 +78,6 @@ export const avalonViewNarrowed = (query: AvalonViewQuery): boolean => {
   return clean.search !== undefined || (clean.filters?.length ?? 0) > 0;
 };
 
-/** Which columns can filter, sort and group a list. Kept for existing callers. */
-export function avalonListControls(block: Pick<AvalonEngineListBlock, "columns">) {
-  const tags = (...all: ReadonlyArray<AvalonEngineValueType["_tag"]>) =>
-    block.columns.filter((one) => all.includes(one.type._tag));
-  return {
-    filter: tags("choice", "person", "link", "yesno", "date"),
-    sort: block.columns.filter(
-      (one) => one.type._tag !== "file" && !(one.type._tag === "text" && one.type.long),
-    ),
-    group: tags("choice", "person", "link", "yesno").filter(
-      (one) => !("many" in one.type && one.type.many),
-    ),
-  };
-}
-
 /**
  * Full view controls: filter by any shown column (choices, people, links, days, amounts, numbers,
  * text, yes/no, blank), sort by any non-link scalar column, group by single choice/person/link/yesno/date.
@@ -118,6 +102,32 @@ export function avalonViewControls(block: Pick<AvalonEngineListBlock, "columns">
   };
 }
 
+/** Whether a card can change this field by moving to another lane. */
+const avalonLaneSettable = (
+  block: Pick<AvalonEngineListBlock, "can">,
+  column: AvalonEngineColumn | undefined,
+): boolean => {
+  if (column === undefined) return false;
+  if (column.name === "stage") return block.can.some((one) => one.to !== undefined);
+  if (!column.editable) return false;
+  const { type } = column;
+  return type._tag === "choice" || ((type._tag === "person" || type._tag === "link") && !type.many);
+};
+
+/** The field a board's lanes are: the one its reader grouped by when cards can move along it. */
+export const avalonBoardLane = (
+  block: Pick<AvalonEngineListBlock, "columns" | "can">,
+  group: string | null | undefined,
+  usual: string | undefined,
+): string | undefined =>
+  typeof group === "string" &&
+  avalonLaneSettable(
+    block,
+    block.columns.find((one) => one.name === group),
+  )
+    ? group
+    : usual;
+
 /**
  * Computes which view modes (rows, board, calendar, table) a list supports from its block shape
  * when server metadata hasn't arrived yet (or in static previews).
@@ -129,15 +139,7 @@ export function avalonListCapabilities(
   readonly boardBy: string | undefined;
   readonly calendarOn: string | undefined;
 } {
-  const settable = (column: AvalonEngineColumn | undefined): boolean => {
-    if (column === undefined) return false;
-    if (column.name === "stage") return block.can.some((one) => one.to !== undefined);
-    const { type } = column;
-    if (!column.editable) return false;
-    if (type._tag === "choice") return true;
-    if ((type._tag === "person" || type._tag === "link") && !type.many) return true;
-    return false;
-  };
+  const settable = (column: AvalonEngineColumn | undefined) => avalonLaneSettable(block, column);
   const byCol = block.columns.find((one) => one.name === block.by);
   const stageCol = block.columns.find((one) => one.name === "stage");
   const boardBy = settable(byCol)

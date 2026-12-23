@@ -74,7 +74,6 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import * as Statement from "effect/sql/Statement";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -95,7 +94,6 @@ import * as AvalonLead from "./layer.ts";
 import * as AvalonEventQueue from "./AvalonEventQueue.ts";
 import * as AvalonLeadRegistry from "./AvalonLeadRegistry.ts";
 import { ensureTriggerTables } from "../spaceEngine/triggers/schema.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
 import * as AvalonStop from "./AvalonStop.ts";
 import { SESSION_REFUSAL, SHARED_THREAD_PREFIX, abortChatTurns } from "./Audience.ts";
 import { fullSessionRefusal } from "./AgentSession.ts";
@@ -127,7 +125,6 @@ import { claude } from "./turn/providers/claude.ts";
 import { AvalonServer, type Services as AvalonServerServices } from "../AvalonServer.ts";
 import { AvalonAgentSessionPolicy, workOfId } from "./sessionPolicy.ts";
 import { AvalonWorkspace, type StoredRecipe } from "../gendocs/workspace.ts";
-import { PRESETS, encodeDefinition } from "../work/registers.ts";
 import { Scheduler } from "../../scheduling/Scheduler.ts";
 import * as RunningSpend from "../host/runningSpend.ts";
 import * as SessionCompaction from "../host/sessionCompaction.ts";
@@ -1597,16 +1594,13 @@ describe("WakeupRunner", () => {
   it.effect.each([
     ["deleted native task", "native", true],
     ["live native task", "native", false],
-    ["feed with no pending number", "feed", true],
+    ["number feed from before Spaces", "feed", true],
+    ["task only named like a feed", "feed", false],
     ["misdirected routine", "misdirected", true],
     ["native routine withheld in a shared chat", "withheld-native", true],
     ["memory schedule that vanished", "legacy", true],
     ["private memory schedule in a shared chat", "withheld-legacy", true],
     ["private reminder in a shared chat", "withheld-reminder", true],
-    ["answered default", "question", true],
-    ["default still to take", "question", false],
-    ["default whose first read failed", "unreadable", false],
-    ["default whose read keeps failing", "unreadable-twice", true],
     ["unavailable answer batched with work", "mixed", false],
     ["missing approved draft", "approved", true],
     ["missing lapsed question", "lapsed", true],
@@ -1614,7 +1608,6 @@ describe("WakeupRunner", () => {
     ["missing chat answer with an owed reply", "answered", false, "owed"],
     ["missing chat answer in a reply lane", "answered", false, "reply"],
     ["bill already read", "bill", true],
-    ["follow-up no longer due", "draft", true],
   ] as const)("handles %s at the final admission check", ([, kind, silent, guard]) => {
     let change = Effect.void;
     let memoryPresent = kind === "legacy" || kind === "withheld-legacy";
@@ -1643,7 +1636,7 @@ describe("WakeupRunner", () => {
             '2026-11-08T00:00:00.000Z', 'never', 0)`;
         yield* sql`INSERT INTO avalon_schedules (task_id, org_id, schedule_id, agent_id, chat_id,
             source_event, said_by, audience, content_sha256, inbox_thread_id, created_at, updated_at)
-          VALUES ('task', ${orgId}, ${itemId}, ${agentId}, 'owner-chat', ${kind === "feed" ? `${STORED_ID.numbers}nw_feed` : "ask"},
+          VALUES ('task', ${orgId}, ${itemId}, ${agentId}, 'owner-chat', ${kind === "feed" && silent ? "avalon-numbers:nw_feed" : "ask"},
             'owner', 'owner_only', ${yield* AvalonSchedules.promptSha256("Invented")}, 'inbox', 0, 0)`;
         if (kind === "native" && silent)
           change = sql`DELETE FROM scheduled_tasks WHERE task_id = 'task'`.pipe(
@@ -1655,15 +1648,6 @@ describe("WakeupRunner", () => {
         change = Effect.sync(() => {
           memoryPresent = false;
         });
-      if (kind === "question" || kind === "unreadable" || kind === "unreadable-twice") {
-        yield* sql`INSERT INTO avalon_questions (question_id, org_id, agent_id, person_id, chat_id, kind,
-            question, options_json, default_label, safe, asked_at, due_at, act_at, state, closed_at)
-          VALUES ('question', ${orgId}, ${agentId}, 'owner', 'owner-chat', 'card',
-            'Which draft?', '[]', 'First', 1, 0, 0, 0, 'default_taken', NULL)`;
-        if (kind === "question" && silent)
-          change = sql`UPDATE avalon_questions SET state = 'answered', answer = 'Second'
-          WHERE org_id = ${orgId} AND question_id = 'question'`.pipe(Effect.orDie, Effect.asVoid);
-      }
       if (kind === "bill") {
         yield* sql`INSERT INTO avalon_bill_reads (org_id, sha256, attachment_id, chat_id, message_id,
             name, file_type, mime_type, size_bytes, batch_id, position, agent_id, card_chat_id,
@@ -1677,74 +1661,28 @@ describe("WakeupRunner", () => {
             Effect.asVoid,
           );
       }
-      if (kind === "feed") {
-        yield* sql`INSERT INTO avalon_profile_changes (org_id, change_id, agent_id, wakeup_id, patch_json,
-            base_rev, widget_id, proposed_at, applied_at)
-          VALUES (${orgId}, 'nw_feed', ${agentId}, 'earlier',
-            '{"numbers":[],"feed":{"source":"Invented sheet","every":"day","at":"08:00"},"base":"invented"}',
-            0, NULL, 0, 0)`;
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, 'goals', 'Goals', 'G', 1, 0)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, key, title, register_id, owner_kind,
-            owner_id, created_by_kind, origin_key, fields_json, created_at, updated_at, confirmed)
-          VALUES (${orgId}, 'number', 'G-1', 'Invented number', 'goals', 'agent', ${agentId}, 'system', 'number',
-            '{"measure":"manual","source":"Invented sheet"}', 0, 0, 1)`;
-        change =
-          sql`UPDATE avalon_records SET state = 'dropped' WHERE org_id = ${orgId} AND record_id = 'number'`.pipe(
-            Effect.orDie,
-            Effect.asVoid,
-          );
-      }
-      const factKey = "task_late:W-1:due=0";
-      if (kind === "draft") {
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-          VALUES (${orgId}, 'work', 'Invented list', 'W', 1, 0)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, key, state, title, register_id, owner_kind,
-            owner_id, created_by_kind, origin_key, fields_json, created_at, updated_at, confirmed, due_at)
-          VALUES (${orgId}, 'source', 'W-1', 'open', 'Invented work', 'work', 'person', 'owner', 'system',
-            'source', '{}', 0, 0, 1, 0)`;
-        yield* sql`INSERT INTO avalon_pulse_facts (org_id, fact_key, sense, subject_record_id, first_seen_at, last_seen_at)
-          VALUES (${orgId}, ${factKey}, 'task_late', 'source', 0, 0)`;
-        change =
-          sql`UPDATE avalon_records SET state = 'done' WHERE org_id = ${orgId} AND record_id = 'source'`.pipe(
-            Effect.orDie,
-            Effect.asVoid,
-          );
-      }
       const base = { ...event("due"), receivedAt: "2026-11-08T00:00:00.000Z" };
       yield* (yield* AvalonEventQueue.AvalonEventQueue).enqueue(
         decodeEvent(
           kind === "bill"
             ? { ...base, _tag: "bills.read", chatId: "owner-chat", batchId: "batch", bills: [hash] }
-            : kind === "draft"
-              ? {
-                  ...base,
-                  _tag: "pulse",
-                  factKeys: [factKey],
-                  chatId: "owner-chat",
-                  origin: { agentId, chatId: "owner-chat", personId: "owner" },
-                  dedupeKey: "draft:invented",
-                }
-              : {
-                  ...base,
-                  _tag: "deferral.due",
-                  ...(kind === "misdirected" ? { chatId: "other-direct" } : {}),
-                  subject:
-                    native || kind === "legacy" || kind === "withheld-legacy"
-                      ? { type: "scheduled_task", itemId, runId: "fire" }
-                      : kind === "withheld-reminder"
-                        ? { type: "reminder", itemId: "item" }
-                        : {
-                            type: "question",
-                            questionId: "question",
-                            ...(kind === "question" ||
-                            kind === "unreadable" ||
-                            kind === "unreadable-twice"
-                              ? {}
-                              : { [kind === "mixed" ? "lapsed" : kind]: true }),
-                          },
-                  lateByMs: 0,
-                },
+            : {
+                ...base,
+                _tag: "deferral.due",
+                ...(kind === "misdirected" ? { chatId: "other-direct" } : {}),
+                subject:
+                  native || kind === "legacy" || kind === "withheld-legacy"
+                    ? { type: "scheduled_task", itemId, runId: "fire" }
+                    : kind === "withheld-reminder"
+                      ? { type: "reminder", itemId: "item" }
+                      : {
+                          type: "question",
+                          questionId: "question",
+                          ...(kind === "approved" ? { answered: true } : {}),
+                          [kind === "mixed" ? "lapsed" : kind]: true,
+                        },
+                lateByMs: 0,
+              },
         ),
       );
       if (kind === "mixed")
@@ -1758,43 +1696,13 @@ describe("WakeupRunner", () => {
             lateByMs: 0,
           }),
         );
-      const failQuestion: Statement.Transformer = (statement, sql) =>
-        Effect.succeed(
-          statement.compile()[0].includes("AND q.question_id =")
-            ? sql.unsafe("SELECT * FROM missing_question_read_fixture")
-            : statement,
-        );
-      yield* (
-        kind === "unreadable" || kind === "unreadable-twice"
-          ? run().pipe(Effect.provideService(Statement.CurrentTransformer, failQuestion))
-          : run()
-      ).pipe(Effect.flatMap(Fiber.join));
-      if (kind === "unreadable" || kind === "unreadable-twice") {
-        const now = yield* Clock.currentTimeMillis;
-        assert.deepStrictEqual(
-          yield* sql`SELECT state, attempts, not_before FROM avalon_events WHERE event_id = 'due'`,
-          [{ state: "queued", attempts: 1, not_before: now + AvalonEventQueue.FIRST_RETRY_MS }],
-        );
-        assert.deepStrictEqual(yield* sql`SELECT run_id FROM orchestration_v2_projection_runs`, []);
-        if (kind === "unreadable-twice") {
-          yield* run().pipe(
-            Effect.provideService(Statement.CurrentTransformer, failQuestion),
-            Effect.flatMap(Fiber.join),
-          );
-          assert.deepStrictEqual(
-            yield* sql`SELECT state, attempts FROM avalon_events WHERE event_id = 'due'`,
-            [{ state: "failed", attempts: 2 }],
-          );
-          return;
-        }
-        yield* Fiber.join(yield* run());
-      }
+      yield* Fiber.join(yield* run());
       assert.deepEqual(
         yield* sql`SELECT state, attempts, replied_at FROM avalon_events
         WHERE org_id = ${orgId} ORDER BY event_id`,
         Array.from({ length: kind === "mixed" ? 2 : 1 }, () => ({
           state: "done",
-          attempts: kind === "unreadable" ? 1 : 0,
+          attempts: 0,
           replied_at: null,
         })),
       );
@@ -1809,7 +1717,8 @@ describe("WakeupRunner", () => {
           [
             {
               status: "completed",
-              ending: "skipped",
+              // A feed goes before the check that names an ending.
+              ending: kind === "feed" ? null : "skipped",
               run_id: null,
               thread_id: null,
               carry_json: null,
@@ -1826,15 +1735,6 @@ describe("WakeupRunner", () => {
           yield* sql`SELECT state, read_at, reads FROM avalon_bill_reads
           WHERE org_id = ${orgId} ORDER BY sha256`,
           [{ state: "read", read_at: 1, reads: 1 }],
-        );
-      if (kind === "question")
-        assert.deepEqual(
-          yield* sql`SELECT state, answer FROM avalon_questions WHERE org_id = ${orgId} ORDER BY question_id`,
-          [
-            kind === "question" && silent
-              ? { state: "answered", answer: "Second" }
-              : { state: "default_taken", answer: null },
-          ],
         );
     }).pipe(
       Effect.provide(
@@ -1857,7 +1757,6 @@ describe("WakeupRunner", () => {
           Layer.mergeAll(
             AvalonLeadPrompt.layer,
             Layer.mock(ChatService.AvalonChatService)({}),
-            Layer.mock(AvalonRecords.AvalonRecords)({}),
             guard === "owed" || guard === "reply"
               ? Layer.mock(AvalonReplyBridge)({
                   lane: () =>
@@ -1877,10 +1776,6 @@ describe("WakeupRunner", () => {
           ),
         ),
       ),
-      (effect) =>
-        kind === "draft"
-          ? TestClock.setTime(Date.UTC(2026, 10, 8, 12)).pipe(Effect.andThen(effect))
-          : effect,
       provideDeterministicTestRuntime,
     );
   });
@@ -3755,7 +3650,7 @@ describe("WakeupRunner", () => {
     },
   );
 
-  it.effect.each(["list", "budget", "recipe", "zone"] as const)(
+  it.effect.each(["recipe", "zone"] as const)(
     "a %s definition change continues the session with its line",
     (kind) => {
       let recipes: ReadonlyArray<StoredRecipe> = [];
@@ -3766,30 +3661,10 @@ describe("WakeupRunner", () => {
           : Effect.void;
       return Effect.gen(function* () {
         const sql = yield* seedCarry;
-        const list = { ...PRESETS.expenses, currency: "USD" };
-        const field = {
-          key: "costCentre",
-          label: "Cost centre",
-          type: "text",
-          sensitive: false,
-        } as const;
-        const before = yield* encodeDefinition({ ...list, fields: [] });
-        const after = yield* encodeDefinition({ ...list, fields: [field] });
-        if (kind === "list")
-          yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at, definition_json)
-            VALUES (${orgId}, 'expenses', 'Expenses', 'EX', 0, ${before})`;
-        if (kind === "budget")
-          yield* sql`INSERT INTO avalon_money_budgets (org_id, budget_id, category, currency, limit_minor, set_by_kind, set_by_id, set_at)
-            VALUES (${orgId}, 'bg-storage', 'Storage', 'USD', 1000, 'person', 'owner', 0)`;
         if (kind === "zone")
           yield* sql`INSERT INTO avalon_trigger_settings VALUES
             (${orgId}, 'America/Chicago', '08:30', '18:30', '03:00', 0, 1, '09:00', '[]')`;
         yield* wake("tidewater-first");
-        if (kind === "list")
-          yield* sql`UPDATE avalon_registers SET definition_json = ${after}, rev = rev + 1
-            WHERE register_id = 'expenses'`;
-        if (kind === "budget")
-          yield* sql`UPDATE avalon_money_budgets SET limit_minor = 2000, set_at = ${yield* Clock.currentTimeMillis}`;
         if (kind === "zone")
           yield* sql`UPDATE avalon_trigger_settings SET time_zone = 'Asia/Kolkata'`;
         if (kind === "recipe")
@@ -3799,13 +3674,9 @@ describe("WakeupRunner", () => {
               kind: "typst",
               title: "Dispatch",
               description: "",
-              list: null,
-              numbered: false,
               sensitive: false,
-              default: false,
               inputs: [],
               computed: [],
-              amount: null,
               sheets: [],
               workbook: null,
               outputs: [],
@@ -3820,8 +3691,6 @@ describe("WakeupRunner", () => {
         assert.include((yield* carryRows).at(-1), { sent: "carried", reason: null });
         assert.deepStrictEqual(yield* sessions(), [1, 1]);
         const expected = {
-          list: ['list "Expenses": changed', "fields: costCentre (text)", "fields: none"],
-          budget: ['budget "Storage": changed', "$20", "$10"],
           recipe: ['recipe "dispatch": added', "typst", "inputs: none"],
           zone: ["the owner's time zone: changed", "Asia/Kolkata", "America/Chicago"],
         }[kind];
@@ -4243,7 +4112,7 @@ describe("WakeupRunner", () => {
     Effect.gen(function* () {
       yield* seedCarry;
       yield* wake("tidewater-first");
-      yield* harborviewChanged(6);
+      yield* harborviewChanged(40);
       yield* wake("tidewater-second");
       const { run, text } = carriedSend(yield* carryProjection);
       assert.notStrictEqual(run.freshContext, true);
@@ -4289,7 +4158,7 @@ describe("WakeupRunner", () => {
               WHERE org_id = ${orgId}`;
             break;
           case "source failure":
-            yield* sql`DROP TABLE avalon_record_comments`;
+            yield* sql`DROP TABLE avalon_doc_comments`;
             break;
           case "snapshot":
             yield* sql`UPDATE avalon_session_seen SET snapshot_json = json_remove(snapshot_json, '$.seen')`;
@@ -8185,14 +8054,7 @@ describe("WakeupRunner", () => {
           (member_id, org_id, chat_id, principal_kind, person_id, role, joined_at)
           VALUES ('other-member', ${orgId}, 'other-direct', 'person', ${person}, 'member', '2026-11-26')`;
         }
-        const privateList = yield* encodeDefinition({
-          ...PRESETS.expenses,
-          currency: "USD",
-          sensitive: true,
-        });
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at, definition_json)
-          VALUES (${orgId}, 'dispatch', 'Private dispatch list', 'DIS', 0, ${privateList})`;
-        yield* sql`DROP TABLE avalon_record_comments`;
+        yield* sql`DROP TABLE avalon_doc_comments`;
         yield* wake("tidewater-second", seat === "codex" ? "direct" : "other-direct");
         const sent = carriedSend(yield* carryProjection);
         const [first, row] = yield* carryRows;
@@ -8203,7 +8065,6 @@ describe("WakeupRunner", () => {
         }
         assert.strictEqual(sent.text, "Wake up");
         assert.notInclude(context.at(-1), "Private dispatch rule");
-        assert.notInclude(context.at(-1), "Private dispatch list");
         assert.isNull(row?.delta);
         assert.strictEqual(row?.sent, "fresh");
         assert.strictEqual(
@@ -8219,12 +8080,12 @@ describe("WakeupRunner", () => {
           seat === "codex" || seat === "owner_first_elsewhere" ? "owner" : seat,
         );
         if (seat === "shared") {
-          yield* sql`UPDATE avalon_registers SET name = 'Changed private dispatch list' WHERE register_id = 'dispatch'`;
+          rules = "Changed private dispatch rule";
           yield* wake("tidewater-third", "other-direct");
           assert.include((yield* carryRows).at(-1), { sent: "carried", delta: null });
           const carried = carriedSend(yield* carryProjection).text;
           assert.notInclude(carried, "Private dispatch rule");
-          assert.notInclude(carried, "Changed private dispatch list");
+          assert.notInclude(carried, "Changed private dispatch rule");
           assert.notInclude(carried, "# Standing rules changed since your previous turn");
         }
       }).pipe(
@@ -8559,7 +8420,7 @@ describe("WakeupRunner", () => {
       yield* seed;
       yield* seedDirectChats;
       const sql = yield* SqlClient.SqlClient;
-      yield* sql`DROP TABLE avalon_record_changes`;
+      yield* sql`DROP TABLE avalon_doc_changes`;
       yield* wake("tidewater-missing-cursor");
       const [stamp] = yield* sql<{
         cursor: string;
@@ -12664,7 +12525,6 @@ describe("WakeupRunner", () => {
         Layer.provide(
           Layer.mergeAll(
             Layer.mock(ChatService.AvalonChatService)({}),
-            Layer.mock(AvalonRecords.AvalonRecords)({}),
             Layer.mock(ChatHub.AvalonChatHub)({}),
             Layer.mock(LevelGate.AvalonLevelGate)({}),
             Layer.mock(Presence.AvalonPresence)({

@@ -5,6 +5,7 @@ import { RotateCcwIcon, ShieldCheckIcon } from "lucide-react";
 import { Button } from "../../../components/ui/button";
 import { Toggle, ToggleGroup } from "../../../components/ui/toggle-group";
 import { SpaceSurface } from "../../space/surfaces";
+import { EngineRoleLines } from "../EngineRoleSays";
 
 export const OWNER_DRAFT_ROLE = "__owner__";
 
@@ -66,8 +67,10 @@ export function DraftRoleBar(props: {
         )}
       </div>
 
-      {active === undefined || active.says.length === 0 ? null : (
-        <p className="text-xs text-muted-foreground wrap-anywhere">{active.says.join(" ")}</p>
+      {active === undefined ? null : active.id === OWNER_DRAFT_ROLE ? (
+        <p className="text-sm text-muted-foreground">{gt`Sees and can do everything in this Space.`}</p>
+      ) : (
+        <EngineRoleLines key={active.id} lines={active.says} />
       )}
 
       {hasMultipleScreens && props.screens !== undefined ? (

@@ -23,8 +23,8 @@ import {
   governManageSurface,
   governMenuEntries,
   governQuietNotice,
-  governRoleCandidates,
-  governRoleHoldersCount,
+  governHeld,
+  governNames,
   governVersionRowState,
   parseGovernPart,
 } from "./governState";
@@ -98,7 +98,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
       {
         role: "member",
         name: "Member",
-        says: ["Sees tasks given to them.", "Marks their own tasks done."],
+        in: [{ space: "tasks", name: "Tasks", version: 3, says: [] }],
         people: [
           {
             id: "p-dev",
@@ -111,7 +111,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
       {
         role: "lead",
         name: "Lead",
-        says: ["Sees every task."],
+        in: [{ space: "tasks", name: "Tasks", version: 3, says: [] }],
         people: [
           {
             id: "p-dev",
@@ -149,6 +149,7 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     version: 3,
     at: Date.parse("2026-12-22T09:00:00Z"),
     by: { id: "p-owner", name: "Maya" },
+    everyone: ["Viewer"],
     people: [{ id: "p-dev", name: "Dev", role: "Member" }],
   };
 
@@ -255,11 +256,9 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     expect(governBlocked({ online: true, may: true, busy: true })).toBe(true);
     expect(governBlocked({ online: true, may: true, busy: false })).toBe(false);
 
-    expect(governRoleCandidates(samplePeople, samplePeople.roles[0]!).map((p) => p.name)).toEqual([
-      "Zoya",
-    ]);
-    expect(governRoleCandidates(samplePeople, samplePeople.roles[1]!)).toEqual([]);
-    expect(governRoleHoldersCount(samplePeople)).toBe(2);
+    expect(governHeld(samplePeople)).toBe(true);
+    expect(governHeld({ ...samplePeople, roles: [] })).toBe(false);
+    expect(governNames(samplePeople)).toEqual(["Tasks"]);
 
     const v3: AvalonEngineVersion = {
       version: 3,
@@ -301,9 +300,12 @@ describe("phone govern state, permissions, offline and clash handling", () => {
     );
     expect(
       governArchivedLines("Its records come back.", archivedCard, {
+        allGetBack: (role) => `Everyone gets ${role} back.`,
         getsBack: (person, role) => `${person} gets ${role} back.`,
         replacesDraft: "Waiting draft replaced.",
       }),
-    ).toBe("Its records come back.\n\n• Dev gets Member back.\n\n• Waiting draft replaced.");
+    ).toBe(
+      "Its records come back.\n\n• Everyone gets Viewer back.\n\n• Dev gets Member back.\n\n• Waiting draft replaced.",
+    );
   });
 });

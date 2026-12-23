@@ -26,7 +26,7 @@ import { ownerZone } from "../work/recordRows.ts";
 import { asideRecords, type Hold } from "./holds.ts";
 import { noticeHolder } from "./holderNotice.ts";
 import type { SenseContext } from "./senses/shared.ts";
-import { HOUR_MS } from "./thresholds.ts";
+import { HOUR_MS } from "../durations.ts";
 import { markCounted, markTold, toldKeys, untold } from "./told.ts";
 
 /**
@@ -208,7 +208,7 @@ export const morningPages = Effect.fn("AvalonPulse.morningPages")(function* (inp
     const held =
       recordIds.length === 0
         ? new Set<string>()
-        : yield* asideRecords({ orgId, holds: input.holds, personId, recordIds });
+        : asideRecords({ holds: input.holds, personId, recordIds });
 
     const activeNeeds = brief.needsYou.filter(({ item }) => !held.has(item.id));
 

@@ -1,7 +1,6 @@
 // decide(): what a request would write, or why not. Pure and in memory. It reads any compiled
 // definition and knows no business.
 import { companyYearOf } from "./companyDetails.ts";
-import { EMAIL } from "./email.ts";
 import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
 import {
   ANY,
@@ -32,7 +31,8 @@ import {
 } from "./reader.ts";
 import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
-import { canHave, eyes, maySet, shows, topKind, type Eyes } from "./sight.ts";
+import { allReads, canHave, eyes, grantsOf, maySet, shows, topKind, type Eyes } from "./sight.ts";
+import { readText } from "./textShapes.ts";
 import type { Cmd, Refusal, Who } from "./types.ts";
 
 export * from "./reader.ts";
@@ -109,6 +109,14 @@ function endOf(x: Cx, n: Node, r: Rec): string | null {
   if (n.op === "bin") return at === run(x, n.a, r) ? endOf(x, n.a, r) : at;
   return addDate(at, 1, "days");
 }
+/** The first field they filled in that decides whether they could open it. */
+const sharedBy = (c: C, who: Who, kind: string, sent: ReadonlySet<string>) => {
+  const sees = grantsOf(c, who, kind).flatMap((g) => (g.do.has("add") && g.see ? [g.see] : []));
+  const field = sees
+    .flatMap((see) => allReads(c, see, kind))
+    .find((r) => !r.steps.length && sent.has(r.name) && canHave(c, who, kind, r.name))?.name;
+  return field === undefined ? {} : { at: kind, field };
+};
 /** Every rule in the company, and which changes make each worth asking again. */
 export function checksOf(c: C) {
   const had = checks.get(c);
@@ -245,11 +253,6 @@ const MOST = 500;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 const MOMENT = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/;
 const real = (d: string) => addDate(d, 0, "days") === d;
-const AS: Record<string, [RegExp, string]> = {
-  email: [EMAIL, "This needs an email address."],
-  phone: [/^(?=(?:\D*\d){5})[\d\s()+\-.x]+$/, "This needs a phone number."],
-  web: [/^https?:\/\/\S+$/, "This needs a web address that starts with http."],
-};
 type Openable = (r: Rec) => boolean;
 const listOf = (v: Cell, one: (x: string) => string | undefined, none: string) => {
   if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) return none;
@@ -269,8 +272,8 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
     if (typeof x !== "string") return "This needs words.";
     if (x.length > LONGEST)
       return `This is too long. Up to ${LONGEST / 1000},000 characters fit here.`;
-    const shape = d.as && AS[d.as];
-    return shape && !shape[0].test(x) ? shape[1] : undefined;
+    const read = readText(d.as, x, s.company?.country);
+    return "say" in read ? read.say : undefined;
   };
   const link = (x: Cell) => {
     const t = find(s, x);
@@ -311,6 +314,22 @@ const fits = (k: CKind, s: State, name: string, v: Cell, may: Openable): string 
   }
 };
 
+/** What was sent as it is kept: words that have one way of being written, written that way. */
+const tidied = (k: CKind, s: State, vals: Record<string, Cell>): Record<string, Cell> => {
+  const one = (as: string | undefined, v: string) => {
+    const read = v.length > LONGEST ? undefined : readText(as, v, s.company?.country);
+    return read && "value" in read ? read.value : v;
+  };
+  return Object.fromEntries(
+    Object.entries(vals).map(([name, v]) => {
+      const as = k.fields[name]?.d.as;
+      if (as === undefined) return [name, v];
+      if (typeof v === "string") return [name, one(as, v)];
+      return [name, Array.isArray(v) ? v.map((x) => (typeof x === "string" ? one(as, x) : x)) : v];
+    }),
+  );
+};
+
 /** The record that makes this one read-only: itself, or one it is part of. */
 export const lockedBy = (c: C, s: State, r: Rec | undefined): Rec | undefined => {
   if (!r) return undefined;
@@ -339,6 +358,31 @@ type No = { no: string; rule: string; field?: string; fix?: string[] };
 type Drafted = { s1: State; was?: Rec; now: Rec; see: Eyes["see"]; act: string };
 const none = new Set<string>();
 
+/** Whether this is theirs and just as they added it. Anyone who isn't an owner may remove only that. */
+export const isAsAdded = (
+  r: { readonly by: string; readonly rev: number },
+  who: { readonly id: string },
+) => r.by === who.id && r.rev === 1;
+
+/** What stands in the way of removing this: every record that links to it and isn't a part of it. */
+const linkedBy = (c: C, s: State, r: Rec): Rec[] =>
+  Object.values(c.kinds).flatMap((k) =>
+    Object.values(k.fields).flatMap((f) => {
+      if (f.ty.t !== "link" && f.ty.t !== "links") return [];
+      if ((f.ty.to !== r.kind && f.ty.to !== ANY) || k.part?.field === f.name) return [];
+      return s.by[k.name]!.filter((o) => {
+        const to = o.f[f.name];
+        return !o.undone && o.id !== r.id && (Array.isArray(to) ? to.includes(r.id) : to === r.id);
+      });
+    }),
+  );
+const partsOf = (c: C, s: State, r: Rec): Rec[] =>
+  Object.values(c.kinds).flatMap((k) =>
+    k.part?.to === r.kind
+      ? s.by[k.name]!.filter((o) => !o.undone && o.f[k.part!.field] === r.id)
+      : [],
+  );
+
 /** Does some role let this person do this, to this record, with every field they sent? */
 function allowed(
   c: C,
@@ -359,10 +403,15 @@ function allowed(
       ? e.who.roles.flatMap((r) => c.roles[r]?.[at.kind] ?? [])
       : e.through(at)
     : e.who.roles.flatMap((r) => c.roles[r]?.[topKind(c, kind)] ?? []);
+  const removes = cmd.do === "reverse" && !k.d.posted;
   // Parts are changed by whoever may edit what they belong to, or who is adding it in this same request.
   const fit = grants.filter((g) =>
-    k.part ? g.do.has("edit") || (!!at && made.has(at.id) && g.do.has("add")) : g.do.has(act),
+    k.part
+      ? g.do.has("edit") || (!!at && made.has(at.id) && g.do.has("add"))
+      : g.do.has(removes ? "add" : act),
   );
+  if (removes && !k.part && !isAsAdded(was!, e.who))
+    return { no: "You can only remove what you added, while nobody has changed it.", rule: "role" };
   if (!fit.length) return { no: "You can't do this here.", rule: "role" };
   if (k.part) return undefined;
   const asks = cmd.do === "move" ? takenBy(k, cmd.by) : [];
@@ -412,10 +461,11 @@ export function draft(
     return no(NONE, "not found", parent);
   const denied = allowed(c, s, e, cmd, kind, was, made);
   if (denied) return denied;
-  const { currency, ...vals } = (cmd.do === "reverse" ? {} : (cmd.with ?? {})) as Record<
+  const { currency, ...sent } = (cmd.do === "reverse" ? {} : (cmd.with ?? {})) as Record<
     string,
     Cell
   >;
+  const vals = tidied(k, s, sent);
   for (const [f, v] of Object.entries(vals)) {
     const bad = fits(k, s, f, v, may);
     if (bad) return no(bad, bad === NONE ? "not found" : "type", f);
@@ -459,8 +509,20 @@ export function draft(
     if (held) return held;
     [s1, now] = serials(k, s1, now, undefined);
   } else if (cmd.do === "reverse") {
-    if (!k.d.posted) return no("Only posted records are reversed.", "posted");
-    if (was!.undone) return no("This is already reversed.", "reversed");
+    if (was!.undone) return no("This is already removed.", "reversed");
+    if (!k.d.posted) {
+      const held = locked(was);
+      if (held) return held;
+      const from = linkedBy(c, s, was!);
+      const seen = from.filter(may);
+      if (from.length)
+        return seen.length
+          ? {
+              ...no("Something else links to this. Change that first.", "linked"),
+              fix: seen.slice(0, 5).map((r) => r.id),
+            }
+          : no(PLAIN, "hidden");
+    }
     now = { ...was!, rev: was!.rev + 1, changed: stamp, undone: stamp };
   } else {
     if (currency !== undefined) return no("The currency can't change.", "type", "currency");
@@ -629,6 +691,30 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       ...Object.keys(cmd.do === "reverse" ? {} : (cmd.with ?? {})),
     ]);
     sent.set(now.id, { step, fields, rec: now });
+    // Its parts go with it, and theirs.
+    if (cmd.do === "reverse") {
+      const left = partsOf(c, s, now);
+      for (const part of left) {
+        const held = linkedBy(c, s, part);
+        if (held.length) {
+          const seen = held.filter((r) => !see || see(r));
+          return refusal(
+            step,
+            seen.length
+              ? {
+                  no: "Something else links to a part of this. Change that first.",
+                  rule: "linked",
+                  fix: seen.slice(0, 5).map((r) => r.id),
+                }
+              : { no: PLAIN, rule: "hidden" },
+          );
+        }
+        const gone = { ...part, rev: part.rev + 1, changed: now.changed, undone: now.changed };
+        s = put(s, gone, false);
+        sent.set(gone.id, { step, fields: new Set(), rec: gone });
+        left.push(...partsOf(c, s, gone));
+      }
+    }
     // What the move fills in by itself is still as it was when `only_if` is asked.
     const filled = (was && k.sets[d.act]) ?? [];
     const asIs = filled.length
@@ -786,7 +872,11 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
       if (autoMade.has(id)) continue;
       const r = find(s, id)!;
       if (!c.kinds[r.kind]!.part && !e.through(r).some((g) => g.do.has("add")))
-        return refusal(sent.get(id)!.step, { no: "You can't add this here.", rule: "role" });
+        return refusal(sent.get(id)!.step, {
+          no: "You can only add ones you could open afterwards.",
+          rule: "role",
+          ...sharedBy(c, who, r.kind, sent.get(id)!.fields),
+        });
     }
   // A new holder takes over a unique place before rules check the end state.
   // The latest goes first, so of two new holders in one save the last asked for keeps the place.

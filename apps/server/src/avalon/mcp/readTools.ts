@@ -22,15 +22,10 @@ import { heldSensitiveMarks, sensitiveShown, type SensitiveMark } from "../work/
  * `readTools.test.ts` runs each on a database with readers.
  */
 const READS = [
-  "records_query",
-  "record_get",
-  "client_read",
-  "money_summary",
-  "money_query",
-  "dates_query",
-  "deal_stages",
+  "space_map",
+  "space_guide",
+  "space_find",
   "pulse_read",
-  "pipeline_read",
   "people_read",
   "avalon_leads",
   "avalon_computer",

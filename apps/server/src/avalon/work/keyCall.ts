@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 
 /**
  * The coding agent key a call came through, set only by the key's own endpoint around each call
- * (`tasksKey/mcp.ts`): every entry change and comment the call writes names the key.
+ * (`tasksKey/mcp.ts`): every doc change the call writes names the key.
  */
 export const CodingAgentCall = Context.Reference<string | undefined>(
   "t3/avalon/work/keyCall/CodingAgentCall",
@@ -24,16 +24,3 @@ export const tapper = Effect.fnUntraced(function* (name: string) {
         codingAgent: true as const,
       };
 });
-
-/** The key a write is marked with: the writer's own, else the call's. */
-export const markedKey = Effect.fnUntraced(function* (writer: {
-  readonly codingAgentKey?: string | undefined;
-}) {
-  return writer.codingAgentKey ?? (yield* CodingAgentCall);
-});
-
-/** SQL for the name of the coding-agent key a `table` row came through; NULL when none did. */
-export const CODING_AGENT_NAME = (table: "avalon_record_changes" | "avalon_record_comments") =>
-  `CASE WHEN ${table}.coding_agent_key IS NULL THEN NULL
-    ELSE COALESCE((SELECT k.label FROM avalon_tasks_keys k WHERE k.org_id = ${table}.org_id
-      AND k.session_id = ${table}.coding_agent_key), 'Coding agent') END`;

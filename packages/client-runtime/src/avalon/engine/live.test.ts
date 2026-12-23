@@ -50,6 +50,7 @@ const makeLiveHost = Effect.fn("TestLiveHost.make")(function* () {
   const host = {
     seq: 10,
     reads: 0,
+    shut: false,
     subscribed: [] as Array<AvalonEngineLiveSubscribeInput>,
   };
   const events = yield* Queue.unbounded<AvalonEngineLiveEvent>();
@@ -103,9 +104,11 @@ const makeLiveHost = Effect.fn("TestLiveHost.make")(function* () {
     pages: makeAvalonEngineLivePages(
       Atom.runtime(Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, service)),
       () =>
-        Effect.sync((): AvalonEnginePageView => {
+        Effect.suspend((): Effect.Effect<AvalonEnginePageView, string> => {
           host.reads += 1;
-          return { ...AVALON_ENGINE_SAMPLES.taskBoard, seq: host.seq };
+          return host.shut
+            ? Effect.fail("not open to them")
+            : Effect.succeed({ ...AVALON_ENGINE_SAMPLES.taskBoard, seq: host.seq });
         }),
     ),
     push: (event: AvalonEngineLiveEvent) => Queue.offer(events, event),
@@ -142,7 +145,8 @@ describe("Space live client (E4, E13, E14)", () => {
           yield* shows(10);
           expect(host.reads).toBe(1);
           // It listens from the change its page was drawn at, so nothing slips in between.
-          expect(host.subscribed[0]).toEqual({ orgId, space: "tasks", screen: "home", seq: 10 });
+          const listens = () => host.subscribed.filter((one) => one.space !== undefined);
+          expect(listens()[0]).toEqual({ orgId, space: "tasks", screen: "home", seq: 10 });
 
           // `ready` updates the opaque cursor without triggering a redundant refetch.
           yield* push({ _tag: "ready", cursor: "v1.opaque-a" });
@@ -177,7 +181,7 @@ describe("Space live client (E4, E13, E14)", () => {
             definition: false,
           });
           yield* shows(16);
-          expect(host.subscribed[1]).toEqual({
+          expect(listens()[1]).toEqual({
             orgId,
             space: "tasks",
             screen: "home",
@@ -186,6 +190,42 @@ describe("Space live client (E4, E13, E14)", () => {
           expect(host.reads).toBe(3);
         }),
       ),
+  );
+
+  it.effect("a page that wasn't open to them opens by itself once a role lets them in", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { host, registry, pages, push } = yield* makeLiveHost();
+        host.shut = true;
+        const page = pages.page({
+          environmentId,
+          input: { orgId, space: "tasks", screen: "home", viewer: "dev" },
+        });
+        yield* AtomRegistry.mount(registry, page);
+        const settle = Effect.gen(function* () {
+          for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+          yield* TestClock.adjust("200 millis");
+          for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+        });
+        yield* settle;
+        expect(AsyncResult.isFailure(registry.get(page))).toBe(true);
+        host.shut = false;
+        yield* push({
+          _tag: "changed",
+          cursor: "v1.opaque-1",
+          kinds: [],
+          records: [],
+          definition: true,
+        });
+        yield* settle;
+        yield* AtomRegistry.toStream(registry, page).pipe(
+          Stream.filter(AsyncResult.isSuccess),
+          Stream.runHead,
+        );
+        yield* settle;
+        expect(host.reads, "read once refused and once let in").toBe(2);
+      }),
+    ),
   );
 
   it("formats plain-English since-looked, sight summary, and sight-loss warnings", () => {

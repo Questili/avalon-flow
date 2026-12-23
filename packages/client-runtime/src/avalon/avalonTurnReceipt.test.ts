@@ -1,16 +1,7 @@
-import {
-  AvalonAgentId,
-  type AvalonMessageLink,
-  type AvalonTurnChange,
-  type AvalonTurnChanges,
-} from "@t3tools/contracts";
+import { AvalonAgentId, type AvalonTurnChange, type AvalonTurnChanges } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  avalonTurnReceiptLine,
-  avalonTurnReceiptRows,
-  avalonTurnReceiptTarget,
-} from "./avalonTurnReceipt.ts";
+import { avalonTurnReceiptLine, avalonTurnReceiptRows } from "./avalonTurnReceipt.ts";
 
 // Invented entries only.
 const item = (
@@ -19,6 +10,7 @@ const item = (
   extra: Partial<AvalonTurnChange> = {},
 ): AvalonTurnChange => ({
   key,
+  kind: "doc",
   title: `Invented ${key}`,
   what: "created",
   change: { agentId: AvalonAgentId.make("finance"), seq },
@@ -86,39 +78,13 @@ describe("a turn's receipt", () => {
     expect(avalonTurnReceiptRows(undefined)).toEqual({ rows: [], more: null });
   });
 
-  it.each([
-    ["a task", "W-1", "task", undefined, { key: "W-1", kind: "task" }],
-    ["a milestone", "M-1", "task", undefined, { key: "M-1", kind: "task" }],
-    ["a client", "C-1", "client", undefined, { key: "C-1", kind: "client" }],
-    ["a project", "P-1", "project", undefined, { key: "P-1", kind: "project" }],
-    ["a doc", "D-1", "doc", undefined, { key: "D-1", kind: "doc" }],
-    ["a deal", "DL-1", "entry", undefined, { key: "DL-1", kind: "entry" }],
-    ["a list's entry", "INV-1", "entry", undefined, { key: "INV-1", kind: "entry" }],
-    ["a contact, at its client", "CT-4", "entry", "C-2", { key: "C-2", kind: "client" }],
-  ] as const)("opens %s where it lives", (_name, key, kind, party, opens) => {
-    const [row] = avalonTurnReceiptRows(
-      turn([item(key, 1, { kind, ...(party === undefined ? {} : { party }) })]),
-    ).rows;
-    expect(avalonTurnReceiptTarget(row!, undefined)).toEqual({ _tag: "record", ...opens });
-  });
-
-  it.each([
-    ["the change's own kind", "client", "client"],
-    ["the reply's link, from an older host", undefined, "project"],
-  ] as const)("opens as %s", (_name, kind, opens) => {
-    const links: ReadonlyArray<AvalonMessageLink> = [
-      { text: "C-1", to: { _tag: "record", key: "C-1", kind: "project" }, note: null },
-    ];
-    expect(
-      avalonTurnReceiptTarget(item("C-1", 1, kind === undefined ? {} : { kind }), links),
-    ).toEqual({ _tag: "record", key: "C-1", kind: opens });
-  });
-
-  it("opens an entry nothing names in the task sheet", () => {
-    expect(avalonTurnReceiptTarget(item("C-1", 1), undefined)).toEqual({
-      _tag: "record",
-      key: "C-1",
-      kind: "task",
-    });
+  it("says where each change opens: a record in its Space, a doc in Files", () => {
+    const { rows } = avalonTurnReceiptRows(
+      turn([item("tasks:1", 1, { kind: "record", space: "tasks" }), item("D-1", 2)]),
+    );
+    expect(rows.map(({ key, kind, space }) => [key, kind, space])).toEqual([
+      ["tasks:1", "record", "tasks"],
+      ["D-1", "doc", undefined],
+    ]);
   });
 });

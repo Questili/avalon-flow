@@ -211,8 +211,6 @@ Whoever looks after a deal decides the next step. Prices, discounts and terms ar
 ] as const;
 
 const SEED_ORIGIN = STORED_ID.playbookSeed;
-/** Winning customers, which holds `deal_quiet_days` until the company moves it. */
-export const WINNING_CUSTOMERS_ORIGIN = `${SEED_ORIGIN}winning-customers`;
 
 /**
  * Whether an agent in this area works by this playbook, for its page: the owner's own playbooks and

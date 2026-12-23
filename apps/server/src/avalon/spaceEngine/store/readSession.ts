@@ -62,6 +62,7 @@ const walkOwn = (node: Node, visit: (n: Node) => void): void => {
     case "not":
     case "round":
     case "blank":
+    case "state_of":
     case "in":
       walkOwn(node.a, visit);
       break;

@@ -253,9 +253,9 @@ The AI sign-ins live on the host, not on the device, so they keep working.
 
 ### Give them their data
 
-The owner or a co-owner downloads **Settings → Company details → Download everything**. Its `README.txt` says what it holds. In short: clients, contacts, projects and who is on them, lists, entries, payments, comments, docs and their files, the team, company memory in full, the standing rules, social posts, who each task is with and how it repeats, entry history, earlier doc versions, the last number in each numbering series, company settings, connected services (company connections, teammates' mailbox accounts, and teammates' own services by label and host, without tokens or keys), company-mailbox mail rules and trusted billing/bank senders (with four-digit account endings), the downloader's own chat promises, Spaces with layout history, Files undo history, and the chats, files and folders the person downloading can open. `avalon-flow.jsonl` can be imported into another Avalon Flow with `avalon import`.
+The owner or a co-owner downloads **Settings → Company details → Download everything**. Its `README.txt` says what it holds. In short: every Space the person downloading can open (each list as a spreadsheet, how the Space is set up, notes with their files, every change), docs with earlier versions, the files, folders and chats they can open, the team with roles and access, company memory with the standing rules, schedules and check-ins, agents, company settings, connected services by name, company-mailbox mail rules and trusted billing senders.
 
-It is not a full backup. It leaves out credentials, sessions and full bank account details from company profile (four-digit bank alert endings appear in `mail-rules.*`); personal-mailbox mail rules, even the downloader's own; archived chats; private chats, private memory, private mail docs and other people's chat promises; personal mailbox contents; other people's Space layouts, personal bar pins and personal workflow summaries; the Files Bin; chat pins and background watches; and operational logs, queues, caches and usage counters.
+It is not a full backup. It leaves out credentials, sessions and full bank account details; archived Spaces and archived chats; private chats, private memory and personal mailboxes; the Trash; and operational logs, queues, caches and usage counters.
 
 Wait until the owner confirms they opened the ZIP.
 
@@ -336,7 +336,4 @@ If `update.sh` ends with `ROLLBACK STOPPED`, the server is down on purpose, to k
 
 ## Tested company scale
 
-Nightly CI (`.github/workflows/avalon.yml`, job `wire-scaled`) enforces two server budgets on one host:
-
-- **25-person company** (`node apps/server/scripts/avalon-company-scale.ts`): 25 people (2 owners, 23 teammates), 40 chats (25 direct, 15 groups), 2,000 messages, 300 tasks, and 60 clients. Per-person app-open reads stay at or under 50 ms (75 ms for Needs you) and 16–64 KiB on the wire; a 25-person simultaneous message burst stays at or under 50 ms per person, 300 ms wall time, and 2 KiB per message. With 10,000 tasks and all 25 people in one room, a 5 KB message holds up an unrelated write for at most 250 ms.
-- **20,000 register entries** (`AVALON_WIRE_ENTRIES=20000 node apps/server/scripts/avalon-wire-scaled.ts`): 17,600 tasks, 800 invoices, 1,600 expenses, 2,000 clients, 160 projects, and 800 docs. Hot reads across owner, co-owner, and member stay at or under 32 KiB unpaged / 64 KiB paged and 50–1,000 ms server time.
+Nightly CI (`.github/workflows/avalon.yml`, job `company-scale`) holds a 25-person company to its budget (`node apps/server/scripts/avalon-company-scale.ts`): 25 people (2 owners, 23 teammates), 40 chats (25 direct, 15 groups) and 2,000 messages. Each person's chat list and history stay at or under 50 ms and 48 KiB; a 25-person simultaneous message burst stays at or under 50 ms per person, 300 ms wall time, and 2 KiB per message. With all 25 people in one room, a 5 KB message holds up an unrelated write for at most 250 ms.

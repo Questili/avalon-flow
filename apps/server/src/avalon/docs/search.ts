@@ -1,17 +1,39 @@
-import type { AvalonDocKind, AvalonOrgId } from "@t3tools/contracts";
+import { type AvalonDocKind, type AvalonOrgId, AvalonRecordKey } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { oneLine } from "../text.ts";
-import { keysOfSearch } from "../work/searchIndex.ts";
 import { stableBinding, type AvalonViewer } from "../work/teamView.ts";
 import { docFilesKeptToOwners, docOwnMoneyDraft, docSeenBy, docSensitiveNow } from "./access.ts";
 import { sectionsOf } from "./docBody.ts";
 
 /**
  * Docs' own FTS5 search index (`avalon_doc_search` / `avalon_doc_search_rows`) and fallback scan over
- * `avalon_docs` + `avalon_doc_versions`. Zero reads of `avalon_records` or `avalon_search`.
+ * `avalon_docs` + `avalon_doc_versions`. Records in a Space have their own search (`spaceEngine/search`).
  */
+
+const isRecordKey = Schema.is(AvalonRecordKey);
+
+export const keysOfSearch = (text: string): ReadonlyArray<AvalonRecordKey> => {
+  const parts = /^#?([a-z][a-z0-9]*)(?:(?:-| +)(\d+))?$/i.exec(text.trim());
+  if (parts === null) return [];
+  const prefix = parts[1]!.toUpperCase();
+  const number = parts[2];
+  if (number !== undefined) {
+    const key = `${prefix}-${number}`;
+    return isRecordKey(key) ? [key] : [];
+  }
+  // A company's prefix can itself end in digits. Without a separator, try each valid split.
+  const tail = prefix.search(/\d+$/);
+  if (tail === -1) return [];
+  const keys: Array<AvalonRecordKey> = [];
+  for (let split = tail; split < prefix.length; split++) {
+    const key = `${prefix.slice(0, split)}-${prefix.slice(split)}`;
+    if (isRecordKey(key)) keys.push(key);
+  }
+  return keys;
+};
 
 const SNIPPET_WORDS = 12;
 

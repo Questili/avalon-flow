@@ -109,7 +109,7 @@ function Columns({ check, busy, onAnswer }: AskProps) {
     <SpaceSurface className="flex flex-col gap-3 p-4">
       <SpaceHeading title={gt`Match columns`} count={check.columns.length} />
       <p className="text-xs text-muted-foreground">
-        {gt`Columns were matched from their headers. Change any that don't line up.`}
+        {gt`Columns were matched by their names and what's in them. Change any that don't line up.`}
       </p>
       <ul className="flex flex-col divide-y divide-border/70">
         {check.columns.map((column) => {
@@ -156,7 +156,66 @@ function Columns({ check, busy, onAnswer }: AskProps) {
           );
         })}
       </ul>
+      {(check.asks.fields ?? []).map((name) => {
+        const field = check.fields.find((one) => one.name === name);
+        return field === undefined ? null : (
+          <EveryRow
+            key={name}
+            field={field}
+            busy={busy}
+            onSay={(value) =>
+              onAnswer({ mapping: { ...mapping, same: { ...mapping.same, [name]: value } } })
+            }
+          />
+        );
+      })}
     </SpaceSurface>
+  );
+}
+
+/** A needed field no column holds: choose one above, or say the same for every row. */
+function EveryRow(props: {
+  readonly field: AvalonEngineTransferCheck["fields"][number];
+  readonly busy: boolean;
+  readonly onSay: (value: string) => void;
+}) {
+  const gt = useGT();
+  const { field, busy } = props;
+  const [draft, setDraft] = useState("");
+  return (
+    <form
+      className="flex flex-col gap-2 border-t border-border/70 pt-3"
+      data-engine-import-missing={field.name}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (draft.trim() !== "") props.onSay(draft.trim());
+      }}
+    >
+      <div className="flex items-start gap-2">
+        <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-foreground">
+            {gt`No column for ${{ field: field.label }}`}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {gt`Choose one above, or give every row the same.`}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          aria-label={gt`${{ field: field.label }} for every row`}
+          className="w-64 max-w-full"
+          size="sm"
+          disabled={busy}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <Button size="sm" variant="outline" type="submit" disabled={busy || draft.trim() === ""}>
+          {gt`Use for every row`}
+        </Button>
+      </div>
+    </form>
   );
 }
 

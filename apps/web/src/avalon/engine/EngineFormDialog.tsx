@@ -36,6 +36,7 @@ import { SPACE_HAIRLINE, SPACE_ROW_STATES, SpaceSurface } from "../space/surface
 import { engineFileStray, useEngineUploading } from "./EngineFiles";
 import { EngineField } from "./EngineForm";
 import type { EngineHost } from "./engineHost";
+import { useAvalonEngineUnseen } from "./avalonEngineHooks";
 
 /** What an amount is counted in stands right after the first amount, not at the form's end. */
 const besideAmount = (fields: AvalonEngineDoable["asks"]): AvalonEngineDoable["asks"] => {
@@ -95,6 +96,7 @@ export function EngineFormDialog(props: {
   const body = useRef<HTMLDivElement>(null);
   const draft = { ...start, ...typed };
   const made = avalonFormCommand(can, draft, row, { currency: props.currency, m });
+  const unseen = useAvalonEngineUnseen(host.target, can, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
   const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
   const fileFields = shown.filter((one) => one.type._tag === "file");
@@ -213,7 +215,9 @@ export function EngineFormDialog(props: {
             field={field}
             draft={draft[field.name]}
             problem={refusal?.field === field.name ? refusal.say : (problems[field.name] ?? null)}
+            note={field.type._tag === "person" ? unseen(field.name, m) : null}
             currency={amountCurrency(field)}
+            country={host.country}
             busy={busy}
             first={can.id === "add" && begin !== undefined ? field === begin : at === 0}
             stray={engineFileStray(fileFields.indexOf(field), fileFields.length)}

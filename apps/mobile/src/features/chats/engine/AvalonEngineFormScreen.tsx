@@ -14,7 +14,7 @@ import { useNowMinuteMs } from "../../../lib/clock";
 import { useAvalonAskBeforeDiscard } from "../components/AvalonWorkPieces";
 import { useAvalonPreventRemove } from "../avalonFormNavigation";
 import { NO_LINK, targetOf } from "../AvalonWorkFormScreens";
-import { useAvalonHomeCurrency } from "../state/useAvalonMoney";
+import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../state/useAvalonMoney";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "../state/useAvalonWork";
 import { awaitEngineAdd, settleEngineAdd } from "./engineAdds";
 import { EngineForm } from "./EngineForm";
@@ -66,8 +66,9 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   });
   useHardwareBack(busy, () => true);
   const home = useAvalonHomeCurrency(target);
+  const country = useAvalonCompanyCountry(target);
   const { zone } = useAvalonWorkZone(target);
-  const { send } = useAvalonEngineSend(target, params.space);
+  const { send, sayAdded } = useAvalonEngineSend(target, params.space);
   const spaceOf = useAvalonEngineSpaceOf(target, params.space);
   const choices = useAvalonEngineChoices(target, params.space);
   const uploads = useAvalonEngineUploads(target);
@@ -78,18 +79,23 @@ function Form(props: { readonly target: AvalonWorkTarget; readonly params: Param
   };
   return (
     <EngineForm
+      target={target}
       doable={params.doable}
       row={params.row}
       about={params.about}
       stage={params.stage}
       became={params.became}
       currency={params.currency ?? home ?? null}
+      country={country}
       context={{ now, zone: zone ?? undefined, locale: engineLocale(locale), m }}
       choices={choices}
       files={avalonEngineFileChoices(target)}
       uploadFile={uploads.upload}
       send={async (commands, before, files) => {
         const said = await send(commands, before, files);
+        const [added, another] = commands;
+        if (into === undefined && added?.do === "add" && another === undefined)
+          sayAdded(added, said);
         if (said._tag === "done" && into !== undefined)
           give(avalonPickAdded(into.add, said, commands, m));
         return said;

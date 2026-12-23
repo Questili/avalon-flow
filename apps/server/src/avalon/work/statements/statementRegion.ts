@@ -44,6 +44,7 @@ const INDIA: StatementRegion = {
   marker: /\bifsc\b|\b[A-Z]{4}0[A-Z0-9]{6}\b/,
   rails: ["upi", "neft", "imps", "rtgs", "nach", "ecs", "p2m", "p2a"],
 };
+
 const US: StatementRegion = {
   currency: "USD",
   paidWith: ["card", "ach", "wire", "check", "cash"],
@@ -57,6 +58,7 @@ const US: StatementRegion = {
   marker: /\brouting (?:no|number)\b|\baba\b/i,
   rails: ["ach", "zelle", "wire", "venmo"],
 };
+
 const UK: StatementRegion = {
   currency: "GBP",
   paidWith: ["card", "bank", "direct debit", "cash"],
@@ -70,6 +72,7 @@ const UK: StatementRegion = {
   marker: /\bsort code\b/i,
   rails: ["bacs", "chaps", "fps", "dd"],
 };
+
 const STATEMENT_REGIONS: ReadonlyArray<StatementRegion> = [INDIA, US, UK];
 
 /** Banks in many countries: named on a statement, they say nothing of its country. */
@@ -115,10 +118,6 @@ export const statementRegion = (text: string, home: string): StatementRegion =>
     rails: [],
   };
 
-/** Every region's rails: stripping one from a narration is harmless wherever it was written. */
-export const RAILS: ReadonlyArray<string> = [
-  ...new Set(STATEMENT_REGIONS.flatMap((region) => region.rails)),
-];
 /** The currencies offered when a statement proves none, the home one first. */
 export const likelyCurrencies = (home: string) => [
   ...new Set([home, ...STATEMENT_REGIONS.map((region) => region.currency), "EUR", "AED", "SGD"]),

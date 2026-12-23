@@ -8,8 +8,10 @@ import {
   type CompanyDetailName,
 } from "./companyDetails.ts";
 import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
+import { checkPrints, printsOf, type PrintDef } from "./prints/words.ts";
 import { shapeProblems } from "./shape.ts";
 import { takesProblems } from "./takes.ts";
+import { TEXT_SHAPES } from "./textShapes.ts";
 
 export { Problem } from "./parse.ts";
 
@@ -52,6 +54,7 @@ export type Node = { ty: T } & (
   | { op: "if"; c: Node; a: Node; b: Node }
   | { op: "round"; a: Node }
   | { op: "blank"; a: Node }
+  | { op: "state_of"; a: Node }
   | { op: "days"; a: Node; b: Node }
   | {
       op: "agg";
@@ -103,6 +106,8 @@ export type FieldDef = {
   unit?: string;
   signed?: boolean;
   lasts?: string;
+  /** The date that ends the stay this one starts, itself included. */
+  until?: string;
   currency?: string;
   pattern?: string;
   at?: string;
@@ -116,12 +121,13 @@ export type MakesDef = {
   with?: Record<string, string>;
   parts?: { from: string; to: string; with: Record<string, string> };
 };
-/** A formula, or one with what its answer is counted in and when that answer means late. */
+/** A formula, or one with its name, what its answer is counted in and when that answer means late. */
 export type Worked =
   | string
   | {
       readonly is: string;
       readonly unit?: string;
+      readonly words?: Words;
       readonly late?: boolean | ReadonlyArray<string>;
     };
 export type Late = true | ReadonlyArray<string>;
@@ -171,7 +177,8 @@ export type KindDef = {
   done?: string;
   waits?: WaitDef | Record<string, WaitDef>;
   repeats?: RepeatDef;
-  prints?: string[];
+  /** Its printed pages by name: just names, or what each one holds. */
+  prints?: string[] | Record<string, PrintDef | null>;
   takes?: Record<string, Record<string, string>>;
 };
 export type Grant = {
@@ -179,8 +186,19 @@ export type Grant = {
   show?: string | string[];
   /** Values worked out over every record, not only those this role opens. Shown too. */
   in_full?: string[];
+  /** Fields this role is shown and never sets, whatever else it may do. */
+  fixed?: string[];
   do?: string[];
 };
+/** The word beside the kinds of a role for the other roles whoever holds it holds too. */
+const ALSO = "also";
+export const alsoIn = (def: Pick<Def, "roles">, role: string): ReadonlyArray<string> => {
+  const also: unknown = def.roles?.[role]?.[ALSO];
+  return Array.isArray(also) ? also : [];
+};
+/** A role's own grants, without what else is written beside them. */
+export const grantsIn = (def: Pick<Def, "roles">, role: string): ReadonlyArray<[string, Grant]> =>
+  Object.entries(def.roles?.[role] ?? {}).filter(([kind]) => kind !== ALSO);
 const MOST_LEAD = 3;
 /** One block of a screen: a list, some figures, some buttons or a record's own fields. */
 export type Block = {
@@ -215,6 +233,7 @@ export type Def = {
   >;
   kinds: Record<string, KindDef>;
   figures?: Record<string, Worked>;
+  /** What each role sees and does, by kind. Beside the kinds may stand `also`: read it with `alsoIn`. */
   roles?: Record<string, Record<string, Grant>>;
   screens?: Record<string, Record<string, unknown> | null>;
   /** What it does by itself, as whoever published it. */
@@ -241,6 +260,8 @@ export type Field = {
   d: FieldDef;
   start?: Node;
   suggest?: Node;
+  /** The date field that ends the stay this one starts. */
+  until?: string;
   from?: string;
 };
 export type Wait = {
@@ -318,6 +339,7 @@ export type CGrant = {
   see?: Node | undefined;
   show?: Set<string> | undefined;
   full: Set<string>;
+  fixed: Set<string>;
   do: Set<string>;
 };
 export type CList = {
@@ -333,8 +355,13 @@ export type CList = {
 export type C = {
   def: Def;
   kinds: Record<string, CKind>;
-  figures: Record<string, { node: Node; dated: boolean; splits: string[]; late?: Late }>;
+  figures: Record<
+    string,
+    { node: Node; dated: boolean; splits: string[]; late?: Late; words?: Words }
+  >;
   roles: Record<string, Record<string, CGrant>>;
+  /** The roles each brings with it, by its name and by its name in its Space. Read through `roles.ts`. */
+  also: Record<string, ReadonlyArray<string>>;
   lists: CList[];
   automations: Automation[];
 };
@@ -400,7 +427,6 @@ const MOST_STEPS = 20_000;
 const MOST_DEEP = 200;
 /** What `to` says when a link may point at anything. */
 export const ANY = "any record";
-const AS = ["phone", "email", "address", "web"];
 export const placesOf = (t: T) => (t.t === "num" || t.t === "money" ? (t.places ?? 0) : 0);
 /** The largest whole number kept at a count of places: past it two decimals can share one double. */
 export const largest = (places: number) => (places ? 2 ** 52 : Number.MAX_SAFE_INTEGER);
@@ -471,8 +497,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
   const fieldType = (k: string, f: string, d: FieldDef, place: string): T => {
     switch (d.type) {
       case "text":
-        if (d.as !== undefined && !AS.includes(d.as))
-          throw new Problem(place, `Text can't be shown as "${d.as}".`, AS);
+        if (d.as !== undefined && !TEXT_SHAPES.includes(d.as))
+          throw new Problem(
+            place,
+            `Text can't be read as "${d.as}".`,
+            near(d.as, [...TEXT_SHAPES]),
+          );
         return { t: d.many ? "texts" : "text" };
       case "serial":
         return { t: "text" };
@@ -768,6 +798,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             s.place,
             `"${r.parts.join(".")}" takes two steps. Add a value on the record in between.`,
           );
+        const own = s.kind === undefined ? undefined : def.kinds[s.kind];
+        if (!b && ["today", "now", "me"].includes(a) && (own?.fields[a] ?? own?.values?.[a]))
+          throw new Problem(
+            s.place,
+            `Here "${a}" could be ${a === "me" ? "whoever is asking" : "the time it is"} or this record's own "${a}". Give yours another name, and set its \`words\` to what people should read.`,
+          );
         if (!b && a === "today") return { op: "today", ty: { t: "date", time: false } };
         if (!b && a === "now") return { op: "now", ty: { t: "date", time: true } };
         if (!b && a === "me") return { op: "me", ty: { t: "person" } };
@@ -1024,13 +1060,14 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         };
       }
       case "call": {
-        const n = { if: 3, round: 1, blank: 1, days: 2 }[r.fn as "if"];
+        const n = { if: 3, round: 1, blank: 1, days: 2, state_of: 1 }[r.fn as "if"];
         if (!n)
           throw new Problem(s.place, `There is no function "${r.fn}".${blankHint(r.fn)}`, [
             "if",
             "round",
             "blank",
             "days",
+            "state_of",
             "sum",
             "count",
             "earliest",
@@ -1066,6 +1103,12 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             ty: { t: "num", unit: "days" },
           };
         if (r.fn === "blank") return { op: "blank", a: a[0], ty: { t: "bool" } };
+        if (r.fn === "state_of")
+          return {
+            op: "state_of",
+            a: want(a[0], "text", s, "What state_of reads"),
+            ty: { t: "text" },
+          };
         if (
           (a[0].ty.t !== "money" && a[0].ty.t !== "num") ||
           (a[0].ty.t === "money" && a[0].ty.cur === "each")
@@ -1316,10 +1359,10 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             throw new Problem(place, "Only a field people fill in, with no `start`, has one.");
           const node = filling(f, suggest, place);
           const { op } = node.op === "via" ? node.x : node;
-          if (!["lit", "me", "today", "now", "field", "value"].includes(op))
+          if (!["lit", "me", "today", "now", "company", "field", "value"].includes(op))
             throw new Problem(
               place,
-              "This is a word such as `today` or `me`, a set answer, or one thing a linked record says, such as `invoice.owed`.",
+              "This is a word such as `today` or `me`, a set answer, a company detail such as `company.year_start`, or one thing a linked record says, such as `invoice.owed`. For a sum use `start`, which fills it in when it is left blank.",
             );
           f.suggest = node;
         });
@@ -1437,6 +1480,29 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           reads: [],
         };
       });
+    const isDay = (name: string) => {
+      const ty = ck.fields[name]?.ty;
+      return ty?.t === "date" && !ty.time;
+    };
+    for (const f of Object.values(ck.fields)) {
+      const end = f.d.until;
+      if (end === undefined) continue;
+      guard(() => {
+        const p = `${at}.fields.${f.name}.until`;
+        if (!isDay(f.name) || !isDay(end) || end === f.name)
+          throw new Problem(
+            p,
+            "`until` names the last day of what starts on this one. Both are dates without a time.",
+            near(end, Object.keys(ck.fields).filter(isDay)),
+          );
+        f.until = end;
+      });
+    }
+    // Two stays that can't overlap already say where each begins and ends.
+    const [, begins] = /^\s*(\w+)\s*$/.exec(d.apart?.from ?? "") ?? [];
+    const [, last] = /^\s*(\w+)\s*(?:\+\s*1\s*)?$/.exec(d.apart?.to ?? "") ?? [];
+    if (begins !== undefined && last !== undefined && isDay(begins) && isDay(last))
+      ck.fields[begins]!.until ??= last;
     if (d.same) {
       const sameDef = d.same;
       guard(() => {
@@ -1711,7 +1777,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         const { print } = f.d;
         if (print === undefined) return;
         const p = `${at}.fields.${f.name}.print`;
-        const prints = d.prints ?? [k];
+        const prints = [...printsOf(d, k).keys()];
         if (f.ty.t !== "file") throw new Problem(p, "Only a field for one file can keep a print.");
         if (d.posted)
           throw new Problem(p, "A posted record never changes, so it can't keep its print.");
@@ -1721,6 +1787,14 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         printed.add(print);
       });
   }
+  for (const ck of Object.values(kinds))
+    checkPrints(ck, {
+      kindOf,
+      declared: (k, place) => declared(ck.space, k, place),
+      names,
+      checkWords,
+      guard,
+    });
   const figures: C["figures"] = named();
   for (const [f, src] of Object.entries(def.figures ?? {}))
     guard(() => {
@@ -1741,6 +1815,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         dated: days.length > 0 && days.every(Boolean),
         splits: [],
         ...(late === undefined ? {} : { late }),
+        ...(typeof src === "object" && src.words !== undefined ? { words: src.words } : {}),
       };
     });
   const roles: C["roles"] = named();
@@ -1772,6 +1847,13 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               `${k} has no worked-out value "${x}".`,
               near(x, Object.keys(ck.values)),
             );
+        for (const x of g.fixed ?? [])
+          if (!ck.fields[x] || (Array.isArray(g.show) && !g.show.includes(x)))
+            throw new Problem(
+              p + ".fixed",
+              `${r} is shown no field "${x}" of ${k} to keep as it is.`,
+              near(x, Array.isArray(g.show) ? g.show : Object.keys(ck.fields)),
+            );
         if (ck.part)
           throw new Problem(
             p,
@@ -1784,10 +1866,36 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               : want(formula(g.see, p + ".see", k), "bool", { place: p, stack: [] }, "`see`"),
           show: Array.isArray(g.show) ? new Set([...g.show, ...full]) : undefined,
           full: new Set(full),
+          fixed: new Set(g.fixed ?? []),
           do: new Set(g.do ?? []),
         };
       });
   }
+  const also: C["also"] = named();
+  for (const d of defs)
+    for (const r of Object.keys(d?.roles ?? {})) {
+      const more = alsoIn(d, r);
+      if (more.length === 0) continue;
+      const place = `${alone ? "" : `${d.space}: `}roles.${r}.${ALSO}`;
+      const others = Object.keys(d.roles!).filter((other) => other !== r);
+      for (const other of more)
+        guard(() => {
+          if (!others.includes(other))
+            throw new Problem(
+              place,
+              other === r ? `${r} can't bring itself.` : `No role here is called "${other}".`,
+              near(other, others),
+            );
+          if (alsoIn(d, other).length > 0)
+            throw new Problem(
+              place,
+              `${other} brings other roles itself. Name those here instead of ${other}.`,
+              [...alsoIn(d, other)],
+            );
+        });
+      also[`${d.space}/${r}`] = more.map((other) => `${d.space}/${other}`);
+      also[r] = [...new Set([...(also[r] ?? []), ...more])];
+    }
   const lists: CList[] = [];
   const checkBlock = (
     x: Block,
@@ -1808,7 +1916,9 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     if ((x.lead?.length ?? 0) > MOST_LEAD)
       throw new Problem(`${p}.lead`, `A page leads with up to ${MOST_LEAD} things.`);
     const moves = of ? ["edit", "reverse", ...Object.keys(def.kinds[of]!.moves ?? {})] : [];
-    const prints = Object.values(def.kinds).flatMap((k) => k.prints ?? []);
+    const prints = Object.entries(def.kinds).flatMap(([k, d]) =>
+      d.prints === undefined ? [] : [...printsOf(d, k).keys()],
+    );
     for (const button of x.buttons ?? []) {
       const [verb, what = "", more] = button.split(" ");
       if ((verb === "add" || verb === "read") && what && !more) {
@@ -2001,7 +2111,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
         )
       : [],
   );
-  const c: C = { def, kinds, figures, roles, lists, automations };
+  const c: C = { def, kinds, figures, roles, also, lists, automations };
   if (!problems.length)
     for (const ck of Object.values(kinds)) {
       for (const r of [...ck.rules, ...Object.values(ck.only).flat()])
@@ -2066,6 +2176,7 @@ export const inside = (n: Node): Node[] => {
     case "not":
     case "round":
     case "blank":
+    case "state_of":
       return [n.a];
     default:
       return [];

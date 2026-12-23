@@ -156,15 +156,9 @@ const CLIENT_MATTERS = new Set<AvalonPulseFact["sense"]>([
   ...AVALON_PROMISE_SENSES,
 ]);
 
-/** The host's filter for a scope: what it sends covers what `inScope` keeps. */
+/** The host's filter for a scope: what it sends holds what `inScope` keeps. */
 export const avalonPulseScopeOf = (scope: AvalonAttentionScope): AvalonPulseScope =>
-  scope.type === "project"
-    ? { project: scope.key }
-    : scope.type === "client"
-      ? { client: scope.key }
-      : scope.type === "money"
-        ? { family: "money" }
-        : {};
+  scope.type === "money" ? { family: "money" } : {};
 
 const inScope = (fact: AvalonPulseFact, scope: AvalonAttentionScope) => {
   switch (scope.type) {

@@ -1,6 +1,5 @@
 import {
   type AvalonChatId,
-  AvalonChoiceCardState,
   AvalonMessageId,
   AvalonOrgId,
   TrimmedNonEmptyString,
@@ -29,26 +28,18 @@ import { AvalonPresence } from "../reply/AvalonPresence.ts";
 import { AvalonEventQueue } from "./AvalonEventQueue.ts";
 import {
   UNANSWERED_NOTICE_PREFIX,
-  admitTeammateTurn,
   answerersForMessage,
-  enqueueWakeEvent,
   queueForMessage,
   retiredLeadInChat,
   showQueuedLine,
   unansweredNotice,
-  wakeEvent,
 } from "./queueForMessage.ts";
 import { RETIRED_NOTICE_PREFIX } from "./Retirement.ts";
 import * as LeadAccess from "./LeadAccess.ts";
-import { ownerLevel } from "../people/AvalonAccess.ts";
 import { MINUTE_MS } from "../durations.ts";
-import { plainFactCardTap } from "../pulse/plainFactCardTap.ts";
-import * as LeadDelivery from "./LeadDelivery.ts";
-import type { CardTapAnswer } from "./cardTapDeliveries.ts";
 
 export { wakeEvent } from "./queueForMessage.ts";
 
-const decodeChoice = Schema.decodeUnknownOption(AvalonChoiceCardState);
 const decodeTap = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({ actionId: TrimmedNonEmptyString, handled: Schema.optional(Schema.Boolean) }),
@@ -236,7 +227,6 @@ const make = Effect.gen(function* () {
   const hub = yield* AvalonChatHub;
   const repo = yield* AvalonChatRepository;
   const queue = yield* AvalonEventQueue;
-  const deliveries = yield* Effect.serviceOption(LeadDelivery.AvalonLeadDelivery);
   const presence = yield* Effect.serviceOption(AvalonPresence);
   const noticeServices = Effect.provideContext(
     Context.make(SqlClient.SqlClient, sql).pipe(
@@ -252,92 +242,6 @@ const make = Effect.gen(function* () {
     ),
   );
   const dailyTurns = yield* LeadAccess.dailyTurns;
-
-  const wakeFactCard = Effect.fn("AvalonChatWake.wakeFactCard")(function* (
-    message: AvalonMessage,
-    delivery: LeadDelivery.AvalonLeadDelivery["Service"],
-    tap: NonNullable<Effect.Success<ReturnType<typeof plainFactCardTap>>>,
-    actionId: string,
-  ) {
-    const { orgId, chatId } = message;
-    const queuedFor = yield* sql.withTransaction(
-      Effect.gen(function* () {
-        const widget = Option.getOrUndefined(
-          yield* repo.getWidget({ orgId, widgetId: tap.widgetId }),
-        );
-        if (
-          widget === undefined ||
-          widget.type !== "choice" ||
-          widget.chatId !== chatId ||
-          widget.closedAt === null ||
-          tap.revision === undefined ||
-          widget.revision !== tap.revision + 1 ||
-          widget.messageId !== message.replyTo
-        )
-          return;
-        const card = Option.getOrUndefined(decodeChoice(widget.state));
-        const option = card?.options.find((option) => option.optionId === tap.optionId);
-        if (
-          option === undefined ||
-          card?.answer?.via !== "tap" ||
-          card.answer.personId !== tap.personId ||
-          card.answer.optionId !== tap.optionId
-        )
-          return;
-        const asked = yield* repo.getMessage({ orgId, messageId: widget.messageId });
-        if (Option.isNone(asked) || asked.value.author._tag !== "agent") return;
-        const { agentId } = asked.value.author;
-        const agent = yield* repo.getAgent({ orgId, agentId });
-        if (Option.isNone(agent)) return;
-        const { displayName: name } = agent.value;
-        const event = wakeEvent(message, agentId, actionId);
-        const item = {
-          kind: "card_tap",
-          orgId,
-          eventId: event.eventId,
-          agentId,
-          chatId,
-          widget: {
-            widgetId: widget.widgetId,
-            type: widget.type,
-            state: {
-              personId: tap.personId,
-              optionId: tap.optionId,
-              revision: widget.revision,
-              label: option.label,
-              agentName: name,
-            } satisfies typeof CardTapAnswer.Type,
-          },
-          fallbackBody: "",
-          deadlineAt: DateTime.toEpochMillis(event.receivedAt) + LeadDelivery.CARD_TAP_DEADLINE_MS,
-        } satisfies LeadDelivery.Delivery;
-        const owner = yield* ownerLevel(orgId, tap.personId).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.orElseSucceed(() => false),
-        );
-        const accepted =
-          owner ||
-          (yield* admitTeammateTurn(
-            message,
-            tap.personId,
-            { agentId, name, direct: true },
-            event.dedupeKey,
-            { dailyTurns, cardTap: true },
-          ).pipe(noticeServices)) === null;
-        const result = accepted ? yield* enqueueWakeEvent(sql, queue, event) : "refused";
-        if (result === "refused") {
-          yield* delivery.fallback(item);
-          return;
-        }
-        yield* delivery.track(item);
-        return result === "queued" ? agentId : undefined;
-      }),
-    );
-    if (queuedFor !== undefined)
-      yield* showQueuedLine(presence, orgId, chatId, queuedFor).pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-  });
 
   const wake = Effect.fn("AvalonChatWake.wake")(
     function* (
@@ -376,11 +280,6 @@ const make = Effect.gen(function* () {
           orgId: message.orgId,
           messageId: message.messageId,
         });
-      if (Option.isSome(deliveries) && Option.isSome(actionId)) {
-        const factTap = yield* plainFactCardTap(message.orgId, message);
-        if (factTap !== undefined)
-          return yield* wakeFactCard(message, deliveries.value, factTap, actionId.value);
-      }
       const queuedAgents = yield* queueForMessage(message, {
         dailyTurns,
         actionId: Option.getOrUndefined(actionId),

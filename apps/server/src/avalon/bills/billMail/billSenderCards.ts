@@ -15,7 +15,6 @@ import { AvalonRefreshObserver } from "../../chat/AvalonRefreshHub.ts";
 import { chatShared } from "../../chat/sharing.ts";
 import { ownsAgent } from "../../people/AvalonAccess.ts";
 import { isOrgPaused } from "../../lead/orgState.ts";
-import { sectionOnFor } from "../../shell/AvalonShell.ts";
 import type { BillSenderPlan } from "../../widgets/cardPlans.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone, startOfDay } from "../../work/recordRows.ts";
@@ -82,9 +81,7 @@ const domainResembles = (candidate: string, approved: string) => {
 export const offer = Effect.fn("AvalonBillSenders.offerCards")(function* (
   orgId: AvalonOrgId,
   now: number,
-  moneyOn?: boolean,
 ) {
-  if (!(moneyOn ?? (yield* sectionOnFor(orgId, "money")))) return;
   const sql = yield* SqlClient.SqlClient;
   const chat = yield* AvalonChatService;
   yield* sql.withTransaction(

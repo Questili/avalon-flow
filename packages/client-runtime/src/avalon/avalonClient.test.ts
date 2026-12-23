@@ -890,7 +890,7 @@ describe("createAvalonOwnerTimeZoneSync", () => {
 
 describe("Avalon client wire deduplication", () => {
   it.effect(
-    "does not double-fetch spaces or leads on initial work snapshot, shares leads with agents, and skips human task edits",
+    "does not double-fetch spaces or leads on initial work snapshot, and shares leads with agents",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -904,7 +904,7 @@ describe("Avalon client wire deduplication", () => {
                   {
                     agentId: "chief",
                     name: "Chief",
-                    tracking: [{ kind: "work", title: "Agent task", key: "W-10" }],
+                    tracking: [],
                   },
                   { agentId: "old", name: "Old", retired: { at: "2026-01-01T00:00:00.000Z" } },
                 ],
@@ -955,134 +955,6 @@ describe("Avalon client wire deduplication", () => {
           yield* Effect.yieldNow;
           expect(count("avalon.spaces.list")).toBe(1);
           expect(count("avalon.leads.list")).toBe(1);
-
-          // Human-owned task edit (not tracked by any agent) must NOT refetch avalon.leads.list!
-          yield* Queue.offer(work, {
-            _tag: "upsert",
-            seq: 2,
-            list: "work",
-            record: {
-              recordId: "r-human",
-              key: AvalonRecordKey.make("W-101"),
-              title: "Human task",
-              state: "open",
-              owner: { _tag: "person", personId: "zoya" },
-              createdAt: "2026-11-19T05:00:00.000Z",
-              updatedAt: "2026-11-19T05:00:01.000Z",
-            } as never,
-          });
-          yield* Queue.offer(work, { _tag: "synchronized", seq: 2 });
-          yield* Effect.yieldNow;
-          yield* Effect.yieldNow;
-          expect(count("avalon.leads.list")).toBe(1);
-
-          // Agent-owned task edit MUST refetch avalon.leads.list!
-          yield* Queue.offer(work, {
-            _tag: "upsert",
-            seq: 3,
-            list: "work",
-            record: {
-              recordId: "r-agent",
-              key: AvalonRecordKey.make("W-102"),
-              title: "New agent task",
-              state: "doing",
-              owner: { _tag: "agent", agentId: "chief" },
-              createdAt: "2026-11-19T05:00:00.000Z",
-              updatedAt: "2026-11-19T05:00:02.000Z",
-            } as never,
-          });
-          yield* Queue.offer(work, { _tag: "synchronized", seq: 3 });
-          yield* Effect.yieldNow;
-          yield* Effect.yieldNow;
-          expect(count("avalon.leads.list")).toBe(2);
-          // A new epoch reads once, and its arrivals count from zero again: each agent batch after
-          // it still reads once, and a human edit still doesn't.
-          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 4 });
-          yield* Queue.offer(work, { _tag: "synchronized", seq: 4 });
-          yield* Effect.yieldNow;
-          yield* Effect.yieldNow;
-          expect(count("avalon.leads.list")).toBe(3);
-          const batch = (seq: number, owner: object) =>
-            Effect.gen(function* () {
-              yield* Queue.offer(work, {
-                _tag: "upsert",
-                seq,
-                list: "work",
-                record: {
-                  recordId: `r-${seq}`,
-                  key: AvalonRecordKey.make(`W-${100 + seq}`),
-                  title: `Task ${seq}`,
-                  state: "doing",
-                  owner,
-                  createdAt: "2026-11-19T05:00:00.000Z",
-                  updatedAt: "2026-11-19T05:00:02.000Z",
-                } as never,
-              });
-              yield* Queue.offer(work, { _tag: "synchronized", seq });
-              yield* Effect.yieldNow;
-              yield* Effect.yieldNow;
-              return count("avalon.leads.list");
-            });
-          const agent = { _tag: "agent", agentId: "chief" };
-          expect(yield* batch(5, agent)).toBe(4);
-          expect(yield* batch(6, { _tag: "person", personId: "zoya" })).toBe(4);
-          expect(yield* batch(7, agent)).toBe(5);
-          expect(count("avalon.spaces.list")).toBe(2);
-
-          // Role change switches to a lower personal sequence space (e.g. 100 -> snapshot 3 -> 4).
-          // Refresh state must be epoch-local so lower sequences still refresh and stale agent keys
-          // from the old epoch don't trigger a spurious fetch on a human edit.
-          expect(yield* batch(100, agent)).toBe(6);
-          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 3, team: true });
-          yield* Queue.offer(work, { _tag: "synchronized", seq: 3, team: true });
-          yield* Effect.yieldNow;
-          yield* Effect.yieldNow;
-          expect(count("avalon.leads.list")).toBe(7);
-          // W-200 was agent-owned at seq 100; a human edit to it in the new epoch must not refetch.
-          yield* Queue.offer(work, {
-            _tag: "upsert",
-            seq: 4,
-            list: "work",
-            record: {
-              recordId: "r-100",
-              key: AvalonRecordKey.make("W-200"),
-              title: "Reassigned to human during gap",
-              state: "doing",
-              owner: { _tag: "person", personId: "zoya" },
-              createdAt: "2026-11-19T05:00:00.000Z",
-              updatedAt: "2026-11-19T05:00:02.000Z",
-            } as never,
-          });
-          yield* Queue.offer(work, { _tag: "synchronized", seq: 4, team: true });
-          yield* Effect.yieldNow;
-          yield* Effect.yieldNow;
-          expect(count("avalon.leads.list")).toBe(7);
-          // A visible agent task change at personal seq 5 (< 100) MUST refresh avalon.leads.list.
-          expect(yield* batch(5, agent)).toBe(8);
-
-          // A reset landing in the middle of an unfinished burst fetches once for the reset, then
-          // each following agent batch still refreshes.
-          yield* Queue.offer(work, {
-            _tag: "upsert",
-            seq: 6,
-            list: "work",
-            record: {
-              recordId: "r-unfinished",
-              key: AvalonRecordKey.make("W-600"),
-              title: "Interrupted burst task",
-              state: "doing",
-              owner: agent,
-              createdAt: "2026-11-19T05:00:00.000Z",
-              updatedAt: "2026-11-19T05:00:02.000Z",
-            } as never,
-          });
-          yield* Queue.offer(work, { _tag: "snapshot-required", seq: 2, team: true });
-          yield* Queue.offer(work, { _tag: "synchronized", seq: 2, team: true });
-          yield* Effect.yieldNow;
-          yield* Effect.yieldNow;
-          expect(count("avalon.leads.list")).toBe(9);
-          expect(yield* batch(3, agent)).toBe(10);
-          expect(yield* batch(4, agent)).toBe(11);
         }),
       ),
   );

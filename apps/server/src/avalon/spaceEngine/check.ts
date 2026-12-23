@@ -45,18 +45,17 @@ import {
   say,
   slice,
   spans,
-  TODAY,
+  nothingYet,
   traits,
   worldOf,
   type Slice,
 } from "./world.ts";
-import { empty } from "./engine.ts";
 import { hasItsDay, holdersOf, movedBy } from "./checker/always.ts";
 import { waysOut } from "./checker/wayOut.ts";
 import { playExamples } from "./examples.ts";
 import { leaks, withoutHidden } from "./checker/roleEyes.ts";
 import { proveRole } from "./checker/roleProof.ts";
-import { roleNotes } from "./checker/roleNotes.ts";
+import { needNotes, roleNotes } from "./checker/roleNotes.ts";
 import type { Touched } from "./checker/touched.ts";
 export const LAWS = {
   paging: "A total ignores paging",
@@ -394,7 +393,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     let ends = endStages.get(kind);
     if (ends) return ends;
     const k = c.kinds[kind];
-    const x = cx(c, empty(c, TODAY), "owner");
+    const x = cx(c, nothingYet(c), "owner");
     const possible = (n: Node, stage: string): boolean => {
       if (n.op === "and") return possible(n.a, stage) && possible(n.b, stage);
       if (n.op === "or") return possible(n.a, stage) || possible(n.b, stage);
@@ -458,7 +457,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       novel: number[] = [],
       traitIds = new Map<string, number>(),
       paired = new Uint8Array(MOST_TRAITS * MOST_TRAITS),
-      x0 = starts ?? [{ s: empty(c, TODAY), pre: [] }],
+      x0 = starts ?? [{ s: nothingYet(c), pre: [] }],
       pre = new Map<number, string[]>(),
       begun = new Map<number, Cmd[]>();
     const days = sl.ticks ? Math.max(lim.ticks, daysToPass(c, sl)) : 0;
@@ -816,7 +815,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
       }
       return undefined;
     };
-    let at: At = { s: empty(c, TODAY), pre: [], cmds: [] };
+    let at: At = { s: nothingYet(c), pre: [], cmds: [] };
     for (let next = further(at); next; next = further(at)) at = next;
     return at.cmds.length ? [at] : [];
   }
@@ -1049,7 +1048,7 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
     );
     const isLeft = () => unseen().some((x) => x.of.every((kind) => sl.kinds.includes(kind)));
     const ready = furnished(sl);
-    const starts = [{ s: empty(c, TODAY), pre: [], cmds: [] }, ...ready];
+    const starts = [{ s: nothingYet(c), pre: [], cmds: [] }, ...ready];
     const e = explore(sl, each, { starts, isLeft });
     done.push(e);
     for (let i = 0, last = e; i < 3 && isLeft(); i++) {
@@ -1089,7 +1088,8 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
   // 3. Parts nobody can use.
   out.exercised.dead += used.size;
   for (const { at, why } of unseen()) report("dead", at, why, () => []);
-  out.notices = [...new Set(out.notices)];
+  const known = new Set(old ? needNotes(old) : []);
+  out.notices = [...new Set([...out.notices, ...needNotes(c).filter((one) => !known.has(one))])];
   const roleWorlds = Object.values(c.roles).reduce(
     (n, grants) => n + 1 + Object.values(grants).filter((g) => g.see).length,
     0,

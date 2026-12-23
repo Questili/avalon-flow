@@ -1,43 +1,57 @@
-import type { AvalonListQuery } from "@t3tools/client-runtime/avalon/engine/lists";
+import type { AvalonViewQuery } from "@t3tools/client-runtime/avalon/engine/lists";
 import type { AvalonEngineColumn, AvalonEngineRow } from "@t3tools/contracts";
 
-export type EngineFilter = NonNullable<AvalonListQuery["filters"]>[number];
+export type EngineFilter = NonNullable<AvalonViewQuery["filters"]>[number];
 
-export const engineFilterOf = (query: AvalonListQuery, name: string): EngineFilter | undefined =>
+const DAY_MS = 86_400_000;
+/** The day `by` days after this one. */
+export const engineDayAfter = (day: string, by: number) =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + by * DAY_MS).toISOString().slice(0, 10);
+
+export const engineFilterOf = (query: AvalonViewQuery, name: string): EngineFilter | undefined =>
   query.filters?.find((filter) => filter.name === name);
 
 export function engineWithFilter(
-  query: AvalonListQuery,
+  query: AvalonViewQuery,
   name: string,
   filter: Omit<EngineFilter, "name"> | null,
-): AvalonListQuery {
+): AvalonViewQuery {
   const rest = (query.filters ?? []).filter((one) => one.name !== name);
   return { ...query, filters: filter === null ? rest : [...rest, { name, ...filter }] };
 }
 
 /** Ticks a value on or off; with none left the filter goes. */
 export function engineToggled(
-  query: AvalonListQuery,
+  query: AvalonViewQuery,
   name: string,
   value: string,
-): AvalonListQuery {
+): AvalonViewQuery {
   const held = engineFilterOf(query, name)?.is ?? [];
   const next = held.includes(value) ? held.filter((one) => one !== value) : [...held, value];
   return engineWithFilter(query, name, next.length === 0 ? null : { is: next });
 }
 
 /** Clearing sort keeps any search and filters in place. */
-export function engineClearSort(query: AvalonListQuery): AvalonListQuery {
+export function engineClearSort(query: AvalonViewQuery): AvalonViewQuery {
   const { sort: _sort, ...rest } = query;
   return rest;
 }
 
+/** A null field takes the groups away; none at all goes back to the list's own. */
+export function engineGrouped(
+  query: AvalonViewQuery,
+  group: string | null | undefined,
+): AvalonViewQuery {
+  const { group: _group, ...rest } = query;
+  return group === undefined ? rest : { ...rest, group };
+}
+
 /** Sorting by the same field again turns it round; an explicit direction sets it directly. */
 export function engineSorted(
-  query: AvalonListQuery,
+  query: AvalonViewQuery,
   name: string,
   down?: boolean,
-): AvalonListQuery {
+): AvalonViewQuery {
   const { sort } = query;
   return {
     ...query,
@@ -45,33 +59,18 @@ export function engineSorted(
   };
 }
 
-/**
- * Columns the host can sort by. Links are excluded because their id order would leak hidden
- * targets, and multi-valued or file columns have no single sort key.
- */
-export function engineSortableColumns(
-  columns: ReadonlyArray<AvalonEngineColumn>,
-): ReadonlyArray<AvalonEngineColumn> {
-  return columns.filter((column) => {
-    const { type } = column;
-    if (type._tag === "file" || type._tag === "link") return false;
-    if (type._tag === "text" && (type.long || type.many)) return false;
-    if ("many" in type && type.many) return false;
-    return true;
-  });
-}
-
 export type EngineFilterChoices =
   | { readonly kind: "values"; readonly of: ReadonlyArray<{ id: string; label: string }> }
   | { readonly kind: "days" }
   | null;
 
-/** What a column can be narrowed by. People and visible links are the ones on the rows read so far. */
+/** The values a column can be ticked for. Visible links are the ones on the rows read so far. */
 export function engineFilterChoices(
   column: AvalonEngineColumn,
   rows: ReadonlyArray<AvalonEngineRow>,
   yesNo: { readonly yes: string; readonly no: string },
   selected: ReadonlyArray<string> = [],
+  everyone: ReadonlyMap<string, string> = new Map(),
 ): EngineFilterChoices {
   switch (column.type._tag) {
     case "choice":
@@ -87,7 +86,7 @@ export function engineFilterChoices(
     case "date":
       return { kind: "days" };
     case "person": {
-      const people = new Map<string, string>();
+      const people = new Map(everyone);
       for (const row of rows) {
         const cell = row.cells[column.name];
         if (typeof cell === "object" && cell?._tag === "people")

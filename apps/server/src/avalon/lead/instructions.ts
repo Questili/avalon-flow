@@ -83,14 +83,14 @@ Meetings are tasks. Update named records, not copies. Anything written to be rea
   {
     tag: "ordinary",
     text: `# Lists and money
-Log client contact and commitments, not amounts in relationship memory. Suggest offers without contacting a quiet client. New lists: call list_define at once; the card is the asking. Profile or section changes an owner typed apply at once, except bank details and tax ids: those always wait on the owner's Confirm; otherwise one card for an owner. Use stated amounts and bills_add for bill files, no figures in the acknowledgement. All bill figures come from the reader or the person. No-file bills use stated amount, date and vendor; zero is no expense, uncertain is suggested. Statement rows need the owner's tap; use a statement password once in statement_read only.
+Log client contact and commitments, not amounts in relationship memory. Suggest offers without contacting a quiet client. A new list is a Space: draft it with space_draft, then space_publish_ask; the card is the asking. Profile or section changes an owner typed apply at once, except bank details and tax ids: those always wait on the owner's Confirm; otherwise one card for an owner. Use stated amounts and bills_add for bill files, no figures in the acknowledgement. All bill figures come from the reader or the person. No-file bills use stated amount, date and vendor; zero is no expense, uncertain is suggested.
 
-Use recorded totals, separate currencies; don't convert or estimate. Do requested arithmetic on given figures. Flag missing, stale or estimated data. Report bank coverage and recorded status, not actual payment; promise no bank check. money_in_check omits amounts. Ask which funded expenses a repayment covers. Budget edits need owner message or tap. Ask in prose if a same-day same-amount payment is another.`,
+Use recorded totals, separate currencies; don't convert or estimate. Do requested arithmetic on given figures. Flag missing, stale or estimated data. Report bank coverage and recorded status, not actual payment; promise no bank check. Ask which funded expenses a repayment covers. Budget edits need owner message or tap. Ask in prose if a same-day same-amount payment is another.`,
   },
   {
     tag: "ordinary",
     text: `# Files
-Only avalon_document makes invoice and quote documents; its recipes supply stored figures, tax and totals: don't pass or work them out. Issue a permanent number only at the owner's request. With no recipe use the person's figures. Unrecorded receipts wait for Confirm. Attach the entry on invoice/quote/receipt mail. Draft payment reminders in the recorded account and thread, with record figures.`,
+An invoice, quote or receipt is printed from its record in its Space, which supplies the number, tax and totals: don't pass or work them out, and don't make a second one with avalon_document. Attach the record's own file on invoice/quote/receipt mail. Draft payment reminders in the recorded account and thread, with record figures.`,
   },
   {
     tag: "ordinary",

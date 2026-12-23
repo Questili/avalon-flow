@@ -23,7 +23,7 @@ import { AvalonOpenHereProvider, openAvalonDoc, type AvalonPreviewFile } from ".
 import { AvalonChatCovered } from "./avalonChatCovered";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { focusAfterPageLine } from "./AvalonPageLine";
-import { AVALON_PLACE_PATH, avalonRecordPlace } from "./avalonPlaces";
+import { AVALON_PLACE_PATH, avalonChatRecordPlace, avalonRecordPlace } from "./avalonPlaces";
 import { AvalonWorkItemSheet } from "./AvalonWorkItemSheet";
 import {
   avalonSideActive,
@@ -144,8 +144,8 @@ export function AvalonChatWithPanel(props: Here & { readonly children: ReactNode
 /**
  * How a chat opens a record it names from its words: a task, money entry, doc or made file opens
  * in the main view in the chat's place where the person chose that, else beside the chat on a wide
- * window; otherwise a made file opens over the page and the rest go where they live. A modified
- * click keeps the browser's own.
+ * window; otherwise a made file opens over the page and the rest go where they live, as a record
+ * of a Space always does. A modified click keeps the browser's own.
  */
 export function useAvalonChatOpen(here: Here) {
   const wide = useAvalonSideRoom();
@@ -153,13 +153,14 @@ export function useAvalonChatOpen(here: Here) {
   const side = useAvalonSide(here);
   const router = useRouter();
   return (
-    to: Pick<Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>, "kind" | "key">,
+    to: Omit<Extract<AvalonMessageLinkTarget, { readonly _tag: "record" }>, "_tag">,
     title: string,
     event: MouseEvent,
   ) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     const key = AvalonRecordKey.make(to.key);
-    const place = avalonRecordPlace({ kind: to.kind, key });
+    const place = avalonChatRecordPlace(to);
+    if (place === null || to.space !== undefined) return;
     const params = { environmentId: here.environmentId, orgId: here.orgId };
     const beside = place.to === AVALON_PLACE_PATH.tasks || place.to === AVALON_PLACE_PATH.money;
     if (room && beside) {

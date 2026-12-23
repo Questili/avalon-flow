@@ -16,7 +16,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
-import { heldIn } from "../roles.ts";
+import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawList, drawPage, drawRows, type Drawing } from "../service/pageBuilder.ts";
@@ -31,7 +31,7 @@ import type { makeJoinedChecks } from "./joinedChecks.ts";
 import { playInto, stepsIn } from "./played.ts";
 import { roleSays } from "./roleWords.ts";
 import { defsOf, neededDrafts, readWhole } from "./whole.ts";
-import { capital, fieldWord, listed, manyOf, roleWord } from "./words.ts";
+import { capital, fieldWord, figureSaid, listed, manyOf, roleWord } from "./words.ts";
 import { NO_SPACES, settledAs } from "../settled.ts";
 
 const checkKeyOf = (
@@ -123,9 +123,9 @@ const rolesForDef = (
   const ownerRole: AvalonEngineDraftRole = {
     id: OWNER_ROLE,
     name: "Owner",
-    says: ["Sees and can do everything in this Space."],
+    says: [],
   };
-  const defined = Object.keys(def.roles ?? {}).map((role): AvalonEngineDraftRole => ({
+  const defined = offeredIn(def).map((role): AvalonEngineDraftRole => ({
     id: role,
     name: roleWord(role),
     says: [...roleSays(c, def.space, role)],
@@ -152,9 +152,9 @@ const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<stri
   if (before === undefined) {
     const kinds = Object.keys(after.kinds ?? {}).map((k) => manyOf(after, k));
     if (kinds.length > 0) lines.push(`Adds ${listed(kinds)}.`);
-    const roles = Object.keys(after.roles ?? {}).map(roleWord);
+    const roles = offeredIn(after).map(roleWord);
     if (roles.length > 0) lines.push(`Includes ${listed(roles)} access rules.`);
-    const figures = Object.keys(after.figures ?? {}).map((f) => capital(f.replaceAll("_", " ")));
+    const figures = Object.keys(after.figures ?? {}).map((f) => figureSaid(after, f));
     if (figures.length > 0) lines.push(`Calculates ${listed(figures.slice(0, 4))}.`);
     const screens = Object.keys(after.screens ?? {}).length;
     if (screens > 1) lines.push(`Organised into ${screens} screens.`);
@@ -207,8 +207,8 @@ const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<stri
   for (const kind of Object.keys(beforeKinds)) {
     if (!(kind in afterKinds)) lines.push(`Removed ${manyOf(before, kind)}.`);
   }
-  const addedRoles = Object.keys(after.roles ?? {}).filter((r) => !(r in (before.roles ?? {})));
-  const removedRoles = Object.keys(before.roles ?? {}).filter((r) => !(r in (after.roles ?? {})));
+  const addedRoles = offeredIn(after).filter((r) => !(r in (before.roles ?? {})));
+  const removedRoles = offeredIn(before).filter((r) => !(r in (after.roles ?? {})));
   if (addedRoles.length > 0) lines.push(`Added ${listed(addedRoles.map(roleWord))} role.`);
   if (removedRoles.length > 0) lines.push(`Removed ${listed(removedRoles.map(roleWord))} role.`);
   const addedFigures = Object.keys(after.figures ?? {}).filter(
@@ -216,7 +216,7 @@ const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<stri
   );
   if (addedFigures.length > 0)
     lines.push(
-      `Added ${listed(addedFigures.slice(0, 3).map((f) => capital(f.replaceAll("_", " "))))} figure.`,
+      `Added ${listed(addedFigures.slice(0, 3).map((f) => figureSaid(after, f)))} figure.`,
     );
   const addedScreens = Object.keys(after.screens ?? {}).filter(
     (s) => !(s in (before.screens ?? {})),
@@ -374,7 +374,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     }
     const sample = extractSamplePeople(def, c);
     const personId = pickSamplePerson(def, sample, asker.personId);
-    return { id: personId, owner: false, roles: [heldIn(space, role), role] };
+    return { id: personId, owner: false, roles: withAlso(c, [heldIn(space, role), role]) };
   };
 
   const drawingFor = (
@@ -438,7 +438,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
           (space) => cachedStarters.defs.get(space)?.name ?? capital(space),
         ),
         kinds: Object.keys(def.kinds ?? {}).map((k) => manyOf(def, k)),
-        roles: Object.keys(def.roles ?? {}).map(roleWord),
+        roles: offeredIn(def).map(roleWord),
         needs: missing.map((dep) => ({
           space: dep.space,
           name: cachedStarters.defs.get(dep.space)?.name ?? capital(dep.space),
@@ -533,9 +533,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const savedByName = draft.by ? (peopleMap.get(draft.by) ?? capital(draft.by)) : null;
     const savedBy = draft.by && savedByName !== null ? { id: draft.by, name: savedByName } : null;
 
-    let roles: ReadonlyArray<AvalonEngineDraftRole> = [
-      { id: OWNER_ROLE, name: "Owner", says: ["Sees and can do everything in this Space."] },
-    ];
+    let roles: ReadonlyArray<AvalonEngineDraftRole> = [{ id: OWNER_ROLE, name: "Owner", says: [] }];
     let people: ReadonlyArray<{ readonly id: string; readonly name: string }> = [
       ...peopleMap.entries(),
     ].map(([id, name]) => ({ id, name }));

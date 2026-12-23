@@ -17,19 +17,19 @@ import * as Stream from "effect/Stream";
 import { ServerConfig } from "../../../config.ts";
 import * as AvalonChatRepository from "../../chat/AvalonChatRepository.ts";
 import { AvalonIdentity, AvalonIdentityConfig } from "../../chat/AvalonIdentity.ts";
-import { scopesNamed } from "../../access/AvalonScopes.testkit.ts";
-import { receiptsList, setAgainst } from "../../gendocs/receipts.ts";
+import { oldScopesNamed } from "../movein/old/oldScopes.testkit.ts";
+import { receiptsList, setAgainst } from "../movein/old/receipts.testkit.ts";
 import { withFixtureClock } from "../../fixtureClock.testkit.ts";
 import * as AvalonEventQueue from "../../lead/AvalonEventQueue.ts";
 import * as AvalonPersistence from "../../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
-import * as AvalonShell from "../../shell/AvalonShell.ts";
+import * as AvalonShell from "../movein/old/AvalonShell.ts";
 import { readProfile } from "../../work/companyProfile.ts";
-import * as Crm from "../../work/crm.ts";
-import * as AvalonImport from "../../work/AvalonImport.ts";
-import * as AvalonRecords from "../../work/AvalonRecords.ts";
-import { AVALON_OWNER_LEVEL } from "../../work/teamView.ts";
-import { logTouch } from "../../work/touches.ts";
+import * as Crm from "../movein/old/crm.ts";
+import * as AvalonImport from "../movein/old/AvalonImport.testkit.ts";
+import * as AvalonRecords from "../movein/old/AvalonRecords.ts";
+import { AVALON_OWNER_LEVEL } from "../movein/old/teamView.ts";
+import { logTouch } from "../movein/old/touches.ts";
 import { compileSources } from "../company.ts";
 import { bringOver } from "./bringOver.ts";
 import { compareCompany, type Difference } from "./compare.ts";
@@ -466,7 +466,7 @@ const seed = Effect.gen(function* () {
       ('dev', ${orgId}, 'dev', 'Dev', ${at}, 'member'),
       ('arjun', ${orgId}, 'arjun', 'Arjun', ${at}, 'member'),
       ('tara', ${orgId}, 'tara', 'Tara', ${at}, 'member')`;
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
   yield* sql`UPDATE avalon_people SET sees_clients = (person_id = 'zoya'),
       sees_money = (person_id IN ('dev', 'arjun')) WHERE access = 'member'`;
   yield* sql`INSERT INTO avalon_handovers (org_id, person_id, thing, scope, given_by, given_at)
@@ -563,7 +563,7 @@ const seed = Effect.gen(function* () {
     dueAllDay: true,
   });
   yield* change("Design the menu page", { fields: { milestone: yield* keyOf("Menu live") } });
-  yield* scopesNamed(orgId);
+  yield* oldScopesNamed(orgId);
 });
 
 const lineOf = (one: Difference) =>
@@ -586,7 +586,9 @@ describe("Space comparison", () => {
           "Office move": "on_track",
         },
       );
-      const brought = yield* bringOver(orgId);
+      const members = yield* membersOf(orgId);
+      const opened = yield* openedBy(orgId, members);
+      const brought = yield* bringOver(orgId, opened);
       const { c, problems } = compileSources(brought.sources);
       assert.deepStrictEqual(problems, []);
       const key = (title: string) => {
@@ -595,9 +597,7 @@ describe("Space comparison", () => {
         return one.from.key;
       };
       const { leftOut } = brought;
-      const members = yield* membersOf(orgId);
       const roles = members.flatMap((one) => rolesFor(c, one));
-      const opened = yield* openedBy(orgId, members);
       const asked = { orgId, now: NOW, c, leftOut, roles, opened };
       const honest = yield* compareCompany({ ...asked, brought });
       assert.deepStrictEqual(honest.differences.map(lineOf), []);
@@ -606,7 +606,7 @@ describe("Space comparison", () => {
         "1 Draft invoices with no due day, for a client with terms",
         "1 Invoices marked paid without all their payments",
         "1 Suggestions nobody has kept or dropped",
-        "51 Where a thing came from: the chat, message or agent's turn, who asked there, and who gave its number",
+        "51 Things that said which chat or message they came from, and who asked",
       ]);
 
       // One amount is off by a rupee. One hidden client opens as another closes: the count agrees.

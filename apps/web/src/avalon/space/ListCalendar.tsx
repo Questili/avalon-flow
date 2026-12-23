@@ -1,4 +1,5 @@
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
+import { avalonStayDays } from "@t3tools/client-runtime/avalon/engine/viewLook";
 import { avalonSpaceCalendarField } from "@t3tools/client-runtime/avalon/avalonSpaceBlocks";
 import { AVALON_LISTS } from "@t3tools/client-runtime/avalon/avalonLists";
 import { AVALON_TASK_FILTER } from "@t3tools/client-runtime/avalon/avalonTasksList";
@@ -70,6 +71,24 @@ function calendarGroups(
   ];
 }
 
+/** Rows whose stays cover days, each under every day it covers that has a heading. */
+function stayGroups(
+  rows: ReadonlyArray<AvalonSpaceRow>,
+  on: string,
+  until: NonNullable<Drawn["until"]>,
+  today: string,
+): Drawn["groups"] {
+  const days = avalonStayDays(
+    rows,
+    (row) => String(row.values[on] ?? ""),
+    (row) => until(row) ?? "",
+    today,
+  );
+  return [...days.keys()]
+    .sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
+    .map((day) => ({ value: day === "" ? null : day, rows: days.get(day)! }));
+}
+
 /**
  * A list as an agenda: its records under the day they fall on, each day headed by its name. Counts
  * per day are the loaded rows'; the host's group counts are for the saved grouping, not days.
@@ -81,17 +100,21 @@ export function ListCalendar(props: Drawn) {
   const tasks = taskShape(props);
   const zone = kit.view.zone;
   const rows = props.groups.flatMap((group) => group.rows);
-  const groups = calendarGroups(rows, field, {
-    now: kit.now,
-    zone,
-    open:
-      tasks === null
-        ? null
-        : (row) => {
-            const state = row.values[tasks.state.name];
-            return state !== "done" && state !== "dropped";
-          },
-  });
+  const { until } = props;
+  const groups =
+    until !== undefined
+      ? stayGroups(rows, field.name, until, isoDay(avalonSpaceDayIn(zone)(kit.now)))
+      : calendarGroups(rows, field, {
+          now: kit.now,
+          zone,
+          open:
+            tasks === null
+              ? null
+              : (row) => {
+                  const state = row.values[tasks.state.name];
+                  return state !== "done" && state !== "dropped";
+                },
+        });
   const drawn: Drawn = {
     ...props,
     block: { ...block, groupBy: field.name } as AvalonSpaceListBlock,

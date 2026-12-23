@@ -8,9 +8,9 @@ import {
   AvalonDocCardState,
   type AvalonDocSendUpInput,
   type AvalonDraftKind,
+  type AvalonOrgId,
   AvalonPersonId,
   AvalonRecordId,
-  AvalonRecordKey,
   AvalonWakeupId,
   ThreadId,
   STORED_ID,
@@ -29,11 +29,14 @@ import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { destinationRefusal, DRAFT_WORDS, draftDetail, draftLine } from "../questions/approval.ts";
 import { sendUpFromCard } from "../questions/askPerson.ts";
 import { askedBy } from "../questions/openQuestions.ts";
+import { whoFor } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { EVERYTHING } from "../spaceEngine/waits/query.ts";
 import { platformLabel } from "../textLimits.ts";
 import { draftOnCard, isLongDraft } from "./draftOpening.ts";
 import type { Lead } from "./leadWork.ts";
 import { iso, unavailable } from "./recordRows.ts";
-import { docHomeEntry, docOpen } from "../docs/access.ts";
+import { docOpen } from "../docs/access.ts";
 import { turnThreadSql } from "../lead/turnThread.ts";
 
 const DOC_CARD_ID = STORED_ID.doc;
@@ -47,6 +50,18 @@ const docCardTurn = (stored: string | null) =>
     : undefined;
 
 const cardHolds = Schema.is(AvalonChoiceCardState.fields.detail);
+
+/** The client a draft is filed under, as this person may know it; for no one person, as the company does. */
+const clientSeen = Effect.fn("AvalonDraftCards.client")(function* (
+  orgId: AvalonOrgId,
+  personId: AvalonPersonId | undefined,
+  id: string | null,
+) {
+  if (id === null) return undefined;
+  const who = personId === undefined ? EVERYTHING : yield* whoFor(orgId, personId);
+  const title = (yield* (yield* spaceStore()).titles(orgId, who, [id])).get(id);
+  return title === undefined ? undefined : { id, title };
+});
 
 /**
  * A draft's card, from stored rows: its text (a long one's opening and version), client and
@@ -83,12 +98,7 @@ export const draftCardOf = Effect.fn("AvalonDraftCards.of")(function* (
     (yield* sql`SELECT 1 FROM avalon_chats WHERE org_id = ${lead.orgId} AND chat_id = ${chat.chatId}
       AND kind = 'direct' AND archived_at IS NULL
       AND direct_key = ${directKey(asker, lead.agentId)}`).length > 0;
-  const [client] =
-    doc.partyId === null
-      ? []
-      : yield* sql<{ recordId: string; key: string; title: string }>`SELECT
-          record_id AS "recordId", key, title FROM avalon_records
-        WHERE org_id = ${lead.orgId} AND record_id = ${doc.partyId} AND register_id = 'clients'`;
+  const client = yield* clientSeen(lead.orgId, asker, doc.partyId);
   const on = draft.kind === "post" ? draft.on : undefined;
   const sendTo = own && by !== undefined ? by : undefined;
   const { text, whole } = { whole: undefined, ...draftOnCard(doc.text, doc.version, doc.key) };
@@ -107,8 +117,8 @@ export const draftCardOf = Effect.fn("AvalonDraftCards.of")(function* (
       ? {}
       : {
           client: {
-            recordId: AvalonRecordId.make(client.recordId),
-            key: AvalonRecordKey.make(client.key),
+            recordId: AvalonRecordId.make(client.id),
+            key: client.id,
             title: client.title,
           },
         }),
@@ -191,7 +201,7 @@ export const sendUp = Effect.fn("AvalonDraftCards.sendUp")(
       version: number | null;
       body: string | null;
     }>`SELECT r.key, r.title,
-      COALESCE(${docHomeEntry(sql, "party_id")}, r.party_id) AS "partyId",
+      r.party_id AS "partyId",
       r.state, v.version, v.body
     FROM avalon_docs r
     LEFT JOIN avalon_doc_versions v ON v.org_id = r.org_id AND v.record_id = r.record_id
@@ -210,7 +220,8 @@ export const sendUp = Effect.fn("AvalonDraftCards.sendUp")(
     // it is another draft.
     if (
       doc.title !== card.title ||
-      doc.partyId !== (draft.client?.recordId ?? null) ||
+      (yield* clientSeen(input.orgId, person.personId, doc.partyId))?.id !==
+        draft.client?.recordId ||
       (draft.whole !== undefined && doc.version !== draft.whole.version) ||
       doc.version === null ||
       doc.body === null

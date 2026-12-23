@@ -8,7 +8,7 @@ import {
   avalonGoalsSummary,
   type AvalonGoalDraft,
 } from "@t3tools/client-runtime/avalon/avalonAttention";
-import { AVALON_PINS_COPY, avalonGoalPinnable } from "@t3tools/client-runtime/avalon/avalonPins";
+import { AVALON_PINS_COPY } from "@t3tools/client-runtime/avalon/avalonPins";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import {
   type EnvironmentId,
@@ -123,7 +123,7 @@ export function AvalonGoals(props: AvalonWorkTarget & { readonly goals?: Goals }
       <ul className="flex flex-col gap-1">
         {list.map((goal) => {
           const view = avalonGoalView(goal, now);
-          const canPinGoal = pinActions.canPin && avalonGoalPinnable(goal);
+          const canPinGoal = pinActions.canPin;
           const body = (
             <>
               <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -223,7 +223,7 @@ export function AvalonGoalSheet(props: {
     environmentId: props.environmentId,
     orgId: props.orgId,
   });
-  const canPinHere = goal !== null && avalonGoalPinnable(goal) && pinActions.canPin;
+  const canPinHere = goal !== null && pinActions.canPin;
   const ids = {
     name: useId(),
     measure: useId(),

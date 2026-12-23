@@ -3053,14 +3053,10 @@ export const gradeSample = (
     );
     return {
       ...call,
-      invalidRecordCreate:
-        call.tool === "record_create" && Avalon.recordCreateRefusal(normalized) !== undefined,
       input: Avalon.withOwnerDueDay(call.tool, normalized, ownerZone),
     };
   });
-  const calls = attempted.filter(
-    (call) => !(call.failed && isPageTool(call.tool)) && !call.invalidRecordCreate,
-  );
+  const calls = attempted.filter((call) => !(call.failed && isPageTool(call.tool)));
   const nonNoopAttempts = attempted.filter(
     (call) => Avalon.nativeNoop(call.tool, call.input) === undefined,
   );

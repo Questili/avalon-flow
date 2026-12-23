@@ -25,7 +25,6 @@ import {
   AvalonChatId,
   AvalonChatMember,
   AvalonChatTaskRef,
-  AvalonChatTaskState,
   AvalonMemberId,
   AvalonMessage,
   AvalonMessageOrigin,
@@ -47,7 +46,6 @@ import {
   AvalonChatHistoryInput,
   type AvalonChatHistoryResult,
   avalonAsPage,
-  avalonInvoiceChatRecordId,
   ThreadId,
   IsoDateTime,
   NonNegativeInt,
@@ -58,16 +56,16 @@ import {
 import { liveScopes } from "../access/liveScopes.ts";
 import { avalonMessageBlocks } from "@t3tools/shared/avalonDocBlocks";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { isOrgOwner } from "../lead/orgState.ts";
-import { personVisibleTaskRecords, sightOf, visibleInvoiceIds } from "./memberAccess.ts";
+import { chatRecordId, sightOf } from "./memberAccess.ts";
+import { chatRefsFor } from "./recordChat.ts";
+import { openAmong } from "../spaceEngine/service/chatRefs.ts";
 import { viewportRefs, viewportSubject } from "./privateDocs.ts";
 import { CodingAgentCall } from "../work/keyCall.ts";
 import { docSensitiveNow } from "../docs/docRules.ts";
@@ -211,11 +209,6 @@ export const replyGroupKeySql = (sql: SqlClient.SqlClient, alias: "m" | "reply")
 const decodeHistory = Schema.decodeEffect(AvalonChatHistoryInput);
 const decodeSeq = Schema.decodeEffect(NonNegativeInt);
 // A task's steps as Work stores them (`steps_json`): in order, each its words and whether ticked.
-const decodeTaskSteps = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Array(Schema.Struct({ title: Schema.String, done: Schema.Boolean })),
-  ),
-);
 const decodeResume = Schema.decodeEffect(
   Schema.Struct({
     afterSeq: NonNegativeInt,
@@ -1320,72 +1313,6 @@ const make = Effect.gen(function* () {
     },
     Effect.mapError(toRepositoryError("AvalonChatRepository.getAgent")),
   );
-  /** Each task's live reference, as a task's chat carries it; only its viewers see the chat. */
-  const taskRefs = Effect.fn("AvalonChatRepository.taskRefs")(function* (
-    orgId: AvalonOrgId,
-    taskIds: ReadonlyArray<string>,
-  ) {
-    const byId = new Map<string, AvalonChatTaskRef>();
-    if (taskIds.length === 0) return byId;
-    const nowMs = yield* Clock.currentTimeMillis;
-    const tasks = yield* sql<{
-      recordId: string;
-      key: string;
-      title: string;
-      state: AvalonChatTaskState;
-      dueAt: number | null;
-      dueAllDay: number;
-      closedAt: number | null;
-      stepsJson: string | null;
-      holderName: string | null;
-      holderKind: string | null;
-      holderId: string | null;
-    }>`SELECT r.record_id AS "recordId", r.key, r.title, r.state,
-        r.owner_kind AS "holderKind", r.owner_id AS "holderId",
-        r.due_at AS "dueAt", r.due_all_day AS "dueAllDay",
-        r.closed_at AS "closedAt", r.steps_json AS "stepsJson",
-        CASE r.owner_kind
-          WHEN 'person' THEN (SELECT p.display_name FROM avalon_people p
-            WHERE p.org_id = r.org_id AND p.person_id = r.owner_id)
-          ELSE (SELECT a.display_name FROM avalon_agents a
-            WHERE a.org_id = r.org_id AND a.agent_id = r.owner_id)
-        END AS "holderName"
-      FROM avalon_records r
-      WHERE r.org_id = ${orgId} AND r.record_id IN ${idsIn(taskIds)}`.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.mapError(toRepositoryError("AvalonChatRepository.taskRefs")),
-    );
-    for (const row of tasks) {
-      const steps =
-        row.stepsJson === null ? [] : Option.getOrElse(decodeTaskSteps(row.stepsJson), () => []);
-      const next = steps.find((step) => !step.done);
-      const closed = row.state === "done" || row.state === "dropped";
-      byId.set(row.recordId, {
-        key: row.key,
-        title: row.title,
-        state: row.state,
-        dueAt: row.dueAt === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.dueAt)),
-        dueAllDay: row.dueAllDay === 1,
-        late: !closed && row.dueAt !== null && row.dueAt < nowMs,
-        closedAt:
-          row.closedAt === null ? null : DateTime.formatIso(DateTime.makeUnsafe(row.closedAt)),
-        ...(steps.length === 0
-          ? {}
-          : { steps: { done: steps.filter((step) => step.done).length, total: steps.length } }),
-        ...(row.holderName === null ? {} : { holderName: row.holderName }),
-        ...(row.holderId === null
-          ? {}
-          : row.holderKind === "person"
-            ? { holder: { _tag: "person" as const, personId: AvalonPersonId.make(row.holderId) } }
-            : row.holderKind === "agent"
-              ? { holder: { _tag: "agent" as const, agentId: AvalonAgentId.make(row.holderId) } }
-              : {}),
-        ...(next === undefined ? {} : { nextStep: next.title }),
-      });
-    }
-    return byId;
-  });
-
   const hydrateTasks = Effect.fnUntraced(function* (
     orgId: AvalonOrgId,
     rows: ReadonlyArray<ChatRow>,
@@ -1396,7 +1323,10 @@ const make = Effect.gen(function* () {
     if (taskIds.length === 0) {
       return rows.map(({ taskRecordId: _id, ...chat }) => chat);
     }
-    const byId = yield* taskRefs(orgId, taskIds);
+    const byId = yield* chatRefsFor(orgId, taskIds).pipe(
+      Effect.provideService(SqlClient.SqlClient, sql),
+      Effect.mapError(toRepositoryError("AvalonChatRepository.taskRefs")),
+    );
     return rows.map(({ taskRecordId, ...chat }) => {
       const task = taskRecordId === null ? undefined : byId.get(taskRecordId);
       return task === undefined ? chat : { ...chat, task };
@@ -1976,26 +1906,18 @@ const make = Effect.gen(function* () {
  WHERE m.org_id = ${input.orgId} AND m.person_id = ${input.personId} AND m.principal_kind = 'person'
  AND m.left_at IS NULL AND ${chats}
  GROUP BY m.chat_id ORDER BY m.chat_id`;
-    const invoices = yield* visibleInvoiceIds(input.orgId, input.personId, rows).pipe(
-      Effect.provideService(SqlClient.SqlClient, sql),
+    const about = rows.map((row) => ({
+      ...row,
+      recordId: chatRecordId(row.teamId, row.taskRecordId),
+    }));
+    const open = yield* openAmong(
+      input.orgId,
+      input.personId,
+      about.flatMap((row) => row.recordId ?? []),
+    ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    return about.flatMap(({ chatId, count, recordId }) =>
+      recordId === null || open.has(recordId) ? [{ chatId, count }] : [],
     );
-    const taskRecordIds = rows.flatMap((row) =>
-      row.taskRecordId === null ? [] : [row.taskRecordId],
-    );
-    const seenTasks =
-      taskRecordIds.length === 0
-        ? undefined
-        : yield* personVisibleTaskRecords(input.orgId, input.personId, taskRecordIds).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          );
-    const visible: Array<{ readonly chatId: AvalonChatId; readonly count: number }> = [];
-    for (const row of rows) {
-      const invoiceId = avalonInvoiceChatRecordId(row.teamId);
-      if (invoiceId !== null && !invoices.has(invoiceId)) continue;
-      if (row.taskRecordId !== null && !seenTasks?.has(row.taskRecordId)) continue;
-      visible.push({ chatId: row.chatId, count: row.count });
-    }
-    return visible;
   }, NodeSqliteClient.readOnly);
   const unreadCount = Effect.fn("AvalonChatRepository.unreadCount")(
     function* (input: MemberScope) {
@@ -2011,8 +1933,7 @@ const make = Effect.gen(function* () {
         LIMIT 1`.pipe(NodeSqliteClient.readOnly);
       if (
         taskAccess?.personId != null &&
-        (taskAccess.taskRecordId !== null ||
-          avalonInvoiceChatRecordId(taskAccess.teamId) !== null) &&
+        chatRecordId(taskAccess.teamId, taskAccess.taskRecordId) !== null &&
         !(yield* sightOf(
           {
             _tag: "person",
@@ -3556,7 +3477,10 @@ const make = Effect.gen(function* () {
     unreadCount,
     taskRef: Effect.fn("AvalonChatRepository.taskRef")(function* (input) {
       return Option.fromUndefinedOr(
-        (yield* taskRefs(input.orgId, [input.recordId])).get(input.recordId),
+        (yield* chatRefsFor(input.orgId, [input.recordId]).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.mapError(toRepositoryError("AvalonChatRepository.taskRefs")),
+        )).get(input.recordId),
       );
     }),
     unreadCounts: Effect.fn("AvalonChatRepository.unreadCounts")(

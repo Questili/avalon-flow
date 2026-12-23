@@ -46,8 +46,12 @@ export function AvalonConfirm(props: {
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>{ask?.title}</AlertDialogTitle>
-          <AlertDialogDescription>{ask?.detail}</AlertDialogDescription>
-          {props.children}
+          <AlertDialogDescription className="shrink-0">{ask?.detail}</AlertDialogDescription>
+          {props.children ? (
+            <div className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1 pb-1">
+              {props.children}
+            </div>
+          ) : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>

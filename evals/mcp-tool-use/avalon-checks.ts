@@ -12,7 +12,6 @@ import {
   humanMessageLabel,
   PROMPT_HEADINGS,
   QUOTE_LABELS,
-  TEAMMATE_WORDS,
 } from "../../apps/server/src/avalon/lead/LeadPrompt.ts";
 import {
   OPEN_QUESTION_HEADINGS,
@@ -144,7 +143,7 @@ const HEADINGS: ReadonlySet<string> = new Set([
   ...Object.values(PROMPT_HEADINGS),
   ...Object.values(OPEN_QUESTION_HEADINGS),
 ]);
-const LABELS: ReadonlySet<string> = new Set([...Object.values(QUOTE_LABELS), TEAMMATE_WORDS]);
+const LABELS: ReadonlySet<string> = new Set(Object.values(QUOTE_LABELS));
 const isHeading = (line: string) => HEADINGS.has(line) || fits(line, openQuestionsHeading);
 
 /**

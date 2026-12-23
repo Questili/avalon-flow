@@ -11,8 +11,6 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { REFUSAL_WORDS } from "../refusalWords.ts";
 import { LEAD_T3_TOOLS } from "./t3Tools.ts";
-import { listDef, proposalNeedsOwner, storedProposal } from "../work/registers.ts";
-import { SALES_SHARED_TOOLS } from "../sales/policies.ts";
 import {
   aborted,
   askedIn,
@@ -20,7 +18,6 @@ import {
   chatAsker,
   effectiveAudience,
   SHARED_REFUSAL,
-  taskWokeTurn,
   turnChat,
   turnHolds,
 } from "./Audience.ts";
@@ -29,10 +26,12 @@ import { triageToolAllowed } from "./outsideTriage.ts";
 import { reviewToolAllowed } from "./outsideReview.ts";
 import { boundIssue } from "../github/boundIssue.ts";
 import { boundReview } from "../github/boundReview.ts";
+import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
 import { scheduledRunValid } from "../scheduled/personalTools.ts";
 import {
   closedToTeammates,
   mailboxPerson,
+  readingPerson,
   ownMailboxesOutOfTurn,
   ownMailboxOutOfTurn,
   turnMailboxes,
@@ -70,8 +69,9 @@ const resolveTaskArgChatId = Effect.fnUntraced(function* (orgId: AvalonOrgId, ke
   if (typeof key !== "string") return undefined;
   const sql = yield* SqlClient.SqlClient;
   const [chat] = yield* sql<{ chatId: string }>`SELECT c.chat_id AS "chatId"
-    FROM avalon_records r JOIN avalon_chats c ON c.org_id = r.org_id AND c.task_record_id = r.record_id
-    WHERE r.org_id = ${orgId} AND r.key = ${key} AND r.register_id = 'work' AND c.archived_at IS NULL LIMIT 1`;
+    FROM avalon_chats c WHERE c.org_id = ${orgId} AND c.archived_at IS NULL
+      AND c.task_record_id IN ${sql.in([key, (yield* currentRecordId(orgId, key)) ?? key])}
+    LIMIT 1`;
   return chat?.chatId;
 });
 
@@ -82,16 +82,9 @@ const chatArgument = Effect.fnUntraced(function* (turn: Turn, args: unknown) {
   return task === undefined && typeof explicit === "string" ? explicit : undefined;
 });
 
-/** A task post opens the discussion in the gate transaction, which rechecks the wake there. */
 const inTurnChat: Condition = Effect.fnUntraced(function* (turn, args) {
   const chatId = yield* chatArgument(turn, args);
-  if (chatId !== undefined && (yield* turnChat(turn))?.chatId === chatId) return true;
-  const task = field(args, "task");
-  return (
-    field(args, "chatId") === undefined &&
-    typeof task === "string" &&
-    (yield* taskWokeTurn(turn, { key: task }))
-  );
+  return chatId !== undefined && (yield* turnChat(turn))?.chatId === chatId;
 });
 
 /** A message in the chat the turn answers; `ownMessages.ts` checks the rest inside the change. */
@@ -178,11 +171,6 @@ const connectionToolAllowed: Condition = Effect.fnUntraced(function* (turn, args
   return (yield* turnMailboxes(turn)).rows.length > 0;
 });
 
-/** Only a cost the person paid themselves, on a card to them in their own direct chat. */
-const ownExpense: Condition = Effect.fnUntraced(function* (turn, args) {
-  return field(args, "kind") === "owed_expense" && (yield* ownDirectTurn(turn, args));
-});
-
 /** A rule on a company mailbox every person behind the turn reads; `proposeMailRule` checks the rest. */
 const readsRuleMailbox: Condition = Effect.fnUntraced(function* (turn, args) {
   const named = field(args, "connectionId");
@@ -192,19 +180,9 @@ const readsRuleMailbox: Condition = Effect.fnUntraced(function* (turn, args) {
   return yield* turnHolds({ ...turn, sharedOnly: true }, "mailbox", found.row.connectionId);
 });
 
-/** One person explicitly asked in chat (by message or card tap) in this turn. */
+/** One person asked in this turn, or it is theirs alone, in their own direct chat. */
 const spaceAsker: Condition = Effect.fnUntraced(function* (turn) {
-  return (yield* chatAsker(turn)) !== null;
-});
-
-/** Shared turns may define or extend team lists, never carry out an owner-only list proposal. */
-const sharedListDefine: Condition = Effect.fnUntraced(function* (turn, args) {
-  const proposalId = field(args, "proposal");
-  if (typeof proposalId !== "string") return true;
-  const proposal = yield* storedProposal(turn.orgId, proposalId);
-  if (proposal === undefined) return true;
-  const existing = proposal._tag === "extend" ? yield* listDef(turn.orgId, proposal.id) : undefined;
-  return !proposalNeedsOwner(proposal, existing);
+  return (yield* chatAsker(turn)) !== null || (yield* readingPerson(turn)) !== null;
 });
 
 /** The turn answers in the company chat: what it makes is shared with the whole team. */
@@ -222,17 +200,11 @@ const t3ToolsRefused = Object.fromEntries(
   LEAD_T3_TOOLS.map((name) => [name, "refused" as const]),
 ) as Record<(typeof LEAD_T3_TOOLS)[number], "refused">;
 
-export const MONEY_IN_CHECK_REFUSAL =
-  "Only an owner can check money received against the bank, in their own chat with you.";
-
 export const SPACE_ASKER_REFUSAL =
-  "I read or change a space page for one person at a time, for whoever asks. Ask me again in your own message.";
+  "I read and change Spaces for one person at a time, for whoever asks. Ask me again in your own message.";
 
 /** Tools that act for the one person who asked. */
 const SHARED_TOOL_ASKERS: ReadonlySet<string> = new Set([
-  "space_read",
-  "space_shape",
-  "space_catalogue",
   "space_map",
   "space_guide",
   "space_draft",
@@ -256,24 +228,14 @@ const ownerLevelTools = {
   agent_update: "agents",
   memory_label: "agents",
   avalon_github_watch: "connections",
-  payment_record: "books",
-  money_propose: "books",
-  money_query: "money",
-  budget_set: ownersKeep,
   company_profile: "company",
-  company_sections: ownersKeep,
-  numbers_watch: "company",
-  statement_read: ownersKeep,
-  statement_rows: "money",
   bills_add: ownersKeep,
   bills_list: "money",
   bill_set: ownersKeep,
   bill_recut: ownersKeep,
   avalon_document: "files",
   avalon_recipes: ownersKeep,
-  avalon_issue: ownersKeep,
   avalon_recipe_undo: ownersKeep,
-  avalon_receipt: "books",
   avalon_connection_offer: "connections",
   avalon_connection_note: "connections",
   mail_rule: readsRuleMailbox,
@@ -295,8 +257,7 @@ export const SHARED_TOOLS = {
   // Like a chart, in the sealed frame; its figures are checked against everyone behind the
   // turn (`AvalonLevelGate.visual`).
   avalon_visual: "allowed",
-  // Its words are checked against everyone behind the turn (`AvalonLevelGate.ui`); each reader's
-  // Space rows are read with their own rights when they open it, never by the turn.
+  // Its words are checked against everyone behind the turn (`AvalonLevelGate.ui`).
   avalon_ui: "allowed",
   avalon_chat_read: inAskedChat,
   // Helpers read as this turn, so each of their calls passes this turn's gates (`helperTurn`).
@@ -344,18 +305,6 @@ export const SHARED_TOOLS = {
   avalon_github_review_ask: "allowed",
   // A watched PR on a visible task, checked again in the write.
   avalon_github_link: "view",
-  // Work tasks every person behind the turn may see, shaped as their own screens show them.
-  records_query: "view",
-  record_get: "view",
-  // A teammate's own contact with a client is theirs to report; a client's contact log reads as
-  // every person behind the turn sees it.
-  touch_log: "allowed",
-  client_read: "view",
-  // Tasks, meetings and milestones for the people there, shared with the team (`viewGuard`).
-  record_create: "view",
-  record_update: "view",
-  // Anyone may define or extend a team list; money, private and section changes stay owner-level.
-  list_define: sharedListDefine,
   // Work facts on tasks every person behind the turn may see; money and system facts are the owner's.
   pulse_read: "view",
   pulse_handle: (_turn, args) => {
@@ -364,15 +313,6 @@ export const SHARED_TOOLS = {
   },
   // A nudge about a fact both the teammate nudged and every person behind the turn see.
   pulse_nudge: "view",
-  // Giving out a task everyone there sees; handing back is the asker's own task, in their view.
-  record_assign: "view",
-  record_hand_back: "view",
-  // A note on a task everyone there sees, for them; it changes nothing on the task.
-  record_comment: "view",
-  // A web link on an entry each of them may edit on their own screen.
-  record_link: "view",
-  // A project's note for every task: when every person behind the turn is on it or is owner level.
-  project_note: "view",
   // Docs every person behind the turn may see; writes, restoring included, as each of them may
   // (someone on a project in it).
   doc_create: "view",
@@ -392,20 +332,7 @@ export const SHARED_TOOLS = {
   docs_search: "view",
   doc_history: "view",
   doc_restore: "view",
-  // Figures and dates of the money lines every person behind the turn sees, such as their
-  // project's; the bank, budgets and the company's own figures stay the owner's.
-  // The company's stage names: no deal, figure or client in them.
-  deal_stages: "view",
-  money_summary: "view",
-  money_in_check: ownersKeep,
-  // The numbers every person behind the turn sees; company money figures stay the owner level's.
-  number_record: "view",
-  numbers_read: "view",
-  dates_query: "view",
-  // A space is one person's own page: read and shaped for the one person who asked, in any chat.
-  space_read: spaceAsker,
-  space_shape: spaceAsker,
-  space_catalogue: spaceAsker,
+  // Spaces are read and changed with the rights of the one person the turn works for.
   space_map: spaceAsker,
   space_guide: spaceAsker,
   space_draft: spaceAsker,
@@ -423,7 +350,8 @@ export const SHARED_TOOLS = {
   avalon_connection_tools: connectionToolAllowed,
   avalon_connection_call: connectionToolAllowed,
   avalon_connection_key: ownDirectTurn,
-  ...SALES_SHARED_TOOLS,
+  // Reads only public pages, marks the turn outside-read, and changes nothing.
+  web_page: "allowed",
   // A shell's worth of reach as the owner, on his GitHub login (`AgentSession`).
   ...t3ToolsRefused,
 } satisfies Record<string, SharedToolPolicy>;
@@ -449,8 +377,6 @@ export const sharedToolAllowed = Effect.fn("AvalonSharedTools.allowed")(
     if (policy === "allowed" || policy === "team_memory" || policy === "view") return true;
     // A request only draws a card. Creating the agent takes a holder’s tap.
     if (name === "agent_update" && field(args, "create") !== undefined) return true;
-    // A cost the person paid themselves needs no handover: its card goes to them alone.
-    if (name === "money_propose" && (yield* ownExpense(turn, args))) return true;
     if (typeof policy === "string") return yield* turnHolds({ ...turn, sharedOnly: true }, policy);
     return yield* policy(turn, args);
   },
@@ -499,12 +425,7 @@ export const toolRefusal = Effect.fn("AvalonSharedTools.refusal")(
     if (yield* aborted(turn)) return SHARED_REFUSAL;
     if (!(yield* scheduledRunValid(turn))) return SHARED_REFUSAL;
     if (confined) return undefined;
-    const refusal =
-      name === "money_in_check"
-        ? MONEY_IN_CHECK_REFUSAL
-        : SHARED_TOOL_ASKERS.has(name)
-          ? SPACE_ASKER_REFUSAL
-          : SHARED_REFUSAL;
+    const refusal = SHARED_TOOL_ASKERS.has(name) ? SPACE_ASKER_REFUSAL : SHARED_REFUSAL;
     const triage = yield* triageToolAllowed(turn, name);
     if (triage !== undefined) return triage ? undefined : refusal;
     const review = yield* reviewToolAllowed(turn, name, args);

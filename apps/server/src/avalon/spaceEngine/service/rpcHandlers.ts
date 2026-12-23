@@ -82,6 +82,10 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       const { engine, people } = yield* services;
       return yield* engine.list(people, input);
     }),
+    "avalon.engine.unseen": Effect.fn("SpaceEngine.rpc.unseen")(function* (input) {
+      const { engine, people } = yield* services;
+      return yield* engine.unseen(people, input);
+    }),
     "avalon.engine.act": Effect.fn("SpaceEngine.rpc.act")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceFiles).act(
@@ -126,13 +130,17 @@ export const makeAvalonEngineHandlers = Effect.fn("makeAvalonEngineHandlers")(fu
       const { build, asker } = yield* building(input.orgId);
       return yield* build.people(asker, input);
     }),
+    "avalon.engine.personSpaces": Effect.fn("SpaceEngine.rpc.personSpaces")(function* (input) {
+      const { build, asker } = yield* building(input.orgId);
+      return yield* build.personSpaces(asker, input);
+    }),
     "avalon.engine.place": Effect.fn("SpaceEngine.rpc.place")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
       return yield* build.place(asker, input);
     }),
-    "avalon.engine.setRole": Effect.fn("SpaceEngine.rpc.setRole")(function* (input) {
+    "avalon.engine.setRoles": Effect.fn("SpaceEngine.rpc.setRoles")(function* (input) {
       const { build, asker } = yield* building(input.orgId);
-      return yield* build.setRole(asker, input);
+      return yield* build.setRoles(asker, input);
     }),
     "avalon.engine.versions": Effect.fn("SpaceEngine.rpc.versions")(function* (input) {
       const { build, asker } = yield* building(input.orgId);

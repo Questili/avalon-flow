@@ -31,6 +31,10 @@ export function AvalonDocRefs(props: {
         doc: ref.key,
         ...(ref.section === null ? {} : { section: ref.section }),
       });
+    else if (ref.space !== undefined)
+      navigation.navigate("AvalonEngineRecord", { ...at, space: ref.space, record: ref.key });
+    // One this reader may no longer open says only that it is private.
+    else if (ref.kind === "record") return;
     else if (ref.kind === "doc") navigation.navigate("AvalonDoc", { ...at, doc: ref.key });
     else if (avalonIsDealKey(ref.key)) navigation.navigate("AvalonDeal", { ...at, deal: ref.key });
     else navigation.navigate("AvalonRecordLanding", { ...at, kind: ref.kind, key: ref.key });

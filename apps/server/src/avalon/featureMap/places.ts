@@ -56,28 +56,6 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
-    "id": "money-in-check",
-    "name": "Ask Finance whether incoming money matches the bank",
-    "web": [
-      "home",
-      "chat",
-      "card:Money in against the bank"
-    ],
-    "phone": [
-      "tab:chats",
-      "AvalonChat",
-      "card:Money in against the bank"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Uses stored bank evidence, says what it covers, and changes no money.",
-    "form": false
-  },
-  {
     "id": "chat-kept-true",
     "name": "An agent takes back or puts right its plain message nobody has read yet; the owner side can show what it said, the last version only",
     "web": [
@@ -410,27 +388,6 @@ export const AVALON_PLACES = [
       "member": "none"
     },
     "note": "Only the owner or a co-owner confirms; one Confirm sends once.",
-    "form": false
-  },
-  {
-    "id": "statements",
-    "name": "Read a bank statement and match its rows",
-    "web": [
-      "chat",
-      "card:Statement"
-    ],
-    "phone": [
-      "tab:chats",
-      "AvalonChat",
-      "card:Statement"
-    ],
-    "roles": {
-      "owner": "both",
-      "co_owner": "both",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "",
     "form": false
   },
   {
@@ -1351,7 +1308,7 @@ export const AVALON_PLACES = [
   },
   {
     "id": "space-prospects",
-    "name": "Prospects, a space each person arranges for themselves, by a tap or through their agent",
+    "name": "Prospects, where work someone may buy is followed up",
     "web": [
       "home",
       "button:Prospects"
@@ -1367,7 +1324,7 @@ export const AVALON_PLACES = [
       "lead": "both",
       "member": "both"
     },
-    "note": "Opens from the dock at /space/prospects. Each person has their own layout, starting from the starter one; the screen switches a part's view, undoes, or goes back to the starter. What it shows is only what that person's Clients and Deals already let them read. It stays out of the dock until they can see a prospect or a deal, or their agent brings it in. The starter adds a deal with Deals' own form and opens a deal's whole page, Won and Lost included. On the phone Clients opens the space even when unpinned; Clients keeps Deals available for the first deal and older hosts.",
+    "note": "Opens from the dock at /space/prospects. It shows each person only what their role in the Space opens. On the phone Clients opens it even when it is not pinned.",
     "form": false
   },
   {
@@ -2196,24 +2153,6 @@ export const AVALON_PLACES = [
     "form": true
   },
   {
-    "id": "statement-passwords",
-    "name": "Saved statement passwords, and forgetting one",
-    "web": [
-      "settings",
-      "section:Connections",
-      "button:Statement passwords"
-    ],
-    "phone": [],
-    "roles": {
-      "owner": "web",
-      "co_owner": "web",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "Lists each bank account whose statement password Avalon Flow keeps, with when it was saved and never the password, each with Forget; the confirmation says the password is asked for again with the next statement. Only the owner or a co-owner sees the row; the phone has no screen for it yet.",
-    "form": false
-  },
-  {
     "id": "kins-computer",
     "name": "Avalon Flow's computer, its space and backups, what stops agents now, and the fixes",
     "web": [
@@ -2874,6 +2813,84 @@ export const AVALON_PLACES = [
     "form": false
   },
   {
+    "id": "space-open",
+    "name": "Open a Space, its lists and records, and add or change a record",
+    "synonyms": [
+      "Open a Space",
+      "Open a record",
+      "Add a record",
+      "Change a record"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "AvalonEngine",
+      "AvalonEngineRecord",
+      "AvalonEngineForm"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "both",
+      "member": "both"
+    },
+    "note": "A Space shows each person the records their role in it opens, and offers only what that role may do.",
+    "form": false
+  },
+  {
+    "id": "space-draft",
+    "name": "Look over a new or changed Space before it goes live",
+    "synonyms": [
+      "Space draft",
+      "Publish a Space",
+      "Build a Space"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "tab:chats",
+      "AvalonEngineDraft"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "An agent drafts it from what they ask for; it goes live only when an owner or co-owner approves it.",
+    "form": false
+  },
+  {
+    "id": "space-manage",
+    "name": "Choose who uses a Space and in which role, go back to an earlier version, and turn its automations on or off",
+    "synonyms": [
+      "Space people",
+      "Space roles",
+      "Space automations",
+      "Space versions"
+    ],
+    "web": [
+      "home",
+      "section:Spaces"
+    ],
+    "phone": [
+      "AvalonEngine",
+      "AvalonEngineManage"
+    ],
+    "roles": {
+      "owner": "both",
+      "co_owner": "both",
+      "lead": "none",
+      "member": "none"
+    },
+    "note": "",
+    "form": false
+  },
+  {
     "id": "spaces-off-bar",
     "name": "Open a Space that is not pinned",
     "synonyms": [
@@ -3175,20 +3192,6 @@ export const AVALON_PLACES = [
       "member": "both"
     },
     "note": "On the phone a used or expired link says so and offers \"I have a new link\", back to the paste field. Chats then opens with one banner, \"Joined as {name}\", with Change name.",
-    "form": false
-  },
-  {
-    "id": "watched-numbers",
-    "name": "Read and record watched numbers with an agent",
-    "web": [],
-    "phone": [],
-    "roles": {
-      "owner": "none",
-      "co_owner": "none",
-      "lead": "none",
-      "member": "none"
-    },
-    "note": "No screen on web or phone: a number's keeper tells its person in chat when it goes outside a limit, and Needs you never lists it. Old Numbers addresses open Avalon Flow's home on web and Chats on the phone.",
     "form": false
   }
 ] as const;

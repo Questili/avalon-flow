@@ -100,6 +100,7 @@ export function EngineArchivedBody(props: {
         gt`Its records come back with it. If Spaces beside it changed meanwhile, it comes back as a draft to check first.`,
         away,
         {
+          allGetBack: (role) => gt`Everyone on the team gets ${{ role }} back.`,
           getsBack: (person, role) => gt`${{ person }} gets ${{ role }} back.`,
           ...(replacing
             ? {
@@ -137,6 +138,13 @@ export function EngineArchivedBody(props: {
           label={gt`Archived by ${{ by: away.by.name }}`}
           description={gt`Archived on ${{ when }}. Nobody can open it until it is back. Its records, versions and roles are kept.`}
         />
+        {away.everyone.map((role) => (
+          <ListRowLayout
+            key={role}
+            label={gt`Everyone`}
+            description={gt`Gets ${{ role }} back when restored`}
+          />
+        ))}
         {away.people.map((one) => (
           <ListRowLayout
             key={`${one.id}:${one.role}`}

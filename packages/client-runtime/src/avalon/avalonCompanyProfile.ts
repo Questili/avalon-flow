@@ -65,10 +65,10 @@ export const AVALON_COMPANY = {
     title: "Your data",
     /** The confirm's short form; the zip's README and the user guide say it in full (`AVALON_EXPORT_HOLDS`). */
     detail: msg(
-      "One zip of your clients, contacts, projects, lists, docs and files, your team, the chats you can read, your Spaces, agents and settings, company memory, standing rules and social posts.",
+      "One zip of your Spaces and their records, docs and files, your team, the chats you can read, agents and settings, company memory and standing rules.",
     ),
     leaves: msg(
-      "It's not a full backup: import brings back clients, contacts, projects and entries. Keys, sign-ins and bank details stay out, and so do archived chats, private memory and the Trash.",
+      "It's not a full backup. Keys, sign-ins and the company's bank details stay out, and so do archived Spaces and chats, private memory and the Trash.",
     ),
     action: "Download everything",
     preparing: "Preparing…",

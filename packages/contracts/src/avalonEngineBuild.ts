@@ -10,6 +10,7 @@ import {
   AvalonEngineListBlock,
   AvalonEngineListInput,
   AvalonEnginePageView,
+  AvalonEngineRoleLine,
 } from "./avalonEngine.ts";
 import { AvalonEngineIcon } from "./avalonEngineIcon.ts";
 import { AvalonRequestId } from "./avalonSchemas.ts";
@@ -38,7 +39,8 @@ export type AvalonEngineStarter = typeof AvalonEngineStarter.Type;
 export const AvalonEngineDraftRole = Schema.Struct({
   id: RoleId,
   name: Words,
-  says: Schema.Array(Words),
+  /** Empty for an owner, who sees and does everything. */
+  says: Schema.Array(AvalonEngineRoleLine),
   samplePersonId: Schema.optional(Schema.String),
 });
 export type AvalonEngineDraftRole = typeof AvalonEngineDraftRole.Type;

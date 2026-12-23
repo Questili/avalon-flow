@@ -1,7 +1,11 @@
 import { useAvalonCheckOnArrival } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { AvalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
-import type { AvalonEngineDraftView, AvalonEnginePageView } from "@t3tools/contracts";
+import type {
+  AvalonEngineDraftRole,
+  AvalonEngineDraftView,
+  AvalonEnginePageView,
+} from "@t3tools/contracts";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
@@ -15,7 +19,7 @@ import { openAvalonSettings } from "../avalonSettingsAddress";
 import { AvalonWorkNotice } from "../AvalonWorkParts";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
-import { useAvalonHomeCurrency } from "../useAvalonMoney";
+import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonMoney";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../useAvalonWork";
 import { DraftPickerContext } from "./build/draftPickerContext";
@@ -34,6 +38,7 @@ import {
   useAvalonEngineDraftWatch,
   useAvalonEnginePublish,
 } from "./build/avalonEngineBuildHooks";
+import { EngineAskPeople } from "./EngineAskPeople";
 import { EngineDraftFrame } from "./EngineDraft";
 import { StillListRead, type EngineHost, type EngineListReadProps } from "./engineHost";
 import { EnginePage, type EnginePageState } from "./EnginePage";
@@ -66,6 +71,8 @@ export function LiveEngineDraft(
   const [dirtyLocal, setDirtyLocal] = useState(false);
   const [asking, setAsking] = useState(false);
   const [startedCheckHere, setStartedCheckHere] = useState(false);
+  /** What was just published here with nobody but owners in it. */
+  const [asks, setAsks] = useState<ReadonlyArray<string>>([]);
   const [updatedNotice, setUpdatedNotice] = useState<string | null>(null);
 
   const read = useAvalonEngineDraft(target, { draftId, screen, record });
@@ -103,6 +110,7 @@ export function LiveEngineDraft(
   const router = useRouter();
   const now = useNowMinuteMs();
   const currency = useAvalonHomeCurrency(target);
+  const country = useAvalonCompanyCountry(target);
 
   // Sync live updates when another person or agent updates, checks or publishes this draft.
   const lastPulseRef = useRef<{
@@ -197,12 +205,8 @@ export function LiveEngineDraft(
         ? { _tag: "blank", name }
         : pageOf(tryHome));
 
-  const roles = studio?.roles ?? [
-    {
-      id: OWNER_DRAFT_ROLE,
-      name: gt`Owner`,
-      says: [gt`Sees and can do everything in this Space.`],
-    },
+  const roles: ReadonlyArray<AvalonEngineDraftRole> = studio?.roles ?? [
+    { id: OWNER_DRAFT_ROLE, name: gt`Owner`, says: [] },
   ];
   const viewers = pulse?.viewers ?? studio?.viewers ?? [];
   const screens = tryHome._tag === "ready" ? tryHome.value.space.screens : [];
@@ -214,6 +218,7 @@ export function LiveEngineDraft(
     zone,
     now,
     currency,
+    country,
     online,
     may: online && tryAct.may,
     ListRead: DraftSandboxListRead,
@@ -255,6 +260,7 @@ export function LiveEngineDraft(
   ) => {
     const result = await publish.publish(card, answer, why);
     if (result.ok) {
+      setAsks(result.asks ?? []);
       read.refresh();
       studioRead.refresh();
     }
@@ -332,6 +338,15 @@ export function LiveEngineDraft(
                 onConnect={() => openAvalonSettings(router.history, "connections")}
                 onPublish={(card, answer, why) => void handlePublish(card, answer, why)}
               />
+
+              {asks.length === 0 ? null : (
+                <EngineAskPeople
+                  target={target}
+                  spaces={asks}
+                  online={online}
+                  onDone={() => setAsks([])}
+                />
+              )}
 
               {showRoleBar ? (
                 <DraftRoleBar

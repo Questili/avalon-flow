@@ -15,7 +15,6 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { isAutomatedNotice } from "../arrivals/classify.ts";
-import { normalizeAddress } from "./MailSignals.ts";
 import { AvalonGatewayError, tryAgain } from "./McpGateway.ts";
 import { CONNECTION_LIMITS } from "./limits.ts";
 import {
@@ -743,11 +742,8 @@ const call = Effect.fn("AvalonMail.call")(function* (
   tool: string,
   args: Readonly<Record<string, unknown>>,
   now: number,
-  hidden: ReadonlySet<string> = new Set(),
 ) {
   const { mailbox } = context;
-  const quiet = (thread: ReadonlyArray<MailMessage>) =>
-    thread.some((message) => hidden.has(normalizeAddress(message.fromAddress) ?? ""));
   const json = (value: unknown) =>
     new McpSchema.CallToolResult({ content: [{ type: "text", text: JSON.stringify(value) }] });
   const need = (name: string) => {
@@ -767,9 +763,7 @@ const call = Effect.fn("AvalonMail.call")(function* (
       .pipe(
         Effect.map((found) => ({
           account: mailbox.account,
-          threads: found.threads
-            .filter((thread) => thread.length > 0 && !quiet(thread))
-            .map(threadSummary(mailbox)),
+          threads: found.threads.filter((thread) => thread.length > 0).map(threadSummary(mailbox)),
           nextPage: found.nextPage,
         })),
       );
@@ -781,11 +775,6 @@ const call = Effect.fn("AvalonMail.call")(function* (
     case MAIL_TOOL.read: {
       const threadId = yield* need("threadId");
       const all = yield* threadOf(vendor, context, threadId, true);
-      if (quiet(all))
-        return yield* failure(
-          "protocol",
-          `${mailbox.account ?? "This account"} has no thread ${threadId.slice(0, 40)}.`,
-        );
       const incoming = all.findLast((message) => !sentBy(mailbox, message)) ?? all.at(-1)!;
       const readOn = arg(args, "messageId");
       const offset = Number(args.offset);
@@ -969,8 +958,8 @@ export const mailProvider = (vendor: MailVendor): MailProvider => {
     sendTools: sendTools(vendor),
     account: vendor.account,
     sendAs: vendor.sendAs,
-    call: (http, token, mailbox, tool, args, now, hidden) =>
-      call(vendor, { http, token, mailbox }, tool, args, now, hidden),
+    call: (http, token, mailbox, tool, args, now) =>
+      call(vendor, { http, token, mailbox }, tool, args, now),
     activity: (http, token, mailbox, since, cursor, now, floor = null) =>
       activity(vendor, { http, token, mailbox }, since, cursor, now, floor),
     message: (http, token, mailbox, messageId) =>

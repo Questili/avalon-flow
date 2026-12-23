@@ -289,7 +289,6 @@ says), and typing "yes" in the chat doesn't count:
 - sending or replying to an email, or saving a calendar event with another guest, on a shared
   calendar, or on one whose sharing can't be read (an event with no other guest on a calendar only
   you use goes ahead when its tool is set to **Allowed**);
-- recording what a bank statement shows (see [Bank and card statements](./avalon-statements.md));
 - recording money received for a receipt that has no payment yet;
 - changing an agent's character;
 - changing the company's bank details, tax ids or document footer, since they go on every invoice;
@@ -637,8 +636,8 @@ hosting", "the GST filing is due on the 20th". It records the entry and answers 
 - **Receipts.** A receipt is made for each payment. For money received before any invoice, use
   **Add → Issue receipt** on your phone (**Add → New receipt** on the web). When you issue the
   invoice for that client, choose **Set against**.
-- **Statements.** Send your bank or card statement in a chat to match its rows to invoices and
-  expenses. See [Bank and card statements](./avalon-statements.md).
+- **Statements.** Import your bank or card statement into the Space that keeps your bank
+  transactions. See [Bringing records into a Space](./avalon-import.md#a-bank-or-card-statement).
 - **Bills in bulk.** Choose **Add → Scan bills** to open a chat with the agent that reads bills.
   Send photos or PDFs there. Owners can see scanned bills. If a receipt is already
   in one of your chats, you can pick it under **Add → Expense** instead.
@@ -654,9 +653,7 @@ hosting", "the GST filing is due on the 20th". It records the entry and answers 
 - **Paid by a partner.** When a partner pays a company expense from their own money, set **Funded
   by** on the expense to that partner, in **Add → Expense** or on the expense itself. Leave it as
   **The company** when the company paid. Its **Reimbursement** reads **owed** until the company
-  pays the partner back. A bank statement row that repays them marks it **repaid** for you (see
-  [Bank and card statements](./avalon-statements.md)); or set it yourself, with the day in **Repaid
-  on**. Choose **not reimbursable** when the partner won't be paid back. A refund on something a
+  pays the partner back. Then set it to **repaid** yourself, with the day in **Repaid on**. Choose **not reimbursable** when the partner won't be paid back. A refund on something a
   partner paid for, entered as a minus amount funded by them, comes off what they're owed. In
   **Next 30 days**, each partner's balance is its own row, per currency: what they're owed under
   **Going out**, and refunds they hold under **Coming in**; one partner never offsets another.
@@ -705,7 +702,7 @@ Money is for owners. A member sees no amounts unless an owner turns on **Can see
 Money**. Then they see read-only figures an owner shares with the team, plus the quotes and
 invoices of projects they are on, which they can draft. Leading a project shows no money.
 
-Moving from another system? See [Moving your records into Avalon Flow](./avalon-import.md).
+Moving from another system? See [Bringing records into a Space](./avalon-import.md).
 
 ## Files and how we work
 
@@ -1141,8 +1138,7 @@ Avalon Flow runs inside the T3 Code server on your company's computer, and its d
 reach it at its public `https://` address when it has one, or the way any remote client does: T3
 Connect, your local network, or Tailscale. See [Remote access](./remote-access.md). Keep the computer on and awake while the team works; see
 [Run T3 Code in the background](./background-service.md). Make join links from the address
-teammates will use. A single host is tested nightly up to 25 people, 2,000 messages across 40 chats,
-and 20,000 register entries.
+teammates will use. A single host is tested nightly up to 25 people and 2,000 messages across 40 chats.
 
 To give agents characters you wrote yourself, see
 [Setting agents' characters from the host](../operations/avalon-characters.md).
@@ -1152,26 +1148,16 @@ To give agents characters you wrote yourself, see
 An owner can save a ZIP from **Settings → Company details → Download everything**.
 On the phone, the same row downloads the ZIP and opens the share sheet.
 
-The ZIP includes clients, contacts, projects, lists, entries, payments, comments, contact history,
-current docs and their files. It includes teammates, roles, access and who is on each project. You
-also get the chats, attachments, files and folders you can open. Company memory comes in full, with
-the standing rules and social posts. It also holds who each task is with and how it repeats, every
-change to entries, earlier doc versions and the last number in each numbering series, the Spaces you
-can open, schedules and check-ins, agents and their characters, company
-settings, and which services are connected. Import restores clients, contacts, projects and entries.
-Keep the other files for reference.
+The ZIP includes the Spaces you can open: every list as a spreadsheet, how each Space is set up,
+notes on records with their files, and every change to a record. It includes current docs,
+earlier doc versions, and the files and folders you can open. You also get teammates, their
+roles and access, the chats and attachments you can open, and company memory with the standing
+rules. It also holds schedules and check-ins, agents and their characters, company settings, and
+which services are connected.
 
-It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and full bank details
-stay out, and so do archived chats, other people's private chats, private memory, personal
-mailboxes, other people's own layouts and bars, and the Trash. See README.txt for details.
+It is not a full backup. Passwords, keys, sign-ins, devices, recovery codes and the company's
+full bank details stay out, and so do records in archived Spaces, archived chats, other people's
+private chats, private memory, personal mailboxes and the Trash. See README.txt for details.
 
-`avalon-flow.jsonl` inside it is the file [Avalon Flow's import](./avalon-import.md) reads (an export made
-before December 2026 calls it `avalon.jsonl`; it imports the same way). On the computer running a new
-Avalon Flow, unzip the file, then:
-
-```sh
-avalon import --file avalon-flow.jsonl          # what it would make
-avalon import --file avalon-flow.jsonl --apply
-```
-
-What comes back is owned by whoever imports it.
+The spreadsheets inside open in any spreadsheet app, and a Space can take their rows in again. See
+[Bringing records into a Space](./avalon-import.md).

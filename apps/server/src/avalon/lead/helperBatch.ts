@@ -90,7 +90,7 @@ type Turn = {
 
 /** What each helper reads with, after its brief: Avalon adds this, the lead never writes it. */
 const HELPER_LAST_WORD =
-  "You are a research helper: read only, with the read tools you were given, such as avalon_connection_tools and avalon_connection_call (mail_search, mail_read_thread; name an attachment you couldn't open, with its mail), records_query, docs_search, doc_read, files_read, memory_search and avalon_chat_read. You can't send, record or write anything. End with your findings as your last message: each with its source (mailbox, date, sender, subject, attachment name), then what you could not check.";
+  "You are a research helper: read only, with the read tools you were given, such as avalon_connection_tools and avalon_connection_call (mail_search, mail_read_thread; name an attachment you couldn't open, with its mail), space_find, docs_search, doc_read, files_read, memory_search and avalon_chat_read. You can't send, record or write anything. End with your findings as your last message: each with its source (mailbox, date, sender, subject, attachment name), then what you could not check.";
 
 /** What a helper started for one asker works with, after its brief. */
 const ASKER_LAST_WORD =

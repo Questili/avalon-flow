@@ -32,11 +32,6 @@ const SMALL_MODEL_SUITES: ReadonlyArray<SmallModelSuite> = [
     script: NodePath.join(MCP_EVAL_DIR, "avalon-mail-digest.ts"),
     casesFile: NodePath.join(MCP_EVAL_DIR, "avalon-mail-digest-cases.ndjson"),
   },
-  {
-    id: "avalon-bank-alert",
-    script: NodePath.join(MCP_EVAL_DIR, "avalon-bank-alert.ts"),
-    casesFile: NodePath.join(MCP_EVAL_DIR, "avalon-bank-alert-cases.ndjson"),
-  },
 ];
 
 const DAY_IN_THE_LIFE_SCRIPT = NodePath.join(MCP_EVAL_DIR, "avalon-day-in-the-life.ts");
@@ -224,7 +219,7 @@ const cmdSmallModels = (extraArgs: ReadonlyArray<string>): number => {
       config,
       "--out",
       outFile,
-      ...(samples && suite.id !== "avalon-bank-alert" ? ["--samples", samples] : []),
+      ...(samples ? ["--samples", samples] : []),
     ];
     const code = runNode(args, `Small-model live run: ${suite.id}`);
     if (code !== 0) return code;
@@ -244,7 +239,7 @@ const printUsage = () => {
       "  dry              Validate every avalon*.ndjson case (legacy + session + Gemini) + standalone + day-in-the-life dry runs",
       "  day-in-the-life  Run the 7-scenario real-DB multi-turn Day-in-the-Life suite (--dry-run | --live --model gemini-4-neon)",
       "  all              Run every auto-discovered avalon*.ndjson file (Gemini by default, or --model claude-*/gpt-*)",
-      "  small-models     Run all 3 standalone small-model suites (avalon-first-reader, avalon-mail-digest, avalon-bank-alert)",
+      "  small-models     Run both standalone small-model suites (avalon-first-reader, avalon-mail-digest)",
       "  compare          Compare baseline and candidate eval run folders (delegates to evals/mcp-tool-use/compare.ts)",
     ].join("\n"),
   );

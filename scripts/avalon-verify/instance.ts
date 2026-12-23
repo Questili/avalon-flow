@@ -385,16 +385,3 @@ export function mintPairing(
     );
   return { token, url };
 }
-
-/** Runs a server CLI command (`avalon import`, `avalon pulse`) on this instance's home. */
-export function serverCli(instance: Instance, args: ReadonlyArray<string>) {
-  return NodeChildProcess.spawnSync(
-    process.execPath,
-    ["src/bin.ts", ...args, "--base-dir", instance.home],
-    {
-      cwd: NodePath.join(ROOT, "apps", "server"),
-      encoding: "utf8",
-      env: { ...process.env, AVALON_ENABLED: "true" },
-    },
-  );
-}

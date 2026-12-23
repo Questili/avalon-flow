@@ -15,17 +15,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { toPersistenceSqlError } from "../../persistence/Errors.ts";
 import { effectiveAudience, peopleBehind } from "../lead/Audience.ts";
 import { ownerLevel } from "../people/AvalonAccess.ts";
-import { TEAM_LIST_RESERVED } from "../work/lists.ts";
-import { canHearRecord, personSeesRecord } from "../work/recordSight.ts";
-import {
-  invoiceReaders,
-  AVALON_OWNER_LEVEL,
-  placesOf,
-  teamListOf,
-  personSees,
-  teamVisible,
-  viewerOfPeople,
-} from "../work/teamView.ts";
+import { openAmong } from "../spaceEngine/service/chatRefs.ts";
 import type { AgentIdentity, PersonIdentity } from "./AvalonIdentity.ts";
 import { historyFloor, readableBy, readableFrom, taskViewerFloor } from "./sharing.ts";
 
@@ -92,51 +82,9 @@ export const RECORD_CHAT_PREFIX = "record:";
 export const discussionRecordId = (teamId: string | null) =>
   teamId?.startsWith(RECORD_CHAT_PREFIX) ? teamId.slice(RECORD_CHAT_PREFIX.length) : null;
 
-/** Quoted fields cannot be redacted. Require the whole record, not just a projected row. */
-export const visibleRecordDiscussions = Effect.fn("AvalonChatMembers.visibleRecordDiscussions")(
-  function* (orgId: AvalonOrgId, personId: AvalonPersonId, ids: ReadonlyArray<string>) {
-    const seen = new Set<string>();
-    if (!ids.length) return seen;
-    const sql = yield* SqlClient.SqlClient;
-    const owner = yield* ownerLevel(orgId, personId);
-    const rows = yield* sql<{ recordId: string; registerId: string; createdAt: number }>`SELECT
-      r.record_id AS "recordId", r.register_id AS "registerId", r.created_at AS "createdAt"
-    FROM avalon_records r JOIN avalon_people reader ON reader.org_id = r.org_id
-      AND reader.person_id = ${personId} AND reader.removed_at IS NULL
-    WHERE r.org_id = ${orgId} AND r.record_id IN ${sql.in([...new Set(ids)])}
-      ${owner ? sql`` : sql`AND r.sensitive = 0 AND ${teamListOf(sql, "open")} AND ${personSees(sql, personId)}`}`;
-    if (!rows.length) return seen;
-    const [{ registerOpen, registerPolicy }, { contactField, listDef, sensitiveKeys }] =
-      yield* Effect.promise(() =>
-        Promise.all([import("../spaces/registerPolicy.ts"), import("../work/registers.ts")]),
-      );
-    const viewer = owner ? AVALON_OWNER_LEVEL : viewerOfPeople([personId]);
-    const places = owner ? undefined : yield* placesOf(orgId, personId);
-    for (const [id, entries] of Map.groupBy(rows, (row) => row.registerId)) {
-      if (TEAM_LIST_RESERVED.includes(id)) continue;
-      const def = yield* listDef(orgId, id);
-      if (
-        !def?.discussion ||
-        def.archivedAt !== null ||
-        !(yield* registerOpen(orgId, viewer, registerPolicy(id, def)))
-      )
-        continue;
-      if (
-        places &&
-        ((!places.money && sensitiveKeys(def).length > 0) ||
-          (!places.clients && def.fields.some((field) => contactField(def, field))) ||
-          (def.visibility && def.fields.some((field) => field.sensitive)))
-      )
-        continue;
-      for (const row of entries) {
-        if (owner || (def.teamSince != null && row.createdAt >= def.teamSince))
-          seen.add(row.recordId);
-      }
-    }
-    return seen;
-  },
-  Effect.mapError(toPersistenceSqlError("AvalonChatMembers.recordSight")),
-);
+/** The record a chat is about, whichever way its row says so. */
+export const chatRecordId = (teamId: string | null, taskRecordId: string | null) =>
+  avalonInvoiceChatRecordId(teamId) ?? discussionRecordId(teamId) ?? taskRecordId;
 
 /** Sight of a chat from its stored team and task; `actorCanSeeChat` reads them from its row. */
 export const sightOf = Effect.fn("AvalonChatMembers.sightOf")(function* (
@@ -144,44 +92,18 @@ export const sightOf = Effect.fn("AvalonChatMembers.sightOf")(function* (
   teamId: string | null,
   taskRecordId: string | null,
 ) {
-  const invoiceId = avalonInvoiceChatRecordId(teamId);
-  const recordId = discussionRecordId(teamId);
-  if (teamId === "team-room" || invoiceId !== null || recordId !== null) {
-    const people =
-      identity._tag === "person" ? [identity.personId] : yield* actingPeopleForAgent(identity);
-    if (people === null || people.length === 0) return false;
-    for (const person of people) {
-      if (recordId !== null) {
-        if (!(yield* visibleRecordDiscussions(identity.orgId, person, [recordId])).has(recordId))
-          return false;
-        continue;
-      }
-      if (invoiceId === null) {
-        if (!(yield* ownerLevel(identity.orgId, person))) return false;
-        continue;
-      }
-      const readers = yield* invoiceReaders(identity.orgId, [invoiceId], person).pipe(
-        Effect.mapError(toPersistenceSqlError("AvalonChatMembers.invoiceSight")),
-      );
-      if (readers.length === 0) return false;
-    }
-    return true;
-  }
-  if (taskRecordId === null) return true;
-
-  if (identity._tag === "person") {
-    if (yield* ownerLevel(identity.orgId, identity.personId)) return true;
-    return yield* personSeesRecord(identity.orgId, identity.personId, taskRecordId).pipe(
-      Effect.mapError(toPersistenceSqlError("AvalonChatMembers.actorCanSeeChat")),
-    );
-  }
-
-  const actingPeople = yield* actingPeopleForAgent(identity);
-  if (actingPeople === null || actingPeople.length === 0) return false;
-  for (const pid of actingPeople) {
-    const sees = yield* canHearRecord(identity.orgId, pid, taskRecordId).pipe(
-      Effect.mapError(toPersistenceSqlError("AvalonChatMembers.actorCanSeeChat")),
-    );
+  const recordId = chatRecordId(teamId, taskRecordId);
+  if (teamId !== "team-room" && recordId === null) return true;
+  const people =
+    identity._tag === "person" ? [identity.personId] : yield* actingPeopleForAgent(identity);
+  if (people === null || people.length === 0) return false;
+  for (const person of people) {
+    const sees =
+      teamId === "team-room"
+        ? yield* ownerLevel(identity.orgId, person)
+        : (yield* openAmong(identity.orgId, person, [recordId!]).pipe(
+            Effect.mapError(toPersistenceSqlError("AvalonChatMembers.recordSight")),
+          )).has(recordId!);
     if (!sees) return false;
   }
   return true;
@@ -263,36 +185,9 @@ export const personCanReadChat = Effect.fn("AvalonChatMembers.personCanReadChat"
   return Option.isSome(yield* readableMemberForPerson(orgId, personId, chatId));
 });
 
-export const visibleInvoiceIds = Effect.fn("AvalonChatMembers.visibleInvoiceIds")(function* (
-  orgId: AvalonOrgId,
-  personId: AvalonPersonId,
-  chats: ReadonlyArray<{ readonly teamId: string | null }>,
-) {
-  const ids = new Set<string>();
-  for (const chat of chats) {
-    const id = avalonInvoiceChatRecordId(chat.teamId);
-    if (id !== null) ids.add(id);
-  }
-  const readers = yield* invoiceReaders(orgId, [...ids], personId).pipe(
-    Effect.mapError(toPersistenceSqlError("AvalonChatMembers.visibleInvoiceIds")),
-  );
-  return new Set(readers.map((entry) => entry.recordId));
-});
-
-/** Batched task-record visibility for one person: returns the subset of `recordIds` they see. */
-export const personVisibleTaskRecords = Effect.fn("AvalonChatMembers.personVisibleTaskRecords")(
-  function* (orgId: AvalonOrgId, personId: AvalonPersonId, recordIds: ReadonlyArray<string>) {
-    if (recordIds.length === 0) return new Set<string>();
-    if (yield* ownerLevel(orgId, personId)) return new Set(recordIds);
-    return yield* teamVisible(orgId, personId, recordIds).pipe(
-      Effect.mapError(toPersistenceSqlError("AvalonChatMembers.personVisibleTaskRecords")),
-    );
-  },
-);
-
 /**
- * Batched sight for one person: drops task chats whose task they don't see and invoice chats
- * they can't read, and keeps the retired Team Room owner-only.
+ * Batched sight for one person: drops chats about a record they can't open, and keeps the retired
+ * Team Room owner-only.
  */
 export const visibleChatsForPerson = Effect.fn("AvalonChatMembers.visibleChatsForPerson")(
   function* (identity: PersonIdentity, chatIds: ReadonlyArray<AvalonChatId>) {
@@ -317,25 +212,16 @@ export const visibleChatsForPerson = Effect.fn("AvalonChatMembers.visibleChatsFo
     );
     const allowed = new Set(chatIds);
     if (linked.length === 0) return allowed;
-    const invoices = yield* visibleInvoiceIds(identity.orgId, identity.personId, linked);
-    const records = yield* visibleRecordDiscussions(
+    const records = yield* openAmong(
       identity.orgId,
       identity.personId,
-      linked.flatMap((row) => discussionRecordId(row.teamId) ?? []),
-    );
+      linked.flatMap((row) => chatRecordId(row.teamId, row.taskRecordId) ?? []),
+    ).pipe(Effect.mapError(toPersistenceSqlError("AvalonChatMembers.recordSight")));
+    const owner = yield* ownerLevel(identity.orgId, identity.personId);
     for (const row of linked) {
-      const recordId = discussionRecordId(row.teamId);
-      if (recordId !== null && (!row.member || !records.has(recordId))) allowed.delete(row.chatId);
-      const invoiceId = avalonInvoiceChatRecordId(row.teamId);
-      if (invoiceId !== null && (!row.member || !invoices.has(invoiceId)))
-        allowed.delete(row.chatId);
-    }
-    if (yield* ownerLevel(identity.orgId, identity.personId)) return allowed;
-    const tasks = linked.flatMap((row) => (row.taskRecordId === null ? [] : [row.taskRecordId]));
-    const seen = yield* personVisibleTaskRecords(identity.orgId, identity.personId, tasks);
-    for (const row of linked) {
-      if (row.teamId === "team-room" || (row.taskRecordId !== null && !seen.has(row.taskRecordId)))
-        allowed.delete(row.chatId);
+      const recordId = chatRecordId(row.teamId, row.taskRecordId);
+      const open = recordId === null ? owner : records.has(recordId);
+      if (!open || !row.member) allowed.delete(row.chatId);
     }
     return allowed;
   },

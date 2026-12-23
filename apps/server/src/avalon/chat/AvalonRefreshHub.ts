@@ -1,6 +1,5 @@
 import {
   AVALON_REFRESH_TOPICS,
-  type AvalonChatError,
   type AvalonOrgId,
   type AvalonRefreshTopic,
 } from "@t3tools/contracts";
@@ -35,15 +34,6 @@ export class AvalonRefreshObserver extends Context.Reference<{
 }>("t3/avalon/chat/AvalonRefreshObserver", {
   defaultValue: () => ({ touch: () => Effect.void }),
 }) {}
-
-/** The Work stream's existing announcement (whole view or specific records), supplied by AvalonRecords. */
-export const AvalonWorkRefresh = Context.Reference<
-  (
-    orgId: AvalonOrgId,
-    recordIds?: ReadonlyArray<string>,
-    onlyPeople?: ReadonlyArray<string>,
-  ) => Effect.Effect<void, AvalonChatError>
->("t3/avalon/work/AvalonWorkRefresh", { defaultValue: () => () => Effect.void });
 
 /**
  * Fails when `services` would run on the no-op observer: every notice would be dropped, and the

@@ -3,6 +3,7 @@ import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import type { SqlError } from "effect/sql/SqlError";
 
+import type { CompanyDetails } from "./companyDetails.ts";
 import type { C } from "./lang.ts";
 
 /** Who asks. An owner sees and does everything; anyone else has what their roles give them. */
@@ -101,6 +102,8 @@ export type RawRow = {
   readonly cells: Readonly<Record<string, Raw>>;
   /** The asker's roles that show them this record, so the page offers only what those roles may do. Absent for an owner. */
   readonly through?: ReadonlyArray<string>;
+  /** The asker added it and nobody has changed it, so they may still remove it. Absent for an owner. */
+  readonly asAdded?: boolean;
 };
 export type ListAsk = {
   readonly kind: string;
@@ -196,7 +199,8 @@ export type SpaceNote =
   | {
       readonly did: "roles";
       readonly space: string;
-      readonly person: string;
+      /** Null for everyone on the team. */
+      readonly person: string | null;
       readonly gave: ReadonlyArray<string>;
       readonly took: ReadonlyArray<string>;
       /** They left the company, and the database took every role with them. */
@@ -219,12 +223,24 @@ export type SpaceVersion = {
 };
 /** A Space that was ever published, live or archived, with its newest version. */
 export type KeptSpace = Source & { readonly live: boolean };
+/** A role as an owner gave it. What somebody holds in the end is `SpaceStore.who` and `holding`. */
 export type HeldRole = {
   readonly space: string;
-  readonly person: string;
+  /** Null when it was given to everyone on the team. */
+  readonly person: string | null;
   readonly role: string;
   readonly by: string;
   readonly at: number;
+};
+export type RolesGiven = {
+  readonly space: string;
+  /** Null for everyone on the team who isn't an owner, now and later. */
+  readonly person: string | null;
+  /** All given here from now on, or how that follows from what was. */
+  readonly roles: ReadonlyArray<string> | ((had: ReadonlyArray<string>) => ReadonlyArray<string>);
+  readonly by: string;
+  /** Only while this version is live, looked at in the same transaction. */
+  readonly version?: number;
 };
 /** Records some sources have no place for, or whose rules they would break. */
 export type Misfit = { readonly place: string; readonly say: string };
@@ -246,22 +262,20 @@ export type PrintToKeep = {
  */
 export interface SpaceStore {
   readonly company: (org: string) => Io<Company>;
+  /** What formulas read as `company.x`. */
+  readonly details?: ((org: string) => Io<CompanyDetails>) | undefined;
   readonly who: (org: string, person: { readonly id: string; readonly owner: boolean }) => Io<Who>;
   readonly setRoles: (
     org: string,
-    input: {
-      readonly space: string;
-      readonly person: string;
-      /** All they hold here from now on, or how that follows from what they held. */
-      readonly roles:
-        | ReadonlyArray<string>
-        | ((had: ReadonlyArray<string>) => ReadonlyArray<string>);
-      readonly by: string;
-      /** Only while this version is live, looked at in the same transaction. */
-      readonly version?: number;
-    },
-    /** False when that version isn't live any more or they have left; nothing changed. */
+    /** Several go in together or not at all. */
+    input: RolesGiven | ReadonlyArray<RolesGiven>,
+    /** False when a version isn't live any more or someone has left; nothing changed. */
   ) => Io<boolean>;
+  /**
+   * The roles each person holds in the end, named as in `Who`: their own, everyone's, and what those
+   * bring. Owners need none, so what everyone was given isn't counted for them.
+   */
+  readonly holding: (org: string) => Io<ReadonlyMap<string, ReadonlyArray<string>>>;
   readonly record: (org: string, who: Who, id: string) => Io<RawRow | undefined>;
   readonly list: (org: string, who: Who, ask: ListAsk) => Io<ListAnswer | undefined>;
   readonly figure: (org: string, who: Who, ask: FigureAsk) => Io<FigureAnswer | undefined>;

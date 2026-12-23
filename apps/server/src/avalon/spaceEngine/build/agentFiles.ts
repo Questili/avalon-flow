@@ -45,10 +45,9 @@ export const opensToMore = Effect.fn("SpaceAgentFiles.opensToMore")(function* (
   c: C,
   at: { readonly kind: string; readonly field: string; readonly file: string },
 ) {
-  for (const person of new Set((yield* store.held(orgId)).map((one) => one.person))) {
+  for (const [person, roles] of yield* store.holding(orgId)) {
     if (yield* ownerLevel(orgId, AvalonPersonId.make(person))) continue;
-    const who = yield* store.who(orgId, { id: person, owner: false });
-    if (!canHave(c, who, at.kind, at.field)) continue;
+    if (!canHave(c, { owner: false, roles }, at.kind, at.field)) continue;
     if (!(yield* filesOpenTo(orgId, person, [at.file])).has(at.file)) return true;
   }
   return false;

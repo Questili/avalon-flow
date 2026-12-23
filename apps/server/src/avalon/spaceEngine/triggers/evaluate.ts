@@ -34,9 +34,6 @@ export const periodRange = (
 export const figureKeyOf = (space: string, figure: string) =>
   figure.includes(".") ? figure.replace(".", "__") : `${space}__${figure}`;
 
-/** What people call a figure: its own name, without the Space it is kept in. */
-export const figureWord = (figure: string) => readable(figure.split(/__|\./).at(-1) ?? figure);
-
 /** Extracts the numeric value of a figure for threshold comparison; undefined when unreadable. */
 export const figureNumber = (
   value: Raw,

@@ -498,10 +498,10 @@ const make = Effect.gen(function* () {
                     );
               if (!AvalonLevels.atLeast(level, "L1") && !(yield* isOwnerChat(agent, chatId)))
                 return yield* notAllowed;
-              // Only task-key posts carry an opener. Recheck the actual destination after it runs.
+              // A post that opens its chat first is checked against the chat it opened.
               const turn = yield* turnOf(agent);
               if (turn === undefined) return yield* notAllowed;
-              const where = yield* destination(turn, chatId, open !== undefined).pipe(
+              const where = yield* destination(turn, chatId).pipe(
                 Effect.provideService(SqlClient.SqlClient, sql),
               );
               if (where === "moved" || where === "aborted")

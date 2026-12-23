@@ -94,6 +94,20 @@ const inside = (n: Node, path: Path, out: Array<{ path: Path; n: Node }>) => {
   return out;
 };
 
+/**
+ * Two that only touch: one's last day is the other's first. A guest leaves the day the next arrives,
+ * but two people can't both have the 15th off, so the author says which it is.
+ */
+const touching = ({ from, to }: NonNullable<C["kinds"][string]["apart"]>) => {
+  if ([from, to].some(({ ty }) => ty.t !== "date" || ty.time)) return undefined;
+  if (to.op === "bin" && to.o === "+" && to.b.op === "lit" && to.b.v === 1)
+    return { now: to.a, say: "one could start on the last day of another" };
+  const one: Node = { op: "lit", v: 1, ty: { t: "num", unit: "days" } };
+  return {
+    now: { op: "bin", o: "+", a: to, b: one, ty: to.ty } as Node,
+    say: `one couldn't start on the day another ends (when it shouldn't, write \`to: "${print(to)} + 1"\`)`,
+  };
+};
 /** Every formula whose meaning an example can settle. */
 function places(c: C): Place[] {
   const out: Place[] = [];
@@ -137,7 +151,13 @@ export function breaks(c: C): Break[] {
       for (const { now, say } of changes(n))
         out.push({ at: place.at, say, place, node: { path, now } });
   }
-  for (const [kind, k] of Object.entries(c.kinds))
+  for (const [kind, k] of Object.entries(c.kinds)) {
+    const slipped = k.apart && touching(k.apart);
+    if (slipped) {
+      const path = ["kinds", kind, "apart", "to"];
+      const place = { at: `kinds.${kind}.apart`, path, kind, rule: "apart" };
+      out.push({ at: place.at, say: slipped.say, place, node: { path, now: slipped.now } });
+    }
     for (const rule of ["unique", "apart"] as const)
       if (k[rule])
         out.push({
@@ -145,6 +165,7 @@ export function breaks(c: C): Break[] {
           say: "the rule were left out",
           place: { at: `kinds.${kind}.${rule}`, path: ["kinds", kind, rule], kind, rule },
         });
+  }
   return out;
 }
 const broken = (def: Def | ReadonlyArray<Def>, b: Break): C => {
@@ -240,6 +261,7 @@ export const formatExampleYaml = (ex: Example): string =>
     `- say: ${yamlScalar(ex.say)}`,
     `  today: ${yamlScalar(ex.today)}`,
     ...(ex.me ? [`  me: ${yamlScalar(ex.me)}`] : []),
+    ...(ex.company ? [`  company: ${yamlFlow(ex.company)}`] : []),
     `  steps:`,
     ...ex.steps.map((step) => `    - ${yamlFlow(step)}`),
   ].join("\n");
@@ -387,7 +409,11 @@ function draftExample(
 ): Example | undefined {
   const steps = pathSteps(c, seen);
   if (!steps) return undefined;
-  const base = { say: `Settles ${b.at.replace(/^[a-z][a-z0-9_]*__/, "")}`, today: seen.s.today };
+  const base = {
+    say: `Settles ${b.at.replace(/^[a-z][a-z0-9_]*__/, "")}`,
+    today: seen.s.today,
+    ...(seen.s.company ? { company: { ...seen.s.company } } : {}),
+  };
   if (isRefused) {
     const { as: _name, ...last } = steps.at(-1)!;
     return { ...base, steps: [...steps.slice(0, -1), { refuse: last, because: b.place.rule }] };

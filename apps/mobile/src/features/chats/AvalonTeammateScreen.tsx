@@ -79,6 +79,7 @@ import { AvalonHandOverRow } from "./components/AvalonAway";
 import { AvalonPersonTasks } from "./components/AvalonPersonTasks";
 import { AvalonDeviceList } from "./AvalonDevicesScreen";
 import { AvalonInviteLink } from "./components/AvalonInviteLink";
+import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { avalonClient } from "./state/avalonClient";
 import { AvalonPersonReachSections } from "./AvalonReachSections";
 import { refreshAvalonTeam, useAvalonTeam, type AvalonTeamTarget } from "./state/useAvalonTeam";
@@ -398,6 +399,9 @@ function AvalonTeammateDetails(props: {
             </View>
           </Menu>
         </ListSection>
+      ) : null}
+      {personId !== null && page.canSee && teammate.places !== null ? (
+        <EnginePersonSpaces target={props.target} person={personId} name={teammate.name} />
       ) : null}
       {personId !== null &&
       ((page.canSee && teammate.places !== null) ||

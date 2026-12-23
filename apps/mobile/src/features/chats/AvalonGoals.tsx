@@ -8,7 +8,7 @@ import {
   avalonGoalsSummary,
   type AvalonGoalDraft,
 } from "@t3tools/client-runtime/avalon/avalonAttention";
-import { AVALON_PINS_COPY, avalonGoalPinnable } from "@t3tools/client-runtime/avalon/avalonPins";
+import { AVALON_PINS_COPY } from "@t3tools/client-runtime/avalon/avalonPins";
 import { AVALON_GOAL_MEASURES, type AvalonGoal } from "@t3tools/contracts";
 import { Fragment, useState } from "react";
 import { View } from "react-native";
@@ -96,7 +96,7 @@ export function AvalonGoals(props: AvalonWorkTarget & { readonly seq: number | n
       >
         {list.map((goal) => {
           const view = avalonGoalView(goal, now);
-          const canPinGoal = pinActions.canPin && avalonGoalPinnable(goal);
+          const canPinGoal = pinActions.canPin;
           const status =
             view.status === "behind"
               ? AVALON_GOALS.behind
@@ -234,7 +234,7 @@ function GoalForm(props: {
   const [pinning, setPinning] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const pinActions = useAvalonPinActions(props.target);
-  const canPinHere = goal !== null && avalonGoalPinnable(goal) && pinActions.canPin;
+  const canPinHere = goal !== null && pinActions.canPin;
   const edit = (patch: Partial<AvalonGoalDraft>) => setDraft({ ...draft, ...patch });
   const manual = draft.measure === "manual";
   const preview = avalonGoalPreview(draft, useAvalonHomeCurrency(props.target), useMessages());

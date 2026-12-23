@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { AvalonLoadFailed, AvalonWorkNotice } from "../../AvalonWorkParts";
 import { SpaceSkeleton } from "../../space/SpaceSkeleton";
 import { useNowMinuteMs } from "../../useAvalonClock";
-import { useAvalonHomeCurrency } from "../../useAvalonMoney";
+import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../../useAvalonMoney";
 import type { AvalonWorkTarget } from "../../useAvalonWork";
 import { StillListRead, type EngineHost } from "../engineHost";
 import { EnginePage, type EnginePageState } from "../EnginePage";
@@ -37,6 +37,7 @@ export function StarterPreview(props: {
   });
   const now = useNowMinuteMs();
   const currency = useAvalonHomeCurrency(target);
+  const country = useAvalonCompanyCountry(target);
 
   const host: EngineHost = {
     target,
@@ -45,6 +46,7 @@ export function StarterPreview(props: {
     zone: undefined,
     now,
     currency,
+    country,
     online,
     may: false,
     made: true,

@@ -10,6 +10,7 @@ import { keysIn } from "../../chat/messageLinks.ts";
 import { outsideIn } from "../build/outside.ts";
 import { type BroughtOver, momentIn } from "../compare/bringOver.ts";
 import { compareCompany, type Difference, stateOf } from "../compare/compare.ts";
+import { compareFigures, type TodaysFigures } from "../compare/figures.ts";
 import type { LeftOut, Topic } from "../compare/left.ts";
 import type { Member, Opened, RoleGiven } from "../compare/members.ts";
 import { checksOf, cx, run } from "../engine.ts";
@@ -23,6 +24,7 @@ import { makeSqlSpaceStore } from "../store/SqlSpaceStore.ts";
 import type { SpaceStore, Who } from "../types.ts";
 import { readBack } from "./readBack.ts";
 import type { OldWorld } from "./readOld.ts";
+import { comparePowers, type TodaysPowers } from "./powers.ts";
 import { readPast } from "./readPast.ts";
 import {
   countersNow,
@@ -53,6 +55,8 @@ export type VerificationReport = {
   readonly checks: ReadonlyArray<VerificationCheck>;
   readonly differences: ReadonlyArray<Difference>;
   readonly mismatches: ReadonlyArray<string>;
+  /** Numbers that differ for a reason, each with both, for the owner to say yes to. */
+  readonly figures: ReadonlyArray<LeftOut>;
   /** Each money list's total by currency, in its smallest unit, the same before and after. */
   readonly totals: ReadonlyArray<{
     readonly what: string;
@@ -67,6 +71,8 @@ export type VerificationReport = {
 const BESIDE: ReadonlySet<Topic> = new Set<Topic>([
   "number_style",
   "sees_less",
+  "changes_less",
+  "changes_more",
   "outside_comments",
   "comments_left",
   "reminders_off",
@@ -135,6 +141,8 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   readonly old: OldWorld;
   readonly members: ReadonlyArray<Member>;
   readonly opened: ReadonlyMap<string, Opened>;
+  readonly today: TodaysFigures;
+  readonly powers: TodaysPowers;
   /** What the app's own rows named before any was pointed elsewhere. */
   readonly names: Effect.Success<ReturnType<typeof readNames>>;
 }) {
@@ -249,7 +257,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   // Roles both ways: nobody lost one, and nobody was given one nobody meant.
   const roles: Array<string> = [];
   const given = yield* store.held(orgId);
-  const line = (one: RoleGiven) => `${one.person} ${one.space} ${one.role}`;
+  const line = (one: RoleGiven) => `${one.person ?? "Everyone"} ${one.space} ${one.role}`;
   const wanted = new Set(input.roles.map(line));
   const there = new Set(given.map(line));
   for (const one of wanted) if (!there.has(one)) roles.push(`${one} is missing`);
@@ -273,6 +281,20 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
   );
   const unsaid = sight.less.flatMap((one) => one.names).filter((one) => !missed.has(one));
   say("What someone can't read any more is said", missed.size, unsaid);
+  const able = comparePowers({ c, old, back, members, today: input.powers, now: sight.now });
+  say("Who can change what, for every person and every record", able.checked, able.gains);
+  const powers = (left: ReadonlyArray<LeftOut>) =>
+    new Set(
+      left.flatMap(({ topic, names }) =>
+        topic === "changes_less" || topic === "changes_more"
+          ? names.map((name) => `${topic}: ${name}`)
+          : [],
+      ),
+    );
+  const [listed, due] = [powers(input.leftOut), powers(able.told)];
+  say("What someone changes more or less than today is said", listed.size, [
+    ...listed.symmetricDifference(due),
+  ]);
 
   const styles = input.leftOut.flatMap((one) => (one.topic === "number_style" ? one.ids : []));
   const counters = yield* countersNow({ orgId, c, old, back, told: styles });
@@ -379,6 +401,21 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
       ),
     );
 
+  const shown = agree
+    ? compareFigures({
+        now,
+        c,
+        ownerId,
+        brought,
+        today: input.today,
+        leftOut: input.leftOut,
+        members,
+        roles: input.roles,
+      })
+    : undefined;
+  if (shown !== undefined)
+    say("Every number today's screens show, by today's own code", shown.checked, shown.wrong);
+
   const keyOf = new Map(brought.records.map((rec) => [rec.id, rec.from.key ?? rec.id]));
   const toFix = checksOf(c).all.flatMap((check) => {
     const bad = (state.by[check.kind] ?? []).filter(
@@ -416,6 +453,7 @@ export const verifyTransfer = Effect.fn("SpaceMovein.verify")(function* (input: 
     differences: compared?.differences ?? [],
     mismatches,
     totals: money.totals,
+    figures: shown?.named ?? [],
     toFix,
   } satisfies VerificationReport;
 });

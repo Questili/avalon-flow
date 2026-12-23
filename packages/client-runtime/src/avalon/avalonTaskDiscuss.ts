@@ -2,7 +2,6 @@
 import type {
   AvalonAuthor,
   AvalonChatId,
-  AvalonChatPinId,
   AvalonChatSummary,
   AvalonChatTaskRef,
   AvalonChatTaskState,
@@ -18,7 +17,6 @@ import type {
 import { mSource, msg, part, plural, select, type M } from "gt-i18n";
 
 import { avalonAskRecordDraft } from "./avalonAskRecord.ts";
-import { avalonPinView, type AvalonPinView, type AvalonPinZones } from "./avalonPins.ts";
 import { formatAvalonTime, type AvalonAvatarView } from "./avalonScreenState.ts";
 import {
   avalonWorkAvatar,
@@ -255,28 +253,6 @@ export function avalonTaskPinView(
     nextStep: closed ? null : (task.nextStep ?? null),
   };
 }
-
-/**
- * The task on top of its chat, read as a pinned task reads: "Due Fri · 1 of 2 steps", red when
- * late, quiet once done. `avalonTaskPinView` says where it stands as well; prefer it.
- */
-export const avalonChatTaskView = (
-  task: AvalonChatTaskRef,
-  now: Date,
-  names: AvalonPinZones,
-): AvalonPinView =>
-  avalonPinView(
-    // The pin's own fields (who pinned it, when) never reach its line.
-    {
-      _tag: "task",
-      pinId: "" as AvalonChatPinId,
-      pinnedAt: now.toISOString(),
-      pinnedBy: "",
-      ...task,
-    },
-    now,
-    names,
-  );
 
 /** A dropped task's chat stays to read; nobody writes in it. */
 export const avalonTaskChatReadOnly = (task: AvalonChatTaskRef | undefined) =>

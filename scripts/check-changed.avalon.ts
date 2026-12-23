@@ -38,7 +38,6 @@ const WHOLE_TREE: ReadonlyArray<readonly [RegExp, ...Array<string>]> = [
   [
     /^apps\/server\/src\/avalon\//,
     "apps/server/src/avalon/agentWorkLimits.inventory.test.ts",
-    "apps/server/src/avalon/work/counted.test.ts",
     "apps/server/src/avalon/chat/AvalonRefreshHub.test.ts",
     "apps/server/src/avalon/chat/pins.test.ts",
     "apps/server/src/avalon/durations.test.ts",
@@ -52,7 +51,6 @@ const WHOLE_TREE: ReadonlyArray<readonly [RegExp, ...Array<string>]> = [
     "apps/server/src/avalon/arrivals/AvalonMailRules.test.ts",
     "apps/server/src/avalon/lead/ChatWake.test.ts",
     "apps/server/src/avalon/memory/sensitivity.test.ts",
-    "apps/server/src/avalon/work/statements/bankSenders.test.ts",
   ],
   [
     /^apps\/server\/src\/(persistence\/Migrations|avalon\/persistence\/migrations)\//,
@@ -112,7 +110,6 @@ export const avalonTests = (files: ReadonlyArray<string>, code: RegExp, test: Re
   if (wire) tests.push("apps/server/src/avalon/wireBudget.test.ts");
   // Each reads all of Avalon (amount queries; routes, screens and agent tools), so nothing beside selects it.
   if (wire || files.some((file) => /^apps\/(web|mobile)\/src\/.*avalon/i.test(file))) {
-    tests.push("apps/server/src/avalon/work/counted.test.ts");
     tests.push("apps/server/src/avalon/featureMap/featureMap.test.ts");
   }
   if (
@@ -129,10 +126,7 @@ export const avalonTests = (files: ReadonlyArray<string>, code: RegExp, test: Re
       ),
     )
   )
-    tests.push(
-      "apps/server/src/avalon/tasksKey/reach.test.ts",
-      "apps/server/src/avalon/rpcAccess.test.ts",
-    );
+    tests.push("apps/server/src/avalon/rpcAccess.test.ts");
   // It checks REVIEWED_RUNNER against the runner's files, so any of them moves it.
   if (files.some((file) => /^evals\/mcp-tool-use\/[^/]+\.(ts|txt)$/.test(file) && !test.test(file)))
     tests.push("evals/mcp-tool-use/changed/surface.test.ts");
@@ -144,7 +138,6 @@ export const avalonTests = (files: ReadonlyArray<string>, code: RegExp, test: Re
   if (files.includes("apps/server/src/avalon/agentWorkLimits.ts"))
     tests.push(
       "apps/server/src/avalon/triggers/scheduledTasks.test.ts",
-      "apps/server/src/avalon/work/AvalonRecords.test.ts",
       "apps/server/src/avalon/connections/MailEndToEnd.test.ts",
       "apps/server/src/avalon/host/sessionUpkeep.test.ts",
       "apps/server/src/avalon/reply/AvalonReplyBridge.test.ts",

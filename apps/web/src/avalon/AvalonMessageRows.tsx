@@ -65,7 +65,6 @@ import {
   type AvalonMessage,
   type AvalonMessageRef,
   AvalonPersonId,
-  AvalonRecordKey,
   type AvalonReactionEmoji,
   type AvalonWidget,
   avalonWhenFormat,
@@ -92,7 +91,12 @@ import { avalonClient } from "./avalonClient";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonMessageAttachments } from "./AvalonMessageAttachments";
 import { AvalonLinkedMarkdown, AvalonMessagePage } from "./AvalonMessagePage";
-import { AVALON_PLACE_PATH, AVALON_SPACE_PATH, avalonRecordPlace } from "./avalonPlaces";
+import {
+  AVALON_PLACE_PATH,
+  AVALON_SPACE_PATH,
+  avalonChatRecordPlace,
+  avalonRecordPlace,
+} from "./avalonPlaces";
 import { useAvalonChatOpen } from "./AvalonSidePanel";
 import { AvalonTurnReceipt } from "./AvalonTurnReceipt";
 
@@ -224,27 +228,29 @@ function AvalonDocRefs(props: {
           );
         const [key, place] =
           ref._tag === "space"
-            ? [`space:${ref.space}:${ref.page ?? ""}`, { to: AVALON_PLACE_PATH.files, search: {} }]
+            ? [
+                `space:${ref.space}:${ref.page ?? ""}`,
+                { to: AVALON_PLACE_PATH.files, params: {}, search: {} },
+              ]
             : ref._tag === "record"
-              ? [
-                  `record:${ref.key}`,
-                  avalonRecordPlace({ kind: ref.kind, key: AvalonRecordKey.make(ref.key) }),
-                ]
+              ? [`record:${ref.key}`, avalonChatRecordPlace(ref)]
               : [
                   `${ref.key}:${ref.section ?? ""}`,
                   {
                     to: AVALON_PLACE_PATH.files,
+                    params: {},
                     search: {
                       doc: ref.key,
                       ...(ref.section === null ? {} : { section: ref.section }),
                     },
                   },
                 ];
+        if (place === null) return <AvalonDocRefMark key={key} label={label} />;
         return (
           <Link
             key={key}
             to={place.to}
-            params={params}
+            params={{ ...params, ...place.params }}
             search={place.search}
             aria-label={openLabel}
             className={link}

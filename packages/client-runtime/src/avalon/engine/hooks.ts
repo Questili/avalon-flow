@@ -1,5 +1,7 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type {
+  AvalonEngineDoable,
+  AvalonEngineUnseen,
   AvalonAttachment,
   AvalonEngineCard,
   AvalonEngineCheckProgress,
@@ -14,6 +16,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
+import type { M } from "gt-i18n";
 import { useEffect, useMemo, useState } from "react";
 
 import { makeAvalonLiveHooks, type AvalonHookApp } from "../react/avalonHookApp.ts";
@@ -24,6 +27,8 @@ import { avalonFailure } from "../avalonAnswers.ts";
 import { avalonListSend } from "../avalonLists.ts";
 import { runAvalonCommand } from "../avalonRunCommand.ts";
 import { avalonWorkReadState } from "../avalonWorkForms.ts";
+import { AVALON_ENGINE_COPY as COPY } from "./copy.ts";
+import { avalonFormGiven, type AvalonEngineDraft } from "./forms.ts";
 import { makeAvalonEngineTaps, type AvalonEngineAnswer } from "./act.ts";
 import { makeAvalonEngineClient } from "./engineClient.ts";
 import { makeAvalonEngineLiveHooks } from "./live.ts";
@@ -296,6 +301,39 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     );
   }
 
+  /**
+   * Beside a person picked in a form: that they can't open what they are being given. Nothing is
+   * said until the host is sure, and nothing is refused.
+   */
+  function useAvalonEngineUnseen(
+    target: AvalonScreenTarget,
+    can: AvalonEngineDoable,
+    draft: AvalonEngineDraft,
+    id?: string,
+  ) {
+    const { environmentId, orgId } = target;
+    const { viewer } = useAvalonLiveScope(target);
+    const given = avalonFormGiven(can, draft);
+    const atom: Read<{ readonly people: ReadonlyArray<AvalonEngineUnseen> }> =
+      viewer === null || given === null
+        ? waitingAtom
+        : client.engineUnseen({
+            environmentId,
+            input: { orgId, viewer, kind: can.kind, given, ...(id === undefined ? {} : { id }) },
+          });
+    const read = avalonWorkReadState(useAtomValue(atom));
+    return (field: string, m: M): string | null => {
+      const held = draft[field];
+      if (read._tag !== "ready" || given === null || typeof held !== "object") return null;
+      const lines = read.value.people.flatMap(({ person, name, link }) =>
+        !held.some((one) => one.id === person)
+          ? []
+          : [m(link === undefined ? COPY.cantOpen(name) : COPY.cantOpenLinked(name, link))],
+      );
+      return lines.length === 0 ? null : lines.join(" ");
+    };
+  }
+
   /** Sends what a person does. `busy` while one is on its way; a second tap then does nothing new. */
   function useAvalonEngineAct(target: AvalonScreenTarget) {
     const { environmentId, orgId } = target;
@@ -421,7 +459,7 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
         if (!result.ok) setProblem(result.problem);
         setAsked(null);
         refresh();
-        return result.ok;
+        return result.ok ? { asks: result.value.asks ?? [] } : null;
       },
     };
   }
@@ -436,6 +474,7 @@ export function makeAvalonEngineHooks<R, ER>(app: AvalonHookApp<R, ER>) {
     useAvalonEngineList,
     useAvalonEngineOptions,
     useAvalonEngineAct,
+    useAvalonEngineUnseen,
     useAvalonEngineLook,
     useAvalonEngineSinceLooked,
     useAvalonEngineRecordSight,

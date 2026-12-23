@@ -139,16 +139,11 @@ export const startedBy = Effect.fn("AvalonPrivateTurn.startedBy")(function* (
 
 /** In a private turn nobody asked in person: reads, and only into that person's own chat. */
 const WOKEN_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
-  "records_query",
-  "record_get",
-  "client_read",
+  "space_map",
+  "space_find",
   "pulse_read",
   "people_read",
   "avalon_leads",
-  "dates_query",
-  "deal_stages",
-  "money_summary",
-  "pipeline_read",
   "docs_search",
   "doc_read",
   "doc_history",
@@ -160,13 +155,13 @@ const WOKEN_PRIVATE_TOOLS: ReadonlySet<string> = new Set([
   "avalon_chat_post",
   "avalon_widget_upsert",
   "avalon_ask",
-  "money_propose",
+  // Nobody asked, so a change waits for their tap.
+  "space_do",
   "avalon_react",
   "avalon_send",
   "avalon_skip",
   "avalon_chart",
   "avalon_visual",
-  "avalon_ui",
   "avalon_connection_tools",
   "avalon_connection_call",
   // A reminder in their own chat, which runs private to them too (`inheritPrivacy`).

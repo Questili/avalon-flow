@@ -2,6 +2,8 @@ import { isMap, isSeq, type Document, type YAMLMap } from "yaml";
 
 import { problem, type ProblemLine } from "../build/body.ts";
 import { listed, roleWord } from "../build/words.ts";
+import type { Def } from "../lang.ts";
+import { knownBy } from "../roles.ts";
 import { labelOf } from "../service/words.ts";
 import { asMap, flowList, movesIn, stringList, type MoveNode } from "./yamlParts.ts";
 
@@ -112,11 +114,13 @@ export function joinSteps(input: {
       const acts = isMap(grant) ? stringList(grant.get("do", true)) : [];
       if (!isMap(grant) || !acts.some((act) => working.has(act))) continue;
       grant.set("do", flowList(doc, [...new Set([...acts, ...made])]));
-      may.push(roleWord(String((role.key as { value?: unknown })?.value ?? role.key)));
+      may.push(
+        ...knownBy(doc.toJS() as Def, String((role.key as { value?: unknown })?.value ?? role.key)),
+      );
     }
     if (may.length > 0)
       summary.push(
-        `${listed(may)} can move ${many} ${entry === undefined ? "on from" : "to"} “${step.label}”.`,
+        `${listed([...new Set(may)].map(roleWord))} can move ${many} ${entry === undefined ? "on from" : "to"} “${step.label}”.`,
       );
 
     const stories = doc.getIn(["examples"], true);

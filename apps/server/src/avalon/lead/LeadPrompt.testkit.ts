@@ -19,7 +19,6 @@ import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Memory from "../memory/Memory.ts";
 import { buildIndex } from "../memory/buildIndex.ts";
-import { encodeDefinition, PRESETS } from "../work/registers.ts";
 import { AvalonLeadPrompt, TURN_DIVIDER, type AvalonLeadPromptInput } from "./LeadPrompt.ts";
 
 export const decodeEvent = Schema.decodeSync(AvalonEvent);
@@ -329,14 +328,6 @@ export const leadWithOwner = Effect.gen(function* () {
   yield* sql`INSERT INTO avalon_leads (agent_id, org_id, name, level_since, models_json, worker_projects_json, owner_chat_id)
     VALUES (${agentId}, ${orgId}, 'Lead', 0, '{}', '[]', ${chatId})`;
   return repo;
-});
-export const showDispatchListSection = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at,
-      definition_json)
-    VALUES (${orgId}, 'dispatch', 'Dispatch invoices', 'DI', 0, 0, ${yield* encodeDefinition({ ...PRESETS.invoices, currency: "INR" })})`;
-  yield* sql`INSERT INTO avalon_company_shell (org_id, shell_json, rev, set_by, set_at)
-    VALUES (${orgId}, '[{"id":"list:dispatch","on":true}]', 1, ${personId}, 0)`;
 });
 
 /** A finished wake-up whose stored events are `events`, which is all the audience reads. */

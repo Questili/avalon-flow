@@ -6,8 +6,8 @@ import {
 
 import type { Automation } from "../automations.ts";
 import type { C } from "../lang.ts";
-import { labelOf, readable } from "../service/words.ts";
-import { figureKeyOf, figureWord, formatFigureValue, kindOneWord, stageWord } from "./evaluate.ts";
+import { figureLabel, labelOf, readable } from "../service/words.ts";
+import { figureKeyOf, formatFigureValue, kindOneWord, stageWord } from "./evaluate.ts";
 
 const listed = (words: ReadonlyArray<string>) =>
   words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
@@ -37,7 +37,7 @@ export const whenSays = (c: C, space: string, when: AvalonEngineTriggerWhen, hom
     const key = figureKeyOf(space, when.figure);
     const limit = formatFigureValue(c, key, when.threshold, when.currency, home);
     const period = when.period === undefined ? "" : ` ${PERIOD[when.period]}`;
-    return `when ${figureWord(when.figure)}${period} ${when.side === "above" ? "goes above" : "drops below"} ${limit}`;
+    return `when ${figureLabel(c, key)}${period} ${when.side === "above" ? "goes above" : "drops below"} ${limit}`;
   }
   const one = an(kindOneWord(c, when.kind).toLowerCase());
   if (when._tag === "added") return `when ${one} is added`;

@@ -77,6 +77,12 @@ export function useAvalonOpenTarget(environmentId: EnvironmentId, orgId: string)
       case "settings":
         return navigation.navigate("SettingsAvalon");
       case "record":
+        if (to.space !== undefined)
+          return navigation.navigate("AvalonEngineRecord", {
+            ...where,
+            space: to.space,
+            record: to.key,
+          });
         return to.kind === "client"
           ? navigation.navigate("AvalonClient", { ...where, party: to.key })
           : to.kind === "project"

@@ -27,7 +27,8 @@ kinds:
         say: "This account is already here.",
       }
     values:
-      balance: "opening + sum(statements.moved where stage = 'confirmed')"
+      # A file that is missing, sent out of order or sent twice doesn't move it.
+      balance: "if(blank(last_confirmed), opening, last(statements.closing on ends where stage = 'confirmed'))"
       waiting: "count(statements where stage = 'to_check')"
       last_confirmed: "latest(statements.ends where stage = 'confirmed')"
       stale: "if(blank(last_confirmed), 'yes', if(days(last_confirmed, today) > 7, 'yes', 'no'))"
@@ -49,11 +50,13 @@ kinds:
       {
         to_check: { words: To check },
         confirmed: { words: Confirmed, locks: true },
+        no_balance: { words: Kept with no balance },
         undone: { words: Undone },
       }
     moves:
       confirm: { words: Confirm, from: [to_check, undone], to: confirmed, tap: true }
-      undo: { words: Undo, from: [to_check, confirmed], to: undone, tap: true }
+      keep: { words: Keep with no balance, from: [to_check, undone], to: no_balance, tap: true }
+      undo: { words: Undo, from: [to_check, confirmed, no_balance], to: undone, tap: true }
     values:
       moved: "sum(bank_lines.net)"
       off_by: "closing - opening - moved"
@@ -86,7 +89,7 @@ kinds:
       net: "if(direction = 'in', amount, 0 - amount)"
       answers: "count(explanations)"
       loose_answers: "count(explanations where blank(money_in) and blank(money_out))"
-      kept: "if(statement.stage = 'confirmed', 'yes', 'no')"
+      kept: "if(statement.stage = 'confirmed' or statement.stage = 'no_balance', 'yes', 'no')"
       answer: "if(count(explanations where how = 'ignored') > 0, 'ignored', if(count(explanations) > 0, 'explained', 'unexplained'))"
     rules:
       more_than_nothing: { say: "A line is more than nothing.", is: "amount > 0" }
@@ -409,6 +412,63 @@ examples:
         }
       - { expect: { dec.off_by: 5 } }
       - { refuse: { move: dec, by: confirm }, because: adds_up }
+  - say: November's file is missing and December's came first. The balance is what December closed at, and October's file, sent later, doesn't change it.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opening: 900, opened_on: 2026-10-01 } }
+      - {
+          add: statements,
+          as: dec,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-20, opening: 700, closing: 750 },
+        }
+      - {
+          add: bank_lines,
+          with: { statement: dec, day: 2026-12-05, what: INTEREST, direction: in, amount: 50 },
+        }
+      - { move: dec, by: confirm }
+      - {
+          add: statements,
+          as: oct,
+          with: { account: acc, starts: 2026-10-01, ends: 2026-10-31, opening: 900, closing: 800 },
+        }
+      - {
+          add: bank_lines,
+          with: { statement: oct, day: 2026-10-05, what: FEE, direction: out, amount: 100 },
+        }
+      - { move: oct, by: confirm }
+      - { expect: { acc.balance: 750, in_the_bank: 750 } }
+  - say: You type two lines from a file with no closing balance and keep them. They wait for an answer, and the account's balance stays as it was.
+    today: 2026-12-22
+    me: rhea
+    steps:
+      - { add: accounts, as: acc, with: { name: Current, opening: 500, opened_on: 2026-12-01 } }
+      - {
+          add: statements,
+          as: typed,
+          with: { account: acc, starts: 2026-12-01, ends: 2026-12-20, opening: 0, closing: 0 },
+        }
+      - {
+          add: bank_lines,
+          as: l1,
+          with: { statement: typed, day: 2026-12-05, what: INTEREST, direction: in, amount: 40 },
+        }
+      - {
+          add: bank_lines,
+          with: { statement: typed, day: 2026-12-09, what: FEE, direction: out, amount: 5 },
+        }
+      - { refuse: { move: typed, by: confirm }, because: adds_up }
+      - { move: typed, by: keep }
+      - { expect: { acc.balance: 500, l1.kept: "yes", lines_to_explain: 2, statements_waiting: 0 } }
+      - { expect: { typed.done: true, acc.waiting: 0 } }
+      - { add: explanations, with: { line: l1, sort: interest } }
+      - {
+          add: bank_lines,
+          with: { statement: typed, day: 2026-12-10, what: REFUND, direction: in, amount: 7 },
+        }
+      - { expect: { lines_to_explain: 2 } }
+      - { move: typed, by: undo }
+      - { expect: { l1.kept: "no", lines_to_explain: 0 } }
   - say: An account is stale until a statement is confirmed, stays fresh for seven days after the newest confirmed statement ends, and turns stale on day eight. Unconfirmed and undone statements do not refresh it.
     today: 2026-12-22
     me: rhea
@@ -486,6 +546,7 @@ examples:
       - { add: explanations, with: { line: in_line, money_in: paid, sort: payment received } }
       - { add: explanations, with: { line: out_line, money_out: rent_paid, sort: expense } }
       - { expect: { in_line.answer: explained, out_line.answer: explained } }
+      - { expect: { in_line.loose_answers: 0, out_line.loose_answers: 0 } }
   - say: One transfer of ₹900 paid two invoices, so the line is matched to both payments. It can't be called charges as well.
     today: 2026-12-22
     me: rhea

@@ -235,8 +235,44 @@ examples:
         things: { title: "name", fields: { name: { type: "text", need: true } } },
       },
     } as unknown as Def);
-    // Nothing, a thing, and a note about it.
-    expect(worlds.map((one) => one.states)).toContain(3);
+    // Nothing, a thing, a note about it, and the thing removed again.
+    expect(worlds.map((one) => one.states)).toContain(4);
+  });
+
+  it("tries a record whose tax number has to say which state it is in", () => {
+    const def = {
+      space: "sites",
+      name: "Sites",
+      kinds: {
+        sites: {
+          title: "name",
+          fields: {
+            name: { type: "text", need: true },
+            number: { type: "text", as: "tax_number" },
+            town: { type: "text", as: "place" },
+          },
+          values: { from: "state_of(number)" },
+          stages: { open: {}, known: {}, dropped: {} },
+          moves: {
+            drop: { from: ["open"], to: "dropped" },
+            settle: {
+              from: ["open"],
+              to: "known",
+              only_if: { read: { say: "Fill in the number.", is: "not blank(from)" } },
+            },
+          },
+          done: "stage != 'open'",
+        },
+      },
+      figures: { known: "count(sites where stage = 'known')" },
+    } as unknown as Def;
+    const looked = check(def, { limits: SMALL });
+    expect(looked.notices.filter((line) => line.includes("known"))).toEqual([]);
+    expect(looked.found).toEqual([]);
+    const { drafts } = unnoticed(def, looked.reached, looked.refused, { draft: true });
+    expect(drafts.length).toBeGreaterThan(0);
+    // What it writes as the missing examples has to play as it stands.
+    expect(playExamples(compile({ ...def, examples: drafts }).c)).toEqual([]);
   });
 
   it("says a value stands on every record when what it is worked out from does", () => {
@@ -270,6 +306,43 @@ examples:
     expect(said([])).toEqual([
       "hand will see shelves.used counting only the books they can open, so an owner's may differ",
     ]);
+  });
+  it("says a role shows nothing by itself, with a fix that works as pasted", () => {
+    const flats = {
+      space: "flats",
+      name: "Flats",
+      kinds: { flats: { title: "name", fields: { name: { type: "text", need: true } } } },
+      roles: { team: { flats: { see: "all", do: [] } }, guest: {} },
+    } as unknown as Def;
+    const site = (follows: Record<string, unknown>) =>
+      ({
+        space: "site",
+        name: "Site",
+        uses: { flats: {} },
+        kinds: {
+          visits: {
+            title: "why",
+            fields: {
+              why: { type: "text", need: true },
+              flat: { type: "link", to: "flats", need: true },
+            },
+            ...follows,
+          },
+        },
+        roles: { crew: { visits: { see: "all", do: ["add"] } } },
+      }) as unknown as Def;
+    const said = (now: Def, before?: Def) =>
+      check([flats, now], before === undefined ? {} : { before: [flats, before] }).notices.filter(
+        (line) => line.startsWith("By itself"),
+      );
+    const follows = site({ follows: "flat" });
+    const [note, ...more] = said(follows);
+    expect(more).toEqual([]);
+    expect(note).toContain("By itself crew shows no visits: they follow flats");
+    expect(note).toContain("Whoever gets crew needs a role in flats too (team).");
+    expect(note).toContain('{"clear":["kinds.visits.follows"]}');
+    expect(said(site({}))).toEqual([]);
+    expect(said(follows, follows)).toEqual([]);
   });
   it("does not pass while a rule never refused anything", () => {
     const def = kennel();

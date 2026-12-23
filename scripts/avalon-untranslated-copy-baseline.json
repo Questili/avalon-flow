@@ -1,6 +1,5 @@
 {
   "apps/mobile/src/features/chats/components/AvalonChatRow.tsx": 3,
-  "apps/mobile/src/features/chats/components/AvalonCountryPicker.tsx": 1,
   "apps/mobile/src/features/chats/components/AvalonIntro.tsx": 1,
   "apps/mobile/src/features/chats/components/AvalonInviteLink.tsx": 3,
   "apps/mobile/src/features/chats/components/AvalonMessageBubble.tsx": 10,

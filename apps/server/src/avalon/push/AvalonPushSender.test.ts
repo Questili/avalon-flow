@@ -11,7 +11,6 @@ import {
   AvalonWakeupId,
   AvalonPersonId,
   AvalonPushData,
-  AvalonRecordKey,
   AvalonWidgetId,
   ProviderInstanceId,
   ThreadId,
@@ -33,7 +32,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -47,7 +45,6 @@ import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.t
 import { layerAvalonAuthTest, repairProofKey } from "../auth/ProofKeySessions.testkit.ts";
 import { deviceBlockState, letBackIn } from "../auth/ProofKeySessions.ts";
 import * as Repository from "../chat/AvalonChatRepository.ts";
-import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import { AvalonApnsTransport, type AvalonApnsPush, type AvalonApnsResult } from "./Apns.ts";
@@ -60,11 +57,10 @@ import * as Devices from "./AvalonPushDevices.ts";
 import { layerTrusting, watcher } from "./AvalonPushPresence.testkit.ts";
 import { deliverHeld } from "../triggers/heldDelivery.ts";
 import { didVisibleWork } from "../lead/AvalonEventQueue.ts";
-import { tellOnTasks } from "../work/assignNotices.ts";
-import { byId } from "../work/recordRows.ts";
 import * as AvalonWhy from "../agentReasons/AvalonWhy.ts";
 import * as Sender from "./AvalonPushSender.ts";
 import { avalonTopicCollapseId, prunePushSent } from "./AvalonPushTopics.ts";
+import { noteAbout } from "./pushAbout.ts";
 
 const decodePushData = Schema.decodeUnknownSync(AvalonPushData);
 const NOW = Date.parse("2026-11-08T00:00:00Z");
@@ -713,92 +709,38 @@ describe("AvalonPushSender", () => {
     }).pipe(Effect.provide(build(apns)));
   });
 
-  it.effect("a line from a person opens at itself; Avalon's notice of work opens the work", () => {
+  it.effect("a line opens at itself in its chat, whoever wrote it", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
       const { notify, sql } = yield* seed;
-      yield* sql`UPDATE avalon_people SET access = CASE person_id WHEN ${owner} THEN 'owner'
-        ELSE 'member' END`;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at)
-        VALUES ('org_01', 'clients', 'Clients', 'C', 1, 0), ('org_01', 'work', 'Work', 'W', 1, 0)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES ('org_01', 'c1', 'clients', 'C-1', 'Orbit Dental', 'person', ${owner}, 0,
-            'person', 'c1', 0, 0),
-          ('org_01', 'w1', 'work', 'W-1', 'Logo files', 'person', ${member}, 0, 'person', 'w1', 0, 0)`;
-      // A line from one of them to the other names a record each may open: the tap still opens
-      // the line in its chat, where they can answer it.
-      const landings = (from: "owner" | "priya", body: string) =>
-        Effect.gen(function* () {
-          apns.sent.length = 0;
-          const author =
-            from === "owner"
-              ? { personId: owner, memberId: "m_owner" }
-              : { personId: member, memberId: "m_priya" };
-          const messageId = yield* postMessage(sql, author, "posted", {
-            mentions: [from === "owner" ? "m_priya" : "m_owner"],
-            body,
-          });
-          yield* notify({ _tag: "message", orgId, messageId });
-          const data = apns.sent.map((push) =>
-            decodePushData((push.payload as { body: unknown }).body),
+      const landing = Effect.fnUntraced(function* (
+        author: Author,
+        extra: NonNullable<Parameters<typeof postMessage>[3]>,
+      ) {
+        apns.sent.length = 0;
+        const messageId = yield* postMessage(sql, author, "posted", extra);
+        yield* notify({ _tag: "message", orgId, messageId });
+        const data = apns.sent.map((push) =>
+          decodePushData((push.payload as { body: unknown }).body),
+        );
+        assert.isNotEmpty(data);
+        for (const one of data)
+          assert.deepStrictEqual(
+            [one.subject, one.landing],
+            [undefined, { _tag: "chat", chatId: AvalonChatId.make("chat_team"), messageId }],
           );
-          assert.isNotEmpty(data);
-          for (const one of data) {
-            assert.isUndefined(one.subject);
-            assert.deepStrictEqual(one.landing, {
-              _tag: "chat",
-              chatId: AvalonChatId.make("chat_team"),
-              messageId,
-            });
-          }
-        });
-      yield* landings("owner", "W-1 is ready to send.");
-      yield* landings("priya", "Orbit Dental signed.");
-      const task = { _tag: "record", key: "W-1", kind: "task" };
-
-      // Avalon's notice of Priya's late work lands on her Tasks; of one task, on that task.
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES ('org_01', 'w2', 'work', 'W-2', 'Brand deck', 'person', ${member}, 0, 'person',
-            'w2', 0, 0),
-          ('org_01', 'w3', 'work', 'W-3', 'Print run', 'person', ${member}, 0, 'person', 'w3', 0, 0),
-          ('org_01', 'w9', 'work', 'W-9', 'Payroll', 'person', ${owner}, 1, 'person', 'w9', 0, 0)`;
-      let notices = 0;
-      const told = (
-        body: string,
-        author: "system" | { agentMemberId: string } = "system",
-        id = `${STORED_ID.holderDash}${notices + 1}`,
-      ) =>
-        Effect.gen(function* () {
-          apns.sent.length = 0;
-          notices += 1;
-          const messageId = yield* postMessage(sql, author, "posted", {
-            ...(author === "system" ? { messageId: id, kind: "system" as const } : {}),
-            mentions: ["m_priya"],
-            body,
-          });
-          yield* notify({ _tag: "message", orgId, messageId });
-          return apns.sent.map(
-            (push) => (push.payload as { body: { subject?: unknown } }).body.subject,
-          );
-        });
-      const lines =
-        "3 of your tasks need you:\n• W-1 Logo files\n• W-2 Brand deck\n• W-3 Print run";
-      assert.deepStrictEqual(yield* told(lines), [{ _tag: "tasks" }]);
-      assert.deepStrictEqual(yield* told("W-1 Logo files due today."), [task]);
-      // Held through her away time, it posts under the hold's id and still opens Tasks.
-      yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
-          audience, held_at, deliver_at)
-        VALUES ('hold-1', 'org_01', 'chat_team', ${member}, ${`${STORED_ID.holderDash}held`}, ${lines}, 'chat',
-          0, 0)`;
-      assert.deepStrictEqual(yield* told(lines, "system", `${STORED_ID.held}hold-1`), [
-        { _tag: "tasks" },
-      ]);
-      // An agent naming several still opens the chat; a key she may not open is never counted.
-      assert.deepStrictEqual(yield* told(lines, { agentMemberId: "m_fin" }), [undefined]);
-      assert.deepStrictEqual(yield* told("2 of your tasks need you:\n• W-1\n• W-9"), [task]);
+      });
+      yield* landing(
+        { personId: owner, memberId: "m_owner" },
+        { mentions: ["m_priya"], body: "tasks:1 is ready to send." },
+      );
+      // A reminder names her work; each name in it opens its record from there.
+      yield* landing("system", {
+        messageId: "avalon-holder-1",
+        kind: "system",
+        mentions: ["m_priya"],
+        body: "Due today: Logo files, Brand deck.",
+      });
     }).pipe(Effect.provide(build(apns)));
   });
 
@@ -1171,13 +1113,16 @@ describe("AvalonPushSender", () => {
         subject: { _tag: "message", messageId: brief },
       });
       // Avalon's word on her own work rings after it; an agent's other unprompted line doesn't.
-      const due = yield* say("W-8 Sign the NDA due today.", {
+      yield* noteAbout(orgId, "avalon-holder-due", ["engine-wait:tasks:8:waits"]).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+      const due = yield* say("Due today: Sign the NDA.", {
         messageId: `${STORED_ID.holderDash}due`,
         kind: "system",
       });
       assert.deepStrictEqual(due.alert, {
-        title: "Finance · Your tasks",
-        body: "W-8 Sign the NDA due today.",
+        title: "Finance · Waiting on you",
+        body: "Due today: Sign the NDA.",
       });
       assert.deepStrictEqual((yield* say("Payroll for November is ready.")).alert, {
         title: "Finance · Update",
@@ -2637,332 +2582,6 @@ describe("AvalonPushSender", () => {
     },
   );
 
-  it.effect("an agent's line about money opens at itself in its chat, not in Money", () => {
-    const apns = makeApns();
-    return Effect.gen(function* () {
-      const { notify, sql } = yield* seed;
-      yield* sql`UPDATE avalon_people SET access = 'owner' WHERE person_id = ${owner}`;
-      const chatId = AvalonChatId.make("chat_dm");
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES ('org_01', 'deals', 'Deals', 'DL', 1, 0), ('org_01', 'invoices', 'Invoices', 'INV', 1, 0)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES ('org_01', 'deal-1', 'deals', 'DL-1', 'Invented agreement', 'person',
-          ${owner}, 0, 'person', 'deal-1', 0, 0),
-          ('org_01', 'inv-1', 'invoices', 'INV-1', 'Orbit Dental', 'person',
-          ${owner}, 0, 'person', 'inv-1', 0, 0)`;
-      for (const body of [
-        'Client paid today against INV-1. Reply "record it" and I\'ll post a card.',
-        "Please look at DL-1 before Friday.",
-      ]) {
-        apns.sent.length = 0;
-        const messageId = yield* postMessage(sql, { agentMemberId: "m_fin_dm" }, "posted", {
-          chatId,
-          body,
-        });
-        yield* notify({ _tag: "message", orgId, messageId });
-        const data = decodePushData((apns.sent[0]!.payload as { body: unknown }).body);
-        assert.isUndefined(data.subject);
-        assert.deepStrictEqual(data.landing, { _tag: "chat", chatId, messageId });
-      }
-    }).pipe(Effect.provide(build(apns)));
-  });
-
-  it.effect("opens the takeover notice for a former holder who lost the task", () => {
-    const apns = makeApns();
-    return Effect.gen(function* () {
-      const { sender, sql } = yield* seed;
-      const chats = yield* Repository.AvalonChatRepository;
-      const chatId = AvalonChatId.make("chat_member");
-      yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, direct_key, last_seq, created_at)
-        VALUES (${chatId}, 'org_01', 'direct', 'h_member:lead_fin', 0, ${T})`;
-      yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
-          role, joined_at)
-        VALUES ('m_member_dm', 'org_01', ${chatId}, 'person', ${member}, 'member', ${T})`;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES ('org_01', 'private-task', 'work', 'W-9', 'Invented notes', 'person',
-          ${owner}, 1, 'person', 'private-task', 0, 0)`;
-      const mockChat = Layer.mock(AvalonChatService)({
-        notice: (input) =>
-          postMessage(sql, "system", "posted", {
-            chatId: input.chatId,
-            body: input.body,
-            messageId: input.messageId,
-            silent: input.silent === true,
-          }).pipe(
-            Effect.flatMap((messageId) => chats.getMessage({ orgId, messageId })),
-            Effect.map((message) => ({ message: Option.getOrThrow(message), waiting: null })),
-            Effect.orDie,
-          ),
-      });
-      yield* tellOnTasks(
-        { orgId, personId: owner, agentId: AvalonAgentId.make("lead_fin"), change: "screen:take" },
-        [
-          {
-            personId: member,
-            kind: "taken",
-            row: (yield* byId(orgId, "private-task"))!,
-            why: null,
-          },
-        ],
-      ).pipe(Effect.provide(mockChat));
-      const [notice] = yield* sql<{ messageId: string }>`SELECT message_id AS "messageId"
-        FROM avalon_messages WHERE chat_id = ${chatId} AND body LIKE '%took over W-9%'`;
-      assert.isDefined(notice);
-      yield* TestClock.adjust(Duration.minutes(2));
-      yield* deliverHeld(
-        orgId,
-        {
-          notice: () => Effect.die("the receipt is already posted"),
-          dismissArrival: () => Effect.die("no arrival note"),
-        },
-        { notify: (notification) => sender.notify(notification).pipe(Effect.tap(Fiber.join)) },
-      );
-      assert.deepStrictEqual(
-        apns.sent.map((push) => push.token),
-        [memberPhone],
-      );
-      const payload = apns.sent[0]!.payload as { body: unknown };
-      assert.deepStrictEqual(decodePushData(payload.body).landing, {
-        _tag: "notice",
-        chatId,
-        messageId: AvalonMessageId.make(notice!.messageId),
-      });
-    }).pipe(Effect.provide(build(apns)));
-  });
-
-  it.effect("lands comment and mixed task news on every record counted in the banner", () => {
-    const apns = makeApns();
-    return Effect.gen(function* () {
-      const { sender, sql } = yield* seed;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-        VALUES ('org_01', 'work', 'Work', 'W', 1, 0),
-               ('org_01', 'projects', 'Projects', 'P', 1, 0)`;
-      const addRecord = (recordId: string, key: string, register: string) =>
-        sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-          VALUES ('org_01', ${recordId}, ${register}, ${key}, 'Invented work', 'person',
-            ${owner}, 0, 'person', ${recordId}, 0, 0)`;
-      const hold = (change: string, notices: Parameters<typeof tellOnTasks>[1]) =>
-        tellOnTasks({ orgId, personId: member, agentId: null, change }, notices);
-      const deliver = deliverHeld(
-        orgId,
-        {
-          notice: () => Effect.die("no chat"),
-          dismissArrival: () => Effect.die("no arrival note"),
-        },
-        { notify: (notification) => sender.notify(notification).pipe(Effect.tap(Fiber.join)) },
-      );
-      type SetRecords = Extract<AvalonPushData["landing"], { _tag: "set" }>["records"];
-      const expectSet = (body: string, records: SetRecords) => {
-        assert.lengthOf(apns.sent, 2);
-        for (const push of apns.sent) {
-          const payload = push.payload as { aps: { alert?: { body: string } }; body: unknown };
-          assert.strictEqual(payload.aps.alert?.body, body);
-          assert.deepStrictEqual(decodePushData(payload.body).landing, {
-            _tag: "set",
-            title: body,
-            records,
-          });
-          assert.isBelow(Buffer.byteLength(JSON.stringify(payload)), 4096);
-        }
-      };
-      const updated: Array<SetRecords[number]> = [];
-      for (let index = 1; index <= 6; index++) {
-        const recordId = `task-${index}`;
-        const key = `W-${index}`;
-        yield* addRecord(recordId, key, "work");
-        const row = (yield* byId(orgId, recordId))!;
-        yield* hold(`screen:update:${index}`, [
-          { personId: owner, kind: "updated", row, why: null },
-        ]);
-        updated.push({ recordKind: "task", key });
-      }
-      yield* TestClock.adjust(Duration.minutes(2));
-      yield* deliver;
-      expectSet("priya updated 6 of your tasks", updated);
-
-      apns.sent.length = 0;
-      yield* addRecord("project-1", "P-1", "projects");
-      yield* hold("screen:mixed", [
-        { personId: owner, kind: "returned", row: (yield* byId(orgId, "task-1"))!, why: null },
-        { personId: owner, kind: "added", row: (yield* byId(orgId, "project-1"))!, why: null },
-      ]);
-      yield* TestClock.adjust(Duration.minutes(2));
-      yield* deliver;
-      expectSet("priya updated 2 of your tasks", [
-        { recordKind: "task", key: "W-1" },
-        { recordKind: "project", key: "P-1" },
-      ]);
-    }).pipe(Effect.provide(build(apns)));
-  });
-
-  it.effect("tells a person's taps on someone's tasks in one banner per mover, in no chat", () => {
-    const apns = makeApns();
-    return Effect.gen(function* () {
-      const { sender, sql } = yield* seed;
-      const chats = yield* Repository.AvalonChatRepository;
-      yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, created_at)
-        VALUES ('h_dev', 'org_01', 'dev', 'Dev', ${T})`;
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at)
-        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
-      for (let n = 31; n <= 40; n++)
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title,
-            owner_kind, owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-          VALUES ('org_01', ${`w${n}`}, 'work', ${`W-${n}`}, ${`Invented task ${n}`}, 'person',
-            ${owner}, 0, 'person', ${`w${n}`}, 0, 0)`;
-      const handBack = (by: AvalonPersonId, n: number) =>
-        Effect.gen(function* () {
-          const row = (yield* byId(orgId, `w${n}`))!;
-          yield* tellOnTasks(
-            {
-              orgId,
-              personId: by,
-              agentId: AvalonAgentId.make("lead_fin"),
-              change: `screen:w${n}`,
-            },
-            [{ personId: owner, kind: "returned", row, why: "Invented: not mine" }],
-          );
-        });
-      const deliver = deliverHeld(
-        orgId,
-        {
-          notice: () => Effect.die("a task move is no chat line"),
-          dismissArrival: () => Effect.die("No arrival note"),
-        },
-        { notify: (notification) => sender.notify(notification).pipe(Effect.tap(Fiber.join)) },
-      );
-      const banners = () =>
-        apns.sent.map((push) => {
-          const { aps, body } = push.payload as {
-            aps: { alert?: { title: string; body: string }; badge: number };
-            body: { deepLink: string; subject?: unknown };
-          };
-          return { alert: aps.alert ?? null, badge: aps.badge, link: body.deepLink };
-        });
-      const unread = yield* chats.unreadTotal({ orgId, personId: owner });
-      const messages = sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_messages`;
-      const posted = (yield* messages)[0]!.n;
-      // Priya hands seven back within the minute; nothing is posted and nothing rings yet.
-      for (let n = 31; n <= 37; n++) {
-        yield* handBack(member, n);
-        yield* TestClock.adjust(Duration.seconds(5));
-      }
-      apns.sent.length = 0;
-      yield* deliver;
-      assert.deepStrictEqual(banners(), []);
-      // Dev hands one back inside Priya's minute; each is told for themself.
-      yield* handBack(AvalonPersonId.make("h_dev"), 38);
-      yield* TestClock.adjust(Duration.seconds(60));
-      yield* deliver;
-      assert.deepStrictEqual(banners(), [
-        {
-          alert: { title: "Tasks", body: "priya handed back 7 tasks" },
-          badge: unread,
-          link: "/kin/env_avalon/org_01/work",
-        },
-        {
-          alert: { title: "Tasks", body: "priya handed back 7 tasks" },
-          badge: unread,
-          link: "/kin/env_avalon/org_01/work",
-        },
-        // Work handed back is his again: it rings though the half hour's one ring is spent.
-        {
-          alert: { title: "Tasks", body: "Dev handed back Invented task 38" },
-          badge: unread,
-          link: "/kin/env_avalon/org_01/work/W-38",
-        },
-        {
-          alert: { title: "Tasks", body: "Dev handed back Invented task 38" },
-          badge: unread,
-          link: "/kin/env_avalon/org_01/work/W-38",
-        },
-      ]);
-      // A non-urgent task update is not: the first rings, the next in the half hour sets the badge.
-      const updated = (n: number) =>
-        Effect.gen(function* () {
-          apns.sent.length = 0;
-          yield* tellOnTasks(
-            {
-              orgId,
-              personId: AvalonPersonId.make("h_dev"),
-              agentId: AvalonAgentId.make("lead_fin"),
-              change: `updated:w${n}`,
-            },
-            [
-              {
-                personId: owner,
-                kind: "updated",
-                row: (yield* byId(orgId, `w${n}`))!,
-                why: null,
-              },
-            ],
-          );
-          yield* TestClock.adjust(Duration.seconds(61));
-          yield* deliver;
-          return banners().map((banner) => banner.alert?.body ?? null);
-        });
-      assert.deepStrictEqual(yield* updated(31), [
-        "Dev updated Invented task 31",
-        "Dev updated Invented task 31",
-      ]);
-      // No 30-minute ring cap: the next task update rings too.
-      assert.deepStrictEqual(yield* updated(32), [
-        "Dev updated Invented task 32",
-        "Dev updated Invented task 32",
-      ]);
-      assert.strictEqual((yield* messages)[0]!.n, posted);
-      assert.strictEqual(yield* chats.unreadTotal({ orgId, personId: owner }), unread);
-      apns.sent.length = 0;
-      yield* deliver;
-      assert.deepStrictEqual(banners(), []);
-
-      // In his quiet hours (22:00 in New York) it is delivered right away without sound.
-      yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
-      apns.sent.length = 0;
-      yield* handBack(member, 39);
-      yield* TestClock.adjust(Duration.minutes(5));
-      yield* deliver;
-      yield* deliver;
-      assert.deepStrictEqual(
-        banners().map((banner) => banner.alert?.body),
-        ["priya handed back Invented task 39", "priya handed back Invented task 39"],
-      );
-      assert.deepStrictEqual(
-        apns.sent
-          .map(
-            (push) =>
-              (push.payload as { aps: { sound?: string; "interruption-level"?: string } }).aps,
-          )
-          .map((aps) => ({ sound: aps.sound ?? null, level: aps["interruption-level"] ?? null })),
-        [
-          { sound: null, level: "passive" },
-          { sound: null, level: "passive" },
-        ],
-      );
-      assert.deepStrictEqual(
-        (apns.sent[0]!.payload as { body: { subject?: unknown } }).body.subject,
-        { _tag: "record", key: "W-39", kind: "task" },
-      );
-
-      // Muted, his chat with the agent keeps it silent (badge only).
-      yield* sql`UPDATE avalon_chat_members SET muted_until = '2026-12-01T00:00:00.000Z'
-        WHERE member_id = 'm_owner_dm'`;
-      apns.sent.length = 0;
-      yield* handBack(member, 40);
-      yield* TestClock.adjust(Duration.minutes(2));
-      yield* deliver;
-      assert.deepStrictEqual(
-        banners().map((banner) => banner.alert),
-        [null, null],
-      );
-    }).pipe(Effect.provide(build(apns)));
-  });
-
   describe("an answer to what you asked, in your quiet hours", () => {
     /** The Finance lead's owner chat, and its turns: each with the events that woke it. */
     const turns = (sql: SqlClient.SqlClient) =>
@@ -3324,19 +2943,6 @@ describe("AvalonPushSender", () => {
       }).pipe(Effect.provide(build(apns, fcm)));
     },
   );
-});
-
-describe("avalonTasksSubject", () => {
-  it("opens the one task a notice names, and Tasks when it names more", () => {
-    const [a, b] = [AvalonRecordKey.make("W-4"), AvalonRecordKey.make("W-7")];
-    assert.isUndefined(Sender.avalonTasksSubject([]));
-    assert.deepStrictEqual(Sender.avalonTasksSubject([a, a]), {
-      _tag: "record",
-      key: a,
-      kind: "task",
-    });
-    assert.deepStrictEqual(Sender.avalonTasksSubject([a, b]), { _tag: "tasks" });
-  });
 });
 
 describe("avalonPushFit", () => {
@@ -4766,61 +4372,7 @@ describe("AvalonPushSender withdrawals", () => {
     },
   );
 
-  it.effect("includes visible holder digest records absent from the wording", () => {
-    const apns = makeApns();
-    return Effect.gen(function* () {
-      const { notify, sql, devices } = yield* seedTopical;
-      yield* devices.register(caller("sess-member", member), {
-        orgId,
-        token: memberPhone,
-        platform: "ios",
-        apsEnvironment: "development",
-        withdraws: true,
-      });
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at)
-        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES ('org_01', 'w1', 'work', 'W-1', 'Logo files', 'person', ${member}, 0, 'person',
-            'w1', 0, 0),
-          ('org_01', 'w2', 'work', 'W-2', 'Brand deck', 'person', ${member}, 0, 'person',
-            'w2', 0, 0),
-          ('org_01', 'w3', 'work', 'W-3', 'Other paperwork', 'person', ${member}, 0, 'person',
-            'w3', 0, 0)`;
-      yield* sql`INSERT INTO avalon_pulse_facts (org_id, fact_key, sense, subject_record_id, scope_json,
-          first_seen_at, last_seen_at)
-        VALUES ('org_01', 'due-w3', 'task_due_soon', 'w3', '{}', ${NOW}, ${NOW})`;
-      yield* sql`INSERT INTO avalon_push_about (org_id, ref, key, at)
-        VALUES ('org_01', ${`${STORED_ID.holderDash}two`}, 'fact:due-w3', ${NOW})`;
-      const tell = (id: string, body: string) =>
-        Effect.gen(function* () {
-          const messageId = yield* postMessage(sql, "system", "posted", {
-            messageId: id,
-            kind: "system",
-            mentions: ["m_priya"],
-            body,
-          });
-          yield* notify({ _tag: "message", orgId, messageId });
-        });
-      yield* tell(
-        `${STORED_ID.holderDash}two`,
-        "3 of your tasks need you:\n• W-1 Logo files\n• W-2 Brand deck\nand 1 more",
-      );
-      const payload = apns.sent.at(-1)?.payload as { body: unknown };
-      assert.deepStrictEqual(decodePushData(payload.body).landing, {
-        _tag: "set",
-        title: "Your tasks",
-        records: [
-          { recordKind: "task", key: "W-1" },
-          { recordKind: "task", key: "W-2" },
-          { recordKind: "task", key: "W-3" },
-        ],
-      });
-    }).pipe(Effect.provide(build(apns)));
-  });
-
-  it.effect("Avalon's notice of one task goes with the task; of several, once none is hers", () => {
+  it.effect("a reminder goes once nothing it names is left to do, or its fact is handled", () => {
     const apns = makeApns();
     return Effect.gen(function* () {
       const { notify, sql, sender, devices } = yield* seedTopical;
@@ -4831,181 +4383,49 @@ describe("AvalonPushSender withdrawals", () => {
         apsEnvironment: "development",
         withdraws: true,
       });
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at)
-        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES ('org_01', 'w1', 'work', 'W-1', 'Logo files', 'person', ${member}, 0, 'person',
-            'w1', 0, 0),
-          ('org_01', 'w2', 'work', 'W-2', 'Brand deck', 'person', ${member}, 0, 'person',
-            'w2', 0, 0)`;
-      const tell = (id: string, body: string) =>
-        Effect.gen(function* () {
-          const messageId = yield* postMessage(sql, "system", "posted", {
-            messageId: id,
-            kind: "system",
-            mentions: ["m_priya"],
-            body,
-          });
-          yield* notify({ _tag: "message", orgId, messageId });
-        });
-      yield* tell(`${STORED_ID.holderDash}one`, "W-1 Logo files due today.");
-      yield* tell(
-        `${STORED_ID.holderDash}two`,
-        "2 of your tasks need you:\n• W-1 Logo files\n• W-2 Brand deck",
-      );
-      assert.deepStrictEqual(
-        (yield* sentRows(sql)).map((row) => row.topic),
-        [`f:${STORED_ID.holderDash}two`, "r:W-1"],
-      );
-      const doneWith = (key: string) =>
-        sql`UPDATE avalon_records SET state = 'done' WHERE key = ${key}`.pipe(
-          Effect.andThen(
-            sender.settle(orgId, {
-              topics: [`r:${key}` as AvalonPushTopic],
-              keys: [`task:${key}`],
-            }),
-          ),
-          Effect.andThen(afterBatch(sender)),
-        );
-      apns.sent.length = 0;
-      yield* doneWith("W-1");
-      // W-2 is still hers: the notice naming both stays.
-      assert.deepStrictEqual(
-        apns.sent.map((push) => [push.token, payloadOf(push).body.withdraw]),
-        [[memberPhone, [{ topic: "r:W-1", version: 1 }]]],
-      );
-      apns.sent.length = 0;
-      yield* doneWith("W-2");
-      assert.deepStrictEqual(
-        apns.sent.map((push) => [push.token, payloadOf(push).body.withdraw]),
-        [[memberPhone, [{ topic: `f:${STORED_ID.holderDash}two`, version: 1 }]]],
-      );
-    }).pipe(Effect.provide(build(apns)));
-  });
-
-  it.effect("a quiet-hours bundle of tasks goes once the last of them is no longer hers", () => {
-    const apns = makeApns();
-    return Effect.gen(function* () {
-      const { notify, sql, sender, devices } = yield* seedTopical;
-      yield* devices.register(caller("sess-member", member), {
-        orgId,
-        token: memberPhone,
-        platform: "ios",
-        apsEnvironment: "development",
-        withdraws: true,
-      });
-      yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at)
-        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES ('org_01', 'w1', 'work', 'W-1', 'Logo files', 'person', ${member}, 0, 'person',
-            'w1', 0, 0),
-          ('org_01', 'w2', 'work', 'W-2', 'Brand deck', 'person', ${member}, 0, 'person',
-            'w2', 0, 0)`;
-      // Two tasks the owner gave her while she slept, released as one banner.
-      for (const [hold, recordId, key] of [
-        ["news-1", "w1", "W-1"],
-        ["news-2", "w2", "W-2"],
-      ] as const)
-        yield* sql`INSERT INTO avalon_held_posts (hold_id, org_id, chat_id, person_id, kind, body,
-            audience, held_at, deliver_at)
-          VALUES (${hold}, 'org_01', '', ${member}, ${`${STORED_ID.taskNews}${hold}`},
-            ${JSON.stringify({ by: owner, name: "Owner", kind: "given", recordId, key, title: key, register: "work", to: null })},
-            'chat', ${T}, ${T})`;
-      yield* notify({ _tag: "tasks", orgId, holdIds: ["news-1", "news-2"] });
-      const [banner] = apns.sent.filter((push) => push.token === memberPhone);
-      const topic = payloadOf(banner!).body.topic as string;
-      assert.match(topic, /^b:/);
-      assert.deepStrictEqual(
-        (yield* sentRows(sql)).filter((row) => row.person_id === member),
-        [{ person_id: member, topic, withdrawn: 0 }],
-      );
-      // It keeps which tasks, never their words.
-      assert.deepStrictEqual(
-        (yield* sql<{ key: string }>`SELECT key FROM avalon_push_about WHERE ref = ${topic}
-          ORDER BY key`).map((row) => row.key),
-        ["task:W-1", "task:W-2"],
-      );
-      const doneWith = (key: string) =>
-        sql`UPDATE avalon_records SET state = 'done' WHERE key = ${key}`.pipe(
-          Effect.andThen(
-            sender.settle(orgId, {
-              topics: [`r:${key}` as AvalonPushTopic],
-              keys: [`task:${key}`],
-            }),
-          ),
-          Effect.andThen(afterBatch(sender)),
-        );
-      apns.sent.length = 0;
-      yield* doneWith("W-1");
-      assert.deepStrictEqual(apns.sent, []);
-      yield* doneWith("W-2");
-      assert.deepStrictEqual(
-        apns.sent.map((push) => [push.token, payloadOf(push).body.withdraw]),
-        [[memberPhone, [{ topic, version: 1 }]]],
-      );
-    }).pipe(Effect.provide(build(apns)));
-  });
-
-  it.effect(
-    "Avalon's notice of a fact goes once the fact is handled, though its task is open",
-    () => {
-      const apns = makeApns();
-      return Effect.gen(function* () {
-        const { notify, sql, sender, devices } = yield* seedTopical;
-        yield* devices.register(caller("sess-member", member), {
-          orgId,
-          token: memberPhone,
-          platform: "ios",
-          apsEnvironment: "development",
-          withdraws: true,
-        });
-        yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in,
-          created_at)
-        VALUES ('org_01', 'work', 'Work', 'W', 1, 0)`;
-        yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-          owner_id, sensitive, created_by_kind, origin_key, created_at, updated_at)
-        VALUES ('org_01', 'w1', 'work', 'W-1', 'Logo files', 'person', ${member}, 0, 'person',
-            'w1', 0, 0)`;
-        const fact = "task_late:W-1:due=1";
-        yield* sql`INSERT INTO avalon_pulse_facts (org_id, fact_key, sense, subject_record_id,
-          first_seen_at, last_seen_at)
-        VALUES ('org_01', ${fact}, 'task_late', 'w1', ${NOW}, ${NOW})`;
-        // The pulse notes what its notice is about as it posts it.
-        yield* sql`INSERT INTO avalon_push_about (org_id, ref, key, at)
-        VALUES ('org_01', ${`${STORED_ID.holderDash}late`}, ${`fact:${fact}`}, ${NOW})`;
+      const fact = "invented_fact";
+      yield* sql`INSERT INTO avalon_pulse_facts (org_id, fact_key, sense, first_seen_at, last_seen_at)
+        VALUES ('org_01', ${fact}, 'invented', ${NOW}, ${NOW})`;
+      yield* sql`INSERT INTO avalon_engine_companies (org_id) VALUES ('org_01')`;
+      for (const id of ["jobs:1", "jobs:2"])
+        yield* sql`INSERT INTO avalon_engine_wait_open (org_id, record_id, kind, added_by)
+          VALUES ('org_01', ${id}, 'jobs', ${owner})`;
+      const waits = ["engine-wait:jobs:1:waits", "engine-wait:jobs:2:waits"];
+      for (const [id, body, about] of [
+        ["avalon-holder-two", "Due today: Logo files, Brand deck.", waits],
+        ["avalon-holder-fact", "An invented thing needs you.", [`fact:${fact}`]],
+      ] as const) {
+        yield* noteAbout(orgId, id, about).pipe(Effect.provideService(SqlClient.SqlClient, sql));
         const messageId = yield* postMessage(sql, "system", "posted", {
-          messageId: `${STORED_ID.holderDash}late`,
+          messageId: id,
           kind: "system",
           mentions: ["m_priya"],
-          body: "W-1 Logo files was due yesterday.",
+          body,
         });
         yield* notify({ _tag: "message", orgId, messageId });
-        assert.deepStrictEqual(
-          (yield* sentRows(sql)).map((row) => row.topic),
-          ["r:W-1"],
-        );
-        const settleFact = sender
-          .settle(orgId, { keys: [`fact:${fact}`] })
-          .pipe(Effect.andThen(afterBatch(sender)));
-        apns.sent.length = 0;
-        yield* settleFact;
-        assert.deepStrictEqual(apns.sent, []);
-        // She says she has it in hand: the fact no longer needs her, and its notice goes.
-        yield* sql`UPDATE avalon_pulse_facts SET handled_by_kind = 'person', handled_by_id = ${member},
-          handled_at = ${NOW}, handled_until = ${NOW + 3 * 24 * 60 * 60_000}
-        WHERE fact_key = ${fact}`;
-        yield* settleFact;
-        assert.deepStrictEqual(
-          apns.sent.map((push) => [push.token, payloadOf(push).body.withdraw]),
-          [[memberPhone, [{ topic: "r:W-1", version: 1 }]]],
-        );
-      }).pipe(Effect.provide(build(apns)));
-    },
-  );
+      }
+      const gone = (keys: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          apns.sent.length = 0;
+          yield* sender.settle(orgId, { keys });
+          yield* afterBatch(sender);
+          return apns.sent.map((push) => payloadOf(push).body.withdraw);
+        });
+      yield* sql`DELETE FROM avalon_engine_wait_open WHERE record_id = 'jobs:1'`;
+      // The second is still hers to do: the reminder naming both stays.
+      assert.deepStrictEqual(yield* gone([waits[0]!]), []);
+      yield* sql`UPDATE avalon_engine_wait_open SET done_seq = 9 WHERE record_id = 'jobs:2'`;
+      assert.deepStrictEqual(yield* gone([waits[1]!]), [
+        [{ topic: "f:avalon-holder-two", version: 1 }],
+      ]);
+      assert.deepStrictEqual(yield* gone([`fact:${fact}`]), []);
+      yield* sql`UPDATE avalon_pulse_facts SET handled_by_kind = 'person', handled_by_id = ${member},
+          handled_at = ${NOW}, handled_until = ${NOW + 3 * 24 * 60 * 60_000}`;
+      assert.deepStrictEqual(yield* gone([`fact:${fact}`]), [
+        [{ topic: "f:avalon-holder-fact", version: 1 }],
+      ]);
+    }).pipe(Effect.provide(build(apns)));
+  });
 
   const readChat = (sql: SqlClient.SqlClient) =>
     sql`INSERT OR REPLACE INTO avalon_read_state (org_id, chat_id, member_id, last_read_seq,

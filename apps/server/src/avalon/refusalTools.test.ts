@@ -10,10 +10,10 @@ import { OrchestratorToolkit } from "../mcp/toolkits/orchestrator/tools.ts";
 import { MAIL_TOOL } from "./connections/MailProvider.ts";
 import { AvalonLeadToolkit } from "./lead/mcp/tools.ts";
 import { SHARED_TOOLS } from "./lead/SharedTools.ts";
+import { spaceManageAskTool } from "./spaceEngine/build/tools.ts";
 import { TASKS_KEY_TOOLS } from "./tasksKey/mcp.ts";
-import { ASK_ACTIONS, CardActionInput } from "./widgets/cardPlans.ts";
+import { ASK_ACTIONS } from "./widgets/cardPlans.ts";
 import { LISTS } from "./work/lists.ts";
-import { PRESETS } from "./work/registers.ts";
 
 type Node = ESTree.Node;
 
@@ -146,15 +146,13 @@ it("every tool or action named by an Avalon refusal exists", () => {
     orchestrator.task_cancel.name,
     orchestrator.delegate_task.name,
     ...Object.values(MAIL_TOOL),
-    ...CardActionInput.fields.kind.literals,
     ...Object.values(ASK_ACTIONS),
-    ...Object.keys(PRESETS),
-    ...Object.values(PRESETS).flatMap(({ fields }) => fields.map(({ key }) => key)),
     ...Object.values(LISTS).flatMap(({ fields }) => fields),
     ...Object.keys(MemoryItemFrontMatter.fields),
     ...playbookKeys(),
     ...AvalonPulseHandleAction.literals,
     ...AvalonLeadToolkit.tools.avalon_send.parametersSchema.fields.level.literals,
+    ...spaceManageAskTool.parametersSchema.fields.change.literals,
   ]);
   const missing = new Set<string>();
   for (const file of NodeFS.globSync("**/*.ts", {
@@ -166,6 +164,8 @@ it("every tool or action named by an Avalon refusal exists", () => {
       "**/*.testHelper.ts",
       "**/__fixtures__/**",
       "github/fakeGitHub.ts",
+      // The one-time move's frozen copy of the old lists; no agent reads its words.
+      "spaceEngine/movein/old/**",
     ],
   }).sort()) {
     const { source, all } = parseSource(file);

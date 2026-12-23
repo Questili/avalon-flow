@@ -1,6 +1,6 @@
 import * as NodeZlib from "node:zlib";
 
-import { formatAvalonMoney, avalonBankDirection } from "@t3tools/contracts";
+import { formatAvalonMoney } from "@t3tools/contracts";
 
 import type { Money, Sheet, Value } from "./recipe.ts";
 
@@ -33,11 +33,7 @@ const valueAt = (row: Row, field: string): unknown => {
  * as Money reads it: "Money out" and "debit" together, and a row whose way it can't tell listed
  * with its label but in no total, so no total at all rather than a zero when none has a way.
  */
-export const sheetCells = (
-  rows: ReadonlyArray<Row>,
-  sheet: Sheet,
-  bank = false,
-): ReadonlyArray<Array<Cell>> => {
+export const sheetCells = (rows: ReadonlyArray<Row>, sheet: Sheet): ReadonlyArray<Array<Cell>> => {
   const counted = (row: Row) =>
     sheet.leaveOutOfTotals === undefined ||
     !sheet.leaveOutOfTotals.values.includes(String(row[sheet.leaveOutOfTotals.field] ?? ""));
@@ -64,17 +60,10 @@ export const sheetCells = (
       ),
     ),
   ].toSorted();
-  const byWay = bank && sheet.totalsBy === "field_direction";
-  const groupOf = (row: Row): string | null =>
-    sheet.totalsBy === undefined
-      ? ""
-      : byWay
-        ? avalonBankDirection(valueAt(row, sheet.totalsBy))
-        : String(valueAt(row, sheet.totalsBy) ?? "");
-  const groups = [
-    ...new Set(rows.map(groupOf).filter((group): group is string => group !== null)),
-  ].toSorted();
-  const totals = (groups.length === 0 && !byWay ? [""] : groups).flatMap((group) =>
+  const groupOf = (row: Row) =>
+    sheet.totalsBy === undefined ? "" : String(valueAt(row, sheet.totalsBy) ?? "");
+  const groups = [...new Set(rows.map(groupOf))].toSorted();
+  const totals = (groups.length === 0 ? [""] : groups).flatMap((group) =>
     currencies.map((currency) =>
       sheet.columns.map((column, index): Cell => {
         if (index === 0)
@@ -257,19 +246,13 @@ export const tableTooLarge = (
 export const tableFiles = (
   recipe: { readonly sheets: ReadonlyArray<Sheet>; readonly workbook: string | null },
   inputs: Readonly<Record<string, Value>>,
-  /** The inputs read from the bank's register (`Gathered.bankInputs`). */
-  bankInputs: ReadonlyArray<string> = [],
 ): ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array }> => {
   const sheets = recipe.sheets.map((sheet) => {
     const rows = inputs[sheet.input];
     return {
       sheet,
       name: sheet.name,
-      cells: sheetCells(
-        Array.isArray(rows) ? (rows as ReadonlyArray<Row>) : [],
-        sheet,
-        bankInputs.includes(sheet.input),
-      ),
+      cells: sheetCells(Array.isArray(rows) ? (rows as ReadonlyArray<Row>) : [], sheet),
     };
   });
   return [

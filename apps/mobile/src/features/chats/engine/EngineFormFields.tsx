@@ -10,7 +10,7 @@ import {
   type AvalonPickAdd,
 } from "@t3tools/client-runtime/avalon/engine/picks";
 import { avalonRetryText } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import type { AvalonEngineFormField } from "@t3tools/contracts";
+import { avalonPlaces, avalonPlacesLike, type AvalonEngineFormField } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { type ComponentRef, type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type TextInputInstance, useWindowDimensions, View } from "react-native";
@@ -26,6 +26,7 @@ import { SearchField } from "../../../components/ui/SearchField";
 import { TimeField } from "../../../components/ui/TimeField";
 import { useHardwareBack } from "../../../lib/backHandler";
 import { useDebouncedValue } from "../../../state/queries";
+import { AvalonCodePicker } from "../components/AvalonCountryPicker";
 import { AvalonDayField } from "../components/AvalonDayField";
 import { AvalonListPickRow } from "../components/AvalonListPickRow";
 import { AvalonWorkTextField } from "../components/AvalonWorkPieces";
@@ -190,7 +191,11 @@ function PickField(props: {
   );
 }
 
-const KEYBOARDS = { phone: "phone", email: "email", web: "plain", address: undefined } as const;
+const KEYBOARDS = { phone: "phone", email: "email", web: "plain" } as const;
+const keyboardFor = (as: string | undefined) =>
+  as !== undefined && Object.hasOwn(KEYBOARDS, as)
+    ? KEYBOARDS[as as keyof typeof KEYBOARDS]
+    : undefined;
 
 /** One thing a form asks for, in the app's own field for that kind of value. */
 export function EngineFormField(props: {
@@ -199,7 +204,11 @@ export function EngineFormField(props: {
   readonly field: AvalonEngineFormField;
   readonly value: AvalonDraftValue;
   readonly problem: string | undefined;
+  /** Worth knowing about what is picked, and no reason not to. */
+  readonly note?: string | null;
   readonly currency: string | undefined;
+  /** The company's own, which says what places there are to pick. */
+  readonly country: string | null | undefined;
   readonly disabled: boolean;
   readonly autoFocus: boolean;
   readonly context: AvalonLookContext;
@@ -222,7 +231,21 @@ export function EngineFormField(props: {
   const body = () => {
     switch (type._tag) {
       case "text": {
-        const keyboard = type.as === undefined ? undefined : KEYBOARDS[type.as];
+        if (type.as === "place" && type.many !== true && avalonPlaces(props.country).length > 0)
+          return (
+            <AvalonCodePicker
+              label={label}
+              detail={text === "" ? gt`Choose` : text}
+              find={gt`Search ${{ field: label }}`}
+              clear={gt`Clear`}
+              none={gt`Nothing found`}
+              choices={(query) => avalonPlacesLike(props.country, query)}
+              chosen={(place) => place.name === text}
+              disabled={disabled}
+              onPick={(place) => onChange(place.name === text && !field.need ? "" : place.name)}
+            />
+          );
+        const keyboard = keyboardFor(type.as);
         return (
           <AvalonWorkTextField
             label={label}
@@ -348,6 +371,15 @@ export function EngineFormField(props: {
           className="px-4 pb-3 text-danger-foreground"
         >
           {props.problem}
+        </Text>
+      )}
+      {props.note == null ? null : (
+        <Text
+          textRole="footnote"
+          accessibilityLiveRegion="polite"
+          className="px-4 pb-3 text-foreground-muted"
+        >
+          {props.note}
         </Text>
       )}
     </View>

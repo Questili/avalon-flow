@@ -17,7 +17,6 @@ import * as Hub from "../chat/AvalonChatHub.ts";
 import * as Persistence from "../persistence/AvalonPersistence.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as EventQueue from "../lead/AvalonEventQueue.ts";
-import * as AvalonRecords from "../work/AvalonRecords.ts";
 import * as TriggerStore from "./AvalonTriggerStore.ts";
 import * as TriggerInbox from "./AvalonTriggerInbox.ts";
 import * as TriggerScheduler from "./AvalonTriggerScheduler.ts";
@@ -137,9 +136,7 @@ export function fixture<E = never>(
       Layer.succeed(Scheduler.Scheduler, { register: options.register ?? (() => Effect.void) }),
     ),
   );
-  const owner = Layer.mergeAll(OwnerCheck.layer, AvalonRecords.layer).pipe(
-    Layer.provideMerge(dependencies),
-  );
+  const owner = OwnerCheck.layer.pipe(Layer.provideMerge(dependencies));
   return Routines.layer.pipe(
     Layer.provideMerge(owner),
     Layer.provideMerge(

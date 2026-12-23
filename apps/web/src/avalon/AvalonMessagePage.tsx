@@ -28,7 +28,7 @@ import { AvalonMarkdown } from "./AvalonMarkdown";
 import { cn } from "../lib/utils";
 import { AvalonEmbedView } from "./AvalonEmbedView";
 import { openAvalonProfile } from "./avalonProfileState";
-import { avalonRecordPlace } from "./avalonPlaces";
+import { avalonChatRecordPlace } from "./avalonPlaces";
 import { useAvalonChatOpen } from "./AvalonSidePanel";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { avalonProfileRequestAtom } from "./avalonTeamForm";
@@ -92,11 +92,12 @@ function AvalonInAppLink(
         </button>
       );
     case "record": {
-      const place = avalonRecordPlace(to);
+      const place = avalonChatRecordPlace(to);
+      if (place === null) return <span>{label}</span>;
       return (
         <Link
           to={place.to}
-          params={params}
+          params={{ ...params, ...place.params }}
           search={place.search}
           title={title}
           onClick={(event) => open(to, label, event)}

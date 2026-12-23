@@ -8,7 +8,7 @@ import { useState } from "react";
 import { toastAvalonDone } from "../avalonUndoToast";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { useAvalonHostAt } from "../useAvalonHost";
-import { useAvalonHomeCurrency } from "../useAvalonMoney";
+import { useAvalonCompanyCountry, useAvalonHomeCurrency } from "../useAvalonMoney";
 import { useAvalonWorkDirectory } from "../useAvalonWork";
 import { LiveListRead, useAvalonEngineAct, type EngineHost } from "./engineHost";
 import { EngineFormDialog } from "./EngineFormDialog";
@@ -38,6 +38,7 @@ function EngineQuickAddDialog(props: { readonly request: AvalonEngineQuickAddReq
   const { names } = useAvalonWorkDirectory(target, true);
   const { may, act } = useAvalonEngineAct(target);
   const homeCurrency = useAvalonHomeCurrency(target);
+  const country = useAvalonCompanyCountry(target);
   const [saves, setSaves] = useState(0);
   const online = avalonHostLink(useAvalonHostAt(target.environmentId)) === "connected";
   const now = useNowMinuteMs();
@@ -48,6 +49,7 @@ function EngineQuickAddDialog(props: { readonly request: AvalonEngineQuickAddReq
     zone: names.zone ?? undefined,
     now,
     currency: homeCurrency,
+    country,
     online,
     may,
     ListRead: LiveListRead,

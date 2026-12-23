@@ -10,6 +10,7 @@ import {
   avalonViewNarrowed,
   avalonViewQuery,
 } from "./lists.ts";
+import { avalonRangeRead, avalonRangeText, avalonViewLook } from "./viewLook.ts";
 
 const makeBlock = (over: Partial<AvalonEngineListBlock> = {}): AvalonEngineListBlock => ({
   _tag: "list",
@@ -210,5 +211,106 @@ describe("lists & views helpers", () => {
       block: null,
       pages: 0,
     });
+  });
+
+  it("draws the groups a reader asked for, and gives a board only lanes a card can move along", () => {
+    const row = (id: string, due: string | null): AvalonEngineRow => ({
+      id,
+      kind: "tasks",
+      rev: 1,
+      title: id,
+      cells: { stage: "open", due },
+      can: [],
+    });
+    const list = {
+      block: makeBlock({
+        by: "stage",
+        rows: [row("later", "2026-12-20"), row("someday", null), row("first", "2026-12-18")],
+        count: 3,
+      }),
+      views: ["rows", "board", "table"] as const,
+      boardBy: "stage",
+      calendarOn: "due",
+    };
+    const at = { now: Date.parse("2026-12-18T06:00:00Z"), zone: "Asia/Kolkata" };
+    const lanes = (view: "rows" | "board" | "table", group?: string | null) =>
+      avalonViewLook({ ...list, view, query: group === undefined ? {} : { group } }, at, {
+        undated: "No date",
+      }).look.lanes.map((lane) => [lane.label, lane.rows.map((one) => one.id)]);
+    expect(lanes("rows", "due")).toEqual([
+      ["Today", ["first"]],
+      ["Sun, Dec 20", ["later"]],
+      ["No date", ["someday"]],
+    ]);
+    expect(lanes("rows", null)).toEqual([]);
+    expect(lanes("table")).toEqual(lanes("rows"));
+    // Nobody can drag a card to another day here, so the board keeps its steps.
+    expect(lanes("board", "due")).toEqual(lanes("board"));
+    expect(lanes("board").map(([label]) => label)).toEqual(["Not started", "In progress", "Done"]);
+
+    expect(avalonRangeRead("1,50,000", "INR")).toBe(15_000_000);
+    expect(avalonRangeRead("1,500", null)).toBe(1500);
+    expect(avalonRangeRead("lots", null)).toBeUndefined();
+    expect(avalonRangeText(15_000_000, "INR")).toBe("150000");
+  });
+});
+
+describe("stays", () => {
+  const day = (name: string, until?: string) => ({
+    name,
+    label: name,
+    type: { _tag: "date" as const, time: false },
+    worked: false,
+    editable: true,
+    ...(until === undefined ? {} : { until }),
+  });
+  const stay = (title: string, from: string, to: string): AvalonEngineRow => ({
+    id: `stays:${title}`,
+    kind: "stays",
+    rev: 1,
+    title,
+    cells: { from, to },
+    can: [],
+  });
+  const look = (view: "rows" | "calendar", columns = [day("from", "to"), day("to")]) =>
+    avalonViewLook(
+      {
+        block: makeBlock({
+          views: ["rows", "calendar"],
+          columns,
+          on: "from",
+          rows: [
+            stay("Dev", "2026-12-21", "2026-12-24"),
+            stay("Zoya", "2026-12-28", "2026-12-30"),
+            stay("Arjun", "2026-12-29", "2026-12-29"),
+          ],
+          count: 3,
+        }),
+        query: view === "calendar" ? { group: "from" } : {},
+        views: ["rows", "calendar"],
+        view,
+        boardBy: undefined,
+        calendarOn: "from",
+      },
+      { now: Date.parse("2026-12-23T06:00:00Z"), zone: "Asia/Kolkata", locale: "en-GB" },
+      { undated: "No date" },
+    ).look;
+
+  it("says a stay's first and last day as one, whether or not its last is a column", () => {
+    const said = ["21 Dec – Tomorrow", "28 Dec – 30 Dec", "29 Dec"];
+    for (const columns of [undefined, [day("from", "to")]])
+      expect(
+        look("rows", columns).rows.map((row) => row.second.map((one) => one.text).join()),
+      ).toEqual(said);
+  });
+
+  it("shows a stay under today and each later day it covers", () => {
+    expect(
+      look("calendar").lanes.map((one) => [one.value, one.rows.map((row) => row.title)]),
+    ).toEqual([
+      ["2026-12-23", ["Dev"]],
+      ["2026-12-28", ["Zoya"]],
+      ["2026-12-29", ["Zoya", "Arjun"]],
+    ]);
   });
 });

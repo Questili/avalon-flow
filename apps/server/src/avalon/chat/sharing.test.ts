@@ -10,6 +10,7 @@ import {
   AvalonMemberId,
   AvalonMessageId,
   AvalonPersonId,
+  AvalonRecordId,
   type AvalonPushToken,
   AvalonWakeupId,
   AvalonWidgetId,
@@ -27,6 +28,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import { layerAvalonAuthTest, pairSession } from "../auth/ProofKeySessions.testkit.ts";
+import type { Writer } from "../docs/writer.ts";
 import {
   aborted,
   destination,
@@ -51,9 +53,8 @@ import * as PushDevices from "../push/AvalonPushDevices.ts";
 import { layerTrusting } from "../push/AvalonPushPresence.testkit.ts";
 import * as PushSender from "../push/AvalonPushSender.ts";
 import * as Presence from "../reply/AvalonPresence.ts";
-import * as Records from "../work/AvalonRecords.ts";
-import * as Search from "../work/search.ts";
-import { AVALON_OWNER_LEVEL, viewerOfPeople, viewVisible } from "../work/teamView.ts";
+import { searchDocs } from "../docs/search.ts";
+import { AVALON_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 import * as Hub from "./AvalonChatHub.ts";
 import * as Repository from "./AvalonChatRepository.ts";
 import * as Service from "./AvalonChatService.ts";
@@ -129,7 +130,6 @@ const makeHarness = () => {
     LeadDelivery.serviceLayer.pipe(Layer.provideMerge(Service.layer)),
     pushLayer,
   ).pipe(
-    Layer.provideMerge(Records.layer),
     Layer.provideMerge(AvalonStop.layer),
     Layer.provideMerge(AvalonEventQueue.layer),
     Layer.provideMerge(Presence.layer),
@@ -153,7 +153,6 @@ const seed = Effect.gen(function* () {
   const people = yield* People.AvalonPeople;
   const identity = yield* Identity.AvalonIdentity;
   const hub = yield* Hub.AvalonChatHub;
-  const records = yield* Records.AvalonRecords;
   const devices = yield* PushDevices.AvalonPushDevices;
   const push = yield* PushSender.AvalonPushSender;
   yield* pairSession(ownerSession.sessionId);
@@ -253,7 +252,6 @@ const seed = Effect.gen(function* () {
     groups,
     people,
     hub,
-    records,
     devices,
     push,
     owner,
@@ -268,7 +266,7 @@ const seed = Effect.gen(function* () {
   };
 });
 
-const ownerWriter = (personId: AvalonPersonId, chatId: AvalonChatId): Records.Writer => ({
+const ownerWriter = (personId: AvalonPersonId, chatId: AvalonChatId): Writer => ({
   actor: { _tag: "person", personId },
   via: "owner",
   chatId,
@@ -650,14 +648,14 @@ it.effect(
       assert.isNotEmpty(apnsSent.filter((p) => p.token === priyaToken));
 
       // 5g. Search: owner-only doc written during away interval is invisible to Priya, visible to owner.
-      const priyaHits = yield* Search.search(orgId, {
+      const priyaHits = yield* searchDocs(orgId, {
         text: "SecretMarginBrief",
         limit: 10,
         viewer: "team",
         scope: viewerOfPeople([priya.personId]),
       });
       assert.isEmpty(priyaHits.hits);
-      const ownerHits = yield* Search.search(orgId, {
+      const ownerHits = yield* searchDocs(orgId, {
         text: "SecretMarginBrief",
         limit: 10,
         viewer: "owner",
@@ -842,7 +840,7 @@ it.effect(
   () => {
     const { layer } = makeHarness();
     return Effect.gen(function* () {
-      const { sql, groups, records, owner, orgId, tech, priya, activeMemberId } = yield* seed;
+      const { sql, groups, owner, orgId, tech, priya, activeMemberId } = yield* seed;
 
       const group = yield* groups.create([owner], {
         orgId,
@@ -864,17 +862,7 @@ it.effect(
       yield* sql`INSERT INTO avalon_memory_labels (org_id, item_id, held_at)
         VALUES (${orgId}, 'mem-owner-1', ${NOW})`;
 
-      // Owner-only task record & doc written during the owner-only interval.
-      const { row: task } = yield* records.create(
-        orgId,
-        ownerWriter(owner.personId, group.chatId),
-        {
-          list: "work",
-          title: "ConfidentialAcquisitionTask",
-          owner: { _tag: "person", personId: owner.personId },
-          originKey: "conf-acq-task",
-        },
-      );
+      // Owner-only doc written during the owner-only interval.
       const { row: doc } = yield* createDoc(orgId, ownerWriter(owner.personId, group.chatId), {
         title: "ConfidentialCapTable",
         owner: { _tag: "person", personId: owner.personId },
@@ -894,11 +882,10 @@ it.effect(
       assert.isTrue(Sensitivity.reaches("owner_only", memoryItem, labels));
       assert.isFalse(Sensitivity.reaches("shared", memoryItem, labels));
 
-      assert.isFalse(yield* viewVisible(orgId, [priya.personId], task.recordId));
       assert.isFalse(yield* docVisible(orgId, [priya.personId], doc.recordId));
       assert.isFalse(yield* docVersionVisible(orgId, [priya.personId], doc.recordId, 1));
-      const hits = yield* Search.search(orgId, {
-        text: "ConfidentialAcquisitionTask",
+      const hits = yield* searchDocs(orgId, {
+        text: "ConfidentialCapTable",
         limit: 10,
         viewer: "team",
         scope: viewerOfPeople([priya.personId]),
@@ -1476,17 +1463,7 @@ it.effect(
 it.effect("task chats stay always shared even when only owners are present (probe B)", () => {
   const { layer } = makeHarness();
   return Effect.gen(function* () {
-    const { sql, repo, chats, records, owner, orgId, tech, priya, startWakeup } = yield* seed;
-    const { row: task } = yield* records.create(
-      orgId,
-      ownerWriter(owner.personId, AvalonChatId.make("none")),
-      {
-        list: "work",
-        title: "Probe task",
-        owner: { _tag: "person", personId: priya.personId },
-        originKey: "probe-task-always-shared",
-      },
-    );
+    const { sql, repo, chats, owner, orgId, tech, priya, startWakeup } = yield* seed;
     const chat = yield* repo.createChat({
       orgId,
       chatId: AvalonChatId.make("probe-task-chat"),
@@ -1499,7 +1476,7 @@ it.effect("task chats stay always shared even when only owners are present (prob
       archivedAt: null,
       leadAgentId: null,
       defaultAnswerer: false,
-      taskRecordId: task.recordId,
+      taskRecordId: AvalonRecordId.make("tasks:1"),
     });
     yield* repo.addMember({
       orgId,
@@ -2676,10 +2653,10 @@ it.effect(
         WHERE org_id = ${orgId} AND chat_id = ${yield* shut("Archived")}`;
       assert.deepStrictEqual(yield* counted(meera, "quokka"), { hits: [], reads: 0, read: 0 });
       assert.deepStrictEqual(yield* counted(priya, "quokka"), { hits: [], reads: 0, read: 0 });
-      // The words do match: the owner opens the task chat.
+      // The words do match: the owner opens both record chats.
       assert.sameMembers(
         (yield* find(owner, "quokka")).map((hit) => hit.chat),
-        ["Task"],
+        ["Task", "Invoice"],
       );
       // A removed person: nothing, not even chats they were in.
       assert.lengthOf(yield* find(sam, "zebra board"), 1);

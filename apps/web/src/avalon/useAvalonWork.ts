@@ -35,7 +35,6 @@ export const {
   useAvalonPickerSearch,
   useAvalonWorkForm,
   useAvalonWorkChanges,
-  useAvalonTaskPinToggle,
   useAvalonMilestoneSetting,
   useAvalonMilestoneLinks,
   useAvalonWorkZone,

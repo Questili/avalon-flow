@@ -51,6 +51,9 @@ it("windows exactly the streams nothing paces by acks", () => {
   assert.deepEqual([...AVALON_STREAM_METHODS].sort(), [
     "avalon.chat.subscribe",
     "avalon.chats.subscribe",
+    "avalon.engine.build.watch",
+    "avalon.engine.check",
+    "avalon.engine.live",
     "avalon.files.subscribe",
     "avalon.money.subscribe",
     "avalon.open.subscribe",

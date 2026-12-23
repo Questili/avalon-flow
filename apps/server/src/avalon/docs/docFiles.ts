@@ -18,8 +18,8 @@ import { decideComposedPage } from "../media/messageMedia.ts";
 import { isOrgOwner } from "../lead/orgState.ts";
 import { ChartInput, chartCardState } from "../widgets/chartCard.ts";
 import { visualPage } from "../widgets/visualCard.ts";
-import { markedKey } from "../work/keyCall.ts";
-import type { Writer } from "../work/AvalonRecords.ts";
+import { CodingAgentCall } from "../work/keyCall.ts";
+import type { Writer } from "./writer.ts";
 
 /**
  * What a doc's markdown shows besides text: images it points at with `kin-file:<id>`, and its
@@ -132,7 +132,7 @@ export const keepDocFiles = Effect.fn("AvalonDocFiles.keep")(function* (
   if (fresh.length === 0) return;
   // A page's outside media decision, by the rule a message's addresses follow. A coding agent
   // writing through a person's key is not that person typing: it is decided as a key's send.
-  const throughKey = isKeyRequest(originKey) || (yield* markedKey(writer)) !== undefined;
+  const throughKey = isKeyRequest(originKey) || (yield* CodingAgentCall) !== undefined;
   const load =
     outsideSource !== null
       ? "tap"

@@ -22,8 +22,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../components/ui/popover";
 import { cn } from "../lib/utils";
-import { AVALON_PLACE_PATH, avalonRecordPlace } from "./avalonPlaces";
-import { useAvalonDestinations } from "./useAvalonPlaces";
+import { AVALON_ENGINE_PATH } from "./avalonPlaces";
 import {
   subscribeAvalonPinsForeground,
   useAvalonPinActions,
@@ -108,7 +107,6 @@ export function AvalonChatPinsStrip(props: {
     subscribeForeground: subscribeAvalonPinsForeground,
   });
   const actions = useAvalonPinActions({ environmentId, orgId });
-  const { destinations } = useAvalonDestinations({ environmentId, orgId });
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [unpinning, setUnpinning] = useState<AvalonChatPinId | null>(null);
   const [problem, setProblem] = useState<{
@@ -142,19 +140,15 @@ export function AvalonChatPinsStrip(props: {
   const strip = avalonPinStrip(pins, views, {
     canUnpin: actions.canUnpin,
     writable,
-    hasMoney: destinations.includes("money"),
   });
   if (!supported || strip.count === 0 || strip.first === null) return null;
 
   const openSource = (opens: NonNullable<AvalonPinView["opens"]>) => {
     setPopoverOpen(false);
-    if (opens.kind === "goal") {
-      void navigate({ to: AVALON_PLACE_PATH.money, params: { environmentId, orgId } });
-      return;
-    }
     void navigate({
-      ...avalonRecordPlace({ kind: opens.kind, key: opens.key }),
-      params: { environmentId, orgId },
+      to: AVALON_ENGINE_PATH,
+      params: { environmentId, orgId, space: opens.space },
+      search: { record: opens.key },
     });
   };
 

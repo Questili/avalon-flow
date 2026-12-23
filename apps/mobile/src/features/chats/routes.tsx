@@ -9,6 +9,7 @@ import type { StaticScreenProps } from "@react-navigation/native";
 
 import { pageRoute, sheetRoute } from "../layout/route-options";
 import { AvalonEngineFormScreen } from "./engine/AvalonEngineFormScreen";
+import { AvalonEngineHistoryScreen } from "./engine/AvalonEngineHistoryScreen";
 import { AvalonEngineManageScreen } from "./engine/govern/AvalonEngineManageScreen";
 import { AvalonEngineScreen } from "./engine/AvalonEngineScreen";
 import { AvalonAgentsScreen } from "./AvalonAgentsScreen";
@@ -221,6 +222,10 @@ export const AVALON_SCREENS = {
       path: "kin/:environmentId/:orgId/engine/:draft/draft",
       alias: ["kin/:environmentId/:orgId/app/:draft/draft"],
     },
+    options: pageRoute(),
+  }),
+  AvalonEngineHistory: createNativeStackScreen({
+    screen: AvalonEngineHistoryScreen,
     options: pageRoute(),
   }),
   AvalonEngineForm: createNativeStackScreen({

@@ -89,9 +89,6 @@ export const LeadsResult = Schema.Struct({
     }),
   ),
 });
-/** Refused: this turn gave `agent` the task or put them on it, so its wake carries the brief. */
-export const alreadyOnIt = (agent: string, titles: ReadonlyArray<string>) =>
-  `Nothing was passed on: ${agent} already has ${titles.map((title) => JSON.stringify(title)).join(" and ")}, which you gave them or put them on in this turn, and that already wakes them with it.`;
 export const HandOffInput = Schema.Struct({
   to: TrimmedNonEmptyString.check(Schema.isMaxLength(80)).pipe(
     Schema.annotateEncoded({
@@ -557,37 +554,6 @@ const make = Effect.gen(function* () {
    * message (`Reach`); one they may not is refused. Their stored words stay separate from agent context.
    * Cards an earlier build drew to let them talk keep answering retries until they close.
    */
-  /**
-   * Open tasks this turn gave `target` or put them on that they still hold or are on: the
-   * wake-up that brings each already carries its brief.
-   */
-  const putOnThisTurn = Effect.fn("AvalonHandoff.putOnThisTurn")(function* (
-    ctx: Lead,
-    target: { readonly agentId: AvalonAgentId; readonly name: string },
-  ) {
-    const rows = yield* sql<{ title: string }>`SELECT DISTINCT r.title, r.key
-      FROM avalon_events e JOIN avalon_record_changes c ON c.org_id = e.org_id
-        AND c.record_id = json_extract(e.json, '$.recordId') AND c.seq = json_extract(e.json, '$.seq')
-        JOIN avalon_records r ON r.org_id = c.org_id AND r.record_id = c.record_id
-      WHERE e.org_id = ${ctx.orgId} AND e.agent_id = ${target.agentId} AND e.tag = 'record.changed'
-        AND json_extract(e.json, '$.reason') IN ('assigned', 'joined') AND c.actor_kind = 'agent'
-        AND c.actor_id = ${ctx.agentId} AND c.wakeup_id = ${ctx.wakeupId}
-        AND r.register_id = 'work' AND r.state IN ('open', 'doing', 'waiting')
-        AND ((r.owner_kind = 'agent' AND r.owner_id = ${target.agentId})
-          OR EXISTS (SELECT 1 FROM json_each(r.fields_json, '$.alsoOn') o
-            WHERE o.value = ${`agent:${target.agentId}`}))
-      ORDER BY r.key`;
-    return rows.length === 0
-      ? undefined
-      : {
-          passed: false as const,
-          note: alreadyOnIt(
-            target.name,
-            rows.map((row) => row.title),
-          ),
-        };
-  });
-
   const passOn = Effect.fn("AvalonHandoff.passOn")(function* (
     ctx: Lead,
     ask: TeammateAsk,
@@ -620,8 +586,6 @@ const make = Effect.gen(function* () {
         reason: reached.length > 1 ? "invalid_state" : "not_found",
         message: `${reached.length > 1 ? "Several agents answer to that" : "No agent answers to that"}. ${reachable.length === 0 ? `${ask.personName} may message no other agent.` : `The ones they may message: ${reachable.map((entry) => entry.name).join(", ")}.`} ${NOTHING}`,
       });
-    const onIt = target === undefined ? undefined : yield* putOnThisTurn(ctx, target);
-    if (onIt !== undefined) return onIt;
     const { messageId } = ask.message;
     const now = yield* Clock.currentTimeMillis;
     const person = ask.personName;
@@ -1906,8 +1870,6 @@ const make = Effect.gen(function* () {
         });
         const before = yield* already();
         if (before !== undefined) return before;
-        const onIt = yield* putOnThisTurn(ctx, target);
-        if (onIt !== undefined) return onIt;
         // A co-owner's request lands in their own chat with the other lead, as the owner's in hers.
         const toChatId =
           home.chatId === self.ownerChatId

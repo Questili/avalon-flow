@@ -2,6 +2,7 @@ import type {
   AvalonAttachment,
   AvalonEngineActResult,
   AvalonEngineCommand,
+  AvalonEngineDoable,
 } from "@t3tools/contracts";
 
 import type { AtomCommandResult } from "../../state/runtime.ts";
@@ -11,6 +12,35 @@ export type AvalonEngineAnswer =
   | AvalonEngineActResult
   /** No answer came, so it may or may not have been saved. Running the same tap again is safe. */
   | { readonly _tag: "unsent"; readonly say: string; readonly retry: boolean };
+
+/** What takes a record away or ends it for good, which a menu keeps apart, last and in red. */
+export const avalonActEnds = (act: AvalonEngineDoable, lastStage: string | undefined): boolean =>
+  act.id === "reverse" || (act.confirm && act.to !== undefined && act.to === lastStage);
+
+/**
+ * The moves that stand as buttons beside a record's main one, so an answer is as easy to refuse as
+ * to give. Three or more would crowd it and stay in the menu, as taking the record away always does.
+ */
+export const avalonActsBeside = (
+  more: ReadonlyArray<AvalonEngineDoable>,
+): ReadonlyArray<AvalonEngineDoable> => {
+  const moves = more.filter((one) => one.id !== "edit" && one.id !== "reverse");
+  return moves.length <= 2 ? moves : [];
+};
+
+/**
+ * Whether a record's main move is what its page asks for. One that jumps past other steps to the
+ * last, such as cancelling what was approved, is there to be found and not urged.
+ */
+export const avalonActLeads = (
+  act: AvalonEngineDoable,
+  stages: ReadonlyArray<string>,
+  stage: string | null | undefined,
+): boolean => {
+  const from = stages.indexOf(stage ?? "");
+  const to = stages.indexOf(act.to ?? "");
+  return from < 0 || to < stages.length - 1 || to - from <= 1;
+};
 
 export interface AvalonEngineTap {
   readonly requestId: string;

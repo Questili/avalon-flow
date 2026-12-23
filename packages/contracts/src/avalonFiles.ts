@@ -20,6 +20,7 @@ import {
   AvalonMessageFileChip,
   AvalonOrgId,
   AvalonPersonId,
+  AvalonRecordName,
 } from "./avalonChat.ts";
 import { AvalonRecordKey } from "./avalonWork.ts";
 
@@ -126,10 +127,10 @@ export const AvalonFilesListInput = Schema.Struct({
   /** Trash, or the most recently changed files, instead of a folder. */
   view: Schema.optional(Schema.Literals(["trash", "recent"])),
   /**
-   * Instead of `folderId`, the folder a client's or project's files are filed in, by its key:
+   * Instead of `folderId`, the folder a client's or project's files are filed in, by its id:
    * none (an empty list) until one is filed there, or when this reader can't open it.
    */
-  filedUnder: Schema.optional(AvalonRecordKey),
+  filedUnder: Schema.optional(AvalonRecordName),
 });
 export type AvalonFilesListInput = typeof AvalonFilesListInput.Type;
 const TrashRevision = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));

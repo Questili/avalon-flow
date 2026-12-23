@@ -77,7 +77,7 @@ const parseRecordJson = (text: string) => JSON.parse(text) as Record<string, Raw
 const roleNoteFor = (text: string, personId: string): boolean => {
   try {
     const note = JSON.parse(text) as SpaceNote;
-    return note.did === "roles" && note.person === personId;
+    return note.did === "roles" && (note.person === null || note.person === personId);
   } catch {
     return true;
   }
@@ -291,7 +291,8 @@ const filterLinkedToRecord = Effect.fn("SpaceLive.filterLinkedToRecord")(functio
   org: string,
   catalog: Catalog,
   targetId: string,
-  linkedFields: ReadonlyMap<string, ReadonlyArray<string>>,
+  { linkedFields, linkedParts }: NonNullable<PageScope["record"]>,
+  partFieldOf: (part: string) => string,
   rows: ReadonlyArray<
     LoggedChange & { readonly rid: number; readonly id: string; readonly kindName: string }
   >,
@@ -348,6 +349,23 @@ const filterLinkedToRecord = Effect.fn("SpaceLive.filterLinkedToRecord")(functio
           values.push(col.field, targetRid);
         }
       }
+      for (const part of linkedParts.get(kindName) ?? []) {
+        const its = catalog.get(part);
+        const up = its?.live.get(partFieldOf(part));
+        if (!its || !up) continue;
+        for (const name of linkedFields.get(part) ?? []) {
+          const col = its.live.get(name);
+          if (col?.holds !== "link" && col?.holds !== "links") continue;
+          clauses.push(
+            `EXISTS (SELECT 1 FROM ${tableOf(its.kind)} p WHERE p.${columnOf(up.field)} = t.rid AND p.gone_at IS NULL AND ${
+              col.holds === "link"
+                ? `p.${columnOf(col.field)} = ?`
+                : `EXISTS (SELECT 1 FROM avalon_engine_links l WHERE l.from_rid = p.rid AND l.field = ${col.field} AND l.to_rid = ?)`
+            })`,
+          );
+          values.push(targetRid);
+        }
+      }
       if (clauses.length > 0) {
         const matched = yield* sql.unsafe<{ rid: number }>(
           `SELECT t.rid FROM ${tableOf(table.kind)} t
@@ -385,7 +403,12 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
     if (row.rid === null || row.id === null || row.kindName === null) {
       if (row.op === "publish" || row.op === "pause") {
         definition = true;
-      } else if (row.op === "roles" && roleNoteFor(row.became, asker.person.personId)) {
+      } else if (
+        row.op === "roles" &&
+        // An owner's lists of who has which role hang on everyone's, not only their own.
+        ((asker.who.owner && scope.definitionsOnly) ||
+          roleNoteFor(row.became, asker.person.personId))
+      ) {
         definition = true;
       }
       continue;
@@ -437,7 +460,8 @@ const evaluatePage = Effect.fn("SpaceLive.evaluatePage")(function* (params: {
           asker.org,
           catalog,
           scope.record.id,
-          scope.record.linkedFields,
+          scope.record,
+          (part) => c.kinds[part]!.part!.field,
           sameKindFiltered,
         );
 

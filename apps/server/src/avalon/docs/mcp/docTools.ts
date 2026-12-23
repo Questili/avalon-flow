@@ -11,7 +11,6 @@ import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
 import { AvalonLevelGate } from "../../lead/LevelGate.ts";
-import { AvalonRecords } from "../../work/AvalonRecords.ts";
 import * as Docs from "../leadDocs.ts";
 import { PageMarks } from "../../work/pageMarks.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
@@ -34,7 +33,6 @@ const shared = {
   dependencies: [
     McpInvocationContext,
     ThreadManagementService,
-    AvalonRecords,
     AvalonIdentity,
     AvalonLevelGate,
     SqlClient.SqlClient,
@@ -84,13 +82,13 @@ export const AvalonDocsToolkit = turnEventToolkit(
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("doc_link", {
     ...shared,
-    description: `Link a doc to entries (W-12) or other docs (D-3), both ways, so each shows the other: a plan to the entries it became, notes to the client's work. ${writes}`,
+    description: `Link a doc to records (tasks:12) or other docs (D-3), both ways, so each shows the other: a plan to the tasks it became, notes to the client's work. ${writes}`,
     parameters: Docs.LinkInput,
     success: Docs.LinkResult,
   }).annotate(McpSchema.EnabledWhen, enabled),
   Tool.make("docs_search", {
     ...shared,
-    description: `Search docs, tasks, clients, contacts, projects and deals by words (a deal also by its key), best match first; a doc hit names its section. Find a doc before writing a new one. Read-only. sensitiveRows marks confidential hits: keep them out of task briefs, pull requests and chats others read.`,
+    description: `Search docs by words or by key, best match first; a hit names its section. Records in Spaces have their own tool, space_find. Find a doc before writing a new one. Read-only. sensitiveRows marks confidential hits: keep them out of task briefs, pull requests and chats others read.`,
     parameters: Docs.SearchInput,
     success: SearchResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

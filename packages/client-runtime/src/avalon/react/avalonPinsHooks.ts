@@ -43,9 +43,7 @@ function dueTime(pin: AvalonChatPin) {
     pin.state === "dropped"
   )
     return null;
-  if (pin._tag === "task" && pin.dueAt !== null) return { allDay: pin.dueAllDay };
-  if (pin._tag === "project" && pin.targetAt !== null) return { allDay: pin.targetAllDay };
-  return null;
+  return pin.dueAt === null ? null : { allDay: pin.dueAllDay };
 }
 
 export function makeAvalonPinsHooks<R, ER>({

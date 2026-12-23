@@ -11,9 +11,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { sectionsOf } from "../docs/docBody.ts";
 import * as Docs from "../docs/docs.ts";
-import type { Writer } from "./AvalonRecords.ts";
+import type { Writer } from "../docs/writer.ts";
 import { iso, type RecordRow } from "./recordRows.ts";
-import { AVALON_OWNER_LEVEL, viewVisible, type AvalonViewer } from "./teamView.ts";
+import { AVALON_OWNER_LEVEL, type AvalonViewer } from "./teamView.ts";
+import { openToAll } from "../docs/homes.ts";
 
 /**
  * What we sell: one company doc per company, found by its origin key. Avalon reads only its level-2
@@ -161,7 +162,7 @@ export const offeringsPromptIndex = Effect.fn("AvalonOfferings.promptIndex")(fun
 ) {
   const row = yield* findOfferings(orgId);
   if (row === undefined) return { _tag: "none" } as const;
-  if (viewer._tag === "people" && !(yield* viewVisible(orgId, viewer.people, row.recordId)))
+  if (viewer._tag === "people" && !(yield* openToAll(orgId, viewer.people, row.recordId)))
     return { _tag: "hidden" } as const;
   if (row.state === "dropped") return { _tag: "archived", key: row.key } as const;
   const titles = offeringsIndex((yield* Docs.versionOf(orgId, row.recordId))?.body ?? "");

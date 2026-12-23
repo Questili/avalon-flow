@@ -32,8 +32,6 @@ import {
 } from "../../apps/server/src/mcp/McpToolExposure.ts";
 import { ToolSearchToolkit } from "../../apps/server/src/mcp/toolkits/toolSearch/tools.ts";
 import { REVIEW_REFUSAL } from "../../apps/server/src/avalon/lead/outsideReview.ts";
-import * as Cause from "effect/Cause";
-import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Effect from "effect/Effect";
 import { Base64 } from "effect/encoding";
@@ -60,15 +58,7 @@ import {
   REVIEW_SEAT_INSTRUCTIONS,
 } from "../../apps/server/src/avalon/lead/turn/session.ts";
 import { CODING_T3_TOOLS, LEAD_T3_TOOLS } from "../../apps/server/src/avalon/lead/t3Tools.ts";
-import { alreadyOnIt, leftNote } from "../../apps/server/src/avalon/lead/Handoff.ts";
-import {
-  CreateInput,
-  dueShows,
-  madeIn,
-  repeatedPromise,
-  suggestedBillResult,
-} from "../../apps/server/src/avalon/work/leadWork.ts";
-import { LISTS } from "../../apps/server/src/avalon/work/lists.ts";
+import { leftNote } from "../../apps/server/src/avalon/lead/Handoff.ts";
 import { dayIn } from "../../apps/server/src/avalon/work/money.ts";
 import { formatWaitLine } from "../../apps/server/src/avalon/spaceEngine/brief/brief.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "../../apps/server/src/avalon/spaceEngine/build/guide.ts";
@@ -80,17 +70,6 @@ import { starterSources } from "../../apps/server/src/avalon/spaceEngine/starter
 import { formatAgentPrompt } from "../../apps/server/src/avalon/spaceEngine/triggers/evaluate.ts";
 import { MATERIAL } from "../../apps/server/src/avalon/you/projection.ts";
 import { PEOPLE_LABEL } from "../../apps/server/src/avalon/lead/peopleRead.ts";
-import {
-  endOfDay,
-  stillSuggestion,
-  suggestedStateLabel,
-  UNISSUED_INVOICE,
-} from "../../apps/server/src/avalon/work/recordRows.ts";
-import {
-  ALSO_ON_UNASKED,
-  helperRefusal,
-  paidWhileOwed,
-} from "../../apps/server/src/avalon/work/AvalonRecords.ts";
 import { NOTHING_TIMED } from "../../apps/server/src/avalon/widgets/choiceCard.ts";
 import { tooLongForCard } from "../../apps/server/src/avalon/questions/askPerson.ts";
 import {
@@ -116,39 +95,17 @@ import { privateNowLine } from "../../apps/server/src/avalon/docs/docs.ts";
 import { parseRecipe } from "../../apps/server/src/avalon/gendocs/recipe.ts";
 import { STARTER_FILES } from "../../apps/server/src/avalon/gendocs/starter.ts";
 import { encoded, quote } from "../../apps/server/src/avalon/lead/quote.ts";
-import {
-  concernsLine,
-  mineLine,
-  PAGE_QUOTE_LABEL,
-  pageLine,
-  totalsLine,
-} from "../../apps/server/src/avalon/sales/text.ts";
-import { moneySection } from "../../apps/server/src/avalon/work/moneyViews.ts";
+import { PAGE_QUOTE_LABEL, pageLine } from "../../apps/server/src/avalon/sales/text.ts";
 import {
   COUNTRY_NEEDED,
   countryChosenLine,
   countryFirstMessage,
   notRegisteredFact,
 } from "../../apps/server/src/avalon/work/companyProfile.ts";
-import { bankAnswer } from "../../apps/server/src/avalon/work/statements/bankKnown.ts";
-import { cashAnswer, outlookAnswer } from "../../apps/server/src/avalon/work/moneyAnswers.ts";
-import { partnersAnswer } from "../../apps/server/src/avalon/work/partnersOwed.ts";
-import { unconfirmedOnCard } from "../../apps/server/src/avalon/work/unconfirmedFacts.ts";
-import { budgetsAnswer } from "../../apps/server/src/avalon/work/budgets.ts";
-import { cardLines, type Snapshot } from "../../apps/server/src/avalon/gendocs/receiptProposals.ts";
-import { RECEIPT_PROPOSED_NEXT } from "../../apps/server/src/avalon/gendocs/leadDocuments.ts";
-import {
-  alreadyRecordedNext,
-  paymentProposedNext,
-  TAKE_BACK_PROPOSED_NEXT,
-} from "../../apps/server/src/avalon/work/leadMoney.ts";
-import { parseAmount } from "../../apps/server/src/avalon/work/money.ts";
-import { goalLine } from "../../apps/server/src/avalon/work/goals.ts";
 import {
   DEFAULT_SERVER_SETTINGS,
   avalonReplyBubbles,
   AvalonDocCardDraft,
-  AvalonMoneySummary,
   avalonPageShape,
 } from "@t3tools/contracts";
 import { AvalonLeadToolkit } from "../../apps/server/src/avalon/lead/mcp/tools.ts";
@@ -166,13 +123,10 @@ import {
 import { listedOnSharedThread } from "../../apps/server/src/avalon/lead/SharedTools.ts";
 import { BILLS_TOOLS } from "../../apps/server/src/avalon/lead/billsOnly.ts";
 import { AvalonChatToolkit } from "../../apps/server/src/avalon/mcp/AvalonChatToolkit.ts";
-import { AvalonStatementToolkit } from "../../apps/server/src/avalon/work/mcp/statementTools.ts";
 import { AvalonBillToolkit } from "../../apps/server/src/avalon/bills/mcp/billTools.ts";
 import { readAnswer } from "../../apps/server/src/avalon/bills/bills.ts";
 import { billTurnText } from "../../apps/server/src/avalon/bills/billTurn.ts";
 import { addAnswer } from "../../apps/server/src/avalon/bills/leadBills.ts";
-import { PRESETS } from "../../apps/server/src/avalon/work/registers.ts";
-import { AvalonWorkToolkit } from "../../apps/server/src/avalon/work/mcp/tools.ts";
 import {
   findPlaces,
   AvalonPlaceToolkit,
@@ -196,10 +150,10 @@ import { filePage, READ_NEXT, READ_REFUSAL } from "../../apps/server/src/avalon/
 import { RELAY_WAITING } from "../../apps/server/src/avalon/lead/relayCard.ts";
 import {
   OUTSIDE_REFUSAL,
-  OUTSIDE_VOID_REFUSAL,
   REPO_READ_REFUSAL,
 } from "../../apps/server/src/avalon/lead/OutsideContent.ts";
-import { AvalonSalesToolkit } from "../../apps/server/src/avalon/sales/mcp.ts";
+import { AvalonCompanyToolkit } from "../../apps/server/src/avalon/lead/mcp/companyTools.ts";
+import { AvalonWebPageToolkit } from "../../apps/server/src/avalon/lead/mcp/webPageTool.ts";
 import { AvalonHelpersToolkit } from "../../apps/server/src/avalon/lead/helpersMcp.ts";
 import { salesRulesFor } from "../../apps/server/src/avalon/sales/seat.ts";
 import { AvalonPulseToolkit } from "../../apps/server/src/avalon/pulse/mcp.ts";
@@ -209,21 +163,14 @@ import {
 } from "../../apps/server/src/avalon/tasksKey/mcp.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import { Tool } from "effect/ai";
-import {
-  MONEY_RULE,
-  WITHDRAWN_WORK,
-  WORK_RULE,
-} from "../../apps/server/src/avalon/work/workPrompt.ts";
+import { WORK_RULE } from "../../apps/server/src/avalon/lead/context/constants.ts";
 import {
   githubTriggerEvent,
-  ASSIGNED_NOT_IN_PERSON,
-  HANDED_BACK_WORK,
   UNREAD_RULE,
   REMINDER_DUE,
   sendHeader,
   REPLY_SHAPE,
   SHARED_TURN_LINE,
-  joinedWork,
   ownMailboxLine,
   QUOTE_LABELS,
   PROMPT_HEADINGS,
@@ -250,15 +197,6 @@ import {
   PULSE_RULE,
 } from "../../apps/server/src/avalon/pulse/prompt.ts";
 import { AVALON_OWN_REFUSAL } from "../../apps/server/src/avalon/people/AvalonAccess.ts";
-import { feedTurnText, proposedAnswer } from "../../apps/server/src/avalon/numbers/words.ts";
-import { thisCompanyLines } from "../../apps/server/src/avalon/shell/words.ts";
-import {
-  applied,
-  shellChangeLines,
-  type AskedSection,
-} from "../../apps/server/src/avalon/shell/changes.ts";
-import { defaultShell, shellRefusal } from "../../apps/server/src/avalon/shell/AvalonShell.ts";
-import { SECTIONS_PROPOSED_NEXT } from "../../apps/server/src/avalon/shell/mcp.ts";
 import { OWN_MESSAGE_REFUSALS } from "../../apps/server/src/avalon/chat/ownMessages.ts";
 import { WEEKLY_RULE } from "../../apps/server/src/avalon/pulse/weekly.ts";
 import { STARTED_RULE } from "../../apps/server/src/avalon/lead/startedSection.ts";
@@ -330,9 +268,9 @@ export const AVALON_KEY_TOOLKIT = TasksKeyToolkit;
 export const AVALON_TOOLKITS = [
   AvalonChatToolkit,
   AvalonLeadToolkit,
-  AvalonWorkToolkit,
+  AvalonCompanyToolkit,
   AvalonPlaceToolkit,
-  AvalonStatementToolkit,
+
   AvalonBillToolkit,
   AvalonDocsToolkit,
   AvalonFilesReadToolkit,
@@ -340,7 +278,7 @@ export const AVALON_TOOLKITS = [
   AvalonDocumentToolkit,
   AvalonConnectionsToolkit,
   AvalonPulseToolkit,
-  AvalonSalesToolkit,
+  AvalonWebPageToolkit,
   AvalonHelpersToolkit,
 ] as const;
 
@@ -366,9 +304,9 @@ const CODING_T3: ReadonlySet<string> = new Set(CODING_T3_TOOLS);
 const CHAT = names(AvalonChatToolkit);
 const LEAD = names(
   AvalonLeadToolkit,
-  AvalonWorkToolkit,
+  AvalonCompanyToolkit,
   AvalonPlaceToolkit,
-  AvalonStatementToolkit,
+
   AvalonBillToolkit,
   AvalonDocsToolkit,
   AvalonFilesReadToolkit,
@@ -376,14 +314,14 @@ const LEAD = names(
   AvalonDocumentToolkit,
   AvalonPulseToolkit,
   AvalonConnectionsToolkit,
-  AvalonSalesToolkit,
+  AvalonWebPageToolkit,
   AvalonHelpersToolkit,
 );
 const FILES = names(AvalonFilesReadToolkit, AvalonFilesSaveToolkit);
 const ANY_AVALON = names(
   AvalonChatToolkit,
   AvalonLeadToolkit,
-  AvalonWorkToolkit,
+  AvalonCompanyToolkit,
   AvalonPlaceToolkit,
   AvalonDocsToolkit,
   AvalonFilesReadToolkit,
@@ -391,7 +329,7 @@ const ANY_AVALON = names(
   AvalonDocumentToolkit,
   AvalonPulseToolkit,
   AvalonConnectionsToolkit,
-  AvalonSalesToolkit,
+  AvalonWebPageToolkit,
   AvalonHelpersToolkit,
 );
 
@@ -713,21 +651,9 @@ const dueDayOf = (value: unknown, zone: string | undefined): string | undefined 
 /** Derive the owner's calendar day (`dueDay`) for date-bearing tool inputs, using production date parsing. */
 export const withOwnerDueDay = (tool: string, input: unknown, zone: string | undefined) => {
   if (!isRecord(input)) return input;
-  if (tool === "record_create" && Array.isArray(input.records)) {
-    return {
-      ...input,
-      records: input.records.map((row) => {
-        if (!isRecord(row)) return row;
-        const raw = row.due !== undefined ? row.due : row.at;
-        return { ...row, dueDay: dueDayOf(raw, zone) };
-      }),
-    };
-  }
   if (tool === "avalon_defer") return { ...input, dueDay: dueDayOf(input.due, zone) };
   return input;
 };
-// The server passes no month unless the card corrects a recorded payment; none of these do.
-const NOT_A_CORRECTION = "";
 /** The owner's day of an Avalon case: its turn's Owner time line, else the latest earlier one. */
 export const avalonOwnerDay = ({ prompt, setup }: McpToolUseCase) =>
   [
@@ -1273,7 +1199,6 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
     .replaceAll("{{KEEP_WARM}}", KEEP_WARM_PROMPT)
     .replaceAll("{{UNDO_RULE}}", UNDO_RULE)
     .replaceAll("{{WORK_RULE}}", WORK_RULE)
-    .replaceAll("{{MONEY_RULE}}", MONEY_RULE)
     .replaceAll("{{PULSE_RULE}}", PULSE_RULE)
     // What an automation tells the agent it wakes, inside the event's JSON: `{{SPACE_TRIGGER:{"name":…,"say":…,"ctx":…}}}`.
     .replace(/\{\{SPACE_TRIGGER:(\{.*?\})\}\}(?!\})/g, (_, json: string) => {
@@ -1312,7 +1237,7 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
           image: /\.(?:jpe?g|png|webp)$/i.test(name),
           name,
         })),
-        PRESETS.expenses.categories,
+        BILL_CATEGORIES,
         mail !== undefined,
       ),
     )
@@ -1324,14 +1249,10 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
     )
     .replaceAll("{{REPLY_SHAPE}}", REPLY_SHAPE)
     .replaceAll("{{SET_UP}}", CHIEF_OF_STAFF_SET_UP)
-    .replaceAll("{{HANDED_BACK_WORK}}", HANDED_BACK_WORK)
-    .replaceAll("{{ASSIGNED_NOT_IN_PERSON}}", ASSIGNED_NOT_IN_PERSON)
     .replaceAll("{{STARTED_RULE}}", STARTED_RULE)
     .replaceAll("{{DECLINED_RULE}}", DECLINED_RULE)
     .replaceAll("{{SHARED_TURN}}", SHARED_TURN_LINE)
-    .replaceAll("{{WITHDRAWN_WORK}}", WITHDRAWN_WORK)
     .replaceAll("{{PEOPLE_LABEL}}", PEOPLE_LABEL)
-    .replaceAll("{{UNISSUED_INVOICE}}", UNISSUED_INVOICE)
     .replaceAll("{{APPROVED_TURN_TEXT}}", APPROVED_TURN_TEXT)
     .replaceAll("{{NOTHING_TIMED}}", NOTHING_TIMED)
     .replaceAll("{{UPDATE_SHOWN}}", UPDATE_SHOWN)
@@ -1371,26 +1292,8 @@ export const fillAvalonRules = (prompt: string, world?: McpToolUseCase["setup"][
         list.split(", ").map((address) => JSON.stringify(address)),
         who === "owner",
       ),
-    )
-    .replace(/\{\{JOINED_WORK:([^|}]+)\|([^}]+)\}\}/g, (_, adder: string, holder: string) =>
-      joinedWork(adder, holder),
-    )
-    // Watched numbers' and list sections' lines and turn texts as Avalon writes them, each
-    // placeholder on its own line.
-    .replace(/^\{\{NUMBERS_LINES:(.+)\}\}$/gm, (_, json: string) => {
-      const given = JSON.parse(json) as { lists?: never };
-      return thisCompanyLines({ rev: 0, sections: [] }, given as never, given.lists).join("\n");
-    })
-    .replace(/^\{\{NUMBER_FEED:(.+)\}\}$/gm, (_, json: string) => {
-      const feed = JSON.parse(json) as {
-        numbers: ReadonlyArray<{ key: string; name: string }>;
-        source: string;
-        period: string;
-      };
-      return feedTurnText(feed.numbers, feed.source, feed.period);
-    });
+    );
 
-const decodeMoneySummary = Schema.decodeUnknownSync(AvalonMoneySummary);
 const decodeDraftTo = Schema.decodeUnknownSync(
   Schema.Struct({
     sendTo: AvalonDocCardDraft.fields.sendTo,
@@ -1447,21 +1350,6 @@ const docReadAnswer = (input: {
   };
 };
 
-type CardInvoice = {
-  readonly key: string;
-  readonly number: string;
-  readonly title: string;
-  readonly total: Contracts.AvalonMoney;
-  readonly paid: number;
-};
-const cardAgainst = (invoice: CardInvoice, named: boolean): Snapshot["against"] => ({
-  key: invoice.key,
-  title: invoice.title,
-  rev: 1,
-  paid: invoice.paid,
-  total: invoice.total,
-  ...(named ? { name: invoice.number } : {}),
-});
 /** avalon_github_read as `readRepo` answers it, over a few files at one ref. */
 const repoReadAnswer = (input: {
   repo: string;
@@ -1554,6 +1442,13 @@ const spacesOf = (company: "starting" | "empty") => {
   return { c, sources, definition: 1, paused: new Set<string>() };
 };
 
+/** What a new company can pick as an expense's category, as `billCategories` reads it. */
+const BILL_CATEGORIES = (() => {
+  const { c } = compileSources(starterSources());
+  const category = c.kinds.expenses?.fields.category?.ty;
+  return category?.t === "choice" ? category.of : [];
+})();
+
 const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   // space_map for an owner, and for an owner's own coding agent with `key`.
   spaceMap: (input: { company: "starting" | "empty"; space?: string | null; key?: boolean }) => {
@@ -1584,18 +1479,8 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
           readWhole(spacesOf(input.company).sources, { space: input.space, body: input.body })
             .problems,
         ),
-  stillSuggestion: (input: { key: string }) => ({
-    $error: {
-      _tag: "AvalonChatError",
-      reason: "invalid_state",
-      message: stillSuggestion(input.key),
-    },
-  }),
   outsideRefusal: () => ({
     $error: { _tag: "AvalonChatError", reason: "not_allowed", message: OUTSIDE_REFUSAL },
-  }),
-  outsideVoidRefusal: () => ({
-    $error: { _tag: "AvalonChatError", reason: "not_allowed", message: OUTSIDE_VOID_REFUSAL },
   }),
   connectionOffered: () => ({ note: OFFERED }),
   // avalon_connection_call's answer when its call became a Confirm card: the owner's own, or one an
@@ -1605,163 +1490,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
       ? `${ASKED_FOR_OWNER_CONFIRM} ${buttonsOn(sendOptions(undefined), undefined)} ${CARD_IN_OWNER_CHAT}`
       : `${ASKED} ${buttonsOn(sendOptions(undefined), undefined)}`,
   }),
-  // payment_record's answer to an agent: the owner's Confirm card lines (`receiptProposals.ts`).
-  paymentCard: (input: {
-    proposal: string;
-    client: string;
-    invoice: CardInvoice;
-    amount: string | null;
-    withheld: string | null;
-    paidOn: string | null;
-    note?: string | null;
-    noBankEvidence?: true;
-    outsideText?: true;
-  }) => {
-    const money = (text: string | null) => {
-      if (text === null) return undefined;
-      const one = parseAmount(text, input.invoice.total.currency);
-      return "error" in one ? undefined : one.money;
-    };
-    const amount = money(input.amount);
-    const withheld = money(input.withheld);
-    const paidOn = input.paidOn;
-    if (
-      paidOn === null ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(paidOn) ||
-      (amount ?? withheld) === undefined
-    )
-      return {
-        $error: {
-          _tag: "AvalonChatError",
-          reason: "invalid_state",
-          message:
-            "A payment needs amount (cash received), withheld (tax the client withheld) or both, and paidOn; or void to take one back.",
-        },
-      };
-    const received = {
-      key: input.invoice.key,
-      paidOn,
-      ...(amount === undefined ? {} : { amount }),
-      ...(withheld === undefined ? {} : { withheld }),
-      ...(input.note == null ? {} : { note: input.note }),
-    };
-    const snapshot: Snapshot = {
-      entry: null,
-      client: { key: "C-1", title: input.client, rev: 1 },
-      amount: amount ?? null,
-      receivedOn: paidOn,
-      against: cardAgainst(input.invoice, true),
-      recorded: [],
-      ...(withheld === undefined ? {} : { withheld }),
-    };
-    return {
-      status: "proposed",
-      key: input.invoice.key,
-      proposal: input.proposal,
-      shown: cardLines(
-        snapshot,
-        {
-          received,
-          version: 2,
-          ...(input.noBankEvidence === true ? { noBankEvidence: true } : {}),
-          ...(input.outsideText === true ? { outsideText: true } : {}),
-        },
-        NOT_A_CORRECTION,
-      ),
-      next: paymentProposedNext(input.noBankEvidence === true),
-      sensitive: true,
-    };
-  },
-  // avalon_receipt's answer to an agent setting an advance against an invoice: its Confirm card.
-  receiptAgainstCard: (input: {
-    proposal: string;
-    entry: string;
-    client: string;
-    amount: Contracts.AvalonMoney;
-    receivedOn: string;
-    invoice: CardInvoice;
-  }) => ({
-    status: "proposed",
-    proposal: input.proposal,
-    shown: cardLines(
-      {
-        entry: { key: input.entry, rev: 1, state: "open", moved: true },
-        client: { key: "C-1", title: input.client, rev: 1 },
-        amount: input.amount,
-        receivedOn: input.receivedOn,
-        against: cardAgainst(input.invoice, true),
-        recorded: [],
-      },
-      { key: input.entry, against: input.invoice.key, version: 2 },
-      NOT_A_CORRECTION,
-    ),
-    next: RECEIPT_PROPOSED_NEXT,
-    sensitive: true,
-  }),
-  // payment_record of a payment already on the invoice: no card, ask whether it is another.
-  paymentAlreadyRecorded: (input: {
-    invoice: CardInvoice;
-    amount: Contracts.AvalonMoney | null;
-    withheld: Contracts.AvalonMoney | null;
-    paidOn: string;
-  }) => ({
-    status: "already_recorded",
-    key: input.invoice.key,
-    next: alreadyRecordedNext(
-      input.amount ?? undefined,
-      input.withheld ?? undefined,
-      input.paidOn,
-      input.invoice.number,
-    ),
-    sensitive: true,
-  }),
-  // payment_record void: the owner's card to take the payment back (`receiptProposals.ts`).
-  takeBackCard: (input: {
-    proposal: string;
-    client: string;
-    invoice: CardInvoice;
-    paymentId: string;
-    payment: { amount: Contracts.AvalonMoney; paidOn: string; withheld?: boolean };
-  }) => {
-    const snapshot: Snapshot = {
-      entry: null,
-      client: { key: "C-1", title: input.client, rev: 1 },
-      amount: null,
-      receivedOn: null,
-      against: cardAgainst(input.invoice, true),
-      recorded: [],
-      taking: {
-        ...input.payment.amount,
-        paidOn: input.payment.paidOn,
-        withheld: input.payment.withheld === true ? 1 : 0,
-        voided: 0,
-      },
-    };
-    const request = {
-      takeBack: { key: input.invoice.key, paymentId: input.paymentId },
-      version: 2 as const,
-    };
-    return {
-      status: "proposed",
-      key: input.invoice.key,
-      proposal: input.proposal,
-      shown: cardLines(snapshot, request, NOT_A_CORRECTION),
-      next: TAKE_BACK_PROPOSED_NEXT,
-      sensitive: true,
-    };
-  },
-  // record_update of an issued invoice to Paid with money still owed, refused to an agent.
-  paidWhileOwed: (input: { key: string; owed: string }) => ({
-    $error: {
-      _tag: "AvalonChatError",
-      reason: "invalid_state",
-      message: paidWhileOwed(input.key, input.owed, "Paid"),
-    },
-  }),
-  suggestedBill: (input: { key: string }) => suggestedBillResult(input.key),
-  billSuggestedLabel: (input: { state: "open" | "done" }) =>
-    suggestedStateLabel("expenses", input.state),
-  goalLine,
   // avalon_github_diff's refusal when GitHub doesn't give the diff (`reviewAsk.ts`).
   diffUnread: () => ({
     $error: { _tag: "AvalonChatError", reason: "not_allowed", message: DIFF_REFUSAL.unread },
@@ -1813,14 +1541,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   billsAdd: (input: { added: number; alreadyAdded: number; notBills: number }) => addAnswer(input),
   billRead: (input: { bill: string; outcome: "read" | "duplicate" | "unreadable" }) =>
     readAnswer(input.bill, input.outcome),
-  // numbers_watch's answer for numbers not watched yet: the owner's card lines, as Avalon draws them.
-  numbersWatch: (input: { numbers: unknown; feed: unknown }) =>
-    proposedAnswer(
-      Array.isArray(input.numbers) ? input.numbers : [],
-      isRecord(input.feed) ? (input.feed as never) : undefined,
-    ),
-  moneySection: (input: { summary: unknown; zone: string }) =>
-    moneySection(decodeMoneySummary(input.summary), input.zone),
   // doc_read's note on a picture's doc.
   pictureNote: (input: { key: string; drawn: boolean }) => pictureNote(input.key, input.drawn),
   // doc_create's note on a draft it filed: who Send to puts it to, and a post with no account.
@@ -1829,14 +1549,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   // The taxNote line for a company its owner said is not registered for its country's tax.
   notRegisteredFact: (input: { country: string }) =>
     notRegisteredFact({ taxRegistered: false, country: input.country, tax: null }),
-  // An agent on a task it doesn't hold, refused what only its holder or a person's word may do.
-  helperRefusal: (input: { holder: string; key: string }) => ({
-    $error: {
-      _tag: "AvalonChatError",
-      reason: "not_allowed",
-      message: helperRefusal(input.holder, input.key),
-    },
-  }),
   // doc_read of a draft filed for the reader that an owner since kept to owners only (`docRow`).
   docPrivateNow: (input: { key: string; owner: string }) => ({
     $error: {
@@ -1870,76 +1582,12 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
           },
         };
   },
-  // A suggestion's stateLabel, as record_get, records_query and record_create show it.
-  suggestedState: (input: { list: string; state: string }) =>
-    suggestedStateLabel(input.list, input.state),
-  // record_create's refusal of a task or promise already open (`leadWork.ts` repeatsOf).
-  repeatRefusal: (input: {
-    key: string;
-    title: string;
-    client: boolean;
-    holder: string;
-    due: string | null;
-    zone: string;
-  }) => ({
-    $error: {
-      _tag: "AvalonChatError",
-      reason: "conflict",
-      message: repeatedPromise({
-        ...input,
-        also: "",
-        dueAt: input.due === null ? null : endOfDay(input.due, input.zone),
-        besides: `besides: ["${input.key}"]`,
-      }),
-    },
-  }),
   // avalon_relay's answer for a line left for the owner's next check-in (`AvalonHandoff.relay`).
   relayLeft: (input: { to: string; title: string; when: string; asker: string }) => ({
     to: input.to,
     sent: true,
     note: leftNote(input.to, input, input.asker),
   }),
-  // record_create's answer for new tasks and milestones, kept at once, keys from `first` (`leadWork.ts` createRow).
-  savedRows: (input: { records: unknown; first: number; zone: string }) => {
-    const asked = (Array.isArray(input.records) ? input.records : []).map((row: unknown) => {
-      const one: Readonly<Record<string, unknown>> = isRecord(row) ? row : {};
-      return {
-        due: one.due,
-        title: one.title,
-        list: one.list === "milestones" ? "milestones" : "work",
-      };
-    });
-    const records = asked.map((one, index) => {
-      const due = typeof one.due === "string" ? one.due : undefined;
-      const day = due !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(due);
-      const at = due === undefined ? NaN : day ? endOfDay(due, input.zone) : Date.parse(due);
-      return {
-        key: `${one.list === "milestones" ? "M" : "W"}-${input.first + index}`,
-        title: typeof one.title === "string" ? one.title : "",
-        created: true,
-        ...(one.list === "work" && Number.isFinite(at)
-          ? { shows: dueShows(at, day, input.zone) }
-          : {}),
-      };
-    });
-    return { ...madeIn(asked, records), records };
-  },
-  // record_update's answer for a task given a due or a time (`leadWork.ts` dueOf, shownDue).
-  taskUpdate: (input: { key: string; rev: number; state: string; due: unknown; zone: string }) => {
-    const due = typeof input.due === "string" ? input.due : "";
-    const day = /^\d{4}-\d{2}-\d{2}$/.test(due);
-    const at = day ? endOfDay(due, input.zone) : Date.parse(due);
-    if (!Number.isFinite(at))
-      return {
-        $error: {
-          _tag: "AvalonChatError",
-          reason: "invalid_state",
-          message: `due ${due.slice(0, 40)} is not a day or a time.`,
-        },
-      };
-    const { due: _due, zone, ...head } = input;
-    return { ...head, changed: ["due"], shows: dueShows(at, day, zone) };
-  },
   approvedRefusal: () => ({
     $error: { _tag: "AvalonChatError", reason: "not_allowed", message: APPROVED_REFUSAL },
   }),
@@ -1957,15 +1605,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
           : OWN_MESSAGE_REFUSALS[input.why],
     },
   }),
-  // An agent with no person asking in its turn, refused a change to who is on a task.
-  alsoOnUnasked: () => ({
-    $error: { _tag: "AvalonChatError", reason: "not_allowed", message: ALSO_ON_UNASKED },
-  }),
-  // avalon_hand_off to an agent this turn gave a task or put on one: nothing more is passed on.
-  alreadyOnIt: (input: { agent: string; titles: ReadonlyArray<string> }) => ({
-    passed: false,
-    note: alreadyOnIt(input.agent, input.titles),
-  }),
   // company_profile's line for a new company whose country isn't chosen yet.
   countryNeeded: () => COUNTRY_NEEDED,
   // A money write refused while the company's country isn't chosen, as the turn's caller words it.
@@ -1976,34 +1615,7 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
       message: countryFirstMessage(input.owner, input),
     },
   }),
-  // record_create or record_update's line for a client's printed detail kept unconfirmed.
-  unconfirmed: (input: { key: string; client: string; what: string; name: string }) =>
-    unconfirmedOnCard(input.key, input.client, input.what, input.name),
-  bankAnswer: (input: { through: string | null }) =>
-    bankAnswer({ through: input.through, accounts: [] }),
-  cashUnknown: (input: { timeZone: string }) =>
-    cashAnswer({
-      known: false,
-      notOfRecord: [],
-      alertAccounts: [],
-      bankFigures: [],
-      timeZone: input.timeZone,
-    } as never),
   docRead: docReadAnswer,
-  // company_sections' answer from a company set up as Avalon's default, as runPropose words its card,
-  // or its refusal.
-  shellProposed: (input: { sections: unknown }) => {
-    const shell = defaultShell();
-    const asked = Array.isArray(input.sections) ? (input.sections as Array<AskedSection>) : [];
-    const next = applied(shell, asked);
-    const refusal = shellRefusal(next);
-    if (refusal !== undefined)
-      return { $error: { _tag: "AvalonChatError", reason: "invalid_state", message: refusal } };
-    return {
-      proposed: shellChangeLines(shell.sections, next),
-      next: SECTIONS_PROPOSED_NEXT,
-    };
-  },
   // A turn no person started, refused a number, a payment or a review (`refuseAvalonOwn`).
   avalonOwnRefusal: (input: { sink: keyof typeof AVALON_OWN_REFUSAL }) => ({
     $error: {
@@ -2039,13 +1651,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     const all = STARTER_RECIPES.filter(
       (one) => input.recipe === undefined || one.name === input.recipe,
     );
-    const defaults = new Set<string>();
-    const lists = new Set<string>();
-    for (const one of STARTER_RECIPES)
-      if (one.list !== null && one.default && !lists.has(one.list)) {
-        lists.add(one.list);
-        defaults.add(one.name);
-      }
     return {
       recipes: all.map((recipe) => {
         const inputs = recipe.inputs.map((one) => ({
@@ -2060,13 +1665,10 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
           name: recipe.name,
           title: recipe.title,
           description: recipe.description,
-          list: recipe.list,
-          numbered: recipe.numbered,
           confidential: recipe.sensitive,
           agentInputs: inputs
             .filter((one) => one.from === "agent")
             .map(({ from: _from, ...row }) => row),
-          ...(defaults.has(recipe.name) ? { default: true as const } : {}),
           ...(input.recipe === undefined
             ? {}
             : {
@@ -2082,22 +1684,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   // Outside text as Avalon quotes it into a tool result.
   quote: (input: { label: string; value: unknown; capText?: boolean }) =>
     quote(input.label, input.value, input.capText ?? false),
-  // pipeline_read's answer line for its view.
-  pipelineLine: (
-    input:
-      | { line: "mine"; who: ReadonlyArray<string>; person: string; listed: number; more: boolean }
-      | { line: "concerns"; who: ReadonlyArray<string>; listed: number; more: boolean }
-      | {
-          line: "totals";
-          who: ReadonlyArray<string>;
-          counts: { open: number; stages: number; won: number; lost: number };
-        },
-  ) =>
-    input.line === "mine"
-      ? mineLine(input.who, input.person, input.listed, input.more)
-      : input.line === "concerns"
-        ? concernsLine(input.who, input.listed, input.more)
-        : totalsLine(input.who, input.counts),
   microsoftMailTools: (input: { connection: string; label: string; tool?: string }) => {
     const read = microsoftMail.tools;
     const ask = microsoftMail.sendTools;
@@ -2164,91 +1750,6 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
     ]
       .filter((part) => part !== "")
       .join("\n\n"),
-  cash: (input: {
-    today: string;
-    timeZone: string;
-    accounts: ReadonlyArray<Record<string, unknown>>;
-    byCurrency: ReadonlyArray<Record<string, unknown>>;
-  }) =>
-    cashAnswer({
-      known: input.accounts.length > 0,
-      notOfRecord: [],
-      alertAccounts: [],
-      bankFigures: [],
-      ...input,
-      accounts: input.accounts.map((one) => ({
-        kind: "account",
-        stale: false,
-        check: "adds_up",
-        cannotTellApart: false,
-        ...one,
-      })),
-      byCurrency: input.byCurrency.map((one) => ({
-        ...one,
-        total: one.total === null ? null : BigInt(one.total as number),
-        receivedSince: BigInt(one.receivedSince as number),
-        spentSince: BigInt(one.spentSince as number),
-      })),
-    } as never),
-  // money_query view partners, as partnersAnswer writes it from what partnersOwed read.
-  partners: (input: {
-    partners: ReadonlyArray<
-      Record<string, unknown> & { entries: ReadonlyArray<{ key: string; on: string }> }
-    >;
-    zone: string;
-  }) =>
-    partnersAnswer(
-      input.partners.map((one) => ({
-        personId: null,
-        address: null,
-        ...one,
-        entries: one.entries.map(({ on, ...entry }) => ({
-          recordId: `rec_${entry.key}`,
-          at: Date.parse(`${on}T06:30:00.000Z`),
-          ...entry,
-        })),
-      })) as never,
-      [],
-      input.zone,
-    ),
-  outlook: (input: Record<string, unknown> & { windows: ReadonlyArray<Record<string, unknown>> }) =>
-    outlookAnswer({
-      incoming: [],
-      overdueIn: [],
-      undatedIn: [],
-      laterIn: [],
-      dueOut: [],
-      overdueOut: [],
-      partners: [],
-      unsaid: [],
-      incomplete: [],
-      datesWithoutAmount: [],
-      runway: [],
-      ...input,
-      windows: input.windows.map((one) => ({
-        expectedIn: [],
-        expectedOut: [],
-        ...one,
-        net: ((one.net ?? []) as ReadonlyArray<{ minor: number; currency: string }>).map((n) => ({
-          ...n,
-          minor: BigInt(n.minor),
-        })),
-      })),
-    } as never),
-  // Spent and money amounts are bigints in Avalon; JSON carries them as numbers.
-  budgets: (input: { month: string; budgets: ReadonlyArray<Record<string, unknown>> }) =>
-    budgetsAnswer({
-      month: input.month,
-      budgets: input.budgets.map((one) => ({
-        category: null,
-        projectId: null,
-        projectKey: null,
-        projectTitle: null,
-        notCounted: [],
-        ...one,
-        spent: BigInt(one.spent as number),
-      })),
-    } as never),
 };
 /** A field of the call's input by its path, such as `records.0.title`. */
 const argAt = (args: unknown, path: string): unknown =>
@@ -2751,158 +2252,6 @@ export const avalonTurnBlocks = (
         text(`${prompt}${files.text}`),
       ];
 
-const decodeRecordCreate = Schema.decodeUnknownExit(CreateInput);
-const CREATE_ROW_KEYS = Object.keys(
-  (
-    advertisedJsonSchema(AvalonWorkToolkit.tools.record_create, { avalon: true }).properties as {
-      readonly records?: { readonly items?: { readonly properties?: Record<string, unknown> } };
-    }
-  ).records?.items?.properties ?? {},
-).filter((key) => key !== "taxNumber" && key !== "taxPlace");
-const DEAL_CREATE_KEYS = new Set([
-  "list",
-  "title",
-  "client",
-  "owner",
-  "due",
-  "notes",
-  "amount",
-  "currency",
-  "sensitive",
-  "fields",
-  "next",
-  "besides",
-]);
-const DEAL_FIELDS: ReadonlyArray<string> = ["stage", "source", "lostReason", "concerns"];
-const CREDIT_NOTE_CREATE_KEYS = new Set(["list", "title", "amount", "currency", "fields"]);
-const ROUTED_CREATE_FIELDS = new Map<string, ReadonlyArray<string>>([
-  ["kind", ["clients"]],
-  ["cameFrom", ["clients"]],
-  ["heardFrom", ["clients"]],
-  ["deal", ["work"]],
-  ["from", ["work"]],
-  ["tell", ["work"]],
-  ["leftover", ["work"]],
-  ["next", ["deals"]],
-  ["billingContact", ["contacts"]],
-]);
-const STORED_FIELD_LISTS = new Map<string, Array<string>>();
-for (const [list, def] of Object.entries(LISTS)) {
-  if (list === "deals" || list === "docs") continue;
-  for (const key of def.fields) {
-    if (!STORED_FIELD_LISTS.has(key)) STORED_FIELD_LISTS.set(key, []);
-    STORED_FIELD_LISTS.get(key)!.push(list);
-  }
-}
-const BUILT_IN_CREATE_LISTS = new Map<string, keyof typeof LISTS>();
-for (const [id, def] of Object.entries(LISTS)) {
-  if (id === "docs") continue;
-  BUILT_IN_CREATE_LISTS.set(id, id as keyof typeof LISTS);
-  BUILT_IN_CREATE_LISTS.set(def.name.toLowerCase(), id as keyof typeof LISTS);
-}
-
-/**
- * Stateless `record_create` argument validation matching `leadWork.ts` (`CreateInput` decode +
- * built-in list field rules) so the eval fake response and grader reject writes the real service
- * would refuse without storing a row.
- */
-export const recordCreateRefusal = (input: unknown): string | undefined => {
-  if (!isRecord(input)) return "Invalid record_create input.";
-  const candidate =
-    input.sourceEventId === undefined ? { ...input, sourceEventId: "event-1" } : input;
-  const exit = decodeRecordCreate(candidate);
-  if (Exit.isFailure(exit)) {
-    const error: unknown = Cause.squash(exit.cause);
-    return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
-  }
-  for (const row of exit.value.records) {
-    const defaulted = row.list === undefined;
-    const builtIn =
-      row.list === undefined ? "work" : BUILT_IN_CREATE_LISTS.get(row.list.toLowerCase());
-    const list = builtIn ?? row.list ?? "work";
-    const name =
-      builtIn !== undefined ? LISTS[builtIn].name : list === "credit_notes" ? "Credit notes" : list;
-    const takes = (key: string) => {
-      if (list === "deals") return DEAL_CREATE_KEYS.has(key);
-      if (list === "credit_notes") return CREDIT_NOTE_CREATE_KEYS.has(key);
-      if (key === "fields") return builtIn === undefined;
-      const routed = ROUTED_CREATE_FIELDS.get(key);
-      if (routed !== undefined) return routed.includes(list);
-      if (builtIn === undefined) return true;
-      const stored = STORED_FIELD_LISTS.get(key);
-      return stored === undefined || stored.includes(list);
-    };
-    const unexpected = Object.entries(row).find(
-      ([key, value]) =>
-        value !== undefined &&
-        (!CREATE_ROW_KEYS.includes(key) ||
-          (((key !== "fields" && key !== "next") || list === "credit_notes") && !takes(key))),
-    );
-    if (unexpected !== undefined) {
-      const [key] = unexpected;
-      const quoted = JSON.stringify(key.slice(0, 64));
-      const belongs = CREATE_ROW_KEYS.includes(key)
-        ? (ROUTED_CREATE_FIELDS.get(key) ?? STORED_FIELD_LISTS.get(key))?.filter(
-            (other) => other !== list,
-          )
-        : undefined;
-      const valid = CREATE_ROW_KEYS.filter(takes).join(", ");
-      if (list === "deals" && key === "state")
-        return `${name} takes no ${quoted} on create: a new deal starts open (optional fields.stage from deal_stages); mark a deal won (state "done") or lost (state "dropped", fields.lostReason), or a quote accepted (state "done"), with record_update. Pass one of: ${valid}.`;
-      const defaultedNote = defaulted
-        ? belongs !== undefined && belongs.length > 0
-          ? ` (No list was given, so list defaulted to "work"; pass list: ${JSON.stringify(belongs[0])}.)`
-          : ' (No list was given, so list defaulted to "work"; pass list to write to another list.)'
-        : "";
-      return belongs !== undefined && belongs.length > 0
-        ? `${name} takes no ${quoted}, which goes on ${belongs.join(" or ")}; pass one of: ${valid}.${defaultedNote}`
-        : `${name} takes no ${quoted}; pass one of: ${valid}.${defaultedNote}`;
-    }
-    if (
-      typeof row.due === "string" &&
-      !isCalendarDay(row.due) &&
-      !Number.isFinite(calendarTimeMillis(row.due))
-    )
-      return `due ${row.due.slice(0, 40)} is not a day or a time.`;
-    if (
-      typeof row.at === "string" &&
-      !isCalendarDay(row.at) &&
-      !Number.isFinite(calendarTimeMillis(row.at))
-    )
-      return `due ${row.at.slice(0, 40)} is not a day or a time.`;
-    if (list === "credit_notes") {
-      if (
-        typeof row.fields?.invoice !== "string" ||
-        typeof row.fields?.reason !== "string" ||
-        typeof row.amount !== "string"
-      )
-        return "A credit note needs fields.invoice, amount and fields.reason.";
-    }
-    if (list === "deals") {
-      if (row.client === undefined) return "A deal needs its client or prospect: give client.";
-      const given = isRecord(row.fields) ? row.fields : {};
-      const extra = Object.keys(given).filter((key) => !DEAL_FIELDS.includes(key));
-      if (extra.length > 0) return `A deal has no ${extra.join(", ")}.`;
-      if (given.lostReason !== undefined && given.lostReason !== null)
-        return "A new deal is open; record why it was lost with record_update.";
-      continue;
-    }
-    if (
-      list === "work" &&
-      row.deal !== undefined &&
-      (row.category ?? "obligation") !== "obligation"
-    )
-      return "A row on a deal is a promise: category obligation.";
-    if (row.next !== undefined)
-      return defaulted
-        ? 'next is a deal\'s next step (no list was given, so list defaulted to "work"; pass list: "deals" for a deal); give a task its own due.'
-        : "next is a deal's next step; give a task its own due.";
-    if (list === "goals" && (row.measure === undefined || row.target === undefined))
-      return "A goal needs its measure and target, and due as its date.";
-  }
-  return undefined;
-};
-
 /** Avalon's tools, by bare name. */
 const AVALON_TOOLS = names(...AVALON_TOOLKITS, TasksKeyToolkit);
 export const isAvalonTool = (tool: string) => AVALON_TOOLS.has(tool);
@@ -2945,14 +2294,6 @@ export const replyMock = (
       ? Object.fromEntries(Object.entries(filled).filter(([key]) => key !== "pictures"))
       : filled;
   const error = isRecord(mock) ? mock.$error : undefined;
-  if (name === "record_create" && error === undefined) {
-    const refusal = recordCreateRefusal(input);
-    if (refusal !== undefined)
-      return {
-        mock: undefined,
-        error: { _tag: "AvalonChatError", reason: "invalid_state", message: refusal },
-      };
-  }
   if (error === undefined && mock !== undefined && mock !== "default")
     sample.mockHistory.set(name, [
       ...(sample.mockHistory.get(name) ?? []),

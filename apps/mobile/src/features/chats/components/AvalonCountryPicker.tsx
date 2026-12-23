@@ -3,7 +3,6 @@ import {
   AVALON_COMPANY,
   avalonCountryChoices,
   avalonCountryName,
-  type AvalonCountryChoice,
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
 import { type ComponentRef, use, useEffect, useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
@@ -20,14 +19,26 @@ const LIST_MAX_HEIGHT = 340;
 // Four rows: with the search field, they fit above the keyboard on the smallest iPhone.
 const KEYBOARD_LIST_MAX_HEIGHT = 192;
 
-/** A company's country, found by typing its name or code and picking from the matches. */
-export function AvalonCountryPicker(props: {
+interface Coded {
+  readonly code: string;
+  readonly name: string;
+}
+
+/** One of a long list, found by typing its name or code and picking from the matches. */
+export function AvalonCodePicker(props: {
   readonly label: string;
-  readonly value: string | null;
+  readonly icon?: "globe";
+  /** What is picked now, or the ask to pick. */
+  readonly detail: string;
+  readonly find: string;
+  readonly clear: string;
+  readonly none: string;
+  readonly choices: (query: string) => ReadonlyArray<Coded>;
+  readonly chosen: (choice: Coded) => boolean;
   readonly disabled: boolean;
   /** Opens on its search and matches, as in a sheet that holds nothing else. */
   readonly startOpen?: boolean;
-  readonly onPick: (code: string) => void;
+  readonly onPick: (choice: Coded) => void;
 }) {
   const [open, setOpen] = useState(props.startOpen === true);
   const [query, setQuery] = useState("");
@@ -39,7 +50,7 @@ export function AvalonCountryPicker(props: {
   useEffect(() => {
     if (open && keyboardUp && found.current !== null) aboveKeyboard?.(found.current);
   }, [open, keyboardUp, aboveKeyboard]);
-  const choices = avalonCountryChoices(query);
+  const choices = open ? props.choices(query) : [];
   const close = () => {
     setOpen(false);
     setQuery("");
@@ -47,9 +58,9 @@ export function AvalonCountryPicker(props: {
   return (
     <>
       <ListRow
-        icon="globe"
+        {...(props.icon === undefined ? {} : { icon: props.icon })}
         label={props.label}
-        detail={props.value === null ? AVALON_COMPANY.countryPick : avalonCountryName(props.value)}
+        detail={props.detail}
         detailEllipsizeMode="tail"
         disabled={props.disabled}
         onPress={() => (open ? close() : setOpen(true))}
@@ -60,26 +71,26 @@ export function AvalonCountryPicker(props: {
             <SearchField
               autoFocus
               inputRef={inputRef}
-              accessibilityLabel={AVALON_COMPANY.countrySearch}
-              clearAccessibilityLabel="Clear search"
-              placeholder={AVALON_COMPANY.countrySearch}
+              accessibilityLabel={props.find}
+              clearAccessibilityLabel={props.clear}
+              placeholder={props.find}
               value={query}
               onChangeText={setQuery}
             />
           </View>
           {choices.length === 0 ? (
             <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
-              {AVALON_COMPANY.countryNoMatch}
+              {props.none}
             </Text>
           ) : (
             /* oxlint-disable-next-line t3code/require-registered-list-scroll -- nested in the screen's own registered scroll view */
-            <LegendList<AvalonCountryChoice>
+            <LegendList<Coded>
               style={{ maxHeight: keyboardUp ? KEYBOARD_LIST_MAX_HEIGHT : LIST_MAX_HEIGHT }}
               nestedScrollEnabled
               keyboardShouldPersistTaps="handled"
               data={choices}
               keyExtractor={(choice) => choice.code}
-              extraData={props.value}
+              extraData={props.detail}
               estimatedItemSize={48}
               recycleItems
               renderItem={({ item: choice }) => (
@@ -90,10 +101,10 @@ export function AvalonCountryPicker(props: {
                       {choice.code}
                     </Text>
                   }
-                  selected={choice.code === props.value}
+                  selected={props.chosen(choice)}
                   separated
                   onPress={() => {
-                    props.onPick(choice.code);
+                    props.onPick(choice);
                     close();
                   }}
                 />
@@ -103,5 +114,29 @@ export function AvalonCountryPicker(props: {
         </View>
       )}
     </>
+  );
+}
+
+/** A company's country. */
+export function AvalonCountryPicker(props: {
+  readonly label: string;
+  readonly value: string | null;
+  readonly disabled: boolean;
+  readonly startOpen?: boolean;
+  readonly onPick: (code: string) => void;
+}) {
+  const { value, onPick, ...rest } = props;
+  return (
+    <AvalonCodePicker
+      {...rest}
+      icon="globe"
+      detail={value === null ? AVALON_COMPANY.countryPick : avalonCountryName(value)}
+      find={AVALON_COMPANY.countrySearch}
+      clear="Clear search"
+      none={AVALON_COMPANY.countryNoMatch}
+      choices={avalonCountryChoices}
+      chosen={(choice) => choice.code === value}
+      onPick={(choice) => onPick(choice.code)}
+    />
   );
 }

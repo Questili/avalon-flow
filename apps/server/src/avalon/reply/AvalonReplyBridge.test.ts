@@ -83,6 +83,7 @@ import {
 import * as Avalon from "../layer.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
 import * as LeadDocs from "../docs/leadDocs.ts";
+import { addRecord, openStudio } from "../access/studio.testkit.ts";
 import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
@@ -1223,20 +1224,19 @@ it.effect.each(["heading", "long page", "long line", "indented code"] as const)(
 
 it.effect("names a record in a reply part however long the name makes it", () =>
   Effect.gen(function* () {
-    const { fake, runId, complete, posted, owner, sql } = yield* setup({
+    const { fake, runId, complete, posted, owner } = yield* setup({
       ask: "What should I do?",
     });
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${owner.orgId}, 'work', 'Work', 'W', 1, 0)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-      owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-      VALUES (${owner.orgId}, 'loading-slot', 'work', 'W-1', 'Confirm Tidewater loading slot', 'open',
-        'person', ${owner.personId}, 'person', 'fixture', 0, 0, '{}')`;
-    const body = `${"a".repeat(15_996)} W-1`;
+    yield* openStudio(owner.orgId);
+    const id = yield* addRecord(owner.orgId, "tasks", { title: "Confirm Tidewater loading slot" });
+    const body = `${"a".repeat(15_999 - id.length)} ${id}`;
     fake.items = [text("a", 1, body, runId)];
     yield* complete;
     const [stored] = yield* posted;
-    assert.strictEqual(stored?.body, `${"a".repeat(15_996)} Confirm Tidewater loading slot`);
+    assert.strictEqual(
+      stored?.body,
+      `${"a".repeat(15_999 - id.length)} Confirm Tidewater loading slot`,
+    );
   }).pipe(Effect.provide(layer)),
 );
 

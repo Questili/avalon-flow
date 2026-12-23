@@ -1,11 +1,11 @@
 {
-  "mcpToolListJsonBytes": 73344,
-  "avalonToolListJsonBytes": 3590,
+  "mcpToolListJsonBytes": 73227,
+  "avalonToolListJsonBytes": 3586,
   "avalonInstructionsBytes": {
     "owner": 11950,
     "confined": 11939
   },
-  "avalonSharedInstructionsHash": "2de9dfa7b0bfd9b653da23734f824ea8ab24b968f7f1a61c6bf6f808dae3a7ee",
+  "avalonSharedInstructionsHash": "3aafc8d1756ec1e5235578109add1c360330d202b9f6175ded7bfb6121a2e0b6",
   "avalonLeadOwnerNativeTools": ["Bash", "Read", "Edit", "Write", "WebSearch"],
   "avalonLeadToolBytes": {
     "agent_update": {
@@ -44,33 +44,13 @@
       "desc": 271,
       "schema": 135
     },
-    "budget_set": {
-      "desc": 392,
-      "schema": 398
-    },
-    "client_read": {
-      "desc": 544,
-      "schema": 75
-    },
     "company_profile": {
       "desc": 1088,
       "schema": 836
     },
-    "company_sections": {
-      "desc": 571,
-      "schema": 625
-    },
-    "dates_query": {
-      "desc": 311,
-      "schema": 278
-    },
-    "deal_stages": {
-      "desc": 158,
-      "schema": 46
-    },
     "doc_create": {
       "desc": 1108,
-      "schema": 1541
+      "schema": 1420
     },
     "doc_edit": {
       "desc": 781,
@@ -85,11 +65,11 @@
       "schema": 232
     },
     "doc_move": {
-      "desc": 350,
+      "desc": 349,
       "schema": 823
     },
     "files_list": {
-      "desc": 315,
+      "desc": 261,
       "schema": 157
     },
     "files_read": {
@@ -109,7 +89,7 @@
       "schema": 105
     },
     "files_trash": {
-      "desc": 59,
+      "desc": 53,
       "schema": 73
     },
     "files_restore": {
@@ -133,15 +113,15 @@
       "schema": 467
     },
     "docs_search": {
-      "desc": 300,
-      "schema": 422
+      "desc": 279,
+      "schema": 170
     },
     "avalon_ask": {
-      "desc": 793,
-      "schema": 800
+      "desc": 757,
+      "schema": 733
     },
     "avalon_cancel": {
-      "desc": 297,
+      "desc": 256,
       "schema": 81
     },
     "avalon_chart": {
@@ -149,11 +129,11 @@
       "schema": 2080
     },
     "avalon_chat_post": {
-      "desc": 547,
-      "schema": 346
+      "desc": 391,
+      "schema": 292
     },
     "avalon_chat_read": {
-      "desc": 280,
+      "desc": 283,
       "schema": 271
     },
     "avalon_chat_search": {
@@ -169,7 +149,7 @@
       "schema": 231
     },
     "avalon_connection_call": {
-      "desc": 1008,
+      "desc": 980,
       "schema": 178
     },
     "avalon_connection_key": {
@@ -185,12 +165,12 @@
       "schema": 83
     },
     "avalon_connection_tools": {
-      "desc": 994,
+      "desc": 882,
       "schema": 88
     },
     "avalon_defer": {
-      "desc": 640,
-      "schema": 851
+      "desc": 480,
+      "schema": 847
     },
     "avalon_document": {
       "desc": 1327,
@@ -198,15 +178,15 @@
     },
     "avalon_github_comment": {
       "desc": 356,
-      "schema": 269
+      "schema": 243
     },
     "avalon_github_diff": {
       "desc": 147,
       "schema": 146
     },
     "avalon_github_link": {
-      "desc": 172,
-      "schema": 161
+      "desc": 207,
+      "schema": 210
     },
     "avalon_github_read": {
       "desc": 679,
@@ -217,20 +197,16 @@
       "schema": 451
     },
     "avalon_github_review_ask": {
-      "desc": 770,
+      "desc": 755,
       "schema": 134
     },
     "avalon_github_watch": {
-      "desc": 344,
+      "desc": 210,
       "schema": 302
     },
     "avalon_hand_off": {
-      "desc": 1622,
+      "desc": 1611,
       "schema": 741
-    },
-    "avalon_issue": {
-      "desc": 1406,
-      "schema": 405
     },
     "avalon_journal": {
       "desc": 130,
@@ -245,12 +221,8 @@
       "schema": 171
     },
     "avalon_react": {
-      "desc": 317,
+      "desc": 235,
       "schema": 221
-    },
-    "avalon_receipt": {
-      "desc": 1099,
-      "schema": 817
     },
     "avalon_recipe_undo": {
       "desc": 223,
@@ -265,11 +237,11 @@
       "schema": 768
     },
     "avalon_schedule": {
-      "desc": 859,
+      "desc": 844,
       "schema": 959
     },
     "avalon_schedule_control": {
-      "desc": 137,
+      "desc": 107,
       "schema": 152
     },
     "avalon_send": {
@@ -285,23 +257,19 @@
       "schema": 176
     },
     "avalon_ui": {
-      "desc": 1929,
+      "desc": 1585,
       "schema": 68
     },
     "avalon_visual": {
-      "desc": 2429,
-      "schema": 190
+      "desc": 2137,
+      "schema": 138
     },
     "avalon_widget_upsert": {
       "desc": 266,
       "schema": 1307
     },
-    "list_define": {
-      "desc": 651,
-      "schema": 5312
-    },
     "mail_rule": {
-      "desc": 446,
+      "desc": 439,
       "schema": 960
     },
     "memory_label": {
@@ -317,8 +285,8 @@
       "schema": 510
     },
     "memory_write": {
-      "desc": 1769,
-      "schema": 1896
+      "desc": 1758,
+      "schema": 1843
     },
     "message_replace": {
       "desc": 593,
@@ -328,113 +296,41 @@
       "desc": 669,
       "schema": 117
     },
-    "money_in_check": {
-      "desc": 774,
-      "schema": 288
-    },
-    "money_propose": {
-      "desc": 1122,
-      "schema": 292
-    },
-    "money_query": {
-      "desc": 1092,
-      "schema": 579
-    },
-    "money_summary": {
-      "desc": 432,
-      "schema": 46
-    },
-    "number_record": {
-      "desc": 250,
-      "schema": 360
-    },
-    "numbers_read": {
-      "desc": 289,
-      "schema": 133
-    },
-    "numbers_watch": {
-      "desc": 401,
-      "schema": 1196
-    },
-    "payment_record": {
-      "desc": 1274,
-      "schema": 858
-    },
     "people_read": {
       "desc": 278,
       "schema": 46
     },
     "people_update": {
-      "desc": 339,
+      "desc": 326,
       "schema": 866
     },
-    "pipeline_read": {
-      "desc": 723,
-      "schema": 93
-    },
-    "project_note": {
-      "desc": 191,
-      "schema": 135
-    },
     "pulse_handle": {
-      "desc": 855,
-      "schema": 1014
+      "desc": 801,
+      "schema": 928
     },
     "pulse_nudge": {
-      "desc": 291,
-      "schema": 446
+      "desc": 284,
+      "schema": 450
     },
     "pulse_read": {
-      "desc": 283,
-      "schema": 529
-    },
-    "record_assign": {
-      "desc": 558,
-      "schema": 946
-    },
-    "record_comment": {
-      "desc": 343,
-      "schema": 208
-    },
-    "record_create": {
-      "desc": 3005,
-      "schema": 4455
-    },
-    "record_get": {
-      "desc": 230,
-      "schema": 183
-    },
-    "record_hand_back": {
-      "desc": 324,
-      "schema": 254
-    },
-    "record_link": {
-      "desc": 162,
-      "schema": 158
-    },
-    "record_update": {
-      "desc": 1454,
-      "schema": 4031
-    },
-    "records_query": {
-      "desc": 1021,
-      "schema": 1501
+      "desc": 305,
+      "schema": 336
     },
     "space_check": {
       "desc": 176,
       "schema": 155
     },
     "space_do": {
-      "desc": 240,
-      "schema": 1019
+      "desc": 174,
+      "schema": 955
     },
     "space_draft": {
       "desc": 271,
       "schema": 851
     },
     "space_find": {
-      "desc": 148,
-      "schema": 1064
+      "desc": 124,
+      "schema": 1041
     },
     "space_guide": {
       "desc": 110,
@@ -445,40 +341,20 @@
       "schema": 148
     },
     "space_manage_ask": {
-      "desc": 182,
-      "schema": 460
+      "desc": 228,
+      "schema": 571
     },
     "space_publish_ask": {
       "desc": 125,
       "schema": 155
     },
-    "space_catalogue": {
-      "desc": 310,
-      "schema": 149
-    },
-    "space_read": {
-      "desc": 408,
-      "schema": 409
-    },
-    "space_shape": {
-      "desc": 1277,
-      "schema": 4916
-    },
-    "statement_read": {
-      "desc": 1389,
-      "schema": 2068
-    },
-    "statement_rows": {
-      "desc": 667,
-      "schema": 502
-    },
-    "touch_log": {
-      "desc": 362,
-      "schema": 581
-    },
     "web_page": {
-      "desc": 549,
+      "desc": 535,
       "schema": 108
+    },
+    "space_trigger": {
+      "desc": 363,
+      "schema": 1503
     }
   },
   "avalonLeadPromptBytes": {

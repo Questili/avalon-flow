@@ -12,8 +12,6 @@ import { takenPrivateSql } from "../chat/keySent.ts";
 import { linkAccessStamp } from "../chat/messageLinks.ts";
 import { historyFloor, visibleToPeople } from "../chat/sharing.ts";
 import { accessSql } from "../people/AvalonAccess.ts";
-import { shellsFor } from "../shell/listSections.ts";
-import { AVALON_OWNER_LEVEL, viewerOfPeople } from "../work/teamView.ts";
 
 const sessionDigest = (data: unknown) => sha256Hex(JSON.stringify(data));
 
@@ -39,19 +37,8 @@ export const sessionAudience = Effect.fn("AvalonSessionAudience.read")(
           person === null ? [] : [{ person, access }],
         );
         if (people.length === 0 || people.some(({ access }) => access === null)) return null;
-        // Every member's list sections in one read, not one round of reads per member.
-        const shells = yield* shellsFor(
-          orgId,
-          people.map(({ person, access }) =>
-            access === "owner" || access === "co_owner"
-              ? AVALON_OWNER_LEVEL
-              : viewerOfPeople([AvalonPersonId.make(person)]),
-          ),
-        );
-        const policy = yield* Effect.forEach(people, ({ person }, index) =>
-          linkAccessStamp(orgId, AvalonPersonId.make(person)).pipe(
-            Effect.map((stamp) => [stamp, shells[index]!.sections.map(({ id, on }) => [id, on])]),
-          ),
+        const policy = yield* Effect.forEach(people, ({ person }) =>
+          linkAccessStamp(orgId, AvalonPersonId.make(person)),
         );
         return sessionDigest([chat, members, policy]);
       }),

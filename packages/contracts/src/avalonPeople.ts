@@ -70,13 +70,6 @@ export type AvalonPersonPlaceSwitches = typeof AvalonPersonPlaceSwitches.Type;
 export const AvalonPersonPlaces = Schema.Struct({
   personId: AvalonPersonId,
   ...AvalonPersonPlaceSwitches.fields,
-  /**
-   * Always empty now. Phones built before leading became a label open Money and Clients from
-   * it, so the host never fills it; `leading` carries the label.
-   */
-  leads: Schema.Array(AvalonRecordRef),
-  /** The projects they lead: who is asked first about each. Absent from an older host. */
-  leading: Schema.optional(Schema.Array(AvalonRecordRef)),
 });
 export type AvalonPersonPlaces = typeof AvalonPersonPlaces.Type;
 
@@ -314,7 +307,7 @@ export const AvalonAccessMeResult = Schema.Struct({
   access: AvalonPersonAccess,
   // Absent from a host older than places; an owner-level person's are all on.
   places: Schema.optional(AvalonPersonPlaceSwitches),
-  /** Always empty now, as in `AvalonPersonPlaces`: older phones open places from it. */
+  /** Always empty now: older phones open places from it. */
   leads: Schema.optional(Schema.Array(AvalonRecordRef)),
   /**
    * The places this host refuses the caller, by the check Money refuses with; `docs` is never

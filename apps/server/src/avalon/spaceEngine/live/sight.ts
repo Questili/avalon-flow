@@ -13,12 +13,11 @@ import { accessSql, isOwnerLevelSql } from "../../people/AvalonAccess.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import { decide, empty, eyes, find, kindOfId, run, type Rec, type State } from "../engine.ts";
 import type { C, Node } from "../lang.ts";
-import { heldIn } from "../roles.ts";
 import { companyFacts } from "../service/companyFacts.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/pageBuilder.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
-import { kindWords, labelOf, readable } from "../service/words.ts";
+import { kindWords, partLabel, readable } from "../service/words.ts";
 import { fieldFor, topKind, type Eyes } from "../sight.ts";
 import { Query } from "../sql.ts";
 import { namesOf, readCatalog, type Catalog } from "../store/catalog.ts";
@@ -65,18 +64,7 @@ const knownPeople = Effect.fn("SpaceLive.knownPeople")(function* (asker: SpaceAs
           (row) => row.id,
         ),
       );
-  const roleRows = yield* sql<{ person: string; space: string; role: string }>`
-    SELECT r.person, r.space, r.role
-    FROM avalon_engine_roles r JOIN avalon_engine_spaces s
-      ON s.org_id = r.org_id AND s.space = r.space
-    WHERE r.org_id = ${orgId}
-    ORDER BY r.person, r.space, r.role`;
-  const byPerson = new Map<string, Array<string>>();
-  for (const row of roleRows) {
-    const held = byPerson.get(row.person) ?? [];
-    held.push(heldIn(row.space, row.role));
-    byPerson.set(row.person, held);
-  }
+  const held = yield* asker.store.holding(asker.org);
   return rows
     .filter((row) => !apart.has(row.id))
     .map((row): ActivePerson => ({
@@ -85,7 +73,7 @@ const knownPeople = Effect.fn("SpaceLive.knownPeople")(function* (asker: SpaceAs
       handle: row.handle?.trim() ?? "",
       owner: row.access === "owner" || row.access === "co_owner",
       access: row.access,
-      roles: byPerson.get(row.id) ?? [],
+      roles: held.get(row.id) ?? [],
     }));
 });
 
@@ -183,8 +171,8 @@ export const stateFromLoader = (
 };
 
 const fieldLabel = (c: C, kind: string, field: string): string => {
-  const held = c.kinds[kind]?.fields[field];
-  return held ? labelOf(field, held.d as never) : readable(field);
+  const held = c.kinds[kind];
+  return held === undefined ? readable(field) : partLabel(held, field);
 };
 
 const spaceNameOf = (
@@ -308,9 +296,12 @@ const whyPersonSees = (
   }
   const first = matchingRoles[0];
   if (first) {
-    const slash = first.held.indexOf("/");
-    const space = slash === -1 ? k.space : first.held.slice(0, slash);
-    const role = slash === -1 ? first.held : first.held.slice(slash + 1);
+    // Named as the role they were given, not a part it brings.
+    const given =
+      person.roles.find((one) => c.also[one]?.includes(first.held) === true) ?? first.held;
+    const slash = given.indexOf("/");
+    const space = slash === -1 ? k.space : given.slice(0, slash);
+    const role = slash === -1 ? given : given.slice(slash + 1);
     const spaceName = spaceNameOf(company, space);
     if (!first.grant.see) {
       const many = kindWords(top, c.kinds[top]!.d as never).many.toLowerCase();

@@ -50,7 +50,7 @@ import { leadWakeup } from "../lead/LeadDelivery.testkit.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { memoryLayer } from "../lead/layer.ts";
 import * as AvalonPulse from "../pulse/AvalonPulse.ts";
-import { addJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
+import { addJob, finishJob, publishJobs } from "../spaceEngine/waits/jobs.testkit.ts";
 import { fixtureItem } from "../memory/__fixtures__/items.ts";
 import { fakeRepository } from "../memory/__fixtures__/repository.ts";
 import * as Memory from "../memory/Memory.ts";
@@ -1255,22 +1255,6 @@ const lateJob = Effect.fn("test.lateJob")(function* () {
   });
 });
 
-const seedInvoice = Effect.fn("test.deferralInvoice")(function* (
-  invoiceDueAt = dueAt - 20 * 24 * 60 * 60_000,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`UPDATE avalon_people SET display_name = 'Rhea'
-    WHERE org_id = ${orgId} AND person_id = 'owner-a'`;
-  yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-    VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 1, 0)`;
-  yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state, owner_kind,
-    owner_id, side, due_at, amount_minor, currency, confirmed, created_by_kind, created_by_id,
-    origin_key, created_at, updated_at, fields_json)
-    VALUES (${orgId}, 'invoice', 'invoices', 'INV-12', 'Tidewater Freight', 'waiting', 'agent',
-      'lead-a', 'ours', ${invoiceDueAt}, 120_000, 'INR', 1, 'person',
-      'owner-a', 'invoice', 0, 0, '{"number":"TF/26/012"}')`;
-});
-
 it.effect(
   "an agent's own follow-up about a record a person set aside is skipped and says why; a person's still fires",
   () => {
@@ -1360,11 +1344,11 @@ it.effect(
 );
 
 it.effect("a record a person set aside skips an agent's own start at due", () => {
-  const start = makeDeferral("def-held", { trust: "agent", links: ["TF/26/012"] });
-  const closed = makeDeferral("def-already-closed", { trust: "agent", links: ["INV-12"] });
+  const start = makeDeferral("def-held", { trust: "agent", links: ["jobs:1"] });
+  const closed = makeDeferral("def-already-closed", { trust: "agent", links: ["jobs:1"] });
   return Effect.gen(function* () {
     yield* setup();
-    yield* seedInvoice(dueAt);
+    const jobId = yield* lateJob();
     const service = yield* TriggerService.AvalonTriggerService;
     yield* service.syncItem(start);
     yield* service.syncItem(closed);
@@ -1386,7 +1370,7 @@ it.effect("a record a person set aside skips an agent's own start at due", () =>
       at: yield* Clock.currentTimeMillis,
       viewer: { _tag: "owner" },
       by: { _tag: "person", personId: AvalonPersonId.make("owner-a") },
-      recordKey: "INV-12",
+      recordKey: jobId,
       action: "set",
       until: null,
       note: null,
@@ -1471,19 +1455,19 @@ it.effect(
   "a follow-up an agent set up from a pulse wake is skipped when its record is set aside",
   () => {
     const followUp = makeDeferral("def-pulse", {
-      title: "Follow up on INV-12 with Tidewater Freight",
+      title: "Follow up on jobs:1 with Tidewater Freight",
       on_due: "remind",
       trust: "external",
     });
     return Effect.gen(function* () {
       yield* setup();
-      yield* seedInvoice(dueAt);
+      const jobId = yield* lateJob();
       yield* AvalonPulse.aside({
         orgId,
         at: yield* Clock.currentTimeMillis,
         viewer: { _tag: "owner" },
         by: { _tag: "person", personId: AvalonPersonId.make("owner-a") },
-        recordKey: "INV-12",
+        recordKey: jobId,
         action: "set",
         until: null,
         note: null,
@@ -1497,47 +1481,8 @@ it.effect(
   },
 );
 
-it.effect("a follow-up about an invoice is skipped while its client is set aside", () => {
-  const followUp = makeDeferral("def-client-hold", {
-    title: "Follow up on INV-12",
-    on_due: "remind",
-    trust: "agent",
-  });
-  return Effect.gen(function* () {
-    yield* setup();
-    yield* seedInvoice(dueAt);
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
-      VALUES (${orgId}, 'tidewater', 'clients', 'C-7', 'Tidewater Freight', 'person',
-        'owner-a', 'person', 'owner-a', 'tidewater', 0, 0, '{}')`;
-    yield* sql`UPDATE avalon_records SET party_id = 'tidewater'
-      WHERE org_id = ${orgId} AND record_id = 'invoice'`;
-    const viewer = { _tag: "owner" } as const;
-    yield* AvalonPulse.aside({
-      orgId,
-      at: yield* Clock.currentTimeMillis,
-      viewer,
-      by: { _tag: "person", personId: AvalonPersonId.make("owner-a") },
-      recordKey: "C-7",
-      action: "set",
-      until: null,
-      note: null,
-      holding: { _tag: "may", forPersonId: null, onWordOf: null },
-    });
-    const { facts } = yield* AvalonPulse.read({ orgId, at: dueAt, viewer, includeHandled: true });
-    assert.isFalse(facts.some((fact) => fact.subject.key === "INV-12"));
-    yield* (yield* TriggerService.AvalonTriggerService).syncItem(followUp);
-    yield* tick(dueAt);
-    assert.equal((yield* runOf(followUp.id))?.state, "undone");
-    assert.isEmpty(yield* handedReminders());
-  }).pipe(Effect.provide(layerFor([followUp])));
-});
-
 it.effect("a follow-up about two records fires while one of them is still live", () => {
-  const title = "Follow up on INV-13 and INV-12";
+  const title = "Follow up on jobs:2 and jobs:1";
   const partial = makeDeferral("def-partly-held", { title, on_due: "remind", trust: "agent" });
   const both = makeDeferral("def-both-held", {
     title,
@@ -1547,13 +1492,13 @@ it.effect("a follow-up about two records fires while one of them is still live",
   });
   return Effect.gen(function* () {
     yield* setup();
-    yield* seedInvoice(dueAt);
+    const first = yield* lateJob();
+    const second = yield* addJob(orgId, "owner-a", {
+      what: "Tidewater supplies",
+      holder: "owner-a",
+    });
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, created_by_kind, created_by_id, origin_key, created_at, updated_at, fields_json)
-      VALUES (${orgId}, 'invoice-13', 'invoices', 'INV-13', 'Tidewater Freight supplies', 'agent',
-        'lead-a', 'person', 'owner-a', 'invoice-13', 0, 0, '{}')`;
-    const hold = Effect.fn("test.holdInvoice")(function* (recordKey: string) {
+    const hold = Effect.fn("test.holdJob")(function* (recordKey: string) {
       yield* AvalonPulse.aside({
         orgId,
         at: yield* Clock.currentTimeMillis,
@@ -1566,20 +1511,20 @@ it.effect("a follow-up about two records fires while one of them is still live",
         holding: { _tag: "may", forPersonId: null, onWordOf: null },
       });
     });
-    yield* hold("INV-12");
+    yield* hold(first);
     const service = yield* TriggerService.AvalonTriggerService;
     yield* service.syncItem(partial);
     yield* tick(dueAt);
     assert.equal((yield* runOf(partial.id))?.state, "reminded");
 
-    yield* hold("INV-13");
+    yield* hold(second);
     yield* service.syncItem(both);
     yield* tick(dueAt + 60_000);
     assert.equal((yield* runOf(both.id))?.state, "undone");
     const [skipped] = yield* sql<{ record: string }>`SELECT
       json_extract(snapshot_json, '$.skipped.record') AS record
       FROM avalon_deferral_runs WHERE org_id = ${orgId} AND item_id = ${both.id}`;
-    assert.equal(skipped?.record, "INV-12");
+    assert.equal(skipped?.record, first);
     assert.deepStrictEqual(yield* agentWakes(), [{ itemId: partial.id, lateByMs: 0 }]);
   }).pipe(Effect.provide(layerFor([partial, both])));
 });
@@ -3037,23 +2982,17 @@ it.effect(
 
 it.effect("hidden sidebar sections do not block due reminders or deferred starts", () => {
   const reminder = makeDeferral("def-rem-sec", {
-    title: "Follow up on INV-1",
+    title: "Follow up on jobs:1",
     on_due: "remind",
   });
   const start = makeDeferral("def-start-sec", {
-    title: "Start work on INV-1",
-    links: ["INV-1"],
+    title: "Start work on jobs:1",
+    links: ["jobs:1"],
     on_due: "start",
   });
   return Effect.gen(function* () {
     yield* setup();
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-      VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0)`;
-    yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind,
-      owner_id, created_by_kind, origin_key, created_at, updated_at, fields_json)
-      VALUES (${orgId}, 'invoice', 'invoices', 'INV-1', 'Invented invoice', 'person',
-        'owner', 'person', 'invoice', 0, 0, '{}')`;
+    yield* lateJob();
     const service = yield* TriggerService.AvalonTriggerService;
     yield* service.syncItem(reminder);
     yield* service.syncItem(start);
@@ -3340,10 +3279,10 @@ it.effect.each(["start", "remind", "chase"] as const)(
 );
 
 it.effect("Start again on a follow-up card goes through the follow-up list's checks", () => {
-  const hiddenSubject = makeDeferral("def-1", { title: "Check the draft", links: ["C-2"] });
+  const hiddenSubject = makeDeferral("def-1", { title: "Check the draft", links: ["jobs:2"] });
   const closedSubject = makeDeferral("def-2", {
     title: "Check the draft again",
-    links: ["C-1"],
+    links: ["jobs:1"],
     due: "2026-11-13T10:00+05:30",
   });
   const hiddenDoc = makeDeferral("def-3", {
@@ -3359,17 +3298,10 @@ it.effect("Start again on a follow-up card goes through the follow-up list's che
     yield* service.syncItem(closedSubject);
     yield* service.syncItem(hiddenDoc);
     yield* joinChat("arjun", "member");
-    yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, built_in, created_at)
-      VALUES (${orgId}, 'clients', 'Clients', 'C', 1, 0)`;
-    for (const [id, key, state, sensitive] of [
-      ["invented-open", "C-1", "open", 0],
-      ["invented-hidden", "C-2", "open", 1],
-    ] as const)
-      yield* sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, state,
-          owner_kind, owner_id, side, sensitive, confirmed, created_by_kind, created_by_id,
-          origin_key, created_at, updated_at, fields_json)
-        VALUES (${orgId}, ${id}, 'clients', ${key}, ${`Invented ${key}`}, ${state}, 'person',
-          ${`owner-${orgId}`}, 'ours', ${sensitive}, 1, 'person', ${`owner-${orgId}`}, ${id}, 0, 0, '{}')`;
+    const by = `owner-${orgId}`;
+    yield* publishJobs(orgId, by, { arjun: "crew" });
+    const open = yield* addJob(orgId, by, { what: "Invented open", holder: by });
+    yield* addJob(orgId, by, { what: "Invented hidden", holder: by, hidden: "yes" });
     assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-1")), "ok");
     assert.equal(outcome(yield* tap("undo", `owner-${orgId}`, "def-2")), "ok");
     yield* sql`INSERT INTO avalon_docs (org_id, record_id, key, title, owner_kind, owner_id, sensitive,
@@ -3384,7 +3316,7 @@ it.effect("Start again on a follow-up card goes through the follow-up list's che
     assert.equal((yield* runOf("def-1"))?.state, "undone");
 
     // Its subject closed since: nothing starts, and the tap says so.
-    yield* sql`UPDATE avalon_records SET state = 'done' WHERE org_id = ${orgId} AND key = 'C-1'`;
+    yield* finishJob(orgId, by, open);
     const closed = yield* tap("start_again", `owner-${orgId}`, "def-2");
     assert.equal(outcome(closed), "invalid_state");
     if (closed._tag === "Failure" && closed.failure._tag === "AvalonChatError")

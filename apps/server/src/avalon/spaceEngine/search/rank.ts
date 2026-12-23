@@ -2,7 +2,7 @@ import type { AvalonEngineSearchHit, AvalonEngineSearchMatchBy } from "@t3tools/
 
 import type { C, CKind } from "../lang.ts";
 import { stageLabels, standing, titleOf, typeIn, type Lookup } from "../service/shapes.ts";
-import { kindWords, labelOf } from "../service/words.ts";
+import { kindWords, partLabel } from "../service/words.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { shortKeyOf } from "./keys.ts";
 
@@ -174,10 +174,9 @@ export const verifyAndScore = (input: ScoreInput): AvalonEngineSearchHit | undef
       for (const id of ids) {
         const matched = matchedPeople.get(id);
         if (matched !== undefined) {
-          const fieldDef = kind.fields[name];
           personHits.push({
             field: name,
-            label: labelOf(name, fieldDef?.d as { words?: unknown } | undefined),
+            label: partLabel(kind, name),
             name: matched.name,
             words: matched.words,
             primary: name === waitField,

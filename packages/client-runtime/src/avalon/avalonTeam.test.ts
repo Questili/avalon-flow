@@ -199,34 +199,10 @@ describe("avalonTeamView", () => {
     expect(avalonTeammateKindEditable(away("co_owner"), "owner")).toBe(true);
   });
 
-  it("carries a member's places and says which projects they lead", () => {
-    const placed: AvalonTeamList = {
-      ...list,
-      people: [{ ...person(mira, "Mira"), access: "member" }],
-      joined: [mira],
-      invites: [],
-      places: [
-        {
-          personId: mira,
-          clients: true,
-          docs: false,
-          money: false,
-          leads: [{ recordId: "p1" as never, key: "P-1", title: "Atlas" as never }],
-        },
-      ],
-    };
-    const [row] = avalonTeamView(placed, AVALON_TEAM_NO_EDITS, owner);
-    expect([row?.detail, row?.line, row?.places?.clients]).toEqual([
-      "Leads Atlas",
-      "Teammate · Leads Atlas",
-      true,
-    ]);
-  });
-
   it("opens a teammate's page on what they can see and do, with the rest folded and removal last", () => {
     const placed: AvalonTeamList = {
       ...list,
-      places: [{ personId: mira, clients: true, docs: true, money: false, leads: [] }],
+      places: [{ personId: mira, clients: true, docs: true, money: false }],
     };
     const [, joined, invited, noAccess] = avalonTeamView(placed, AVALON_TEAM_NO_EDITS, owner);
     expect(avalonTeammatePage(joined!, "owner")).toEqual({

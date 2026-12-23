@@ -7,6 +7,7 @@ import { AvalonChatId, STORED_ID } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
+import { addRecord, openStudio } from "../access/studio.testkit.ts";
 import { createAttachmentId, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { ASK_OWNER, type FilesActor, OUTSIDE_FILES } from "./AvalonFiles.ts";
 import { isBlobCopy } from "./stored.ts";
@@ -650,7 +651,8 @@ describe("AvalonFiles", () => {
     Effect.gen(function* () {
       const { files, sql, textAt, stateDir } = yield* setup;
       yield* sql`INSERT INTO avalon_registers (org_id, register_id, name, key_prefix, created_at)
-        VALUES (${orgId}, 'docs', 'Docs', 'D', 1), (${orgId}, 'clients', 'Clients', 'C', 1)`;
+        VALUES (${orgId}, 'docs', 'Docs', 'D', 1)`;
+      yield* openStudio(orgId, "team");
       const record = (
         id: string,
         key: string,
@@ -664,12 +666,7 @@ describe("AvalonFiles", () => {
             VALUES (${orgId}, ${id}, ${key}, ${title}, 'person', ${rhea},
               'person', ${extra["origin"] ?? `seed:${id}`}, 1, 1, ${extra["state"] ?? "open"},
               ${extra["shared"] ?? 0}, ${extra["party"] ?? null}, ${extra["fields"] ?? "{}"})`
-          : sql`INSERT INTO avalon_records (org_id, record_id, register_id, key, title, owner_kind, owner_id,
-              created_by_kind, origin_key, created_at, updated_at, state, team_shared, party_id,
-              fields_json)
-            VALUES (${orgId}, ${id}, ${extra["register"] ?? "docs"}, ${key}, ${title}, 'person', ${rhea},
-              'person', ${extra["origin"] ?? `seed:${id}`}, 1, 1, ${extra["state"] ?? "open"},
-              ${extra["shared"] ?? 0}, ${extra["party"] ?? null}, ${extra["fields"] ?? "{}"})`;
+          : addRecord(orgId, "clients", { name: title });
       const version = (id: string, n: number, body: string, file: unknown = null) =>
         sql`INSERT INTO avalon_doc_versions (org_id, record_id, version, body_kind, body, title, kind,
             summary, operations_json, actor_kind, actor_id, via, wakeup_id, origin_key, created_at,
@@ -677,10 +674,10 @@ describe("AvalonFiles", () => {
           VALUES (${orgId}, ${id}, ${n}, ${file === null ? "markdown" : "file"}, ${body}, 'x',
             ${n === 1 ? "created" : "edited"}, 'Wrote it', '[]', 'agent', 'finance', 'lead', 'w-1',
             ${`seed:${id}:${n}`}, ${Date.UTC(2026, 10, 20)}, ${file === null ? null : JSON.stringify(file)})`;
-      yield* record("c1", "C-1", "Harbourline", { register: "clients" });
+      yield* record("clients:1", "C-1", "Harbourline", { register: "clients" });
       yield* record("d1", "D-1", "Launch plan", { fields: '{"home":"company"}', shared: 1 });
       yield* version("d1", 1, "# Launch");
-      yield* record("d2", "D-2", "Pricing", { party: "c1" });
+      yield* record("d2", "D-2", "Pricing", { party: "clients:1" });
       yield* version("d2", 1, "# Prices");
       yield* record("d3", "D-3", "Old notes", { state: "dropped" });
       yield* version("d3", 1, "# Old");

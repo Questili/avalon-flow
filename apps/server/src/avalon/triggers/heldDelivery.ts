@@ -48,7 +48,6 @@ export const HELD_ID = STORED_ID.held;
  * follows. Posted already, so it is never a chat line; their banner waits for the hours' end.
  */
 export const DM_NEWS = STORED_ID.dmNews;
-const TASK_NEWS = STORED_ID.taskNews;
 const GIVEN_HELD = "avalon-given:";
 const PARTICIPANT_HELD = "avalon-part:";
 const isGivenHeld = (kind: string) =>
@@ -127,7 +126,6 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* Clock.currentTimeMillis;
-  yield* deliverNews(orgId, now, push);
   yield* deliverDms(orgId, now, push);
   yield* settleStranded(orgId, now);
   const rows = yield* sql<{
@@ -149,7 +147,6 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
     FROM avalon_held_posts
     WHERE org_id = ${orgId} AND delivered_at IS NULL
       AND (deliver_at <= ${now} OR why_code IN ('quiet_hours', 'off_hours', 'away'))
-      AND substr(kind, 1, ${TASK_NEWS.length}) != ${TASK_NEWS}
       AND substr(kind, 1, ${DM_NEWS.length}) != ${DM_NEWS}
       AND NOT ${reservedByCheckIn(sql)}
     ORDER BY held_at, rowid`;
@@ -164,7 +161,7 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
     readonly first: (typeof rows)[number];
     readonly ids: ReadonlyArray<string>;
     readonly body: string;
-    readonly facts: ReadonlyArray<string>;
+    readonly about: ReadonlyArray<string>;
     readonly composer: {
       readonly composedIn?: { readonly agentId: AvalonAgentId; readonly wakeupId: string };
     };
@@ -194,7 +191,7 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
       deliver: Effect.fn("AvalonQuiet.deliverHeldGroup")(function* (
         event: SourceEvent<HeldGroupPayload>,
       ) {
-        const { first, ids, body, facts, composer } = event.payload;
+        const { first, ids, body, about, composer } = event.payload;
         yield* chat.notice({
           orgId,
           chatId: AvalonChatId.make(first.chatId),
@@ -211,12 +208,8 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
         });
         yield* sql`UPDATE avalon_held_posts SET delivered_at = ${now}
             WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}`;
-        // Its push is about what the held line was: the same facts.
-        yield* noteAbout(
-          orgId,
-          `${HELD_ID}${first.holdId}`,
-          facts.map((key) => `fact:${key}`),
-        );
+        // Its push is about what the held line was.
+        yield* noteAbout(orgId, `${HELD_ID}${first.holdId}`, about);
       }),
     },
   });
@@ -243,7 +236,8 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
       continue;
     }
     // Avalon's notice of facts that all settled while it waited says nothing true any more.
-    const facts = yield* aboutOf(orgId, first.kind, "fact:");
+    const about = yield* aboutOf(orgId, first.kind, "");
+    const facts = about.flatMap((key) => (key.startsWith("fact:") ? [key.slice(5)] : []));
     if (facts.length > 0 && !(yield* factsStand(orgId, first.personId, facts, now))) {
       yield* cancelHeld(orgId, ids, chat);
       continue;
@@ -280,7 +274,7 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
             first,
             ids,
             body,
-            facts,
+            about,
             composer,
           },
         }),
@@ -298,40 +292,6 @@ export const deliverHeld = Effect.fn("AvalonQuiet.deliver")(function* (
     if (sent) posted += 1;
   }
   return posted;
-});
-
-/** Task news due: each person's from each mover is one banner, once their hold, if any, is over. */
-const deliverNews = Effect.fn("AvalonQuiet.deliverNews")(function* (
-  orgId: AvalonOrgId,
-  now: number,
-  push: Pick<AvalonPushSender["Service"], "notify"> | undefined,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const due = yield* sql<{ holdId: string; personId: AvalonPersonId; by: string | null }>`SELECT
-      hold_id AS "holdId", person_id AS "personId", json_extract(body, '$.by') AS by
-    FROM avalon_held_posts
-    WHERE org_id = ${orgId} AND delivered_at IS NULL
-      AND (deliver_at <= ${now} OR why_code IN ('quiet_hours', 'off_hours', 'away'))
-      AND substr(kind, 1, ${TASK_NEWS.length}) = ${TASK_NEWS}
-    ORDER BY held_at, rowid`;
-  const bursts = new Map<string, Array<(typeof due)[number]>>();
-  for (const row of due) {
-    const key = `${row.personId}\0${row.by}`;
-    bursts.set(key, [...(bursts.get(key) ?? []), row]);
-  }
-  for (const burst of bursts.values()) {
-    const ids = burst.map((row) => row.holdId);
-    const quietUntil = yield* personQuietUntil(orgId, burst[0]!.personId, now);
-    if (quietUntil !== undefined) {
-      yield* sql`UPDATE avalon_held_posts SET deliver_at = ${quietUntil}
-        WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}`;
-      continue;
-    }
-    // Told once: a banner lost to a crash after this is not rung twice.
-    yield* sql`UPDATE avalon_held_posts SET delivered_at = ${now}
-      WHERE org_id = ${orgId} AND hold_id IN ${sql.in(ids)}`;
-    if (push !== undefined) yield* push.notify({ _tag: "tasks", orgId, holdIds: ids });
-  }
 });
 
 /** Direct messages whose ring waited out someone's quiet hours: one banner per sender's chat. */

@@ -37,8 +37,8 @@ import { EngineImportReview, NO_ANSWERS, type ImportAnswers } from "./EngineImpo
 import { EngineImportRuns, EngineImportUndone } from "./EngineImportRuns";
 import { useEngineImportCalls, type EngineImportCalls } from "./engineTransferCalls";
 
-/** Files only the bank statement reader opens; everything else is read as rows of text. */
-const STATEMENT_FILE = /\.(?:pdf|xlsx?)$/iu;
+/** Files the host turns into rows first; everything else is read as rows of text. */
+const SHEET_FILE = /\.(?:pdf|xlsx?)$/iu;
 type ChosenFile = Extract<AvalonEngineTransferSource, { readonly _tag: "file" }>;
 
 /** A checked file, with the answers it was checked with. */
@@ -98,6 +98,12 @@ export function EngineImportPanel(props: {
   } | null>(null);
   /** Whether the statement under review adds up to its own balances. */
   const [adds, setAdds] = useState<string | null>(null);
+  /** The workbook under review, when it has other sheets to read instead. */
+  const [book, setBook] = useState<{
+    readonly file: ChosenFile;
+    readonly sheet: string;
+    readonly sheets: ReadonlyArray<string>;
+  } | null>(null);
   const sending = useRef(false);
 
   const { paused } = space;
@@ -146,14 +152,18 @@ export function EngineImportPanel(props: {
   };
   const check = (source: AvalonEngineTransferSource, label: string, answers: ImportAnswers) =>
     once("checking", () => look(source, label, answers));
-  /** The bank's rows as a table, which is then matched and checked like any other. */
-  const readStatement = (file: ChosenFile, password?: string) =>
+  /** A workbook's or a bank's rows as a table, which is then matched and checked like any other. */
+  const readSheet = (
+    file: ChosenFile,
+    how: { readonly password?: string; readonly sheet?: string } = {},
+  ) =>
     once("checking", async () => {
       const answer = await calls.statement({
         orgId,
         name: file.name,
         data: file.data,
-        ...(password === undefined ? {} : { password: Redacted.make(password) }),
+        ...(how.password === undefined ? {} : { password: Redacted.make(how.password) }),
+        ...(how.sheet === undefined ? {} : { sheet: how.sheet }),
       });
       if (!answer.ok) return answer.problem;
       if (answer.value._tag === "password") {
@@ -161,13 +171,16 @@ export function EngineImportPanel(props: {
         return null;
       }
       setLocked(null);
-      setAdds(answer.value.said);
+      const { said, sheet, sheets } = answer.value;
+      setAdds(said ?? null);
+      setBook(sheet === undefined || sheets === undefined ? null : { file, sheet, sheets });
       return look({ _tag: "paste", text: answer.value.csv }, file.name, NO_ANSWERS);
     });
   const choose = (source: AvalonEngineTransferSource, label: string) => {
     setAdds(null);
-    void (source._tag === "file" && STATEMENT_FILE.test(source.name)
-      ? readStatement(source)
+    setBook(null);
+    void (source._tag === "file" && SHEET_FILE.test(source.name)
+      ? readSheet(source)
       : check(source, label, NO_ANSWERS));
   };
   const apply = ({ source, answers, check: checked, requestId }: Review) =>
@@ -285,7 +298,7 @@ export function EngineImportPanel(props: {
               wrong={locked.wrong}
               disabled={blocked}
               checking={busy === "checking"}
-              onOpen={(password) => void readStatement(locked.file, password)}
+              onOpen={(password) => void readSheet(locked.file, { password })}
               onCancel={() => {
                 setLocked(null);
                 setProblem(null);
@@ -316,6 +329,35 @@ export function EngineImportPanel(props: {
               {gt`Start over`}
             </Button>
           </SpaceSurface>
+          {book === null ? null : (
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="engine-import-sheet"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                {gt`Sheet`}
+              </label>
+              <Select
+                disabled={blocked}
+                value={book.sheet}
+                onValueChange={(next) => {
+                  if (typeof next === "string" && next !== book.sheet)
+                    void readSheet(book.file, { sheet: next });
+                }}
+              >
+                <SelectTrigger id="engine-import-sheet" size="sm" className="w-full sm:w-64">
+                  <SelectValue>{book.sheet}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup alignItemWithTrigger={false}>
+                  {book.sheets.map((one) => (
+                    <SelectItem key={one} value={one}>
+                      {one}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          )}
           {adds === null ? null : (
             <Alert variant="info">
               <AlertDescription className="wrap-anywhere">{adds}</AlertDescription>
@@ -533,10 +575,10 @@ function Choose(props: {
         >
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium text-foreground">
-              {gt`Drop a CSV file or a bank statement here, or choose one`}
+              {gt`Drop an Excel or CSV file here, or choose one`}
             </p>
             <p className="text-xs text-muted-foreground">
-              {gt`A CSV names its columns in the first row. A statement can be the PDF or Excel file from the bank. Up to ${{ count: most }} rows at a time. Nothing is added until you say so.`}
+              {gt`One row should name the columns. A bank statement can be a PDF too. Up to ${{ count: most }} rows at a time. Nothing is added until you say so.`}
             </p>
           </div>
           <input

@@ -1,4 +1,6 @@
 import {
+  type AvalonEngineUnseen,
+  type AvalonEngineUnseenInput,
   AvalonChatError,
   type AvalonEngineActInput,
   type AvalonEngineActResult,
@@ -23,6 +25,8 @@ import {
   type AvalonEnginePageInput,
   type AvalonEnginePageView,
   type AvalonEnginePeople,
+  type AvalonEnginePublished,
+  type AvalonEngineRoleChange,
   type AvalonEnginePlaced,
   type AvalonEngineStarter,
   type AvalonEngineUndoInput,
@@ -39,7 +43,6 @@ import * as Stream from "effect/Stream";
 
 import type { PersonIdentity } from "../../chat/AvalonIdentity.ts";
 import { isOwnerLevelSql, ownerLevel } from "../../people/AvalonAccess.ts";
-import { personIn } from "../../spaces/AvalonSpaces.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
@@ -55,8 +58,11 @@ import {
   isPausedFor,
   type Drawing,
 } from "./pageBuilder.ts";
+import { fieldWord } from "../build/words.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
+import { unseenBy } from "./unseen.ts";
 import { settledAs } from "../settled.ts";
+import { activePersonIn } from "./chatRefs.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, AvalonChatError>;
@@ -66,6 +72,8 @@ export type SpaceAsker = Drawing & { readonly orgId: AvalonOrgId; readonly perso
 
 type Draft = { readonly orgId: AvalonOrgId; readonly draftId: string };
 type OneSpace = { readonly orgId: AvalonOrgId; readonly space: string };
+/** Other Spaces asked about together with it. */
+type Beside = { readonly beside?: ReadonlyArray<string> | undefined };
 type OverDraft = { readonly overDraft?: boolean | undefined };
 
 /**
@@ -96,19 +104,22 @@ export class SpaceBuilding extends Context.Service<
         readonly answer?: string | undefined;
         readonly why?: string | undefined;
       },
-    ) => Answer<AvalonEngineCard>;
-    readonly people: (asker: SpaceAsker, input: OneSpace) => Answer<AvalonEnginePeople>;
+    ) => Answer<AvalonEnginePublished>;
+    readonly people: (asker: SpaceAsker, input: OneSpace & Beside) => Answer<AvalonEnginePeople>;
+    readonly personSpaces: (
+      asker: SpaceAsker,
+      input: { readonly orgId: AvalonOrgId; readonly person: string },
+    ) => Answer<{ readonly spaces: ReadonlyArray<AvalonEnginePeople> }>;
     readonly place: (
       asker: SpaceAsker,
       input: OneSpace & { readonly into: string | null; readonly at?: number | undefined },
     ) => Answer<AvalonEnginePlaced>;
-    readonly setRole: (
+    readonly setRoles: (
       asker: SpaceAsker,
-      input: OneSpace & {
-        readonly version: number;
-        readonly role: string;
-        readonly person: string;
-        readonly has: boolean;
+      input: {
+        readonly orgId: AvalonOrgId;
+        readonly read: ReadonlyArray<{ readonly space: string; readonly version: number }>;
+        readonly changes: ReadonlyArray<AvalonEngineRoleChange>;
       },
     ) => Answer<AvalonEnginePeople>;
     readonly versions: (
@@ -208,6 +219,10 @@ export class SpaceEngine extends Context.Service<
     ) => Answer<{ readonly spaces: ReadonlyArray<AvalonEngineCard> }>;
     readonly page: (people: People, input: AvalonEnginePageInput) => Answer<AvalonEnginePageView>;
     readonly list: (people: People, input: AvalonEngineListInput) => Answer<AvalonEngineListBlock>;
+    readonly unseen: (
+      people: People,
+      input: AvalonEngineUnseenInput,
+    ) => Answer<{ readonly people: ReadonlyArray<AvalonEngineUnseen> }>;
     readonly act: (
       people: People,
       input: AvalonEngineActInput,
@@ -257,7 +272,7 @@ const make = Effect.gen(function* () {
 
   const asker = Effect.fn("SpaceEngine.asker")(
     function* (people: People, orgId: AvalonOrgId) {
-      const person = yield* personIn(people, orgId);
+      const person = yield* activePersonIn(people, orgId);
       const owner = yield* ownerLevel(orgId, person.personId);
       const who = yield* store.who(orgId, { id: person.personId, owner });
       const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
@@ -300,6 +315,26 @@ const make = Effect.gen(function* () {
   const list = Effect.fn("SpaceEngine.list")(
     function* (people: People, input: AvalonEngineListInput) {
       return yield* theirs(yield* drawList(yield* asker(people, input.orgId), input));
+    },
+    settled,
+    withSql,
+  );
+
+  const unseen = Effect.fn("SpaceEngine.unseen")(
+    function* (people: People, input: AvalonEngineUnseenInput) {
+      const one = yield* asker(people, input.orgId);
+      const staff = yield* one.staff;
+      const found = yield* unseenBy(store, one.org, one.who, staff, input);
+      const { c } = yield* store.company(one.org);
+      return {
+        people: found.map(({ person, link }): AvalonEngineUnseen => ({
+          person,
+          name: staff.find((them) => them.id === person)?.name ?? person,
+          ...(link === undefined || !one.who.owner
+            ? {}
+            : { link: fieldWord(c.def, input.kind, link) }),
+        })),
+      };
     },
     settled,
     withSql,
@@ -393,7 +428,7 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  return SpaceEngine.of({ asker, spaces, page, list, act, history, undo, pause });
+  return SpaceEngine.of({ asker, spaces, page, list, unseen, act, history, undo, pause });
 });
 
 export const layer = Layer.effect(SpaceEngine, make);

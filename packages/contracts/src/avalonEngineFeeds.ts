@@ -159,7 +159,7 @@ export const AvalonEngineFeedItemInput = Schema.Struct({
 });
 export type AvalonEngineFeedItemInput = typeof AvalonEngineFeedItemInput.Type;
 
-/** A bank's statement file as a table the import reads; the file and its password aren't kept. */
+/** A spreadsheet or a bank's statement as a table the import reads; the file and its password aren't kept. */
 export const AvalonEngineStatementTableInput = Schema.Struct({
   orgId: AvalonOrgId,
   name: Schema.String.check(Schema.isMaxLength(200)),
@@ -167,15 +167,20 @@ export const AvalonEngineStatementTableInput = Schema.Struct({
     Schema.isMaxLength(Math.ceil(AVALON_IMPORT_MAX_FILE_BYTES / 3) * 4 + 4),
   ),
   password: Schema.optional(AvalonStatementPassword),
+  /** Which sheet of a workbook to read, when not the first. */
+  sheet: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
 });
 export type AvalonEngineStatementTableInput = typeof AvalonEngineStatementTableInput.Type;
 export const AvalonEngineStatementTable = Schema.Union([
   Schema.TaggedStruct("table", {
     csv: Schema.String,
     rows: NonNegativeInt,
-    currency: Schema.String,
-    /** Whether its rows add up to its own balances, in words. */
-    said: Schema.String,
+    /** A statement's currency, and whether its rows add up to its own balances, in words. */
+    currency: Schema.optional(Schema.String),
+    said: Schema.optional(Schema.String),
+    /** The sheet these rows are from, and every sheet of the file when it has more. */
+    sheet: Schema.optional(Schema.String),
+    sheets: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.TaggedStruct("password", { wrong: Schema.Boolean }),
 ]);

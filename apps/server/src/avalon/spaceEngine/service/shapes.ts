@@ -23,7 +23,8 @@ import {
 } from "../lang.ts";
 import type { Raw, RawRow } from "../types.ts";
 import type { Rights } from "./rights.ts";
-import { kindWords, labelOf, optionLabel } from "./words.ts";
+import type { CompanyDetailName } from "../companyDetails.ts";
+import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
 
 /** Names for the ids in a page: records this person can open, and people. */
 export type Lookup = {
@@ -47,10 +48,6 @@ export const typeIn = (kind: CKind, name: string): T | undefined =>
     ? { t: "choice", of: kind.stages }
     : (kind.values[name]?.node.ty ?? kind.fields[name]?.ty ?? kind.facts[name]?.ty);
 
-const wordsFor = (kind: CKind, name: string) => {
-  const from = kind.d.fields[name] ?? kind.d.values?.[name];
-  return typeof from === "object" ? (from as { words?: unknown }) : undefined;
-};
 const stageWords = (kind: CKind, stage: string) =>
   kind.d.stages?.[stage] as { words?: unknown } | undefined;
 /** Its steps by name; given the company, also which of them finish a record. */
@@ -206,6 +203,11 @@ const changeable = (kind: CKind, name: string) => {
   const field = kind.fields[name];
   return field !== undefined && !kind.d.posted && field.d.type !== "serial" && !field.d.part;
 };
+/** The day that ends what starts on this one, when its reader may know it. */
+export const untilOf = (kind: CKind, rights: Rights, kindName: string, name: string) => {
+  const until = kind.fields[name]?.until;
+  return until !== undefined && rights.reads(kindName, until) ? until : undefined;
+};
 export const columnOf = (
   c: C,
   rights: Rights,
@@ -215,7 +217,7 @@ export const columnOf = (
   const kind = c.kinds[kindName]!;
   return {
     name,
-    label: labelOf(name, wordsFor(kind, name)),
+    label: partLabel(kind, name),
     type: valueType(typeIn(kind, name)!, kind, name, c),
     worked: kind.values[name] !== undefined,
     editable:
@@ -223,6 +225,9 @@ export const columnOf = (
       rights.fills(kindName, "edit", name) &&
       answerable(rights, kind.fields[name]!),
     ...(kind.values[name]?.late === undefined ? {} : { late: kind.values[name].late }),
+    ...(untilOf(kind, rights, kindName, name) === undefined
+      ? {}
+      : { until: untilOf(kind, rights, kindName, name) }),
   };
 };
 /** Whether an answer marked late says so now. */
@@ -233,7 +238,7 @@ export const saysLate = (late: Late | undefined, value: Raw): boolean => {
   return value === true || value === "yes" || (typeof value === "number" && value > 0);
 };
 
-const startsWith = (node: Node | undefined, { me, today, now }: Asking): Raw => {
+const startsWith = (node: Node | undefined, { me, today, now, company }: Asking): Raw => {
   switch (node?.op) {
     case "lit":
       return node.v;
@@ -243,6 +248,8 @@ const startsWith = (node: Node | undefined, { me, today, now }: Asking): Raw => 
       return today;
     case "now":
       return now ?? null;
+    case "company":
+      return company?.(node.name) ?? null;
     default:
       return null;
   }
@@ -260,6 +267,7 @@ type Asking = {
   readonly today: string;
   /** The minute it is, when whoever asks knows it. */
   readonly now?: string | undefined;
+  readonly company?: (name: CompanyDetailName) => Raw;
   readonly lookup: Lookup;
 };
 const formField = (
@@ -275,7 +283,7 @@ const formField = (
   const cell = cellOf(field.ty, start, currency, lookup);
   return {
     name,
-    label: labelOf(name, wordsFor(kind, name)),
+    label: partLabel(kind, name),
     type: valueType(field.ty, kind, name),
     need,
     ...(cell === null ? {} : { start: cell }),
@@ -482,6 +490,8 @@ export const recordDoables = (
     readonly first?: ReadonlyArray<string>;
     readonly edits: ReadonlyArray<string>;
     readonly row?: RawRow;
+    /** For the record's own page: removing one is offered there, and in a list only for an entry in a ledger. */
+    readonly own?: boolean;
   },
 ): ReadonlyArray<AvalonEngineDoable> => {
   const { c, rights } = asking;
@@ -500,8 +510,6 @@ export const recordDoables = (
     ]),
   ];
   const can = moves.flatMap((move) => moveDoable(asking, kind, move) ?? []);
-  if (kind.d.posted && rights.may(kindName, "reverse"))
-    can.push({ id: "reverse", kind: kindName, label: `Remove ${one}`, asks: [], confirm: true });
   const { waits } = askedFirst(kind);
   const edits = options.edits.filter(
     (name) =>
@@ -528,6 +536,8 @@ export const recordDoables = (
       }),
       confirm: false,
     });
+  if ((kind.d.posted || options.own) && rights.may(kindName, "reverse"))
+    can.push({ id: "reverse", kind: kindName, label: `Remove ${one}`, asks: [], confirm: true });
   return can;
 };
 
@@ -543,8 +553,8 @@ export const fitting = (
   const kind = c.kinds[row.kind]!;
   return can.flatMap(({ id, kind: of }) => {
     if (of !== row.kind || id === "add" || !rights.mayWith(row, id)) return [];
-    if (id === "reverse") return [id];
-    if (id === "edit")
+    if (id === "reverse" && kind.d.posted) return [id];
+    if (id === "edit" || (id === "reverse" && !kind.d.posted))
       return locked || (row.stage !== null && kind.d.stages?.[row.stage]?.locks) ? [] : [id];
     return row.stage !== null &&
       kind.d.moves?.[id]?.from.includes(row.stage) &&
@@ -670,6 +680,16 @@ const levelOf = (kind: CKind) => {
   return undefined;
 };
 
+/** The day that makes something late, where what is marked late turns on one day of its own. */
+const lateBy = (kind: CKind, { late, node }: CKind["values"][string]): string | undefined => {
+  if (late === undefined) return undefined;
+  const days = new Set<string>();
+  walk(node, (one) => {
+    if (one.op === "field" && kind.fields[one.name]?.ty.t === "date") days.add(one.name);
+  });
+  return days.size === 1 ? [...days][0] : undefined;
+};
+
 /** What decides how a kind is drawn. A fact resting on something this person can't see is left out. */
 export const factsOf = (c: C, rights: Rights, kindName: string): AvalonEngineFacts => {
   const kind = c.kinds[kindName]!;
@@ -677,9 +697,10 @@ export const factsOf = (c: C, rights: Rights, kindName: string): AvalonEngineFac
   const { tick } = kind.d;
   const isMove = tick !== undefined && kind.d.moves?.[tick] !== undefined;
   const level = levelOf(kind);
-  const due = kind.waits
-    .map((wait) => nameOf(wait.until))
-    .find((name) => name !== undefined && reads(name));
+  const due = [
+    ...kind.waits.map((wait) => nameOf(wait.until)),
+    ...Object.values(kind.values).map((value) => lateBy(kind, value)),
+  ].find((name) => name !== undefined && reads(name));
   return {
     ...(kind.d.posted ? { posted: true } : {}),
     ...(tick !== undefined && isMove && reads("stage") ? { tick } : {}),
@@ -740,11 +761,14 @@ export const standing = (c: C, row: RawRow, me: string, now: string) => {
   const done = finished === true;
   const late =
     !done &&
-    kind.waits.some((wait) => {
-      if (wait.until === undefined) return false;
-      if (wait.while !== undefined && answer(wait.while) !== true) return false;
-      const due = answer(wait.until);
-      return typeof due === "string" && due < now.slice(0, due.length);
-    });
+    (Object.values(kind.values).some(
+      (value) => value.late !== undefined && saysLate(value.late, row.cells[value.name] ?? null),
+    ) ||
+      kind.waits.some((wait) => {
+        if (wait.until === undefined) return false;
+        if (wait.while !== undefined && answer(wait.while) !== true) return false;
+        const due = answer(wait.until);
+        return typeof due === "string" && due < now.slice(0, due.length);
+      }));
   return { done, ...(late ? { late } : {}) };
 };

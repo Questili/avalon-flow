@@ -17,7 +17,6 @@ import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { AvalonChatService } from "../../chat/AvalonChatServiceKey.ts";
 import { AvalonIdentity } from "../../chat/AvalonIdentity.ts";
-import { AvalonRecords } from "../../work/AvalonRecords.ts";
 import { AvalonDocRenderer } from "../../gendocs/render.ts";
 import { SaveInput, SaveResult } from "../agentSave.ts";
 import { AvalonFiles } from "../AvalonFiles.ts";
@@ -40,7 +39,6 @@ const shared = {
     AvalonIdentity,
     AvalonChatService,
     AvalonFiles,
-    AvalonRecords,
     ThreadManagementService,
     SqlClient.SqlClient,
   ],

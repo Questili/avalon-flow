@@ -79,12 +79,9 @@ import { turnAskerIsOwnerLevel } from "../lead/Audience.ts";
 import { leadProjectId } from "../lead/leadProject.ts";
 import { AvalonLevelGate } from "../lead/LevelGate.ts";
 import { heldResultShown } from "../lead/cardTapDeliveries.ts";
-import * as AvalonShell from "../shell/AvalonShell.ts";
 import * as AvalonTriggerSink from "../triggers/AvalonTriggerSink.ts";
 import { AVALON_SCHEDULE_TASK_PREFIX } from "../triggers/taskIds.ts";
 import { answerChoice, resumeInterruptedSends } from "../work/cardAnswers.ts";
-import { AvalonRecords } from "../work/AvalonRecords.ts";
-import * as Work from "../work/ownerWork.ts";
 import * as Operations from "./Operations.ts";
 import K276BackfillConnectionCalls from "../persistence/migrations/K276_BackfillConnectionCalls.ts";
 
@@ -207,7 +204,7 @@ const makeLayer = (
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
   );
-  const core = Layer.mergeAll(Operations.layer, AvalonShell.layer).pipe(
+  const core = Operations.layer.pipe(
     Layer.provideMerge(AvalonChatLayer.layerWithWork),
     Layer.provideMerge(
       AvalonAttachmentStore.layer.pipe(
@@ -496,7 +493,6 @@ describe("Spaces Backbone Step 1 proofs", () => {
             | AvalonIdentity
             | AvalonConnections
             | AvalonChatService
-            | AvalonRecords
             | SqlClient.SqlClient
           >();
           const avalonServer = Layer.succeed(AvalonServer, {
@@ -649,13 +645,12 @@ describe("Spaces Backbone Step 1 proofs", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("records scheduled check-in fires and stays within DB write budget", () =>
+  it.effect("records scheduled check-in fires", () =>
     Effect.gen(function* () {
       const fakeMcp = yield* makeFakeMcp([]);
       yield* Effect.gen(function* () {
         const { orgId, ownerId, agentId } = yield* seedOrgAndLead();
         const sql = yield* SqlClient.SqlClient;
-        const identity = yield* AvalonIdentity;
 
         // 1. Scheduled check-in fire through AvalonTriggerSink
         const scheduleId = "sched-1";
@@ -722,42 +717,6 @@ describe("Spaces Backbone Step 1 proofs", () => {
           target: scheduleId,
           status: "ok",
         });
-
-        // 2. Deterministic DB-write budget: Operations.run adds at most its avalon_operations row.
-        const ops = yield* Operations.Operations;
-        const task = yield* Work.create([identity.owner], {
-          orgId,
-          clientRequestId: "budget-task",
-          title: "Budget check",
-        });
-        const totalChanges = () =>
-          sql<{ n: number }>`SELECT total_changes() AS n`.pipe(Effect.map((r) => r[0]!.n));
-        const b1 = yield* totalChanges();
-        const afterRaw = yield* Work.update([identity.owner], {
-          orgId,
-          key: task.key,
-          rev: task.rev,
-          state: "doing",
-        });
-        const rawWrites = (yield* totalChanges()) - b1;
-        const b2 = yield* totalChanges();
-        yield* ops.run(
-          "work.update",
-          { orgId, actor: { kind: "person", personId: ownerId }, via: "rpc" },
-          {
-            target: task.key,
-            args: { key: task.key, state: "open" },
-            execute: () =>
-              Work.update([identity.owner], {
-                orgId,
-                key: task.key,
-                rev: afterRaw.rev,
-                state: "open",
-              }),
-          },
-        );
-        const runnerWrites = (yield* totalChanges()) - b2;
-        assert.isAtMost(runnerWrites - rawWrites, 1);
 
         // Nit 2: owner-set tool with no stored marks reports unsure (never all "no" / source "code").
         const unjudgedOwner = toolMarksView(
@@ -2853,7 +2812,6 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
             | AvalonIdentity
             | AvalonConnections
             | AvalonChatService
-            | AvalonRecords
             | SqlClient.SqlClient
           >();
           const avalonServer = Layer.succeed(AvalonServer, {

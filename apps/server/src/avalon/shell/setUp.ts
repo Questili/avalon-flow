@@ -1,11 +1,10 @@
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
 import {
   AVALON_SET_UP_MESSAGE_PREFIX,
   type AvalonAgentId,
   type AvalonOrgId,
 } from "@t3tools/contracts";
-import * as Effect from "effect/Effect";
-import * as SqlClient from "effect/sql/SqlClient";
-
 import { storedClientId } from "../chat/AvalonChatRepository.ts";
 
 const PRESSED = storedClientId("send", AVALON_SET_UP_MESSAGE_PREFIX);

@@ -26,6 +26,7 @@ import { readStoredFile } from "../gendocs/brand.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 import { kindOfId } from "../spaceEngine/engine.ts";
 import type { CKind } from "../spaceEngine/lang.ts";
+import { printedAmount, printsBank } from "../spaceEngine/prints/words.ts";
 import { outlinesFor } from "../spaceEngine/service/compose.ts";
 import {
   emailsForRecord,
@@ -36,6 +37,7 @@ import {
   isRowDone,
   isSpaceRecordId,
   kindCarriesMoney,
+  leadingAmount,
   movesForEvent,
   recordTitle,
   resolveRecordForViewer,
@@ -432,24 +434,14 @@ export const attachmentOf = Effect.fn("AvalonSending.attachment")(function* (
         : typeof entry.row.cells[serialField.name] === "string"
           ? (entry.row.cells[serialField.name] as string)
           : file.number;
-    let amountPart: string | undefined;
-    const cur = entry.row.currency;
-    if (cur !== null) {
-      const moneyKey =
-        Object.values(entry.cKind.values).find((v) => v.node.ty.t === "money")?.name ??
-        Object.values(entry.cKind.fields).find((f) => f.ty.t === "money")?.name;
-      const rawAmount = moneyKey === undefined ? undefined : entry.row.cells[moneyKey];
-      if (typeof rawAmount === "number") {
-        amountPart = formatMoney({ minor: Math.round(rawAmount), currency: cur });
-      }
-    }
+    const amount = leadingAmount(company.c, entry.cKind, entry.row, printedAmount(entry.cKind));
     label = [
       `${noun}${serialVal === null ? "" : ` ${serialVal}`}${file.draft ? " (draft)" : ""}`,
-      amountPart,
+      amount === undefined ? undefined : `${amount.label} ${formatMoney(amount)}`,
     ]
       .filter((part) => part !== undefined)
       .join(" · ");
-    if (kindCarriesMoney(entry.cKind) && (entry.cKind.d.prints?.length ?? 0) > 0) {
+    if (printsBank(entry.cKind)) {
       const bank = (yield* readProfile(orgId)).bank;
       bankMissing = bank.accountNumber === null && bank.upi === null;
     }

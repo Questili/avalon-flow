@@ -1,0 +1,187 @@
+import * as Effect from "effect/Effect";
+import * as SqlClient from "effect/sql/SqlClient";
+import {
+  AVALON_GOAL_MEASURES,
+  AvalonGoalMeasure,
+  AvalonRecordId,
+  type AvalonGoal,
+  type AvalonMoney,
+  type AvalonOrgId,
+} from "@t3tools/contracts";
+import { fieldText, isMoney, parseFields } from "./lists.ts";
+import { homeCurrency } from "../../../work/companyProfile.ts";
+import { dayIn } from "../../../work/money.ts";
+import { playbookThreshold } from "../../../work/playbooks.ts";
+import { aboutInHome } from "./recordedRate.ts";
+import { countedPayment, ownerZone, startOfDay } from "./recordRows.ts";
+
+const isMeasure = (text: string | null): text is AvalonGoalMeasure =>
+  text !== null && (AVALON_GOAL_MEASURES as ReadonlyArray<string>).includes(text);
+
+const isMoneyMeasure = (measure: AvalonGoalMeasure): measure is "revenue_received" =>
+  measure === "revenue_received";
+
+interface GoalRow {
+  readonly recordId: string;
+  readonly key: string;
+  readonly title: string;
+  readonly rev: number;
+  readonly state: "open" | "done" | "dropped";
+  readonly dueAt: number | null;
+  readonly createdAt: number;
+  readonly fields: string;
+}
+
+/** How far a straight line from start to target has got by `at`. */
+const paceAt = (target: number, start: number, end: number | null, at: number) =>
+  end === null || at >= end ? target : at <= start ? 0 : (target * (at - start)) / (end - start);
+
+/**
+ * Every goal not dropped, with progress counted now. `money` false leaves out goals that count
+ * money, for people the owner keeps money from.
+ */
+export const goalsNow = Effect.fn("AvalonGoals.now")(function* (
+  orgId: AvalonOrgId,
+  at: number,
+  options: { readonly money: boolean; readonly recordIds?: ReadonlyArray<string> },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  if (options.recordIds?.length === 0) return { goals: [], behindPercent: 0 };
+  const zone = yield* ownerZone(orgId);
+  const rows = yield* sql<GoalRow>`SELECT r.record_id AS "recordId", r.key, r.title, r.rev,
+      r.state, r.due_at AS "dueAt", r.created_at AS "createdAt", r.fields_json AS fields
+    FROM avalon_records r
+    WHERE r.org_id = ${orgId} AND r.register_id = 'goals'
+      AND ${options.recordIds === undefined ? sql`r.state <> 'dropped'` : sql`r.record_id IN ${sql.in(options.recordIds)}`}
+    ORDER BY r.state = 'done', r.due_at IS NULL, r.due_at, LENGTH(r.key), r.key`;
+  const behindPercent = (yield* playbookThreshold(orgId, "goal_behind_percent")).value;
+  const goals: Array<AvalonGoal> = [];
+  let home: string | undefined;
+  for (const row of rows) {
+    const fields = parseFields(row.fields);
+    const measureText = fieldText(fields, "measure");
+    if (!isMeasure(measureText)) continue;
+    const measure = measureText;
+    if (isMoneyMeasure(measure) && !options.money) continue;
+    const startsOn = fieldText(fields, "startsOn") ?? dayIn(row.createdAt, zone);
+    const start = startOfDay(startsOn, zone);
+    const end = row.dueAt;
+    const until = Math.min(at, end ?? at);
+    const targetField = fields.target;
+    const money: AvalonMoney | undefined =
+      targetField !== undefined && isMoney(targetField) ? targetField : undefined;
+    if (options.recordIds !== undefined && !options.money && money !== undefined) continue;
+    const target =
+      money !== undefined
+        ? money.minor
+        : typeof targetField === "string"
+          ? Number(targetField)
+          : Number.NaN;
+    if (!Number.isFinite(target) || target <= 0) continue;
+    const untilDay = dayIn(until, zone);
+    let current: number;
+    let notCounted: AvalonGoal["notCounted"];
+    let about: AvalonGoal["about"];
+    if (isMoneyMeasure(measure)) {
+      home ??= yield* homeCurrency(orgId);
+      const currency = money?.currency ?? home;
+      const received = yield* ownerLevelReceivedByCurrency(orgId, startsOn, untilDay);
+      current = received.find((one) => one.currency === currency)?.minor ?? 0;
+      const other = received.filter((one) => one.currency !== currency);
+      if (other.length > 0) {
+        notCounted = other.map((one) => ({ currency: one.currency, received: one }));
+        about = yield* aboutInHome(orgId, [{ currency, minor: current }, ...other], home, at);
+      }
+    } else {
+      current = yield* ownerLevelProgressOf(orgId, measure, {
+        start,
+        until,
+        startsOn,
+        untilDay,
+        currency: "",
+        manual: Number(fieldText(fields, "current") ?? 0) || 0,
+      });
+    }
+    const expected = paceAt(target, start, end, at);
+    const unit = fieldText(fields, "unit");
+    goals.push({
+      recordId: AvalonRecordId.make(row.recordId),
+      key: row.key,
+      title: row.title,
+      rev: row.rev,
+      state: row.state,
+      measure,
+      ...(money === undefined ? {} : { currency: money.currency }),
+      ...(unit === null ? {} : { unit }),
+      target,
+      current,
+      ...(notCounted === undefined ? {} : { notCounted }),
+      ...(about === undefined ? {} : { about }),
+      expected,
+      startsOn,
+      dueOn: end === null ? null : dayIn(end, zone),
+      behind:
+        row.state === "open" &&
+        end !== null &&
+        at > start &&
+        current < target &&
+        current < expected * (1 - behindPercent / 100),
+    });
+  }
+  return { goals, behindPercent };
+});
+
+const ownerLevelReceivedByCurrency = Effect.fn("AvalonGoals.ownerLevelReceivedByCurrency")(
+  function* (orgId: AvalonOrgId, startsOn: string, untilDay: string, currency?: string) {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql<AvalonMoney>`SELECT SUM(p.amount_minor) AS minor, p.currency
+    FROM avalon_record_payments p
+    JOIN avalon_records r ON r.org_id = p.org_id AND r.record_id = p.record_id
+    WHERE p.org_id = ${orgId} AND ${countedPayment(sql)} AND p.withheld = 0
+      AND r.register_id IN ('invoices', 'receipts')
+      AND p.paid_on >= ${startsOn} AND p.paid_on <= ${untilDay}
+      ${currency === undefined ? sql`` : sql`AND p.currency = ${currency}`}
+    GROUP BY p.currency ORDER BY p.currency`;
+  },
+);
+
+const ownerLevelProgressOf = Effect.fn("AvalonGoals.progress")(function* (
+  orgId: AvalonOrgId,
+  measure: AvalonGoalMeasure,
+  period: {
+    readonly start: number;
+    readonly until: number;
+    readonly startsOn: string;
+    readonly untilDay: string;
+    readonly currency: string;
+    readonly manual: number;
+  },
+) {
+  const sql = yield* SqlClient.SqlClient;
+  switch (measure) {
+    case "manual":
+      return period.manual;
+    case "revenue_received": {
+      const [row] = yield* ownerLevelReceivedByCurrency(
+        orgId,
+        period.startsOn,
+        period.untilDay,
+        period.currency,
+      );
+      return row?.minor ?? 0;
+    }
+    case "clients_won": {
+      const [row] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM avalon_records r
+        WHERE r.org_id = ${orgId} AND r.register_id = 'clients' AND r.state <> 'dropped'
+          AND COALESCE(r.category, 'client') = 'client'
+          AND r.created_at >= ${period.start} AND r.created_at <= ${period.until}`;
+      return row?.count ?? 0;
+    }
+    case "tasks_done": {
+      const [row] = yield* sql<{ count: number }>`SELECT COUNT(*) AS count FROM avalon_records r
+        WHERE r.org_id = ${orgId} AND r.register_id = 'work' AND r.state = 'done'
+          AND r.closed_at >= ${period.start} AND r.closed_at <= ${period.until}`;
+      return row?.count ?? 0;
+    }
+  }
+});

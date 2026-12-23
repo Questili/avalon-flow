@@ -65,7 +65,6 @@ describe("avalonAttention", () => {
   it("shows a record set aside as one Handled row, by whom and on whose word, on its own page too", () => {
     const aside = {
       record: { key: "C-1" as never, title: "Lumen" },
-      covers: "all" as const,
       until: DateTime.makeUnsafe(new Date(2026, 11, 17).getTime()),
       by: { _tag: "agent" as const, agentId: AvalonAgentId.make("fin") },
       onWordOf: AvalonPersonId.make("owner"),

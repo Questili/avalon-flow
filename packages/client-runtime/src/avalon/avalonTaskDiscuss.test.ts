@@ -10,7 +10,6 @@ import {
 } from "@t3tools/contracts";
 
 import {
-  avalonChatTaskView,
   avalonTaskChatsMatching,
   avalonTaskChatReadOnly,
   avalonTaskDiscussCard,
@@ -280,7 +279,8 @@ describe("avalonTaskRowDiscussion", () => {
 });
 
 const ref = (over: Partial<AvalonChatTaskRef> = {}): AvalonChatTaskRef => ({
-  key: "W-12" as AvalonChatTaskRef["key"],
+  key: "tasks:12",
+  space: "tasks",
   title: "Finalize the picker screens",
   state: "doing",
   dueAt: null,
@@ -288,33 +288,6 @@ const ref = (over: Partial<AvalonChatTaskRef> = {}): AvalonChatTaskRef => ({
   late: false,
   closedAt: null,
   ...over,
-});
-
-describe("avalonChatTaskView", () => {
-  const zones = { zone: "UTC", readerZone: null };
-  it("reads as a pinned task: its steps and due day, live", () => {
-    expect(
-      avalonChatTaskView(
-        ref({ steps: { done: 1, total: 2 }, dueAt: "2026-12-09T00:00:00.000Z" }),
-        now,
-        zones,
-      ),
-    ).toMatchObject({
-      title: "Finalize the picker screens",
-      line: "1 of 2 steps · due tomorrow",
-      tone: "normal",
-    });
-  });
-
-  it("turns red once late and quiet once done", () => {
-    expect(
-      avalonChatTaskView(ref({ dueAt: "2026-12-05T00:00:00.000Z", late: true }), now, zones).tone,
-    ).toBe("late");
-    expect(avalonChatTaskView(ref({ state: "done" }), now, zones)).toMatchObject({
-      tone: "muted",
-      line: "Done",
-    });
-  });
 });
 
 describe("avalonTaskChatsMatching", () => {

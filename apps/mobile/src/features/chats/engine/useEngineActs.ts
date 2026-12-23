@@ -35,6 +35,7 @@ export type EngineAnswer = Extract<
 /** Sends one act at a time and holds what the host said back. */
 export function useEngineActs(send: EngineSend) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [doing, setDoing] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [answer, setAnswer] = useState<EngineAnswer | null>(null);
   const sending = useRef(false);
@@ -52,11 +53,13 @@ export function useEngineActs(send: EngineSend) {
     if (sending.current) return false;
     sending.current = true;
     setBusy(before?.row.id ?? "");
+    setDoing(title);
     setProblem(null);
     if (options?.keepAnswer !== true) setAnswer(null);
     const out = await send(commands, before, options?.uploads);
     sending.current = false;
     setBusy(null);
+    setDoing(null);
     if (out._tag === "unsent") {
       avalonHaptics.error();
       setProblem(out.say);
@@ -73,6 +76,8 @@ export function useEngineActs(send: EngineSend) {
   };
   return {
     busy,
+    /** The title of the act being saved, so only the button that was tapped shows it. */
+    doing,
     problem,
     answer,
     run,
@@ -98,5 +103,10 @@ export function engineConfirmed(
   onConfirm: () => void,
 ) {
   if (!doable.confirm) return onConfirm();
-  void Dialog.confirm({ ...words, confirmText: doable.label, onConfirm });
+  void Dialog.confirm({
+    ...words,
+    confirmText: doable.label,
+    destructive: doable.id === "reverse",
+    onConfirm,
+  });
 }

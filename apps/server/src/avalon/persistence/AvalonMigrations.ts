@@ -231,6 +231,7 @@ import ArchiveTeamRoom from "./migrations/K317_ArchiveTeamRoom.ts";
 import RepayableFunding from "./migrations/K318_RepayableFunding.ts";
 import SpaceEngine from "./migrations/K319_SpaceEngine.ts";
 import AvalonDocs from "./migrations/K320_AvalonDocs.ts";
+import RecordScopes from "./migrations/K321_RecordScopes.ts";
 
 import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
@@ -565,6 +566,7 @@ const migrations = {
   "318_RepayableFunding": RepayableFunding,
   "319_SpaceEngine": SpaceEngine,
   "320_AvalonDocs": AvalonDocs,
+  "321_RecordScopes": RecordScopes,
 };
 export const avalonMigrationLoader = Migrator.fromRecord(migrations);
 

@@ -571,6 +571,7 @@ describe("Avalon migrations", () => {
           { name: "idx_avalon_records_title" },
           { name: "idx_avalon_reference_rates_currency" },
           { name: "idx_avalon_scope_members_person" },
+          { name: "idx_avalon_scopes_ref" },
           { name: "idx_avalon_shadow_entries_promotion" },
           { name: "idx_avalon_shadow_entries_review" },
           { name: "idx_avalon_social_groups_party" },
@@ -3381,13 +3382,12 @@ describe("Avalon migrations", () => {
       }).pipe(Effect.provide(layer)),
   );
 
-  it.effect("K251 and Avalon's first adoption take the same lists by the bank's name", () =>
+  it.effect("K251 takes the lists that hold the bank's rows by the bank's name", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { bankListToBe } = yield* Effect.promise(
-        () => import("../work/statements/bankList.ts"),
+      const { presetDefinition } = yield* Effect.promise(
+        () => import("../spaceEngine/movein/old/presets.testkit.ts"),
       );
-      const { presetDefinition } = yield* Effect.promise(() => import("../work/registers.ts"));
       const preset = presetDefinition("expenses", "INR");
       const shapes: ReadonlyArray<
         readonly [
@@ -3418,9 +3418,6 @@ describe("Avalon migrations", () => {
             created_at, definition_json) VALUES (${org}, 'bank_transactions', 'Avalon ledger', 'BNK',
             0, 1, ${JSON.stringify({ ...preset, team: true, teamSince: 0 })})`;
       }
-      const runtime: Array<boolean> = [];
-      for (const [org] of shapes)
-        runtime.push((yield* bankListToBe(AvalonOrgId.make(org)))?.id === "ledger");
       yield* sql`DROP INDEX avalon_registers_bank_register`;
       yield* sql`ALTER TABLE avalon_registers DROP COLUMN bank_register`;
       yield* sql`DELETE FROM avalon_sql_migrations WHERE migration_id >= 251`;
@@ -3432,7 +3429,7 @@ describe("Avalon migrations", () => {
             AND register_id = 'ledger' AND bank_register = 1`).length === 1,
         );
       const expected = shapes.map(([, , taken]) => taken);
-      assert.deepStrictEqual([runtime, migrated], [expected, expected]);
+      assert.deepStrictEqual(migrated, expected);
     }).pipe(Effect.provide(layer)),
   );
 

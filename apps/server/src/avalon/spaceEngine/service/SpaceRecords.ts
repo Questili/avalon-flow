@@ -5,6 +5,8 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { AvalonOrgId, AvalonPersonId } from "@t3tools/contracts";
 
+import { liveScopes } from "../../access/liveScopes.ts";
+import { linksFrom } from "../../access/recordLinks.ts";
 import { readable, viewerOf } from "../../files/visibility.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
@@ -63,8 +65,44 @@ const make = Effect.gen(function* () {
       Effect.provideService(SqlClient.SqlClient, sql),
     );
   const store = yield* makeSqlSpaceStore({ moment, home, company, filesOpen });
+  // Docs, folders and task chats open to whoever opens the record they are filed under, so who
+  // that is changes in the record's own transaction. `followSpaces` keeps the rest: a new
+  // definition, and rules that read further than one link.
+  const follow = (org: string, records?: ReadonlyArray<string>) =>
+    liveScopes(sql).followRecords(AvalonOrgId.make(org), records);
+  const near = (org: string, ids: ReadonlyArray<string>) =>
+    linksFrom(org, ids).pipe(
+      Effect.map((links) => [...new Set([...ids, ...links.map((link) => link.to)])]),
+      Effect.provideService(SqlClient.SqlClient, sql),
+    );
   return {
     ...store,
+    act: (org, who, ask) =>
+      ask.dry === true
+        ? store.act(org, who, ask)
+        : sql.withTransaction(
+            Effect.tap(store.act(org, who, ask), (done) =>
+              "ok" in done && done.ok && !done.repeat && done.wrote.length > 0
+                ? Effect.flatMap(
+                    near(
+                      org,
+                      done.wrote.map((one) => one.id),
+                    ),
+                    (ids) => follow(org, ids),
+                  )
+                : Effect.void,
+            ),
+          ),
+    takeBack: (org, who, ask) =>
+      sql.withTransaction(
+        Effect.tap(store.takeBack(org, who, ask), (done) =>
+          "gone" in done && done.gone.length > 0 ? follow(org, done.gone) : Effect.void,
+        ),
+      ),
+    setRoles: (org, input) =>
+      sql.withTransaction(
+        Effect.tap(store.setRoles(org, input), (set) => (set ? follow(org) : Effect.void)),
+      ),
     // Read before anything else, so a page never claims to have seen more than it has.
     company: Effect.fn("SpaceRecords.company")(function* (org) {
       const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq

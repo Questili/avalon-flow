@@ -16,7 +16,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AvalonConnections, type BillSearchMessage } from "../../connections/ConnectionsService.ts";
 import { normalizeAddress } from "../../connections/MailSignals.ts";
 import { MINUTE_MS } from "../../durations.ts";
-import { sectionOnFor } from "../../shell/AvalonShell.ts";
 import { onlyOwnerLevel } from "../../work/mailSenderAccess.ts";
 import { dayIn } from "../../work/money.ts";
 import { ownerZone, startOfDay } from "../../work/recordRows.ts";
@@ -108,8 +107,6 @@ export const readSince = Effect.fn("AvalonBillSenders.readSince")(function* (
   if (address === undefined)
     return yield* invalid("Enter a full email address for the billing sender.");
   const requireReadable = Effect.gen(function* () {
-    if (!(yield* sectionOnFor(orgId, "money")))
-      return yield* invalid("Turn Money on to read bills from mail.");
     const [approved] = yield* sql`SELECT 1 FROM avalon_bill_senders
       WHERE org_id = ${orgId} AND address = ${address} AND state = 'approved'`;
     if (approved === undefined)

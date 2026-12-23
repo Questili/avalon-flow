@@ -11,7 +11,8 @@ type Shape =
   | "formula"
   | "names"
   | "options"
-  | { map: Shape }
+  /** Names people chose, each holding the same; `beside` are our own words among them. */
+  | { map: Shape; beside?: Record<string, Shape> }
   | { list: Shape }
   | { keys: Record<string, Shape>; need?: string[] }
   | { either: Shape[]; say: string }
@@ -49,6 +50,7 @@ const FIELD: Shape = {
     places: "number",
     as: "text",
     lasts: "formula",
+    until: "text",
     currency: "text",
     pattern: "text",
     at: "text",
@@ -85,7 +87,7 @@ const MOVE: Shape = {
   },
   need: ["from", "to"],
 };
-/** A formula, or a formula with what it counts in and when its answer means late. */
+/** A formula, or a formula with its name, what it counts in and when its answer means late. */
 const WORKED: Shape = {
   either: [
     "formula",
@@ -93,12 +95,55 @@ const WORKED: Shape = {
       keys: {
         is: "formula",
         unit: "text",
+        words: WORDS,
         late: { either: ["flag", "names"], say: "true, or the choices that mean late" },
       },
       need: ["is"],
     },
   ],
-  say: "a formula, or `is` with `unit` or `late`",
+  say: "a formula, or `is` with `words`, `unit` or `late`",
+};
+const lineKeys = { show: "text", words: WORDS, called: "text", as: "text" } as const;
+const lines = (more: Record<string, Shape> = {}): Shape => ({
+  list: {
+    either: ["text", { keys: { ...lineKeys, ...more }, need: ["show"] }],
+    say: "a name, or `show` with what is said beside it",
+  },
+});
+const TOTAL = { at: "text", less: "flag", big: "flag" } as const;
+const TOTALS: Shape = {
+  list: {
+    either: [
+      "text",
+      { keys: { ...lineKeys, ...TOTAL }, need: ["show"] },
+      {
+        keys: { each: "text", by: "text", show: lines(TOTAL), none: lines(TOTAL) },
+        need: ["each", "by", "show"],
+      },
+    ],
+    say: "a name, `show` with what is said beside it, or `each` list with `by` and `show`",
+  },
+};
+const PRINT: Shape = {
+  keys: {
+    words: WORDS,
+    heading: "text",
+    stamps: { map: WORDS },
+    to: { keys: { words: WORDS, name: "text", show: lines() }, need: ["name"] },
+    dates: lines(),
+    facts: lines(),
+    lists: {
+      map: {
+        keys: { list: "text", words: WORDS, show: lines(), sort: "text", none: { map: "text" } },
+        need: ["list", "show"],
+      },
+    },
+    totals: TOTALS,
+    in_words: "names",
+    notes: lines(),
+    company: "names",
+    foot: WORDS,
+  },
 };
 const KIND: { keys: Record<string, Shape> } = {
   keys: {
@@ -148,7 +193,10 @@ const KIND: { keys: Record<string, Shape> } = {
       ],
       say: "a date field, or `on`, `every`, and optional `when`",
     },
-    prints: "names",
+    prints: {
+      either: ["names", { map: PRINT }],
+      say: "a list of names, or each with what it holds",
+    },
     takes: { map: { map: "text" } },
   },
 };
@@ -229,11 +277,13 @@ const DEF: Shape = {
     figures: { map: WORKED },
     roles: {
       map: {
+        beside: { also: "names" },
         map: {
           keys: {
             see: "formula",
             show: { either: ["text", "names"], say: "`all`, or a list of names" },
             in_full: "names",
+            fixed: "names",
             do: "names",
           },
           need: ["see"],
@@ -307,7 +357,8 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
   if (!isMap(x)) return say("This needs names with values under it.");
   if ("map" in shape) {
     for (const [k, v] of Object.entries(x))
-      if (!(v === null && typeof shape.map === "object" && !("need" in shape.map)))
+      if (shape.beside && Object.hasOwn(shape.beside, k)) look(v, shape.beside[k]!, under(k), out);
+      else if (!(v === null && typeof shape.map === "object" && !("need" in shape.map)))
         look(v, shape.map, under(k), out);
     return;
   }
@@ -319,7 +370,13 @@ function look(x: unknown, shape: Shape, place: string, out: Problem[]): void {
       say(`There is nothing called "${k}" here.`, near(k, known));
     else look(v, inner, under(k), out);
   }
-  for (const k of shape.need ?? []) if (!(k in x)) say(`This needs \`${k}\`.`);
+  for (const k of shape.need ?? [])
+    if (!(k in x))
+      say(
+        k === "see"
+          ? 'Say which ones they open: `see: all`, or a test such as `see: "holder = me"`.'
+          : `This needs \`${k}\`.`,
+      );
 }
 /** What is wrong with how a definition is written, before any name in it is looked up. */
 export const shapeProblems = (def: unknown, alone: boolean): Problem[] => {

@@ -44,21 +44,17 @@ import { accessOf } from "./people/AvalonAccess.ts";
 import { heldHandovers } from "./people/handoverRows.ts";
 import { makeAvalonPushHandlers } from "./push/rpcHandlers.ts";
 import { AVALON_READ_RPCS, readOnlyStream } from "./readRpcs.ts";
+import { retiredRpcs } from "./retiredRpcs.ts";
 import { makeAvalonLevelAndAuditHandlers } from "./levelAndAuditHandlers.ts";
-import { BankAlertReader } from "./work/statements/BankAlertReader.ts";
 import { AvalonDecisionModel } from "./connections/marking.ts";
 import { makeAvalonBillSenderHandlers } from "./bills/billMail/rpcHandlers.ts";
-import { makeAvalonBankSenderHandlers } from "./work/statements/bankSenderRpcHandlers.ts";
 import { makeAvalonHostHandlers } from "./host/rpcHandlers.ts";
 import { makeAvalonWorkHandlers } from "./work/rpcHandlers.ts";
 import { makeAvalonFilesHandlers } from "./files/rpcHandlers.ts";
 import { makeAvalonTasksKeyHandlers } from "./tasksKey/rpcHandlers.ts";
 import { makeAvalonCompanySettingsHandlers } from "./companySettings/rpcHandlers.ts";
-import { makeAvalonShellHandlers } from "./shell/rpcHandlers.ts";
-import { makeAvalonSpaceHandlers } from "./spaces/rpcHandlers.ts";
 import { makeAvalonEngineHandlers } from "./spaceEngine/service/rpcHandlers.ts";
 import { makeAvalonEngineLiveHandlers } from "./spaceEngine/live/rpcHandlers.ts";
-import { makeAvalonUiHandlers } from "./ui/rpcHandlers.ts";
 import { countryFirstForPerson, isCountryFirst } from "./work/companyProfile.ts";
 import { REFUSAL_WORDS } from "./refusalWords.ts";
 
@@ -192,23 +188,20 @@ export const makeAvalonHandlers = Effect.fn("makeAvalonHandlers")(function* (
 ) {
   const avalon = yield* Effect.serviceOption(AvalonServer);
   const sessions = yield* Effect.serviceOption(SessionStore);
-  const bankReader = yield* Effect.serviceOption(BankAlertReader);
   const decisionModel = yield* Effect.serviceOption(AvalonDecisionModel);
   const services = Option.flatMap(avalon, (avalon) => avalon.services);
   const touchMemberSession = makeMemberSessionTouch(session, Option.getOrUndefined(sessions));
   const chat = yield* makeAvalonChatHandlers(session);
   const handlers = group.of({
     ...(yield* makeAvalonPeopleHandlers(session)),
-    ...(yield* makeAvalonShellHandlers(session)),
-    ...(yield* makeAvalonSpaceHandlers(session)),
     ...(yield* makeAvalonEngineHandlers(session)),
     ...(yield* makeAvalonEngineLiveHandlers(session)),
-    ...(yield* makeAvalonUiHandlers(session)),
     ...(yield* makeAvalonCompanySettingsHandlers(session)),
     ...(yield* makeAvalonTasksKeyHandlers(session)),
     ...chat,
     ...(yield* makeAvalonLevelAndAuditHandlers(session)),
     ...(yield* makeAvalonMemoryHandlers(session)),
+    ...retiredRpcs,
     ...(yield* makeAvalonWorkHandlers(session)),
     ...(yield* makeAvalonFilesHandlers(session)),
     ...(yield* makeAvalonScheduledHandlers(session)),
@@ -216,7 +209,6 @@ export const makeAvalonHandlers = Effect.fn("makeAvalonHandlers")(function* (
     ...(yield* makeAvalonConnectionHandlers(session)),
     ...(yield* makeAvalonMailRuleHandlers(session)),
     ...(yield* makeAvalonOutsideMediaHandlers(session)),
-    ...(yield* makeAvalonBankSenderHandlers(session)),
     ...(yield* makeAvalonBillSenderHandlers(session)),
     ...(yield* makeAvalonHostHandlers(session, usage)),
     ...(yield* makeAvalonAppHandlers(app, chat["avalon.orgs.list"])),
@@ -260,19 +252,9 @@ export const makeAvalonHandlers = Effect.fn("makeAvalonHandlers")(function* (
           );
           if (reads) return Effect.andThen(check, NodeSqliteClient.readOnly(effect));
           const authorized = Effect.andThen(check, effect);
-          let provided = authorized;
-          if (
-            Option.isSome(bankReader) &&
-            (tag === "avalon.widgets.act" ||
-              tag === "avalon.bankSenders.add" ||
-              tag === "avalon.bankSenders.approve")
-          ) {
-            provided = Effect.provideService(provided, BankAlertReader, bankReader.value);
-          }
-          if (Option.isSome(decisionModel) && tag.startsWith("avalon.connections.")) {
-            provided = Effect.provideService(provided, AvalonDecisionModel, decisionModel.value);
-          }
-          return provided;
+          return Option.isSome(decisionModel) && tag.startsWith("avalon.connections.")
+            ? Effect.provideService(authorized, AvalonDecisionModel, decisionModel.value)
+            : authorized;
         };
   }
   // Every entry keeps its handler's signature; only a refusal is added, typed as the group's error.

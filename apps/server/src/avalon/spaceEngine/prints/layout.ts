@@ -1,35 +1,49 @@
-import {
-  formatAvalonMoney,
-  formatAvalonWhen,
-  type AvalonCompanyProfile,
-  type AvalonEnginePrintMailHint,
-  type AvalonEnginePrintOption,
+// layout.ts: one record as a page. What a kind says its page holds is laid out as said; guess.ts does the rest.
+import type {
+  AvalonCompanyProfile,
+  AvalonEnginePrintMailHint,
+  AvalonEnginePrintOption,
 } from "@t3tools/contracts";
 
-import { walk, type C, type CKind, type Node, type T } from "../lang.ts";
+import { amountInWords } from "../../gendocs/compute.ts";
+import { regionOf } from "../../work/region.ts";
+import { companyDetailValue, type CompanyDetails } from "../companyDetails.ts";
+import type { C, CKind } from "../lang.ts";
 import type { SpaceOutline } from "../service/compose.ts";
 import type { Rights } from "../service/rights.ts";
-import {
-  cellOf,
-  isLong,
-  PRIVATE,
-  stageLabels,
-  titleOf,
-  typeIn,
-  type Lookup,
-} from "../service/shapes.ts";
-import { kindWords, labelOf, optionLabel, readable } from "../service/words.ts";
+import { cellOf, PRIVATE, titleOf, typeIn, type Lookup } from "../service/shapes.ts";
+import { labelOf, partLabel } from "../service/words.ts";
+import { withStateCode } from "../textShapes.ts";
 import type { Raw, RawRow } from "../types.ts";
-import { regionOf } from "../../work/region.ts";
+import { formatPrintValue, saysNothing } from "./format.ts";
+import { guessed } from "./guess.ts";
+import {
+  companyDetailOf,
+  isEach,
+  lineOf,
+  linkingField,
+  printsOf,
+  type PrintDef,
+  type PrintLine,
+  type PrintLineDef,
+} from "./words.ts";
 
-export interface PrintPartInput {
+/** Records of one kind that go on the page: what to read, and how each column is told. */
+export interface PrintListSpec {
+  /** What its kind's page calls it. */
+  readonly name?: string | undefined;
   readonly kind: string;
+  readonly linkField: string;
   readonly label: string;
-  readonly columns: ReadonlyArray<string>;
+  readonly columns: ReadonlyArray<PrintLine>;
+  readonly listId?: string | undefined;
+  readonly sort?: { readonly name: string; readonly down: boolean } | undefined;
   readonly totalColumn?: string | undefined;
-  readonly totalValue?: Raw | undefined;
-  readonly totalCount?: number | undefined;
+  readonly none?: Readonly<Record<string, string>> | undefined;
+}
+export interface PrintListRows extends PrintListSpec {
   readonly rows: ReadonlyArray<RawRow>;
+  readonly totalValue?: Raw | undefined;
 }
 
 export interface PrintContext {
@@ -38,12 +52,13 @@ export interface PrintContext {
   readonly rights: Rights;
   readonly row: RawRow;
   readonly variant: AvalonEnginePrintOption;
-  readonly parts: ReadonlyArray<PrintPartInput>;
+  readonly lists: ReadonlyArray<PrintListRows>;
   readonly linkedRows: ReadonlyMap<string, RawRow>;
   readonly lookup: Lookup;
   readonly company: {
     readonly name: string;
     readonly profile: AvalonCompanyProfile;
+    readonly details: CompanyDetails;
     readonly logoFileName: string | null;
   };
   readonly today: string;
@@ -51,42 +66,51 @@ export interface PrintContext {
   readonly zone: string;
 }
 
-export interface PrintFieldItem {
+export interface PrintItem {
   readonly label: string;
   readonly value: string;
 }
-
-export interface PrintTableColumn {
-  readonly label: string;
-  readonly align: "left" | "right";
-}
-
 export interface PrintTable {
   readonly label: string;
-  readonly columns: ReadonlyArray<PrintTableColumn>;
+  readonly columns: ReadonlyArray<{ readonly label: string; readonly align: "left" | "right" }>;
+  /** The column that takes the room the others leave. */
+  readonly wide: number;
   readonly rows: ReadonlyArray<ReadonlyArray<string>>;
-  readonly totalLabel?: string | undefined;
-  readonly totalValue?: string | undefined;
-  readonly truncatedNote?: string | undefined;
+  readonly total?: PrintItem | undefined;
+}
+export interface PrintTotal extends PrintItem {
+  readonly big: boolean;
 }
 
-export interface PrintSummaryRow {
-  readonly label: string;
-  readonly value: string;
-  readonly emphasis: boolean;
-}
-
-export interface PrintDocumentData {
+/** What the record itself puts on the page, said by its kind or guessed. */
+export interface PrintBody {
   readonly heading: string;
-  readonly title: string;
+  /** What the record is called, where its number and lines don't say. */
+  readonly title: string | null;
+  readonly stamp: string | null;
+  readonly dates: ReadonlyArray<PrintItem>;
+  readonly party: {
+    readonly label: string;
+    readonly name: string;
+    readonly lines: ReadonlyArray<string>;
+  } | null;
+  readonly facts: ReadonlyArray<PrintItem>;
+  readonly tables: ReadonlyArray<PrintTable>;
+  readonly totals: ReadonlyArray<PrintTotal>;
+  readonly inWords: string | null;
+  /** Lists that stand below the totals. */
+  readonly below: ReadonlyArray<PrintTable>;
+  readonly notes: ReadonlyArray<PrintItem>;
+  readonly foot: string | null;
+  readonly printedOn: string | null;
+}
+export interface PrintDocumentData extends PrintBody {
   readonly serial: string | null;
   readonly unnumbered: boolean;
-  readonly stage: string | null;
-  readonly dates: ReadonlyArray<PrintFieldItem>;
   readonly company: {
     readonly name: string;
     readonly subtitle: string | null;
-    readonly address: string | null;
+    readonly address: ReadonlyArray<string>;
     readonly lines: ReadonlyArray<string>;
     readonly logo: string | null;
     readonly primaryColor: string | null;
@@ -94,23 +118,10 @@ export interface PrintDocumentData {
     readonly font: string | null;
     readonly footer: string | null;
   };
-  readonly party: {
-    readonly label: string;
-    readonly name: string;
-    readonly lines: ReadonlyArray<string>;
-  } | null;
-  readonly fields: ReadonlyArray<PrintFieldItem>;
-  readonly tables: ReadonlyArray<PrintTable>;
-  readonly summary: ReadonlyArray<PrintSummaryRow>;
-  readonly notes: ReadonlyArray<PrintFieldItem>;
-  readonly generatedOn: string;
+  readonly pay: ReadonlyArray<string>;
+  /** Whom someone signs for, with room above the line. */
+  readonly sign: string | null;
 }
-
-/** Print variants offered by a kind. `prints: []` turns printing off; omitted lets any kind print. */
-export const printOptionsOf = (kind: CKind): ReadonlyArray<AvalonEnginePrintOption> => {
-  if (kind.d.prints !== undefined) return kind.d.prints.map((id) => ({ id, label: readable(id) }));
-  return [{ id: kind.name, label: kindWords(kind.name, kind.d as never).one }];
-};
 
 /** Safe PDF filename derived from the record's serial or title. */
 export const printFileName = (heading: string, serial: string | null, title: string): string => {
@@ -125,230 +136,329 @@ export const printFileName = (heading: string, serial: string | null, title: str
   return `${stem || "document"}.pdf`;
 };
 
-const formatIsoDay = (day: string, locale: string): string => {
-  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-  if (parts === null) return day;
-  const ms = Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
-  return formatAvalonWhen(ms, "dayYear", { zone: "UTC", locale });
-};
+const linesOf = (text: string | null | undefined): ReadonlyArray<string> =>
+  (text ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
 
-const formatDateTime = (value: string, locale: string, zone: string): string => {
-  const parsed = Date.parse(
-    value.endsWith("Z") || /[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`,
+/** The lists a page says it holds, each with how its records belong to this one. */
+export const saidLists = (c: C, kind: CKind, said: PrintDef): ReadonlyArray<PrintListSpec> =>
+  Object.entries(said.lists ?? {}).flatMap(([name, one]) => {
+    const linkField = linkingField(c.kinds[one.list]!, kind.name);
+    return linkField === undefined
+      ? []
+      : [
+          {
+            name,
+            kind: one.list,
+            linkField,
+            label: labelOf(name, one),
+            columns: one.show.map(lineOf),
+            ...(one.sort === undefined
+              ? {}
+              : { sort: { name: one.sort.replace(/^-/, ""), down: one.sort.startsWith("-") } }),
+            ...(one.none === undefined ? {} : { none: one.none }),
+          },
+        ];
+  });
+
+export type Printing = ReturnType<typeof printing>;
+/** What both ways of laying out a page read the record with. */
+export const printing = (ctx: PrintContext) => {
+  const { c, rights, row, lookup, locale, zone } = ctx;
+  const kind = c.kinds[row.kind]!;
+  const reads = (name: string) => rights.reads(kind.name, name) && row.cells[name] !== undefined;
+  const say = (name: string): string | null => {
+    if (!reads(name)) return null;
+    const type = typeIn(kind, name);
+    const text = formatPrintValue(kind, name, row.cells[name], row.currency, lookup, locale, zone);
+    return (type?.t === "link" || type?.t === "links") && text === PRIVATE ? null : text;
+  };
+  /** Whether it is blank or comes to nothing. */
+  const isEmpty = (name: string) => saysNothing(typeIn(kind, name)!, row.cells[name]);
+
+  const serialField = Object.values(kind.fields).find(
+    (field) => field.d.type === "serial" && rights.reads(kind.name, field.name),
   );
-  if (Number.isNaN(parsed)) return value;
-  return formatAvalonWhen(parsed, "dayTime", { zone, locale });
+  const held = serialField === undefined ? undefined : row.cells[serialField.name];
+  const serial = typeof held === "string" ? held.trim() || null : null;
+
+  const table = (list: PrintListRows): PrintTable | undefined => {
+    const of = c.kinds[list.kind]!;
+    const itself = list.rows.length === 0 ? list.none : undefined;
+    const said = itself
+      ? [
+          list.columns.map(({ show }) => {
+            const from = itself[show];
+            return from === undefined || isEmpty(from) ? undefined : (say(from) ?? undefined);
+          }),
+        ]
+      : list.rows.map((one) =>
+          list.columns.map(({ show }) =>
+            saysNothing(typeIn(of, show)!, one.cells[show])
+              ? undefined
+              : (formatPrintValue(
+                  of,
+                  show,
+                  one.cells[show],
+                  one.currency ?? row.currency,
+                  lookup,
+                  locale,
+                  zone,
+                ) ?? undefined),
+          ),
+        );
+    // A column no row has anything in says nothing to whoever reads the page.
+    const kept = list.columns.flatMap((_, at) =>
+      said.some((cells) => cells[at] !== undefined) ? [at] : [],
+    );
+    if (kept.length === 0) return undefined;
+    const typeAt = (at: number) => typeIn(of, list.columns[at]!.show)!;
+    /** Something left out of one row while others say it: its nothing is worth a figure. */
+    const nothing = (cells: number, at: number) => {
+      const raw = itself ? undefined : list.rows[cells]!.cells[list.columns[at]!.show];
+      return raw === undefined || raw === null
+        ? ""
+        : (formatPrintValue(
+            of,
+            list.columns[at]!.show,
+            raw,
+            list.rows[cells]!.currency ?? row.currency,
+            lookup,
+            locale,
+            zone,
+          ) ?? "");
+    };
+    const total =
+      list.totalColumn === undefined || list.totalValue === undefined
+        ? null
+        : formatPrintValue(
+            of,
+            list.totalColumn,
+            list.totalValue,
+            row.currency,
+            lookup,
+            locale,
+            zone,
+          );
+    return {
+      label: list.label,
+      columns: kept.map((at) => {
+        const line = list.columns[at]!;
+        const { t } = typeAt(at);
+        return {
+          label: line.words === undefined ? partLabel(of, line.show) : labelOf(line.show, line),
+          align: t === "money" || t === "num" ? "right" : "left",
+        };
+      }),
+      wide: Math.max(
+        0,
+        kept.findIndex((at) => typeAt(at).t === "text"),
+      ),
+      rows: said.map((cells, one) => kept.map((at) => cells[at] ?? nothing(one, at))),
+      ...(total === null
+        ? {}
+        : { total: { label: partLabel(of, list.totalColumn!), value: total } }),
+    };
+  };
+  return { ctx, kind, reads, say, isEmpty, serialField, serial, table };
 };
 
-const formatNumber = (value: number, type: Extract<T, { t: "num" }>, locale: string): string => {
-  const places = type.places ?? 0;
-  const text = new Intl.NumberFormat(locale, {
-    maximumFractionDigits: places,
-    minimumFractionDigits: places > 0 && !Number.isInteger(value) ? Math.min(2, places) : 0,
-  }).format(value);
-  if (!type.unit) return text;
-  return type.unit === "%" ? `${text}%` : `${text} ${type.unit}`;
-};
-
-const isZeroRaw = (type: T, raw: Raw | undefined): boolean => {
-  if (raw === null || raw === undefined) return true;
-  if (type.t === "num") return raw === 0;
-  if (type.t === "money") {
-    if (typeof raw === "number") return raw === 0;
-    if (typeof raw === "object" && !Array.isArray(raw))
-      return Object.values(raw).every((minor) => minor === 0);
-  }
-  return false;
-};
-
-export const formatPrintValue = (
-  kind: CKind,
-  name: string,
-  raw: Raw | undefined,
-  currency: string | null,
-  lookup: Lookup,
-  locale: string,
-  zone: string,
-): string | null => {
-  const type = typeIn(kind, name);
-  if (type === undefined || raw === null || raw === undefined) return null;
-  const cell = cellOf(type, raw, currency, lookup);
-  if (cell === null) return null;
-  switch (type.t) {
-    case "money": {
-      if (typeof cell !== "object" || cell._tag !== "money") return null;
-      if (cell.amounts.length === 0)
-        return formatAvalonMoney(0, currency ?? lookup.home, { cents: "always" });
-      return cell.amounts
-        .map((one) => formatAvalonMoney(one.minor, one.currency, { cents: "always" }))
-        .join(" · ");
-    }
-    case "date": {
-      if (typeof cell !== "string" || cell.trim() === "") return null;
-      return type.time ? formatDateTime(cell, locale, zone) : formatIsoDay(cell, locale);
-    }
-    case "num":
-      return typeof cell === "number" ? formatNumber(cell, type, locale) : null;
-    case "choice": {
-      if (typeof cell !== "string") return null;
-      if (name === "stage")
-        return stageLabels(kind).find((one) => one.id === cell)?.label ?? readable(cell);
-      return optionLabel(cell, kind.d.fields[name] as never);
-    }
-    case "bool":
-      return cell === true ? "Yes" : "No";
-    case "link":
-    case "links": {
-      if (typeof cell !== "object" || cell._tag !== "links" || cell.to.length === 0) return null;
-      return cell.to.map((one) => one.title).join(", ");
-    }
-    case "person":
-    case "people": {
-      if (typeof cell !== "object" || cell._tag !== "people" || cell.who.length === 0) return null;
-      return cell.who.map((one) => one.name).join(", ");
-    }
-    case "texts": {
-      if (typeof cell !== "object" || cell._tag !== "texts" || cell.texts.length === 0) return null;
-      return cell.texts.join(", ");
-    }
-    case "file":
-    case "files":
-      return null;
-    default: {
-      const text = String(cell).trim();
-      return text === "" ? null : text;
-    }
-  }
-};
-
-const wordsOf = (kind: CKind, name: string) => {
-  const from = kind.d.fields[name] ?? kind.d.values?.[name];
-  return typeof from === "object" ? (from as { words?: unknown }) : undefined;
-};
-
-/** Screen defined for a single record of `kindName`, if any Space writes one. */
-export const recordScreenOf = (outlines: ReadonlyArray<SpaceOutline>, kindName: string) => {
-  for (const outline of outlines)
-    for (const [id, screen] of Object.entries(outline.screens))
-      if (screen.of === kindName) return { outline, id, screen };
-  return undefined;
-};
-
-type ScreenBlock = {
-  readonly record?: ReadonlyArray<string>;
-  readonly list?: string;
-  readonly show?: ReadonlyArray<string>;
-  readonly total?: string;
-  readonly words?: unknown;
-};
-
-/** Part kinds (`part: true`) pointing at `parentKind`, with columns from the record screen if any. */
-export const partSpecsOf = (
-  c: C,
-  outlines: ReadonlyArray<SpaceOutline>,
-  rights: Rights,
-  parentKind: string,
-): ReadonlyArray<{
-  readonly kind: string;
-  readonly linkField: string;
-  readonly label: string;
-  readonly columns: ReadonlyArray<string>;
-  readonly listId?: string | undefined;
-  readonly totalColumn?: string | undefined;
-}> => {
-  const screen = recordScreenOf(outlines, parentKind);
-  const blocks = Object.entries(screen?.screen ?? {}).flatMap(([name, held]) =>
-    typeof held === "object" && held !== null ? [{ name, block: held as ScreenBlock }] : [],
-  );
-  const out: Array<{
-    readonly kind: string;
-    readonly linkField: string;
-    readonly label: string;
-    readonly columns: ReadonlyArray<string>;
-    readonly listId?: string | undefined;
-    readonly totalColumn?: string | undefined;
-  }> = [];
-  for (const part of Object.values(c.kinds)) {
-    if (part.part?.to !== parentKind) continue;
-    if (!rights.opens(part.name) || !rights.reads(part.name, part.part.field)) continue;
-    const match = blocks.find(({ block }) => block.list === part.name);
-    const listId =
-      match && screen ? `${screen.outline.space}__${screen.id}.${match.name}` : undefined;
-    const rawCols =
-      match?.block.show && match.block.show.length > 0
-        ? match.block.show
-        : [...Object.keys(part.fields), ...Object.keys(part.values)];
-    const columns = rawCols.filter((name) => {
-      if (name === part.part!.field) return false;
-      const type = typeIn(part, name);
-      if (type === undefined || type.t === "file" || type.t === "files") return false;
-      return rights.reads(part.name, name);
+const said = (page: Printing, print: PrintDef): PrintBody => {
+  const { ctx, kind, say, isEmpty } = page;
+  const { row, lookup, locale, zone } = ctx;
+  const { details } = ctx.company;
+  type Told = {
+    readonly kind: CKind;
+    readonly say: (name: string) => string | null;
+    readonly isEmpty: (name: string) => boolean;
+  };
+  const own: Told = { kind, say, isEmpty };
+  const told = ({ kind: of, ...at }: Told, line: PrintLine) => {
+    const detail = line.called === undefined ? undefined : companyDetailOf(line.called);
+    const called =
+      detail === undefined
+        ? line.called === undefined
+          ? null
+          : at.say(line.called)
+        : companyDetailValue(details, ctx.today, lookup.home, detail);
+    const name =
+      called !== null && called !== ""
+        ? String(called)
+        : line.words === undefined
+          ? partLabel(of, line.show)
+          : labelOf(line.show, line);
+    return line.at === undefined || at.isEmpty(line.at) ? name : `${name} at ${at.say(line.at)}`;
+  };
+  const label = (line: PrintLine) => told(own, line);
+  const items = (lines: ReadonlyArray<PrintLineDef> | undefined): ReadonlyArray<PrintItem> =>
+    (lines ?? []).map(lineOf).flatMap((line) => {
+      const value = say(line.show);
+      if (value === null) return [];
+      const shown = line.as === "place" ? withStateCode(details.country, value) : value;
+      return [{ label: label(line), value: shown }];
     });
-    const totalColumn =
-      match?.block.total && rights.reads(part.name, match.block.total)
-        ? match.block.total
-        : undefined;
-    out.push({
-      kind: part.name,
-      linkField: part.part.field,
-      label: match ? labelOf(match.name, match.block) : kindWords(part.name, part.d as never).many,
-      columns,
-      ...(listId === undefined ? {} : { listId }),
-      ...(totalColumn === undefined ? {} : { totalColumn }),
-    });
-  }
-  return out;
-};
 
-/** Names mentioned only in a role's `see` formula (access helpers, never meant for printing). */
-const accessHelperValues = (c: C, kind: CKind): ReadonlySet<string> => {
-  const seenInSee = new Set<string>();
-  for (const grants of Object.values(c.roles)) {
-    const grant = grants[kind.name];
-    if (grant?.see)
-      walk(grant.see, (node: Node) => {
-        if (node.op === "value" && node.kind === kind.name) seenInSee.add(node.name);
-      });
+  const totals: Array<PrintTotal> = [];
+  const total = (at: Told, line: PrintLine, alone: boolean) => {
+    const amount = at.say(line.show);
+    if (amount === null || (at.isEmpty(line.show) && !line.big)) return;
+    const value = line.less ? `\u2212${amount}` : amount;
+    const before = totals.at(-1);
+    // Two lines on top of each other with one amount are one line: the one that stands out, or the first.
+    if (alone && before !== undefined && before.value === value) {
+      if (before.big) return;
+      if (line.big) totals.pop();
+    }
+    totals.push({ label: told(at, line), value, big: line.big === true });
+  };
+  for (const one of print.totals ?? []) {
+    if (!isEach(one)) {
+      total(own, lineOf(one), true);
+      continue;
+    }
+    const list = ctx.lists.find((other) => other.name === one.each);
+    const rows = list?.rows ?? [];
+    if (rows.length === 0) for (const line of one.none ?? []) total(own, lineOf(line), true);
+    const of = list && ctx.c.kinds[list.kind]!;
+    const met = new Set<Raw>();
+    for (const each of rows) {
+      const answer = each.cells[one.by] ?? null;
+      if (of === undefined || met.has(answer)) continue;
+      met.add(answer);
+      const at: Told = {
+        kind: of,
+        say: (name) =>
+          formatPrintValue(
+            of,
+            name,
+            each.cells[name],
+            each.currency ?? row.currency,
+            lookup,
+            locale,
+            zone,
+          ),
+        isEmpty: (name) => saysNothing(typeIn(of, name)!, each.cells[name]),
+      };
+      for (const line of one.show) total(at, lineOf(line), false);
+    }
   }
-  const shownInLists = new Set<string>();
-  for (const list of c.lists)
-    if (list.kind === kind.name) for (const col of list.show) shownInLists.add(col);
-  const helpers = new Set<string>();
-  for (const name of seenInSee) if (!shownInLists.has(name)) helpers.add(name);
-  return helpers;
-};
 
-const companyHeaderOf = (
-  name: string,
-  profile: AvalonCompanyProfile,
-  logoFileName: string | null,
-): PrintDocumentData["company"] => {
-  const legal = profile.legalName?.trim() || null;
-  const trade = profile.tradeName?.trim() || null;
-  const mainName = legal ?? trade ?? name;
-  const subtitle = legal !== null && trade !== null && trade !== legal ? trade : null;
-  const region = regionOf(profile.country);
-  const taxLabel = region?.taxIdLabel ?? "Tax ID";
-  const lines: Array<string> = [];
-  const ids: Array<string> = [];
-  if (profile.gstin) ids.push(`${taxLabel}: ${profile.gstin}`);
-  if (profile.pan) ids.push(`PAN: ${profile.pan}`);
-  if (ids.length > 0) lines.push(ids.join(" · "));
-  if (profile.placeOfSupply) lines.push(profile.placeOfSupply);
+  const spelled = (print.in_words ?? []).flatMap((name) => {
+    const type = typeIn(kind, name);
+    if (type === undefined || !page.reads(name) || isEmpty(name)) return [];
+    const cell = cellOf(type, row.cells[name], row.currency, ctx.lookup);
+    const amounts =
+      typeof cell === "object" && cell !== null && cell._tag === "money" ? cell.amounts : [];
+    return amounts.length === 1 ? [amountInWords(amounts[0]!)] : [];
+  });
+
+  const tables = ctx.lists.map(page.table);
+  const stamp = row.stage === null ? undefined : print.stamps?.[row.stage];
+  const partyName = print.to === undefined ? null : say(print.to.name);
+  const heading = print.heading === undefined ? null : say(print.heading);
   return {
-    name: mainName,
-    subtitle,
-    address: profile.address?.trim() || null,
-    lines,
-    logo: logoFileName,
-    primaryColor: profile.brand.primaryColor,
-    secondaryColor: profile.brand.secondaryColor,
-    font: profile.brand.font,
-    footer: profile.brand.footer?.trim() || null,
+    heading: heading ?? ctx.variant.label,
+    title: null,
+    stamp: stamp === undefined ? null : labelOf(row.stage!, { words: stamp }),
+    dates: items(print.dates),
+    party:
+      print.to === undefined || partyName === null
+        ? null
+        : {
+            label: labelOf("To", print.to),
+            name: partyName,
+            lines: (print.to.show ?? []).map(lineOf).flatMap((line) => {
+              const value = say(line.show);
+              if (value === null) return [];
+              const plain = line.words === undefined && line.called === undefined;
+              return plain ? linesOf(value) : [`${label(line)} ${value}`];
+            }),
+          },
+    facts: items(print.facts),
+    tables: tables.slice(0, 1).flatMap((one) => one ?? []),
+    totals,
+    inWords: spelled[0] ?? null,
+    below: tables.slice(1).flatMap((one) => one ?? []),
+    notes: items(print.notes),
+    foot: print.foot === undefined ? null : labelOf("", { words: print.foot }),
+    printedOn: null,
   };
 };
 
-/** Builds the complete, viewer-scoped A4 print model from the definition's shape. */
+/** The company's name and look, with the details this page carries. */
+const companyOf = (
+  { name, profile, details, logoFileName }: PrintContext["company"],
+  carries: ReadonlySet<string>,
+): Pick<PrintDocumentData, "company" | "pay" | "sign"> => {
+  const legal = profile.legalName?.trim() || null;
+  const trade = profile.tradeName?.trim() || null;
+  const called = legal ?? trade ?? name;
+  const ids = [
+    profile.gstin
+      ? `${regionOf(profile.country)?.taxIdLabel ?? "Tax number"} ${profile.gstin}`
+      : "",
+    profile.pan ? `PAN ${profile.pan}` : "",
+  ].filter((one) => one !== "");
+  const { bank } = profile;
+  const account = [
+    bank.accountNumber ? `A/c ${bank.accountNumber}` : "",
+    bank.accountNumber && bank.ifsc ? `IFSC ${bank.ifsc}` : "",
+  ].filter((one) => one !== "");
+  const branch = [bank.bankName, bank.branch].filter((one) => one !== null);
+  return {
+    company: {
+      name: called,
+      subtitle: legal !== null && trade !== null && trade !== legal ? trade : null,
+      address: carries.has("address") ? linesOf(profile.address) : [],
+      lines: [
+        ...(carries.has("tax_number") && ids.length > 0 ? [ids.join(" · ")] : []),
+        ...(carries.has("state") && details.state
+          ? [`State: ${withStateCode(details.country, details.state)}`]
+          : []),
+      ],
+      logo: logoFileName,
+      primaryColor: profile.brand.primaryColor,
+      secondaryColor: profile.brand.secondaryColor,
+      font: profile.brand.font,
+      footer: profile.brand.footer?.trim() || null,
+    },
+    pay: [
+      ...(carries.has("bank") && account.length > 0
+        ? [
+            bank.accountName ?? called,
+            account.join(" · "),
+            ...(branch.length > 0 ? [branch.join(", ")] : []),
+          ]
+        : []),
+      ...(carries.has("upi") && bank.upi ? [`UPI ${bank.upi}`] : []),
+    ],
+    sign: carries.has("signature") ? called : null,
+  };
+};
+
+const mailToOf = ({ ctx, reads }: Printing): string | undefined => {
+  const emails = (row: RawRow, may: (name: string) => boolean) =>
+    Object.values(ctx.c.kinds[row.kind]!.fields).flatMap((field) => {
+      if (field.d.as !== "email" || !may(field.name)) return [];
+      const held = row.cells[field.name];
+      return (Array.isArray(held) ? held : [held]).flatMap((one) =>
+        typeof one === "string" && one.trim().includes("@") ? [one.trim()] : [],
+      );
+    });
+  return [
+    ...emails(ctx.row, reads),
+    ...[...ctx.linkedRows.values()].flatMap((one) =>
+      emails(one, (name) => ctx.rights.reads(one.kind, name)),
+    ),
+  ][0];
+};
+
+/** What a page carries of the company when its kind doesn't say. */
+const USUAL: ReadonlyArray<string> = ["address", "tax_number", "state"];
+
+/** The whole page of one record, as this person may read it. */
 export const buildPrintDocument = (
   ctx: PrintContext,
 ): {
@@ -356,258 +466,27 @@ export const buildPrintDocument = (
   readonly fileName: string;
   readonly mail: Omit<AvalonEnginePrintMailHint, "canSend">;
 } => {
-  const { c, outlines, rights, row, variant, parts, linkedRows, lookup, locale, zone } = ctx;
-  const kind = c.kinds[row.kind]!;
-  const reads = (name: string) => rights.reads(kind.name, name) && row.cells[name] !== undefined;
-  const fmt = (name: string) =>
-    formatPrintValue(kind, name, row.cells[name], row.currency, lookup, locale, zone);
-
-  const screen = recordScreenOf(outlines, kind.name);
-  const screenFields = Object.values(screen?.screen ?? {}).flatMap((held) =>
-    typeof held === "object" && held !== null && Array.isArray((held as ScreenBlock).record)
-      ? (held as ScreenBlock).record!
-      : [],
-  );
-  const helpers = accessHelperValues(c, kind);
-  const orderedNames =
-    screenFields.length > 0
-      ? screenFields.filter(reads)
-      : [...Object.keys(kind.fields), ...Object.keys(kind.values)].filter(
-          (name) => reads(name) && !helpers.has(name),
-        );
-
-  const serialField = Object.values(kind.fields).find(
-    (field) => field.d.type === "serial" && rights.reads(kind.name, field.name),
-  );
-  const serial =
-    serialField !== undefined && typeof row.cells[serialField.name] === "string"
-      ? (row.cells[serialField.name] as string).trim() || null
-      : null;
-  const unnumbered = serialField !== undefined && serialField.d.at !== undefined && serial === null;
-
-  const title = titleOf(c, row, lookup);
-  const stage =
-    row.stage !== null && rights.reads(kind.name, "stage")
-      ? (stageLabels(kind).find((one) => one.id === row.stage)?.label ?? readable(row.stage))
-      : null;
-
-  // Dates shown in the header block: readable dates from the record screen (up to 3).
-  const used = new Set<string>(["stage"]);
-  if (serialField) used.add(serialField.name);
-  const dateCandidates = [...new Set([...orderedNames, ...Object.keys(kind.fields)])].filter(
-    (name) => !used.has(name) && reads(name) && typeIn(kind, name)?.t === "date",
-  );
-  const dates: Array<PrintFieldItem> = [];
-  for (const name of dateCandidates) {
-    if (dates.length >= 3) break;
-    const text = fmt(name);
-    if (text === null) continue;
-    dates.push({ label: labelOf(name, wordsOf(kind, name)), value: text });
-    used.add(name);
-  }
-
-  // Addressee / linked party block: derived generically from the first readable link + contact fields.
-  const contactAs = new Set(["address", "email", "phone", "web"]);
-  const ownContactFields = Object.values(kind.fields).filter(
-    (field) => field.d.as !== undefined && contactAs.has(field.d.as) && reads(field.name),
-  );
-  const firstLinkName = [...new Set([...orderedNames, ...Object.keys(kind.fields)])].find(
-    (name) => {
-      if (!reads(name)) return false;
-      const type = typeIn(kind, name);
-      return type?.t === "link" && typeof row.cells[name] === "string";
-    },
-  );
-  let party: PrintDocumentData["party"] = null;
-  let mailTo: string | undefined;
-
-  // Prefer an email field directly on the record, then fall back to an openable linked record's email.
-  for (const field of ownContactFields) {
-    if (field.d.as === "email" && typeof row.cells[field.name] === "string") {
-      const value = (row.cells[field.name] as string).trim();
-      if (value.includes("@")) {
-        mailTo = value;
-        break;
-      }
-    }
-  }
-
-  if (firstLinkName !== undefined) {
-    const targetId = row.cells[firstLinkName] as string;
-    const partyName = lookup.titles.get(targetId) ?? PRIVATE;
-    const lines: Array<string> = [];
-    const seenAs = new Set<string>();
-    for (const field of ownContactFields) {
-      const text = fmt(field.name);
-      if (text === null) continue;
-      lines.push(text);
-      seenAs.add(field.d.as!);
-      used.add(field.name);
-    }
-    const targetRow = linkedRows.get(targetId);
-    if (targetRow !== undefined) {
-      const targetKind = c.kinds[targetRow.kind]!;
-      for (const field of Object.values(targetKind.fields)) {
-        if (field.d.as === undefined || !contactAs.has(field.d.as)) continue;
-        if (!rights.reads(targetKind.name, field.name)) continue;
-        const raw = targetRow.cells[field.name];
-        const text = formatPrintValue(
-          targetKind,
-          field.name,
-          raw,
-          targetRow.currency,
-          lookup,
-          locale,
-          zone,
-        );
-        if (text === null) continue;
-        if (field.d.as === "email" && mailTo === undefined && text.includes("@")) mailTo = text;
-        if (!seenAs.has(field.d.as)) {
-          lines.push(text);
-          seenAs.add(field.d.as);
-        }
-      }
-    }
-    party = { label: labelOf(firstLinkName, wordsOf(kind, firstLinkName)), name: partyName, lines };
-    used.add(firstLinkName);
-  } else {
-    // No primary link, but check any openable linked record for an email hint if none yet.
-    if (mailTo === undefined) {
-      for (const targetRow of linkedRows.values()) {
-        const targetKind = c.kinds[targetRow.kind]!;
-        for (const field of Object.values(targetKind.fields)) {
-          if (field.d.as !== "email" || !rights.reads(targetKind.name, field.name)) continue;
-          const raw = targetRow.cells[field.name];
-          if (typeof raw === "string" && raw.trim().includes("@")) {
-            mailTo = raw.trim();
-            break;
-          }
-        }
-        if (mailTo !== undefined) break;
-      }
-    }
-  }
-
-  // Summary block: worked-out money values on the record screen (or kind) kept in exact order.
-  const workedMoneyNames = orderedNames.filter(
-    (name) =>
-      !used.has(name) && kind.values[name] !== undefined && typeIn(kind, name)?.t === "money",
-  );
-  const summary: Array<PrintSummaryRow> = [];
-  if (workedMoneyNames.length > 0) {
-    const keep = workedMoneyNames.filter((name, index) => {
-      if (workedMoneyNames.length <= 2) return true;
-      if (index === 0 || index === workedMoneyNames.length - 1) return true;
-      return !isZeroRaw(typeIn(kind, name)!, row.cells[name]);
-    });
-    for (const [index, name] of keep.entries()) {
-      const text = fmt(name);
-      if (text === null) continue;
-      summary.push({
-        label: labelOf(name, wordsOf(kind, name)),
-        value: text,
-        emphasis: keep.length === 1 || index === 0 || index === keep.length - 1,
-      });
-    }
-    for (const name of workedMoneyNames) used.add(name);
-  }
-
-  // Long text notes and remaining scalar fields.
-  const notes: Array<PrintFieldItem> = [];
-  const fields: Array<PrintFieldItem> = [];
-  for (const name of orderedNames) {
-    if (used.has(name) || name === kind.d.title) continue;
-    const type = typeIn(kind, name);
-    if (type === undefined || type.t === "file" || type.t === "files") continue;
-    const text = fmt(name);
-    if (text === null) continue;
-    const item = { label: labelOf(name, wordsOf(kind, name)), value: text };
-    if (isLong(kind, name)) notes.push(item);
-    else fields.push(item);
-    used.add(name);
-  }
-
-  // Parts as tables: every part kind with rows renders cleanly with aligned numeric/money columns.
-  const tables: Array<PrintTable> = [];
-  for (const part of parts) {
-    if (part.rows.length === 0 || part.columns.length === 0) continue;
-    const partKind = c.kinds[part.kind]!;
-    const columns: Array<PrintTableColumn> = part.columns.map((col) => {
-      const type = typeIn(partKind, col);
-      return {
-        label: labelOf(col, wordsOf(partKind, col)),
-        align: type?.t === "money" || type?.t === "num" ? "right" : "left",
-      };
-    });
-    const rows = part.rows.map((partRow) =>
-      part.columns.map(
-        (col) =>
-          formatPrintValue(
-            partKind,
-            col,
-            partRow.cells[col],
-            partRow.currency ?? row.currency,
-            lookup,
-            locale,
-            zone,
-          ) ?? "-",
-      ),
-    );
-    const totalValue =
-      part.totalColumn !== undefined && part.totalValue !== undefined
-        ? formatPrintValue(
-            partKind,
-            part.totalColumn,
-            part.totalValue,
-            row.currency,
-            lookup,
-            locale,
-            zone,
-          )
-        : null;
-    const truncatedNote =
-      part.totalCount !== undefined && part.totalCount > part.rows.length
-        ? `Showing first ${new Intl.NumberFormat(locale).format(part.rows.length)} of ${new Intl.NumberFormat(locale).format(part.totalCount)}`
-        : undefined;
-    tables.push({
-      label: part.label,
-      columns,
-      rows,
-      ...(totalValue === null
-        ? {}
-        : {
-            totalLabel: labelOf(part.totalColumn!, wordsOf(partKind, part.totalColumn!)),
-            totalValue,
-          }),
-      ...(truncatedNote === undefined ? {} : { truncatedNote }),
-    });
-  }
-
+  const page = printing(ctx);
+  const { kind, serial, serialField } = page;
+  const print = printsOf(kind.d, kind.name).get(ctx.variant.id);
+  const body = print === undefined ? guessed(page) : said(page, print);
   const data: PrintDocumentData = {
-    heading: variant.label,
-    title,
+    ...body,
     serial,
-    unnumbered,
-    stage,
-    dates,
-    company: companyHeaderOf(ctx.company.name, ctx.company.profile, ctx.company.logoFileName),
-    party,
-    fields,
-    tables,
-    summary,
-    notes,
-    generatedOn: formatIsoDay(ctx.today, locale),
+    unnumbered: serialField?.d.at !== undefined && serial === null,
+    ...companyOf(ctx.company, new Set(print?.company ?? USUAL)),
   };
 
-  const subject =
-    serial !== null
-      ? `${variant.label} ${serial}${title !== serial ? `: ${title}` : ""}`
-      : `${variant.label}: ${title}`;
-  const mail: Omit<AvalonEnginePrintMailHint, "canSend"> = {
-    ...(mailTo === undefined ? {} : { to: mailTo }),
-    subject,
-    body: `Please find ${variant.label.toLowerCase()} ${serial ?? title} attached.`,
+  const { label } = ctx.variant;
+  const title = titleOf(ctx.c, ctx.row, ctx.lookup);
+  const to = mailToOf(page);
+  return {
+    data,
+    fileName: printFileName(label, serial, title),
+    mail: {
+      ...(to === undefined ? {} : { to }),
+      subject: serial === null ? `${label}: ${title}` : `${label} ${serial}`,
+      body: `Please find ${label.toLowerCase()} ${serial ?? title} attached.`,
+    },
   };
-
-  return { data, fileName: printFileName(variant.label, serial, title), mail };
 };

@@ -46,10 +46,8 @@ it.effect("uses the same visible changes for reserving a reply and reading its l
       [AVALON_OWNER_LEVEL, ["D-11"]],
       [viewerOfPeople([AvalonPersonId.make("mate")]), []],
     ] as const) {
-      assert.strictEqual(yield* hasTurnChanges(viewer, orgId, wakeupId, agentId), keys.length > 0);
-      assert.isFalse(
-        yield* hasTurnChanges(viewer, orgId, AvalonWakeupId.make("question-turn"), agentId),
-      );
+      assert.strictEqual(yield* hasTurnChanges(viewer, orgId, wakeupId), keys.length > 0);
+      assert.isFalse(yield* hasTurnChanges(viewer, orgId, AvalonWakeupId.make("question-turn")));
       assert.strictEqual((yield* turnChanges(viewer, orgId, ["first"])).size, 0);
       const receipts = yield* turnChanges(viewer, orgId, ["last"]);
       assert.deepStrictEqual(
