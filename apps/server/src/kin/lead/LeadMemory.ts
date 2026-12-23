@@ -2216,7 +2216,7 @@ const make = Effect.gen(function* () {
           return {
             itemId: id,
             scheduled,
-            note: `No question was posted. Planned for its due time: ${set}; Avalon Flow checks then who and what still stand.${
+            note: `It is set, and lists show it once this turn ends. No question was posted. Planned for its due time: ${set}; Avalon Flow checks then who and what still stand.${
               !selfWake && (scheduled === "start" || scheduled === "due_card")
                 ? " Nothing starts on its own then, so confirm that they will be asked, not that it will start."
                 : ""
