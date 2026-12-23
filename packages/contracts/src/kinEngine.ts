@@ -110,6 +110,8 @@ export const KinEngineColumn = Schema.Struct({
   editable: Schema.Boolean,
   /** What says a record is late: these choices, or any "yes" and any amount above nothing. */
   late: Schema.optional(Schema.Union([Schema.Literal(true), Schema.Array(Schema.String)])),
+  /** The date that ends the stay this one starts. It is in each row's `cells` even with no column. */
+  until: Schema.optional(Name),
 });
 export type KinEngineColumn = typeof KinEngineColumn.Type;
 

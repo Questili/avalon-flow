@@ -76,6 +76,7 @@ Fields (under kinds.<k>.fields)
   qty: {type: number, places: 0, unit: hrs, start: "1"} # places: 0..6 (default 2); signed: true allows <0
   price: {type: money, tap: true}                       # >=0 unless signed: true; tap: true -> agent writes wait for tap
   due: {type: date, time: true, lasts: "minutes"}       # time: true for timestamps; lasts with unique stops overlaps
+  from: {type: date, until: to}                         # until: the last day of what starts here (leave, a booking, a shift). Lists read "Dec 28 – Dec 30" and a calendar shows it on each of its days. An \`apart\` with both days needs no until
   kind: {type: choice, of: [a, b], start: "'a'"}        # choice values in formulas use single quotes: 'a'
   who: {type: person, many: true, start: "me"}          # many: true works on text, person, link, file (not choice)
   client: {type: link, to: clients, part: true}         # part: true = owned by parent (omit from roles); else use follows

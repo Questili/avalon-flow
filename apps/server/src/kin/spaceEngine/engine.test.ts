@@ -982,6 +982,28 @@ kinds:
     expect(said("today", "if(today < now, 1, 0)")[0]).toContain('Here "today" could be');
     expect(said("now", "if(to < today, 1, 0)")).toEqual([]);
   });
+  it("knows which day a stay ends on, said or from the rule that keeps two apart", () => {
+    const stays = (from: string, more: string) =>
+      compileSources([
+        {
+          space: "rooms",
+          body: `
+space: rooms
+name: Rooms
+kinds:
+  stays:
+    title: t
+    fields: { t: { type: text }, from: { type: date${from} }, to: { type: date }, at: { type: date, time: true } }
+${more}
+`,
+        },
+      ]);
+    const until = (from: string, more = "") => stays(from, more).c.kinds.stays?.fields.from?.until;
+    expect(until("")).toBeUndefined();
+    expect(until(", until: to")).toBe("to");
+    expect(until("", `    apart: { by: [t], from: from, to: "to + 1" }`)).toBe("to");
+    expect(stays(", until: at", "").problems[0]?.message).toContain("without a time");
+  });
   it("refuses names every object has, like any other unknown name", () => {
     for (const name of ["constructor", "toString", "valueOf", "__proto__"]) {
       const odd = Object.fromEntries([[name, "x"]]);

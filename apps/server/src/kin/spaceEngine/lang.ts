@@ -106,6 +106,8 @@ export type FieldDef = {
   unit?: string;
   signed?: boolean;
   lasts?: string;
+  /** The date that ends the stay this one starts, itself included. */
+  until?: string;
   currency?: string;
   pattern?: string;
   at?: string;
@@ -246,6 +248,8 @@ export type Field = {
   d: FieldDef;
   start?: Node;
   suggest?: Node;
+  /** The date field that ends the stay this one starts. */
+  until?: string;
   from?: string;
 };
 export type Wait = {
@@ -1461,6 +1465,29 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           reads: [],
         };
       });
+    const isDay = (name: string) => {
+      const ty = ck.fields[name]?.ty;
+      return ty?.t === "date" && !ty.time;
+    };
+    for (const f of Object.values(ck.fields)) {
+      const end = f.d.until;
+      if (end === undefined) continue;
+      guard(() => {
+        const p = `${at}.fields.${f.name}.until`;
+        if (!isDay(f.name) || !isDay(end) || end === f.name)
+          throw new Problem(
+            p,
+            "`until` names the last day of what starts on this one. Both are dates without a time.",
+            near(end, Object.keys(ck.fields).filter(isDay)),
+          );
+        f.until = end;
+      });
+    }
+    // Two stays that can't overlap already say where each begins and ends.
+    const [, begins] = /^\s*(\w+)\s*$/.exec(d.apart?.from ?? "") ?? [];
+    const [, last] = /^\s*(\w+)\s*(?:\+\s*1\s*)?$/.exec(d.apart?.to ?? "") ?? [];
+    if (begins !== undefined && last !== undefined && isDay(begins) && isDay(last))
+      ck.fields[begins]!.until ??= last;
     if (d.same) {
       const sameDef = d.same;
       guard(() => {

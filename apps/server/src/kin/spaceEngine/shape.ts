@@ -49,6 +49,7 @@ const FIELD: Shape = {
     places: "number",
     as: "text",
     lasts: "formula",
+    until: "text",
     currency: "text",
     pattern: "text",
     at: "text",

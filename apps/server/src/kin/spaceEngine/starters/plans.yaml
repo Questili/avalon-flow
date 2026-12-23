@@ -44,7 +44,7 @@ kinds:
         }
       project: { words: Project, type: link, to: projects }
       limit: { words: Limit, type: money, need: true }
-      month: { words: From, type: date, need: true, start: "today" }
+      month: { words: From, type: date, need: true, until: month_ends, start: "today" }
       month_ends: { words: To, type: date, need: true }
       every_month: { words: Every month, type: choice, of: ["yes", "no"], start: "'no'" }
     unique:

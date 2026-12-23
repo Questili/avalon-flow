@@ -4,6 +4,7 @@ import {
   type KinEngineListBlock,
   type KinEngineRow,
   type KinEngineViewMode,
+  kinSpaceDayIn,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
@@ -74,6 +75,34 @@ export function kinViewLook(
   return { block, boardBy, group, look: lanes === look.lanes ? look : { ...look, lanes } };
 }
 
+/**
+ * Rows under each day they cover. A stay stands under its first day, under every later day that has
+ * a heading, and under today; one that began before today stands under today instead of its first.
+ */
+export function kinStayDays<Row>(
+  rows: ReadonlyArray<Row>,
+  firstOf: (row: Row) => string,
+  lastOf: (row: Row) => string,
+  today: string,
+): Map<string, Array<Row>> {
+  const days = new Map<string, Array<Row>>();
+  for (const row of rows) {
+    const first = firstOf(row);
+    days.set(first !== "" && first < today && lastOf(row) >= today ? today : first, []);
+  }
+  for (const [day, held] of days)
+    for (const row of rows) {
+      const first = firstOf(row);
+      if (
+        day === ""
+          ? first === ""
+          : first !== "" && first <= day && (first === day || lastOf(row) >= day)
+      )
+        held.push(row);
+    }
+  return days;
+}
+
 /** Days in order and named as days, with the records that have none last. */
 function dayLanes(
   { block, rows }: KinListLook,
@@ -81,13 +110,21 @@ function dayLanes(
   context: KinLookContext,
   undated: string,
 ): ReadonlyArray<KinLaneLook> {
-  const byDay = new Map<string, Array<KinRowLook>>();
-  for (const row of rows) {
-    const cell = row.row.cells[field];
-    const day = typeof cell === "string" ? cell.slice(0, 10) : "";
-    byDay.set(day, [...(byDay.get(day) ?? []), row]);
-  }
-  const sent = block.groups ?? [];
+  const until = block.columns.find((one) => one.name === field)?.until;
+  const dayIn = (row: KinRowLook, name: string) => {
+    const cell = row.row.cells[name];
+    return typeof cell === "string" ? cell.slice(0, 10) : "";
+  };
+  const byDay = kinStayDays(
+    rows,
+    (row) => dayIn(row, field),
+    (row) => (until === undefined ? "" : dayIn(row, until)),
+    DateTime.formatIso(
+      DateTime.makeUnsafe(kinSpaceDayIn(context.zone)(context.now) * 86_400_000),
+    ).slice(0, 10),
+  );
+  // The host counts by first day alone, so stays are counted from the rows here.
+  const sent = until === undefined ? (block.groups ?? []) : [];
   const lanes =
     sent.length > 0
       ? sent
