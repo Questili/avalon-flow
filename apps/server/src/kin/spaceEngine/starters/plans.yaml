@@ -92,9 +92,10 @@ kinds:
       drop: { words: Drop, from: [open], to: dropped }
       reopen: { words: Reopen, from: [reached, dropped], to: open }
     values:
-      reached_so_far: "if(counts = 'revenue received', sum(payments.amount on paid_on from starts to due where how = 'money received' and currency = this.currency) + sum(advances.amount on paid_on from starts to due where currency = this.currency) - sum(payments.amount on paid_on from starts to due where how = 'refund' and currency = this.currency), 0)"
+      # Blank for the other sort of goal, whose target is always blank.
+      reached_so_far: "if(counts = 'revenue received', sum(payments.amount on paid_on from starts to due where how = 'money received' and currency = this.currency) + sum(advances.amount on paid_on from starts to due where currency = this.currency) - sum(payments.amount on paid_on from starts to due where how = 'refund' and currency = this.currency), target_money)"
       expected: "if(blank(target_money) or today < starts, 0, if(today > due, target_money, round(target_money * (days(starts, today) + 1) / (days(starts, due) + 1))))"
-      counted: "if(counts = 'tasks done', count(tasks on stage_since from starts to due where stage = 'done'), if(counts = 'projects done', count(projects on stage_since from starts to due where stage = 'done'), if(counts = 'new clients', count(clients on added_at from starts to due where stage = 'active' and standing = 'client'), if(blank(so_far), 0, so_far))))"
+      counted: "if(counts = 'revenue received', target_number, if(counts = 'tasks done', count(tasks on stage_since from starts to due where stage = 'done'), if(counts = 'projects done', count(projects on stage_since from starts to due where stage = 'done'), if(counts = 'new clients', count(clients on added_at from starts to due where stage = 'active' and standing = 'client'), if(blank(so_far), 0, so_far)))))"
       number_expected: "if(blank(target_number) or today < starts, 0, if(today > due, target_number, target_number * (days(starts, today) + 1) / (days(starts, due) + 1)))"
       behind: "if(stage != 'open', 'no', if(blank(target_money), if(counted < number_expected * 0.8, 'yes', 'no'), if(reached_so_far < expected * 0.8, 'yes', 'no')))"
     rules:
@@ -1038,13 +1039,13 @@ examples:
       - { expect: { january.expected: 0, january.behind: "no" } }
       - { expect: { first_day.expected: 10000, first_day.reached_so_far: 1000 } }
       - { expect: { past.expected: 100000, past.reached_so_far: 0, past.behind: "yes" } }
-      - { expect: { by_hand.expected: 0, by_hand.reached_so_far: 0, by_hand.behind: "yes" } }
+      - { expect: { by_hand.expected: 0, by_hand.reached_so_far: null, by_hand.behind: "yes" } }
       - {
           expect:
             {
-              tasks.reached_so_far: 0,
-              sites.reached_so_far: 0,
-              signed.reached_so_far: 0,
+              tasks.reached_so_far: null,
+              sites.reached_so_far: null,
+              signed.reached_so_far: null,
               signed.counted: 1,
               goals_behind: 6,
             },
@@ -1184,7 +1185,7 @@ examples:
               sites.behind: "no",
               signed.counted: 1,
               signed.behind: "no",
-              cash.counted: 0,
+              cash.counted: null,
             },
         }
   - say: A money goal takes an amount and every other goal takes a number. A goal with both, with neither or with the wrong one is refused.
