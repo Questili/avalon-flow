@@ -22,7 +22,7 @@ import { holds } from "../people/handoverRows.ts";
 import { countryCurrency } from "./countryCurrency.ts";
 import { referenceView } from "./referenceRates.ts";
 import { iso } from "./recordRows.ts";
-import { localeOf, regionOf, unregisteredTax } from "./region.ts";
+import { localeOf, regionOf, unregisteredTax, usualDaysOff } from "./region.ts";
 
 /**
  * The company profile: legal name, address, tax ids, bank details, logo and brand, one sensitive
@@ -326,6 +326,7 @@ const profileOf = (stored: Effect.Success<ReturnType<typeof storedProfile>>) => 
   return {
     ...stored.data,
     ...money,
+    daysOff: stored.data.daysOff ?? usualDaysOff(money.country),
     rev: stored.rev,
     updatedAt: stored.updatedAt,
   } satisfies KinCompanyProfile;
@@ -375,11 +376,12 @@ export const agentProfile = Effect.fn("KinCompanyProfile.agentRead")(function* (
     country: _country,
     financialYearStartMonth: _year,
     tax: _tax,
+    daysOff: _daysOff,
     referenceRates: _reference,
     rates,
     ...rest
   } = read;
-  const { financialYearStartMonth, tax } = stored.data;
+  const { financialYearStartMonth, tax, daysOff } = stored.data;
   return {
     profile,
     shown: {
@@ -387,6 +389,7 @@ export const agentProfile = Effect.fn("KinCompanyProfile.agentRead")(function* (
       ...(rates.length === 0 ? {} : { rates }),
       ...(financialYearStartMonth === undefined ? {} : { financialYearStartMonth }),
       ...(tax === undefined ? {} : { tax }),
+      ...(daysOff === undefined ? {} : { daysOff }),
     },
     countryNeeded: COUNTRY_NEEDED,
   };
@@ -501,6 +504,7 @@ const followCountry = (data: KinCompanyProfileData, patch: ProfilePatch, pending
   return {
     ...(currency === undefined ? {} : { homeCurrency: currency }),
     financialYearStartMonth: region?.financialYearStartMonth ?? 1,
+    daysOff: undefined,
     tax:
       region === undefined || patch.country === "IN"
         ? null
@@ -599,7 +603,7 @@ const PatchJson = Schema.fromJsonString(
 );
 const encodePatch = Schema.encodeEffect(PatchJson);
 const decodePatch = Schema.decodeUnknownEffect(PatchJson);
-// Home currency, rates, country, year and tax are the owner's own settings; no agent card proposes them.
+// Home currency, rates, country, year, tax, days off and holidays are the owner's own settings; no agent card proposes them.
 const LABELS: Record<
   Exclude<
     keyof ProfilePatch,
@@ -613,6 +617,8 @@ const LABELS: Record<
     | "financialYearStartMonth"
     | "tax"
     | "taxRegistered"
+    | "daysOff"
+    | "holidays"
   >,
   string
 > = {

@@ -168,6 +168,7 @@ Automations (top-level): what the Space does by itself from the moment it is pub
 Formulas
   Single quotes for text ('open'); operators: + - * / = != < <= > >= and or not; stage in ('a', 'b'); people has me;
   if(test, a, b); round(x) (keeps money type; a money value or figure that divides, or multiplies by decimals, needs it); blank(x); not blank(x); days(a, b);
+  workdays(first_day, last_day): days worked, both ends counted, without days off and holidays (Company details; past the last holiday listed, only days off): time off from Friday to Monday is 2. add_workdays(asked_on, 2): the day 2 working days later. In an example: company: {days_off: [sat, sun], holidays: [2026-12-25]};
   state_of(x): the state a place or tax number is in, blank for one abroad or that names none;
   sum(k.f on d where ...); count(k where ...); earliest(k.d); latest(k.d); ("on" ALWAYS before "where").
   first(k.f on d) and last(k.f on d): the value on the oldest or newest record by d.

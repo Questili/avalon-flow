@@ -863,6 +863,23 @@ export const KinCompanyTax = Schema.Struct({
 export type KinCompanyTax = typeof KinCompanyTax.Type;
 /** A SAC or HSN code as GST writes it: 4 to 8 digits. */
 export const KinSacCode = Schema.String.check(Schema.isPattern(/^\d{4,8}$/));
+/** The days of a week the company doesn't work; 0 is Sunday. At least one is left to work. */
+export const KinDaysOff = Schema.Array(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 })),
+).check(Schema.isMaxLength(6), Schema.isUnique());
+export const KIN_MOST_HOLIDAYS = 500;
+export const KinHoliday = Schema.Struct({
+  day: KinDay,
+  name: KinTrimmedText.check(Schema.isMaxLength(80)),
+});
+export type KinHoliday = typeof KinHoliday.Type;
+export const KinHolidays = Schema.Array(KinHoliday).check(
+  Schema.isMaxLength(KIN_MOST_HOLIDAYS),
+  Schema.makeFilter(
+    (all: ReadonlyArray<KinHoliday>) => new Set(all.map(({ day }) => day)).size === all.length,
+    { expected: "each day once" },
+  ),
+);
 const KinCompanyProfileFields = {
   legalName: ProfileText,
   tradeName: ProfileText,
@@ -914,6 +931,9 @@ const KinCompanyProfileFields = {
    * charge none and print no client's tax number. Absent or null when not said.
    */
   taxRegistered: Schema.optional(Schema.NullOr(Schema.Literal(false))),
+  /** Stored once an owner says; read, it is otherwise what is usual in the company's country. */
+  daysOff: Schema.optional(KinDaysOff),
+  holidays: Schema.optional(KinHolidays),
 };
 export const KinCompanyProfileData = Schema.Struct(KinCompanyProfileFields);
 export type KinCompanyProfileData = typeof KinCompanyProfileData.Type;
@@ -1013,6 +1033,10 @@ export const KinCompanyProfileSetInput = Schema.Struct({
   tax: Schema.optional(Schema.NullOr(KinCompanyTax)),
   /** False says the company is not registered for its tax, and clears its tax number; null unsays it. */
   taxRegistered: Schema.optional(Schema.NullOr(Schema.Literal(false))),
+  /** A new country brings its own days off unless they are sent with it. */
+  daysOff: KinCompanyProfileFields.daysOff,
+  /** Replaces the whole list. */
+  holidays: KinCompanyProfileFields.holidays,
 });
 export type KinCompanyProfileSetInput = typeof KinCompanyProfileSetInput.Type;
 
