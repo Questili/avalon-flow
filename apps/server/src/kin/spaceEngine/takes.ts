@@ -45,11 +45,19 @@ const TAKES: Readonly<Record<string, Intake>> = {
       what: { is: ["text"] },
     },
   },
+  received_mail: {
+    words: "received mail",
+    slots: {
+      from: { is: ["text", "texts"], need: true },
+      about: { is: ["link"] },
+    },
+  },
 };
 const CALLED: Partial<Record<T["t"], string>> = {
   money: "an amount",
   date: "a date",
   text: "text",
+  texts: "several texts",
   file: "a file",
   files: "files",
   choice: "a choice",
@@ -132,4 +140,17 @@ export function takesProblems(c: C, defs: ReadonlyArray<Def>): Problem[] {
       }
     }
   return problems;
+}
+
+/** Kinds that keep an email address and don't take its mail. A numbered one is a paper, not a person. */
+export function takesNotes(c: C): string[] {
+  return Object.values(c.kinds).flatMap((k) => {
+    const fields = Object.values(k.fields);
+    const from = fields.find((field) => field.d.as === "email")?.name;
+    if (from === undefined || has(k.d.takes ?? {}, "received_mail")) return [];
+    if (fields.some((field) => field.d.type === "serial")) return [];
+    return [
+      `Mail from an address in ${k.name}.${from} counts as a stranger's. If those are people you deal with: {"set": {"kinds.${k.name}.takes.received_mail": {"from": "${from}"}}}, with "about" for the link it is about.`,
+    ];
+  });
 }

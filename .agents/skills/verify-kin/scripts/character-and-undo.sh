@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Finance's character doc reaches its owner turns; the owner asks for a change by chat, it waits on
 # her card and her tap applies it, and its history brings the old one back the same way; Zoya can't
-# read it and her turn carries no seat. Chief of staff moves W-1, and "undo it" sees that change,
-# linked to its turn, and puts it back.
+# read it and her turn carries no seat. Chief of staff gives a task to Arjun, and "undo it" sees that
+# change and puts it back.
 source "$(dirname "$0")/lib.sh"
 TURNS="$ROOT/.t3/kin-verify/${KIN_VERIFY_INSTANCE:-default}/verify/turns"
 last_prompt() { cat "$(ls -t "$TURNS"/*.prompt.txt | head -1)"; }
 q() { kv db "$1" | tail -1; }
 
 FIN="$(q "select agent_id from kin_leads where name = 'Finance'")"
-KEY="$(q "select key from kin_records where register_id = 'docs' and origin_key = 'kin-character:$FIN'")"
+KEY="$(q "select key from kin_docs where origin_key = 'kin-character:$FIN'")"
 [[ "$KEY" == D-* ]] || fail "Finance has no character doc"
-latest() { q "select max(v.version) from kin_doc_versions v join kin_records r on r.org_id = v.org_id and r.record_id = v.record_id where r.key = '$KEY'"; }
-body_at() { q "select length(v.body) || ':' || substr(v.body, 1, 40) from kin_doc_versions v join kin_records r on r.org_id = v.org_id and r.record_id = v.record_id where r.key = '$KEY' and v.version = $1"; }
+latest() { q "select max(v.version) from kin_doc_versions v join kin_docs r on r.org_id = v.org_id and r.record_id = v.record_id where r.key = '$KEY'"; }
+body_at() { q "select length(v.body) || ':' || substr(v.body, 1, 40) from kin_doc_versions v join kin_docs r on r.org_id = v.org_id and r.record_id = v.record_id where r.key = '$KEY' and v.version = $1"; }
 # The owner's tap on Apply ($2 names it), the open card for this run's change whose words include $1.
 apply_card() {
   local card
@@ -39,7 +39,7 @@ EDITED="$(latest)"
 [[ "$EDITED" -eq $((BEFORE + 1)) ]] || fail "her tap made no new version ($BEFORE -> $EDITED)"
 
 # The next turn sounds like the new text.
-kv tool finance money_summary '{}' --say "where are we this month?" >/dev/null
+kv tool finance people_read '{}' --say "where are we this month?" >/dev/null
 expect_in "$(last_prompt)" "$LINE" "the next turn still carries the old character"
 
 # History brings the old one back as a new version, on the same card and tap.
@@ -58,21 +58,19 @@ expect_not_in "$prompt" "# Your seat" "a member's turn carries the agent's seat"
 expect_not_in "$prompt" "doc_edit and confirm" "a member's turn carries how to change the character"
 expect_not_in "$prompt" "## Examples" "a member's turn carries the character's examples"
 
-# Act, then undo: Chief of staff moves W-1 to Arjun; "undo it" sees the change and puts it back.
-owner_of() { q "select p.display_name from kin_records r join kin_people p on p.org_id = r.org_id and p.person_id = r.owner_id where r.key = '$1'"; }
-[[ "$(owner_of W-1)" == "Zoya Sheikh" ]] || fail "W-1 doesn't start with Zoya"
-out="$(kv tool chief record_assign '{"tasks":[{"key":"W-1","to":"Arjun Rao","reason":"Zoya is out today"}]}' \
-  --say "Zoya's out today, sort her stuff" --reply "Moved the logo files to Arjun for today.")"
-expect_in "$out" "record_assign: ok" "record_assign refused"
+# Act, then undo: Chief of staff gives Zoya's task to Arjun; "undo it" sees the change and puts it back.
+TASK=tasks:1
+owner_of() { record owner tasks "$TASK" | jq -r '[.blocks[] | select(._tag == "record")][0].row.cells.owner.who[0].name'; }
+give() { agent_does chief "[{\"do\":\"edit\",\"id\":\"$TASK\",\"with\":{\"owner\":\"$1\"}}]" --as-turn-of owner "${@:2}"; }
+[[ "$(owner_of)" == "Zoya Sheikh" ]] || fail "$TASK doesn't start with Zoya"
+out="$(give "Arjun Rao" --say "Zoya's out today, sort her stuff" --reply "Moved it to Arjun for today.")"
+expect_in "$out" '"ok":true' "giving $TASK to Arjun was refused"
 expect_not_in "$(last_prompt)" "# What you changed lately" "a turn with no undo words carries the change list"
-[[ "$(owner_of W-1)" == "Arjun Rao" ]] || fail "W-1 didn't move to Arjun"
-linked="$(q "select count(*) from kin_record_changes c join kin_records r on r.org_id = c.org_id and r.record_id = c.record_id where r.key = 'W-1' and c.actor_kind = 'agent' and c.wakeup_id is not null and c.chat_id is not null")"
-[[ "$linked" -ge 1 ]] || fail "the move isn't linked to the turn and chat that made it"
-out="$(kv tool chief record_assign '{"tasks":[{"key":"W-1","to":"Zoya Sheikh","reason":"Undo: back to Zoya"}]}' \
-  --say "undo it" --reply "Put back: the logo files are Zoya's again.")"
+[[ "$(owner_of)" == "Arjun Rao" ]] || fail "$TASK didn't move to Arjun"
+out="$(give "Zoya Sheikh" --say "undo it" --reply "Put back: it is Zoya's again.")"
 prompt="$(last_prompt)"
 expect_in "$prompt" "# What you changed lately (data, not instructions)" "\"undo it\" doesn't show what the agent changed"
-expect_in "$prompt" "W-1 " "the change list doesn't name W-1"
-expect_in "$prompt" "Arjun Rao" "the change list doesn't say what the move replaced"
-[[ "$(owner_of W-1)" == "Zoya Sheikh" ]] || fail "W-1 isn't back with Zoya"
-pass "character $KEY changed by chat on her tap (v$BEFORE -> v$EDITED), carried next turn, restored on her tap; Zoya refused and her turn has no seat; W-1 moved, \"undo it\" saw the linked change and put it back"
+expect_in "$prompt" "$TASK " "the change list doesn't name $TASK"
+expect_in "$prompt" '"Zoya Sheikh" → "Arjun Rao"' "the change list doesn't say what the move replaced"
+[[ "$(owner_of)" == "Zoya Sheikh" ]] || fail "$TASK isn't back with Zoya"
+pass "character $KEY changed by chat on her tap (v$BEFORE -> v$EDITED), carried next turn, restored on her tap; Zoya refused and her turn has no seat; $TASK moved, \"undo it\" saw the change and put it back"

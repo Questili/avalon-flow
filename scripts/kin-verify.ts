@@ -78,7 +78,7 @@ const HELP = `kin-verify [--instance <name>] <command>
   doctor                                  is this instance ours, on this commit, healthy?
   down [--wipe]                           stop exactly what up started (--wipe deletes its state)
   people                                  seeded people and agents
-  as <person> web open <route>            tasks | money | clients?client=C-1 | chat:<agent> | /path
+  as <person> web open <route>            home | engine/tasks | engine/tasks?record=tasks:1 | chat:<agent> | /path
   as <person> web snapshot [--full]       accessibility tree of the open sheet/dialog, else main
   as <person> web back                    the browser's Back
   as <person> web click --name "<name>" [--role r] [--nth n] [--within "<card or section name>"]

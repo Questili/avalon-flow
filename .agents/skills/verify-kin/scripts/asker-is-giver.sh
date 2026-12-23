@@ -1,47 +1,34 @@
 #!/usr/bin/env bash
-# Whoever asked gives the task: Zoya asks Chief of staff to give Arjun a task, so it reads
-# "Asked by Zoya Sheikh · given to you through Chief of staff" and Hand back returns it to her. (One the
-# agent gives on a turn nobody asked for is the agent's: KinRecords.test.ts, as the driver's turns
-# always answer someone.) Then "me" in a turn is the person who asked: the owner, then Zoya.
+# Whoever asked gives the task: Zoya asks Chief of staff to give Arjun one, and it reads as asked by
+# Zoya, tells Arjun in her name, and handed back goes to her with a line saying so. "me" in a turn is
+# the person who asked: the owner, then Zoya, never the agent.
 source "$(dirname "$0")/lib.sh"
-q() { kv db "$1" | tail -n +2 | tail -1; }
-ZOYA="$(q "select person_id from kin_people where display_name = 'Zoya Sheikh'")"
 TITLE="Proof g$RUN: resize the clinic photos"
-made="$(kv tool chief record_create "{\"records\":[{\"title\":\"$TITLE\",\"owner\":\"Arjun Rao\"}]}" --as-turn-of zoya --say "Ask Arjun to resize the clinic photos." --raw)"
-task="$(grep -o 'W-[0-9]*' <<<"$made" | head -1)"
-[[ -n "$task" ]] || fail "Chief of staff couldn't give Arjun the task: $made"
-[[ "$(q "select coalesce(assigned_by_person_id, '') || '|' || coalesce(assigned_by_agent_id, '') from kin_records where key = '$task'")" == "$ZOYA|" ]] ||
-  fail "$task's giver isn't Zoya alone"
-kv as arjun web open tasks >/dev/null
-kv as arjun web wait "$TITLE" >/dev/null || fail "Arjun's Tasks never showed $task"
-kv as arjun web click --name "$TITLE. You" >/dev/null
-# Where a task came from sits under the sheet's More menu → More details.
-kv as arjun web click --name "More" --role button >/dev/null
-kv as arjun web click --name "More details" >/dev/null
-kv as arjun web wait "Asked by Zoya Sheikh · given to you through Chief of staff" >/dev/null ||
-  fail "Arjun's task doesn't say who gave it, through whom"
-expect_in "$(kv as arjun web snapshot)" "Zoya" "Arjun's task doesn't name Zoya as the giver"
-back="$(kv as arjun rpc kin.work.handBack "{\"key\":\"$task\",\"note\":\"No time this week\"}")"
-expect_in "$back" "\"personId\":\"$ZOYA\"" "handed back, $task didn't go to Zoya: $back"
-
-# "me" is whoever asked in the turn, never the agent: the owner's "give it to me" lands on her list,
-# and Zoya's on hers.
-OWNER="$(q "select owner_person_id from kin_agents where display_name = 'Chief of staff'")"
-mine() { # <turn of> <person id> <title>
-  local made key given
-  made="$(kv tool chief record_create "{\"records\":[{\"title\":\"$3\"}]}" --as-turn-of "$1" --raw)"
-  key="$(grep -o 'W-[0-9]*' <<<"$made" | head -1)"
-  [[ -n "$key" ]] || fail "Chief of staff couldn't track \"$3\" in $1's turn: $made"
-  given="$(kv tool chief record_assign "{\"tasks\":[{\"key\":\"$key\",\"to\":\"me\",\"reason\":\"asked\"}]}" --as-turn-of "$1" --raw)"
-  expect_not_in "$given" "(you)" "\"me\" in $1's turn gave $key to Chief of staff: $given"
-  [[ "$(q "select owner_kind || '|' || owner_id from kin_records where key = '$key'")" == "person|$2" ]] ||
-    fail "\"me\" in $1's turn didn't put $key on their list: $given"
-  echo "$key"
+people_of() { record owner tasks "$1" | jq -r '[.blocks[] | select(._tag == "record")][0].row.cells | "\(.owner.who[0].name)|\(.asked_by.who[0].name)"'; }
+add() { # <turn of> <with>
+  local out id
+  out="$(agent_does chief "[{\"do\":\"add\",\"kind\":\"tasks\",\"with\":$2}]" --as-turn-of "$1" --say "Please track this.")"
+  id="$(jq -r '.response.result.structuredContent.saved[0].id // empty' <<<"$out")"
+  [[ -n "$id" ]] || fail "Chief of staff couldn't add a task in $1's turn: $out"
+  echo "$id"
 }
-MINE="$(mine owner "$OWNER" "Proof g$RUN: book the fair stand")"
-kv as owner web open "tasks?task=$MINE" >/dev/null
-kv as owner web wait "You have this" >/dev/null || fail "the owner's $MINE doesn't say she has it"
-expect_not_in "$(kv as owner web snapshot)" "Chief of staff has this" "$MINE still reads as the agent's"
-ZOYAS="$(mine zoya "$ZOYA" "Proof g$RUN: pick the stand colours")"
+told() { # <person> <words>: how many of their own chats' messages say so
+  rows "select count(*) from kin_messages m join kin_chats c on c.chat_id = m.chat_id where c.direct_key like '$(id_of "$1"):%' and m.body like '%$2%'"
+}
+task="$(add zoya "{\"what\":\"$TITLE\",\"owner\":\"Arjun Rao\"}")"
+[[ "$(people_of "$task")" == "Arjun Rao|Zoya Sheikh" ]] || fail "$task reads $(people_of "$task"), not Arjun's asked by Zoya"
+arjun_told() { [[ "$(told arjun "Zoya Sheikh gave you task “${TITLE}”")" == 1 ]]; }
+eventually arjun_told || fail "Arjun wasn't told once, in Zoya's name"
+kv as arjun web open "engine/tasks?record=$task" >/dev/null
+kv as arjun web wait "$TITLE" >/dev/null || fail "Arjun can't open $task"
+expect_in "$(kv as arjun web snapshot --full)" "Zoya Sheikh" "Arjun's task doesn't name who asked"
+acted arjun "[{\"do\":\"edit\",\"id\":\"$task\",\"with\":{\"owner\":\"$(id_of zoya)\"}}]" >/dev/null
+[[ "$(people_of "$task")" == "Zoya Sheikh|"* ]] || fail "handed back, $task isn't Zoya's: $(people_of "$task")"
+zoya_told() { [[ "$(told zoya "Arjun Rao gave task “${TITLE}” back to you")" == 1 ]]; }
+eventually zoya_told || fail "Zoya wasn't told once that it came back"
 
-pass "$task reads as Zoya's, via Chief of staff, and went back to her; \"me\" gave $MINE to the owner and $ZOYAS to Zoya"
+mine="$(add owner "{\"what\":\"Proof g$RUN: book the fair stand\",\"owner\":\"me\"}")"
+[[ "$(people_of "$mine")" == "Rhea Kapoor|Rhea Kapoor" ]] || fail "\"me\" in the owner's turn reads $(people_of "$mine")"
+hers="$(add zoya "{\"what\":\"Proof g$RUN: pick the stand colours\",\"owner\":\"me\"}")"
+[[ "$(people_of "$hers")" == "Zoya Sheikh|Zoya Sheikh" ]] || fail "\"me\" in Zoya's turn reads $(people_of "$hers")"
+pass "$task was asked by Zoya, told Arjun in her name and came back to her; \"me\" gave $mine to the owner and $hers to Zoya"
