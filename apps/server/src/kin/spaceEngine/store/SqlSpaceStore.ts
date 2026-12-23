@@ -241,13 +241,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   ) {
     if (!session) return;
     const plan = sharedPassPlans(live.c).get(kind);
-    // Working a whole kind out beforehand only pays when it is read more than once.
-    if (!plan || (session.uses.get(kind) ?? 2) < 2) return;
+    if (!plan) return;
     const lensId = who.owner ? "open" : "shown";
     const passKey = `${kind}:${lensId}`;
     const triedKey = `pass:${passKey}`;
     if (session.passes.has(passKey) || session.cache.has(triedKey)) return;
     session.cache.set(triedKey, true);
+    // Working a whole kind out beforehand only pays when much of it is read more than once.
+    const uses = session.uses.get(kind);
+    if (uses && uses.filter((where) => !query().staysFew(kind, where)).length < 2) return;
     // Skip temp-table DDL when a kind has few rows: scanning it directly is cheaper.
     const table = live.names.table(kind);
     const big = yield* sql.unsafe(`SELECT 1 FROM ${table} LIMIT 1 OFFSET 199`);

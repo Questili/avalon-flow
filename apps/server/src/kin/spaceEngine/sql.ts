@@ -501,7 +501,9 @@ export class Query {
       if (own) asked.push({ grants: worked, lens: own.lens });
     }
     const opened = lens.only.get(Sight.topKind(this.c, kind)) ?? every;
-    const enough = asked.findIndex((way) => opened.every((g) => way.grants!.includes(g)));
+    const enough = asked.findIndex((way) =>
+      this.#showAll(Sight.topKind(this.c, kind), way.grants!, opened),
+    );
     return enough < 0 ? asked : asked.slice(0, enough + 1);
   }
   /**
@@ -575,14 +577,19 @@ export class Query {
       }),
     );
   }
-  /** Whether these grants show every record that all of the asker's grants on a kind do. */
-  #showAll(top: string, grants: Grants): boolean {
+  /** Whether these grants show every record that `opened` do, all of the asker's when it isn't said. */
+  #showAll(
+    top: string,
+    grants: Grants,
+    opened: Grants = Sight.grantsOf(this.c, this.who, top),
+  ): boolean {
+    if (opened.every((grant) => grants.includes(grant))) return true;
     const every = Sight.grantsOf(this.c, this.who, top);
-    if (grants.length >= every.length) return true;
-    const which = `${top}:${grants.map((g) => every.indexOf(g)).join()}`;
+    const named = (some: Grants) => some.map((grant) => every.indexOf(grant)).join();
+    const which = `${top}:${named(opened)}:${named(grants)}`;
     let same = this.#same.get(which);
     if (same === undefined)
-      this.#same.set(which, (same = implies(this.#shown(every), this.#shown(grants))));
+      this.#same.set(which, (same = implies(this.#shown(opened), this.#shown(grants))));
     return same;
   }
   /** What makes a formula true, with each value it reads opened up when that reads the same. */
@@ -685,6 +692,33 @@ export class Query {
     return out;
   }
   /**
+   * Whether a condition keeps to steps that no finished record is at. Those stay few however long a
+   * company keeps records, so what is worked out on them needs no preparing.
+   */
+  staysFew(kind: string, where: Node | undefined): boolean {
+    const { done } = this.c.kinds[kind]!;
+    if (where === undefined || done === undefined) return false;
+    const have = this.lensFor(where, kind);
+    if (!have) return false;
+    const last = new Set(
+      testsOf(this.#truth(done, {})).flatMap((one) => this.#steps(kind, one) ?? []),
+    );
+    return this.#sifted(kind, where, have).first.some((one) => {
+      const steps = one.t === "test" ? this.#steps(kind, one.node) : undefined;
+      return steps !== undefined && steps.every((stage) => !last.has(stage));
+    });
+  }
+  /** The steps a test of a record's step lets through; undefined when it tests something else. */
+  #steps(kind: string, n: Node): ReadonlyArray<string> | undefined {
+    const { stages } = this.c.kinds[kind]!;
+    if (n.op === "in" && n.a.op === "stage")
+      return stages.filter((stage) => n.of.includes(stage) !== n.not);
+    if (n.op !== "cmp" || n.a.op !== "stage" || n.b.op !== "lit") return undefined;
+    const { v } = n.b;
+    if (n.o !== "=" && n.o !== "!=") return undefined;
+    return stages.filter((stage) => (stage === v) === (n.o === "="));
+  }
+  /**
    * "Not one of the last steps" as the steps that leaves, which an index finds. What is unfinished
    * stays few however long a company keeps records; what is finished doesn't, so it is left alone.
    */
@@ -692,19 +726,11 @@ export class Query {
     if (truth.t !== "test") return truth;
     const { node } = truth;
     const k = this.c.kinds[kind]!;
-    const at = (n: Node): ReadonlyArray<string> | undefined => {
-      if (n.op === "in" && n.a.op === "stage")
-        return k.stages.filter((stage) => n.of.includes(stage) !== n.not);
-      if (n.op !== "cmp" || n.a.op !== "stage" || n.b.op !== "lit") return undefined;
-      const { v } = n.b;
-      if (n.o !== "=" && n.o !== "!=") return undefined;
-      return k.stages.filter((stage) => (stage === v) === (n.o === "="));
-    };
-    const steps = at(node);
+    const steps = this.#steps(kind, node);
     if (steps === undefined || k.done === undefined) return truth;
     const whole = this.#truth(k.done, {});
     const over = (whole.t === "any" ? whole.of : [whole]).flatMap((one) =>
-      one.t === "test" ? (at(one.node) ?? []) : [],
+      one.t === "test" ? (this.#steps(kind, one.node) ?? []) : [],
     );
     if (over.length === 0 || steps.some((stage) => over.includes(stage))) return truth;
     return {
@@ -1892,6 +1918,8 @@ export class Query {
     if (readable.length === 0) return undefined;
     const needs = readable.map((name) => ({ node: this.node(kind, name), lens }));
     const src = this.from(kind, () => [], needs, {
+      // Whoever sees only some records needs only those records' own sums.
+      filtered: lens !== undefined,
       usePass: false,
       baseLens: { live: true, lens },
     });

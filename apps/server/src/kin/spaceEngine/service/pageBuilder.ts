@@ -240,19 +240,22 @@ export const drawPage = Effect.fn("SpacePages.drawPage")(function* (
   const linked = about === undefined ? [] : linkedSpecs(room, about, specs);
   const session = yield* CurrentReadSession;
   const uses = [
-    ...[...specs, ...linked].flatMap((spec) => (spec.linked === undefined ? [spec.kind] : [])),
+    ...[...specs, ...linked].flatMap((spec) =>
+      spec.linked === undefined ? [{ kind: spec.kind, where: spec.list?.where }] : [],
+    ),
     ...held.flatMap(({ block }) =>
       (block.figures ?? []).flatMap((asked) => {
         const { key, how } = figureRef(outline.space, asked);
         const figure = room.c.figures[key];
-        return figure === undefined || how === "in"
-          ? []
-          : topAggs(figure.node).map((agg) => agg.kind);
+        return figure === undefined || how === "in" ? [] : topAggs(figure.node);
       }),
     ),
   ];
-  for (const kind of Object.keys(room.c.kinds)) session?.uses.set(kind, 0);
-  for (const kind of uses) session?.uses.set(kind, session.uses.get(kind)! + 1);
+  for (const kind of Object.keys(room.c.kinds))
+    session?.uses.set(
+      kind,
+      uses.flatMap((one) => (one.kind === kind ? [one.where] : [])),
+    );
   const blocks: Array<Drawn> = [];
   let seen = false;
   const buttons = held.flatMap(({ block }) => block.buttons ?? []);
