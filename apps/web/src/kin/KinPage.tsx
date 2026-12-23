@@ -3,10 +3,10 @@ import { KIN_HOST_STATUS_COPY } from "@t3tools/client-runtime/kin/kinHostStatus"
 import { useKinComputerAttention } from "@t3tools/client-runtime/kin/react/useKinComputerAttention";
 import type { KinScreenTarget as KinWorkTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 import { Outlet, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useMessages } from "gt-react";
 
 import { Button } from "../components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/ui/empty";
+import { Empty, EmptyHeader, EmptyTitle } from "../components/ui/empty";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
@@ -29,7 +29,6 @@ import { KinLoadingLine } from "./KinPageLine";
 import { kinPeoplePickAtom } from "./kinPeoplePickerState";
 import { KinPicturesHost } from "./kinPictures";
 import { KinProfileSheetGate } from "./KinProfileSheetGate";
-import { KinRecentChats, useKinHasRecentChats } from "./KinRecentChats";
 import { openKinSettings } from "./kinSettingsAddress";
 import { KinComputerAttention, KinSettingsIcon } from "./KinSettingsIcon";
 import { KinShellPhoneBar } from "./KinShellPhoneBar";
@@ -180,7 +179,6 @@ const noChat = (
   <Empty size="compact">
     <EmptyHeader>
       <EmptyTitle>No chat open</EmptyTitle>
-      <EmptyDescription>Pick a chat from the list to read and reply.</EmptyDescription>
     </EmptyHeader>
   </Empty>
 );
@@ -188,13 +186,10 @@ const noChat = (
 const wideOnlyNoChat = <div className="contents max-md:hidden">{noChat}</div>;
 
 function KinHomeLanding(props: KinWorkTarget) {
-  const gt = useGT();
-  const hasRecentChats = useKinHasRecentChats(props);
   return (
     <KinWaitingBody
       {...props}
       showHeading
-      showCaughtUpLine
       hideEmptyOnNarrow
       above={
         <div className="flex flex-col gap-4 empty:hidden">
@@ -202,16 +197,13 @@ function KinHomeLanding(props: KinWorkTarget) {
           <KinFirstSpaceCard {...props} />
         </div>
       }
-      emptyDescription={gt`Nothing waiting on you right now. Pick a chat or Space from the sidebar.`}
-      hasBelowItems={hasRecentChats}
-      below={<KinRecentChats {...props} />}
     />
   );
 }
 
 /**
- * `/kin` landing: what waits on you first, one clear way to start a Space when none are live yet,
- * and recent chats on wide windows (on narrow windows the full chat list follows below).
+ * `/kin` landing: what waits on you first, and one clear way to start a Space when none are live
+ * yet (on narrow windows the full chat list follows below).
  */
 export function KinNoChat() {
   const host = useKinHost();

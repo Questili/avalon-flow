@@ -236,7 +236,7 @@ const bellOfAsker = Effect.fnUntraced(function* (lead: Lead, viewer: KinPulse.Vi
   const theirs = items.filter((item) => item.to?._tag !== "chat");
   return theirs.slice(0, BELL_SHOWN).map((item) => ({
     at: item.at,
-    told: `${item.title} · ${item.line}`,
+    told: [item.title, item.space, item.line].filter(Boolean).join(" · "),
     ...(item.to?._tag === "record" ? { record: item.to.key } : {}),
   }));
 });

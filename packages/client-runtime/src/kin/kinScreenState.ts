@@ -216,7 +216,7 @@ export interface KinStaleNotice {
 
 /**
  * The stale-data notice over cached Kin data, or null while it is live and connected, or while the
- * first connection attempt is still under way and nothing is known to be wrong.
+ * first connection attempt, or a refresh that isn't `slow`, is still under way.
  */
 export function kinStaleNotice(
   data: {
@@ -224,12 +224,15 @@ export function kinStaleNotice(
     readonly offline: boolean;
     readonly live: boolean;
     readonly savedAt: string | null;
+    /** Connected but not live for `KIN_SLOW_LOAD_MS` (`useKinSlowRefresh`). */
+    readonly slow: boolean;
   },
   reconnect: KinReconnectStatus,
   formatTime: (date: Date) => string,
 ): KinStaleNotice | null {
   if ((data.connected && data.live) || data.savedAt === null) return null;
   if (!data.connected && !data.offline && reconnect === "idle") return null;
+  if (data.connected && !data.slow) return null;
   const updated = kinLastUpdated(Date.parse(data.savedAt), formatTime);
   if (data.connected) return { offline: false, message: `Updating. ${updated}` };
   const status =
@@ -244,6 +247,7 @@ export function kinStaleNotice(
 /** The stale-data notice over a ready inbox, or null while it is live and connected. */
 export function kinInboxNotice(
   state: KinReadyScreenState,
+  slow: boolean,
   reconnect: KinReconnectStatus,
   formatTime: (date: Date) => string,
 ): KinStaleNotice | null {
@@ -253,6 +257,7 @@ export function kinInboxNotice(
       offline: state.offline,
       live: state.inbox.live,
       savedAt: state.inbox.savedAt,
+      slow,
     },
     reconnect,
     formatTime,

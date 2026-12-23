@@ -326,17 +326,17 @@ describe("SpaceTriggers", () => {
         yield* triggers.tickOrg(orgId);
 
         assert.deepStrictEqual(yield* bellOf(zoya), [
-          "Cinema lens · Equipment Loans · New loan · Check the kit list.",
+          "Cinema lens · Check the kit list. · New loan",
         ]);
 
         // Move lens to `out` -> fires the stage trigger once, for everyone in that chat.
         yield* writeLoan(rhea, true, [{ do: "move", id: lensId, by: "hand_out" }]);
         yield* triggers.tickOrg(orgId);
         yield* triggers.tickOrg(orgId);
-        assert.include(yield* bellOf(rhea), "Cinema lens · Equipment Loans · Checked out");
+        assert.include(yield* bellOf(rhea), "Cinema lens · Checked out");
         assert.include(
           yield* bellOf(zoya),
-          "Cinema lens · Equipment Loans · New loan · Check the kit list. · Checked out",
+          "Cinema lens · Check the kit list. · New loan · Checked out",
         );
         assert.lengthOf(yield* toldTo(rhea), 1);
         assert.lengthOf(yield* toldTo(zoya), 2);
@@ -349,7 +349,7 @@ describe("SpaceTriggers", () => {
         assert.lengthOf(yield* toldTo(rhea), 2);
         assert.strictEqual(
           (yield* bellOf(rhea)).at(-1),
-          "Cinema lens · Equipment Loans · Checked out · Was due 22 Dec",
+          "Cinema lens · Checked out · Was due 22 Dec",
         );
 
         // Figure crossing: add a 250.00 deposit -> total 650.00 > 500.00 -> fires once.
@@ -609,9 +609,7 @@ describe("SpaceTriggers", () => {
         assert.lengthOf(yield* toldTo(zoya), 0);
         // Told by two of them, and one row for the one thing.
         assert.lengthOf(yield* toldTo(rhea), 2);
-        assert.deepStrictEqual(yield* bellOf(rhea), [
-          "Secret vault key · Equipment Loans · New loan",
-        ]);
+        assert.deepStrictEqual(yield* bellOf(rhea), ["Secret vault key · New loan"]);
 
         const zoyaRuns = yield* triggers.runs(as(rhea), { orgId, triggerId: tellZoya.triggerId });
         assert.strictEqual(zoyaRuns.runs[0]!.status, "skipped");
@@ -1234,8 +1232,8 @@ describe("SpaceTriggers", () => {
         yield* triggers.tickOrg(orgId);
         yield* triggers.tickOrg(orgId);
         assert.deepStrictEqual(yield* bellOf(rhea), [
-          "Crane · Equipment Loans · New loan · Check the kit.",
-          "Safe · Equipment Loans · New loan · Check the kit.",
+          "Crane · Equipment Loans · Check the kit. · New loan",
+          "Safe · Equipment Loans · Check the kit. · New loan",
         ]);
         // Zoya's role hides owners' loans, so she hears of one and the runs say why not the other.
         assert.lengthOf(yield* toldTo(zoya), 1);
@@ -1263,7 +1261,7 @@ describe("SpaceTriggers", () => {
         yield* triggers.tickOrg(orgId);
         // One row for the loan, with both things she hasn't read.
         assert.deepStrictEqual(yield* bellOf(zoya), [
-          "Crane · Equipment Loans · New loan · Check the kit. · Due 10 Jan",
+          "Crane · Equipment Loans · Check the kit. · New loan · Due 10 Jan",
         ]);
 
         // Switched off here it stays off through the next version; only the Space can take it out.
@@ -1673,7 +1671,7 @@ describe("SpaceTriggers", () => {
       yield* triggers.tickOrg(orgId);
       // Two of them fire at once, in either order.
       assert.sameMembers(yield* bellOf(rhea), [
-        "20 new loans · Equipment Loans · Check the kit.",
+        "20 new loans · Check the kit. · Equipment Loans",
         "20 new loans · Equipment Loans",
         "20 loans reached Checked out · Equipment Loans",
         "20 loans are late · Equipment Loans",
@@ -1681,7 +1679,7 @@ describe("SpaceTriggers", () => {
       // Eight are hidden from Zoya, and no count she reads holds them.
       // Two of them fire at once, in either order.
       assert.sameMembers(yield* bellOf(zoya), [
-        "12 new loans · Equipment Loans · Check the kit.",
+        "12 new loans · Check the kit. · Equipment Loans",
         "12 new loans · Equipment Loans",
         "12 loans reached Checked out · Equipment Loans",
         "12 loans are late · Equipment Loans",

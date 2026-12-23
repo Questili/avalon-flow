@@ -142,6 +142,8 @@ function KinWaitingOneAsk(props: ResolvedKinWaitingAskProps & { readonly askId: 
       props.onReread();
     } else setProblem(outcome.notice.text);
   };
+  const quiet = props.ask.status === null && problem === null && !rereading;
+  if (quiet && (main === null || (main.line == null && !canAct))) return null;
   return (
     <div className="flex flex-col gap-1.5 px-2 pb-2">
       <KinWaitingAskFacts ask={props.ask} />

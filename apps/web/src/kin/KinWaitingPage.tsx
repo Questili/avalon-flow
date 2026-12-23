@@ -11,7 +11,6 @@ import {
 import {
   kinDirectory,
   kinMeIn,
-  kinWaitingBannerView,
   kinWaitingRowView,
 } from "@t3tools/client-runtime/kin/kinScreenState";
 import {
@@ -122,11 +121,11 @@ function useKinWaitingView(
     return items.length === 0 ? [] : [{ ...group, items }];
   });
   const chats = inbox?.chats ?? [];
-  const banner = view === null ? null : kinWaitingBannerView(waiting, waitsFor, chats);
   const questions = waiting.filter(
     (item) => item.reason === "question" && item.personId === viewerPersonId,
   ).length;
-  const offerDismiss = dismissAll.allowed && questions > 0;
+  // One question has its own Dismiss on its card; two or more can go at once.
+  const offerDismiss = dismissAll.allowed && questions >= 2;
   const waitingTotal = waiting.length + spaceWaits.total;
   const heading = waitingTotal > 0 ? `${KIN_WAITING_TITLE} · ${waitingTotal}` : KIN_WAITING_TITLE;
 
@@ -157,7 +156,6 @@ function useKinWaitingView(
     waitingTotal,
     orderedWaitsFor,
     chats,
-    banner,
     questions,
     offerDismiss,
     heading,
@@ -190,10 +188,6 @@ function KinWaitingContent(props: {
   readonly view: ReturnType<typeof useKinWaitingView>;
   readonly doneRef: React.RefObject<HTMLParagraphElement | null>;
   readonly showHeading?: boolean;
-  readonly showCaughtUpLine?: boolean;
-  readonly emptyDescription: string;
-  readonly below?: React.ReactNode;
-  readonly hasBelowItems?: boolean;
 }) {
   const { environmentId, view, doneRef } = props;
   const gt = useGT();
@@ -213,12 +207,10 @@ function KinWaitingContent(props: {
     waitingTotal,
     orderedWaitsFor,
     chats,
-    banner,
     offerDismiss,
     anyStalled,
     totalWaitsFor,
   } = view;
-  const hasBelow = props.hasBelowItems === true;
   const empty = waiting.length === 0 && spaceWaits.total === 0 && orderedWaitsFor.length === 0;
 
   if (signedOut !== null) {
@@ -230,27 +222,21 @@ function KinWaitingContent(props: {
   }
   if (state._tag === "loading") {
     return (
-      <>
-        <div role="status" aria-label={gt`Loading waiting items`}>
-          <SpaceRowSkeletons rows={3} />
-        </div>
-        {hasBelow ? props.below : null}
-      </>
+      <div role="status" aria-label={gt`Loading waiting items`}>
+        <SpaceRowSkeletons rows={3} />
+      </div>
     );
   }
   if (state._tag === "error") {
     return (
-      <>
-        <div className="flex flex-col items-start gap-3">
-          <Alert variant="error">
-            <AlertDescription>{state.message}</AlertDescription>
-          </Alert>
-          <Button size="sm" variant="outline" onClick={retry}>
-            {m(KIN_RETRY)}
-          </Button>
-        </div>
-        {hasBelow ? props.below : null}
-      </>
+      <div className="flex flex-col items-start gap-3">
+        <Alert variant="error">
+          <AlertDescription>{state.message}</AlertDescription>
+        </Alert>
+        <Button size="sm" variant="outline" onClick={retry}>
+          {m(KIN_RETRY)}
+        </Button>
+      </div>
     );
   }
   if (state._tag === "noHost") {
@@ -266,15 +252,12 @@ function KinWaitingContent(props: {
         ? { title: m(OFFLINE_COPY.title), detail: m(OFFLINE_COPY.detail) }
         : kinDeadEndCopy(state._tag, m);
     return (
-      <>
-        <Empty size="compact">
-          <EmptyHeader>
-            <EmptyTitle>{copy.title}</EmptyTitle>
-            <EmptyDescription>{copy.detail}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-        {hasBelow ? props.below : null}
-      </>
+      <Empty size="compact">
+        <EmptyHeader>
+          <EmptyTitle>{copy.title}</EmptyTitle>
+          <EmptyDescription>{copy.detail}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     );
   }
 
@@ -295,40 +278,24 @@ function KinWaitingContent(props: {
       >
         {dismissAll.done}
       </p>
-      {empty && !hasBelow ? (
+      {empty ? (
         <Empty size="compact">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CircleCheckIcon />
             </EmptyMedia>
-            <EmptyTitle>{gt`All caught up`}</EmptyTitle>
-            <EmptyDescription>{props.emptyDescription}</EmptyDescription>
+            <EmptyTitle>{gt`Nothing is waiting on you`}</EmptyTitle>
           </EmptyHeader>
         </Empty>
       ) : (
         <>
-          {empty && props.showHeading === true && props.showCaughtUpLine === true ? (
-            <SpaceHeading
-              className="hidden px-1 md:flex"
-              title={KIN_WAITING_TITLE}
-              aside={
-                <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <CircleCheckIcon aria-hidden className="size-3.5" />
-                  {gt`All caught up`}
-                </span>
-              }
-            />
-          ) : null}
-          {!empty && props.showHeading === true && waitingTotal > 0 ? (
+          {props.showHeading === true && waitingTotal > 0 ? (
             <SpaceHeading
               className="px-1"
               title={KIN_WAITING_TITLE}
               count={waitingTotal}
               aside={offerDismiss ? <KinWaitingDismissMenu onAsk={dismissAll.ask} /> : undefined}
             />
-          ) : null}
-          {banner !== null && banner.summary !== "" ? (
-            <p className="text-sm text-muted-foreground">{banner.summary}</p>
           ) : null}
           {waiting.length > 0 ? (
             <ul className="flex flex-col gap-3">
@@ -394,7 +361,7 @@ function KinWaitingContent(props: {
                       </button>
                     )}
                     {hasWaitingAsk ? (
-                      <div className={cn("border-t px-2 pt-2.5", SPACE_HAIRLINE)}>
+                      <div className={cn("border-t px-2 pt-2.5 empty:hidden", SPACE_HAIRLINE)}>
                         <KinLazy fallback={<KinLoadingLine />}>
                           <KinWaitingAsk
                             nowMs={nowMs}
@@ -443,7 +410,6 @@ function KinWaitingContent(props: {
               </div>
             </section>
           ) : null}
-          {hasBelow ? props.below : null}
         </>
       )}
     </>
@@ -483,20 +449,15 @@ function KinWaitingDialogs(props: {
 
 /**
  * Reusable Waiting on you inbox content for embedding directly inside `/kin` without a separate
- * page header. Shows pending items first, any Today items below, or a centered caught-up state.
+ * page header: what waits, or a centered line that nothing does.
  */
 export function KinWaitingBody(
   props: KinWorkTarget & {
     readonly showHeading?: boolean;
-    readonly showCaughtUpLine?: boolean;
     readonly hideEmptyOnNarrow?: boolean;
-    readonly emptyDescription?: string;
     readonly above?: React.ReactNode;
-    readonly below?: React.ReactNode;
-    readonly hasBelowItems?: boolean;
   },
 ) {
-  const gt = useGT();
   const doneRef = useRef<HTMLParagraphElement>(null);
   const sectionRef = useRef<HTMLDivElement>(null);
   const view = useKinWaitingView(props, doneRef, sectionRef);
@@ -506,7 +467,6 @@ export function KinWaitingBody(
     view.waiting.length === 0 &&
     view.spaceWaits.total === 0 &&
     view.orderedWaitsFor.length === 0;
-  const caughtUp = noWaiting && props.hasBelowItems !== true;
   // Narrow, the chat list follows, so an empty waiting area takes only the room `above` needs.
   const wideOnly = noWaiting && props.hideEmptyOnNarrow === true;
   return (
@@ -514,7 +474,7 @@ export function KinWaitingBody(
       <div
         className={cn(
           "flex w-full flex-col md:min-h-full",
-          caughtUp && (wideOnly ? "md:flex-1" : "flex-1"),
+          noWaiting && (wideOnly ? "md:flex-1" : "flex-1"),
           SPACE_CANVAS,
         )}
         style={SPACE_VARS}
@@ -524,7 +484,7 @@ export function KinWaitingBody(
           tabIndex={-1}
           className={cn(
             "mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-5 outline-none sm:px-6",
-            caughtUp && "flex-1",
+            noWaiting && "flex-1",
             wideOnly && "max-md:py-0",
           )}
         >
@@ -536,12 +496,6 @@ export function KinWaitingBody(
               view={view}
               doneRef={doneRef}
               {...(props.showHeading === undefined ? {} : { showHeading: props.showHeading })}
-              {...(props.showCaughtUpLine === undefined
-                ? {}
-                : { showCaughtUpLine: props.showCaughtUpLine })}
-              emptyDescription={props.emptyDescription ?? gt`Nothing is waiting on you right now.`}
-              below={props.below}
-              {...(props.hasBelowItems === undefined ? {} : { hasBelowItems: props.hasBelowItems })}
             />
           </div>
         </div>
@@ -553,7 +507,6 @@ export function KinWaitingBody(
 
 /** Dedicated full-page Waiting on you view: every item awaiting the viewer, plus Waiting on others. */
 export function KinWaitingPage(props: KinWorkTarget) {
-  const gt = useGT();
   const doneRef = useRef<HTMLParagraphElement>(null);
   const sectionRef = useRef<HTMLDivElement>(null);
   const view = useKinWaitingView(props, doneRef, sectionRef);
@@ -582,7 +535,6 @@ export function KinWaitingPage(props: KinWorkTarget) {
             orgId={props.orgId}
             view={view}
             doneRef={doneRef}
-            emptyDescription={gt`Nothing is waiting on you right now.`}
           />
         </div>
       </div>
@@ -600,7 +552,7 @@ function useKinWaitingDismissAll(
   const dismiss = useAtomCommand(kinClient.asksDismissAll, { reportFailure: false });
   const permission = kinClient.asksDismissAll.permissionAtom(target.environmentId);
   const allowed = useAtomValue(permission);
-  const offline = kinHostLink(useKinHostAt(target.environmentId)) === "offline";
+  const link = kinHostLink(useKinHostAt(target.environmentId));
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ text: string; retry: boolean } | null>(null);
@@ -610,7 +562,7 @@ function useKinWaitingDismissAll(
   return {
     m,
     allowed,
-    offline,
+    link,
     asking,
     busy,
     problem,
@@ -651,13 +603,13 @@ function useKinWaitingDismissAll(
 function KinWaitingDismissAllDialog(
   props: Pick<
     ReturnType<typeof useKinWaitingDismissAll>,
-    "m" | "allowed" | "asking" | "busy" | "offline" | "problem" | "finalFocus" | "close" | "confirm"
+    "m" | "allowed" | "asking" | "busy" | "link" | "problem" | "finalFocus" | "close" | "confirm"
   > & { readonly questions: number },
 ) {
   const { m } = props;
   const why = !props.allowed
     ? { text: m(KIN_DISMISS_ALL.refused), retry: false }
-    : props.offline
+    : props.link === "offline"
       ? { text: m(KIN_DISMISS_ALL.offline), retry: true }
       : props.problem;
   const canPress = props.allowed && (props.problem === null || props.problem.retry);
@@ -690,7 +642,7 @@ function KinWaitingDismissAllDialog(
           {canPress ? (
             <Button
               variant="destructive"
-              disabled={props.busy || props.offline}
+              disabled={props.busy || props.link !== "connected"}
               aria-busy={props.busy}
               onClick={() => void props.confirm()}
             >

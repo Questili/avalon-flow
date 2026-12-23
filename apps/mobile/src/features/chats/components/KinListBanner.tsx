@@ -6,7 +6,7 @@ import { AppText as Text } from "../../../components/ui/AppText";
 /** A row above the chats that opens a page of its own, such as Waiting on you. */
 export function KinListBanner(props: {
   readonly title: string;
-  readonly summary: string;
+  readonly summary?: string;
   readonly symbol: AppSymbolName;
   readonly tone?: "default" | "warning";
   readonly accessibilityLabel: string;
@@ -35,7 +35,7 @@ export function KinListBanner(props: {
         <Text textRole="body" className="font-t3-medium text-foreground">
           {props.title}
         </Text>
-        {props.summary === "" ? null : (
+        {!props.summary ? null : (
           <Text textRole="footnote" numberOfLines={2} className="text-foreground-muted">
             {props.summary}
           </Text>

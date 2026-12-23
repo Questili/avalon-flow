@@ -407,6 +407,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 
 import "~/index.css";
 import { act, fakeTimers, render } from "../../test/render";
+import { SidebarProvider } from "../components/ui/sidebar";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { KinChatCovered } from "./kinChatCovered";
 import { kinOutbox } from "./kinOutbox";
@@ -431,7 +432,9 @@ function setup(refuse: string | null, stopFails = false) {
 const screen = (chatId: string, locale?: string) =>
   render(
     <AppAtomRegistryProvider>
-      <KinChatView environmentId={EnvironmentId.make("env-1")} orgId="org-1" chatId={chatId} />
+      <SidebarProvider>
+        <KinChatView environmentId={EnvironmentId.make("env-1")} orgId="org-1" chatId={chatId} />
+      </SidebarProvider>
     </AppAtomRegistryProvider>,
     locale === undefined ? {} : { locale },
   );
@@ -875,12 +878,14 @@ describe("a message set to wait for the reply", () => {
 describe("opening a chat", () => {
   const chat = (message?: string) => (
     <AppAtomRegistryProvider>
-      <KinChatView
-        environmentId={EnvironmentId.make("env-1")}
-        orgId="org-1"
-        chatId="chat-covered"
-        message={message}
-      />
+      <SidebarProvider>
+        <KinChatView
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="org-1"
+          chatId="chat-covered"
+          message={message}
+        />
+      </SidebarProvider>
     </AppAtomRegistryProvider>
   );
   const box = () => page.getByRole("textbox", { name: /^Message/ });
@@ -916,11 +921,13 @@ describe("a chat the main view covers", () => {
   const covered = (on: boolean) => (
     <AppAtomRegistryProvider>
       <KinChatCovered value={on}>
-        <KinChatView
-          environmentId={EnvironmentId.make("env-1")}
-          orgId="org-1"
-          chatId="chat-covered"
-        />
+        <SidebarProvider>
+          <KinChatView
+            environmentId={EnvironmentId.make("env-1")}
+            orgId="org-1"
+            chatId="chat-covered"
+          />
+        </SidebarProvider>
       </KinChatCovered>
     </AppAtomRegistryProvider>
   );

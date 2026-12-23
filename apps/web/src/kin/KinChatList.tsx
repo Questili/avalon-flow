@@ -1,5 +1,4 @@
 import { KIN_HOST_OFFLINE, KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
-import { kinReachableMainAgent } from "@t3tools/client-runtime/kin/kinAskRecord";
 import { KIN_CHAT_COPY } from "@t3tools/client-runtime/kin/kinChatFeed";
 import { KIN_CREATE_CHIEF_LABEL } from "@t3tools/client-runtime/kin/kinNavCopy";
 import { useKinWaitingCount } from "@t3tools/client-runtime/kin/react/kinWaitingHooks";
@@ -62,7 +61,7 @@ import type {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {
   BellIcon,
@@ -71,7 +70,6 @@ import {
   ChevronRightIcon,
   BotIcon,
   EllipsisIcon,
-  InboxIcon,
   MailOpenIcon,
   PinIcon,
   PinOffIcon,
@@ -109,7 +107,7 @@ import type { KinLeadFormTarget } from "./kinLeadForm";
 import { useNowMinuteMs } from "./useKinClock";
 import { kinWaiting } from "./kinWaiting";
 import { kinLazy, KinLazy } from "./KinLazy";
-import { KIN_COMPOSER_ATTRIBUTE, KinLoadingLine } from "./KinPageLine";
+import { KinLoadingLine } from "./KinPageLine";
 import { KinWaitsForFolds } from "./KinWaitsFor";
 import { KinStandInLine } from "./KinStandInLine";
 import { useKinSignedOutHost } from "./kinSignedOutHostState";
@@ -348,41 +346,10 @@ function KinFoldedChats(props: {
   const [open, setOpen] = useLocalStorage(SETTLED_OPEN_KEY, false, Schema.Boolean);
   const [toggled, setToggled] = useState<boolean | null>(null);
   const m = useMessages();
-  const navigate = useNavigate();
-  const openAgentChat = useKinOpenAgentChat();
   const settledLineId = useId();
   // The open chat's row is in sight until the fold is closed by hand.
   const showSettled =
     toggled ?? (open || sections.settled.some((row) => row.chat.chatId === props.openChatId));
-  const chiefRow = sections.mainDesk[0] ?? null;
-  const reachableChief = kinReachableMainAgent(leads);
-  const canQuickDrop = chiefRow !== null || (reachableChief !== null && target !== null);
-  const handleQuickDrop = () => {
-    props.onOpen();
-    if (chiefRow !== null) {
-      void navigate({
-        to: "/kin/$environmentId/$orgId/$chatId",
-        params: {
-          environmentId: props.environmentId,
-          orgId: chiefRow.chat.orgId,
-          chatId: chiefRow.chat.chatId,
-        },
-      }).then(() => {
-        window.requestAnimationFrame(() => {
-          document.querySelector<HTMLTextAreaElement>(`[${KIN_COMPOSER_ATTRIBUTE}]`)?.focus();
-        });
-      });
-      return;
-    }
-    if (reachableChief !== null && target !== null) {
-      void openAgentChat(target.environmentId, target.orgId, reachableChief.agentId).then(
-        (problem) => {
-          if (problem !== null) toastManager.add({ type: "error", title: problem });
-        },
-      );
-    }
-  };
-  const showSectionHeaders = sections.mainDesk.length > 0 || sections.activeBreakouts.length > 0;
   const item = (row: KinChatListRow) => {
     const status = groups.statuses.get(row);
     const waitingMessageId =
@@ -402,55 +369,14 @@ function KinFoldedChats(props: {
       />
     );
   };
-  const quickDropButton = canQuickDrop ? (
-    <Button
-      size="xs"
-      variant="ghost"
-      aria-label={m(KIN_CHATS_SECTIONS.quickDropLabel)}
-      onClick={handleQuickDrop}
-    >
-      <InboxIcon className="size-3" />
-      {m(KIN_CHATS_SECTIONS.quickDrop)}
-    </Button>
-  ) : null;
   return (
     <>
-      {sections.mainDesk.length > 0 ? (
-        <section aria-label={m(KIN_CHATS_SECTIONS.mainDesk)} className="flex flex-col gap-0.5">
-          <div className="flex items-center justify-between gap-1 px-2 pt-1 pb-0.5">
-            <span className="text-xs font-medium text-sidebar-muted-foreground">
-              {m(KIN_CHATS_SECTIONS.mainDesk)}
-            </span>
-            {quickDropButton}
-          </div>
-          <ul className="flex flex-col gap-0.5">{sections.mainDesk.map(item)}</ul>
-        </section>
-      ) : quickDropButton !== null ? (
-        <div className="flex items-center justify-end px-1 pt-0.5">{quickDropButton}</div>
-      ) : null}
-      {sections.activeBreakouts.length === 0 ? null : (
-        <section
-          aria-label={m(KIN_CHATS_SECTIONS.activeBreakouts)}
-          className="mt-1 flex flex-col gap-0.5"
-        >
-          <span className="px-2 pt-1 pb-0.5 text-xs font-medium text-sidebar-muted-foreground">
-            {m(KIN_CHATS_SECTIONS.activeBreakouts)}
-          </span>
-          <ul className="flex flex-col gap-0.5">{sections.activeBreakouts.map(item)}</ul>
-        </section>
-      )}
-      {sections.teamChats.length === 0 ? null : (
-        <section
-          aria-label={m(KIN_CHATS_SECTIONS.teamChats)}
-          className={cn("flex flex-col gap-0.5", showSectionHeaders && "mt-1")}
-        >
-          {showSectionHeaders ? (
-            <span className="px-2 pt-1 pb-0.5 text-xs font-medium text-sidebar-muted-foreground">
-              {m(KIN_CHATS_SECTIONS.teamChats)}
-            </span>
-          ) : null}
-          <ul className="flex flex-col gap-0.5">{sections.teamChats.map(item)}</ul>
-        </section>
+      {(["mainDesk", "activeBreakouts", "teamChats"] as const).map((name) =>
+        sections[name].length === 0 ? null : (
+          <section key={name} aria-label={m(KIN_CHATS_SECTIONS[name])}>
+            <ul className="flex flex-col gap-0.5">{sections[name].map(item)}</ul>
+          </section>
+        ),
       )}
       {sections.settled.length === 0 ? null : (
         <div className="mt-1 flex flex-col">
@@ -473,10 +399,7 @@ function KinFoldedChats(props: {
               {sections.settled.length}
             </span>
           </Button>
-          <p
-            id={settledLineId}
-            className="truncate px-2 pb-1 text-xs text-sidebar-muted-foreground"
-          >
+          <p id={settledLineId} className="sr-only">
             {m(kinChatsSettledLine(settleAfterHours))}
           </p>
           {showSettled ? (

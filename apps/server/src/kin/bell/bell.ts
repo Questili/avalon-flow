@@ -157,6 +157,14 @@ const dueWords = (item: SpaceWaitItem, today: string, locale: string) => {
       : `Due tomorrow${time}`;
 };
 
+/** Each fact once: "Was due 24 Dec" goes where "Return was due 24 Dec" is said too. */
+const factsOnce = (lines: ReadonlyArray<string>) => {
+  const facts = [...new Set(lines.flatMap((line) => line.split(" · ")))];
+  return facts.filter(
+    (fact) => !facts.some((other) => other.toLowerCase().endsWith(` ${fact.toLowerCase()}`)),
+  );
+};
+
 /** Of these rows, those that still say something to this person, in words they may read now. */
 const shown = Effect.fn("KinBell.shown")(function* (
   orgId: KinOrgId,
@@ -230,12 +238,15 @@ const shown = Effect.fn("KinBell.shown")(function* (
     const newer = out.get(key);
     const said = newer?.said ?? [];
     if (newer !== undefined && (newer.unread !== unread || said.length === 2)) continue;
+    // Two words read alone; "INV-12" needs its Space beside it.
+    const alone = record?.of === undefined && /\p{L}\s+\p{L}/u.test(record?.title ?? "");
     out.set(key, {
       seq: newer?.seq ?? row.seq,
       at: newer?.at ?? iso(row.at),
       unread,
       title: record?.title ?? row.title,
-      of: record === undefined ? "" : (record.of ?? record.spaceName),
+      of: record === undefined || alone ? "" : (record.of ?? record.spaceName),
+      ...(record === undefined || !alone ? {} : { space: record.spaceName }),
       said: said.includes(line) ? said : row.wait === null ? [line, ...said] : [...said, line],
       ...(target === undefined ? {} : { to: target }),
       urgent: row.urgent === 1 || newer?.urgent === true,
@@ -243,7 +254,7 @@ const shown = Effect.fn("KinBell.shown")(function* (
   }
   return [...out.values()].map(({ of, said, ...item }) => ({
     ...item,
-    line: [of, ...said].filter((part) => part !== "").join(" · "),
+    line: [of, ...factsOnce(said)].filter((part) => part !== "").join(" · "),
   }));
 });
 

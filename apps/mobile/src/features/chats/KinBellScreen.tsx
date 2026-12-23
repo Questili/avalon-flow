@@ -1,5 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { KIN_BELL, kinBellParts, kinBellTime } from "@t3tools/client-runtime/kin/kinBell";
+import { KIN_BELL, kinBellParts } from "@t3tools/client-runtime/kin/kinBell";
 import { useKinBell } from "@t3tools/client-runtime/kin/react/useKinBell";
 import { EnvironmentId, KinOrgId, type KinBellItem } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -17,6 +17,7 @@ import { KinLoadFailed } from "./components/KinLoadFailed";
 import { useKinOpenTarget } from "./components/KinMessagePage";
 import { KinWorkFrame, KinWorkLoading } from "./components/KinWorkPieces";
 import { kinBell } from "./state/kinClient";
+import { useKinRowTime } from "./state/useKinRowTime";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 const decode = Schema.decodeUnknownOption(
@@ -55,7 +56,7 @@ function KinBellRows(target: KinWorkTarget) {
   return (
     <>
       {kinBellParts(items).map((part) => (
-        <ListSection key={part.id} title={m(part.title)}>
+        <ListSection key={part.id} {...(part.title === null ? {} : { title: m(part.title) })}>
           {part.items.map((item) => (
             <KinBellRow key={item.seq} item={item} fresh={isFresh(item.seq)} onOpen={open} />
           ))}
@@ -88,10 +89,11 @@ function KinBellRow(props: {
   const { item, fresh, onOpen } = props;
   const gt = useGT();
   const { to } = item;
+  const time = useKinRowTime(item.at);
   const row = {
     label: item.title,
     description: item.line,
-    detail: kinBellTime(item.at),
+    ...(time === null ? {} : { detail: time }),
     leading: (
       <View
         accessible={fresh}
@@ -105,6 +107,10 @@ function KinBellRow(props: {
       <ListRowLayout {...row} />
     </View>
   ) : (
-    <ListRow {...row} onPress={() => onOpen(to)} />
+    <ListRow
+      {...row}
+      {...(item.space === undefined ? {} : { spokenDescription: `${item.space}, ${item.line}` })}
+      onPress={() => onOpen(to)}
+    />
   );
 }

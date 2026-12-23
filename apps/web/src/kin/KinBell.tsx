@@ -1,7 +1,7 @@
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { KIN_RETRY } from "@t3tools/client-runtime/kin/kinAnswers";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
-import { KIN_BELL, kinBellParts, kinBellTime } from "@t3tools/client-runtime/kin/kinBell";
+import { KIN_BELL, kinBellParts } from "@t3tools/client-runtime/kin/kinBell";
 import { useKinBell, useKinBellUnread } from "@t3tools/client-runtime/kin/react/useKinBell";
 import type { KinScreenTarget } from "@t3tools/client-runtime/kin/kinScreenReads";
 import type { KinBellItem } from "@t3tools/contracts";
@@ -16,8 +16,10 @@ import {
 import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../components/ui/popover";
 import { useSidebar } from "../components/ui/sidebar";
+import { useRelativeTimeState } from "../hooks/useRelativeTimeState";
 import { useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import { useAtomCommand } from "../state/use-atom-command";
+import { kinChatRowWords } from "./kinChatRowTime";
 import { kinBell, kinBellOpenAtom, openKinBellTarget } from "./kinBellState";
 import { kinHostKeptTarget, useKinHost } from "./useKinHost";
 
@@ -110,10 +112,12 @@ function KinBellList(props: { readonly target: KinScreenTarget; readonly onOpen:
           <p className="px-2 py-3 text-sm text-muted-foreground">{m(KIN_BELL.empty)}</p>
         ) : null}
         {kinBellParts(items ?? []).map((part) => (
-          <section key={part.id} aria-label={m(part.title)}>
-            <h3 aria-hidden className="px-2 py-1 text-xs font-medium text-muted-foreground">
-              {m(part.title)}
-            </h3>
+          <section key={part.id} aria-label={part.title === null ? undefined : m(part.title)}>
+            {part.title === null ? null : (
+              <h3 aria-hidden className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                {m(part.title)}
+              </h3>
+            )}
             <ul>
               {part.items.map((item) => (
                 <li key={item.seq}>
@@ -153,6 +157,8 @@ function KinBellRow(props: {
 }) {
   const { item, fresh, onOpen } = props;
   const gt = useGT();
+  const m = useMessages();
+  const when = useRelativeTimeState(item.at);
   const { to } = item;
   const body = (
     <>
@@ -161,7 +167,7 @@ function KinBellRow(props: {
           {item.title}
         </span>
         <time dateTime={item.at} className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {kinBellTime(item.at)}
+          {when.status === "relative" ? kinChatRowWords(when, m) : null}
         </time>
         <span className="w-2 shrink-0 self-center">
           {fresh ? (
@@ -174,6 +180,7 @@ function KinBellRow(props: {
         </span>
       </span>
       <span dir="auto" className="text-xs text-muted-foreground wrap-anywhere">
+        {item.space === undefined ? null : <span className="sr-only">{item.space}. </span>}
         {item.line}
       </span>
     </>

@@ -249,6 +249,7 @@ import {
   type KinChatFeedRead,
 } from "@t3tools/client-runtime/kin/react/useKinChatSession";
 import { useKinChatStops } from "@t3tools/client-runtime/kin/react/useKinChatStops";
+import { useKinSlowRefresh } from "@t3tools/client-runtime/kin/react/useKinSlowRefresh";
 import { makeKinChatReactionHooks } from "@t3tools/client-runtime/kin/react/useKinChatReactions";
 import {
   useKinChatWorkTrail,
@@ -1467,12 +1468,14 @@ function KinChatFeed(props: {
     setFollow(next);
   };
   const reconnect = useKinReconnect(props.environmentId);
+  const slow = useKinSlowRefresh(props.connected && !props.chat.live);
   const notice = kinStaleNotice(
     {
       connected: props.connected,
       offline: props.offline,
       live: props.chat.live,
       savedAt: props.chat.savedAt,
+      slow,
     },
     reconnect.status,
     (date) => offlineTime.format(date),
@@ -2296,7 +2299,7 @@ function KinChatFeed(props: {
             </View>
           )}
           {props.pausedLine}
-          {props.connected && props.chat.live && trail.steps.length > 0 ? (
+          {props.connected && props.chat.live && trail.saysMore ? (
             <View className="pb-2">
               <KinWorkTrail
                 environmentId={props.environmentId}

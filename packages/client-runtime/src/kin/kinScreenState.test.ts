@@ -207,7 +207,7 @@ describe("kinInboxNotice", () => {
   it.each([
     ["live and connected", true, true, savedAt, "idle", null],
     ["live with nothing saved", false, false, null, "idle", null],
-    ["cached while connecting", true, false, savedAt, "idle", "Updating. Last updated 9:41."],
+    ["slow to refresh", true, false, savedAt, "idle", "Updating. Last updated 9:41."],
     ["cached and offline", false, false, savedAt, "idle", "Offline. Last updated 9:41."],
     ["disconnected mid-session", false, true, savedAt, "idle", "Offline. Last updated 9:41."],
     ["reconnecting", false, false, savedAt, "pending", "Reconnecting… Last updated 9:41."],
@@ -223,19 +223,18 @@ describe("kinInboxNotice", () => {
     ["cached while the first attempt is under way", null, false, savedAt, "idle", null],
   ] as const)("when %s", (_name, link, live, saved, reconnect, message) => {
     const connected = link === true;
-    const notice = kinInboxNotice(
-      {
-        _tag: "ready",
-        environmentId,
-        connected,
-        offline: link === false,
-        inbox: { ...synced, live, savedAt: saved },
-      },
-      reconnect,
-      format,
-    );
+    const state = {
+      _tag: "ready",
+      environmentId,
+      connected,
+      offline: link === false,
+      inbox: { ...synced, live, savedAt: saved },
+    } as const;
+    const notice = kinInboxNotice(state, true, reconnect, format);
     expect(notice?.message ?? null).toBe(message);
     if (notice !== null) expect(notice.offline).toBe(!connected);
+    // A refresh is said only once it is slow.
+    if (connected) expect(kinInboxNotice(state, false, reconnect, format)).toBeNull();
   });
 });
 

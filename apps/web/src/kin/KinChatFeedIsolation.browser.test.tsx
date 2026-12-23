@@ -158,6 +158,7 @@ vi.mock(import("./kinClient"), async (importOriginal) => {
 
 import "~/index.css";
 import { act, render } from "../../test/render";
+import { SidebarProvider } from "../components/ui/sidebar";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { KinChatView } from "./KinChatView";
 
@@ -166,11 +167,13 @@ describe("KinChatView feed isolation", () => {
     await using _screen = await render(
       <div style={{ height: 600, width: 800, display: "flex" }}>
         <AppAtomRegistryProvider>
-          <KinChatView
-            environmentId={EnvironmentId.make("env-1")}
-            orgId="org-1"
-            chatId="chat-iso"
-          />
+          <SidebarProvider>
+            <KinChatView
+              environmentId={EnvironmentId.make("env-1")}
+              orgId="org-1"
+              chatId="chat-iso"
+            />
+          </SidebarProvider>
         </AppAtomRegistryProvider>
       </div>,
     );

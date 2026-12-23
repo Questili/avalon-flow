@@ -124,7 +124,7 @@ export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppB
       setDismissProblem(m(KIN_DISMISS_ALL.refused));
       return;
     }
-    if (kinHostLink(host) === "offline") {
+    if (kinHostLink(host) !== "connected") {
       setDismissProblem(m(KIN_DISMISS_ALL.offline));
       return;
     }
@@ -146,7 +146,7 @@ export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppB
 
   const askDismissAll = () => {
     if (state._tag !== "ready" || orgId === null) return;
-    if (kinHostLink(host) === "offline") {
+    if (kinHostLink(host) !== "connected") {
       Dialog.alert(m(KIN_DISMISS_ALL.title), m(KIN_DISMISS_ALL.offline));
       return;
     }
@@ -379,11 +379,7 @@ export function KinWaitingScreen(props?: { readonly actions?: ReadonlyArray<AppB
                 return (
                   <>
                     {dismissFeedback}
-                    <EmptyState
-                      variant="plain"
-                      title="Nothing is waiting on you."
-                      detail="Approvals, questions, and items waiting on you show up here."
-                    />
+                    <EmptyState variant="plain" title={gt`Nothing is waiting on you`} detail="" />
                     {othersSection}
                   </>
                 );
