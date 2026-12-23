@@ -283,6 +283,7 @@ describe("reading a cell", () => {
     // One day whichever comes first, so there is nothing to ask.
     assert.deepStrictEqual(detectDateFormats(["12/12/26", "2026-12-01"]).formats, ["dmy"]);
     assert.deepStrictEqual(detectDateFormats(["12/12/26", "03/04/26"]).examples, ["03/04/26"]);
+    assert.deepStrictEqual(detectDateFormats(["31/13/26", "20/11/26"]).formats, ["dmy"]);
     assert.deepStrictEqual(["Yes", "Y", "✓", "✔️", "✗", "maybe"].map(parseYesNoCell), [
       true,
       true,

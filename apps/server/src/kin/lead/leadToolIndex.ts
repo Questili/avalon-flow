@@ -137,6 +137,7 @@ export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   space_check: "Test a drafted Space",
   space_draft: "Build or change a Space to keep track of something",
   space_guide: "How to write a Space",
+  space_import: "Bring in a list or file: register, sheet, past records",
   space_manage_ask: "Ask an owner to change a Space's roles, tab, pause or archive",
   space_publish_ask: "Ask an owner to publish a checked draft",
   space_trigger: "Set up, pause, remove or check Space triggers",

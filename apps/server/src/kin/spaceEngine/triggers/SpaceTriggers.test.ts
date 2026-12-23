@@ -1658,7 +1658,6 @@ describe("SpaceTriggers", () => {
           kind: "loans",
           with: { item: `Safe ${at}`, due: DAY_1, private: at < 8 ? "yes" : "no" },
         })),
-        "import:file-1",
       );
       yield* triggers.tickOrg(orgId);
       yield* writeLoan(
@@ -1701,45 +1700,43 @@ describe("SpaceTriggers", () => {
     }).pipe(Effect.provide(baseLayer)),
   );
 
-  it.effect(
-    "one row of a file is told like any other, an older list is not, and a tapped card can't start a loop",
-    () =>
-      Effect.gen(function* () {
-        yield* seedCompany();
-        const sql = yield* SqlClient.SqlClient;
-        const triggers = yield* SpaceTriggers.SpaceTriggers;
-        yield* publishLoans(
-          2,
-          `  look: { when: { added: loans }, agent: Look at it. }
+  it.effect("a file and an older list are not told, and a tapped card can't start a loop", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const sql = yield* SqlClient.SqlClient;
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      yield* publishLoans(
+        2,
+        `  look: { when: { added: loans }, agent: Look at it. }
   late: { when: { late: loans }, tell: me }
 `,
-        );
-        yield* triggers.tickOrg(orgId);
-        yield* lend("Old one", { due: "2026-12-01", holder: "zoya" }, "movein:1");
-        yield* lend("Older one", { due: "2026-11-01", holder: "zoya" }, "movein:1");
-        yield* triggers.tickOrg(orgId);
-        assert.lengthOf(yield* queuedEvents(), 0);
-        assert.lengthOf(yield* toldTo(rhea), 0);
-        const listed = (yield* triggers.list(as(rhea), { orgId })).triggers;
-        const look = listed.find((row) => row.part === "look")!;
-        const said = triggers.runs(as(rhea), { orgId, triggerId: look.triggerId });
-        assert.deepStrictEqual(
-          (yield* said).runs.map((run) => run.summary),
-          ["2 came from an older list or a new version of the Space. Nobody was told."],
-        );
+      );
+      yield* triggers.tickOrg(orgId);
+      yield* lend("Old one", { due: "2026-12-01", holder: "zoya" }, "movein:1");
+      yield* lend("Older one", { due: "2026-11-01", holder: "zoya" }, "import:file-1");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 0);
+      assert.lengthOf(yield* toldTo(rhea), 0);
+      const listed = (yield* triggers.list(as(rhea), { orgId })).triggers;
+      const look = listed.find((row) => row.part === "look")!;
+      const said = triggers.runs(as(rhea), { orgId, triggerId: look.triggerId });
+      assert.deepStrictEqual(
+        (yield* said).runs.map((run) => run.summary),
+        ["2 came from a file, an older list or a new version of the Space. Nobody was told."],
+      );
 
-        yield* lend("Crane", {}, "import:file-1");
-        yield* triggers.tickOrg(orgId);
-        const [event] = yield* queuedEvents();
-        yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
+      yield* lend("Crane");
+      yield* triggers.tickOrg(orgId);
+      const [event] = yield* queuedEvents();
+      yield* sql`INSERT INTO kin_wakeups (wakeup_id, org_id, agent_id, thread_id, model, started_at, status, event_ids, audience)
         VALUES ('wake-c', ${orgId}, ${lead}, ${leadThreadId}, 'test', 0, 'running', ${JSON.stringify([event!.eventId])}, 'owner_only')`;
-        yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'wake-c' WHERE event_id = ${event!.eventId}`;
-        // The agent proposed another loan and Rhea tapped its card: she wrote it, the automation led to it.
-        yield* lend("Spare", {}, actCardVia("wake-c", lead, "Chief"));
-        yield* triggers.tickOrg(orgId);
-        assert.lengthOf(yield* queuedEvents(), 1);
-        assert.include((yield* said).runs.map((run) => run.summary).join(), "round in a loop");
-      }).pipe(Effect.provide(baseLayer)),
+      yield* sql`UPDATE kin_events SET state = 'claimed', wakeup_id = 'wake-c' WHERE event_id = ${event!.eventId}`;
+      // The agent proposed another loan and Rhea tapped its card: she wrote it, the automation led to it.
+      yield* lend("Spare", {}, actCardVia("wake-c", lead, "Chief"));
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* queuedEvents(), 1);
+      assert.include((yield* said).runs.map((run) => run.summary).join(), "round in a loop");
+    }).pipe(Effect.provide(baseLayer)),
   );
 
   it.effect("registers with Scheduler and serves kin.engine.trigger* RPC handlers for owners", () =>

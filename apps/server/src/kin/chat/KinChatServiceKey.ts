@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import type { KinChatServiceShape } from "./KinChatService.ts";
 
 export type {
+  ChoiceAheadHandler,
   ChoiceAnswerHandler,
   ChoiceDismissHandler,
   ChoiceRefusedHandler,

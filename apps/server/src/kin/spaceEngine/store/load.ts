@@ -27,7 +27,7 @@ import {
   walk,
   whoSet,
 } from "../lang.ts";
-import type { Cmd, Numbers, Raw, Who } from "../types.ts";
+import type { Cmd, Numbers, Raw, Shown, Who } from "../types.ts";
 import {
   alikeColumn,
   alikeFields,
@@ -554,6 +554,15 @@ export class Loader {
     if (!k?.repeat?.every) return;
     yield* this.load([{ do: "edit", id, with: {} }]);
     yield* this.#alike(new Set([id]), k.name, nextLike(k));
+  }
+
+  /** What these values of the records about to be added read, so they can be worked out unsaved. */
+  *shown(values: Shown): Reads<void> {
+    for (const [name, names] of Object.entries(values)) {
+      const kind = this.c.kinds[name];
+      const ids = new Set([...this.#fresh].flatMap(([id, one]) => (one.kind === name ? [id] : [])));
+      for (const value of names) yield* this.#formula(ids, kind?.values[value]?.node, name);
+    }
   }
 
   *load(asked: ReadonlyArray<Cmd>, numbers: Numbers = {}): Reads<void> {

@@ -82,8 +82,8 @@ type Answer<A> = Effect.Effect<A, KinChatError>;
 const RUNS_PAGE = 50;
 const CHANGE_BATCH = 200;
 
-/** Brought over from an older list or put on another step by a new version: nothing happened now. */
-const NOT_NEWS = /^(movein|adjust)\b/;
+/** From an older list or a file, or put on another step by a new version: nothing happened now. */
+const NOT_NEWS = /^(movein|adjust|import)\b/;
 
 const isChatError = Schema.is(KinChatError);
 const ownersOnly = new KinChatError({
@@ -938,7 +938,7 @@ const make = Effect.gen(function* () {
       yield* noted(
         orgId,
         trigger.triggerId,
-        `${old} came from an older list or a new version of the Space. Nobody was told.`,
+        `${old} came from a file, an older list or a new version of the Space. Nobody was told.`,
       );
     return true;
   });
@@ -1078,10 +1078,17 @@ const make = Effect.gen(function* () {
       const [latest] = yield* sql<{ via: string }>`SELECT via FROM kin_engine_changes
         WHERE org_id = ${orgId} AND seq > ${trigger.cursorSeq} AND rid IS NOT NULL
         ORDER BY seq DESC LIMIT 1`;
-      const chain = yield* traceChain(orgId, latest?.via);
-      const fact = { _tag: "figure", ask, when, value, home } as const;
-      const fireKey = `figure:ep:${episode}`;
-      if (!(yield* fire(run, [{ fireKey, fact, chain }]))) return false;
+      const [news] = yield* sql<{ seq: number }>`SELECT seq FROM kin_engine_changes
+        WHERE org_id = ${orgId} AND seq > ${trigger.cursorSeq} AND rid IS NOT NULL
+          AND via NOT GLOB 'movein*' AND via NOT GLOB 'adjust*' AND via NOT GLOB 'import*' LIMIT 1`;
+      if (latest !== undefined && news === undefined)
+        yield* noted(orgId, trigger.triggerId, "Old records brought it there. Nobody was told.");
+      else {
+        const chain = yield* traceChain(orgId, latest?.via);
+        const fact = { _tag: "figure", ask, when, value, home } as const;
+        const fireKey = `figure:ep:${episode}`;
+        if (!(yield* fire(run, [{ fireKey, fact, chain }]))) return false;
+      }
     }
     if (crossed !== trigger.crossed || seq > trigger.cursorSeq)
       yield* sql`UPDATE kin_engine_triggers SET crossed = ${crossed ? 1 : 0}, episode = ${episode},

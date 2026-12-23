@@ -35,6 +35,7 @@ import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
+import { applyImport, planImport } from "../transfer/importPlan.ts";
 import { view } from "../view.ts";
 import { yaml } from "../yaml.ts";
 import { buildPersonMorning, spaceWaitSenses } from "../brief/brief.ts";
@@ -514,6 +515,46 @@ roles:
 });
 
 describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () => {
+  it.effect(
+    "what was late already in an imported list reminds nobody, what comes due after does",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOrg(CLINIC_YAML, false);
+        const store = yield* SpaceRecords.SpaceRecords;
+        const booked = (patient: string, slot: string) => [patient, dev, slot];
+        const asker = yield* SpaceEngine.askerIn(store, as(rhea), orgId);
+        const list = {
+          orgId,
+          space: "clinic",
+          kind: "bookings",
+          source: {
+            _tag: "rows",
+            headers: ["patient", "doctor", "slot"],
+            rows: [booked("Old", "2026-11-02"), booked("Soon", "2026-12-24")],
+          },
+          mapping: { columns: ["patient", "doctor", "slot"] },
+        } as const;
+        const { check } = yield* planImport(asker, list, true);
+        yield* applyImport(asker, { ...list, fingerprint: check.fingerprint, requestId: "r" });
+        // Theirs from before the file still is news.
+        yield* actAs(rhea, [
+          {
+            do: "add",
+            kind: "bookings",
+            with: { patient: "Typed", doctor: dev, slot: "2026-12-20" },
+          },
+        ]);
+        const told = Effect.map(readBell(orgId, dev), (bell) =>
+          bell.items.map((item) => item.title).toSorted(),
+        );
+        yield* sweepOrg(orgId);
+        assert.deepStrictEqual(yield* told, ["Typed"]);
+        yield* TestClock.setTime(BASE_MS + DAY_MS);
+        yield* sweepOrg(orgId);
+        assert.deepStrictEqual(yield* told, ["Soon", "Typed"]);
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
   it.effect(
     "feeds Waiting on you, KinOpen counts, and per-Space badges across live Spaces without leaks",
     () =>

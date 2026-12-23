@@ -284,6 +284,8 @@ export const OUTSIDE_TOOLS = {
   // What a turn saves here keeps its stamp, and marks whoever reads it later (`outside.ts`).
   space_find: "allowed",
   space_do: "allowed",
+  // Only a card, which a person's tap adds and marks as from a file.
+  space_import: "allowed",
   space_trigger: "allowed",
   bills_add: "allowed",
   bills_list: "allowed",

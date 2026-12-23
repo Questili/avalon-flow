@@ -131,6 +131,7 @@ import * as VisualCard from "../widgets/visualCard.ts";
 import * as CardPlans from "../widgets/cardPlans.ts";
 import * as Asks from "../questions/KinAsks.ts";
 import * as ChoiceCard from "../widgets/choiceCard.ts";
+import { TapAhead } from "./tapAhead.ts";
 import { answerByReply, askedForCard, questionForCard } from "../questions/openQuestions.ts";
 import { asPersonWaits, type KinDeferralGithubReader } from "../triggers/deferralGithub.ts";
 import { undoDeferral } from "../triggers/KinTriggerService.ts";
@@ -283,6 +284,14 @@ export type ChoiceAnswerHandler = (input: {
   KinChoiceOutcome | undefined,
   KinChatError | Repository.RepositoryError | SqlError.SqlError | Schema.SchemaError
 >;
+/** Runs before a tap's transaction, for work too long to hold everyone else's writes (`tapAhead.ts`). */
+export type ChoiceAheadHandler = (input: {
+  readonly orgId: KinOrgId;
+  readonly chatId: KinChatId;
+  readonly widgetId: KinWidgetId;
+  readonly optionId: string;
+  readonly personId: KinPersonId;
+}) => Effect.Effect<unknown>;
 const decodeMailRuleCard = Schema.decodeUnknownOption(KinMailRuleCardState);
 
 export type MailRuleTapHandler = (input: {
@@ -322,6 +331,7 @@ export type KinChatServiceShape = {
     handler: ChoiceAnswerHandler,
     refused?: ChoiceRefusedHandler,
     dismissed?: ChoiceDismissHandler,
+    ahead?: ChoiceAheadHandler,
   ) => Effect.Effect<void, never, Scope.Scope>;
   /**
    * Reads a deferral's committed item for a card tap, attached by the lead runtime that owns
@@ -1041,6 +1051,7 @@ const make = Effect.gen(function* () {
   let onMailRuleTap: MailRuleTapHandler | undefined;
   let onRefused: ChoiceRefusedHandler | undefined;
   let onDismiss: ChoiceDismissHandler | undefined;
+  let onAhead: ChoiceAheadHandler | undefined;
   let deferralItems:
     | {
         readonly read: DeferralItemReader;
@@ -2050,7 +2061,9 @@ const make = Effect.gen(function* () {
     const runs =
       (sealed?.plan !== undefined &&
         !(
-          (sealed.plan.kind === "space_publish" || sealed.plan.kind === "space_act") &&
+          (sealed.plan.kind === "space_publish" ||
+            sealed.plan.kind === "space_act" ||
+            sealed.plan.kind === "space_import") &&
           sealed.plan.more === true
         )) ||
       (choice !== null &&
@@ -2690,6 +2703,24 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     );
   });
+  /** Before the tap's transaction: what the answer to an open choice card works out ahead of it. */
+  const choiceAheadOf = Effect.fn("KinChatService.choiceAhead")(
+    function* (caller: PersonCaller, input: KinWidgetsActInput) {
+      if (onAhead === undefined || typeof input.value !== "string") return undefined;
+      const identity = yield* personFor(caller, input);
+      const { widget } = yield* tapTarget(identity, input.widgetId);
+      if (widget.type !== "choice" || widget.closedAt !== null) return undefined;
+      return yield* onAhead({
+        orgId: identity.orgId,
+        chatId: widget.chatId,
+        widgetId: widget.widgetId,
+        optionId: input.value,
+        personId: identity.personId,
+      });
+      // A tap that isn't allowed is refused where every tap is.
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
   /** The cards a newer one replaced say what was chosen on it, once (`closeReplaced`'s `by`). */
   const tellReplaced = Effect.fn("KinChatService.tellReplaced")(function* (
     newer: KinWidget,
@@ -3777,18 +3808,20 @@ const make = Effect.gen(function* () {
       );
     }),
     attachChoiceAnswers: Effect.fn("KinChatService.attachChoiceAnswers")(
-      function* (handler, refused, dismissed) {
+      function* (handler, refused, dismissed, ahead) {
         yield* Effect.acquireRelease(
           Effect.sync(() => {
             onChoice = handler;
             onRefused = refused;
             onDismiss = dismissed;
+            onAhead = ahead;
           }),
           () =>
             Effect.sync(() => {
               if (onChoice === handler) onChoice = undefined;
               if (onRefused === refused) onRefused = undefined;
               if (onDismiss === dismissed) onDismiss = undefined;
+              if (onAhead === ahead) onAhead = undefined;
             }),
         );
       },
@@ -5736,6 +5769,7 @@ const make = Effect.gen(function* () {
     }, transaction),
     act: Effect.fn("KinChatService.act")(function* (caller, input) {
       const committed = yield* committedDeferral(caller, input);
+      const ahead = yield* choiceAheadOf(caller, input);
       return yield* refusedAfter(
         actInside(caller, input, committed).pipe(
           Effect.tap((result) =>
@@ -5747,7 +5781,7 @@ const make = Effect.gen(function* () {
         ),
         caller,
         input,
-      );
+      ).pipe(Effect.provideService(TapAhead, ahead));
     }),
     attachDeferralItems: Effect.fn("KinChatService.attachDeferralItems")(function* (read, _github) {
       const attached = { read };

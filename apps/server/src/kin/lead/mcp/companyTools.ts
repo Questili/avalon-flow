@@ -19,6 +19,7 @@ import { handoverHandler, handoverTool } from "../../people/handoverTool.ts";
 import {
   spaceCheckTool,
   spaceDoTool,
+  spaceImportTool,
   spaceDraftTool,
   spaceEngineHandlers,
   spaceFindTool,
@@ -77,6 +78,7 @@ export const KinCompanyToolkit = turnEventToolkit(
   spaceManageAskTool,
   spaceFindTool,
   spaceDoTool,
+  spaceImportTool,
   spaceTriggerTool,
 );
 

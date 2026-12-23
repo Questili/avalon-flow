@@ -46,7 +46,7 @@ import { isOwnerLevelSql, ownerLevel } from "../../people/KinAccess.ts";
 import { homeCurrency } from "../../work/companyProfile.ts";
 import { timeIn } from "../../work/money.ts";
 import { ownerZone } from "../../work/recordRows.ts";
-import type { Cmd } from "../types.ts";
+import type { Cmd, SpaceStore } from "../types.ts";
 import { withReadSession } from "../store/readSession.ts";
 import { peopleNames } from "../store/titles.ts";
 import { beaten } from "../history/beaten.ts";
@@ -240,47 +240,44 @@ const ownersOnly = new KinChatError({
 });
 const settled = settledAs("Space engine read or write failed");
 
+/** Who asks and what they may do, read now: from a screen, a tap on a card or an agent's turn for them. */
+export const askerIn = Effect.fn("SpaceEngine.askerIn")(function* (
+  store: SpaceStore,
+  people: People,
+  orgId: KinOrgId,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const person = yield* activePersonIn(people, orgId);
+  const owner = yield* ownerLevel(orgId, person.personId);
+  const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
+  return {
+    orgId,
+    person,
+    store,
+    org: orgId,
+    who: yield* store.who(orgId, { id: person.personId, owner }),
+    today: now.slice(0, 10),
+    now,
+    home: yield* homeCurrency(orgId),
+    people: (ids) => peopleNames(orgId, ids).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    staff: sql<{ id: string; name: string; owner: number }>`
+      SELECT p.person_id AS id, p.display_name AS name,
+        ${sql.literal(isOwnerLevelSql("p"))} AS owner
+      FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+      ORDER BY p.display_name, p.person_id`.pipe(
+      Effect.map((rows) => rows.map((row) => ({ ...row, owner: row.owner === 1 }))),
+    ),
+  } satisfies SpaceAsker;
+});
+
 const make = Effect.gen(function* () {
   const store = yield* SpaceRecords;
   const sql = yield* SqlClient.SqlClient;
   const withSql = Effect.provideService(SqlClient.SqlClient, sql);
   const recordHistory = makeSpaceHistory();
 
-  const namesIn =
-    (orgId: KinOrgId): Drawing["people"] =>
-    (ids) =>
-      withSql(peopleNames(orgId, ids));
-
-  const staffIn = (orgId: KinOrgId): NonNullable<Drawing["staff"]> =>
-    sql<{ id: string; name: string; owner: number }>`
-      SELECT p.person_id AS id, p.display_name AS name,
-        ${sql.literal(isOwnerLevelSql("p"))} AS owner
-      FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
-      ORDER BY p.display_name, p.person_id`.pipe(
-      Effect.map((rows) => rows.map((row) => ({ ...row, owner: row.owner === 1 }))),
-    );
-
   const asker = Effect.fn("SpaceEngine.asker")(
-    function* (people: People, orgId: KinOrgId) {
-      const person = yield* activePersonIn(people, orgId);
-      const owner = yield* ownerLevel(orgId, person.personId);
-      const who = yield* store.who(orgId, { id: person.personId, owner });
-      const now = timeIn(yield* Clock.currentTimeMillis, yield* ownerZone(orgId)).slice(0, 16);
-      const today = now.slice(0, 10);
-      const home = yield* homeCurrency(orgId);
-      return {
-        orgId,
-        person,
-        store,
-        org: orgId,
-        who,
-        today,
-        now,
-        home,
-        people: namesIn(orgId),
-        staff: staffIn(orgId),
-      };
-    },
+    (people: People, orgId: KinOrgId) => askerIn(store, people, orgId),
     settled,
     withSql,
   );

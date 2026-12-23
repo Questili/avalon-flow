@@ -4,6 +4,7 @@ import {
   kinImportRowsNamed,
   kinImportWithCell,
   kinImportWithColumn,
+  kinImportWithNewLinks,
   kinImportWithRows,
   type KinImportAnswers,
 } from "@t3tools/client-runtime/kin/engine/importing";
@@ -62,6 +63,7 @@ export function EngineImportReview(props: AskProps) {
       ))}
       <Columns {...props} />
       <Formats {...props} />
+      <NewLinks {...props} />
       <Links {...props} onSkip={skip} />
       <LookAlikes {...props} onSkip={skip} />
       <Problems {...props} onSkip={skip} />
@@ -299,6 +301,32 @@ function Formats({ busy, check, onAnswer }: AskProps) {
       ) : null}
     </>
   );
+}
+
+/** Names a link's column holds that no record here has: each can come in with the rows. */
+function NewLinks({ busy, check, onAnswer }: AskProps) {
+  const m = useMessages();
+  return (check.asks.newLinks ?? []).map(({ adding, count, field, label, names }) => (
+    <ListSection
+      key={field}
+      title={m(KIN_IMPORT_FILE.newLinks(label))}
+      {...(adding ? { footer: m(KIN_IMPORT_FILE.linksAdded) } : {})}
+    >
+      <ListRowLayout
+        label={
+          count === names.length
+            ? names.join(", ")
+            : m(KIN_IMPORT_FILE.moreNames(names.join(", "), count - names.length))
+        }
+      />
+      <ListActionRow
+        {...(adding ? {} : { tone: "accent" as const })}
+        label={m(adding ? KIN_IMPORT_FILE.dropLinks : KIN_IMPORT_FILE.addLinks(count))}
+        disabled={busy}
+        onPress={() => onAnswer({ mapping: kinImportWithNewLinks(check.mapping, field, !adding) })}
+      />
+    </ListSection>
+  ));
 }
 
 function Links({ answers, busy, check, onAnswer, onSkip }: SkipProps) {

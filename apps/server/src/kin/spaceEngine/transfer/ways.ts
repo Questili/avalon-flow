@@ -1,25 +1,27 @@
 import type { CKind } from "../lang.ts";
+import { numberFields } from "../serials.ts";
 
 /**
- * The moves that take a new record to a step, or undefined when this person has no such way. One that
- * brings numbers goes by the moves that give them (`giving`): it was there already, so it can't start
- * before them, and what those moves ask for the sheet has to say.
+ * The fewest moves that take a new record to a step, or undefined when this person has no such way.
+ * One that brings numbers goes by the moves that give them (`giving`): it was there already, so it
+ * can't start before them. What a move asks for the sheet has to say, so it is only taken where all of
+ * that can be a column (`said`), and never where it would be given a number of today's.
  */
 export const wayTo = (
   kind: CKind,
   may: (move: string) => boolean,
   to: string | undefined,
   giving: ReadonlyArray<string>,
+  said: (field: string) => boolean,
 ): ReadonlyArray<string> | undefined => {
   const start = kind.stages[0] ?? "";
-  const moves = Object.entries(kind.d.moves ?? {}).filter(
-    ([name, move]) => may(name) && (giving.includes(name) || (move.asks ?? []).length === 0),
-  );
-  if (giving.length === 0) {
-    if (to === undefined || to === start) return [];
-    const one = moves.find(([, move]) => move.from.includes(start) && move.to === to);
-    return one && [one[0]];
-  }
+  const numbered = numberFields(kind).map(({ d }) => d.at);
+  const moves = Object.entries(kind.d.moves ?? {}).filter(([name, { asks = [] }]) => {
+    if (!may(name)) return false;
+    return (
+      giving.includes(name) || asks.length === 0 || (asks.every(said) && !numbered.includes(name))
+    );
+  });
   const seen = new Set<string>();
   const ways = [{ at: start, by: [] as ReadonlyArray<string>, been: [start], left: giving }];
   for (const way of ways) {

@@ -143,6 +143,16 @@ export const kinImportWithColumn = (
   return { ...mapping, columns };
 };
 
+/** Whether the names in a link's column that aren't here are added as new records. */
+export const kinImportWithNewLinks = (
+  mapping: KinEngineTransferMapping,
+  field: string,
+  adding: boolean,
+): KinEngineTransferMapping => {
+  const others = (mapping.adds ?? []).filter((one) => one !== field);
+  return { ...mapping, adds: adding ? [...others, field] : others };
+};
+
 /** What is asked for along with a file: only what was settled. */
 const settledIn = ({ mapping, edits, links, skipRows, keepBoth, joinRows }: KinImportAnswers) => ({
   ...(mapping === undefined ? {} : { mapping }),

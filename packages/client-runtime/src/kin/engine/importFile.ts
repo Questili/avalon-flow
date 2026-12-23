@@ -21,6 +21,11 @@ export const KIN_IMPORT_FILE = {
   joins: (row: number) => msg`Same one as row ${{ row }}`,
   joinAll: msg("All are the same ones"),
   open: (space: string) => msg`Open ${{ space }}`,
+  newLinks: (kind: string) => msg`${{ kind }} that aren't here yet`,
+  moreNames: (names: string, count: number) => msg`${{ names }} and ${{ count }} more`,
+  addLinks: (count: number) => (count === 1 ? msg("Add it too") : msg`Add all ${{ count }}`),
+  linksAdded: msg("These are added along with the rows."),
+  dropLinks: msg("Don't add"),
 } as const;
 
 /** A file somebody already has open here, read only once it is known where its rows go. */

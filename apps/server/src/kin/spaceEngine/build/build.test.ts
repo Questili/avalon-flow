@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer, Toolkit } from "effect/ai";
 
 import { liveThreadShell } from "../../../mcp/McpToolAccess.testkit.ts";
@@ -55,10 +56,13 @@ import { compile } from "../lang.ts";
 import { parse, Problem } from "../parse.ts";
 import { iconOf } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
+import { askerIn } from "../service/SpaceEngine.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
+import { starterSources } from "../starters/starters.ts";
+import { undoTransferBatch } from "../transfer/batches.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { CATALOGUE, runTap } from "../../widgets/actionCatalogue.ts";
-import type { SpaceActPlan } from "../../widgets/cardPlans.ts";
+import type { ImportPlan, SpaceActPlan } from "../../widgets/cardPlans.ts";
 import type { Cmd, SpaceStore } from "../types.ts";
 import { manageFromCard, postActCard, publishFromCard } from "./chatCard.ts";
 import { actCardVia, prepareActCard, runActPlan } from "./actCard.ts";
@@ -66,6 +70,7 @@ import { makeSpaceBuild, SpaceBuildHost } from "./build.ts";
 import { cardLines, sideOf } from "./card.ts";
 import { memoryDrafts } from "./drafts.ts";
 import { GUIDE_EXAMPLE } from "./guide.ts";
+import { importFromCard } from "./importCard.ts";
 import * as Tools from "./tools.ts";
 import { readWhole } from "./whole.ts";
 import { wordCount } from "./words.ts";
@@ -280,6 +285,7 @@ const toolkit = Toolkit.make(
   Tools.spaceManageAskTool,
   Tools.spaceFindTool,
   Tools.spaceDoTool,
+  Tools.spaceImportTool,
 );
 const layer = Layer.mergeAll(
   KinToolGate.layer,
@@ -2538,4 +2544,359 @@ it.effect("an agent starts from a ready-made Space, with what it stands on, when
     const twice = yield* Effect.flip(Tools.draftSpace(turn, { space: "deals", ready: true }));
     assert.include(twice.message, "isn't a ready-made Space you can start from now");
   }).pipe(Effect.provide(layer)),
+);
+
+const importSpaces = starterSources().map((one) => ({
+  ...one,
+  body: one.body.replace("INV/{company_year}/{000}", "NL/{company_year}/{000}"),
+}));
+/** The tools over the real store, which is what an import reads. */
+const importing = Effect.fnUntraced(function* (
+  sources: ReadonlyArray<{
+    readonly space: string;
+    readonly version: number;
+    readonly body: string;
+  }>,
+) {
+  yield* seed;
+  yield* TestClock.setTime(1_797_919_200_000);
+  const kept = yield* spaceStore();
+  const { definition } = yield* kept.company(orgId);
+  const live = yield* kept.publish(orgId, {
+    sources,
+    over: definition,
+    checkId: "check",
+    by: rhea,
+  });
+  assert.isTrue(live.ok, JSON.stringify(live));
+  const on = makeSpaceBuild({
+    store: kept,
+    drafts: memoryDrafts(),
+    engine: ENGINE_ID,
+    people: () => Effect.succeed([]),
+    check: () => Stream.empty,
+  });
+  const tapOn = Effect.fnUntraced(function* (personId: KinPersonId) {
+    const { widgetId, plan } = yield* lastPlan;
+    return yield* importFromCard({ orgId, personId, widgetId }, plan as never as ImportPlan).pipe(
+      Effect.provideService(SpaceBuildHost, on),
+    );
+  });
+  const sql = yield* SqlClient.SqlClient;
+  const count = Effect.map(
+    sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_engine_ids WHERE org_id = ${orgId}`,
+    ([row]) => row!.n,
+  );
+  return { kept, on, tapOn, count, asRhea: yield* kept.who(orgId, { id: rhea, owner: true }) };
+});
+
+const REGISTER = {
+  kind: "invoices",
+  columns: [
+    "number",
+    "client",
+    "client.gstin",
+    "what",
+    "issued",
+    "typed_total",
+    "stage",
+    "payments.amount",
+    "payments.paid_on",
+  ],
+  rows: [
+    [
+      "NL/26-27/041",
+      "Night Owl Films Pvt Ltd",
+      "27AAACN1234F1Z5",
+      "Lights",
+      "03/11/2026",
+      "1,18,000",
+      "Issued",
+      "118000",
+      "03/11/2026",
+    ],
+    [
+      "NL/26-27/042",
+      "Blue Hour Productions",
+      "",
+      "Lights",
+      "05/11/2026",
+      "53,100",
+      "Issued",
+      "53,100",
+      "20/11/2026",
+    ],
+    [
+      "NL/26-27/043",
+      "Kadam Weddings",
+      "",
+      "Lights",
+      "14/11/2026",
+      "73,750",
+      "Issued",
+      "50,000",
+      "14/11/2026",
+    ],
+    ["NL/26-27/044", "Orbit Dental", "", "Lights", "21/11/2026", "14,567.69", "Issued", "", ""],
+    [
+      "NL/26-27/045",
+      "night owl films",
+      "27AAACN1234F1Z5",
+      "Lights",
+      "02/12/2026",
+      "4,13,000",
+      "Issued",
+      "2,06,500",
+      "02/12/2026",
+    ],
+    [
+      "NL/26-27/042",
+      "Blue Hour Productions",
+      "",
+      "Lights",
+      "05/11/2026",
+      "53,100",
+      "Issued",
+      "53,100",
+      "20/11/2026",
+    ],
+    ["NL/26-27/046", "Studio Teen", "", "Lights", "09/12/2026", "9,440", "Void", "", ""],
+    ["", "Orbit Dental", "", "Lights", "", "23,600", "Draft", "", ""],
+  ],
+  same: { tax_percent: 18, bill_to_place: "Maharashtra", "payments.how": "money received" },
+};
+
+it.effect("an agent brings in a register with one card, and one take-back removes all of it", () =>
+  Effect.gen(function* () {
+    const { kept, on, tapOn, count, asRhea } = yield* importing(importSpaces);
+    const bring = (more: Record<string, unknown> = {}) =>
+      callOn(on, "space_import", { ...REGISTER, ...more });
+    const cards = posted.length;
+    const first = yield* bring({
+      columns: REGISTER.columns.with(3, "whatt"),
+      fix: { "4": { issued: "31/13/2026" } },
+    });
+    assert.isFalse(first.json.ok, first.text);
+    const said = first.json.problems.join("\n");
+    // One impossible day is that row's alone.
+    assert.notMatch(said, /Row [1235], issued/);
+    assert.include(said, '"whatt" isn\'t a field this can fill in. Closest: what');
+    assert.include(said, "Every row needs what (For)");
+    assert.match(said, /Row 4, issued "31\/13\/2026": /);
+    assert.include(
+      said,
+      "Row 6, NL/26-27/042: Row 2 says exactly the same. Leave it out with skip",
+    );
+    assert.lengthOf(posted, cards);
+
+    const asked = yield* bring({ skip: [6], note: "Row 6 is INV 042 again." });
+    assert.isTrue(asked.json.waiting, asked.text);
+    assert.deepStrictEqual(asked.json.card.split("\n"), [
+      "Add 7 invoices to Invoices?",
+      "5 issued: total ₹6,72,417.69, owed ₹2,44,817.69",
+      "1 draft: total ₹23,600",
+      "1 void: total ₹9,440",
+      "4 payments: amount ₹4,27,600",
+      "5 new clients: Night Owl Films Pvt Ltd, Blue Hour Productions, Kadam Weddings, Orbit Dental and Studio Teen",
+      "6 invoices keep their own numbers, NL/26-27/041 to NL/26-27/046. The next one made here is NL/26-27/047",
+      "",
+      "Left out: row 6 (NL/26-27/042, Blue Hour Productions, Lights, 05/11/2026)",
+      "Note: Row 6 is INV 042 again.",
+      '"night owl films" is read as Night Owl Films Pvt Ltd.',
+    ]);
+    assert.lengthOf(posted, cards + 1);
+    assert.strictEqual(yield* count, 0);
+
+    const done = yield* tapOn(rhea);
+    assert.include(done, {
+      title: "Added 7 invoices. 5 issued: total ₹6,72,417.69, owed ₹2,44,817.69",
+      space: "invoices",
+    });
+    const live = yield* count;
+    assert.strictEqual(live, 7 + 4 + 5);
+    const figure = (name: string) =>
+      Effect.map(kept.figure(orgId, asRhea, { name }), (one) => one?.value);
+    assert.deepStrictEqual(yield* figure("invoices__owed"), { INR: 24_481_769 });
+    const [voided] = (yield* kept.list(orgId, asRhea, {
+      kind: "invoices",
+      filters: [{ name: "stage", is: ["void"] }],
+    } as never))!.rows;
+    assert.strictEqual(voided?.cells.number, "NL/26-27/046");
+    // The tap again adds nothing, and one take-back leaves nothing.
+    assert.isTrue("refused" in (yield* tapOn(rhea)));
+    assert.strictEqual(yield* count, live);
+    const sql = yield* SqlClient.SqlClient;
+    const [batch] = yield* sql<{ id: string }>`SELECT substr(request_id, 15) AS id
+      FROM kin_engine_requests WHERE request_id LIKE 'transfer-meta:%'`;
+    const asker = yield* askerIn(kept, [{ _tag: "person", orgId, personId: rhea }], orgId);
+    const undone = yield* undoTransferBatch(asker, { orgId, batch: batch!.id });
+    assert.deepStrictEqual([undone.removed, undone.left], [live, 0]);
+    for (const kind of ["invoices", "payments", "clients"])
+      assert.strictEqual((yield* kept.list(orgId, asRhea, { kind, size: 1 }))?.count, 0, kind);
+
+    // Asked again later: they come in again, and the next one made here gets the next number.
+    yield* nextTurn("later");
+    assert.isTrue((yield* bring({ skip: [6] })).json.waiting);
+    yield* tapOn(rhea);
+    const drafts = yield* callOn(on, "space_find", { kind: "invoices", is: { stage: "draft" } });
+    const draft = drafts.json.rows[0].id;
+    const issued = yield* kept.act(orgId, asRhea, {
+      requestId: "issue",
+      via: "rpc",
+      commands: [{ do: "move", id: draft, by: "issue", with: { issued: "2026-12-22" } }],
+    });
+    assert.isTrue("ok" in issued, JSON.stringify(issued));
+    const next = yield* kept.record(orgId, asRhea, draft);
+    assert.strictEqual(next?.cells.number, "NL/26-27/047");
+    const again = yield* bring({ skip: [6] });
+    assert.include(
+      again.json.problems[0],
+      'Rows 1 ("NL/26-27/041"), 2 ("NL/26-27/042"), 3 ("NL/26-27/043"), 4 ("NL/26-27/044"), 5 ("NL/26-27/045") and 7 ("NL/26-27/046"), number: This number is already used.',
+    );
+  }).pipe(Effect.provide(layer)),
+);
+
+const RENTALS = {
+  space: "rentals",
+  version: 1,
+  body: `space: rentals
+name: Rentals
+kinds:
+  customers:
+    title: name
+    words: {one: Customer, many: Customers}
+    fields: {name: {type: text, need: true}, phone: {type: text}}
+  gear:
+    title: name
+    words: {one: Item, many: Items}
+    fields: {name: {type: text, need: true}}
+  hires:
+    title: slip
+    words: {one: Hire, many: Hires}
+    fields:
+      slip: {type: serial, pattern: "R-{000}"}
+      item: {type: link, to: gear, need: true}
+      customer: {type: link, to: customers, need: true}
+      since: {type: date, need: true}
+      qty: {type: number, need: true, start: "1"}
+      closed: {type: date}
+    values: {still_out: "qty - sum(returns.qty)"}
+    stages: {out: {words: Out}, back: {words: Back, locks: true}}
+    moves: {close: {from: [out], to: back, asks: [closed], tap: true}}
+    rules: {all_back: {say: "Some of it is still out.", is: "stage = 'out' or still_out = 0"}}
+  returns:
+    posted: true
+    title: day
+    words: {one: Return, many: Returns}
+    fields:
+      hire: {type: link, to: hires, need: true}
+      qty: {type: number, need: true}
+      day: {type: date, need: true}
+roles:
+  desk:
+    customers: {see: all, do: [add]}
+    gear: {see: all, do: [add]}
+    hires: {see: all, do: [add]}
+    returns: {see: all, do: [add]}
+`,
+};
+it.effect(
+  "a list of what is out and what came back goes in on one card, for whoever may do all of it",
+  () =>
+    Effect.gen(function* () {
+      const { kept, on, tapOn, count } = yield* importing([RENTALS]);
+      const list = {
+        kind: "hires",
+        columns: [
+          "slip",
+          "item",
+          "customer",
+          "customer.phone",
+          "since",
+          "qty",
+          "stage",
+          "closed",
+          "returns.qty",
+          "returns.day",
+        ],
+        rows: [
+          [
+            "R-031",
+            "Drill 12",
+            "Rohan Builders",
+            "98200 11223",
+            "2026-11-03",
+            1,
+            "Back",
+            "2026-11-10",
+            1,
+            "2026-11-10",
+          ],
+          ["R-032", "Drill 13", "Meera Homes", "", "2026-11-28", 1, "Out", "", "", ""],
+          [
+            "R-033",
+            "Scaffold frames",
+            "Rohan Builders",
+            "",
+            "2026-12-01",
+            40,
+            "Out",
+            "",
+            15,
+            "2026-12-05",
+          ],
+          ["R-033", "", "", "", "", "", "", "", 10, "2026-12-14"],
+        ],
+      };
+      const asked = yield* callOn(on, "space_import", list);
+      assert.deepStrictEqual(
+        asked.json.card?.split("\n"),
+        [
+          "Add 3 hires to Rentals?",
+          "2 out",
+          "1 back",
+          "3 returns",
+          "3 new items: Drill 12, Drill 13 and Scaffold frames",
+          "2 new customers: Rohan Builders and Meera Homes",
+          "3 hires keep their own numbers, R-031 to R-033. The next one made here is R-034",
+          "",
+          "Row 4 is about the same hire as a row above, so it is joined to it.",
+        ],
+        asked.text,
+      );
+      // The Space changed after the card, so it no longer says what would be added.
+      const { definition } = yield* kept.company(orgId);
+      yield* kept.publish(orgId, {
+        sources: [
+          { ...RENTALS, version: 2, body: RENTALS.body.replace("Some of it", "Part of it") },
+        ],
+        over: definition,
+        checkId: "check",
+        by: rhea,
+      });
+      const stale = yield* tapOn(rhea);
+      assert.include(stale, { title: "Nothing was added", refused: true });
+      assert.include(stale.text, "changed after this card");
+      assert.strictEqual(yield* count, 0);
+
+      // Zoya may add hires but not close one: she is told on its row, and the owner's card isn't hers.
+      yield* kept.setRoles(orgId, { space: "rentals", person: zoya, roles: ["desk"], by: rhea });
+      const sql = yield* SqlClient.SqlClient;
+      yield* callOn(on, "space_import", { ...list, note: "For Rhea" });
+      const hers = yield* Effect.exit(tapOn(zoya));
+      assert.isTrue(Exit.isFailure(hers));
+      yield* askedBy(zoya);
+      const refused = yield* callOn(on, "space_import", list);
+      assert.isFalse(refused.json.ok, refused.text);
+      assert.deepStrictEqual(refused.json.problems, [
+        "This person can't bring these in at a later stage. Someone who may move them on has to.",
+      ]);
+      assert.strictEqual(yield* count, 0);
+      const [open] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_events`;
+      yield* askedBy(rhea);
+      assert.include(yield* tapOn(rhea), { title: "Added 3 hires. 2 out" });
+      assert.strictEqual(yield* count, 3 + 3 + 2 + 3);
+      const [after] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_events`;
+      assert.deepStrictEqual(after, open);
+    }).pipe(Effect.provide(layer)),
 );

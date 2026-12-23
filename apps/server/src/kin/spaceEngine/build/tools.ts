@@ -11,11 +11,13 @@ import { McpSchema, Tool } from "effect/ai";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { ServerConfig } from "../../../config.ts";
 import { McpInvocationContext } from "../../../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../../../mcp/McpToolAccess.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -62,6 +64,7 @@ import { peopleIn } from "./layer.ts";
 import { postActCard, postCard, postManageCard } from "./chatCard.ts";
 import type { ManageChange } from "./govern.ts";
 import { GUIDE, GUIDE_EXAMPLE } from "./guide.ts";
+import { runImport, SpaceImportInput, SpaceImportResult } from "./importTool.ts";
 import { markShown } from "./outside.ts";
 import { approvedFor, madeUnderApproval } from "../../questions/approval.ts";
 import {
@@ -533,7 +536,12 @@ export const readyOf = (company: Company, away: ReadonlyArray<string> = []) => {
 };
 export const mapNext = (live: boolean, ready: boolean) =>
   [
-    live ? "Link to these kinds rather than making a second one." : "Nothing is built yet.",
+    ...(live
+      ? [
+          "A list or file of past records goes in with space_import.",
+          "Link to these kinds rather than making a second one.",
+        ]
+      : ["Nothing is built yet."]),
     ...(ready
       ? [
           'When one of `ready` fits, start from it, space_draft({"space": "<name>", "ready": true}), then change only what they asked.',
@@ -1238,6 +1246,8 @@ export const doCommands = Effect.fn("SpaceEngineTools.doCommands")(function* <
     let hint = "";
     if (done.rule === "rev" && failed && failed.do !== "add")
       hint = ` Read the latest rev with space_find({"id": "${failed.id}"}) and retry.`;
+    else if (done.rule === "serial" && call.lead !== null)
+      hint = " To bring in records that already have their numbers, use space_import.";
     else if (done.rule === "needs" && field) hint = ` Include "${field}" in \`with\`.`;
     else if (done.rule === "locked" && failed && failed.do !== "add") {
       const { moves } = yield* movesFrom(failed.id);
@@ -1433,6 +1443,13 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
   });
 });
 
+const runImportRows = Effect.fnUntraced(function* (
+  lead: Lead,
+  input: typeof SpaceImportInput.Type,
+) {
+  return yield* runImport(lead, yield* turnOf(lead, "space_import", input), input);
+});
+
 const enabled = McpToolAccess.threadBoundGate(() => {
   const fiber = Fiber.getCurrent();
   if (!fiber) return false;
@@ -1518,6 +1535,14 @@ export const spaceDoTool = Tool.make("space_do", {
   parameters: SpaceDoInput,
   success: SpaceDoResult,
 }).annotate(McpSchema.EnabledWhen, enabled);
+export const spaceImportTool = Tool.make("space_import", {
+  ...shared,
+  dependencies: [...shared.dependencies, FileSystem.FileSystem, ServerConfig],
+  description:
+    "Bring in a list or file they already keep, such as a register: many records at once, with the numbers, dates, steps and payments they already have. Checks every row, then posts one card for all of it.",
+  parameters: SpaceImportInput,
+  success: SpaceImportResult,
+}).annotate(McpSchema.EnabledWhen, enabled);
 
 const isChatError = Schema.is(KinChatError);
 const kept = Effect.mapError((error: unknown) =>
@@ -1537,6 +1562,7 @@ const publishAsk = leadTool("SpaceEngineTools.publishAsk", runPublishAsk);
 const manageAsk = leadTool("SpaceEngineTools.manageAsk", runManageAsk);
 const find = leadTool("SpaceEngineTools.find", runFind);
 const act = leadTool("SpaceEngineTools.do", runDo);
+const importRows = leadTool("SpaceEngineTools.import", runImportRows);
 
 export const spaceEngineHandlers = {
   space_map: McpToolAccess.reads(
@@ -1577,6 +1603,11 @@ export const spaceEngineHandlers = {
   space_do: McpToolAccess.actsAsCaller(
     Effect.fn("SpaceEngineToolkit.do")(function* (input: typeof SpaceDoInput.Type) {
       return yield* act(yield* McpInvocationContext, input);
+    }, kept),
+  ),
+  space_import: McpToolAccess.actsAsCaller(
+    Effect.fn("SpaceEngineToolkit.import")(function* (input: typeof SpaceImportInput.Type) {
+      return yield* importRows(yield* McpInvocationContext, input);
     }, kept),
   ),
 };

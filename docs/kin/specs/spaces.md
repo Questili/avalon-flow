@@ -120,9 +120,11 @@ changes records.
 - **Each can be switched off** under Manage, without a new version. Off stays off when the Space is
   published again: only a person switches it back on.
 - **Starting is quiet.** What was already late or already past a limit when one is switched on is
-  not announced. Neither are records moved in from the app's older lists.
+  not announced. Neither are records moved in from the app's older lists or from a file: nothing
+  about them happened now, so no automation starts on them and what is late among them reminds
+  nobody. What becomes due after that reminds as usual.
 - **Many at once are one notice** with the count, and each person's count holds only what they can
-  open. An import is told this way too. Past its limit for the hour an automation waits and tells the
+  open. Past its limit for the hour an automation waits and tells the
   rest together; how much people record never switches it off.
 - **Who did it isn't told**, except an owner who asked to hear of all of it. What one save gave a
   person is one message, and an asker told of a step isn't told again that the record is finished.

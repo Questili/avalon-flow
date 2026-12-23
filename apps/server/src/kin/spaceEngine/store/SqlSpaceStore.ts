@@ -38,7 +38,7 @@ import { putBack as broughtBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import type { C } from "../lang.ts";
 import { withHeldRoles } from "../roles.ts";
-import { wouldSave } from "../service/wouldSave.ts";
+import { numbersNext, wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
 import { inTurns } from "../turns.ts";
@@ -58,6 +58,7 @@ import type {
   Outcome,
   Raw,
   Refusal,
+  Shown,
   Source,
   SpaceNote,
   SpaceStore,
@@ -662,6 +663,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     who: Who,
     commands: ReadonlyArray<Cmd>,
     numbers?: Numbers,
+    shown?: Shown,
   ) {
     const { c, catalog, paused } = live;
     const asKind = new Map<string, string>();
@@ -691,6 +693,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     yield* Effect.yieldNow;
     const loader = new Loader(sql, org, c, catalog, who);
     yield* Effect.gen(() => loader.load(commands, numbers));
+    if (shown !== undefined) yield* Effect.gen(() => loader.shown(shown));
     yield* Effect.yieldNow;
     const state = yield* loadedState(org, c, loader);
 
@@ -767,7 +770,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             ask.ahead.on === (yield* restsOn(org, live));
           const decided = stands
             ? (ask.ahead!.decided as Decided)
-            : yield* deciding(org, live, who, ask.commands, ask.numbers);
+            : yield* deciding(org, live, who, ask.commands, ask.numbers, ask.shown);
           if (!("answer" in decided)) return decided;
           const { loader, state, answer } = decided;
           const shut = yield* shutFile(org, live, decided, who, ask.commands, ask.newFiles);
@@ -803,8 +806,26 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           if (ask.dry) {
             const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
             FROM kin_engine_changes WHERE org_id = ${org}`;
-            const would = wouldSave(live.c, answer.state, who, changed);
-            return { ok: true, seq: last!.seq, wrote, repeat: false, would } satisfies Outcome;
+            const would = wouldSave(live.c, answer.state, who, changed, ask.shown);
+            const next =
+              ask.shown === undefined
+                ? {}
+                : {
+                    next: numbersNext(
+                      live.c,
+                      answer.state,
+                      who,
+                      new Set(changed.map((r) => r.kind)),
+                    ),
+                  };
+            return {
+              ok: true,
+              seq: last!.seq,
+              wrote,
+              repeat: false,
+              would,
+              ...next,
+            } satisfies Outcome;
           }
           if (decided.taken) return decided.taken;
 

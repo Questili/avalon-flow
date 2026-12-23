@@ -4,6 +4,7 @@ import {
   kinImportRowsNamed,
   kinImportWithCell,
   kinImportWithColumn,
+  kinImportWithNewLinks,
   kinImportWithRows,
   type KinImportAnswers,
 } from "@t3tools/client-runtime/kin/engine/importing";
@@ -65,6 +66,7 @@ export function EngineImportReview(props: AskProps) {
       ))}
       <Columns {...props} />
       <Formats {...props} />
+      <NewLinks {...props} />
       <Links {...props} onSkip={skip} />
       <LookAlikes {...props} onSkip={skip} />
       <Problems {...props} onSkip={skip} />
@@ -281,6 +283,36 @@ function Formats({ check, busy, onAnswer }: AskProps) {
       ) : null}
     </>
   );
+}
+
+/** Names a link's column holds that no record here has: each can come in with the rows. */
+function NewLinks({ check, busy, onAnswer }: AskProps) {
+  const m = useMessages();
+  return (check.asks.newLinks ?? []).map(({ adding, count, field, label, names }) => (
+    <SpaceSurface key={field} className="flex flex-col gap-3 p-4" data-engine-import-new={field}>
+      <SpaceHeading title={m(KIN_IMPORT_FILE.newLinks(label))} count={count} />
+      <p className="text-sm text-foreground wrap-anywhere">
+        {count === names.length
+          ? names.join(", ")
+          : m(KIN_IMPORT_FILE.moreNames(names.join(", "), count - names.length))}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {adding ? (
+          <p className="text-xs text-muted-foreground">{m(KIN_IMPORT_FILE.linksAdded)}</p>
+        ) : null}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() =>
+            onAnswer({ mapping: kinImportWithNewLinks(check.mapping, field, !adding) })
+          }
+        >
+          {m(adding ? KIN_IMPORT_FILE.dropLinks : KIN_IMPORT_FILE.addLinks(count))}
+        </Button>
+      </div>
+    </SpaceSurface>
+  ));
 }
 
 type SkipProps = AskProps & { readonly onSkip: (rows: ReadonlyArray<number>) => void };

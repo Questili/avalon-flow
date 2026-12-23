@@ -47,6 +47,23 @@ const FEW = 5;
 /** How many names may be compared letter by letter in one check, across every column. */
 export type Effort = { left: number; missed: boolean };
 
+const figuresIn = (text: string): ReadonlyArray<string> => fold(text).match(/\p{N}+/gu) ?? [];
+/** "Drill 13" is no slip for "Drill 12": the figures in a name have to be in the one it is read as. */
+export const sameFigures = <T extends { readonly name: string }>(
+  typed: string,
+  match: NameMatch<T>,
+): NameMatch<T> => {
+  const wanted = figuresIn(typed);
+  if (wanted.length === 0 || match._tag === "none") return match;
+  const all = match._tag === "found" ? [match.item] : match.items;
+  const items = all.filter(({ name }) => {
+    const has = figuresIn(name);
+    return wanted.every((one) => has.includes(one));
+  });
+  if (items.length === 0) return { _tag: "none", nearest: all.slice(0, FEW) };
+  return items.length === 1 ? { _tag: "found", item: items[0]! } : { _tag: "ambiguous", items };
+};
+
 /**
  * Finds a typed name among many. A name written just as stored is found at once; anything else is
  * compared with every name, until `effort` runs out. After that only the same words match.
@@ -64,7 +81,7 @@ export const nameFinder = <T extends Named>(given: ReadonlyArray<T>, effort: Eff
     if (written?.length === 1) return { _tag: "found", item: written[0]! };
     if (effort.left > 0 && !isTooLong(typed)) {
       effort.left -= names.length;
-      return matchName(typed, names);
+      return sameFigures(typed, matchName(typed, names));
     }
     const alike = same.get(fold(typed)) ?? [];
     if (alike.length === 1) return { _tag: "found", item: alike[0]! };
