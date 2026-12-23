@@ -127,6 +127,32 @@ const daysAt = (
 };
 
 /**
+ * The zone a schedule's own words name with its time ("at 15:00 Berlin"), where that time is the
+ * one it was saved at: said in Berlin, and stored turned to UTC while no zone could be named.
+ */
+const zoneInWords = (words: string, said: { at: string; zone: string }, savedAt: number) => {
+  const times = [...words.matchAll(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g)].map(
+    ([, hours, minutes]) => `${hours!.padStart(2, "0")}:${minutes}`,
+  );
+  if (times.length === 0) return undefined;
+  const text = words.toLowerCase();
+  const found = Intl.supportedValuesOf("timeZone").flatMap((zone) => {
+    const city = zone.split("/").at(-1)!.replaceAll("_", " ").toLowerCase();
+    if (
+      !text
+        .split(city)
+        .slice(1)
+        .some((after) => !/^\p{L}/u.test(after))
+    )
+      return [];
+    return times
+      .filter((at) => onHostClock(at, [], zone, said.zone, savedAt).at === said.at)
+      .map((at) => ({ at, zone }));
+  });
+  return found.length === 1 ? found[0] : undefined;
+};
+
+/**
  * Keeps each check-in its person hasn't moved at its time in their zone (`anchorZone`) now, across
  * a clock change or a move. One moved in chat or on T3's screen stays put: a default's days must
  * be as Kin put them, for this host and zone or by its own host time; a Settings one's, as Kin
@@ -185,8 +211,17 @@ export const followOwnerZone = Effect.fn("KinPulse.followOwnerZone")(function* (
     const current = task === undefined ? undefined : KinSchedules.everyOf(task, row.looseAt);
     if (task === undefined || current === undefined) continue;
     if (current.at !== owner.host.at || current.days.join() !== owner.host.days.join()) continue;
-    const zone = yield* KinSchedules.anchorZone(orgId, row);
-    const every = onHostClock(owner.at, owner.days, zone, host, now);
+    const words =
+      owner.named !== true && owner.zone === "UTC"
+        ? zoneInWords(`${task.title} ${task.prompt}`, { at: owner.at, zone: "UTC" }, row.createdAt)
+        : undefined;
+    const named = words !== undefined || owner.named === true;
+    const zone = words?.zone ?? (yield* KinSchedules.scheduleZone(orgId, row));
+    const own =
+      words === undefined
+        ? { at: owner.at, days: owner.days }
+        : onHostClock(owner.at, owner.days, "UTC", zone, row.createdAt);
+    const every = onHostClock(own.at, own.days, zone, host, now);
     if (
       every.at === current.at &&
       every.days.join() === current.days.join() &&
@@ -204,7 +239,7 @@ export const followOwnerZone = Effect.fn("KinPulse.followOwnerZone")(function* (
       title: task.title,
       prompt: task.prompt,
       every,
-      ownerTime: { at: owner.at, days: owner.days, zone },
+      ownerTime: { ...own, zone, ...(named ? { named } : {}) },
       around: KinSchedules.isAround(task, row.looseAt),
       checkIn: row.checkIn === 1,
       keepWording: true,

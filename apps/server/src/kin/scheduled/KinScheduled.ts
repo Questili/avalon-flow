@@ -23,7 +23,6 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -112,17 +111,6 @@ const nativeTiming = (row: SourceRow, schedule: KinTriggerSchedule) => {
     row.looseAt,
   );
 };
-const ownTiming = (row: SourceRow, schedule: KinTriggerSchedule) => {
-  const host = nativeTiming(row, schedule);
-  const own = Option.getOrUndefined(Native.decodeOwnerTime(row.ownerTime));
-  return host !== undefined &&
-    own !== undefined &&
-    host.at === own.host.at &&
-    host.days.join() === own.host.days.join()
-    ? own
-    : undefined;
-};
-
 const encodeFire = Schema.encodeEffect(Schema.fromJsonString(KinTriggerFired));
 const FINISHED_DAYS = 30;
 const FINISHED_SHOWN = 50;
@@ -189,12 +177,14 @@ const make = Effect.gen(function* () {
     hub: yield* Effect.serviceOption(KinChatHub),
   };
   const deferralCards = yield* makeDeferralCards;
-  /** The zone a check-in or a time said in someone's own time is kept in (`anchorZone`). */
+  /** The zone a native schedule's time is shown and kept in (`scheduleZone`). */
   const clockZone = (orgId: PersonIdentity["orgId"], row: SourceRow) =>
     row.kind === "native" && row.agentId !== null
-      ? Native.anchorZone(orgId, { agentId: row.agentId, scheduleId: row.itemId }).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-        )
+      ? Native.scheduleZone(orgId, {
+          agentId: KinAgentId.make(row.agentId),
+          scheduleId: KinMemoryItemId.make(row.itemId),
+          ownerTime: row.ownerTime,
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
       : ownerZone(orgId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
   let native: Native.KinSchedules["Service"] | undefined;
 
@@ -246,7 +236,7 @@ const make = Effect.gen(function* () {
   });
 
   const present = Effect.fn("KinScheduled.present")(function* (
-    zone: string | undefined,
+    zone: string,
     row: SourceRow,
     viewer: Viewer,
     lastRun: KinScheduledRow["lastRun"],
@@ -258,11 +248,11 @@ const make = Effect.gen(function* () {
       Native.isAround(schedule, row.looseAt)
         ? row.looseAt
         : null;
-    const checkIn = row.checkIn === 1 ? nativeTiming(row, schedule) : undefined;
+    const timing = nativeTiming(row, schedule);
     const own =
-      checkIn !== undefined && zone !== undefined
-        ? inOwnerTime(checkIn, row.ownerTime, zone, yield* Clock.currentTimeMillis, row.zone)
-        : ownTiming(row, schedule);
+      timing === undefined
+        ? undefined
+        : inOwnerTime(timing, row.ownerTime, zone, yield* Clock.currentTimeMillis, row.zone);
     const isPaused = paused(row);
     return {
       id: row.id,
@@ -290,7 +280,7 @@ const make = Effect.gen(function* () {
               weekdays: own.days,
             },
       ...(looseAt !== null ? { around: true } : {}),
-      timeZone: own === undefined ? row.zone : (zone ?? row.zone),
+      timeZone: own === undefined ? row.zone : zone,
       nextAt:
         isPaused || row.completed
           ? null
@@ -358,8 +348,7 @@ const make = Effect.gen(function* () {
     const items = yield* Effect.forEach(rows, (row) =>
       Effect.gen(function* () {
         const runs = yield* readRuns(sql, orgId, row.id, 1);
-        const zone =
-          row.checkIn === 1 || row.ownerTime !== null ? yield* clockZone(orgId, row) : undefined;
+        const zone = row.kind === "native" ? yield* clockZone(orgId, row) : row.zone;
         return yield* present(zone, row, viewer, runs[0] ?? null);
       }),
     );
@@ -381,8 +370,7 @@ const make = Effect.gen(function* () {
   ) {
     const { row, viewer } = yield* lookup(actor, input);
     const runs = yield* readRuns(sql, input.orgId, row.id, 5);
-    const zone =
-      row.ownerTime === null && row.checkIn === 0 ? row.zone : yield* clockZone(input.orgId, row);
+    const zone = row.kind === "native" ? yield* clockZone(input.orgId, row) : row.zone;
     return { item: yield* present(zone, row, viewer, runs[0] ?? null), words: row.words, runs };
   }, Effect.catch(asChatError));
 
@@ -565,8 +553,7 @@ const make = Effect.gen(function* () {
       return yield* absent;
     if (native === undefined) return yield* invalid("Edit this item in the chat where it was set.");
     const now = yield* Clock.currentTimeMillis;
-    const own = ownTiming(row, timing);
-    const zone = own === undefined ? undefined : yield* clockZone(input.orgId, row);
+    const zone = yield* clockZone(input.orgId, row);
     const every = {
       ...input.every,
       days: [...new Set(input.every.days)].toSorted((a, b) => a - b),
@@ -581,11 +568,12 @@ const make = Effect.gen(function* () {
       existing: true,
       title: input.title,
       prompt: input.words,
-      every:
-        zone === undefined
-          ? every
-          : onHostClock(every.at, every.days, zone, Native.hostTimeZone(), now),
-      ownerTime: zone === undefined ? undefined : { ...every, zone },
+      every: onHostClock(every.at, every.days, zone, Native.hostTimeZone(), now),
+      ownerTime: {
+        ...every,
+        zone,
+        ...(Native.namedZone(source.ownerTime) === undefined ? {} : { named: true }),
+      },
       around: input.around ?? source.looseAt !== null,
       // A teammate's own check-in stays one when edited here.
       checkIn: source.checkIn === 1,

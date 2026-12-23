@@ -63,10 +63,11 @@ const keptTime = Effect.fn("KinCheckIns.keptTime")(function* (
   said: { readonly at: string; readonly days: ReadonlyArray<number>; readonly zone: string },
   now: number,
 ) {
-  const host = KinSchedules.hostTimeZone();
-  const every = onHostClock(said.at, said.days, said.zone, host, now);
-  const zone = yield* KinSchedules.anchorZone(orgId, row);
-  return { every, ownerTime: { ...onHostClock(every.at, every.days, host, zone, now), zone } };
+  const person = yield* KinSchedules.anchorZone(orgId, row);
+  return {
+    every: onHostClock(said.at, said.days, said.zone, KinSchedules.hostTimeZone(), now),
+    ownerTime: { ...said, ...(said.zone === person ? {} : { named: true }) },
+  };
 });
 
 const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId, viewer: string) {
@@ -91,7 +92,7 @@ const read = Effect.fn("KinCheckIns.read")(function* (orgId: KinOrgId, viewer: s
     const control = controls.get(scheduledId("native", row.scheduleId));
     const held = control !== undefined && heldAfterOutside(control);
     const own = onHostClock(every.at, every.days, host, zone, now);
-    const anchor = yield* KinSchedules.anchorZone(orgId, row);
+    const anchor = yield* KinSchedules.scheduleZone(orgId, row);
     const covered = yield* coveredToday({
       orgId,
       scheduleId: row.scheduleId,
@@ -304,7 +305,7 @@ const briefsOf = Effect.fn("KinBriefs.read")(function* (orgId: KinOrgId, personI
     const every = task === undefined ? undefined : KinSchedules.everyOf(task, row.looseAt);
     if (task === undefined || every === undefined) continue;
     const own = onHostClock(every.at, every.days, host, zone, now);
-    const anchor = yield* KinSchedules.anchorZone(orgId, row);
+    const anchor = yield* KinSchedules.scheduleZone(orgId, row);
     briefs.push({
       kind,
       at: own.at,
