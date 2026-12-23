@@ -524,8 +524,8 @@ function EngineRecordPage(props: {
   const close = () => closeRecord(host, row?.id ?? null);
   // Taking a record away is never a button of its own.
   const moves = more.filter((one) => one.id !== "reverse");
-  // One or two moves with no main one stand as buttons; with none, the menu sits by the name.
-  const spread = main === null && moves.length > 0 && moves.length <= 2;
+  // One or two others stand as buttons, so an answer is as easy to refuse as to give; with none, the menu sits by the name.
+  const spread = moves.length > 0 && moves.length <= 2;
   const bare = host.made === true || (main === null && moves.length === 0);
   const menu = (
     <EngineMore
