@@ -28,7 +28,11 @@ eventually sent_one || fail "Send sent $(($(sent_count) - before)) mails, not 1"
 sent="$(kv mail sent --json | jq -c --arg s "$SUBJECT" '[.[] | select(.subject == $s)]')"
 jq -e 'length == 1 and (.[0].attachments | tostring | contains("INV-26-27-001.pdf"))' >/dev/null <<<"$sent" ||
   fail "the mail that went isn't the one on the card, with its PDF: $sent"
+# Once the card says it went: a tap while it still changes is refused as late, which proves less.
+settled() { [[ "$(rows "select json_extract(state_json, '$.send.outcome.state') from kin_widgets where widget_id = '$card'")" == sent ]]; }
+eventually settled || fail "the card never said the mail went"
 again="$(confirm owner second)"
+expect_in "$again" "was answered" "a second confirm wasn't refused as answered"
 sleep 2
 sent_one || fail "a second confirm sent again ($again)"
 pass "one tap on Send sent one mail with the invoice's PDF; Zoya's confirm and a second one sent nothing (${again#kin-verify: })"
