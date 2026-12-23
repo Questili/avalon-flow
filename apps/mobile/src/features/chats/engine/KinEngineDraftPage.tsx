@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useKinCheckOnArrival } from "@t3tools/client-runtime/kin/engine/adjustForm";
 import {
@@ -112,7 +113,7 @@ export function KinEngineDraftPage(props: {
       <KinWorkFrame title={gt`Draft`} onBack={back}>
         <EmptyState
           variant="plain"
-          title={gt`Only an owner can build Spaces`}
+          title={m(KIN_ENGINE_PAGE_COPY.onlyOwnersBuild)}
           detail={gt`Ask an owner to look at this draft and publish it.`}
         />
       </KinWorkFrame>
@@ -190,7 +191,7 @@ export function KinEngineDraftPage(props: {
             onRetry={page.refresh}
           />
         ) : (
-          <Notice message={gt`This isn't here any more.`} />
+          <Notice message={m(KIN_ENGINE_PAGE_COPY.goneSentence)} />
         )}
       </KinWorkFrame>
     );

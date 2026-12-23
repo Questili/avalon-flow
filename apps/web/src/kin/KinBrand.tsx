@@ -1,3 +1,4 @@
+import { KIN_SCREEN_COPY } from "@t3tools/client-runtime/kin/kinScreenCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
   KIN_BRAND,
@@ -219,7 +220,7 @@ function LogoRow(
     const uploaded = await uploadLogo(environmentId, file, kind);
     if (!uploaded.ok) {
       setBusy(null);
-      return setProblem(uploaded.reason ?? gt`The logo didn't upload. Choose it again.`);
+      return setProblem(uploaded.reason ?? m(KIN_SCREEN_COPY.logoFailed));
     }
     await send(kinLogoSetInput(orgId, profile, uploaded.attachment));
     uploaded.release();

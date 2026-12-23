@@ -1,3 +1,4 @@
+import { KIN_ENGINE_IMPORT_COPY } from "@t3tools/client-runtime/kin/engine/importCopy";
 import { KIN_IMPORT_FILE } from "@t3tools/client-runtime/kin/engine/importFile";
 import {
   kinImportCanBlank,
@@ -53,6 +54,7 @@ type SkipProps = AskProps & { readonly onSkip: (rows: ReadonlyArray<number>) => 
 /** What a check found, everything to settle before the rows can come in, and what will be saved. */
 export function EngineImportReview(props: AskProps) {
   const gt = useGT();
+  const m = useMessages();
   const { answers, busy, check, onAnswer } = props;
   const skip = (rows: ReadonlyArray<number>) =>
     onAnswer({ skipRows: kinImportWithRows(answers.skipRows, rows) });
@@ -78,7 +80,7 @@ export function EngineImportReview(props: AskProps) {
           />
           <ListActionRow
             tone="accent"
-            label={gt`Bring them back`}
+            label={m(KIN_ENGINE_IMPORT_COPY.bringThemBack)}
             disabled={busy}
             onPress={() => onAnswer({ skipRows: [] })}
           />
@@ -135,6 +137,7 @@ function Some<A>(props: {
   readonly children: (one: A) => ReactNode;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [drawn, setDrawn] = useState(DRAWN);
   const rest = props.of.length - drawn;
   return (
@@ -151,7 +154,7 @@ function Some<A>(props: {
       )}
       {props.later === 0 ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
-          {gt`And ${{ count: props.later }} more. They show here as you settle these.`}
+          {m(KIN_ENGINE_IMPORT_COPY.moreLater(props.later))}
         </Text>
       )}
     </>
@@ -213,11 +216,12 @@ function EveryRow(props: {
   readonly onSay: (value: string) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { busy, label } = props;
   const [draft, setDraft] = useState("");
   return (
     <ListSection
-      title={gt`No column for ${{ field: label }}`}
+      title={m(KIN_ENGINE_IMPORT_COPY.noColumnFor(label))}
       footer={gt`Match a column to it above, or give every row the same.`}
     >
       <KinWorkTextField
@@ -228,7 +232,7 @@ function EveryRow(props: {
       />
       <ListActionRow
         tone="accent"
-        label={gt`Use for every row`}
+        label={m(KIN_ENGINE_IMPORT_COPY.everyRow)}
         disabled={busy || draft.trim() === ""}
         onPress={() => props.onSay(draft.trim())}
       />
@@ -239,6 +243,7 @@ function EveryRow(props: {
 /** How the file writes its dates and amounts, where the file itself doesn't settle it. */
 function Formats({ busy, check, onAnswer }: AskProps) {
   const gt = useGT();
+  const m = useMessages();
   const { asks, mapping } = check;
   const { currency } = mapping;
   return (
@@ -264,7 +269,7 @@ function Formats({ busy, check, onAnswer }: AskProps) {
         </ListSection>
       ) : null}
       {asks.currency === true ? (
-        <ListSection footer={gt`Some amounts don't say their currency. They are read as this one.`}>
+        <ListSection footer={m(KIN_ENGINE_IMPORT_COPY.noCurrency)}>
           <KinCodePicker
             label={gt`Currency`}
             detail={currency ?? gt`Choose`}
@@ -363,6 +368,7 @@ function LinkAsk(props: {
   readonly onSkip: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { ask, busy } = props;
   return (
     <ListSection
@@ -370,7 +376,7 @@ function LinkAsk(props: {
       {...(ask.moreCandidates === 0
         ? {}
         : {
-            footer: gt`${{ count: ask.moreCandidates }} more match and aren't listed. If yours is one of them, write its full name in the file.`,
+            footer: m(KIN_ENGINE_IMPORT_COPY.moreMatches(ask.moreCandidates)),
           })}
     >
       <PickRow
@@ -398,7 +404,10 @@ function LookAlikes({ answers, busy, check, onAnswer, onSkip }: SkipProps) {
     onAnswer({ keepBoth: kinImportWithRows(answers.keepBoth, rows) });
   return (
     <View className="gap-3">
-      <GroupHeading title={gt`These may be here already`} detail={String(lookAlikeRows.length)} />
+      <GroupHeading
+        title={m(KIN_ENGINE_IMPORT_COPY.mayBeHere)}
+        detail={String(lookAlikeRows.length)}
+      />
       {lookAlikeRows.length < 2 ? null : (
         <ListSection>
           {joining.length < 2 ? null : (
@@ -525,6 +534,7 @@ function ProblemRow(props: {
   readonly onSkip: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { busy, one } = props;
   const { field } = one;
   const [draft, setDraft] = useState(one.value);
@@ -562,7 +572,7 @@ function ProblemRow(props: {
           />
           {props.blank ? (
             <ListActionRow
-              label={gt`Leave it empty`}
+              label={m(KIN_ENGINE_IMPORT_COPY.leaveItEmpty)}
               disabled={busy}
               onPress={() => props.onFix(field, "")}
             />

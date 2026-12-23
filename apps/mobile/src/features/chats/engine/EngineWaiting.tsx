@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { useNavigation } from "@react-navigation/native";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import type { KinWorkReadState } from "@t3tools/client-runtime/kin/kinWorkForms";
@@ -48,12 +49,12 @@ export function EngineWaiting(props: {
           variant="plain"
           title={
             props.record
-              ? gt`This isn't here any more`
+              ? m(KIN_ENGINE_PAGE_COPY.gone)
               : m(state._tag === "gone" ? KIN_SPACE_COPY.gone : KIN_SPACE_COPY.noAccessTitle)
           }
           detail={
             props.record
-              ? gt`It was removed, or it's no longer shared with you.`
+              ? m(KIN_ENGINE_PAGE_COPY.goneDetail)
               : state._tag === "gone"
                 ? m(KIN_SPACE_COPY.goneDetail)
                 : gt`An owner can open it to you.`

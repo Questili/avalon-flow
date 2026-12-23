@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import {
   kinDraftChanges,
   kinDraftFixAll,
@@ -65,6 +66,7 @@ export interface EngineDraftProps {
  */
 export function EngineDraft(props: EngineDraftProps) {
   const gt = useGT();
+  const m = useMessages();
   const locale = engineLocale(useLocale());
   const { checking, chief, draft, progress, studio, viewers } = props;
   const { report, problems } = kinDraftStanding(draft, progress);
@@ -72,7 +74,7 @@ export function EngineDraft(props: EngineDraftProps) {
     return (
       <Notice
         icon="checkmark.circle"
-        message={gt`This is live. People who may open it will find it in All Spaces.`}
+        message={m(KIN_ENGINE_PAGE_COPY.liveInAllSpaces)}
         action={{ label: gt`Open it`, onPress: props.onOpenLive }}
       />
     );
@@ -304,6 +306,7 @@ const NOTE_MAX = 200;
 /** What an owner reads before the tap: who can open it, or what people will notice. */
 function EnginePublish(props: EngineDraftProps & { readonly card: KinEnginePublishCard }) {
   const gt = useGT();
+  const m = useMessages();
   const { busy, card, mayPublish, online, problem } = props;
   const [why, setWhy] = useState("");
   return (
@@ -311,7 +314,7 @@ function EnginePublish(props: EngineDraftProps & { readonly card: KinEnginePubli
       <ListSection
         title={
           card.backTo !== undefined
-            ? gt`Go back to version ${{ version: card.backTo }} of ${{ name: card.name }}?`
+            ? m(KIN_ENGINE_PAGE_COPY.goBackToOf(card.backTo, card.name))
             : card.isNew
               ? gt`Publish ${{ name: card.name }}?`
               : gt`Update ${{ name: card.name }}?`

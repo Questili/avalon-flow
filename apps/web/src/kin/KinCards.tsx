@@ -1,3 +1,4 @@
+import { KIN_SCREEN_COPY } from "@t3tools/client-runtime/kin/kinScreenCopy";
 import { useKinTaskControls } from "@t3tools/client-runtime/kin/react/kinTaskControls";
 import { KinReceiptLine } from "./KinReceiptLine";
 import { KinReviewStatusLine } from "./KinReviewStatusLine";
@@ -1019,7 +1020,6 @@ function KinChoiceCard(props: {
   readonly direct?: boolean | undefined;
   readonly chatId: KinChatId | null;
 }) {
-  const gt = useGT();
   const { choice, environmentId } = props;
   // A Stop on a card follows the one stopping rule: the group's answer says whether to offer it.
   const membersAtom: Atom.Atom<KinMembersRead> =
@@ -1535,7 +1535,7 @@ function KinChoiceCard(props: {
                         />
                       }
                     >
-                      {gt`Look at it first`}
+                      {m(KIN_SCREEN_COPY.lookAtItFirst)}
                     </Button>
                   )}
                   {dismissible ? (

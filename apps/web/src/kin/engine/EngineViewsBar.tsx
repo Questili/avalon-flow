@@ -1,5 +1,6 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import type { KinEngineSavedView } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { BookmarkIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -53,6 +54,7 @@ export function EngineViewsMenu(props: {
   readonly onDelete: (id: string) => Promise<boolean>;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [name, setName] = useState("");
@@ -140,7 +142,7 @@ export function EngineViewsMenu(props: {
               <>
                 <MenuSeparator />
                 <MenuGroup>
-                  <MenuGroupLabel>{gt`Just for me`}</MenuGroupLabel>
+                  <MenuGroupLabel>{m(KIN_ENGINE_PAGE_COPY.justForMe)}</MenuGroupLabel>
                   {mineViews.map((one) => (
                     <MenuRadioItem key={one.id} value={one.id} closeOnClick>
                       <span className="flex min-w-0 items-center gap-2">
@@ -170,7 +172,7 @@ export function EngineViewsMenu(props: {
             </MenuItem>
           ) : null}
           <MenuItem disabled={props.disabled} onClick={() => openSaveDialog()}>
-            {gt`Save current view…`}
+            {m(KIN_ENGINE_PAGE_COPY.saveCurrentView)}
           </MenuItem>
           {props.active !== null && props.active.canEdit ? (
             <MenuItem
@@ -213,7 +215,7 @@ export function EngineViewsMenu(props: {
                   id="kin-engine-view-name"
                   autoFocus
                   maxLength={60}
-                  placeholder={gt`e.g. Late this week`}
+                  placeholder={m(KIN_ENGINE_PAGE_COPY.viewNameExample)}
                   value={name}
                   onChange={(event) => setName(event.currentTarget.value)}
                 />
@@ -223,7 +225,7 @@ export function EngineViewsMenu(props: {
                   <div className="flex flex-col">
                     <Label htmlFor="kin-engine-view-shared">{gt`For everyone`}</Label>
                     <span className="text-xs text-muted-foreground">
-                      {gt`People who can open this list will see this view.`}
+                      {m(KIN_ENGINE_PAGE_COPY.viewForAll)}
                     </span>
                   </div>
                   <Switch

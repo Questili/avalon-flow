@@ -1,6 +1,7 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { kinRangeRead, kinRangeText } from "@t3tools/client-runtime/kin/engine/viewLook";
 import type { KinEngineColumn, KinEngineSavedView } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import { Button } from "../../../components/ui/Button";
@@ -38,6 +39,7 @@ export function EngineViewSheet(props: {
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { state, view } = props;
   const [name, setName] = useState(view?.name ?? "");
   const [shared, setShared] = useState(view?.shared ?? false);
@@ -67,14 +69,14 @@ export function EngineViewSheet(props: {
             value={name}
             maxLength={60}
             autoFocus
-            placeholder={gt`e.g. Late this week`}
+            placeholder={m(KIN_ENGINE_PAGE_COPY.viewNameExample)}
             disabled={state.saving}
             onChangeText={setName}
           />
           {state.canShare ? (
             <KinWorkToggleRow
               label={gt`For everyone`}
-              description={gt`People who can open this list will see this view.`}
+              description={m(KIN_ENGINE_PAGE_COPY.viewForAll)}
               value={shared}
               disabled={state.saving}
               onValueChange={setShared}

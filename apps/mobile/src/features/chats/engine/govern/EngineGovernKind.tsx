@@ -1,3 +1,4 @@
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import {
   KIN_ADJUST_CHOICES_MOST,
   KIN_ADJUST_STEPS_MOST,
@@ -52,6 +53,7 @@ const nounOf = (kind: KinEngineAdjustKind, count: number) =>
 export function EngineGovernKind(props: PartProps) {
   const { kind, edits } = props;
   const gt = useGT();
+  const m = useMessages();
   const labels = kind.fields.length + kind.moves.length;
   return (
     <ListSection title={kind.records > 0 ? `${kind.many} · ${kind.records}` : kind.many}>
@@ -60,7 +62,7 @@ export function EngineGovernKind(props: PartProps) {
       </KinFoldRow>
       {labels === 0 ? null : (
         <KinFoldRow
-          title={gt`Field and button labels`}
+          title={m(KIN_ENGINE_MANAGE_COPY.fieldAndButtonLabels)}
           summary={gt`${plural(
             { count: labels },
             {

@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { KIN_ENGINE_FILES } from "@t3tools/client-runtime/kin/engine/files";
 import {
   kinParseAddresses,
@@ -132,7 +133,7 @@ function PrintSheetBody(props: {
       if (!answer.ok) {
         setState({
           _tag: "failed",
-          message: answer.problem || gt`Couldn't prepare this PDF right now.`,
+          message: answer.problem || m(KIN_ENGINE_PAGE_COPY.pdfFailed),
         });
         return;
       }
@@ -151,7 +152,7 @@ function PrintSheetBody(props: {
     return () => {
       active = false;
     };
-  }, [option.id, recordId, space, target.environmentId, target.orgId, gt]);
+  }, [option.id, recordId, space, target.environmentId, target.orgId, m]);
 
   const handleShare = async () => {
     if (state._tag !== "ready" || sharing) return;
@@ -165,11 +166,11 @@ function PrintSheetBody(props: {
     if (state._tag !== "ready" || mailing) return;
     const to = kinParseAddresses(toText);
     if (to.length === 0) {
-      setMailProblem(gt`Enter at least one email address.`);
+      setMailProblem(m(KIN_ENGINE_PAGE_COPY.needsAddress));
       return;
     }
     if (subject.trim() === "") {
-      setMailProblem(gt`Add a subject line.`);
+      setMailProblem(m(KIN_ENGINE_PAGE_COPY.needsSubject));
       return;
     }
     setMailing(true);
@@ -192,7 +193,7 @@ function PrintSheetBody(props: {
     });
     setMailing(false);
     if (!answer.ok) {
-      setMailProblem(answer.problem || gt`Couldn't create the send card right now.`);
+      setMailProblem(answer.problem || m(KIN_ENGINE_PAGE_COPY.sendCardFailed));
       return;
     }
     setMailSent(answer.value);
@@ -221,9 +222,7 @@ function PrintSheetBody(props: {
         ) : (
           <View className="gap-4">
             {mailSent === null ? null : (
-              <Notice
-                message={gt`Send card ready in chat with ${{ file: mailSent.fileName }} attached. Tap Send there when you're ready.`}
-              />
+              <Notice message={m(KIN_ENGINE_PAGE_COPY.sendCardReady(mailSent.fileName))} />
             )}
             {state.ready.result.saved === undefined ? null : (
               <Text textRole="footnote" className="px-2 text-foreground-muted">
@@ -253,7 +252,7 @@ function PrintSheetBody(props: {
               {state.ready.result.mail?.canSend ? (
                 <ListActionRow
                   icon="envelope"
-                  label={composing ? gt`Hide email form` : gt`Attach to email`}
+                  label={composing ? gt`Hide email form` : m(KIN_ENGINE_PAGE_COPY.attachToEmail)}
                   onPress={() => {
                     setComposing((open) => !open);
                     setMailProblem(null);
@@ -296,7 +295,7 @@ function PrintSheetBody(props: {
                 <Button
                   fullWidth
                   tone="primary"
-                  label={gt`Create send card`}
+                  label={m(KIN_ENGINE_PAGE_COPY.createSendCard)}
                   loading={mailing}
                   disabled={mailing}
                   onPress={() => void handleSendCard()}

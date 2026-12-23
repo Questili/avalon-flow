@@ -1,3 +1,4 @@
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import {
   kinPlaceOf,
   kinPlacesFor,
@@ -7,7 +8,7 @@ import {
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import { KIN_UNDO_MS } from "@t3tools/client-runtime/kin/kinWorkChanges";
 import { useAtomValue } from "@effect/atom-react";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { FolderInputIcon, FolderOutputIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 
@@ -138,6 +139,7 @@ export function EnginePlaceItems(props: {
   readonly row?: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const owner = useKinOwnerLevel(props.target.environmentId);
   const { spaces } = useAtomValue(kinEngineShownAtom(props.target));
   const { may, move } = usePlacing(props.target);
@@ -172,7 +174,7 @@ export function EnginePlaceItems(props: {
       {inside === undefined ? null : (
         <MenuItem onClick={() => void move(card, null)}>
           <FolderOutputIcon />
-          {gt`Take out of ${{ place: inside.name }}`}
+          {m(KIN_ENGINE_MANAGE_COPY.takeOutOf(inside.name))}
         </MenuItem>
       )}
       {parts.length === 0 ? null : (

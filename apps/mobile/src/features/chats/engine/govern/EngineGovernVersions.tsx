@@ -1,5 +1,6 @@
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import { formatKinWhen, type KinEngineDraftView, type KinEngineVersion } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -40,6 +41,7 @@ export function EngineGovernVersions(props: {
   const { target, space, online, state } = props;
   const { versions, refresh, may, busy, problem, clear, goBack } = state;
   const gt = useGT();
+  const m = useMessages();
   const locale = useLocale();
   const waits = useEngineDraftWaits(target, space);
   const openDraft = useOpenEngineDraft(target);
@@ -83,9 +85,9 @@ export function EngineGovernVersions(props: {
   const askGoBack = (one: KinEngineVersion, replacing = waits) => {
     if (!replacing) return void runGoBack(one.version, false);
     void Dialog.confirm({
-      title: gt`Go back to version ${{ version: one.version }}?`,
-      message: gt`The draft that is waiting now will be replaced.`,
-      confirmText: gt`Make the draft`,
+      title: m(KIN_ENGINE_MANAGE_COPY.goBackToAsk(one.version)),
+      message: m(KIN_ENGINE_MANAGE_COPY.waitingDraftReplaced),
+      confirmText: m(KIN_ENGINE_MANAGE_COPY.makeTheDraft),
       onConfirm: () => void runGoBack(one.version, true),
     });
   };
@@ -117,7 +119,7 @@ export function EngineGovernVersions(props: {
           <Notice
             tone="danger"
             icon="exclamationmark.triangle"
-            message={gt`Version ${{ version: misfits.version }} doesn't fit today's records. Nothing has changed for anyone. Fix these first, then go back again.`}
+            message={m(KIN_ENGINE_MANAGE_COPY.goBackBlockedVersion(misfits.version))}
           />
           <ListSection title={gt`Doesn't fit version ${{ version: misfits.version }}`}>
             {misfits.draft.problems.map((one) => (
@@ -127,7 +129,7 @@ export function EngineGovernVersions(props: {
           <Button
             fullWidth
             tone="secondary"
-            label={gt`Open the draft`}
+            label={m(KIN_ENGINE_MANAGE_COPY.openTheDraft)}
             onPress={() => openDraft(space, misfits.draft.draftId, "push")}
           />
         </View>
@@ -167,6 +169,7 @@ function VersionCard(props: {
   readonly onGoBack: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [expanded, setExpanded] = useState(false);
   const { version: one, rowState } = props;
   const when = formatKinWhen(one.at, "dateTimeYear", {
@@ -192,7 +195,7 @@ function VersionCard(props: {
     >
       <ListRowLayout label={gt`Published by ${{ name: one.by.name }}`} description={when} />
       {one.backTo === undefined ? null : (
-        <ListRowLayout label={gt`Went back to version ${{ version: one.backTo }}.`} />
+        <ListRowLayout label={m(KIN_ENGINE_MANAGE_COPY.wentBack(one.backTo))} />
       )}
       {one.why === undefined ? null : <ListRowLayout label={one.why} />}
       {shownSays.length === 0 ? null : <GovernBullets lines={shownSays} />}
@@ -205,12 +208,12 @@ function VersionCard(props: {
         />
       )}
       {rowState === "live" ? null : rowState === "same_as_live" ? (
-        <ListRowLayout label={gt`This is what is live now.`} disabled />
+        <ListRowLayout label={m(KIN_ENGINE_MANAGE_COPY.liveNow)} disabled />
       ) : (
         <ListActionRow
           tone="accent"
           icon="arrow.uturn.backward"
-          label={gt`Go back to version ${{ version: one.version }}`}
+          label={m(KIN_ENGINE_MANAGE_COPY.goBackTo(one.version))}
           disabled={props.blocked}
           loading={props.loading}
           onPress={props.onGoBack}

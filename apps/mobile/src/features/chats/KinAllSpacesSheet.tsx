@@ -1,3 +1,4 @@
+import { KIN_SCREEN_COPY } from "@t3tools/client-runtime/kin/kinScreenCopy";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinPlaceParts, type KinSpacePlace } from "@t3tools/client-runtime/kin/engine/places";
 import { KIN_GUIDE_COPY } from "@t3tools/client-runtime/kin/kinGuides";
@@ -147,7 +148,7 @@ function KinAllSpaces({ target }: { readonly target: KinWorkTarget }) {
           ) : dock.places.length === 0 && dock.drafts.length === 0 ? (
             <EmptyState
               variant="plain"
-              title={gt`No spaces yet`}
+              title={m(KIN_SCREEN_COPY.noSpacesYetLower)}
               detail={
                 mayStart
                   ? gt`A Space keeps track of whatever your team works on.`

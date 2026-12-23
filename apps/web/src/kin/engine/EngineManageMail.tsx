@@ -1,6 +1,7 @@
+import { KIN_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/kin/engine/mailCopy";
 import { useKinFeedMail, type KinMailActs } from "@t3tools/client-runtime/kin/engine/mailPlan";
 import { formatKinWhen, type KinEngineFeed, type KinEngineFeedItem } from "@t3tools/contracts";
-import { plural, part, useGT, useLocale } from "gt-react";
+import { plural, part, useGT, useLocale, useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -31,7 +32,7 @@ export function EngineMailFeeds(
   },
 ) {
   const { acts, online, space } = props;
-  const gt = useGT();
+  const m = useMessages();
   const [editing, setEditing] = useState<KinEngineFeed | "new" | null>(null);
   if (editing !== null)
     return (
@@ -50,11 +51,9 @@ export function EngineMailFeeds(
   return (
     <>
       <ManageNotice online={online} may={acts.may} problem={acts.problem} />
-      <p className="text-sm text-muted-foreground">
-        {gt`Mail from a sender you choose can become records here on its own. You say where each field comes from and see it done on real mail first.`}
-      </p>
+      <p className="text-sm text-muted-foreground">{m(KIN_ENGINE_MAIL_COPY.intro)}</p>
       {props.feeds.length === 0 ? (
-        <SpaceNote>{gt`No sender yet.`}</SpaceNote>
+        <SpaceNote>{m(KIN_ENGINE_MAIL_COPY.noSenderYet)}</SpaceNote>
       ) : (
         props.feeds.map((feed) => (
           <FeedCard key={feed.feedId} {...props} feed={feed} onEdit={() => setEditing(feed)} />
@@ -71,7 +70,7 @@ export function EngineMailFeeds(
         }}
       >
         <PlusIcon />
-        {gt`Add a sender`}
+        {m(KIN_ENGINE_MAIL_COPY.addASender)}
       </Button>
     </>
   );
@@ -86,6 +85,7 @@ function FeedCard(
 ) {
   const { feed, acts, space } = props;
   const gt = useGT();
+  const m = useMessages();
   const [asking, setAsking] = useState<"on" | "removed" | null>(null);
   const mail = useKinFeedMail(feed, acts);
   const { address, subject } = feed.plan;
@@ -94,7 +94,7 @@ function FeedCard(
   const states = {
     on: gt({ context: "state, mail from this sender becomes records" })`On`,
     paused: gt({ context: "state, mail from this sender waits" })`Paused`,
-    proposed: gt({ context: "state, not approved by an owner yet" })`Not on yet`,
+    proposed: m(KIN_ENGINE_MAIL_COPY.notOnYet),
     removed: gt({ context: "state, taken away" })`Removed`,
   };
   const counts = [
@@ -164,7 +164,7 @@ function FeedCard(
             disabled={mail.items === null && blocked}
             onClick={mail.items === null ? mail.show : mail.hide}
           >
-            {mail.items === null ? gt`Show its mail` : gt`Hide its mail`}
+            {mail.items === null ? m(KIN_ENGINE_MAIL_COPY.showItsMail) : gt`Hide its mail`}
           </Button>
         )}
       </div>
@@ -175,8 +175,8 @@ function FeedCard(
         ask={
           asking === "on"
             ? {
-                title: gt`Turn on mail from ${{ address }}?`,
-                detail: gt`Each new mail becomes a record on its own, with your rights. Mail that came while it was paused is read too.`,
+                title: m(KIN_ENGINE_MAIL_COPY.turnOnMailFrom(address)),
+                detail: m(KIN_ENGINE_MAIL_COPY.turnBackOn),
                 action: gt({ context: "button, starts making records from mail" })`Turn on`,
               }
             : asking === "removed"

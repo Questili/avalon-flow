@@ -1,3 +1,4 @@
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import {
   kinNeedPick,
   kinNeedSays,
@@ -35,7 +36,7 @@ export function EngineRoleNeeds(props: {
       <ListSection
         key={`${need.space}:${need.follow}`}
         {...(need.roles.length === 0
-          ? { footer: gt`No role in ${{ space: need.name }} opens them by itself.` }
+          ? { footer: m(KIN_ENGINE_MANAGE_COPY.noRoleOpens(need.name)) }
           : {})}
       >
         <ListRowLayout

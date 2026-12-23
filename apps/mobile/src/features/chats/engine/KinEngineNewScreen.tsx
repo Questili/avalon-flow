@@ -1,3 +1,5 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   KIN_DRAFT_OWNER,
@@ -91,11 +93,11 @@ function NewSpace({ target }: { readonly target: KinWorkTarget }) {
       ) : (
         <View className="gap-3">
           <ListSection
-            title={gt`What do you need to keep track of?`}
+            title={m(KIN_ENGINE_PAGE_COPY.newSpaceAsk)}
             footer={
               owner
-                ? gt`You get a draft to try first.`
-                : gt`Only an owner can publish Spaces, so this opens a chat to propose one.`
+                ? m(KIN_ENGINE_PAGE_COPY.newSpaceDraft)
+                : m(KIN_ENGINE_PAGE_COPY.onlyOwnersPublish)
             }
           >
             <KinWorkTextField
@@ -112,7 +114,7 @@ function NewSpace({ target }: { readonly target: KinWorkTarget }) {
             fullWidth
             tone={words.trim() === "" ? "secondary" : "primary"}
             icon="bubble.left"
-            label={gt`Ask Chief of staff`}
+            label={m(KIN_ENGINE_PAGE_COPY.askChiefOfStaff)}
             loading={chief.busy}
             disabled={chief.busy || !online}
             onPress={() => chief.ask(kinNewSpaceAsk(m, words))}
@@ -316,10 +318,10 @@ function UseStarter(props: { readonly target: KinWorkTarget; readonly starter: K
           starter.status === "live"
             ? gt`Open ${{ name: starter.name }}`
             : starter.status === "draft"
-              ? gt`Open the draft`
+              ? m(KIN_ENGINE_MANAGE_COPY.openTheDraft)
               : starter.status === "archived"
                 ? gt`Open the archived one`
-                : gt`Use this Space`
+                : m(KIN_ENGINE_PAGE_COPY.takeSpace)
         }
         loading={busy}
         disabled={busy || (adds && (!online || !may))}

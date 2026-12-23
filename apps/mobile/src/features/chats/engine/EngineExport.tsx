@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
   kinExportFile,
@@ -151,7 +152,7 @@ function Body({ target, space, list, onClose, onRetry }: Props & { readonly onRe
             <Text textRole="footnote" className="px-2 text-foreground-muted">
               {list?.narrowed === true
                 ? gt`Only the records your search and filters show.`
-                : gt`It holds only what you can open.`}
+                : m(KIN_ENGINE_PAGE_COPY.exportOnlyOpen)}
             </Text>
           </View>
         )}

@@ -1,6 +1,7 @@
+import { KIN_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/kin/engine/manageCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { useRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   ChevronLeftIcon,
   EllipsisIcon,
@@ -46,6 +47,7 @@ type Part = (typeof PARTS)[number];
 /** A Space's own menu. Whoever runs the company also manages the Space from it. */
 export function EngineManageMenu(props: EngineManagePartProps) {
   const gt = useGT();
+  const m = useMessages();
   const { space } = props;
   /** The Space inside this one that the sheet moved on to. */
   const [inner, setInner] = useState<string | null>(null);
@@ -142,7 +144,7 @@ export function EngineManageMenu(props: EngineManagePartProps) {
           <SheetPopup side="right" finalFocus={trigger} className="max-w-xl">
             <SheetHeader>
               <SheetTitle className="me-8 wrap-anywhere">{gt`Manage ${managed.name}`}</SheetTitle>
-              <SheetDescription>{gt`Only owners see this.`}</SheetDescription>
+              <SheetDescription>{m(KIN_ENGINE_MANAGE_COPY.onlyOwnersSeeThis)}</SheetDescription>
               {managed === space ? null : (
                 <Button
                   size="sm"

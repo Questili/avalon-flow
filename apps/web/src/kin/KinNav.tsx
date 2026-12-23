@@ -1,3 +1,4 @@
+import { KIN_SCREEN_COPY } from "@t3tools/client-runtime/kin/kinScreenCopy";
 import { useAtomValue } from "@effect/atom-react";
 import { kinAttentionBadge } from "@t3tools/client-runtime/kin/kinAttention";
 import {
@@ -491,12 +492,15 @@ function KinNewSpaceButton(
   props: KinWorkTarget & { readonly first?: boolean; readonly onOpen: () => void },
 ) {
   const gt = useGT();
+  const m = useMessages();
   const ask = useKinNewSpaceAsk(props);
   const owner = useKinOwnerLevel(props.environmentId);
   const [dialogOpen, setDialogOpen] = useState(false);
   if (!owner && ask === null)
     return props.first ? (
-      <p className="px-2 py-1 text-xs text-sidebar-muted-foreground">{gt`No Spaces yet`}</p>
+      <p className="px-2 py-1 text-xs text-sidebar-muted-foreground">
+        {m(KIN_SCREEN_COPY.noSpacesYet)}
+      </p>
     ) : null;
   const label = gt`New Space`;
   return (

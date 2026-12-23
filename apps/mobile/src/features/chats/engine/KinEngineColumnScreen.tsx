@@ -1,3 +1,4 @@
+import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { kinEngineNow } from "@t3tools/client-runtime/kin/engine/cells";
@@ -174,7 +175,7 @@ function Filling(props: {
   const unit = type._tag === "number" ? type.unit : type._tag === "money" ? currency : undefined;
   const draw = (row: KinEngineRow, index: number) => {
     const box = filling.boxOf(row);
-    const title = row.title.trim() || gt`No name yet`;
+    const title = row.title.trim() || m(KIN_ENGINE_COPY.untitled);
     const note = box.moved === null ? null : KIN_WORK_COPY.nowSays(box.moved || gt`nothing`);
     const value = typeof box.value === "string" ? box.value : "";
     if (!typesText)

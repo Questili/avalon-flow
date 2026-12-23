@@ -1,3 +1,4 @@
+import { KIN_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/kin/engine/pageCopy";
 import { kinEngineToday } from "@t3tools/client-runtime/kin/engine/cells";
 import { kinHostLink } from "@t3tools/client-runtime/kin/kinHost";
 import {
@@ -161,7 +162,6 @@ export function EngineManyDialog(props: {
 }) {
   const { host, pick } = props;
   const { environmentId, orgId } = host.target;
-  const gt = useGT();
   const m = useMessages();
   const id = useId();
   const say = useSaid(() => host.saved?.());
@@ -198,7 +198,7 @@ export function EngineManyDialog(props: {
       busy={form.saving}
       notReady={
         !host.online
-          ? gt`Needs a connection.`
+          ? m(KIN_ENGINE_PAGE_COPY.needsAConnection)
           : what !== null && ways.length === 0
             ? m(KIN_MANY_COPY.nothing)
             : check === null || check.changes === 0
@@ -327,7 +327,6 @@ function GiveDialog(props: {
   readonly onClose: () => void;
 }) {
   const { person, target } = props;
-  const gt = useGT();
   const m = useMessages();
   const id = useId();
   const { names } = useKinWorkDirectory(target, true);
@@ -354,7 +353,11 @@ function GiveDialog(props: {
       }
       busy={many.saving}
       notReady={
-        !props.online ? gt`Needs a connection.` : check === null || check.changes === 0 ? "" : null
+        !props.online
+          ? m(KIN_ENGINE_PAGE_COPY.needsAConnection)
+          : check === null || check.changes === 0
+            ? ""
+            : null
       }
       problem={many.problem}
       typed={false}

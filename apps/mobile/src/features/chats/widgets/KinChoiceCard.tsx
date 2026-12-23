@@ -1,3 +1,4 @@
+import { KIN_SCREEN_COPY } from "@t3tools/client-runtime/kin/kinScreenCopy";
 import { KIN_DEVICE_COPY } from "@t3tools/client-runtime/kin/kinDevice";
 import { kinCardFold } from "@t3tools/client-runtime/kin/kinFold";
 import { KinFoldText } from "../components/KinFold";
@@ -794,6 +795,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
   readonly chatId?: KinChatId | null | undefined;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const messages = useMessages();
   const { choice, environmentId } = props;
   // A Stop on a card follows the one stopping rule: the group's answer says whether to offer it.
@@ -1232,7 +1234,7 @@ export const KinChoiceCard = memo(function KinChoiceCard(props: {
               <Button
                 tone="text"
                 size="compact"
-                label={gt`Look at it first`}
+                label={m(KIN_SCREEN_COPY.lookAtItFirst)}
                 onPress={() =>
                   navigation.navigate("KinEngine", {
                     environmentId: String(environmentId),
