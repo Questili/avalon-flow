@@ -9,6 +9,7 @@ import { KIN_CHATS_SETTLE } from "@t3tools/client-runtime/kin/kinChatListRows";
 import { KIN_MAIL_RULES } from "@t3tools/client-runtime/kin/kinMailRules";
 import { KIN_MESSAGE_ALERTS } from "@t3tools/client-runtime/kin/kinMessageAlerts";
 import { KIN_CHAT_OPENS_IN } from "./kinChatOpensInCopy";
+import { KIN_WORKDAYS } from "@t3tools/client-runtime/kin/kinWorkdays";
 import { msg } from "gt-react";
 import {
   Building2Icon,
@@ -112,6 +113,12 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     title: "Company details",
     to: "/settings/company",
     searchTerms: ["kin legal name address gstin pan tax bank account ifsc upi invoice"],
+  },
+  {
+    id: "kin-working-days",
+    title: KIN_WORKDAYS.title,
+    to: "/settings/company",
+    searchTerms: ["kin holidays days off weekend working week time off leave company details"],
   },
   {
     id: "kin-bank-senders",

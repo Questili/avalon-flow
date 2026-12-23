@@ -114,6 +114,19 @@ change or send still waits for a tap. To see what each has done, or switch one o
 the Space, open **What it does by itself**. What you switch off stays off when the Space
 changes.
 
+## Count working days
+
+A Space can count the days your company works, such as time off that only costs working days or a
+reply due in two working days. Say "working days" when you ask for the Space.
+
+An owner sets them in **Settings → Company details → Working days**: the days off each week, which
+start as your country's usual ones, and your holidays, typed or pasted one on each line. List next
+year's holidays before people ask for those days: after the last holiday listed, only the days off
+each week are left out.
+
+Adding a holiday later doesn't change days already saved on a record. Days a Space works out, such as
+a reply date, move the next time someone opens it.
+
 ## Run a Space from any device
 
 An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Who can open it** and

@@ -56,6 +56,8 @@ const walkOwn = (node: Node, visit: (n: Node) => void): void => {
     case "cmp":
     case "has":
     case "days":
+    case "workdays":
+    case "add_workdays":
       walkOwn(node.a, visit);
       walkOwn(node.b, visit);
       break;

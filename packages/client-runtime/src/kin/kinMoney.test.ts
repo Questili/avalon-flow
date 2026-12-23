@@ -37,6 +37,13 @@ import {
 } from "./kinDates.ts";
 import { KIN_LIST_DEFAULT_FILTER, kinListFilterParam, kinListQuery } from "./kinLists.ts";
 import {
+  KIN_WORKDAYS,
+  kinHolidaysRead,
+  kinWorkdaysDraftOf,
+  kinWorkdaysInput,
+  kinWorkdaysRead,
+} from "./kinWorkdays.ts";
+import {
   KIN_MONEY_BLOCKS,
   kinListSettingsOnPhone,
   kinMoneyAgent,
@@ -399,6 +406,79 @@ describe("dates", () => {
       ).toEqual(["2026-11-12"]);
     },
   );
+});
+
+describe("working days", () => {
+  const read = (text: string) => kinHolidaysRead(text, mSource);
+  const profile = {
+    rev: 4,
+    daysOff: [5, 6],
+    holidays: [
+      { day: "2026-12-25", name: "Christmas" },
+      { day: "2027-01-26", name: "Republic Day" },
+    ],
+  } as never;
+
+  it("reads holidays however a list or a sheet writes them, in order", () => {
+    const pasted = [
+      "Christmas Day\tFriday\t25 December 2026",
+      "",
+      '1,"Friday, April 3, 2026",Good Friday',
+      "2026-01-26 Republic Day",
+      "15/08/2026 – Independence Day",
+      "20th Oct 2026 (Tuesday): Dussehra",
+      "Boxing Day, 26-Dec-2026",
+    ].join("\r\n");
+    expect(read(pasted)).toEqual({
+      ok: true,
+      holidays: [
+        { day: "2026-01-26", name: "Republic Day" },
+        { day: "2026-04-03", name: "Good Friday" },
+        { day: "2026-08-15", name: "Independence Day" },
+        { day: "2026-10-20", name: "Dussehra" },
+        { day: "2026-12-25", name: "Christmas Day" },
+        { day: "2026-12-26", name: "Boxing Day" },
+      ],
+    });
+  });
+
+  it("never guesses a day, and says which line it can't read", () => {
+    const said = (text: string) => {
+      const answer = read(text);
+      return answer.ok ? answer.holidays : answer.problem;
+    };
+    expect(said("2026-12-25 Christmas\n04/05/2026 Spring")).toBe(
+      "Line 2: 04/05/2026 could be two days. Write 2026-05-04 or 2026-04-05.",
+    );
+    expect(said("05/05/2026 Spring")).toEqual([{ day: "2026-05-05", name: "Spring" }]);
+    for (const text of ["15 August Independence Day", "2026-02-30 Nothing", "Date\tHoliday"])
+      expect(said(text), text).toMatch(/^Line 1: write the day with its year/);
+    expect(said("2026-12-25")).toBe("Line 1: add the holiday's name after the day.");
+    expect(said("2026-12-25 A\n25 Dec 2026 B")).toBe("Line 2: 2026-12-25 is already listed.");
+  });
+
+  it("sends only what changed and keeps a day to work", () => {
+    const draft = kinWorkdaysDraftOf(profile);
+    const input = (change: Partial<typeof draft>) =>
+      kinWorkdaysInput("org" as never, profile, { ...draft, ...change }, mSource);
+    expect(input({})).toEqual({ ok: true, input: null });
+    expect(input({ daysOff: [0] })).toEqual({
+      ok: true,
+      input: { orgId: "org", rev: 4, daysOff: [0] },
+    });
+    expect(input({ holidays: "" })).toEqual({
+      ok: true,
+      input: { orgId: "org", rev: 4, holidays: [] },
+    });
+    expect(input({ daysOff: [0, 1, 2, 3, 4, 5, 6] })).toEqual({
+      ok: false,
+      problem: KIN_WORKDAYS.noDayLeft,
+    });
+    // oxlint-disable-next-line effecttsgo/global-date -- A fixed clock for the next holiday.
+    const lines = kinWorkdaysRead(profile, new Date("2026-12-26T12:00Z"), mSource);
+    expect(lines.off).toBe("Friday, Saturday");
+    expect(lines.holidays).toMatch(/^2 listed, the last on .*2027.*\. Next: Republic Day, /);
+  });
 });
 
 describe("company details", () => {
