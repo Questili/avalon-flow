@@ -2576,6 +2576,33 @@ it.effect(
     ),
 );
 
+it.effect("after a mail, a teammate's words to the owner wait for her tap, prices and all", () =>
+  runTeammate(({ ctx, handoff, mate }) =>
+    Effect.gen(function* () {
+      const { orgId } = ctx;
+      const words = "Please book the courier for Friday, 4 pm. It quotes ₹640 for the pickup.";
+      yield* mate.ask("meera-event", "Have the courier pick up the lights on Friday.");
+      yield* markOutside({ orgId, wakeupId: "chief-wake" }, "mail-connection");
+      const held = yield* handoff.relay(
+        scopeFor(chief),
+        { to: yield* ownerName(ctx), text: words, sourceEventId: "meera-event" },
+        () => Effect.die("unused"),
+      );
+      assert.deepInclude(held, { sent: false });
+      const hers = { ...ctx, owner: mate.meera, chiefChat: mate.direct };
+      const [card] = yield* ownerCard(hers);
+      assert.include(card!.state.detail, words);
+      yield* tap(hers, card!.widgetId, "option-1");
+      const arrived = yield* ctx.sql<{ body: string; relay: string }>`SELECT body,
+          relay_json AS relay FROM kin_messages WHERE org_id = ${orgId}
+          AND chat_id = ${ctx.chiefChat} AND relay_json IS NOT NULL`;
+      assert.lengthOf(arrived, 1);
+      assert.include(arrived[0]!.body, words);
+      assert.include(JSON.parse(arrived[0]!.relay), { kind: "sent_by", personId: "meera" });
+    }).pipe(Effect.provide(ctx.services)),
+  ),
+);
+
 it.effect("a model change asked in chat waits on the Agents holder's card", () =>
   runTeammate(({ ctx, mate }) =>
     Effect.gen(function* () {

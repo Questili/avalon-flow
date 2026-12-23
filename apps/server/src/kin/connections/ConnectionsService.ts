@@ -5168,7 +5168,9 @@ const make = Effect.gen(function* () {
           : undefined;
         const asks =
           row.personId == null && builtIn === undefined
-            ? " [asks the owner to confirm each call]"
+            ? ownerAsker
+              ? " [asks the owner to confirm each call]"
+              : " [call it from here: the owner gets the Confirm card in their own chat]"
             : " [requires Confirm on the card]";
         const held =
           tool.mode === "ask" ||
@@ -5236,7 +5238,9 @@ const make = Effect.gen(function* () {
           ? {
               asks:
                 row.personId == null && builtIn === undefined
-                  ? "Each call waits for the owner's Confirm."
+                  ? ownerAsker
+                    ? "Each call waits for the owner's Confirm."
+                    : "Call it from here: the owner gets the Confirm card, naming who asked, in their own chat."
                   : "Each call waits for Confirm by the person named on the card.",
             }
           : {}),
@@ -6435,6 +6439,8 @@ const make = Effect.gen(function* () {
     readonly about: ReadonlyArray<string>;
     /** The outside stamp of the turn that drafted it, which every wake of its endings carries. */
     readonly outside?: string;
+    /** Whether a person asked for it in the chat, so it may still go up after outside text. */
+    readonly askedFor: boolean;
     readonly card: {
       readonly question: string;
       readonly detail: string;
@@ -6461,6 +6467,7 @@ const make = Effect.gen(function* () {
           : { level: "owner" },
         about: [input.connectionAskId, ...input.about],
         ...(input.outside === undefined ? {} : { outside: input.outside }),
+        ...(input.askedFor ? { askedFor: true as const } : {}),
         clientId: `kin-connection-ask:${input.connectionAskId}`,
         render: () => sendCardContent(input.card, plans),
       })
@@ -6630,9 +6637,10 @@ const make = Effect.gen(function* () {
         )))
         ? askers[0]!
         : null;
+    const ownerAsked = (yield* turnAsker(turn).pipe(provideSql)) !== null;
     // The connection's own tool listing (names, descriptions, schemas) is how the agent found the
-    // tool, so that listing alone doesn't refuse a card held for an owner in a chat others read;
-    // any other read does. The card still says it was drafted after reading it (`drafted`).
+    // tool, so that listing alone leaves the ask unmarked in a chat others read; any other read
+    // marks it. The card says what it was drafted after either way (`drafted`).
     const cardStamp = (stamp: string | undefined) =>
       stamp !== undefined &&
       (teammateHeld || sharedHeld) &&
@@ -7022,8 +7030,8 @@ const make = Effect.gen(function* () {
               askerChatId: KinChatId.make(chat.chatId),
               connectionAskId: askId,
               about: older.map((one) => one.askId),
-              // The ask record's own rule for a turn that read outside text: confined, or refused.
               ...(stamp === undefined ? {} : { outside: stamp }),
+              askedFor: askerNames.length > 0 || (sharedHeld && ownerAsked),
               card: { question: card.question, detail: card.detail, send },
             });
             newer = opened.widgetId;
@@ -8067,6 +8075,8 @@ const make = Effect.gen(function* () {
               connectionAskId: askId,
               about: [],
               ...(stale.row.outsideFrom === null ? {} : { outside: stale.row.outsideFrom }),
+              // Whoever confirms it brought it back with their own tap.
+              askedFor: true,
               card,
             }).pipe(
               Effect.andThen(settled(orgId, stale.row.askId)),

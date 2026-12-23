@@ -80,10 +80,10 @@ import { NOTHING_TIMED } from "../../apps/server/src/kin/widgets/choiceCard.ts";
 import { tooLongForCard } from "../../apps/server/src/kin/questions/askPerson.ts";
 import {
   ASKED,
-  ASKED_FOR_OWNER_CONFIRM,
   buttonsOn,
   CALL_ARGUMENTS_REFUSAL,
   CARD_IN_OWNER_CHAT,
+  DRAFTED,
   OFFERED,
   sendOptions,
   SEVERAL_ACCOUNTS,
@@ -1507,10 +1507,10 @@ const MOCK_RENDERERS: Record<string, (input: never) => unknown> = {
   scheduleOnCard: () => ({ itemId: "sch-1", note: ON_THEIR_CARD }),
   connectionOffered: () => ({ note: OFFERED }),
   // kin_connection_call's answer when its call became a Confirm card: the owner's own, or one an
-  // owner or co-owner confirms for a teammate, in the owner's chat.
+  // owner or co-owner confirms for a teammate, in the owner's chat, here after a read.
   connectionCard: (input: { forTeammate: boolean }) => ({
     note: input.forTeammate
-      ? `${ASKED_FOR_OWNER_CONFIRM} ${buttonsOn(sendOptions(undefined), undefined)} ${CARD_IN_OWNER_CHAT}`
+      ? `${DRAFTED} ${buttonsOn(sendOptions(undefined), undefined)} ${CARD_IN_OWNER_CHAT}`
       : `${ASKED} ${buttonsOn(sendOptions(undefined), undefined)}`,
   }),
   // kin_github_diff's refusal when GitHub doesn't give the diff (`reviewAsk.ts`).

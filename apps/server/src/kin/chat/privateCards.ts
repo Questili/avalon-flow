@@ -147,8 +147,10 @@ export const canPersonReadCard = Effect.fn("KinPrivateCards.canPersonRead")(func
   readonly onRecord?: string | undefined;
 }) {
   if (input.isOwner) return true;
+  // The asker's own request in the agent's words, sums and all: it is theirs to read and send.
   if (
-    (input.card.send !== undefined || input.plans.some((plan) => plan.kind === "mail_read")) &&
+    (input.card.send !== undefined ||
+      input.plans.some((plan) => plan.kind === "mail_read" || plan.kind === "relay_send")) &&
     ((input.ask?.recipient === "person" && input.ask.personId === input.personId) ||
       (input.ask === undefined &&
         input.card.addressedTo?.kind === "person" &&

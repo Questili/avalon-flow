@@ -61,6 +61,7 @@ import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
 import {
   ASKED,
   ASKED_FOR_OWNER_CONFIRM,
+  CARD_IN_OWNER_CHAT,
   KinConnections,
   layer as connectionsLayer,
 } from "../connections/ConnectionsService.ts";
@@ -75,6 +76,7 @@ import {
 } from "../connections/marking.ts";
 import { makeKinConnectionHandlers } from "../connections/rpcHandlers.ts";
 import { KinServer, type Services } from "../KinServer.ts";
+import { markOutside } from "../lead/OutsideContent.ts";
 import { turnAskerIsOwnerLevel } from "../lead/Audience.ts";
 import { leadProjectId } from "../lead/leadProject.ts";
 import { KinLevelGate } from "../lead/LevelGate.ts";
@@ -2876,7 +2878,7 @@ describe("Round 3: a teammate's held ask on a company connection", () => {
 
 describe("Round 4: what the owner sees, shared chats, every asker, and dispatch", () => {
   it.effect(
-    "P1-1: a teammate's turn that read a tool's result after the listing is still refused at the ask, and nothing runs",
+    "P1-1: a teammate's ask after her turn read a tool's result waits on the owner's card, naming her and what was read; with nobody asking, no card goes up",
     () =>
       Effect.gen(function* () {
         const fakeMcp = yield* makeFakeMcp(TEAMMATE_TOOLS);
@@ -2894,19 +2896,42 @@ describe("Round 4: what the owner sees, shared chats, every asker, and dispatch"
             tool: "list_orders",
           });
           assert.isString(orders.quoted);
-          const refund = yield* h.connections
-            .call(turn.scope, {
-              connection: h.companyId,
-              tool: "refund_payment",
-              arguments: { amount: 25 },
-            })
-            .pipe(Effect.exit);
-          assert.isTrue(Exit.isFailure(refund));
+          // Outside words in the chat too, as a note on a record she can open.
+          yield* markOutside({ orgId: h.orgId, wakeupId: turn.wakeupId }, "mail:vendor");
+          const refund = {
+            connection: h.companyId,
+            tool: "refund_payment",
+            arguments: { amount: 25 },
+          };
+          const called = yield* h.connections.call(turn.scope, refund);
+          assert.include(called.note, CARD_IN_OWNER_CHAT);
           assert.lengthOf(h.vendorCalls("refund_payment"), 0);
-          const open = yield* h.sql<{ askId: string }>`SELECT ask_id AS "askId"
-            FROM kin_connection_asks WHERE org_id = ${h.orgId} AND wakeup_id = ${turn.wakeupId}
-              AND state = 'open'`;
-          assert.lengthOf(open, 0);
+          const asksOf = (wakeupId: string) =>
+            h.sql<{ widgetId: string }>`SELECT widget_id AS "widgetId" FROM kin_connection_asks
+              WHERE org_id = ${h.orgId} AND wakeup_id = ${wakeupId} AND state = 'open'`;
+          const [ask] = yield* asksOf(turn.wakeupId);
+          const card = yield* h.widgetOf(ask!.widgetId);
+          assert.strictEqual(card.chatId, "owner-chat");
+          const shown = JSON.parse(card.state);
+          assert.deepStrictEqual(shown.send.askedBy, { name: "Zoya", why: "money" });
+          assert.include(shown.question, "so check it before you confirm.");
+          assert.include(card.state, "25");
+          assert.strictEqual(yield* h.ownerConfirms(ask!.widgetId), "sent");
+          assert.deepStrictEqual(
+            h.vendorCalls("refund_payment").map((one) => one.args),
+            [{ amount: 25 }],
+          );
+
+          // A turn in her chat that nobody is known to have asked for sends nothing up from what it read.
+          const alone = yield* h.mateTurn({
+            schedule: { scheduleId: "nobodys", saidBy: "gone", sourceEvent: "gone" },
+          });
+          yield* markOutside({ orgId: h.orgId, wakeupId: alone.wakeupId }, "mail:vendor");
+          assert.isTrue(
+            Exit.isFailure(yield* h.connections.call(alone.scope, refund).pipe(Effect.exit)),
+          );
+          assert.lengthOf(yield* asksOf(alone.wakeupId), 0);
+          assert.lengthOf(h.vendorCalls("refund_payment"), 1);
         }).pipe(
           Effect.provide(makeLayer(fakeMcp.fetch, verdictMapResponse(TEAMMATE_VERDICTS, []))),
         );

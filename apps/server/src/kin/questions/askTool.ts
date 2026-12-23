@@ -164,11 +164,11 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
     return yield* denied(
       name === undefined
         ? "Not asked: put it to them in their own chat with you when they next write."
-        : "Not asked: only " +
+        : target === asker
+          ? "Not asked: put it to " + name + " in your reply here."
+          : "Not asked yet. Send it with kin_relay instead: " +
             name +
-            " can be asked here now. Ask " +
-            name +
-            " whether to pass it on.",
+            " gets a card here with your words, and one tap sends them.",
     );
   }
   if (typeof target === "string") {
