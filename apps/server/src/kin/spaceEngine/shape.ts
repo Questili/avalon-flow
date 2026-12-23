@@ -69,8 +69,10 @@ const MAKES: Shape = {
     link: "text",
     once: "flag",
     with: { map: "formula" },
+    each: { map: "text" },
+    where: "formula",
     parts: {
-      keys: { from: "text", to: "text", with: { map: "formula" } },
+      keys: { from: "text", to: "text", where: "formula", with: { map: "formula" } },
       need: ["from", "to", "with"],
     },
   },

@@ -13,7 +13,17 @@ import {
   whole,
   type Rec,
 } from "../engine.ts";
-import { ANY, type C, type Field, type Node, type Read, type Step, whoSet } from "../lang.ts";
+import {
+  ANY,
+  type C,
+  type Field,
+  type Makes,
+  type Node,
+  type Read,
+  type Step,
+  walk,
+  whoSet,
+} from "../lang.ts";
 import type { Cmd, Numbers, Raw, Who } from "../types.ts";
 import {
   alikeColumn,
@@ -405,6 +415,25 @@ export class Loader {
     }
     return values;
   }
+  /** What a formula asked of other records reads of this one. */
+  *#outside(ids: Ids, kind: string, node: Node): Reads<void> {
+    const own: Array<Node> = [];
+    walk(node, (one) => {
+      if (one.op === "this") own.push(one.x);
+    });
+    for (const one of own) yield* this.#formula(ids, one, kind);
+  }
+  /** Every record a step may make one for, with what says whether it does. */
+  *#each(ids: Ids, kind: string, each: NonNullable<Makes["each"]>): Reads<Ids> {
+    yield* this.#all(each.kind);
+    const rows = this.#of(each.kind);
+    yield* this.#sight(rows);
+    if (each.where) {
+      yield* this.#formula(rows, each.where, each.kind);
+      yield* this.#outside(ids, kind, each.where);
+    }
+    return rows;
+  }
   /** A record the app adds by itself: the links it will hold, then every check that notices it. */
   *#added(id: string, kind: string, values: Values, judge: Judge): Reads<void> {
     const k = this.c.kinds[kind]!;
@@ -627,7 +656,12 @@ export class Loader {
       const self = new Set([idOf[at]!]);
       if (cmd.do === "move" && k.makes[cmd.by]) {
         const mk = k.makes[cmd.by]!;
-        const values = yield* this.#copied(self, k.name, mk.kind, mk.with);
+        const rows = mk.each ? yield* this.#each(self, k.name, mk.each) : undefined;
+        const values = yield* this.#copied(rows ?? self, mk.each?.kind ?? k.name, mk.kind, mk.with);
+        if (mk.each && rows) {
+          values.set(mk.each.field, new Set([...rows].map((id) => JSON.stringify(id))));
+          for (const { node } of mk.with) yield* this.#outside(self, k.name, node);
+        }
         if (mk.link) {
           yield* this.#childrenOf(mk.kind, mk.link, self);
           yield* this.#sight(this.#linking(mk.kind, mk.link, self));
@@ -640,6 +674,7 @@ export class Loader {
           const { from, fromField, to, toField } = mk.parts;
           yield* this.#childrenOf(from, fromField, self);
           const parts = this.#linking(from, fromField, self);
+          yield* this.#formula(parts, mk.parts.where, from);
           const copied = yield* this.#copied(parts, from, to, mk.parts.with);
           copied.set(toField, new Set([JSON.stringify(madeId)]));
           yield* this.#added(`${to}:made ${at}`, to, copied, judge);

@@ -118,7 +118,8 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
     # sets only writes valid values of a field's type; clears empties fields.
     reopen: {from: [sent, paid], to: previous, clears: [sent_on]} # previous = the stage it had before
     bill: {from: [sent], to: sent, makes: {kind: invoices, link: order, once: true, with: {client: client}, parts: {from: order_lines, to: invoice_lines, with: {what: item, amount: amount}}}}
-    # makes: one save makes that record and copies its parts; once: true refuses a second.
+    # makes: one save makes that record and copies its parts (parts takes a where too); once: true refuses a second.
+    fees: {from: [open], to: open, makes: {kind: fees, link: month, once: true, each: {student: students}, where: "stage = 'active'", with: {amount: monthly_fee, due: this.due}}} # each: one for every such record this person opens, linked by that field. where and with read it; this. is the record the step is on. once: again makes only what is missing. Rows of the record itself too: a blank mark for each student, link = their part field
   posted: true                                          # add or reverse only, never edit; no stages/moves
   same: [client, amount, paid_on]                       # asks "is it this one?" and lets a real duplicate through; or {fields: [...], where, say}. On posted kinds use this, NOT unique
   currency: own                                         # or a link (currency: invoice); records take currency in with (not a list by/show field)

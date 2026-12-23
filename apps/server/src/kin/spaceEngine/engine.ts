@@ -9,6 +9,7 @@ import {
   type CGrant,
   type CKind,
   type Field,
+  type Makes,
   type Node,
   type Read,
   type Rule,
@@ -796,6 +797,34 @@ export const sharesNumber = (
   return out;
 };
 
+/** The most one step makes at once. */
+const MOST_MADE = 2_000;
+/**
+ * Which records a step makes one for: of those this person opens, the ones `where` holds for as they
+ * may know it. With `once`, one that has its own from this very record is passed over.
+ */
+function eachFor(c: C, s: State, who: Who, mk: Makes, now: Rec): { of: ReadonlyArray<Rec> } | No {
+  const { field, kind, where } = mk.each!;
+  const e = eyes(c, s, who);
+  const mine = where && e.mine(where, kind);
+  if (where && !mine) return { no: "You can't do this here.", rule: "role" };
+  const had = new Set(
+    mk.once && mk.link
+      ? holding(s.by[mk.kind]!, mk.link, now.id).flatMap((r) => (r.undone ? [] : [r.f[field]]))
+      : [],
+  );
+  const of = s.by[kind]!.filter(
+    (r) =>
+      !r.undone &&
+      !had.has(r.id) &&
+      (!e.see || e.see(r)) &&
+      (!where || run({ ...mine!, outer: now }, where, r) === true),
+  );
+  return of.length > MOST_MADE
+    ? { no: `This would add ${of.length}. Up to ${MOST_MADE} can be added at once.`, rule: "type" }
+    : { of };
+}
+
 /** Asks for the next of one repeating record because of the day it is, and since when its Space has done that. */
 export type Round = { readonly id: string; readonly since: string };
 /** Repeating records whose next one may be due now that these were written: themselves, and those that go by them. */
@@ -1036,7 +1065,7 @@ export function decide(
     if (cmd.do === "move" && k.makes[cmd.by]) {
       const mk = k.makes[cmd.by]!;
       const targetKind = c.kinds[mk.kind]!;
-      if (mk.once && mk.link) {
+      if (mk.once && mk.link && !mk.each) {
         const clashes = s.by[mk.kind]!.filter((r) => !r.undone && r.f[mk.link!] === now.id);
         if (clashes.length) {
           const ev = eyes(c, s, who);
@@ -1050,33 +1079,51 @@ export function decide(
           });
         }
       }
-      const mx = cx(c, s, who.id);
-      const targetWith: Record<string, unknown> = {};
-      for (const { name, node } of mk.with) {
-        const v = run(mx, node, now);
-        if (v !== null) targetWith[name] = v;
+      const make = (from: Rec, cur: string, more: Record<string, unknown>) => {
+        const mx: Cx = { ...cx(c, s, who.id), outer: now };
+        const targetWith: Record<string, unknown> = { ...more };
+        for (const { name, node } of mk.with) {
+          const v = run(mx, node, from);
+          if (v !== null) targetWith[name] = v;
+        }
+        if (mk.link) targetWith[mk.link] = now.id;
+        if (targetKind.cur === "@") targetWith.currency = cur;
+        const td = draft(c, s, who, { do: "add", kind: mk.kind, with: targetWith }, made, {}, true);
+        if ("no" in td) return refusal(step, td);
+        s = put(td.s1, td.now, true);
+        made.add(td.now.id);
+        note({ step, fields: new Set(Object.keys(targetWith)), rec: td.now });
+        const tx = cx(c, s, who.id);
+        for (const r of targetKind.only.add ?? []) {
+          const check = ruleCheck(r);
+          if (check.bad(tx, td.now)) return refusal(step, explain(c, s, who, check, td.now, sent));
+        }
+        return td.now;
+      };
+      const stepCur = k.cur === "@" ? now.cur : homeOf(s);
+      if (mk.each) {
+        const rows = eachFor(c, s, who, mk, now);
+        if ("no" in rows) return refusal(step, rows);
+        for (const row of rows.of) {
+          const cur = c.kinds[row.kind]!.cur === "@" ? row.cur : stepCur;
+          const one = make(row, cur, { [mk.each.field]: row.id });
+          if ("no" in one) return one;
+        }
       }
-      if (mk.link) targetWith[mk.link] = now.id;
-      if (targetKind.cur === "@") targetWith.currency = k.cur === "@" ? now.cur : homeOf(s);
-      const td = draft(c, s, who, { do: "add", kind: mk.kind, with: targetWith }, made, {}, true);
-      if ("no" in td) return refusal(step, td);
-      s = put(td.s1, td.now, true);
-      made.add(td.now.id);
-      if (cmd.as) names[cmd.as] = td.now.id;
-      note({ step, fields: new Set(Object.keys(targetWith)), rec: td.now });
-      const tx = cx(c, s, who.id);
-      for (const r of targetKind.only.add ?? []) {
-        const check = ruleCheck(r);
-        if (check.bad(tx, td.now)) return refusal(step, explain(c, s, who, check, td.now, sent));
-      }
-      if (mk.parts) {
+      const td = mk.each ? undefined : make(now, stepCur, {});
+      if (td && "no" in td) return td;
+      if (td && cmd.as) names[cmd.as] = td.id;
+      if (mk.parts && td) {
         const partKind = c.kinds[mk.parts.to]!;
         const srcParts = s.by[mk.parts.from]!.filter(
-          (p) => !p.undone && p.f[mk.parts!.fromField] === now.id,
+          (p) =>
+            !p.undone &&
+            p.f[mk.parts!.fromField] === now.id &&
+            (!mk.parts!.where || run(cx(c, s, who.id), mk.parts!.where, p) === true),
         );
         for (const p of srcParts) {
           const px = cx(c, s, who.id);
-          const partWith: Record<string, unknown> = { [mk.parts.toField]: td.now.id };
+          const partWith: Record<string, unknown> = { [mk.parts.toField]: td.id };
           for (const { name, node } of mk.parts.with) {
             const v = run(px, node, p);
             if (v !== null) partWith[name] = v;

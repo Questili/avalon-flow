@@ -552,6 +552,127 @@ describe("the next one of a record that repeats", () => {
   });
 });
 
+/** A month whose one step makes a fee for each student still coming. */
+const MONTHS = `space: tuition
+name: Tuition
+kinds:
+  students:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      fee: { type: money, need: true }
+      teacher: { type: person, start: me }
+    stages: { coming: {}, left: {} }
+    moves: { leave: { from: [coming], to: left } }
+  months:
+    title: day
+    fields: { day: { type: date, need: true } }
+    stages: { open: {}, closed: {} }
+    moves:
+      make_fees:
+        from: [open]
+        to: open
+        makes:
+          kind: fees
+          link: month
+          once: true
+          each: { student: students }
+          where: "stage = 'coming'"
+          with: { amount: fee, due: this.day }
+      close: { from: [open], to: closed }
+    done: "stage = 'closed'"
+  fees:
+    title: student
+    fields:
+      student: { type: link, to: students, need: true }
+      month: { type: link, to: months }
+      amount: { type: money, need: true }
+      due: { type: date, need: true }
+    unique: { fields: [student, month], say: "This student has one for that month." }
+figures:
+  charged: "sum(fees.amount)"
+  fees_now: "count(fees)"
+roles:
+  teacher:
+    students: { see: "teacher = me", do: [] }
+    months: { see: all, do: [make_fees] }
+    fees: { see: "student.teacher = me", do: [add] }
+examples:
+  - say: Ana and Ben each owe for January. Cal left in December.
+    today: 2026-12-22
+    steps:
+      - { add: students, as: ana, with: { name: Ana, fee: 500 } }
+      - { add: students, as: ben, with: { name: Ben, fee: 600 } }
+      - { add: students, as: cal, with: { name: Cal, fee: 700 } }
+      - { move: cal, by: leave }
+      - { add: months, as: jan, with: { day: 2027-01-01 } }
+      - { expect: { jan.done: false, charged: 0, fees_now: 0 } }
+      - { move: jan, by: make_fees }
+      - { expect: { charged: 1100, fees_now: 2 } }
+      - { refuse: { add: fees, with: { student: ana, month: jan, amount: 1, due: 2027-01-01 } }, because: unique }
+      - { add: students, as: dia, with: { name: Dia, fee: 50 } }
+      - { move: jan, by: make_fees }
+      - { expect: { charged: 1150, fees_now: 3 } }
+      - { move: jan, by: close }
+      - { expect: { jan.done: true } }
+`;
+
+describe("a step that makes one for each of a list", () => {
+  it("makes what is missing, filled in from each and from the record it is on", () => {
+    const c = compiled(MONTHS);
+    expect(playExamples(c)).toEqual([]);
+    expect(check(c.def).found).toEqual([]);
+    expect(proveRole(c, "teacher", checksOf(c).when).holes).toEqual([]);
+  });
+
+  it("adds rows to the record it is on", () => {
+    const c = compiled(
+      MONTHS.replace(
+        "month: { type: link, to: months }",
+        "month: { type: link, to: months, need: true, part: true }",
+      ).replace(/    fees: \{ see: "student[^\n]*\n/, ""),
+    );
+    expect(playExamples(c)).toEqual([]);
+    expect(check(c.def).found).toEqual([]);
+  });
+
+  it("goes by what the one who takes it opens", () => {
+    const c = compiled(MONTHS);
+    const student = (name: string, teacher: string): Cmd => ({
+      do: "add",
+      kind: "students",
+      with: { name, fee: 100, teacher },
+    });
+    let s = stateAfter(c, empty(c, TODAY), OWNER, student("Ana", "zoya"), student("Ben", "dev"), {
+      do: "add",
+      kind: "months",
+      with: { day: "2027-01-01" },
+    });
+    const step: Cmd = { do: "move", id: "months:1", by: "make_fees" };
+    s = stateAfter(c, s, { id: "zoya", owner: false, roles: ["teacher"] }, step);
+    expect(s.by.fees!.map((r) => r.f)).toMatchObject([
+      { student: "students:1", month: "months:1", amount: 100, due: "2027-01-01" },
+    ]);
+    s = stateAfter(c, s, OWNER, step);
+    expect(s.by.fees!.map((r) => r.f.student)).toEqual(["students:1", "students:2"]);
+  });
+
+  it("says what is wrong with how it is written", () => {
+    const saysOf = (from: string, to: string) =>
+      compileSources([{ space: "tuition", body: MONTHS.replace(from, to) }]).problems.map(
+        (p) => `${p.place}: ${p.message}`,
+      )[0];
+    const at = "kinds.months.moves.make_fees.makes";
+    expect(saysOf("{ student: students }", "{ student: months }")).toContain(
+      `${at}.each: Name one link`,
+    );
+    expect(saysOf("amount: fee,", "amount: fee, student: name,")).toContain(
+      "already filled by `each`",
+    );
+    expect(saysOf("          each: { student: students }\n", "")).toContain(`${at}.where: `);
+  });
+});
+
 const REPEAT_SPACE = `space: chores
 name: Chores
 kinds:

@@ -128,7 +128,11 @@ export type MakesDef = {
   link?: string;
   once?: boolean;
   with?: Record<string, string>;
-  parts?: { from: string; to: string; with: Record<string, string> };
+  /** One for each record of a kind, named in this field of what is made: `{ student: students }`. */
+  each?: Record<string, string>;
+  /** Which of those get one. */
+  where?: string;
+  parts?: { from: string; to: string; where?: string; with: Record<string, string> };
 };
 /** A formula, or one with its name, what its answer is counted in and when that answer means late. */
 export type Worked =
@@ -359,10 +363,17 @@ export type Makes = {
   readonly kind: string;
   readonly link?: string | undefined;
   readonly once: boolean;
+  /** Read on this record; on each of the records it makes one for when there is `each`, where `this.` is this one. */
   readonly with: ReadonlyArray<{ readonly name: string; readonly node: Node }>;
+  readonly each?: {
+    readonly field: string;
+    readonly kind: string;
+    readonly where?: Node | undefined;
+  };
   readonly parts?: {
     readonly from: string;
     readonly to: string;
+    readonly where?: Node | undefined;
     readonly fromField: string;
     readonly toField: string;
     readonly with: ReadonlyArray<{ readonly name: string; readonly node: Node }>;
@@ -1329,16 +1340,57 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       }
     }
   };
-  const formula = (src: unknown, place: string, kind?: string, dates = false) => {
+  const formula = (src: unknown, place: string, kind?: string, dates = false, outer?: string) => {
     const node = type(parse(String(src), place), {
       kind,
       place,
       stack: [],
       dates,
-      space: added.get(place) ?? (kind ? homes.get(kind) : undefined),
+      space: added.get(place) ?? (kind ? homes.get(outer ?? kind) : undefined),
+      ...(outer ? { outer: { kind: outer, space: homes.get(outer) } } : {}),
     });
     counted(node, place);
     return node;
+  };
+  const test = (src: string, place: string, kind: string, outer?: string) =>
+    want(formula(src, place, kind, false, outer), "bool", { place, stack: [] }, "`where`");
+  /** The records a step makes one for each of. */
+  const eachOf = (made: MakesDef, target: CKind, from: string, mp: string): Makes["each"] => {
+    if (made.each === undefined) {
+      if (made.where !== undefined)
+        throw new Problem(
+          `${mp}.where`,
+          "`where` says which of `each` get one, so it needs `each`.",
+        );
+      return undefined;
+    }
+    const at = `${mp}.each`;
+    const [[field, of] = ["", ""], more] = Object.entries(made.each);
+    const ty = target.fields[field]?.ty;
+    const ways = Object.values(target.fields).flatMap((f) =>
+      f.ty.t === "link" && f.ty.to !== ANY && f.name !== made.link
+        ? [`{ ${f.name}: ${f.ty.to} }`]
+        : [],
+    );
+    if (more !== undefined || ty?.t !== "link" || ty.to !== of || field === made.link)
+      throw new Problem(
+        at,
+        `Name one link of ${target.name} and the kind it goes to: each of those gets one.`,
+        ways,
+      );
+    declared(homes.get(from), of, at);
+    if (made.parts) throw new Problem(`${mp}.parts`, "`parts` doesn't go with `each`.");
+    const own = def.kinds[of]!.currency === "own" && kinds[from]!.cur !== "home";
+    if (own && kinds[target.name]!.cur === "@")
+      throw new Problem(
+        at,
+        `${of} and ${from} each have their own currency, so it isn't clear whose is meant.`,
+      );
+    return {
+      field,
+      kind: of,
+      ...(made.where === undefined ? {} : { where: test(made.where, `${mp}.where`, of, from) }),
+    };
   };
   const checkWords = (w: unknown, place: string) => {
     const ok = (x: unknown) => typeof x === "string" && !!x.trim() && x.length <= 80;
@@ -1801,12 +1853,14 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           const mp = `${p}.makes`;
           const target = kindOf(x.makes.kind, `${mp}.kind`);
           declared(homes.get(k), target.name, `${mp}.kind`);
-          if (target.part)
+          const link = x.makes.link;
+          // Rows of this very record: a mark for each student, on the test itself.
+          const isOwnRow = target.part?.to === k && target.part.field === link;
+          if (target.part && !isOwnRow)
             throw new Problem(
               `${mp}.kind`,
-              `${target.name} is a part of ${target.part.to}. Make ${target.part.to} and copy parts under \`parts\`.`,
+              `${target.name} is a part of ${target.part.to}. Make ${target.part.to} and copy parts under \`parts\`${target.part.to === k ? `, or name \`link: ${target.part.field}\` to add some to this one` : ""}.`,
             );
-          const link = x.makes.link;
           if (link !== undefined) {
             const lf = target.fields[link];
             if (!lf || lf.ty.t !== "link" || (lf.ty.to !== k && lf.ty.to !== ANY))
@@ -1831,6 +1885,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             fp: string,
             srcPartField?: string,
             dstPartField?: string,
+            outer?: string,
           ) => {
             const tf = dst.fields[field];
             if (!tf)
@@ -1841,7 +1896,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               );
             if (tf.d.type === "serial" || tf.d.part)
               throw new Problem(fp, `"${field}" is filled by the app, so \`makes\` can't set it.`);
-            const node = formula(expr, fp, srcKind);
+            const node = formula(expr, fp, srcKind, false, outer);
             if (
               node.ty.t === "choice" &&
               tf.ty.t === "choice" &&
@@ -1855,10 +1910,17 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             same(dstTy, srcTy, { place: fp, stack: [] }, "copy into");
             return { name: field, node };
           };
+          const each = eachOf(x.makes, target, k, mp);
           const withList = Object.entries(x.makes.with ?? {}).map(([field, expr]) => {
-            if (field === link)
-              throw new Problem(`${mp}.with.${field}`, `"${field}" is already filled by \`link\`.`);
-            return fitCopy(k, target, field, expr, `${mp}.with.${field}`);
+            if (field === link || field === each?.field)
+              throw new Problem(
+                `${mp}.with.${field}`,
+                `"${field}" is already filled by \`${field === link ? "link" : "each"}\`.`,
+              );
+            const fp = `${mp}.with.${field}`;
+            return each
+              ? fitCopy(each.kind, target, field, expr, fp, undefined, undefined, k)
+              : fitCopy(k, target, field, expr, fp);
           });
           let parts: Makes["parts"];
           if (x.makes.parts) {
@@ -1882,6 +1944,9 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
               to: dstPart.name,
               fromField: srcPart.part.field,
               toField: dstPart.part.field,
+              ...(x.makes.parts.where === undefined
+                ? {}
+                : { where: test(x.makes.parts.where, `${pp}.where`, srcPart.name) }),
               with: Object.entries(x.makes.parts.with).map(([field, expr]) =>
                 fitCopy(
                   srcPart.name,
@@ -1900,6 +1965,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
             link,
             once: x.makes.once === true,
             with: withList,
+            ...(each ? { each } : {}),
             ...(parts ? { parts } : {}),
           };
         }

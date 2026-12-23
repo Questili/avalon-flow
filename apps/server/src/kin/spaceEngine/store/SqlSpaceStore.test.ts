@@ -204,6 +204,84 @@ const DEPOT: Source = {
     },
   }),
 };
+/** Rounds that give a turn to each member still in, and copy the lines still wanted. */
+const TURNS: Source = {
+  space: "turns",
+  version: 1,
+  body: JSON.stringify({
+    space: "turns",
+    name: "Turns",
+    kinds: {
+      crew: {
+        title: "name",
+        fields: {
+          name: { type: "text", need: true },
+          lead: { type: "person", start: "me" },
+          n: { type: "number", places: 0, need: true },
+          is_in: { type: "choice", of: ["yes", "no"], need: true },
+        },
+        values: { taken: "sum(turns.n)" },
+        rules: { few: { say: "Too many.", is: "taken <= 9" } },
+      },
+      rounds: {
+        fields: { on: { type: "date", need: true } },
+        stages: { open: {}, over: {} },
+        values: { due: "count(turns)" },
+        moves: {
+          give: {
+            from: ["open"],
+            to: "open",
+            makes: {
+              kind: "turns",
+              link: "round",
+              once: true,
+              each: { who: "crew" },
+              where: "is_in = 'yes' and taken <= 7",
+              with: { n: "n", on: "this.on" },
+            },
+          },
+          copy: {
+            from: ["open"],
+            to: "over",
+            makes: {
+              kind: "sheets",
+              link: "round",
+              parts: { from: "lines", to: "marks", where: "n > 1", with: { n: "n" } },
+            },
+          },
+        },
+      },
+      lines: {
+        fields: {
+          round: { type: "link", to: "rounds", part: true, need: true },
+          n: { type: "number", places: 0, need: true },
+        },
+      },
+      sheets: { fields: { round: { type: "link", to: "rounds" } } },
+      marks: {
+        fields: {
+          sheet: { type: "link", to: "sheets", part: true, need: true },
+          n: { type: "number", places: 0, need: true },
+        },
+      },
+      turns: {
+        fields: {
+          who: { type: "link", to: "crew", need: true },
+          round: { type: "link", to: "rounds" },
+          n: { type: "number", places: 0, need: true },
+          on: { type: "date", need: true },
+        },
+      },
+    },
+    roles: {
+      lead: {
+        crew: { see: "lead = me", do: ["add"] },
+        rounds: { see: "all", do: ["add", "give"] },
+        turns: { see: "who.lead = me", do: ["add"] },
+      },
+    },
+  }),
+};
 /** Dues that payments settle, so what one kind adds brings the next of another, up to a ceiling. */
 const DUES: Source = {
   space: "dues",
@@ -329,6 +407,7 @@ const COMPANIES: Readonly<Record<string, ReadonlyArray<Source>>> = {
   depot: [DEPOT],
   hires: [HIRES],
   dues: [DUES],
+  turns: [TURNS],
   work: ["clients", "projects", "tasks", "deals", "invoices", "spending", "bank"].map((one) =>
     source(one, `starters/${one}.yaml`),
   ),
@@ -617,12 +696,14 @@ it.effect.each(Object.entries(COMPANIES))(
         const expected =
           "ok" in want
             ? {
-                wrote: want.wrote.map(({ id, kind, rev }) => ({
-                  id,
-                  kind,
-                  rev,
-                  ...(id === want.names.new ? { as: "new" } : {}),
-                })),
+                wrote: want.wrote
+                  .filter(({ id, rev }) => find(state, id)?.rev !== rev)
+                  .map(({ id, kind, rev }) => ({
+                    id,
+                    kind,
+                    rev,
+                    ...(id === want.names.new ? { as: "new" } : {}),
+                  })),
               }
             : said;
         assert.deepStrictEqual(shape(got), expected, `step ${step}: ${JSON.stringify(commands)}`);

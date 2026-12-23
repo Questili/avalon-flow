@@ -10,6 +10,7 @@ import {
   type Read,
   type Rule,
   type Step,
+  walk,
 } from "../lang.ts";
 import { type Check, isKept } from "../engine.ts";
 import { allReads, directReads, grantsBy, isLink, maySet, shows } from "../sight.ts";
@@ -399,10 +400,25 @@ function fillsOf(c: C, role: string, by: Holder, also?: (kind: string) => Readon
           if (f.start && !given.has(f.name))
             note(move, f.name, f.start, () => true, given, { on: into, into });
       };
+      if (mk.each) {
+        const { kind: row, field } = mk.each;
+        const above = new Set(c.kinds[row]!.follows);
+        for (const { name, node } of mk.with) {
+          note(move, name, node, isShown(row), above, { on: row, into: mk.kind });
+          walk(node, (one) => {
+            if (one.op === "this") note(move, name, one.x, own, tied, { into: mk.kind });
+          });
+        }
+        made(mk.kind, [...mk.with.map(({ name }) => name), field, ...(mk.link ? [mk.link] : [])]);
+        continue;
+      }
       for (const { name, node } of mk.with) note(move, name, node, own, tied, { into: mk.kind });
       made(mk.kind, [...mk.with.map(({ name }) => name), ...(mk.link ? [mk.link] : [])]);
       if (!mk.parts) continue;
-      const { from, to, fromField, toField } = mk.parts;
+      const { from, to, fromField, toField, where } = mk.parts;
+      // Which of them were copied shows on what was made, just as a field of it would.
+      if (where)
+        note(move, toField, where, isShown(from), new Set([fromField]), { on: from, into: to });
       for (const { name, node } of mk.parts.with)
         note(move, name, node, isShown(from), new Set([fromField]), { on: from, into: to });
       made(to, [...mk.parts.with.map(({ name }) => name), toField]);

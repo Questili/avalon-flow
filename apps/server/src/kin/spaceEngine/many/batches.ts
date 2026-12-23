@@ -215,7 +215,7 @@ const wayBack = Effect.fn("SpaceMany.wayBack")(function* (
       for (const makes of Object.values(maker.makes)) {
         const from = makes.kind === row.kind && makes.link ? row.cells[makes.link] : undefined;
         if (typeof from === "string" && changes.has(from) && kindOfId(from) === maker.name)
-          madeFrom.set(from, [{ do: "reverse", id: change.id }]);
+          madeFrom.set(from, [...(madeFrom.get(from) ?? []), { do: "reverse", id: change.id }]);
       }
   }
   for (const { id, rev } of done.records) {

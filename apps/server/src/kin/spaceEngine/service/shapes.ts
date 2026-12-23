@@ -511,7 +511,8 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
   const adds = move.makes?.kind;
   // It would always be refused: what it adds isn't this person's to add.
   if (adds !== undefined && !asking.rights.may(adds, "add")) return;
-  const removes = adds !== undefined && asking.rights.may(adds, "reverse");
+  // One for each of many can't be taken away again with one tap.
+  const removes = adds !== undefined && !kind.makes[id]?.each && asking.rights.may(adds, "reverse");
   const stays = move.from.every((stage) => stage === move.to);
   const backs = Object.entries(kind.d.moves ?? {}).filter(
     ([other, one]) =>
@@ -544,7 +545,9 @@ const moveDoable = (asking: Asking, kind: CKind, id: string): KinEngineDoable | 
       move.tap === true ||
       (adds !== undefined ? !undoes : backs.length === 0 && multi.length === 0),
     ...(move.to === "previous" ? {} : { to: move.to }),
-    ...(adds === undefined || !asking.rights.opens(adds) ? {} : { makes: adds }),
+    ...(adds === undefined || kind.makes[id]?.each || !asking.rights.opens(adds)
+      ? {}
+      : { makes: adds }),
     ...(direct.length === 0 ? {} : { back: Object.fromEntries(direct) }),
     ...(multi.length === 0 ? {} : { backSteps: Object.fromEntries(multi) }),
   };

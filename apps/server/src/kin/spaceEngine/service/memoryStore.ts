@@ -322,6 +322,7 @@ export const makeMemoryStore = (options: {
     room.seq += 1;
     for (const now of after.wrote) {
       const was = find(before, now.id);
+      if (was?.rev === now.rev) continue;
       room.log.push({
         seq: room.seq,
         id: now.id,
@@ -501,7 +502,8 @@ export const makeMemoryStore = (options: {
           return Effect.succeed(said as Outcome);
         }
         const names = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
-        const wrote: Array<Written> = answer.wrote.map(({ id, kind, rev }) => {
+        const changed = answer.wrote.filter((rec) => find(room.state, rec.id)?.rev !== rec.rev);
+        const wrote: Array<Written> = changed.map(({ id, kind, rev }) => {
           const as = names.get(id);
           return { id, kind, rev, ...(as === undefined ? {} : { as }) };
         });
@@ -509,7 +511,7 @@ export const makeMemoryStore = (options: {
         if (ask.dry)
           return Effect.succeed({
             ...outcome,
-            would: wouldSave(room.company.c, answer.state, who, answer.wrote),
+            would: wouldSave(room.company.c, answer.state, who, changed),
           });
         room.answered.set(key, outcome);
         return Effect.as(write(room, answer, who, ask.via), outcome);

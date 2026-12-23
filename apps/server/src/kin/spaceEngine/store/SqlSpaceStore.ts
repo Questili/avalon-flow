@@ -727,7 +727,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               field: unknown.field,
             } satisfies Outcome;
           const named = new Map(Object.entries(answer.names).map(([as, id]) => [id, as]));
-          const wrote = answer.wrote.map((rec): Written => {
+          // That its next one was made is kept on a record, and changed nothing somebody would ask about.
+          const changed = answer.wrote.filter(
+            (rec) => loader.recs.get(rec.id)?.rec.rev !== rec.rev,
+          );
+          const wrote = changed.map((rec): Written => {
             const as = named.get(rec.id);
             return {
               id: rec.id,
@@ -739,7 +743,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
           if (ask.dry) {
             const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
             FROM kin_engine_changes WHERE org_id = ${org}`;
-            const would = wouldSave(live.c, answer.state, who, answer.wrote);
+            const would = wouldSave(live.c, answer.state, who, changed);
             return { ok: true, seq: last!.seq, wrote, repeat: false, would } satisfies Outcome;
           }
 
