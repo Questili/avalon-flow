@@ -6,14 +6,15 @@ import * as SqlClient from "effect/sql/SqlClient";
 import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { ownerLevel } from "../../people/KinAccess.ts";
 import { kindOfId } from "../engine.ts";
-import type { C, CKind, Field, Node } from "../lang.ts";
+import { fieldNode, type C, type CKind, type Field, type Node } from "../lang.ts";
 import { movedRecord } from "../movein/keep.ts";
 import { hasKeysTable, normalizeKey } from "../search/keys.ts";
 import { columnOf, readCatalog, tableOf } from "../store/catalog.ts";
 import type { Company, ListAsk, Raw, RawRow, Who } from "../types.ts";
 import { rightsOf } from "./rights.ts";
+import { wordsFor } from "./shapes.ts";
 import { spaceStore } from "./SpaceRecords.ts";
-import { kindWords } from "./words.ts";
+import { kindWords, labelOf } from "./words.ts";
 
 /** Any Space record, named by its Space, kind and id. */
 export type SpaceRecordRef = {
@@ -268,6 +269,32 @@ export const primaryHolder = (cKind: CKind, row: Pick<RawRow, "cells">): string 
 export const kindCarriesMoney = (cKind: CKind): boolean =>
   Object.values(cKind.fields).some((field) => field.ty.t === "money") ||
   Object.values(cKind.values).some((value) => value.node.ty.t === "money");
+
+/**
+ * The amount this record's own page puts first, under its name there. One that is nothing is passed
+ * over: a draft owes nothing yet, and still has its total.
+ */
+export const leadingAmount = (c: C, cKind: CKind, row: Pick<RawRow, "cells" | "currency">) => {
+  const page = Object.values(c.def.screens ?? {}).find((screen) => screen?.of === cKind.name);
+  const named = (key: "lead" | "record") =>
+    Object.values(page ?? {}).flatMap((block) => {
+      const names = (block as Partial<Record<string, unknown>> | null)?.[key];
+      return Array.isArray(names) ? names.filter((name) => typeof name === "string") : [];
+    });
+  const { currency } = row;
+  if (currency === null) return undefined;
+  for (const name of [
+    ...named("lead"),
+    ...named("record"),
+    ...Object.keys(cKind.values),
+    ...Object.keys(cKind.fields),
+  ]) {
+    const minor = row.cells[name];
+    if (fieldNode(c, cKind.name, name)?.ty.t === "money" && typeof minor === "number" && minor > 0)
+      return { label: labelOf(name, wordsFor(cKind, name)), minor: Math.round(minor), currency };
+  }
+  return undefined;
+};
 
 /**
  * Evaluates a kind's `done` formula against a loaded `RawRow`. For `value` nodes, evaluates the

@@ -36,6 +36,7 @@ import {
   isRowDone,
   isSpaceRecordId,
   kindCarriesMoney,
+  leadingAmount,
   movesForEvent,
   recordTitle,
   resolveRecordForViewer,
@@ -432,20 +433,10 @@ export const attachmentOf = Effect.fn("KinSending.attachment")(function* (
         : typeof entry.row.cells[serialField.name] === "string"
           ? (entry.row.cells[serialField.name] as string)
           : file.number;
-    let amountPart: string | undefined;
-    const cur = entry.row.currency;
-    if (cur !== null) {
-      const moneyKey =
-        Object.values(entry.cKind.values).find((v) => v.node.ty.t === "money")?.name ??
-        Object.values(entry.cKind.fields).find((f) => f.ty.t === "money")?.name;
-      const rawAmount = moneyKey === undefined ? undefined : entry.row.cells[moneyKey];
-      if (typeof rawAmount === "number") {
-        amountPart = formatMoney({ minor: Math.round(rawAmount), currency: cur });
-      }
-    }
+    const amount = leadingAmount(company.c, entry.cKind, entry.row);
     label = [
       `${noun}${serialVal === null ? "" : ` ${serialVal}`}${file.draft ? " (draft)" : ""}`,
-      amountPart,
+      amount === undefined ? undefined : `${amount.label} ${formatMoney(amount)}`,
     ]
       .filter((part) => part !== undefined)
       .join(" · ");

@@ -96,6 +96,9 @@ import { promptLine, runConnectionNoteCard } from "./ConnectionRows.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import type { ConnectionNotePlan } from "../widgets/cardPlans.ts";
 import { staleAsksStranded } from "./strandedAsks.ts";
+import { systemWho } from "../spaceEngine/service/chatRefs.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
+import { publishStarters, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 
 // Invented org, people and services only; no request leaves the process.
@@ -1424,17 +1427,13 @@ describe("KinConnections", () => {
           yield* markRead(custom.connection.connectionId, ["query"]);
 
           assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
-          assert.isTrue(yield* outsideToolAllowed(turn, "payment_record", {}));
           // Before any outside text, an open-world tool marked Read runs as the owner set it.
           assert.include((yield* call(posthog, "search_web")).quoted ?? "", "found");
           assert.isTrue(yield* outsideRead(turn));
           assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "t3_thread_send", {}));
           assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
-          // A payment the text told of goes to the owner on a card that says what it rests on;
-          // taking one back waits for a turn that read no outside text.
-          assert.isTrue(yield* outsideToolAllowed(turn, "payment_record", {}));
-          assert.isFalse(yield* outsideToolAllowed(turn, "payment_record", { void: "pay_1" }));
+          assert.isTrue(yield* outsideToolAllowed(turn, "space_do", {}));
           assert.isFalse(yield* outsideToolAllowed(turn, "not_a_listed_tool", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "kin_chat_post", {}));
           assert.isTrue(yield* outsideToolAllowed(turn, "kin_document", { recipe: "invoice" }));
@@ -1877,7 +1876,7 @@ describe("KinConnections", () => {
         assert.isTrue(yield* outsideRead(turn));
         assert.isTrue(yield* outsideToolAllowed(turn, "delegate_task", {}));
         assert.isFalse(yield* outsideToolAllowed(turn, "t3_project_clone", {}));
-        assert.isTrue(yield* outsideToolAllowed(turn, "payment_record", {}));
+        assert.isTrue(yield* outsideToolAllowed(turn, "space_do", {}));
         // The gate leaves connection calls to the service, which knows no tool x.
         assert.strictEqual((yield* call("posthog", "x").pipe(Effect.flip)).reason, "not_found");
       }),
@@ -3436,20 +3435,37 @@ const fileVersion = (version: number) =>
       VALUES (${orgId}, 'rec_doc', ${version}, 'file', ${JSON.stringify(file)}, 'Invoice',
         'created', 'made', '[]', 'system', 'recipe', 'job-1', ${`v${version}`}, ${version})`;
   });
-/** An issued invoice for an invented client, and its first PDF. */
+const INVOICE = "invoices:1";
+const CLIENT = "clients:1";
+/** The Space record that PDF was made from: an issued invoice for an invented client. */
+const spaceInvoice = Effect.gen(function* () {
+  yield* publishStarters(orgId, ownerId);
+  yield* writeAs(orgId, ownerId, [
+    { do: "add", kind: "clients", with: { name: "Invented Client" } },
+    {
+      do: "add",
+      kind: "invoices",
+      as: "bill",
+      with: {
+        client: CLIENT,
+        what: "November",
+        typed_total: { minor: 11_800_000, currency: "INR" },
+      },
+    },
+    { do: "move", id: "$bill", by: "issue", with: { issued: "2026-11-16" } },
+  ]);
+});
+/** A PDF made from an invoice. */
 const seedInvoice = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-    VALUES (${orgId}, 'invoices', 'Invoices', 'INV', 0), (${orgId}, 'docs', 'Docs', 'DOC', 0)`;
-  yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at, amount_minor, currency)
-        VALUES (${orgId}, 'rec_inv', 'invoices', 'INV-1', 'Invented Client: November', 'person',
-      ${ownerId}, 'person', 'inv', 0, 0, 11800000, 'INR')`;
+    VALUES (${orgId}, 'docs', 'Docs', 'DOC', 0)`;
   yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id, created_by_kind, origin_key, created_at, updated_at)
         VALUES (${orgId}, 'rec_doc', 'DOC-1', 'Invoice INV/26-27/001', 'person', ${ownerId}, 'person', 'doc', 0, 0)`;
   yield* sql`INSERT INTO kin_doc_jobs (org_id, worker_id, agent_id, wakeup_id, mode, recipe,
       recipe_commit, entry_record_id, inputs_sha256, number, sensitive, doc_origin,
       worktree_path, branch, chat_id, audience, created_at)
-    VALUES (${orgId}, 'job-1', ${lead}, 'wake', 'recipe', 'invoice', 'c0', 'rec_inv', 'in',
+    VALUES (${orgId}, 'job-1', ${lead}, 'wake', 'recipe', 'invoice', 'c0', ${INVOICE}, 'in',
       'INV/26-27/001', 1, 'recipe:invoice', '/nowhere', 'kin-doc', 'lead-chat', 'owner_only', 0)`;
   yield* fileVersion(1);
 });
@@ -3648,6 +3664,7 @@ describe("KinConnections sending", () => {
   it.effect("sends an email only on the owner's Confirm, with exactly what the card showed", () =>
     withGoogle((vendor, cards) =>
       Effect.gen(function* () {
+        yield* spaceInvoice;
         const connections = yield* KinConnections;
         const { connectionId, detail } = yield* connectGoogle(vendor);
         assert.isUndefined(detail.connection.needsSignInToSend);
@@ -3674,7 +3691,7 @@ describe("KinConnections sending", () => {
           to: ["ana@client.example"],
           subject: "Invoice INV/26-27/001",
           body,
-          attachments: ["INV-1"],
+          attachments: [INVOICE],
         });
         assert.strictEqual(asked.note, withButtons(ASKED, true));
         assert.lengthOf(vendor.vendor.sent, 0);
@@ -3694,7 +3711,7 @@ describe("KinConnections sending", () => {
           attachments: [
             {
               name: "INV-26-27-001.pdf",
-              label: "Invoice INV/26-27/001 · ₹1,18,000.00",
+              label: "Invoice INV/69-70/001 · Owed ₹1,18,000.00",
               bytes: PDF(1).length,
               // The company has no bank details: the card says the invoice can't say how to pay.
               bankMissing: true,
@@ -3750,7 +3767,7 @@ describe("KinConnections sending", () => {
         const onInvoice = yield* sql<{ to: string; threadId: string }>`SELECT
             json_extract(payload_json, '$.to') AS "to",
             json_extract(result_json, '$.threadId') AS "threadId"
-          FROM kin_connection_asks WHERE entry_record_id = 'rec_inv' AND state = 'sent'`;
+          FROM kin_connection_asks WHERE entry_record_id = ${INVOICE} AND state = 'sent'`;
         assert.deepStrictEqual(onInvoice, [{ to: '["ana@client.example"]', threadId: "t-sent" }]);
 
         // With a UPI id or an account to be paid to, an invoice card carries no such line.
@@ -3763,163 +3780,71 @@ describe("KinConnections sending", () => {
           to: ["ana@client.example"],
           subject: "Invoice INV/26-27/001, again",
           body,
-          attachments: ["INV-1"],
+          attachments: [INVOICE],
         });
         assert.notProperty(cards.at(-1)!.send!.attachments[0], "bankMissing");
       }),
     ),
   );
 
-  it.effect("an invoice mail that names nobody goes to its client's billing contact", () =>
+  it.effect("a mail with a money record that names nobody goes to its one address on file", () =>
     withGoogle((vendor, cards) =>
       Effect.gen(function* () {
+        yield* spaceInvoice;
         yield* connectGoogle(vendor);
-        const sql = yield* SqlClient.SqlClient;
-        const mail = (subject: string) =>
-          sendCall("mail_send", { subject, body: "Attached.", attachments: ["INV-1"] });
+        const mail = (subject: string, to?: string | ReadonlyArray<string>) =>
+          sendCall("mail_send", {
+            subject,
+            body: "Attached.",
+            attachments: [INVOICE],
+            ...(to === undefined ? {} : { to }),
+          });
+        const refusal = (send: ReturnType<typeof mail>) =>
+          Effect.map(Effect.flip(send), (error) => error.message);
+        const contact = (name: string, email: string) =>
+          writeAs(orgId, ownerId, [
+            { do: "add", kind: "contacts", with: { client: CLIENT, name, emails: [email] } },
+          ]);
         assert.include(
-          (yield* Effect.flip(mail("Invoice"))).message,
-          "mail_send needs to: it has no client.",
+          yield* refusal(mail("Invoice")),
+          "has no email address on file that everyone here can see",
         );
         // A plain mail with no `to` and nothing billed attached is still refused for it.
         assert.include(
-          (yield* Effect.flip(sendCall("mail_send", { subject: "Hello", body: "Hi." }))).message,
+          yield* refusal(sendCall("mail_send", { subject: "Hello", body: "Hi." })),
           "mail_send needs to.",
         );
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-          VALUES (${orgId}, 'clients', 'Clients', 'C', 0), (${orgId}, 'contacts', 'Contacts', 'CT', 0)`;
-        const row = (id: string, list: string, title: string, fields: object) =>
-          sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-              owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json)
-            VALUES (${orgId}, ${id}, ${list}, ${id}, ${title}, 'person', ${ownerId}, 'person',
-              ${id}, 0, 0, ${list === "contacts" ? "rec_client" : null}, ${JSON.stringify(fields)})`;
-        yield* row("rec_client", "clients", "Invented Client", {});
-        yield* sql`UPDATE kin_records SET party_id = 'rec_client' WHERE record_id = 'rec_inv'`;
-        yield* row("ct-a", "contacts", "Aaron", { email: "aaron@client.example" });
-        yield* row("ct-z", "contacts", "Zed", { email: "zed@client.example", billing: "true" });
-        const billed = yield* mail("Invoice");
+        yield* contact("Zed", "zed@client.example");
         assert.include(
-          billed.note ?? "",
-          "It goes to Zed (zed@client.example), Invented Client's billing contact.",
+          (yield* mail("Invoice")).note ?? "",
+          "It goes to zed@client.example, from the record's contact details.",
         );
-        assert.deepStrictEqual(cards[0]?.send?.to, ["zed@client.example"]);
-        // With none, the first contact with an email, as a Pulse draft has always gone.
-        yield* sql`UPDATE kin_records SET fields_json = '{"email":"zed@client.example"}'
-          WHERE record_id = 'ct-z'`;
-        assert.include(
-          (yield* mail("Invoice again")).note ?? "",
-          "Invented Client has no billing contact, so it goes to Aaron (aaron@client.example)",
-        );
-        assert.deepStrictEqual(cards.at(-1)?.send?.to, ["aaron@client.example"]);
-        // Someone named is who it goes to.
-        yield* sendCall("mail_send", {
-          to: ["ana@client.example"],
-          subject: "Invoice for Ana",
-          body: "Attached.",
-          attachments: ["INV-1"],
-        });
+        assert.deepStrictEqual(cards.at(-1)?.send?.to, ["zed@client.example"]);
+        // Someone named is who it goes to, and a bad address is refused as one.
+        yield* mail("Invoice for Ana", ["ana@client.example"]);
         assert.deepStrictEqual(cards.at(-1)?.send?.to, ["ana@client.example"]);
-        yield* sendCall("mail_send", {
-          to: "bea@client.example",
-          subject: "Invoice for Bea",
-          body: "Attached.",
-          attachments: ["INV-1"],
-        });
+        yield* mail("Invoice for Bea", "bea@client.example");
         assert.deepStrictEqual(cards.at(-1)?.send?.to, ["bea@client.example"]);
-        // A bad address is refused as one, not swapped for the billing contact.
-        const cardsBefore = cards.length;
+        const drawn = cards.length;
         assert.include(
-          (yield* Effect.flip(
-            sendCall("mail_send", {
-              to: "not-an-address",
-              subject: "Invoice for nobody",
-              body: "Attached.",
-              attachments: ["INV-1"],
-            }),
-          )).message,
+          yield* refusal(mail("Invoice for nobody", "not-an-address")),
           "not-an-address",
         );
-        assert.lengthOf(cards, cardsBefore);
-        // A name typed on the invoice is who it bills, over its project's client and contacts.
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-          VALUES (${orgId}, 'projects', 'Projects', 'P', 0)`;
-        yield* row("rec_proj", "projects", "Invented Project", {});
-        yield* sql`UPDATE kin_records SET party_id = 'rec_client' WHERE record_id = 'rec_proj'`;
-        yield* sql`UPDATE kin_records SET fields_json = '{"email":"zed@client.example","billing":"true"}'
-          WHERE record_id = 'ct-z'`;
-        yield* sql`UPDATE kin_records SET party_id = NULL, project_id = 'rec_proj',
-            fields_json = json_set(fields_json, '$.billToName', 'Walk-in Ltd')
-          WHERE record_id = 'rec_inv'`;
-        assert.include(
-          (yield* Effect.flip(mail("Invoice by name"))).message,
-          "mail_send needs to: it bills Walk-in Ltd by name, with no email.",
-        );
-        yield* sql`UPDATE kin_records
-          SET fields_json = json_set(fields_json, '$.billToEmail', 'pay@walkin.example')
-          WHERE record_id = 'rec_inv'`;
-        assert.include(
-          (yield* mail("Invoice by name again")).note ?? "",
-          "It goes to Walk-in Ltd (pay@walkin.example), who it bills.",
-        );
-        assert.deepStrictEqual(cards.at(-1)?.send?.to, ["pay@walkin.example"]);
+        // Two on file: both are named and neither is picked.
+        yield* contact("Aaron", "aaron@client.example");
+        const several = yield* refusal(mail("Invoice again"));
+        assert.include(several, "has several addresses on file");
+        assert.include(several, "zed@client.example");
+        assert.include(several, "aaron@client.example");
+        assert.lengthOf(cards, drawn);
       }),
     ),
-  );
-
-  it.effect(
-    "a billing contact with no email is named, and the invoice goes to nobody else on the mark",
-    () =>
-      withGoogle((vendor, cards) =>
-        Effect.gen(function* () {
-          yield* connectGoogle(vendor);
-          const sql = yield* SqlClient.SqlClient;
-          const mail = (subject: string) =>
-            sendCall("mail_send", { subject, body: "Attached.", attachments: ["INV-1"] });
-          yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-            VALUES (${orgId}, 'clients', 'Clients', 'C', 0), (${orgId}, 'contacts', 'Contacts', 'CT', 0)`;
-          const row = (id: string, list: string, title: string, fields: object) =>
-            sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-                owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json)
-              VALUES (${orgId}, ${id}, ${list}, ${id}, ${title}, 'person', ${ownerId}, 'person',
-                ${id}, 0, 0, ${list === "contacts" ? "rec_client" : null}, ${JSON.stringify(fields)})`;
-          yield* row("rec_client", "clients", "Invented Client", {});
-          yield* sql`UPDATE kin_records SET party_id = 'rec_client' WHERE record_id = 'rec_inv'`;
-          yield* row("ct-a", "contacts", "Aaron", { email: "aaron@client.example" });
-          yield* row("ct-z", "contacts", "Zed", { billing: "true" });
-          // Zed is marked but has no email: the agent is told so and no card goes to Aaron.
-          assert.include(
-            (yield* Effect.flip(mail("Invoice"))).message,
-            "mail_send needs to: Zed is Invented Client's billing contact and has no email.",
-          );
-          assert.lengthOf(cards, 0);
-          // Two marked (old data): the first by name wins, every time, and the card shows them.
-          yield* sql`UPDATE kin_records SET fields_json = '{"email":"zed@client.example","billing":"true"}'
-            WHERE record_id = 'ct-z'`;
-          yield* sql`UPDATE kin_records SET fields_json = '{"email":"aaron@client.example","billing":"true"}'
-            WHERE record_id = 'ct-a'`;
-          for (const subject of ["Invoice two", "Invoice three"]) {
-            assert.include(
-              (yield* mail(subject)).note ?? "",
-              "It goes to Aaron (aaron@client.example), Invented Client's billing contact.",
-            );
-            assert.deepStrictEqual(cards.at(-1)?.send?.to, ["aaron@client.example"]);
-          }
-          // A marked contact who was removed is skipped, and the agent hears there is none.
-          yield* sql`UPDATE kin_records SET state = 'dropped' WHERE record_id = 'ct-a'`;
-          yield* sql`UPDATE kin_records SET fields_json = '{"email":"zed@client.example"}'
-            WHERE record_id = 'ct-z'`;
-          assert.include(
-            (yield* mail("Invoice four")).note ?? "",
-            "Invented Client has no billing contact, so it goes to Zed (zed@client.example)",
-          );
-          assert.deepStrictEqual(cards.at(-1)?.send?.to, ["zed@client.example"]);
-        }),
-      ),
   );
 
   it.effect("a person's own mailbox's mail drawn again stays theirs alone to confirm", () =>
     withGoogle((vendor, cards) =>
       Effect.gen(function* () {
+        yield* spaceInvoice;
         const connections = yield* KinConnections;
         const sql = yield* SqlClient.SqlClient;
         const google = (yield* connectGoogle(vendor)).connectionId;
@@ -3927,7 +3852,7 @@ describe("KinConnections sending", () => {
           to: ["ana@client.example"],
           subject: "Invoice",
           body: "Attached.",
-          attachments: ["INV-1"],
+          attachments: [INVOICE],
         });
         yield* fileVersion(2);
         const stale = yield* answer(cards[0]!.widgetId, ownerId, true);
@@ -4073,13 +3998,14 @@ describe("KinConnections sending", () => {
     () =>
       withGoogle((vendor, cards) =>
         Effect.gen(function* () {
+          yield* spaceInvoice;
           const connections = yield* KinConnections;
           const google = (yield* connectGoogle(vendor)).connectionId;
           yield* sendCall("mail_send", {
             to: ["ana@client.example"],
             subject: "Invoice",
             body: "Attached.",
-            attachments: ["INV-1"],
+            attachments: [INVOICE],
           });
           yield* fileVersion(2);
           const stale = yield* answer(cards[0]!.widgetId, ownerId, true);
@@ -4251,12 +4177,13 @@ describe("KinConnections sending", () => {
     () =>
       withGoogle((vendor, cards) =>
         Effect.gen(function* () {
+          yield* spaceInvoice;
           const connections = yield* KinConnections;
           const sql = yield* SqlClient.SqlClient;
           const { connectionId } = yield* connectGoogle(vendor);
           yield* markRead(connectionId, ["mail_search"]);
           yield* markOutside(turn, connectionId);
-          const mail = { to: ["ana@client.example"], subject: "Invoice", attachments: ["INV-1"] };
+          const mail = { to: ["ana@client.example"], subject: "Invoice", attachments: [INVOICE] };
           // The gate lets both through; the send is only drafted, and the read by alias runs.
           for (const tool of ["mail_send", "mail_search"])
             assert.isTrue(
@@ -4342,7 +4269,7 @@ describe("KinConnections sending", () => {
           }> = [];
           yield* sql.withTransaction(
             Effect.andThen(
-              sql`UPDATE kin_records SET state = 'dropped'
+              sql`UPDATE kin_docs SET state = 'dropped'
                 WHERE org_id = ${orgId} AND record_id = 'rec_doc'`,
               closeDocCards(
                 {
@@ -4386,7 +4313,7 @@ describe("KinConnections sending", () => {
             reason: "widget_changed",
           });
           // Brought back, the card stays closed and the same call is told why.
-          yield* sql`UPDATE kin_records SET state = 'open'
+          yield* sql`UPDATE kin_docs SET state = 'open'
             WHERE org_id = ${orgId} AND record_id = 'rec_doc'`;
           assert.deepInclude(yield* sendCall("mail_send", { ...mail, body: "Attached." }), {
             note: "The card for this exact action was closed: DOC-1 was deleted, so nothing was sent.",
@@ -4804,30 +4731,43 @@ describe("KinConnections accounts", () => {
           )
           .pipe(Effect.flip);
         assert.include(across.message, "can't send this now");
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`INSERT INTO kin_registers (org_id, register_id, name, key_prefix, created_at)
-          VALUES (${orgId}, 'clients', 'Clients', 'C', 0), (${orgId}, 'contacts', 'Contacts', 'CT', 0)`;
-        yield* sql`INSERT INTO kin_records (org_id, record_id, register_id, key, title, owner_kind,
-            owner_id, created_by_kind, origin_key, created_at, updated_at, party_id, fields_json)
-          VALUES (${orgId}, 'rec_client', 'clients', 'C-1', 'Invented Two', 'person', ${ownerId},
-            'person', 'c1', 0, 0, NULL, '{}'),
-            (${orgId}, 'rec_raj', 'contacts', 'CT-1', 'Raj', 'person', ${ownerId}, 'person',
-            'ct1', 0, 0, 'rec_client', '{"email":"Raj@Client2.example"}'),
-            (${orgId}, 'rec_client3', 'clients', 'C-2', 'Invented Three', 'person', ${ownerId},
-            'person', 'c2', 0, 0, NULL, '{}'),
-            (${orgId}, 'rec_raj3', 'contacts', 'CT-2', 'Raj', 'person', ${ownerId}, 'person',
-            'ct2', 0, 0, 'rec_client3',
-            '{"email":"raj@three.example","emails":["raj@three.example","RAJ@client2.example"]}')`;
+        yield* publishStarters(orgId, ownerId);
+        yield* writeAs(orgId, ownerId, [
+          { do: "add", kind: "clients", with: { name: "Invented Two" } },
+          { do: "add", kind: "clients", with: { name: "Invented Three" } },
+          {
+            do: "add",
+            kind: "contacts",
+            with: { client: "clients:1", name: "Raj", emails: ["Raj@Client2.example"] },
+          },
+          {
+            do: "add",
+            kind: "contacts",
+            with: {
+              client: "clients:2",
+              name: "Raj",
+              emails: ["raj@three.example", "RAJ@client2.example"],
+            },
+          },
+        ]);
         const replied = yield* answer(reply.widgetId, ownerId, true);
         yield* connections.sendAsk(orgId, replied!.askId);
         yield* connections.sendAsk(orgId, replied!.askId);
+        const store = yield* spaceStore();
         // Each client whose contact holds the address, as its main email or another one.
         assert.deepStrictEqual(
-          yield* sql`SELECT party_id AS "partyId", kind, note, person_id AS "personId"
-            FROM kin_client_touches ORDER BY party_id`,
+          yield* Effect.forEach(["touches:1", "touches:2"], (id) =>
+            Effect.map(store.record(orgId, systemWho(), id), (row) => [
+              row?.cells.client,
+              row?.cells.contact,
+              row?.cells.how,
+              row?.cells.note,
+              row?.cells.by,
+            ]),
+          ),
           [
-            { partyId: "rec_client", kind: "email", note: "Re: PO 77", personId: ownerId },
-            { partyId: "rec_client3", kind: "email", note: "Re: PO 77", personId: ownerId },
+            ["clients:1", "contacts:1", "email", "Re: PO 77", ownerId],
+            ["clients:2", "contacts:2", "email", "Re: PO 77", ownerId],
           ],
         );
         const sentReply = vendor.vendor.sent.at(-1)!;

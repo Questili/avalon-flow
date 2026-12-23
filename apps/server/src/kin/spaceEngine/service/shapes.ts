@@ -46,7 +46,7 @@ export const typeIn = (kind: CKind, name: string): T | undefined =>
     ? { t: "choice", of: kind.stages }
     : (kind.values[name]?.node.ty ?? kind.fields[name]?.ty ?? kind.facts[name]?.ty);
 
-const wordsFor = (kind: CKind, name: string) => {
+export const wordsFor = (kind: CKind, name: string) => {
   const from = kind.d.fields[name] ?? kind.d.values?.[name];
   return typeof from === "object" ? (from as { words?: unknown }) : undefined;
 };
