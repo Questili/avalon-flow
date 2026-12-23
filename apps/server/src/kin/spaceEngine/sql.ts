@@ -15,6 +15,7 @@ import {
   type Node,
   type T,
 } from "./lang.ts";
+import { phoneTyped, ringsIn } from "./search/phones.ts";
 import * as Sight from "./sight.ts";
 import { stateBookOf } from "./textShapes.ts";
 import type { ListAsk, Raw, Who } from "./types.ts";
@@ -1809,11 +1810,22 @@ export class Query {
         const have = this.column(kind, f.name);
         if (!have) return [];
         return [
-          { number: this.names.field(kind, f.name), gate: this.open(have, this.#plain(kind, a)) },
+          {
+            number: this.names.field(kind, f.name),
+            gate: this.open(have, this.#plain(kind, a)),
+            phone: f.d.as === "phone" ? `${a}.${this.names.column(kind, f.name)}` : undefined,
+          },
         ];
       });
     if (fields.length === 0) return ["0"];
-    return words.map((word) => {
+    const digits = phoneTyped(search ?? "");
+    const rings =
+      digits === undefined
+        ? []
+        : fields.flatMap(({ phone, gate }) =>
+            phone === undefined ? [] : [`(${joined([ringsIn(phone, this.bind(digits)), gate])})`],
+          );
+    const worded = words.map((word) => {
       const w = this.alias();
       const open = fields.map(({ number, gate }) =>
         gate === undefined
@@ -1824,6 +1836,7 @@ export class Query {
       const hits = `SELECT ${w}.rid FROM kin_engine_words f JOIN kin_engine_words_of ${w} ON ${w}.word_id = f.rowid WHERE kin_engine_words MATCH ${this.bind(`"${word}"*`)} AND ${w}.kind = ${this.bind(this.names.kind(kind))} AND (${open.join(" OR ")})`;
       return correlated ? `EXISTS (${hits} AND ${w}.rid = ${a}.rid)` : `${a}.rid IN (${hits})`;
     });
+    return rings.length === 0 ? worded : [`((${joined(worded)}) OR ${rings.join(" OR ")})`];
   }
 }
 

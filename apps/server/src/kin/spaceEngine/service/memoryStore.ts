@@ -30,6 +30,7 @@ import { keepPrint } from "../keepPrint.ts";
 import { putBack } from "../many/putBack.ts";
 import { siftFor } from "../many/sift.ts";
 import { takeBack } from "../takeBack.ts";
+import { digitsOf, phoneTyped } from "../search/phones.ts";
 import { requestKey } from "../store/requestKey.ts";
 import { titlesOf } from "../store/titles.ts";
 import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
@@ -189,6 +190,11 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
     return !!mine && (!mine.see || mine.see(record)) && run(mine, where, record) === true;
   };
   const search = ask.search?.trim().toLowerCase();
+  const phone = phoneTyped(search ?? "");
+  const rings = (name: string, value: string) =>
+    phone !== undefined &&
+    c.kinds[ask.kind]!.fields[name]?.d.as === "phone" &&
+    digitsOf(value).includes(phone);
   let rows = room.state.by[ask.kind]!.filter(kept).map((record) => rowOf(room, at, record));
   if (ask.linked) rows = rows.filter((row) => row.cells[ask.linked!.field] !== undefined);
   if (search)
@@ -196,11 +202,10 @@ const listRows = (room: Room, who: Who, ask: ListAsk): ListAnswer | undefined =>
       Object.entries(row.cells).some(
         ([name, value]) =>
           (typeOf(c, ask.kind, name)?.t ?? "").startsWith("text") &&
-          [value].flat().some((one) =>
-            String(one ?? "")
-              .toLowerCase()
-              .includes(search),
-          ),
+          [value].flat().some((one) => {
+            const text = String(one ?? "");
+            return text.toLowerCase().includes(search) || rings(name, text);
+          }),
       ),
     );
   for (const filter of ask.filters ?? []) rows = rows.filter((row) => fitsFilter(row, filter));

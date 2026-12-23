@@ -20,6 +20,7 @@ import { filesNamed } from "../store/held.ts";
 import { openViewer, type Held, type Viewer } from "../store/viewer.ts";
 import type { Company } from "../types.ts";
 import { hasKeysTable, normalizeKey, prefixEnd, shortKeyOf } from "./keys.ts";
+import { ringsIn } from "./phones.ts";
 import {
   matchedWordsForPerson,
   parseSearchQuery,
@@ -163,11 +164,9 @@ const matchesIn = (
       ? []
       : texts.flatMap(({ field, gateOn }) => {
           if (field.d.as !== "phone") return [];
-          const digits = ["' '", "'-'", "'.'", "'/'", "'('", "')'"].reduce(
-            (text, mark) => `replace(${text}, ${mark}, '')`,
-            `${a}.${names.column(kind, field.name)}`,
-          );
-          return [`(${both([`instr(${digits}, ${q.bind(phone)}) > 0`, gateOn(a)])})`];
+          return [
+            `(${both([ringsIn(`${a}.${names.column(kind, field.name)}`, q.bind(phone)), gateOn(a)])})`,
+          ];
         });
   if (!worded && rings.length === 0) return undefined;
   const holds = [...(worded ? [`(${both(every.map(isIn))})`] : []), ...rings].join(" OR ");

@@ -5,6 +5,7 @@ import { stageLabels, standing, titleOf, typeIn, type Lookup } from "../service/
 import { kindWords, partLabel } from "../service/words.ts";
 import type { Raw, RawRow } from "../types.ts";
 import { shortKeyOf } from "./keys.ts";
+import { digitsOf, phoneTyped } from "./phones.ts";
 
 const SNIPPET_MAX = 110;
 const WORD_RE = /[\p{L}\p{N}\p{M}\p{Co}]+/gu;
@@ -17,13 +18,6 @@ export type ParsedQuery = {
   readonly normWords: ReadonlyArray<string>;
   /** The digits a phone number is known by, when that is what was typed. */
   readonly phone?: string;
-};
-
-export const digitsOf = (text: string) => text.replace(/\D+/g, "");
-/** People and phones write one number with or without its country, spaces and leading zero. */
-const phoneTyped = (raw: string) => {
-  const digits = digitsOf(raw);
-  return digits.length >= 7 && /^[\d\s()+./-]+$/.test(raw) ? digits.slice(-9) : undefined;
 };
 
 export const normalizeSearch = (text: string) =>
