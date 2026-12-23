@@ -326,6 +326,7 @@ export const postActCard = Effect.fn("SpaceActCard.post")(function* (
           widgetId: KinWidgetId.make(posted.widgetId),
           now,
           plans: [{ optionId: "option-1", plan }],
+          ...(more === true ? { again: true as const } : {}),
         }),
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
   );

@@ -587,14 +587,23 @@ export const sealPlans = Effect.fn("KinCardPlans.seal")(function* (input: {
   readonly widgetId: KinWidgetId;
   readonly plans: ReadonlyArray<{ readonly optionId: string; readonly plan: CardPlan }>;
   readonly now: number;
+  /** The same card posted again: its plan is taken as it is now, unless it was tapped already. */
+  readonly again?: true;
 }) {
   const sql = yield* SqlClient.SqlClient;
-  for (const one of input.plans)
+  for (const one of input.plans) {
+    const json = yield* encodePlan(one.plan).pipe(Effect.orDie);
     yield* sql`INSERT INTO kin_card_plans (org_id, widget_id, option_id, chat_id, plan_json,
         created_at)
-      VALUES (${input.orgId}, ${input.widgetId}, ${one.optionId}, ${input.chatId},
-        ${yield* encodePlan(one.plan).pipe(Effect.orDie)}, ${input.now})
+      VALUES (${input.orgId}, ${input.widgetId}, ${one.optionId}, ${input.chatId}, ${json},
+        ${input.now})
       ON CONFLICT (org_id, widget_id, option_id) DO NOTHING`;
+    if (input.again)
+      yield* sql`UPDATE kin_card_plans SET plan_json = ${json}
+        WHERE org_id = ${input.orgId} AND widget_id = ${input.widgetId}
+          AND option_id = ${one.optionId} AND chat_id = ${input.chatId}
+          AND ran_message_id IS NULL`;
+  }
 });
 
 /** The plan an option runs, and the message of the tap that ran it; undefined for a plain option. */

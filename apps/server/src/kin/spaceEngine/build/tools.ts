@@ -1452,7 +1452,7 @@ const runDo = Effect.fnUntraced(function* (lead: Lead, input: typeof SpaceDoInpu
         ok: false as const,
         waiting: true as const,
         card: `${prepared.question}\n${prepared.detail}`,
-        say: `Not saved yet: it waits for a tap on the card in this chat${input.more ? ", which wakes you to do the rest" : ". The tap doesn't wake you, so promise nothing after it"}. Don't repeat the card.`,
+        say: `Not saved yet: it waits for a tap on the card in this chat${input.more ? ", which wakes you to do the rest" : ". The tap doesn't wake you: with more to do after it, send this same call again with more, and never ask them to say it's done"}. Don't repeat the card.`,
       };
     }),
   });
@@ -1546,7 +1546,7 @@ export const spaceFindTool = Tool.make("space_find", {
 export const spaceDoTool = Tool.make("space_do", {
   ...shared,
   description:
-    "Add (with parts via $name), edit, move or reverse records in a Space, all or none. What needs a person's tap posts a card. Pass refusals on.",
+    "Add, edit, move or reverse records in a Space, all or none, one card if it needs a tap: add ($name) and issue go together. Pass refusals on.",
   parameters: SpaceDoInput,
   success: SpaceDoResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

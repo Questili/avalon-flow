@@ -702,7 +702,7 @@ export const prepareActCard = Effect.fn("SpaceActCard.prepare")(function* (input
         : `${did}${sections[0]!.heading.slice(verbs.length)}`;
   }
   if (first !== undefined && (others.length === 0 || addsParts)) {
-    button = cutText(`${first.verbs} ${addsParts || !first.title ? first.noun : first.title}`, 40);
+    button = cutText(`${first.verbs} ${first.noun}`, 40);
     const count = parts.length === 1 ? oneOf(c.def, partKind!) : manyOf(c.def, partKind ?? "");
     const withParts = addsParts
       ? ` with ${parts.length} ${partKinds.size === 1 ? count : "parts"}`
