@@ -489,6 +489,26 @@ describe("files on records", () => {
       const [bill] = yield* sql<{ untrusted: number }>`SELECT untrusted FROM kin_files
         WHERE name = 'Bill.txt'`;
       assert.strictEqual(bill?.untrusted, 1, "a file that came by mail keeps its outside mark");
+      // The pages of an old invoice were all made under one name: each says its number, and is a PDF.
+      const sent = "kin-chat-00000000-0000-4000-8000-0000000000dd-pdf";
+      NodeFS.writeFileSync(`${stateDir}/attachments/${sent}.pdf`, "%PDF-1.7");
+      const made = JSON.stringify({
+        name: "invoice.pdf",
+        mimeType: "application/pdf",
+        recipe: {},
+        number: "INV/7",
+      });
+      yield* sql`INSERT INTO kin_docs (org_id, record_id, key, title, owner_kind, owner_id,
+          created_by_kind, origin_key, created_at, updated_at)
+        VALUES (${orgId}, 'rec_doc', 'D-7', 'Invoice', 'person', ${rhea}, 'person', 'x', 1, 1)`;
+      yield* sql`INSERT INTO kin_doc_versions (org_id, record_id, version, body_kind, title, kind,
+          summary, operations_json, actor_kind, via, origin_key, created_at, file_attachment_id, file_json)
+        VALUES (${orgId}, 'rec_doc', 2, 'file', 'Invoice', 'rewritten', '', '[]', 'person', 'owner',
+          'rd-1', 1, ${sent}, ${made})`;
+      yield* sql.unsafe(`UPDATE kin_k_${at!.kind} SET f_${at!.field} = ?`, [sent]);
+      yield* files.syncDocs(orgId);
+      const pdf = yield* sql`SELECT name FROM kin_files WHERE mime_type = 'application/pdf'`;
+      assert.deepStrictEqual(pdf, [{ name: "Invoice INV-7, version 2.pdf" }]);
       yield* role(meera);
       assert.isFalse(yield* opens(member, file));
     }));

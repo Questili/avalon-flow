@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { KIN_WEEKDAYS } from "@t3tools/client-runtime/kin/kinCheckIns";
 import { KIN_COMPANY } from "@t3tools/client-runtime/kin/kinCompanyProfile";
@@ -22,17 +21,11 @@ import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-import { KinLoadFailed } from "./components/KinLoadFailed";
-import {
-  KinGateView,
-  KinWorkLoading,
-  KinWorkTextField,
-  useKinAskBeforeDiscard,
-} from "./components/KinWorkPieces";
+import { KinWorkTextField, useKinAskBeforeDiscard } from "./components/KinWorkPieces";
 import { FormMessage, FormShell, NO_LINK, targetOf } from "./components/KinFormShell";
+import { KinCompanyEditing } from "./KinCompanyForm";
 import { kinClient } from "./state/kinClient";
-import { kinHostConnected, useKinGate } from "./state/useKinHost";
-import { useKinCompanyProfile } from "./state/useKinMoney";
+import { kinHostConnected } from "./state/useKinHost";
 import type { KinWorkTarget } from "./state/useKinWork";
 
 /** Which days the company works, under Company details. */
@@ -80,39 +73,7 @@ export function KinWorkdaysFormScreen({ route }: StaticScreenProps<KinWorkdaysFo
   return target === null ? (
     <FormMessage title={m(KIN_WORKDAYS.edit)}>{NO_LINK}</FormMessage>
   ) : (
-    <WorkdaysRead {...target} />
-  );
-}
-
-function WorkdaysRead(props: KinWorkTarget) {
-  const m = useMessages();
-  const gate = useKinGate(
-    kinClient.companyRead.permissionStateAtom(props.environmentId),
-    props.environmentId,
-  );
-  const canEdit = useAtomValue(kinClient.companyProfileSet.permissionAtom(props.environmentId));
-  const { state, refresh } = useKinCompanyProfile(props, gate === null);
-  if (gate === null && canEdit && state._tag === "ready")
-    return <WorkdaysForm {...props} profile={state.value} refresh={refresh} />;
-  return (
-    <FormMessage title={m(KIN_WORKDAYS.edit)}>
-      {gate !== null || !canEdit || state._tag === "refused" ? (
-        <KinGateView
-          gate={gate ?? "refused"}
-          refused={KIN_COMPANY.onlyOwner}
-          label={KIN_COMPANY.title}
-        />
-      ) : state._tag === "loading" ? (
-        <KinWorkLoading label={KIN_COMPANY.loading} />
-      ) : (
-        <KinLoadFailed
-          variant="sheet"
-          title={KIN_COMPANY.loadFailed}
-          cause={state._tag === "failed" ? state.cause : null}
-          onRetry={refresh}
-        />
-      )}
-    </FormMessage>
+    <KinCompanyEditing {...target} title={m(KIN_WORKDAYS.edit)} form={WorkdaysForm} />
   );
 }
 

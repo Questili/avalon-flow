@@ -1,4 +1,5 @@
 import { kinChartView } from "@t3tools/client-runtime/kin/kinChart";
+import { kinCellReach } from "@t3tools/client-runtime/kin/engine/cells";
 import type {
   KinBarsLook,
   KinCellLook,
@@ -112,13 +113,8 @@ export function EngineBars(props: {
   );
 }
 
-const LINKS: Partial<Record<KinCellLook["role"], (text: string) => string>> = {
-  phone: (text) => `tel:${text.replaceAll(/[^\d+]/g, "")}`,
-  email: (text) => `mailto:${text}`,
-  address: (text) =>
-    `${Platform.OS === "ios" ? "https://maps.apple.com/" : "geo:0,0"}?q=${encodeURIComponent(text)}`,
-  web: (text) => (/^https?:\/\//i.test(text) ? text : `https://${text}`),
-};
+const mapUrl = (query: string) =>
+  `${Platform.OS === "ios" ? "https://maps.apple.com/" : "geo:0,0"}?q=${query}`;
 /** Longer than this wraps under its label rather than being cut at the row's end. */
 export const FITS_BESIDE = 18;
 
@@ -172,28 +168,33 @@ function Field(props: {
     label: cell.label,
     ...(value === "" ? {} : beside ? { detail: value } : { description: value }),
   };
-  const url = cell.text === null ? undefined : LINKS[cell.role]?.(cell.text);
   const edit = cell.column.editable ? acts.onEdit : null;
-  const opens = cell.parts.flatMap((part) =>
-    type._tag === "link" && part.id !== null
-      ? [{ id: part.id, text: part.text, kind: type.kind }]
-      : [],
-  );
+  const opens = [
+    ...cell.parts.flatMap((part) => {
+      const { id } = part;
+      return type._tag === "link" && id !== null
+        ? [{ key: id, text: part.text, open: () => acts.onOpen(id, type.kind) }]
+        : [];
+    }),
+    ...kinCellReach(cell.role, props.raw, mapUrl).map(({ text, url }) => ({
+      key: text,
+      text,
+      open: () => void tryOpenExternalUrl(url),
+    })),
+  ];
   return (
     <>
-      {url !== undefined ? (
-        <ListRow {...words} onPress={() => void tryOpenExternalUrl(url)} />
-      ) : opens.length > 0 ? (
+      {opens.length > 0 ? (
         opens.map((one, index) => (
           <ListRow
-            key={one.id}
+            key={one.key}
             label={index === 0 ? cell.label : one.text}
             {...(index > 0
               ? {}
               : one.text.length <= limit
                 ? { detail: one.text }
                 : { description: one.text })}
-            onPress={() => acts.onOpen(one.id, one.kind)}
+            onPress={one.open}
           />
         ))
       ) : type._tag === "file" && cell.parts.length > 0 ? (

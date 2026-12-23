@@ -22,6 +22,7 @@ export type Given =
   | { readonly is: "person"; readonly value: string }
   | { readonly is: "people"; readonly value: ReadonlyArray<string> }
   | { readonly is: "file"; readonly value: string }
+  | { readonly is: "files"; readonly value: ReadonlyArray<string> }
   | { readonly is: "link"; readonly value: string; readonly to: string };
 type Line = { readonly from: Brought["from"] };
 export type OwnEntry = {
@@ -200,6 +201,11 @@ export const fieldFor = (
       };
     case "yesno":
       return { def: { words, type: "choice", of: ["yes", "no"] }, read: plainText };
+    case "files":
+      return {
+        def: { words, type: "file", many: true },
+        read: (one) => (Array.isArray(one.value) ? [...one.value] : [String(one.value)]),
+      };
     case "money":
       return {
         def: { words, type: "money", signed: true },

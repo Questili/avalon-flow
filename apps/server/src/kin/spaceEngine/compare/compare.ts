@@ -138,6 +138,7 @@ const DIFFERS: Partial<Record<Topic, ReadonlyArray<string>>> = {
   credit_differs: ["status", "owed", "overdue", "due", "withheld"],
   paid_over: ["status", "owed", "overdue", "due"],
   no_amount: ["state"],
+  lines_priced: ["amount"],
 };
 /** Counts on a record that others stand on, and those others when they are meant to differ. */
 const STANDS_ON: Partial<Record<Topic, ReadonlyArray<string>>> = {

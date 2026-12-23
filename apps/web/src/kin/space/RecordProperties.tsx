@@ -11,6 +11,7 @@ import {
   type KinSpaceList,
   type KinSpaceRow,
 } from "@t3tools/contracts";
+import { ArrowUpRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Input } from "../../components/ui/input";
@@ -34,11 +35,45 @@ import { ChoiceValue, FieldValue, NoValue, PersonValue } from "./values";
 const QUIET_FIELD =
   "-ms-2 flex w-[calc(100%+0.5rem)] min-w-0 items-center rounded-md border border-transparent text-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-foreground/[0.04] has-focus-visible:border-ring has-focus-visible:bg-background has-focus-visible:ring-2 has-focus-visible:ring-ring/20 has-focus-visible:ring-inset [&_input]:px-2 [&_textarea]:px-2";
 
+/** What a field names that can be opened: another record, or a number, address or website. */
+export interface RecordLink {
+  readonly text: string;
+  readonly open?: (() => void) | undefined;
+  readonly url?: string;
+}
+const LINK =
+  "inline-flex min-h-9 cursor-pointer items-center rounded-sm text-start text-primary wrap-anywhere underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset dark:text-info-foreground";
+
+function RecordLinks({ links }: { readonly links: ReadonlyArray<RecordLink> }) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3">
+      {links.map(({ open, text, url }) =>
+        url !== undefined ? (
+          <a key={text} href={url} target="_blank" rel="noreferrer" className={LINK}>
+            {text}
+          </a>
+        ) : open !== undefined ? (
+          <button key={text} type="button" className={LINK} onClick={open}>
+            {text}
+          </button>
+        ) : (
+          <span key={text} className="wrap-anywhere">
+            {text}
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
+
 function ReadValue(props: {
   readonly kit: FieldKit;
   readonly row: KinSpaceRow;
   readonly field: KinSpaceField;
+  readonly links: ReadonlyArray<RecordLink>;
 }) {
+  if (props.links.some((one) => one.open !== undefined || one.url !== undefined))
+    return <RecordLinks links={props.links} />;
   const shown = (
     <FieldValue kit={props.kit} field={props.field} row={props.row} name={props.field.name} />
   );
@@ -201,18 +236,22 @@ function TextEditor(props: {
   );
 }
 
+const NONE: ReadonlyArray<RecordLink> = [];
 /** A record's fields, as quiet editors where this reader may change them. */
 export function RecordProperties(props: {
   readonly kit: FieldKit;
   readonly list: KinSpaceList;
   readonly row: KinSpaceRow;
   readonly fields: readonly KinSpaceField[];
+  readonly linksOf?: ((name: string) => ReadonlyArray<RecordLink>) | undefined;
 }) {
   const { kit, list, row, fields } = props;
   return (
     <dl className="grid grid-cols-[min(34%,8rem)_minmax(0,1fr)] items-start gap-x-4 gap-y-1">
       {fields.map((field) => {
         const name = field.name;
+        const links = props.linksOf?.(name) ?? NONE;
+        const reach = links.length === 1 ? links[0]?.url : undefined;
         const id = `${row.key}-${name}`;
         // A status with no move left out of it reads as its value, not as a picker of one.
         const editable =
@@ -227,9 +266,22 @@ export function RecordProperties(props: {
             </dt>
             <dd className="flex min-h-9 min-w-0 items-center text-sm text-foreground">
               {editable ? (
-                <FieldEditor kit={kit} list={list} row={row} field={field} id={id} />
+                <>
+                  <FieldEditor kit={kit} list={list} row={row} field={field} id={id} />
+                  {reach === undefined ? null : (
+                    <a
+                      href={reach}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={links[0]!.text}
+                      className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    >
+                      <ArrowUpRightIcon aria-hidden className="size-4" />
+                    </a>
+                  )}
+                </>
               ) : (
-                <ReadValue kit={kit} row={row} field={field} />
+                <ReadValue kit={kit} row={row} field={field} links={links} />
               )}
             </dd>
           </div>

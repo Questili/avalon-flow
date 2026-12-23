@@ -2,8 +2,8 @@ import { formatKinMoney } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import type { LeftOut, Topic } from "../compare/left.ts";
-import type { TransferResult } from "./transfer.ts";
-import { SIGHT } from "./verify.ts";
+import { NEEDS_A_FIX, type TransferResult } from "./transfer.ts";
+import { SIGHT, STUCK } from "./verify.ts";
 
 const KIND_LABELS: Readonly<Record<string, string>> = {
   touches: "Contacts logged with clients",
@@ -38,7 +38,10 @@ const some = (all: ReadonlyArray<string>, most = SHOWN) => [
 ];
 
 const GROUPS: ReadonlyArray<readonly [LeftOut["group"], string]> = [
-  ["first", "Do these first, then rehearse again:"],
+  [
+    "first",
+    "Do these first, in the version you use today. After the update their cards no longer answer. Then rehearse again:",
+  ],
   ["changed", "Came over, but not quite as it was:"],
   ["sight", "What someone can open or change is different:"],
   ["stays", "Stays behind, kept with the old lists:"],
@@ -95,8 +98,14 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
       "  1. Stop Avalon Flow.",
       `  2. rm -f "${dbPath}-wal" "${dbPath}-shm"`,
       `  3. cp "${result.backupPath}" "${dbPath}"`,
-      "  4. Start Avalon Flow.",
+      "  4. Start the version you used before the move. This one has no old lists to show.",
       "Step 2 matters: old changes left beside the backup would damage it.",
+    );
+  if (result.earlierBackups.length > 0)
+    lines.push(
+      "",
+      "Whole copies of the database are here from runs that were cut off. Delete them once this has worked, as each takes as much room as the database:",
+      ...result.earlierBackups.map((one) => `  ${one}`),
     );
   lines.push(
     "",
@@ -128,21 +137,18 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
     lines.push(
       `${inside} old messages, cards and notices name something by the id it had. They are left as written, and still open it.`,
     );
-  if (verification.toFix.length > 0) {
-    lines.push("", "Moved as they were, but the next change to them will ask for a fix:");
-    for (const one of verification.toFix)
-      lines.push(`  ${one.records.length} (${some(one.records, 8).join(", ")}): ${one.say}`);
-  }
   lines.push("", "Checked:");
   for (const check of verification.checks)
     lines.push(`  ${check.ok ? "Same" : "DIFFERENT"}: ${check.name} (${check.checked})`);
   if (!verification.ok)
     lines.push("", "Differences:", ...some(verification.mismatches).map((one) => `  ${one}`));
-  if (verification.checks.some((one) => one.name === SIGHT && !one.ok))
+  const failed = verification.checks.filter((one) => !one.ok).map((one) => one.name);
+  if (failed.includes(SIGHT))
     lines.push(
       "",
-      "Nobody may read more after the move than before. For each one above, mark it for owners only, or let that person open what it belongs to. Then rehearse again.",
+      "Nobody may read more after the move than before. For each one of these, mark it for owners only in the version you use today, or let that person open what it belongs to. Then rehearse again.",
     );
+  if (failed.some((name) => name !== SIGHT && name !== STUCK)) lines.push("", NEEDS_A_FIX);
   if (result.dryRun && verification.ok)
     lines.push(
       "",
@@ -150,7 +156,7 @@ export const describeTransfer = (result: TransferResult, dbPath: string): string
       ...(result.code === ""
         ? []
         : [
-            "That code says yes to exactly what stays behind above. If the list changes, so does the code.",
+            "That code says yes to the list above. More of the same doesn't change it. Something new to do first, a new kind of difference, or anyone reading or changing more or less than it says does.",
           ]),
     );
   return lines.join("\n");

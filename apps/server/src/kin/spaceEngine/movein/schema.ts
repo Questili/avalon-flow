@@ -42,6 +42,17 @@ export const closeOldLists = Effect.fn("SpaceMovein.closeOldLists")(function* ()
         BEGIN SELECT RAISE(ABORT, '${CLOSED}'); END`);
 });
 
+/**
+ * Whether the company still has its old lists to move. A Space made before that would stand in the
+ * move's way, and the move is for a company with none.
+ */
+export const hasYetToMove = Effect.fn("SpaceMovein.hasYetToMove")(function* (orgId: string) {
+  if ((yield* readMoveinRecord(orgId)) !== undefined) return false;
+  const sql = yield* SqlClient.SqlClient;
+  const old = yield* sql`SELECT 1 FROM kin_records WHERE org_id = ${orgId} LIMIT 1`;
+  return old.length > 0;
+});
+
 /** Reads whether this company has already completed its one-time move to Spaces. */
 export const readMoveinRecord = Effect.fn("SpaceMovein.readRecord")(function* (orgId: string) {
   const sql = yield* SqlClient.SqlClient;
