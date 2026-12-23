@@ -44,7 +44,7 @@ import {
   companyMoneyState,
   homeCurrency,
 } from "../../../work/companyProfile.ts";
-import { regionOf } from "../../../work/region.ts";
+import { regionOf } from "@t3tools/contracts";
 import {
   FUNDED_BY,
   fundedByRefusal,

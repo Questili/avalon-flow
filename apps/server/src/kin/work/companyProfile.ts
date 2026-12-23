@@ -1,5 +1,6 @@
 import {
   KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   KIN_TEXT_LOCALE,
   KinChatError,
   KinCompanyLogo,
@@ -9,6 +10,10 @@ import {
   type KinCompanyTax,
   type KinOrgId,
   KinPersonId,
+  localeOf,
+  regionOf,
+  unregisteredTax,
+  usualDaysOff,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -22,7 +27,7 @@ import { holds } from "../people/handoverRows.ts";
 import { countryCurrency } from "./countryCurrency.ts";
 import { referenceView } from "./referenceRates.ts";
 import { iso } from "./recordRows.ts";
-import { localeOf, regionOf, unregisteredTax, usualDaysOff } from "./region.ts";
+import { homeMoneyKept, settleCurrency } from "./homeMoney.ts";
 
 /**
  * The company profile: legal name, address, tax ids, bank details, logo and brand, one sensitive
@@ -90,12 +95,20 @@ export interface CompanyMoney {
   readonly homeCurrency: string;
   readonly country: string | null;
   readonly financialYearStartMonth: number;
-  /** Null for India, whose GST the invoice recipe works out, and for a company with none. */
+  /** Null where the tax is split by state, which the invoice works out, and for a company with none. */
   readonly tax: KinCompanyTax | null;
 }
 
 /** The country of a profile stored before countries: India's for rupees, else none. */
 export const countryBefore = (home: string) => (home === KIN_DEFAULT_HOME_CURRENCY ? "IN" : null);
+
+/** The tax a country starts a company with: its one tax with no rate yet. */
+const taxOf = (country: string | null | undefined): KinCompanyTax | null => {
+  const region = regionOf(country);
+  return region === undefined || region.tax === null || region.byState !== undefined
+    ? null
+    : { name: region.tax, rate: null, pricesInclude: null };
+};
 
 /**
  * The profile as it reads: one stored before countries is in India when it keeps rupees, else in
@@ -110,14 +123,7 @@ const moneyOf = (profile: KinCompanyProfileData): CompanyMoney => {
     country,
     financialYearStartMonth:
       profile.financialYearStartMonth ?? region?.financialYearStartMonth ?? 1,
-    tax:
-      country === "IN"
-        ? null
-        : profile.tax !== undefined
-          ? profile.tax
-          : region === undefined
-            ? null
-            : { name: region.tax, rate: null, pricesInclude: null },
+    tax: region?.byState === undefined && profile.tax !== undefined ? profile.tax : taxOf(country),
   };
 };
 
@@ -127,6 +133,7 @@ const moneyOf = (profile: KinCompanyProfileData): CompanyMoney => {
  */
 export const newCompanyProfileJson = encodeProfile({
   ...EMPTY,
+  homeCurrency: KIN_NO_CURRENCY,
   country: null,
   countryPending: true,
 });
@@ -156,10 +163,12 @@ const storedProfile = Effect.fn("KinCompanyProfile.stored")(function* (orgId: Ki
     }),
   );
   const pending = countryPending === true;
+  // One made before companies waited without a currency was stored in rupees nobody chose.
+  const unchosen = pending && data.homeCurrency === KIN_DEFAULT_HOME_CURRENCY;
   const waiting = pending ? (countryWaiting ?? []) : [];
   // The new company's row (updated_at 0) was never saved: its forms still offer the device's country.
   return {
-    data,
+    data: unchosen ? { ...data, homeCurrency: KIN_NO_CURRENCY } : data,
     hasRow: true,
     pending,
     waiting,
@@ -179,7 +188,8 @@ export const countryAskProfile = Effect.fn("KinCompanyProfile.countryAskProfile"
     ask: stored.countryAsk,
     country: moneyOf(stored.data).country,
     company: stored.data.tradeName || stored.data.legalName,
-    taxNumber: stored.data.gstin !== null || stored.data.pan !== null,
+    /** Numbers only India gives. */
+    indian: stored.data.gstin !== null || stored.data.pan !== null,
     homeCurrency: stored.data.homeCurrency,
   };
 });
@@ -332,6 +342,12 @@ const profileOf = (stored: Effect.Success<ReturnType<typeof storedProfile>>) => 
   } satisfies KinCompanyProfile;
 };
 
+/** The days a company works, 0 for Sunday: those of anyone who hasn't said their own. */
+export const workingDays = Effect.fn("KinCompanyProfile.workingDays")(function* (orgId: KinOrgId) {
+  const { daysOff } = profileOf(yield* storedProfile(orgId));
+  return [0, 1, 2, 3, 4, 5, 6].filter((day) => !daysOff.includes(day));
+});
+
 /** The reference rates a company with them on reads, into its home currency. */
 const withReference = Effect.fn("KinCompanyProfile.withReference")(function* (
   stored: Effect.Success<ReturnType<typeof storedProfile>>,
@@ -449,12 +465,8 @@ export const notRegisteredFact = (
 
 /** The company's money as it reads; a company that never set one, or can't be read, is the default. */
 export const companyMoney = Effect.fn("KinCompanyProfile.money")(function* (orgId: KinOrgId) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ json: string }>`SELECT profile_json AS json
-    FROM kin_company_profile WHERE org_id = ${orgId}`.pipe(Effect.orElseSucceed(() => []));
-  return moneyOf(
-    row === undefined ? EMPTY : Option.getOrElse(decodeProfile(row.json), () => EMPTY),
-  );
+  const stored = yield* storedProfile(orgId).pipe(Effect.orElseSucceed(() => ({ data: EMPTY })));
+  return moneyOf(stored.data);
 });
 
 /** What the company keeps its books in: an amount that names no currency is in it. */
@@ -471,34 +483,29 @@ export interface TextClock {
 }
 
 /**
- * The locale of what the server writes for this company's people: its country's (en-IN and a
- * 12-hour clock in India, en-GB in the UK, en-US in the US), `KIN_TEXT_LOCALE` where it has none.
+ * The locale of what the server writes for this company's people: its country's (a 12-hour clock
+ * in India, the month first in the US), `KIN_TEXT_LOCALE` where it has none.
  * Agent-facing text stays in `KIN_TEXT_LOCALE` so prompts don't move.
  */
 export const textLocale = Effect.fn("KinCompanyProfile.textLocale")(function* (orgId: KinOrgId) {
-  const money = yield* companyMoney(orgId);
-  return localeOf(money.country, money.homeCurrency) ?? KIN_TEXT_LOCALE;
+  return localeOf((yield* companyMoney(orgId)).country) ?? KIN_TEXT_LOCALE;
 });
 
 /**
  * A change of country brings that country's currency, year and tax for whichever of them the
- * same change doesn't give; a country with no row keeps the currency and has no tax, unless it is
- * the first a new company chooses: that takes its country's currency (`countryCurrency.ts`).
+ * same change doesn't give. The currency stays where money is already kept in it: those amounts
+ * have no other, and would read as so many of the new one.
  */
-const followCountry = (data: KinCompanyProfileData, patch: ProfilePatch, pending: boolean) => {
+const followCountry = (data: KinCompanyProfileData, patch: ProfilePatch, keeps: boolean) => {
   if (patch.country === undefined || patch.country === moneyOf(data).country) return {};
-  const region = regionOf(patch.country);
-  const currency =
-    region?.currency ??
-    (pending && patch.country !== null ? countryCurrency(patch.country) : undefined);
+  const currency = patch.country === null ? undefined : countryCurrency(patch.country);
   return {
-    ...(currency === undefined ? {} : { homeCurrency: currency }),
-    financialYearStartMonth: region?.financialYearStartMonth ?? 1,
+    ...(currency === undefined || keeps ? {} : { homeCurrency: currency }),
+    financialYearStartMonth: regionOf(patch.country)?.financialYearStartMonth ?? 1,
     daysOff: undefined,
-    tax:
-      region === undefined || patch.country === "IN"
-        ? null
-        : { name: region.tax, rate: null, pricesInclude: null },
+    tax: taxOf(patch.country),
+    secondTax: undefined,
+    taxNumber: undefined,
   };
 };
 
@@ -526,12 +533,26 @@ export const setProfile = Effect.fn("KinCompanyProfile.set")(function* (
           reason: "invalid_state",
           message: "A company with a tax number is registered for its tax: send one or the other.",
         });
+      const keeps = !pending && (yield* homeMoneyKept(orgId));
+      if (keeps && patch.homeCurrency !== undefined && patch.homeCurrency !== data.homeCurrency)
+        return yield* new KinChatError({
+          reason: "invalid_state",
+          message: `Your books already hold amounts in ${data.homeCurrency}, so they stay in it. An invoice, quote or bill can be in any currency.`,
+        });
+      const country = patch.country === undefined ? moneyOf(data).country : patch.country;
+      const own = regionOf(country)?.ownTaxNumber;
+      if (
+        typeof patch.taxNumber === "string" &&
+        own &&
+        !new RegExp(`^${own.like}$`).test(patch.taxNumber)
+      )
+        return yield* new KinChatError({ reason: "invalid_state", message: own.say });
       const { bank, brand, ...rest } = patch;
       const given = <A extends object>(value: A | undefined) =>
         Object.fromEntries(Object.entries(value ?? {}).filter(([, one]) => one !== undefined));
       const { taxRegistered: _said, ...merged }: KinCompanyProfileData = {
         ...data,
-        ...followCountry(data, patch, pending),
+        ...followCountry(data, patch, keeps),
         ...given(rest),
         bank: { ...data.bank, ...given(bank) },
         brand: { ...data.brand, ...given(brand) },
@@ -554,6 +575,7 @@ export const setProfile = Effect.fn("KinCompanyProfile.set")(function* (
         ...(pending ? { countryPending: true as const } : {}),
         ...(pending && waiting.length > 0 ? { countryWaiting: waiting } : {}),
       });
+      if (pending && !stillPending) yield* settleCurrency(orgId, next.homeCurrency);
       const json = yield* encodeProfile(preserved(next, stillPending));
       if (json === (yield* encodeProfile(preserved(data, pending))))
         return yield* readProfile(orgId);
@@ -595,6 +617,7 @@ const LABELS: Record<
     | "country"
     | "financialYearStartMonth"
     | "tax"
+    | "secondTax"
     | "taxRegistered"
     | "daysOff"
     | "holidays"
@@ -602,6 +625,7 @@ const LABELS: Record<
   >,
   string
 > = {
+  taxNumber: "Tax number",
   gstin: "GSTIN",
   pan: "PAN",
   placeOfSupply: "Place of supply",
@@ -619,6 +643,8 @@ const BANK_LABELS: Record<keyof KinCompanyProfileData["bank"], string> = {
   bankName: "Bank name",
   branch: "Bank branch",
   upi: "UPI",
+  code: "Bank code",
+  swift: "SWIFT or BIC",
 };
 const BRAND_LABELS: Record<keyof KinCompanyProfileData["brand"], string> = {
   primaryColor: "Brand colour",
@@ -636,14 +662,17 @@ const logoLine = (logo: KinCompanyLogo | null) =>
  * and tax ids first, since they go on invoices.
  */
 export const changeLines = (current: KinCompanyProfileData, patch: ProfilePatch) => {
+  const region = regionOf(patch.country === undefined ? moneyOf(current).country : patch.country);
+  const labels = { ...LABELS, taxNumber: region?.taxIdLabel ?? LABELS.taxNumber };
+  const bankLabels = { ...BANK_LABELS, code: region?.bankCode?.label ?? BANK_LABELS.code };
   const line = (label: string, from: string | null, to: string | null | undefined) =>
     to === undefined || to === from ? [] : [`${label}: ${from ?? "none"} → ${to ?? "cleared"}`];
   return [
     ...(Object.keys(BANK_LABELS) as Array<keyof typeof BANK_LABELS>).flatMap((key) =>
-      line(BANK_LABELS[key], current.bank[key], patch.bank?.[key]),
+      line(bankLabels[key], current.bank[key] ?? null, patch.bank?.[key]),
     ),
     ...(Object.keys(LABELS) as Array<keyof typeof LABELS>).flatMap((key) =>
-      line(LABELS[key], current[key] ?? null, patch[key]),
+      line(labels[key], current[key] ?? null, patch[key]),
     ),
     ...(patch.logo === undefined || patch.logo?.sha256 === current.logo?.sha256
       ? []
@@ -665,6 +694,7 @@ export const changesInvoiceFacts = (current: KinCompanyProfileData, patch: Profi
   const {
     bank: _bank,
     gstin: _gstin,
+    taxNumber: _taxNumber,
     pan: _pan,
     placeOfSupply: _placeOfSupply,
     sac: _sac,

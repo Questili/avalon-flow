@@ -92,7 +92,9 @@ export const KIN_SETTINGS_SEARCH_ITEMS = [
     id: "company-details",
     title: "Company details",
     to: "/settings/company",
-    searchTerms: ["kin legal name address gstin pan tax bank account ifsc upi invoice"],
+    searchTerms: [
+      "kin legal name address tax number vat gst gstin ein bank account iban ifsc sort code routing upi invoice",
+    ],
   },
   {
     id: "kin-working-days",

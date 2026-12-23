@@ -21,7 +21,12 @@ import { kinListSend } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_SETTINGS_COPY } from "@t3tools/client-runtime/kin/kinSettingsSpread";
 import { kinFormTyped } from "@t3tools/client-runtime/kin/kinWorkForms";
 
-import type { EnvironmentId, KinAttachment, KinCompanyProfile } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type KinAttachment,
+  type KinCompanyProfile,
+  regionWords,
+} from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ImageUpIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -90,11 +95,13 @@ function SampleHeader(props: {
               {name}
             </p>
             <p className="text-xs" style={{ color: sample.secondary }}>
-              {props.profile.gstin === null ? "Invoice" : "Tax invoice"}
+              {props.profile.taxRegistered === false
+                ? "Invoice"
+                : regionWords(props.profile.country).invoice}
             </p>
           </div>
           <p className="text-right text-xs tabular-nums" style={{ color: sample.secondary }}>
-            INV/26-27/001
+            INV/001
           </p>
         </div>
         <div className="h-0.5 rounded-full" style={{ backgroundColor: sample.primary }} />

@@ -1,7 +1,7 @@
 // textShapes.ts: what `as` says of a text field: how it is written, checked and kept in the company's country.
 import { kinPlaces, kinPlacesNamed, KIN_GST_STATES } from "@t3tools/contracts";
 
-import { regionOf } from "../work/region.ts";
+import { regionOf } from "@t3tools/contracts";
 import { EMAIL } from "./email.ts";
 import { near } from "./parse.ts";
 

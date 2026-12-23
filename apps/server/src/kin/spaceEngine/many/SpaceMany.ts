@@ -1,5 +1,5 @@
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   KIN_ENGINE_MANY_MAX,
   KinChatError,
   type KinEngineManyApplied,
@@ -388,7 +388,7 @@ const make = Effect.gen(function* () {
                   titles: new Map(),
                   people: new Map(),
                   files: new Map(),
-                  home: asker.home ?? KIN_DEFAULT_HOME_CURRENCY,
+                  home: asker.home ?? KIN_NO_CURRENCY,
                 },
               },
               kindName,

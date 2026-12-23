@@ -437,7 +437,7 @@ const todayFor = Effect.fn("SpaceCompare.today")(function* (
             supplier: filed.client,
             project: filed.project,
             paid_with:
-              { bank: "bank transfer", upi: "UPI" }[fieldText(fields, "paidWith") ?? ""] ??
+              { bank: "bank transfer", upi: "payment app" }[fieldText(fields, "paidWith") ?? ""] ??
               fieldText(fields, "paidWith"),
             paid_by: fieldText(fields, "paidBy")?.replace("person:", ""),
             tax:

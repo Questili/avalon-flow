@@ -1,6 +1,6 @@
 // What a list is and how it is drawn, for a page and for a view alike.
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   type KinEngineCard,
   type KinEngineDoable,
   type KinEngineListBlock,
@@ -103,7 +103,7 @@ export const begin = Effect.fn("SpacePages.begin")(function* (drawing: Drawing) 
   const details = drawing.store.details && (yield* drawing.store.details(drawing.org));
   const outlines = outlinesFor(company);
   const rights = rightsOf(company.c, drawing.who);
-  const home = drawing.home ?? KIN_DEFAULT_HOME_CURRENCY;
+  const home = drawing.home ?? KIN_NO_CURRENCY;
   const holders = holdersOf(outlines, company.paused);
   return { ...drawing, home, details, company, c: company.c, outlines, holders, rights };
 });

@@ -1,11 +1,16 @@
-import type { KinOrgId } from "@t3tools/contracts";
+import {
+  type KinOrgId,
+  type KinSecondTax,
+  paperOf,
+  regionOf,
+  unregisteredTax,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import { type CompanyMoney, readProfile, recordingCurrency } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
-import { unregisteredTax } from "../work/region.ts";
 import { logoFile, logoPath } from "./brand.ts";
 import { GST_REGIME, type TaxRegime } from "./compute.ts";
 import {
@@ -28,6 +33,7 @@ import {
  */
 export const taxRegimeOf = (
   money: Pick<CompanyMoney, "country" | "tax"> & {
+    readonly secondTax?: KinSecondTax | null | undefined;
     readonly taxRegistered?: false | null | undefined;
   },
 ): TaxRegime => {
@@ -35,19 +41,21 @@ export const taxRegimeOf = (
     money.taxRegistered === false
       ? { notRegistered: unregisteredTax(money.country, money.tax?.name).line }
       : {};
-  return money.country === "IN"
+  const second = money.secondTax;
+  return regionOf(money.country)?.byState !== undefined
     ? { ...GST_REGIME, ...unregistered }
     : {
         _tag: "flat",
         name: money.tax?.name ?? "Tax",
         rate: money.tax?.rate ?? null,
         pricesInclude: money.tax?.pricesInclude === true,
+        ...(second?.rate ? { second: { name: second.name, rate: second.rate } } : {}),
         ...unregistered,
       };
 };
 
 // Bank details and tax ids; a company's name, address and place of supply are on what it sends out.
-const SENSITIVE_COMPANY = /^(?:bank\.|gstin$|pan$)/;
+const SENSITIVE_COMPANY = /^(?:bank\.|gstin$|taxNumber$|pan$)/;
 
 export const gatherFacts = Effect.fn("KinDocFacts.gather")(function* (
   orgId: KinOrgId,
@@ -69,7 +77,11 @@ export const gatherFacts = Effect.fn("KinDocFacts.gather")(function* (
             ? Reflect.get(profile.bank ?? {}, tail)
             : head === "brand" && tail !== undefined
               ? Reflect.get(profile.brand, tail)
-              : Reflect.get(profile, head!);
+              : head === "gstin" || head === "taxNumber"
+                ? (profile.gstin ?? profile.taxNumber)
+                : head === "paper"
+                  ? paperOf(profile.country)
+                  : Reflect.get(profile, head!);
         return typeof value === "string" && value.length > 0 ? value : null;
       }
       case "logo":
@@ -82,6 +94,7 @@ export const gatherFacts = Effect.fn("KinDocFacts.gather")(function* (
     facts,
     logo,
     tax: taxRegimeOf(profile),
+    country: profile.country,
     // An amount the requester gives is read in the company's currency, which waits on its country.
     currency: givesMoney(recipe, given)
       ? yield* recordingCurrency(orgId, { saved: false })

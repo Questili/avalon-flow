@@ -40,7 +40,7 @@ import { kinUnused, spaceLook } from "@t3tools/client-runtime/kin/engine/spaceLo
 import { useKinPageTabs, type KinLanded } from "@t3tools/client-runtime/kin/engine/tabHooks";
 import { kinViewLook } from "@t3tools/client-runtime/kin/engine/viewLook";
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   kinWhenParts,
   type KinEngineDoable,
   type KinEnginePageView,
@@ -147,7 +147,7 @@ export interface KinEnginePageProps {
 /** One person's page of a Space, whatever the Space is for. */
 export function KinEnginePage(props: KinEnginePageProps) {
   const { names } = useKinWorkDirectory(props.target, props.place !== null);
-  const currency = useKinHomeCurrency(props.target) ?? KIN_DEFAULT_HOME_CURRENCY;
+  const currency = useKinHomeCurrency(props.target) ?? KIN_NO_CURRENCY;
   return (
     <EngineListStates
       page={props.page}

@@ -5,6 +5,8 @@
  */
 import { inside, named, type C, type CKind, type Def, type KindDef, type Node } from "./lang.ts";
 import { cx, empty, run, type Rec } from "./reader.ts";
+import type { CompanyDetails } from "./companyDetails.ts";
+import { inOurWords } from "./ours.ts";
 import type { Company, SpaceNote } from "./types.ts";
 
 type Some<X> = Readonly<Record<string, X>>;
@@ -50,9 +52,26 @@ const BLANK: Rec = {
   since: "",
 };
 
-/** The company as anyone meets it while these Spaces sleep. */
-export function withAsleep(c: C, asleep: ReadonlySet<string>): C {
-  if (asleep.size === 0) return c;
+/** The company as anyone meets it: in its own words, while these Spaces sleep. */
+export function asMet(
+  definition: C,
+  asleep: ReadonlySet<string>,
+  details: CompanyDetails | undefined,
+): C {
+  const { c, unused } = inOurWords(definition, details);
+  const isUnused = Object.values(c.kinds).some((kind) =>
+    Object.keys(kind.fields).some((field) => unused(kind.name, field)),
+  );
+  return asleep.size === 0 && !isUnused ? c : withAsleep(c, asleep, unused);
+}
+
+/** The company while these Spaces sleep, without the fields it has no use for. */
+export function withAsleep(
+  c: C,
+  asleep: ReadonlySet<string>,
+  unused?: (kind: string, field: string) => boolean,
+): C {
+  if (asleep.size === 0 && unused === undefined) return c;
   const away = (kind: string) => asleep.has(c.kinds[kind]?.space ?? "");
   const hides = (kind: string, name: string): boolean => {
     const field = c.kinds[kind]?.fields[name];
@@ -104,6 +123,7 @@ export function withAsleep(c: C, asleep: ReadonlySet<string>): C {
   const kindOf = (k: CKind): CKind => {
     if (asleep.has(k.space)) return k;
     const hidden = (name: string) =>
+      unused?.(k.name, name) === true ||
       hides(k.name, name) ||
       (k.values[name] !== undefined &&
         ((k.values[name].from !== undefined && asleep.has(k.values[name].from)) ||

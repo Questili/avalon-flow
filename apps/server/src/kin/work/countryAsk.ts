@@ -1,5 +1,5 @@
 import {
-  KIN_DEFAULT_HOME_CURRENCY,
+  KIN_NO_CURRENCY,
   KinAgentId,
   KinAnswerCountryCardInput,
   KinChatError,
@@ -54,15 +54,15 @@ const clientMessageId = (round: 1 | 2, personId: string) => `kin-country-ask:${r
 
 /** A new company starts with a currency nobody chose, which says nothing about where it is. */
 const isOnlyDefault = (profile: { readonly pending: boolean; readonly homeCurrency: string }) =>
-  profile.pending && profile.homeCurrency === KIN_DEFAULT_HOME_CURRENCY;
+  profile.pending && profile.homeCurrency === KIN_NO_CURRENCY;
 /** The countries the company's records allow: a GSTIN or PAN is India's; else its currency's. */
 const recordsFit = (
   profile: Pick<
     Effect.Success<ReturnType<typeof countryAskProfile>>,
-    "taxNumber" | "homeCurrency" | "pending"
+    "indian" | "homeCurrency" | "pending"
   >,
 ) => {
-  if (profile.taxNumber) return ["IN"];
+  if (profile.indian) return ["IN"];
   if (isOnlyDefault(profile)) return undefined;
   const fit = Object.keys(COUNTRY_CURRENCIES).filter(
     (code) => COUNTRY_CURRENCIES[code] === profile.homeCurrency,

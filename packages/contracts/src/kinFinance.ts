@@ -398,6 +398,12 @@ export const KinCompanyBank = Schema.Struct({
   bankName: ProfileText,
   branch: ProfileText,
   upi: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[\w.-]{2,256}@[A-Za-z]{2,64}$/))),
+  /** The bank's code outside India, as its region calls it: a sort code, a routing number. */
+  code: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isPattern(/^[0-9A-Z]{3,20}$/)))),
+  /** SWIFT or BIC, for money from abroad. */
+  swift: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isPattern(/^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$/))),
+  ),
 });
 export type KinCompanyBank = typeof KinCompanyBank.Type;
 /** Logo files a recipe may show: drawn as sent, never re-encoded. */
@@ -471,6 +477,15 @@ export const KinCompanyTax = Schema.Struct({
   pricesInclude: Schema.NullOr(Schema.Boolean),
 });
 export type KinCompanyTax = typeof KinCompanyTax.Type;
+/** A tax number outside India, spaces out: "DE123456789", "GB123456789", "123456789RT0001". */
+export const KinTaxNumber = Schema.String.check(Schema.isPattern(/^[0-9A-Z./-]{3,40}$/));
+/** A second tax on the same price as the first, with a number of its own: Québec's QST beside GST. */
+export const KinSecondTax = Schema.Struct({
+  name: KinCompanyTax.fields.name,
+  rate: KinCompanyTax.fields.rate,
+  number: Schema.NullOr(KinTaxNumber),
+});
+export type KinSecondTax = typeof KinSecondTax.Type;
 /** A SAC or HSN code as GST writes it: 4 to 8 digits. */
 export const KinSacCode = Schema.String.check(Schema.isPattern(/^\d{4,8}$/));
 /** The days of a week the company doesn't work; 0 is Sunday. At least one is left to work. */
@@ -542,6 +557,9 @@ const KinCompanyProfileFields = {
   financialYearStartMonth: Schema.optional(KinMonthNumber),
   /** Null charges no tax; India's GST is worked out by the invoice recipe instead. */
   tax: Schema.optional(Schema.NullOr(KinCompanyTax)),
+  secondTax: Schema.optional(Schema.NullOr(KinSecondTax)),
+  /** The company's number for its tax outside India; India's is `gstin`. */
+  taxNumber: Schema.optional(Schema.NullOr(KinTaxNumber)),
   /**
    * False when an owner said the company is not registered for its country's tax: its documents
    * charge none and print no client's tax number. Absent or null when not said.
@@ -629,6 +647,8 @@ export const KinCompanyProfileSetInput = Schema.Struct({
       bankName: Schema.optional(KinCompanyBank.fields.bankName),
       branch: Schema.optional(KinCompanyBank.fields.branch),
       upi: Schema.optional(KinCompanyBank.fields.upi),
+      code: KinCompanyBank.fields.code,
+      swift: KinCompanyBank.fields.swift,
     }),
   ),
   /** A fresh upload of the caller's own, which the host checks and keeps as the logo; null clears it. */
@@ -649,6 +669,8 @@ export const KinCompanyProfileSetInput = Schema.Struct({
   country: Schema.optional(Schema.NullOr(KinCountryCode)),
   financialYearStartMonth: Schema.optional(KinMonthNumber),
   tax: Schema.optional(Schema.NullOr(KinCompanyTax)),
+  secondTax: KinCompanyProfileFields.secondTax,
+  taxNumber: KinCompanyProfileFields.taxNumber,
   /** False says the company is not registered for its tax, and clears its tax number; null unsays it. */
   taxRegistered: Schema.optional(Schema.NullOr(Schema.Literal(false))),
   /** A new country brings its own days off unless they are sent with it. */

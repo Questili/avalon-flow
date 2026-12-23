@@ -35,6 +35,7 @@ import {
 } from "../triggers/kinSchedules.ts";
 import { agentQuietUntil, personQuietUntil } from "../triggers/quietHold.ts";
 import { storedWorkHours } from "../triggers/quietHours.ts";
+import { workingDays } from "../work/companyProfile.ts";
 import { dayIn } from "../work/money.ts";
 import { endOfDay } from "../work/recordRows.ts";
 import { LATE_MS } from "./checkInCatchUp.ts";
@@ -66,7 +67,6 @@ const OUTSIDE_CAP = 60;
 const MORNING = "checkin-morning";
 const WEEKLY = "checkin-weekly";
 const EVENING = "checkin-evening";
-const WEEKDAYS = [1, 2, 3, 4, 5];
 const CONVERSATION_HOLD_CAP_MS = 60 * MINUTE_MS;
 
 /**
@@ -386,7 +386,7 @@ export const queueCheckIn = Effect.fn("KinPulse.checkIn")(function* (input: {
   const wholeDay =
     input.scheduleId === WEEKLY ||
     (input.scheduleId === MORNING &&
-      (storedWorkHours(agent.hours)?.days ?? WEEKDAYS).includes(
+      (storedWorkHours(agent.hours)?.days ?? (yield* workingDays(orgId))).includes(
         DateTime.toParts(DateTime.makeZonedUnsafe(minute ?? at, { timeZone: company })).weekDay,
       ));
 

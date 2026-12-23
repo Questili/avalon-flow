@@ -201,7 +201,7 @@ screens:
         sort: -day,
       }
 examples:
-  - say: December's statement opens at ₹50,000 and closes at ₹86,580. It counts only when you confirm it, and only if every line adds up.
+  - say: December's statement opens at 50,000 and closes at 86,580. It counts only when you confirm it, and only if every line adds up.
     today: 2026-12-22
     me: rhea
     steps:
@@ -494,7 +494,7 @@ examples:
       - { expect: { acc.last_confirmed: 2026-12-15, acc.stale: "no" } }
       - { day: 2026-12-23 }
       - { expect: { acc.stale: "yes" } }
-  - say: Kaveri's ₹40,000 on the statement is the payment you recorded. It can't be the rent you paid as well.
+  - say: Kaveri's 40,000 on the statement is the payment you recorded. It can't be the rent you paid as well.
     today: 2026-12-22
     me: rhea
     steps:
@@ -547,7 +547,7 @@ examples:
       - { add: explanations, with: { line: out_line, money_out: rent_paid, sort: expense } }
       - { expect: { in_line.answer: explained, out_line.answer: explained } }
       - { expect: { in_line.loose_answers: 0, out_line.loose_answers: 0 } }
-  - say: One transfer of ₹900 paid two invoices, so the line is matched to both payments. It can't be called charges as well.
+  - say: One transfer of 900 paid two invoices, so the line is matched to both payments. It can't be called charges as well.
     today: 2026-12-22
     me: rhea
     steps:

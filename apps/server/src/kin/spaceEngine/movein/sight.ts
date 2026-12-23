@@ -1,4 +1,5 @@
 import { KIN_LISTS_NEVER_TEAM, type KinOrgId } from "@t3tools/contracts";
+import { partLabel } from "../service/words.ts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -115,7 +116,9 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
     list.push(row.rid);
   }
   const wordsOf = (kind: string, name: string) =>
-    String(input.c.kinds[kind]!.fields[name]?.d.words ?? name.replaceAll("_", " "));
+    input.c.kinds[kind]!.fields[name] === undefined
+      ? name.replaceAll("_", " ")
+      : partLabel(input.c.kinds[kind]!, name);
   const leaks: Array<string> = [];
   const less = leftovers();
   const given: Array<RoleGiven> = [];

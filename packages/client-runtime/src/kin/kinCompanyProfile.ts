@@ -7,8 +7,12 @@ import {
   type KinCompanyProfile,
   type KinCompanyProfileSetInput,
   type KinOrgId,
+  KinSecondTax,
+  KinTaxNumber,
   type KinWidget,
   type KinWidgetId,
+  regionOf,
+  regionWords,
 } from "@t3tools/contracts";
 import { kinCompanySaid } from "@t3tools/shared/kinProduct";
 import { msg } from "gt-i18n";
@@ -32,7 +36,7 @@ export const KIN_COMPANY = {
   notSet: "Not set",
   countryRequired: msg("Choose a country before saving a draft with an amount."),
   templateName: msg("The starter invoice template needs a legal name."),
-  notRegistered: "Not registered for GST",
+  notRegistered: (tax: string) => `Not registered for ${tax}`,
   timeZone: "Time zone",
   timeZoneUse: "Check-ins, due days and your agents' times follow it.",
   /** How it changes: the owner's device sets it once per app run (`createKinOwnerTimeZoneSync`). */
@@ -81,7 +85,7 @@ export const KIN_COMPANY_SETTINGS = {
   /** The first time, while nothing is filled in. */
   add: "Add company details",
   save: "Save details",
-  countryHelp: "Type a country's name or code, such as India or GB.",
+  countryHelp: "Type a country's name or code, such as Japan or GB.",
   exportRow: "Download everything",
   exportDetail: "A copy of your company's work in Avalon Flow, in one zip.",
   timeAndLimits: "Time and limits",
@@ -99,8 +103,12 @@ export type KinCompanyFieldId =
   | "financialYearStartMonth"
   | "taxName"
   | "taxRate"
-  | "gstin"
+  | "pricesInclude"
+  | "taxNumber"
   | "notRegistered"
+  | "secondTaxName"
+  | "secondTaxRate"
+  | "secondTaxNumber"
   | "pan"
   | "placeOfSupply"
   | "sac"
@@ -108,7 +116,8 @@ export type KinCompanyFieldId =
   | "lutDate"
   | "accountName"
   | "accountNumber"
-  | "ifsc"
+  | "bankCode"
+  | "swift"
   | "bankName"
   | "branch"
   | "upi";
@@ -125,8 +134,8 @@ interface FieldSpec {
   /** A calendar day, picked rather than typed. */
   readonly day?: true;
   readonly problem?: string;
-  /** Shown only for a company in India, or only for one elsewhere. */
-  readonly india?: boolean;
+  /** What decides it is in the company's country, and what else that country says of it. */
+  readonly here?: (country: string | null) => Partial<FieldSpec> | null;
   /** Common on invoices: show blanks even for fields the starter template can omit. */
   readonly invoice?: true;
   /** A yes-or-no choice: the draft holds "yes" or "". */
@@ -134,6 +143,23 @@ interface FieldSpec {
   /** Means something only for a company registered for its tax: no gap and no field without it. */
   readonly registered?: true;
 }
+
+const PLAIN = regionWords(null);
+const SECOND = "Second tax";
+const RATE = "Write the rate as a percent from 0 to 100, like 20 or 7.5.";
+
+/** Where a tax is split by state, invoices say more: an income tax id, a place of supply, an undertaking. */
+const byState = (country: string | null) =>
+  regionOf(country)?.byState === undefined ? null : ({} as Partial<FieldSpec>);
+const oneTax = (country: string | null) => (byState(country) === null ? {} : null);
+const taxHere = (country: string | null): Partial<FieldSpec> | null => {
+  const name = regionOf(country)?.tax;
+  return byState(country) !== null ? null : name == null ? {} : { placeholder: name };
+};
+const secondTax = (country: string | null): Partial<FieldSpec> | null => {
+  const name = regionOf(country)?.secondTax;
+  return name === undefined ? null : { placeholder: name };
+};
 
 /** The form in the order an invoice needs it. */
 const KIN_COMPANY_SECTIONS: ReadonlyArray<{
@@ -174,48 +200,83 @@ const KIN_COMPANY_SECTIONS: ReadonlyArray<{
         id: "taxName",
         label: "Tax charged",
         placeholder: "Name of the tax",
-        india: false,
+        here: taxHere,
         problem: "Name the tax in 40 characters or fewer, like VAT.",
       },
       {
         id: "taxRate",
-        label: "Tax rate, in percent",
-        india: false,
-        problem: "Write the rate as a percent from 0 to 100, like 20 or 7.5.",
+        label: "Usual tax rate, in percent",
+        here: oneTax,
+        problem: RATE,
+      },
+      { id: "pricesInclude", label: "Prices include tax", here: oneTax, choice: true },
+      {
+        id: "taxNumber",
+        label: PLAIN.taxNumber,
+        code: true,
+        here: (country) => {
+          const region = regionOf(country);
+          const own = region?.ownTaxNumber;
+          return {
+            ...(region === undefined ? {} : { label: region.taxIdLabel }),
+            ...(own === undefined ? {} : { invoice: true as const, problem: own.say }),
+          };
+        },
       },
       {
-        id: "gstin",
-        label: "GSTIN",
-        india: true,
-        code: true,
-        invoice: true,
-        problem: "A GSTIN is 15 characters, like 29ABCDE1234F1Z5.",
+        id: "notRegistered",
+        label: KIN_COMPANY.notRegistered("tax"),
+        here: (country) => {
+          const region = regionOf(country);
+          return region?.tax === null
+            ? null
+            : region === undefined
+              ? {}
+              : { label: KIN_COMPANY.notRegistered(region.tax) };
+        },
+        choice: true,
       },
-      { id: "notRegistered", label: "Not registered for GST", india: true, choice: true },
+      {
+        id: "secondTaxName",
+        label: SECOND,
+        here: secondTax,
+      },
+      {
+        id: "secondTaxRate",
+        label: `${SECOND} rate, in percent`,
+        here: (country) => secondTax(country) && {},
+        problem: RATE,
+      },
+      {
+        id: "secondTaxNumber",
+        label: `${SECOND} number`,
+        here: (country) => secondTax(country) && {},
+        code: true,
+      },
       {
         id: "pan",
-        india: true,
+        here: byState,
         label: "PAN",
         code: true,
         problem: "A PAN is 10 characters, like ABCDE1234F.",
       },
       {
         id: "placeOfSupply",
-        india: true,
+        here: byState,
         label: "Place of supply",
         invoice: true,
         registered: true,
       },
       {
         id: "sac",
-        india: true,
+        here: byState,
         registered: true,
         label: "Usual SAC code",
         problem: "A SAC code is 4 to 8 digits.",
       },
       {
         id: "lutNumber",
-        india: true,
+        here: byState,
         registered: true,
         label: "LUT ARN, for exports",
         code: true,
@@ -223,7 +284,7 @@ const KIN_COMPANY_SECTIONS: ReadonlyArray<{
       },
       {
         id: "lutDate",
-        india: true,
+        here: byState,
         registered: true,
         label: "LUT filed on",
         day: true,
@@ -237,25 +298,36 @@ const KIN_COMPANY_SECTIONS: ReadonlyArray<{
       { id: "accountName", label: "Account name", invoice: true },
       {
         id: "accountNumber",
-        label: "Account number",
+        label: PLAIN.accountNumber,
+        here: (country) => ({ label: regionWords(country).accountNumber }),
         code: true,
         invoice: true,
         problem: "An account number is 6 to 34 letters and digits.",
       },
       {
-        id: "ifsc",
-        india: true,
-        label: "IFSC",
+        id: "bankCode",
+        label: PLAIN.bankCode,
+        here: (country) => {
+          const region = regionOf(country);
+          if (region === undefined) return {};
+          const code = region.bankCode;
+          if (code !== undefined) return { label: code.label, problem: code.say, invoice: true };
+          // An IBAN says which bank by itself.
+          return region.words?.accountNumber === undefined ? {} : null;
+        },
         code: true,
-        invoice: true,
-        problem: "An IFSC is 11 characters, like HDFC0001234.",
+      },
+      {
+        id: "swift",
+        label: "SWIFT or BIC",
+        code: true,
       },
       { id: "bankName", label: "Bank", invoice: true },
       { id: "branch", label: "Branch" },
       {
         id: "upi",
-        india: true,
-        label: "UPI ID",
+        here: byState,
+        label: `${regionWords("IN").paymentApp} ID`,
         placeholder: "name@bank",
         problem: "A UPI ID looks like name@bank.",
       },
@@ -287,41 +359,93 @@ const monthOf = (text: string): number | null => {
   );
   return index === -1 ? null : index + 1;
 };
-const MONEY_FIELDS = ["country", "financialYearStartMonth", "taxName", "taxRate"] as const;
+const MONEY_FIELDS = [
+  "country",
+  "financialYearStartMonth",
+  "taxName",
+  "taxRate",
+  "pricesInclude",
+  "secondTaxName",
+  "secondTaxRate",
+  "secondTaxNumber",
+] as const;
 const isMoneyField = (id: KinCompanyFieldId): id is (typeof MONEY_FIELDS)[number] =>
   (MONEY_FIELDS as ReadonlyArray<string>).includes(id);
 
-const BANK = ["accountName", "accountNumber", "ifsc", "bankName", "branch", "upi"] as const;
+const BANK = [
+  "accountName",
+  "accountNumber",
+  "bankCode",
+  "swift",
+  "bankName",
+  "branch",
+  "upi",
+] as const;
+/** India keeps its two under names of their own, from before other countries had any. */
+const numberIn = (country: string | null) => (byState(country) === null ? "taxNumber" : "gstin");
+const codeIn = (country: string | null) => (byState(country) === null ? "code" : "ifsc");
+/** A host too old to say its country is in India. */
+const countryOf = (profile: KinCompanyProfile) =>
+  profile.country === undefined ? "IN" : profile.country;
 const isBank = (id: KinCompanyFieldId): id is (typeof BANK)[number] =>
   (BANK as ReadonlyArray<string>).includes(id);
 
-const valid: Record<KinCompanyFieldId, (value: string | null) => boolean> = {
-  country: Schema.is(Schema.NullOr(KinCountryCode)),
-  financialYearStartMonth: (value) => value !== null && monthOf(value) !== null,
-  taxName: Schema.is(Schema.NullOr(KinCompanyTax.fields.name)),
-  taxRate: Schema.is(KinCompanyTax.fields.rate),
-  legalName: Schema.is(KinCompanyProfileData.fields.legalName),
-  tradeName: Schema.is(KinCompanyProfileData.fields.tradeName),
-  address: Schema.is(KinCompanyProfileData.fields.address),
-  gstin: Schema.is(KinCompanyProfileData.fields.gstin),
-  notRegistered: () => true,
-  pan: Schema.is(KinCompanyProfileData.fields.pan),
-  placeOfSupply: Schema.is(KinCompanyProfileData.fields.placeOfSupply),
-  sac: Schema.is(KinCompanyProfileData.fields.sac),
-  lutNumber: Schema.is(KinCompanyProfileData.fields.lutNumber),
-  lutDate: Schema.is(KinCompanyProfileData.fields.lutDate),
-  accountName: Schema.is(KinCompanyBank.fields.accountName),
-  accountNumber: Schema.is(KinCompanyBank.fields.accountNumber),
-  ifsc: Schema.is(KinCompanyBank.fields.ifsc),
-  bankName: Schema.is(KinCompanyBank.fields.bankName),
-  branch: Schema.is(KinCompanyBank.fields.branch),
-  upi: Schema.is(KinCompanyBank.fields.upi),
+const isTaxNumber = Schema.is(Schema.NullOr(KinTaxNumber));
+const isSwift = Schema.is(KinCompanyBank.fields.swift);
+const fitsHere = (
+  field: "ownTaxNumber" | "bankCode",
+  value: string | null,
+  country: string | null,
+) => {
+  const like = regionOf(country)?.[field]?.like;
+  return value === null || like === undefined || new RegExp(`^(?:${like})$`).test(value);
 };
+const valid: Record<KinCompanyFieldId, (value: string | null, country: string | null) => boolean> =
+  {
+    country: Schema.is(Schema.NullOr(KinCountryCode)),
+    financialYearStartMonth: (value) => value !== null && monthOf(value) !== null,
+    taxName: Schema.is(Schema.NullOr(KinCompanyTax.fields.name)),
+    taxRate: Schema.is(KinCompanyTax.fields.rate),
+    legalName: Schema.is(KinCompanyProfileData.fields.legalName),
+    tradeName: Schema.is(KinCompanyProfileData.fields.tradeName),
+    address: Schema.is(KinCompanyProfileData.fields.address),
+    pricesInclude: () => true,
+    taxNumber: (value, country) => isTaxNumber(value) && fitsHere("ownTaxNumber", value, country),
+    notRegistered: () => true,
+    secondTaxName: Schema.is(Schema.NullOr(KinSecondTax.fields.name)),
+    secondTaxRate: Schema.is(KinSecondTax.fields.rate),
+    secondTaxNumber: isTaxNumber,
+    pan: Schema.is(KinCompanyProfileData.fields.pan),
+    placeOfSupply: Schema.is(KinCompanyProfileData.fields.placeOfSupply),
+    sac: Schema.is(KinCompanyProfileData.fields.sac),
+    lutNumber: Schema.is(KinCompanyProfileData.fields.lutNumber),
+    lutDate: Schema.is(KinCompanyProfileData.fields.lutDate),
+    accountName: Schema.is(KinCompanyBank.fields.accountName),
+    accountNumber: Schema.is(KinCompanyBank.fields.accountNumber),
+    bankCode: (value, country) =>
+      (value === null || /^[0-9A-Z]{3,20}$/.test(value)) && fitsHere("bankCode", value, country),
+    swift: (value) => isSwift(value),
+    bankName: Schema.is(KinCompanyBank.fields.bankName),
+    branch: Schema.is(KinCompanyBank.fields.branch),
+    upi: Schema.is(KinCompanyBank.fields.upi),
+  };
 
 const YES = "yes";
 const stored = (profile: KinCompanyProfile, id: KinCompanyFieldId): string | null => {
-  if (isBank(id)) return profile.bank[id];
+  const country = countryOf(profile);
+  if (id === "bankCode") return profile.bank[codeIn(country)] ?? null;
+  if (isBank(id)) return profile.bank[id] ?? null;
   switch (id) {
+    case "taxNumber":
+      return profile[numberIn(country)] ?? null;
+    case "pricesInclude":
+      return profile.tax?.pricesInclude === true ? YES : null;
+    case "secondTaxName":
+      return profile.secondTax?.name ?? null;
+    case "secondTaxRate":
+      return profile.secondTax?.rate ?? null;
+    case "secondTaxNumber":
+      return profile.secondTax?.number ?? null;
     case "country":
       return profile.country ?? null;
     case "financialYearStartMonth":
@@ -344,7 +468,22 @@ const keepsZone = (region: string, zone: string): boolean => {
   // An old code (UK, DD) reads as the country it is now.
   return locale.region === region && locale.getTimeZones?.()?.includes(zone) === true;
 };
+const namedRegion = (locale: string): string | null => {
+  const language = (typeof navigator === "undefined" ? undefined : navigator.language) ?? locale;
+  return /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-([A-Z]{2})\b/.exec(language)?.[1] ?? null;
+};
 const regionsByZone = new Map<string, string | null>();
+
+/** This device's country where its language and its clock name the same one: certain enough to need no asking. */
+export function kinSureDeviceRegion(): string | null {
+  try {
+    const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    const named = namedRegion(locale);
+    return named !== null && keepsZone(named, timeZone) ? named : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * This device's country: where its clock is, since many computers outside the US are set to US
@@ -353,8 +492,7 @@ const regionsByZone = new Map<string, string | null>();
 export function kinDeviceRegion(): string | null {
   try {
     const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
-    const language = (typeof navigator === "undefined" ? undefined : navigator.language) ?? locale;
-    const named = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-([A-Z]{2})\b/.exec(language)?.[1] ?? null;
+    const named = namedRegion(locale);
     if (named !== null && keepsZone(named, timeZone)) return named;
     let zoned = regionsByZone.get(timeZone);
     if (zoned === undefined) {
@@ -547,7 +685,7 @@ export const kinCountryOffer = (
   typed: string,
   region: string | null,
 ): { readonly label: string; readonly country: string } | null =>
-  region === null || typed.trim() !== "" || !valid.country(region)
+  region === null || typed.trim() !== "" || !valid.country(region, region)
     ? null
     : { label: KIN_COMPANY.useCountry(kinCountryName(region)), country: kinCountryName(region) };
 
@@ -579,17 +717,15 @@ export const kinCompanyCountrySuggestion = (
     : { label: offer.label, accept: () => ({ ...draft, country: offer.country }) };
 };
 
-/**
- * The form's sections for a company in `country`: India's tax ids only for India, and for a host
- * too old to say; the company's own tax everywhere else.
- */
-const kinCompanySections = (country: string | null | undefined) => {
-  const india = country === undefined || country === "IN";
-  return KIN_COMPANY_SECTIONS.map((section) => ({
+/** The form's sections for a company in `country`, in that country's words. */
+const kinCompanySections = (country: string | null) =>
+  KIN_COMPANY_SECTIONS.map((section) => ({
     ...section,
-    fields: section.fields.filter((field) => field.india === undefined || field.india === india),
+    fields: section.fields.flatMap((field) => {
+      const here = field.here === undefined ? {} : field.here(country);
+      return here === null ? [] : [{ ...field, ...here }];
+    }),
   }));
-};
 
 /**
  * The draft after a tap on a choice: saying the company isn't registered clears its tax number,
@@ -602,10 +738,10 @@ export const kinCompanyDraftEdit = (
 ): KinCompanyDraft => {
   if (id === "notRegistered")
     return value === true
-      ? { ...draft, notRegistered: YES, gstin: "" }
+      ? { ...draft, notRegistered: YES, taxNumber: "" }
       : { ...draft, notRegistered: "" };
-  const next = { ...draft, [id]: typeof value === "string" ? value : "" };
-  return id === "gstin" && String(value).trim() !== "" ? { ...next, notRegistered: "" } : next;
+  const next = { ...draft, [id]: typeof value === "string" ? value : value ? YES : "" };
+  return id === "taxNumber" && String(value).trim() !== "" ? { ...next, notRegistered: "" } : next;
 };
 
 /** The sections while editing: they follow the country typed or picked, once it matches one. */
@@ -613,7 +749,7 @@ export const kinCompanyEditSections = (profile: KinCompanyProfile, draft: KinCom
   const typed = draft.country.trim();
   const resolved = typed === "" ? null : kinCountryCodeOf(typed);
   const sections = kinCompanySections(
-    profile.country === undefined ? undefined : typed === "" ? null : (resolved ?? profile.country),
+    profile.country === undefined ? "IN" : typed === "" ? null : (resolved ?? profile.country),
   );
   if (draft.notRegistered === "") return sections;
   return sections.map((section) => ({
@@ -652,7 +788,14 @@ export function kinCompanyInput(
   const top: Record<string, unknown> = {};
   const bank: Record<string, string | null> = {};
   const money: Partial<Record<(typeof MONEY_FIELDS)[number], string | null>> = {};
-  for (const field of KIN_COMPANY_SECTIONS.flatMap((section) => section.fields)) {
+  const country = kinCountryCodeOf(draft.country) ?? countryOf(profile);
+  const shown = new Map(
+    kinCompanySections(country).flatMap((section) =>
+      section.fields.map((field) => [field.id, field] as const),
+    ),
+  );
+  for (const plain of KIN_COMPANY_SECTIONS.flatMap((section) => section.fields)) {
+    const field = shown.get(plain.id) ?? plain;
     let value: string | null;
     if (field.id === "country") {
       const raw = draft.country.trim();
@@ -673,25 +816,64 @@ export function kinCompanyInput(
       value = cleaned(field, draft[field.id]);
     }
     if (value === stored(profile, field.id)) continue;
-    if (!valid[field.id](value)) {
-      problems[field.id] = field.problem ?? `${field.label} is too long.`;
+    if (!valid[field.id](value, country)) {
+      problems[field.id] =
+        field.problem ??
+        (field.code
+          ? `Check the ${field.label}: it doesn't look right.`
+          : `${field.label} is too long.`);
       continue;
     }
     if (isMoneyField(field.id)) money[field.id] = value;
     else if (field.id === "notRegistered") top.taxRegistered = value === null ? null : false;
+    else if (field.id === "bankCode") bank[codeIn(country)] = value;
+    else if (field.id === "taxNumber") top[numberIn(country)] = value;
     else (isBank(field.id) ? bank : top)[field.id] = value;
   }
   if (money.country !== undefined) top.country = money.country;
   if (money.financialYearStartMonth != null)
     top.financialYearStartMonth = monthOf(money.financialYearStartMonth);
-  if (money.taxName !== undefined || money.taxRate !== undefined) {
-    const name = money.taxName === undefined ? (profile.tax?.name ?? null) : money.taxName;
-    const rate = money.taxRate === undefined ? (profile.tax?.rate ?? null) : money.taxRate;
+  const isMoved = money.country !== undefined;
+  const region = regionOf(country);
+  if (
+    money.taxName !== undefined ||
+    money.taxRate !== undefined ||
+    money.pricesInclude !== undefined
+  ) {
+    const had = isMoved ? undefined : profile.tax;
+    const rate = money.taxRate === undefined ? (had?.rate ?? null) : money.taxRate;
+    // A rate with no name is for the one tax its country has.
+    const usual = rate === null ? null : (region?.tax ?? null);
+    const name = (money.taxName === undefined ? had?.name : money.taxName) ?? usual;
     if (name === null && rate !== null)
       problems.taxName = "Name the tax this rate is for, like VAT.";
     else
       top.tax =
-        name === null ? null : { name, rate, pricesInclude: profile.tax?.pricesInclude ?? null };
+        name === null
+          ? null
+          : {
+              name,
+              rate,
+              pricesInclude:
+                money.pricesInclude === undefined
+                  ? (had?.pricesInclude ?? null)
+                  : money.pricesInclude === YES,
+            };
+  }
+  if (
+    money.secondTaxName !== undefined ||
+    money.secondTaxRate !== undefined ||
+    money.secondTaxNumber !== undefined
+  ) {
+    const had = isMoved ? undefined : profile.secondTax;
+    const said = (id: "secondTaxName" | "secondTaxRate" | "secondTaxNumber", was?: string | null) =>
+      money[id] === undefined ? (was ?? null) : money[id];
+    const rate = said("secondTaxRate", had?.rate);
+    const number = said("secondTaxNumber", had?.number);
+    const name = said("secondTaxName", had?.name);
+    if (name === null && (rate !== null || number !== null))
+      problems.secondTaxName = "Name the second tax, like QST.";
+    else top.secondTax = name === null ? null : { name, rate, number };
   }
   if (Object.keys(problems).length > 0) return { ok: false, problems };
   if (Object.keys(top).length === 0 && Object.keys(bank).length === 0)
@@ -723,14 +905,21 @@ export function kinCompanyRead(profile: KinCompanyProfile): ReadonlyArray<{
 }> {
   // A UPI id is a way to be paid too: with one, the account's details are no gap.
   const paid = profile.bank.accountNumber !== null || profile.bank.upi !== null;
-  return kinCompanySections(profile.country).map((section) => ({
+  return kinCompanySections(countryOf(profile)).map((section) => ({
     title: section.title,
     rows: section.fields.flatMap((field) => {
       if (field.choice) return [];
       // A company not registered has no tax number to set: that is no gap.
-      if (field.id === "gstin" && profile.taxRegistered === false)
+      if (field.id === "taxNumber" && profile.taxRegistered === false)
         return [
-          { id: field.id, label: field.label, value: KIN_COMPANY.notRegistered, missing: false },
+          {
+            id: field.id,
+            label: field.label,
+            value: KIN_COMPANY.notRegistered(
+              regionOf(countryOf(profile))?.tax ?? profile.tax?.name ?? "tax",
+            ),
+            missing: false,
+          },
         ];
       const value = stored(profile, field.id);
       if (value === null && field.registered === true && profile.taxRegistered === false) return [];
@@ -752,11 +941,13 @@ export function kinCompanyGlance(profile: KinCompanyProfile): ReturnType<typeof 
     .map((section) => ({
       ...section,
       rows: section.rows.flatMap((row) => {
-        if (row.id === "financialYearStartMonth" || row.id === "taxRate") return [];
+        if (["financialYearStartMonth", "taxRate", "secondTaxRate"].includes(row.id)) return [];
         if (row.missing) return [row];
         if (row.id === "country") return [{ ...row, value: kinCountryName(row.value) }];
         if (row.id === "taxName" && rate !== null)
           return [{ ...row, value: `${row.value} at ${rate}%` }];
+        if (row.id === "secondTaxName" && profile.secondTax?.rate)
+          return [{ ...row, value: `${row.value} at ${profile.secondTax.rate}%` }];
         return [row];
       }),
     }))

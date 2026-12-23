@@ -203,6 +203,8 @@ export type Company = {
   readonly asleep: ReadonlySet<string>;
   /** The newest change in this company, so a page can say what it has seen. */
   readonly seq?: number;
+  /** What the company's own details are: `c` is in its words. */
+  readonly details?: CompanyDetails | undefined;
 };
 
 /** What someone did to a Space itself, for its owners to read back. Never edited afterwards. */

@@ -10,7 +10,9 @@ const held = (of: Worded): Readonly<Record<string, unknown>> =>
       : {};
 /** One label, or the English one (else the first) when there is one for each language. */
 const text = (value: unknown): string | undefined => {
-  if (typeof value === "string") return value.trim() || undefined;
+  // A company detail's name, where no company is asked: the part's own name says more.
+  if (typeof value === "string")
+    return value.startsWith("company.") ? undefined : value.trim() || undefined;
   if (typeof value !== "object" || value === null) return undefined;
   const each = value as Readonly<Record<string, unknown>>;
   return (

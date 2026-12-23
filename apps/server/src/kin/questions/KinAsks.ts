@@ -1324,7 +1324,7 @@ const make = Effect.gen(function* () {
     const dueAt =
       input.dueAt ??
       hoursStartAfter(
-        { start: "09:00", end: "17:00", days: work?.days ?? [1, 2, 3, 4, 5] },
+        { start: "09:00", end: "17:00", days: work.days },
         zone,
         DateTime.toEpochMillis(today),
       );

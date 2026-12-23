@@ -27,6 +27,7 @@ import { ownsAgent } from "../people/KinAccess.ts";
 import { validZone } from "../runtime/NotificationPolicy.ts";
 import * as KinSchedules from "../triggers/kinSchedules.ts";
 import { nativeTapPending } from "../triggers/nativeTap.ts";
+import { workingDays } from "../work/companyProfile.ts";
 import { ownerOnly, viewerOf } from "../work/ownerWork.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import { coveredToday } from "./checkIn.ts";
@@ -271,7 +272,7 @@ export const act = Effect.fn("KinCheckIns.act")(function* (
 const pageOf = Effect.fn("KinBriefs.page")(function* (orgId: KinOrgId, personId: string) {
   const [reader] = yield* pageReaders(orgId, personId);
   if (reader === undefined) return undefined;
-  const { at, days, on } = morningOf(reader.hours, reader.morning);
+  const { at, days, on } = morningOf(reader.hours, reader.morning, yield* workingDays(orgId));
   return {
     zone: validZone(reader.zone) ?? (yield* ownerZone(orgId)),
     brief: { kind: "morning" as const, at, days: [...days], around: false, on, page: true },

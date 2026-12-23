@@ -1,8 +1,4 @@
-import {
-  formatKinMoney,
-  KIN_DEFAULT_HOME_CURRENCY,
-  type KinEngineTransferCheck,
-} from "@t3tools/contracts";
+import { formatKinMoney, KIN_NO_CURRENCY, type KinEngineTransferCheck } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { cutText } from "../../text.ts";
@@ -98,7 +94,7 @@ export const importWords = Effect.fn("SpaceImport.words")(function* (
   note: string | undefined,
 ) {
   const { check, numbers } = plan;
-  const home = asker.home ?? KIN_DEFAULT_HOME_CURRENCY;
+  const home = asker.home ?? KIN_NO_CURRENCY;
   const rows = (dry.would ?? []).filter((_, at) => dry.wrote[at]?.as !== undefined);
   const made = new Map(rows.map((row) => [row.id, { currency: row.currency, fields: row.cells }]));
   const known = new Map<string, string | undefined>();
