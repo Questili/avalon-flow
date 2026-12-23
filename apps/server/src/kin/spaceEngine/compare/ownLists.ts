@@ -418,7 +418,7 @@ export const ownSpace = (list: OwnList, fresh: (kind: string) => string): OwnSpa
       : {}),
     ...(money === ""
       ? {}
-      : { money_reader: { [kind]: { see: `private = 'no' and (${money})`, do: [] } } }),
+      : { project_lead: { [kind]: { see: `private = 'no' and (${money})`, do: [] } } }),
   };
   const def = {
     space: kind,

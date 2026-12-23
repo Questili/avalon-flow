@@ -204,7 +204,13 @@ export const publishFromCard = Effect.fn("SpacePublishCard.publish")(function* (
     });
     const draft = yield* build.draft(asker, plan.draftId);
     return draft.card === null
-      ? { title: `${card.name} is live`, text: "Open it from Spaces." }
+      ? {
+          title: `${card.name} is live`,
+          text:
+            card.asks === undefined
+              ? "Open it from Spaces."
+              : "Only owners can open it now. To give it to people, open it, then Who can open it.",
+        }
       : { title: "Noted", text: "One more card to read, then it goes live." };
   }).pipe(
     Effect.catchTags({

@@ -77,7 +77,7 @@ const parseRecordJson = (text: string) => JSON.parse(text) as Record<string, Raw
 const roleNoteFor = (text: string, personId: string): boolean => {
   try {
     const note = JSON.parse(text) as SpaceNote;
-    return note.did === "roles" && note.person === personId;
+    return note.did === "roles" && (note.person === null || note.person === personId);
   } catch {
     return true;
   }

@@ -33,7 +33,7 @@ import {
 import type { C } from "../lang.ts";
 import { type Cell, cx, empty, type Rec, run, type State } from "../reader.ts";
 import { eyes, fieldFor } from "../sight.ts";
-import { heldIn, withHeldRoles } from "../roles.ts";
+import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
 import { fundingOf } from "../../work/reimbursement.ts";
 import { type Brought, type BroughtOver, momentIn } from "./bringOver.ts";
 import type { LeftOut, Topic } from "./left.ts";
@@ -225,6 +225,7 @@ type Reader = {
 const readersOf = Effect.fn("SpaceCompare.readers")(function* (
   orgId: KinOrgId,
   roles: ReadonlyArray<RoleGiven>,
+  c: C,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const people = yield* sql<{ id: string; access: string }>`SELECT p.person_id AS id, p.access
@@ -235,7 +236,12 @@ const readersOf = Effect.fn("SpaceCompare.readers")(function* (
       ? {
           name: one.id,
           viewer: viewerOfPeople([KinPersonId.make(one.id)]),
-          roles: (heldBy.get(one.id) ?? []).map((held) => heldIn(held.space, held.role)),
+          roles: withAlso(
+            c,
+            [one.id, null].flatMap((id) =>
+              (heldBy.get(id) ?? []).map((held) => heldIn(held.space, held.role)),
+            ),
+          ),
         }
       : { name: one.id, viewer: KIN_OWNER_LEVEL, roles: null },
   );
@@ -898,7 +904,7 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
   const odd = under("odd_fields");
   const differences: Array<Difference> = [];
   const compared: Partial<Record<CheckName, number>> = {};
-  const readers = yield* readersOf(orgId, input.roles);
+  const readers = yield* readersOf(orgId, input.roles, c);
   const same = (
     check: CheckName,
     reader: string,
@@ -1074,7 +1080,10 @@ export const compareCompany = Effect.fn("SpaceEngine.compareCompany")(function* 
         );
       }
     }
-    if (owner || reader.roles!.includes(heldIn("deals", "sales"))) {
+    if (
+      owner ||
+      ["sales", "sales_lead"].some((role) => reader.roles!.includes(heldIn("deals", role)))
+    ) {
       const all = { from: "0000-01-01", to: "9999-01-01" };
       const deal = (name: string, value: string, asked: string, dated = false) => {
         const now = engine.figure(asked, dated ? all : undefined);

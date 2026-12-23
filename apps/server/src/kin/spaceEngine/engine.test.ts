@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
 import { access } from "./access.ts";
+import { roleSays } from "./build/roleWords.ts";
 import { check, QUICK } from "./check.ts";
 import { proveRole } from "./checker/roleProof.ts";
 import { compileSources } from "./company.ts";
@@ -25,6 +26,7 @@ import { fitting } from "./service/shapes.ts";
 import { compile, type C, type Def } from "./lang.ts";
 import { anyDefinition } from "./fixtures/anyDefinition.ts";
 import { parity } from "./parity.ts";
+import { heldIn, offeredIn, withAlso, withHeldRoles } from "./roles.ts";
 import { holding, recIn, withRec } from "./recList.ts";
 import type { Cmd, Raw } from "./types.ts";
 import { yaml } from "./yaml.ts";
@@ -692,6 +694,85 @@ describe("several roles", () => {
         add("items", { order: "$o", qty: 1, each: 5 }),
       ]),
     ).toHaveProperty("ok");
+  });
+});
+
+const DESK = `
+space: desk
+name: Desk
+kinds:
+  jobs:
+    title: name
+    words: { one: Job, many: Jobs }
+    fields:
+      name: { type: text, need: true }
+      holder: { words: Looked after by, type: person }
+      helpers: { type: person, many: true }
+      size: { type: choice, of: [small, big] }
+      due: { type: date }
+      private: { words: Owners only, type: choice, of: ["yes", "no"], start: "'no'" }
+      price: { type: money }
+      cost: { type: money }
+      code: { type: text }
+      phone: { type: text }
+      asked_by: { type: person }
+    stages: { open: {}, done: {} }
+    moves: { finish: { words: Mark done, from: [open], to: done } }
+  notes:
+    title: name
+    follows: job
+    fields: { name: { type: text, need: true }, job: { type: link, to: jobs } }
+roles:
+  team:
+    also: [own_jobs]
+    jobs: { see: "private = 'no' and (helpers has me or holder = me)", show: [name, holder, helpers, size, due], do: [add] }
+    notes: { see: all }
+  own_jobs:
+    jobs: { see: "private = 'no' and holder = me", show: [name, size, due], do: [edit, finish] }
+  planner:
+    jobs: { see: "stage = 'open' and (blank(holder) or due <= today + 7 or size = 'big')", show: all, do: [edit] }
+`;
+describe("a role that brings another", () => {
+  const def = yaml(DESK) as unknown as Def;
+  const c = withHeldRoles(company(DESK));
+  const team = { id: "zoya", owner: false, roles: withAlso(c, [heldIn("desk", "team")]) };
+  const s = world(c, [
+    add("jobs", { name: "Mine", holder: "zoya" }),
+    add("jobs", { name: "Helped", holder: "dev", helpers: ["zoya"] }),
+    add("jobs", { name: "Kept", holder: "zoya", private: "yes" }),
+  ]);
+  it("gives both, each on its own records, and only the one that brings is offered", () => {
+    expect(team.roles).toEqual(["desk/team", "desk/own_jobs"]);
+    expect(offeredIn(def)).toEqual(["team", "planner"]);
+    const finish = (id: string): Cmd => ({ do: "move", id, by: "finish" });
+    expect(decide(c, s, team, [finish("jobs:1")])).toHaveProperty("ok");
+    expect(decide(c, s, team, [finish("jobs:2")])).toMatchObject({ rule: "role" });
+    expect(view(c, s, team).records.jobs!.map((r) => r.name)).toEqual(["Mine", "Helped"]);
+    const alone = { ...team, roles: [heldIn("desk", "team")] };
+    expect(decide(c, s, alone, [finish("jobs:1")])).toMatchObject({ rule: "role" });
+  });
+  it("is refused when it names nobody, itself, or one that brings more", () => {
+    const also = (names: string) => said(DESK.replace("also: [own_jobs]", `also: [${names}]`));
+    expect(also("own_job")).toContain('No role here is called "own_job".');
+    expect(also("team")).toContain("team can't bring itself.");
+    expect(said(DESK.replace("  planner:\n", "  planner:\n    also: [team]\n"))).toContain(
+      "team brings other roles itself.",
+    );
+  });
+  it("says what it gives in the words of its own rule", () => {
+    expect(roleSays(c, "desk", "team")).toEqual([
+      {
+        of: "Jobs",
+        sees: "Those with them in “helpers” or “looked after by”, except any marked “owners only”.",
+        can: "Add. Edit and use “mark done”, except those they see only through “helpers”.",
+        hides: "All amounts, asked by, code and phone",
+        hidden: ["Price", "Cost", "Asked by", "Code", "Phone"],
+      },
+      { of: "Notes", sees: "All of them, if they can open its job." },
+    ]);
+    expect(roleSays(c, "desk", "planner")[0]!.sees).toBe(
+      "Those at “open” and either with no “looked after by”, where “due” is on or before 7 days from today, or where “size” is big.",
+    );
   });
 });
 

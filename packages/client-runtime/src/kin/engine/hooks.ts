@@ -413,7 +413,7 @@ export function makeKinEngineHooks<R, ER>(app: KinHookApp<R, ER>) {
         if (!result.ok) setProblem(result.problem);
         setAsked(null);
         refresh();
-        return result.ok;
+        return result.ok ? { asks: result.value.asks ?? [] } : null;
       },
     };
   }

@@ -79,6 +79,7 @@ import { KinHandOverRow } from "./components/KinAway";
 import { KinPersonTasks } from "./components/KinPersonTasks";
 import { KinDeviceList } from "./KinDevicesScreen";
 import { KinInviteLink } from "./components/KinInviteLink";
+import { EnginePersonSpaces } from "./engine/govern/EnginePersonSpaces";
 import { kinClient } from "./state/kinClient";
 import { KinPersonReachSections } from "./KinReachSections";
 import { refreshKinTeam, useKinTeam, type KinTeamTarget } from "./state/useKinTeam";
@@ -395,7 +396,14 @@ function KinTeammateDetails(props: {
         (page.folds.includes("reach") && !teammate.removed)) ? (
         <KinPageFold title={gt`Custom access`} summary={null}>
           {page.canSee && teammate.places !== null ? (
-            <KinTeammatePlaces target={props.target} personId={personId} places={teammate.places} />
+            <>
+              <KinTeammatePlaces
+                target={props.target}
+                personId={personId}
+                places={teammate.places}
+              />
+              <EnginePersonSpaces target={props.target} person={personId} name={teammate.name} />
+            </>
           ) : null}
           {page.folds.includes("reach") && !teammate.removed ? (
             <KinPersonReachSections

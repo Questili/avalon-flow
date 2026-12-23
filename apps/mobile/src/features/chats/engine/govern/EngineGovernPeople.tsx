@@ -1,3 +1,8 @@
+import {
+  kinRoleCandidates,
+  kinRoleIsEveryones,
+  kinRoleOnlyIn,
+} from "@t3tools/client-runtime/kin/engine/rolePeople";
 import { kinWorkAvatar, kinWorkPrincipalKey } from "@t3tools/client-runtime/kin/kinWork";
 import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
 import {
@@ -5,6 +10,7 @@ import {
   KinPersonId,
   type KinEnginePeople,
   type KinEngineRole,
+  type KinEngineRoleChange,
 } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
@@ -25,13 +31,15 @@ import { KinPeoplePicker } from "../../components/KinPeoplePicker";
 import { kinHaptics } from "../../kinHaptics";
 import type { KinWorkTarget } from "../../state/useKinWork";
 import { engineLocale } from "../enginePage";
-import { GovernBullets, GovernGap, GovernNotice } from "./EngineGovernParts";
-import { governBlocked, governRoleCandidates } from "./governState";
+import { GovernGap, GovernNotice } from "./EngineGovernParts";
+import { EngineRoleSays } from "./EngineRoleSays";
+import { governBlocked } from "./governState";
 import type { useKinEnginePeople } from "./useKinEngineGovern";
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
 type Someone = KinEnginePeople["team"][number];
+type Given = NonNullable<KinEngineRole["everyone"]>;
 interface Picking {
   /** Snapshot the owner read; the host refuses if the Space's version changed meanwhile. */
   readonly read: KinEnginePeople;
@@ -49,13 +57,13 @@ export function EngineGovernPeople(props: {
   readonly zone: string | null;
   readonly online: boolean;
   readonly state: ReturnType<typeof useKinEnginePeople>;
-  /** The Spaces inside this one. Each keeps its own people. */
+  /** The Spaces inside this one. A role given here is given in each that has it. */
   readonly parts: ReadonlyArray<{ readonly space: string; readonly name: string }>;
   readonly onPart: (part: { readonly space: string; readonly name: string }) => void;
   readonly onProblem: () => void;
 }) {
   const { target, spaceName, online, state } = props;
-  const { people, refresh, may, busy, problem, clear, setRole } = state;
+  const { people, refresh, may, busy, problem, clear, setRoles } = state;
   const gt = useGT();
   const locale = useLocale();
   const [picking, setPicking] = useState<Picking | null>(null);
@@ -67,13 +75,10 @@ export function EngineGovernPeople(props: {
 
   const read = people.value;
   const blocked = governBlocked({ online, may, busy });
-  const runChange = async (
-    seen: KinEnginePeople,
-    change: { readonly role: string; readonly person: string; readonly has: boolean },
-  ) => {
+  const runChange = async (seen: KinEnginePeople, change: KinEngineRoleChange) => {
     if (busy) return false;
     setPendingRole(change.role);
-    const ok = await setRole(seen, change);
+    const ok = await setRoles(seen, [change]);
     setPendingRole(null);
     if (ok) kinHaptics.success();
     else {
@@ -88,17 +93,37 @@ export function EngineGovernPeople(props: {
     setSheetOpen(false);
   };
 
-  const askTake = (seen: KinEnginePeople, role: KinEngineRole, who: Someone) => {
+  const askEveryone = (seen: KinEnginePeople, role: KinEngineRole) => {
+    clear();
     void Dialog.confirm({
-      title: gt`Take ${{ role: role.name }} away from ${{ name: who.name }}?`,
-      message: gt`They stop seeing what it showed them at once. What they added stays, and you can give it back.`,
-      confirmText: gt({ context: "button, takes a role away" })`Take away`,
-      destructive: true,
-      onConfirm: () => void runChange(seen, { role: role.role, person: who.id, has: false }),
+      title: gt`Give everyone the role ${{ role: role.name }}?`,
+      message: gt`Everyone on the team now, and whoever joins later. Agents and guests don't get it.`,
+      confirmText: gt({ context: "button, gives someone a role" })`Give role`,
+      onConfirm: () => void runChange(seen, { role: role.role, person: null, has: true }),
     });
   };
 
-  const pickLeft = picking === null ? [] : governRoleCandidates(picking.read, picking.role);
+  /** `who` is null for everyone on the team. */
+  const askTake = (seen: KinEnginePeople, role: KinEngineRole, who: Someone | null) => {
+    void Dialog.confirm({
+      title:
+        who === null
+          ? gt`Take ${{ role: role.name }} away from everyone?`
+          : gt`Take ${{ role: role.name }} away from ${{ name: who.name }}?`,
+      message:
+        who === null && role.people.length > 0
+          ? gt`Only those given it by name keep it. The others stop seeing what it showed them at once. What they added stays.`
+          : who !== null && role.everyone !== undefined
+            ? gt`They still have it, because everyone does.`
+            : gt`They stop seeing what it showed them at once. What they added stays, and you can give it back.`,
+      confirmText: gt({ context: "button, takes a role away" })`Take away`,
+      destructive: true,
+      onConfirm: () =>
+        void runChange(seen, { role: role.role, person: who?.id ?? null, has: false }),
+    });
+  };
+
+  const pickLeft = picking === null ? [] : kinRoleCandidates(picking.read, picking.role);
 
   return (
     <>
@@ -116,49 +141,75 @@ export function EngineGovernPeople(props: {
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {props.parts.length === 0
             ? gt`This Space has no roles, so only owners can open it. Ask for one to be added to share it.`
-            : gt`Only owners see its first page. The Spaces inside it each have their own people.`}
+            : gt`Only owners can open it, and none of the Spaces inside it has a role to give.`}
         </Text>
       ) : (
         read.roles.map((role) => {
-          const left = governRoleCandidates(read, role);
-          const footer =
-            left.length > 0
-              ? undefined
-              : read.team.length === 0
-                ? gt`Everyone in the company is an owner. Invite someone from Team first.`
-                : gt`Everyone on the team has this.`;
+          const left = kinRoleCandidates(read, role);
+          const all = kinRoleIsEveryones(role);
+          const footer = all
+            ? gt`Whoever joins the team gets this too. Agents and guests don't.`
+            : read.team.length === 0
+              ? gt`Everyone in the company is an owner. Invite someone from Team first.`
+              : undefined;
+          const line = (given: Given) => {
+            const day = formatKinWhen(given.at, "date", {
+              zone: props.zone ?? undefined,
+              locale: engineLocale(locale),
+            });
+            const said = gt`Given by ${{ name: given.by.name }}, ${{ day }}`;
+            return given.only === undefined
+              ? said
+              : gt`${{ said }}. Only in ${{ spaces: kinRoleOnlyIn(role, given.only).join(", ") }}.`;
+          };
+          const take = (who: Someone | null, label: string) => (
+            <IconButton
+              icon="xmark"
+              accessibilityLabel={label}
+              disabled={blocked}
+              onPress={() => askTake(read, role, who)}
+            />
+          );
           return (
             <ListSection
               key={role.role}
               title={role.people.length > 0 ? `${role.name} · ${role.people.length}` : role.name}
               {...(footer === undefined ? {} : { footer })}
             >
-              <GovernBullets lines={role.says} />
-              {role.people.length === 0 ? (
+              <EngineRoleSays role={role} />
+              {role.everyone === undefined ? null : (
+                <ListRowLayout
+                  icon="person.2"
+                  label={gt`Everyone`}
+                  description={line(role.everyone)}
+                  accessory={take(null, gt`Take ${{ role: role.name }} away from everyone`)}
+                />
+              )}
+              {role.everyone === undefined && role.people.length === 0 ? (
                 <ListRowLayout label={gt`Nobody has this yet.`} disabled />
               ) : (
-                role.people.map((one) => {
-                  const day = formatKinWhen(one.at, "date", {
-                    zone: props.zone ?? undefined,
-                    locale: engineLocale(locale),
-                  });
-                  return (
-                    <ListRowLayout
-                      key={one.id}
-                      leading={<KinAvatar avatar={kinWorkAvatar(principal(one.id))} size="small" />}
-                      label={one.name}
-                      description={gt`Given by ${{ name: one.by.name }}, ${{ day }}`}
-                      accessory={
-                        <IconButton
-                          icon="xmark"
-                          accessibilityLabel={gt`Take ${{ role: role.name }} away from ${{ name: one.name }}`}
-                          disabled={blocked}
-                          onPress={() => askTake(read, role, one)}
-                        />
-                      }
-                    />
-                  );
-                })
+                role.people.map((one) => (
+                  <ListRowLayout
+                    key={one.id}
+                    leading={<KinAvatar avatar={kinWorkAvatar(principal(one.id))} size="small" />}
+                    label={one.name}
+                    description={line(one)}
+                    accessory={take(
+                      one,
+                      gt`Take ${{ role: role.name }} away from ${{ name: one.name }}`,
+                    )}
+                  />
+                ))
+              )}
+              {all || read.team.length === 0 ? null : (
+                <ListActionRow
+                  icon="person.2"
+                  tone="accent"
+                  label={gt`Give to everyone`}
+                  accessibilityLabel={gt`Give ${{ role: role.name }} to everyone`}
+                  disabled={blocked}
+                  onPress={() => askEveryone(read, role)}
+                />
               )}
               {left.length === 0 ? null : (
                 <ListActionRow
@@ -180,7 +231,7 @@ export function EngineGovernPeople(props: {
         })
       )}
       {props.parts.length === 0 ? null : (
-        <ListSection title={gt`Inside it`}>
+        <ListSection title={gt`One Space at a time`}>
           {props.parts.map((part) => (
             <ListRow key={part.space} label={part.name} onPress={() => props.onPart(part)} />
           ))}
@@ -203,11 +254,9 @@ export function EngineGovernPeople(props: {
           <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
             {picking.chosen === null ? (
               <View className="gap-5">
-                {picking.role.says.length === 0 ? null : (
-                  <ListSection title={gt`In ${{ space: spaceName }}, this role:`}>
-                    <GovernBullets lines={picking.role.says} />
-                  </ListSection>
-                )}
+                <ListSection title={gt`In ${{ space: spaceName }}, this role:`}>
+                  <EngineRoleSays role={picking.role} />
+                </ListSection>
                 <KinPeoplePicker
                   choices={kinPeoplePickerChoices(
                     pickLeft.map((one) => ({ who: principal(one.id), name: one.name })),
@@ -237,7 +286,7 @@ export function EngineGovernPeople(props: {
                     label={picking.chosen.name}
                     description={picking.role.name}
                   />
-                  <GovernBullets lines={picking.role.says} />
+                  <EngineRoleSays role={picking.role} />
                 </ListSection>
                 <View className="gap-3">
                   <Button

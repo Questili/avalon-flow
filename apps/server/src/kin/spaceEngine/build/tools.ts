@@ -198,7 +198,8 @@ export const SpaceManageAskInput = Schema.Struct({
     description: "With give_role or take_role: a role from space_map, such as sales.",
   }),
   person: Schema.optional(Schema.String).annotate({
-    description: "With give_role or take_role: whose, by name.",
+    description:
+      "With give_role or take_role: whose, by name, or everyone for the whole team now and later.",
   }),
 });
 export const SpaceManageAskResult = Schema.Struct({
@@ -536,10 +537,13 @@ export const mapSpaces = Effect.fn("SpaceEngineTools.mapSpaces")(function* (
       }`,
     );
   }
-  const held = live === undefined ? undefined : yield* build.people(asker, input.space);
-  const roles = held?.roles.map(
-    (one) => `${one.role}: ${listedNames(one.people.map((person) => person.name)) || "nobody"}`,
-  );
+  const held = live === undefined ? undefined : yield* build.people(asker, { space: input.space });
+  const roles = held?.roles
+    .filter((one) => one.in.some((part) => part.space === input.space))
+    .map((one) => {
+      const names = one.people.map((person) => person.name);
+      return `${one.role}: ${listedNames(one.everyone === undefined ? names : ["everyone", ...names]) || "nobody"}`;
+    });
   const past =
     live === undefined && !away.some((one) => one.space === input.space)
       ? []
@@ -818,6 +822,8 @@ const runManageAsk = Effect.fnUntraced(function* (
         `Say which role and whose: {"space": "${space}", "change": "${input.change}", "role": "sales", "person": "Zoya"}.`,
       );
     const found = yield* personNamed(orgId, person);
+    if (found._tag !== "found" && person.trim().toLowerCase() === "everyone")
+      return { do: input.change, role, person: null } satisfies ManageChange;
     if (found._tag !== "found") return yield* invalid(personMiss(person, found));
     return { do: input.change, role, person: found.item.id } satisfies ManageChange;
   });

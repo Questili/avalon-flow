@@ -4,9 +4,14 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { listMoneySeenBy, seenBy, viewerOfPeople } from "../../work/teamView.ts";
 import type { C } from "../lang.ts";
+import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
 
-/** A role somebody holds in one Space. */
-export type RoleGiven = { readonly person: string; readonly space: string; readonly role: string };
+/** A role given in one Space: to somebody, or to everyone on the team when `person` is null. */
+export type RoleGiven = {
+  readonly person: string | null;
+  readonly space: string;
+  readonly role: string;
+};
 
 export type Member = {
   readonly id: string;
@@ -59,24 +64,46 @@ export const openedBy = Effect.fn("SpaceCompare.openedBy")(function* (
  */
 export const isTentative = (one: Member, { space, role }: Pick<RoleGiven, "space" | "role">) =>
   (role === "sales" && one.clients === 0) ||
-  (role === "money_reader" && one.money === 0) ||
+  (role === "project_lead" && one.money === 0) ||
   (role === "team" && space === "plans");
 
 /** The roles somebody could be given, by what they were let into before, in each Space with them. */
 export const rolesFor = (c: C, one: Member): ReadonlyArray<RoleGiven> =>
   [
     "team",
-    "task_worker",
-    "payer",
     ...(one.clients === 1 || one.sales === 1 ? ["sales"] : []),
-    ...(one.clients === 1
-      ? ["client_keeper", "touch_logger", "contact_editor", "deal_keeper"]
-      : []),
-    ...(one.clients === 1 && one.money === 1 ? ["deal_values"] : []),
-    ...(one.money === 1 || one.finance === 1 ? ["money_reader"] : []),
-    ...(one.money === 1 && one.books === 1 ? ["books"] : []),
-  ].flatMap((role) =>
-    [...new Set(Object.keys(c.roles[role] ?? {}).map((kind) => c.kinds[kind]!.space))].map(
-      (space) => ({ person: one.id, space, role }),
+    ...(one.clients === 1 && one.money === 1 ? ["sales_lead"] : []),
+    ...(one.money === 1 || one.finance === 1 ? ["project_lead"] : []),
+    ...(one.money === 1 && one.books === 1 ? ["bookkeeper"] : []),
+  ].flatMap((role) => spacesWith(c, role).map((space) => ({ person: one.id, space, role })));
+
+/** The Spaces that have a role of this name, whatever it gives itself or brings. */
+const spacesWith = (c: C, role: string) =>
+  [
+    ...new Set(
+      withAlso(c, [role]).flatMap((one) =>
+        Object.keys(c.roles[one] ?? {}).map((kind) => c.kinds[kind]!.space),
+      ),
     ),
+  ].filter((space) => withHeldRoles(c).roles[heldIn(space, role)] !== undefined);
+
+/**
+ * What every member would get, given to everyone instead: today a new teammate sees what the team
+ * sees from the first day, and after the move they still do.
+ */
+export const forEveryone = (
+  given: ReadonlyArray<RoleGiven>,
+  members: ReadonlyArray<Member>,
+): ReadonlyArray<RoleGiven> => {
+  const teams = Map.groupBy(
+    given.filter((one) => one.role === "team"),
+    (one) => one.space,
   );
+  const whole = new Set(
+    [...teams].flatMap(([space, held]) => (held.length === members.length ? [space] : [])),
+  );
+  return [
+    ...[...whole].map((space): RoleGiven => ({ person: null, space, role: "team" })),
+    ...given.filter((one) => one.role !== "team" || !whole.has(one.space)),
+  ];
+};

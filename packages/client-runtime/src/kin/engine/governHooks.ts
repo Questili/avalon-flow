@@ -7,6 +7,7 @@ import type {
   KinEngineFeedTurnInput,
   KinEngineNote,
   KinEnginePeople,
+  KinEngineRoleChange,
   KinEngineTrigger,
   KinEngineVersion,
 } from "@t3tools/contracts";
@@ -21,6 +22,7 @@ import type { KinScreenTarget } from "../kinScreenReads.ts";
 import { kinWorkReadState } from "../kinWorkForms.ts";
 import { kinNotesJoined, makeKinEngineGovernClient } from "./governClient.ts";
 import type { KinEngineHears } from "./live.ts";
+import { kinRolesRead } from "./rolePeople.ts";
 
 type Read<A> = Atom.Atom<AsyncResult.AsyncResult<A, unknown>>;
 interface SpaceVersions {
@@ -72,38 +74,68 @@ export function makeKinEngineGovernHooks<R, ER>(app: KinHookApp<R, ER>, engine: 
     return { busy, problem, clear: () => setProblem(null), run };
   }
 
-  /** Who can open a Space, in the host's own words for each role, and giving or taking one. */
-  function useKinEnginePeople(target: KinScreenTarget, space: string) {
+  /** Gives and takes roles, all or none. The host refuses if a role has changed since `read`. */
+  function useSettingRoles(target: KinScreenTarget, refresh: () => void) {
     const { environmentId, orgId } = target;
-    const { viewer, atom: waiting } = useKinLiveScope(target);
-    const atom: Read<KinEnginePeople> =
-      viewer === null
-        ? waiting
-        : client.enginePeople({ environmentId, input: { orgId, space, viewer } });
-    const people = kinWorkReadState(useAtomValue(atom));
-    const refresh = useAtomRefresh(atom);
     const { run, ...sending } = useSending(environmentId);
-    const may = useAtomValue(client.engineSetRole.permissionAtom(environmentId));
+    const may = useAtomValue(client.engineSetRoles.permissionAtom(environmentId));
     return {
-      people,
-      refresh,
       may,
       ...sending,
-      /** `read` is what the owner was looking at: the host refuses if the role has changed since. */
-      setRole: async (
+      setRoles: async (
         read: KinEnginePeople,
-        change: { readonly role: string; readonly person: string; readonly has: boolean },
+        changes: ReadonlyArray<KinEngineRoleChange>,
+        beside?: ReadonlyArray<string>,
       ) => {
         const done = await run(() =>
-          runKinCommand(app.registry, client.engineSetRole, {
+          runKinCommand(app.registry, client.engineSetRoles, {
             environmentId,
-            input: { orgId, space, version: read.version, ...change },
+            input: {
+              orgId,
+              space: read.space,
+              ...(beside === undefined ? {} : { beside }),
+              read: kinRolesRead(read),
+              changes,
+            },
           }),
         );
         refresh();
         return done !== null;
       },
     };
+  }
+
+  /** Who can open a Space, in the host's own words for each role, and giving or taking one. */
+  function useKinEnginePeople(
+    target: KinScreenTarget,
+    space: string,
+    beside?: ReadonlyArray<string>,
+  ) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useKinLiveScope(target);
+    const atom: Read<KinEnginePeople> =
+      viewer === null
+        ? waiting
+        : client.enginePeople({
+            environmentId,
+            input: { orgId, space, viewer, ...(beside === undefined ? {} : { beside }) },
+          });
+    const people = kinWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    return { people, refresh, ...useSettingRoles(target, refresh) };
+  }
+
+  /** The Spaces one teammate can open, by role, and giving or taking one from their own page. */
+  function useKinEnginePersonSpaces(target: KinScreenTarget, person: string) {
+    const { environmentId, orgId } = target;
+    const { viewer, atom: waiting } = useKinLiveScope(target);
+    const atom: Read<{ readonly spaces: ReadonlyArray<KinEnginePeople> }> =
+      viewer === null
+        ? waiting
+        : client.enginePersonSpaces({ environmentId, input: { orgId, person, viewer } });
+    const spaces = kinWorkReadState(useAtomValue(atom));
+    const refresh = useAtomRefresh(atom);
+    return { spaces, refresh, ...useSettingRoles(target, refresh) };
   }
 
   /**
@@ -354,6 +386,7 @@ export function makeKinEngineGovernHooks<R, ER>(app: KinHookApp<R, ER>, engine: 
 
   return {
     useKinEnginePeople,
+    useKinEnginePersonSpaces,
     useKinEngineVersions,
     useKinEngineNotes,
     useKinEngineArchive,

@@ -18,6 +18,10 @@ interface KinEngineOrgAsk {
 export interface KinEngineSpaceAsk extends KinEngineOrgAsk {
   readonly space: string;
 }
+export interface KinEnginePeopleAsk extends KinEngineSpaceAsk {
+  /** Other Spaces asked about together, such as those published with it. */
+  readonly beside?: ReadonlyArray<string>;
+}
 
 /**
  * What an owner reads and does about a Space itself. Every read follows `engineDefinitions`, which
@@ -35,6 +39,12 @@ export function makeKinEngineGovernClient<R, ER>(
 
   const readPeople = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:engine:people:read", tag: "kin.engine.people" }),
+  );
+  const readPersonSpaces = kinGuardedRead(
+    createKinRpcCommand(runtime, {
+      label: "kin:engine:personSpaces:read",
+      tag: "kin.engine.personSpaces",
+    }),
   );
   const readVersions = kinGuardedRead(
     createKinRpcCommand(runtime, { label: "kin:engine:versions:read", tag: "kin.engine.versions" }),
@@ -80,7 +90,15 @@ export function makeKinEngineGovernClient<R, ER>(
     }),
     enginePeople: createKinQueryAtomFamily(runtime, {
       label: "kin:engine:people",
-      execute: ({ orgId, space }: KinEngineSpaceAsk) => readPeople({ orgId, space }),
+      execute: ({ orgId, space, beside }: KinEnginePeopleAsk) =>
+        readPeople({ orgId, space, ...(beside === undefined ? {} : { beside }) }),
+      staleTimeMs: FRESH_MS,
+      refreshTrigger,
+    }),
+    enginePersonSpaces: createKinQueryAtomFamily(runtime, {
+      label: "kin:engine:personSpaces",
+      execute: ({ orgId, person }: KinEngineOrgAsk & { readonly person: string }) =>
+        readPersonSpaces({ orgId, person }),
       staleTimeMs: FRESH_MS,
       refreshTrigger,
     }),
@@ -133,9 +151,9 @@ export function makeKinEngineGovernClient<R, ER>(
       label: "kin:engine:notes:older",
       tag: "kin.engine.notes",
     }),
-    engineSetRole: createKinRpcCommand(runtime, {
-      label: "kin:engine:setRole",
-      tag: "kin.engine.setRole",
+    engineSetRoles: createKinRpcCommand(runtime, {
+      label: "kin:engine:setRoles",
+      tag: "kin.engine.setRoles",
     }),
     engineGoBack: createKinRpcCommand(runtime, {
       label: "kin:engine:goBack",

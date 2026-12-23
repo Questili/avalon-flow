@@ -16,7 +16,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { compileSources } from "../company.ts";
 import type { C, Def } from "../lang.ts";
-import { heldIn } from "../roles.ts";
+import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import { iconPart } from "../service/icons.ts";
 import { makeMemoryStore } from "../service/memoryStore.ts";
 import { drawList, drawPage, drawRows, type Drawing } from "../service/pageBuilder.ts";
@@ -121,9 +121,9 @@ const rolesForDef = (
   const ownerRole: KinEngineDraftRole = {
     id: OWNER_ROLE,
     name: "Owner",
-    says: ["Sees and can do everything in this Space."],
+    says: [],
   };
-  const defined = Object.keys(def.roles ?? {}).map((role): KinEngineDraftRole => ({
+  const defined = offeredIn(def).map((role): KinEngineDraftRole => ({
     id: role,
     name: roleWord(role),
     says: [...roleSays(c, def.space, role)],
@@ -134,7 +134,7 @@ const rolesForDef = (
 
 const starterSummary = (def: Def): string => {
   const kinds = Object.keys(def.kinds ?? {}).map((kind) => manyOf(def, kind).toLowerCase());
-  const roleCount = Object.keys(def.roles ?? {}).length;
+  const roleCount = offeredIn(def).length;
   const screenCount = Object.keys(def.screens ?? {}).length;
   const tracks = kinds.length > 0 ? `Tracks ${listed(kinds.slice(0, 4))}` : "Ready-made Space";
   const parts: string[] = [];
@@ -148,7 +148,7 @@ const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<stri
   if (before === undefined) {
     const kinds = Object.keys(after.kinds ?? {}).map((k) => manyOf(after, k));
     if (kinds.length > 0) lines.push(`Adds ${listed(kinds)}.`);
-    const roles = Object.keys(after.roles ?? {}).map(roleWord);
+    const roles = offeredIn(after).map(roleWord);
     if (roles.length > 0) lines.push(`Includes ${listed(roles)} access rules.`);
     const figures = Object.keys(after.figures ?? {}).map((f) => capital(f.replaceAll("_", " ")));
     if (figures.length > 0) lines.push(`Calculates ${listed(figures.slice(0, 4))}.`);
@@ -203,8 +203,8 @@ const structuralDiff = (before: Def | undefined, after: Def): ReadonlyArray<stri
   for (const kind of Object.keys(beforeKinds)) {
     if (!(kind in afterKinds)) lines.push(`Removed ${manyOf(before, kind)}.`);
   }
-  const addedRoles = Object.keys(after.roles ?? {}).filter((r) => !(r in (before.roles ?? {})));
-  const removedRoles = Object.keys(before.roles ?? {}).filter((r) => !(r in (after.roles ?? {})));
+  const addedRoles = offeredIn(after).filter((r) => !(r in (before.roles ?? {})));
+  const removedRoles = offeredIn(before).filter((r) => !(r in (after.roles ?? {})));
   if (addedRoles.length > 0) lines.push(`Added ${listed(addedRoles.map(roleWord))} role.`);
   if (removedRoles.length > 0) lines.push(`Removed ${listed(removedRoles.map(roleWord))} role.`);
   const addedFigures = Object.keys(after.figures ?? {}).filter(
@@ -370,7 +370,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     }
     const sample = extractSamplePeople(def, c);
     const personId = pickSamplePerson(def, sample, asker.personId);
-    return { id: personId, owner: false, roles: [heldIn(space, role), role] };
+    return { id: personId, owner: false, roles: withAlso(c, [heldIn(space, role), role]) };
   };
 
   const drawingFor = (
@@ -431,7 +431,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
         ...iconPart(def),
         summary: starterSummary(def),
         kinds: Object.keys(def.kinds ?? {}).map((k) => manyOf(def, k)),
-        roles: Object.keys(def.roles ?? {}).map(roleWord),
+        roles: offeredIn(def).map(roleWord),
         needs: missing.map((dep) => ({
           space: dep.space,
           name: cachedStarters.defs.get(dep.space)?.name ?? capital(dep.space),
@@ -526,9 +526,7 @@ export const makeBuildStudio = (deps: BuildStudioDeps) => {
     const savedByName = draft.by ? (peopleMap.get(draft.by) ?? capital(draft.by)) : null;
     const savedBy = draft.by && savedByName !== null ? { id: draft.by, name: savedByName } : null;
 
-    let roles: ReadonlyArray<KinEngineDraftRole> = [
-      { id: OWNER_ROLE, name: "Owner", says: ["Sees and can do everything in this Space."] },
-    ];
+    let roles: ReadonlyArray<KinEngineDraftRole> = [{ id: OWNER_ROLE, name: "Owner", says: [] }];
     let people: ReadonlyArray<{ readonly id: string; readonly name: string }> = [
       ...peopleMap.entries(),
     ].map(([id, name]) => ({ id, name }));

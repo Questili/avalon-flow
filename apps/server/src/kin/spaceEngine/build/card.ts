@@ -7,6 +7,7 @@ import {
 
 import type { Automation } from "../automations.ts";
 import { walk, type C, type Def, type Node, type OnlyIf } from "../lang.ts";
+import { asOffered } from "../roles.ts";
 import { shortHash } from "../../shortHash.ts";
 import { treeOf } from "./body.ts";
 import { automationLine } from "./can.ts";
@@ -589,11 +590,14 @@ export function cardLines(input: {
   readonly places?: ReadonlyArray<Say>;
   readonly naming: Naming;
 }): ReadonlyArray<ReadonlyArray<string>> {
+  const byRole = (side: Side): Side => ({ ...side, c: asOffered(side.c) });
+  const before = input.before && byRole(input.before);
+  const after = byRole(input.after);
   const said: Said = {
-    access: accessOf(input.before, input.after),
+    access: accessOf(before, after),
     adds: [...(input.places ?? []), ...addsOf(input.before, input.after)],
     people: input.people ?? [],
-    stops: [...stopsOf(input.before, input.after), ...worksOf(input.before, input.after)],
+    stops: [...stopsOf(before, after), ...worksOf(input.before, input.after)],
     sends: [
       ...sendsOf(input.before, input.after),
       ...itselfOf(input.before, input.after, input.naming),

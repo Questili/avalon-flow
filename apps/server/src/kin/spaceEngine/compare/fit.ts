@@ -9,7 +9,16 @@ import { fieldFor, type Given, nameFrom, placesIn, TAKEN } from "./ownLists.ts";
 type Sight = "owners" | "readers";
 type Extra = { readonly words: string; readonly sight: Sight; readonly given: Map<string, Given> };
 /** The roles that read a record whole, beside those that only change some of it. */
-const READERS = new Set(["team", "sales", "money_reader", "books"]);
+const READERS = new Set([
+  "team",
+  "on_projects",
+  "starts_projects",
+  "project_money",
+  "project_lead",
+  "sales",
+  "sales_lead",
+  "bookkeeper",
+]);
 type Screen = Readonly<Record<string, unknown>>;
 
 /**

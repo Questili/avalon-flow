@@ -14,6 +14,7 @@ import * as KinEventQueue from "../../lead/KinEventQueue.ts";
 import * as KinRecords from "../../work/KinRecords.ts";
 import { bringOver, momentIn, type Brought, type BroughtOver } from "../compare/bringOver.ts";
 import type { LeftOut } from "../compare/left.ts";
+import { EVERYONE } from "../store/held.ts";
 import { membersOf, openedBy, type RoleGiven } from "../compare/members.ts";
 import { compile, type C, type Def } from "../lang.ts";
 import { columnOf, fitTables, tableOf, toColumn, type Catalog } from "../store/catalog.ts";
@@ -216,8 +217,11 @@ const giveRoles = Effect.fn("SpaceMovein.giveRoles")(function* (input: {
   const { orgId, by, now } = input;
   for (const { person, space, role } of input.roles)
     yield* sql`INSERT INTO kin_engine_roles (org_id, space, person, role, by_id, at)
-      VALUES (${orgId}, ${space}, ${person}, ${role}, ${by}, ${now})`;
-  for (const held of Map.groupBy(input.roles, (one) => `${one.person} ${one.space}`).values()) {
+      VALUES (${orgId}, ${space}, ${person ?? EVERYONE}, ${role}, ${by}, ${now})`;
+  for (const held of Map.groupBy(
+    input.roles,
+    (one) => `${one.person ?? ""} ${one.space}`,
+  ).values()) {
     const { person, space } = held[0]!;
     yield* sql`INSERT INTO kin_engine_changes (org_id, at, by_id, via, op, definition, became)
       VALUES (${orgId}, ${now}, ${by}, 'movein', 'roles', ${input.definition},

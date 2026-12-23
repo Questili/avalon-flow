@@ -99,7 +99,7 @@ const seed = Effect.gen(function* () {
     yield* store.setRoles(orgId, {
       space: "tasks",
       person,
-      roles: ["team", "task_worker"],
+      roles: ["team"],
       by: "rhea",
     });
     yield* store.setRoles(orgId, { space: "projects", person, roles: ["team"], by: "rhea" });
@@ -305,7 +305,7 @@ describe("SpaceLive (E4, E13, E14)", () => {
         yield* store.setRoles(orgId, {
           space: "tasks",
           person: id,
-          roles: ["team", "task_worker"],
+          roles: ["team"],
           by: "rhea",
         });
         yield* store.setRoles(orgId, {

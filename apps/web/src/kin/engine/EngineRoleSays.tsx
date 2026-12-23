@@ -1,0 +1,98 @@
+import type { KinEngineRole, KinEngineRoleLine } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { useState } from "react";
+
+import { Button } from "../../components/ui/button";
+
+/** Kinds a role can say outright before the rest wait behind a tap. */
+const SHOWN = 3;
+
+/** What a role gives, in the host's words, kind by kind; by Space first when it reaches several. */
+export function EngineRoleSays(props: { readonly role: KinEngineRole }) {
+  const parts = props.role.in;
+  return (
+    <div className="flex flex-col gap-3.5">
+      {parts.map((part) => (
+        <div key={part.space} className="flex flex-col gap-1.5">
+          {parts.length === 1 ? null : (
+            <h4 className="text-xs font-medium text-muted-foreground">{part.name}</h4>
+          )}
+          <EngineRoleLines lines={part.says} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function EngineRoleLines(props: { readonly lines: ReadonlyArray<KinEngineRoleLine> }) {
+  const gt = useGT();
+  const [all, setAll] = useState(false);
+  const { lines } = props;
+  if (lines.length === 0)
+    return <p className="text-sm text-muted-foreground">{gt`This opens nothing yet.`}</p>;
+  const shown = all || lines.length <= SHOWN + 1 ? lines : lines.slice(0, SHOWN);
+  return (
+    <div className="flex flex-col gap-2.5">
+      <dl className="flex flex-col gap-2.5 text-start text-sm">
+        {shown.map((line) => (
+          <RoleLine key={line.of} line={line} />
+        ))}
+      </dl>
+      {shown.length === lines.length ? null : (
+        <Button size="xs" variant="outline" className="self-start" onClick={() => setAll(true)}>
+          {gt`Show ${{ count: lines.length - shown.length }} more`}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function RoleLine(props: { readonly line: KinEngineRoleLine }) {
+  const { line } = props;
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const behind = [
+    ...(line.hidden === undefined ? [] : [line.hidden.join(", ")]),
+    ...(line.more ?? []),
+  ];
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="font-medium text-foreground">{line.of}</dt>
+      <dd className="text-pretty text-muted-foreground wrap-anywhere">
+        {gt`Sees: ${{ what: line.sees }}`}
+      </dd>
+      <dd className="text-pretty text-muted-foreground wrap-anywhere">
+        {line.can === undefined ? gt`Can only look.` : gt`Can: ${{ what: line.can }}`}
+      </dd>
+      {line.hides === undefined ? null : (
+        <dd className="text-pretty text-muted-foreground wrap-anywhere">
+          {gt`Can't see: ${{ what: line.hides }}.`}
+        </dd>
+      )}
+      {behind.length === 0 ? null : (
+        <dd className="flex flex-col items-start gap-1.5 text-muted-foreground">
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            className="-ms-2"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+          >
+            {open
+              ? gt`Show less`
+              : line.hidden === undefined
+                ? gt`Details`
+                : gt`All they can't see`}
+          </Button>
+          {open
+            ? behind.map((words) => (
+                <p key={words} className="text-pretty wrap-anywhere">
+                  {words}
+                </p>
+              ))
+            : null}
+        </dd>
+      )}
+    </div>
+  );
+}

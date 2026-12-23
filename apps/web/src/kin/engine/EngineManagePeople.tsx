@@ -1,3 +1,8 @@
+import {
+  kinRoleCandidates,
+  kinRoleIsEveryones,
+  kinRoleOnlyIn,
+} from "@t3tools/client-runtime/kin/engine/rolePeople";
 import { kinWorkAvatar, kinWorkPrincipalKey } from "@t3tools/client-runtime/kin/kinWork";
 import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
 import {
@@ -7,7 +12,7 @@ import {
   type KinEngineRole,
 } from "@t3tools/contracts";
 import { useGT, useLocale } from "gt-react";
-import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon, UsersIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../../components/ui/button";
@@ -17,6 +22,7 @@ import { KinPeoplePickerButton } from "../KinPeoplePicker";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
 import { ManageGap, ManageNotice } from "./engineManageParts";
+import { EngineRoleSays } from "./EngineRoleSays";
 import { useKinEnginePeople } from "./kinEngineGovernHooks";
 
 type Someone = KinEnginePeople["team"][number];
@@ -24,15 +30,17 @@ interface Asking {
   /** What the owner was reading when they tapped: the host refuses if it has moved on. */
   readonly read: KinEnginePeople;
   readonly role: KinEngineRole;
-  readonly who: Someone;
+  /** Null for everyone on the team. */
+  readonly who: Someone | null;
   readonly has: boolean;
 }
+type Given = NonNullable<KinEngineRole["everyone"]>;
 const principal = (id: string) => ({ _tag: "person" as const, personId: KinPersonId.make(id) });
 
 /** Who can open a Space, a role at a time: what it lets them do, who has it, give it, take it. */
 export function EngineManagePeople(
   props: EngineManagePartProps & {
-    /** The Spaces inside this one. Each keeps its own people. */
+    /** The Spaces inside this one. A role given here is given in each that has it. */
     readonly inside: ReadonlyArray<{ readonly space: string; readonly name: string }>;
     readonly onInside: (space: string) => void;
   },
@@ -40,8 +48,36 @@ export function EngineManagePeople(
   const { target, space, online } = props;
   const gt = useGT();
   const locale = useLocale();
-  const { people, refresh, may, busy, problem, setRole } = useKinEnginePeople(target, space.space);
+  const { people, refresh, may, busy, problem, setRoles } = useKinEnginePeople(target, space.space);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const words = ({ role, who, has }: Asking) => {
+    if (has)
+      return {
+        title:
+          who === null
+            ? gt`Give everyone the role ${{ role: role.name }}?`
+            : gt`Give ${{ name: who.name }} the role ${{ role: role.name }}?`,
+        detail:
+          who === null
+            ? gt`Everyone on the team now, and whoever joins later. Agents and guests don't get it. In ${{ space: space.name }}, this role:`
+            : gt`In ${{ space: space.name }}, this role:`,
+        action: gt({ context: "button, gives someone a role" })`Give role`,
+      };
+    const still = who === null && role.people.length > 0;
+    return {
+      title:
+        who === null
+          ? gt`Take ${{ role: role.name }} away from everyone?`
+          : gt`Take ${{ role: role.name }} away from ${{ name: who.name }}?`,
+      detail: still
+        ? gt`Only those given it by name keep it. The others stop seeing what it showed them at once. What they added stays.`
+        : who !== null && role.everyone !== undefined
+          ? gt`They still have it, because everyone does.`
+          : gt`They stop seeing what it showed them at once. What they added stays, and you can give it back.`,
+      action: gt({ context: "button, takes a role away" })`Take away`,
+      destructive: true,
+    };
+  };
   if (people._tag !== "ready")
     return <ManageGap target={target} state={people} online={online} onRetry={refresh} />;
   const read = people.value;
@@ -54,7 +90,7 @@ export function EngineManagePeople(
         <p className="text-sm text-muted-foreground">{gt`They see and do everything here.`}</p>
         <ul className="flex flex-col">
           {read.owners.map((one) => (
-            <PersonRow key={one.id} who={one} />
+            <PersonRow key={one.id} who={one} name={one.name} />
           ))}
         </ul>
       </section>
@@ -62,76 +98,100 @@ export function EngineManagePeople(
         <p className="text-sm text-muted-foreground">
           {props.inside.length === 0
             ? gt`This Space has no roles, so only owners can open it. Ask for one to be added to share it.`
-            : gt`Only owners see its first page. The Spaces inside it each have their own people.`}
+            : gt`Only owners can open it, and none of the Spaces inside it has a role to give.`}
         </p>
       ) : (
         read.roles.map((role) => {
-          const left = read.team.filter((one) => !role.people.some((had) => had.id === one.id));
+          const left = kinRoleCandidates(read, role);
+          const all = kinRoleIsEveryones(role);
+          const line = (given: Given) => {
+            const day = formatKinWhen(given.at, "date", { zone: props.zone, locale });
+            const said = gt`Given by ${{ name: given.by.name }}, ${{ day }}`;
+            return given.only === undefined
+              ? said
+              : gt`${{ said }}. Only in ${{ spaces: kinRoleOnlyIn(role, given.only).join(", ") }}.`;
+          };
+          const take = (who: Someone | null, label: string) => (
+            <Button
+              size="icon-sm"
+              variant="ghost-muted"
+              disabled={blocked}
+              aria-label={label}
+              onClick={() => setAsking({ read, role, who, has: false })}
+            >
+              <XIcon />
+            </Button>
+          );
           return (
             <section key={role.role} className="flex flex-col gap-2" data-engine-role={role.role}>
               <SpaceHeading title={role.name} count={role.people.length || null} />
               <SpaceSurface className="flex flex-col gap-3 px-4 py-3.5">
-                <RoleSays role={role} />
-                {role.people.length === 0 ? (
+                <EngineRoleSays role={role} />
+                {role.everyone === undefined && role.people.length === 0 ? (
                   <p className="text-sm text-foreground">{gt`Nobody has this yet.`}</p>
                 ) : (
-                  <ul className="flex flex-col">
-                    {role.people.map((one) => {
-                      const day = formatKinWhen(one.at, "date", { zone: props.zone, locale });
-                      return (
-                        <PersonRow
-                          key={one.id}
-                          who={one}
-                          line={gt`Given by ${{ name: one.by.name }}, ${{ day }}`}
-                        >
-                          <Button
-                            size="icon-sm"
-                            variant="ghost-muted"
-                            disabled={blocked}
-                            aria-label={gt`Take ${{ role: role.name }} away from ${{ name: one.name }}`}
-                            onClick={() => setAsking({ read, role, who: one, has: false })}
-                          >
-                            <XIcon />
-                          </Button>
-                        </PersonRow>
-                      );
-                    })}
+                  <ul className="flex flex-col border-t border-border/70 pt-1.5">
+                    {role.everyone === undefined ? null : (
+                      <PersonRow who={null} name={gt`Everyone`} line={line(role.everyone)}>
+                        {take(null, gt`Take ${{ role: role.name }} away from everyone`)}
+                      </PersonRow>
+                    )}
+                    {role.people.map((one) => (
+                      <PersonRow key={one.id} who={one} name={one.name} line={line(one)}>
+                        {take(one, gt`Take ${{ role: role.name }} away from ${{ name: one.name }}`)}
+                      </PersonRow>
+                    ))}
                   </ul>
                 )}
-                {left.length === 0 ? (
+                {all ? (
+                  <p className="text-pretty text-xs text-muted-foreground">
+                    {gt`Whoever joins the team gets this too. Agents and guests don't.`}
+                  </p>
+                ) : read.team.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
-                    {read.team.length === 0
-                      ? gt`Everyone in the company is an owner. Invite someone from Team first.`
-                      : gt`Everyone on the team has this.`}
+                    {gt`Everyone in the company is an owner. Invite someone from Team first.`}
                   </p>
                 ) : (
-                  <KinPeoplePickerButton
-                    choices={kinPeoplePickerChoices(
-                      left.map((one) => ({ who: principal(one.id), name: one.name })),
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={blocked}
+                      aria-label={gt`Give ${{ role: role.name }} to everyone`}
+                      onClick={() => setAsking({ read, role, who: null, has: true })}
+                    >
+                      <UsersIcon />
+                      {gt`Give to everyone`}
+                    </Button>
+                    {left.length === 0 ? null : (
+                      <KinPeoplePickerButton
+                        choices={kinPeoplePickerChoices(
+                          left.map((one) => ({ who: principal(one.id), name: one.name })),
+                        )}
+                        me={null}
+                        agentLine={null}
+                        searchLabel={gt`Search people`}
+                        onPick={(row) => {
+                          const who = left.find(
+                            (one) => kinWorkPrincipalKey(principal(one.id)) === row.key,
+                          );
+                          if (who !== undefined) setAsking({ read, role, who, has: true });
+                        }}
+                        trigger={
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={blocked}
+                            aria-busy={busy}
+                            aria-label={gt`Give ${{ role: role.name }} to someone`}
+                          >
+                            <PlusIcon />
+                            {gt`Give to someone`}
+                          </Button>
+                        }
+                      />
                     )}
-                    me={null}
-                    agentLine={null}
-                    searchLabel={gt`Search people`}
-                    onPick={(row) => {
-                      const who = left.find(
-                        (one) => kinWorkPrincipalKey(principal(one.id)) === row.key,
-                      );
-                      if (who !== undefined) setAsking({ read, role, who, has: true });
-                    }}
-                    trigger={
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="self-start"
-                        disabled={blocked}
-                        aria-busy={busy}
-                        aria-label={gt`Give ${{ role: role.name }} to someone`}
-                      >
-                        <PlusIcon />
-                        {gt`Give to someone`}
-                      </Button>
-                    }
-                  />
+                  </div>
                 )}
               </SpaceSurface>
             </section>
@@ -140,7 +200,7 @@ export function EngineManagePeople(
       )}
       {props.inside.length === 0 ? null : (
         <section className="flex flex-col gap-2">
-          <SpaceHeading title={gt`Inside it`} />
+          <SpaceHeading title={gt`One Space at a time`} />
           <div className="flex flex-wrap gap-2">
             {props.inside.map((one) => (
               <Button
@@ -158,60 +218,41 @@ export function EngineManagePeople(
         </section>
       )}
       <KinConfirm
-        ask={
-          asking === null
-            ? null
-            : asking.has
-              ? {
-                  title: gt`Give ${{ name: asking.who.name }} the role ${{ role: asking.role.name }}?`,
-                  detail: gt`In ${{ space: space.name }}, this role:`,
-                  action: gt({ context: "button, gives someone a role" })`Give role`,
-                }
-              : {
-                  title: gt`Take ${{ role: asking.role.name }} away from ${{ name: asking.who.name }}?`,
-                  detail: gt`They stop seeing what it showed them at once. What they added stays, and you can give it back.`,
-                  action: gt({ context: "button, takes a role away" })`Take away`,
-                  destructive: true,
-                }
-        }
+        ask={asking === null ? null : words(asking)}
         onConfirm={() => {
           if (asking === null) return;
           const { read: seen, role, who, has } = asking;
-          void setRole(seen, { role: role.role, person: who.id, has });
+          void setRoles(seen, [{ role: role.role, person: who?.id ?? null, has }]);
         }}
         onClose={() => setAsking(null)}
       >
-        {asking?.has === true ? <RoleSays role={asking.role} /> : null}
+        {asking?.has === true ? <EngineRoleSays role={asking.role} /> : null}
       </KinConfirm>
     </>
   );
 }
 
-function RoleSays(props: { readonly role: KinEngineRole }) {
-  return (
-    <ul className="flex list-disc flex-col gap-1 ps-4 text-start text-sm text-muted-foreground marker:text-muted-foreground/60">
-      {props.role.says.map((line) => (
-        <li key={line} className="wrap-anywhere">
-          {line}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function PersonRow(props: {
-  readonly who: Someone;
+  /** Null for everyone on the team. */
+  readonly who: Someone | null;
+  readonly name: string;
   readonly line?: string;
   readonly children?: React.ReactNode;
 }) {
   const { who } = props;
   return (
     <li className="flex min-h-11 min-w-0 items-center gap-2.5">
-      <KinAvatar avatar={kinWorkAvatar(principal(who.id))} size="sm" />
+      {who === null ? (
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+          <UsersIcon className="size-3.5" aria-hidden />
+        </span>
+      ) : (
+        <KinAvatar avatar={kinWorkAvatar(principal(who.id))} size="sm" />
+      )}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm text-foreground">{who.name}</span>
+        <span className="truncate text-sm text-foreground">{props.name}</span>
         {props.line === undefined ? null : (
-          <span className="truncate text-xs text-muted-foreground">{props.line}</span>
+          <span className="text-xs text-muted-foreground wrap-anywhere">{props.line}</span>
         )}
       </span>
       {props.children}

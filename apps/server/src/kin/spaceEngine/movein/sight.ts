@@ -8,10 +8,11 @@ import {
   type Member,
   type Opened,
   type RoleGiven,
+  forEveryone,
   rolesFor,
 } from "../compare/members.ts";
 import type { C } from "../lang.ts";
-import { heldIn, withHeldRoles } from "../roles.ts";
+import { heldIn, withAlso, withHeldRoles } from "../roles.ts";
 import { grantOf, shows } from "../sight.ts";
 import { Query } from "../sql.ts";
 import type { Row } from "../store/answers.ts";
@@ -129,12 +130,19 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
     };
 
     const asked =
-      input.roles?.filter((one) => one.person === member.id) ?? rolesFor(input.c, member);
+      input.roles?.filter((one) => one.person === null || one.person === member.id) ??
+      rolesFor(input.c, member);
     const who = {
       id: member.id,
       owner: false,
-      roles: asked.map((one) => heldIn(one.space, one.role)),
+      roles: withAlso(
+        c,
+        asked.map((one) => heldIn(one.space, one.role)),
+      ),
     };
+    /** The roles asked about that this one comes with. */
+    const givenBy = (role: string) =>
+      asked.filter((one) => withAlso(c, [heldIn(one.space, one.role)]).includes(role));
     /** The records each role opens, and through them the values its card shows. */
     const opens = new Map<string, Array<string>>();
     for (const [kind, rids] of ridsOf) {
@@ -190,12 +198,12 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
       }
     }
     const taken = new Set<string>();
-    const tentative = new Set(
-      asked.flatMap((one) => (isTentative(member, one) ? [heldIn(one.space, one.role)] : [])),
-    );
+    const givenAway = (role: string) =>
+      givenBy(role).every((one) => taken.has(heldIn(one.space, one.role)));
     const opensNew = new Map<string, Set<string>>();
     for (const [role, of] of leaking)
-      if (input.roles === undefined && tentative.has(role)) taken.add(role);
+      if (input.roles === undefined && givenBy(role).every((one) => isTentative(member, one)))
+        for (const one of givenBy(role)) taken.add(heldIn(one.space, one.role));
       else
         for (const [name, bad] of of)
           opensNew.set(name, new Set([...(opensNew.get(name) ?? []), ...bad]));
@@ -211,7 +219,7 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
     const factAt = (fact: Fact) => `${fact.row}|${fact.at}`;
     for (const [id, roles] of opens)
       for (const role of roles) {
-        if (taken.has(role)) continue;
+        if (givenAway(role)) continue;
         const want = wantOf.get(id)!;
         openNow.add(want.row);
         for (const [, { from }] of cellsOf(id, want, role))
@@ -252,5 +260,10 @@ export const compareSight = Effect.fn("SpaceMovein.compareSight")(function* (inp
       );
     }
   }
-  return { checked, leaks, less: less.all(), roles: given } satisfies Sight;
+  return {
+    checked,
+    leaks,
+    less: less.all(),
+    roles: input.roles ?? forEveryone(given, members),
+  } satisfies Sight;
 });

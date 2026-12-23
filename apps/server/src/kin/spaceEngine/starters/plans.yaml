@@ -199,7 +199,7 @@ roles:
       {
         see: "counts != 'revenue received'",
         show: [what, counts, target_number, so_far, unit, starts, due, looks_after, stage],
-        do: [add, edit, reach, drop, reopen],
+        do: [],
       }
     dates:
       {
@@ -207,7 +207,7 @@ roles:
         show: [what, sort, form, period, due, looks_after, notes, stage, late],
         do: [],
       }
-  numbers:
+  numbers_keeper:
     numbers: { see: all, show: all, do: [add, edit] }
     readings: { see: all, show: all, do: [add] }
 screens:
