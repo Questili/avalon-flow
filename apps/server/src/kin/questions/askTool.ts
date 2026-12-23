@@ -155,8 +155,9 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
     company &&
     privatePerson === null &&
     (asker === null ? typeof target !== "string" : target === asker);
-  // A check-in or a due follow-up has nobody asking: whose chat it runs in reads its reply anyway.
-  const reader = asker ?? direct;
+  // A check-in has nobody asking: whose chat it runs in reads its reply anyway. One that read
+  // somebody's own mailbox still asks no one.
+  const reader = asker ?? (privatePerson === null ? direct : undefined);
   if (
     confined &&
     !companyCard &&
