@@ -96,6 +96,8 @@ checked and versioned with everything else, and written out in words on the publ
 - **Many at once are one notice** with the count, and each person's count holds only what they can
   open. An import is told this way too. Past its limit for the hour an automation waits and tells the
   rest together; how much people record never switches it off.
+- **Who did it isn't told**, except an owner who asked to hear of all of it. What one save gave a
+  person is one message, and an asker told of a step isn't told again that the record is finished.
 - **`needs`** names the kind of connected app an agent can't do without. Until that person or the
   company has it, the automation waits; it doesn't fail or pile up work. What happened while it
   waited is counted in its history and not replayed.

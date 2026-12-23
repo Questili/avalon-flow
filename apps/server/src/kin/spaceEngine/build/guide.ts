@@ -127,7 +127,8 @@ Stages, posted facts, rules and overlaps (under kinds.<k>)
   # takes_over: {main: "'no'"} inside unique lets the new one in and changes the old one in the same save, instead of refusing.
   apart: {by: [doctor], from: starts, to: ends, where: "stage != 'cancelled'", say: "Slot overlaps."}  # A plain day at the end stays free for the next one, as at a hotel. When the last day is used up too (time off, a hire by the day): to: "last_day + 1"
   done: "stage = 'paid'"                                # every stage must be able to reach done
-  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}
+  waits: {on: holder, by: due, while: "stage = 'open'", say: "Return it"} # needs done; or named map {pay: {...}, sign: {...}}. on: a person field, or a role here: everyone who holds it until one of them acts, or the owners when nobody can
+  # Approval: waits: {on: approver, while: "stage = 'asked' and who != me", say: "Approve or refuse"} and on the move only_if "who != me". me = whoever is asked, so nobody is asked about their own. No by: it shows at once.
   repeats: {on: due, every: every, when: "stage = 'paid'"} # makes the next one; every: a choice of week, 2 weeks, month, quarter, year, or a number of days. The 31st stays the 31st after February
   follows: client                                       # or [client, project]; hides record if viewer can't open linked one. A role that doesn't open clients too then shows none of these: say so to the owner, who gives both in one tap
 
@@ -163,8 +164,10 @@ Automations (top-level): what the Space does by itself from the moment it is pub
   automations:
     chase: {when: {late: orders, by: 10}, agent: "Draft a short, polite reminder and show it to me.", needs: [mail]} # asks the company's lead agent; anything it changes or sends still waits for a tap
     soon: {when: {due: orders, within: 7}, tell: [me, staff, holder], say: "Keep it or cancel it?"} # me = the owner it acts as; a role here; a person field on the record
-  when is one of: {added: k} | {moved: k, to: stage} | {late: k, by: 3} | {due: k, within: 7} | {figure: owed, above: 5000, in: this_month}
-  late and due go by the kind's waits (wait: pay picks one). waits already reminds its own person the day before, on the day and once late: add an automation to tell others, or earlier, or to have an agent act.
+    yours: {when: {given: orders, to: holder}, tell: holder} # added with someone there, or changed to them: "Rhea gave you order X"
+    asked: {when: {added: requests}, tell: approver} # and the answer: {when: {moved: requests, to: approved}, tell: who}. Whoever did it isn't told
+  when is one of: {added: k} | {given: k, to: person field} | {moved: k, to: stage} | {late: k, by: 3} | {due: k, within: 7} | {figure: owed, above: 5000, in: this_month}
+  late and due go by the kind's waits (wait: pay picks one). waits already reminds its own people the day before, on the day and once late: automate only to tell others, earlier, or have an agent act.
   needs: mail, calendar, or what a connection is called. Until it is connected the automation waits; the owner sees Connect on the card.
 
 Formulas

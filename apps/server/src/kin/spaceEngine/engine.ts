@@ -5,6 +5,7 @@ import { dayOfMonth, nextRepeatDate, TOO_FAR } from "./repeatDate.ts";
 import {
   ANY,
   type C,
+  type CGrant,
   type CKind,
   type Field,
   type Node,
@@ -383,7 +384,19 @@ const partsOf = (c: C, s: State, r: Rec): Rec[] =>
       : [],
   );
 
-/** Does some role let this person do this, to this record, with every field they sent? */
+/** The refusal for the first field none of these grants may set. */
+const unset = (
+  c: C,
+  grants: ReadonlyArray<CGrant>,
+  kind: string,
+  names: ReadonlyArray<string>,
+): No | undefined => {
+  const field = names.find((name) => !grants.some((g) => maySet(c, g, kind, name)));
+  return field === undefined
+    ? undefined
+    : { no: "You can't change that here.", rule: "role", field };
+};
+/** Do their roles let this person do this to this record, some role for each field they sent? */
 function allowed(
   c: C,
   s: State,
@@ -416,10 +429,7 @@ function allowed(
   if (k.part) return undefined;
   const asks = cmd.do === "move" ? takenBy(k, cmd.by) : [];
   const names = Object.keys(sent).filter((f) => f !== "currency" && !asks.includes(f));
-  const open = fit.some((g) => names.every((f) => maySet(c, g, kind, f)));
-  if (open) return undefined;
-  const field = names.find((f) => !fit.some((g) => maySet(c, g, kind, f)));
-  return { no: "You can't change that here.", rule: "role", ...(field ? { field } : {}) };
+  return unset(c, fit, kind, names);
 }
 /**
  * What the next one of a repeating record takes over, empty or not. The rest starts afresh: its day, and what the app
@@ -634,6 +644,8 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
   const names: Record<string, string> = {};
   const made = new Set<string>();
   const autoMade = new Set<string>();
+  /** What they filled in on each record they add. */
+  const filledIn = new Map<string, ReadonlyArray<string>>();
   const sent = new Map<string, Sent>();
   for (const [step, asked] of cmds.entries()) {
     const swapped = named(c, asked, names);
@@ -685,6 +697,10 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
     if (cmd.do === "add") {
       made.add(now.id);
       if (cmd.as) names[cmd.as] = now.id;
+      filledIn.set(
+        now.id,
+        Object.keys(cmd.with ?? {}).filter((name) => name !== "currency"),
+      );
     }
     const fields = new Set([
       ...(sent.get(now.id)?.fields ?? []),
@@ -871,12 +887,17 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
     for (const id of made) {
       if (autoMade.has(id)) continue;
       const r = find(s, id)!;
-      if (!c.kinds[r.kind]!.part && !e.through(r).some((g) => g.do.has("add")))
+      if (c.kinds[r.kind]!.part) continue;
+      const adding = e.through(r).filter((g) => g.do.has("add"));
+      if (!adding.length)
         return refusal(sent.get(id)!.step, {
           no: "You can only add ones you could open afterwards.",
           rule: "role",
           ...sharedBy(c, who, r.kind, sent.get(id)!.fields),
         });
+      // Each field needs a role that adds this very record, not one that adds others like it.
+      const denied = unset(c, adding, r.kind, filledIn.get(id) ?? []);
+      if (denied) return refusal(sent.get(id)!.step, denied);
     }
   // A new holder takes over a unique place before rules check the end state.
   // The latest goes first, so of two new holders in one save the last asked for keeps the place.
@@ -907,13 +928,10 @@ export function decide(c: C, state: State, who: Who, cmds: ReadonlyArray<Cmd>): 
           rule: "locked",
           ...(by.id !== o.id && (!e.see || e.see(by)) ? { fix: [by.id] } : {}),
         });
+      const editing = e.through(o).filter((g) => g.do.has("edit"));
       if (
         !who.owner &&
-        !e
-          .through(o)
-          .some(
-            (g) => g.do.has("edit") && u.takesOver!.every(({ name }) => maySet(c, g, k.name, name)),
-          )
+        u.takesOver!.some(({ name }) => !editing.some((g) => maySet(c, g, k.name, name)))
       )
         return refusal(step, { no: "You can't change that here.", rule: "role" });
       const nf = { ...o.f };

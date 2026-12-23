@@ -257,12 +257,17 @@ export function roleSays(c: C, space: string, role: string): ReadonlyArray<KinEn
     ),
     ([kind]) => kind,
   );
+  const asked = new Set([role, ...brings]);
   for (const [kind, all] of kinds) {
-    const line = sayKind(
+    const said = sayKind(
       c,
       kind,
       all.map(([, grant]) => grant),
     );
+    const waits = c.kinds[kind]!.waits.some((one) => one.who === undefined && asked.has(one.on));
+    const line = waits
+      ? { ...said, can: `${said.can ?? ""} Is asked about them until someone answers.`.trim() }
+      : said;
     const key = JSON.stringify(line);
     // Kinds with the same rights are named together.
     const same = lines.find((one) => one.key === key);

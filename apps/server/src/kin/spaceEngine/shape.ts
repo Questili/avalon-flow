@@ -246,6 +246,7 @@ const AUTOMATION: Shape = {
     when: {
       keys: {
         added: "text",
+        given: "text",
         moved: "text",
         to: "text",
         late: "text",
