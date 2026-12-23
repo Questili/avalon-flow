@@ -41,7 +41,7 @@ export function useEngineActs(input: {
   readonly page: KinEnginePageView;
   /** The record this page is about, whose currency a new record's amounts are read in. */
   readonly about: KinEngineRow | undefined;
-  /** A record was added and stays on this page. */
+  /** A record was added. */
   readonly onLanded: (made: { readonly id: string; readonly kind: string }) => void;
 }) {
   const { host } = input;
@@ -86,8 +86,8 @@ export function useEngineActs(input: {
     if (command.do === "add") {
       const made = answer.wrote.find((one) => one.kind === command.kind);
       if (made === undefined) return;
-      if (ran?.holds !== undefined) return host.open(made);
       input.onLanded(made);
+      if (ran?.holds !== undefined) return host.open(made);
       toastKinUndo({
         title: gt`Added`,
         timeout: UNDO_FOR,
