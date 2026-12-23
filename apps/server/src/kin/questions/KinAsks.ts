@@ -952,7 +952,7 @@ const make = Effect.gen(function* () {
             ? { does: { action: action[0] } }
             : {}),
           label: sealed.label,
-          line: capText(sealed.line, 200),
+          ...(sealed.line === "" ? {} : { line: capText(sealed.line, 200) }),
           ...(where.protectedAsk && !namedHolder ? { protected: true } : {}),
         };
       }),

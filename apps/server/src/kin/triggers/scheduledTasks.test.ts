@@ -33,7 +33,7 @@ import * as Chat from "../chat/KinChatService.ts";
 import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KinConnections } from "../connections/ConnectionsService.ts";
 import * as CheckIns from "../pulse/checkIns.ts";
-import { holdUntilResumed } from "../scheduled/controls.ts";
+import { AFTER_OUTSIDE, holdUntilResumed } from "../scheduled/controls.ts";
 import { PRIVATE_SCHEDULE_TITLE } from "../scheduled/rows.ts";
 import { followOwnerZone, onHostClock, seedCheckIns } from "../pulse/checkInSeeds.ts";
 import { checkInIndex } from "../pulse/prompt.ts";
@@ -1197,7 +1197,7 @@ it.effect("the card's Pause, Run now and Delete act on the native task", () => {
       checkIn: true,
       now,
     });
-    yield* holdUntilResumed(sql, orgId, heldId, now);
+    yield* heldBefore(heldId, now);
     yield* schedules.save({
       orgId,
       agentId: KinAgentId.make("lead-a"),
@@ -1280,6 +1280,14 @@ it.effect("the card's Pause, Run now and Delete act on the native task", () => {
     assert.lengthOf(yield* heldPulses, 1);
     assert.equal(bareThreads(recorded), 0);
   }).pipe(Effect.provide(layer));
+});
+
+/** Held before such a schedule had a card of its own: Start is on its standing card. */
+const heldBefore = Effect.fn("test.heldBefore")(function* (itemId: string, now: number) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* holdUntilResumed(sql, orgId, itemId, now);
+  yield* sql`UPDATE kin_scheduled_control SET note = ${AFTER_OUTSIDE}
+    WHERE org_id = ${orgId} AND id = ${`native:${itemId}`}`;
 });
 
 const pressNativeCard = Effect.fn("test.pressNativeCard")(function* (clientActionId: string) {
@@ -1911,7 +1919,7 @@ it.effect("Settings shows a check-in held after outside text as off with its pau
     );
     assert.isDefined(listed);
     assert.strictEqual(listed!.on, false);
-    assert.include(listed!.pauseNote ?? "", "Set after reading outside text");
+    assert.include(listed!.pauseNote ?? "", "tap Start on its card");
     const runRefused = yield* Effect.flip(
       CheckIns.act([owner], { orgId, scheduleId: heldId, action: "run_now" }),
     );
@@ -1931,7 +1939,7 @@ it.effect(
       const drain = (yield* ScheduledTasks.KinScheduledTasks).reconcile(orgId);
       const now = yield* Clock.currentTimeMillis;
       const heldId = KinMemoryItemId.make("held-settings-resume");
-      yield* holdUntilResumed(sql, orgId, heldId, now);
+      yield* heldBefore(heldId, now);
       yield* schedules.save({
         orgId,
         agentId: KinAgentId.make("lead-a"),

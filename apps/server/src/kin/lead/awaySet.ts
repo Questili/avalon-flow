@@ -176,7 +176,7 @@ export const setAway = Effect.fn("KinAwaySet.set")(function* (
           person: person.name,
           until,
           saved: waits
-            ? "Not saved yet: this turn read outside text, so they have a card showing the away date, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved."
+            ? "Not saved yet: they have a card showing the away date, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved."
             : until === null || back === null
               ? `${person.name} is not away.`
               : `${person.name} is away through ${written(until, today)} and back on ${written(back, today)}, on ${zone} time.`,

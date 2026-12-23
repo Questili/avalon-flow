@@ -980,7 +980,7 @@ export const KIN_CHOICE_DISMISS_COPY = {
   undoName: "Undo dismiss and show the question again",
 } as const;
 
-const DISMISS_NEGATIVE_OPTION = /^(?:cancel|decline|not now|dismiss)$/i;
+const DISMISS_NEGATIVE_OPTION = /^(?:cancel|decline|not now|dismiss|don['’]t send)$/i;
 
 const hasNegativeOption = (
   options: ReadonlyArray<{ readonly kind?: string | null; readonly label: string }> | undefined,
@@ -991,7 +991,7 @@ const hasNegativeOption = (
 
 /**
  * Whether the viewer is offered Dismiss: an open card that asks them, not a Confirm for
- * something leaving the company or any card that already offers Cancel/Decline/Not now.
+ * something leaving the company or any card that already offers Cancel/Decline/Not now/Don't send.
  */
 export function kinChoiceDismissible(
   view: Pick<KinChoiceCardView, "send" | "awaiting"> & {

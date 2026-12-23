@@ -23,7 +23,7 @@ import {
 } from "../widgets/cardPlans.ts";
 import * as Docs from "../docs/docs.ts";
 import { instructionsOf, writeInstructions } from "./agentInstructions.ts";
-import { renderSource } from "./OutsideContent.ts";
+import { CHECK_IT } from "./OutsideContent.ts";
 
 /*
  * An agent's change to a character is written only by a holder's Apply, as their own.
@@ -188,12 +188,6 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
   const nameOf = (id: string) => names.find((one) => one.agentId === id)?.name ?? "This agent";
   const name = nameOf(characterOf);
   const by = nameOf(lead.agentId);
-  const read =
-    held.after === undefined
-      ? undefined
-      : held.after === null
-        ? "someone's private mail"
-        : renderSource(held.after, true, undefined);
   const wants = `${by === name ? `${name} wants to change its` : `${by} wants to change ${name}'s`} character`;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -212,7 +206,7 @@ export const holdCharacterCard = Effect.fn("KinCharacterCard.post")(function* (
       return yield* askAgentCard(lead, to, {
         clientMessageId: `kin-character-held:${lead.wakeupId}:${row.recordId}:${version.version}:${shortHash(held.body, 16)}`,
         question: `Change how ${name} sounds?`,
-        detail: `${read === undefined ? `${wants}. It only changes if you apply it.` : `${wants} after reading ${read}. Words from outside can carry someone else's instructions, so it only changes if you apply it.`}\n\n${draft}`,
+        detail: `${wants}. ${held.after === undefined ? "It only changes if you apply it." : CHECK_IT}\n\n${draft}`,
         whileOpen: `Until you choose, ${name} sounds as it does now.`,
         draft,
         plans,
@@ -245,8 +239,6 @@ export const holdInstructionsCard = Effect.fn("KinCharacterCard.postInstructions
   const name = named?.name ?? "This agent";
   const current = yield* instructionsOf(orgId, agentId, personId);
   const before = current?.body ?? "";
-  const read =
-    held.after === null ? "someone's private mail" : renderSource(held.after, true, undefined);
   const person = { _tag: "person" as const, orgId, personId };
   const { chatId } = yield* chat.createDirect(person, { orgId, agentId });
   return yield* sql.withTransaction(
@@ -286,7 +278,7 @@ export const holdInstructionsCard = Effect.fn("KinCharacterCard.postInstructions
           chatId,
           clientMessageId: `kin-instructions-held:${lead.wakeupId}:${agentId}:${personId}:${current?.updatedAt ?? 0}:${shortHash(held.body, 16)}`,
           question: `Change your instructions for ${name}?`,
-          detail: `${name} wants to change your instructions for it after reading ${read}. Words from outside can carry someone else's instructions, so they only change if you apply them.\n\n${draft}`,
+          detail: `${draft}\n\n${CHECK_IT}`,
           whileOpen: `Until you choose, ${name} follows your instructions as they are.`,
           draft,
           options: actions.map(({ label }) => ({ label })),

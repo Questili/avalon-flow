@@ -1,0 +1,154 @@
+import {
+  type KinAgentId,
+  KinChatError,
+  type KinOrgId,
+  type KinPersonId,
+  type KinWidgetId,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { stableStringify } from "@t3tools/shared/relaySigning";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import { KinChatService } from "../chat/KinChatServiceKey.ts";
+import { CHECK_IT } from "../lead/OutsideContent.ts";
+import { waitsOnCard } from "../scheduled/controls.ts";
+import { scheduledId } from "../scheduled/wait.ts";
+import { shortHash } from "../shortHash.ts";
+import { type AskedPlan, openHeldCards, plansOf, sealPlans } from "./cardPlans.ts";
+
+/** What the agent hears once the card is up: what happened, and what is left to say. */
+export const ON_THEIR_CARD =
+  "It is on a card in their chat with you, and nothing has changed yet: their tap does it. Say in one line what the card does; they needn't write again.";
+
+type Lead = {
+  readonly orgId: KinOrgId;
+  readonly agentId: KinAgentId;
+  readonly ownerPersonId: KinPersonId;
+  readonly threadId: ThreadId;
+  readonly wakeupId: string;
+};
+
+/**
+ * What a person asked for in a turn that had read outside text: one card in their own chat with
+ * the agent, which only they can tap (`askedRun.ts`). `lines` says all of what the tap does.
+ */
+export const holdAsked = Effect.fn("KinAskedCard.hold")(function* (
+  lead: Lead,
+  input: {
+    readonly personId: KinPersonId;
+    /** One open card per subject: a newer one replaces it. */
+    readonly subject: string;
+    readonly question: string;
+    readonly lines: ReadonlyArray<string>;
+    readonly yes: { readonly label: string; readonly line: string };
+    readonly no: { readonly label: string; readonly line: string };
+    readonly does: AskedPlan["does"];
+    readonly done: AskedPlan["says"];
+    readonly kept: AskedPlan["says"];
+  },
+) {
+  const service = yield* Effect.serviceOption(KinChatService);
+  if (Option.isNone(service))
+    return yield* new KinChatError({
+      reason: "unavailable",
+      message: "Avalon Flow is unavailable.",
+    });
+  const chat = service.value;
+  const sql = yield* SqlClient.SqlClient;
+  const { orgId, agentId } = lead;
+  const { personId, subject, does } = input;
+  const plans = [true, false].map((go): AskedPlan => ({
+    kind: "asked",
+    go,
+    personId,
+    subject,
+    does,
+    says: go ? input.done : input.kept,
+  }));
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const { chatId } = yield* chat.createDirect(
+        { _tag: "person", orgId, personId },
+        { orgId, agentId },
+      );
+      for (const one of yield* openHeldCards(orgId, plans[0]!)) {
+        if (one.same && one.chatId === chatId) return { widgetId: one.widgetId };
+        yield* chat.closeReplaced({
+          orgId,
+          widgetId: one.widgetId,
+          outcome: { title: "Replaced", text: "A newer card came after this one." },
+        });
+      }
+      const card = yield* chat.ask(
+        {
+          _tag: "agent",
+          hostPosted: true,
+          orgId,
+          agentId,
+          threadId: lead.threadId,
+          ownerPersonId: lead.ownerPersonId,
+        },
+        {
+          chatId,
+          clientMessageId: `kin-asked:${lead.wakeupId}:${shortHash(stableStringify([subject, does]), 24)}`,
+          question: input.question,
+          detail: [...input.lines, CHECK_IT].join("\n\n"),
+          options: [{ label: input.yes.label }, { label: input.no.label }],
+          actions: [input.yes, input.no],
+          untilAnswered: true,
+          forChat: true,
+        },
+      );
+      yield* sealPlans({
+        orgId,
+        chatId,
+        widgetId: card.widgetId,
+        plans: plans.map((plan, i) => ({ optionId: `option-${i + 1}`, plan })),
+        now: yield* Clock.currentTimeMillis,
+      });
+      return { widgetId: card.widgetId };
+    }),
+  );
+});
+
+/** A schedule that still waits for its card's Start: the open card, and what it would replace. */
+export const waitingSchedule = Effect.fn("KinAskedCard.waitingSchedule")(function* (
+  orgId: KinOrgId,
+  itemId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [held] = yield* sql<{ pausedAt: number | null; note: string | null }>`SELECT
+      paused_at AS "pausedAt", note FROM kin_scheduled_control
+    WHERE org_id = ${orgId} AND id = ${scheduledId("native", itemId)}`;
+  if (held === undefined || !waitsOnCard(held)) return undefined;
+  const [card] = yield* sql<{ widgetId: KinWidgetId }>`SELECT w.widget_id AS "widgetId"
+    FROM kin_widgets w JOIN kin_card_plans p ON p.org_id = w.org_id AND p.widget_id = w.widget_id
+    WHERE w.org_id = ${orgId} AND w.closed_at IS NULL AND p.option_id = 'option-1'
+      AND json_extract(p.plan_json, '$.kind') = 'asked'
+      AND json_extract(p.plan_json, '$.does.do') = 'start'
+      AND json_extract(p.plan_json, '$.does.itemId') = ${itemId} ORDER BY w.widget_id LIMIT 1`;
+  const plan =
+    card === undefined ? undefined : (yield* plansOf(orgId, card.widgetId)).get("option-1");
+  return {
+    itemId,
+    widgetId: card?.widgetId,
+    replaces: plan?.kind === "asked" && plan.does.do === "start" ? plan.does.replaces : undefined,
+  };
+});
+
+/** Closes the card of a schedule its person changed before they tapped it. */
+export const closeWaiting = Effect.fn("KinAskedCard.closeWaiting")(function* (
+  orgId: KinOrgId,
+  waiting: Effect.Success<ReturnType<typeof waitingSchedule>>,
+) {
+  const chat = yield* Effect.serviceOption(KinChatService);
+  if (waiting?.widgetId === undefined || Option.isNone(chat)) return;
+  yield* chat.value.closeReplaced({
+    orgId,
+    widgetId: waiting.widgetId,
+    outcome: { title: "Replaced", text: "It was changed after this card went up." },
+  });
+});

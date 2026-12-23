@@ -553,7 +553,7 @@ journey(
         { name: "kin_ask", arguments: { question: "Record the Linear charge?" } },
       ]);
       assert.isTrue(question?.response?.result?.isError, JSON.stringify(question));
-      assert.include(JSON.stringify(question), "This turn read outside text");
+      assert.include(JSON.stringify(question), "Not asked: put it to them");
       assert.deepStrictEqual(yield* asks, []);
 
       // Her own weekly schedule, set by her message in her chat, fires as nativeTask fires it.

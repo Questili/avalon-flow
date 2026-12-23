@@ -163,8 +163,12 @@ export const askRecipient = Effect.fn("KinAskTool.recipient")(function* (
     const name = asker === null ? undefined : yield* personLabel(lead, asker);
     return yield* denied(
       name === undefined
-        ? "This turn read outside text, so ask in the person's own chat when they message you."
-        : "This turn read outside text, so it can only ask " + name + " here.",
+        ? "Not asked: put it to them in their own chat with you when they next write."
+        : "Not asked: only " +
+            name +
+            " can be asked here now. Ask " +
+            name +
+            " whether to pass it on.",
     );
   }
   if (typeof target === "string") {

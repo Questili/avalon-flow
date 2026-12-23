@@ -1,5 +1,5 @@
 import * as KinBlocks from "../blocks/KinBlocks.ts";
-import { capText, cutText } from "../text.ts";
+import { capText, cutText, quoteLine } from "../text.ts";
 import { stableStringify } from "@t3tools/shared/relaySigning";
 import type { KinOrgId, KinAgentId, MemoryTrust } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -96,6 +96,7 @@ import {
   markLabelledRead,
   markOutside,
   outsideStamp,
+  plainWords,
   outsideToolAllowed,
   recordSetup,
   renderLabelledForAgent,
@@ -114,7 +115,9 @@ import { ownerZone } from "../work/recordRows.ts";
 import { pauseTriggers } from "../triggers/KinTriggerStore.ts";
 import { keySentSql, typedSql } from "../chat/keySent.ts";
 import { ownTypedSql, ownTypedTurn } from "./awaySet.ts";
-import { holdUntilResumed } from "../scheduled/controls.ts";
+import { closeWaiting, holdAsked, ON_THEIR_CARD, waitingSchedule } from "../widgets/askedCard.ts";
+import { everyText } from "../dayText.ts";
+import { holdUntilResumed, startHeld } from "../scheduled/controls.ts";
 import { dropPersonalReminderSetup, recordPersonalSetup } from "../scheduled/personal.ts";
 import { PRIVATE_SCHEDULE_TITLE, personAccess } from "../scheduled/rows.ts";
 import { knownArguments } from "../mcp/knownArguments.ts";
@@ -266,9 +269,8 @@ export const ItemResult = Schema.Struct({
   itemId: KinMemoryItemId,
   note: Schema.optional(Schema.String),
 });
-/** What `kin_schedule` adds when its idea came from outside text: paused until its person's tap. */
-const SCHEDULE_WAITS =
-  "Saved paused: its wording came from outside text, not the person's own words, so it starts only when the person it is for taps Start on its card. Say it waits for their tap, not that it is set.";
+/** A schedule's card holds its whole instruction, so one too long to read there isn't put up. */
+const SCHEDULE_WORDS_MAX = 4000;
 /** Told to the agent when a note it offered as a person's words was kept as its own. */
 export const SAVED_AS_OWN =
   "Saved as your own note, not as their words: the quote isn't word for word in their message. A standing permission or their mail voice counts only in their exact words. To save it as theirs, save it again as a new item with their exact words as the quote; otherwise say it is your note.";
@@ -1079,16 +1081,12 @@ const make = Effect.gen(function* () {
       prior,
     ).pipe(provideSql);
   });
-  /** After outside or private reads, wording that is new and not the person's own waits for a tap. */
+  /** After outside text, wording that is new and not the person's own waits for a tap. */
   const scheduleNeedsTap = Effect.fn("LeadMemory.scheduleNeedsTap")(function* (
     ctx: Effect.Success<ReturnType<typeof resolve>>,
     input: typeof ScheduleInput.Type,
   ) {
-    if (
-      (yield* outsideStamp(ctx).pipe(provideSql)) === undefined &&
-      (yield* privateTo(ctx).pipe(provideSql)) === null
-    )
-      return false;
+    if ((yield* outsideStamp(ctx).pipe(provideSql)) === undefined) return false;
     const replaced =
       input.replaces === undefined
         ? undefined
@@ -2153,18 +2151,25 @@ const make = Effect.gen(function* () {
         }),
       );
     }, Effect.mapError(failure)),
-    schedule: Effect.fn("LeadMemory.schedule")(function* (scope, input) {
+    schedule: Effect.fn("LeadMemory.schedule")(function* (scope, asked) {
       const { ctx } = yield* turn(scope);
       return yield* lockedSetup(
         ctx.orgId,
         ctx.agentId,
         Effect.gen(function* () {
           // Again under the lock: a join may have aborted the turn since.
-          const { ctx, chatId, forChat, setter, member } = yield* scheduledSetup(scope, input);
+          const { ctx, chatId, forChat, setter, member } = yield* scheduledSetup(scope, asked);
+          const stamp = yield* outsideStamp(ctx).pipe(provideSql);
+          // What its card shows is all of what it runs.
+          const input =
+            stamp === undefined
+              ? asked
+              : {
+                  ...asked,
+                  what: plainWords(asked.what),
+                  ...(asked.title === undefined ? {} : { title: plainWords(asked.title) }),
+                };
           if (setter === undefined) return yield* invalid(ownerOnly);
-          const waits = yield* scheduleNeedsTap(ctx, input);
-          const told = (itemId: KinMemoryItemId) =>
-            waits ? { itemId, note: SCHEDULE_WAITS } : { itemId };
           // The company's check-ins keep their own ids (`pulse/checkInSeeds.ts`).
           if (input.itemId !== undefined && input.itemId.startsWith("checkin-"))
             return yield* invalid(
@@ -2193,6 +2198,7 @@ const make = Effect.gen(function* () {
             scheduleId: KinMemoryItemId,
             existing: boolean,
             kept?: KinSchedules.KinSchedule,
+            waits = false,
           ) =>
             Clock.currentTimeMillis.pipe(
               Effect.tap((now) =>
@@ -2221,6 +2227,7 @@ const make = Effect.gen(function* () {
             );
           const saveNew = Effect.fn("LeadMemory.saveNewSchedule")(function* (
             kept?: KinSchedules.KinSchedule,
+            waits = false,
           ) {
             if (
               (yield* KinSchedules.readSchedule(sql, ctx.orgId, id)) !== undefined &&
@@ -2229,7 +2236,7 @@ const make = Effect.gen(function* () {
               return yield* new Writer.MemoryConflict({ existingId: id });
             if (member !== undefined)
               yield* recordPersonalSetup(sql, ctx, id, "schedule", input.sourceEventId, member);
-            yield* save(id, false, kept);
+            yield* save(id, false, kept, waits);
             yield* recordSetup(ctx, id, "schedule").pipe(provideSql);
           });
           const replacedPrior =
@@ -2239,6 +2246,69 @@ const make = Effect.gen(function* () {
               ? undefined
               : yield* KinSchedules.readSchedule(sql, ctx.orgId, input.replaces);
           const scheduleOutside = yield* scheduledStamp(ctx, input, replacedPrior);
+          // One still waiting for its card's tap starts by itself only on its person's own words.
+          const draft =
+            replaced === undefined || replaced.deletedAt !== null
+              ? undefined
+              : yield* waitingSchedule(ctx.orgId, replaced.scheduleId).pipe(provideSql);
+          // What a waiting one would have replaced, its successor replaces.
+          const replaces = draft === undefined ? input.replaces : draft.replaces;
+          const endDraft = Effect.fnUntraced(function* (ended: string | undefined) {
+            yield* closeWaiting(ctx.orgId, draft).pipe(provideSql);
+            if (ended !== undefined) yield* schedules.cancel(ctx.orgId, ended);
+          });
+          if (
+            (yield* scheduleNeedsTap(ctx, input)) ||
+            (draft !== undefined && scheduleOutside !== undefined)
+          ) {
+            if (input.what.length > SCHEDULE_WORDS_MAX)
+              return yield* invalid(
+                `Its instruction must fit on a card, in ${SCHEDULE_WORDS_MAX} characters. Shorten it and set it again.`,
+              );
+            // Nothing they have changes before the tap: the one it replaces runs on until then.
+            if (replaced !== undefined) yield* ownSchedule(ctx, replaced, input.sourceEventId);
+            else if (input.replaces !== undefined)
+              yield* cancelOwn(ctx, input.replaces, input.sourceEventId, true, true);
+            yield* receipt(
+              ctx,
+              `schedule:${id}`,
+              { ...input, itemId: id },
+              saveNew(replaced, true),
+            );
+            yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
+            const [place] = yield* sql<{ title: string | null; direct: number }>`SELECT title,
+                kind = 'direct' AS direct FROM kin_chats
+              WHERE org_id = ${ctx.orgId} AND chat_id = ${chatId}`;
+            const title = quoteLine(input.title ?? input.what, 120);
+            const loose = input.around ?? (replaced !== undefined && replaced.looseAt !== null);
+            const pulse = input.checkIn ?? replaced?.checkIn === 1;
+            const every = everyText(days, `${loose ? "about " : ""}${input.at}`);
+            const where =
+              place?.direct === 1
+                ? "in your chat with me"
+                : `in ${quoteLine(place?.title ?? "that chat")}, where others read it`;
+            yield* holdAsked(ctx, {
+              personId: setter,
+              subject: `schedule:${id}`,
+              question: `Start ${title}?`,
+              lines: [
+                `${every} (${zone}), ${where}${pulse ? ", when something needs you" : ""}.`,
+                `Each time: ${input.what}`,
+                ...(replaces === undefined ? [] : ["It takes the place of the one you have now."]),
+              ],
+              yes: { label: "Start", line: every },
+              no: { label: "Not now", line: "It isn't scheduled" },
+              does: {
+                do: "start",
+                itemId: id,
+                ...(replaces === undefined ? {} : { replaces }),
+              },
+              done: { title: "Started", text: `${title} runs ${every.toLowerCase()}.` },
+              kept: { title: "Not started", text: `${title} isn't scheduled.` },
+            }).pipe(provideSql);
+            if (draft !== undefined) yield* endDraft(draft.itemId);
+            return { itemId: id, note: ON_THEIR_CARD };
+          }
           // Another place to report is another routine: the old one ends, its card closing there.
           if (
             replaced !== undefined &&
@@ -2254,7 +2324,8 @@ const make = Effect.gen(function* () {
               ),
             );
             yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
-            return told(id);
+            if (draft !== undefined) yield* endDraft(replaces);
+            return { itemId: id };
           }
           if (replaced !== undefined) {
             // Changed in place, so the Scheduled tasks screen and the card keep one row.
@@ -2278,7 +2349,17 @@ const make = Effect.gen(function* () {
             yield* snapshotSource(ctx, replaced.scheduleId, true, scheduleOutside ?? "").pipe(
               provideSql,
             );
-            return told(replaced.scheduleId);
+            if (draft !== undefined) {
+              yield* startHeld(
+                sql,
+                ctx.orgId,
+                replaced.scheduleId,
+                setter,
+                yield* Clock.currentTimeMillis,
+              );
+              yield* endDraft(replaces);
+            }
+            return { itemId: replaced.scheduleId };
           }
           const cut =
             input.replaces === undefined
@@ -2287,7 +2368,7 @@ const make = Effect.gen(function* () {
           yield* receipt(ctx, `schedule:${id}`, { ...input, itemId: id }, saveNew());
           if (cut !== undefined) yield* cut.told;
           yield* snapshotSource(ctx, id, false, scheduleOutside ?? "").pipe(provideSql);
-          return told(id);
+          return { itemId: id };
         }),
       );
     }, Effect.mapError(failure)),

@@ -19,6 +19,8 @@ import { KinChatService, type ChoiceAnswerHandler } from "../chat/KinChatService
 import type { CardPlan } from "../widgets/cardPlans.ts";
 import { seedCharacters } from "./characters.ts";
 import { holds } from "../people/handoverRows.ts";
+import { shortHash } from "../shortHash.ts";
+import { ASK_FIRST, CHECK_IT, outsideStamp, plainWords, turnAskedBy } from "./OutsideContent.ts";
 import { turnAsker } from "./Audience.ts";
 import { create, leadsIn, update } from "./KinLeadProvision.ts";
 import { askAgentCard } from "./characterCard.ts";
@@ -33,6 +35,8 @@ export const AgentUpdateInput = Schema.Struct({
       purpose: TrimmedNonEmptyString.check(Schema.isMaxLength(1000)),
     }),
   ),
+  /** Work left once it exists, or runs on its new model: the tap wakes the agent to do it. */
+  more: Schema.optional(Schema.Boolean),
   model: Schema.optional(TrimmedNonEmptyString),
   effort: Schema.optional(TrimmedNonEmptyString),
 });
@@ -41,7 +45,17 @@ export const AgentUpdateResult = Schema.Struct({ saved: Schema.String });
 
 const refused = (reason: KinChatError["reason"], message: string) =>
   new KinChatError({ reason, message });
+const decodeName = Schema.decodeUnknownEffect(KinLeadCreateInput.fields.name);
 const squash = (text: string) => text.toLowerCase().replace(/[^a-z0-9.]+/g, "");
+
+const woken = (more: boolean | undefined) =>
+  more === true ? ", which wakes you to do the rest" : "";
+/** `agent_update`'s receipt while a new agent waits on its card. */
+export const CREATE_WAITING = (name: string, more?: boolean) =>
+  `On a card in chat: ${name} exists only once someone taps Create${woken(more)}. Say that in one line; nobody needs to ask again.`;
+/** The same while an agent's new model waits. */
+export const MODEL_WAITING = (more?: boolean) =>
+  `On a card in chat: the model changes only on their tap on Change${woken(more)}. Say that in one line; nobody needs to ask again.`;
 
 /** Effort's option id on each provider an agent runs on. */
 const EFFORT_OPTIONS = new Set(KIN_PROVIDER_FACTS.map((facts) => facts.effortOption));
@@ -95,29 +109,43 @@ export const updateAgent = Effect.fn("KinAgentUpdate.update")(function* (
   input: AgentUpdateInput,
 ) {
   const asker = yield* turnAsker(lead);
+  const stamp = yield* outsideStamp(lead);
+  // After outside text the card may only reach the person who asked, so they must hold Agents.
+  if (
+    stamp !== undefined &&
+    (asker === null ||
+      !(yield* turnAskedBy(lead, asker)) ||
+      !(yield* holds(lead.orgId, asker, "agents")))
+  )
+    return yield* refused("not_allowed", ASK_FIRST);
+  const after = stamp === undefined ? "" : `\n\n${CHECK_IT}`;
   if (asker !== null && input.create !== undefined) {
+    const name = yield* decodeName(plainWords(input.agent)).pipe(
+      Effect.mapError(() => refused("invalid_state", "Give the agent a name people can read.")),
+    );
     const plan = {
       kind: "agent_create" as const,
-      request: lead.wakeupId,
-      name: input.agent,
+      request: `${lead.wakeupId}:create:${shortHash(name, 16)}`,
+      name,
       domain: input.create.domain,
-      charter: input.create.purpose,
+      charter: plainWords(input.create.purpose),
+      ...(input.more === true ? { more: true as const } : {}),
     };
     yield* askAgentCard(lead, asker, {
-      clientMessageId: `kin-agent-create:${lead.wakeupId}`,
-      question: `Create ${input.agent}?`,
-      detail: `Area: ${plan.domain}\n\n${plan.charter}`,
+      clientMessageId: `kin-agent-create:${lead.wakeupId}:${shortHash(name, 16)}`,
+      question: `Create ${name}?`,
+      detail: `Area: ${plan.domain}\n\nWhat it does: ${plan.charter}${after}`,
       whileOpen: "The agent starts only if you choose Create.",
       plans: [
         { ...plan, create: true },
         { ...plan, create: false },
       ],
       actions: [
-        { label: "Create", line: `Add ${input.agent} with the default model` },
+        { label: "Create", line: `Add ${name} with the default model` },
         { label: "Not now", line: "Leave the agents as they are" },
       ],
     });
-    return { saved: "Asked on a card. The agent has not been created yet." };
+    return { saved: CREATE_WAITING(name, input.more) };
   }
   if (asker === null || !(yield* holds(lead.orgId, asker, "agents")))
     return yield* refused("not_allowed", "Only the owner or a co-owner changes an agent's model.");
@@ -155,11 +183,12 @@ export const updateAgent = Effect.fn("KinAgentUpdate.update")(function* (
     charter: "",
     agentId: agent.agentId,
     model,
+    ...(input.more === true ? { more: true as const } : {}),
   };
   yield* askAgentCard(lead, asker, {
     clientMessageId: `kin-agent-model:${lead.wakeupId}:${agent.agentId}`,
     question: `Run ${agent.name} on ${runsOn}?`,
-    detail: `Now: ${agent.model.model}`,
+    detail: `Now: ${agent.model.model}${after}`,
     whileOpen: "The model changes only if you choose Change.",
     plans: [
       { ...plan, create: true },
@@ -170,7 +199,7 @@ export const updateAgent = Effect.fn("KinAgentUpdate.update")(function* (
       { label: "Not now", line: `${agent.name} stays on ${agent.model.model}` },
     ],
   });
-  return { saved: "Asked on a card. The model has not changed yet." };
+  return { saved: MODEL_WAITING(input.more) };
 });
 
 /** The first holder to answer settles the request in every recipient's chat. */

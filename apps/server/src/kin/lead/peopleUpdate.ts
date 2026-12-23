@@ -19,7 +19,6 @@ import { ownerLevel } from "../people/KinAccess.ts";
 import { personMiss, personNamed } from "../people/personNamed.ts";
 import { profileSets } from "../people/profileFields.ts";
 import { shortHash } from "../shortHash.ts";
-import { cutText } from "../text.ts";
 import { reholdAfter } from "../triggers/quietHold.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
 import { openHeldCards, sealPlans, type ProfilePlan } from "../widgets/cardPlans.ts";
@@ -27,7 +26,7 @@ import { turnAsker } from "./Audience.ts";
 import { tooLong, writeInstructions } from "./agentInstructions.ts";
 import { holdInstructionsCard } from "./characterCard.ts";
 import type { resolveLead } from "./LeadMemory.ts";
-import { outsideStamp, renderSource } from "./OutsideContent.ts";
+import { CHECK_IT, outsideStamp } from "./OutsideContent.ts";
 
 const { displayName, roleTags, skills, timeZone, workHours, talkStyle } =
   KinPeopleUpdateProfileInput.fields;
@@ -86,12 +85,6 @@ export const holdProfileCard = Effect.fn("KinPeopleUpdate.holdProfileCard")(func
   const other = input.asker !== undefined && input.asker !== input.personId;
   const recipient = other ? input.asker : input.personId;
   const subject = profileSubject(input);
-  const [named] = yield* sql<{ name: string }>`SELECT name FROM kin_leads
-    WHERE org_id = ${orgId} AND agent_id = ${agentId}`;
-  const read =
-    input.after === null
-      ? "someone's private mail"
-      : renderSource(input.after, yield* ownerLevel(orgId, recipient), recipient);
   const { chatId } = yield* chat.createDirect(
     { _tag: "person", orgId, personId: recipient },
     { orgId, agentId },
@@ -102,7 +95,7 @@ export const holdProfileCard = Effect.fn("KinPeopleUpdate.holdProfileCard")(func
     ...base,
   }));
   const actions = plans.map(profileShown);
-  const draft = cutText(lines.join("\n"), 2000);
+  const words = lines.join("\n");
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       for (const one of yield* openHeldCards(orgId, plans[0]!)) {
@@ -127,12 +120,13 @@ export const holdProfileCard = Effect.fn("KinPeopleUpdate.holdProfileCard")(func
         },
         {
           chatId,
-          clientMessageId: `kin-profile-held:${lead.wakeupId}:${input.slot}:${input.personId}:${recipient}:${input.baseUpdatedAt ?? 0}:${shortHash(draft, 16)}`,
+          clientMessageId: `kin-profile-held:${lead.wakeupId}:${input.slot}:${input.personId}:${recipient}:${input.baseUpdatedAt ?? 0}:${shortHash(words, 16)}`,
           question:
             input.slot === "away" && !other ? "Update your away date?" : `Update ${subject}?`,
-          detail: `${named?.name ?? "This agent"} wants to update ${subject} after reading ${read}. Words from outside can carry someone else's instructions, so nothing changes until you tap Apply.\n\n${draft}`,
+          detail: `${words}\n\n${CHECK_IT}`,
           whileOpen: `Until you choose, ${subject} stays as it is.`,
-          draft,
+          // What `KinChoiceCardState.draft` holds; longer words show whole in `detail` alone.
+          ...(words.length > 2000 ? {} : { draft: words }),
           options: actions.map(({ label }) => ({ label })),
           actions,
           untilAnswered: true,
@@ -225,7 +219,7 @@ const saveInstructions = Effect.fn("KinPeopleUpdate.instructions")(function* (
   if (stamp !== undefined || mail !== null) {
     if (body.trim().length > KIN_AGENT_INSTRUCTIONS_MAX) return yield* tooLong;
     yield* holdInstructionsCard(lead, asker, { after: stamp ?? null, body: body.trim() });
-    return "Not saved yet: this turn read outside text, so they have a card showing the new words, and nothing changes until they tap it. Say in one line it waits for them; don't say it's done.";
+    return "Not saved yet: they have a card showing the new words, and nothing changes until they tap it. Say in one line it waits for them; don't say it's done.";
   }
   const written = yield* writeInstructions(lead.orgId, lead.agentId, asker, body);
   return written.outcome === "cleared"
@@ -332,7 +326,7 @@ export const updatePeople = Effect.fn("KinPeopleUpdate.update")(function* (
       after: stamp ?? null,
     });
     const who = target.personId === asker ? (current?.name ?? "they") : "the asker";
-    const waiting = `Not saved yet: this turn read outside text, so ${who} has a card showing the ${changed.join(", ")} change, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved.`;
+    const waiting = `Not saved yet: ${who} has a card showing the ${changed.join(", ")} change, and nothing changes until they tap Apply. Say in one line it waits for their tap; don't say it's saved.`;
     return { saved: own === undefined ? waiting : `${waiting} ${own}` };
   }
   yield* reholdAfter(

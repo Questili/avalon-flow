@@ -276,10 +276,13 @@ export type WordTurn = {
 
 /**
  * The one person whose own message or card tap in that chat woke this turn, beside nothing passed
- * on (an origin, a hand-off, outside words), no other person's event and no outside text read;
- * else null. Kin's own events beside it keep the word. Looser than `KinAccess.ownerLevelAsked`.
+ * on (an origin, a hand-off, outside words), no other person's event and, unless the caller puts
+ * it on their card (`forCard`), no outside text read; else null. Kin's own events beside it keep the word. Looser than `KinAccess.ownerLevelAsked`.
  */
-export const wordMessages = Effect.fn("KinHolds.wordMessages")(function* (input: WordTurn) {
+export const wordMessages = Effect.fn("KinHolds.wordMessages")(function* (
+  input: WordTurn,
+  forCard = false,
+) {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{
     person: string | null;
@@ -315,7 +318,7 @@ export const wordMessages = Effect.fn("KinHolds.wordMessages")(function* (input:
       ? row.passedOn === 0 && (row.by === null || row.by === person)
       : row.person === person,
   );
-  if (!beside || (yield* outsideRead(input))) return null;
+  if (!beside || (!forCard && (yield* outsideRead(input)))) return null;
   return {
     personId: KinPersonId.make(person),
     ownerLevel: said.ownerLevel === 1,
@@ -325,8 +328,8 @@ export const wordMessages = Effect.fn("KinHolds.wordMessages")(function* (input:
   };
 });
 
-export const wordOf = Effect.fn("KinHolds.wordOf")(function* (input: WordTurn) {
-  const word = yield* wordMessages(input);
+export const wordOf = Effect.fn("KinHolds.wordOf")(function* (input: WordTurn, forCard = false) {
+  const word = yield* wordMessages(input, forCard);
   return word === null ? null : { personId: word.personId, ownerLevel: word.ownerLevel };
 });
 

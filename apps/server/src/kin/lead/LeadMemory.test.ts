@@ -41,6 +41,7 @@ import { KinIdentity } from "../chat/KinIdentity.ts";
 import { KEY_SENT_STORED, takenPrivateClientId } from "../chat/keySent.ts";
 import * as KinChatRepository from "../chat/KinChatRepository.ts";
 import { KinChatService } from "../chat/KinChatService.ts";
+import { ON_THEIR_CARD } from "../widgets/askedCard.ts";
 import { authorityLayer, startWakeupRun } from "../chat/WakeupAuthority.testkit.ts";
 import { environment } from "../chat/TaskCard.testkit.ts";
 import * as Kin from "../layer.ts";
@@ -4084,12 +4085,13 @@ it.effect(
         );
         assert.include((yield* labelOf(planted.sched.itemId)) ?? "", "lena@brightwell.example");
         assert.include((yield* labelOf(planted.def.itemId)) ?? "", "lena@brightwell.example");
-        // The routine is saved paused, saying why: only its person's Resume starts it.
-        assert.include(planted.sched.note ?? "", "taps Start");
+        // The routine is saved paused: only its person's Start, on its card, starts it.
+        assert.strictEqual(planted.sched.note, ON_THEIR_CARD);
         const [held] = yield* sql<{ note: string }>`SELECT note FROM kin_scheduled_control
           WHERE org_id = ${orgId} AND id = ${`native:${planted.sched.itemId}`}
             AND paused_at IS NOT NULL AND paused_by IS NULL AND paused_by_owner = 0`;
         assert.include(held?.note ?? "", "tap Start");
+        yield* sql`DELETE FROM kin_scheduled_control WHERE org_id = ${orgId}`;
 
         yield* seedNative(
           planted.sched.itemId,
@@ -4223,7 +4225,7 @@ it.effect(
           }),
         );
         assert.isNull(yield* labelOf(rewritten.itemId));
-      }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provideService(KinChatService, chats), Effect.provide(layer));
     }).pipe(
       Effect.provide(
         Layer.mergeAll(runtime, Vcs.layer).pipe(

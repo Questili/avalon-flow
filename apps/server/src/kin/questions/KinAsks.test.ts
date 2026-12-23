@@ -1,3 +1,4 @@
+import { OUTSIDE_WORDS_REFUSAL } from "./answerFromWords.ts";
 import { readQuestion, recordTextQuestion } from "./openQuestions.ts";
 import { dismissAllQuestions } from "./dismissed.ts";
 import { dismissChoice } from "../work/cardAnswers.ts";
@@ -247,7 +248,7 @@ it.effect(
       yield* markPrivate(lead, rhea.personId);
       assert.strictEqual(
         (yield* call({ ...args, question: "Another question?" }).pipe(Effect.flip)).message,
-        "This turn read outside text, so it can only ask Rhea here.",
+        "Not asked: only Rhea can be asked here now. Ask Rhea whether to pass it on.",
       );
       const here = yield* call(sameQuestion);
       assert.lengthOf(here.buttons, 5);
@@ -276,10 +277,7 @@ it.effect(
       assert.strictEqual(noValues.message, "Fill in the fields, or reply in this chat.");
       const close = { close: fill.askId, answer: "Juniper morning" };
       // Her words answer it in a turn of hers, never in this one that read outside text.
-      assert.strictEqual(
-        (yield* call(close).pipe(Effect.flip)).message,
-        "Ask them to tap their answer on the card. Their reply in chat did not settle it.",
-      );
+      assert.strictEqual((yield* call(close).pipe(Effect.flip)).message, OUTSIDE_WORDS_REFUSAL);
       assert.isNull((yield* chat.readAsk([rhea], fill.askId)).widget.closedAt);
       yield* queue.finish({ orgId, wakeupId: lead.wakeupId, status: "completed" });
       const herTurn = yield* askTurn(close.answer, direct.chatId, rhea);

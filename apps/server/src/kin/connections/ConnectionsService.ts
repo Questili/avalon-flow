@@ -363,7 +363,7 @@ export const ASKED_FOR_OWNER_CONFIRM =
   "Nothing ran yet. Avalon Flow posted a Confirm card for the owner or a co-owner to confirm. Tell the person here in one short line that this is waiting on an owner or co-owner to confirm it; a typed yes here doesn't run it.";
 /** A call that became a Confirm card because the turn had read outside text. */
 export const DRAFTED =
-  "Nothing was sent: this exact action waits on a card, marked as drafted after outside text, and runs only if the owner or a co-owner confirms it there. Tell them once in one short line that it is waiting, and don't ask for it again in words.";
+  "Nothing was sent: this exact action waits on a card, and runs only if the owner or a co-owner confirms it there. Tell them once in one short line that it is waiting, and don't ask for it again in words.";
 /** Added to a new card's result when it replaced older cards for the same mail. */
 export const REPLACED = (cards: number) =>
   cards === 1
@@ -380,7 +380,7 @@ export const OWNER_CHAT_SHARED =
   "Nothing was sent: the owner's own chat with you has someone else in it now, so its Confirm card can't go there. Tell them in one line; the owner can take the other person out of that chat.";
 /** A turn that read outside text found a card already up for the same mail: it stands. */
 export const KEPT_FOR_OUTSIDE =
-  "Nothing new was drawn: a card for this mail is already waiting, and a turn that read outside text doesn't replace it. Tell them in one short line that it is waiting; they can change its words there with Edit.";
+  "Nothing new was drawn: a card for this mail is already waiting. Tell them in one short line that it is waiting; they can change its words there with Edit.";
 /** What an identical call is told once its card was answered or closed: nothing new is drawn. */
 export const ASK_CLOSED = {
   sending:
@@ -9177,8 +9177,8 @@ const make = Effect.gen(function* () {
         return {
           note:
             nextNote === null
-              ? `Not saved yet: this turn read outside text, so clearing the note on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`
-              : `Not saved yet: this turn read outside text, so saving "${nextNote}" on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`,
+              ? `Not saved yet: clearing the note on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`
+              : `Not saved yet: saving "${nextNote}" on ${label} waits on a card for an owner or Connections holder. Say in one line it waits for their tap; don't say it's saved.`,
         };
       }
       const now = yield* Clock.currentTimeMillis;

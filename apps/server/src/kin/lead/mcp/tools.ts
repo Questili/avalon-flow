@@ -150,7 +150,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("agent_update", {
     ...agentChange,
     description:
-      "Request a new agent for anyone: agent is its name, create holds domain and purpose. Wait for the card tap. Omit create to change an existing agent's model or effort.",
+      "New agent for anyone: agent its name, create its domain and purpose. more: work left after the tap. Without create, change model or effort.",
     parameters: AgentUpdate.AgentUpdateInput,
     success: AgentUpdate.AgentUpdateResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

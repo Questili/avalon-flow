@@ -2063,7 +2063,8 @@ const make = Effect.gen(function* () {
         !(
           (sealed.plan.kind === "space_publish" ||
             sealed.plan.kind === "space_act" ||
-            sealed.plan.kind === "space_import") &&
+            sealed.plan.kind === "space_import" ||
+            sealed.plan.kind === "agent_create") &&
           sealed.plan.more === true
         )) ||
       (choice !== null &&

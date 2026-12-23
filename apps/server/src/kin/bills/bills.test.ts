@@ -80,7 +80,7 @@ import * as KinFloor from "../floor/KinFloor.ts";
 import { billToolAllowed } from "../lead/billsOnly.ts";
 import * as KinEventQueue from "../lead/KinEventQueue.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
-import { SHARED_REFUSAL } from "../lead/Audience.ts";
+import { SESSION_REFUSAL, SHARED_REFUSAL } from "../lead/Audience.ts";
 import { wakeupRun } from "../lead/Audience.testkit.ts";
 import { fullSessionRefusal } from "../lead/AgentSession.ts";
 import { billPhotoMode, FILE_LINE, KinTurnContent } from "../lead/turn/content.ts";
@@ -670,7 +670,10 @@ describe("Fix bills by talking", () => {
           listed.bills.map(({ bill }) => bill),
           ["P1", "P2", "P3"],
         );
-        assert.include(yield* fullSessionRefusal(ThreadId.make("finance-thread")), "outside");
+        assert.strictEqual(
+          yield* fullSessionRefusal(ThreadId.make("finance-thread")),
+          SESSION_REFUSAL.outside,
+        );
         yield* LeadBills.set(readerScope, {
           sourceEventId,
           bills: ["P1", "P2", "P3"],

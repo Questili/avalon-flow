@@ -6,7 +6,7 @@ import { typedSql } from "../chat/keySent.ts";
 import { outsideStamp } from "../lead/OutsideContent.ts";
 
 export const OUTSIDE_WORDS_REFUSAL =
-  "Ask them to tap their answer on the card. Their reply in chat did not settle it.";
+  "Their card is still up, so ask them in one line to tap their answer there. If it no longer matters, close it without answer and go by what they wrote.";
 
 export const TAP_ONLY_REFUSAL =
   "Ask them to tap the button they want on the card. Nothing was chosen in chat.";
