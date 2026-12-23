@@ -572,7 +572,7 @@ describe("SpacePrints", () => {
       lines: [{ rate: 120000 }],
       heading: "Invoice",
       company: [],
-      totals: ["Taxable value $1,200.00", "Sales tax at 8.25% $99.00", "Total $1,299.00"],
+      totals: ["Before tax $1,200.00", "Sales tax at 8.25% $99.00", "Total $1,299.00"],
     },
     DE: {
       profile: {
@@ -584,7 +584,7 @@ describe("SpacePrints", () => {
       heading: "Invoice",
       company: ["VAT number DE123456789"],
       totals: [
-        "Taxable value €1.334,50",
+        "Before tax €1.334,50",
         "Value taxed at 19% €1.234,50",
         "VAT at 19% €234,56",
         "Value taxed at 7% €100,00",
@@ -601,7 +601,7 @@ describe("SpacePrints", () => {
       heading: "Tax invoice",
       company: ["TRN 100123456700003"],
       totals: [
-        "Taxable value AED\u00a01,000.50",
+        "Before tax AED\u00a01,000.50",
         "VAT at 5% AED\u00a050.03",
         "Total AED\u00a01,050.53",
       ],
@@ -618,7 +618,7 @@ describe("SpacePrints", () => {
       heading: "Invoice",
       company: ["Registration number T1234567890123"],
       totals: [
-        "Taxable value ¥10,069",
+        "Before tax ¥10,069",
         "Value taxed at 10% ¥9,090",
         "Consumption tax at 10% ¥909",
         "Value taxed at 8% ¥979",
@@ -636,7 +636,7 @@ describe("SpacePrints", () => {
       heading: "Invoice",
       company: ["GST/HST number 123456789RT0001 · QST number 1234567890TQ0001"],
       totals: [
-        "Taxable value CA$100.00",
+        "Before tax CA$100.00",
         "GST at 5% CA$5.00",
         "QST at 9.975% CA$9.98",
         "Total CA$114.98",

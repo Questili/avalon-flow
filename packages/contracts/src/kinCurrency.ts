@@ -15,7 +15,7 @@ export interface KinCurrencyInfo {
   readonly symbol: string;
   /** "indian" groups lakh and crore (12,34,567); "western" groups thousands. */
   readonly grouping: "indian" | "western";
-  /** The major and minor unit as a document writes them in words. */
+  /** The major and minor unit as a document writes them in words: the code and nothing where unknown. */
   readonly major: string;
   readonly minor: string;
 }
@@ -39,17 +39,22 @@ const ROWS: Readonly<Record<string, Partial<Omit<KinCurrencyInfo, "code" | "deci
   GBP: { symbol: "£", major: "Pounds", minor: "Pence" },
   AED: { major: "Dirhams", minor: "Fils" },
   SGD: { symbol: "S$", major: "Singapore Dollars", minor: "Cents" },
-  AUD: { symbol: "A$" },
-  BRL: { symbol: "R$" },
-  CAD: { symbol: "CA$" },
+  AUD: { symbol: "A$", minor: "Cents" },
+  BHD: { minor: "Fils" },
+  BRL: { symbol: "R$", minor: "Centavos" },
+  CAD: { symbol: "CA$", minor: "Cents" },
   CNY: { symbol: "CN¥" },
-  HKD: { symbol: "HK$" },
+  HKD: { symbol: "HK$", minor: "Cents" },
   ILS: { symbol: "₪" },
   JPY: { symbol: "¥", major: "Yen" },
   KRW: { symbol: "₩" },
-  MXN: { symbol: "MX$" },
-  NZD: { symbol: "NZ$" },
-  PHP: { symbol: "₱" },
+  KWD: { minor: "Fils" },
+  MXN: { symbol: "MX$", minor: "Centavos" },
+  NZD: { symbol: "NZ$", minor: "Cents" },
+  OMR: { minor: "Baisa" },
+  PHP: { symbol: "₱", minor: "Centavos" },
+  QAR: { minor: "Dirhams" },
+  SAR: { minor: "Halalas" },
   TWD: { symbol: "NT$" },
   VND: { symbol: "₫" },
   XCD: { symbol: "EC$" },

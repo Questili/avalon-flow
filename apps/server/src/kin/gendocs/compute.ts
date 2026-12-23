@@ -183,16 +183,19 @@ const inWords = (value: bigint, indian: boolean): string => {
   if (n > 0n) parts.push(belowThousand(Number(n)));
   return parts.join(" ");
 };
-/** "Rupees One Thousand and Ninety Nine Paise Only"; "Yen One Thousand Two Hundred Only". */
+/** "Kuwaiti Dinar", "Swiss Franc": a currency's English name, where it has none of ours. */
+const NAMES = new Intl.DisplayNames("en", { type: "currency" });
+/** "Rupees One Thousand and Ninety Nine Paise Only"; "Swiss Franc Ten and 50/100 Only". */
 export const amountInWords = (value: Money) => {
   const c = kinCurrency(value.currency);
   const indian = c.grouping === "indian";
   const minor = BigInt(value.minor);
   const abs = minor < 0n ? -minor : minor;
   const unit = 10n ** BigInt(c.decimals);
-  const words = `${minor < 0n ? "Minus " : ""}${c.major} ${inWords(abs / unit, indian)}`;
+  const words = `${minor < 0n ? "Minus " : ""}${c.major === c.code ? NAMES.of(c.code) : c.major} ${inWords(abs / unit, indian)}`;
   const cents = abs % unit;
-  return `${cents > 0n ? `${words} and ${inWords(cents, indian)} ${c.minor || "Cents"}` : words} Only`;
+  if (cents === 0n) return `${words} Only`;
+  return `${words} and ${c.minor ? `${inWords(cents, indian)} ${c.minor}` : `${String(cents).padStart(c.decimals, "0")}/${unit}`} Only`;
 };
 
 const MONTHS = [

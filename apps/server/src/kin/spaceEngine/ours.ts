@@ -33,7 +33,7 @@ const saidIn = (part: unknown, said: Said): unknown => {
   return named(
     Object.entries(part).map(([key, one]) => [
       key,
-      key === "words" ? worded(one, said) : saidIn(one, said),
+      key === "words" || key === "foot" ? worded(one, said) : saidIn(one, said),
     ]),
   );
 };

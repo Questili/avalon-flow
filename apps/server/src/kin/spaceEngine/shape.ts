@@ -163,7 +163,7 @@ const PRINT: Shape = {
       },
     },
     totals: TOTALS,
-    in_words: "names",
+    in_words: lines(),
     notes: lines(),
     company: "names",
     foot: WORDS,

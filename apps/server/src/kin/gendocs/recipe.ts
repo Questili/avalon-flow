@@ -103,6 +103,7 @@ export type Recipe = {
 const COMPANY_KEYS = [
   "legalName",
   "tradeName",
+  "paper",
   "address",
   "taxNumber",
   "gstin",

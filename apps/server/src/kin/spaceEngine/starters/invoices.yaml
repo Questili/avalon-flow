@@ -312,7 +312,7 @@ kinds:
               sort: paid_on,
             }
         totals:
-          - { show: taxable, words: Taxable value }
+          - { show: taxable, words: company.before_tax_name }
           - each: items
             by: taxed_at
             show:
@@ -332,13 +332,13 @@ kinds:
           - { show: tax_withheld, words: Less tax withheld, less: true }
           - { show: credited, words: Less credit notes, less: true }
           - { show: balance, words: Balance due, big: true }
-        in_words: [total]
+        in_words: [{ show: total, words: company.amount_in_words_name }]
         notes:
           - { show: tax_note, words: Tax }
           - { show: undertaking, words: Letter of undertaking }
           - { show: message, words: Notes }
         company: [address, tax_number, state, bank, upi]
-        foot: This is a computer-generated document and needs no signature.
+        foot: company.unsigned_note
   lines:
     title: what
     words: { one: Line, many: Lines, add: Add line }
@@ -518,15 +518,15 @@ kinds:
             { show: place, words: Place of supply, as: place },
           ]
         totals:
-          - { show: taxable, words: Taxable value }
+          - { show: taxable, words: company.before_tax_name }
           - { show: first_tax, called: first_tax_name, at: first_rate }
           - { show: half_tax, called: company.state_tax_name, at: half_rate }
           - { show: second_tax, called: second_tax_name, at: one_second_rate }
           - { show: amount, words: Total credited, big: true }
-        in_words: [amount]
+        in_words: [{ show: amount, words: company.amount_in_words_name }]
         notes: [reason]
         company: [address, tax_number, state]
-        foot: This is a computer-generated document and needs no signature.
+        foot: company.unsigned_note
   advances:
     posted: true
     title: towards
@@ -648,9 +648,11 @@ kinds:
         totals:
           - { show: paid, words: Amount received, big: true }
           - { show: in_advance, words: Amount received in advance, big: true }
-        in_words: [paid, in_advance]
+        in_words:
+          - { show: paid, words: company.amount_in_words_name }
+          - { show: in_advance, words: company.amount_in_words_name }
         company: [address, tax_number]
-        foot: This is a computer-generated receipt and needs no signature.
+        foot: company.unsigned_note
   quotes:
     title: number
     words: { one: Quote, many: Quotes, add: New quote }
@@ -855,10 +857,10 @@ kinds:
             show: [{ show: rate_second_tax, called: second_tax_name, at: second_at }]
             none: [{ show: second_tax, called: second_tax_name, at: one_second_rate }]
           - { show: total, big: true }
-        in_words: [total]
+        in_words: [{ show: total, words: company.amount_in_words_name }]
         notes: [{ show: message, words: Terms }]
         company: [address, tax_number]
-        foot: This is a quotation, not a tax invoice.
+        foot: This is a quotation, not an invoice.
   quote_lines:
     title: what
     words: { one: Quote line, many: Quote lines, add: Add line }

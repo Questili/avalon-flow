@@ -606,6 +606,7 @@ it("ships one recipe, which parses and makes its sample, and makes a table recip
     "logo",
     "brandPrimary",
     "brandFont",
+    "paper",
     "charts",
   ]);
 

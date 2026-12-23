@@ -310,9 +310,9 @@ const KIN_COMPANY_SECTIONS: ReadonlyArray<{
           const region = regionOf(country);
           if (region === undefined) return {};
           const code = region.bankCode;
-          return code === undefined
-            ? null
-            : { label: code.label, problem: code.say, invoice: true };
+          if (code !== undefined) return { label: code.label, problem: code.say, invoice: true };
+          // An IBAN says which bank by itself.
+          return region.words?.accountNumber === undefined ? {} : null;
         },
         code: true,
       },

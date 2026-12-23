@@ -27,6 +27,7 @@ RECIPE.md starts with front matter between --- lines:
   - nothing, for a value the agent gives;
   - company.legalName, company.tradeName, company.address,
     company.taxNumber, company.sac, company.bank.<accountName|accountNumber|code|swift|bankName|branch>;
+    company.paper, the paper size its country uses, as Typst names it;
     in India also company.pan, placeOfSupply, lutNumber, lutDate and company.bank.<ifsc|upi>;
   - company.logo: the logo's path in the render folder, such as /brand/logo.png, or null;
     company.brand.<primaryColor|secondaryColor|font|footer>: the company's look, each may be null;
@@ -72,6 +73,7 @@ inputs:
   logo: { type: text, from: company.logo, required: false }
   brandPrimary: { type: text, from: company.brand.primaryColor, required: false }
   brandFont: { type: text, from: company.brand.font, required: false }
+  paper: { type: text, from: company.paper, required: false }
   charts:
     type: table
     required: false
@@ -91,7 +93,7 @@ a line [chart: name] for each chart in charts. Values are drawn as given, never 
 #let palette = (accent, rgb("#f59e0b"), rgb("#10b981"), rgb("#ef4444"), rgb("#8b5cf6"), rgb("#0891b2"))
 
 #set document(title: d.title)
-#set page(paper: "a4", margin: (x: 20mm, y: 20mm), footer: context align(center, text(size: 8pt, fill: luma(120), counter(page).display("1"))))
+#set page(paper: if d.paper != none { d.paper } else { "a4" }, margin: (x: 20mm, y: 20mm), footer: context align(center, text(size: 8pt, fill: luma(120), counter(page).display("1"))))
 #set text(font: if d.brandFont != none { (d.brandFont, "Libertinus Serif") } else { "Libertinus Serif" }, size: 10.5pt)
 #set par(justify: true, leading: 0.6em)
 #show heading.where(level: 1): set text(size: 15pt)

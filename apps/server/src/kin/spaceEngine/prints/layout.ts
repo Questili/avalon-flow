@@ -4,9 +4,9 @@ import type {
   KinEnginePrintMailHint,
   KinEnginePrintOption,
 } from "@t3tools/contracts";
+import { paperOf, regionOf, regionWords } from "@t3tools/contracts";
 
 import { amountInWords } from "../../gendocs/compute.ts";
-import { regionOf, regionWords } from "@t3tools/contracts";
 import { companyDetailValue, type CompanyDetails } from "../companyDetails.ts";
 import type { C, CKind } from "../lang.ts";
 import type { SpaceOutline } from "../service/compose.ts";
@@ -97,7 +97,7 @@ export interface PrintBody {
   readonly facts: ReadonlyArray<PrintItem>;
   readonly tables: ReadonlyArray<PrintTable>;
   readonly totals: ReadonlyArray<PrintTotal>;
-  readonly inWords: string | null;
+  readonly inWords: PrintItem | null;
   /** Lists that stand below the totals. */
   readonly below: ReadonlyArray<PrintTable>;
   readonly notes: ReadonlyArray<PrintItem>;
@@ -121,6 +121,7 @@ export interface PrintDocumentData extends PrintBody {
   readonly pay: ReadonlyArray<string>;
   /** Whom someone signs for, with room above the line. */
   readonly sign: string | null;
+  readonly paper: string;
 }
 
 /** Safe PDF filename derived from the record's serial or title. */
@@ -348,13 +349,17 @@ const said = (page: Printing, print: PrintDef): PrintBody => {
     }
   }
 
-  const spelled = (print.in_words ?? []).flatMap((name) => {
+  const spelled = (print.in_words ?? []).map(lineOf).flatMap((line) => {
+    if ("words" in line && line.words === undefined) return [];
+    const name = line.show;
     const type = typeIn(kind, name);
     if (type === undefined || !page.reads(name) || isEmpty(name)) return [];
     const cell = cellOf(type, row.cells[name], row.currency, ctx.lookup);
     const amounts =
       typeof cell === "object" && cell !== null && cell._tag === "money" ? cell.amounts : [];
-    return amounts.length === 1 ? [amountInWords(amounts[0]!)] : [];
+    return amounts.length === 1
+      ? [{ label: labelOf("Amount in words", line), value: amountInWords(amounts[0]!) }]
+      : [];
   });
 
   const tables = ctx.lists.map(page.table);
@@ -394,7 +399,7 @@ const said = (page: Printing, print: PrintDef): PrintBody => {
 const companyOf = (
   { name, profile, details, logoFileName }: PrintContext["company"],
   carries: ReadonlySet<string>,
-): Pick<PrintDocumentData, "company" | "pay" | "sign"> => {
+): Pick<PrintDocumentData, "company" | "pay" | "sign" | "paper"> => {
   const legal = profile.legalName?.trim() || null;
   const trade = profile.tradeName?.trim() || null;
   const called = legal ?? trade ?? name;
@@ -441,6 +446,7 @@ const companyOf = (
       ...(carries.has("upi") && region?.byState && bank.upi ? [`UPI ${bank.upi}`] : []),
     ],
     sign: carries.has("signature") ? called : null,
+    paper: paperOf(profile.country),
   };
 };
 

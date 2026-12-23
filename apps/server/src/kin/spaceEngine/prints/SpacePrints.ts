@@ -282,7 +282,18 @@ const make = Effect.gen(function* () {
       zone,
     });
 
-    return { company, row, kind, variant, built, logo, logoFileName, locale, zone };
+    return {
+      company,
+      row,
+      kind,
+      variant,
+      built,
+      logo,
+      logoFileName,
+      locale,
+      zone,
+      country: profile.country,
+    };
   });
 
   /**
@@ -318,6 +329,7 @@ const make = Effect.gen(function* () {
       data: built.data,
       files: logo === null ? [] : [{ name: logoFileName!, bytes: logo.bytes }],
       day: asker.today,
+      country: sheet.country,
     });
     if (rendered._tag !== "made")
       return yield* new KinChatError({

@@ -1,5 +1,5 @@
 /**
- * Generic A4 Typst template for any Space record. Performs no arithmetic and knows no business
+ * Generic Typst template for any Space record. Performs no arithmetic and knows no business
  * concepts: every label, formatted amount, date and row comes ready in `/inputs.json`, and the
  * company logo (when set) lives under `files/`.
  */
@@ -15,7 +15,7 @@ export const PRINT_TEMPLATE = String.raw`#let d = json("/inputs.json")
 
 #set document(title: if name == d.heading { name } else { d.heading + " " + name })
 #set page(
-  paper: "a4",
+  paper: d.paper,
   margin: (x: 18mm, top: 18mm, bottom: 22mm),
   background: if across != none {
     rotate(-35deg, text(size: 88pt, fill: rgb(220, 38, 38, 28), weight: "bold", upper(across)))
@@ -134,7 +134,7 @@ export const PRINT_TEMPLATE = String.raw`#let d = json("/inputs.json")
 }
 
 #if d.inWords != none {
-  block(breakable: false)[#label[Amount in words] \ #d.inWords]
+  block(breakable: false)[#said(d.inWords)]
   v(3mm)
 }
 

@@ -5,7 +5,7 @@ import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
 import { KinChatError, KinChatId, KinOrgId, KinWidgetId } from "./kinChat.ts";
 
-/** Printable A4 pages for any Space record, driven by the definition and company settings. */
+/** Printable pages for any Space record, driven by the definition and company settings. */
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const RecordId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
 const Variant = KinTrimmedText.check(Schema.isMaxLength(80));

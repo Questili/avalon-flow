@@ -29,6 +29,11 @@ export interface KinRegionWords {
   readonly bankCode: string;
   /** What an invoice says when the client accounts for the tax. */
   readonly customerPays: string;
+  /** The price a tax is worked out on. */
+  readonly beforeTax: string;
+  /** Beside a total spelled out, and at the foot of a page nobody signs. Empty where neither is the custom. */
+  readonly amountInWords: string;
+  readonly unsigned: string;
 }
 const PLAIN: KinRegionWords = {
   invoice: "Invoice",
@@ -40,6 +45,9 @@ const PLAIN: KinRegionWords = {
   taxNumber: "Tax number",
   bankCode: "Bank code",
   customerPays: "Reverse charge: the customer accounts for the tax.",
+  beforeTax: "Before tax",
+  amountInWords: "",
+  unsigned: "",
 };
 
 export interface CompanyRegion {
@@ -90,6 +98,11 @@ const IFSC: KinWritten = {
 };
 const TAX_INVOICE = { invoice: "Tax invoice" };
 const IBAN = { accountNumber: "IBAN" };
+const SPELLED = {
+  amountInWords: "Amount in words",
+  unsigned: "This is a computer-generated document and needs no signature.",
+};
+const GULF = { ...IBAN, ...SPELLED };
 
 const vat = (currency: string, words: Partial<KinRegionWords> = {}): CompanyRegion => ({
   currency,
@@ -104,13 +117,13 @@ const eu = (currency = "EUR"): CompanyRegion => ({
   ...vat(currency, IBAN),
   customerAccounts: "Reverse charge.",
 });
-const noTax = (currency: string): CompanyRegion => ({
+const noTax = (currency: string, words: Partial<KinRegionWords> = {}): CompanyRegion => ({
   currency,
   financialYearStartMonth: 1,
   tax: null,
   taxIdLabel: "Tax number",
   filings: [],
-  words: IBAN,
+  words,
 });
 
 const REGIONS: Readonly<Record<string, CompanyRegion>> = {
@@ -126,7 +139,9 @@ const REGIONS: Readonly<Record<string, CompanyRegion>> = {
     ],
     words: {
       ...TAX_INVOICE,
+      ...SPELLED,
       untaxedInvoice: "Bill of supply",
+      beforeTax: "Taxable value",
       itemCode: "HSN or SAC",
       withheldTax: "TDS",
       paymentApp: "UPI",
@@ -233,7 +248,7 @@ const REGIONS: Readonly<Record<string, CompanyRegion>> = {
     },
   },
   AE: {
-    ...vat("AED", { ...TAX_INVOICE, ...IBAN }),
+    ...vat("AED", { ...TAX_INVOICE, ...GULF }),
     taxIdLabel: "TRN",
     ownTaxNumber: {
       like: DIGIT.repeat(15),
@@ -241,11 +256,11 @@ const REGIONS: Readonly<Record<string, CompanyRegion>> = {
       such: "100123456700003",
     },
   },
-  SA: vat("SAR", { ...TAX_INVOICE, ...IBAN }),
-  BH: vat("BHD", { ...TAX_INVOICE, ...IBAN }),
-  OM: vat("OMR", { ...TAX_INVOICE, ...IBAN }),
-  KW: noTax("KWD"),
-  QA: noTax("QAR"),
+  SA: vat("SAR", { ...TAX_INVOICE, ...GULF }),
+  BH: vat("BHD", { ...TAX_INVOICE, ...GULF }),
+  OM: vat("OMR", { ...TAX_INVOICE, ...GULF }),
+  KW: noTax("KWD", GULF),
+  QA: noTax("QAR", GULF),
   CH: { ...vat("CHF", IBAN) },
   NO: { ...vat("NOK", IBAN) },
   ZA: vat("ZAR", TAX_INVOICE),
@@ -287,6 +302,11 @@ const DAYS_OFF: Readonly<Record<string, ReadonlyArray<number>>> = {
 const WEEKEND: ReadonlyArray<number> = [0, 6];
 export const usualDaysOff = (country: string | null | undefined): ReadonlyArray<number> =>
   country != null && Object.hasOwn(DAYS_OFF, country) ? DAYS_OFF[country]! : WEEKEND;
+
+/** Where paper is Letter size, as Unicode's CLDR lists it. Everywhere else it is A4. */
+const LETTER_PAPER = new Set("BZ CA CL CO CR GT MX NI PA PH PR SV US VE".split(" "));
+export const paperOf = (country: string | null | undefined): "us-letter" | "a4" =>
+  country != null && LETTER_PAPER.has(country) ? "us-letter" : "a4";
 
 /** The country's row; none for a country with no row, or none at all. */
 export const regionOf = (country: string | null | undefined): CompanyRegion | undefined =>

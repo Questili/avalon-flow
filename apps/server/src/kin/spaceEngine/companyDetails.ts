@@ -82,6 +82,9 @@ const REGION_WORDS = {
   withheld_tax_name: "withheldTax",
   payment_app_name: "paymentApp",
   customer_pays_note: "customerPays",
+  before_tax_name: "beforeTax",
+  amount_in_words_name: "amountInWords",
+  unsigned_note: "unsigned",
 } as const satisfies Readonly<Record<string, keyof KinRegionWords>>;
 
 export const COMPANY_DETAIL_TYPES: Readonly<Record<CompanyDetailName, T>> = {
@@ -117,6 +120,9 @@ export const COMPANY_DETAIL_TYPES: Readonly<Record<CompanyDetailName, T>> = {
   withheld_tax_name: { t: "text" },
   payment_app_name: { t: "text" },
   customer_pays_note: { t: "text" },
+  before_tax_name: { t: "text" },
+  amount_in_words_name: { t: "text" },
+  unsigned_note: { t: "text" },
 };
 
 /** Company details whose value moves with `today`, so a rule may not read them. */
@@ -216,6 +222,9 @@ export const companyDetailValue = (
     case "item_code_name":
     case "withheld_tax_name":
     case "payment_app_name":
+    case "amount_in_words_name":
+    case "unsigned_note":
+    case "before_tax_name":
     case "customer_pays_note":
       return regionWords(country)[REGION_WORDS[name]];
     case "name":

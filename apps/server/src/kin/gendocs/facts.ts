@@ -1,4 +1,10 @@
-import { type KinOrgId, type KinSecondTax, regionOf, unregisteredTax } from "@t3tools/contracts";
+import {
+  type KinOrgId,
+  type KinSecondTax,
+  paperOf,
+  regionOf,
+  unregisteredTax,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
@@ -73,7 +79,9 @@ export const gatherFacts = Effect.fn("KinDocFacts.gather")(function* (
               ? Reflect.get(profile.brand, tail)
               : head === "gstin" || head === "taxNumber"
                 ? (profile.gstin ?? profile.taxNumber)
-                : Reflect.get(profile, head!);
+                : head === "paper"
+                  ? paperOf(profile.country)
+                  : Reflect.get(profile, head!);
         return typeof value === "string" && value.length > 0 ? value : null;
       }
       case "logo":
@@ -86,6 +94,7 @@ export const gatherFacts = Effect.fn("KinDocFacts.gather")(function* (
     facts,
     logo,
     tax: taxRegimeOf(profile),
+    country: profile.country,
     // An amount the requester gives is read in the company's currency, which waits on its country.
     currency: givesMoney(recipe, given)
       ? yield* recordingCurrency(orgId, { saved: false })
