@@ -502,6 +502,8 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     });
     assert.isTrue(saved.json.ok, saved.text);
     const visit = saved.json.saved[1];
+    // It is hers and she has no role that opens it: saved, and the agent can tell the owner.
+    assert.include(saved.json.note, `Zoya can't open ${visit.id}. It is saved`);
 
     // The same call sent twice is one act; the same words after the record moved on are a new one.
     const say = (why: string) =>
@@ -511,6 +513,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     yield* say("Measure");
     const anew = yield* say("Paint");
     assert.strictEqual(anew.json.saved[0].fields.why, "Paint", anew.text);
+    assert.isUndefined(anew.json.note, "nobody was given anything by it");
     assert.isUndefined(anew.json.already);
     const noDay = yield* call("space_find", { kind: "visits", from: "2026-02-30" });
     assert.isTrue(noDay.failed, noDay.text);

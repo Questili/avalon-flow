@@ -1,8 +1,12 @@
 // roleNotes.ts: what a role is shown that rests on something it can't open. Not wrong, but worth an owner's knowing.
+import * as Schema from "effect/Schema";
+
 import type { C, Node, Read } from "../lang.ts";
 import type { Who } from "../types.ts";
 import type { RoleProof } from "./roleProof.ts";
-import { allReads, directReads, grantOf, listOpen, standsOnFull } from "../sight.ts";
+import { needsOf, opens } from "../roleNeeds.ts";
+import { withAlso, withHeldRoles } from "../roles.ts";
+import { allReads, directReads, grantOf, listOpen, standsOnFull, topKind } from "../sight.ts";
 
 type Proved = { readonly c: C; readonly proof: RoleProof };
 
@@ -61,6 +65,59 @@ export function roleNotes(c: C, role: string, proof: RoleProof, live?: Proved): 
   if (live) for (const say of roleNotes(live.c, role, live.proof)) out.delete(say);
   return [...out];
 }
+/**
+ * Roles that would show nothing by themselves, because what they give follows records they don't
+ * open. Said to whoever builds it, with what to paste or what to tell the owner.
+ */
+export function needNotes(bare: C): string[] {
+  const c = withHeldRoles(bare);
+  const parts = new Set(Object.values(c.also).flat());
+  const chosen = Object.keys(c.roles).filter((one) => one.includes("/") && !parts.has(one));
+  return chosen.flatMap((one) => {
+    const [space, role] = one.split("/") as [string, string];
+    return needsOf(c, space, role).map(({ on, none, some }) => {
+      const keeper = c.kinds[on]!.space;
+      const kinds = [...none, ...some];
+      const shows = [
+        ...(none.length ? [`no ${none.join(" or ")}`] : []),
+        ...(some.length ? [`only ${some.join(" and ")} with no ${on}`] : []),
+      ].join(", and ");
+      const says = `By itself ${role} shows ${shows}: they follow ${on}, and ${role} doesn't open ${on}.`;
+      if (keeper === space)
+        return `${says} Open them to it too: {"set": {"roles.${role}.${on}": {"see": "all", "show": ["${c.kinds[on]!.d.title ?? "name"}"], "do": []}}}.`;
+      const held = withAlso(c, [one]);
+      const fits = chosen.filter(
+        (other) =>
+          other.startsWith(`${keeper}/`) &&
+          !needsOf(c, space, role, [other]).some((left) => left.on === on),
+      );
+      const clear = kinds.filter((kind) => stays(c, held, kind).length === 0);
+      const set = kinds.filter((kind) => !clear.includes(kind));
+      const paste = {
+        ...(clear.length ? { clear: clear.map((kind) => `kinds.${kind}.follows`) } : {}),
+        ...(set.length
+          ? {
+              set: Object.fromEntries(
+                set.map((kind) => [`kinds.${kind}.follows`, stays(c, held, kind)]),
+              ),
+            }
+          : {}),
+      };
+      return `${says} ${
+        fits.length
+          ? `Whoever gets ${role} needs a role in ${keeper} too (${fits.map((other) => other.slice(keeper.length + 1)).join(", ")}). Giving ${role} offers that in the same tap, so tell the owner to expect it.`
+          : `No role in ${keeper} opens them either, so add one there.`
+      } If ${role} should see them without it, even for ${on} nobody showed them: ${toJson(paste)}.`;
+    });
+  });
+}
+/** The links a kind can still follow for these roles. */
+const stays = (c: C, held: ReadonlyArray<string>, kind: string) => {
+  const { follows, fields } = c.kinds[kind]!;
+  return follows.filter((link) => opens(c, held, topKind(c, fields[link]!.d.to!)));
+};
+const toJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
 /** What a formula reads: `whole` through a value this role is shown worked out over everything. */
 function readsOf(c: C, role: string, n: Node, k: string): { whole: Read[]; some: Read[] } {
   const whole: Read[] = [];

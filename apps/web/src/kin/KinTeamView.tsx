@@ -504,7 +504,7 @@ function KinTeammatePage(props: {
         <KinTeammatePlaces {...target} places={teammate.places} personId={personId} />
       )}
       {teammate.places === null || personId === null || !ownerLevel ? null : (
-        <EnginePersonSpaces target={target} person={personId} />
+        <EnginePersonSpaces target={target} person={personId} name={teammate.name} />
       )}
       {personId === null ? null : (
         <KinTeammateProjects {...target} personId={personId} onOpen={props.onClose} />

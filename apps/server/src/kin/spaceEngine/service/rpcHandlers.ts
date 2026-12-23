@@ -82,6 +82,10 @@ export const makeKinEngineHandlers = Effect.fn("makeKinEngineHandlers")(function
       const { engine, people } = yield* services;
       return yield* engine.list(people, input);
     }),
+    "kin.engine.unseen": Effect.fn("SpaceEngine.rpc.unseen")(function* (input) {
+      const { engine, people } = yield* services;
+      return yield* engine.unseen(people, input);
+    }),
     "kin.engine.act": Effect.fn("SpaceEngine.rpc.act")(function* (input) {
       const { context, people } = yield* services;
       return yield* Context.get(context, SpaceFiles).act(

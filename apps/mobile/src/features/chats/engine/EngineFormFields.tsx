@@ -193,6 +193,8 @@ export function EngineFormField(props: {
   readonly field: KinEngineFormField;
   readonly value: KinDraftValue;
   readonly problem: string | undefined;
+  /** Worth knowing about what is picked, and no reason not to. */
+  readonly note?: string | null;
   readonly currency: string | undefined;
   readonly disabled: boolean;
   readonly autoFocus: boolean;
@@ -342,6 +344,15 @@ export function EngineFormField(props: {
           className="px-4 pb-3 text-danger-foreground"
         >
           {props.problem}
+        </Text>
+      )}
+      {props.note == null ? null : (
+        <Text
+          textRole="footnote"
+          accessibilityLiveRegion="polite"
+          className="px-4 pb-3 text-foreground-muted"
+        >
+          {props.note}
         </Text>
       )}
     </View>

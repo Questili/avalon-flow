@@ -1,7 +1,12 @@
 import {
+  kinNeedChanges,
+  kinNeedSays,
   kinRoleCandidates,
+  kinRoleChanges,
   kinRoleIsEveryones,
+  kinRoleNeeds,
   kinRoleOnlyIn,
+  type KinNeedPicks,
 } from "@t3tools/client-runtime/kin/engine/rolePeople";
 import { kinWorkAvatar, kinWorkPrincipalKey } from "@t3tools/client-runtime/kin/kinWork";
 import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
@@ -11,7 +16,7 @@ import {
   type KinEnginePeople,
   type KinEngineRole,
 } from "@t3tools/contracts";
-import { useGT, useLocale } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon, PlusIcon, UsersIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -22,6 +27,7 @@ import { KinPeoplePickerButton } from "../KinPeoplePicker";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { EngineManagePartProps } from "./engineHost";
 import { ManageGap, ManageNotice } from "./engineManageParts";
+import { EngineRoleNeeds } from "./EngineRoleNeeds";
 import { EngineRoleSays } from "./EngineRoleSays";
 import { useKinEnginePeople } from "./kinEngineGovernHooks";
 
@@ -33,6 +39,8 @@ interface Asking {
   /** Null for everyone on the team. */
   readonly who: Someone | null;
   readonly has: boolean;
+  /** They have it already, and get only what it needs to show them something. */
+  readonly fix?: boolean;
 }
 type Given = NonNullable<KinEngineRole["everyone"]>;
 const principal = (id: string) => ({ _tag: "person" as const, personId: KinPersonId.make(id) });
@@ -49,8 +57,28 @@ export function EngineManagePeople(
   const gt = useGT();
   const locale = useLocale();
   const { people, refresh, may, busy, problem, setRoles } = useKinEnginePeople(target, space.space);
+  const m = useMessages();
   const [asking, setAsking] = useState<Asking | null>(null);
-  const words = ({ role, who, has }: Asking) => {
+  const [needPicks, setNeedPicks] = useState<KinNeedPicks>({});
+  const ask = (next: Asking) => {
+    setNeedPicks({});
+    setAsking(next);
+  };
+  const needs = asking?.has === true ? kinRoleNeeds(asking.role, asking.who?.id ?? null) : [];
+  const given = kinNeedChanges(needs, needPicks, asking?.who?.id ?? null);
+  const words = ({ role, who, has, fix }: Asking) => {
+    if (fix === true)
+      return {
+        title:
+          who === null
+            ? gt`Give everyone what ${{ role: role.name }} needs?`
+            : gt`Give ${{ name: who.name }} what ${{ role: role.name }} needs?`,
+        detail:
+          who === null
+            ? gt`Everyone keeps ${{ role: role.name }} and gets this as well:`
+            : gt`They keep ${{ role: role.name }} and get this as well:`,
+        action: gt({ context: "button, gives someone a role" })`Give role`,
+      };
     if (has)
       return {
         title:
@@ -61,7 +89,12 @@ export function EngineManagePeople(
           who === null
             ? gt`Everyone on the team now, and whoever joins later. Agents and guests don't get it. In ${{ space: space.name }}, this role:`
             : gt`In ${{ space: space.name }}, this role:`,
-        action: gt({ context: "button, gives someone a role" })`Give role`,
+        action:
+          given.length === 0
+            ? gt({ context: "button, gives someone a role" })`Give role`
+            : given.length === 1
+              ? gt({ context: "button, gives someone two roles" })`Give both`
+              : gt({ context: "button, gives someone several roles" })`Give all`,
       };
     const still = who === null && role.people.length > 0;
     return {
@@ -104,6 +137,10 @@ export function EngineManagePeople(
         read.roles.map((role) => {
           const left = kinRoleCandidates(read, role);
           const all = kinRoleIsEveryones(role);
+          /** Who has it and sees nothing by it, because of what they can't open elsewhere. */
+          const short = [...(role.everyone === undefined ? [] : [null]), ...role.people].flatMap(
+            (who) => kinRoleNeeds(role, who?.id ?? null).map((need) => ({ who, need })),
+          );
           const line = (given: Given) => {
             const day = formatKinWhen(given.at, "date", { zone: props.zone, locale });
             const said = gt`Given by ${{ name: given.by.name }}, ${{ day }}`;
@@ -117,7 +154,7 @@ export function EngineManagePeople(
               variant="ghost-muted"
               disabled={blocked}
               aria-label={label}
-              onClick={() => setAsking({ read, role, who, has: false })}
+              onClick={() => ask({ read, role, who, has: false })}
             >
               <XIcon />
             </Button>
@@ -143,6 +180,26 @@ export function EngineManagePeople(
                     ))}
                   </ul>
                 )}
+                {short.map(({ who, need }) => (
+                  <div
+                    key={`${need.follow}:${who?.id ?? ""}`}
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
+                  >
+                    <p className="text-pretty text-sm text-warning-foreground">
+                      {kinNeedSays(need, who?.name ?? null, m)}
+                    </p>
+                    {need.roles.length === 0 ? null : (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={blocked}
+                        onClick={() => ask({ read, role, who, has: true, fix: true })}
+                      >
+                        {gt`Let them see it`}
+                      </Button>
+                    )}
+                  </div>
+                ))}
                 {all ? (
                   <p className="text-pretty text-xs text-muted-foreground">
                     {gt`Whoever joins the team gets this too. Agents and guests don't.`}
@@ -158,7 +215,7 @@ export function EngineManagePeople(
                       variant="outline"
                       disabled={blocked}
                       aria-label={gt`Give ${{ role: role.name }} to everyone`}
-                      onClick={() => setAsking({ read, role, who: null, has: true })}
+                      onClick={() => ask({ read, role, who: null, has: true })}
                     >
                       <UsersIcon />
                       {gt`Give to everyone`}
@@ -175,7 +232,7 @@ export function EngineManagePeople(
                           const who = left.find(
                             (one) => kinWorkPrincipalKey(principal(one.id)) === row.key,
                           );
-                          if (who !== undefined) setAsking({ read, role, who, has: true });
+                          if (who !== undefined) ask({ read, role, who, has: true });
                         }}
                         trigger={
                           <Button
@@ -221,12 +278,26 @@ export function EngineManagePeople(
         ask={asking === null ? null : words(asking)}
         onConfirm={() => {
           if (asking === null) return;
-          const { read: seen, role, who, has } = asking;
-          void setRoles(seen, [{ role: role.role, person: who?.id ?? null, has }]);
+          const { read: seen, role, who, has, fix } = asking;
+          const person = who?.id ?? null;
+          const changes = [...(fix === true ? [] : kinRoleChanges(role, person, has)), ...given];
+          void setRoles(seen, changes);
         }}
         onClose={() => setAsking(null)}
+        notReady={asking?.fix === true && given.length === 0}
       >
-        {asking?.has === true ? <EngineRoleSays role={asking.role} whole /> : null}
+        {asking?.has !== true ? null : (
+          <div className="flex flex-col gap-3">
+            {asking.fix === true ? null : <EngineRoleSays role={asking.role} whole />}
+            <EngineRoleNeeds
+              needs={needs}
+              name={asking.who?.name ?? null}
+              picks={needPicks}
+              disabled={blocked}
+              onPick={(space, role) => setNeedPicks((was) => ({ ...was, [space]: role }))}
+            />
+          </div>
+        )}
       </KinConfirm>
     </>
   );

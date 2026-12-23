@@ -59,6 +59,26 @@ const pickedCurrency = (doable: KinEngineDoable, draft: KinEngineDraft) => {
   return asked && typeof picked === "string" && picked !== "" ? picked : undefined;
 };
 
+/**
+ * The people, links and choices picked so far, to ask who couldn't open what is being given to
+ * them. Null while nobody is picked.
+ */
+export const kinFormGiven = (can: KinEngineDoable, draft: KinEngineDraft) => {
+  const ids = (name: string) => {
+    const held = draft[name];
+    return typeof held === "object" ? held.flatMap((one) => (one.id === null ? [] : [one.id])) : [];
+  };
+  if (!can.asks.some((one) => one.type._tag === "person" && ids(one.name).length > 0)) return null;
+  return Object.fromEntries(
+    can.asks.flatMap(({ name, type }): Array<[string, string | ReadonlyArray<string>]> => {
+      if (type._tag === "person" || type._tag === "link") return [[name, ids(name)]];
+      if (type._tag === "yesno") return [[name, draft[name] === true ? "yes" : "no"]];
+      const held = draft[name];
+      return type._tag === "choice" && typeof held === "string" ? [[name, held]] : [];
+    }),
+  );
+};
+
 /** Several texts as one to type in. One that holds a comma puts semicolons between them all. */
 export const kinTextsDraft = (texts: ReadonlyArray<string>) =>
   texts.some((one) => /[,;]/.test(one))

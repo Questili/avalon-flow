@@ -1,12 +1,14 @@
 import {
+  kinPickNeeds,
   kinPickRole,
   kinRolePickChanges,
+  type KinNeedPicks,
   type KinRolePicks,
 } from "@t3tools/client-runtime/kin/engine/rolePeople";
 import { kinWorkPrincipalKey } from "@t3tools/client-runtime/kin/kinWork";
 import { kinPeoplePickerChoices } from "@t3tools/client-runtime/kin/kinWorkList";
 import { KinPersonId } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, useLocale } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -21,6 +23,7 @@ import { KinPeoplePicker } from "../../components/KinPeoplePicker";
 import { kinHaptics } from "../../kinHaptics";
 import type { KinWorkTarget } from "../../state/useKinWork";
 import { GovernGap, GovernNotice } from "./EngineGovernParts";
+import { EngineRoleNeeds } from "./EngineRoleNeeds";
 import { EngineRoleSays } from "./EngineRoleSays";
 import { governBlocked, governNames } from "./governState";
 import { useKinEnginePeople } from "./useKinEngineGovern";
@@ -40,7 +43,9 @@ export function EngineAskPeople(props: {
 }) {
   const { target, spaces, online } = props;
   const gt = useGT();
+  const locale = useLocale();
   const [picks, setPicks] = useState<KinRolePicks>({});
+  const [needPicks, setNeedPicks] = useState<KinNeedPicks>({});
   const [finding, setFinding] = useState<string | null>(null);
   const { people, refresh, may, busy, problem, clear, setRoles } = useKinEnginePeople(
     target,
@@ -52,14 +57,20 @@ export function EngineAskPeople(props: {
   const read = people.value;
   // With nobody but owners in the company there is nobody to ask about.
   if (read.team.length === 0) return null;
-  const changes = kinRolePickChanges(picks);
+  const changes = kinRolePickChanges(read, picks, needPicks);
   const blocked = governBlocked({ online, may, busy });
   const names = governNames(read);
   const pickedOf = (role: string) => picks[role] ?? { everyone: false, people: [] };
   const pick = (role: string, person: string | null) =>
     setPicks((was) => kinPickRole(was, role, person));
+  const nameOf = (who: ReadonlyArray<string | null>) =>
+    who.includes(null)
+      ? null
+      : new Intl.ListFormat(locale).format(
+          read.team.filter((one) => who.includes(one.id)).map((one) => one.name),
+        );
   const give = async () => {
-    if (await setRoles(read, changes, spaces.slice(1))) {
+    if (await setRoles(read, changes)) {
       kinHaptics.success();
       props.onDone();
     } else kinHaptics.error();
@@ -84,32 +95,42 @@ export function EngineAskPeople(props: {
         const picked = pickedOf(role.role);
         // Someone found by typing joins the names, so what was picked is always in sight.
         const shown = read.team.filter((one, at) => at < NAMES || picked.people.includes(one.id));
+        const lacks = kinPickNeeds(read, role, picks);
         return (
-          <ListSection key={role.role} title={role.name}>
-            <EngineRoleSays role={role} />
-            <ListToggleRow
-              label={gt`Everyone`}
-              value={picked.everyone}
-              disabled={blocked}
-              onValueChange={() => pick(role.role, null)}
-            />
-            {shown.map((one) => (
+          <View key={role.role} className="gap-3">
+            <ListSection title={role.name}>
+              <EngineRoleSays role={role} />
               <ListToggleRow
-                key={one.id}
-                label={one.name}
-                value={picked.everyone || picked.people.includes(one.id)}
-                disabled={blocked || picked.everyone}
-                onValueChange={() => pick(role.role, one.id)}
+                label={gt`Everyone`}
+                value={picked.everyone}
+                disabled={blocked}
+                onValueChange={() => pick(role.role, null)}
               />
-            ))}
-            {shown.length === read.team.length ? null : (
-              <ListRow
-                label={gt`Someone else`}
-                disabled={blocked || picked.everyone}
-                onPress={() => setFinding(role.role)}
-              />
-            )}
-          </ListSection>
+              {shown.map((one) => (
+                <ListToggleRow
+                  key={one.id}
+                  label={one.name}
+                  value={picked.everyone || picked.people.includes(one.id)}
+                  disabled={blocked || picked.everyone}
+                  onValueChange={() => pick(role.role, one.id)}
+                />
+              ))}
+              {shown.length === read.team.length ? null : (
+                <ListRow
+                  label={gt`Someone else`}
+                  disabled={blocked || picked.everyone}
+                  onPress={() => setFinding(role.role)}
+                />
+              )}
+            </ListSection>
+            <EngineRoleNeeds
+              needs={lacks.map((one) => one.need)}
+              name={nameOf(lacks[0]?.who ?? [])}
+              picks={needPicks}
+              disabled={blocked}
+              onPick={(space, one) => setNeedPicks((was) => ({ ...was, [space]: one }))}
+            />
+          </View>
         );
       })}
       <View className="gap-3">

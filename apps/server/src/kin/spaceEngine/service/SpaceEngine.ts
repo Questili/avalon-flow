@@ -1,4 +1,6 @@
 import {
+  type KinEngineUnseen,
+  type KinEngineUnseenInput,
   KinChatError,
   type KinEngineActInput,
   type KinEngineActResult,
@@ -57,7 +59,9 @@ import {
   isPausedFor,
   type Drawing,
 } from "./pageBuilder.ts";
+import { fieldWord } from "../build/words.ts";
 import { SpaceRecords } from "./SpaceRecords.ts";
+import { unseenBy } from "./unseen.ts";
 import { settledAs } from "../settled.ts";
 
 type People = ReadonlyArray<PersonIdentity>;
@@ -112,11 +116,11 @@ export class SpaceBuilding extends Context.Service<
     ) => Answer<KinEnginePlaced>;
     readonly setRoles: (
       asker: SpaceAsker,
-      input: OneSpace &
-        Beside & {
-          readonly read: ReadonlyArray<{ readonly space: string; readonly version: number }>;
-          readonly changes: ReadonlyArray<KinEngineRoleChange>;
-        },
+      input: {
+        readonly orgId: KinOrgId;
+        readonly read: ReadonlyArray<{ readonly space: string; readonly version: number }>;
+        readonly changes: ReadonlyArray<KinEngineRoleChange>;
+      },
     ) => Answer<KinEnginePeople>;
     readonly versions: (
       asker: SpaceAsker,
@@ -215,6 +219,10 @@ export class SpaceEngine extends Context.Service<
     ) => Answer<{ readonly spaces: ReadonlyArray<KinEngineCard> }>;
     readonly page: (people: People, input: KinEnginePageInput) => Answer<KinEnginePageView>;
     readonly list: (people: People, input: KinEngineListInput) => Answer<KinEngineListBlock>;
+    readonly unseen: (
+      people: People,
+      input: KinEngineUnseenInput,
+    ) => Answer<{ readonly people: ReadonlyArray<KinEngineUnseen> }>;
     readonly act: (
       people: People,
       input: KinEngineActInput,
@@ -312,6 +320,26 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
+  const unseen = Effect.fn("SpaceEngine.unseen")(
+    function* (people: People, input: KinEngineUnseenInput) {
+      const one = yield* asker(people, input.orgId);
+      const staff = yield* one.staff;
+      const found = yield* unseenBy(store, one.org, one.who, staff, input);
+      const { c } = yield* store.company(one.org);
+      return {
+        people: found.map(({ person, link }): KinEngineUnseen => ({
+          person,
+          name: staff.find((them) => them.id === person)?.name ?? person,
+          ...(link === undefined || !one.who.owner
+            ? {}
+            : { link: fieldWord(c.def, input.kind, link) }),
+        })),
+      };
+    },
+    settled,
+    withSql,
+  );
+
   /** The first command that touches a paused Space, with that Space's name. */
   const pausedStep = Effect.fnUntraced(function* (one: SpaceAsker, commands: ReadonlyArray<Cmd>) {
     const company = yield* store.company(one.org);
@@ -400,7 +428,7 @@ const make = Effect.gen(function* () {
     withSql,
   );
 
-  return SpaceEngine.of({ asker, spaces, page, list, act, history, undo, pause });
+  return SpaceEngine.of({ asker, spaces, page, list, unseen, act, history, undo, pause });
 });
 
 export const layer = Layer.effect(SpaceEngine, make);

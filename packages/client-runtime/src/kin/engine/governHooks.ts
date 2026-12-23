@@ -84,18 +84,16 @@ export function makeKinEngineGovernHooks<R, ER>(app: KinHookApp<R, ER>, engine: 
       ...sending,
       setRoles: async (
         read: KinEnginePeople,
-        changes: ReadonlyArray<KinEngineRoleChange>,
-        beside?: ReadonlyArray<string>,
+        [first, ...rest]: ReadonlyArray<KinEngineRoleChange>,
       ) => {
+        if (first === undefined) return true;
         const done = await run(() =>
           runKinCommand(app.registry, client.engineSetRoles, {
             environmentId,
             input: {
               orgId,
-              space: read.space,
-              ...(beside === undefined ? {} : { beside }),
               read: kinRolesRead(read),
-              changes,
+              changes: [first, ...rest],
             },
           }),
         );

@@ -68,6 +68,29 @@ export function EngineRoleSays(props: { readonly role: KinEngineRole; readonly w
   );
 }
 
+/** One role's lines on their own, for a role given together with another. */
+export function EngineRoleLines(props: { readonly lines: ReadonlyArray<KinEngineRoleLine> }) {
+  const gt = useGT();
+  const [all, setAll] = useState(false);
+  const { lines } = props;
+  if (lines.length === 0) return <ListRowLayout label={gt`This opens nothing yet.`} />;
+  const shown = all || lines.length <= SHOWN + 1 ? lines : lines.slice(0, SHOWN);
+  return (
+    <>
+      {shown.map((line) => (
+        <RoleLine key={line.of} line={line} all={all} />
+      ))}
+      {shown.length === lines.length && !all ? null : (
+        <ListActionRow
+          tone="accent"
+          label={all ? gt`Show less` : gt`Show everything`}
+          onPress={() => setAll(!all)}
+        />
+      )}
+    </>
+  );
+}
+
 function RoleLine(props: { readonly line: KinEngineRoleLine; readonly all: boolean }) {
   const { line, all } = props;
   const gt = useGT();
