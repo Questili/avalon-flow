@@ -17,6 +17,7 @@ import { eyes, find } from "../engine.ts";
 import type { C } from "../lang.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
+import { titleFields } from "../service/shapes.ts";
 import type { SpaceAsker } from "../service/SpaceEngine.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { kindWords, labelOf, partLabel, readable } from "../service/words.ts";
@@ -258,7 +259,7 @@ export const readSinceLooked = Effect.fn("SpaceLive.sinceLooked")(function* (
         const held = yield* viewer.rows(kindName, { rids });
         const titles = yield* viewer.titles(held.map(({ row }) => row.id));
         for (const { row } of held) {
-          const named = k.title.some((name) => (row.cells[name] ?? null) !== null);
+          const named = titleFields(k).some((name) => (row.cells[name] ?? null) !== null);
           visibleById.set(row.id, {
             cells: row.cells,
             title: named ? (titles.get(row.id) ?? "") : "",

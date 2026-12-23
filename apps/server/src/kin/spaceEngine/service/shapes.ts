@@ -193,11 +193,25 @@ export const ownTitle = (kind: CKind, cells: Readonly<Record<string, unknown>>):
         : [said.trim()];
     }),
   );
+/**
+ * What a record goes by before it has its number, as a draft that gets one when it is issued: the
+ * first link and the first words among what its form asks, who it is for and what it is about.
+ */
+const standInOf = (kind: CKind): ReadonlyArray<string> => {
+  if (kind.title.length !== 1 || kind.fields[kind.title[0]!]?.d.type !== "serial") return [];
+  const first = (type: string) =>
+    (kind.d.asks ?? []).find((name) => kind.fields[name]?.ty.t === type);
+  const about = first("text");
+  return about === undefined ? [] : [first("link"), about].filter((name) => name !== undefined);
+};
+/** The cells a record's title is made from. */
+export const titleFields = (kind: CKind) => [...kind.title, ...standInOf(kind)];
 /** What a reader is told a record is called. A part they aren't shown, or can't open, is left out. */
 export const titleOf = (c: C, row: RawRow, lookup: Lookup) => {
   const kind = c.kinds[row.kind]!;
   const plain = kindWords(kind.name, kind.d as never).one;
-  const said = kind.title.flatMap((name) => {
+  const isUnnumbered = kind.title.every((name) => (row.cells[name] ?? null) === null);
+  const said = (isUnnumbered ? standInOf(kind) : kind.title).flatMap((name) => {
     const value = row.cells[name];
     const type = typeIn(kind, name);
     if (type === undefined || value === null || value === undefined) return [];

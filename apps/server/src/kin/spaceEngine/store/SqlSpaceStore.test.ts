@@ -1423,8 +1423,17 @@ kinds:
   clients: { title: name, fields: { name: { type: text, need: true } } }
   visits: { title: client, fields: { client: { type: link, to: clients }, day: { type: date } } }
   replies: { title: visit, fields: { visit: { type: link, to: visits } } }
+  bills:
+    title: number
+    asks: [client, what]
+    fields:
+      number: { type: serial, pattern: "B-{000}", at: issue }
+      client: { type: link, to: clients }
+      what: { type: text, need: true }
+    stages: { draft: {}, issued: {} }
+    moves: { issue: { from: [draft], to: issued } }
 roles:
-  guest: { visits: { see: all, do: [] } }
+  guest: { visits: { see: all, do: [] }, bills: { see: all, do: [] } }
 `;
 it.effect("names a record that is called after another one, and says nothing it may not", () =>
   Effect.gen(function* () {
@@ -1435,9 +1444,14 @@ it.effect("names a record that is called after another one, and says nothing it 
       { do: "add", kind: "visits", with: { client: "clients:1" } },
       { do: "add", kind: "visits", with: {} },
       { do: "add", kind: "replies", with: { visit: "visits:1" } },
+      { do: "add", kind: "bills", with: { client: "clients:1", what: "Signs" } },
+      { do: "add", kind: "bills", with: { client: "clients:1", what: "Menus" } },
+      { do: "move", id: "bills:2", by: "issue" },
     ]);
-    const asked = ["replies:1", "visits:1", "visits:2"];
+    const asked = ["replies:1", "visits:1", "visits:2", "bills:1", "bills:2"];
     assert.deepStrictEqual([...(yield* store.titles("org", owner, asked))].toSorted(), [
+      ["bills:1", "Lumen · Signs"],
+      ["bills:2", "B-001"],
       ["replies:1", "Lumen"],
       ["visits:1", "Lumen"],
       ["visits:2", "Visits"],
@@ -1464,6 +1478,8 @@ it.effect("names a record that is called after another one, and says nothing it 
     ]);
     const guest: Who = { id: "ana", owner: false, roles: ["guest"] };
     assert.deepStrictEqual([...(yield* store.titles("org", guest, asked))].toSorted(), [
+      ["bills:1", "Signs"],
+      ["bills:2", "B-001"],
       ["visits:1", "Private"],
       ["visits:2", "Visits"],
     ]);

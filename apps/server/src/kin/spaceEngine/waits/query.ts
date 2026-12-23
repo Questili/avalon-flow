@@ -401,8 +401,22 @@ const standing = (
 
 type Titled = { readonly raw: string | number | null; readonly holds: string | undefined };
 const READ: ReadonlySet<string> = new Set(["text", "link", "links", "person", "people"]);
-/** One not called after words alone is read whole, as a link to it would be. */
-const itself = (id: string): Titled => ({ raw: id, holds: "link" });
+/** The words a kind's records are called after, when it is words alone, so they are read with the row. */
+const wordsOf = (kind: CKind, nodeOf: (field: string) => Node) => {
+  const [field, second] = kind.title;
+  if (field === undefined || second !== undefined) return undefined;
+  const node = nodeOf(field);
+  return READ.has(node.ty.t) ? node : undefined;
+};
+/** A day, an amount, two things or a number not given yet: what a link to the record would say. */
+const titledBy = (
+  kind: CKind,
+  words: Node | undefined,
+  row: { readonly id: string; readonly title: string | number | null },
+): Titled =>
+  kind.title.length === 0 || (words !== undefined && row.title !== null)
+    ? { raw: row.title, holds: words?.ty.t }
+    : { raw: row.id, holds: "link" };
 const mentions = ({ raw, holds }: Titled): ReadonlyArray<string> => {
   if (typeof raw !== "string") return [];
   if (holds === "link" || holds === "person") return [raw];
@@ -481,16 +495,12 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
         if (input.kinds !== undefined && !input.kinds.has(kind.name)) continue;
         for (const wait of kind.waits) {
           if (input.dueBy !== undefined && wait.until === undefined) continue;
-          const [titleField, second] = kind.title;
           const nodeOf = (field: string) =>
             new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
               kind.name,
               field,
             );
-          const named = titleField === undefined ? undefined : nodeOf(titleField);
-          // Words are read with the row. A day, an amount or two things take what `titles` makes of them.
-          const isRead = second === undefined && named !== undefined && READ.has(named.ty.t);
-          const title = isRead ? named : undefined;
+          const title = wordsOf(kind, nodeOf);
           const about = input.withAbout ? aboutFields(kind).map(nodeOf) : [];
           const { rows, mayHaveDay } = yield* rowsOver(room, who, moment, kind, wait, {
             title,
@@ -514,10 +524,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
               ...(due === null && mayHaveDay
                 ? { state: "undated" as const, daysOverdue: null }
                 : standing(due, moment)),
-              titled:
-                isRead || named === undefined
-                  ? { raw: row.title, holds: title?.ty.t }
-                  : itself(row.id),
+              titled: titledBy(kind, title, row),
               about: row.about.map((raw) => ({ raw, holds: "link" })),
             });
         }
@@ -776,14 +783,12 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
       );
       const done = new Map<string, { readonly title: string; readonly spaceName: string }>();
       if (asked === undefined || input.ids.length === 0) return done;
-      const [titleField, second] = asked.kind.title;
-      const title =
-        titleField === undefined || second !== undefined
-          ? undefined
-          : new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
-              input.kind,
-              titleField,
-            );
+      const title = wordsOf(asked.kind, (field) =>
+        new Query(room.c, room.names, who, moment, room.currencies, room.facts).node(
+          input.kind,
+          field,
+        ),
+      );
       const src = over(room, who, moment, asked.kind, [asked.done], [title], input.ids);
       if (src === undefined) return done;
       const rows = yield* run<{ id: string; title: string | number | null }>(
@@ -791,9 +796,7 @@ export const readDone = Effect.fn("SpaceWaits.done")(function* (input: {
           `COALESCE(${src.is(asked.done)}, 0) = 1`,
         ]),
       );
-      const titled = rows.map((row) =>
-        second === undefined ? { raw: row.title, holds: title?.ty.t } : itself(row.id),
-      );
+      const titled = rows.map((row) => titledBy(asked.kind, title, row));
       const words = yield* readTitles(store, orgId, who, titled);
       for (const [at, row] of rows.entries())
         done.set(row.id, {
