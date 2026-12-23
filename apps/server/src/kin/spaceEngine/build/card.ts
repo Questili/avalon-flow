@@ -22,12 +22,16 @@ import {
 /** What a chat card holds before it sends its reader to the draft, whose page has room for all of it. */
 const LINES = 6;
 const WORDS = 60;
+/** Who sees what, and what they don't, may take this much of it before it is said shorter. */
+const WHO = 90;
 const REST = "Look at it first for the rest.";
 
 /** What a role may newly see or do, with a shorter way to say it when the card is full. */
 type Access = {
   readonly who: string;
   readonly long: string;
+  /** Without what each may do, but with everything they see and don't. */
+  readonly named: string;
   readonly short: string;
   /** Whether even the long way counts some of what stays hidden. */
   readonly counts: boolean;
@@ -108,7 +112,7 @@ const withheld = (side: Side, role: string, kind: string): ReadonlyArray<string>
   const say = (names: ReadonlyArray<string>, on: string) =>
     names.length
       ? [
-          `${cantSee(hiddenWords(side.c, kind, names, names === none ? [...whole, ...partly] : whole).hides)} on ${on}.`,
+          `${hiddenWords(side.c, kind, names, names === none ? [...whole, ...partly] : whole).hides} on ${on}`,
         ]
       : [];
   return [...say(none, many), ...say(partly, `some ${many}`)];
@@ -187,6 +191,7 @@ function accessOf(before: Side, after: Side, holds: Holds, people?: string): Rea
       ...(all.length ? [`all ${listed(all)}`] : []),
       ...(some.length ? [`some ${listed(some)}`] : []),
     ];
+    const cant = hidden.length ? [cantSee(hidden)] : [];
     out.push({
       who,
       counts: hidden.some((line) => line.includes("other details")),
@@ -195,7 +200,11 @@ function accessOf(before: Side, after: Side, holds: Holds, people?: string): Rea
           ...(sees.length ? [`${who} will see ${listed(sees)}`] : []),
           ...(acts.length ? [`${sees.length ? "and " : `${who} `}can ${listed(acts)}`] : []),
         ].join(" ")}.`,
-        ...hidden,
+        ...cant,
+      ].join(" "),
+      named: [
+        `${who} will ${sees.length ? `see ${listed(sees)}` : "do more here"}${acts.length && sees.length ? ", and can change some of it" : ""}.`,
+        ...cant,
       ].join(" "),
       short: kinds.length
         ? `${who} will see ${listed([...kinds, ...(fields.length ? ["more details"] : [])])}${hidden.length ? ", but not everything on them" : ""}.`
@@ -367,7 +376,7 @@ function addsOf(before: Side, after: Side, isNew: IsNew, holds: Holds) {
       const hidden = hiddenOn(after.c, kind, grants).filter((name) => !exists(before, kind, name));
       if (hidden.length && holds(role, kind))
         adds.push(
-          `${cantSee(hiddenWords(after.c, kind, hidden, []).hides, roleWord(role))} on ${many}.`,
+          cantSee([`${hiddenWords(after.c, kind, hidden, []).hides} on ${many}`], roleWord(role)),
         );
     }
     quiet.push(
@@ -580,10 +589,11 @@ function brief(
 ): ReadonlyArray<string> {
   const ways = [
     access.map((say) => say.long),
+    access.map((say) => say.named),
     access.map((say) => say.short),
     [`${listed(access.map((say) => say.who))} will see or do more.`],
   ];
-  const way = access.length ? ways.findIndex((lines) => total([...lines, ...people]) <= WORDS) : 0;
+  const way = access.length ? ways.findIndex((lines) => total([...lines, ...people]) <= WHO) : 0;
   const lines = [...ways.at(way)!, ...people];
   let cut = way !== 0 || access.some((say) => say.counts);
   for (const line of others) {
@@ -634,7 +644,7 @@ export function cardLines(input: {
     // To whoever is given a role now, all of it is new.
     ...[...(input.gives?.to ?? [])].flatMap(([given, some]): ReadonlyArray<Access> => {
       const who = some.some((one) => one.everyone)
-        ? "Everyone on the team, now or later,"
+        ? "Everyone, now and later,"
         : named(some.map((one) => one.name));
       const none = { ...before, c: { ...before.c, roles: {} } };
       const opens = accessOf(
@@ -644,7 +654,7 @@ export function cardLines(input: {
         who,
       );
       const has = `${who} will have ${roleWord(given)}.`;
-      return opens.length ? opens : [{ who, long: has, short: has, counts: false }];
+      return opens.length ? opens : [{ who, long: has, named: has, short: has, counts: false }];
     }),
     ...accessOf(before, after, holds),
   ];

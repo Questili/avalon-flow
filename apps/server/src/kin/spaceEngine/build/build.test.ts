@@ -593,7 +593,7 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     assert.isTrue((yield* share("sales", "Nobody Here")).failed);
     assert.include((yield* share("sales", "Rhea")).text, "is an owner here");
     const shared = yield* share("sales", "everyone");
-    assert.match(shared.json.card[0], /^Everyone on the team, now or later, will see .*visits/);
+    assert.match(shared.json.card[0], /^Everyone, now and later, will see .*visits/);
 
     // Someone publishes something else first: the card no longer counts.
     yield* store.setRoles(orgId, { space: "clients", person: zoya, roles: ["sales"], by: rhea });

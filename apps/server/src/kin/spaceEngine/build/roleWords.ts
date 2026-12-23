@@ -354,12 +354,11 @@ export function roleSays(c: C, space: string, role: string): ReadonlyArray<KinEn
   return lines.map(({ many, line }) => ({ of: capital(listed(many)), ...line }));
 }
 
-/** What is hidden as part of a sentence, on every card alike. */
-export const cantSee = (hides: string, who?: string) =>
-  `${who === undefined ? "Can't" : `${who} can't`} see ${hides.charAt(0).toLowerCase()}${hides.slice(1)}`.replace(
-    "see everything but",
-    "see anything but",
-  );
+/** What is hidden as one sentence, on every card alike. */
+export const cantSee = (hides: ReadonlyArray<string>, who?: string) =>
+  `${who === undefined ? "Can't" : `${who} can't`} see ${hides
+    .map((one) => `${one.charAt(0).toLowerCase()}${one.slice(1)}`.replace(/^every/, "any"))
+    .join(", or ")}.`;
 
 /** The same as sentences, for a chat or a card that holds only words. */
 export const roleText = (lines: ReadonlyArray<KinEngineRoleLine>): ReadonlyArray<string> =>
@@ -371,6 +370,6 @@ export const roleText = (lines: ReadonlyArray<KinEngineRoleLine>): ReadonlyArray
           can === undefined
             ? "Can only look."
             : `Can ${can.charAt(0).toLowerCase()}${can.slice(1)}`,
-          ...(hides === undefined ? [] : [`${cantSee(hides)}.`]),
+          ...(hides === undefined ? [] : [cantSee([hides])]),
         ].join(" "),
       );

@@ -795,7 +795,7 @@ it.effect("one owner's tap publishes a Space and gives its roles, together or no
     ];
     const { card } = yield* build.askToPublish(rhea, "hiring", gives);
     assert.deepStrictEqual(card.lines, [
-      "Everyone on the team, now or later, will see all roles and candidates. Can't see pay offered and notes on candidates.",
+      "Everyone, now and later, will see all roles and candidates. Can't see pay offered and notes on candidates.",
       "Dev will see all roles and candidates and can add and edit roles and add, edit and use “hire” on candidates.",
     ]);
     // Asked again from the draft's page, it is the same card.
