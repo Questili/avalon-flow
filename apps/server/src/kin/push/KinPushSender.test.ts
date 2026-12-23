@@ -2030,7 +2030,6 @@ describe("KinPushSender", () => {
           apns.sent.map((push) => (push.payload as { aps: { sound?: string } }).aps.sound ?? null);
         // 22:00 in New York.
         yield* TestClock.setTime(Date.parse("2026-11-08T03:00:00Z"));
-        yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
         yield* sql`INSERT INTO kin_leads (agent_id, org_id, name, level_since, models_json,
           worker_projects_json, owner_chat_id)
         VALUES ('lead_fin', 'org_01', 'Finance', 0, '[]', '[]', 'chat_dm')`;

@@ -77,6 +77,12 @@ export const MODEL_COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "apps/server/src/kin/lead/Handoff.ts",
     "apps/server/src/kin/pulse/nudge.ts",
   ],
+  turns: [
+    "apps/server/src/kin/lead/KinEventQueue.ts",
+    "apps/server/src/kin/lead/WakeupRunner.ts",
+    "apps/server/src/kin/persistence/migrations/K271_RunningChatKey.ts",
+    "apps/server/src/kin/persistence/migrations/K325_TurnsPerChat.ts",
+  ],
   people: [
     "apps/server/src/kin/people/KinPeople.ts",
     "apps/server/src/kin/people/KinAccess.ts",

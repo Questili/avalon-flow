@@ -596,7 +596,7 @@ const make = Effect.gen(function* () {
   const writerAuthority = yield* Writer.MemoryWriterAuthority;
   const sql = yield* SqlClient.SqlClient;
   const schedules = yield* KinSchedules.KinSchedules;
-  // A lead runs one wake-up at a time, so the lock that orders its receipts is per lead:
+  // The lock that orders receipts is per lead, so its turns in several chats take it in turn:
   // keyed per wake-up, these maps would grow with every wake-up ever run.
   const locks = new Map<string, Semaphore.Semaphore>();
   const locked = Effect.fn("LeadMemory.locked")(function* <A, E, R>(

@@ -320,7 +320,6 @@ describe("KinChatRepository", () => {
         VALUES (${agentId}, ${orgId}, 'Lead', 0, '{}', '[]', ${chatId})`;
       // Today one turn runs per agent and per thread (K034, K269); without those indexes the
       // writer still takes the later of two. The earlier turn's id sorts first.
-      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
       yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_thread`;
       for (const [wakeupId, startedAt, replyChat] of [
         ["a-earlier-turn", 0, "chat-a"],

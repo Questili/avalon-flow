@@ -1,0 +1,11 @@
+# One agent answering several people at once (`node scripts/kin-model.ts turns`)
+
+**Rules.** Two turns never run together in one chat. A turn holds only what was said in its own chat. Up to a fixed number of people (`KinTurnOverlap`) are answered at once, and one piece of background work runs besides, in a place of its own, so nobody waits behind it from another chat. Background work never starts where someone is waiting, and steps aside once for someone who writes in its chat while it has shown nothing. A restart gives back what the running turns held.
+
+**Harm guarded.** A teammate's 60-second question holding up everyone else; a check-in holding a person's place; two answers at once in one chat; a check-in put off for ever by a talkative chat, or posted twice.
+
+**Bound.** Three people (one writes twice), background work in one of their chats and in a chat of its own, places for two people, one restart.
+
+**Left out.** The budget's say, which only delays a start while another turn runs; several agents (their turns share nothing here); priorities among people, which order starts but refuse none; how a reply is posted (`reply`).
+
+**Covers.** `lead/KinEventQueue.ts` `turnRoomSql`, `claim`, `steer`, `giveWay`, `finish` and `requeueUnfinished`; `lead/WakeupRunner.ts` `recoverOrg`. The unique index of `K271_RunningChatKey` keeps the first rule in the database.

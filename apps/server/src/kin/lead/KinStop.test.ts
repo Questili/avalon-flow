@@ -810,8 +810,7 @@ describe("KinStop", () => {
           const createdAt = DateTime.formatIso(DateTime.makeUnsafe(startedAt));
 
           yield* stop.attach(yield* KinStop.makeFanOut(Option.none()));
-          // The product still admits one wake-up. Seed two on different threads and direct chats.
-          yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
+          // Two turns on different threads and direct chats.
           const [first, second] = yield* Effect.forEach(["one", "two"], (key) =>
             Effect.gen(function* () {
               const threadId = ThreadId.make(`private-${key}`);
@@ -2454,7 +2453,6 @@ describe("KinStop", () => {
 
           yield* stop.attach(yield* KinStop.makeFanOut(Option.none()));
           // Allow concurrent wake-ups across chats (same agent in two chats + two agents in one chat).
-          yield* sql`DROP INDEX idx_kin_wakeups_running_lead`;
 
           const secondAgent = KinAgentId.make("lead-two");
           yield* sql`INSERT INTO kin_agents (agent_id, org_id, owner_person_id, role, display_name, created_at)

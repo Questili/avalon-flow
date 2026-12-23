@@ -573,6 +573,8 @@ export class KinReplyBridge extends Context.Service<
       readonly agentId: KinAgentId;
       readonly wakeupId: KinWakeupId;
     }) => Effect.Effect<Option.Option<Lane>>;
+    /** Relabels what waits on the agent, as when the budget holds a turn back. */
+    readonly waiting: (orgId: KinOrgId, agentId: KinAgentId) => Effect.Effect<void>;
     /** A wake-up claimed its events and is preparing: its lane reads "Catching up". */
     readonly preparing: (input: {
       readonly orgId: KinOrgId;
@@ -3552,6 +3554,9 @@ const make = Effect.gen(function* () {
   return KinReplyBridge.of({
     lane,
     preparing,
+    waiting: Effect.fn("KinReplyBridge.waiting")((orgId, agentId) =>
+      syncQueued(presence, orgId, agentId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+    ),
     begin,
     complete,
     recordRelayAttempt,

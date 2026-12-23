@@ -17,7 +17,6 @@ import {
   threadId,
   zoya,
 } from "../questions/KinAsks.testkit.ts";
-import { KinTurnOverlap } from "./KinEventQueue.ts";
 
 const mateThread = ThreadId.make("finance-zoya");
 
@@ -30,8 +29,6 @@ it.effect.each(["owner first", "teammate first"] as const)(
     Effect.gen(function* () {
       const { sql, chat, asks, direct } = yield* seed();
       const identity = yield* KinIdentity;
-      // The later release drops the old one-turn-per-agent index (K034).
-      yield* sql`DROP INDEX IF EXISTS idx_kin_wakeups_running_lead`;
       const mateChat = (yield* chat.createDirect(zoya, { orgId, agentId })).chatId;
       yield* sql`INSERT INTO kin_agent_threads (thread_id, org_id, agent_id, started_at, chat_id)
         VALUES (${mateThread}, ${orgId}, ${agentId}, '2026-11-27T12:00:00.000Z', ${mateChat})`;
@@ -129,7 +126,7 @@ it.effect.each(["owner first", "teammate first"] as const)(
         }),
       );
       assert.isTrue(Exit.isFailure(crossed));
-    }).pipe(Effect.provide(layer), Effect.provideService(KinTurnOverlap, 2)),
+    }).pipe(Effect.provide(layer)),
 );
 
 it("no card or notice reads the lead's single last thread", () => {
