@@ -753,54 +753,6 @@ export const makeKinChatHandlers = Effect.fn("makeKinChatHandlers")(function* (
         Effect.mapError(mapError),
         Effect.catchDefect(defect),
       ),
-    "kin.lead.access.list": (input) =>
-      services.pipe(
-        Effect.flatMap(() =>
-          Effect.gen(function* () {
-            if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* unavailable;
-            return yield* LeadProvision.access({
-              ...input,
-              editor: { _tag: "session", session },
-            }).pipe(Effect.provideContext(kin.value.services.value));
-          }),
-        ),
-        Effect.mapError(toLeadError),
-        Effect.tapError(logInfra),
-        Effect.mapError(mapError),
-        Effect.catchDefect(defect),
-      ),
-    "kin.lead.access.grant": (input) =>
-      services.pipe(
-        Effect.flatMap(() =>
-          Effect.gen(function* () {
-            if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* unavailable;
-            return yield* LeadProvision.allow({
-              ...input,
-              editor: { _tag: "session", session },
-            }).pipe(Effect.provideContext(kin.value.services.value));
-          }),
-        ),
-        Effect.mapError(toLeadError),
-        Effect.tapError(logInfra),
-        Effect.mapError(mapError),
-        Effect.catchDefect(defect),
-      ),
-    "kin.lead.access.revoke": (input) =>
-      services.pipe(
-        Effect.flatMap(() =>
-          Effect.gen(function* () {
-            if (Option.isNone(kin) || Option.isNone(kin.value.services)) return yield* unavailable;
-            return yield* LeadProvision.disallow({
-              ...input,
-              editor: { _tag: "session", session },
-            }).pipe(Effect.provideContext(kin.value.services.value));
-          }),
-        ),
-        Effect.mapError(toLeadError),
-        Effect.tapError(logInfra),
-        Effect.mapError(mapError),
-        Effect.catchDefect(defect),
-      ),
     "kin.reach.list": (input) =>
       services.pipe(
         Effect.flatMap(() =>

@@ -1,4 +1,4 @@
-import { KinChatError, KinOrgId, type KinEngineWaitsResult } from "@t3tools/contracts";
+import { KinChatError, KinOrgId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -9,20 +9,12 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as Scheduler from "../../../scheduling/Scheduler.ts";
-import type { PersonIdentity } from "../../chat/KinIdentity.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
-import { ownerLevel } from "../../people/KinAccess.ts";
 import { KinPushSender } from "../../push/KinPushSenderService.ts";
-import { timeIn } from "../../work/money.ts";
-import { ownerZone } from "../../work/recordRows.ts";
 import { SpaceRecords } from "../service/SpaceRecords.ts";
-import { readMySpaceWaits } from "./query.ts";
-import { liveHolds } from "../../pulse/holds.ts";
 import { sweepOrg, type SweepSummary } from "./sweep.ts";
 import { settledAs } from "../settled.ts";
-import { activePersonIn } from "../service/chatRefs.ts";
 
-type People = ReadonlyArray<PersonIdentity>;
 type Answer<A> = Effect.Effect<A, KinChatError>;
 
 const SWEEP_EVERY_MS = 60_000;
@@ -33,7 +25,6 @@ const settled = settledAs("Space waits failed");
 export class SpaceWaits extends Context.Service<
   SpaceWaits,
   {
-    readonly waits: (people: People, orgId: KinOrgId) => Answer<KinEngineWaitsResult>;
     readonly sweep: (orgId: KinOrgId, nowOverride?: number) => Answer<SweepSummary>;
   }
 >()("t3/kin/spaceEngine/waits/service/SpaceWaits") {}
@@ -57,24 +48,6 @@ const make = Effect.gen(function* () {
     if (Option.isSome(push)) out = Effect.provideService(out, KinPushSender, push.value);
     return out;
   };
-
-  const waits = Effect.fn("SpaceWaits.waits")(
-    function* (people: People, orgId: KinOrgId) {
-      const person = yield* activePersonIn(people, orgId);
-      const owner = yield* ownerLevel(orgId, person.personId);
-      const who = yield* store.who(orgId, { id: person.personId, owner });
-      const now = yield* Clock.currentTimeMillis;
-      return yield* readMySpaceWaits({
-        orgId,
-        who,
-        moment: timeIn(now, yield* ownerZone(orgId)).slice(0, 16),
-        holds: yield* liveHolds(orgId, now),
-      });
-    },
-    settled,
-    Effect.provideService(SqlClient.SqlClient, sql),
-    Effect.provideService(SpaceRecords, store),
-  );
 
   const sweep = Effect.fn("SpaceWaits.sweep")(function* (orgId: KinOrgId, nowOverride?: number) {
     return yield* gate.withPermit(runWithEnv(sweepOrg(orgId, nowOverride)));
@@ -118,7 +91,7 @@ const make = Effect.gen(function* () {
     );
   }
 
-  return SpaceWaits.of({ waits, sweep });
+  return SpaceWaits.of({ sweep });
 });
 
 export const layer = Layer.effect(SpaceWaits, make);

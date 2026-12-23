@@ -1,9 +1,6 @@
-import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
-import { AuthKinChatScope, EnvironmentAuthorizationError } from "./auth.ts";
 import { KinTrimmedText, NonNegativeInt } from "./baseSchemas.ts";
-import { KinChatError, KinOrgId } from "./kinChat.ts";
 
 const Name = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,59}$/));
 const Words = KinTrimmedText;
@@ -37,17 +34,3 @@ export const KinEngineWaitsResult = Schema.Struct({
   items: Schema.Array(KinEngineWaitItem),
 });
 export type KinEngineWaitsResult = typeof KinEngineWaitsResult.Type;
-
-const error = Schema.Union([KinChatError, EnvironmentAuthorizationError]);
-
-export const KinEngineWaitsRpcs = [
-  Rpc.make("kin.engine.waits", {
-    payload: Schema.Struct({ orgId: KinOrgId }),
-    success: KinEngineWaitsResult,
-    error,
-  }),
-] as const;
-
-export const KIN_ENGINE_WAITS_RPC_SCOPES = {
-  "kin.engine.waits": AuthKinChatScope,
-} as const;

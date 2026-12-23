@@ -161,7 +161,6 @@ const MEMBER = [
   "kin.engine.views.list",
   "kin.engine.views.query",
   "kin.engine.views.save",
-  "kin.engine.waits",
   "kin.files.activity",
   "kin.files.bringBack",
   "kin.files.chips",

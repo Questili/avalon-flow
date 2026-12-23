@@ -99,7 +99,7 @@ import { askPerson } from "../questions/askPerson.ts";
 import { DECLINED_WINDOW_MS, declinedRequests } from "./declinedSection.ts";
 import * as Reach from "./Reach.ts";
 import * as LeadDocs from "../docs/leadDocs.ts";
-import { forwardEventId, routeShown } from "./routeCard.ts";
+import { forwardEventId } from "./routeCard.ts";
 import { type CardDraw, type RelayPlan, type RoutePlan, sealPlans } from "../widgets/cardPlans.ts";
 import { claimRelay, sendHeldRelay } from "./relayCard.ts";
 
@@ -2839,7 +2839,13 @@ const oldCard = Effect.fn("HandoffTest.oldCard")(function* (
         draw,
       }) satisfies RoutePlan,
   );
-  const shown = plans.map(routeShown);
+  const shown = [
+    {
+      label: `Let Meera talk to ${agentName}`,
+      line: `Let Meera message ${agentName}, and pass this request on`,
+    },
+    { label: "Not this time", line: "Tell Meera it wasn't passed on" },
+  ];
   const card = yield* ctx.chats.ask(
     {
       _tag: "agent",
@@ -3162,11 +3168,12 @@ it.effect(
         assert.isTrue((yield* mate.pass("Tech lead")).passed);
         yield* sql`UPDATE kin_wakeups SET status = 'completed' WHERE wakeup_id = 'tech-wake'`;
         // Her routed request is the only thing waiting for the Tech lead when the owner restricts.
-        yield* LeadProvision.disallow({
+        yield* LeadProvision.reachSet({
           editor: { _tag: "person", personId: owner.personId },
           orgId,
-          agentId: tech,
-          personId: "meera" as KinPersonId,
+          a: { kind: "person", personId: "meera" as KinPersonId },
+          b: { kind: "agent", agentId: tech },
+          restricted: true,
         }).pipe(Effect.provide(ctx.services));
         assert.deepStrictEqual(
           (yield* mate.reached).events

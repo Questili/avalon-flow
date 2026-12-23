@@ -1,4 +1,3 @@
-import { capText } from "../text.ts";
 import {
   type KinAgentId,
   KinChatError,
@@ -44,22 +43,6 @@ export type TeammateAsk = {
   readonly message: KinMessage;
   readonly personId: KinPersonId;
   readonly personName: string;
-};
-
-const LABEL_MAX = 80;
-const NOT_THIS_TIME = "Not this time";
-/** The card's button and the line under it, for each answer: written by Kin. */
-export const routeShown = (plan: Pick<RoutePlan, "answer" | "personName" | "agentName">) => {
-  if (plan.answer === "decline")
-    return {
-      label: NOT_THIS_TIME,
-      line: `Tell ${plan.personName} it wasn't passed on`,
-    };
-  const label = `Let ${plan.personName} talk to ${plan.agentName}`;
-  return {
-    label: label.length <= LABEL_MAX ? label : capText(`Let them talk to ${plan.agentName}`, 80),
-    line: `Let ${plan.personName} message ${plan.agentName}, and pass this request on`,
-  };
 };
 
 /**

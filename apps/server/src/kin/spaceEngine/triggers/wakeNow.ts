@@ -11,16 +11,9 @@ import { spaceStore } from "../service/SpaceRecords.ts";
 import { peopleNames } from "../store/titles.ts";
 import type { Company, SpaceStore } from "../types.ts";
 import { EVERYTHING } from "../waits/query.ts";
-import {
-  chatMembers,
-  contextFor,
-  emptyChain,
-  type FireCandidate,
-  outsideBehind,
-  peopleIn,
-  readAlike,
-  recordFire,
-} from "./deliver.ts";
+import { contextFor } from "./happened.ts";
+import { emptyChain, recordFire } from "./limits.ts";
+import { chatMembers, type FireCandidate, outsideBehind, peopleIn, readAlike } from "./readers.ts";
 import { figureNumber, formatAgentPrompt } from "./evaluate.ts";
 import { decodeFacts, type Fact } from "./facts.ts";
 import { readLate } from "./late.ts";

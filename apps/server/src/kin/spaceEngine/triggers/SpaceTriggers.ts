@@ -43,21 +43,18 @@ import { readCatalog } from "../store/catalog.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING, readDone } from "../waits/query.ts";
 import { inTheDay } from "../waits/tell.ts";
+import { deliverFire, type DeliveryDeps } from "./deliver.ts";
 import {
-  activePerson,
-  deliverFire,
   emptyChain,
   MAX_AGENT_TURNS_PER_HOUR,
   MAX_NOTICES_PER_HOUR,
   ONE_BY_ONE,
-  peopleIn,
   recordFire,
   traceChain,
   unfired,
   type ChainInfo,
-  type DeliveryDeps,
-  type FireCandidate,
-} from "./deliver.ts";
+} from "./limits.ts";
+import { activePerson, peopleIn, type FireCandidate } from "./readers.ts";
 import { momentOf } from "./moment.ts";
 import { figureKeyOf, figureNumber, isCrossed, kindHasLateWait, periodRange } from "./evaluate.ts";
 import { lastDueDay, readLate, type LateHit } from "./late.ts";

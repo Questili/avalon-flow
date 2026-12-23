@@ -8,7 +8,7 @@ import { actorCanSeeChat } from "../chat/memberAccess.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
 import * as Persistence from "../persistence/KinPersistence.ts";
 import { changedKeys, parseFrontMatter } from "./frontMatter.ts";
-import { deletedQuotes, readableFiles, readableSources } from "./quoteAccess.ts";
+import { readableFiles, readableSources } from "./quoteAccess.ts";
 
 const orgId = KinOrgId.make("fixture-org");
 const gone = "kin:chat:gone-chat:message:gone-msg";
@@ -57,22 +57,18 @@ it.effect.each(quoted)("strips a quote written as $name, leaving every other fie
   Effect.gen(function* () {
     const before = yield* parseFrontMatter(orgId, "claims/item.md", text);
     assert.strictEqual(before.frontMatter.quote, words);
-    const swept = yield* deletedQuotes(orgId, new Map([["claims/item.md", text]]));
     const shown = yield* readableFiles(orgId, "owner", [{ path: "claims/item.md", text }]);
-    for (const stripped of [swept.get("claims/item.md"), shown.get("claims/item.md")]) {
-      assert.isDefined(stripped);
-      assert.notInclude(stripped!, words);
-      const after = yield* parseFrontMatter(orgId, "claims/item.md", stripped!);
-      assert.deepStrictEqual(changedKeys(before.frontMatter, after.frontMatter), ["quote"]);
-      assert.strictEqual(after.body, before.body);
-    }
+    const stripped = shown.get("claims/item.md");
+    assert.isDefined(stripped);
+    assert.notInclude(stripped!, words);
+    const after = yield* parseFrontMatter(orgId, "claims/item.md", stripped!);
+    assert.deepStrictEqual(changedKeys(before.frontMatter, after.frontMatter), ["quote"]);
+    assert.strictEqual(after.body, before.body);
   }).pipe(Effect.provide(layer)),
 );
 
 it.effect("leaves an item without a quote alone, whatever its body says", () =>
   Effect.gen(function* () {
-    const files = new Map([["claims/item.md", unquoted]]);
-    assert.strictEqual((yield* deletedQuotes(orgId, files)).size, 0);
     assert.strictEqual(
       (yield* readableFiles(orgId, "owner", [{ path: "claims/item.md", text: unquoted }])).size,
       0,

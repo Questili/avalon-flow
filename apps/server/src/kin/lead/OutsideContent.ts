@@ -716,13 +716,6 @@ export const isOnlyToolListingOf = (stamp: string, connectionId: string): boolea
   }
 };
 
-/**
- * Whether the turn has read outside text and every recorded outside read is a web read
- * (a search or web page), never mail, a connected service, a file, GitHub or anything else.
- */
-export const outsideReadOnlyWeb = (turn: Pick<Turn, "orgId" | "wakeupId">) =>
-  outsideStamp(turn).pipe(Effect.map((source) => source !== undefined && isWebOnlyStamp(source)));
-
 export type OutsideMark = {
   readonly turn: Pick<Turn, "orgId" | "wakeupId">;
   readonly source: string;

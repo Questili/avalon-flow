@@ -1052,7 +1052,6 @@ export const KinConnectionRpcs = [
     success: KinMyMailbox,
     error: KinError,
   }),
-  // No screen asks this now. Phone apps from before Spaces still do (events among Work's dates).
   Rpc.make("kin.connections.mineCalendar", {
     payload: KinMineCalendarInput,
     success: KinMineCalendarResult,

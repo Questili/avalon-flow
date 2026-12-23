@@ -7,7 +7,6 @@ import {
   KinLeadDomain,
   KinLeadIntro,
   kinCharacterSeat,
-  type KinLeadAccessResult,
   type KinLeadContact,
   type KinLeadProfile,
   type KinReachListResult,
@@ -1004,59 +1003,6 @@ const ownedLead = Effect.fn("KinLeadProvision.ownedLead")(function* (input: {
   return { person, lead };
 });
 
-/**
- * Everyone who may message the agent now, since they were added or last let back; owners and
- * co-owners marked, as they are never restricted. `everyone` (the team agent, as older phones
- * read it) only while no one is restricted from it, so those phones list who can and may lift.
- */
-const accessRows = Effect.fn("KinLeadProvision.accessRows")(function* (lead: LeadSummary) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    personId: KinPersonId;
-    displayName: string;
-    createdAt: string;
-    lifted: number | null;
-    ownerLevel: number;
-    restricted: number;
-  }>`
-    SELECT p.person_id AS "personId", p.display_name AS "displayName", p.created_at AS "createdAt",
-      (SELECT MAX(rl.lifted_at) FROM kin_reach_limits rl WHERE rl.org_id = p.org_id
-        AND rl.one_kind = 'agent' AND rl.one_id = ag.agent_id AND rl.other_kind = 'person'
-        AND rl.other_id = p.person_id) AS lifted,
-      (${sql.literal(ownerLevelSql("p.org_id", "p.person_id"))}
-        OR p.person_id = ag.owner_person_id) AS "ownerLevel",
-      ${sql.literal(Reach.restrictedSql("p.org_id", "ag.agent_id", "p.person_id"))} AS restricted
-    FROM kin_people p
-    JOIN kin_agents ag ON ag.org_id = p.org_id AND ag.agent_id = ${lead.agentId}
-    WHERE p.org_id = ${lead.orgId} AND p.removed_at IS NULL
-    ORDER BY p.created_at, p.person_id`.pipe(
-    Effect.mapError(toPersistenceSqlError("KinLeadProvision.accessRows")),
-  );
-  const team = yield* LeadAccess.teamAgent(lead.orgId).pipe(
-    Effect.mapError(toPersistenceSqlError("KinLeadProvision.accessRows")),
-  );
-  return {
-    everyone: team === lead.agentId && rows.every((row) => row.restricted === 0),
-    people: rows
-      .filter((row) => row.restricted === 0)
-      .map((row) => ({
-        personId: row.personId,
-        displayName: row.displayName as KinLeadAccessResult["people"][number]["displayName"],
-        since:
-          row.lifted === null ? row.createdAt : DateTime.formatIso(DateTime.makeUnsafe(row.lifted)),
-        ownerLevel: row.ownerLevel === 1,
-      })),
-  } satisfies KinLeadAccessResult;
-});
-
-/** Who besides the owner may message one of the owner's leads. Owner only, like `update`. */
-export const access = Effect.fn("KinLeadProvision.access")(function* (
-  input: Parameters<typeof ownedLead>[0],
-) {
-  const { lead } = yield* ownedLead(input);
-  return yield* accessRows(lead);
-});
-
 /** A refused restriction or lift, as the agent page's error: owners and co-owners conflict. */
 const limitRefused = (change: Reach.LimitChange) =>
   change._tag === "refused"
@@ -1099,38 +1045,6 @@ export const allow = Effect.fn("KinLeadProvision.allow")(function* (
           { _tag: "person", orgId: lead.orgId, personId: input.personId },
           { orgId: lead.orgId, agentId: lead.agentId },
         );
-      return yield* accessRows(lead);
-    }),
-  );
-});
-
-/**
- * The owner restricts a person and one of their leads, both ways (`Reach`). Nothing they send
- * wakes it from here on and what was still waiting is dropped; a reply already under way still
- * lands. Their chat stays theirs to read but not to write in, and one they never wrote in leaves
- * their list. Owners and co-owners are never restricted.
- */
-export const disallow = Effect.fn("KinLeadProvision.disallow")(function* (
-  input: Parameters<typeof ownedLead>[0] & { readonly personId: KinPersonId },
-) {
-  const sql = yield* SqlClient.SqlClient;
-  return yield* transaction(
-    sql,
-    "KinLeadProvision.disallow",
-    Effect.gen(function* () {
-      const { person, lead } = yield* ownedLead(input);
-      const change = yield* Reach.setLimit({
-        orgId: lead.orgId,
-        by: person.personId,
-        a: Reach.person(input.personId),
-        b: Reach.agent(lead.agentId),
-        restricted: true,
-      }).pipe(Effect.mapError(toPersistenceSqlError("KinLeadProvision.disallow")));
-      yield* limitRefused(change);
-      if (change._tag !== "changed") return yield* accessRows(lead);
-      yield* leadsChanged(lead.orgId);
-      yield* closeDirect(yield* closeDeps, lead, input.personId, null);
-      return yield* accessRows(lead);
     }),
   );
 });
