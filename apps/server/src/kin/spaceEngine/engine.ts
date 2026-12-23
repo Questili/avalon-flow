@@ -1096,10 +1096,13 @@ export function decide(
       if (autoMade.has(id)) continue;
       const r = find(s, id)!;
       if (c.kinds[r.kind]!.part) continue;
-      const adding = e.through(r).filter((g) => g.do.has("add"));
+      const opening = e.through(r);
+      const adding = opening.filter((g) => g.do.has("add"));
       if (!adding.length)
         return refusal(sent.get(id)!.step, {
-          no: "You can only add ones you could open afterwards.",
+          no: opening.length
+            ? "You can open ones like this, but not add them."
+            : "You can only add ones you could open afterwards.",
           rule: "role",
           ...sharedBy(c, who, r.kind, sent.get(id)!.fields),
         });
