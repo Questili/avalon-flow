@@ -199,6 +199,7 @@ export type KindDef = {
       /** A record this move creates from the current one, optionally copying its parts. */
       makes?: MakesDef;
       tap?: boolean;
+      /** What makes it by itself: `sent`, or its pull request `merged`, `closed` or `review_asked`. */
       on?: string;
       words?: Words;
       only_if?: OnlyIf | Record<string, OnlyIf>;

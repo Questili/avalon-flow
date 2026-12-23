@@ -29,7 +29,7 @@ import {
   type Prepared,
 } from "../../connections/Sending.ts";
 import { recordReferences } from "../../triggers/startAgain.ts";
-import { githubClosed } from "../../work/githubEntries.ts";
+import { followPull } from "../../work/githubEntries.ts";
 import { discussSpaceRecord, pruneTaskChatsForLostAccess } from "../../work/taskDiscuss.ts";
 import { unreadableBy } from "../../work/teamView.ts";
 import {
@@ -288,19 +288,10 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         const otherId = added.wrote.find((w) => w.as === "other")!.id;
 
         // Pull request 4 is not 42.
-        const four = yield* githubClosed({
-          orgId,
-          repo: "acme/gear",
-          number: 4,
-          item: "pull_request",
-        });
+        const event = { did: "merged", at: "" } as const;
+        const four = yield* followPull({ orgId, repo: "acme/gear", number: 4, event });
         assert.strictEqual(four.entries, 0);
-        const closed = yield* githubClosed({
-          orgId,
-          repo: "acme/gear",
-          number: 42,
-          item: "pull_request",
-        });
+        const closed = yield* followPull({ orgId, repo: "acme/gear", number: 42, event });
         assert.strictEqual(closed.entries, 1);
         assert.deepStrictEqual(closed.issues, [{ repo: "acme/gear", number: 7 }]);
 
