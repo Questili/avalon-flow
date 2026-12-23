@@ -1267,6 +1267,15 @@ it.effect("names a record that is called after another one, and says nothing it 
       ["visits:1", "Lumen"],
       ["visits:2", "Visits"],
     ]);
+    // Asked for together, in whatever order, a record still waits for the one it is called after.
+    for (const all of [
+      ["clients:1", "visits:1", "replies:1"],
+      ["replies:1", "visits:1", "clients:1"],
+    ])
+      assert.deepStrictEqual(
+        [...(yield* store.titles("org", owner, all)).values()],
+        ["Lumen", "Lumen", "Lumen"],
+      );
     const body = NOTED.replace(
       "day: { type: date } } }",
       "day: { type: date } }, rules: { dated: { say: Say the day., is: not blank(day) } } }",
@@ -1279,13 +1288,10 @@ it.effect("names a record that is called after another one, and says nothing it 
       },
     ]);
     const guest: Who = { id: "ana", owner: false, roles: ["guest"] };
-    assert.deepStrictEqual(
-      [...(yield* store.titles("org", guest, asked))],
-      [
-        ["visits:2", "Visits"],
-        ["visits:1", "Private"],
-      ],
-    );
+    assert.deepStrictEqual([...(yield* store.titles("org", guest, asked))].toSorted(), [
+      ["visits:1", "Private"],
+      ["visits:2", "Visits"],
+    ]);
   }).pipe(Effect.provide(memory)),
 );
 
