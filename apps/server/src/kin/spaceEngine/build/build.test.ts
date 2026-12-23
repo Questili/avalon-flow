@@ -2111,6 +2111,7 @@ figures:
   going_out: "count(hires)"
   takings: "sum(hires.price)"
   kits_owned: "count(kits)"
+  out_on: "count(hires on day)"
 roles:
   desk:
     kits: {see: all, do: [add]}
@@ -2213,8 +2214,21 @@ it.effect("in a group a Space answers with what everyone there may see, and tell
     assert.strictEqual((yield* find({ search: "note" })).json.count, 0);
     assert.strictEqual((yield* find({ figure: "gear.going_out" })).json.value, "5");
     const map = yield* ask("space_map", { space: "gear" });
-    assert.deepStrictEqual(map.json.spaces[0].figures, ["gear.going_out", "gear.kits_owned"]);
+    assert.deepStrictEqual(map.json.spaces[0].figures, [
+      "gear.going_out",
+      "gear.kits_owned",
+      "gear.out_on",
+    ]);
     assert.notMatch(map.text, /price|takings|definition|roles/);
+    const busiest = yield* find({ kind: "kits", sort: "-times" });
+    assert.deepStrictEqual(
+      busiest.json.rows.map((row: { fields: unknown }) => row.fields),
+      [
+        { name: "Lights", times: "3", busy: "true" },
+        { name: "Camera A", times: "2", busy: "true" },
+      ],
+      busiest.text,
+    );
     const page = yield* find({ kind: "hires", sort: "-day" });
     assert.deepStrictEqual(titles(page), ["Stand", "Cable", "Body", "Lens", "Lamp"]);
 
@@ -2236,12 +2250,21 @@ it.effect("in a group a Space answers with what everyone there may see, and tell
     const missing = yield* find({ figure: "gear.takings" });
     assert.isTrue(differs.failed);
     assert.notMatch(differs.text, /\b[25]\b/);
-    assert.include(missing.text, "that is the same for everyone here");
-    // A worked-out value that isn't the same for all of them neither shows nor sorts.
-    const kits = yield* find({ kind: "kits", sort: "-times" });
+    assert.include(missing.text, "everyone here can see in full");
+    // Refused alike on a day with nothing, with only his, and with one he can't open.
+    const days = yield* Effect.forEach(["21", "22", "23"], (day) =>
+      find({ figure: "gear.out_on", from: `2026-12-${day}`, before: `2026-12-${Number(day) + 1}` }),
+    );
+    assert.deepStrictEqual(
+      days.map((said) => said.text),
+      Array.from({ length: 3 }, () => differs.text.replace("going_out", "out_on")),
+    );
+    // Nor does a value worked out from what he can't all open show, sort or find anything.
+    const kits = yield* find({ kind: "kits" });
     assert.deepStrictEqual(titles(kits), ["Camera A", "Lights"]);
     assert.deepStrictEqual(kits.json.rows[0].fields, { name: "Camera A" });
-    assert.strictEqual((yield* find({ kind: "kits", is: { busy: true } })).json.count, 0);
+    for (const args of [{ sort: "-times" }, { is: { busy: true } }])
+      assert.include((yield* find({ kind: "kits", ...args })).text, "Available: name.");
     assert.isFalse((yield* find({ id: camera })).failed);
 
     // Each opens only their own: nothing is left in common, whoever asks.

@@ -629,6 +629,19 @@ const make = Effect.gen(function* () {
     return direct.chatId;
   });
 
+  /** Whether the confirmed call's result will wake this chat, so the tap itself needn't. */
+  const resultComesTo = Effect.fn("KinAsks.resultComesTo")(function* (
+    row: AskRow,
+    chatId: KinChatId,
+  ) {
+    const [running] = yield* sql<{ confirmer: string }>`SELECT decided_by AS confirmer
+      FROM kin_connection_asks WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId}
+        AND state = 'sending' AND shared_held = 1 AND decided_by IS NOT NULL`;
+    if (running === undefined) return false;
+    const lane = yield* confirmerLane(row.orgId, row.agentId, running.confirmer);
+    return lane._tag === "delivered" && lane.chatId === chatId;
+  });
+
   const outbox = Effect.fn("KinAsks.outbox")(function* (
     row: AskRow,
     ending: Told | "due",
@@ -699,7 +712,8 @@ const make = Effect.gen(function* () {
             : [];
         fullChatId = lead?.chatId ?? (yield* ownChat(row.orgId, row.agentId, row.personId, now));
       }
-      yield* publish(fullChatId, false, mode === "passive");
+      if (mode !== "normal" || !(yield* resultComesTo(row, fullChatId)))
+        yield* publish(fullChatId, false, mode === "passive");
       if (fullChatId !== row.askerChatId && mode !== "settled-send") {
         let wakeGroup = false;
         // A teammate's held call is told by its own outcome below, never by the answer.
@@ -756,19 +770,6 @@ const make = Effect.gen(function* () {
       yield* outbox(row, "answered", now, "settled-asker", undefined, shown, lane.chatId);
     return lane;
   }, context);
-
-  /** Whether the confirmed call's result will wake this same chat, so the tap itself needn't. */
-  const resultComesHere = Effect.fn("KinAsks.resultComesHere")(function* (
-    row: AskRow,
-    personId: KinPersonId,
-  ) {
-    if (row.chatId !== row.askerChatId) return false;
-    const running = yield* sql`SELECT 1 FROM kin_connection_asks WHERE org_id = ${row.orgId}
-      AND widget_id = ${row.widgetId} AND state = 'sending' AND shared_held = 1`;
-    if (running.length === 0) return false;
-    const lane = yield* confirmerLane(row.orgId, row.agentId, personId);
-    return lane._tag === "delivered" && lane.chatId === row.chatId;
-  });
 
   const tellSend = Effect.fn("KinAsks.tellSend")(function* (
     orgId: KinOrgId,
@@ -1874,8 +1875,7 @@ const make = Effect.gen(function* () {
     };
     const awaitSend =
       plan?.kind === "mail_send" &&
-      ((yield* mailOutcome(row.orgId, row.widgetId))?.state === "sending" ||
-        (yield* resultComesHere(row, input.personId)));
+      (yield* mailOutcome(row.orgId, row.widgetId))?.state === "sending";
     yield* finishEnding(row, "answered", now, ran ?? { title: "Answered", text: option.label }, {
       ...(awaitSend ? { awaitSend: true as const } : {}),
       answer: {

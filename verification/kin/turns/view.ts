@@ -19,6 +19,8 @@ export const rules: Record<string, string> = {
   NotOvertaken: "Background work never starts in a chat where someone is waiting.",
   AsideOnce: "Background work steps aside for someone at most once.",
   ShownOnce: "Nothing visible is done twice, however turns step aside or the host restarts.",
+  ActedOnce:
+    "Nothing done on a connected service, by a worker or in a Space is done twice, whatever cuts a turn off.",
   AllAnswered: "Everything asked is answered, and background work gets its turn.",
 };
 
@@ -52,6 +54,16 @@ export const variants = [
     name: "aside-after-showing",
     breaks: "ShownOnce",
     what: "background work steps aside after it posted something, and posts it again",
+  },
+  {
+    name: "aside-after-acting",
+    breaks: "ActedOnce",
+    what: "background work steps aside after it made a booking, and makes it again",
+  },
+  {
+    name: "restart-repeats",
+    breaks: "ActedOnce",
+    what: "a restart runs a turn again that already acted",
   },
   {
     name: "restart-forgets",

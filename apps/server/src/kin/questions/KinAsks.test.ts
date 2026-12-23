@@ -909,6 +909,14 @@ it.effect("asks an owner with the files its asker sent, and with nobody else's w
     assert.lengthOf(yield* store.stored(copies), 3);
     assert.isEmpty(copies.filter((id) => photos.some((one) => one.id === id)));
     assert.strictEqual((yield* call(lead, input)).askId, opened.askId);
+    // Another photo since, called the same: the same words ask about it too.
+    yield* chat.send(zoya, {
+      chatId: hers.chatId,
+      body: "And this",
+      clientMessageId: "one-more",
+      preStoredAttachments: [yield* photo(5)],
+    });
+    assert.notStrictEqual((yield* call(lead, input)).askId, opened.askId);
     // Whatever answers it still knows the words came from files, and none of them the owner's.
     yield* chat.act(rhea, tap(card.widget));
     const [event] = yield* sql<{ id: string }>`SELECT event_id AS id FROM kin_events
