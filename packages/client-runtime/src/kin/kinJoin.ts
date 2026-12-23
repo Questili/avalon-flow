@@ -41,12 +41,15 @@ export interface KinJoinSavedEnvironment {
   readonly httpBaseUrls: ReadonlyArray<string>;
   readonly chatOnly: boolean;
   readonly connected: boolean;
+  /** `kinSignInRefused`: what is saved opens nothing any more. */
+  readonly refused: boolean;
 }
 
 /**
  * Where this device already stands with the Kin a link points at, asked before the single-use
  * link is spent. `member` is a signed-in teammate; one whose access ended is `new`, so the link
- * signs them back in. `fullAccess` must never be swapped for a teammate's chat-only session.
+ * signs them back in. `fullAccess` must never be swapped for a teammate's chat-only session, even
+ * while its host can't be reached; one the host itself refused is no access at all.
  */
 export type KinJoinStanding =
   | { readonly _tag: "new" }
@@ -60,8 +63,9 @@ export function kinJoinStanding(
   saved: ReadonlyArray<KinJoinSavedEnvironment>,
 ): KinJoinStanding {
   const origin = originOf(target.link);
-  const match = saved.find((environment) =>
-    environment.httpBaseUrls.some((url) => originOf(url) === origin),
+  const match = saved.find(
+    (environment) =>
+      !environment.refused && environment.httpBaseUrls.some((url) => originOf(url) === origin),
   );
   if (match === undefined) return { _tag: "new" };
   if (!match.chatOnly) return { _tag: "fullAccess", environmentId: match.environmentId };
@@ -245,13 +249,20 @@ export function kinAppShell(input: {
   return input.saved > 0 && input.chatOnly === input.saved ? "chatOnly" : "coding";
 }
 
+interface KinConnectionOutcome {
+  readonly phase: string;
+  readonly lastFailure: ConnectionAttemptError | null;
+}
+
+/** Whether the host answered and turned the saved sign-in down: ended, or a company set up anew. */
+export const kinSignInRefused = (connection: KinConnectionOutcome | null): boolean =>
+  kinAccessEnded(connection) ||
+  (connection?.phase === "blocked" &&
+    connection.lastFailure?._tag === "ConnectionBlockedError" &&
+    connection.lastFailure.environmentReplaced === true);
+
 /** Only a host rejection of the session itself ends access, not a proof or device failure. */
-export function kinAccessEnded(
-  connection: {
-    readonly phase: string;
-    readonly lastFailure: ConnectionAttemptError | null;
-  } | null,
-): boolean {
+export function kinAccessEnded(connection: KinConnectionOutcome | null): boolean {
   return (
     connection !== null &&
     connection.phase === "blocked" &&
