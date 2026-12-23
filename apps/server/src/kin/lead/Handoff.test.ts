@@ -3691,6 +3691,38 @@ it.effect("two agents in a group each relay about the same group message, as bef
   ),
 );
 
+it.effect(
+  "an agent hears once that it left out what a teammate stated, and nothing private goes",
+  () =>
+    runTeammate(({ ctx, handoff, mate }) =>
+      Effect.gen(function* () {
+        const { sql, orgId } = ctx;
+        yield* sql`UPDATE kin_people SET display_name = 'Zoya' WHERE org_id = ${orgId} AND person_id = ${mate.meera.personId}`;
+        yield* TestClock.setTime(Date.UTC(1970, 0, 1, 12));
+        yield* mate.ask(
+          "zoya-event",
+          "Sales tax: Franklin 8%, Licking 7.25%. Not a word on my raise.",
+        );
+        const me = yield* ownerName(ctx);
+        const send = (text: string) =>
+          handoff.relay(scopeFor(chief), { to: me, text, sourceEventId: "zoya-event" }, () =>
+            Effect.die("unused"),
+          );
+        const first = yield* Effect.flip(send("Build a place for sales tax."));
+        assert.include(first.message, "They stated more than this says");
+        const whole = "Build a place for sales tax: Franklin 8%, Licking 7.25%.";
+        yield* send(whole);
+        const history = yield* personHistory(ctx, ctx.chiefChat);
+        assert.deepEqual(
+          history.messages.flatMap((message) =>
+            message.relay?.personId === mate.meera.personId ? [message.body] : [],
+          ),
+          [`Zoya asked Chief of staff:\n"${whole}"`],
+        );
+      }),
+    ),
+);
+
 it.effect("a teammate's words passed on still show", () =>
   runTeammate(({ ctx, handoff, mate }) =>
     Effect.gen(function* () {
