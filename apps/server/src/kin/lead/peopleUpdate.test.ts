@@ -148,7 +148,8 @@ describe("people_update", () => {
           slot: "away",
           baseUpdatedAt: null,
           baseAway: null,
-          patch: { awayUntil: "2026-12-21" as never },
+          baseAwayFrom: null,
+          patch: { awayFrom: "2026-12-20" as never, awayUntil: "2026-12-21" as never },
           summary: "away date",
         };
         const profilePlan: ProfilePlan = {
@@ -166,9 +167,13 @@ describe("people_update", () => {
         assert.strictEqual((yield* runProfileCard(tap("owner"), awayPlan)).title, "Applied");
         assert.strictEqual((yield* runProfileCard(tap("owner"), profilePlan)).title, "Applied");
         const [finalRow] = yield* sql<{ zone: string | null; away: string | null }>`
-          SELECT time_zone AS zone, away_until AS away FROM kin_people
+          SELECT time_zone AS zone, away_from AS "from", away_until AS away FROM kin_people
           WHERE org_id = ${orgId} AND person_id = 'owner'`;
-        assert.deepStrictEqual(finalRow, { zone: "Asia/Kolkata", away: "2026-12-21" });
+        assert.deepStrictEqual(finalRow, {
+          zone: "Asia/Kolkata",
+          from: "2026-12-20",
+          away: "2026-12-21",
+        } as never);
         // An owner's edit to a teammate's profile applies only on that owner's tap, never the teammate's.
         const otherPlan: ProfilePlan = {
           kind: "profile_apply",

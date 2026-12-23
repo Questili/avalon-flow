@@ -2,9 +2,12 @@ import { useMessages } from "gt-react";
 import { kinNow } from "@t3tools/client-runtime/kin/kinNow";
 import {
   KIN_AWAY,
-  kinAwayDefault,
   kinAwayLine,
-  kinAwayProblem,
+  kinIsAway,
+  kinLeaveDraft,
+  kinLeaveFirst,
+  kinLeaveProblem,
+  kinLeaveSaved,
 } from "@t3tools/client-runtime/kin/kinAway";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -20,7 +23,7 @@ import { useKinFormOpen } from "./kinOverlayParts";
 import { KinSettingsField, KinSettingsFormDialog } from "./settings/KinSettingsControls";
 import { KinSettingsRow } from "./settings/KinSettingsLayout";
 
-/** Away as a profile row: whoever may edit the profile opens it to set a day or say they're back. */
+/** Away as a profile row: whoever may edit the profile opens it to set two days or say they're back. */
 export function KinAwayRow(props: {
   readonly environmentId: EnvironmentId;
   readonly orgId: KinOrgId;
@@ -36,14 +39,17 @@ export function KinAwayRow(props: {
   const [picking, setPicking] = useKinFormOpen();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const line = kinAwayLine(profile, { mine: props.mine, short: true });
+  const line = kinAwayLine(profile, { mine: props.mine, short: true, ahead: true });
   if (line === null && !props.mayEdit) return null;
-  const save = async (awayUntil: string | null) => {
+  const save = async (leave: {
+    readonly awayFrom: string | null;
+    readonly awayUntil: string | null;
+  }) => {
     setBusy(true);
     setProblem(null);
     const outcome = await update({
       environmentId: props.environmentId,
-      input: { orgId: props.orgId, personId: profile.personId, awayUntil },
+      input: { orgId: props.orgId, personId: profile.personId, ...leave },
     });
     setBusy(false);
     if (AsyncResult.isSuccess(outcome)) return setPicking(false);
@@ -72,8 +78,8 @@ export function KinAwayRow(props: {
           mine={props.mine}
           busy={busy}
           problem={problem}
-          onSave={(day) => void save(day)}
-          onBack={line === null ? null : () => void save(null)}
+          onSave={(leave) => void save(leave)}
+          onBack={line === null ? null : () => void save({ awayFrom: null, awayUntil: null })}
           onClose={close}
         />
       ) : null}
@@ -86,46 +92,54 @@ function KinAwayForm(props: {
   readonly mine: boolean;
   readonly busy: boolean;
   readonly problem: string | null;
-  readonly onSave: (day: string) => void;
-  /** Null while they aren't away. */
+  readonly onSave: (leave: ReturnType<typeof kinLeaveSaved>) => void;
+  /** Null while they have no leave. */
   readonly onBack: (() => void) | null;
   readonly onClose: () => void;
 }) {
   const { profile } = props;
-  const [initialDay] = useState(
-    () => profile.awayUntil ?? kinAwayDefault(kinNow(), profile.timeZone),
-  );
-  const [day, setDay] = useState(initialDay);
+  const [initial] = useState(() => kinLeaveDraft(profile, kinNow(), profile.timeZone));
+  const [draft, setDraft] = useState(initial);
   const [problem, setProblem] = useState<string | null>(null);
   return (
     <KinSettingsFormDialog
-      title={KIN_AWAY.title}
+      title={KIN_AWAY.label}
       description={props.mine ? KIN_AWAY.mineHint : KIN_AWAY.theirHint(profile.displayName)}
       submitLabel={KIN_AWAY.setSubmit}
       busy={props.busy}
       problem={problem ?? props.problem}
-      typed={day !== initialDay}
+      typed={draft.first !== initial.first || draft.last !== initial.last}
       secondary={
         props.onBack === null ? undefined : (
           <Button type="button" variant="outline" disabled={props.busy} onClick={props.onBack}>
-            {KIN_AWAY.back}
+            {kinIsAway(profile) ? KIN_AWAY.back : KIN_AWAY.remove}
           </Button>
         )
       }
       onSubmit={() => {
-        const wrong = kinAwayProblem(day, kinNow(), profile.timeZone);
+        const wrong = kinLeaveProblem(draft, kinNow(), profile.timeZone);
         setProblem(wrong);
-        if (wrong === null) props.onSave(day);
+        if (wrong === null) props.onSave(kinLeaveSaved(draft, kinNow(), profile.timeZone));
       }}
       onClose={props.onClose}
     >
-      <KinSettingsField label={KIN_AWAY.dayLabel}>
+      <KinSettingsField label={KIN_AWAY.firstLabel}>
         {(ids) => (
           <Input
             id={ids.control}
             type="date"
-            value={day}
-            onChange={(event) => setDay(event.currentTarget.value)}
+            value={draft.first}
+            onChange={(event) => setDraft(kinLeaveFirst(draft, event.currentTarget.value))}
+          />
+        )}
+      </KinSettingsField>
+      <KinSettingsField label={KIN_AWAY.lastLabel}>
+        {(ids) => (
+          <Input
+            id={ids.control}
+            type="date"
+            value={draft.last}
+            onChange={(event) => setDraft({ ...draft, last: event.currentTarget.value })}
           />
         )}
       </KinSettingsField>

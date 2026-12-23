@@ -143,7 +143,7 @@ export const KinLeadToolkit = turnEventToolkit(
   Tool.make("away_set", {
     ...agentChange,
     description:
-      "Set the away date of the person talking with you, when they say they themselves are away, in their own chat with you. What can wait is held until they are back; mention the tasks due meanwhile that the answer lists. Leave until out when they say they are back. A refusal says why: tell them in one line.",
+      "Save the days the person talking with you is away, when they say so in their own chat with you: from is the first (today if left out), until the last. It starts by itself, so set no reminder. Leave both out when they are back or cancel. Answer in one line: the days, tasks due meanwhile, or the refusal.",
     parameters: AwaySet.AwaySetInput,
     success: AwaySet.AwaySetResult,
   }).annotate(McpSchema.EnabledWhen, enabled),

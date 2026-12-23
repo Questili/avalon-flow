@@ -66,7 +66,7 @@ const leadT3Set: ReadonlySet<string> = new Set(LEAD_T3_TOOLS);
  */
 export const LEAD_SUMMARY_OVERRIDES: Readonly<Record<string, string>> = {
   agent_update: "Add an agent, or change its model or effort",
-  away_set: "Mark this person away or back",
+  away_set: "Set this person's days away",
   bill_cut: "Split a photo or PDF of several bills",
   bill_read: "Send back what this turn's bills say",
   bill_recut: "Cut a bill photo again as the person says",

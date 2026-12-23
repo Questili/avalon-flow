@@ -375,10 +375,15 @@ export const KinPersonProfile = Schema.Struct({
   /** Where what they open from a chat shows; absent, beside it ("side"). Only on their own profile. */
   chatOpensIn: Schema.optional(KinChatOpensIn),
   /**
-   * Away until this day, on their own calendar: shown on their profile so teammates and agents
+   * The day they are back, on their own calendar: shown on their profile so teammates and agents
    * can plan around it. Absent once the day has come, and from older hosts.
    */
   awayUntil: Schema.optional(KinDay),
+  /**
+   * Their first day away, only while it is still ahead: with it they are not away yet. Absent
+   * once they are away, and from older hosts, whose leave always starts at once.
+   */
+  awayFrom: Schema.optional(KinDay),
   /** Their access was removed: kept so history still names them, never offered to message. */
   removed: Schema.optional(Schema.Literal(true)),
   /** The tasks they hold now, visible to owners. */
@@ -421,8 +426,13 @@ export const KinPeopleUpdateProfileInput = Schema.Struct({
   chatsSettleAfterHours: Schema.optional(KinChatsSettleAfterHours),
   /** Only their own. */
   chatOpensIn: Schema.optional(KinChatOpensIn),
-  /** Away until this day on their calendar; null is "I'm back". The owner level sets a teammate's. */
+  /**
+   * The day they are back, on their calendar; null is "I'm back", or cancels a leave still ahead.
+   * The owner level sets a teammate's.
+   */
   awayUntil: Schema.optional(Schema.NullOr(KinDay)),
+  /** Their first day away, sent with `awayUntil`; absent or null is from now. */
+  awayFrom: Schema.optional(Schema.NullOr(KinDay)),
   picture: Schema.optional(Schema.NullOr(KinAttachment)),
 });
 export type KinPeopleUpdateProfileInput = typeof KinPeopleUpdateProfileInput.Type;

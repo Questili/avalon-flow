@@ -27,6 +27,7 @@ import { turnAsker } from "./Audience.ts";
 import { tooLong, writeInstructions } from "./agentInstructions.ts";
 import { afterReading, holdInstructionsCard } from "./characterCard.ts";
 import type { resolveLead } from "./LeadMemory.ts";
+import { leaveForOwner } from "./leaveNotice.ts";
 import { outsideStamp, renderSource } from "./OutsideContent.ts";
 
 const { displayName, roleTags, skills, timeZone, workHours, talkStyle } =
@@ -171,13 +172,14 @@ export const runProfileCard = Effect.fn("KinPeopleUpdate.runProfileCard")(functi
   const sql = yield* SqlClient.SqlClient;
   const [current] = yield* sql<{
     updatedAt: number | null;
-    awayUntil: string | null;
-  }>`SELECT profile_updated_at AS "updatedAt", away_until AS "awayUntil"
+    away: string | null;
+    awayFrom: string | null;
+  }>`SELECT profile_updated_at AS "updatedAt", away_until AS away, away_from AS "awayFrom"
     FROM kin_people WHERE org_id = ${tap.orgId} AND person_id = ${plan.personId} AND removed_at IS NULL`;
   const stale =
     current === undefined ||
     (plan.slot === "away" && plan.baseAway !== undefined
-      ? current.awayUntil !== plan.baseAway
+      ? current.away !== plan.baseAway || current.awayFrom !== (plan.baseAwayFrom ?? null)
       : current.updatedAt !== plan.baseUpdatedAt);
   if (stale)
     return {
@@ -188,9 +190,17 @@ export const runProfileCard = Effect.fn("KinPeopleUpdate.runProfileCard")(functi
     yield* reholdAfter(
       tap.orgId,
       plan.personId,
-      sql`UPDATE kin_people SET away_until = ${plan.patch.awayUntil ?? null}
+      sql`UPDATE kin_people SET away_until = ${plan.patch.awayUntil ?? null},
+          away_from = ${plan.patch.awayFrom ?? null}
         WHERE org_id = ${tap.orgId} AND person_id = ${plan.personId}`,
     );
+    yield* leaveForOwner({
+      orgId: tap.orgId,
+      personId: plan.personId,
+      by: tap.personId,
+      agentId: plan.toldTo,
+      before: current,
+    });
     yield* (yield* KinRefreshObserver).touch(tap.orgId, "people");
   } else {
     const set = yield* profileSets(plan.patch, (yield* DateTime.now).epochMilliseconds);

@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { validZone } from "../triggers/quietHold.ts";
-import { stillAway, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
+import { awayAt, leaveAhead, storedWorkHours, workingAt } from "../triggers/quietHours.ts";
 import { readWaitLoads } from "../spaceEngine/waits/query.ts";
 import { dayIn, timeIn } from "../work/money.ts";
 import { ownerZone } from "../work/recordRows.ts";
@@ -40,6 +40,8 @@ export const PeopleReadResult = Schema.Struct({
       workingNow: Schema.NullOr(Schema.Boolean),
       // Back on this day, on their calendar: Kin holds non-urgent messages until then.
       awayUntil: Schema.optional(Schema.String),
+      // Set only while their leave is ahead: they are here until this day.
+      awayFrom: Schema.optional(Schema.String),
       // Never signed in: what Kin sends them waits in their chat, and nothing alerts them.
       signedIn: Schema.Boolean,
       load: Schema.optional(Load),
@@ -116,8 +118,9 @@ export const readPeople = Effect.fn("KinPeopleRead.read")(function* (turn: {
     timeZone: string | null;
     workHours: string | null;
     away: string | null;
+    awayFrom: string | null;
   }>`SELECT person_id AS id, display_name AS name, role_tags_json AS "roleTags", skills, time_zone AS "timeZone",
-      work_hours_json AS "workHours", away_until AS away
+      work_hours_json AS "workHours", away_until AS away, away_from AS "awayFrom"
     FROM kin_people p WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
     ORDER BY display_name, person_id`;
   const joined = new Set<string>(yield* signedInPeople(orgId));
@@ -134,7 +137,9 @@ export const readPeople = Effect.fn("KinPeopleRead.read")(function* (turn: {
   const people = yield* Effect.forEach(rows, (row) =>
     Effect.gen(function* () {
       const hours = storedWorkHours(row.workHours) ?? null;
-      const away = stillAway(row.away, validZone(row.timeZone) ?? company, now);
+      const zone = validZone(row.timeZone) ?? company;
+      const away = awayAt(row, zone, now);
+      const ahead = leaveAhead(row, zone, now);
       return {
         name: cappedText(row.name),
         personId: row.id,
@@ -147,8 +152,8 @@ export const readPeople = Effect.fn("KinPeopleRead.read")(function* (turn: {
           : hours === null || row.timeZone === null
             ? null
             : workingAt(hours, row.timeZone, now),
-        // Back on this day, on their calendar: Kin holds non-urgent messages until then.
-        ...(away && row.away !== null ? { awayUntil: row.away } : {}),
+        ...((away || ahead) && row.away !== null ? { awayUntil: row.away } : {}),
+        ...(ahead && row.awayFrom !== null ? { awayFrom: row.awayFrom } : {}),
         // Never signed in: what Kin sends them waits in their chat, and nothing alerts them.
         signedIn: joined.has(row.id),
         ...(load === undefined ? {} : { load: load(row.id) }),

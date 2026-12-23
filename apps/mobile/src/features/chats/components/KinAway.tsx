@@ -1,8 +1,11 @@
 import {
   KIN_AWAY,
-  kinAwayDefault,
   kinAwayLine,
-  kinAwayProblem,
+  kinIsAway,
+  kinLeaveDraft,
+  kinLeaveFirst,
+  kinLeaveProblem,
+  kinLeaveSaved,
 } from "@t3tools/client-runtime/kin/kinAway";
 import { kinFailureText } from "@t3tools/client-runtime/kin/kinAnswers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -39,14 +42,17 @@ export function KinAwayCompactRow(props: {
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const line = kinAwayLine(profile, { mine: props.mine });
+  const line = kinAwayLine(profile, { mine: props.mine, ahead: true });
   if (line === null && !props.mayEdit) return null;
-  const save = async (awayUntil: string | null) => {
+  const save = async (leave: {
+    readonly awayFrom: string | null;
+    readonly awayUntil: string | null;
+  }) => {
     setBusy(true);
     setProblem(null);
     const outcome = await update({
       environmentId: props.environmentId,
-      input: { orgId: props.orgId, personId: profile.personId, awayUntil },
+      input: { orgId: props.orgId, personId: profile.personId, ...leave },
     });
     setBusy(false);
     if (AsyncResult.isSuccess(outcome)) return true;
@@ -80,10 +86,10 @@ export function KinAwayCompactRow(props: {
         <View className="border-t border-border-subtle">
           <ListActionRow
             icon="arrow.uturn.backward"
-            label={KIN_AWAY.back}
+            label={kinIsAway(profile) ? KIN_AWAY.back : KIN_AWAY.remove}
             loading={busy}
             disabled={busy}
-            onPress={() => void save(null)}
+            onPress={() => void save({ awayFrom: null, awayUntil: null })}
           />
         </View>
       ) : null}
@@ -98,8 +104,8 @@ export function KinAwayCompactRow(props: {
           mine={props.mine}
           busy={busy}
           problem={problem}
-          onSave={async (day) => {
-            if (await save(day)) setPicking(false);
+          onSave={async (leave) => {
+            if (await save(leave)) setPicking(false);
           }}
           onClose={() => {
             setProblem(null);
@@ -116,24 +122,22 @@ function KinAwaySheet(props: {
   readonly mine: boolean;
   readonly busy: boolean;
   readonly problem: string | null;
-  readonly onSave: (day: string) => Promise<void>;
+  readonly onSave: (leave: ReturnType<typeof kinLeaveSaved>) => Promise<void>;
   readonly onClose: () => void;
 }) {
   const bottomInset = useUnadjustedBottomInset();
   const { profile } = props;
-  const [day, setDay] = useState(
-    () => profile.awayUntil ?? kinAwayDefault(new Date(), profile.timeZone),
-  );
+  const [draft, setDraft] = useState(() => kinLeaveDraft(profile, new Date(), profile.timeZone));
   const [problem, setProblem] = useState<string | null>(null);
   const [opened] = useState(() => new Date());
   const shown = problem ?? props.problem;
   const submit = () => {
-    const wrong = kinAwayProblem(day, new Date(), profile.timeZone);
+    const wrong = kinLeaveProblem(draft, new Date(), profile.timeZone);
     setProblem(wrong);
-    if (wrong === null) void props.onSave(day);
+    if (wrong === null) void props.onSave(kinLeaveSaved(draft, new Date(), profile.timeZone));
   };
   return (
-    <Sheet title={KIN_AWAY.title} onClose={props.onClose} dismissDisabled={props.busy}>
+    <Sheet title={KIN_AWAY.label} onClose={props.onClose} dismissDisabled={props.busy}>
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
@@ -145,13 +149,22 @@ function KinAwaySheet(props: {
         </Text>
         <ListSection>
           <KinDayField
-            label={KIN_AWAY.dayLabel}
-            day={day}
+            label={KIN_AWAY.firstLabel}
+            day={draft.first}
             zone={profile.timeZone ?? null}
             now={opened}
             none={null}
             disabled={props.busy}
-            onPick={(next) => setDay(next ?? day)}
+            onPick={(next) => setDraft(kinLeaveFirst(draft, next ?? draft.first))}
+          />
+          <KinDayField
+            label={KIN_AWAY.lastLabel}
+            day={draft.last}
+            zone={profile.timeZone ?? null}
+            now={opened}
+            none={null}
+            disabled={props.busy}
+            onPick={(next) => setDraft({ ...draft, last: next ?? draft.last })}
           />
         </ListSection>
         {shown === null ? null : <ErrorBanner message={shown} />}
