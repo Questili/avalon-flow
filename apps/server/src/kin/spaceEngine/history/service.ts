@@ -207,7 +207,7 @@ export const makeSpaceHistory = () => {
     if (input.before === undefined) {
       const nowMs = yield* Clock.currentTimeMillis;
       const plan = planUndo({ c: company.c, who: one.who, row: about, latest, nowMs });
-      const paused = isPausedFor(company, about.kind);
+      const paused = isPausedFor(company, one.who, about.kind);
       if (plan.ok) {
         if (paused !== undefined) {
           undo = {
@@ -298,7 +298,7 @@ export const makeSpaceHistory = () => {
     if (before !== undefined) return before;
 
     const { company, viewer, about, latest } = found;
-    const paused = isPausedFor(company, about.kind);
+    const paused = isPausedFor(company, one.who, about.kind);
     if (paused !== undefined) {
       return {
         _tag: "refused",

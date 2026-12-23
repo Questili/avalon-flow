@@ -91,6 +91,10 @@ const YARD = {
           do: ["edit", "start"],
         },
       },
+      porter: {
+        jobs: { see: "secret = 'no'", show: ["name"], do: ["start"] },
+        slips: { see: "all", show: ["name", "job"], do: ["add"] },
+      },
     },
     screens: {
       home: {
@@ -349,6 +353,85 @@ describe("SpaceMany", () => {
       }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("a kind someone can't open is answered like one there never was, paused or not", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const engine = yield* SpaceEngine.SpaceEngine;
+      const many = yield* SpaceMany.SpaceMany;
+      yield* act("rhea", [
+        { do: "add", kind: "slips", with: { name: "One" } },
+        { do: "add", kind: "tools", with: { name: "Two" } },
+      ]);
+      const answers = Effect.fnUntraced(function* (kind: string) {
+        const pick = some([`${kind}:1`]);
+        const tried: ReadonlyArray<KinEngineCommand> = [
+          { do: "add", kind, with: { name: "Three" } },
+          { do: "add", kind, with: { job: "$none" } },
+          { do: "add", kind, with: { holder: 2 ** 60 } },
+          { do: "edit", id: `${kind}:1`, with: { name: "Three" } },
+          { do: "reverse", id: `${kind}:1` },
+        ];
+        return [
+          yield* Effect.flip(many.options(as("dev"), { orgId, pick })),
+          yield* Effect.flip(many.check(as("dev"), { orgId, pick, change: { _tag: "remove" } })),
+          ...(yield* Effect.forEach(tried, (command) =>
+            engine.act(as("dev"), { orgId, requestId: nextReq(), commands: [command] }),
+          )),
+        ];
+      });
+      const never = yield* answers("ghosts");
+      assert.deepStrictEqual(yield* answers("slips"), never);
+      assert.deepStrictEqual(yield* answers("tools"), never);
+      yield* engine.pause(as("rhea"), { orgId, space: "shed", paused: true });
+      assert.deepStrictEqual(yield* answers("tools"), never);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect(
+    "tells nobody of a record they can't open, or the step of one that doesn't show it",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const store = yield* SpaceRecords.SpaceRecords;
+        const [hidden, shown, open] = yield* act("rhea", [
+          job("hidden", { secret: "yes" }),
+          job("shown"),
+          job("open"),
+        ]);
+        const shut = [hidden!, shown!].map(({ id }): KinEngineCommand => ({
+          do: "move",
+          id,
+          by: "shut",
+        }));
+        yield* act("rhea", shut);
+        const asked: ReadonlyArray<KinEngineManyChange> = [
+          ...["start", "stop", "bill", "shut", "none"].map((by) => ({ _tag: "move" as const, by })),
+          { _tag: "set", with: { name: "New" } },
+          { _tag: "remove" },
+        ];
+        const answers = (person: string, id: string) =>
+          Effect.forEach(asked, (what) =>
+            Effect.map(check(person, some([id]), what), (answer) =>
+              JSON.stringify(answer).replaceAll(id, "it"),
+            ),
+          );
+        assert.deepStrictEqual(yield* answers("dev", hidden!.id), yield* answers("dev", "jobs:99"));
+        // Shown the record and not its step, nothing but trying the move they have tells one from another.
+        yield* store.setRoles(orgId, {
+          space: "yard",
+          person: "zoya",
+          roles: ["porter"],
+          by: "rhea",
+        });
+        const [starts, ...rest] = yield* answers("zoya", shown!.id);
+        const [begins, ...others] = yield* answers("zoya", open!.id);
+        assert.notStrictEqual(starts, begins);
+        const unnamed = (texts: ReadonlyArray<string>) =>
+          texts.map((text) => text.replaceAll('"title":"open"', '"title":"shown"'));
+        assert.deepStrictEqual(rest, unnamed(others));
+      }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("removes records with their parts and puts all of it back", () =>
     Effect.gen(function* () {
       yield* seed;
@@ -376,6 +459,33 @@ describe("SpaceMany", () => {
       assert.strictEqual((yield* rowsOf("steps")).length, 1);
       const posted = yield* check("rhea", list({ block: "home.marks" }), { _tag: "remove" });
       assert.isFalse(posted.undo.can);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("says that what a removed record links to is gone only to who can open it", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const store = yield* SpaceRecords.SpaceRecords;
+      yield* store.setRoles(orgId, {
+        space: "yard",
+        person: "zoya",
+        roles: ["porter"],
+        by: "rhea",
+      });
+      const undone = Effect.fnUntraced(function* (secret: string) {
+        const [on] = yield* act("rhea", [job("on")]);
+        const [slip] = yield* act("zoya", [
+          { do: "add", kind: "slips", with: { name: "S", job: on!.id } },
+        ]);
+        const { applied } = yield* change("zoya", some([slip!.id]), { _tag: "remove" });
+        yield* act("rhea", [
+          { do: "edit", id: on!.id, with: { secret } },
+          { do: "reverse", id: on!.id },
+        ]);
+        return (yield* undo("zoya", applied.batch)).stays.map((one) => one.say);
+      });
+      assert.deepStrictEqual(yield* undone("no"), ["Something it links to is gone."]);
+      assert.deepStrictEqual(yield* undone("yes"), ["A rule in this Space keeps it as it is."]);
     }).pipe(Effect.provide(testLayer)),
   );
 

@@ -67,6 +67,8 @@ numbered record stops being true. Each count is moved past the numbers that come
 gives one beside them, and again at every publish, since a new pattern may read an old number as its own.
 Undoing the import takes back what it brought in locked, as long as nobody touched it since, and leaves
 the counts where they are.
+A number already on a record the importer can't open stops the whole import and names no row. The check
+before it only warns that this can happen, so numbers can't be tried there for free.
 
 **A Space inside another is only a place to find it.** `holds` groups whole Spaces under one row with
 tabs. It changes no record, role or rule, so an owner moves one without a check. Where a part is

@@ -26,7 +26,7 @@ import { heldImportFile, holdImportFile, releaseImportFile } from "../../work/im
 import { isCurrency } from "../../work/money.ts";
 import { fold } from "../../work/nameMatch.ts";
 import type { CKind } from "../lang.ts";
-import { alikeText, compared, cx, empty, NUMBER_USED, PLAIN, run, type Rec } from "../engine.ts";
+import { alikeText, compared, cx, empty, givers, NUMBER_USED, run, type Rec } from "../engine.ts";
 import { numberFields } from "../serials.ts";
 import { outlinesFor } from "../service/compose.ts";
 import { isPausedFor } from "../service/lists.ts";
@@ -160,7 +160,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   const { c } = company;
   const rights = rightsOf(c, asker.who);
   if (!rights.opens(input.kind)) return yield* notFound;
-  const paused = isPausedFor(company, input.kind);
+  const paused = isPausedFor(company, asker.who, input.kind);
   if (paused !== undefined)
     return yield* invalid(
       `${paused} is paused, so nothing can be imported until an owner turns it back on.`,
@@ -621,7 +621,8 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     }
   }
 
-  // A number twice in the file, or here already. The engine has the last word.
+  // A number twice in the file, or on a record that shows it to them. One on any other is left for
+  // the save to refuse, and then as a whole.
   for (const { name } of numbers) {
     const having = rowsFor(name).filter((at) => typeof at.values[name] === "string");
     const here = yield* numbersHere(
@@ -634,11 +635,9 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
     for (const at of having) {
       const alike = alikeText(at.values[name] as string);
       const before = first.get(alike);
-      const used = here.get(alike);
       if (before === undefined) first.set(alike, at.row);
-      if (before === undefined && used === undefined) continue;
-      const taken = used === false ? PLAIN : NUMBER_USED;
-      const say = before === undefined ? taken : `Row ${before} has this number too.`;
+      if (before === undefined && !here.has(alike)) continue;
+      const say = before === undefined ? NUMBER_USED : `Row ${before} has this number too.`;
       refuse(at, name, textOf(at, name), { say }, true);
     }
   }
@@ -839,6 +838,14 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
   lookAlikes.sort((a, b) => a.row - b.row);
 
   const oneWord = kindWords(input.kind, kind.d as { words?: unknown }).one.toLowerCase();
+  /** Said for what their roles are, never for what is there. */
+  const mayMissNumbers =
+    !asker.who.owner &&
+    numbers.some(
+      ({ name }) =>
+        rowsFor(name).some((at) => typeof at.values[name] === "string") &&
+        (kind.follows.length > 0 || givers(c, asker.who, kind.name, name).every((one) => one.see)),
+    );
   const joined = reading.filter((one) => headFor(one) !== one).map((one) => one.row);
   const unnamed = usedSides.filter(
     (side) =>
@@ -865,6 +872,11 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
         ]),
     ...unnamed.map((side) => `${side.many} with no name here take the name of their ${oneWord}.`),
     ...(days.some(lacksYear) ? [`Dates with no year are read as ${year}.`] : []),
+    ...(mayMissNumbers
+      ? [
+          `If a number here is already on one of the ${kindWords(input.kind, kind.d as { words?: unknown }).many.toLowerCase()} you can't open, nothing is imported.`,
+        ]
+      : []),
     ...(judged.done
       ? []
       : ["There may be more rows to look at. Settle these and they are checked again."]),

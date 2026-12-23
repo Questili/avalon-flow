@@ -9,6 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import type { SqlError } from "effect/sql/SqlError";
 import { ANY, type CList, type T } from "../lang.ts";
+import { knows } from "../sight.ts";
 import type { Company, ListAnswer, Raw, RawRow, SpaceStore, Who } from "../types.ts";
 import { holdersOf, outlinesFor, type SpaceOutline } from "./compose.ts";
 import { rightsOf } from "./rights.ts";
@@ -451,7 +452,9 @@ export const listSpec = Effect.fnUntraced(function* (
   return spec && { spec, about };
 });
 
-export const isPausedFor = (company: Company, kind: string) => {
+/** What the Space of this kind is called while it is paused. Only whoever knows of the kind is told. */
+export const isPausedFor = (company: Company, who: Who, kind: string) => {
+  if (!knows(company.c, who, kind)) return undefined;
   const home = outlinesFor(company).find((outline) => outline.kinds.includes(kind));
   return home !== undefined && company.paused.has(home.space) ? home.name : undefined;
 };

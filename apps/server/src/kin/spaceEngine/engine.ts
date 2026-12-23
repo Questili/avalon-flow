@@ -36,7 +36,21 @@ import {
 import { holding, withRec } from "./recList.ts";
 import { explain, PLAIN, type Check, type Sent } from "./refuse.ts";
 import { countedPast, countOf, isYearly, patternOf, readNumber, written } from "./serials.ts";
-import { allReads, canHave, eyes, grantsOf, maySet, shows, topKind, type Eyes } from "./sight.ts";
+import {
+  allReads,
+  canHave,
+  eyes,
+  fieldFor,
+  givers,
+  grantsOf,
+  knows,
+  maySet,
+  shows,
+  showsLink,
+  showsStep,
+  topKind,
+  type Eyes,
+} from "./sight.ts";
 import { partLabel } from "./service/words.ts";
 import { readText } from "./textShapes.ts";
 import type { Cmd, Numbers, Refusal, Who } from "./types.ts";
@@ -49,12 +63,19 @@ export type { Cmd, Who } from "./types.ts";
 
 export const NONE = "Not found.";
 export const NUMBER_USED = "This number is already used.";
+const NUMBER_UNSEEN =
+  "A number here is already on a record you can't open, so nothing was saved. Ask an owner to do this.";
 const APP_GIVES = "The app gives this number.";
 /** `names` holds the ids of records a command named with `as`. */
+type Taken = { ok: true; state: State; wrote: Rec[]; names: Record<string, string> };
+/**
+ * `besides` comes with a number refused for a record they can't open: what would be saved but for
+ * that. A try goes by it and says nothing, or one file of guesses would tell every number there is.
+ */
 export type Answer =
-  | { ok: true; state: State; wrote: Rec[]; names: Record<string, string> }
+  | Taken
   | { ask: string[]; step: number }
-  | (Refusal & { at?: string });
+  | (Refusal & { at?: string; besides?: Taken });
 
 type Watch = { check: Check; steps: Step[]; from: string };
 const checks = new WeakMap<C, { all: Check[]; when: Map<string, Watch[]> }>();
@@ -393,7 +414,7 @@ const spoken = (cmd: Cmd): readonly [Cmd, ReadonlyArray<readonly [string, string
   return [{ ...cmd, with: Object.fromEntries(plain) }, said];
 };
 type No = { no: string; rule: string; field?: string; fix?: string[] };
-type Drafted = { s1: State; was?: Rec; now: Rec; see: Eyes["see"]; act: string };
+type Drafted = { s1: State; was?: Rec; now: Rec; e: Eyes; act: string };
 const none = new Set<string>();
 const NO_NUMBERS: Readonly<Record<string, string>> = {};
 
@@ -424,6 +445,20 @@ const partsOf = (c: C, s: State, r: Rec): Rec[] =>
 
 const fillIn = (k: CKind, field: string) => `Fill in ${partLabel(k, field).toLowerCase()} first.`;
 
+/** Whether a role that adds these shows them this field. */
+const isShownNew = (c: C, who: Who, kind: string, name: string): boolean =>
+  who.owner || givers(c, who, kind, name).some((g) => !!c.kinds[kind]!.part || g.do.has("add"));
+/** Whether they are shown this field of the record they change, or of a new one when there is none yet. */
+const isShown = (
+  e: Eyes,
+  made: ReadonlySet<string>,
+  kind: string,
+  was: Rec | undefined,
+  name: string,
+): boolean =>
+  was && !made.has(was.id)
+    ? fieldFor(e, was, name) !== undefined
+    : isShownNew(e.c, e.who, kind, name);
 /** The refusal for the first field none of these grants may set. */
 const unset = (
   c: C,
@@ -532,7 +567,8 @@ export function draft(
   const kind = cmd.do === "add" ? cmd.kind : kindOfId(cmd.id);
   const k = c.kinds[kind];
   const was = cmd.do === "add" ? undefined : find(s, cmd.id);
-  if (!k || (cmd.do !== "add" && (!was || !may(was)))) return no(NONE, "not found");
+  if (!k || (!byMove && !knows(c, who, kind)) || (cmd.do !== "add" && (!was || !may(was))))
+    return no(NONE, "not found");
   // Before who may add here is asked, or a hidden parent would be answered differently from a missing one.
   const parent = cmd.do === "add" && k.part?.field;
   if (
@@ -556,6 +592,7 @@ export function draft(
   const locked = (r: Rec | undefined): No | undefined => {
     const by = lockedBy(c, s, r);
     if (!by) return undefined;
+    if (!made.has(by.id) && !showsStep(e, by)) return no(PLAIN, "hidden");
     const answer = no("This is locked.", "locked");
     return by.id !== r!.id && may(by) ? { ...answer, fix: [by.id] } : answer;
   };
@@ -595,7 +632,7 @@ export function draft(
       const held = locked(was);
       if (held) return held;
       const from = linkedBy(c, s, was!);
-      const seen = from.filter(may);
+      const seen = from.filter((r) => made.has(r.id) || showsLink(e, r, was!.id));
       if (from.length)
         return seen.length
           ? {
@@ -688,14 +725,14 @@ export function draft(
     ((d.need && !(isShut && isBlank(was!.f[name]))) || d.need_at?.includes(now.stage));
   // One they can fill in comes first. One they aren't shown is never named.
   const empties = Object.values(k.fields).filter(isEmpty);
-  const known = empties.find((f) => canHave(c, who, kind, f.name));
+  const known = empties.find((f) => isShown(e, made, kind, was, f.name));
   if (known) return no(fillIn(k, known.name), "needs", known.name);
   if (empties.length) return no(PLAIN, "hidden");
-  return { s1, was, now, see: e.see, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;
+  return { s1, was, now, e, act: cmd.do === "move" ? cmd.by : cmd.do } as Drafted;
 }
 
 /** Swaps "$name" for the record an earlier command of this request added under that name. */
-function named(c: C, cmd: Cmd, names: Record<string, string>): Cmd | No {
+function named(c: C, who: Who, cmd: Cmd, names: Record<string, string>): Cmd | No {
   const lost = (v: string, field?: string): No => ({
     no: `Nothing before this in the request is called "${v}".`,
     rule: "type",
@@ -709,10 +746,13 @@ function named(c: C, cmd: Cmd, names: Record<string, string>): Cmd | No {
     out = { ...out, id };
   }
   if (out.do === "reverse" || !out.with) return out;
-  const fields = c.kinds[out.do === "add" ? out.kind : kindOfId(out.id)]?.fields;
+  const kind = out.do === "add" ? out.kind : kindOfId(out.id);
+  if (!knows(c, who, kind)) return out;
+  const { fields } = c.kinds[kind]!;
+  const taken = out.do === "move" ? takenBy(c.kinds[kind]!, out.by) : [];
   const given: Record<string, unknown> = { ...out.with };
   for (const [f, v] of Object.entries(given)) {
-    const t = fields?.[f]?.ty.t;
+    const t = canHave(c, who, kind, f) || taken.includes(f) ? fields[f]?.ty.t : undefined;
     if (t === "link" && typeof v === "string") {
       if (!(given[f] = swap(v))) return lost(v, f);
     } else if (t === "links" && Array.isArray(v)) {
@@ -749,11 +789,11 @@ function bringing(
     const sent = cmd.do === "add" && cmd.as !== undefined ? numbers[cmd.as] : undefined;
     if (cmd.do !== "add" || sent === undefined) continue;
     const kind = c.kinds[cmd.kind];
-    if (!kind) return refusal(step, { no: NONE, rule: "not found" });
+    if (!kind || !knows(c, who, cmd.kind)) return refusal(step, { no: NONE, rule: "not found" });
     const kept: Record<string, string> = {};
     for (const [field, text] of Object.entries(sent)) {
       const d = kind.fields[field]?.d;
-      if (d?.type !== "serial" || !canHave(c, who, kind.name, field))
+      if (d?.type !== "serial" || !isShownNew(c, who, kind.name, field))
         return refusal(step, { no: "You can't change that here.", rule: "role", field });
       const pattern = patternOf(d);
       const read = readNumber(pattern, text);
@@ -819,7 +859,7 @@ export function decide(
   const filledIn = new Map<string, ReadonlyArray<string>>();
   const sent = new Map<string, Sent>();
   for (const [step, asked] of cmds.entries()) {
-    const swapped = named(c, asked, names);
+    const swapped = named(c, who, asked, names);
     if ("no" in swapped) return refusal(step, swapped);
     const [cmd, said] = spoken(swapped);
     if ((cmd.do === "edit" || cmd.do === "move") && cmd.rev !== undefined && !made.has(cmd.id)) {
@@ -831,7 +871,8 @@ export function decide(
     const its = cmd.do === "add" ? brought.get(cmd.as ?? "") : broughtBy.get(cmd.id);
     const d = draft(c, s, who, cmd, made, {}, false, its?.numbers);
     if ("no" in d) return refusal(step, d);
-    const { was, now, see } = d;
+    const { was, now, e: eye } = d;
+    const { see } = eye;
     if (its) broughtBy.set(now.id, its);
     const k = c.kinds[now.kind]!;
     for (const [field, currency] of said) {
@@ -859,7 +900,9 @@ export function decide(
               !made.has(r.id) &&
               (!see || see(r)) &&
               (!k.same!.where || run(sx, k.same!.where, r) === true) &&
-              k.same!.fields.every((f) => !differs(r.f[f], now.f[f])) &&
+              k.same!.fields.every(
+                (f) => !differs(r.f[f], now.f[f]) && fieldFor(eye, r, f) !== undefined,
+              ) &&
               !cmd.notSameAs?.includes(r.id),
           )
         : [];
@@ -886,7 +929,7 @@ export function decide(
       for (const part of left) {
         const held = linkedBy(c, s, part);
         if (held.length) {
-          const seen = held.filter((r) => !see || see(r));
+          const seen = held.filter((r) => showsLink(eye, r, part.id));
           return refusal(
             step,
             seen.length
@@ -930,7 +973,7 @@ export function decide(
         const clashes = s.by[mk.kind]!.filter((r) => !r.undone && r.f[mk.link!] === now.id);
         if (clashes.length) {
           const ev = eyes(c, s, who);
-          const visible = clashes.filter((r) => !ev.see || ev.see(r));
+          const visible = clashes.filter((r) => showsLink(ev, r, now.id));
           if (!visible.length) return refusal(step, { no: PLAIN, rule: "hidden" });
           return refusal(step, {
             no: "This was already made.",
@@ -1015,7 +1058,7 @@ export function decide(
         if (nextDate === TOO_FAR)
           return refusal(
             step,
-            canHave(c, who, k.name, k.repeat.every)
+            isShown(eye, made, k.name, was, k.repeat.every)
               ? {
                   no: "The next one would come after the year 9999. Make it come sooner.",
                   rule: "type",
@@ -1043,7 +1086,9 @@ export function decide(
           if ("no" in rd)
             return refusal(
               step,
-              rd.field && !canHave(c, who, k.name, rd.field) ? { no: PLAIN, rule: "hidden" } : rd,
+              rd.field && !isShown(eye, made, k.name, was, rd.field)
+                ? { no: PLAIN, rule: "hidden" }
+                : rd,
             );
           const spawned: Rec = { ...rd.now, anchorDay: anchor };
           s = put(rd.s1, spawned, true);
@@ -1070,7 +1115,7 @@ export function decide(
     const field = Object.keys(had).find((name) => find(s, id)!.f[name] !== had[name]);
     if (field !== undefined) return refusal(step, { no: APP_GIVES, rule: "serial", field });
   }
-  const [shared] = sharesNumber(
+  const shares = sharesNumber(
     s,
     // Of two that came with the same one, the later is told.
     [...broughtBy].toReversed().map(([id, { kind, numbers: had }]) => ({
@@ -1079,17 +1124,17 @@ export function decide(
       fields: Object.keys(had),
     })),
   );
-  if (shared) {
-    const { rec, field, other } = shared;
-    const { step } = broughtBy.get(rec.id)!;
-    return made.has(other.id) || !e.see || e.see(other)
-      ? refusal(step, {
-          no: NUMBER_USED,
-          rule: "serial",
-          field,
-          ...(made.has(other.id) ? {} : { fix: [other.id] }),
-        })
-      : refusal(step, { no: PLAIN, rule: "hidden", field });
+  const told = shares.find(
+    ({ field, other }) => made.has(other.id) || fieldFor(e, other, field) !== undefined,
+  );
+  if (told) {
+    const { rec, field, other } = told;
+    return refusal(broughtBy.get(rec.id)!.step, {
+      no: NUMBER_USED,
+      rule: "serial",
+      field,
+      ...(made.has(other.id) ? {} : { fix: [other.id] }),
+    });
   }
   if (!who.owner)
     for (const id of made) {
@@ -1130,6 +1175,7 @@ export function decide(
       if (!who.owner && e.see && !e.see(o))
         return refusal(step, { no: PLAIN, rule: "hidden", at: k.name });
       const by = lockedBy(c, s, o);
+      if (by && !showsStep(e, by)) return refusal(step, { no: PLAIN, rule: "hidden", at: k.name });
       if (by)
         return refusal(step, {
           no: "This is locked.",
@@ -1174,5 +1220,9 @@ export function decide(
       if (why.rule !== "hidden") return why;
       if (hidden === undefined || (hidden.no === PLAIN && check.tell)) hidden = why;
     }
-  return hidden ?? { ok: true, state: s, wrote: [...sent.values()].map((t) => t.rec), names };
+  if (hidden) return hidden;
+  const answer: Taken = { ok: true, state: s, wrote: [...sent.values()].map((t) => t.rec), names };
+  return shares.length > 0
+    ? { ...refusal(0, { no: NUMBER_UNSEEN, rule: "hidden" }), besides: answer }
+    : answer;
 }

@@ -15,6 +15,7 @@ import {
   checksOf,
   decide,
   empty,
+  PLAIN,
   put,
   run,
   cx,
@@ -991,6 +992,46 @@ describe("a role with more on its own records", () => {
     expect(decide(c, given, zoya, [edit("jobs:1", { by: "zoya" })])).toMatchObject({
       rule: "role",
     });
+  });
+  it("tells of a field only by the grant that opens the record", () => {
+    const c = company(`
+space: files
+name: Files
+kinds:
+  papers:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      box: { type: choice, of: [a, b], need: true }
+      code: { type: text, need_at: [final] }
+      fee: { type: number, places: 0 }
+    stages: { draft: {}, final: {} }
+    moves: { settle: { from: [draft], to: final } }
+    rules: { low: { say: The fee is too high., is: "stage = 'draft' or blank(fee) or fee < 10" } }
+    same: { fields: [fee], where: "not blank(fee)" }
+roles:
+  clerk:
+    papers:
+      - { see: "box = 'a'", show: [name, box, stage], do: [settle] }
+      - { see: "box = 'b'", show: [name, box, stage, code, fee], do: [add, settle] }
+`);
+    const clerk = person("clerk");
+    const s = world(c, [
+      add("papers", { name: "A", box: "a" }),
+      add("papers", { name: "B", box: "b" }),
+      add("papers", { name: "Dear", box: "a", code: "x", fee: 70 }),
+      add("papers", { name: "Dear too", box: "b", code: "x", fee: 71 }),
+    ]);
+    const settle = (id: string) => decide(c, s, clerk, [{ do: "move", id, by: "settle" }]);
+    const hidden = { no: PLAIN, rule: "hidden", step: 0 };
+    expect(settle("papers:1")).toEqual(hidden);
+    expect(settle("papers:2")).toMatchObject({ rule: "needs", field: "code" });
+    expect(settle("papers:3")).toEqual(hidden);
+    expect(settle("papers:4")).toMatchObject({ no: "The fee is too high." });
+    const like = (fee: number) =>
+      decide(c, s, clerk, [add("papers", { name: "New", box: "b", fee })]);
+    expect(like(70)).toHaveProperty("ok");
+    expect(like(71)).toMatchObject({ ask: ["papers:4"] });
   });
   it("is proven, and refused where one grant would tell what another hides", () => {
     const proof = (body: string) => {

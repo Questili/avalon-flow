@@ -749,6 +749,15 @@ it.effect("names only who is in the company, and lets who left go back where the
     assert.deepInclude(yield* give(other, "nita"), no);
     assert.strictEqual((yield* give(id, "dev"))._tag, "done");
     assert.strictEqual((yield* give(id, "nita"))._tag, "done");
+    // What another field holds or held is never answered, whole or in part.
+    const store = yield* SpaceRecords.SpaceRecords;
+    yield* store.setRoles(orgId, { space: "tasks", person: "dev", roles: ["team"], by: "rhea" });
+    yield* act("rhea", [{ do: "edit", id: other, with: { promised_in: "Quietly 942" } }]);
+    for (const guess of ["Quietly 942", "Quietly", "nita"])
+      assert.deepInclude(
+        yield* act("dev", [{ do: "edit", id: other, with: { waiting_on: guess } }]),
+        no,
+      );
   }).pipe(Effect.provide(STORES.database)),
 );
 

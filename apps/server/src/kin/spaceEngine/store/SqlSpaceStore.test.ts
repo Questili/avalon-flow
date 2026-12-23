@@ -12,7 +12,7 @@ import * as Stream from "effect/Stream";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import { curAt, decide, empty, eyes, find, run, view, type Rec, type State } from "../engine.ts";
 import { ANY, type C, type T } from "../lang.ts";
-import type { Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
+import type { Ahead, Cmd, Outcome, Raw, RawRow, Source, SpaceStore, Who } from "../types.ts";
 import { makeSqlSpaceStore } from "./SqlSpaceStore.ts";
 import { withReadSession } from "./readSession.ts";
 
@@ -1771,10 +1771,11 @@ roles:
 `,
     });
     let n = 0;
-    const add = (codes: ReadonlyArray<string | null>, who = owner) =>
+    const add = (codes: ReadonlyArray<string | null>, who = owner, dry = false) =>
       store.act("org", who, {
         requestId: `r${(n += 1)}`,
         via: "app",
+        dry,
         commands: codes.map((_, at) => ({
           do: "add",
           kind: "slips",
@@ -1809,11 +1810,21 @@ roles:
       "2026/007",
       "2026/008",
     ]);
+    // A pattern may hold any sign at all, and be longer than a number people type.
+    const long = "\uE001 \uE002 ".padEnd(60, "Branch ");
+    yield* published(store, "org", [slips(`${long}{0}`, 4)]);
+    assert.deepStrictEqual(yield* given([`${long}40`, null]), [`${long}40`, `${long}41`]);
 
-    // Whoever can't open the one that has it learns only that a rule stands in the way.
+    // Whoever can't open the one that has it can't try for it: only a save is refused, as a whole.
     const clerk: Who = { id: "ana", owner: false, roles: ["slips/clerk"] };
-    const hidden = yield* add(["OLD 13"], clerk);
-    assert.deepInclude(hidden, { rule: "hidden", field: "code" });
+    assert.property(yield* add(["OLD 13"], clerk, true), "ok");
+    const refused = yield* add(["Free 1", "OLD 13", "Free 2"], clerk);
+    assert.deepStrictEqual(refused, {
+      step: 0,
+      rule: "hidden",
+      no: "A number here is already on a record you can't open, so nothing was saved. Ask an owner to do this.",
+    });
+    assert.strictEqual((yield* store.list("org", clerk, { kind: "slips" }))?.count, 0);
     assert.deepInclude(yield* add(["old 13"]), { rule: "serial", fix: ["slips:4"] });
 
     // A removed one gives its number up, so it can't come back beside whoever has it now.
@@ -1826,4 +1837,59 @@ roles:
     });
     assert.deepStrictEqual("stayed" in back && back.stayed, [{ id: "slips:4", why: "rule" }]);
   }).pipe(Effect.provide(memory)),
+);
+
+it.effect(
+  "a decision made ahead stands only for who asked, what they asked, the minute and the company as it was",
+  () =>
+    Effect.gen(function* () {
+      let now = NOW;
+      let rate = 5;
+      const store = yield* makeSqlSpaceStore({
+        moment: () => Effect.sync(() => now),
+        company: () => Effect.sync(() => ({ tax_rate: rate })),
+      });
+      yield* published(store, "org", [
+        {
+          space: "bids",
+          version: 1,
+          body: `
+space: bids
+name: Bids
+kinds:
+  bids:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      until: { type: date, time: true, need: true }
+      rate: { type: number, places: 2, auto: true, start: company.tax_rate }
+    only_if: { say: Bidding is over., is: until >= now }
+roles:
+  guest: { bids: { see: all, show: all } }
+`,
+        },
+      ]);
+      const bid = (name: string): ReadonlyArray<Cmd> => [
+        { do: "add", kind: "bids", with: { name, until: NOW } },
+      ];
+      let n = 0;
+      const act = (who: Who, commands: ReadonlyArray<Cmd>, ahead: Ahead) =>
+        store.act("org", who, { requestId: `r${(n += 1)}`, via: "app", commands, ahead });
+      const [first, second] = [bid("First"), bid("Second")];
+
+      const early = yield* store.ahead("org", owner, first);
+      rate = 18;
+      const [added] = wrote(yield* act(owner, first, early));
+      assert.strictEqual((yield* store.record("org", owner, added!.id))?.cells.rate, 18);
+
+      const mine = yield* store.ahead("org", owner, second);
+      const guest: Who = { id: "ana", owner: false, roles: ["bids/guest"] };
+      assert.deepInclude(yield* act(guest, second, mine), { rule: "role" });
+      const [other] = wrote(yield* act(owner, bid("Third"), mine));
+      assert.strictEqual((yield* store.record("org", owner, other!.id))?.cells.name, "Third");
+
+      const late = yield* store.ahead("org", owner, second);
+      now = `${NOW.slice(0, 14)}59`;
+      assert.deepInclude(yield* act(owner, second, late), { rule: "only_if" });
+    }).pipe(Effect.provide(memory)),
 );

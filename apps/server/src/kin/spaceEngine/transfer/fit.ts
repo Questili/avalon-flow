@@ -49,7 +49,7 @@ const fitter = Effect.fn("SpaceTransfer.fitter")(function* (asker: SpaceAsker) {
       rights.opens(kind) &&
       rights.may(kind, "add") &&
       c.kinds[kind]!.part === undefined &&
-      isPausedFor(company, kind) === undefined
+      isPausedFor(company, asker.who, kind) === undefined
         ? [{ space: outline.space, kind, kinds: outline.kinds }]
         : [],
     ),

@@ -13,7 +13,19 @@ import { sha256Hex } from "../../shortHash.ts";
 import { sealWords } from "../build/outside.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
-import { decide, empty, kindOfId, topAggs, topKind, type Rec, type State } from "../engine.ts";
+import {
+  canHave,
+  decide,
+  empty,
+  eyes,
+  fieldFor,
+  kindOfId,
+  knows,
+  topAggs,
+  topKind,
+  type Rec,
+  type State,
+} from "../engine.ts";
 import { filesIn, peopleIn } from "../files/fileCommands.ts";
 import { keepPrint as withPrint } from "../keepPrint.ts";
 import { countedPast, numberFields, patternOf } from "../serials.ts";
@@ -468,21 +480,25 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     yield* announce(org, { seq, kinds: [], definition: true });
   });
 
+  /** What an answer goes by beside the records: the moment, the company's currency and its details. */
+  const around = Effect.fn("SpaceStore.around")(function* (org: string) {
+    const now = yield* options.moment(org);
+    const home = options.home ? yield* options.home(org) : undefined;
+    const company = options.company ? yield* options.company(org) : undefined;
+    return { now, ...(home === undefined ? {} : { home }), ...(company ? { company } : {}) };
+  });
   /** What a loader found, as the engine reads it. */
   const loadedState = Effect.fn("SpaceStore.loadedState")(function* (
     org: string,
     c: C,
     loader: Loader,
   ) {
-    const moment = yield* options.moment(org);
+    const goesBy = yield* around(org);
     const counters = yield* sql<{ name: string; n: number }>`SELECT name, n
       FROM kin_engine_counters WHERE org_id = ${org}`;
-    const company = options.company ? yield* options.company(org) : undefined;
     const state: State = {
-      ...empty(c, moment.slice(0, 10)),
-      now: moment,
-      ...(options.home ? { home: yield* options.home(org) } : {}),
-      ...(company ? { company } : {}),
+      ...empty(c, goesBy.now.slice(0, 10)),
+      ...goesBy,
       n: Object.fromEntries(counters.map((one) => [one.name, one.n])),
     };
     for (const { rec } of [...loader.recs.values()].toSorted((a, b) => a.rid - b.rid))
@@ -490,61 +506,67 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return state;
   });
   /**
-   * The first file these commands put on a record that the asker can't open. One that was on that
-   * record before may always go back, so undo works for whoever took it off.
+   * Whether this person can see that this very field of this record holds this, or held it until
+   * someone took it off, and who that was. Their own history of the record says no more.
+   */
+  const seenThere = Effect.fn("SpaceStore.seenThere")(function* (
+    live: Live,
+    { loader, state }: { readonly loader: Loader; readonly state: State },
+    who: Who,
+    one: { record: string; kind: string; field: string; id: string },
+  ) {
+    const had = loader.recs.get(one.record);
+    if (had === undefined || fieldFor(eyes(live.c, state, who), had.rec, one.field) === undefined)
+      return undefined;
+    if ([had.rec.f[one.field]].flat().includes(one.id)) return { offBy: undefined };
+    const at = `$."${live.catalog.get(one.kind)!.live.get(one.field)!.field}"`;
+    const [last] = yield* sql<{ offBy: string }>`SELECT c.by_id AS "offBy"
+      FROM kin_engine_changes c, json_each(c.was, ${at}) held
+      WHERE c.rid = ${had.rid} AND held.value = ${one.id} ORDER BY c.seq DESC LIMIT 1`;
+    return last;
+  });
+  type Read = Parameters<typeof seenThere>[1];
+  /**
+   * The first file these commands put on a record that the asker can't open. One they took off
+   * themselves may go back, so undo works, and one somebody else took off stays off.
    */
   const shutFile = Effect.fn("SpaceStore.shutFile")(function* (
     org: string,
     live: Live,
+    read: Read,
     who: Who,
     commands: ReadonlyArray<Cmd>,
     made: ReadonlySet<string> | undefined,
   ) {
     if (options.filesOpen === undefined) return undefined;
-    const put = filesIn(live.c, commands).flatMap((one) =>
-      made?.has(one.file)
-        ? []
-        : [{ ...one, at: live.catalog.get(one.kind)!.live.get(one.field)!.field }],
-    );
+    const put = filesIn(live.c, commands).filter((one) => !made?.has(one.file));
     if (put.length === 0) return undefined;
-    const before = yield* sql<{ step: number; file: string }>`SELECT p.value ->> 'step' AS step,
-        h.file_id AS file FROM json_each(${asJson(put)}) p
-      JOIN kin_engine_ids i ON i.org_id = ${org} AND i.id = p.value ->> 'record'
-      JOIN kin_engine_files h ON h.rid = i.rid AND h.field = p.value ->> 'at'
-        AND h.file_id = p.value ->> 'file'`;
-    const had = new Set(before.map((one) => `${one.step} ${one.file}`));
-    const fresh = put.filter((one) => !had.has(`${one.step} ${one.file}`));
-    if (fresh.length === 0) return undefined;
-    const open = yield* options.filesOpen(
-      org,
-      who,
-      fresh.map((one) => one.file),
-    );
-    return fresh.find((one) => !open.has(one.file));
+    const files = put.map((one) => one.file);
+    const open = yield* options.filesOpen(org, who, files);
+    for (const one of put) {
+      if (open.has(one.file)) continue;
+      const there = yield* seenThere(live, read, who, { ...one, id: one.file });
+      if (there === undefined || (there.offBy ?? who.id) !== who.id) return one;
+    }
+    return undefined;
   });
   /**
-   * The first one named by these commands who isn't in the company. Someone who left may go back on
-   * a record that once named them, so undo works.
+   * The first one named by these commands who isn't in the company. Someone who left may go back
+   * where they were, so undo works.
    */
   const stranger = Effect.fn("SpaceStore.stranger")(function* (
     org: string,
     live: Live,
-    loader: Loader,
+    read: Read,
+    who: Who,
     commands: ReadonlyArray<Cmd>,
   ) {
     if (options.peopleHere === undefined) return undefined;
     const named = peopleIn(live.c, commands);
     if (named.length === 0) return undefined;
     const here = yield* options.peopleHere(org, [...new Set(named.map((one) => one.id))]);
-    for (const one of named) {
-      if (here.has(one.id)) continue;
-      const had = loader.recs.get(one.record);
-      if (had === undefined) return one;
-      if ([had.rec.f[one.field]].flat().includes(one.id)) continue;
-      const once = yield* sql`SELECT 1 FROM kin_engine_changes WHERE rid = ${had.rid}
-        AND (instr(was, ${one.id}) > 0 OR instr(became, ${one.id}) > 0) LIMIT 1`;
-      if (once.length === 0) return one;
-    }
+    for (const one of named)
+      if (!here.has(one.id) && (yield* seenThere(live, read, who, one)) === undefined) return one;
     return undefined;
   });
   /** The one way records are written: saved, logged and told to whoever is looking. */
@@ -602,6 +624,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return { seq, at };
   });
 
+  /** The decimals a field keeps, or none when they may not know there is one. */
+  const placesKept = ({ c, catalog }: Live, who: Who, kind: string, name: string) =>
+    knows(c, who, kind) && canHave(c, who, kind, name)
+      ? (catalog.get(kind)?.live.get(name)?.places ?? 0)
+      : 0;
   /** What some commands come to, with every record they touch read first. Saves nothing. */
   const deciding = Effect.fn("SpaceStore.deciding")(function* (
     org: string,
@@ -620,11 +647,12 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             ? (asKind.get(cmd.id) ?? "")
             : kindOf(cmd.id);
       if (cmd.do === "add" && cmd.as !== undefined) asKind.set(`$${cmd.as}`, cmd.kind);
-      const k = c.kinds[kind];
-      if (k && paused.has(k.space))
+      // One they don't know of is left for `decide`, which answers as if it weren't there.
+      if (kind !== "" && !knows(c, who, kind)) continue;
+      if (paused.has(c.kinds[kind]?.space ?? ""))
         return { no: "This Space is paused.", rule: "paused", step } satisfies Outcome;
       for (const [name, value] of Object.entries(("with" in cmd && cmd.with) || {}))
-        if (tooLarge(value, catalog.get(kind)?.live.get(name)?.places ?? 0))
+        if (tooLarge(value, placesKept(live, who, kind, name)))
           return {
             no: "This is too large.",
             rule: "type",
@@ -637,12 +665,15 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     yield* Effect.gen(() => loader.load(commands, numbers));
     const state = yield* loadedState(org, c, loader);
 
-    const answer = decide(c, state, who, commands, numbers);
-    if ("ask" in answer) return answer satisfies Outcome;
-    if ("no" in answer) {
-      const { at: _, ...no } = answer;
-      return no satisfies Outcome;
+    const decided = decide(c, state, who, commands, numbers);
+    if ("ask" in decided) return decided satisfies Outcome;
+    let taken: Refusal | undefined;
+    if ("no" in decided) {
+      const { at: _, besides, ...no } = decided;
+      if (besides === undefined) return no satisfies Outcome;
+      taken = no;
     }
+    const answer = "no" in decided ? decided.besides! : decided;
     for (const now of answer.wrote)
       for (const column of catalog.get(now.kind)?.live.values() ?? [])
         if (tooLarge(now.f[column.name], column.places))
@@ -652,15 +683,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             step: 0,
             field: column.name,
           } satisfies Outcome;
-    return { loader, state, answer };
+    return { loader, state, answer, taken };
   });
   type Decided = Effect.Success<ReturnType<typeof deciding>>;
-  /** What a decision rests on: every change ever made, the definition and the day. */
+  /** What a decision rests on, in one word: every change ever made, the definition and what is around it. */
   const restsOn = Effect.fn("SpaceStore.restsOn")(function* (org: string, live: Live) {
     const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
       FROM kin_engine_changes WHERE org_id = ${org}`;
-    const day = (yield* options.moment(org)).slice(0, 10);
-    return { seq: last!.seq, definition: live.definition, day };
+    return fingerprint([last!.seq, live.definition, yield* around(org)]);
   });
   const ahead: SpaceStore["ahead"] = (org, who, commands, numbers) =>
     NodeSqliteClient.readOnly(
@@ -668,7 +698,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         Effect.gen(function* () {
           const live = yield* liveOf(org);
           const on = yield* restsOn(org, live);
-          return { ...on, decided: yield* deciding(org, live, who, commands, numbers) };
+          const decided = yield* deciding(org, live, who, commands, numbers);
+          return { on, who, commands, numbers, decided };
         }),
       ),
     );
@@ -699,18 +730,18 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               step: 0,
             } satisfies Outcome;
 
-          const on = ask.ahead && (yield* restsOn(org, live));
           const stands =
             ask.ahead !== undefined &&
-            ask.ahead.seq === on?.seq &&
-            ask.ahead.definition === on.definition &&
-            ask.ahead.day === on.day;
+            ask.ahead.who === who &&
+            ask.ahead.commands === ask.commands &&
+            ask.ahead.numbers === ask.numbers &&
+            ask.ahead.on === (yield* restsOn(org, live));
           const decided = stands
             ? (ask.ahead!.decided as Decided)
             : yield* deciding(org, live, who, ask.commands, ask.numbers);
           if (!("answer" in decided)) return decided;
           const { loader, state, answer } = decided;
-          const shut = yield* shutFile(org, live, who, ask.commands, ask.newFiles);
+          const shut = yield* shutFile(org, live, decided, who, ask.commands, ask.newFiles);
           if (shut)
             return {
               no: "You can't open this file.",
@@ -718,7 +749,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               step: shut.step,
               field: shut.field,
             } satisfies Outcome;
-          const unknown = yield* stranger(org, live, loader, ask.commands);
+          const unknown = yield* stranger(org, live, decided, who, ask.commands);
           if (unknown)
             return {
               no: "This person isn't in the company.",
@@ -742,6 +773,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             const would = wouldSave(live.c, answer.state, who, answer.wrote);
             return { ok: true, seq: last!.seq, wrote, repeat: false, would } satisfies Outcome;
           }
+          if (decided.taken) return decided.taken;
 
           const numbered = new Set(
             Object.keys(ask.numbers ?? {}).flatMap((as) => answer.names[as] ?? []),
@@ -757,11 +789,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ),
     );
 
-  const tooLargeIn = (live: Live, unit: ReadonlyArray<Cmd>): Refusal | undefined => {
+  const tooLargeIn = (live: Live, who: Who, unit: ReadonlyArray<Cmd>): Refusal | undefined => {
     for (const [step, cmd] of unit.entries())
       for (const [field, value] of Object.entries(("with" in cmd && cmd.with) || {})) {
         const kind = cmd.do === "add" ? cmd.kind : kindOf(cmd.id);
-        if (tooLarge(value, live.catalog.get(kind)?.live.get(field)?.places ?? 0))
+        if (tooLarge(value, placesKept(live, who, kind, field)))
           return { no: "This is too large.", rule: "type", step, field };
       }
     return undefined;
@@ -777,7 +809,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             return yield* loadedState(org, live.c, loader);
           });
           const state = yield* stateFor(who, units.flat());
-          const sifted = siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, unit));
+          const sifted = siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, who, unit));
           if (reader === undefined || reader.owner) return { ...sifted.outcome, unseen: 0 };
           const going = sifted.outcome.goes.flatMap((at) => units[at]!);
           const theirs = yield* stateFor(reader, going);
@@ -798,7 +830,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const live = yield* liveOf(org);
         const ids = ask.records.map((one) => one.id);
         for (const kind of new Set(ids.map(kindOfId)))
-          if (live.paused.has(live.c.kinds[kind]?.space ?? ""))
+          if (knows(live.c, who, kind) && live.paused.has(live.c.kinds[kind]!.space))
             return { no: "This Space is paused." };
         const loader = new Loader(sql, org, live.c, live.catalog, who);
         const linking = yield* provide(linkingTo(org, live.catalog, ids));
@@ -1039,7 +1071,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     return yield* reading(
       Effect.gen(function* () {
         const on = yield* restsOn(org, yield* liveOf(org));
-        return { ...on, found: yield* misfits(org, sources, moving) };
+        return { on, found: yield* misfits(org, sources, moving) };
       }),
     );
   });
@@ -1077,12 +1109,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             if (had && had.body !== source.body)
               return no(`Version ${source.version} of ${source.space} is already published.`);
           }
-          const on = before && (yield* restsOn(org, live));
-          const stands =
-            before !== undefined &&
-            before.seq === on?.seq &&
-            before.definition === on.definition &&
-            before.day === on.day;
+          const stands = before !== undefined && before.on === (yield* restsOn(org, live));
           if (ask.moving?.commands.length) yield* settled(org, live, ask.moving);
           const definition = yield* bumped(org);
           if (ask.holds === true) {
