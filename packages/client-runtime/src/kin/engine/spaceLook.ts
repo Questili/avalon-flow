@@ -940,6 +940,7 @@ function needsFirst(
 /**
  * A Space nobody has used yet says so, and leads to the first record. Null when it holds any.
  * What its first list shows comes first: other records often need one of those.
+ * A page whose lists are all closed to the reader says that instead.
  */
 export function kinUnused(
   page: KinEnginePageView,
@@ -949,8 +950,12 @@ export function kinUnused(
   readonly detail: string;
   readonly add: KinEngineDoable | null;
 } | null {
-  if (page.unused !== true) return null;
   const m = resolver(context);
+  // Every list and number this page has is closed to them, and a blank page would look broken.
+  if (page.unused !== true)
+    return page.about === undefined && page.blocks.every((one) => one._tag === "buttons")
+      ? { title: m(COPY.pageClosed), detail: m(COPY.pageClosedAsk), add: null }
+      : null;
   const { main, more } = pageActions(page);
   const adds = [main, ...more].filter((one) => one !== null && one.id === "add");
   const kinds = page.blocks.flatMap((one) => (one._tag === "list" ? [one.kind] : []));

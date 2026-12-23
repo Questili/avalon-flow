@@ -3,6 +3,8 @@ import { msg, part, plural } from "gt-i18n";
 /** The words the engine's screens say for themselves; everything else comes from the Space. */
 export const KIN_ENGINE_COPY = {
   none: msg("None"),
+  pageClosed: msg("You can't see what's on this page"),
+  pageClosedAsk: msg("Ask an owner to open it to you."),
   untitled: msg("No name yet"),
   hiddenRecord: msg("A record you can't open"),
   yes: msg({ context: "the value of a yes or no field" })`Yes`,

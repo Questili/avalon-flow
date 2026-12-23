@@ -95,6 +95,15 @@ describe("spaceLook", () => {
     );
   });
 
+  it("says a page is closed to its reader rather than standing blank", () => {
+    const page = { ...KIN_ENGINE_SAMPLES.invoiceList, unused: false };
+    expect(kinUnused(page, context)).toBeNull();
+    const closed = page.blocks.filter((one) => one._tag === "buttons");
+    expect(kinUnused({ ...page, blocks: closed }, context)?.title).toBe(
+      "You can't see what's on this page",
+    );
+  });
+
   it("doesn't repeat the page's own record or a value every row shares", () => {
     const [packages, visits] = listsOf("clinicPatient");
     expect(rowsOf(packages)).toEqual([
