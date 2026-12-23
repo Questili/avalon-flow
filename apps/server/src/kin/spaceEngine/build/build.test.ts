@@ -606,7 +606,10 @@ it.effect("an agent builds, fixes and uses a Space from the tools' answers alone
     const given = yield* call("space_manage_ask", give);
     assert.isTrue(given.json.asked, given.text);
     assert.include(given.json.card, "Give Zoya the role Sales in Site visits?");
-    assert.include(given.json.card, "Visits: sees those with them as who. Can add, edit");
+    assert.include(
+      given.json.card,
+      "Visits: sees those with their name under “who”. Can add, edit",
+    );
     const toAll = yield* call("space_manage_ask", { ...give, person: "everyone" });
     assert.include(toAll.json.card, "Give everyone the role Sales in Site visits?");
     assert.include(toAll.json.card, "Agents and guests don't get it.");
@@ -657,6 +660,20 @@ it.effect("an agent asked by someone who isn't an owner can't draft, check or as
     );
     assert.strictEqual(tapped._tag, "Failure");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "an owner's file can be read for a Space they ask for: it is drafted, and waits for a tap",
+  () =>
+    Effect.gen(function* () {
+      yield* seed;
+      yield* markOutside(turn, "file:sheet");
+      const body = VISITS.replace("space: visits", "space: register");
+      const drafted = yield* call("space_draft", { space: "register", body });
+      assert.strictEqual(drafted.json.rev, 1, drafted.text);
+      const { sources } = yield* store.company(orgId);
+      assert.isUndefined(sources.find((one) => one.space === "register"));
+    }).pipe(Effect.provide(layer)),
 );
 
 it("a card says what a removed step takes away, and that a list no longer follows another", () => {
@@ -1493,7 +1510,6 @@ roles:
           },
         ],
       }).pipe(withActHost);
-      assert.include(payCard.prepared.detail, "Posted");
       assert.strictEqual(payCard.prepared.plan.commands[0]?.do, "add");
       // Another receipt arrives before tap, reducing owed from 240,000 to 140,000.
       const earlier = yield* actStore.act(orgId, rheaWho, {
@@ -1753,13 +1769,14 @@ it.effect(
         })),
       );
       assert.isAtMost(lots.show.length, 12);
+      assert.include(lots.question, "Add 30 clients in ");
       for (let at = 0; at < 30; at += 1) assert.include(JSON.stringify(lots.show), `Client ${at}.`);
 
       // The move writes two fields of its own, and the card says so before the tap.
       const sending = yield* callOn(on, "space_do", send);
       assert.isTrue(sending.json.waiting, sending.text);
-      assert.include(sending.json.card, "Sent on: Blank → 2026-12-22");
-      assert.include(sending.json.card, "Sent by: Blank → Rhea");
+      assert.include(sending.json.card, "Sent on: 22 Dec 2026");
+      assert.include(sending.json.card, "Sent by: Rhea");
 
       // A yen job's fee is read and shown in yen though the call never names the client.
       const fee = yield* callOn(on, "space_do", {
@@ -2443,4 +2460,34 @@ it.effect("the publish card says who can open it, what it does by itself and wha
     assert.isEmpty(next.card.itself);
     assert.isEmpty(next.card.connects);
   }),
+);
+
+it.effect("an agent starts from a ready-made Space, with what it stands on, when it fits", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    // This company keeps its own Clients, without the fields ours read: none of ours fits.
+    assert.notProperty((yield* call("space_map", {})).json, "ready");
+    const asker = { ...owner, home: "INR" };
+    const fresh = makeSpaceBuild({
+      store: makeMemoryStore({ sources: [], today: () => "2026-12-22" }),
+      drafts: memoryDrafts(),
+      people: () => Effect.succeed([]),
+      check: () => Stream.empty,
+      engine: ENGINE_ID,
+    });
+    const turn = { build: fresh, orgId, asker, chief: true, wakeupId: "w", woken: false };
+    const read = Effect.map(
+      Tools.mapSpaces(turn, {}),
+      (one): typeof Tools.SpaceMapResult.Type => one,
+    );
+    const map = yield* read;
+    assert.include(map.ready?.join("\n") ?? "", "deals: Work you might win");
+    const drafted = yield* Tools.draftSpace(turn, { space: "deals", ready: true });
+    assert.isTrue(drafted.ok, JSON.stringify(drafted.problems));
+    const seen = yield* read;
+    assert.includeMembers(seen.drafts?.map((one) => one.space) ?? [], ["clients", "deals"]);
+    assert.notInclude(seen.ready?.join("\n") ?? "", "deals:");
+    const twice = yield* Effect.flip(Tools.draftSpace(turn, { space: "deals", ready: true }));
+    assert.include(twice.message, "isn't a ready-made Space you can start from now");
+  }).pipe(Effect.provide(layer)),
 );

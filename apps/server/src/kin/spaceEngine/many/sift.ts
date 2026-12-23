@@ -1,6 +1,6 @@
 // sift(): which of many changes the engine takes together, and why each of the others stays out.
 // Beside decide(), pure and in memory, and like it knows no business.
-import { decide, decideInTurns, find, kindOfId } from "../engine.ts";
+import { decide, decideInTurns, find, kindOfId, type Taken } from "../engine.ts";
 import type { C } from "../lang.ts";
 import type { Rec, State } from "../reader.ts";
 import { eyes, fieldFor } from "../sight.ts";
@@ -34,6 +34,20 @@ const withoutRev = (unit: Unit): Unit =>
     const { rev: _, ...rest } = cmd;
     return rest;
   });
+/** Whether this step added something, though its own record may look as it did. */
+const added = (c: C, before: State, [cmd]: Unit, wrote: ReadonlyArray<Rec>) => {
+  const makes =
+    cmd?.do === "move" ? c.kinds[find(before, cmd.id)?.kind ?? ""]?.makes[cmd.by] : undefined;
+  return (
+    makes !== undefined &&
+    wrote.some(
+      (rec) =>
+        rec.kind === makes.kind &&
+        find(before, rec.id) === undefined &&
+        (makes.link === undefined || rec.f[makes.link] === idIn([cmd!])),
+    )
+  );
+};
 
 /**
  * All of them first, since some are only right together. Then each on top of those before it, so one
@@ -65,12 +79,14 @@ function* sift(
     return (
       cmd?.do === "move" &&
       at !== undefined &&
-      c.kinds[kindOfId(cmd.id)]!.d.moves?.[cmd.by]?.to === at
+      c.kinds[kindOfId(cmd.id)]!.d.moves?.[cmd.by]?.to === at &&
+      !c.kinds[kindOfId(cmd.id)]!.d.moves![cmd.by]!.from.includes(at)
     );
   };
   /** Whether a unit the engine took changes nothing. Of a move, only whoever is shown the step is told. */
-  const isIdle = (unit: Unit, before: State, after: State) =>
+  const isIdle = (unit: Unit, before: State, { state: after, wrote }: Taken) =>
     holds(find(before, idIn(unit))) === holds(find(after, idIn(unit))) &&
+    !added(c, before, unit, wrote) &&
     (unit[0]?.do !== "move" || stepOf(unit) !== undefined);
   const settled = function* (
     goes: ReadonlyArray<number>,
@@ -87,7 +103,7 @@ function* sift(
     );
     yield;
     if ("ok" in answer) {
-      const still = new Set(goes.filter((at) => isIdle(units[at]!, state, answer.state)));
+      const still = new Set(goes.filter((at) => isIdle(units[at]!, state, answer)));
       const idle = new Set([...still].map((at) => idIn(units[at]!)));
       return {
         goes: goes.filter((at) => !still.has(at)),
@@ -135,7 +151,7 @@ function* sift(
         left.push({ at, no: "no" in answer ? answer : ALIKE });
         continue;
       }
-      if (isIdle(unit, after, answer.state)) {
+      if (isIdle(unit, after, answer)) {
         same.push(at);
         continue;
       }

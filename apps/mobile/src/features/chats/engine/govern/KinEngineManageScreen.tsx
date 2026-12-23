@@ -170,7 +170,7 @@ function Manage({ target, params }: ManageProps) {
       if (card === undefined)
         return (
           <GovernPage
-            title={gt`Records from mail`}
+            title={gt({ context: "tab, mail that becomes records of a Space" })`From mail`}
             spaceName={shared.spaceName}
             refresh={archiveState.refresh}
           >
@@ -212,23 +212,30 @@ function Parts(props: {
       {() => (
         <>
           <ListSection>
-            <ListRow icon="person.2" label={gt`Who can open it`} onPress={() => onPart("people")} />
+            <ListRow
+              icon="person.2"
+              label={gt({ context: "tab, who can open a Space" })`People`}
+              onPress={() => onPart("people")}
+            />
             <ListRow
               icon="slider.horizontal.3"
               label={gt`Settings`}
-              description={gt`Its name and icon, words, steps, choices and fields.`}
               onPress={() => onPart("settings")}
             />
             <ListRow
               icon="bolt.circle"
-              label={gt`What it does by itself`}
+              label={gt({ context: "tab, what a Space does by itself" })`Automations`}
               onPress={() => onPart("automations")}
             />
-            <ListRow icon="envelope" label={gt`Records from mail`} onPress={() => onPart("mail")} />
+            <ListRow
+              icon="envelope"
+              label={gt({ context: "tab, mail that becomes records of a Space" })`From mail`}
+              onPress={() => onPart("mail")}
+            />
             <ListRow icon="clock" label={gt`Versions`} onPress={() => onPart("versions")} />
             <ListRow
               icon={paused === true ? "play" : "pause"}
-              label={paused === true ? gt`Turn on or archive` : gt`Pause or archive`}
+              label={gt({ context: "tab, whether a Space is on, paused or archived" })`Status`}
               {...(paused === true
                 ? { detail: gt({ context: "state, a Space nobody can change now" })`Paused` }
                 : {})}
@@ -268,7 +275,11 @@ function People(
   const gt = useGT();
   const state = useKinEnginePeople(props.target, props.space);
   return (
-    <GovernPage title={gt`Who can open it`} spaceName={props.spaceName} refresh={state.refresh}>
+    <GovernPage
+      title={gt({ context: "tab, who can open a Space" })`People`}
+      spaceName={props.spaceName}
+      refresh={state.refresh}
+    >
       {(onProblem) => <EngineGovernPeople {...props} state={state} onProblem={onProblem} />}
     </GovernPage>
   );
@@ -279,7 +290,7 @@ function Automations(props: PartProps) {
   const state = useKinEngineAutomations(props.target, props.space);
   return (
     <GovernPage
-      title={gt`What it does by itself`}
+      title={gt({ context: "tab, what a Space does by itself" })`Automations`}
       spaceName={props.spaceName}
       refresh={state.refresh}
     >
@@ -310,7 +321,7 @@ function Status(
   const notesState = useKinEngineNotes(props.target, props.space);
   return (
     <GovernPage
-      title={props.paused ? gt`Turn on or archive` : gt`Pause or archive`}
+      title={gt({ context: "tab, whether a Space is on, paused or archived" })`Status`}
       spaceName={props.spaceName}
       refresh={() => {
         peopleState.refresh();

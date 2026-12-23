@@ -14,9 +14,11 @@ import { sealWords } from "../build/outside.ts";
 import { compileSources } from "../company.ts";
 import type { CompanyDetails } from "../companyDetails.ts";
 import {
+  addsNow,
   canHave,
   decide,
   decideInTurns,
+  eachSteps,
   empty,
   eyes,
   fieldFor,
@@ -829,6 +831,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ),
     );
 
+  const adds: SpaceStore["adds"] = Effect.fn("SpaceStore.adds")(function* (org, who, id) {
+    const live = yield* liveOf(org);
+    if (eachSteps(live.c.kinds[kindOf(id)]).length === 0) return new Map();
+    const loader = new Loader(sql, org, live.c, live.catalog, who);
+    yield* Effect.gen(() => loader.adds(id));
+    return addsNow(live.c, yield* loadedState(org, live.c, loader), who, id);
+  });
+
   /** Records leaving or coming back just as they were, those that can. */
   const returning = (
     put: typeof takenBack,
@@ -1333,6 +1343,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     titles,
     files: (org, ids) => NodeSqliteClient.readOnly(provide(filesNamed(org, ids))),
     ahead,
+    adds,
     act,
     takeBack,
     putBack,

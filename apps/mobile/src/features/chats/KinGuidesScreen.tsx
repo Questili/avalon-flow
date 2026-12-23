@@ -161,11 +161,7 @@ export function KinGuidesScreen({ route }: StaticScreenProps<KinGuidesParams | u
           </ScrollView>
 
           {topic.id === "getting-started" && ownerLevel && target !== null ? (
-            <KinOwnerSetupChecklist
-              environmentId={target.environmentId}
-              orgId={target.orgId}
-              inGuides
-            />
+            <KinOwnerSetupChecklist environmentId={target.environmentId} orgId={target.orgId} />
           ) : null}
 
           <View className="gap-3 rounded-2xl border border-border-subtle bg-grouped-card p-4">

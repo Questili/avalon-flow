@@ -63,7 +63,7 @@ examples:
 export const GUIDE = `A Space is one YAML definition. The app stores records, enforces rules and draws screens. Any unlisted key is refused.
 
 Flow
-1. Call space_map first. Link to existing kinds via \`uses\`; never duplicate one. Keep each Space focused (2–4 kinds) and link Spaces with \`uses:\` rather than cramming a whole company into one Space.
+1. Call space_map first. Start from a \`ready\` one when it fits. Link to existing kinds via \`uses\`; never duplicate one. Keep each Space focused (2–4 kinds) and link Spaces with \`uses:\` rather than cramming a whole company into one Space.
 2. Draft at once; never ask whether to build it, the publish card does. Ask (at most 3) only what changes rules or access and they haven't told you.
 3. space_draft (body, or set/clear for edits) until ok: true -> space_check -> space_publish_ask, with give if they said who should have it. Only an owner's tap publishes. Never drop a live kind or stage.
 
@@ -175,7 +175,7 @@ Automations (top-level): what the Space does by itself from the moment it is pub
     yours: {when: {given: orders, to: holder}, tell: holder} # added with someone there, or changed to them: "Rhea gave you order X"
     asked: {when: {added: requests}, tell: approver} # and the answer: {when: {moved: requests, to: approved}, tell: who}. Whoever did it isn't told
   when is one of: {added: k} | {given: k, to: person field} | {moved: k, to: stage} | {late: k, by: 3} | {due: k, within: 7} | {figure: owed, above: 5000, in: this_month}
-  late and due go by the kind's waits (wait: pay picks one). waits already reminds its own people the day before, on the day and once late. tell goes to each one's bell: use it only to tell others, or earlier.
+  late and due go by the kind's waits (wait: pay picks one). waits already reminds its own people the day before, on the day and once late. tell goes to each one's Home: use it only to tell others, or earlier.
   needs: mail, calendar, or what a connection is called. Until it is connected the automation waits, and the card says so.
 
 Formulas

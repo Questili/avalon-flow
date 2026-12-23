@@ -250,9 +250,7 @@ export function EngineNotes(props: {
             </div>
           ) : null}
 
-          {notes.notes.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{m(KIN_ENGINE_NOTES_COPY.empty)}</p>
-          ) : (
+          {notes.notes.length === 0 ? null : (
             <SpaceSurface className="divide-y divide-border/70">
               {notes.notes.map((note) => (
                 <NoteRow

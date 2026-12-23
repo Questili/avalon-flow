@@ -1,3 +1,4 @@
+import { kinEngineToday } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_LISTS } from "@t3tools/client-runtime/kin/kinLists";
 import { KIN_SPACE_COPY } from "@t3tools/client-runtime/kin/kinSpace";
 import {
@@ -24,6 +25,7 @@ import {
 } from "../../components/ui/select";
 import { Textarea } from "../../components/ui/textarea";
 import { cn } from "../../lib/utils";
+import { EngineDayField } from "../engine/EngineDayField";
 import { toastKinDone } from "../kinUndoToast";
 import type { FieldKit } from "./kit";
 import { ChoiceValue, FieldValue, NoValue, PersonValue } from "./values";
@@ -155,6 +157,17 @@ function FieldEditor(props: {
       </div>
     );
   }
+  if (field.kind === "date")
+    return (
+      <div className="-ms-2 min-w-0">
+        <EngineDayField
+          control={{ id: props.id, variant: "ghost", size: "sm", disabled: busy }}
+          today={kinEngineToday({ ...kit.view, now: kit.now })}
+          value={value}
+          onChange={(next) => void save(next)}
+        />
+      </div>
+    );
   return (
     <span
       className={cn(
@@ -173,7 +186,6 @@ function FieldEditor(props: {
             : kit.m(KIN_SPACE_COPY.empty)
         }
         value={value}
-        date={field.kind === "date"}
         multiline={field.multiline === true}
         onSave={save}
       />
@@ -186,7 +198,6 @@ function TextEditor(props: {
   readonly id: string;
   readonly label: string;
   readonly value: string;
-  readonly date?: boolean;
   readonly disabled?: boolean;
   readonly multiline?: boolean;
   readonly placeholder?: string;
@@ -222,7 +233,7 @@ function TextEditor(props: {
     />
   ) : (
     <Input
-      type={props.date ? "date" : "text"}
+      type="text"
       dir="auto"
       unstyled
       className="w-full"

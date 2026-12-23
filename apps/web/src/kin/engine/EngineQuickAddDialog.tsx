@@ -85,7 +85,14 @@ function EngineQuickAddDialog(props: { readonly request: KinEngineQuickAddReques
           ? `${option.spaceName} · ${option.prefilled.join(", ")}`
           : option.spaceName
       }
-      onDone={() => toastKinDone(option.one, gt`Added.`)}
+      onDone={(answer) => {
+        const made =
+          can.holds !== undefined && answer._tag === "done"
+            ? answer.wrote.find((one) => one.kind === can.kind)
+            : undefined;
+        if (made === undefined) toastKinDone(option.one, gt`Added.`);
+        else host.open(made);
+      }}
       onClose={closeKinEngineQuickAdd}
     />
   );

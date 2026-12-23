@@ -222,7 +222,7 @@ Schedules made before K057 are memory items with `every`, armed by `KinTriggerSe
 
 ### Pings
 
-`kin_ping_ledger(org_id, person, item_id, day)` carries a unique key, so a person is pinged at most once per item per owner day. A ping is a line in the person's bell (`bell/bell.ts`), there at once; what waited out their quiet hours or time away then comes as one push (`bell/KinBell.ts`). Every ping names a next step. A second day without an answer escalates once to the owner's **Waiting on you**.
+`kin_ping_ledger(org_id, person, item_id, day)` carries a unique key, so a person is pinged at most once per item per owner day. A ping is a line on the person's Home (`bell/bell.ts`), there at once; what waited out their quiet hours or time away then comes as one push (`bell/KinBell.ts`). Every ping names a next step. A second day without an answer escalates once to what needs the owner on **Home**.
 
 The ping service persists requests in `kin_ping_items` before delivery and commits the bell's line and the sent ledger in one SQLite transaction, so restart retries cannot duplicate a committed batch. Equal quiet-hour bounds disable quiet hours; windows include the start and exclude the end. Missing or invalid person zones use the org zone; missing or invalid windows use the org quiet hours (none before settings exist).
 

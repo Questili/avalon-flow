@@ -472,7 +472,7 @@ export const spaceTriggerTool = Tool.make("space_trigger", {
     SqlClient.SqlClient,
   ],
   description:
-    "Set up, list, pause, resume, remove or inspect runs of a Space trigger for an owner: when a record is added, reaches a step, becomes late, or a figure crosses a number, tell a person or a chat's people in their bell, or wake an agent with it. Runs with the owner's access. One with `part` comes from its Space: pause it here, or change it with the Space.",
+    "Set up, list, pause, resume, remove or inspect runs of a Space trigger for an owner: when a record is added, reaches a step, becomes late, or a figure crosses a number, tell a person or a chat's people on their Home, or wake an agent with it. Runs with the owner's access. One with `part` comes from its Space: pause it here, or change it with the Space.",
   parameters: SpaceTriggerInput,
   success: SpaceTriggerResult,
 }).annotate(McpSchema.EnabledWhen, enabled);

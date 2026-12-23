@@ -113,7 +113,7 @@ kinds:
       no_plan:
         {
           on: "if(blank(lead), added_by, lead)",
-          while: "open_tasks = 0 and done_tasks = 0",
+          while: "open_tasks = 0 and done_tasks = 0 and days(added_at, today) >= 1",
           say: "Project has no tasks yet",
         }
   milestones:

@@ -8,6 +8,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
+import { chatsShownTo } from "../../chat/recordChat.ts";
 import * as KinChatHub from "../../chat/KinChatHub.ts";
 import * as KinChatRepository from "../../chat/KinChatRepository.ts";
 import { KinChatService } from "../../chat/KinChatServiceKey.ts";
@@ -549,8 +550,9 @@ describe("repoint-chat: generic Space record integration (zero kind names)", () 
         const { chatId } = opened.chat;
         assert.isTrue(yield* personCanReadChat(orgId, dev, chatId));
         assert.isTrue((yield* visibleChatsForPerson(reader, [chatId])).has(chatId));
-        const about = Option.getOrThrow(yield* repo.getChat({ orgId, chatId })).task;
-        assert.deepInclude(about, { key: repairId, space: "workshop", state: "open" });
+        const kept = Option.getOrThrow(yield* repo.getChat({ orgId, chatId }));
+        const [told] = yield* chatsShownTo(orgId, dev, [kept]);
+        assert.deepInclude(told!.task, { key: repairId, space: "workshop", state: "open" });
 
         // Revoke dev's role in workshop and prune -> dev reads it no more, and is removed from the record chat.
         yield* store.setRoles(orgId, { space: "workshop", person: "dev", roles: [], by: "rhea" });

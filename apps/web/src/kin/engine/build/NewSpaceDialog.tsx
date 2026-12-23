@@ -26,7 +26,7 @@ import { retryKinAccess } from "../../kinClient";
 import { useKinAskChief } from "../../kinNavSpaces";
 import { engineIcon } from "../engineIcon";
 import { KinLoadFailed } from "../../KinWorkParts";
-import { SPACE_RAISED, SPACE_ROW_STATES, SpaceHeading, SpaceNote } from "../../space/surfaces";
+import { SPACE_RAISED, SPACE_ROW_STATES, SpaceHeading } from "../../space/surfaces";
 import { useKinHostAt } from "../../useKinHost";
 import { useKinOwnerLevel } from "../../useKinOwnerLevel";
 import type { KinWorkTarget } from "../../useKinWork";
@@ -54,6 +54,11 @@ export function NewSpaceDialog(props: {
   const [picked, setPicked] = useState<KinEngineStarter | null>(null);
 
   const starters = useKinEngineStarters(target, open && owner);
+  // One already in use is in the sidebar; a draft or an archived one is reached from here.
+  const ready =
+    starters._tag === "ready"
+      ? starters.value.starters.filter((one) => one.status !== "live")
+      : undefined;
   const starterUse = useKinEngineStarterUse(target);
 
   const closeAll = () => {
@@ -92,7 +97,7 @@ export function NewSpaceDialog(props: {
   };
 
   const applyPickedStarter = async (starter: KinEngineStarter) => {
-    if (starter.status === "live" || starter.status === "archived") {
+    if (starter.status === "archived") {
       openSpace(starter.space, false);
       return;
     }
@@ -107,8 +112,6 @@ export function NewSpaceDialog(props: {
 
   const statusBadge = (status: KinEngineStarter["status"]) => {
     switch (status) {
-      case "live":
-        return <Badge size="sm" variant="success">{gt`Live`}</Badge>;
       case "draft":
         return <Badge size="sm" variant="info">{gt`Draft`}</Badge>;
       case "archived":
@@ -138,11 +141,6 @@ export function NewSpaceDialog(props: {
           <>
             <DialogHeader>
               <DialogTitle>{gt`What do you need to keep track of?`}</DialogTitle>
-              <DialogDescription>
-                {owner
-                  ? gt`Describe it in your own words to build one with your Chief of staff, or start from a ready-made Space.`
-                  : gt`Describe what your team needs to track and send it to your Chief of staff.`}
-              </DialogDescription>
             </DialogHeader>
             <DialogPanel>
               <div className="flex flex-col gap-5">
@@ -177,7 +175,7 @@ export function NewSpaceDialog(props: {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-muted-foreground">
                           {owner
-                            ? gt`Your Chief of staff builds a draft you can try before anyone sees it.`
+                            ? gt`You get a draft to try first.`
                             : gt`Only an owner can publish Spaces, so this opens a chat to propose one.`}
                         </span>
                         <Button
@@ -196,15 +194,11 @@ export function NewSpaceDialog(props: {
                   )}
                 </div>
 
-                {owner ? (
+                {owner && ready?.length !== 0 ? (
                   <>
                     <Separator />
                     <div className="flex flex-col gap-3">
-                      <SpaceHeading
-                        title={gt`Ready-made Spaces`}
-                        count={starters._tag === "ready" ? starters.value.starters.length : null}
-                        aside={gt`Preview before adding`}
-                      />
+                      <SpaceHeading title={gt`Ready-made Spaces`} />
                       {!online && starters._tag !== "ready" ? (
                         <Alert variant="info">
                           <AlertDescription>
@@ -238,11 +232,9 @@ export function NewSpaceDialog(props: {
                             {gt`Only an owner can browse and add ready-made Spaces.`}
                           </AlertDescription>
                         </Alert>
-                      ) : starters.value.starters.length === 0 ? (
-                        <SpaceNote>{gt`No ready-made Spaces are available yet.`}</SpaceNote>
                       ) : (
                         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                          {starters.value.starters.map((one) => {
+                          {ready?.map((one) => {
                             const Icon = engineIcon(one.icon);
                             return (
                               <button
@@ -345,13 +337,11 @@ export function NewSpaceDialog(props: {
                 aria-busy={starterUse.busy}
                 onClick={() => void applyPickedStarter(picked)}
               >
-                {picked.status === "live"
-                  ? gt`Open ${{ name: picked.name }}`
-                  : picked.status === "draft"
-                    ? gt`Open draft`
-                    : picked.status === "archived"
-                      ? gt`View archived Space`
-                      : gt`Use this Space`}
+                {picked.status === "draft"
+                  ? gt`Open draft`
+                  : picked.status === "archived"
+                    ? gt`View archived Space`
+                    : gt`Use this Space`}
               </Button>
             </DialogFooter>
           </>

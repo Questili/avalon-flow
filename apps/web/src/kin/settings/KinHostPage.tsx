@@ -98,7 +98,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
 
   if (status === null)
     return (
-      <KinSettingsPage purpose={KIN_HOST_COPY.purpose}>
+      <KinSettingsPage>
         <KinHostStatusPart {...props} can={null} taps={null} />
         <KinSettingsSection title={KIN_HOST_COPY.space}>
           {AsyncResult.isFailure(result) ? (
@@ -114,10 +114,11 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
 
   const view = kinHostPageView(status, now);
   return (
-    <KinSettingsPage purpose={KIN_HOST_COPY.purpose}>
+    <KinSettingsPage>
       <KinHostStatusPart
         {...props}
         notices={status.notices ?? []}
+        spaceShown={view.space !== null && view.space.level !== "ok"}
         can={
           !canAct
             ? null
@@ -212,14 +213,7 @@ function HostPage(props: { readonly environmentId: EnvironmentId; readonly orgId
         }
         problem={again.tap.failed}
       >
-        <KinSettingsRow
-          title={view.running}
-          detail={
-            again.tap.done ??
-            view.waiting ??
-            (view.failing.length === 0 ? KIN_HOST_COPY.nothingFailing : null)
-          }
-        />
+        <KinSettingsRow title={view.running} detail={again.tap.done ?? view.waiting} />
       </KinSettingsSection>
 
       <KinPhoneAppsSection environmentId={props.environmentId} now={now} />

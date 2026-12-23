@@ -43,7 +43,7 @@ import { EngineFormField } from "./EngineFormFields";
 import { engineLocale } from "./enginePage";
 import { kinEngineFileChoices, sayKinEngineDone, useKinEngineChoices } from "./useKinEngine";
 
-export const { manyCalls, useMayChangeMany } = makeKinEngineMany(kinHookApp);
+export const { manyCalls, stepNow, useMayChangeMany } = makeKinEngineMany(kinHookApp);
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 /** On iOS a sheet's button loses its first tap to the closing keyboard with "handled". */
@@ -54,7 +54,7 @@ const TYPING = {
 } as const;
 
 /** Says what was saved, with the one Undo that takes all of it back. */
-function useSaid(target: KinWorkTarget, after: () => void) {
+export function useSaid(target: KinWorkTarget, after: () => void) {
   const m = useMessages();
   return (text: string, saved: KinManySaved) => {
     const { undo } = saved;

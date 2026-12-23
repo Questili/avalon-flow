@@ -178,7 +178,7 @@ const path = (suffix = "") =>
     : `/kin/${target.environmentId}/${target.orgId}/${suffix}`;
 
 describe("KinNav and KinShellPhoneBar", () => {
-  it("shows Chats, Files, Waiting on you, then engine Spaces with no legacy entries, and works in 390px sheet + shortcuts", async () => {
+  it("shows Home, Search, Files, then engine Spaces with no legacy entries, and works in 390px sheet + shortcuts", async () => {
     setup(true);
     await using _viewport = keepViewport();
     await page.viewport(390, 844);
@@ -203,12 +203,12 @@ describe("KinNav and KinShellPhoneBar", () => {
     };
     const pathname = () => screen.router!.state.location.pathname;
 
-    // Narrow bottom bar shows Chats, Waiting, the 2 Spaces that wait most, and Files.
+    // Narrow bottom bar shows Home, Chats, the 2 Spaces that wait most, and Files.
     const dock = screen.getByRole("navigation", { name: "Avalon Flow navigation" });
     await expect.element(dock).toBeVisible();
     expect([...dock.element().querySelectorAll("a")].map((a) => a.dataset.kinTab)).toEqual([
+      "home",
       "chats",
-      "waiting",
       "engine:packages",
       "engine:bookings",
       "files",
@@ -220,8 +220,7 @@ describe("KinNav and KinShellPhoneBar", () => {
     const topIds = [...nav.element().querySelectorAll(":scope > ul:first-of-type a")].map((link) =>
       link.getAttribute("data-kin-page"),
     );
-    expect(topIds).toEqual(["chats", "files", "waiting"]);
-    await expect.element(nav.getByLabelText("2 unread")).toBeVisible();
+    expect(topIds).toEqual(["home", "files"]);
     await expect.element(nav.getByLabelText("2 waiting on you")).toBeVisible();
     expect(nav.element().textContent).not.toMatch(/Tasks|Money|Clients|Deals|Lists/);
 
@@ -231,10 +230,8 @@ describe("KinNav and KinShellPhoneBar", () => {
     await userEvent.click(pausedLink);
     await vi.waitFor(() => expect(pathname()).toBe(path("engine/inventory")));
 
-    // Shortcuts ⌘1..⌘6 reach Chats, Files, Waiting, and visible Spaces even with sheet closed.
+    // Shortcuts ⌘1..⌘5 reach Home, Files, and visible Spaces even with sheet closed.
     await userEvent.keyboard("{Meta>}{Control>}3{/Control}{/Meta}");
-    await vi.waitFor(() => expect(pathname()).toBe(path("waiting")));
-    await userEvent.keyboard("{Meta>}{Control>}4{/Control}{/Meta}");
     await vi.waitFor(() => expect(pathname()).toBe(path("engine/bookings")));
     await userEvent.keyboard("{Meta>}{Control>}1{/Control}{/Meta}");
     await vi.waitFor(() => expect(pathname()).toBe(path()));

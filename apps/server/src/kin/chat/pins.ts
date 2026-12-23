@@ -24,13 +24,12 @@ import {
   resolveRecordForViewer,
   whoFor,
 } from "../spaceEngine/service/chatRefs.ts";
-import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { iso } from "../work/recordRows.ts";
 import { KinChatRepository } from "./KinChatRepository.ts";
 import type { PersonIdentity } from "./KinIdentity.ts";
 import { KinRefreshObserver } from "./KinRefreshHub.ts";
 import { actorCanSeeChat, teammatesIn } from "./memberAccess.ts";
-import { chatRefOf } from "./recordChat.ts";
+import { chatRefsFor } from "./recordChat.ts";
 
 const notFound = new KinChatError({
   reason: "not_found",
@@ -124,42 +123,35 @@ const make = Effect.gen(function* () {
   const shownTo = Effect.fn("KinPins.shownTo")(function* (
     { orgId, personId }: PersonIdentity,
     pins: Effect.Success<ReturnType<typeof stored>>,
-    now: number,
   ) {
     const isOwnerLevel = yield* ownerLevel(orgId, personId);
-    const who = yield* whoFor(orgId, personId);
-    const company = yield* (yield* spaceStore()).company(orgId);
+    const refs = yield* chatRefsFor(
+      orgId,
+      personId,
+      pins.map((pin) => pin.recordId),
+    );
     return {
-      pins: yield* Effect.forEach(
-        pins,
-        Effect.fnUntraced(function* (pin) {
-          const pinId = KinChatPinId.make(pin.pinId);
-          const meta = { pinId, pinnedAt: iso(pin.pinnedAt), pinnedBy: pin.pinnedBy };
-          const record = yield* resolveRecordForViewer(orgId, who, pin.recordId, company);
-          // An owner opens all there is. Anyone else isn't told whether it was removed or is hidden.
-          if (record === undefined)
-            return isOwnerLevel
-              ? ({ _tag: "gone", ...meta } as const)
-              : ({ _tag: "hidden", pinId } as const);
-          const { key, space, title, state, stage, dueAt, dueAllDay, late } = yield* chatRefOf(
-            orgId,
-            record,
-            now,
-          );
-          return {
-            ...meta,
-            _tag: "record",
-            key,
-            space,
-            title,
-            state,
-            stage,
-            dueAt,
-            dueAllDay,
-            late,
-          } as const;
-        }),
-      ),
+      pins: pins.map((pin): KinChatPinsResult["pins"][number] => {
+        const pinId = KinChatPinId.make(pin.pinId);
+        const meta = { pinId, pinnedAt: iso(pin.pinnedAt), pinnedBy: pin.pinnedBy };
+        const record = refs.get(pin.recordId);
+        // An owner opens all there is. Anyone else isn't told whether it was removed or is hidden.
+        if (record === undefined)
+          return isOwnerLevel ? { _tag: "gone", ...meta } : { _tag: "hidden", pinId };
+        const { key, space, title, state, stage, dueAt, dueAllDay, late } = record;
+        return {
+          ...meta,
+          _tag: "record",
+          key,
+          space,
+          title,
+          state,
+          stage: stage ?? null,
+          dueAt,
+          dueAllDay,
+          late,
+        };
+      }),
     } satisfies KinChatPinsResult;
   });
 
@@ -172,7 +164,7 @@ const make = Effect.gen(function* () {
   return KinChatPins.of({
     list: Effect.fn("KinPins.list")(function* (people, input) {
       const person = yield* memberOf(people, input, false);
-      return yield* shownTo(person, yield* stored(input), yield* Clock.currentTimeMillis);
+      return yield* shownTo(person, yield* stored(input));
     }, transaction),
     pin: Effect.fn("KinPins.pin")(function* (people, input) {
       const person = yield* memberOf(people, input, true);
@@ -187,12 +179,12 @@ const make = Effect.gen(function* () {
         if (!(yield* canPersonSeeRecord(orgId, reader, record.id))) return yield* notSeen;
       const pins = yield* stored(input);
       const now = yield* Clock.currentTimeMillis;
-      if (pins.some((pin) => pin.recordId === record.id)) return yield* shownTo(person, pins, now);
+      if (pins.some((pin) => pin.recordId === record.id)) return yield* shownTo(person, pins);
       const pinId = SecureRandom.uuidV4Unsafe();
       yield* sql`INSERT INTO kin_chat_pins (org_id, chat_id, record_id, pinned_by_person_id, pinned_at, pin_id)
         VALUES (${orgId}, ${chatId}, ${record.id}, ${person.personId}, ${now}, ${pinId})`;
       yield* refresh.touch(orgId, "pins");
-      return yield* shownTo(person, yield* stored(input), now);
+      return yield* shownTo(person, yield* stored(input));
     }, transaction),
     unpin: Effect.fn("KinPins.unpin")(function* (people, input) {
       const person = yield* memberOf(people, input, true);
@@ -200,7 +192,7 @@ const make = Effect.gen(function* () {
       const pins = yield* sql`DELETE FROM kin_chat_pins
         WHERE org_id = ${orgId} AND chat_id = ${chatId} AND pin_id = ${pinId} RETURNING pin_id`;
       if (pins.length > 0) yield* refresh.touch(orgId, "pins");
-      return yield* shownTo(person, yield* stored(input), yield* Clock.currentTimeMillis);
+      return yield* shownTo(person, yield* stored(input));
     }, transaction),
     pinnedIn: Effect.fn("KinPins.pinnedIn")(function* (people, { orgId, key }) {
       const person = people.find((one) => one._tag === "person" && one.orgId === orgId);

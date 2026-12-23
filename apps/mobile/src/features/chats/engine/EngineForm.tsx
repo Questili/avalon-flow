@@ -1,8 +1,10 @@
+import { kinActLabel, kinActSays } from "@t3tools/client-runtime/kin/engine/act";
 import { kinAmountTexts } from "@t3tools/client-runtime/kin/engine/cells";
 import { KIN_ENGINE_COPY } from "@t3tools/client-runtime/kin/engine/copy";
 import {
   kinFieldSent,
   kinFormCommand,
+  kinFormMark,
   kinFormParts,
   kinFormStart,
   kinRefusal,
@@ -185,7 +187,15 @@ export function EngineForm(props: EngineFormProps) {
     if (command === null) return props.onSaved();
     engineConfirmed(
       doable,
-      { title: saves, message: gt`You can't undo this yourself.` },
+      {
+        title: saves,
+        message: [
+          kinActSays(doable, m),
+          doable.final === true ? gt`You can't undo this yourself.` : null,
+        ]
+          .filter((one) => one !== null)
+          .join(" "),
+      },
       () =>
         void acts.run(doable.label, [command], before, { uploads }).then((done) => {
           if (done) saved();
@@ -195,6 +205,7 @@ export function EngineForm(props: EngineFormProps) {
   };
   const lead = first[0]?.type._tag;
   const alone = doable.asks.length === 1;
+  const markOf = kinFormMark(open ? [...first, ...rest] : first, m);
   const fields = (asks: ReadonlyArray<KinEngineFormField>, leads: boolean) =>
     asks.map((field, index) => (
       <EngineFormField
@@ -207,6 +218,7 @@ export function EngineForm(props: EngineFormProps) {
         value={draft[field.name] ?? ""}
         problem={problemOf(field.name)}
         note={field.type._tag === "person" ? unseen(field.name, m) : null}
+        mark={markOf(field)}
         currency={currency}
         country={props.country}
         disabled={busy}
@@ -242,7 +254,7 @@ export function EngineForm(props: EngineFormProps) {
       contentContainerClassName="gap-5 px-4 pt-4"
       header={
         <SheetHeader
-          title={doable.label}
+          title={kinActLabel(doable, m)}
           dismissDisabled={busy}
           onCancel={props.onClose}
           {...(answer?._tag === "same"

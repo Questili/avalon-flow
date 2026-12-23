@@ -2413,7 +2413,7 @@ describe("digest cards", () => {
     const view = digest(
       routine([row(), row({ title: "Renew the cert" }), row({ section: "ci_red", title: "main" })]),
     );
-    expect(view.eyebrow).toBe("Morning brief");
+    expect(view.eyebrow).toBe("Morning check-in");
     expect(view.rows.map((r) => r.heading)).toEqual(["Overdue", null, "CI failing"]);
   });
 

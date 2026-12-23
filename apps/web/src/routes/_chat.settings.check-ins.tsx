@@ -2,10 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { KinSettingsMoved } from "../kin/KinSettingsView";
 
-// Moved into Kin's Settings; this address goes there once Kin's host is known (before that,
-// Check-ins has nothing to show).
+// Your check-ins are on Profile, everyone's in Scheduled; an old link opens yours.
 function SettingsCheckInsRoute() {
-  return <KinSettingsMoved page="check-ins" fallback={null} />;
+  return <KinSettingsMoved page="profile" fallback={null} />;
 }
 
 export const Route = createFileRoute("/_chat/settings/check-ins")({

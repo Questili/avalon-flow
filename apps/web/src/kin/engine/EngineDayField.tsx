@@ -29,7 +29,7 @@ export function EngineDayField(props: {
   };
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button {...props.control} type="button" variant="outline" />}>
+      <PopoverTrigger render={<Button variant="outline" {...props.control} type="button" />}>
         <CalendarIcon aria-hidden />
         <span className="min-w-0 flex-1 truncate text-start">
           {value === ""
@@ -44,7 +44,8 @@ export function EngineDayField(props: {
           {...(weekStartsOn === undefined ? {} : { weekStartsOn })}
           selected={day}
           {...(day === undefined ? {} : { defaultMonth: day })}
-          onSelect={(next) => pick(next === undefined ? "" : kinWorkDayOf(next))}
+          // Picking the day it already is keeps it: "No day" is what clears it.
+          onSelect={(next) => (next === undefined ? setOpen(false) : pick(kinWorkDayOf(next)))}
         />
         {value === "" ? null : (
           <Button type="button" variant="ghost" size="sm" onClick={() => pick("")}>

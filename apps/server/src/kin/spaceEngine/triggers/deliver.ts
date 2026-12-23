@@ -842,7 +842,7 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       open.length === facts.length ? name : `${name} (${open.length} of them)`,
     );
     const say = action.say?.trim();
-    const lineOf = (what: string) => [what, ...(say ? [say] : [])].join(" · ");
+    const lineOf = (what: string) => [...(say ? [say] : []), what].join(" · ");
     // Words of the owner's own are never lost to another trigger's row about the same thing.
     const about = (what: string) => (say ? `${what}:${triggerId}` : what);
     const giverOf = (fact: Fact) =>

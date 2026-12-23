@@ -46,7 +46,7 @@ import { PeoplePicker } from "./EnginePicker";
 const UNDO_FOR = 15_000;
 
 /** Says what was saved, with the one Undo that takes all of it back. */
-function useSaid(after: () => void) {
+export function useSaid(after: () => void) {
   const m = useMessages();
   return (title: string, saved: KinManySaved) => {
     const { undo } = saved;

@@ -46,7 +46,7 @@ another way.
 ## Use a Space
 
 Live Spaces appear under **Spaces** (or **More spaces**) in the web sidebar and command palette, and
-under **All Spaces → More Spaces** on a phone (the grid at the top of Waiting).
+under **All Spaces → More Spaces** on a phone (the grid at the top of Home).
 
 Each Space shows its figures, charts and lists—as rows, a table on wide screens, a board or a
 calendar. Search, filter, sort, group (on the web) or switch views, and open any record for its
@@ -60,6 +60,11 @@ key); press and hold a row on a phone for quick moves.
   everything the list matches, then set one field, make one move or delete. You are told how many
   will change, and which can't and why, before anything is saved. They change together, and one
   **Undo** takes it all back.
+- **Fill in a column:** choose **Fill in** in a list's menu to type one field down the list, such as
+  marks for a class. Enter goes to the next row, and a column pasted from a spreadsheet fills
+  downward. One **Save** keeps them all; a row that can't be saved stays open and says why.
+- **Steps that add many:** a step that adds one record for each of a list, such as this month's fees,
+  says how many first. One **Undo** takes them all back.
 - **Pin to a chat:** in a record's menu. Everyone in that chat finds it at the top.
 - **Undo:** a short banner offers **Undo** after edits and reversible moves; irreversible changes
   ask you to confirm first.
@@ -108,8 +113,8 @@ something. Say it when you ask for the Space ("tell me two weeks before a contra
 later. The starting Spaces already watch late invoices, renewals and late tasks, and tell people
 when a task or project is given to them.
 
-A record can also wait on a role, such as everyone who approves time off. Each of them finds it in
-**Waiting on you** until one answers. An approval can leave out whoever asked, and when nobody with the role
+A record can also wait on a role, such as everyone who approves time off. Each of them finds it on
+**Home** until one answers. An approval can leave out whoever asked, and when nobody with the role
 can answer, the owners are asked.
 
 The publish card lists every new one in words. If something it needs isn't connected, such as mail,
@@ -117,7 +122,7 @@ The publish card lists every new one in words. If something it needs isn't conne
 
 Each one acts as the owner who published it, with that owner's access, and anything an agent would
 change or send still waits for a tap. To see what each has done, or switch one off without changing
-the Space, open **What it does by itself**. What you switch off stays off when the Space
+the Space, open **Automations**. What you switch off stays off when the Space
 changes.
 
 ## Count working days
@@ -130,20 +135,22 @@ start as your country's usual ones, and your holidays, typed or pasted one on ea
 year's holidays before people ask for those days: after the last holiday listed, only the days off
 each week are left out.
 
+Opening hours are set there too, for a Space that counts hours, such as an answer within four working
+hours. Until you set them, they are nine to five.
+
 Adding a holiday later doesn't change days already saved on a record. Days a Space works out, such as
 a reply date, move the next time someone opens it.
 
 ## Run a Space from any device
 
-An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **Who can open it** and
-**Change the icon** are right there, and **Manage this Space** lists every part: who can open it,
-settings, what it does by itself, records from mail, versions, and pause or archive.
+An owner runs a Space from its **⋯**, on the web or a phone. On a phone, **People** and
+**Change the icon** are right there, and **Manage this Space** lists every part.
 
 - **Settings** changes its name, icon, words, steps, choices, numbers in rules and the fields shown.
   What only changes how it looks is live at once, with **Undo**. A change to rules or steps becomes a
   draft that is checked, and waits for you to publish it. If you take out a step that has records,
   you pick where they go.
-- **Records from mail** turns mail from a sender you choose into records. You say where each field
+- **From mail** turns mail from a sender you choose into records. You say where each field
   comes from and try it on that sender's newest mail before you turn it on. A mail that doesn't read
   cleanly waits for you to look.
 
@@ -163,7 +170,7 @@ Some records follow others, such as a visit its project, and stay hidden from an
 those. If a role would show someone nothing for that reason, you are told before you give it, and
 **Give both** adds the role that opens the rest.
 
-To change it later, open **⋯ → Who can open it**, read what the role lets people see and do, and
+To change it later, open **⋯ → People**, read what the role lets people see and do, and
 choose **Give to everyone**, **Give to someone** or **×** beside a name. **Everyone** is the whole
 team, and whoever joins later. Agents and guests are never part of it. In a Space that holds others,
 a role given there is given in each of them that has it.
@@ -199,6 +206,6 @@ your tap, and publishes as a new version so you can always move forward again.
   and nothing in Avalon Flow changed since it was archived, it comes straight back live; otherwise
   it opens as a draft to check first.
 
-Use **Pause or archive**, which also lists **What was done here**. Bring archived Spaces back from
+Use **Status**, which also lists **What was done here**. Bring archived Spaces back from
 **Archived**, in the sidebar or in **All Spaces** on a phone. Or ask your Chief of staff in your own
 chat and confirm on the card.

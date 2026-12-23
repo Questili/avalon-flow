@@ -41,7 +41,7 @@ const noMailbox = new KinChatError({
 });
 const noLead = new KinChatError({
   reason: "invalid_state",
-  message: "Choose an active lead and your direct chat with that lead.",
+  message: "Choose an active agent and your direct chat with that agent.",
 });
 
 const matchProblem = {
