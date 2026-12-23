@@ -11,6 +11,7 @@ import { blankHint, near, parse, Problem, type Plain } from "./parse.ts";
 import { checkPrints, printsOf, type PrintDef } from "./prints/words.ts";
 import { shapeProblems } from "./shape.ts";
 import { takesProblems } from "./takes.ts";
+import { waitProblems } from "./waits/rules.ts";
 
 export { Problem } from "./parse.ts";
 
@@ -250,7 +251,8 @@ export type Wait = {
   name: string;
   on: string;
   by?: string;
-  who: Node;
+  /** The person a record names. Without one, `on` is a role: everyone who holds it, else the owners. */
+  who?: Node;
   until?: Node;
   while?: Node;
   say?: string;
@@ -433,6 +435,7 @@ export function compile(from: Def | ReadonlyArray<Def>): { c: C; problems: Probl
 function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Problem[] } {
   const joined = combine(defs, alone);
   const { def, homes, added, uses } = joined;
+  const rolesIn = new Map<string | undefined, Def["roles"]>(defs.map((d) => [d?.space, d?.roles]));
   const problems: Problem[] = [...joined.problems];
   const guard = <X>(f: () => X): X | undefined => {
     try {
@@ -1486,12 +1489,21 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
           const p = single ? `${at}.waits` : `${at}.waits.${name}`;
           const s = { place: p, stack: [] };
           if (typeof w?.on !== "string") throw new Problem(p, "Say who it waits `on`.");
-          const who = formula(w.on, p, k);
-          if (who.ty.t !== "person") throw new Problem(p, "`on` must be one person.");
+          const roles = rolesIn.get(homes.get(k)) ?? {};
+          // A field called what a role is called too is the field, as it is in every formula.
+          const isOwn = names(k).includes(w.on);
+          const isRole = !isOwn && Object.hasOwn(roles, w.on);
+          if (/^[a-z]\w*$/.test(w.on) && !isOwn && !isRole && w.on !== "me")
+            throw new Problem(p, `Nobody here is called "${w.on}".`, [
+              ...near(w.on, [...Object.keys(roles), ...names(k)]),
+            ]);
+          const who = isRole ? undefined : formula(w.on, p, k);
+          if (who && who.ty.t !== "person")
+            throw new Problem(p, "`on` must be one person, or a role of this Space.");
           ck.waits.push({
             name,
             on: w.on,
-            who,
+            ...(who ? { who } : {}),
             ...(w.by ? { by: w.by, until: want(formula(w.by, p, k), "date", s, "`by`") } : {}),
             ...(w.while ? { while: want(formula(w.while, p, k), "bool", s, "`while`") } : {}),
             ...(w.say ? { say: w.say } : {}),
@@ -2025,6 +2037,7 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
       : [],
   );
   const c: C = { def, kinds, figures, roles, lists, automations };
+  if (!problems.length) problems.push(...waitProblems(c));
   if (!problems.length)
     for (const ck of Object.values(kinds)) {
       for (const r of [...ck.rules, ...Object.values(ck.only).flat()])
@@ -2066,6 +2079,13 @@ function build(defs: ReadonlyArray<Def>, alone: boolean): { c: C; problems: Prob
     }
   if (!problems.length) problems.push(...takesProblems(c, defs));
   return { c, problems };
+}
+
+/** Whether an answer depends on who is asking, itself or through a value it names. */
+export function asksWho(c: Pick<C, "kinds">, n: Node): boolean {
+  if (n.op === "me") return true;
+  const named = n.op === "value" ? c.kinds[n.kind]?.values[n.name]?.node : undefined;
+  return (named !== undefined && asksWho(c, named)) || inside(n).some((m) => asksWho(c, m));
 }
 
 /** The formulas directly inside this one. */

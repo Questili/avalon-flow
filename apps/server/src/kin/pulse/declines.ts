@@ -59,7 +59,9 @@ const standingOf = Effect.fn("KinDeclines.standing")(function* (
   });
   return [
     (yield* store.record(orgId, EVERYTHING, recordId))?.stage ?? "",
-    ...waits.map((one) => `${one.wait} ${one.holder} ${one.by?.slice(0, 10) ?? ""}`).toSorted(),
+    ...waits
+      .map((one) => `${one.wait} ${one.holders.join()} ${one.by?.slice(0, 10) ?? ""}`)
+      .toSorted(),
   ].join("\n");
 });
 

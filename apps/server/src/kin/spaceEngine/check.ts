@@ -950,6 +950,10 @@ export function check(def: Def | ReadonlyArray<Def>, opts: CheckOpts = {}): Repo
         notice(
           `If someone clears ${w.on} on one of the ${k.name} that is waiting, nobody is waited on until it is filled in again.`,
         );
+      else if (is === "unless left out")
+        notice(
+          `If everyone with the role ${w.on} and every owner is left out of one of the ${k.name}, nobody is asked about it.`,
+        );
       else if (is === "unsure") unsure("holder", at);
       else if (is === "no")
         report(

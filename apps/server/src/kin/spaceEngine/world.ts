@@ -74,7 +74,7 @@ const governing = (k: CKind): Node[] => [
   ...k.rules.map((r) => r.node),
   ...(k.done ? [k.done] : []),
   ...Object.values(k.only).flatMap((rs) => rs.map((r) => r.node)),
-  ...k.waits.flatMap((w) => [w.who, ...(w.while ? [w.while] : [])]),
+  ...k.waits.flatMap((w) => [...(w.who ? [w.who] : []), ...(w.while ? [w.while] : [])]),
   ...(k.unique?.where ? [k.unique.where] : []),
   ...(k.unique?.takesOver?.map((t) => t.node) ?? []),
   ...(k.same?.where ? [k.same.where] : []),

@@ -1291,6 +1291,93 @@ describe("SpaceTriggers", () => {
     }).pipe(Effect.provide(baseLayer)),
   );
 
+  it.effect("tells a person what is given to them, who gave it, and nobody what they did", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      yield* publishLoans(2, "  yours: { when: { given: loans, to: holder }, tell: holder }\n");
+      yield* triggers.tickOrg(orgId);
+      const last = new Map<KinChatId, number>();
+      const news = Effect.fnUntraced(function* (chatId: KinChatId) {
+        yield* triggers.tickOrg(orgId);
+        const all = (yield* noticesIn(chatId)).map((one) => one.body);
+        const from = last.get(chatId) ?? 0;
+        last.set(chatId, all.length);
+        return all.slice(from);
+      });
+      const edit = (by: KinPersonId, id: string, given: Record<string, unknown>) =>
+        writeLoan(by, by === rhea, [{ do: "edit", id, with: given }]);
+
+      // Added with someone in it, changed to someone else, and given back.
+      const { wrote } = yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { item: "Crane", holder: zoya } },
+      ]);
+      const crane = wrote[0]!.id;
+      assert.deepStrictEqual(yield* news(zoyaChat), [
+        "Equipment Loans: Rhea gave you loan “Crane”.",
+      ]);
+      assert.deepStrictEqual(yield* news(ownChat), []);
+      yield* edit(zoya, crane, { holder: rhea });
+      assert.deepStrictEqual(yield* news(ownChat), [
+        "Equipment Loans: Zoya gave loan “Crane” back to you.",
+      ]);
+      yield* edit(rhea, crane, { holder: zoya });
+      assert.deepStrictEqual(yield* news(zoyaChat), [
+        "Equipment Loans: Rhea gave loan “Crane” back to you.",
+      ]);
+
+      // Another change to it, one's own taking, and one nobody has any more are not news.
+      yield* edit(rhea, crane, { due: "2027-01-10" });
+      yield* writeLoan(zoya, false, [
+        { do: "add", kind: "loans", with: { item: "Own", holder: zoya } },
+      ]);
+      const { wrote: brief } = yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { item: "Briefly", holder: zoya } },
+      ]);
+      yield* edit(rhea, brief[0]!.id, { holder: rhea });
+      // Neither is one they can't open.
+      yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { item: "Safe", holder: zoya, private: "yes" } },
+      ]);
+      assert.deepStrictEqual(yield* news(zoyaChat), []);
+      assert.deepStrictEqual(yield* news(ownChat), []);
+
+      // Several in one save are one message, which names those they can open.
+      yield* writeLoan(
+        rhea,
+        true,
+        ["Lens", "Tripod", "Vault"].map((item) => ({
+          do: "add" as const,
+          kind: "loans",
+          with: { item, holder: zoya, private: item === "Vault" ? "yes" : "no" },
+        })),
+      );
+      assert.deepStrictEqual(yield* news(zoyaChat), [
+        "Equipment Loans: Rhea gave you 2 loans: “Lens” and “Tripod”.",
+      ]);
+      yield* writeLoan(
+        rhea,
+        true,
+        Array.from({ length: 7 }, (_, at) => ({
+          do: "add" as const,
+          kind: "loans",
+          with: { item: `Kit ${at}`, holder: zoya },
+        })),
+      );
+      assert.deepStrictEqual(yield* news(zoyaChat), [
+        "Equipment Loans: Rhea gave you 7 loans: “Kit 0”, “Kit 1”, “Kit 2”, “Kit 3”, “Kit 4” and 2 more.",
+      ]);
+
+      const [row] = (yield* triggers.list(as(rhea), { orgId, space: "loans" })).triggers;
+      assert.strictEqual(row!.name, "Tell whoever is put under “Holder” on a loan");
+      const { runs } = yield* triggers.runs(as(rhea), { orgId, triggerId: row!.triggerId });
+      assert.include(
+        runs.map((run) => run.summary),
+        "Equipment Loans: loan “Crane” has someone new under “Holder”. Told Zoya.",
+      );
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
   it.effect("tells each person how many of many they can open, and an agent which", () =>
     Effect.gen(function* () {
       yield* seedCompany();

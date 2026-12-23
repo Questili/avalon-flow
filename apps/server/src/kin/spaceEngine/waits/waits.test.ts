@@ -15,6 +15,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ServerConfig } from "../../../config.ts";
@@ -25,15 +26,20 @@ import * as OpenPeople from "../../open/people.ts";
 import * as KinPersistence from "../../persistence/KinPersistence.ts";
 import { makeMigratedSqliteLayer } from "../../persistence/migratedSqlite.testkit.ts";
 import * as KinPulse from "../../pulse/KinPulse.ts";
+import type { KinPushSettled } from "../../push/KinPushTopics.ts";
+import { stillWaits } from "./reminded.ts";
+import { KinPushSender } from "../../push/KinPushSenderService.ts";
 import { personHoldNow } from "../../triggers/quietHold.ts";
 import { compile, type Def } from "../lang.ts";
 import { decide, empty, type Cmd, type Who } from "../engine.ts";
+import { LEAVE } from "../fixtures/leave.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import * as SpaceRecords from "../service/SpaceRecords.ts";
 import { starterSources } from "../starters/starters.ts";
 import { view } from "../view.ts";
 import { yaml } from "../yaml.ts";
-import { readSpaceWaits } from "./query.ts";
+import { buildPersonMorning, spaceWaitSenses } from "../brief/brief.ts";
+import { readSpaceWaits, readWaitLoads } from "./query.ts";
 import * as SpaceWaits from "./service.ts";
 import { sweepOrg } from "./sweep.ts";
 
@@ -976,5 +982,273 @@ describe("SpaceWaits: Waiting on you, counts, reminders, and done notices", () =
           [["Job 15", "Job 16", "Job 17", "Job 18", "Job 20"]],
         );
       }).pipe(Effect.provide(makeLayer())),
+  );
+});
+
+describe("SpaceWaits: a wait on a role", () => {
+  /** Leave beside nothing else: Dev and Nita approve, Zoya asks, Rhea owns the company. */
+  const seedLeave = Effect.fn("test.seedLeave")(function* (
+    approvers: ReadonlyArray<KinPersonId> = [dev, nita],
+  ) {
+    yield* seedOrg(CLINIC_YAML, false);
+    const store = yield* SpaceRecords.SpaceRecords;
+    const published = yield* store.publish(orgId, {
+      sources: [{ space: "leave", version: 1, body: LEAVE }],
+      over: (yield* store.company(orgId)).definition,
+      checkId: "check-2",
+      by: rhea,
+    });
+    assert.isTrue(published.ok, JSON.stringify(published));
+    yield* holds(zoya, ["team"]);
+    for (const person of approvers) yield* holds(person, ["team", "approver"]);
+  });
+  const holds = Effect.fn("test.holds")(function* (
+    person: KinPersonId,
+    roles: ReadonlyArray<string>,
+  ) {
+    yield* (yield* SpaceRecords.SpaceRecords).setRoles(orgId, {
+      space: "leave",
+      person,
+      roles: [...roles],
+      by: rhea,
+    });
+  });
+  const ask = Effect.fn("test.ask")(function* (
+    person: KinPersonId,
+    called: string,
+    first_day = "2026-12-24",
+  ) {
+    const out = yield* actAs(person, [
+      { do: "add", kind: "requests", with: { called, first_day } },
+    ]);
+    return out.wrote[0]!.id;
+  });
+  /** What waits on each of them, by name, as Waiting on you lists it. */
+  const lists = Effect.fn("test.lists")(function* () {
+    const waits = yield* SpaceWaits.SpaceWaits;
+    const out: Record<string, ReadonlyArray<string>> = {};
+    for (const person of [rhea, dev, nita, zoya])
+      out[person] = (yield* waits.waits(as(person), orgId)).items.map((item) => item.title);
+    return out;
+  });
+  const NOBODY = { rhea: [], dev: [], nita: [], zoya: [] };
+
+  it.effect("waits on everyone who holds it but the asker, until one of them answers", () =>
+    Effect.gen(function* () {
+      yield* seedLeave();
+      const goa = yield* ask(zoya, "Goa");
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, dev: ["Goa"], nita: ["Goa"] });
+      // An approver's own waits on the others.
+      const home = yield* ask(dev, "Home");
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, dev: ["Goa"], nita: ["Goa", "Home"] });
+
+      // Every other reader counts the same people.
+      const moment = "2026-12-22T10:00";
+      const all = yield* readSpaceWaits({
+        orgId,
+        who: { id: "", owner: true, roles: [] },
+        moment,
+      });
+      assert.deepStrictEqual(
+        all.map((one) => [one.title, one.wait, one.holders]),
+        [
+          ["Goa", "answer", ["dev", "nita"]],
+          ["Home", "answer", ["nita"]],
+          ["Goa", "starts", ["dev", "nita"]],
+          ["Home", "starts", ["nita"]],
+        ],
+      );
+      const loads = yield* readWaitLoads(orgId, moment, "2026-12-29");
+      assert.deepStrictEqual(loads.get(dev), { open: 1, late: 0, soon: 1 });
+      assert.deepStrictEqual(loads.get(nita), { open: 2, late: 0, soon: 2 });
+      assert.strictEqual(loads.get(rhea), undefined);
+      const brief = yield* buildPersonMorning({
+        orgId,
+        personId: nita,
+        owner: false,
+        at: BASE_MS,
+        zone: "UTC",
+      });
+      assert.deepStrictEqual(
+        brief.needsYou.map((one) => one.line),
+        ["Goa (Leave): Approve or refuse.", "Home (Leave): Approve or refuse."],
+      );
+
+      yield* actAs(nita, [{ do: "move", id: goa, by: "approve" }]);
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, nita: ["Home"] });
+      yield* actAs(nita, [{ do: "move", id: home, by: "refuse", with: { answer: "Busy" } }]);
+      assert.deepStrictEqual(yield* lists(), NOBODY);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("falls to the owners when nobody who holds it may answer, and follows the role", () =>
+    Effect.gen(function* () {
+      yield* seedLeave([]);
+      yield* ask(zoya, "Goa");
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, rhea: ["Goa"] });
+      // The role given while it waits, and taken away again.
+      yield* holds(dev, ["team", "approver"]);
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, dev: ["Goa"] });
+      // The only approver's own waits on the owner, not on nobody.
+      yield* ask(dev, "Home");
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, rhea: ["Home"], dev: ["Goa"] });
+      yield* holds(dev, ["team"]);
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, rhea: ["Goa", "Home"] });
+      // Someone who left is asked nothing, and what they alone were asked goes on.
+      yield* holds(nita, ["approver"]);
+      assert.deepStrictEqual(yield* lists(), { ...NOBODY, nita: ["Goa", "Home"] });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE kin_people SET removed_at = '2026-12-22T09:00:00.000Z'
+        WHERE org_id = ${orgId} AND person_id = ${nita}`;
+      const waits = yield* SpaceWaits.SpaceWaits;
+      assert.strictEqual((yield* waits.waits(as(rhea), orgId)).total, 2);
+
+      yield* (yield* SpaceRecords.SpaceRecords).pause(orgId, "leave", true, rhea);
+      assert.strictEqual((yield* waits.waits(as(rhea), orgId)).total, 0);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "asks nobody of a record their role doesn't open, and says who holds it to nobody",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* SpaceRecords.SpaceRecords;
+        yield* seedLeave();
+        const { definition } = yield* store.company(orgId);
+        const only = LEAVE.replace(
+          "requests: { see: all, show: all, do: [approve, refuse] }",
+          "requests: { see: \"called != 'Secret'\", show: all, do: [approve, refuse] }",
+        );
+        assert.isTrue(
+          (yield* store.publish(orgId, {
+            sources: [{ space: "leave", version: 2, body: only }],
+            over: definition,
+            checkId: "check-3",
+            by: rhea,
+          })).ok,
+        );
+        yield* ask(zoya, "Secret");
+        assert.deepStrictEqual(yield* lists(), { ...NOBODY, rhea: ["Secret"] });
+        yield* ask(zoya, "Goa");
+        const seen = yield* readSpaceWaits({
+          orgId,
+          who: yield* store.who(orgId, { id: zoya, owner: false }),
+          moment: "2026-12-22T10:00",
+        });
+        assert.deepStrictEqual(
+          seen.map((one) => one.holders),
+          seen.map(() => []),
+        );
+        assert.lengthOf(seen, 4);
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "an agent asking for someone asks the same people, and only the asker is left out",
+    () =>
+      Effect.gen(function* () {
+        yield* seedLeave();
+        const store = yield* SpaceRecords.SpaceRecords;
+        const out = yield* store.act(orgId, yield* store.who(orgId, { id: dev, owner: false }), {
+          requestId: "agent-asks",
+          via: "turn:wake-1",
+          commands: [{ do: "add", kind: "requests", with: { called: "Goa", first_day: TODAY } }],
+        });
+        assert.isTrue("ok" in out, JSON.stringify(out));
+        assert.deepStrictEqual(yield* lists(), { ...NOBODY, nita: ["Goa"] });
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect(
+    "reminds each of them once, and the reminder leaves their phones once one answers",
+    () =>
+      Effect.gen(function* () {
+        yield* seedLeave();
+        const sql = yield* SqlClient.SqlClient;
+        const goa = yield* ask(zoya, "Goa", "2026-12-23");
+        assert.strictEqual((yield* sweepOrg(orgId, BASE_MS)).reminded, 2);
+        assert.strictEqual((yield* sweepOrg(orgId, BASE_MS + 60_000)).reminded, 0);
+        for (const person of [dev, nita])
+          assert.deepStrictEqual(
+            (yield* noticesFor(person)).map((note) => note.body),
+            ["Goa (Leave) is due tomorrow."],
+          );
+        assert.deepStrictEqual(yield* noticesFor(rhea), []);
+        // A check-in reads it once, and knows it is any of the two who can act.
+        const facts = yield* spaceWaitSenses({ orgId, at: BASE_MS + DAY_MS, zone: "UTC" });
+        assert.deepStrictEqual(
+          facts.map((fact) => fact.actor),
+          [{ _tag: "people", personIds: [dev, nita] }],
+        );
+
+        const settled: Array<ReadonlyArray<string>> = [];
+        const push = KinPushSender.of({
+          settle: (_: KinOrgId, { keys }: KinPushSettled) =>
+            Effect.sync(() => void settled.push(keys ?? [])),
+        } as unknown as KinPushSender["Service"]);
+        yield* sql`INSERT INTO kin_push_sent (org_id, person_id, topic, version, message_id, sent_at)
+        SELECT ${orgId}, cm.person_id, 'f:' || m.message_id, 1, m.message_id, ${BASE_MS}
+        FROM kin_messages m JOIN kin_chat_members cm ON cm.org_id = m.org_id
+          AND cm.chat_id = m.chat_id AND cm.person_id IS NOT NULL
+        WHERE m.org_id = ${orgId} AND m.author_kind = 'system'`;
+        yield* sweepOrg(orgId, BASE_MS + 90_000).pipe(Effect.provideService(KinPushSender, push));
+        assert.deepStrictEqual(settled, []);
+        // Approved but not over, so not done: the wait has ended all the same.
+        yield* actAs(nita, [{ do: "move", id: goa, by: "approve" }]);
+        yield* sweepOrg(orgId, BASE_MS + 120_000).pipe(Effect.provideService(KinPushSender, push));
+        assert.deepStrictEqual(settled, [[`engine-wait:${goa}:starts`]]);
+        for (const person of [dev, nita])
+          assert.isFalse(yield* stillWaits(orgId, person, [`engine-wait:${goa}:starts`]));
+        const [about] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM kin_push_about
+        WHERE org_id = ${orgId} AND key = ${`engine-wait:${goa}:starts`}`;
+        assert.strictEqual(about!.n, 2);
+      }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.effect("reads a thousand of them in as many queries as one", () =>
+    Effect.gen(function* () {
+      yield* seedLeave();
+      const store = yield* SpaceRecords.SpaceRecords;
+      const waits = yield* SpaceWaits.SpaceWaits;
+      const who = yield* store.who(orgId, { id: zoya, owner: false });
+      const add = Effect.fnUntraced(function* (count: number) {
+        const out = yield* store.act(orgId, who, {
+          requestId: `many-${count}`,
+          via: "test",
+          commands: Array.from({ length: count }, (_, i) => ({
+            do: "add" as const,
+            kind: "requests",
+            with: { called: `Trip ${count}-${i}`, first_day: TODAY },
+          })),
+        });
+        assert.isTrue("ok" in out, JSON.stringify(out));
+      });
+      let queries = 0;
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (endTime, exit) => {
+            end(endTime, exit);
+            if (typeof span.attributes.get("db.query.text") === "string") queries += 1;
+          };
+          return span;
+        },
+      });
+      const read = Effect.fnUntraced(function* () {
+        queries = 0;
+        const { total } = yield* waits.waits(as(dev), orgId).pipe(Effect.withTracer(tracer));
+        return { total, queries };
+      });
+      yield* add(1);
+      yield* read();
+      const one = yield* read();
+      assert.strictEqual(one.total, 1);
+      assert.isAbove(one.queries, 0);
+      yield* add(499);
+      yield* add(500);
+      assert.deepStrictEqual(yield* read(), { total: 1000, queries: one.queries });
+      assert.strictEqual((yield* waits.waits(as(rhea), orgId)).total, 0);
+    }).pipe(Effect.provide(makeLayer())),
   );
 });

@@ -8,7 +8,9 @@ type Period = (typeof PERIODS)[number];
 export type AutomationDef = {
   when: {
     added?: string;
+    given?: string;
     moved?: string;
+    /** The stage it moves to, or the person field it is given to. */
     to?: string;
     late?: string;
     by?: number;
@@ -30,6 +32,8 @@ export type AutomationDef = {
 };
 export type AutomationWhen =
   | { on: "added"; kind: string }
+  /** Someone is newly in this field, whether it is added with them there or changes to them. */
+  | { on: "given"; kind: string; field: string }
   | { on: "moved"; kind: string; to: string }
   /** Days past the date, or before it when negative. */
   | { on: "late"; kind: string; wait?: string; days?: number }
@@ -51,6 +55,7 @@ const NEED = /^[a-z0-9][a-z0-9 ._-]{0,39}$/i;
 /** The words each kind of `when` may have beside its own. */
 const BESIDE = {
   added: [],
+  given: ["to"],
   moved: ["to"],
   late: ["by", "wait"],
   due: ["within", "wait"],
@@ -113,6 +118,7 @@ function readWhen(
   if (on === undefined || given.length > 1)
     throw new Problem(at, `Say one thing to watch: ${ONS.join(", ")}.`, [
       "{ added: jobs }",
+      "{ given: jobs, to: holder }",
       "{ moved: jobs, to: done }",
       "{ late: jobs, by: 3 }",
       "{ due: jobs, within: 7 }",
@@ -161,6 +167,22 @@ function readWhen(
       `This Space has no kind "${kind}" of its own. An automation belongs in the Space that keeps what it watches.`,
       near(kind, own),
     );
+  if (on === "given") {
+    const people = Object.values(ck.fields).flatMap(({ name, ty }) =>
+      ty.t === "person" || ty.t === "people" ? [name] : [],
+    );
+    if (x.to === undefined)
+      throw new Problem(`${at}.to`, "Say which person field it is given `to`.", people);
+    if (!people.includes(x.to))
+      throw new Problem(
+        `${at}.to`,
+        ck.fields[x.to] === undefined
+          ? `${kind} have no person field "${x.to}".`
+          : `"${x.to}" on ${kind} is not a person.`,
+        near(x.to, people),
+      );
+    return { on, kind, field: x.to };
+  }
   if (on === "added" || on === "moved") {
     if (ck.part !== undefined)
       throw new Problem(

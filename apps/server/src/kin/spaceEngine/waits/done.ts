@@ -15,15 +15,9 @@ import {
   readOpenRecords,
   type OpenRecord,
 } from "./query.ts";
+import { overReminders } from "./reminded.ts";
 import { peopleNames } from "../store/titles.ts";
-import {
-  mayTellNow,
-  oneOrSeveral,
-  waitAboutKey,
-  type carrier,
-  type Reachable,
-  type Told,
-} from "./tell.ts";
+import { mayTellNow, oneOrSeveral, type carrier, type Reachable, type Told } from "./tell.ts";
 
 const encodeRows = Schema.encodeSync(
   Schema.fromJsonString(
@@ -169,12 +163,12 @@ export const sweepDone = Effect.fn("SpaceWaits.sweepDone")(function* (input: {
           ON CONFLICT (org_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq)`;
       }),
     );
-  // A reminder about something finished or gone leaves their phone.
+  // A reminder leaves their phone once it is answered, passed on, finished or gone.
   const push = yield* Effect.serviceOption(KinPushSender);
-  const about = settled.flatMap((one) =>
-    (looked.get(one.kind) ?? []).map((wait) => waitAboutKey(one.id, wait)),
-  );
-  if (Option.isSome(push) && about.length > 0) yield* push.value.settle(orgId, { keys: about });
+  if (Option.isSome(push)) {
+    const keys = yield* overReminders(orgId, moment);
+    if (keys.length > 0) yield* push.value.settle(orgId, { keys });
+  }
   if (input.by === undefined) return 0;
   return yield* tellAskers({ ...input, by: input.by, looked });
 });

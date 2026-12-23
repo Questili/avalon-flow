@@ -109,10 +109,11 @@ export type KinPulseFamily = typeof KinPulseFamily.Type;
 export const KinPulseWake = Schema.Literals(["now", "sweep", "brief"]);
 export type KinPulseWake = typeof KinPulseWake.Type;
 
-/** Who should act: an agent, a person, or the owner. */
+/** Who should act: an agent, a person, any one of several people, or the owner. */
 export const KinPulseActor = Schema.Union([
   Schema.TaggedStruct("agent", { agentId: KinAgentId }),
   Schema.TaggedStruct("person", { personId: KinPersonId }),
+  Schema.TaggedStruct("people", { personIds: Schema.Array(KinPersonId) }),
   Schema.TaggedStruct("owner", {}),
 ]);
 export type KinPulseActor = typeof KinPulseActor.Type;

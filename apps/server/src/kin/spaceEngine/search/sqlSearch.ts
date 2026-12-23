@@ -164,7 +164,8 @@ const matchesIn = (
     field.d.type === "serial" ? [shown(field.name)!] : [],
   );
   const anyone = named.flat();
-  const waiting = k.waits[0]?.who.op === "field" ? k.waits[0].who.name : undefined;
+  const { who: waitsOn } = k.waits[0] ?? {};
+  const waiting = waitsOn?.op === "field" ? waitsOn.name : undefined;
   const first = people.find(({ field }) => field.name === waiting);
   const title = k.d.title === undefined ? undefined : shown(k.d.title);
   // The order `verifyAndScore` puts them in, near enough that a page never drops a better one.

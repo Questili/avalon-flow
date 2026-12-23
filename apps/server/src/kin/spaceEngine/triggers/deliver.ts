@@ -39,11 +39,11 @@ import { textLocale } from "../../work/companyProfile.ts";
 import { outsideIn } from "../build/outside.ts";
 import { namedIn, shownRows } from "../build/records.ts";
 import { listed } from "../build/words.ts";
-import { figureLabel } from "../service/words.ts";
-import type { Company, FigureAsk, SpaceStore } from "../types.ts";
+import { figureLabel, labelOf } from "../service/words.ts";
+import type { Company, FigureAsk, Raw, SpaceStore } from "../types.ts";
 import { peopleNames } from "../store/titles.ts";
 import { EVERYTHING } from "../waits/query.ts";
-import { formatDueDay } from "../waits/tell.ts";
+import { formatDueDay, SHOWN } from "../waits/tell.ts";
 import {
   figureNumber,
   formatAgentPrompt,
@@ -298,8 +298,12 @@ export type Fact =
       readonly when: Exclude<KinEngineTriggerWhen, { readonly _tag: "figure" }>;
       /** For a late record: the date it is late against, whom it waits on, and by which wait. */
       readonly due?: string;
-      readonly holder?: string;
+      readonly holders?: ReadonlyArray<string>;
       readonly wait?: string;
+      /** Whose change it was. Who did something isn't told of it. */
+      readonly by?: string;
+      /** Whom it put in the field, and those among them who had it or added it before. */
+      readonly given?: { readonly to: ReadonlyArray<string>; readonly back: ReadonlyArray<string> };
     }
   | {
       readonly _tag: "figure";
@@ -312,12 +316,27 @@ export type FireCandidate = {
   readonly fireKey: string;
   readonly fact: Fact;
   readonly chain: ChainInfo;
+  /** The save it came with, when what one save brought is told together. */
+  readonly save?: string;
 };
+type RecordFact = Extract<Fact, { readonly _tag: "record" }>;
 
 type Seen = {
   readonly title: string | undefined;
   readonly stage: string | undefined;
   readonly fields: Readonly<Record<string, string>>;
+};
+
+/** Why someone who can open a record may still not hear who has it, by its own cell. */
+const givenShut = (fact: RecordFact, cell: Raw | undefined, personId: string) => {
+  const inIt = typeof cell === "string" ? [cell] : Array.isArray(cell) ? cell : [];
+  return fact.given?.to.includes(personId) === true
+    ? inIt.includes(personId)
+      ? undefined
+      : "can't see that it is theirs"
+    : inIt.length > 0
+      ? undefined
+      : "can't see who has it";
 };
 
 /** What one person can read of a fact, or why it isn't theirs to be told. */
@@ -345,6 +364,10 @@ const seenBy = Effect.fn("SpaceTriggers.seenBy")(function* (
   if (row === undefined) return "can't open this record";
   const { when } = fact;
   if (when._tag === "stage" && row.stage === null) return "can't see its step";
+  if (when._tag === "given") {
+    const shut = givenShut(fact, row.cells[when.field], personId);
+    if (shut !== undefined) return shut;
+  }
   if (when._tag === "late") {
     const hits = yield* readLate({
       orgId,
@@ -364,6 +387,20 @@ const seenBy = Effect.fn("SpaceTriggers.seenBy")(function* (
     stage: row.stage === null ? undefined : stageWord(company.c, row.kind, row.stage),
     fields: shown?.fields ?? {},
   } satisfies Seen;
+});
+
+const titlesFor = Effect.fn("SpaceTriggers.titlesFor")(function* (
+  store: SpaceStore,
+  orgId: KinOrgId,
+  personId: KinPersonId,
+  some: ReadonlyArray<FireCandidate>,
+) {
+  const who = yield* store.who(orgId, {
+    id: personId,
+    owner: yield* ownerLevel(orgId, personId),
+  });
+  const ids = some.flatMap(({ fact }) => (fact._tag === "record" ? [fact.recordId] : []));
+  return yield* store.titles(orgId, who, ids);
 });
 
 /** The ones among many that one person may be told of: as `seenBy`, without reading each in full. */
@@ -392,6 +429,13 @@ const openTo = Effect.fn("SpaceTriggers.openTo")(function* (
   if (when?._tag === "stage")
     for (const id of open)
       if ((yield* store.record(orgId, who, id))?.stage == null) open.delete(id);
+  if (when?._tag === "given")
+    for (const { fact } of some)
+      if (fact._tag === "record" && open.has(fact.recordId)) {
+        const row = yield* store.record(orgId, who, fact.recordId);
+        if (givenShut(fact, row?.cells[when.field], personId) !== undefined)
+          open.delete(fact.recordId);
+      }
   return some.filter(({ fact }) => fact._tag === "record" && open.has(fact.recordId));
 });
 
@@ -437,13 +481,53 @@ const lateSays = (
   return over < 2 ? `${of} is late (due ${day})` : `${of} is ${over} days late (due ${day})`;
 };
 
-/** Many at once, as one line: how many, and never which, so it is the same for all who open them. */
-const manyContext = (
+/** Whoever it is written to by name, who gave it, and what each is called to them. */
+type Given = {
+  readonly to: string;
+  readonly giver: string;
+  readonly titles: ReadonlyMap<string, string>;
+};
+
+/** "Rhea gave you 2 jobs: “A” and “B”", or for anyone else only that someone has them. */
+const givenSays = (
   { c }: Company,
+  when: Extract<KinEngineTriggerWhen, { readonly _tag: "given" }>,
+  facts: ReadonlyArray<RecordFact>,
+  what: string,
+  given: Given | undefined,
+) => {
+  const field = c.kinds[when.kind]?.fields[when.field];
+  if (given === undefined || !facts.every((fact) => fact.given?.to.includes(given.to)))
+    return `${what} ${facts.length === 1 ? "has" : "have"} someone new under “${labelOf(when.field, field?.d)}”`;
+  const { to, giver, titles } = given;
+  const back = facts.every((fact) => fact.given?.back.includes(to));
+  const did =
+    field?.ty.t === "people"
+      ? `put you ${back ? "back " : ""}on ${what}`
+      : back
+        ? `gave ${what} back to you`
+        : `gave you ${what}`;
+  const named = facts.flatMap((fact) => titles.get(fact.recordId) || []);
+  const rest = facts.length - SHOWN;
+  const which =
+    facts.length === 1 || named.length < facts.length
+      ? ""
+      : `: ${listed([...named.slice(0, SHOWN).map((title) => quoteLine(title, TITLE_MAX)), ...(rest > 0 ? [`${rest} more`] : [])])}`;
+  return `${giver} ${did}${which}`;
+};
+
+/**
+ * Many at once, as one line: how many, and which only to someone they were given to, so it is the
+ * same for all others who open them.
+ */
+const manyContext = (
+  company: Company,
   spaceName: string,
   some: ReadonlyArray<FireCandidate>,
   moment: string,
+  given: Given | undefined,
 ): FireContext => {
+  const { c } = company;
   const facts = some.flatMap(({ fact }) => (fact._tag === "record" ? [fact] : []));
   const { when } = facts[0]!;
   const many = kindManyWord(c, when.kind).toLowerCase();
@@ -454,7 +538,9 @@ const manyContext = (
       ? `${facts.length} new ${many}`
       : when._tag === "stage"
         ? `${facts.length} ${many} reached ${stageWord(c, when.kind, when.stage)}`
-        : `${facts.length} ${many} are ${late === facts.length ? "late" : late === 0 ? "due soon" : "late or due soon"}`;
+        : when._tag === "given"
+          ? givenSays(company, when, facts, `${facts.length} ${many}`, given)
+          : `${facts.length} ${many} are ${late === facts.length ? "late" : late === 0 ? "due soon" : "late or due soon"}`;
   return { headline: `${spaceName}: ${said}.`, records: facts.map((fact) => fact.recordId) };
 };
 
@@ -465,6 +551,7 @@ const contextOf = (
   seen: Seen,
   today: string,
   locale: string,
+  given: Given | undefined,
 ): FireContext => {
   const { c } = company;
   if (fact._tag === "figure") {
@@ -487,7 +574,9 @@ const contextOf = (
         : `new ${one}`
       : when._tag === "stage"
         ? `${one} reached ${stageWord(c, when.kind, when.stage)}`
-        : lateSays(company, fact, one, today, locale);
+        : when._tag === "given"
+          ? givenSays(company, when, [fact], one, given)
+          : lateSays(company, fact, one, today, locale);
   return { headline: `${spaceName}: ${said}.`, record: { id: recordId, ...seen } };
 };
 
@@ -549,11 +638,19 @@ const theyAre = Effect.fn("SpaceTriggers.theyAre")(function* (
       fact._tag === "record" && names.some((name) => fields?.[name] !== undefined)
         ? yield* store.record(orgId, EVERYTHING, fact.recordId)
         : undefined;
+    const { by, given, when } = fact._tag === "record" ? fact : {};
     const ids = names.flatMap((name): ReadonlyArray<string> => {
-      if (name === "me") return [trigger.madeBy];
-      const value = row?.cells[name];
-      if (typeof value === "string") return [value];
-      return Array.isArray(value) ? value : byRole(name);
+      // An owner who asked to hear of all of it hears of their own too.
+      if (name === "me" && given === undefined) return [trigger.madeBy];
+      const value =
+        name === "me"
+          ? trigger.madeBy
+          : given !== undefined && when?._tag === "given" && when.field === name
+            ? given.to
+            : row?.cells[name];
+      const people =
+        typeof value === "string" ? [value] : Array.isArray(value) ? value : byRole(name);
+      return people.filter((person) => person !== by);
     });
     for (const id of new Set(ids)) {
       const person = KinPersonId.make(id);
@@ -570,12 +667,18 @@ const reminds = ({ fact }: FireCandidate, person: KinPersonId) =>
   fact._tag === "record" &&
   fact.when._tag === "late" &&
   (fact.when.days ?? 1) === 1 &&
-  fact.holder === person;
+  fact.holders?.includes(person) === true;
 
-/** One of each record: what reached a step twice between two looks is one thing to tell. */
+/**
+ * One of each record: what reached a step twice between two looks is one thing to tell. Giving it to
+ * two people in turn is two.
+ */
 const oncePerRecord = (some: ReadonlyArray<FireCandidate>) => [
   ...new Map(
-    some.map((one) => [one.fact._tag === "record" ? one.fact.recordId : one.fireKey, one] as const),
+    some.map((one) => [
+      one.fact._tag === "record" && one.fact.given === undefined ? one.fact.recordId : one.fireKey,
+      one,
+    ]),
   ).values(),
 ];
 
@@ -645,10 +748,10 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
   const { fireKey } = left[0]!;
   const today = moment.slice(0, 10);
   const locale = yield* textLocale(orgId);
-  const contextFor = (some: ReadonlyArray<FireCandidate>, seen: Seen | undefined) =>
+  const contextFor = (some: ReadonlyArray<FireCandidate>, seen: Seen | undefined, given?: Given) =>
     seen === undefined
-      ? manyContext(company, spaceName, some, moment)
-      : contextOf(company, spaceName, some[0]!, seen, today, locale);
+      ? manyContext(company, spaceName, some, moment, given)
+      : contextOf(company, spaceName, some[0]!, seen, today, locale, given);
   const outsideOf = (some: ReadonlyArray<FireCandidate>) =>
     some.length === 1
       ? outsideBehind(deps.store, orgId, trigger.madeBy, company, some[0]!.fact)
@@ -656,13 +759,16 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
   if (action._tag === "tell_them") {
     const { say } = action;
     const them = yield* theyAre(deps.store, orgId, company, trigger, action.who, facts);
-    const names = yield* peopleNames(orgId, [...them.keys()]);
+    const [{ fact: first }] = facts as [FireCandidate, ...ReadonlyArray<FireCandidate>];
+    const by = first._tag === "record" && first.given !== undefined ? first.by : undefined;
+    const names = yield* peopleNames(orgId, [...them.keys(), ...(by === undefined ? [] : [by])]);
     const told: Array<{
       readonly name: string;
       readonly chatId: KinChatId;
       readonly open: ReadonlyArray<FireCandidate>;
       readonly seen: Seen | undefined;
       readonly outside: ReadonlyArray<string>;
+      readonly given: Given | undefined;
     }> = [];
     const not: Array<string> = [];
     let reminded = false;
@@ -682,7 +788,17 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
       const chatId = yield* personDirectChat(orgId, id);
       if (typeof seen === "string") not.push(`${name} ${seen}`);
       else if (chatId === undefined) not.push(`${name} has no direct chat yet`);
-      else told.push({ name, chatId, open, seen, outside: yield* outsideOf(open) });
+      else {
+        const given =
+          by === undefined
+            ? undefined
+            : {
+                to: id,
+                giver: names.get(by) ?? "Someone",
+                titles: yield* titlesFor(deps.store, orgId, id, open),
+              };
+        told.push({ name, chatId, open, seen, outside: yield* outsideOf(open), given });
+      }
     }
     const missed = not.length === 0 ? "" : ` Not told: ${not.join("; ")}.`;
     if (told.length === 0)
@@ -700,11 +816,11 @@ export const deliverFire = Effect.fn("SpaceTriggers.deliverFire")(function* (
     yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          for (const { chatId, open, seen, outside } of told) {
+          for (const { chatId, open, seen, outside, given } of told) {
             const messageId = KinMessageId.make(
               `space-trig:${shortHash(`${orgId}\0${triggerId}\0${fireKey}\0${chatId}`, 32)}`,
             );
-            const body = formatNoticeBody(contextFor(open, seen), say);
+            const body = formatNoticeBody(contextFor(open, seen, given), say);
             yield* postSystemNotice(deps, orgId, chatId, messageId, body, now);
             yield* stampNotice(orgId, messageId, outside);
           }
