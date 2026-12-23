@@ -1,14 +1,10 @@
-import { kinImportKinds } from "@t3tools/client-runtime/kin/engine/transfer";
+import { useKinImport, type KinImportCalls } from "@t3tools/client-runtime/kin/engine/importing";
 import { kinImportBase64, kinImportTooBig } from "@t3tools/client-runtime/kin/kinImport";
 import {
   KIN_ENGINE_TRANSFER_MAX_ROWS,
   type KinEngineCard,
-  type KinEngineTransferApplied,
-  type KinEngineTransferCheck,
   type KinEngineTransferSource,
-  type KinEngineTransferUndone,
 } from "@t3tools/contracts";
-import * as Redacted from "effect/Redacted";
 import { useGT, useLocale } from "gt-react";
 import { CheckIcon, ClipboardPasteIcon, RotateCcwIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
@@ -26,36 +22,14 @@ import {
 import { Spinner } from "../../components/ui/spinner";
 import { Textarea } from "../../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
-import { cn, randomUUID } from "../../lib/utils";
+import { cn } from "../../lib/utils";
 import { KinConfirm } from "../KinConfirm";
+import { kinHookApp } from "../kinHookApp";
 import { SpaceHeading, SpaceSurface } from "../space/surfaces";
 import type { KinWorkTarget } from "../useKinWork";
-import { EngineImportReview, NO_ANSWERS, type ImportAnswers } from "./EngineImportReview";
+import { EngineImportReview } from "./EngineImportReview";
 import { EngineImportRuns, EngineImportUndone } from "./EngineImportRuns";
-import { useEngineImportCalls, type EngineImportCalls } from "./engineTransferCalls";
-
-/** Files the host turns into rows first; everything else is read as rows of text. */
-const SHEET_FILE = /\.(?:pdf|xlsx?)$/iu;
-type ChosenFile = Extract<KinEngineTransferSource, { readonly _tag: "file" }>;
-
-/** A checked file, with the answers it was checked with. */
-interface Review {
-  readonly check: KinEngineTransferCheck;
-  readonly source: KinEngineTransferSource;
-  readonly label: string;
-  readonly answers: ImportAnswers;
-  /** One for each check, so sending an import again after a lost reply never adds it twice. */
-  readonly requestId: string;
-}
-
-/** What is asked for along with a file: only what was settled. */
-const settledIn = ({ mapping, edits, links, skipRows, keepBoth }: ImportAnswers) => ({
-  ...(mapping === undefined ? {} : { mapping }),
-  ...(Object.keys(edits).length === 0 ? {} : { edits }),
-  ...(Object.keys(links).length === 0 ? {} : { links }),
-  ...(skipRows.length === 0 ? {} : { skipRows }),
-  ...(keepBoth.length === 0 ? {} : { keepBoth }),
-});
+import { importCalls } from "./engineTransferCalls";
 
 /**
  * Brings a spreadsheet's rows into one kind of record: checked whole, settled row by row, added all
@@ -68,141 +42,26 @@ export function EngineImportPanel(props: {
   readonly kind?: string | undefined;
   readonly online: boolean;
   readonly zone?: string | undefined;
-  readonly calls?: EngineImportCalls | undefined;
+  readonly calls?: KinImportCalls | undefined;
 }) {
   const gt = useGT();
-  const live = useEngineImportCalls(props.target);
-  const calls = props.calls ?? live;
   const { online, space, target } = props;
-  const { orgId } = target;
-  const kinds = kinImportKinds(space);
-
-  const [picked, setPicked] = useState(props.kind ?? kinds[0]?.kind ?? "");
-  const [review, setReview] = useState<Review | null>(null);
-  const [applied, setApplied] = useState<KinEngineTransferApplied | null>(null);
-  const [undone, setUndone] = useState<KinEngineTransferUndone | null>(null);
-  const [busy, setBusy] = useState<"checking" | "importing" | "undoing" | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const calls = props.calls ?? importCalls(target.environmentId);
+  const importing = useKinImport({
+    orgId: target.orgId,
+    space,
+    kind: props.kind,
+    online,
+    calls,
+    newId: kinHookApp.newId,
+  });
+  const { adds, applied, blocked, book, busy, kinds, locked, picked, review, undone } = importing;
+  const { problem, setProblem } = importing;
   const [asking, setAsking] = useState<{ readonly batch: string; readonly label: string } | null>(
     null,
   );
-  /** How often what was imported changed from here, so the earlier imports are read again. */
-  const [changes, setChanges] = useState(0);
-  /** A statement that opens with a password, held only until it is read. */
-  const [locked, setLocked] = useState<{
-    readonly file: ChosenFile;
-    readonly wrong: boolean;
-  } | null>(null);
-  /** Whether the statement under review adds up to its own balances. */
-  const [adds, setAdds] = useState<string | null>(null);
-  /** The workbook under review, when it has other sheets to read instead. */
-  const [book, setBook] = useState<{
-    readonly file: ChosenFile;
-    readonly sheet: string;
-    readonly sheets: ReadonlyArray<string>;
-  } | null>(null);
-  const sending = useRef(false);
-
   const { paused } = space;
-  const blocked = !online || paused || busy !== null;
   const kindName = kinds.find((one) => one.kind === picked)?.many ?? "";
-
-  /** One thing at a time, however quickly a button is pressed twice. */
-  const once = async (what: NonNullable<typeof busy>, run: () => Promise<string | null>) => {
-    if (sending.current || !online) return;
-    sending.current = true;
-    setBusy(what);
-    setProblem(null);
-    const said = await run();
-    sending.current = false;
-    setBusy(null);
-    setProblem(said);
-  };
-  const look = async (source: KinEngineTransferSource, label: string, answers: ImportAnswers) => {
-    const answer = await calls.check({
-      orgId,
-      space: space.space,
-      kind: picked,
-      source,
-      ...settledIn(answers),
-    });
-    if (!answer.ok) return answer.problem;
-    const { upload, mapping } = answer.value;
-    setReview({
-      check: answer.value,
-      // The host keeps the file for now, so it is sent once.
-      source:
-        upload !== undefined && source._tag === "file"
-          ? { _tag: "upload", name: source.name, upload }
-          : source,
-      label,
-      answers: { ...answers, mapping },
-      requestId: randomUUID(),
-    });
-    setApplied(null);
-    setUndone(null);
-    return null;
-  };
-  const check = (source: KinEngineTransferSource, label: string, answers: ImportAnswers) =>
-    once("checking", () => look(source, label, answers));
-  /** A workbook's or a bank's rows as a table, which is then matched and checked like any other. */
-  const readSheet = (
-    file: ChosenFile,
-    how: { readonly password?: string; readonly sheet?: string } = {},
-  ) =>
-    once("checking", async () => {
-      const answer = await calls.statement({
-        orgId,
-        name: file.name,
-        data: file.data,
-        ...(how.password === undefined ? {} : { password: Redacted.make(how.password) }),
-        ...(how.sheet === undefined ? {} : { sheet: how.sheet }),
-      });
-      if (!answer.ok) return answer.problem;
-      if (answer.value._tag === "password") {
-        setLocked({ file, wrong: answer.value.wrong });
-        return null;
-      }
-      setLocked(null);
-      const { said, sheet, sheets } = answer.value;
-      setAdds(said ?? null);
-      setBook(sheet === undefined || sheets === undefined ? null : { file, sheet, sheets });
-      return look({ _tag: "paste", text: answer.value.csv }, file.name, NO_ANSWERS);
-    });
-  const choose = (source: KinEngineTransferSource, label: string) => {
-    setAdds(null);
-    setBook(null);
-    void (source._tag === "file" && SHEET_FILE.test(source.name)
-      ? readSheet(source)
-      : check(source, label, NO_ANSWERS));
-  };
-  const apply = ({ source, answers, check: checked, requestId }: Review) =>
-    once("importing", async () => {
-      const answer = await calls.apply({
-        orgId,
-        space: space.space,
-        kind: picked,
-        fingerprint: checked.fingerprint,
-        requestId,
-        source,
-        ...settledIn(answers),
-        mapping: checked.mapping,
-      });
-      if (!answer.ok) return answer.problem;
-      setApplied(answer.value);
-      setReview(null);
-      setChanges((count) => count + 1);
-      return null;
-    });
-  const undo = (batch: string) =>
-    once("undoing", async () => {
-      const answer = await calls.undo({ orgId, batch });
-      if (!answer.ok) return answer.problem;
-      setUndone(answer.value);
-      setApplied(null);
-      setChanges((count) => count + 1);
-      return null;
-    });
 
   return (
     <div className="flex flex-col gap-6" data-engine-import aria-busy={busy !== null || undefined}>
@@ -243,7 +102,7 @@ export function EngineImportPanel(props: {
               <RotateCcwIcon />
               {gt`Undo this import`}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setApplied(null)}>
+            <Button size="sm" variant="ghost" onClick={importing.startOver}>
               {gt`Import another`}
             </Button>
           </div>
@@ -262,7 +121,7 @@ export function EngineImportPanel(props: {
                 disabled={busy !== null}
                 value={picked}
                 onValueChange={(next) => {
-                  if (typeof next === "string") setPicked(next);
+                  if (typeof next === "string") importing.pickKind(next);
                 }}
               >
                 <SelectTrigger id="engine-import-kind" size="sm" className="w-full sm:w-64">
@@ -283,19 +142,16 @@ export function EngineImportPanel(props: {
               disabled={blocked}
               checking={busy === "checking"}
               onProblem={setProblem}
-              onChoose={choose}
+              onChoose={(source, label) => void importing.choose(source, label)}
             />
           ) : (
             <Unlock
-              name={locked.file.name}
+              name={locked.name}
               wrong={locked.wrong}
               disabled={blocked}
               checking={busy === "checking"}
-              onOpen={(password) => void readSheet(locked.file, { password })}
-              onCancel={() => {
-                setLocked(null);
-                setProblem(null);
-              }}
+              onOpen={(password) => void importing.unlock(password)}
+              onCancel={importing.startOver}
             />
           )}
         </>
@@ -314,10 +170,7 @@ export function EngineImportPanel(props: {
               size="xs"
               variant="ghost"
               disabled={busy !== null}
-              onClick={() => {
-                setReview(null);
-                setProblem(null);
-              }}
+              onClick={importing.startOver}
             >
               {gt`Start over`}
             </Button>
@@ -334,8 +187,7 @@ export function EngineImportPanel(props: {
                 disabled={blocked}
                 value={book.sheet}
                 onValueChange={(next) => {
-                  if (typeof next === "string" && next !== book.sheet)
-                    void readSheet(book.file, { sheet: next });
+                  if (typeof next === "string") void importing.pickSheet(next);
                 }}
               >
                 <SelectTrigger id="engine-import-sheet" size="sm" className="w-full sm:w-64">
@@ -360,9 +212,7 @@ export function EngineImportPanel(props: {
             check={review.check}
             answers={review.answers}
             busy={blocked}
-            onAnswer={(change) =>
-              void check(review.source, review.label, { ...review.answers, ...change })
-            }
+            onAnswer={(change) => void importing.answer(change)}
           />
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <p className="text-xs text-muted-foreground">
@@ -373,7 +223,7 @@ export function EngineImportPanel(props: {
             <Button
               disabled={!review.check.ready || blocked}
               aria-busy={busy === "importing"}
-              onClick={() => void apply(review)}
+              onClick={() => void importing.apply()}
               data-engine-import-submit
             >
               {busy === null ? <CheckIcon /> : <Spinner />}
@@ -393,7 +243,8 @@ export function EngineImportPanel(props: {
 
       {picked === "" ? null : (
         <EngineImportRuns
-          key={`${picked}:${changes}`}
+          key={picked}
+          changes={importing.changes}
           target={target}
           space={space.space}
           kind={picked}
@@ -417,7 +268,7 @@ export function EngineImportPanel(props: {
               }
         }
         onConfirm={() => {
-          if (asking !== null) void undo(asking.batch);
+          if (asking !== null) void importing.undo(asking.batch);
         }}
         onClose={() => setAsking(null)}
       />
