@@ -475,6 +475,7 @@ export function commands(c: C, s: State, sl: Slice, more = 0): Cmd[] {
         out.push({ do: "reverse", id: r.id });
         continue;
       }
+      out.push({ do: "reverse", id: r.id });
       const empty = blanks(k!, r);
       if (empty.length) {
         const fill = Object.fromEntries(

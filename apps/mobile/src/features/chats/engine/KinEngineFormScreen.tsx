@@ -6,7 +6,7 @@ import {
   type KinPickAdd,
 } from "@t3tools/client-runtime/kin/engine/picks";
 import type { KinEngineDoable, KinEngineRow } from "@t3tools/contracts";
-import { useLocale, useMessages } from "gt-react-native";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useId, useRef, useState } from "react";
 
 import { useHardwareBack } from "../../../lib/backHandler";
@@ -21,6 +21,7 @@ import { EngineForm } from "./EngineForm";
 import { engineLocale } from "./enginePage";
 import {
   kinEngineFileChoices,
+  sayKinEngineDone,
   useKinEngineChoices,
   useKinEngineSend,
   useKinEngineSpaceOf,
@@ -53,6 +54,7 @@ export function KinEngineFormScreen({ route }: StaticScreenProps<Params>) {
 function Form(props: { readonly target: KinWorkTarget; readonly params: Params }) {
   const { target, params } = props;
   const navigation = useNavigation();
+  const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const now = useNowMinuteMs();
@@ -67,7 +69,7 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
   useHardwareBack(busy, () => true);
   const home = useKinHomeCurrency(target);
   const { zone } = useKinWorkZone(target);
-  const { send } = useKinEngineSend(target, params.space);
+  const { send, sayAdded } = useKinEngineSend(target, params.space);
   const spaceOf = useKinEngineSpaceOf(target, params.space);
   const choices = useKinEngineChoices(target, params.space);
   const uploads = useKinEngineUploads(target);
@@ -90,6 +92,11 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
       uploadFile={uploads.upload}
       send={async (commands, before, files) => {
         const said = await send(commands, before, files);
+        const [added, another] = commands;
+        if (into === undefined && added?.do === "add" && another === undefined)
+          sayAdded(added, said);
+        if (said._tag === "done" && params.doable.id === "reverse")
+          sayKinEngineDone(target, gt`Removed`, null);
         if (said._tag === "done" && into !== undefined)
           give(kinPickAdded(into.add, said, commands, m));
         return said;
@@ -123,7 +130,9 @@ function Form(props: { readonly target: KinWorkTarget; readonly params: Params }
         uploads.saved();
         saved.current = true;
         leave();
-        navigation.goBack();
+        // The page underneath was about the record that is gone now.
+        const isGone = params.doable.id === "reverse" && params.about?.id === params.row?.id;
+        navigation.dispatch(StackActions.pop(isGone ? 2 : 1));
       }}
       onOpen={(row) =>
         navigation.dispatch(
