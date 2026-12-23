@@ -74,19 +74,15 @@ export const KIN_BILLS = {
     number: "Bill number",
   },
   action: {
-    keep: "Keep",
-    edit: "Edit",
-    drop: "Drop",
     addAnyway: "Add anyway",
     dismiss: "Dismiss",
-    byHand: "Enter by hand",
     readAgain: "Read again",
     fix: "Fix and keep",
   },
   /** A bill not read cleanly, its read filled in for the person to finish and keep. */
   fix: {
     title: "Fix and keep",
-    hint: "What Avalon Flow read is filled in. Fill in what's missing, and it's kept as an expense.",
+    hint: "What Avalon Flow read is filled in. Fill in what's missing, and it's kept.",
     currency: "Currency",
     needed: "Needed",
     /** Each needed figure as the "Still needed" line names it. */
@@ -189,13 +185,9 @@ export const kinBillAsFile = (file: { readonly name: string; readonly mimeType: 
 // One bill on the review list
 
 export type KinBillAction =
-  | "keep"
-  | "edit"
-  | "drop"
   | "addAnyway"
   | "dismiss"
   | "openDuplicate"
-  | "byHand"
   | "readAgain"
   | "fix"
   | "openExpense";
@@ -228,7 +220,7 @@ export interface KinBillRowView {
   readonly currencyNote: string | null;
   readonly problem: string | null;
   readonly actions: ReadonlyArray<KinBillAction>;
-  /** The expense made for it, which Keep, Edit, Drop and its link act on. */
+  /** The record made for it, which its link opens. */
   readonly expense: { readonly key: KinRecordKey; readonly rev: number } | null;
   readonly duplicateOf: KinRecordKey | null;
   /** Why "Keep all" left it, in the host's words, until the list reads again. */
@@ -297,19 +289,16 @@ function actionsOf(row: KinBillRow): ReadonlyArray<KinBillAction> {
   switch (row.state) {
     case "read":
       // Not kept yet: its figures are looked over, then kept. Keep all leaves some to this.
-      return row.expense === undefined ? ["fix", "dismiss"] : ["keep", "edit", "drop"];
+      return ["fix", "dismiss"];
     case "duplicate":
       return row.duplicateOf === undefined
         ? ["addAnyway", "dismiss"]
         : ["addAnyway", "dismiss", "openDuplicate"];
-    case "unreadable": {
-      // Anything read is finished in place; a blank read is entered by hand.
-      const first = kinBillReadAny(row.read) ? "fix" : "byHand";
+    case "unreadable":
       // A clean read in question, or a photo Kin can't read, reads the same again.
       return row.readClean === true || row.wrongKind === true
-        ? [first, "dismiss"]
-        : [first, "readAgain", "dismiss"];
-    }
+        ? ["fix", "dismiss"]
+        : ["fix", "readAgain", "dismiss"];
     case "kept":
     case "dropped":
       return row.expense === undefined ? [] : ["openExpense"];
@@ -317,11 +306,6 @@ function actionsOf(row: KinBillRow): ReadonlyArray<KinBillAction> {
       return [];
   }
 }
-
-const kinBillReadAny = (read: KinBillRead) =>
-  [read.vendor, read.date, read.amount, read.tax, read.category, read.number].some(
-    (value) => blank(value) !== null,
-  );
 
 // The host's own words for a bill whose date alone was left blank, alone or before the agent's.
 const DATE_ONLY = /^Couldn't read: date(?:\.|$)/;
@@ -827,31 +811,6 @@ export function kinBillReader<Lead extends { readonly domain: string; readonly r
     live[0] ??
     null
   );
-}
-
-/**
- * "Enter by hand" on a bill Kin couldn't read: the new-expense form with the bill's file as its
- * receipt and what was read in its fields. An amount goes in only in the company's own currency,
- * which the form takes it in; a category only when it is one of the list's.
- */
-export function kinBillExpenseStart(
-  row: Pick<KinBillRow, "read" | "file">,
-  home: string,
-  categories: ReadonlyArray<string>,
-) {
-  const { read } = row;
-  const category = categories.find(
-    (one) => one.toLowerCase() === read.category?.trim().toLowerCase(),
-  );
-  const amount = blank(read.amount);
-  const vendor = blank(read.vendor);
-  return {
-    receipt: row.file.attachmentId,
-    ...(vendor === null ? {} : { title: vendor, vendor }),
-    ...(blank(read.date) === null ? {} : { paidOn: blank(read.date) ?? "" }),
-    ...(amount === null ? {} : { amount, currency: read.currency ?? home }),
-    ...(category === undefined ? {} : { category }),
-  };
 }
 
 // Fix and keep: a bill not read cleanly, finished by the person

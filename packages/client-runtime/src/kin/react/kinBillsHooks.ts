@@ -49,7 +49,7 @@ const kinBillBatchOf = (
   batchId: string,
 ): KinBillBatchSummary | null => batches.find((batch) => batch.batchId === batchId) ?? null;
 
-export type KinBillTap = "keep" | "drop" | "addAnyway" | "dismiss" | "readAgain";
+export type KinBillTap = "addAnyway" | "dismiss" | "readAgain";
 
 /** Bills added in bulk on one app's client: the batches, one batch's bills and its taps. */
 export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsUses) {
@@ -142,8 +142,6 @@ export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsU
   function useKinBillActions(target: KinScreenTarget, batchId: string, refresh: () => void) {
     const { environmentId, orgId } = target;
     const allowed = useAtomValue(kinClient.billsKeepRead.permissionAtom(environmentId));
-    const confirm = useAtomCommand(kinClient.workConfirm, { reportFailure: false });
-    const decline = useAtomCommand(kinClient.workDecline, { reportFailure: false });
     const addAnyway = useAtomCommand(kinClient.billsAddAnyway, { reportFailure: false });
     const dismiss = useAtomCommand(kinClient.billsDismiss, { reportFailure: false });
     const readAgain = useAtomCommand(kinClient.billsReadAgain, { reportFailure: false });
@@ -164,16 +162,9 @@ export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsU
     const send = (
       view: KinBillRowView,
       tap: KinBillTap,
-    ): (() => Promise<AtomCommandResult<unknown, unknown>>) | null => {
+    ): (() => Promise<AtomCommandResult<unknown, unknown>>) => {
       const sha256 = view.row.sha256;
       switch (tap) {
-        case "keep":
-        case "drop": {
-          const expense = view.expense;
-          if (expense === null) return null;
-          const input = { orgId, key: expense.key, rev: expense.rev };
-          return () => (tap === "keep" ? confirm : decline)({ environmentId, input });
-        }
         case "addAnyway":
           return () =>
             addAnyway({
@@ -193,11 +184,10 @@ export function makeKinBillsHooks<R, ER>(app: KinHookApp<R, ER>, uses: KinBillsU
       problem,
       kept,
       act: async (view: KinBillRowView, tap: KinBillTap) => {
-        const request = send(view, tap);
-        if (request === null || busy !== null) return;
+        if (busy !== null) return;
         setBusy(view.key);
         setProblem(null);
-        const outcome = await kinListSend({ online, send: request });
+        const outcome = await kinListSend({ online, send: send(view, tap) });
         setBusy(null);
         if (outcome.ok) {
           ids.current.delete(`${tap}:${view.row.sha256}`);

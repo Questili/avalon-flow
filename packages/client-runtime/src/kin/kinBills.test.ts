@@ -2,7 +2,6 @@
 import {
   KinBillsKeepReadChanged,
   KinChatError,
-  parseKinMoney,
   type KinBillBatchSummary,
   type KinBillRow,
   type KinBillsListResult,
@@ -21,7 +20,6 @@ import {
   kinBillCardButtons,
   kinBillCardKeep,
   kinBillReader,
-  kinBillExpenseStart,
   kinBillFileRefusal,
   kinBillFixFirstNeed,
   kinBillFixInput,
@@ -62,7 +60,6 @@ describe("a bill on the review list", () => {
   it("says its state and offers what that state allows", () => {
     const cases: ReadonlyArray<[Partial<KinBillRow>, string, ReadonlyArray<string>]> = [
       [{ state: "reading", expense: undefined }, "Reading…", []],
-      [{ state: "read" }, "Read", ["keep", "edit", "drop"]],
       [{ state: "read", expense: undefined }, "Read", ["fix", "dismiss"]],
       [{ state: "kept" }, "Kept", ["openExpense"]],
       [{ state: "dropped" }, "Dropped", ["openExpense"]],
@@ -74,7 +71,7 @@ describe("a bill on the review list", () => {
       [
         { state: "unreadable", expense: undefined, problem: "Couldn't read: amount" },
         "Couldn't read this one",
-        ["byHand", "readAgain", "dismiss"],
+        ["fix", "readAgain", "dismiss"],
       ],
     ];
     for (const [overrides, label, actions] of cases) {
@@ -97,12 +94,12 @@ describe("a bill on the review list", () => {
       [
         "Couldn't read: currency. Finance: No currency printed.",
         null,
-        ["byHand", "readAgain", "dismiss"],
+        ["fix", "readAgain", "dismiss"],
       ],
-      ["Finance: The photo is blurred.", null, ["byHand", "readAgain", "dismiss"]],
-      ["The amount is far above your other bills: check it.", "amount", ["byHand", "dismiss"]],
-      ["The date is after today: check it.", "date", ["byHand", "dismiss"]],
-      ["The date is more than ten years back: check it.", "date", ["byHand", "dismiss"]],
+      ["Finance: The photo is blurred.", null, ["fix", "readAgain", "dismiss"]],
+      ["The amount is far above your other bills: check it.", "amount", ["fix", "dismiss"]],
+      ["The date is after today: check it.", "date", ["fix", "dismiss"]],
+      ["The date is more than ten years back: check it.", "date", ["fix", "dismiss"]],
     ];
     const LABEL = {
       amount: "Check the amount",
@@ -124,7 +121,7 @@ describe("a bill on the review list", () => {
         actions,
       ]);
     }
-    // A photo of a kind Kin can't read reads the same again: entered by hand or dismissed.
+    // A photo of a kind Kin can't read reads the same again: fixed or dismissed.
     const kind = kinBillRowView(
       row({
         state: "unreadable",
@@ -133,8 +130,8 @@ describe("a bill on the review list", () => {
         wrongKind: true,
       }),
     );
-    expect([kind.label, kind.actions]).toEqual(["Couldn't read this one", ["byHand", "dismiss"]]);
-    // Anything read at all is fixed in place, with what was read; by hand is for a blank read.
+    expect([kind.label, kind.actions]).toEqual(["Couldn't read this one", ["fix", "dismiss"]]);
+    // However much was read, it is fixed in place, with what was read.
     const partly: ReadonlyArray<[Partial<KinBillRow>, ReadonlyArray<string>]> = [
       [
         { problem: "Couldn't read: date", read: { vendor: "Harbor Cafe", amount: "1200" } },
@@ -155,7 +152,7 @@ describe("a bill on the review list", () => {
       ],
       [
         { problem: "Couldn't read: amount", read: { vendor: "  " } },
-        ["byHand", "readAgain", "dismiss"],
+        ["fix", "readAgain", "dismiss"],
       ],
     ];
     for (const [overrides, actions] of partly)
@@ -882,36 +879,6 @@ describe("where bills are added", () => {
     expect(kinBillReader([lead("Books", "finance", "2026-11-01"), sales, chief])).toBe(chief);
     expect(kinBillReader([sales])).toBe(sales);
     expect(kinBillReader([])).toBeNull();
-  });
-});
-
-describe("a bill typed by hand", () => {
-  it("starts the form with its file and what was read, an amount only in the home currency", () => {
-    const unread = row({
-      state: "unreadable",
-      read: { vendor: "Sample Cloud", date: "2026-11-02", amount: "49.00", category: "Software" },
-    });
-    expect(kinBillExpenseStart(unread, "INR", ["software", "travel"])).toEqual({
-      receipt: "kin-chat-1",
-      title: "Sample Cloud",
-      vendor: "Sample Cloud",
-      paidOn: "2026-11-02",
-      // No currency read: the amount comes in, in the company's, for the person to change.
-      amount: "49.00",
-      currency: "INR",
-      category: "software",
-    });
-    const home = row({ read: { amount: "2350.75", currency: "INR" } });
-    const start = kinBillExpenseStart(home, "INR", []);
-    expect(start).toEqual({ receipt: "kin-chat-1", amount: "2350.75", currency: "INR" });
-    // The form reads the plain number back in the currency it starts with.
-    expect(parseKinMoney(start.amount ?? "", start.currency ?? "INR")).toEqual({
-      money: { minor: 235075, currency: "INR" },
-    });
-    // An amount in another currency comes in too, with its currency picked.
-    expect(
-      kinBillExpenseStart(row({ read: { amount: "1200.50", currency: "CAD" } }), "INR", []),
-    ).toEqual({ receipt: "kin-chat-1", amount: "1200.50", currency: "CAD" });
   });
 });
 

@@ -387,18 +387,14 @@ function Review(props: KinWorkTarget & { readonly batchId: string }) {
   const openKey = (key: string) => navigation.navigate("KinRecordLanding", { ...base, key });
   const run = (view: KinBillRowView, action: KinBillAction) => {
     switch (action) {
-      case "keep":
-      case "drop":
       case "addAnyway":
       case "dismiss":
       case "readAgain":
         return void actions.act(view, action);
-      case "edit":
       case "openExpense":
         return view.expense === null ? undefined : openKey(view.expense.key);
       case "openDuplicate":
         return view.duplicateOf === null ? undefined : openKey(view.duplicateOf);
-      case "byHand":
       case "fix":
         return navigation.navigate(
           "KinBillFix",
@@ -518,16 +514,7 @@ const TONE: Record<KinBillTone, string> = {
 const LARGE_TEXT_SCALE = 1.5;
 const WHOLE_FIELDS: ReadonlySet<KinBillField["key"]> = new Set(["number", "amount"]);
 
-const CHANGES: ReadonlySet<KinBillAction> = new Set([
-  "keep",
-  "drop",
-  "addAnyway",
-  "dismiss",
-  "byHand",
-  "readAgain",
-  "edit",
-  "fix",
-]);
+const CHANGES: ReadonlySet<KinBillAction> = new Set(["addAnyway", "dismiss", "readAgain", "fix"]);
 
 const label = (view: KinBillRowView, action: KinBillAction) =>
   action === "openDuplicate"
@@ -696,11 +683,7 @@ const BillRow = memo(function BillRow(props: {
             <Button
               key={action}
               size="compact"
-              tone={
-                action === "keep" || action === "addAnyway" || action === "fix"
-                  ? "secondary"
-                  : "text"
-              }
+              tone={action === "addAnyway" || action === "fix" ? "secondary" : "text"}
               label={label(view, action)}
               accessibilityLabel={`${label(view, action)}: ${view.name}`}
               disabled={props.busy && CHANGES.has(action)}
